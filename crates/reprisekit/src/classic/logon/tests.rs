@@ -212,7 +212,7 @@ fn a_prompt_label_draws_its_ampersand() {
     for s in [1, 2] {
         let (c, l, theme) = drawn(&m, s);
         let text = TextRenderer::load(&theme.fonts);
-        let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+        let px = theme.fonts.size_px * s as u32 / theme.scale as u32;
         let g = geometry(&theme, OUTPUT, MESSAGE_LINES);
         let row = l.rect(Part::Password).unwrap().scaled(s);
         let r = Rect::new(g.label_x * s, row.y, theme.text.len(LABEL_W) * s, row.height);
@@ -330,7 +330,7 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
                 let l = layout(&m, &theme, &text, OUTPUT);
                 let rows = laid_rows(&theme, &l);
                 let g = geometry(&theme, l.output, rows);
-                let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+                let px = theme.fonts.size_px * s as u32 / theme.scale as u32;
                 let width = message_width(&m, &g, s);
                 let lines = said_lines(&m, text.for_output(s), width, px, rows);
                 assert_whole(
@@ -355,7 +355,7 @@ fn the_reason_for_a_new_password_fits_whole_beside_its_question() {
                 let l = layout(&m, &theme, &text, OUTPUT);
                 let rows = laid_rows(&theme, &l);
                 let g = geometry(&theme, l.output, rows);
-                let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+                let px = theme.fonts.size_px * s as u32 / theme.scale as u32;
                 let width = message_width(&m, &g, s);
                 let lines = said_lines(&m, text.for_output(s), width, px, rows);
                 assert_whole(&m, &lines, &what);

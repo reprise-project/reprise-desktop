@@ -186,7 +186,7 @@ fn message_parts(
 /// OK's move, both against their place at the text size. Negative when the caption grew less than
 /// the text.
 fn message_growth(theme: &Theme, text: &TextRenderer) -> i32 {
-    let (m, s, u) = (&theme.metrics, theme.scale.max(1), theme.text);
+    let (m, s, u) = (&theme.metrics, theme.scale, theme.text);
     let banded = dialog_banded(&theme.paint());
     let caption = m.dialog_frame_width + m.caption_height - u.len(21) * s;
     let ok = message_parts(text, u, theme.fonts.size_px, s, 0, 0, banded).1.y - u.len(12) * s;
@@ -216,7 +216,7 @@ pub fn draw_appearance(
     message_w: i32,
     desktop: Option<Builtin>,
 ) -> Canvas {
-    let (s, u) = (theme.scale.max(1), theme.text);
+    let (s, u) = (theme.scale, theme.text);
     let least = (u.len(APPEARANCE_SIZE.0), u.len(APPEARANCE_SIZE.1));
     let grown = |r: Rect, dw: i32, dh: i32| {
         let r = u.rect(r);

@@ -278,7 +278,7 @@ fn work(
             }
             // A file no decoder claims, or whose read is given up on, answers nothing: its path
             // stays pending, so it is not read again until the listing or the view lets it go.
-            let edge = edge_for(req.side * req.scale.max(1) as u32);
+            let edge = edge_for(req.side * req.scale as u32);
             let made = match req.held {
                 Some(held) => held_thumbnail(&make, edge, held, &fs),
                 None => thumbnail(&mut make, edge, cache.as_mut(), &req.path, &fs),

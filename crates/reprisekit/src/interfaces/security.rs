@@ -60,7 +60,7 @@ fn draw_cancel(
     let o = l.output;
     let at = Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
     let p = Paint { s, ..theme.paint() };
-    let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+    let px = theme.fonts.size_px * s as u32 / theme.scale as u32;
     let part = Part::Cancel;
     let ptr = lit_of(m.lit, part);
     let focus = m.focus == part;

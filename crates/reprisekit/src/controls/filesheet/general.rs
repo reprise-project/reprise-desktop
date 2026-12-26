@@ -86,7 +86,6 @@ fn choice_rows(
 
 /// A set's 32 px picture at `s` device px a px.
 pub fn set_picture(s: i32) -> Canvas {
-    let s = s.max(1);
     let mut c = Canvas::new((ICON_PX * s) as u32, (ICON_PX * s) as u32);
     crate::art::icons::SET.paint(&mut c, 0, 0, s);
     c

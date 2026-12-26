@@ -146,7 +146,7 @@ fn rebuild(state: &mut State, id: u64) {
     let (w, tree, rect) = (m.window, m.tree, m.rect);
     let out =
         state.output_at(f64::from(rect.x + rect.width / 2), f64::from(rect.y + rect.height / 2));
-    let scale = state.draw_scale_at(out.as_ref()).max(1);
+    let scale = state.draw_scale_at(out.as_ref());
     let layout = m.layout();
     let old_thumb = state.mini_views.get_mut(id).and_then(|m| m.thumb.take());
     let was = state.scene.outputs_of(tree);
@@ -407,7 +407,7 @@ pub fn released(state: &mut State, was: crate::input::Interaction) {
             let scale = state.mini_views.rect(id).map(|r| {
                 let out =
                     state.output_at(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
-                state.draw_scale_at(out.as_ref()).max(1)
+                state.draw_scale_at(out.as_ref())
             });
             if scale != state.mini_views.get(id).map(|m| m.scale) {
                 rebuild(state, id);

@@ -475,7 +475,7 @@ fn show_tip(
     fade: HoverFade,
 ) {
     let now = crate::animclock::now();
-    let scale = state.draw_scale_at(Some(&output)).max(1);
+    let scale = state.draw_scale_at(Some(&output));
     let (canvas, (x, y)) = drawn_tip(state, target, &tip, &output, cursor);
     let scene = &mut state.scene;
     let tree = scene.tree_create(state.layers.overlay);

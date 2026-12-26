@@ -184,7 +184,7 @@ impl State {
             crate::startmenu::ContextBitmaps::Icons,
         )
         .icon_px()
-            * self.draw_scale_at(Some(&output)).max(1);
+            * self.draw_scale_at(Some(&output));
         self.refresh_recent();
         let (items, mut kind, icons) = self.documents_rows(px, false);
         let skin = self.start_flyout_skin();
@@ -216,7 +216,7 @@ impl State {
             crate::startmenu::ContextBitmaps::Icons,
         )
         .icon_px()
-            * self.draw_scale_at(Some(&output)).max(1);
+            * self.draw_scale_at(Some(&output));
         let (items, kind, icons) = self.program_groups_rows(px);
         let place = |_, size: (i32, i32), usable| {
             place_popup((row.right(), row.bottom() - size.1), size, usable)

@@ -65,7 +65,6 @@ impl FlyoutLayout {
     }
 
     pub fn scaled(&self, n: i32) -> FlyoutLayout {
-        let n = n.max(1);
         FlyoutLayout {
             width: self.width * n,
             height: self.height * n,
@@ -140,7 +139,7 @@ fn draw_panel(
     focus: Option<usize>,
 ) -> Canvas {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let mut c = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
     let all = Rect::new(0, 0, layout.width, layout.height);
     let ink = match (layout.frame, theme.look.style()) {

@@ -1045,7 +1045,7 @@ fn draw_whole(
     ll: &grouplist::Layout,
     icons: &[Option<&Canvas>],
 ) -> Option<(usize, Rect)> {
-    let (s, px) = (theme.scale.max(1), theme.fonts.size_px);
+    let (s, px) = (theme.scale, theme.fonts.size_px);
     let i = h.tipped()?;
     let e = (h.note_at(i)).and_then(|id| h.entries.iter().find(|e| e.id == id))?;
     let label = grouplist::label_rect(list, ll, icons, i)?;
@@ -1080,7 +1080,7 @@ fn draw_label_tip(
     whole: &str,
     inner: Rect,
 ) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let text = text.lang_of(whole);
     let wrap_w = inner.width - 2 * (infotip::PAD + 1) * s - 2 * s;
     let lines = tip_lines(text, theme, whole, wrap_w, inner.height);

@@ -85,7 +85,6 @@ impl Rect {
     }
     /// `n <= 0` counts as 1.
     pub fn scaled(&self, n: i32) -> Rect {
-        let n = n.max(1);
         Rect::new(self.x * n, self.y * n, self.width * n, self.height * n)
     }
 
@@ -141,7 +140,6 @@ impl Insets {
     }
 
     pub fn scaled(&self, n: i32) -> Insets {
-        let n = n.max(1);
         Insets::new(self.left * n, self.top * n, self.right * n, self.bottom * n)
     }
 }

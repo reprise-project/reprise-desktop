@@ -517,7 +517,7 @@ impl State {
         let Some(grab) = self.drags.armed.as_ref().map(|d| d.grab) else {
             return;
         };
-        let scale = self.draw_scale_at(self.output_at(pos.x, pos.y).as_ref()).max(1);
+        let scale = self.draw_scale_at(self.output_at(pos.x, pos.y).as_ref());
         self.draw_drag_image(grab, scale);
         self.place_drag_image(pos);
     }

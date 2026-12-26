@@ -84,7 +84,7 @@ impl OpeningKey {
         OpeningKey {
             collapsed: bare(collapsed),
             expanded: bare(expanded),
-            scale: theme.scale.max(1),
+            scale: theme.scale,
             dark: look.dark,
             app: icons.app.cloned(),
             picture: icons.picture.cloned(),
@@ -240,7 +240,7 @@ impl SheetOpening {
         let Some(look) = notify_look(theme) else {
             return Canvas::new(open.width.max(1) as u32, open.height.max(1) as u32);
         };
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let t = t.clamp(0.0, 1.0);
         let lit = hot.is_some();
         let ends = [collapsed, expanded].map(|lay| GlassKey::new(lay, tint, lit, s, look.dark));

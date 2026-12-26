@@ -202,7 +202,6 @@ pub struct Layout {
 
 impl Layout {
     pub fn scaled(&self, s: i32) -> Layout {
-        let s = s.max(1);
         Layout {
             panel: self.panel.scaled(s),
             canvas: self.canvas.scaled(s),
@@ -232,7 +231,7 @@ pub fn hit_arrow(p: &StartPanel, l: &Layout, x: i32, y: i32) -> Option<usize> {
         return None;
     };
     let r = l.rect(Spot::Program(i))?;
-    let g = super::search::Grow { s: l.scale.max(1), u: p.text };
+    let g = super::search::Grow { s: l.scale, u: p.text };
     let split = r.x + g.len(SPLIT_X - shift(p));
     (p.shape == Shape::Glass && p.program(i)?.jump && x >= split).then_some(i)
 }

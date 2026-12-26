@@ -384,7 +384,6 @@ fn bead(l: &NotifyLook, size: i32, d: i32) -> Canvas {
 
 /// Corners of radius `r` design px; grown by `m`.
 fn glass_body(l: &NotifyLook, spec: &SheetSpec, m: Insets, r: f64, d: i32) -> Canvas {
-    let d = d.max(1);
     let k = f64::from(d);
     let f = footprint(spec);
     let (ox, oy) = (m.left - f.x, m.top - f.y);
@@ -475,7 +474,6 @@ const WELL_SHADOW: Cast = Cast { drop: 1.0, spread: 0.0, sigma: 1.2 };
 const BADGE_RING: f64 = 1.5;
 
 fn well(l: &NotifyLook, kind: Well, size: i32, d: i32) -> Canvas {
-    let d = d.max(1);
     let k = f64::from(d);
     let g = if l.dark { &DARK_WELL } else { &LIGHT_WELL };
     let (p, s) = (f64::from(WELL_PAD), f64::from(size));
@@ -552,7 +550,6 @@ fn state_index(state: State) -> usize {
 }
 
 fn lozenge(f: &Face, (w, h): (i32, i32), d: i32) -> Canvas {
-    let d = d.max(1);
     let k = f64::from(d);
     let (fw, fh) = (f64::from(w), f64::from(h));
     let (top, foot) = (px(f.fill.0), px(f.fill.1));
@@ -636,7 +633,6 @@ const DARK_CLOSE: [(Face, Ink); 4] = [
 ];
 
 fn close(l: &NotifyLook, state: State, d: i32) -> Canvas {
-    let d = d.max(1);
     let k = f64::from(d);
     let faces = if l.dark { &DARK_CLOSE } else { &LIGHT_CLOSE };
     let (f, ink) = &faces[state_index(state)];

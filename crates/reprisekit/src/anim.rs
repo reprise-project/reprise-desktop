@@ -212,8 +212,7 @@ impl RectGlide {
 
     /// Its edges times `scale`, rounded to whole pixels.
     pub fn rect(&self, to: Rect, scale: i32, now: Instant) -> Rect {
-        let [x, y, r, b] =
-            self.edges(to, now).map(|v| (v * f64::from(scale.max(1))).round() as i32);
+        let [x, y, r, b] = self.edges(to, now).map(|v| (v * f64::from(scale)).round() as i32);
         Rect::new(x, y, r - x, b - y)
     }
 

@@ -279,7 +279,7 @@ impl Dialog {
     pub fn fit(&mut self, theme: &Theme, text: &TextRenderer, scale: i32) {
         match &mut self.style {
             Style::Form(f) => {
-                f.remeasure(text, theme.fonts.size_px, theme.text, scale.max(1));
+                f.remeasure(text, theme.fonts.size_px, theme.text, scale);
                 let p = theme.paint();
                 f.form.drawn_with(&p);
                 f.fit_frame(client_shift(theme));
@@ -291,7 +291,7 @@ impl Dialog {
                 self.title = t.words().title();
             }
             Style::Welcome(w) => {
-                self.title = w.fit(theme, text, scale.max(1));
+                self.title = w.fit(theme, text, scale);
                 self.sync_welcome();
             }
         }

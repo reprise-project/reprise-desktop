@@ -163,7 +163,7 @@ mod tests {
     }
 
     fn drawn(theme: &Theme, m: &PeakMeter) -> Canvas {
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let mut c = Canvas::new((WIDTH * s) as u32, (H * s) as u32);
         c.fill_rect(c.bounds(), crate::theme::Color::rgb(1, 2, 3));
         draw(&mut c, &theme.paint(), m, &layout(Rect::new(0, 0, WIDTH, H)));

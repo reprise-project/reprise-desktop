@@ -753,7 +753,7 @@ impl State {
 
     fn quick_ghost_start(&mut self, output: &Output, index: usize) {
         self.quick_ghost_end();
-        let scale = self.draw_scale_at(Some(output)).max(1);
+        let scale = self.draw_scale_at(Some(output));
         let theme = self.config.theme.scaled(scale);
         let icon_px = theme.icon_size();
         let Some(item) = self.quicklaunch.get(index) else {

@@ -91,7 +91,7 @@ fn balanced_limit(heights: &[i32], gap: i32, cols: usize) -> i32 {
 
 /// `text`'s width in logical px, measured at `theme`'s scale and text size.
 fn width_of(text: &TextRenderer, theme: &Theme, s: &str, bold: bool) -> i32 {
-    let scale = theme.scale.max(1);
+    let scale = theme.scale;
     let w = text.measure(s, bold, theme.fonts.size_px);
     (w + scale - 1) / scale
 }

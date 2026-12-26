@@ -128,7 +128,6 @@ macro_rules! named_fields {
             { $($($(#[$xmeta])* $xfield: $xty = $xdefault),*)? });
         impl $name {
             pub fn scaled(&self, n: i32) -> Self {
-                let n = n.max(1);
                 $name {
                     $($field: named_fields!(@scale $unit, self.$field, n),)*
                     $($($xfield: $xscale(&self.$xfield, n),)*)?
@@ -402,7 +401,7 @@ impl FontConfig {
     pub fn scaled(&self, n: i32) -> FontConfig {
         FontConfig {
             family: self.family.clone(),
-            size_px: self.size_px * n.max(1) as u32,
+            size_px: self.size_px * n as u32,
             antialias: self.antialias,
             italic: self.italic,
             full_hinting: self.full_hinting,
@@ -670,7 +669,7 @@ impl Theme {
 
     /// For a layout drawn at scale `s`, whatever scale this theme is at.
     pub fn text_px_at(&self, s: i32) -> u32 {
-        self.fonts.size_px / self.scale.max(1) as u32 * s.max(1) as u32
+        self.fonts.size_px / self.scale as u32 * s as u32
     }
 
     /// How far a line of the UI font outgrows its 100% line, logical px.

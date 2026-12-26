@@ -501,7 +501,7 @@ impl PopupMenu {
             return;
         };
         let underline = underline || self.keys;
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let (x, y) = (level.origin.0 + by.0, level.origin.1 + by.1);
         let r = Rect::new(x, y, level.layout.width, level.layout.height).scaled(s);
         cast_menu_shadow(theme, c, r);

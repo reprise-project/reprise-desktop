@@ -350,7 +350,7 @@ fn details_dark(c: &mut Canvas, r: Rect, d: i32) {
 /// Design row 0 is the line. The bands are fixed to the pane's right end.
 fn details(c: &mut Canvas, r: Rect, d: i32, ink: fn(Color) -> Color, flourish: f64) {
     let dev = r.scaled(c.scale());
-    let k = f64::from(d.max(1));
+    let k = f64::from(d);
     let line = solid(ink(DETAILS_LINE));
     let face = DETAILS_FACE.map(|v| solid(ink(v)));
     let width = f64::from(dev.width) / k;

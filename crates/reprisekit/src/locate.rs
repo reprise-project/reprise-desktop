@@ -35,7 +35,7 @@ fn shown(t: f64) -> Vec<(f64, f64)> {
 /// `t` runs 0 to 1; the canvas is [`SIZE`] square at scale `d`.
 pub fn rings(t: f64, accent: Color, d: i32) -> Canvas {
     let rings = shown(t);
-    let k = f64::from(d.max(1));
+    let k = f64::from(d);
     let mid = f64::from(SIZE) * k / 2.0;
     let (white, ink) = (premul(WHITE, 0xFF), premul(accent, 0xFF));
     shape::draw(SIZE, SIZE, d, |x, y| {

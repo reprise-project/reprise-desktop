@@ -38,7 +38,7 @@ pub fn draw(
     well_icon: Option<&Canvas>,
 ) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let icon_px = ICON_PX * s;
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     canvas.fill_rect(all, cs.button_face);
@@ -81,7 +81,7 @@ pub fn draw_thumbnails(
     hot: Option<usize>,
 ) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     canvas.fill_rect(all, cs.button_face);
     canvas.edge_t(all, EdgeStyle::WindowRaised, cs, s);
@@ -133,7 +133,7 @@ fn draw_band_title(
     layout: &SwitcherLayout,
     title: &str,
 ) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let grid = layout.grid.unwrap_or(CLASSIC);
     let size = if grid.title_px == 0 { theme.fonts.size_px } else { grid.title_px * s as u32 };
     let band = layout.field;
@@ -159,7 +159,7 @@ pub fn draw_badges(
     layout: &SwitcherLayout,
     cells: &[ThumbCell],
 ) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     if let Some(at) = layout.gliding {
         frame(canvas, theme, at, 2);
     }
@@ -177,7 +177,7 @@ pub fn draw_badges(
 
 /// `on` is the selected window's picture, well or cell on the panel's canvas.
 pub fn draw_media(canvas: &mut Canvas, theme: &Theme, on: Rect, playing: bool) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let r =
         Rect::new(on.x + MEDIA_INSET * s, on.y + MEDIA_INSET * s, MEDIA_BADGE * s, MEDIA_BADGE * s);
     let glyph = match playing {
@@ -194,7 +194,7 @@ fn frame(canvas: &mut Canvas, theme: &Theme, cell: Rect, t: i32) {
 
 fn draw_field(canvas: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Rect, title: &str) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     canvas.edge_t(f, EdgeStyle::ButtonSunken, cs, s);
     text.draw(
         canvas,

@@ -485,7 +485,7 @@ impl State {
             return;
         };
         let entries = self.config.startmenu.clone();
-        let scale = self.draw_scale_at(Some(&output)).max(1);
+        let scale = self.draw_scale_at(Some(&output));
         let style = MenuStyle::root(&self.config.theme).at_scale(scale);
         let px = style.icon_px() * scale;
         let (items, waits) = self.entry_items(&entries, px);

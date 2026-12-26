@@ -270,7 +270,7 @@ fn greyed_as_rest(mut img: PartImage) -> PartImage {
 /// [`FLAT_HOT_RING`] edge stays whole under a lit box. A Pressed box keeps its edge.
 fn clear_ends(mut img: PartImage) -> PartImage {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
-    let rows = img.scale.max(1) as usize;
+    let rows = img.scale as usize;
     for i in 0..img.states.len() {
         if !matches!(img.states[i], State::Hot | State::Checked) {
             continue;
@@ -502,7 +502,7 @@ fn flat_choice(mut img: PartImage, part: Part, inks: impl Fn(State) -> Inks) -> 
     use crate::shape::ellipse;
     use crate::style::Check;
     let rest = inks(State::Normal).ink;
-    let k = f64::from(img.scale.max(1));
+    let k = f64::from(img.scale);
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
     for i in 0..img.states.len() {
         let (x0, y0, w, h) = frame_px(&img, i);
@@ -567,7 +567,7 @@ fn paint_bands(
     o: Outline,
     bands: &[Band],
 ) {
-    let k = f64::from(img.scale.max(1));
+    let k = f64::from(img.scale);
     let c = &mut img.atlas;
     let stride = c.width as usize * c.scale() as usize;
     let [l, t, r, b] = o.inset.map(|v| v * k);
@@ -623,7 +623,7 @@ enum Rule {
 fn bar(mut img: PartImage, inks: Inks, rule: Rule) -> PartImage {
     let k = img.atlas.scale() as usize;
     let w = img.atlas.width as usize * k;
-    let rule_rows = img.scale.max(1) as usize;
+    let rule_rows = img.scale as usize;
     let n = img.states.len().max(1);
     let frame_h = img.atlas.height as usize * k / n;
     for (i, p) in img.atlas.pixels.iter_mut().enumerate() {

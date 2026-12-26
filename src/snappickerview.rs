@@ -240,7 +240,7 @@ fn show(state: &mut State, w: WindowId, keys: bool) {
     }
     let (picks, specs) = cells_for(state, w, &output, work, false);
     let layout = PickerLayout::compute(Shape::Grid, (work.width, work.height), &specs);
-    let scale = state.draw_scale_at(Some(&output)).max(1);
+    let scale = state.draw_scale_at(Some(&output));
     let icons = icons_for(state, &picks, scale);
     let at = place(button, (layout.width, layout.height), work);
     let scene = &mut state.scene;

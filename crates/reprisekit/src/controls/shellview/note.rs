@@ -53,7 +53,7 @@ pub(crate) fn draw_line(
     msg: &str,
     px: u32,
 ) {
-    let s = p.s.max(1);
+    let s = p.s;
     let shown = text.ellipsize(msg, line.width, false, px / s as u32);
     let ink = p.cs.window_text;
     let text = text.pinned(shown.lang);
@@ -122,7 +122,7 @@ pub(super) fn draw(
     lay: &Layout,
     px: u32,
 ) {
-    let s = p.s.max(1);
+    let s = p.s;
     let one = px / s as u32;
     let (Some(note), Some((line, buttons))) = (&sv.note, note_rects(sv, lay, text, one)) else {
         return;

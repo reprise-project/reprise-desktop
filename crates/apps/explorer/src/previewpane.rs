@@ -167,7 +167,7 @@ impl Explorer {
         if busy {
             return;
         }
-        let scale = ctx.icons.scale().max(1);
+        let scale = ctx.icons.scale();
         let (w, h) = frame.map_or(filepreview::CARD, |r| (r.width, r.height));
         let room = |v: i32| ((v - 2 * filepreview::PAD).max(1) * READ_ROOM * scale) as u32;
         let route = filepreview::route(it.mime.as_deref());

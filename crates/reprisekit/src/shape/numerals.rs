@@ -41,7 +41,7 @@ pub fn numerals_width(text: &str) -> i32 {
 /// Set from (`x0`, `y0`) in device px at `d` device px per design px. Bars lie on whole design px,
 /// so the result is 0 or 1.
 pub fn numerals(x: f64, y: f64, text: &str, x0: f64, y0: f64, d: i32) -> f64 {
-    let k = f64::from(d.max(1));
+    let k = f64::from(d);
     let (cx, cy) = (x + 0.5 - x0, y + 0.5 - y0);
     let inside = text.chars().enumerate().any(|(i, c)| {
         let left = f64::from(i as i32 * (NUMERAL_W + GAP));

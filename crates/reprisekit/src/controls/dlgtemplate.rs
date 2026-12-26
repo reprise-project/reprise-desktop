@@ -275,9 +275,8 @@ pub fn layout_at(
     px: u32,
     f: &Fields,
     u: TextUnits,
-    scale: i32,
+    s: i32,
 ) -> Layout {
-    let s = scale.max(1);
     let device_px = px * s as u32;
     let text = text.lang_of(f.text);
     let design = |device: i32| (device + s - 1) / s;

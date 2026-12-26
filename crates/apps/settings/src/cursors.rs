@@ -119,7 +119,7 @@ impl Pointers {
     /// One per role, None for a missing one. The theme's folders may lie under home.
     pub fn load(&self) -> Vec<Option<Canvas>> {
         let theme = xcursor::CursorTheme::load(&self.theme);
-        let px = self.size * self.scale.max(1) as u32;
+        let px = self.size * self.scale as u32;
         (ROLES.iter()).map(|names| load(&theme, names, px, self.scale)).collect()
     }
 

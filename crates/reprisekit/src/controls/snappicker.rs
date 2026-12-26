@@ -99,7 +99,7 @@ pub fn draw(
     hot: Option<Zone>,
 ) -> Canvas {
     let cs = &theme.colors;
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let mut c = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
     let all = Rect::new(0, 0, layout.width, layout.height);
     flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::None);

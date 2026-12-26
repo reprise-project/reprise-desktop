@@ -147,7 +147,6 @@ pub fn hop(items: &[TaskbarHit], at: Option<TaskbarHit>, back: bool) -> TaskbarH
 
 /// 3 px inside a button's bevel, on the edge of an icon cell.
 pub fn focus_ring(layout: &TaskbarLayout, h: TaskbarHit, s: i32) -> Option<Rect> {
-    let s = s.max(1);
     let get = |v: &[Rect], i: usize| v.get(i).copied();
     let (r, inset) = match h {
         TaskbarHit::Start => (Some(layout.start), 3),

@@ -308,7 +308,6 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Part {
 
 /// `s` is device px per logical px.
 pub fn layout(pv: &Preview, r: Rect, s: i32, units: TextUnits, cm: &ControlMetrics) -> Layout {
-    let s = s.max(1);
     let bar_h = units.len(BAR_H).min(r.height);
     let bar = Rect::new(r.x, r.y, r.width, bar_h);
     let room = Rect::new(r.x, r.y + bar_h, r.width, r.height - bar_h);

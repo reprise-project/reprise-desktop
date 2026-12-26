@@ -133,9 +133,8 @@ pub fn snap_preview(theme: &Theme, text: &str, scale: i32) -> Option<Canvas> {
     }
     let layouts: Vec<ZoneLayout> =
         (specs.iter()).map(|s| ZoneLayout::parse(s)).collect::<Result<_, _>>().ok()?;
-    let s = scale.max(1);
-    let layout = PickerLayout::preview(&layouts).scaled(s);
-    Some(reprisekit::interfaces::draw_snap_picker(theme, &layout, &[], None).at_scale(s))
+    let layout = PickerLayout::preview(&layouts).scaled(scale);
+    Some(reprisekit::interfaces::draw_snap_picker(theme, &layout, &[], None).at_scale(scale))
 }
 
 const SNAP_NOTE: &str = "snap_layouts_note";

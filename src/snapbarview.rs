@@ -245,7 +245,7 @@ fn create(state: &mut State, w: WindowId, out: &Output, now: Instant) {
     }
     let (picks, specs): (Vec<PickCell>, Vec<CellSpec>) = cells_for(state, w, out, work, true);
     let layout = PickerLayout::compute(Shape::Row, (work.width, work.height), &specs);
-    let scale = state.draw_scale_at(Some(out)).max(1);
+    let scale = state.draw_scale_at(Some(out));
     let icons = icons_for(state, &picks, scale);
     let scene = &mut state.scene;
     let tree = scene.tree_create(state.layers.menu);

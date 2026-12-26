@@ -111,25 +111,6 @@ fn a_field_frame_is_the_sunken_two_pixel_edge() {
 }
 
 #[test]
-fn focus_rings_treat_scale_zero_as_one() {
-    let ring = Rect::new(0, 0, 8, 6);
-    let ink = Color::rgb(0, 0, 0);
-    let plain = |s| {
-        let mut c = Canvas::new(8, 6);
-        draw_focus_ring(&mut c, ring, s, ink);
-        c
-    };
-    let screen = |s| {
-        let mut c = Canvas::new(8, 6);
-        draw_focus_ring_screen(&mut c, ring, s, ink, (0, 1));
-        c
-    };
-    assert!(plain(0) == plain(1), "scale 0 draws the scale-1 ring");
-    assert!(screen(0) == screen(1), "scale 0 draws the scale-1 screen ring");
-    assert_eq!(plain(1).get(0, 0), ink.argb());
-}
-
-#[test]
 fn screen_ring_dots_follow_the_screen_parity() {
     let ink = Color::rgb(197, 145, 90);
     let mut top = Canvas::new(300, 1);

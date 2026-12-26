@@ -23,7 +23,7 @@ pub fn draw(
     lit: Option<usize>,
     hot: Option<usize>,
 ) {
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let panel = assist_panel((layout.area.width, layout.area.height), s);
     style.draw(canvas, panel, Part::SnapFrame, State::Normal, s);
     let faded = |canvas: &mut Canvas, r: Rect, (color, alpha): (Color, u32)| {

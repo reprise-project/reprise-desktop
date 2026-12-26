@@ -8,8 +8,7 @@ pub fn covers(ch: char) -> bool {
 }
 
 /// A light line's width in device px, whole design pixels, for a cell `h` device px tall.
-pub fn light(h: i32, scale: i32) -> i32 {
-    let s = scale.max(1);
+pub fn light(h: i32, s: i32) -> i32 {
     s * (h / s / 16).max(1)
 }
 

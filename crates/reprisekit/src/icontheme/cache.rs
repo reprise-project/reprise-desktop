@@ -545,7 +545,7 @@ pub fn reads_home(theme: &IconTheme, name: &str, px: i32, scale: i32) -> bool {
     }
     let home = |p: PathBuf| reprisexdg::under_home(&p).then_some(());
     (std::iter::once(bare).chain(names))
-        .any(|n| theme.find_with_extra(n, px * scale.max(1), 1, &[], home).is_some())
+        .any(|n| theme.find_with_extra(n, px * scale, 1, &[], home).is_some())
 }
 
 /// A failed decode gives way to the next file, unless the SVG decoder could not draw meanwhile.
@@ -580,7 +580,7 @@ pub fn grown_icon(icon: Canvas, want: i32, u: crate::theme::TextUnits) -> Canvas
 /// [`IconCache::get`] without a cache, for a job filling one through [`IconCache::put_icons`].
 pub fn load_icon(theme: &IconTheme, name: &str, px: i32, scale: i32) -> Option<Canvas> {
     loadable(name, px)
-        .then(|| load_with_extra(theme, name, px, scale.max(1), &[], false, true))
+        .then(|| load_with_extra(theme, name, px, scale, &[], false, true))
         .flatten()
         .and_then(|found| match found {
             Found::Art(art) => Some(art),

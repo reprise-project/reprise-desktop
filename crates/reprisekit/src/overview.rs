@@ -170,7 +170,7 @@ impl OverviewLayout {
 
     /// Card `i`'s close button, square at its header's right end.
     pub fn assist_close(&self, i: usize) -> Option<Rect> {
-        let s = self.scale.max(1);
+        let s = self.scale;
         let t = *self.titles.get(i)?;
         let side = ASSIST_CLOSE * s;
         Some(Rect::new(t.right() - 5 * s - side, t.y + (t.height - side) / 2, side, side))
@@ -178,7 +178,6 @@ impl OverviewLayout {
 
     /// In device px, for drawing at scale `n`.
     pub fn scaled(&self, n: i32) -> OverviewLayout {
-        let n = n.max(1);
         let all = |v: &[Rect]| v.iter().map(|r| r.scaled(n)).collect();
         OverviewLayout {
             area: self.area.scaled(n),
@@ -193,7 +192,7 @@ impl OverviewLayout {
     /// The box for the host's live picture: the 2 px edge `taskpreview::fit` takes off is added
     /// back.
     pub fn well(&self, i: usize) -> Option<Rect> {
-        let s = self.scale.max(1);
+        let s = self.scale;
         self.pictures
             .get(i)
             .map(|r| Rect::new(r.x - 2 * s, r.y - 2 * s, r.width + 4 * s, r.height + 4 * s))
@@ -203,7 +202,7 @@ impl OverviewLayout {
     /// round, which everything the looks draw for it stays inside. Its `area` is that box,
     /// relative to this one's.
     pub fn alone(&self, i: usize) -> Option<OverviewLayout> {
-        let reach = GAP / 2 * self.scale.max(1);
+        let reach = GAP / 2 * self.scale;
         let canvas = Rect::new(0, 0, self.area.width, self.area.height);
         let area = self.cells.get(i)?.inset(-reach).intersect(&canvas);
         let at = |r: Rect| vec![Rect::new(r.x - area.x, r.y - area.y, r.width, r.height)];

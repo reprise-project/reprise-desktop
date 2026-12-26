@@ -2376,7 +2376,7 @@ fn room_for(state: &State, beside: Option<WindowId>, programs: &[Program]) -> Op
 /// else the question mark.
 pub(crate) fn warning_icon(state: &mut State, scale: i32) -> Option<crate::raster::Canvas> {
     let names = ["dialog-warning", "dialog-question"];
-    let px = crate::dialog::ICON_PX * scale.max(1);
+    let px = crate::dialog::ICON_PX * scale;
     crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)
 }
 

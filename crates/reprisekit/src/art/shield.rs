@@ -42,7 +42,7 @@ const LIGHT_OFF: Color = Color::rgb(0xd0, 0xd0, 0xd0);
 
 /// The shield at `d` device pixels per design pixel, in colour while `enabled`.
 pub fn draw(enabled: bool, d: i32) -> Canvas {
-    let k = f64::from(d.max(1));
+    let k = f64::from(d);
     let scaled = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> {
         pts.iter().map(|&(x, y)| (x * k, y * k)).collect()
     };

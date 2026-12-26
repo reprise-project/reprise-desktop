@@ -129,7 +129,7 @@ pub fn draw_builtin(b: Builtin, glass: &reprisekit::glass::Settings, w: u32, h: 
 }
 
 pub fn thumb(b: Builtin, glass: &reprisekit::glass::Settings, px: i32, scale: i32) -> Canvas {
-    let n = (px * scale.max(1)) as u32;
+    let n = (px * scale) as u32;
     let mut t = Canvas::with_scale(px as u32, px as u32, scale);
     t.pixels = draw_builtin(b, glass, n, n).pixels;
     t
@@ -719,7 +719,7 @@ pub fn picture_icon(t: &Canvas, px: i32, scale: i32) -> Canvas {
         right: f64::from((w - side) / 2 + side),
         bottom: f64::from((h - side) / 2 + side),
     };
-    let n = (px * scale.max(1)) as u32;
+    let n = (px * scale) as u32;
     let mut icon = Canvas::with_scale(px as u32, px as u32, scale);
     icon.pixels =
         Canvas::resample_area_from(w, h, from, n, n, |x, y| t.pixels[(y * w + x) as usize]).pixels;

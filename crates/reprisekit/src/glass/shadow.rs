@@ -124,8 +124,7 @@ pub fn piece(active: bool, i: usize, scale: i32) -> Canvas {
     draw(design(active), i, scale)
 }
 
-fn draw(d: &Design, i: usize, scale: i32) -> Canvas {
-    let s = scale.max(1);
+fn draw(d: &Design, i: usize, s: i32) -> Canvas {
     let (w, h) = size(d, i);
     let m = d.margins;
     let (left, top) = (i == TOP_LEFT || i == BOTTOM_LEFT, i < BOTTOM_LEFT);

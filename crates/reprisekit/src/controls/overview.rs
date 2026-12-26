@@ -24,7 +24,7 @@ pub fn draw(
         true => on_dim,
         false => cs.button_shadow,
     };
-    let s = layout.scale.max(1);
+    let s = layout.scale;
     let size = theme.text_px_at(s);
     let mut fallback: Option<Canvas> = None;
     for (i, c) in cells.iter().enumerate().take(layout.cells.len()) {

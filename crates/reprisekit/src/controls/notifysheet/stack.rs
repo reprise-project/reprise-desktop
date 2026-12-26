@@ -22,17 +22,17 @@ pub fn chip_label(more: usize) -> String {
 
 /// The chip's size for `more` waiting, device px.
 pub fn chip_layout(theme: &Theme, text: &TextRenderer, more: usize) -> (i32, i32) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let label = text.measure(&chip_label(more), false, chip_px(theme));
     (((label + s - 1) / s + 2 * CHIP_PAD) * s, theme.text.len(CHIP_H) * s)
 }
 
 fn chip_px(theme: &Theme) -> u32 {
-    theme.text.px(CHIP_PX) * theme.scale.max(1) as u32
+    theme.text.px(CHIP_PX) * theme.scale as u32
 }
 
 pub fn draw_chip(theme: &Theme, text: &TextRenderer, more: usize, hot: bool) -> Canvas {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let (w, h) = chip_layout(theme, text, more);
     let Some(look) = notify_look(theme) else {
         return Canvas::new(w as u32, h as u32);
@@ -151,7 +151,7 @@ pub fn drip_bead_at(p: Rect, tray_right: bool) -> Rect {
 /// The glass bead a Droplet drips from and its body's rect in the canvas, device px.
 pub fn drip_bead(theme: &Theme) -> Option<(Canvas, Rect)> {
     let look = notify_look(theme)?;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let c = (look.bead)(&look, BEAD, s);
     let side = BEAD * s;
     let at = |n: u32| (n as i32 - side) / 2;

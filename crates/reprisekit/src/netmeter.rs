@@ -17,7 +17,7 @@ const WIDEST: [&str; 6] = [
 
 /// Two px under the bar's font at scale `s`, and smaller until both lines fit a `row_h` tall row.
 pub fn font_px(text: &TextRenderer, size_px: u32, row_h: i32, s: i32) -> u32 {
-    let mut px = size_px.saturating_sub(2 * s.max(1) as u32).max(1);
+    let mut px = size_px.saturating_sub(2 * s as u32).max(1);
     while px > 1 && 2 * line_height(text, px) > row_h {
         px -= 1;
     }

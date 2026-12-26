@@ -6,8 +6,7 @@ use crate::raster::Canvas;
 
 /// `px` logical px across: the big strip's icon grown with the text, box-resampled from the whole
 /// multiple of 24 px at or above it.
-pub fn draw24_grown(px: i32, scale: i32) -> Canvas {
-    let s = scale.max(1);
+pub fn draw24_grown(px: i32, s: i32) -> Canvas {
     let dev = px.max(1) * s;
     let k = (dev + 23) / 24;
     let art = icons::VIEWS_24.canvas_at(k).at_scale(1);

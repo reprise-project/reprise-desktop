@@ -39,7 +39,7 @@ impl Viewer {
     }
 
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
-        self.scale = c.scale().max(1);
+        self.scale = c.scale();
         self.cache.draws();
         let paint = ctx.theme.paint();
         c.fill_rect(self.client(ctx), ctx.theme.colors.button_face);

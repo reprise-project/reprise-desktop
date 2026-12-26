@@ -32,16 +32,16 @@ pub fn draw_help_button(
     let Some((close, held, glow)) = close else {
         // Without a close box, the ? cell is cut from the left of the strip's frame.
         let f = p.frame(lit(ptr));
-        let cell = r.width / s.max(1);
+        let cell = r.width / s;
         let cell_box = |c: &mut Canvas, r: Rect, s: i32| {
-            let k = (s.max(1) / p.scale).max(1);
+            let k = (s / p.scale).max(1);
             let from = Rect::new(f.x, f.y, cell * p.scale, f.height).scaled(k);
             c.clear_rect(r);
             c.blit_nine(&p.atlas, from, r, Insets::ZERO, p.fill, false, k);
         };
         let cs = c.scale();
         if p.scale > 1 && cs > 1 {
-            c.in_device_px(|c| cell_box(c, r.scaled(cs), s.max(1) * cs));
+            c.in_device_px(|c| cell_box(c, r.scaled(cs), s * cs));
         } else {
             cell_box(c, r, s);
         }

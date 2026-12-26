@@ -206,7 +206,7 @@ pub enum Side {
 
 /// The font's own advance and line height at `px * scale`, never a scale-1 cell multiplied.
 pub fn metrics(text: &TextRenderer, px: u32, scale: i32) -> Metrics {
-    let size = px * scale.max(1) as u32;
+    let size = px * scale as u32;
     let cell_w = text.advance('M', false, size).max(1);
     let cell_h = text.line(Rect::default(), false, size).map_or(size as i32, |l| l.1).max(1);
     let baseline =
@@ -214,8 +214,7 @@ pub fn metrics(text: &TextRenderer, px: u32, scale: i32) -> Metrics {
     Metrics { cell_w, cell_h, baseline }
 }
 
-pub fn grid_size(m: &Metrics, area: Rect, scale: i32) -> (usize, usize) {
-    let s = scale.max(1);
+pub fn grid_size(m: &Metrics, area: Rect, s: i32) -> (usize, usize) {
     let n = |len: i32, cell: i32| (len.max(0) * s / cell.max(1)) as usize;
     (n(area.width, m.cell_w), n(area.height, m.cell_h))
 }
@@ -693,11 +692,10 @@ fn glyph_clip(m: &Metrics, x: i32, y: i32, cell: &Cell) -> Option<Rect> {
 }
 
 /// `x`, `y` are in logical px.
-pub fn hit(m: &Metrics, area: Rect, scale: i32, x: i32, y: i32) -> Option<Hit> {
+pub fn hit(m: &Metrics, area: Rect, s: i32, x: i32, y: i32) -> Option<Hit> {
     if !area.contains(x, y) {
         return None;
     }
-    let s = scale.max(1);
     let (dx, dy) = ((x - area.x) * s, (y - area.y) * s);
     let (col, row) = ((dx / m.cell_w) as usize, (dy / m.cell_h) as usize);
     let (cols, rows) = grid_size(m, area, s);

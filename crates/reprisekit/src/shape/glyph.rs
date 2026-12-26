@@ -149,7 +149,7 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
 
 /// `weight` (1.0 or 2.0 for lines whole at scale 1) is ignored by the arrows and the bullet.
 pub fn glyph(g: Glyph, size: i32, d: i32, weight: f64, ink: Px) -> Canvas {
-    let k = f64::from(d.max(1));
+    let k = f64::from(d);
     let sh = shape(g, size, weight);
     let at = |p: Pt| (p.0 * k, p.1 * k);
     let mut segs = Vec::new();

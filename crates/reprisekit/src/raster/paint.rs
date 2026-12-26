@@ -150,7 +150,6 @@ impl Canvas {
 
     /// `t` px per ring; the hilight sides take [`ColorScheme::lit_edge`].
     pub fn edge_t(&mut self, r: Rect, style: EdgeStyle, cs: &ColorScheme, t: i32) {
-        let t = t.max(1);
         let lit = cs.lit_edge();
         match style {
             EdgeStyle::WindowRaised => {
@@ -175,7 +174,6 @@ impl Canvas {
     }
 
     pub fn etched_hline_t(&mut self, x0: i32, x1: i32, y: i32, cs: &ColorScheme, t: i32) {
-        let t = t.max(1);
         self.fill_rect(Rect::new(x0, y, x1 - x0, t), cs.button_shadow);
         self.fill_rect(Rect::new(x0, y + t, x1 - x0, t), cs.lit_edge());
     }
@@ -183,14 +181,12 @@ impl Canvas {
     /// Like `etched_hline_t`, but the hilight turns the right end as a group box's frame turns its
     /// corner.
     pub fn etched_divider_t(&mut self, x0: i32, x1: i32, y: i32, cs: &ColorScheme, t: i32) {
-        let t = t.max(1);
         self.fill_rect(Rect::new(x0, y, x1 - x0, t), cs.button_shadow);
         self.fill_rect(Rect::new(x0, y + t, x1 - x0 + t, t), cs.lit_edge());
         self.fill_rect(Rect::new(x1, y, t, t), cs.lit_edge());
     }
 
     pub fn etched_vline_t(&mut self, x: i32, y0: i32, y1: i32, cs: &ColorScheme, t: i32) {
-        let t = t.max(1);
         self.fill_rect(Rect::new(x, y0, t, y1 - y0), cs.button_shadow);
         self.fill_rect(Rect::new(x + t, y0, t, y1 - y0), cs.lit_edge());
     }
@@ -198,14 +194,13 @@ impl Canvas {
     /// The etched frame of a group box, `t` px per line; bottom-right lines are drawn last, so they
     /// own the corners.
     pub fn etched_frame_t(&mut self, r: Rect, cs: &ColorScheme, t: i32) {
-        let t = t.max(1);
         self.ring_t(r, cs.button_shadow, cs.lit_edge(), t);
         self.ring_t(r.inset(t), cs.lit_edge(), cs.button_shadow, t);
     }
 
     /// Cells of `t` x `t` logical px, phase locked to canvas coordinates.
     pub fn dither_rect_t(&mut self, r: Rect, a: Color, b: Color, t: i32) {
-        let t = t.max(1) * self.scale;
+        let t = t * self.scale;
         let r = self.device_area(r);
         let (a, b) = (a.argb(), b.argb());
         let w = self.device_size().0 as usize;

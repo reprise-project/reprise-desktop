@@ -242,7 +242,7 @@ fn soft_edge(p: &Paint) -> Option<SoftEdge> {
 
 /// Device px the frame and shadow [`draw_page`] draws reach past a page's rect on each side.
 pub fn reach(p: &Paint) -> Insets {
-    let s = p.s.max(1);
+    let s = p.s;
     match soft_edge(p) {
         Some(e) => {
             Insets::new(1 + e.reach, 1 + e.reach - e.drop, 1 + e.reach, 1 + e.reach + e.drop)
@@ -253,7 +253,7 @@ pub fn reach(p: &Paint) -> Insets {
 }
 
 pub(crate) fn classic_edge(c: &mut Canvas, p: &Paint, r: Rect) {
-    let s = p.s.max(1);
+    let s = p.s;
     let (shadow, frame) = (p.cs.button_dk_shadow, p.cs.window_frame);
     let sh = CLASSIC_SHADOW * s;
     c.fill_rect(Rect::new(r.right() + s, r.y + sh, sh, r.height + s), shadow);
@@ -263,7 +263,7 @@ pub(crate) fn classic_edge(c: &mut Canvas, p: &Paint, r: Rect) {
 
 /// The shadow falls outside the frame only, so the translucent frame never doubles it.
 fn soft_page_edge(c: &mut Canvas, p: &Paint, r: Rect, e: SoftEdge) {
-    let s = p.s.max(1);
+    let s = p.s;
     let f = r.inset(-s);
     let k = f64::from(s);
     let (fx, fy) = (f64::from(f.x), f64::from(f.y + e.drop * s));
@@ -322,7 +322,7 @@ pub fn draw_sheet(
     c.in_device_px(|c| {
         c.fill_rect(r, PAPER);
         if let Some((text, message, px)) = message {
-            let lead = LABEL_LEADING * p.s.max(1);
+            let lead = LABEL_LEADING * p.s;
             let line = Rect::new(r.x, r.y + (r.height - px as i32) / 2, r.width, px as i32 + lead);
             let shown = text.ellipsize(message, r.width, false, px);
             let ink = match p.cs.window_text.contrast(PAPER) >= 3.0 {
@@ -413,7 +413,6 @@ fn covered(area: Rect, boxes: &[Rect], mut f: impl FnMut(Rect)) {
 
 /// The `label_h` that [`thumbs`] takes, for font size `px` (device px) at scale `s`.
 pub fn label_height(px: u32, s: i32) -> i32 {
-    let s = s.max(1);
     LABEL_TOP * s + px as i32 + LABEL_LEADING * s + s
 }
 
@@ -431,7 +430,7 @@ pub fn draw_thumb(
     focused: bool,
     picture: Option<(&Canvas, Rect)>,
 ) {
-    let s = p.s.max(1);
+    let s = p.s;
     let cs = p.cs;
     c.in_device_px(|c| {
         let tw = text.measure(label, false, px);

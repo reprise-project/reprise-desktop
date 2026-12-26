@@ -162,7 +162,7 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
         state.scene.set_position(tree, b.x, b.y);
         state.scene.rect_create(tree, (b.width, b.height), [0.0, 0.0, 0.0, 1.0]);
         let seed = generation as u32 ^ (i as u32 + 1).wrapping_mul(0x9E37_79B9);
-        let scale = state.draw_scale_at(Some(&o)).max(1);
+        let scale = state.draw_scale_at(Some(&o));
         let saver =
             Saver::new(kind, &saver.options, b.width as u32, b.height as u32, seed, &state.text)
                 .at_scale(&state.text, scale);

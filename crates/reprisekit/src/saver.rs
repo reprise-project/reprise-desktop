@@ -257,7 +257,7 @@ impl Saver {
     /// For a host at `scale` device px a unit: [`Saver::logo`] and the pictures Photos asks for are
     /// that much larger. Positions stay in units.
     pub fn at_scale(mut self, text: &TextRenderer, scale: i32) -> Saver {
-        self.scale = scale.max(1);
+        self.scale = scale;
         if let Scene::Logo { word, .. } = &mut self.scene {
             *word = wordmark(text, logo_size(self.w, self.h), self.scale);
         }

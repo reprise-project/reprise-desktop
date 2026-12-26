@@ -461,7 +461,7 @@ pub fn draw(
     let letters = draw_calendar_band(c, p, lay.band.scaled(s), cal.enabled);
     for i in 0..7 {
         let letter = &cal.names.letters[(i as u32 + cal.first_weekday) as usize % 7];
-        let w = (text.measure(letter, false, px) + s - 1) / s.max(1);
+        let w = (text.measure(letter, false, px) + s - 1) / s;
         text.draw(c, lay.head_box(i, w).scaled(s), letter, false, letters, Align::Left, px);
     }
     let ink = if cal.enabled { cs.window_text } else { cs.gray_text };
@@ -469,7 +469,7 @@ pub fn draw(
     for d in 1..=days_in_month(cal.year, cal.month) {
         let k = cal.cell_of(d);
         let label = d.to_string();
-        let b = lay.number_box(k, text.measure(&label, false, px) / s.max(1));
+        let b = lay.number_box(k, text.measure(&label, false, px) / s);
         let picked = cal.day == Some(d);
         let bs = b.scaled(s);
         let lit = hot == Some(d) && cal.enabled;
@@ -639,7 +639,7 @@ pub fn draw_popup(theme: &Theme, text: &TextRenderer, cal: &Calendar, hot: Popup
 
 /// In a canvas [`draw_popup`] drew at `theme`'s scale, device px; none in a look without a clock.
 pub fn popup_clock(theme: &Theme) -> Option<Rect> {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let m = flyout::margin(theme).scaled(s);
     let r = popup_layout(&theme.controls(), false).clock?.scaled(s);
     Some(Rect::new(r.x + m.left, r.y + m.top, r.width, r.height))

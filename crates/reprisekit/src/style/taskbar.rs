@@ -51,7 +51,7 @@ pub fn draw_taskbar(
     layout: &TaskbarLayout,
     state: &TaskbarState,
 ) {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     // `theme` is already at scale `s`, so its font size is in device pixels.
     let size = theme.fonts.size_px;
     let icon_px = theme.icon_size();
@@ -624,7 +624,6 @@ fn draw_blue_tray_arrow(
     cell: PopupCell,
     s: i32,
 ) {
-    let s = s.max(1);
     let frame = match (cell.open, cell.held, cell.hot) {
         (false, true, _) => &art.pressed,
         (false, false, true) => &art.hot,

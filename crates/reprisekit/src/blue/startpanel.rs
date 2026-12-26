@@ -66,7 +66,7 @@ pub fn draw(
     l: &Layout,
     pressed: Option<Spot>,
 ) {
-    let d = l.scale.max(1);
+    let d = l.scale;
     let o = l.canvas;
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height);
     let g = Grow { s: d, u: p.text };

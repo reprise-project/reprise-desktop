@@ -104,7 +104,6 @@ impl DialogLayout {
 
     /// A form dialog is fitted first ([`Dialog::fit`]).
     pub fn compute_at(theme: &Theme, d: &Dialog, scale: i32) -> DialogLayout {
-        let scale = scale.max(1);
         DialogLayout { scale, ..Self::compute_body(theme, d) }
     }
 

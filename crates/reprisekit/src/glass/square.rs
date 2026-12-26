@@ -326,9 +326,9 @@ fn lone(ink: &Ink, g: Glyph, grow: i32, n: i32) -> PartImage {
 /// [`shadow::piece`] around a square frame. Each corner is the shades of its two sides multiplied,
 /// a side running on past the corner into the frame as its outside falls away, and clear over the
 /// frame.
-pub fn shadow_piece(active: bool, i: usize, scale: i32) -> Canvas {
+pub fn shadow_piece(active: bool, i: usize, s: i32) -> Canvas {
     if i >= shadow::TOP {
-        return shadow::piece(active, i, scale);
+        return shadow::piece(active, i, s);
     }
     let d = shadow::design(active);
     let m = d.margins;
@@ -337,7 +337,6 @@ pub fn shadow_piece(active: bool, i: usize, scale: i32) -> Canvas {
     let top = i == shadow::TOP_LEFT || i == shadow::TOP_RIGHT;
     let (ex, mx) = if left { (d.edge[0], m.left) } else { (d.edge[2], m.right) };
     let (ey, my) = if top { (d.edge[1], m.top) } else { (d.edge[3], m.bottom) };
-    let s = scale.max(1);
     let k = f64::from(s);
     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
     for y in 0..h * s {

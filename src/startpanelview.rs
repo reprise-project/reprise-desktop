@@ -143,7 +143,7 @@ impl State {
         let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
             return;
         };
-        let scale = self.draw_scale_at(Some(&output)).max(1);
+        let scale = self.draw_scale_at(Some(&output));
         let px = PICTURE * scale;
         let user = crate::lock::shown_name();
         let mut model = StartPanel::new();
@@ -266,6 +266,6 @@ impl State {
 
     fn start_panel_scale(&self) -> Option<i32> {
         let v = self.start_panel.as_ref()?;
-        Some(self.draw_scale_at(Some(&v.output)).max(1))
+        Some(self.draw_scale_at(Some(&v.output)))
     }
 }

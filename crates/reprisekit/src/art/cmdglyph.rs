@@ -89,8 +89,7 @@ pub fn canvas(g: CmdGlyph, px: i32, scale: i32) -> Canvas {
 }
 
 /// [`canvas`], with `ink` its outlines and rules and its pages left open: a glyph on a dark band.
-pub fn canvas_inked(g: CmdGlyph, px: i32, scale: i32, ink: Option<Color>) -> Canvas {
-    let s = scale.max(1);
+pub fn canvas_inked(g: CmdGlyph, px: i32, s: i32, ink: Option<Color>) -> Canvas {
     let dev = px.max(1) * s;
     let k = f64::from(dev) / UNIT;
     shape::draw(dev, dev, 1, |x, y| paint(g, &Pen { x, y, k, ink })).at_scale(s)

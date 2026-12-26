@@ -306,7 +306,7 @@ impl State {
             Some(at) => at,
             None => crate::popupfade::reclaim(self, &PopupKey::Osd(out.clone())).unwrap_or(0.0),
         };
-        let scale = self.draw_scale_at(Some(&out)).max(1);
+        let scale = self.draw_scale_at(Some(&out));
         // The canvas reaches past the panel by the glass shadow, if any.
         let m = panel::margin(&self.config.theme);
         let at = panel_origin(self.usable_area(Some(&out)), size);

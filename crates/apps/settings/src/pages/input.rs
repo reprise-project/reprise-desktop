@@ -291,8 +291,7 @@ fn click_test_name(open: bool) -> String {
     tr!("pages-input-test-folder", state = state)
 }
 
-pub fn click_test_standin(open: bool, px: i32, scale: i32) -> Canvas {
-    let s = scale.max(1);
+pub fn click_test_standin(open: bool, px: i32, s: i32) -> Canvas {
     let icon: &'static Icon = match open {
         true => &icons::FOLDER_PAGE,
         false => &icons::FOLDER_32,

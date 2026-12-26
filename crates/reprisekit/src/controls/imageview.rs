@@ -303,13 +303,12 @@ impl ImageView {
 
 /// `s` is device px per logical px.
 pub fn layout(v: &ImageView, r: Rect, s: i32, cm: &ControlMetrics) -> Layout {
-    let s = s.max(1);
     layout_with(v, r, (s, s as f64), cm.scroll, cm.thumb_min)
 }
 
 /// [`layout`] with the box at `d` device px per logical px, for [`draw_pixels`].
 pub fn layout_at(v: &ImageView, r: Rect, s: i32, d: f64, cm: &ControlMetrics) -> Layout {
-    layout_with(v, r, (s.max(1), d), cm.scroll, cm.thumb_min)
+    layout_with(v, r, (s, d), cm.scroll, cm.thumb_min)
 }
 
 /// Logical length `n` in device px at `d` device px per logical px.

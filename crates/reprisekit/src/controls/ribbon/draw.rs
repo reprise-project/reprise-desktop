@@ -67,7 +67,7 @@ fn draw_icon(
     ink: Color,
     enabled: bool,
 ) {
-    let cs = c.scale().max(1);
+    let cs = c.scale();
     let at = |w: i32, h: i32| (r.x + (r.width - w) / 2, r.y + (r.height - h) / 2);
     let size = |pic: &Canvas| {
         let (w, h) = pic.device_size();
@@ -93,7 +93,7 @@ fn draw_icon(
         }
         Icon::Swatch(color) => {
             let (x, y) = at(side * p.s, side * p.s);
-            let s = p.s.max(1);
+            let s = p.s;
             palette::draw_swatch(c, p, Rect::new(x / s, y / s, side, side), *color);
         }
     }
@@ -380,8 +380,7 @@ fn draw_badges(
         };
         let r = Rect::new(r.x + by.0, r.y + by.1, r.width, r.height);
         let (mid, top) = badge_at(rb, t, r, p.text);
-        let w =
-            (text.measure(tip, false, tip_px) / s.max(1) + 2 * TIP_PAD).max(p.text.len(TIP_MIN));
+        let w = (text.measure(tip, false, tip_px) / s + 2 * TIP_PAD).max(p.text.len(TIP_MIN));
         let b = Rect::new(mid - w / 2, top, w, p.text.len(TIP_H)).scaled(s);
         let enabled = rb.target_command(t).is_none_or(|c| c.live(t.piece()));
         let state = if enabled { State::Normal } else { State::Disabled };

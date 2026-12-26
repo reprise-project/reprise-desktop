@@ -346,7 +346,7 @@ pub fn decode_bytes_at(
 /// As [`IconCache::get`](super::IconCache::get) loads it, for a host that reads files off its loop
 /// and hands them to [`IconCache::put_file`](super::IconCache::put_file).
 pub fn decode_file(path: &Path, px: i32, scale: i32) -> Option<Canvas> {
-    let dpx = u32::try_from(px.checked_mul(scale.max(1))?).ok()?;
+    let dpx = u32::try_from(px.checked_mul(scale)?).ok()?;
     decode(path, dpx).map(|c| c.at_scale(scale))
 }
 

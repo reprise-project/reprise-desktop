@@ -110,7 +110,7 @@ pub fn media_step(np: &NowPlaying, from: Option<Transport>, back: bool) -> Optio
 /// `picture` is an icon standing in for the live one.
 pub fn draw_well(canvas: &mut Canvas, theme: &Theme, well: Rect, picture: Option<&Canvas>) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     canvas.fill_rect(well, cs.button_shadow);
     canvas.edge_t(well, EdgeStyle::ButtonSunken, cs, s);
     if let Some(p) = picture {
@@ -123,7 +123,7 @@ pub fn draw_well(canvas: &mut Canvas, theme: &Theme, well: Rect, picture: Option
 pub fn draw_frame(canvas: &mut Canvas, theme: &Theme, layout: &TaskPreviewLayout) {
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     canvas.fill_rect(all, theme.colors.button_face);
-    canvas.edge_t(all, EdgeStyle::WindowRaised, &theme.colors, theme.scale.max(1));
+    canvas.edge_t(all, EdgeStyle::WindowRaised, &theme.colors, theme.scale);
 }
 
 pub fn draw_cells(
@@ -135,7 +135,7 @@ pub fn draw_cells(
     hot: Option<usize>,
 ) {
     let cs = &theme.colors;
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let size = theme.fonts.size_px;
     for (i, cell) in cells.iter().enumerate() {
         let (Some(row), Some(well)) = (layout.title_row(i), layout.well(i)) else {

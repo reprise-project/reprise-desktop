@@ -401,7 +401,7 @@ impl PartImage {
     pub(crate) fn blit_bands(&self, c: &mut Canvas, frame: Rect, r: Rect, s: i32, bands: bool) {
         let k = c.scale();
         if self.scale > 1 && k > 1 {
-            return c.in_device_px(|c| self.blit_bands(c, frame, r.scaled(k), s.max(1) * k, bands));
+            return c.in_device_px(|c| self.blit_bands(c, frame, r.scaled(k), s * k, bands));
         }
         let s = scale_for(c, s);
         let per = self.per_atlas(s);
@@ -523,5 +523,5 @@ fn scale_for(c: &Canvas, s: i32) -> i32 {
         "a style draw at scale {s} on a canvas at scale {}",
         c.scale()
     );
-    s.max(1)
+    s
 }

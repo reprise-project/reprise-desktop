@@ -223,7 +223,7 @@ impl State {
             return None;
         }
         let buffer = self.scene.buffer_create(parent);
-        let show = Show::Well { buffer, well, scale: scale.max(1), framing };
+        let show = Show::Well { buffer, well, scale, framing };
         let id = self.thumb_push(w, show, None);
         self.draw_thumbs(Some(&[id]));
         Some(id)
@@ -248,7 +248,7 @@ impl State {
                     return None;
                 }
                 let buffer = self.scene.buffer_create(parent);
-                let show = Show::Well { buffer, well, scale: scale.max(1), framing };
+                let show = Show::Well { buffer, well, scale, framing };
                 // A window's elements appear once per render: a second picture gets its own
                 // texture.
                 let shared = (!seen.contains(&w)).then_some(sheet);
@@ -385,7 +385,7 @@ impl State {
             t.id == id
                 && t.window == w
                 && matches!(t.show, Show::Well { well: at, scale: s, framing: f, .. }
-                    if at == well && s == scale.max(1) && f == framing)
+                    if at == well && s == scale && f == framing)
         })
     }
 

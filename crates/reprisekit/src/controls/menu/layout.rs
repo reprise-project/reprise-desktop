@@ -133,7 +133,7 @@ impl MenuStyle {
 
     fn context_at_100(theme: &Theme, bitmaps: ContextBitmaps) -> MenuStyle {
         let m = &theme.metrics;
-        let grow = line_growth(theme.fonts.size_px / theme.scale.max(1) as u32)
+        let grow = line_growth(theme.fonts.size_px / theme.scale as u32)
             - line_growth(theme.row_text_px());
         if let Some(ml) = theme.look.style().and_then(|st| st.menu) {
             return MenuStyle {
@@ -245,7 +245,7 @@ impl MenuStyle {
     /// Makes a Start menu with few rows tall enough for its whole banner. `theme` and `text` are
     /// at the output's scale, whose glyphs may run longer than twice scale 1's.
     pub fn hold_banner(self, theme: &Theme, text: &TextRenderer, banner: &str) -> MenuStyle {
-        let s = theme.scale.max(1);
+        let s = theme.scale;
         let pad = theme.text.len(BANNER_PAD);
         let device: i32 = super::draw::banner_parts(banner)
             .map(|(part, bold)| text.measure(&part, bold, super::draw::banner_px(theme)))
@@ -260,7 +260,7 @@ impl MenuStyle {
     }
 
     pub fn at_scale(self, scale: i32) -> MenuStyle {
-        MenuStyle { scale: scale.max(1), ..self }
+        MenuStyle { scale, ..self }
     }
 
     /// Widens to fit the longest label in `items` up to `max_width` (longer ones are ellipsized); `width` is a minimum.
@@ -418,8 +418,7 @@ impl MenuLayout {
     }
 
     /// The box of [`super::draw_row_rename`] at `scale`.
-    pub fn rename_rect(&self, row: usize, scale: i32) -> Option<Rect> {
-        let s = scale.max(1);
+    pub fn rename_rect(&self, row: usize, s: i32) -> Option<Rect> {
         let r = self.rows.get(row)?;
         let x = r.x + self.style.text_x - crate::controls::listview::EDIT_PAD_L * s;
         Some(Rect::new(x, r.y, r.right() - s - x, r.height))
@@ -663,7 +662,6 @@ impl MenuLayout {
     }
 
     pub fn scaled(&self, n: i32) -> MenuLayout {
-        let n = n.max(1);
         MenuLayout {
             width: self.width * n,
             height: self.height * n,

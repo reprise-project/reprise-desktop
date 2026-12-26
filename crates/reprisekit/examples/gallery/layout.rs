@@ -106,7 +106,7 @@ pub fn dialog(
     (w, h): (i32, i32),
     draw: impl FnOnce(&mut Canvas, &Paint, u32),
 ) -> Canvas {
-    let s = theme.scale.max(1);
+    let s = theme.scale;
     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
     draw(&mut c, &theme.paint(), theme.fonts.size_px);

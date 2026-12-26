@@ -76,7 +76,7 @@ pub fn draw_button(
     let ring = r.inset(inset * p.s);
     if focus && !ring.is_empty() {
         // Puts the button's own top-left on an even dot.
-        let s = p.s.max(1);
+        let s = p.s;
         let origin = (-r.x.div_euclid(s), -r.y.div_euclid(s));
         // High Contrast dots stay a scheme colour, and XOR would leave them dark on a dark face.
         let ink = match st.high_contrast || ink.luminance() > LIGHT_INK {
