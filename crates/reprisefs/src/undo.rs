@@ -654,13 +654,20 @@ impl Undoable {
         Ok(())
     }
 
-    /// Whether its failure `e` ends an undo of several steps: a cancel, a drive that does not
-    /// answer, a question to ask first, or a copy of what a zip lost that is still to go back.
+    /// The failure of its reversal when a drive it needs is not connected, whose files may all read
+    /// as gone.
+    fn drive_away(&self) -> Option<io::Error> {
+        let mut dirs = Vec::new();
+        self.dirs(&mut dirs);
+        let drive = dirs.iter().find_map(|dir| crate::places::drive_away(dir))?;
+        Some(io::Error::new(io::ErrorKind::NotConnected, tr!("bin-drive-away", drive = drive)))
+    }
+
+    /// Whether its failure `e` ends an undo of several steps: one of [`unreached`], a question to
+    /// ask first, or a copy of what a zip lost that is still to go back.
     fn stops(&self, e: &io::Error) -> bool {
-        matches!(
-            e.kind(),
-            io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
-        ) || NoBin::of(e).is_some()
+        unreached(e)
+            || NoBin::of(e).is_some()
             || CopyKept::of(e).is_some()
             || self.holds_copy()
             // Without it the steps after it could go into another item's folder.
@@ -870,7 +877,13 @@ impl Step {
                     _ => None,
                 };
                 let step = own.as_ref().unwrap_or(&self.step);
-                match next.and_then(|()| step.reverse(bins, self.erase, self.since, out)) {
+                let mut done = next.and_then(|()| step.reverse(bins, self.erase, self.since, out));
+                // A drive that was pulled out also takes changes that never reach it.
+                if let Some(e) = step.drive_away() {
+                    out.inverses.truncate(from);
+                    done = Err(e);
+                }
+                match done {
                     Err(e) => {
                         let own = self.several && !self.step.stops(&e);
                         let shown = own.then(|| self.shown_again(out)).flatten();
@@ -1095,13 +1108,13 @@ impl Undo {
         (done, None, out)
     }
 
-    /// A cancel, a drive that does not answer, a question to ask first and a copy that alone holds
-    /// what a zip lost keep the entry however often it fails.
+    /// What [`Undoable::stops`] an undo keeps the entry however often it fails.
     fn waits(&self, done: usize, error: Option<&io::Error>) -> bool {
         let Some(e) = error else {
             return done < self.steps.len();
         };
-        matches!(e.kind(), io::ErrorKind::Interrupted | io::ErrorKind::TimedOut)
+        // A drive that is not connected may never be again.
+        unreached(e) && e.kind() != io::ErrorKind::NotConnected
             || NoBin::of(e).is_some()
             || CopyKept::of(e).is_some()
             || self.steps.get(done).is_some_and(Undoable::holds_copy)
@@ -1582,6 +1595,12 @@ impl std::fmt::Display for Lost {
 }
 
 impl std::error::Error for Lost {}
+
+/// Whether `e` is a cancel or a drive that does not answer or is not connected.
+fn unreached(e: &io::Error) -> bool {
+    use io::ErrorKind::{Interrupted, NotConnected, TimedOut};
+    matches!(e.kind(), Interrupted | TimedOut | NotConnected)
+}
 
 /// Whether a step failed with `e` for good: its item changed ([`Changed`]), is gone or was
 /// replaced ([`Lost`]) since, so a retry fails the same way.
@@ -3780,6 +3799,47 @@ mod tests {
             u.undo_in(Some(&bins), false).unwrap().unwrap_err();
         }
         assert_eq!(u.label(), None, "two tries brought nothing back");
+    }
+
+    #[test]
+    fn an_undo_whose_drive_was_pulled_out_names_it_and_keeps_every_step_for_another_try() {
+        for comes_back in [true, false] {
+            let t = tempfile::tempdir().unwrap();
+            let (stick, away) = (t.path().join("STICK"), t.path().join("unread"));
+            fs::create_dir(&stick).unwrap();
+            let names = ["a.txt", "b.txt", "c.txt"];
+            let moves = names.map(|n| {
+                let to = stick.join(n);
+                fs::write(&to, n).unwrap();
+                let (from, id) = (t.path().join(n), item_id(&to));
+                Undoable::Move { from, to, id, listed: false, left: None, link: None }
+            });
+            let mut u = UndoStack::default();
+            u.push(Undoable::New(t.path().join("new"), None));
+            u.push_all(moves.into());
+
+            // FAT finds none of the stick's files while it is still mounted.
+            crate::places::PULLED.set(Some(stick.clone()));
+            fs::rename(&stick, &away).unwrap();
+            fs::create_dir(&stick).unwrap();
+            let left_after: &[Label] =
+                if comes_back { &[Label::Move] } else { &[Label::Move, Label::New] };
+            for &left in left_after {
+                let e = u.undo_in(None, false).expect("the entry").unwrap_err();
+                assert_eq!(e.to_string(), "the drive STICK is not connected");
+                assert_eq!(u.label(), Some(left), "the second try frees the entry below");
+            }
+            crate::places::PULLED.set(None);
+            if comes_back {
+                fs::remove_dir(&stick).unwrap();
+                fs::rename(&away, &stick).unwrap();
+                u.undo_in(None, false).expect("the entry").unwrap();
+            }
+            for n in names {
+                let home = fs::read_to_string(t.path().join(n)).ok();
+                assert_eq!(home.as_deref(), comes_back.then_some(n));
+            }
+        }
     }
 
     #[test]
