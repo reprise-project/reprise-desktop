@@ -1,0 +1,6 @@
+a pinned app 6a70d33ae30ce548
+a hot pinned app dc0622111d2f4189
+a current, an asking and a hot desktop 512e13a56ecd7200
+a held quick button and a drop after the last 8af84b473c8e5d1d
+Start open from the keyboard d60983f7c4f33645
+Show Desktop without a tray 5e4cfe564841f481

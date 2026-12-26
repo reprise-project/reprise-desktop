@@ -651,29 +651,6 @@ mod tests {
     }
 
     #[test]
-    fn with_transparency_off_the_sheet_is_opaque_but_its_cut_corners() {
-        for d in [1, 2] {
-            let s = Settings { transparency: false, ..Settings::default() };
-            let img = sheet(&s, d);
-            let (w, side) = (img.atlas.width as i32, SIDE * d);
-            let h = img.atlas.height as i32 / 2;
-            let in_corner =
-                |x: i32, y: i32| (x < side || x >= w - side) && (y < side || y >= h - side);
-            for (i, &px) in img.atlas.pixels.iter().enumerate() {
-                let (x, y) = (i as i32 % w, i as i32 / w % h);
-                assert!(
-                    px >> 24 == 0xFF || in_corner(x, y),
-                    "at {d}: ({x}, {y}) opaque outside the cut corners"
-                );
-            }
-            for state in [State::Normal, State::Inactive] {
-                assert_eq!(at(&img, state, 0, 0), 0, "at {d}: the cut corner stays clear");
-                assert_eq!(at(&img, state, SIDE * d, SIDE * d) >> 24, 0xFF, "at {d}: the middle");
-            }
-        }
-    }
-
-    #[test]
     fn the_sheet_keeps_its_pixels_in_each_material_and_frame() {
         let mut got = Vec::new();
         for (mode, material, frame) in [
@@ -969,26 +946,6 @@ mod tests {
     }
 
     #[test]
-    fn with_transparency_off_the_frame_is_opaque_but_its_cut_corners() {
-        for s in settings() {
-            let s = Settings { transparency: false, ..s };
-            for (name, img) in parts(&s) {
-                assert!(
-                    img.atlas.pixels.iter().all(|&px| px == 0 || px >> 24 == 0xFF),
-                    "{name}, {:?} {:?} at {}: every pixel opaque or clear",
-                    s.color,
-                    s.material,
-                    s.intensity
-                );
-            }
-            for state in [State::Normal, State::Inactive] {
-                assert_eq!(at(&caption(&s, 1), state, 0, 0), 0, "the cut corner stays clear");
-                assert_eq!(at(&caption(&s, 1), state, 5, 0) >> 24, 0xFF, "the outline");
-            }
-        }
-    }
-
-    #[test]
     fn a_caption_keeps_its_ends_at_any_width() {
         let style = crate::glass::style(&Settings::default());
         let band = |w: i32, state| {
@@ -1169,33 +1126,42 @@ mod tests {
     }
 
     #[test]
-    fn with_transparency_off_a_frame_at_scale_2_is_opaque_but_its_corners_edge() {
-        // Along a rounded corner's curve a pixel is its opaque colour cut to coverage.
-        for s in settings() {
-            for frame in Frame::ALL {
-                let s = Settings { transparency: false, frame, ..s };
-                for (name, img) in parts_at(&s, 2) {
-                    let (w, h) = (img.atlas.width as i32, img.atlas.height as i32 / 2);
-                    let (top, fh) = match name {
-                        "bottom" => (2 * (BAND + 2), 2 * (BAND + SIDE + 2)),
-                        _ => (0, 2 * (BAND + SIDE + 2)),
-                    };
-                    let corners = frame == Frame::Rounded && matches!(name, "caption" | "bottom");
-                    for y in 0..2 * h {
-                        for x in 0..w {
-                            let px = img.atlas.get(x, y);
-                            let a = px >> 24;
-                            let edge = corners && in_corner(x, top + y % h, w, fh);
-                            let what = format!("{name} {frame:?} ({x}, {y}): {px:08X}");
-                            if edge {
-                                assert!(
-                                    [16, 8, 0].iter().all(|sh| (px >> sh) & 0xFF <= a),
-                                    "{what}: premultiplied"
-                                );
-                            } else {
-                                assert!(a == 0 || a == 0xFF, "{what}: opaque or clear");
-                            }
+    fn with_transparency_off_the_frame_and_sheet_are_opaque_but_their_cut_corners() {
+        // At scale 2 a pixel along a rounded corner's curve is its opaque colour cut to coverage.
+        for (s, frame, d) in settings()
+            .into_iter()
+            .flat_map(|s| Frame::ALL.map(|frame| (s, frame)))
+            .flat_map(|(s, frame)| [1, 2].map(|d| (s, frame, d)))
+        {
+            let s = Settings { transparency: false, frame, ..s };
+            for (name, img) in parts_at(&s, d).into_iter().chain([("sheet", sheet(&s, d))]) {
+                let (w, h) = (img.atlas.width as i32, img.atlas.height as i32 / 2);
+                let whole = d * (BAND + SIDE + 2);
+                let (top, fh) = match name {
+                    "bottom" => (d * (BAND + 2), whole),
+                    "sheet" => (0, h),
+                    _ => (0, whole),
+                };
+                let round =
+                    frame == Frame::Rounded && matches!(name, "caption" | "bottom" | "sheet");
+                for y in 0..2 * h {
+                    for x in 0..w {
+                        let px = img.atlas.get(x, y);
+                        let a = px >> 24;
+                        let what = format!("{name} {frame:?} @{d} ({x}, {y}): {px:08X}");
+                        if d == 2 && round && in_corner(x, top + y % h, w, fh) {
+                            let cut = [16, 8, 0].iter().all(|sh| (px >> sh) & 0xFF <= a);
+                            assert!(cut, "{what}: premultiplied");
+                        } else {
+                            assert!(a == 0 || a == 0xFF, "{what}: opaque or clear");
                         }
+                    }
+                }
+                if round && name != "bottom" {
+                    for state in [State::Normal, State::Inactive] {
+                        let what = format!("{name} {state:?} @{d}");
+                        assert_eq!(at(&img, state, 0, 0), 0, "{what}: the cut corner");
+                        assert_eq!(at(&img, state, SIDE * d, SIDE * d) >> 24, 0xFF, "{what}");
                     }
                 }
             }

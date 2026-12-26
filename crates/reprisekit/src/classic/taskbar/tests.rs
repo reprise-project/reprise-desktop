@@ -1,390 +1,27 @@
 use super::*;
 use crate::taskbar::{Edge, PagerButton, TaskEntry, TaskbarCounts, TaskbarShape};
-use crate::theme::{FontConfig, Metrics};
+use crate::theme::FontConfig;
 
-fn counts(quick: usize, tasks: usize, tray: usize) -> TaskbarCounts {
-    TaskbarCounts {
-        quick,
-        pager: 0,
-        tasks,
-        tray,
-        show_desktop: false,
-        chevron: false,
-        ..TaskbarCounts::default()
-    }
-}
-
-#[test]
-fn a_pinned_app_without_windows_is_a_bare_icon() {
-    use crate::taskbar::TaskRow;
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let mut l = TaskbarLayout::compute(
-        &theme.metrics,
-        &TaskbarShape::CLASSIC,
-        800,
-        true,
-        counts(0, 2, 0),
-        30,
-    );
-    l.lay_tasks(&theme.metrics, &TaskbarShape::CLASSIC, &[0, 1], TaskRow::Shared);
-    let entry = |title: &str| TaskEntry {
+fn entry(title: &str, active: bool) -> TaskEntry {
+    TaskEntry {
         title: title.into(),
-        active: false,
+        active,
         attention: crate::taskbar::Attention::None,
         icon: None,
         glow: None,
         keep: 0,
-    };
-    let mut state = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
-        orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: vec![entry(""), entry("Two")],
-        tray_icons: vec![],
-        meter: None,
-        clock: "00:00".into(),
-    };
-    let draw = |state: &TaskbarState| {
-        let mut c = Canvas::new(800, 30);
-        draw_taskbar(&mut c, &theme, &text, &l, state);
-        c
-    };
-    let c = draw(&state);
-    let p = l.tasks[0];
-    assert_eq!(p, Rect::new(59, 4, 22, 22));
-    for (x, y) in [(p.x, p.y + 10), (p.right() - 1, p.y + 10), (p.x + 10, p.y)] {
-        assert_eq!(c.get(x, y), cs.button_face.argb(), "face at {x},{y}");
     }
-    assert_eq!(c.get(62, 8), cs.button_dk_shadow.argb());
-    assert_eq!(c.get(l.tasks[1].x, 14), cs.button_hilight.argb());
-    state.task_hot = Some(0);
-    let c = draw(&state);
-    assert_eq!(c.get(p.x, p.y + 10), cs.button_hilight.argb());
-    assert_eq!(c.get(p.right() - 1, p.y + 10), cs.button_shadow.argb());
-}
-
-#[test]
-fn pager_pushes_the_current_desktop_and_marks_attention() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let counts = TaskbarCounts {
-        quick: 0,
-        pager: 3,
-        tasks: 0,
-        tray: 0,
-        show_desktop: false,
-        chevron: false,
-        ..TaskbarCounts::default()
-    };
-    let l = TaskbarLayout::compute(&theme.metrics, &TaskbarShape::CLASSIC, 800, true, counts, 30);
-    let state = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
-        orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![
-            PagerButton { current: true, attention: false, occupied: false },
-            PagerButton { current: false, attention: true, occupied: false },
-            PagerButton::default(),
-        ],
-        pager_hot: Some(2),
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: vec![],
-        tray_icons: vec![],
-        meter: None,
-        clock: "00:00".into(),
-    };
-    let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, &theme, &text, &l, &state);
-    let has = |r: Rect, color: crate::theme::Color| {
-        (r.x..r.right()).any(|x| (r.y..r.bottom()).any(|y| c.get(x, y) == color.argb()))
-    };
-    let p0 = l.pager[0];
-    assert_eq!(c.get(p0.x, p0.y + 10), cs.button_shadow.argb());
-    assert_eq!(c.get(p0.right() - 1, p0.y + 10), cs.button_hilight.argb());
-    for x in [p0.x + 2, p0.x + 3] {
-        let y = p0.y + 2;
-        let want = if (x + y) % 2 == 0 { cs.button_hilight } else { cs.button_face };
-        assert_eq!(c.get(x, y), want.argb(), "dither at {x},{y}");
-    }
-    assert!(has(p0.inset(2), cs.button_text));
-    let p1 = l.pager[1];
-    assert_eq!(c.get(p1.x + 1, p1.y + 1), cs.hilight.argb());
-    assert_eq!(c.get(p1.x, p1.y + 10), cs.button_face.argb());
-    assert!(has(p1.inset(2), cs.hilight_text));
-    let p2 = l.pager[2];
-    assert_eq!(c.get(p2.x, p2.y + 10), cs.button_hilight.argb());
-    assert_eq!(c.get(p2.right() - 1, p2.y + 10), cs.button_shadow.argb());
-    assert_eq!(c.get(p2.x + 1, p2.y + 1), cs.button_face.argb());
-    assert!(has(p2.inset(2), cs.button_text));
-}
-
-#[test]
-fn keyboard_opened_start_menu_rings_the_start_label() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let l = TaskbarLayout::compute(
-        &Metrics::default(),
-        &TaskbarShape::CLASSIC,
-        800,
-        true,
-        counts(0, 0, 0),
-        30,
-    );
-    let state = TaskbarState {
-        start_pressed: true,
-        start_focus: true,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
-        orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: vec![],
-        tray_icons: vec![],
-        meter: None,
-        clock: "00:00".into(),
-    };
-    let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, &theme, &text, &l, &state);
-    let cs = &theme.colors;
-    let st = l.start;
-    let (x0, y0) = (st.x + 20, st.y + 5);
-    assert_eq!(c.get(x0, y0), cs.button_text.argb());
-    assert_ne!(c.get(x0 + 1, y0), cs.button_text.argb());
-    assert_eq!(c.get(x0 + 2, y0), cs.button_text.argb());
-    assert_eq!(c.get(x0, y0 + 2), cs.button_text.argb());
-    assert_eq!(c.get(x0, st.y + 5 + 15), cs.button_text.argb());
-    let plain =
-        TaskbarState { start_focus: false, focus: None, start_icon: None, orb_glow: 100, ..state };
-    let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, &theme, &text, &l, &plain);
-    assert_ne!(c.get(x0, y0), cs.button_text.argb());
-}
-
-#[test]
-fn pressed_quick_launch_button_is_sunken_and_a_drag_marks_its_slot() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let l = TaskbarLayout::compute(
-        &theme.metrics,
-        &TaskbarShape::CLASSIC,
-        800,
-        false,
-        counts(2, 0, 0),
-        30,
-    );
-    let state = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
-        orb_glow: 100,
-        quick_icons: vec![None, None],
-        quick_hot: None,
-        quick_pressed: Some(0),
-        quick_drop: Some(2),
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: vec![],
-        tray_icons: vec![],
-        meter: None,
-        clock: "00:00".into(),
-    };
-    let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, &theme, &text, &l, &state);
-    let q0 = l.quick[0];
-    assert_eq!(c.get(q0.x, q0.y + 10), cs.button_shadow.argb());
-    assert_eq!(c.get(q0.right() - 1, q0.y + 10), cs.button_hilight.argb());
-    assert_eq!(c.get(q0.x + 3, q0.y + 3), cs.button_face.argb());
-    assert_eq!(c.get(q0.x + 4, q0.y + 4), cs.button_dk_shadow.argb());
-    let end = l.quick[1].right();
-    let ink = cs.button_dk_shadow.argb();
-    assert_eq!(c.get(end - 1, 10), cs.button_face.argb());
-    assert_eq!(c.get(end, 10), ink);
-    assert_eq!(c.get(end + 1, 10), ink);
-    assert_eq!(c.get(end + 2, 10), cs.button_face.argb());
-    assert_eq!(c.get(end, 3), cs.button_face.argb());
-    assert_eq!(c.get(end - 2, 4), ink);
-    assert_eq!(c.get(end + 3, 4), ink);
-    assert_eq!(c.get(end - 2, 5), cs.button_face.argb());
-    assert_eq!(c.get(end - 1, 5), ink);
-    assert_eq!(c.get(end - 1, 24), ink);
-    assert_eq!(c.get(end + 3, 25), ink);
-    assert_eq!(c.get(end, 26), cs.button_face.argb());
-    let g = l.grips[0];
-    assert_eq!(c.get(g.x, g.y + 5), cs.button_hilight.argb());
-    assert_eq!(c.get(g.x + 1, g.y + 5), cs.button_face.argb());
-    assert_eq!(c.get(g.x + 2, g.y + 5), cs.button_shadow.argb());
-}
-
-#[test]
-fn the_show_desktop_strip_is_a_thin_raised_button_after_the_clock() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let c = |show_desktop| TaskbarCounts { tasks: 1, show_desktop, ..TaskbarCounts::default() };
-    let draw = |show_desktop| {
-        let l = TaskbarLayout::compute(
-            &theme.metrics,
-            &TaskbarShape::CLASSIC,
-            1920,
-            true,
-            c(show_desktop),
-            text.measure("00:00", false, theme.fonts.size_px),
-        );
-        let state = TaskbarState {
-            start_pressed: false,
-            start_focus: false,
-            focus: None,
-            start_hot: false,
-            start_icon: None,
-            orb_glow: 100,
-            quick_icons: vec![],
-            quick_hot: None,
-            quick_pressed: None,
-            quick_drop: None,
-            tray_drag: None,
-            quick_more: Default::default(),
-            pager: vec![],
-            pager_hot: None,
-            pager_drop: None,
-            pager_mark: Default::default(),
-            task_hot: None,
-            task_pressed: None,
-            task_hot_x: None,
-            task_spot_fade: None,
-            task_shift: Vec::new(),
-            task_fade: Vec::new(),
-            task_ghosts: Vec::new(),
-            task_float: None,
-            task_progress: Vec::new(),
-            task_badge: Vec::new(),
-            show_desktop_hot: false,
-            more: Default::default(),
-            chevron: Default::default(),
-            tasks: vec![TaskEntry {
-                title: "One".into(),
-                active: false,
-                attention: crate::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            }],
-            tray_icons: vec![],
-            meter: None,
-            clock: "00:00".into(),
-        };
-        let mut canvas = Canvas::new(1920, 28);
-        draw_taskbar(&mut canvas, &theme, &text, &l, &state);
-        (canvas, l)
-    };
-    let (c, l) = draw(true);
-    let r = l.show_desktop.unwrap();
-    assert_eq!(r, Rect::new(1896, 4, 22, 22));
-    assert_eq!(c.get(r.x, r.y + 10), cs.button_hilight.argb());
-    assert_eq!(c.get(r.x + 10, r.y), cs.button_hilight.argb());
-    assert_eq!(c.get(r.right() - 1, r.y + 10), cs.button_shadow.argb());
-    assert_eq!(c.get(r.x + 10, r.bottom() - 1), cs.button_shadow.argb());
-    assert_eq!(c.get(r.x + 10, r.y + 10), cs.button_face.argb());
-    assert_eq!(c.get(1918, 10), cs.button_face.argb());
-    assert_eq!(l.notification.right(), r.x - 2);
-    let (off, _) = draw(false);
-    assert_eq!(off.get(r.x, r.y + 10), cs.button_face.argb(), "no strip, no frame");
 }
 
 fn classic_row(
+    titles: &[&str],
+    edit: impl FnOnce(&mut TaskbarState, &mut TaskbarLayout),
+) -> (Canvas, TaskbarLayout) {
+    classic_cells(TaskbarCounts::default(), titles, edit)
+}
+
+fn classic_cells(
+    counts: TaskbarCounts,
     titles: &[&str],
     edit: impl FnOnce(&mut TaskbarState, &mut TaskbarLayout),
 ) -> (Canvas, TaskbarLayout) {
@@ -395,53 +32,13 @@ fn classic_row(
         &TaskbarShape::CLASSIC,
         1920,
         true,
-        counts(0, titles.len(), 0),
+        TaskbarCounts { tasks: titles.len(), ..counts },
         text.measure("00:00", false, theme.fonts.size_px),
     );
     let mut state = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
-        orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: titles
-            .iter()
-            .map(|t| TaskEntry {
-                title: (*t).into(),
-                active: false,
-                attention: crate::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            })
-            .collect(),
-        tray_icons: vec![],
-        meter: None,
+        tasks: titles.iter().map(|t| entry(t, false)).collect(),
         clock: "00:00".into(),
+        ..TaskbarState::default()
     };
     edit(&mut state, &mut l);
     let mut c = Canvas::new(1920, 28);
@@ -556,51 +153,16 @@ fn classic_bar_on(edge: Edge, chevron: bool) -> (Canvas, TaskbarLayout) {
         text.measure("00:00", false, theme.fonts.size_px),
     )
     .on_edge(edge);
-    let entry = |title: &str, active| TaskEntry {
-        title: title.into(),
-        active,
-        attention: crate::taskbar::Attention::None,
-        icon: None,
-        glow: None,
-        keep: 0,
-    };
     let state = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
-        orb_glow: 100,
         quick_icons: vec![None],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
         pager: vec![
-            PagerButton { current: true, attention: false, occupied: false },
+            PagerButton { current: true, ..PagerButton::default() },
             PagerButton::default(),
         ],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
         tasks: vec![entry("One", true), entry("Two", false)],
         tray_icons: vec![None],
-        meter: None,
         clock: "00:00".into(),
+        ..TaskbarState::default()
     };
     let mut c = Canvas::new(800, 28);
     draw_taskbar(&mut c, &theme, &text, &l, &state);
@@ -624,16 +186,6 @@ fn a_top_classic_bar_draws_its_tray_arrow_turned_over() {
 }
 
 fn classic_side(edge: Edge, t: i32, drop: Option<usize>, clock: &str) -> (Canvas, TaskbarLayout) {
-    classic_side_with(edge, t, drop, clock, 2)
-}
-
-fn classic_side_with(
-    edge: Edge,
-    t: i32,
-    drop: Option<usize>,
-    clock: &str,
-    tasks: usize,
-) -> (Canvas, TaskbarLayout) {
     use crate::taskbar::{Bands, BarSpan, ClockText};
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
@@ -642,10 +194,9 @@ fn classic_side_with(
     let counts = TaskbarCounts {
         quick: 3,
         pager: 2,
-        tasks,
+        tasks: 2,
         tray: 1,
         show_desktop: true,
-        chevron: false,
         ..TaskbarCounts::default()
     };
     let span = BarSpan { edge, length: 600, thickness: t };
@@ -660,53 +211,17 @@ fn classic_side_with(
         clock_text,
         Bands::default(),
     );
-    let entry = |title: &str, active| TaskEntry {
-        title: title.into(),
-        active,
-        attention: crate::taskbar::Attention::None,
-        icon: None,
-        glow: None,
-        keep: 0,
-    };
     let state = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
-        orb_glow: 100,
         quick_icons: vec![None; 3],
-        quick_hot: None,
-        quick_pressed: None,
         quick_drop: drop,
-        tray_drag: None,
-        quick_more: Default::default(),
         pager: vec![
-            PagerButton { current: true, attention: false, occupied: false },
+            PagerButton { current: true, ..PagerButton::default() },
             PagerButton::default(),
         ],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: (0..tasks)
-            .map(|i| entry(["One", "Two"].get(i).unwrap_or(&"Three"), i == 0))
-            .collect(),
+        tasks: vec![entry("One", true), entry("Two", false)],
         tray_icons: vec![None],
-        meter: None,
         clock: clock.into(),
+        ..TaskbarState::default()
     };
     let mut c = Canvas::new(l.width as u32, l.height as u32);
     draw_taskbar(&mut c, &theme, &text, &l, &state);
@@ -728,6 +243,50 @@ fn a_classic_bar_is_pinned_at_each_edge_with_its_drop_marks_and_clock_lines() {
         got.push((format!("{edge:?}, {t} px{drop}"), crate::pins::fnv(&c)));
     }
     crate::pins::check("classic/taskbar_edges", &got);
+}
+
+#[test]
+fn a_classic_bar_is_pinned_in_each_state_of_its_cells() {
+    let none = TaskbarCounts::default();
+    let pinned = |l: &mut TaskbarLayout| {
+        let row = crate::taskbar::TaskRow::Shared;
+        l.lay_tasks(&Theme::default().metrics, &TaskbarShape::CLASSIC, &[0, 1], row);
+    };
+    let pager = |current, attention| PagerButton { current, attention, occupied: false };
+    let got = [
+        ("a pinned app", classic_row(&["", "Two"], |_, l| pinned(l))),
+        (
+            "a hot pinned app",
+            classic_row(&["", "Two"], |st, l| {
+                pinned(l);
+                st.task_hot = Some(0);
+            }),
+        ),
+        (
+            "a current, an asking and a hot desktop",
+            classic_cells(TaskbarCounts { pager: 3, ..none }, &[], |st, _| {
+                st.pager = vec![pager(true, false), pager(false, true), pager(false, false)];
+                st.pager_hot = Some(2);
+            }),
+        ),
+        (
+            "a held quick button and a drop after the last",
+            classic_cells(TaskbarCounts { quick: 2, ..none }, &[], |st, _| {
+                st.quick_pressed = Some(0);
+                st.quick_drop = Some(2);
+            }),
+        ),
+        (
+            "Start open from the keyboard",
+            classic_row(&[], |st, _| (st.start_pressed, st.start_focus) = (true, true)),
+        ),
+        (
+            "Show Desktop without a tray",
+            classic_cells(TaskbarCounts { show_desktop: true, ..none }, &["One"], |_, _| {}),
+        ),
+    ]
+    .map(|(name, (c, _))| (name.to_string(), crate::pins::fnv(&c)));
+    crate::pins::check("classic/taskbar_states", &got);
 }
 
 #[test]
@@ -755,7 +314,7 @@ fn classic_popup_cells(
         length: if edge.is_side() { 600 } else { 800 },
         thickness: if edge.is_side() { 60 } else { 28 },
     };
-    let counts = TaskbarCounts { chevron: true, ..counts(0, 0, 1) };
+    let counts = TaskbarCounts { chevron: true, tray: 1, ..TaskbarCounts::default() };
     let mut shape = TaskbarShape::CLASSIC;
     if !arrow {
         shape.tray_arrow = None;
