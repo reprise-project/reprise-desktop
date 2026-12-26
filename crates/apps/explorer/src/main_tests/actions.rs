@@ -21,7 +21,7 @@ fn a_search_that_did_not_list_all_says_so_in_the_line_that_counts() {
         ),
     ];
     for (run, said) in runs {
-        for mut ctx in [test_ctx(), glass(false)] {
+        for (status_bar, mut ctx) in [(true, test_ctx()), (false, glass(false))] {
             let dir = tempfile::tempdir().expect("a temp dir");
             dir.file("report.txt", "x");
             let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -33,6 +33,12 @@ fn a_search_that_did_not_list_all_says_so_in_the_line_that_counts() {
             window::access(&ex, &mut tree, &ctx);
             let line = tree.find(Role::Label, said).and_then(|id| tree.get(id));
             assert_eq!(line.and_then(|n| n.live()), Some(Live::Polite), "{said}");
+            if status_bar && ex.items.len() > 1 {
+                ex.run(Command::SelectAll, &mut ctx);
+                let mut tree = reprisekit::access::Tree::window("", ctx.size);
+                window::access(&ex, &mut tree, &ctx);
+                assert!(tree.find(Role::Label, said).is_some(), "all selected: {said}");
+            }
         }
     }
 }
