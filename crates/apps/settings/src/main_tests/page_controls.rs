@@ -2023,12 +2023,13 @@ fn an_apply_startup_refuses_names_the_entries_and_why() {
     std::fs::write(dir.join("autostart"), "").expect("write");
     a.list.checks = Some(vec![false; 2]);
     assert!(!a.apply());
+    let folder = dir.join("autostart").display().to_string();
     assert_eq!(
-        a.error.shown().map(|b| b.fields.text.clone()).as_deref(),
-        Some(
-            "The autostart entry of Backup and Sync could not be written: A file is where a folder \
-             should be."
-        )
+        a.error.shown().map(|b| b.fields.text.clone()),
+        Some(format!(
+            "The autostart entry of Backup and Sync could not be written in {folder}: A file is \
+             where a folder should be."
+        ))
     );
 }
 

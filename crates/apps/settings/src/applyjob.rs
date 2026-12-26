@@ -267,7 +267,13 @@ impl SettingsApp {
         }
         if let (Some(e), Some(name)) = (failed, model::and_list(&names)) {
             let why = reprisekit::ioerr::why_ended(&e);
-            self.fail(&tr!("apply-the-autostart-entry-could-not-be", name = name, why = why));
+            let folder = self.user_autostart().display().to_string();
+            self.fail(&tr!(
+                "apply-the-autostart-entry-could-not-be",
+                name = name,
+                folder = folder,
+                why = why
+            ));
             ok = false;
         }
         if changed {
