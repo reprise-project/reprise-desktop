@@ -1,9 +1,8 @@
 use repriselogin::account::{
-    AccountRefusal, AccountReply, AccountRequest, MIN_REMOTE_PASSWORD, RemoteAccess,
-    RemotePassword, nt_hash,
+    AccountRefusal, MIN_REMOTE_PASSWORD, RemoteAccess, RemotePassword, nt_hash,
 };
-use repriselogin::front::{FrontEvent, FrontRequest, NlaUser};
-use repriselogin::greeter::{AuthKind, ErrorKind};
+use repriselogin::front::NlaUser;
+use repriselogin::greeter::AuthKind;
 use zeroize::Zeroizing;
 
 use super::tests::{Run, authed, greeter_spawn, secret, spawn};

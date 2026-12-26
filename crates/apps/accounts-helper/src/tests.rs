@@ -1,5 +1,5 @@
 use super::*;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 fn args(a: &[&str]) -> Vec<OsString> {
     a.iter().map(OsString::from).collect()
@@ -191,7 +191,6 @@ fn the_walk_stops_once_the_uid_is_given_out() {
 
 #[test]
 fn a_folder_that_cannot_be_read_is_told_with_its_name_escaped() {
-    use std::os::unix::fs::PermissionsExt;
     let (d, uid, _) = scratch();
     let shut = d.path().join("a/sub/\u{202e}gpj.\nsh");
     std::fs::create_dir(&shut).unwrap();
@@ -223,7 +222,6 @@ fn mode(p: &Path) -> u32 {
 
 #[test]
 fn a_handed_file_loses_write_for_others_and_a_fifo_and_socket_are_removed() {
-    use std::os::unix::fs::PermissionsExt;
     let (d, uid, _) = scratch();
     let a = d.path().join("a");
     let set = |p: &str, m| {
@@ -252,7 +250,6 @@ fn a_handed_file_loses_write_for_others_and_a_fifo_and_socket_are_removed() {
 
 #[test]
 fn another_owner_s_file_handed_by_its_group_keeps_its_mode() {
-    use std::os::unix::fs::PermissionsExt;
     let (d, uid, gid) = scratch();
     let one = d.path().join("a/one");
     std::fs::set_permissions(&one, std::fs::Permissions::from_mode(0o666)).unwrap();
@@ -264,7 +261,6 @@ fn another_owner_s_file_handed_by_its_group_keeps_its_mode() {
 
 #[test]
 fn a_mail_spool_file_is_handed_over_with_mode_600() {
-    use std::os::unix::fs::PermissionsExt;
     let (d, uid, _) = scratch();
     let one = d.path().join("a/one");
     std::fs::set_permissions(&one, std::fs::Permissions::from_mode(0o660)).unwrap();
@@ -396,7 +392,6 @@ fn give_scratch(home: &Path, walk: &mut Walk, root: (u32, u32), limit: Duration)
 
 #[test]
 fn a_mode_the_old_uid_sets_while_its_home_is_walked_does_not_stay() {
-    use std::os::unix::fs::PermissionsExt;
     let (dir, uid, gid) = scratch();
     let home = dir.path().to_path_buf();
     let opened = {

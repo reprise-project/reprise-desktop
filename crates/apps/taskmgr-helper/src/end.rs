@@ -92,6 +92,7 @@ pub fn end(root: &Path, pid: u32, start: u64, signal: Signal) -> Ended {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::ExitStatusExt;
 
     const STAT: &str = "4242 (Web (x) y) S 1 4242 4242 0 -1 4194560 \
         100 0 0 0 250 50 0 0 20 0 7 0 98765 123456789 3000";
@@ -124,7 +125,6 @@ mod tests {
         assert_eq!(end(proc, pid, start + 1, Signal::Term), Ended::Gone);
         assert!(child.try_wait().unwrap().is_none(), "a later start is left alone");
         assert_eq!(end(proc, pid, start, Signal::Term), Ended::Sent);
-        use std::os::unix::process::ExitStatusExt;
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
         assert_eq!(end(proc, pid, start, Signal::Kill), Ended::Gone, "reaped");
         assert_eq!(end(proc, 1, 0, Signal::Kill), Ended::Refused);
@@ -141,7 +141,6 @@ mod tests {
         let stat = std::fs::read(format!("/proc/{pid}/stat")).unwrap();
         let start = parse_stat(&String::from_utf8_lossy(&stat)).unwrap().1;
         assert_eq!(end(Path::new("/proc"), pid, start, Signal::Term), Ended::Sent);
-        use std::os::unix::process::ExitStatusExt;
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
     }
 

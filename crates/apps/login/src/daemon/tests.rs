@@ -1,7 +1,6 @@
 use repriselogin::frame::{MAX_FRAME, encode};
-use repriselogin::greeter::{AuthKind, ErrorKind, Greeting, Note};
-use repriselogin::machine::{Background, LoginConfig, LoginOutput, MachineConfig};
-use repriselogin::{GREETER_USER, Interface};
+use repriselogin::greeter::AuthKind;
+use repriselogin::machine::{Background, LoginConfig};
 use zeroize::Zeroizing;
 
 use super::*;

@@ -259,6 +259,9 @@ impl AddUser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::interface::Interface;
+    use reprisekit::raster::Canvas;
+    use reprisekit::text::TextRenderer;
     use reprisekit::theme::Theme;
 
     fn type_into(d: &mut AddUser, id: &str, s: &str) {
@@ -289,8 +292,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_dialog() {
-        use reprisekit::raster::Canvas;
-        use reprisekit::text::TextRenderer;
         use reprisekit::theme::FontConfig;
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
@@ -316,7 +317,6 @@ mod tests {
 
     #[test]
     fn a_client_cut_short_scrolls_the_fields_above_create_and_cancel() {
-        use reprisekit::text::TextRenderer;
         let theme = Theme::default().with_form_text(150);
         let text = TextRenderer::load(&theme.fonts);
         let (u, px) = (theme.text, theme.fonts.size_px);
@@ -345,7 +345,6 @@ mod tests {
         look: reprisekit::interface::Interface,
         size: u32,
     ) -> (AddUser, Theme, reprisekit::text::TextRenderer) {
-        use reprisekit::text::TextRenderer;
         let theme = Theme {
             access_keys: true,
             ..reprisekit::interfaces::theme_for(look).with_form_text(size)
@@ -362,7 +361,6 @@ mod tests {
 
     #[test]
     fn the_hint_keeps_its_line_and_the_full_client_never_scrolls() {
-        use reprisekit::interface::Interface;
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for size in [100, 125, 150] {
                 let case = format!("{look:?} at {size}%");
@@ -380,9 +378,6 @@ mod tests {
 
     #[test]
     fn the_form_with_its_hint_pins_its_pixels_in_every_look() {
-        use reprisekit::interface::Interface;
-        use reprisekit::raster::Canvas;
-        reprisekit::pins::fonts();
         let mut got = Vec::new();
         for (name, look) in [
             ("Classic", Interface::Classic),
@@ -404,8 +399,6 @@ mod tests {
 
     #[test]
     fn a_client_cut_short_narrows_the_fields_beside_the_bar_and_scrolls_only_down() {
-        use reprisekit::interface::Interface;
-        use reprisekit::text::TextRenderer;
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for size in [100, 125, 150] {
                 let theme = reprisekit::interfaces::theme_for(look).with_form_text(size);

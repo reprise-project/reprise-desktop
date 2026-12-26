@@ -12,27 +12,26 @@ use ironrdp_connector::sspi::{
     DataRepresentation, EncryptionFlags, NegotiateConfig, Ntlm, SecurityBuffer, SecurityBufferRef,
     SecurityStatus, Sspi as _, SspiImpl as _,
 };
-use ironrdp_connector::{ClientConnector, Config, ConnectorErrorKind, Credentials, custom_err};
+use ironrdp_connector::{ClientConnector, Config, Credentials, custom_err};
 use ironrdp_pdu::PduHint;
 use ironrdp_pdu::gcc;
 use ironrdp_pdu::rdp::capability_sets::{MajorPlatformType, RailSupportLevel};
 use ironrdp_pdu::rdp::client_info::{
-    AddressFamily, ClientInfo, ClientInfoFlags, CompressionType, ExtendedClientInfo,
-    ExtendedClientOptionalInfo, PasswordCookie,
+    AddressFamily, ClientInfo, ClientInfoFlags, ExtendedClientInfo, ExtendedClientOptionalInfo,
+    PasswordCookie,
 };
 use ironrdp_pdu::rdp::headers::{BasicSecurityHeader, BasicSecurityHeaderFlags};
-use repriselogin::account::nt_hash;
 use repriselogin::fdpass::FdFrameReader;
 use repriselogin::frame;
 use repriselogin::throttle::{FREE_FAILURES, PAUSE, PAUSE_AFTER};
 use secrecy::ExposeSecret as _;
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::Ipv4Addr;
 use std::os::fd::AsFd;
 use tokio::io::{AsyncReadExt, Interest};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 use tokio_rustls::rustls::client::danger::{
     HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
 };
