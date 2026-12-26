@@ -313,6 +313,15 @@ impl Slot {
         self.dirty || !self.changed.is_empty()
     }
 
+    /// The program changed `fit.size`, maybe not for the first time since the last draw. The
+    /// compositor saw only the size drawn, and its next configure may still ask for that.
+    fn sized(&mut self) {
+        self.fit.left = Some((self.canvas.width as i32, self.canvas.height as i32));
+        self.buffers = [None, None];
+        self.pool = None;
+        self.dirty = true;
+    }
+
     fn last_drawn(&self) -> motion::Drawn {
         motion::Drawn {
             spot: self.spot.clone(),

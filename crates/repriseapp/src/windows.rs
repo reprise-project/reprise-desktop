@@ -439,9 +439,7 @@ impl Host {
         if !resized {
             return false;
         }
-        s.buffers = [None, None];
-        s.pool = None;
-        s.dirty = true;
+        s.sized();
         self.send(id, Event::Resized);
         true
     }

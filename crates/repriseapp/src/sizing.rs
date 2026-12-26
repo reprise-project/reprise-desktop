@@ -54,8 +54,7 @@ pub(crate) fn wants_size(app: &dyn App, ctx: &Ctx, last: &mut (i32, i32)) -> Opt
 }
 
 /// What a window's configures leave it at. `asked` is the compositor's last ask, `own` whether the
-/// size is the program's, `left` the size the program last sized the window away from, until the
-/// next configure.
+/// size is the program's, `left` what [`crate::Slot::sized`] noted, until the next configure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fit {
     pub size: (i32, i32),
@@ -187,7 +186,7 @@ impl Fit {
         let fit = Fit { picked, given, text, ..self };
         let next = match size == self.size {
             true => fit,
-            false => Fit { size, own: true, left: Some(self.size), ..fit },
+            false => Fit { size, own: true, ..fit },
         };
         // A scaled size is no pick, even where it lands on it.
         match next.given.is_some_and(|g| g.1 != text) {
