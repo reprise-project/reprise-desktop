@@ -565,7 +565,7 @@ mod tests {
     fn a_keystroke_grab_swallows_only_its_own_chord() {
         let mut g = reader();
         let (v, tell) = g.key(&key(true, S, CTRL, 0), DELAY);
-        assert_eq!(v, Verdict::Grabbed, "Ctrl+S is grabbed");
+        assert_eq!(v, Verdict::Grabbed);
         assert_eq!(tell, [":1.7"]);
         assert_eq!(g.key(&key(false, S, 0, 10), DELAY).0, Verdict::Grabbed, "its release too");
         assert_eq!(g.key(&key(true, S, 0, 20), DELAY).0, Verdict::Pass, "a plain s");
@@ -613,7 +613,7 @@ mod tests {
         );
         use Verdict::*;
         assert_eq!(v, [Tapped, Grabbed, Tapped, Grabbed, Pass]);
-        assert!(g.held.is_empty(), "nothing stays held");
+        assert!(g.held.is_empty());
     }
 
     #[test]
@@ -692,7 +692,7 @@ mod tests {
         }
         let (monitor, _grabs, reports) = KeyMonitor::detached();
         assert_eq!(monitor.key(key(true, S, CTRL, 0), DELAY), Verdict::Pass);
-        assert!(reports.try_recv().is_err(), "nothing is reported");
+        assert!(reports.try_recv().is_err());
     }
 
     #[test]

@@ -947,7 +947,7 @@ mod tests {
         assert_eq!(none, []);
         let mut tried = tried.lock().unwrap().clone();
         tried.sort_by_key(|b| Backend::ALL.iter().position(|a| a == b));
-        assert_eq!(tried, Backend::ALL, "every backend is tried");
+        assert_eq!(tried, Backend::ALL);
         let lp = Backend::Vaapi { low_power: true };
         let full = Backend::Vaapi { low_power: false };
         assert_eq!(
@@ -1086,7 +1086,7 @@ mod tests {
     fn a_backend_that_fails_its_test_frame_is_skipped() {
         let found =
             quietly(|| found(|b| live_test(Codec::H264, b, Path::new("/dev/null")).is_ok()));
-        assert_eq!(found, [Backend::Software], "the CPU codes it");
+        assert_eq!(found, [Backend::Software]);
     }
 
     #[test]

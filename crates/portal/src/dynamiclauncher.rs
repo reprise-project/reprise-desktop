@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(code, crate::RESPONSE_OK);
         assert_eq!(text(&r, "name"), "My maps");
         let back = Variant::from(r["icon"].try_clone().unwrap());
-        assert_eq!(back, Variant::Variant(Box::new(icon.clone())), "the icon unchanged");
+        assert_eq!(back, Variant::Variant(Box::new(icon.clone())));
         assert_eq!(text(&reply(&out(Some(" ")), &maps(), &icon).1, "name"), "Maps");
         let fixed = Ask { editable: false, ..maps() };
         assert_eq!(text(&reply(&out(Some("Other")), &fixed, &icon).1, "name"), "Maps");
@@ -354,7 +354,7 @@ mod tests {
             let (code, results): (u32, HashMap<String, zbus::zvariant::OwnedVariant>) =
                 reply.unwrap().body().deserialize().unwrap();
             assert_eq!(code, crate::RESPONSE_CANCELLED);
-            assert!(results.is_empty(), "no name or icon from a closed box");
+            assert!(results.is_empty());
         });
     }
 }

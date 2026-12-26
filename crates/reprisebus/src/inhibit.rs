@@ -513,7 +513,7 @@ mod tests {
         says(&heard, &["monitor"]);
         say_state(&portal, &handles, 0, SESSION_QUERY_END);
         says(&heard, &["monitor", "inhibit \"\" 1 Running", "refused"]);
-        assert!(!worker.is_finished(), "the monitor follows on");
+        assert!(!worker.is_finished());
         busy.store(false, Ordering::SeqCst);
         says(&heard, &["monitor", "inhibit \"\" 1 Running", "refused", "close 0"]);
     }

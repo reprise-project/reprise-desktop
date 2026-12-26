@@ -47,7 +47,7 @@ fn a_background_from_a_compressed_folder_is_kept_in_the_data_dir() {
     let first = archivecopy::lasting_background(&copy("dunes.png", b"one")).expect("kept");
     assert_eq!(first, kept_dir.join("dunes.png"));
     let again = archivecopy::lasting_background(&copy("dunes.png", b"one")).expect("kept again");
-    assert_eq!(again, first, "the same picture is used again");
+    assert_eq!(again, first);
     let other = archivecopy::lasting_background(&copy("dunes.png", b"two")).expect("another");
     assert_eq!(other, kept_dir.join("dunes (2).png"));
     assert_eq!(std::fs::read(&first).expect("read"), b"one");

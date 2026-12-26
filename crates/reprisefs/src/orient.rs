@@ -1077,7 +1077,7 @@ mod tests {
         let t = Tiff::of(&after[exif.start + 4 + EXIF.len()..exif.end]).unwrap();
         assert_eq!(t.u16_at(t.orientation().unwrap().unwrap()), Some(3), "6 turned clockwise");
         let text = String::from_utf8_lossy(&after);
-        assert!(text.contains("tiff:Orientation=\"3\""), "the XMP agrees");
+        assert!(text.contains("tiff:Orientation=\"3\""));
         assert_eq!(xmp_digit(b"<tiff:Orientation>8</tiff:Orientation>"), Some(18));
         assert_eq!(xmp_digit(b"tiff:Orientation=\"10\""), None);
     }

@@ -594,11 +594,7 @@ mod tests {
     fn a_keyword_hit_names_the_keyword_holding_the_words_the_label_lacks() {
         assert_eq!(Page::Advanced.keyword_for("disk"), Some("low disk space"));
         assert_eq!(Page::Advanced.keyword_for("advanced"), None, "a label hit");
-        assert_eq!(
-            Page::FontsAndIcons.keyword_for("fonts antialias"),
-            Some("antialias"),
-            "the word the label lacks"
-        );
+        assert_eq!(Page::FontsAndIcons.keyword_for("fonts antialias"), Some("antialias"));
         assert_eq!(
             Page::Notifications.keyword_for("quiet hours"),
             Some("quiet hours"),

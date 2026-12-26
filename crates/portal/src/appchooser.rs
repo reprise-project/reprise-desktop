@@ -590,6 +590,6 @@ mod tests {
     fn a_dead_child_answers_cancelled() {
         let (code, r) = reply(&Output::default(), Some("tok".into()));
         assert_eq!(code, crate::RESPONSE_CANCELLED);
-        assert!(r.is_empty(), "no choice and no token on cancel");
+        assert!(r.is_empty());
     }
 }

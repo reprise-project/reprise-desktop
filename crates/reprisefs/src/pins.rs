@@ -1181,7 +1181,7 @@ smb://nas/My%20Files\n";
         std::fs::write(&big, &text).unwrap();
         let e = edit_at(&big, |b| b.pin(Path::new("/srv/b"))).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::FileTooLarge);
-        assert_eq!(std::fs::read_to_string(&big).unwrap(), text, "left as it was");
+        assert_eq!(std::fs::read_to_string(&big).unwrap(), text);
 
         let fifo = dir.path().join("fifo");
         reprisebus::testbus::mkfifo(&fifo);
@@ -1344,7 +1344,7 @@ smb://nas/My%20Files\n";
         reprisebus::testbus::until("the thread ends", || pins.poke.send(Job::Read).is_err());
         while woke.try_recv().is_ok() {}
         pins.edit(|b| b.pin(Path::new("/srv/a")));
-        assert!(woke.try_recv().is_ok(), "a wake brings the failure");
+        assert!(woke.try_recv().is_ok());
         assert!(!pins.busy());
         assert!(pins.take_failed().is_some());
     }

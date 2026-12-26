@@ -979,8 +979,7 @@ mod tests {
         }
         assert_eq!(
             strings(&ask.plan.expect("Allow Launching").argv()),
-            ["/bin/sh", "-c", "echo  \"hi\"", "--icon", "gimp"],
-            "Allow Launching runs what the box shows"
+            ["/bin/sh", "-c", "echo  \"hi\"", "--icon", "gimp"]
         );
     }
 
@@ -1123,8 +1122,8 @@ mod tests {
         let launcher = file(&d, "app.desktop", b"#!/usr/bin/env xdg-open\n", 0o755);
         let empty = file(&d, "empty", b"", 0o755);
         std::fs::create_dir(d.join("folder")).unwrap();
-        assert_eq!(runs(&script), Some(Program::Script), "a +x script with #! runs");
-        assert_eq!(runs(&elf), Some(Program::Binary), "a +x ELF file runs");
+        assert_eq!(runs(&script), Some(Program::Script));
+        assert_eq!(runs(&elf), Some(Program::Binary));
         assert!(runs(&photo).is_none(), "a +x picture opens in its program");
         assert!(runs(&plain).is_none(), "a script without the execute bit opens in its program");
         assert!(runs(&group_only).is_none(), "only the owner's execute bit counts");
@@ -1157,11 +1156,7 @@ mod tests {
             assert_eq!(name_and_texts[3..], os(&[p]), "the path is an argument");
         }
         assert_eq!(argv(&elf, ScriptEnd::Stay), os(&[elf.to_str().unwrap()]));
-        assert_eq!(
-            run_argv(&script, ScriptOpen::Run, "foot", ScriptEnd::Stay).unwrap(),
-            os(&[p]),
-            "Run starts the script bare"
-        );
+        assert_eq!(run_argv(&script, ScriptOpen::Run, "foot", ScriptEnd::Stay).unwrap(), os(&[p]));
         let lost = file(&d, "lost.sh", b"#! /no/such/shell -e\n", 0o755);
         let e = run_argv(&lost, ScriptOpen::Terminal, "foot", ScriptEnd::Stay).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(libc::ENOENT), "a missing interpreter");

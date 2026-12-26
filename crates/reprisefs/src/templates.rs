@@ -179,7 +179,7 @@ mod tests {
             let err = make(&template, &dest).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{template:?}");
         }
-        assert_eq!(fs::read_dir(&dest).unwrap().count(), 0, "no copy left");
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
     }
 
     #[test]

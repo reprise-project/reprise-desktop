@@ -720,7 +720,7 @@ external_thumbnailers = false
         };
         let set = warn("# mine\n[taskbar]\nheight = 30\n", 25).unwrap();
         assert_eq!(read(&set).bluetooth.battery_warning, 25);
-        assert!(set.contains("# mine\n[taskbar]\nheight = 30\n"), "the rest of the file stays");
+        assert!(set.contains("# mine\n[taskbar]\nheight = 30\n"));
         let back = warn(&set, 15).unwrap();
         assert!(!back.contains("bluetooth"), "{back}");
         assert!(warn("[bluetooth\n", 25).is_err());
@@ -797,7 +797,7 @@ external_thumbnailers = false
         assert_eq!(std::fs::metadata(&path).unwrap().ino(), before, "the file was not replaced");
         let absent = dir.join("absent.toml");
         assert_eq!(edit::<()>(&absent, |_| Ok(String::new())).unwrap(), Ok(String::new()));
-        assert!(!absent.exists(), "no empty file is created");
+        assert!(!absent.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

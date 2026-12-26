@@ -371,8 +371,7 @@ mod tests {
         std::fs::create_dir_all(home.path().join(".local/share/applications")).unwrap();
         assert_eq!(
             rx.recv_timeout(Duration::from_millis(500)),
-            Err(mpsc::RecvTimeoutError::Timeout),
-            "entries beside the path do not end the wait"
+            Err(mpsc::RecvTimeoutError::Timeout)
         );
         std::fs::create_dir(&icons).unwrap();
         assert_eq!(rx.recv_timeout(CEILING), Ok(Woke::Changed));

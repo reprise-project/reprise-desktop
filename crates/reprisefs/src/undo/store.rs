@@ -998,7 +998,7 @@ mod tests {
         assert_eq!(new.label(), Some(crate::undo::Label::New));
         new.forget();
         assert_eq!(new.label(), None);
-        assert!(new.take().is_none(), "nothing to undo");
+        assert!(new.take().is_none());
         assert_eq!(old.put_back(undo, running, 0, None, Reversed::default()), None);
         new.push(Undoable::Landed("/z".into(), None, Label::Copy));
         assert_eq!(paths(&lock(&new.seen).stack), [PathBuf::from("/z")]);
@@ -1470,7 +1470,7 @@ mod tests {
         assert!(data.len() as u64 <= max, "{} bytes", data.len());
         let read = decode(&data, None).expect("readable");
         assert_eq!(paths(&read), ["/new"].map(PathBuf::from));
-        assert_eq!(paths(&stack), paths(&read), "the history keeps what it wrote");
+        assert_eq!(paths(&stack), paths(&read));
         assert_eq!(head_of(&data).0, Some((stack.entries[0].0, crate::undo::Label::Copy)));
     }
 
@@ -1482,7 +1482,7 @@ mod tests {
         let (undo, running) = a.take().unwrap();
         assert_eq!((a.held(), b.held()), (Some(Hold::Undo), Some(Hold::Undo)));
         a.put_back(undo, running, 1, None, Reversed::default());
-        assert_eq!(b.held(), None, "every hold is let go");
+        assert_eq!(b.held(), None);
     }
 
     #[test]
@@ -1726,7 +1726,7 @@ mod tests {
         a.put_back(undo, running, 1, None, Reversed::default());
         let held = b.held();
         drop(child);
-        assert_eq!(held, None, "the hold is free while the child waits");
+        assert_eq!(held, None);
     }
 
     #[test]
@@ -1750,7 +1750,7 @@ mod tests {
         a.push(copied("/x"));
         let _run = hold(&t.path().join("reprise-undo.run"), None).unwrap();
         let start = Instant::now();
-        assert!(a.take().is_none(), "no Undo while another holds the run");
+        assert!(a.take().is_none());
         let waited = start.elapsed();
         assert!(
             (TAKE_PATIENCE..Duration::from_secs(5)).contains(&waited),
@@ -1807,7 +1807,7 @@ mod tests {
         assert_eq!(a.label(), Some(crate::undo::Label::Rename));
         assert!(copy.exists(), "an erase that reaches no entry keeps the copy");
         b.forget_erased(&[t.path().join("Proj2/docs.zip")]);
-        assert!(!copy.exists(), "the dropped Delete's copy goes with it");
+        assert!(!copy.exists());
         assert_eq!(a.label(), Some(crate::undo::Label::Rename), "the newer rename stays");
     }
 
@@ -1821,7 +1821,7 @@ mod tests {
         b.forget_gone(&[t.path().join("Trash/files/x")]);
         assert!(first.exists(), "an edit that keeps the entry keeps the copy");
         b.clear();
-        assert!(!first.exists(), "a clear removes the copy");
+        assert!(!first.exists());
 
         let (u, oldest) = deleted_in(&a, &zip, 2);
         a.push(u);
@@ -1849,7 +1849,7 @@ mod tests {
         );
         assert_eq!(error.to_string(), said);
         assert!(a.put_back(undo, running, 0, Some(&error), Reversed::default()).is_some());
-        assert_eq!(b.label(), Some(crate::undo::Label::Delete), "the entry stays to try again");
+        assert_eq!(b.label(), Some(crate::undo::Label::Delete));
         assert!(copy.exists());
 
         let (undo, running) = a.take().unwrap();
@@ -1864,7 +1864,7 @@ mod tests {
         // The history cannot be written, as in a full runtime folder.
         std::fs::create_dir(t.path().join("reprise-undo.new")).unwrap();
         assert_eq!(a.put_back(undo, running, 0, Some(&error), Reversed::default()), None);
-        assert_eq!(b.label(), Some(crate::undo::Label::Delete), "the entry stays as it was");
+        assert_eq!(b.label(), Some(crate::undo::Label::Delete));
         assert!(copy.exists());
     }
 
@@ -1946,9 +1946,9 @@ mod tests {
         let (_, theirs) = deleted_in(&elsewhere, &zip, 3);
         let _lock = Locked::try_new(File::open(&held).unwrap(), libc::LOCK_SH).unwrap();
         a.forget();
-        assert!(!named.exists(), "the copies go with the history");
-        assert!(held.exists(), "a copy an undo holds stays");
-        assert!(other.exists() && theirs.exists(), "nothing else goes");
+        assert!(!named.exists());
+        assert!(held.exists());
+        assert!(other.exists() && theirs.exists());
     }
 
     #[test]
@@ -1992,7 +1992,7 @@ mod tests {
         forged.extend_from_slice(b"../../etc/passwd");
         forged.extend_from_slice(&data[at + name.len()..]);
         std::fs::write(&file, forged).unwrap();
-        assert_eq!(kept(&b), None, "a history naming any other file is unreadable");
+        assert_eq!(kept(&b), None);
     }
 
     #[test]

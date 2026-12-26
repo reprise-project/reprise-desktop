@@ -1440,10 +1440,7 @@ mod tests {
         let resynced = w.rx.recv_timeout(LONG);
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&partial_path);
-        assert!(
-            streamed.expect("the stream's dump").sinks.is_empty(),
-            "the stream lacks the sinks"
-        );
+        assert!(streamed.expect("the stream's dump").sinks.is_empty());
         let sinks = loaded().snapshot().sinks;
         assert!(!sinks.is_empty());
         assert_eq!(resynced.expect("the full read").sinks, sinks);
@@ -1504,10 +1501,7 @@ mod tests {
         drop(w);
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&partial_path);
-        assert!(
-            streamed.expect("the stream's dump").sinks.is_empty(),
-            "the stream lacks the sinks"
-        );
+        assert!(streamed.expect("the stream's dump").sinks.is_empty());
         let sinks = loaded().snapshot().sinks;
         assert!(!sinks.is_empty());
         assert_eq!(resynced.expect("the full read").sinks, sinks);
@@ -1768,7 +1762,7 @@ mod tests {
     fn full_dump_yields_the_dummy_sink_and_its_default() {
         let snap = loaded().snapshot();
 
-        assert_eq!(snap.sinks.len(), 1, "one sink in the fixture");
+        assert_eq!(snap.sinks.len(), 1);
         let sink = &snap.sinks[0];
         assert_eq!(sink.id, 51);
         assert_eq!(sink.name, "auto_null");
@@ -1807,7 +1801,7 @@ mod tests {
         store.apply(&json(r#"[{"id": 51, "info": null}]"#));
 
         let snap = store.snapshot();
-        assert!(snap.sinks.is_empty(), "id 51 is gone");
+        assert!(snap.sinks.is_empty());
         assert_eq!(snap.default_sink.as_deref(), Some("auto_null"));
     }
 
@@ -2425,7 +2419,7 @@ mod tests {
             stream(93, &play("PW-PLAY"), "[1.0]", false),
         )));
         let snap = store.snapshot();
-        assert_eq!(snap.apps.len(), 1, "one program");
+        assert_eq!(snap.apps.len(), 1);
         assert_eq!(snap.apps[0].ids(), [90, 91, 92, 93]);
         let apps = snap.by_media().apps;
         let rows: Vec<(&str, Option<&str>, &str, Vec<u32>)> = (apps.iter())

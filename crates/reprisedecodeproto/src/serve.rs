@@ -199,6 +199,6 @@ mod tests {
         let Drawn::Refused(why) = Drawn::read_from(&mut written.as_slice(), 2).unwrap() else {
             panic!("refused")
         };
-        assert_eq!(why.len(), TEXT_MAX, "a long text is cut to TEXT_MAX");
+        assert_eq!(why.len(), TEXT_MAX);
     }
 }

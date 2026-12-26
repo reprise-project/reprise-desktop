@@ -311,7 +311,7 @@ mod tests {
                 "USB",
             ]
         );
-        assert!(rows.iter().all(|r| r.enabled), "every row is live");
+        assert!(rows.iter().all(|r| r.enabled));
         assert_eq!(rows[1].dest, SendTo::DesktopShortcut);
         assert_eq!(rows[4].dest, SendTo::Folder("/run/media/u/USB".into()));
         assert_eq!(rows[4].icons, ["drive-removable-media"]);
@@ -478,12 +478,12 @@ mod tests {
         assert_eq!(enabled(&drives, &dead), Some(true));
 
         assert_eq!(drives.restat(), [card.clone(), dead.clone()]);
-        assert_eq!(drives.restat(), Vec::<PathBuf>::new(), "no second stat");
+        assert_eq!(drives.restat(), Vec::<PathBuf>::new());
         drives.land_stat(card.clone(), true);
         assert_eq!(enabled(&drives, &card), Some(true));
         assert_eq!(enabled(&drives, &dead), Some(false), "DEAD's stat is out");
         drives.land_stat(dead.clone(), true);
-        assert_eq!(enabled(&drives, &dead), Some(true), "DEAD answered");
+        assert_eq!(enabled(&drives, &dead), Some(true));
     }
 
     #[test]

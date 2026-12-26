@@ -39,5 +39,5 @@ fn a_paste_buffer_leaves_no_copy_of_its_bytes_in_freed_memory() {
         assert!(buf.bytes().starts_with(NEEDLE));
         drop(buf);
     });
-    assert_eq!(left, 0, "no freed block holds the pasted bytes");
+    assert_eq!(left, 0);
 }

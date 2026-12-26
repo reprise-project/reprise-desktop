@@ -245,7 +245,7 @@ mod tests {
         let _starting = (claim().unwrap(), claim().unwrap());
         assert!(claim().is_none());
         drop(second);
-        assert!(claim().is_some(), "one closed");
+        assert!(claim().is_some());
     }
 
     #[test]

@@ -215,7 +215,7 @@ fn edits_keep_the_rest_of_the_list() {
             (SHEET, Some("calc.desktop")),
         ]),
     );
-    assert_eq!(dropped, list, "the round trip gives the file back");
+    assert_eq!(dropped, list);
     assert_eq!(default_in_list(&without_default(list, SHEET), SHEET), None);
     let restored = without_default(list, "text/plain");
     assert_eq!(default_in_list(&restored, "text/plain"), None);
@@ -619,7 +619,7 @@ fn a_script_opened_by_the_lists_alone_opens_in_an_editor_with_a_window_else_note
     let picked = |lists: &[&str]| pick(lists, &tree, "text/x-python3", &apps).map(String::from);
     assert_eq!(picked(&[ours]).as_deref(), Some("org.thonny.Thonny.desktop"));
     let notepad_id = Some("reprise-notepad.desktop");
-    assert_eq!(picked(&[own, ours]).as_deref(), notepad_id, "the pick");
+    assert_eq!(picked(&[own, ours]).as_deref(), notepad_id);
     let ide = [app("ide.desktop", &["application/x-ruby"]), notepad()];
     let got = pick(&[ours], &tree, "application/x-ruby", &ide);
     assert_eq!(got, Some("ide.desktop"), "a type terminal editors leave");
@@ -1088,7 +1088,7 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
     }
     let moves = AttrMoves { executable: Some(true), ..Default::default() };
     write_item(&f, &moves, None, false).unwrap();
-    assert_eq!(mode(), 0o705, "write_item writes the Executable move");
+    assert_eq!(mode(), 0o705);
     let folder = inspect(&base, "base", &[]).unwrap();
     assert!(!folder.executable && !folder.can_set_executable, "a folder");
     std::fs::remove_dir_all(&base).unwrap();
@@ -1408,7 +1408,7 @@ fn apply_to_subfolders_skips_a_folder_link() {
         let _ = set_read_only_tree(p, false);
     }
     assert_eq!(inside, 0o444, "the real folder's file is read-only");
-    assert_eq!(linked, 0o644, "the linked folder's file keeps its mode");
+    assert_eq!(linked, 0o644);
     assert_eq!(listed, None, "the linked folder gets no .hidden");
 }
 
@@ -1421,7 +1421,7 @@ fn a_folder_link_is_no_real_dir_and_its_tree_is_not_entered() {
     std::fs::set_permissions(outside.join("b.txt"), PermissionsExt::from_mode(0o644)).unwrap();
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     assert!(is_real_dir(&outside));
-    assert!(!is_real_dir(&link), "a folder link is no real folder");
+    assert!(!is_real_dir(&link));
     assert!(!is_real_dir(&outside.join("b.txt")));
 
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
@@ -1430,7 +1430,7 @@ fn a_folder_link_is_no_real_dir_and_its_tree_is_not_entered() {
     set_hidden_tree(&link, true).unwrap();
     set_read_only(&outside, false).unwrap();
     assert_eq!(linked, 0o644, "the tree write stops at the link");
-    assert!(!outside.join(".hidden").exists(), "the linked folder gets no .hidden");
+    assert!(!outside.join(".hidden").exists());
 }
 
 #[test]
@@ -1440,10 +1440,10 @@ fn a_walk_past_the_limit_is_partial() {
         std::fs::File::create(dir.path().join(i.to_string())).unwrap();
     }
     let t = folder_totals(dir.path());
-    assert!(t.partial, "a walk cut at the limit is partial");
+    assert!(t.partial);
     let small = tempfile::tempdir().unwrap();
     small.file("a", "x");
-    assert!(!folder_totals(small.path()).partial, "a whole walk is exact");
+    assert!(!folder_totals(small.path()).partial);
 }
 
 /// Whether `text` names `day` where the long date puts the weekday: first when it leads. Where
@@ -1548,7 +1548,7 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
 
     set_hidden_tree(&top, true).unwrap();
     assert!(sub.join(".hidden").exists());
-    assert!(!mnt.join(".hidden").exists(), "no list written on the drive");
+    assert!(!mnt.join(".hidden").exists());
 
     let index = AttrMoves { index: Some(false), ..Default::default() };
     write_item(&top, &index, None, true).unwrap();

@@ -86,6 +86,6 @@ mod tests {
         assert!(!begins(&first));
         assert!(begins(&other));
         drop((first, second, other));
-        assert!(lock(&turns.0).calls.is_empty(), "no call is in flight");
+        assert!(lock(&turns.0).calls.is_empty());
     }
 }

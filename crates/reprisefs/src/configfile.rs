@@ -123,7 +123,7 @@ mod tests {
 
         crate::ops::write_atomic(&link, b"terminal = \"foot\"\n").unwrap();
 
-        assert!(rx.recv_timeout(ten).is_ok(), "the save through the link wakes the watch");
+        assert!(rx.recv_timeout(ten).is_ok());
         assert!(w.take_changed());
     }
 
@@ -166,7 +166,7 @@ mod tests {
         assert!(!w.take_changed());
         drop(stopped);
         let woke = rx.recv_timeout(std::time::Duration::from_secs(10));
-        assert!(woke.is_ok(), "one wake once the watch is in");
+        assert!(woke.is_ok());
         assert!(w.take_changed(), "the owner reads the file again");
     }
 }

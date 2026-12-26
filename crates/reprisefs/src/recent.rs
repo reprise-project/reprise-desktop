@@ -896,8 +896,7 @@ mod tests {
         let b = forgotten(&old, Path::new("/home/u/b.png"), is_mail).unwrap();
         assert_eq!(
             b,
-            doc(&(mark("a.txt", &format!("\n            {mail}")) + &mark("b.png", paint))),
-            "another program's entry stays"
+            doc(&(mark("a.txt", &format!("\n            {mail}")) + &mark("b.png", paint)))
         );
         let parsed = parse_xbel(&b);
         assert_eq!(parsed.iter().find(|m| m.path.ends_with("b.png")).unwrap().apps.len(), 1);
@@ -966,7 +965,7 @@ mod tests {
         assert_eq!(inode(), before, "nothing to take leaves the file unwritten");
         std::fs::remove_file(&xbel).unwrap();
         remove_at(&xbel, &b).unwrap();
-        assert!(!xbel.exists(), "taking from no xbel makes none");
+        assert!(!xbel.exists());
     }
 
     #[test]

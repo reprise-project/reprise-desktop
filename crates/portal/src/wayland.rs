@@ -1406,7 +1406,7 @@ mod tests {
         );
         assert_eq!(linear_width(linear, 2662 * 3, 2662, 24), Some(2816), "24 bpp: 256 px");
         let y_tiled = 0x0100_0000_0000_0002;
-        assert_eq!(linear_width(y_tiled, 10648, 2662, 32), None, "a tiled buffer is kept");
+        assert_eq!(linear_width(y_tiled, 10648, 2662, 32), None);
     }
 
     #[test]
@@ -1434,7 +1434,7 @@ mod tests {
         conn.display().sync(&queue.handle(), ());
         let start = Instant::now();
         let r = dispatch_until(&mut queue, &mut state, Duration::from_millis(100), |s| s.synced);
-        assert!(r.is_err(), "the wait ends in an error");
+        assert!(r.is_err());
         assert!(start.elapsed() < Duration::from_secs(1), "the wait ends at its deadline");
         assert!(!state.synced);
     }

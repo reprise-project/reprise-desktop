@@ -122,7 +122,7 @@ mod tests {
         std::fs::write(&config, "").unwrap();
         assert!(!mark_first_login(&config, &state));
         assert!(!pending(&state).unwrap());
-        assert!(!state.exists(), "nothing is written for an existing user");
+        assert!(!state.exists());
 
         std::fs::remove_file(&config).unwrap();
         std::fs::write(&state, "auto_arrange = true\n").unwrap();

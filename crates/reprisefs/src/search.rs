@@ -1302,7 +1302,7 @@ u@h:/ /home/u nfs rw 0 0
     fn a_name_search_finds_accented_names_from_bare_letters() {
         let matches = |re: &str, name: &str| regex::Regex::new(re).unwrap().is_match(name);
         let (fd, plocate, folder) = patterns("odegaard");
-        assert_eq!(fd, plocate, "one pattern reads the same in both");
+        assert_eq!(fd, plocate);
         assert_eq!(folder, "^/home/u \\(1\\)/");
         assert!(matches(&fd, "Letter to Mrs. Ödegaard number 2.txt"));
         assert!(matches(&fd, "o\u{308}degaard.txt"), "a decomposed name");
@@ -1553,12 +1553,12 @@ u@h:/ /home/u nfs rw 0 0
         let pid = child.id();
         let t = Instant::now();
         abandon(child);
-        assert!(t.elapsed() < Duration::from_millis(500), "returned at once");
+        assert!(t.elapsed() < Duration::from_millis(500));
         let gone = (0..200).any(|_| {
             std::thread::sleep(Duration::from_millis(10));
             !Path::new(&format!("/proc/{pid}")).exists()
         });
-        assert!(gone, "the tool is reaped, leaving no zombie");
+        assert!(gone);
     }
 
     #[test]

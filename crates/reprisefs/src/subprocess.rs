@@ -293,7 +293,7 @@ mod tests {
         })
         .join()
         .unwrap();
-        assert!(gone(dir.path()), "the program is killed when its thread ends");
+        assert!(gone(dir.path()));
         let status = child.wait().unwrap();
         assert_eq!(status.signal(), Some(libc::SIGKILL));
     }
@@ -306,7 +306,7 @@ mod tests {
         let ran = run(&mut sh(&script), Duration::from_secs(2));
         assert!(matches!(ran, Err(Error::Timeout)), "{ran:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(gone(dir.path()), "its child is killed too");
+        assert!(gone(dir.path()));
         // Past the program's own end, which would be Ok.
         let within = Duration::from_secs(600);
         let ran = run_until(&mut sh("sleep 60"), within, 1, &|| true);
@@ -326,7 +326,7 @@ mod tests {
             started.elapsed() < Duration::from_secs(5),
             "the readers do not wait on the pipes the leftover holds"
         );
-        assert!(gone(dir.path()), "the leftover is killed");
+        assert!(gone(dir.path()));
     }
 
     #[test]
@@ -388,7 +388,7 @@ mod tests {
             got != "done"
         });
         assert!(ran.is_ok(), "{ran:?}");
-        assert!(gone(dir.path()), "its group is killed once answered");
+        assert!(gone(dir.path()));
         let mut quiet = sh("true");
         quiet.stdout(std::process::Stdio::null());
         let started = Instant::now();

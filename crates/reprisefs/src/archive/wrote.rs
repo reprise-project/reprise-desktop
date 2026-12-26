@@ -1049,7 +1049,7 @@ mod tests {
             let kept = fs::read_to_string(dir.join("a.txt"));
             assert_eq!(kept.unwrap(), "mine");
         }
-        assert!(record_of(&dir).exists(), "the record stays with the folder");
+        assert!(record_of(&dir).exists());
     }
 
     #[test]

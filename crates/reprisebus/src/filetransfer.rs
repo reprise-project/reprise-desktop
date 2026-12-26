@@ -400,11 +400,11 @@ mod tests {
         {
             let seen = seen.lock().unwrap();
             let opts = &seen.options[0];
-            assert!(!bool::try_from(&opts["writable"]).unwrap(), "read-only");
+            assert!(!bool::try_from(&opts["writable"]).unwrap());
             assert!(bool::try_from(&opts["autostop"]).unwrap(), "ends at retrieval");
             let per_call: Vec<usize> = seen.added.iter().map(Vec::len).collect();
             assert_eq!(per_call, [FDS_PER_CALL, 4]);
-            assert!(seen.o_path, "every fd is O_PATH");
+            assert!(seen.o_path);
         }
         assert_eq!(ft.retrieve(&key).unwrap(), paths);
         assert!(ft.retrieve("key9").is_err());
@@ -471,10 +471,7 @@ mod tests {
         assert_eq!(keys, want, "past {MAX_PER_DRAG} a drag sends no key");
         assert!(seen.lock().unwrap().stopped.is_empty());
         drop(transfers);
-        assert!(
-            eventually(&seen, |s| s.stopped.len() == MAX_PER_DRAG),
-            "every key is stopped once the drag ends"
-        );
+        assert!(eventually(&seen, |s| s.stopped.len() == MAX_PER_DRAG));
     }
 
     #[test]

@@ -171,23 +171,19 @@ fn the_time_zone_rule_allows_only_set_timezone_to_local_active_admins() {
         (rule.lines()).filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
     assert_eq!(
         quoted(&code),
-        ["admin", "org.freedesktop.timedate1.set-timezone", "sudo", "wheel"].into(),
-        "the rule names only the set-timezone action and the wheel, sudo and admin groups"
+        ["admin", "org.freedesktop.timedate1.set-timezone", "sudo", "wheel"].into()
     );
-    assert_eq!(code.matches("action.id").count(), 1, "one action check");
+    assert_eq!(code.matches("action.id").count(), 1);
     assert_eq!(
         code.matches("isInGroup(").count(),
         3,
         "group checks for wheel, sudo and admin only"
     );
-    assert!(
-        code.contains("subject.local && subject.active"),
-        "the subject must be local and active"
-    );
+    assert!(code.contains("subject.local && subject.active"));
     let results: BTreeSet<&str> = (code.split("polkit.Result.").skip(1))
         .map(|r| r.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap())
         .collect();
-    assert_eq!(results, ["YES"].into(), "the rule only ever answers YES");
+    assert_eq!(results, ["YES"].into());
 }
 
 #[test]
@@ -249,10 +245,7 @@ fn function<'a>(pkgbuild: &'a str, name: &str) -> &'a str {
 fn both_packages_ship_the_third_party_notices() {
     let text = pkgbuild();
     let has = |f, line: &str| function(&text, f).lines().any(|l| l.trim() == line);
-    assert!(
-        has("build", r#"packaging/third-party-notices >"$srcdir/THIRD-PARTY-NOTICES""#),
-        "build() writes the notices"
-    );
+    assert!(has("build", r#"packaging/third-party-notices >"$srcdir/THIRD-PARTY-NOTICES""#));
     assert!(
         has(
             "package",
@@ -265,17 +258,14 @@ fn both_packages_ship_the_third_party_notices() {
         "makedepends has python, which runs packaging/third-party-notices"
     );
     let build = std::fs::read_to_string(root().join("packaging/deb/build.sh")).unwrap();
-    assert!(
-        build.lines().any(|l| l.trim()
-            == r#"install -Dm644 "$here/copyright" "$root/usr/share/doc/reprise/copyright""#),
-        "the .deb installs /usr/share/doc/reprise/copyright"
-    );
+    assert!(build.lines().any(|l| l.trim()
+        == r#"install -Dm644 "$here/copyright" "$root/usr/share/doc/reprise/copyright""#));
     let copyright = std::fs::read_to_string(root().join("packaging/deb/copyright")).unwrap();
     for path in ["/usr/share/common-licenses/GPL-3", NOTICES] {
         assert!(copyright.contains(path), "the .deb's copyright names {path}");
     }
     let depends = std::fs::read_to_string(root().join("packaging/deb/build-depends")).unwrap();
-    assert!(depends.lines().any(|l| l == "python3"), "the .deb build-depends on python3");
+    assert!(depends.lines().any(|l| l == "python3"));
 }
 
 /// The `auth` modules `service` runs once its includes are followed through `dir`, and the
@@ -318,7 +308,7 @@ fn the_deb_password_stacks_check_faillock_and_the_password_with_pam_unix_and_no_
         .arg(&tree)
         .status()
         .expect("pam.sh runs");
-    assert!(status.success(), "pam.sh exits 0");
+    assert!(status.success());
     for service in ["reprise", "reprise-login", "reprise-login-check"] {
         let (modules, outside) = auth_stack(&pam, service);
         assert!(modules.iter().any(|m| m == "pam_unix.so"), "{service}: {modules:?}");
@@ -365,7 +355,7 @@ fn link_apps_links_every_program_name_to_reprise_apps() {
         .arg(dir.join(reprisefs::multicall::BINARY))
         .status()
         .expect("sh runs");
-    assert!(written.success(), "the stub is written");
+    assert!(written.success());
     // The second run finds the links of the first.
     for run in 1..=2 {
         let status = std::process::Command::new(root().join("scripts/link-apps"))

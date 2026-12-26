@@ -2365,7 +2365,7 @@ mod tests {
         update(&zip, Path::new("n.txt"), b"xyz", &meter()).expect("saved over");
         let before = std::fs::read(&zip).expect("read");
         assert_eq!(undo(&zip, &added), Err(CHANGED.to_string()));
-        assert_eq!(std::fs::read(&zip).expect("read"), before, "the zip is left alone");
+        assert_eq!(std::fs::read(&zip).expect("read"), before);
     }
 
     #[test]
@@ -2379,7 +2379,7 @@ mod tests {
             Err("what went into a.zip with it has changed since.".to_string()),
             "two items share one fingerprint, so neither is named"
         );
-        assert_eq!(std::fs::read(&zip).expect("read"), before, "the zip is left alone");
+        assert_eq!(std::fs::read(&zip).expect("read"), before);
     }
 
     #[test]
@@ -2425,7 +2425,7 @@ mod tests {
         let refused = undo(&zip, &added).expect_err("a link went into the folder since");
         assert_eq!(refused, "'d' in a.zip has changed since it went in.");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
-        assert!(held(&zip).contains(&"d/l".to_string()), "the link stays");
+        assert!(held(&zip).contains(&"d/l".to_string()));
     }
 
     #[test]
@@ -2713,14 +2713,11 @@ mod tests {
     fn a_passed_deadline_is_a_failure_with_its_own_box_and_a_cancel_says_nothing() {
         let zip = PathBuf::from("/d/a.zip");
         let late = ArchiveJob::rewriting("t", zip.clone(), || {}, |_, _| Err(Unwritten::TooLong));
-        assert!(
-            matches!(
-                events(late).as_slice(),
-                [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                    if text == "Cannot update a.zip: it took too long to rewrite."
-            ),
-            "a timeout gets a box"
-        );
+        assert!(matches!(
+            events(late).as_slice(),
+            [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
+                if text == "Cannot update a.zip: it took too long to rewrite."
+        ));
         let cancelled = ArchiveJob::rewriting("t", zip, || {}, |_, _| Err(Unwritten::Cancelled));
         assert!(matches!(events(cancelled).as_slice(), [ArchiveEvent::Finished]));
     }
@@ -3142,7 +3139,7 @@ mod tests {
             move || update(&zip, Path::new("a.txt"), b"saved", &m).map_err(|e| e.why())
         });
         let waited = waiting.recv_timeout(Duration::from_secs(20));
-        assert_eq!(m.phase(), Phase::Waiting, "the save says it waits");
+        assert_eq!(m.phase(), Phase::Waiting);
         go.send(()).unwrap();
         let (first, save) = (first.join().unwrap(), save.join().unwrap());
         assert!(waited.is_ok() && first.is_ok(), "{first:?}");
@@ -3209,7 +3206,7 @@ mod tests {
         });
         let out = paste(&zip, &["b.txt"]);
         assert_eq!(out.err(), Some(tr!("archive-update-changed")));
-        assert_eq!(std::fs::read(&zip).unwrap(), theirs, "the zip put there stays");
+        assert_eq!(std::fs::read(&zip).unwrap(), theirs);
         let left: Vec<_> = std::fs::read_dir(zip.parent().unwrap())
             .unwrap()
             .flatten()
@@ -3298,10 +3295,10 @@ mod tests {
         let gone = kept(&zip, &["docs", ODD], &keep);
         assert_eq!(held(&zip), ["docs2/c.txt", "top.txt"]);
         assert_eq!(gone.entries.roots, [PathBuf::from(ODD), PathBuf::from("docs")]);
-        assert!(gone.copy.starts_with(&keep), "the copy is in its folder");
+        assert!(gone.copy.starts_with(&keep));
         put_back(&zip, &gone, &meter()).expect("Undo puts them back");
         assert_eq!((stored(&zip), modes(&zip)), before);
-        assert!(!gone.copy.exists(), "the copy goes once its entries are back");
+        assert!(!gone.copy.exists());
     }
 
     #[test]
@@ -3326,7 +3323,7 @@ mod tests {
         let refused = put_back(&zip, &gone, &meter()).expect_err("a.txt is taken");
         assert_eq!(refused.why(), "'a.txt' cannot go back: an item of that name is there now.");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
-        assert!(gone.copy.exists(), "a refused Undo keeps the copy");
+        assert!(gone.copy.exists());
 
         let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
         let gone = kept(&zip, &["a.txt"], &t.path().join("keep"));
@@ -3795,7 +3792,7 @@ mod tests {
         assert_eq!(held(&out), ["a.txt"], "the copy is set out");
         assert_eq!(held(&zip), ["c.txt"]);
         assert!(!copy.exists());
-        assert_eq!(undo.label(), None, "the Delete's step is gone");
+        assert_eq!(undo.label(), None);
     }
 
     #[test]
@@ -4048,9 +4045,9 @@ mod tests {
         m.ask(crate::progress::Cause::Item);
         m.set_paused(false);
         std::thread::sleep(Duration::from_millis(900));
-        assert!(!watch.passed() && !m.cancelled(), "the rewrite keeps its time");
+        assert!(!watch.passed() && !m.cancelled());
         m.decide(Decision::Skip);
         until("the deadline passes once it runs", || watch.passed());
-        assert!(m.cancelled(), "a passed deadline cancels the meter");
+        assert!(m.cancelled());
     }
 }

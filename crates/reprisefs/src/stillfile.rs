@@ -644,15 +644,11 @@ mod tests {
     #[test]
     fn an_encoder_child_that_dies_gives_an_error() {
         assert_eq!(child("cat >/dev/null; kill -SYS $$"), Err(Failed::Killed(libc::SIGSYS)));
-        assert!(
-            Failed::Killed(libc::SIGSYS).to_string().contains("seccomp"),
-            "the warning says what a SIGSYS means"
-        );
+        assert!(Failed::Killed(libc::SIGSYS).to_string().contains("seccomp"));
         assert_eq!(Failed::Killed(libc::SIGSYS).text(), "The encoder was killed.");
         assert_eq!(child("cat >/dev/null; kill -ABRT $$"), Err(Failed::Killed(libc::SIGABRT)));
         assert!(
-            Failed::Killed(libc::SIGABRT).to_string().contains("aborted, usually out of memory"),
-            "the warning says what a SIGABRT means"
+            Failed::Killed(libc::SIGABRT).to_string().contains("aborted, usually out of memory")
         );
         assert_eq!(child("cat >/dev/null; printf '\\001'"), Err(Failed::Memory(1 << 20)));
         assert!(matches!(child("exit 0"), Err(Failed::Codec(_))), "no reply");

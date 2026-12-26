@@ -304,7 +304,7 @@ fn a_person_without_a_config_file_is_protected() {
     let c = Config::parse("").unwrap();
     assert!(c.power.lock_on_sleep);
     assert_eq!(c.idle.lock_after, 600);
-    assert!(c.confirm_scripts, "a script asks before it runs");
+    assert!(c.confirm_scripts);
     assert!(c.clipboard.trusted_apps.is_empty());
     assert!(!c.screenshot.record_microphone);
     assert!(!c.bluetooth.receive_files);
@@ -433,7 +433,7 @@ fn per_program_switches_match_ignoring_case_and_default_to_everything_on() {
     let text =
         "[notifications]\nno_balloons = [\"discord\"]\nno_sounds = [\"org.mozilla.Thunderbird\"]\n";
     let n = Config::parse(text).unwrap().notifications;
-    assert!(!n.shows_balloons("Discord"), "no_balloons matches any case");
+    assert!(!n.shows_balloons("Discord"));
     assert!(n.plays_sounds("discord"), "no_balloons keeps the sound switch");
     assert!(n.shows_balloons("org.mozilla.Thunderbird"));
     assert!(!n.plays_sounds("org.mozilla.thunderbird"));
@@ -605,8 +605,8 @@ fn a_home_path_is_absolute_or_under_home() {
 #[test]
 fn window_snapping_is_on_by_default_and_the_grids_and_other_old_keys_are_ignored() {
     let c = Config::parse("").unwrap();
-    assert!(c.window_snapping.enabled, "drag snapping is on");
-    assert!(c.window_snapping.picker, "the picker is on");
+    assert!(c.window_snapping.enabled);
+    assert!(c.window_snapping.picker);
     assert!(c.window_snapping.layouts.is_empty(), "built-in layouts");
     let old = Config::parse(
         "[display]\nall_gpus = true\n\
@@ -675,8 +675,8 @@ fn a_bad_key_on_reload_keeps_its_running_value() {
     let (c, dropped, _) = super::lenient_over(bad, &base, Config::from_file).unwrap();
     let keys: Vec<&str> = dropped.iter().map(|d| d.key.as_str()).collect();
     assert_eq!(keys, ["taskbar.position", "terminal"]);
-    assert_eq!(c.taskbar.position, reprisekit::taskbar::Edge::Top, "position stays top");
-    assert_eq!(c.terminal, "foot", "terminal stays foot");
+    assert_eq!(c.taskbar.position, reprisekit::taskbar::Edge::Top);
+    assert_eq!(c.terminal, "foot");
     assert!(c.taskbar.auto_hide, "the good key in the file applies");
     assert_eq!(
         c.taskbar.side_width,
@@ -768,7 +768,7 @@ fn a_restored_key_that_fails_against_the_new_file_takes_its_default_alone() {
 fn a_colour_scheme_is_read_with_its_interface_and_dropped_alone() {
     let read = |text: &str| Config::parse_lenient(text).unwrap();
     let (c, dropped) = read("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Brick\"\n");
-    assert_eq!(c.interface, Interface::Blue, "the interface stays");
+    assert_eq!(c.interface, Interface::Blue);
     assert_eq!(c.blue_variant, reprisekit::blue::Variant::Blue);
     assert_eq!(
         dropped,

@@ -644,7 +644,7 @@ mod tests {
         else {
             panic!("an AES-128-GCM send key");
         };
-        assert_eq!(info.iv, start.to_be_bytes(), "the kernel starts past rustls's nonces");
+        assert_eq!(info.iv, start.to_be_bytes());
         assert_eq!(info.salt, tx.iv[..4], "the salt is the iv's first 4 bytes");
         assert_eq!(info.rec_seq, seq.to_be_bytes());
         let CryptoInfo::Aes128Gcm(info) =

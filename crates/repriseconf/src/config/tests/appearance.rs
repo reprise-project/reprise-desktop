@@ -128,7 +128,7 @@ fn classic_in_dark_mode_wears_the_dark_scheme() {
     let light =
         Config::parse("[appearance]\ncolor_scheme = \"Brick\"\ndark_color_scheme = \"Nord\"\n")
             .unwrap();
-    assert_eq!(light.theme.colors, scheme("Brick"), "light wears color_scheme");
+    assert_eq!(light.theme.colors, scheme("Brick"));
     assert!(
         Config::parse("[appearance]\ndark_color_scheme = \"Dim\"\n").is_err(),
         "an unknown dark scheme is an error in light mode too"
@@ -226,7 +226,7 @@ fn taskbar_defaults_follow_the_interface() {
         ..glass
     };
     assert_eq!(bar(Interface::Classic), classic);
-    assert_eq!(bar(Interface::Blue), classic, "Blue keeps Classic's taskbar");
+    assert_eq!(bar(Interface::Blue), classic);
 }
 
 #[test]
@@ -369,11 +369,7 @@ fn small_icons_under_glass_take_the_small_bars_style() {
         s.part(reprisekit::style::Part::Caption).unwrap().atlas.pixels.clone()
     };
     assert_eq!(pixels(&style(&full)), pixels(&reprisekit::glass::style(settings)));
-    assert_eq!(
-        pixels(&style(&small)),
-        pixels(&reprisekit::glass::small_bar_style(settings)),
-        "small icons take the small bar's style"
-    );
+    assert_eq!(pixels(&style(&small)), pixels(&reprisekit::glass::small_bar_style(settings)));
 }
 
 #[test]

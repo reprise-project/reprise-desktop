@@ -430,13 +430,9 @@ mod tests {
         let before = sleeps(wait.tid);
         std::thread::sleep(Duration::from_secs(3));
         assert_eq!(sleeps(wait.tid) - before, 0, "wakes over 3 s");
-        assert!(wait.heard.try_recv().is_err(), "still waiting");
+        assert!(wait.heard.try_recv().is_err());
         drop(session);
-        assert_eq!(
-            wait.heard.recv_timeout(CEILING),
-            Ok("ended"),
-            "the wait ends with the session bus"
-        );
+        assert_eq!(wait.heard.recv_timeout(CEILING), Ok("ended"));
     }
 
     #[test]

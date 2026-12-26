@@ -105,6 +105,6 @@ mod tests {
         assert!(!Path::new(p.icon()).exists());
         wear(&tool, &p).unwrap();
         assert!(wear(&gone, &p).is_err());
-        assert!(Path::new(p.icon()).exists(), "tool wears it");
+        assert!(Path::new(p.icon()).exists());
     }
 }

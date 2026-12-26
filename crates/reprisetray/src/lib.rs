@@ -1436,16 +1436,11 @@ mod tests {
         assert_eq!(prop(&plain, DEFAULT_PROP), None, "a plain row is no default");
         assert_eq!(
             prop(&node_value(&Node::row(5, "Open").as_default()), DEFAULT_PROP),
-            Some(owned(Variant::from(true))),
-            "the default row says so"
+            Some(owned(Variant::from(true)))
         );
 
         let sep = node_value(&Node::separator(3));
-        assert_eq!(
-            prop(&sep, "type"),
-            Some(owned(Variant::from("separator"))),
-            "the separator row must carry type=separator"
-        );
+        assert_eq!(prop(&sep, "type"), Some(owned(Variant::from("separator"))));
         assert_eq!(prop(&sep, "label"), None);
     }
 

@@ -393,7 +393,7 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(round(), has(1), "the last answer stays");
         }
-        assert!(woken.try_recv().is_err(), "nothing new to tell");
+        assert!(woken.try_recv().is_err());
         FOLDERS_IN_IT.store(2, Ordering::Relaxed);
         assert_eq!(round(), has(1));
         woken.recv_timeout(long).expect("told of the change");

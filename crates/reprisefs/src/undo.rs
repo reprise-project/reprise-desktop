@@ -2500,7 +2500,7 @@ mod tests {
 
         assert_eq!(u.label(), Some(Label::Rename));
         u.undo_in(None, false);
-        assert_eq!(u.label(), Some(Label::Copy), "the copy is still here");
+        assert_eq!(u.label(), Some(Label::Copy));
         u.undo_in(None, false);
         assert_eq!(u.label(), None);
     }
@@ -2841,7 +2841,7 @@ mod tests {
         u.push(renamed("a.txt", "b.txt"));
         u.forget_erased(&[p("Sub")]);
         let left: Vec<_> = u.entries.iter().map(|(_, e)| e.label()).collect();
-        assert_eq!(left, [Some(Label::Rename)], "the copy and what came before it go");
+        assert_eq!(left, [Some(Label::Rename)]);
         assert!(matches!(&u.entries[0].1, Undoable::Rename { to, .. } if *to == p("b.txt")));
 
         u.forget_erased(&[p("elsewhere.log")]);
@@ -2860,7 +2860,7 @@ mod tests {
         u.forget_erased(&[p("Proj2/old.txt")]);
         assert_eq!(u.entries.len(), 1, "the copy, as it was named before the rename, goes");
         u.forget_erased(&[p("Proj2")]);
-        assert!(u.entries.is_empty(), "erasing the renamed folder drops it");
+        assert!(u.entries.is_empty());
     }
 
     #[test]
@@ -3056,7 +3056,7 @@ mod tests {
         reversed.unwrap();
         assert!(t.path().join("proj/other.txt").exists());
         assert_eq!(out.unmerged.len(), 1, "a box names what stayed");
-        assert!(out.lost && out.inverses.is_empty(), "nothing to redo");
+        assert!(out.lost && out.inverses.is_empty());
     }
 
     #[test]
@@ -3066,7 +3066,7 @@ mod tests {
         let mut out = Reversed::default();
         undo.reverse(None, false, Since::Copied, &mut out).unwrap();
         assert_eq!(tree(&from), ["a.txt", "kept.txt", "sub", "sub/b.txt", "sub/stays.txt"]);
-        assert!(!to.exists(), "the moved folder is emptied and goes");
+        assert!(!to.exists());
         assert!(out.lost && out.inverses.is_empty(), "nothing to redo");
     }
 
@@ -3142,8 +3142,8 @@ mod tests {
         let mut u = UndoStack::default();
         u.push(undo);
         u.undo().unwrap().unwrap();
-        assert!(u.undo().is_none(), "the entry is done");
-        assert!(u.redo_head().is_none(), "nothing to redo");
+        assert!(u.undo().is_none());
+        assert!(u.redo_head().is_none());
     }
 
     #[test]
@@ -3234,7 +3234,7 @@ mod tests {
             "'Photos' could not be read when it was copied, so it may have changed since"
         );
         assert_eq!(fs::read_to_string(&dir).unwrap(), "saved by another program");
-        assert_eq!(u.label(), None, "the entry is dropped");
+        assert_eq!(u.label(), None);
     }
 
     #[test]
@@ -3309,9 +3309,9 @@ mod tests {
         let err = u.undo().unwrap().unwrap_err();
 
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
-        assert!(!from.exists(), "nothing took the old name");
+        assert!(!from.exists());
         assert_eq!(fs::read_to_string(&to).unwrap(), "saved by another program");
-        assert_eq!(u.label(), None, "the entry is dropped");
+        assert_eq!(u.label(), None);
     }
 
     #[test]
@@ -3445,7 +3445,7 @@ mod tests {
         bins.policy.global.remove_immediately = true;
         u.undo_in(Some(&bins), true).unwrap().unwrap();
 
-        assert!(!dir.exists(), "the copy went");
+        assert!(!dir.exists());
     }
 
     #[test]
@@ -3506,12 +3506,12 @@ mod tests {
             no_bin.question(false),
             "'b.txt' is on a drive that removes files immediately. Do you want to delete it permanently?"
         );
-        assert!(a.exists() && b.exists(), "nothing erased unasked");
-        assert_eq!(u.label(), Some(Label::Copy), "the entry stays");
+        assert!(a.exists() && b.exists());
+        assert_eq!(u.label(), Some(Label::Copy));
 
         u.undo_in(Some(&bins), true).unwrap().unwrap();
         assert!(!a.exists() && !b.exists());
-        assert!(!root.join("files").exists(), "nothing went to the bin");
+        assert!(!root.join("files").exists());
         assert_eq!(u.label(), None);
     }
 
@@ -3544,7 +3544,7 @@ mod tests {
             "'b.txt' is on a drive without a Recycle Bin. Do you want to delete it permanently?"
         );
         assert!(kept, "nothing erased unasked");
-        assert_eq!(label, Some(Label::Copy), "the entry stays");
+        assert_eq!(label, Some(Label::Copy));
         erased.unwrap();
         assert!(!a.exists() && !b.exists());
         assert_eq!(u.label(), None);
@@ -3601,8 +3601,8 @@ mod tests {
 
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert_eq!(fs::read_to_string(&file).unwrap(), "saved by another program");
-        assert!(!root.join("files").exists(), "nothing went to the bin");
-        assert_eq!(u.label(), None, "the entry is dropped");
+        assert!(!root.join("files").exists());
+        assert_eq!(u.label(), None);
     }
 
     #[test]
@@ -3627,7 +3627,7 @@ mod tests {
         u.push(Undoable::New("/after".into(), None));
         u.put_back(undo, 0, None);
         assert!(u.take().is_some());
-        assert!(u.take().is_none(), "an entry from before the clear stays gone");
+        assert!(u.take().is_none());
     }
 
     #[test]
@@ -3717,8 +3717,8 @@ mod tests {
         ]);
 
         u.undo().unwrap().unwrap();
-        assert!(from.exists() && !to.exists(), "the rename was reversed");
-        assert_eq!(u.label(), Some(Label::Move), "the rest is still here");
+        assert!(from.exists() && !to.exists());
+        assert_eq!(u.label(), Some(Label::Move));
 
         fs::remove_file(&moved_from).unwrap();
         u.undo().unwrap().unwrap();
@@ -4118,8 +4118,7 @@ mod tests {
         let undo = u.take().unwrap();
         let timed_out = io::Error::new(io::ErrorKind::TimedOut, "not responding");
         assert!(
-            matches!(undo.left(0, Some(&timed_out), Vec::new()), Some(Undoable::Landed(p, ..)) if p == a),
-            "the step stays to try again"
+            matches!(undo.left(0, Some(&timed_out), Vec::new()), Some(Undoable::Landed(p, ..)) if p == a)
         );
     }
 
@@ -4154,7 +4153,7 @@ mod tests {
         u.push(Undoable::New(missing, None));
 
         assert!(u.undo().unwrap().is_err());
-        assert_eq!(u.label(), None, "a failed undo must not stay on the stack");
+        assert_eq!(u.label(), None);
     }
 
     #[test]
@@ -4176,7 +4175,7 @@ mod tests {
 
         assert_eq!(fs::read_to_string(t.path().join("a.txt")).unwrap(), "a.txt");
         assert_eq!(fs::read_to_string(t.path().join("b.txt")).unwrap(), "b.txt");
-        assert_eq!(u.label(), None, "the batch was one entry");
+        assert_eq!(u.label(), None);
     }
 
     #[test]
@@ -4265,7 +4264,7 @@ mod tests {
         assert_eq!((u.label(), redo_label(&u)), (Some(Label::Move), None));
 
         u.undo().unwrap().unwrap();
-        assert!(from.exists() && !to.exists(), "the redone move undoes again");
+        assert!(from.exists() && !to.exists());
     }
 
     #[test]
@@ -4315,8 +4314,8 @@ mod tests {
         let err = u.redo_in(Some(&bins)).unwrap().unwrap_err();
 
         assert!(NoBin::of(&err).is_some());
-        assert!(x.exists(), "nothing erased");
-        assert_eq!(redo_label(&u), None, "the Redo entry goes");
+        assert!(x.exists());
+        assert_eq!(redo_label(&u), None);
     }
 
     #[test]
@@ -4368,7 +4367,7 @@ mod tests {
         u.undo().unwrap().unwrap();
         assert_eq!(redo_label(&u), Some(Label::Rename));
         u.push(Undoable::Landed(t.path().join("y"), None, Label::Copy));
-        assert_eq!(redo_label(&u), None, "a new action drops it");
+        assert_eq!(redo_label(&u), None);
 
         let mut u = UndoStack::default();
         u.push(renamed());

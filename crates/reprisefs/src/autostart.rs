@@ -758,7 +758,7 @@ mod tests {
         let open = kde.admitted(&here);
         assert_eq!(open.only_show_in, ["KDE", "reprise"]);
         assert!(open.runs_on(&here));
-        assert!(!open.runs_on(&["GNOME".into()]), "still fenced off other desktops");
+        assert!(!open.runs_on(&["GNOME".into()]));
 
         let not = parse("n", "[Desktop Entry]\nExec=n\nNotShowIn=reprise;GNOME;\n", false).unwrap();
         assert_eq!(not.admitted(&here).not_show_in, ["GNOME"]);

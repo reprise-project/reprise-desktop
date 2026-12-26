@@ -215,11 +215,7 @@ fn a_new_name_replaces_every_name_of_the_entry_and_nothing_else() {
          Name=WebExec=evil \\\\ s\r\nGenericName=Browser\r\nExec=firefox\r\n\
          [Desktop Action new]\r\nName=New Window\r\nExec=firefox -n\r\n"
     );
-    assert_eq!(
-        desktop_entry_kv(&with_name(FIREFOX, "a\\b"))["Name"],
-        "a\\b",
-        "the value reads back as typed"
-    );
+    assert_eq!(desktop_entry_kv(&with_name(FIREFOX, "a\\b"))["Name"], "a\\b");
 }
 
 #[test]
@@ -242,7 +238,7 @@ fn renaming_a_launcher_rewrites_it_in_place_and_keeps_its_mode_and_trust() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
     set_trusted(&path).unwrap();
     set_launcher_name(&path, "Web").unwrap();
-    assert!(is_trusted(&path), "the rewrite keeps the trust marker");
+    assert!(is_trusted(&path));
     let names: Vec<_> =
         std::fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(names, ["firefox.desktop"], "no temp file is left behind");
@@ -1814,7 +1810,7 @@ fn a_browsed_program_gets_an_unshown_entry_that_opens_its_file() {
         ["/opt/My Tools/view$1", "/home/u/a b.py"]
     );
     let text = std::fs::read_to_string(dir.join(e.id.as_str())).unwrap();
-    assert_eq!(parse_desktop_any(&text, &e.id), Some(e.clone()), "the file says the same");
+    assert_eq!(parse_desktop_any(&text, &e.id), Some(e.clone()));
     let again = program_entry_in(&dir, prog, "text/plain").unwrap();
     assert_eq!(again.id, e.id, "the same program reuses its entry");
     assert_eq!(again.mime_types, ["text/x-python", "text/plain"], "and adds the new type");
@@ -2484,8 +2480,8 @@ fn allow_shown_refuses_a_symlink_and_leaves_its_target_alone() {
     let e = allow_shown(&link, &digest).expect_err("a symlink is refused");
     assert_eq!(e.raw_os_error(), Some(libc::ELOOP));
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
-    assert_eq!(mode, 0o600, "the target keeps its mode");
-    assert!(!is_trusted(&target), "and carries no marker");
+    assert_eq!(mode, 0o600);
+    assert!(!is_trusted(&target));
 }
 
 #[test]
@@ -2503,7 +2499,7 @@ fn allow_shown_marks_only_the_bytes_the_box_showed() {
     match allow_shown(&path, &shown.digest) {
         Ok(Allowed::Changed(now)) => {
             assert_eq!(now.entry.exec_line, "ruin");
-            assert!(now.changed, "read again as changed");
+            assert!(now.changed);
         }
         other => panic!("{other:?}"),
     }
@@ -2538,7 +2534,7 @@ fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
     allow_written(&file, GOOD.as_bytes()).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o644, "the planted file keeps its mode");
-    assert!(!is_trusted(&path), "and carries no marker");
+    assert!(!is_trusted(&path));
 
     let path = t.path().join("kept.desktop");
     let mut file = std::fs::File::create_new(&path).unwrap();
@@ -2546,10 +2542,7 @@ fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
     allow_written(&file, GOOD.as_bytes()).unwrap();
     let meta = std::fs::metadata(&path).unwrap();
     assert!(meta.permissions().mode() & 0o100 != 0, "the owner's execute bit");
-    assert!(
-        matches!(shortcut_at(&path, &meta), Some(Shortcut::App(a)) if a.exec_line == "true"),
-        "a launcher of what was written"
-    );
+    assert!(matches!(shortcut_at(&path, &meta), Some(Shortcut::App(a)) if a.exec_line == "true"));
 }
 
 #[test]
@@ -2640,7 +2633,7 @@ fn the_magnifier_and_screenshot_entries_file_under_accessories_on_reprise_only()
     let groups = group(&apps);
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].name, "Accessories");
-    assert_eq!(groups[0].apps.len(), 2, "both listed");
+    assert_eq!(groups[0].apps.len(), 2);
     for s in stems {
         assert!(entry(s, &["GNOME"]).is_none(), "{s} stays off other desktops");
     }
@@ -2659,7 +2652,7 @@ fn a_written_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
     .unwrap();
     let mode = std::fs::metadata(&dest).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o644, "the planted file keeps its mode");
-    assert!(read_trusted(&dest).is_none(), "and carries no marker");
+    assert!(read_trusted(&dest).is_none());
 
     let kept = write_link(dir, "Site", &text).unwrap();
     assert_eq!(kept, dir.join("Site (2).desktop"), "numbered past a taken name");

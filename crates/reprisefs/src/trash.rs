@@ -2499,7 +2499,7 @@ mod tests {
         assert!(same_file_other_case(&from, &to));
         let e = move_to_free(&from, &to).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
-        assert!(from.exists() && to.exists(), "both links stay");
+        assert!(from.exists() && to.exists());
         let left: Vec<_> = fs::read_dir(t.path()).unwrap().collect();
         assert_eq!(left.len(), 2, "no rename leftover");
     }
@@ -2536,7 +2536,7 @@ mod tests {
         assert_eq!(mode & 0o777, 0o700, "the drive trash is private");
         let info = fs::read_to_string(&put.info).unwrap();
         assert_eq!(info.lines().nth(1), Some("Path=docs/x.txt"), "relative");
-        assert!(!bins.home.exists(), "nothing lands in the home trash");
+        assert!(!bins.home.exists());
 
         let found = trashed(&put.files).unwrap();
         assert_eq!(found.original, src);
@@ -2847,7 +2847,7 @@ mod tests {
         assert_eq!(bins.fate(&src), Fate::Recycle);
         bins.trash(&src, None).unwrap();
         let own = drive.join(format!(".Trash-{}", uid()));
-        assert!(bins.roots().contains(&own), "its bin is listed");
+        assert!(bins.roots().contains(&own));
 
         let idle = format!("/dev/a {root} ext4 rw 0 0\nsystemd-1 {data} autofs rw 0 0\n");
         let bins = Bins::from_table(t.path().join("home/Trash"), idle.as_bytes());
@@ -3030,7 +3030,7 @@ mod tests {
 
         assert_eq!(e.kind(), io::ErrorKind::CrossesDevices);
         assert!(other.exists());
-        assert!(!root.join("files").exists(), "nothing lands in the trash");
+        assert!(!root.join("files").exists());
     }
 
     #[test]
@@ -3174,7 +3174,7 @@ mod tests {
         let err = restore(&trashed).unwrap_err();
 
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
-        assert!(trashed.files.exists(), "the trashed copy must stay put");
+        assert!(trashed.files.exists());
     }
 
     #[test]
@@ -3273,7 +3273,7 @@ mod tests {
 
         assert!(fs::symlink_metadata(&put_a.files).is_err());
         assert!(!put_a.info.exists());
-        assert!(put_b.files.exists() && put_b.info.exists(), "b stays");
+        assert!(put_b.files.exists() && put_b.info.exists());
         fs::remove_file(&put_b.info).unwrap();
         erase_trashed(&put_b.files, None).unwrap();
         assert!(!put_b.files.exists());
@@ -3309,7 +3309,7 @@ mod tests {
         fs::set_permissions(&info_dir, fs::Permissions::from_mode(0o755)).unwrap();
         erased.unwrap();
         assert!(!listed.files.exists());
-        assert!(listed.info.exists(), "the info file is left behind");
+        assert!(listed.info.exists());
     }
 
     #[test]
@@ -3461,7 +3461,7 @@ mod tests {
             (names(&home.join("D")).len(), read(&home.join("D/r.txt"))),
             (1, "new r".into())
         );
-        assert!(!bins.home.exists(), "nothing went to the home bin");
+        assert!(!bins.home.exists());
         assert!(put.files.exists() && put.info.exists());
         assert_eq!(names(&folder.files), ["a.txt", "r.txt"]);
 
@@ -3589,7 +3589,7 @@ mod tests {
         assert_eq!(read(&dir.join("a.txt")), "old a");
         assert_eq!(read(&dir.join("b.txt")), "new b");
         assert_eq!(read(&dir.join("c.txt")), "c");
-        assert_eq!(read(&put.files.join("b.txt")), "old b", "b.txt stays in the bin");
+        assert_eq!(read(&put.files.join("b.txt")), "old b");
         assert!(put.info.exists(), "the folder holding it stays listed");
         let binned: Vec<String> = fs::read_dir(root.join("files"))
             .unwrap()
@@ -4516,7 +4516,7 @@ mod tests {
         fs::set_permissions(&info, fs::Permissions::from_mode(0o700)).unwrap();
 
         assert!(matches!(first, Some(Err(_))), "{first:?}");
-        assert_eq!(u.label(), Some(crate::undo::Label::Restore), "the step stays");
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore));
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert_eq!(names(&put.files), ["a.txt"]);
         assert_eq!(u.label(), None);
@@ -4586,7 +4586,7 @@ mod tests {
         assert!(matches!(first, Some(Ok(()))), "the box names it: {first:?}");
         assert_eq!(read(&dir.join("r.txt")), "old r", "the entry is back in D");
         assert_eq!(names(&put.files), ["a.txt", "s.txt"]);
-        assert_eq!(u.label(), Some(crate::undo::Label::Restore), "the step stays");
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore));
 
         erase_trashed(&put.files, trashed(&put.files).ok().as_ref()).unwrap();
         let other = t.folder("other/D");
@@ -4676,7 +4676,7 @@ mod tests {
             first.unwrap().unwrap_err().to_string(),
             "the drive the restored folder is on is not connected"
         );
-        assert_eq!(u.label(), Some(crate::undo::Label::Restore), "the step stays");
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore));
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert_eq!(read(&dir.join("r.txt")), "new r");
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
@@ -5277,7 +5277,7 @@ mod tests {
             move_path(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
         }
 
-        assert!(!from.exists(), "the original is gone");
+        assert!(!from.exists());
         assert_eq!(std::fs::metadata(&to).unwrap().modified().unwrap(), then);
     }
 
@@ -5293,7 +5293,7 @@ mod tests {
         assert!(!link.exists() && std::fs::symlink_metadata(&link).is_err());
         assert!(std::fs::symlink_metadata(&to).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_link(&to).unwrap(), target);
-        assert!(target.join("keep.txt").exists(), "the target tree is untouched");
+        assert!(target.join("keep.txt").exists());
         let f = t.file("f.txt", "hi");
         copy_then_remove(&f, &t.path().join("g.txt"), None, &AtomicBool::new(false), Stuck::Leave)
             .unwrap();
@@ -5384,7 +5384,7 @@ mod tests {
         crate::jobs::ONTO_A_DRIVE.set(None);
         assert_eq!(moved.unwrap_err().raw_os_error(), Some(libc::EIO));
         assert_eq!(std::fs::read_to_string(from.join("a.txt")).unwrap(), "a");
-        assert!(!to.exists(), "no copy is left");
+        assert!(!to.exists());
     }
 
     #[test]
@@ -5680,7 +5680,7 @@ mod tests {
         std::fs::set_permissions(&drive, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(moved.unwrap(), crate::ops::LeftOut::default());
         assert_eq!(std::fs::read_to_string(drive.join("usb/a.txt")).unwrap(), "a");
-        assert!(!from.exists(), "the original is gone");
+        assert!(!from.exists());
     }
 
     #[test]
@@ -5749,7 +5749,7 @@ mod tests {
             (left.named.iter()).map(|l| (l.path.clone(), l.why.clone())).collect::<Vec<_>>(),
             [(PathBuf::from("notes.txt"), Why::Changed)]
         );
-        assert!(item.info.exists(), "the remainder stays listed");
+        assert!(item.info.exists());
         assert_eq!(fs::read_to_string(item.files.join("notes.txt")).unwrap(), "newer and longer");
         assert!(!item.files.join("other.txt").exists());
         assert_eq!(fs::read_to_string(t.path().join("proj/other.txt")).unwrap(), "x");
@@ -5861,7 +5861,7 @@ mod tests {
         let e = bins.trash(&big, None).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::FileTooLarge);
         assert!(big.exists());
-        assert!(!bins.home.join("files").exists(), "nothing made or moved");
+        assert!(!bins.home.join("files").exists());
         bins.trash(&fits, None).unwrap();
     }
 
@@ -5911,7 +5911,7 @@ mod tests {
         }
         let c = item("c");
 
-        assert!(!b.files.exists() && !b.info.exists(), "the oldest went");
+        assert!(!b.files.exists() && !b.info.exists());
         assert!(a.files.exists() && c.files.exists());
         assert_eq!(bincap::used(&bins.home), 2 * (cap * 2 / 5));
     }
@@ -5929,7 +5929,7 @@ mod tests {
         let r = bins.trash(&shut.join("new"), None);
         fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(r.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
-        assert!(old.files.exists() && old.info.exists(), "the old item stays");
+        assert!(old.files.exists() && old.info.exists());
         assert!(shut.join("new").exists());
     }
 
@@ -6007,7 +6007,7 @@ mod tests {
         assert!(sizes().ends_with(" B\n") && sizes().lines().count() == 1, "{}", sizes());
         erase_trashed(&tb.files, Some(&tb)).unwrap();
         assert_eq!(bincap::used(&bins.home), 0);
-        assert_eq!(sizes(), "", "no line is left");
+        assert_eq!(sizes(), "");
     }
 
     #[test]

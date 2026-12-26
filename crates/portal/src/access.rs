@@ -585,7 +585,7 @@ mod tests {
             let armed = std::time::Instant::now().checked_sub(CONSENT_ARM);
             p.form.consent_focused(armed.unwrap());
             let reply = p.event(MAIN, ev, &mut crate::dialog::test_ctx(100));
-            assert!(reply.quit, "it closes the prompt");
+            assert!(reply.quit);
             let out = out.lock().unwrap().clone();
             (out.granted, out.denied)
         };
@@ -805,8 +805,8 @@ mod tests {
         assert!(
             matches!(&f.item("deny").unwrap().control, Control::Button { label, default: true, .. } if label == "&Deny")
         );
-        assert_eq!(f.default_button(), f.index_of("deny"), "Deny is the default button");
-        assert_eq!(f.focus(), f.index_of("deny"), "Deny has the focus");
+        assert_eq!(f.default_button(), f.index_of("deny"));
+        assert_eq!(f.focus(), f.index_of("deny"));
     }
 
     #[test]
@@ -833,10 +833,10 @@ mod tests {
             c => panic!("{id} is text lines, got {c:?}"),
         };
         let sub = lines("subtitle");
-        assert_eq!(sub.len(), 4, "the subtitle keeps 4 lines");
+        assert_eq!(sub.len(), 4);
         assert_eq!(sub[3], "line 3...", "its last line ends in dots");
         let body = lines("body");
-        assert_eq!(body.len(), 12, "the body keeps 12 lines");
+        assert_eq!(body.len(), 12);
         assert_eq!(body[11], "line 11...");
         // 12 + 4 * 13 + 13 + 12 * 13 = 233; buttons 20 under, 23 tall, 11 margin.
         assert_eq!(h, 233 + 20 + 23 + 11, "the prompt stops growing");
@@ -1011,7 +1011,7 @@ mod tests {
         let out = Arc::new(Mutex::new(Output::default()));
         let (f, size) = form(&input);
         let mut p = prompt(&input, f, size, None, out.clone());
-        assert!(p.decide(Event::Pressed("deny")).quit, "Deny closes the prompt");
+        assert!(p.decide(Event::Pressed("deny")).quit);
         let allow = p.decide(Event::Pressed("allow"));
         assert!(!allow.quit, "an Allow after it answers nothing");
         assert!(!out.lock().unwrap().granted, "the Deny stands");

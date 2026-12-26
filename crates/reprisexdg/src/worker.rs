@@ -430,7 +430,7 @@ mod tests {
             assert!(std::time::Instant::now() < until, "the thread never ended");
             std::thread::yield_now();
         }
-        assert!(lock(&seen).iter().copied().eq(0..2000), "every job, in order");
+        assert!(lock(&seen).iter().copied().eq(0..2000));
     }
 
     #[test]
@@ -452,7 +452,7 @@ mod tests {
         go.send(()).unwrap();
         let got: Vec<u32> = std::iter::from_fn(|| runs.recv_timeout(LONG).ok()).collect();
         assert_eq!(got, [0, 1, 2]);
-        assert_eq!(runs.try_recv(), Err(TryRecvError::Disconnected), "the thread ended at once");
+        assert_eq!(runs.try_recv(), Err(TryRecvError::Disconnected));
     }
 
     #[test]
@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(w.ask_or_leave("a", LONG, || 3, |_| {}), None);
         assert!(start.elapsed() < LONG / 2, "a stuck worker is not waited on");
         go.send(()).unwrap();
-        assert_eq!(late.recv_timeout(LONG), Ok(2), "the late answer is handed on");
+        assert_eq!(late.recv_timeout(LONG), Ok(2));
         assert!(late.recv_timeout(Duration::from_millis(20)).is_err());
     }
 
@@ -571,7 +571,7 @@ mod tests {
         let (landed, late) = channel::<u32>();
         assert_eq!(w.ask_or_leave("b", LONG, || 2, move |n| landed.send(n).unwrap()), None);
         go.send(()).unwrap();
-        assert_eq!(late.recv_timeout(LONG), Ok(2), "the job after the panic runs");
+        assert_eq!(late.recv_timeout(LONG), Ok(2));
     }
 
     #[test]
@@ -590,7 +590,7 @@ mod tests {
             assert!(std::time::Instant::now() < until, "the panic left the worker stuck");
             std::thread::yield_now();
         }
-        assert_eq!(w.ask(LONG, || 2), Some(2), "the next job runs");
+        assert_eq!(w.ask(LONG, || 2), Some(2));
     }
 
     #[test]
@@ -631,7 +631,7 @@ mod tests {
         assert!(!held.finished() && !w.idle());
         go.send(()).unwrap();
         assert_eq!(held.wait(LONG), Some(Some(())));
-        assert!(held.finished(), "still finished after its answer was taken");
+        assert!(held.finished());
         assert!(w.idle());
         for n in 0..100 {
             assert_eq!(w.ask(LONG, move || n), Some(n));
@@ -654,7 +654,7 @@ mod tests {
             PanicsOnDrop
         }));
         go.send(()).unwrap();
-        assert_eq!(w.ask(LONG, || 2), Some(2), "the next job runs");
+        assert_eq!(w.ask(LONG, || 2), Some(2));
         assert!(w.idle());
     }
 

@@ -167,11 +167,7 @@ mod tests {
         );
         let service = zbus::block_on(crate::testbus::connect(&bus.1));
         zbus::block_on(service.request_name(NAME)).unwrap();
-        assert_eq!(
-            ended.recv_timeout(crate::testbus::CEILING),
-            Ok(Run::Owned),
-            "the name was taken"
-        );
+        assert_eq!(ended.recv_timeout(crate::testbus::CEILING), Ok(Run::Owned));
         let conn = zbus::block_on(crate::testbus::connect(&bus.1));
         assert_eq!(
             zbus::block_on(until_owned(&conn, NAME)),

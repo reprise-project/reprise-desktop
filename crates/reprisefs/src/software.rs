@@ -333,9 +333,9 @@ mod tests {
         std::fs::write(&theirs, b"png").unwrap();
 
         remove_launcher_in(&link, home).unwrap();
-        assert!(link.symlink_metadata().is_err(), "link removed");
-        assert!(!entry.exists(), "entry removed");
-        assert!(!icon.exists(), "saved icon removed");
+        assert!(link.symlink_metadata().is_err());
+        assert!(!entry.exists());
+        assert!(!icon.exists());
 
         std::fs::write(&entry, format!("[Desktop Entry]\nIcon={}\n", theirs.display())).unwrap();
         remove_launcher_in(&entry, home).unwrap();

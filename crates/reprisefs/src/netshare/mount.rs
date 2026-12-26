@@ -597,7 +597,7 @@ mod tests {
         let tried = talk.mount(mounts_at_once, &mut |s| posted.push(s), &rx, tx, &slot);
         assert_eq!(tried, Err(Failed::Cancelled));
         assert!(posted.is_empty());
-        assert!(reprisebus::mutex::lock(&slot).mounting.is_none(), "no mount started");
+        assert!(reprisebus::mutex::lock(&slot).mounting.is_none());
     }
 
     struct Quiet;

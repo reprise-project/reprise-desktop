@@ -174,7 +174,7 @@ mod tests {
                 other => panic!("{read}: {other:?}, not InvalidData"),
             }
         }
-        assert!(!cork.at_boundary(), "a failed cork is never at a boundary");
+        assert!(!cork.at_boundary());
     }
 
     #[tokio::test]

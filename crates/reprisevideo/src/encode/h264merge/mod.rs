@@ -437,7 +437,7 @@ mod tests {
         let sei = |stream: &[u8]| (nal_units(stream).iter()).any(|nal| nal[0] & 0x1f == 6);
         assert!(sei(X264_HRD.main) && sei(X264_HRD.aux));
         assert_decodes_to_each_views_own_pictures(&X264_HRD);
-        assert!(!sei(&merged(&X264_HRD).concat()), "the merged stream has no SEI");
+        assert!(!sei(&merged(&X264_HRD).concat()));
     }
 
     #[test]

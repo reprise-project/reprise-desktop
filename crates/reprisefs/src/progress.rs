@@ -1024,7 +1024,7 @@ mod tests {
         let m = Meter::default();
         m.wrote_file_on(&file, KICK_EVERY, false, |_| true);
         let got = m.flush_error().and_then(|e| e.raw_os_error());
-        assert_eq!(got, Some(libc::EIO), "the background flush's EIO");
+        assert_eq!(got, Some(libc::EIO));
     }
 
     #[test]
@@ -1045,9 +1045,9 @@ mod tests {
         m.ask_on_failure();
         assert!(!m.snapshot().asking);
         m.ask(Cause::Item);
-        assert!(m.snapshot().asking, "the failed item waits");
+        assert!(m.snapshot().asking);
         Asked::new(m.clone()).answer(Decision::Skip);
-        assert!(!m.snapshot().asking, "the answer lets the job go on");
+        assert!(!m.snapshot().asking);
         assert_eq!(m.decision(), Decision::Skip);
         assert!(!m.snapshot().asking);
     }
@@ -1059,7 +1059,7 @@ mod tests {
         let held = m.clone();
         let t = std::thread::spawn(move || held.wrote(10));
         std::thread::sleep(Duration::from_millis(120));
-        assert!(!t.is_finished(), "a paused write waits");
+        assert!(!t.is_finished());
         m.set_paused(false);
         assert!(t.join().unwrap().is_ok());
         assert_eq!(m.snapshot().bytes, 10);
@@ -1068,7 +1068,7 @@ mod tests {
         let held = m.clone();
         let t = std::thread::spawn(move || held.wrote(1));
         m.cancel();
-        assert!(!m.snapshot().paused, "a cancel ends the pause");
+        assert!(!m.snapshot().paused);
         let e = t.join().unwrap().unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::Interrupted);
     }
@@ -1138,7 +1138,7 @@ mod tests {
         assert!(n <= 1, "a paused job's thread sleeps, not {n} switches in 500 ms");
         assert!(m.parked(), "a paused job says it is parked");
         m.set_paused(false);
-        assert_eq!(done.recv_timeout(CEILING), Ok(true), "Resume lets it go");
+        assert_eq!(done.recv_timeout(CEILING), Ok(true));
         assert!(!m.parked());
 
         m.ask_on_failure();
@@ -1148,7 +1148,7 @@ mod tests {
         assert!(n <= 1, "a job waiting on its answer sleeps, not {n} switches in 500 ms");
         assert!(m.parked(), "a job waiting on its answer says it is parked");
         m.decide(Decision::Skip);
-        assert_eq!(done.recv_timeout(CEILING), Ok(Decision::Skip), "the answer lets it go");
+        assert_eq!(done.recv_timeout(CEILING), Ok(Decision::Skip));
     }
 
     fn parks(m: &Meter) {
@@ -1167,13 +1167,13 @@ mod tests {
         m.set_paused(true);
         parks(&m);
         m.decide(Decision::Skip);
-        assert!(!m.parked(), "Skip wakes the job and it goes on");
+        assert!(!m.parked());
         assert_eq!(done.recv_timeout(CEILING), Ok(Decision::Skip));
 
         let (_, done) = held(&m, |m| m.hold().is_ok());
         parks(&m);
         m.set_paused(false);
-        assert!(!m.parked(), "Resume wakes the job and it goes on");
+        assert!(!m.parked());
         assert_eq!(done.recv_timeout(CEILING), Ok(true));
     }
 
@@ -1353,7 +1353,7 @@ mod tests {
         let n = switches_while_held(&watch_task);
         assert!(n <= 1, "a paused job's watch sleeps, not {n} switches in 500 ms");
         m.set_paused(false);
-        assert_eq!(done.recv_timeout(CEILING), Ok(true), "Resume lets it go");
+        assert_eq!(done.recv_timeout(CEILING), Ok(true));
 
         m.ask_on_failure();
         m.ask(Cause::Item);

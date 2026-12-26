@@ -546,7 +546,7 @@ mod tests {
         assert!(matches!(launcher(), Shortcut::App(_)));
         assert_eq!(launcher().name(), "Notepad++");
         assert_eq!(launcher().icon(), "1BC2_notepad++.0");
-        assert_eq!(apps::launchable(&icon), Launchable::No, "it asks no more");
+        assert_eq!(apps::launchable(&icon), Launchable::No);
         assert_eq!(opened().unwrap().dir.as_ref(), Some(&real));
         link("../../other", &c);
         let refused = opened().expect_err("the drive leads elsewhere");

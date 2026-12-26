@@ -791,7 +791,7 @@ mod tests {
         store(&path, wifi);
         assert_eq!(turn(&now, false, &path), []);
         assert_eq!(turn(&now, true, &path), []);
-        assert_eq!(recall(&path), wifi, "the kept radios stay kept");
+        assert_eq!(recall(&path), wifi);
     }
 
     #[test]
@@ -893,7 +893,7 @@ mod tests {
         let on = settle(&path, ready(three_radios().now()), asked(true), exec);
         assert_eq!(zbus::block_on(on), Ok(Some(true)));
         assert_eq!(seen[0], Some(Mode::Off), "Wi-Fi is off, the rest still on");
-        assert_eq!(kept(&path), Some(Radios::ALL), "every radio the turn kept");
+        assert_eq!(kept(&path), Some(Radios::ALL));
     }
 
     #[test]
@@ -906,7 +906,7 @@ mod tests {
         assert_eq!(zbus::block_on(wait).err().as_deref(), Some(BUSY));
         drop(held);
         let free = Lock::take(&path, Duration::from_millis(60));
-        assert!(matches!(zbus::block_on(free), Ok(Some(_))), "taken once let go");
+        assert!(matches!(zbus::block_on(free), Ok(Some(_))));
     }
 
     #[test]

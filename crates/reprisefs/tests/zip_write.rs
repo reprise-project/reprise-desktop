@@ -147,8 +147,8 @@ fn a_saved_file_replaces_its_entry_and_keeps_the_rest_and_the_mode() {
         ])
     );
     let mode = std::fs::metadata(&zip).expect("stat").permissions().mode();
-    assert_eq!(mode & 0o777, 0o640, "the zip keeps its mode");
-    assert!(temps(&zip).is_empty(), "no temp file is left");
+    assert_eq!(mode & 0o777, 0o640);
+    assert!(temps(&zip).is_empty());
 }
 
 #[test]
@@ -219,7 +219,7 @@ fn files_added_into_a_folder_of_the_zip_land_below_it_and_merge() {
         ])
     );
     assert_eq!(read_entry(&zip, "docs/deep/a.txt"), b"new a!");
-    assert!(drop.join("src/a.txt").is_file(), "the source stays");
+    assert!(drop.join("src/a.txt").is_file());
 }
 
 #[test]
@@ -601,7 +601,7 @@ fn a_cancelled_add_leaves_the_zip_as_it_was_and_no_temp_file() {
     let events = wait(&mut job);
     assert!(matches!(events.as_slice(), [ArchiveEvent::Finished]), "{events:?}");
     assert_eq!(std::fs::read(&zip).expect("read"), before);
-    assert!(temps(&zip).is_empty(), "Cancel removes the temp file");
+    assert!(temps(&zip).is_empty());
 }
 
 #[test]
@@ -623,9 +623,9 @@ fn a_crash_mid_rewrite_leaves_the_zip_whole_and_its_temp_file_beside_it() {
     let _ = child.kill();
     let _ = child.wait();
     assert!(started, "the rewrite started");
-    assert_eq!(std::fs::read(&zip).expect("read"), before, "the zip is whole");
+    assert_eq!(std::fs::read(&zip).expect("read"), before);
     let left = temps(&zip);
-    assert_eq!(left.len(), 1, "the temp file stays");
+    assert_eq!(left.len(), 1);
     let young = rewrite(&zip, &add(&zip.parent().expect("a folder").join("src"), &["small.txt"]));
     young.expect("a rewrite past a young temp file");
     assert_eq!(temps(&zip), left, "a temp file written to within the deadline stays");
@@ -1019,13 +1019,13 @@ fn remove_password_writes_every_file_plain_and_keeps_the_entries() {
     let m = Meter::default();
     let before = sorted(listing_keyed(&zip, "pw 1"));
     rekey(&zip, Password::Remove(key("pw 1"))).expect("the password is removed");
-    assert!(!archive::zip_encrypted(&zip), "no entry is encrypted");
+    assert!(!archive::zip_encrypted(&zip));
     for (name, method) in methods(&std::fs::read(&zip).expect("read")) {
         assert_ne!(method, 99, "{name} is not AES");
     }
     assert_eq!(sorted(listing(&zip)), before);
     assert_eq!(read_entry(&zip, "sub/b.txt"), b"beta");
-    assert!(archive::list(&zip, &m).is_ok(), "it lists without a password");
+    assert!(archive::list(&zip, &m).is_ok());
     assert!(temps(&zip).is_empty(), "the temp file was renamed into place");
 }
 
