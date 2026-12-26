@@ -264,7 +264,6 @@ impl KeyDialog {
 
     pub fn sync_button(&mut self) {
         let valid = self.valid();
-        let focused = self.form.focus() == self.form.index_of("connect");
         let security = self.security();
         let keyed = !matches!(security, Security::Open | Security::Owe | Security::Enterprise);
         let remembered = self.remembered();
@@ -275,11 +274,7 @@ impl KeyDialog {
         let word =
             if security == Security::Enterprise { tr!("key-next") } else { tr!("folder-connect") };
         self.form.set_text("connect", &word);
-        self.form.set_enabled("connect", valid);
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focused && !valid {
-            self.form.focus_edge(false);
-        }
+        self.form.set_enabled_or("connect", valid, "key");
     }
 
     pub fn wipe(&mut self) {

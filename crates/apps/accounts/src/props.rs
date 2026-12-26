@@ -711,18 +711,14 @@ impl Props {
             _ => None,
         };
         let row = picked.and_then(|f| s.fingers.iter().position(|g| g == f));
-        let focus = old.focus().and_then(|i| old.items.get(i)).map(|i| i.id);
         let mut page = fingers_page(&s);
         if let Some(Control::ListBox { list, .. }) =
             page.item_mut(fingerprints::LIST).map(|i| &mut i.control)
         {
             list.selected = row;
         }
-        if let Some(id) = focus.filter(|id| page.can_focus(id)) {
-            page.focus_id(id);
-        }
+        page.carry_place(old);
         fingerprints::follow(&mut page, &s);
-        page.carry_pointer(old);
         self.sheet.set_page(TAB_FINGERS, page);
         self.fingers = s;
     }

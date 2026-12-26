@@ -114,13 +114,10 @@ impl Viewer {
     fn rebuild(&mut self) {
         let mut f = fontview::form(&self.faces, self.picked, &self.install);
         if let Some(old) = &self.form {
-            let focused = old.focus().and_then(|i| old.items.get(i)).map(|i| i.id);
-            if let Some(id) =
-                focused.filter(|&id| id != fontview::INSTALL || !self.install.removes())
-            {
-                f.focus_id(id);
+            f.carry_place(old);
+            if self.install.removes() && f.focus() == f.index_of(fontview::INSTALL) {
+                f.set_focus(None);
             }
-            f.carry_pointer(old);
         }
         self.form = Some(f);
     }

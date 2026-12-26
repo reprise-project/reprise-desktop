@@ -259,19 +259,10 @@ impl BinSheet {
         sheet
     }
 
-    /// Keeps the focus and the pointer: new pages start with a bare pointer, so a just-released box
-    /// would draw Normal until the next motion and a dragged thumb would let go.
     fn rebuild(&mut self) {
-        let old = self.sheet.open().clone();
-        let focus = old.focus().map(|i| old.items[i].id);
         let (pages, dirty) = (self.pages(), self.dirty());
         self.sheet.set_pages(pages);
         self.sheet.set_apply_enabled(dirty);
-        let page = self.sheet.open_mut();
-        if let Some(id) = focus {
-            page.focus_id(id);
-        }
-        page.carry_pointer(&old);
     }
 
     /// Takes `settings` saved elsewhere where the user has not changed them here.

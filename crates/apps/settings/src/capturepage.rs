@@ -362,17 +362,12 @@ fn shows(page: &Form, s: &Settings) -> bool {
     [format, rate, audio].iter().all(|id| page.item(id).is_some())
 }
 
-/// Rebuilds the page when it shows another choice's rows, keeping the focus.
+/// Rebuilds the page when it shows another choice's rows.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let at = Page::ScreenCapture.index();
     if !shows(&sheet.pages[at], s) {
-        let old = &sheet.pages[at];
-        let focused = old.focus().and_then(|f| old.items.get(f)).map(|i| i.id);
         sheet.set_page(at, page(s, Area::of(sheet)));
         crate::pages::write_form(&mut sheet.pages[at], s);
-        if let Some(f) = focused.filter(|f| sheet.pages[at].item(f).is_some()) {
-            sheet.pages[at].focus_id(f);
-        }
     }
     let form = &mut sheet.pages[at];
     for id in &JXL_LEVEL[1..] {

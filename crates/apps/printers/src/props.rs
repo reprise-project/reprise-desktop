@@ -344,7 +344,7 @@ impl PropsSheet {
         }
         let offers_the_same =
             |was: &Options| (Kind::ALL.into_iter()).all(|k| was.get(k).choices == o.get(k).choices);
-        // A new page closes an open list and drops the focus.
+        // A new page closes an open list.
         if !self.options.as_ref().is_some_and(offers_the_same) {
             self.sheet.set_page(DEVICE, device(Some(&o)));
         }
