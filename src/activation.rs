@@ -2736,7 +2736,7 @@ pub(crate) mod tests {
             h.state.focus_window(game);
             let xid = h.hide_x11(&x, game);
             assert_eq!(h.state.focused, Some(other.id), "{window}: the keyboard falls");
-            let again = h.reshow_x11(&x, xid);
+            let again = h.show_x11(&x, xid);
             assert_eq!(h.state.focused, Some(again), "{window}");
         }
     }

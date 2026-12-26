@@ -500,7 +500,7 @@ fn an_x11_window_shown_again_with_its_dragged_size_as_the_user_size_keeps_the_fi
     drawn(&mut h, t);
     let xid = h.hide_x11(&x, t);
     h.set_x11_size_hints(&x, xid, &user(700, 400));
-    let t = h.reshow_x11(&x, xid);
+    let t = h.show_x11(&x, xid);
     drawn(&mut h, t);
     assert_eq!(client(&h, t), (700, 400), "the size the user dragged");
     h.hide_x11(&x, t);

@@ -910,7 +910,7 @@ mod tests {
         let turns = h.state.turns.count();
         crate::mapfocus::grant(OTHER_APP, turns);
         let xid = h.hide_x11(&x, launcher);
-        let launcher = h.reshow_x11(&x, xid);
+        let launcher = h.show_x11(&x, xid);
         assert_eq!(h.state.focused, Some(one.id));
         assert!(above(&h, one.id, launcher));
     }

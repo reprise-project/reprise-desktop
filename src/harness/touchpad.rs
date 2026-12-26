@@ -1,39 +1,12 @@
 //! A touchpad whose swipes go through `State::process_input` like libinput's.
 
 use smithay::backend::input::{
-    Device, DeviceCapability, Event, GestureBeginEvent, GestureEndEvent, GestureSwipeBeginEvent,
-    GestureSwipeEndEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent, InputTime,
-    UnusedEvent,
+    Event, GestureBeginEvent, GestureEndEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
+    GestureSwipeUpdateEvent, InputEvent, InputTime,
 };
 
 use super::Harness;
-
-pub struct Touchpad;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Pad;
-
-impl Device for Pad {
-    fn id(&self) -> String {
-        "test touchpad".into()
-    }
-
-    fn name(&self) -> String {
-        "test touchpad".into()
-    }
-
-    fn has_capability(&self, capability: DeviceCapability) -> bool {
-        matches!(capability, DeviceCapability::Gesture)
-    }
-
-    fn usb_id(&self) -> Option<(u32, u32)> {
-        None
-    }
-
-    fn syspath(&self) -> Option<std::path::PathBuf> {
-        None
-    }
-}
+use super::touchscreen::{TestDevice, TestInput};
 
 /// Begin (`fingers`), update (`dx`, `dy`) or end, at `ms`.
 pub struct Swipe {
@@ -43,25 +16,25 @@ pub struct Swipe {
     dy: f64,
 }
 
-impl Event<Touchpad> for Swipe {
+impl Event<TestInput> for Swipe {
     fn time(&self) -> InputTime {
         InputTime::from_millis(self.ms)
     }
 
-    fn device(&self) -> Pad {
-        Pad
+    fn device(&self) -> TestDevice {
+        TestDevice::Touchpad
     }
 }
 
-impl GestureBeginEvent<Touchpad> for Swipe {
+impl GestureBeginEvent<TestInput> for Swipe {
     fn fingers(&self) -> u32 {
         self.fingers
     }
 }
 
-impl GestureSwipeBeginEvent<Touchpad> for Swipe {}
+impl GestureSwipeBeginEvent<TestInput> for Swipe {}
 
-impl GestureSwipeUpdateEvent<Touchpad> for Swipe {
+impl GestureSwipeUpdateEvent<TestInput> for Swipe {
     fn delta_x(&self) -> f64 {
         self.dx
     }
@@ -71,49 +44,13 @@ impl GestureSwipeUpdateEvent<Touchpad> for Swipe {
     }
 }
 
-impl GestureEndEvent<Touchpad> for Swipe {
+impl GestureEndEvent<TestInput> for Swipe {
     fn cancelled(&self) -> bool {
         false
     }
 }
 
-impl GestureSwipeEndEvent<Touchpad> for Swipe {}
-
-impl InputBackend for Touchpad {
-    type Device = Pad;
-
-    type KeyboardKeyEvent = UnusedEvent;
-    type PointerAxisEvent = UnusedEvent;
-    type PointerButtonEvent = UnusedEvent;
-    type PointerMotionEvent = UnusedEvent;
-    type PointerMotionAbsoluteEvent = UnusedEvent;
-
-    type GestureSwipeBeginEvent = Swipe;
-    type GestureSwipeUpdateEvent = Swipe;
-    type GestureSwipeEndEvent = Swipe;
-    type GesturePinchBeginEvent = UnusedEvent;
-    type GesturePinchUpdateEvent = UnusedEvent;
-    type GesturePinchEndEvent = UnusedEvent;
-    type GestureHoldBeginEvent = UnusedEvent;
-    type GestureHoldEndEvent = UnusedEvent;
-
-    type TouchDownEvent = UnusedEvent;
-    type TouchUpEvent = UnusedEvent;
-    type TouchMotionEvent = UnusedEvent;
-    type TouchCancelEvent = UnusedEvent;
-    type TouchFrameEvent = UnusedEvent;
-    type TabletToolAxisEvent = UnusedEvent;
-    type TabletToolProximityEvent = UnusedEvent;
-    type TabletToolTipEvent = UnusedEvent;
-    type TabletToolButtonEvent = UnusedEvent;
-    type TabletPadButtonEvent = UnusedEvent;
-    type TabletPadRingEvent = UnusedEvent;
-    type TabletPadStripEvent = UnusedEvent;
-
-    type SwitchToggleEvent = UnusedEvent;
-
-    type SpecialEvent = UnusedEvent;
-}
+impl GestureSwipeEndEvent<TestInput> for Swipe {}
 
 impl Harness {
     /// Steps 10 ms apart, then lifted.
@@ -141,20 +78,20 @@ impl Harness {
     ) {
         let at = |i: usize, dx, dy| Swipe { ms: 1000 + 10 * i as u32, fingers, dx, dy };
         let begin = at(0, 0.0, 0.0);
-        self.state.process_input::<Touchpad>(InputEvent::GestureSwipeBegin { event: begin });
+        self.state.process_input::<TestInput>(InputEvent::GestureSwipeBegin { event: begin });
         let mut i = 0;
         let mut step = |h: &mut Harness, steps: &[(f64, f64)]| {
             for &(dx, dy) in steps {
                 i += 1;
                 let event = at(i, dx, dy);
-                h.state.process_input::<Touchpad>(InputEvent::GestureSwipeUpdate { event });
+                h.state.process_input::<TestInput>(InputEvent::GestureSwipeUpdate { event });
             }
         };
         step(self, before);
         held(self);
         step(self, after);
         let end = at(before.len() + after.len() + 1, 0.0, 0.0);
-        self.state.process_input::<Touchpad>(InputEvent::GestureSwipeEnd { event: end });
+        self.state.process_input::<TestInput>(InputEvent::GestureSwipeEnd { event: end });
         self.dispatch();
     }
 }

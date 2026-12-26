@@ -2,10 +2,7 @@
 //! the size the test gives.
 
 use std::fs::File;
-use std::os::{
-    fd::AsFd,
-    unix::{fs::FileExt, net::UnixStream},
-};
+use std::os::unix::{fs::FileExt, net::UnixStream};
 use std::sync::Arc;
 
 use wayland_client::{
@@ -143,7 +140,7 @@ impl Harness {
         let qh = queue.handle();
         let registry = conn.display().get_registry(&qh, ());
         let mut side = Side::default();
-        roundtrip(self, &mut queue, &mut side);
+        self.exchange(&mut queue, &mut side);
         let global = |interface: &str, version: u32| {
             let &(name, _, v) = (side.globals.iter())
                 .find(|g| g.1 == interface)
@@ -195,20 +192,9 @@ impl Harness {
     }
 }
 
-fn roundtrip(h: &mut Harness, queue: &mut EventQueue<Side>, side: &mut Side) {
-    for _ in 0..4 {
-        queue.flush().expect("client flush");
-        h.dispatch();
-        if let Some(guard) = queue.prepare_read() {
-            let _ = guard.read();
-        }
-        queue.dispatch_pending(side).expect("client dispatch");
-    }
-}
-
 impl CaptureClient {
     pub fn roundtrip(&mut self, h: &mut Harness) {
-        roundtrip(h, &mut self.queue, &mut self.side);
+        h.exchange(&mut self.queue, &mut self.side);
     }
 
     /// Binds `reprise_input_v1` for good, as the portal's own link does.
@@ -255,21 +241,7 @@ impl CaptureClient {
     }
 
     fn buffer_as(&self, format: wl_shm::Format, fill: u32) -> (WlBuffer, File) {
-        let (w, h) = self.size;
-        let size = w * h * 4;
-        // SAFETY: plain syscall; the name is a valid C string.
-        let raw = unsafe { libc::memfd_create(c"reprise-test".as_ptr(), libc::MFD_CLOEXEC) };
-        assert!(raw >= 0, "memfd");
-        // SAFETY: `raw` is a fresh fd nothing else owns.
-        let fd = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
-        let file = File::from(fd);
-        let bytes: Vec<u8> = (0..w * h).flat_map(|_| fill.to_ne_bytes()).collect();
-        file.write_all_at(&bytes, 0).expect("memfd filled");
-        let qh = self.queue.handle();
-        let pool = self.shm.create_pool(file.as_fd(), size, &qh, ());
-        let buffer = pool.create_buffer(0, w, h, w * 4, format, &qh, ());
-        pool.destroy();
-        (buffer, file)
+        super::shm_buffer(&self.shm, &self.queue.handle(), self.size, format, fill)
     }
 
     /// A `copy` of the whole output, as a screenshot tool takes it.
@@ -420,6 +392,12 @@ impl CaptureClient {
         buffer: &WlBuffer,
         damaged: bool,
     ) {
+        self.queue_frame(s, buffer, damaged);
+        self.roundtrip(h);
+    }
+
+    /// Asks for a frame in place of the last one; it goes with the next requests.
+    fn queue_frame(&self, s: &mut ExtSession, buffer: &WlBuffer, damaged: bool) {
         if let Some(f) = s.frame.take() {
             f.destroy();
         }
@@ -427,26 +405,17 @@ impl CaptureClient {
         let frame = s.session.create_frame(&qh, ());
         frame.attach_buffer(buffer);
         if damaged {
-            let (w, hh) = self.size;
-            frame.damage_buffer(0, 0, w, hh);
+            let (w, h) = self.size;
+            frame.damage_buffer(0, 0, w, h);
         }
         frame.capture();
         s.frame = Some(frame);
-        self.roundtrip(h);
     }
 
     /// Captured and destroyed in one go, before the frame can come ready.
     pub fn ext_frame_dropped(&mut self, h: &mut Harness, s: &mut ExtSession, buffer: &WlBuffer) {
-        if let Some(f) = s.frame.take() {
-            f.destroy();
-        }
-        let qh = self.queue.handle();
-        let frame = s.session.create_frame(&qh, ());
-        frame.attach_buffer(buffer);
-        let (w, hh) = self.size;
-        frame.damage_buffer(0, 0, w, hh);
-        frame.capture();
-        frame.destroy();
+        self.queue_frame(s, buffer, true);
+        s.frame.take().expect("the frame").destroy();
         self.roundtrip(h);
     }
 

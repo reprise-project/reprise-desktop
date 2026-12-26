@@ -8,6 +8,7 @@ use x11rb::{
     properties::{WmHints, WmHintsState, WmSizeHints},
     protocol::xproto::{
         AtomEnum, ClientMessageEvent, ConnectionExt, CreateWindowAux, EventMask, PropMode,
+        WindowClass,
     },
     rust_connection::RustConnection,
     wrapper::ConnectionExt as _,
@@ -64,6 +65,38 @@ impl X11Client {
             .reply()
             .expect("the atom")
             .atom
+    }
+
+    fn set_property(&self, xid: u32, name: &str, value: &[u32]) {
+        (self.conn)
+            .change_property32(PropMode::REPLACE, xid, self.atom(name), AtomEnum::CARDINAL, value)
+            .expect("the property");
+    }
+
+    /// An unmapped window at `at`; one with `managed` unset goes past the window manager.
+    fn create_window(&self, (w, h): (u16, u16), at: (i16, i16), managed: bool) -> u32 {
+        let id = self.conn.generate_id().expect("an X id");
+        let mut aux =
+            CreateWindowAux::new().background_pixel(self.conn.setup().roots[0].white_pixel);
+        if !managed {
+            aux = aux.override_redirect(1);
+        }
+        (self.conn)
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                id,
+                self.root,
+                at.0,
+                at.1,
+                w,
+                h,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &aux,
+            )
+            .expect("create_window");
+        id
     }
 
     /// The window manager's own window, as `_NET_SUPPORTING_WM_CHECK` names it.
@@ -263,26 +296,9 @@ impl Harness {
         props: &[(&str, &[u32])],
         hinted: Option<((i16, i16), &WmSizeHints)>,
     ) -> u32 {
-        let id = x.conn.generate_id().expect("an X id");
-        let screen = &x.conn.setup().roots[0];
-        let aux = CreateWindowAux::new().background_pixel(screen.white_pixel);
         let size = |v: i32| u16::try_from(v).expect("a size in range");
         let at = hinted.map_or((0, 0), |(at, _)| at);
-        x.conn
-            .create_window(
-                x11rb::COPY_DEPTH_FROM_PARENT,
-                id,
-                x.root,
-                at.0,
-                at.1,
-                size(w),
-                size(h),
-                0,
-                x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT,
-                x11rb::COPY_FROM_PARENT,
-                &aux,
-            )
-            .expect("create_window");
+        let id = x.create_window((size(w), size(h)), at, true);
         let wm_class = format!("{class}\0{class}\0");
         x.conn
             .change_property8(
@@ -308,14 +324,7 @@ impl Harness {
             (hints.set(&x.conn, id, AtomEnum::WM_NORMAL_HINTS)).expect("WM_NORMAL_HINTS");
         }
         for &(name, value) in props {
-            let atom = (x.conn.intern_atom(false, name.as_bytes()))
-                .expect("intern_atom")
-                .reply()
-                .expect("the property's atom")
-                .atom;
-            x.conn
-                .change_property32(PropMode::REPLACE, id, atom, AtomEnum::CARDINAL, value)
-                .expect("the property");
+            x.set_property(id, name, value);
         }
         id
     }
@@ -374,10 +383,7 @@ impl Harness {
 
     /// The program of mapped `window` says it was started with startup id `id`.
     pub fn x11_says_started(&mut self, x: &X11Client, window: WindowId, id: &str) {
-        let xid = (self.state.win(window))
-            .and_then(Window::x11)
-            .map(|s| s.window_id())
-            .expect("an X11 window");
+        let xid = self.x11_id(window);
         x.say_started(xid, id);
         x.conn.flush().expect("X flush");
     }
@@ -419,48 +425,18 @@ impl Harness {
     }
 
     fn create_x11_override(x: &X11Client, w: u16, h: u16, kind: Option<&str>) -> u32 {
-        let id = x.conn.generate_id().expect("an X id");
-        let screen = &x.conn.setup().roots[0];
-        let aux =
-            (CreateWindowAux::new()).background_pixel(screen.white_pixel).override_redirect(1);
-        x.conn
-            .create_window(
-                x11rb::COPY_DEPTH_FROM_PARENT,
-                id,
-                x.root,
-                10,
-                10,
-                w,
-                h,
-                0,
-                x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT,
-                x11rb::COPY_FROM_PARENT,
-                &aux,
-            )
-            .expect("create_window");
-        let atom = |name: &str| {
-            (x.conn.intern_atom(false, name.as_bytes()))
-                .expect("intern_atom")
-                .reply()
-                .expect("the atom")
-                .atom
-        };
+        let id = x.create_window((w, h), (10, 10), false);
         if let Some(kind) = kind {
+            let (name, kind) = (x.atom("_NET_WM_WINDOW_TYPE"), x.atom(kind));
             x.conn
-                .change_property32(
-                    PropMode::REPLACE,
-                    id,
-                    atom("_NET_WM_WINDOW_TYPE"),
-                    AtomEnum::ATOM,
-                    &[atom(kind)],
-                )
+                .change_property32(PropMode::REPLACE, id, name, AtomEnum::ATOM, &[kind])
                 .expect("_NET_WM_WINDOW_TYPE");
         }
         id
     }
 
     /// `x` maps its X window `xid`, and the window that shows for it.
-    fn show_x11(&mut self, x: &X11Client, xid: u32) -> WindowId {
+    pub fn show_x11(&mut self, x: &X11Client, xid: u32) -> WindowId {
         let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
         x.conn.map_window(xid).expect("map_window");
         x.conn.flush().expect("X flush");
@@ -473,10 +449,7 @@ impl Harness {
     /// `x` unmaps `window`, as a program hiding it does; the window goes with it. Returns its X
     /// window.
     pub fn hide_x11(&mut self, x: &X11Client, window: WindowId) -> u32 {
-        let xid = (self.state.win(window))
-            .and_then(Window::x11)
-            .map(|s| s.window_id())
-            .expect("an X11 window");
+        let xid = self.x11_id(window);
         x.conn.unmap_window(xid).expect("unmap_window");
         x.conn.flush().expect("X flush");
         self.until("the X11 window goes", |s| s.win(window).is_none());
@@ -501,11 +474,6 @@ impl Harness {
             .expect("an X11 window")
     }
 
-    /// `x` maps its X window `xid` again: a new window.
-    pub fn reshow_x11(&mut self, x: &X11Client, xid: u32) -> WindowId {
-        self.show_x11(x, xid)
-    }
-
     /// `x` sets the WM_NORMAL_HINTS of its X window `xid` to `hints`, as its program does.
     pub fn set_x11_size_hints(&mut self, x: &X11Client, xid: u32, hints: &WmSizeHints) {
         (hints.set(&x.conn, xid, AtomEnum::WM_NORMAL_HINTS)).expect("WM_NORMAL_HINTS");
@@ -514,18 +482,8 @@ impl Harness {
 
     /// `x` sets 32-bit property `name` of mapped `window` to `value`, as its program does.
     pub fn set_x11_property(&mut self, x: &X11Client, window: WindowId, name: &str, value: &[u32]) {
-        let xid = (self.state.win(window))
-            .and_then(Window::x11)
-            .map(|s| s.window_id())
-            .expect("an X11 window");
-        let atom = (x.conn.intern_atom(false, name.as_bytes()))
-            .expect("intern_atom")
-            .reply()
-            .expect("the property's atom")
-            .atom;
-        x.conn
-            .change_property32(PropMode::REPLACE, xid, atom, AtomEnum::CARDINAL, value)
-            .expect("the property");
+        let xid = self.x11_id(window);
+        x.set_property(xid, name, value);
         x.conn.flush().expect("X flush");
     }
 
@@ -550,10 +508,7 @@ impl Harness {
                     |_, _| Some(out.clone()),
                 );
             }
-            self.event_loop
-                .dispatch(Some(std::time::Duration::from_millis(5)), &mut self.state)
-                .expect("dispatch");
-            self.state.turn_end();
+            self.turn(super::SHORT);
         }
     }
 }

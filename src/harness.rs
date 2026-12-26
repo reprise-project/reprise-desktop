@@ -457,6 +457,9 @@ pub const CEILING: Duration = Duration::from_secs(30);
 /// child the test just set going, and all of a polling loop's short step.
 const REAL_MS: u64 = 20;
 
+/// How long a turn of a waiting loop blocks at most.
+const SHORT: Duration = Duration::from_millis(5);
+
 pub struct Harness {
     pub event_loop: EventLoop<'static, State>,
     pub state: State,
@@ -550,7 +553,12 @@ impl Harness {
 
     /// One turn of the loop: what is ready runs, then the turn's end (`State::turn_end`).
     pub fn dispatch(&mut self) {
-        self.event_loop.dispatch(Some(Duration::ZERO), &mut self.state).expect("dispatch");
+        self.turn(Duration::ZERO);
+    }
+
+    /// [`Harness::dispatch`], waiting at most `wait` for something to be ready.
+    fn turn(&mut self, wait: Duration) {
+        self.event_loop.dispatch(Some(wait), &mut self.state).expect("dispatch");
         self.state.turn_end();
     }
 
@@ -589,10 +597,7 @@ impl Harness {
     pub fn wait_out(&mut self, ms: u64) {
         let end = std::time::Instant::now() + Duration::from_millis(ms);
         while std::time::Instant::now() < end {
-            self.event_loop
-                .dispatch(Some(Duration::from_millis(5)), &mut self.state)
-                .expect("dispatch");
-            self.state.turn_end();
+            self.turn(SHORT);
         }
     }
 
@@ -601,10 +606,7 @@ impl Harness {
         let end = std::time::Instant::now() + CEILING;
         while !done(&self.state) {
             assert!(std::time::Instant::now() < end, "{what} within {CEILING:?}");
-            self.event_loop
-                .dispatch(Some(Duration::from_millis(5)), &mut self.state)
-                .expect("dispatch");
-            self.state.turn_end();
+            self.turn(SHORT);
         }
     }
 
@@ -897,10 +899,14 @@ impl Harness {
 
     /// Requests and events back and forth until both sides have nothing left.
     pub fn roundtrip(&mut self, c: &mut TestClient) {
+        self.exchange(&mut c.queue, &mut c.side);
+    }
+
+    fn exchange<D>(&mut self, queue: &mut EventQueue<D>, side: &mut D) {
         for _ in 0..4 {
-            c.queue.flush().expect("client flush");
+            queue.flush().expect("client flush");
             self.dispatch();
-            c.hear();
+            hear(queue, side);
         }
     }
 
@@ -919,7 +925,7 @@ impl Harness {
         ask: impl FnOnce(&xdg_toplevel::XdgToplevel),
     ) -> Toplevel {
         let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
-        let shell = c.toplevel_asking(app_id, ask);
+        let shell = c.toplevel(app_id, ask);
         self.roundtrip(c);
         let id = (self.state.windows.iter())
             .map(|w| w.id)
@@ -1005,40 +1011,28 @@ impl Harness {
         h: i32,
         setup: impl FnOnce(&mut Harness, &mut TestClient, Toplevel),
     ) -> Toplevel {
-        let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
-        let shell = c.toplevel(app_id);
-        self.roundtrip(c);
-        let id = (self.state.windows.iter())
-            .map(|w| w.id)
-            .find(|id| !before.contains(id))
-            .expect("the toplevel's window");
-        setup(self, c, Toplevel { id, shell });
-        c.side.shells[shell].size = (w, h);
-        let surface = c.side.shells[shell].surface.clone();
-        attach(c.side.shm.as_ref().expect("wl_shm"), &c.qh(), &surface, w, h);
-        self.roundtrip(c);
+        let t = self.open_toplevel(c, app_id, |_| {});
+        setup(self, c, t);
+        self.resize_self(c, t, w, h);
         assert!(
-            self.state.win(id).is_some_and(|w| w.mapped),
+            self.state.win(t.id).is_some_and(|w| w.mapped),
             "the toplevel maps with its first buffer"
         );
-        Toplevel { id, shell }
+        t
     }
 
     /// `t`'s client draws itself at `w`x`h` without being asked, as a program fitting new
     /// bounds or a new text size does.
     pub fn resize_self(&mut self, c: &mut TestClient, t: Toplevel, w: i32, h: i32) {
         c.side.shells[t.shell].size = (w, h);
-        let surface = c.side.shells[t.shell].surface.clone();
-        attach(c.side.shm.as_ref().expect("wl_shm"), &c.qh(), &surface, w, h);
+        c.draw(&c.side.shells[t.shell].surface, w, h);
         self.roundtrip(c);
     }
 
     /// `t`'s client commits a new buffer of its size, every pixel `argb`, as a video does.
     pub fn draw_self(&mut self, c: &mut TestClient, t: Toplevel, argb: u32) {
-        let (w, h) = c.side.shells[t.shell].size;
-        let surface = c.side.shells[t.shell].surface.clone();
-        let shm = c.side.shm.as_ref().expect("wl_shm");
-        attach_filled(shm, &c.qh(), &surface, w, h, argb);
+        let shell = &c.side.shells[t.shell];
+        c.attach(&shell.surface, shell.size, argb);
         self.roundtrip(c);
     }
 
@@ -1051,10 +1045,9 @@ impl Harness {
         argb: u32,
         damage: (i32, i32, i32, i32),
     ) {
-        let size = c.side.shells[t.shell].size;
-        let surface = c.side.shells[t.shell].surface.clone();
+        let shell = &c.side.shells[t.shell];
         let shm = c.side.shm.as_ref().expect("wl_shm");
-        attach_damaged(shm, &c.qh(), &surface, size, argb, damage);
+        attach_damaged(shm, &c.qh(), &shell.surface, shell.size, argb, damage);
         self.roundtrip(c);
     }
 
@@ -1106,32 +1099,31 @@ impl Harness {
         grabs: bool,
         place: impl FnOnce(&xdg_positioner::XdgPositioner),
     ) -> Popup {
-        let qh = c.qh();
-        let wm = c.side.wm_base.clone().expect("xdg_wm_base");
-        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
-        let xdg = wm.get_xdg_surface(&surface, &qh, ());
-        let positioner = wm.create_positioner(&qh, ());
-        positioner.set_size(w, h);
-        place(&positioner);
-        let popup = xdg.get_popup(Some(&c.side.shells[t.shell].xdg), &positioner, &qh, ());
-        positioner.destroy();
+        let p = c.popup(Some(&c.side.shells[t.shell].xdg), (w, h), place);
         if grabs {
-            let seat = c.side.seat.as_ref().expect("wl_seat");
-            popup.grab(seat, c.side.enter_serial);
+            p.popup.grab(c.seat(), c.side.enter_serial);
         }
-        surface.commit();
+        p.surface.commit();
         self.roundtrip(c);
-        attach(c.side.shm.as_ref().expect("wl_shm"), &qh, &surface, w, h);
+        c.draw(&p.surface, w, h);
         self.roundtrip(c);
-        Popup { surface, xdg, popup }
+        p
     }
 
     /// A `wl_surface` from `c` with no role, as `c` sees it.
     pub fn bare_client_surface(&mut self, c: &mut TestClient) -> WlSurface {
-        let surface =
-            (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&c.qh(), ());
+        let surface = c.surface();
         self.roundtrip(c);
         surface
+    }
+
+    /// The compositor's side of `theirs`, an object of client `c`.
+    pub fn server_object<R>(&self, c: &TestClient, theirs: &impl wc::Proxy) -> R
+    where
+        R: smithay::reexports::wayland_server::Resource + 'static,
+    {
+        (c.server.object_from_protocol_id(&self.state.dh, theirs.id().protocol_id()))
+            .expect("the object on the compositor's side")
     }
 
     /// A `wl_surface` from `c` with no role yet, as the compositor sees it.
@@ -1139,13 +1131,8 @@ impl Harness {
         &mut self,
         c: &mut TestClient,
     ) -> smithay::reexports::wayland_server::protocol::wl_surface::WlSurface {
-        use wc::Proxy;
-        let surface =
-            (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&c.qh(), ());
-        self.roundtrip(c);
-        c.server
-            .object_from_protocol_id(&self.state.dh, surface.id().protocol_id())
-            .expect("the surface on the compositor's side")
+        let surface = self.bare_client_surface(c);
+        self.server_object(c, &surface)
     }
 
     /// A `wl_surface` from `c` with no role and a committed `w`x`h` buffer, as the compositor
@@ -1156,13 +1143,10 @@ impl Harness {
         w: i32,
         h: i32,
     ) -> smithay::reexports::wayland_server::protocol::wl_surface::WlSurface {
-        use wc::Proxy;
         let surface = self.bare_client_surface(c);
-        attach(c.side.shm.as_ref().expect("wl_shm"), &c.qh(), &surface, w, h);
+        c.draw(&surface, w, h);
         self.roundtrip(c);
-        c.server
-            .object_from_protocol_id(&self.state.dh, surface.id().protocol_id())
-            .expect("the surface on the compositor's side")
+        self.server_object(c, &surface)
     }
 
     /// A desynchronized `w`x`h` subsurface of `t` at `(x, y)` from its top-left, filled with
@@ -1178,21 +1162,16 @@ impl Harness {
         smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
         wc::protocol::wl_subsurface::WlSubsurface,
     ) {
-        use wc::Proxy;
         let parent = c.side.shells[t.shell].surface.clone();
         let surface = self.bare_client_surface(c);
         let sub: wc::protocol::wl_subcompositor::WlSubcompositor = c.bind("wl_subcompositor", 1);
         let subsurface = sub.get_subsurface(&surface, &parent, &c.qh(), ());
         subsurface.set_position(x, y);
         subsurface.set_desync();
-        let shm = c.side.shm.as_ref().expect("wl_shm");
-        attach_filled(shm, &c.qh(), &surface, w, h, argb);
+        c.attach(&surface, (w, h), argb);
         parent.commit();
         self.roundtrip(c);
-        let server_side = (c.server)
-            .object_from_protocol_id(&self.state.dh, surface.id().protocol_id())
-            .expect("the surface on the compositor's side");
-        (server_side, subsurface)
+        (self.server_object(c, &surface), subsurface)
     }
 
     /// `c` confines the pointer to `t`'s whole surface, for as long as `t` lives.
@@ -1295,16 +1274,7 @@ impl Harness {
         output: Option<&WlOutput>,
         layer: zwlr_layer_shell_v1::Layer,
     ) -> (WlSurface, ZwlrLayerSurfaceV1) {
-        let qh = c.qh();
-        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
-        let layer = (c.side.layer_shell.as_ref()).expect("zwlr_layer_shell_v1").get_layer_surface(
-            &surface,
-            output,
-            layer,
-            "test.flyout".into(),
-            &qh,
-            surface.clone(),
-        );
+        let (surface, layer) = c.layer_surface(output, layer, "test.flyout");
         use zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity};
         layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
         layer.set_exclusive_zone(-1);
@@ -1359,16 +1329,8 @@ impl Harness {
     /// pointer, anchored to its top and reserving `zone` px, configured and mapped.
     pub fn map_reserving_panel(&mut self, c: &mut TestClient, zone: i32) -> WlSurface {
         use zwlr_layer_surface_v1::Anchor;
-        let qh = c.qh();
-        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
-        let layer = (c.side.layer_shell.as_ref()).expect("zwlr_layer_shell_v1").get_layer_surface(
-            &surface,
-            None,
-            zwlr_layer_shell_v1::Layer::Bottom,
-            "test.panel".into(),
-            &qh,
-            surface.clone(),
-        );
+        let bottom = zwlr_layer_shell_v1::Layer::Bottom;
+        let (surface, layer) = c.layer_surface(None, bottom, "test.panel");
         layer.set_anchor(Anchor::Top | Anchor::Left | Anchor::Right);
         layer.set_size(0, zone as u32);
         layer.set_exclusive_zone(zone);
@@ -1388,17 +1350,8 @@ impl Harness {
     /// A 200x30 top-layer panel in the top-left corner of the output the compositor picks.
     pub fn map_panel(&mut self, c: &mut TestClient) -> ZwlrLayerSurfaceV1 {
         use zwlr_layer_surface_v1::Anchor;
-        let qh = c.qh();
-        let compositor = c.side.compositor.clone().expect("wl_compositor");
-        let panel = compositor.create_surface(&qh, ());
-        let layer = (c.side.layer_shell.as_ref()).expect("zwlr_layer_shell_v1").get_layer_surface(
-            &panel,
-            None,
-            zwlr_layer_shell_v1::Layer::Top,
-            "test.panel".into(),
-            &qh,
-            panel.clone(),
-        );
+        let top = zwlr_layer_shell_v1::Layer::Top;
+        let (panel, layer) = c.layer_surface(None, top, "test.panel");
         layer.set_anchor(Anchor::Top | Anchor::Left);
         layer.set_size(200, 30);
         panel.commit();
@@ -1418,25 +1371,16 @@ impl Harness {
         h: i32,
         grab: bool,
     ) -> Popup {
-        let qh = c.qh();
-        let wm = c.side.wm_base.clone().expect("xdg_wm_base");
-        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
-        let xdg = wm.get_xdg_surface(&surface, &qh, ());
-        let positioner = wm.create_positioner(&qh, ());
-        positioner.set_size(w, h);
-        positioner.set_anchor_rect(0, 0, 1, 30);
-        let popup = xdg.get_popup(None, &positioner, &qh, ());
-        panel.get_popup(&popup);
-        positioner.destroy();
+        let p = c.popup(None, (w, h), |p| p.set_anchor_rect(0, 0, 1, 30));
+        panel.get_popup(&p.popup);
         if grab {
-            let serial = c.side.enter_serial.max(c.side.button_serial);
-            popup.grab(c.side.seat.as_ref().expect("wl_seat"), serial);
+            p.popup.grab(c.seat(), c.side.enter_serial.max(c.side.button_serial));
         }
-        surface.commit();
+        p.surface.commit();
         self.roundtrip(c);
-        attach(c.side.shm.as_ref().expect("wl_shm"), &qh, &surface, w, h);
+        c.draw(&p.surface, w, h);
         self.roundtrip(c);
-        Popup { surface, xdg, popup }
+        p
     }
 
     /// `c` takes the session lock without a lock surface yet.
@@ -1454,7 +1398,7 @@ impl Harness {
         let qh = c.qh();
         let lock =
             (c.side.lock_manager.as_ref()).expect("ext_session_lock_manager_v1").lock(&qh, ());
-        let surface = (c.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
+        let surface = c.surface();
         let output = c.side.outputs.first().expect("a wl_output");
         lock.get_lock_surface(&surface, output, &qh, surface.clone());
         self.roundtrip(c);
@@ -1607,6 +1551,13 @@ impl From<Toplevel> for WindowId {
     }
 }
 
+fn hear<D>(queue: &mut EventQueue<D>, side: &mut D) {
+    if let Some(guard) = queue.prepare_read() {
+        let _ = guard.read();
+    }
+    queue.dispatch_pending(side).expect("client dispatch");
+}
+
 pub struct TestClient {
     pub queue: EventQueue<ClientSide>,
     pub side: ClientSide,
@@ -1624,27 +1575,52 @@ impl TestClient {
         self.queue.handle()
     }
 
+    /// A new `wl_surface` with no role.
+    pub fn surface(&self) -> WlSurface {
+        (self.side.compositor.as_ref()).expect("wl_compositor").create_surface(&self.qh(), ())
+    }
+
     /// A 1x1 xdg popup on `parent`, not yet committed.
     pub fn popup_on(&self, parent: &xdg_surface::XdgSurface) -> Popup {
+        self.popup(Some(parent), (1, 1), |p| p.set_anchor_rect(0, 0, 1, 1))
+    }
+
+    /// A `w`x`h` xdg popup, not yet committed. One for a layer surface has no `parent`.
+    fn popup(
+        &self,
+        parent: Option<&xdg_surface::XdgSurface>,
+        (w, h): (i32, i32),
+        place: impl FnOnce(&xdg_positioner::XdgPositioner),
+    ) -> Popup {
         let qh = self.qh();
         let wm = self.side.wm_base.as_ref().expect("xdg_wm_base");
-        let surface =
-            (self.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
+        let surface = self.surface();
         let xdg = wm.get_xdg_surface(&surface, &qh, ());
         let positioner = wm.create_positioner(&qh, ());
-        positioner.set_size(1, 1);
-        positioner.set_anchor_rect(0, 0, 1, 1);
-        let popup = xdg.get_popup(Some(parent), &positioner, &qh, ());
+        positioner.set_size(w, h);
+        place(&positioner);
+        let popup = xdg.get_popup(parent, &positioner, &qh, ());
         positioner.destroy();
         Popup { surface, xdg, popup }
     }
 
+    /// A surface in the layer-shell role, not yet committed.
+    fn layer_surface(
+        &self,
+        output: Option<&WlOutput>,
+        layer: zwlr_layer_shell_v1::Layer,
+        namespace: &str,
+    ) -> (WlSurface, ZwlrLayerSurfaceV1) {
+        let surface = self.surface();
+        let shell = self.side.layer_shell.as_ref().expect("zwlr_layer_shell_v1");
+        let (qh, name) = (self.qh(), namespace.to_string());
+        let role = shell.get_layer_surface(&surface, output, layer, name, &qh, surface.clone());
+        (surface, role)
+    }
+
     /// Takes in what the compositor sent, and answers it.
     pub fn hear(&mut self) {
-        if let Some(guard) = self.queue.prepare_read() {
-            let _ = guard.read();
-        }
-        self.queue.dispatch_pending(&mut self.side).expect("client dispatch");
+        hear(&mut self.queue, &mut self.side);
     }
 
     /// Closes the connection as a client that exits does; the compositor reads the hang-up on
@@ -1686,16 +1662,7 @@ impl TestClient {
 
     /// Bind the wlr foreign-toplevel manager, as a bar or dock does.
     pub fn watch_toplevels(&self) -> ZwlrForeignToplevelManagerV1 {
-        let (name, version) = (self.side.globals.iter())
-            .find(|(_, i, _)| i == "zwlr_foreign_toplevel_manager_v1")
-            .map(|(n, _, v)| (*n, *v))
-            .expect("zwlr_foreign_toplevel_manager_v1");
-        (self.side.registry.as_ref()).expect("wl_registry").bind(
-            name,
-            version.min(3),
-            &self.qh(),
-            (),
-        )
+        self.bind("zwlr_foreign_toplevel_manager_v1", 3)
     }
 
     /// The parent each manager of [`TestClient::watch_toplevels`] was last told for the window
@@ -1739,22 +1706,14 @@ impl TestClient {
     }
 
     pub fn bind_tabs(&self) -> tabs_client::reprise_tabs_v1::RepriseTabsV1 {
-        let name = (self.side.globals.iter())
-            .find(|(_, i, _)| i == "reprise_tabs_v1")
-            .map(|(n, _, _)| *n)
-            .expect("reprise_tabs_v1 is advertised");
-        (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
+        self.bind("reprise_tabs_v1", 1)
     }
 
     /// Bind `reprise_input_v1` v5 and watch the sandboxed apps with a window, as the portal
     /// does; the events land in [`ClientSide::sandboxed`].
     pub fn watch_sandboxed(&self) -> input_client::reprise_sandboxed_v1::RepriseSandboxedV1 {
-        let name = (self.side.globals.iter())
-            .find(|(_, i, _)| i == "reprise_input_v1")
-            .map(|(n, _, _)| *n)
-            .expect("reprise_input_v1 is shown to the portal");
         let input: input_client::reprise_input_v1::RepriseInputV1 =
-            (self.side.registry.as_ref()).expect("wl_registry").bind(name, 5, &self.qh(), ());
+            self.bind("reprise_input_v1", 5);
         input.watch_sandboxed(&self.qh(), ())
     }
 
@@ -1812,19 +1771,9 @@ impl TestClient {
     }
 
     /// A toplevel's surfaces with the initial commit, no buffer yet; its index in `shells`.
-    fn toplevel(&mut self, app_id: &str) -> usize {
-        self.toplevel_asking(app_id, |_| {})
-    }
-
-    /// [`TestClient::toplevel`] running `ask` on it before the initial commit.
-    fn toplevel_asking(
-        &mut self,
-        app_id: &str,
-        ask: impl FnOnce(&xdg_toplevel::XdgToplevel),
-    ) -> usize {
+    fn toplevel(&mut self, app_id: &str, ask: impl FnOnce(&xdg_toplevel::XdgToplevel)) -> usize {
         let qh = self.qh();
-        let surface =
-            (self.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
+        let surface = self.surface();
         let xdg =
             (self.side.wm_base.as_ref()).expect("xdg_wm_base").get_xdg_surface(&surface, &qh, ());
         let i = self.side.shells.len();
@@ -1973,31 +1922,23 @@ impl TestClient {
     /// Starts a drag of text, offered for a copy, from shell `shell`'s surface under the last
     /// button press.
     pub fn start_text_drag(&mut self, shell: usize) {
-        self.text_drag(shell, self.side.button_serial);
+        self.drag_answering(shell, self.side.button_serial, &["text/plain"], b"x");
     }
 
     /// As [`TestClient::start_text_drag`], under the last finger down.
     pub fn start_touch_text_drag(&mut self, shell: usize) {
-        self.text_drag(shell, self.side.touch_down_serial);
+        self.drag_answering(shell, self.side.touch_down_serial, &["text/plain"], b"x");
     }
 
     /// As [`TestClient::start_touch_text_drag`], offering `mime` besides `text/plain`.
     pub fn start_touch_drag_offering(&mut self, shell: usize, mime: &str) {
-        self.drag_offering(shell, self.side.touch_down_serial, &["text/plain", mime]);
-    }
-
-    fn text_drag(&mut self, shell: usize, serial: u32) {
-        self.drag_offering(shell, serial, &["text/plain"]);
+        self.drag_answering(shell, self.side.touch_down_serial, &["text/plain", mime], b"x");
     }
 
     /// Starts a drag from `shell` under the last button press, offering `mimes`, each read as
     /// `bytes`.
     pub fn start_drag_of(&mut self, shell: usize, mimes: &[&str], bytes: &[u8]) {
         self.drag_answering(shell, self.side.button_serial, mimes, bytes);
-    }
-
-    fn drag_offering(&mut self, shell: usize, serial: u32, mimes: &[&str]) {
-        self.drag_answering(shell, serial, mimes, b"x");
     }
 
     fn drag_answering(&mut self, shell: usize, serial: u32, mimes: &[&str], bytes: &[u8]) {
@@ -2095,18 +2036,16 @@ impl TestClient {
     /// it heard.
     pub fn im_commit_string(&mut self, i: usize, text: &str) {
         let im = &self.side.ims[i];
-        let done = im.events.iter().filter(|e| matches!(e, ImHeard::Done)).count();
         im.obj.commit_string(text.into());
-        im.obj.commit(done as u32);
+        im.obj.commit(im.dones());
     }
 
     /// Input method `i` composes `text` in the focused text input, its caret at the end.
     pub fn im_preedit_string(&mut self, i: usize, text: &str) {
         let im = &self.side.ims[i];
-        let done = im.events.iter().filter(|e| matches!(e, ImHeard::Done)).count();
         let end = text.len() as i32;
         im.obj.set_preedit_string(text.into(), end, end);
-        im.obj.commit(done as u32);
+        im.obj.commit(im.dones());
     }
 
     pub fn destroy_input_method(&mut self, i: usize) {
@@ -2122,12 +2061,10 @@ impl TestClient {
 
     /// Input method `i`'s candidate popup, a `w`x`h` surface with its first buffer.
     pub fn input_popup(&mut self, i: usize, w: i32, h: i32) -> WlSurface {
-        let qh = self.qh();
-        let surface =
-            (self.side.compositor.as_ref()).expect("wl_compositor").create_surface(&qh, ());
+        let surface = self.surface();
         let _: ZwpInputPopupSurfaceV2 =
-            self.side.ims[i].obj.get_input_popup_surface(&surface, &qh, ());
-        attach(self.side.shm.as_ref().expect("wl_shm"), &qh, &surface, w, h);
+            self.side.ims[i].obj.get_input_popup_surface(&surface, &self.qh(), ());
+        self.draw(&surface, w, h);
         surface
     }
 
@@ -2227,7 +2164,12 @@ impl TestClient {
 
     /// Attaches a new `w`x`h` buffer to `surface` and commits it.
     pub fn draw(&self, surface: &WlSurface, w: i32, h: i32) {
-        attach(self.side.shm.as_ref().expect("wl_shm"), &self.qh(), surface, w, h);
+        self.attach(surface, (w, h), 0);
+    }
+
+    /// [`TestClient::draw`] with every pixel `argb`.
+    fn attach(&self, surface: &WlSurface, size: (i32, i32), argb: u32) {
+        attach(self.side.shm.as_ref().expect("wl_shm"), &self.qh(), surface, size, argb);
     }
 
     /// Asks for the pointer at `(x, y)` on `t`'s surface, with the serial of the last enter.
@@ -2253,17 +2195,12 @@ impl TestClient {
     }
 }
 
-/// Attach a `w`x`h` buffer to `surface` and commit it.
-fn attach(shm: &wl_shm::WlShm, qh: &QueueHandle<ClientSide>, surface: &WlSurface, w: i32, h: i32) {
-    attach_filled(shm, qh, surface, w, h, 0);
-}
-
-fn attach_filled(
+/// Attach a `w`x`h` buffer, every pixel `argb`, to `surface` and commit it.
+fn attach(
     shm: &wl_shm::WlShm,
     qh: &QueueHandle<ClientSide>,
     surface: &WlSurface,
-    w: i32,
-    h: i32,
+    (w, h): (i32, i32),
     argb: u32,
 ) {
     attach_damaged(shm, qh, surface, (w, h), argb, (0, 0, w, h));
@@ -2290,18 +2227,33 @@ fn attach_damaged(
     argb: u32,
     (x, y, dw, dh): (i32, i32, i32, i32),
 ) {
-    let size = w * h * 4;
-    let file = memfd(size as u64);
-    if argb != 0 {
-        let px: Vec<u8> = (0..w * h).flat_map(|_| argb.to_le_bytes()).collect();
-        std::io::Write::write_all(&mut &file, &px).expect("memfd pixels");
-    }
-    let pool = shm.create_pool(file.as_fd(), size, qh, ());
-    let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, ());
-    pool.destroy();
+    let (buffer, _) = shm_buffer(shm, qh, (w, h), wl_shm::Format::Argb8888, argb);
     surface.attach(Some(&buffer), 0, 0);
     surface.damage_buffer(x, y, dw, dh);
     surface.commit();
+}
+
+/// A buffer of `format`, every pixel `fill`, and its memory.
+fn shm_buffer<D>(
+    shm: &wl_shm::WlShm,
+    qh: &QueueHandle<D>,
+    (w, h): (i32, i32),
+    format: wl_shm::Format,
+    fill: u32,
+) -> (WlBuffer, std::fs::File)
+where
+    D: wc::Dispatch<wl_shm_pool::WlShmPool, ()> + wc::Dispatch<WlBuffer, ()> + 'static,
+{
+    let size = w * h * 4;
+    let memory = memfd(size as u64);
+    if fill != 0 {
+        let px: Vec<u8> = (0..w * h).flat_map(|_| fill.to_le_bytes()).collect();
+        std::os::unix::fs::FileExt::write_all_at(&memory, &px, 0).expect("memfd pixels");
+    }
+    let pool = shm.create_pool(memory.as_fd(), size, qh, ());
+    let buffer = pool.create_buffer(0, w, h, w * 4, format, qh, ());
+    pool.destroy();
+    (buffer, memory)
 }
 
 pub struct Shell {
@@ -2390,6 +2342,10 @@ pub struct InputMethod {
 }
 
 impl InputMethod {
+    fn dones(&self) -> u32 {
+        self.events.iter().filter(|e| matches!(e, ImHeard::Done)).count() as u32
+    }
+
     /// Whether the input method stands activated after its last `done`.
     pub fn active(&self) -> bool {
         let (mut pending, mut active) = (None, false);
@@ -2594,7 +2550,7 @@ impl wc::Dispatch<xdg_surface::XdgSurface, ()> for ClientSide {
         if w > 0 && h > 0 && (w, h) != s.size {
             s.size = (w, h);
             let shm = st.shm.as_ref().expect("wl_shm");
-            attach(shm, qh, &s.surface, w, h);
+            attach(shm, qh, &s.surface, (w, h), 0);
         } else {
             s.surface.commit();
         }
@@ -2643,7 +2599,7 @@ impl wc::Dispatch<ZwlrLayerSurfaceV1, WlSurface> for ClientSide {
             zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
                 layer.ack_configure(serial);
                 let shm = st.shm.as_ref().expect("wl_shm");
-                attach(shm, qh, surface, width as i32, height as i32);
+                attach(shm, qh, surface, (width as i32, height as i32), 0);
             }
             zwlr_layer_surface_v1::Event::Closed => st.layers_closed.push(surface.clone()),
             _ => {}
@@ -2663,7 +2619,7 @@ impl wc::Dispatch<ExtSessionLockSurfaceV1, WlSurface> for ClientSide {
         if let ext_session_lock_surface_v1::Event::Configure { serial, width, height } = ev {
             lock_surface.ack_configure(serial);
             let shm = st.shm.as_ref().expect("wl_shm");
-            attach(shm, qh, surface, width as i32, height as i32);
+            attach(shm, qh, surface, (width as i32, height as i32), 0);
         }
     }
 }
