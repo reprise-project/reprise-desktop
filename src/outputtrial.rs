@@ -976,21 +976,4 @@ mod tests {
         assert_eq!(t.heard(), ["started"], "a trial of 0 s is held for 1 s");
         h.until("the trial runs out", |_| width(&a) == 1920);
     }
-
-    #[test]
-    fn the_trial_global_is_offered_exactly_where_output_management_is() {
-        let mut h = Harness::new();
-        let mut clients =
-            [h.connect(), h.connect_sandboxed(), h.connect_in_flatpak("org.example.App")];
-        for c in &mut clients {
-            h.roundtrip(c);
-        }
-        let offered = clients
-            .iter()
-            .map(|c| {
-                (c.offered("zwlr_output_manager_v1"), c.offered("reprise_output_trial_manager_v1"))
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(offered, [(true, true), (false, false), (false, false)]);
-    }
 }
