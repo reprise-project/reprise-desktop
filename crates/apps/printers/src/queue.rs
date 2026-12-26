@@ -494,8 +494,7 @@ mod tests {
             state,
             k_octets: 12,
             pages: 3,
-            created: 0,
-            preserved: false,
+            ..Job::default()
         }
     }
 

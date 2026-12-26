@@ -370,9 +370,8 @@ fn a_strength_update_patches_the_ap_and_keeps_the_list_in_order() {
             wifi: Some(Wifi {
                 active_ssid: Some("Home".into()),
                 strength: 70,
-                last_scan: 0,
-                saved: Default::default(),
                 aps: vec![ap("/ap/1", "Home", 70, true), ap("/ap/2", "Cafe", 40, false)],
+                ..Wifi::default()
             }),
             ..Device::default()
         }],

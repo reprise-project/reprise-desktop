@@ -16,8 +16,6 @@ use reprisekit::theme::Theme;
 fn chip(name: &str, readings: &[(&str, hwmon::Unit, f64)]) -> hwmon::Chip {
     hwmon::Chip {
         name: name.into(),
-        device: None,
-        asleep: false,
         readings: (readings.iter())
             .map(|(label, unit, value)| hwmon::Reading {
                 unit: *unit,
@@ -25,6 +23,7 @@ fn chip(name: &str, readings: &[(&str, hwmon::Unit, f64)]) -> hwmon::Chip {
                 value: *value,
             })
             .collect(),
+        ..hwmon::Chip::default()
     }
 }
 
@@ -67,7 +66,6 @@ fn readings(k: f64) -> devices::Readings {
             kind: Some("DDR5".into()),
         },
         cpu_temp: Some(62.0),
-        cpu_fan: None,
         disks: vec![DiskReading {
             disk: disk::Disk {
                 name: "nvme0n1".into(),
@@ -200,8 +198,7 @@ fn readings(k: f64) -> devices::Readings {
             ),
             chip("thinkpad", &[("fan1", Rpm, 2950.0)]),
         ],
-        proc_gpu: Default::default(),
-        proc_gpu_mem: Default::default(),
+        ..devices::Readings::default()
     }
 }
 

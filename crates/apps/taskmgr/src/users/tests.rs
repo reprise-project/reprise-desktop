@@ -10,12 +10,10 @@ pub(crate) fn session(id: &str, uid: u32, user: &str, vt: u32) -> Session {
         vt,
         class: "user".into(),
         state: "online".into(),
-        active: false,
         locked: true,
-        remote: false,
-        remote_host: String::new(),
         service: "reprise-login".into(),
         kind: "wayland".into(),
+        ..Session::default()
     }
 }
 
