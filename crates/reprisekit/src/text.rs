@@ -915,10 +915,7 @@ impl TextRenderer {
             family: MONOSPACE.map(String::from).to_vec(),
             size_px: px,
             antialias,
-            italic: false,
-            full_hinting: false,
-            shell_dlg: None,
-            face_scale: Vec::new(),
+            ..FontConfig::default()
         };
         let mono = TextRenderer::load(&cfg(false));
         if mono.has_face("Lucida Console") { mono } else { TextRenderer::load(&cfg(true)) }

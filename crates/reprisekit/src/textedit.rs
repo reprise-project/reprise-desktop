@@ -718,20 +718,11 @@ impl TextSpot {
 impl TextEdit {
     /// `text` with the caret at its end; all selected when `select`.
     pub fn new(text: impl Into<String>, select: bool) -> TextEdit {
-        let text = text.into();
-        let end = text.len();
-        TextEdit {
-            anchor: if select { 0 } else { end },
-            caret: end,
-            text,
-            undo: Undo::default(),
-            secret: false,
-            shown: false,
-            read_only: false,
-            cue: String::new(),
-            limit: None,
-            picked: false,
-        }
+        let mut ed = TextEdit::default();
+        ed.text = text.into();
+        ed.caret = ed.text.len();
+        ed.anchor = if select { 0 } else { ed.caret };
+        ed
     }
 
     /// A rename box holding `name`: all of it selected when `whole`, else its stem as
@@ -749,18 +740,10 @@ impl TextEdit {
     }
 
     pub fn secret() -> TextEdit {
-        TextEdit {
-            text: String::with_capacity(SECRET_CAPACITY),
-            caret: 0,
-            anchor: 0,
-            undo: Undo::default(),
-            secret: true,
-            shown: false,
-            read_only: false,
-            cue: String::new(),
-            limit: None,
-            picked: false,
-        }
+        let mut ed = TextEdit::default();
+        ed.text = String::with_capacity(SECRET_CAPACITY);
+        ed.secret = true;
+        ed
     }
 
     /// Typing and pastes stop at `limit` (and at [`MAX_LEN`] bytes), on a char boundary.

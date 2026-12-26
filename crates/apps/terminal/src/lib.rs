@@ -50,7 +50,7 @@ use reprisekit::interfaces::interface_of;
 use reprisekit::look::Paint;
 use reprisekit::pointer::{Lit, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
+use reprisekit::text::{MONOSPACE, TextRenderer};
 use reprisekit::textedit::TextSpot;
 use reprisekit::theme::{Color, FontConfig, Theme, text_px};
 use reprisekit::tr;
@@ -63,8 +63,6 @@ use crate::schemes::Scheme;
 use crate::settings::{Change, Settings, State, TabPosition};
 use crate::tab::Tab;
 
-/// The monospace faces tried after `[font]`, in order.
-pub const FONTS: [&str; 3] = ["Lucida Console", "Liberation Mono", "DejaVu Sans Mono"];
 /// The grid a new window opens at, in cells.
 const OPEN_CELLS: (i32, i32) = (80, 24);
 /// The text sizes zoom stays between, px.
@@ -237,36 +235,22 @@ fn working_directory(args: &[OsString]) -> Option<PathBuf> {
 }
 
 fn load_font(s: &Settings) -> TextRenderer {
-    let family: Vec<String> = std::iter::once(s.font.as_str())
-        .filter(|f| !f.is_empty())
-        .chain(FONTS)
-        .map(str::to_owned)
-        .collect();
-    let cfg = |antialias| FontConfig {
-        family: family.clone(),
-        size_px: s.size_px(),
-        antialias,
-        italic: false,
-        full_hinting: false,
-        shell_dlg: None,
-        face_scale: Vec::new(),
-    };
-    // Lucida Console draws hinted monochrome; any other face blotches that way at 13 px, so it is
-    // antialiased.
     if s.font.is_empty() {
-        let mono = TextRenderer::load(&cfg(false));
-        if mono.has_face(FONTS[0]) {
-            return mono;
-        }
+        return TextRenderer::monospace(s.size_px());
     }
-    TextRenderer::load(&cfg(true))
+    TextRenderer::load(&FontConfig {
+        family: std::iter::once(s.font.as_str()).chain(MONOSPACE).map(str::to_owned).collect(),
+        size_px: s.size_px(),
+        antialias: true,
+        ..FontConfig::default()
+    })
 }
 
-/// The face an empty `font` setting draws in: the first of [`FONTS`] installed.
+/// The face an empty `font` setting draws in: the first of [`MONOSPACE`] installed.
 fn default_face() -> String {
     let families = reprisekit::text::families();
-    let installed = FONTS.into_iter().find(|f| families.iter().any(|i| i == f));
-    installed.unwrap_or(FONTS[0]).to_owned()
+    let installed = MONOSPACE.into_iter().find(|f| families.iter().any(|i| i == f));
+    installed.unwrap_or(MONOSPACE[0]).to_owned()
 }
 
 /// The question a multi-line paste asks, with its first lines as they would arrive.
