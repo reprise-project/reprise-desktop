@@ -214,7 +214,7 @@ fn a_drive_trash_with_a_linked_files_takes_nothing_and_lists_nothing() {
         Bins::new(d.t.path().join("home/Trash"), vec![d.t.path().to_path_buf(), d.top.clone()]);
     let src = d.top.join("x.txt");
     fs::write(&src, "x").unwrap();
-    let e = bins.trash(&src).unwrap_err();
+    let e = bins.trash(&src, None).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::CrossesDevices);
     assert!(src.exists());
     assert!(!d.victim.join("x.txt").exists());

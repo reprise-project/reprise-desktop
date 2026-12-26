@@ -478,7 +478,7 @@ fn a_paste_and_its_redo_each_make_room_in_the_bin() {
     };
     let fill = || {
         let bins = reprisefs::trash::Bins::system().expect("a bin");
-        bins.trash(&sized(t.path().join("0older"), 4)).expect("trashed");
+        bins.trash(&sized(t.path().join("0older"), 4), None).expect("trashed");
     };
     sized(dest.join("a.txt"), 3);
     fill();

@@ -164,7 +164,7 @@ fn empty_bin_counts_every_bin_asks_and_empties_them() {
 
     let a = home.path().join("Quarterly report.txt");
     std::fs::write(&a, "x").expect("write");
-    reprisefs::trash::trash(&a, None).expect("trash");
+    reprisefs::trash::trash(&a).expect("trash");
     let mut app = started(&["--empty-bin".as_ref()]);
     assert!(!run(&mut app, &mut ctx, |ex| ex.dialog().is_some()));
     let text = confirm_text(&app).expect("Confirm File Delete");
@@ -172,7 +172,7 @@ fn empty_bin_counts_every_bin_asks_and_empties_them() {
     assert_eq!(box_caption(&app), repriseapp::Caption::Prompt);
     let late = home.path().join("late.txt");
     std::fs::write(&late, "x").expect("write");
-    reprisefs::trash::trash(&late, None).expect("trash");
+    reprisefs::trash::trash(&late).expect("trash");
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
     let left: Vec<_> = std::fs::read_dir(home.path().join("Trash/files"))

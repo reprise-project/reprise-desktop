@@ -405,7 +405,7 @@ impl State {
             let stale = files.len() < before;
             files.retain(|f| {
                 still(f)
-                    && reprisefs::trash::trash(f, None)
+                    && reprisefs::trash::trash(f)
                         .inspect_err(|e| log::warn!("{}: {e}", f.display()))
                         .is_err()
             });

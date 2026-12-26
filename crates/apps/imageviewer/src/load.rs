@@ -347,7 +347,7 @@ fn delete(path: &std::path::Path, erase: bool) -> Result<(), String> {
         return std::fs::remove_file(path).map_err(|e| why(&e));
     }
     let bins = reprisefs::trash::Bins::system().ok_or_else(|| tr!("no-recycle-bin"))?;
-    bins.trash(path).map(drop).map_err(|e| why(&e))
+    bins.trash(path, None).map(drop).map_err(|e| why(&e))
 }
 
 /// Starts the worker. Jobs run in order, less those [`replaces`] drops. A listing that reads each

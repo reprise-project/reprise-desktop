@@ -689,7 +689,7 @@ fn remove_appimage(
 }
 
 fn to_recycle_bin(path: &Path) -> std::io::Result<()> {
-    reprisefs::trash::trash(path, None).map(|_| ())
+    reprisefs::trash::trash(path).map(drop)
 }
 
 fn own_settings(app: &str) -> Option<Settings> {
