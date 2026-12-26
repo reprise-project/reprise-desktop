@@ -8,15 +8,7 @@ fn a_column_drag_at_200_percent_saves_half_the_px() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.resizing = Some((2, 300, 118));
     ex.pointer(repriseapp::PointerInput::Motion { x: 340, y: 50 }, &mut ctx);
-    ex.pointer(
-        repriseapp::PointerInput::Release {
-            x: 340,
-            y: 50,
-            button: crate::BTN_LEFT,
-            mods: repriseapp::Mods::default(),
-        },
-        &mut ctx,
-    );
+    ex.pointer(release_input(340, 50), &mut ctx);
     assert_eq!(ex.sv.columns[2].width, 138);
     assert_eq!(ex.settings.width(Field::Kind), Some(138));
 }
@@ -32,15 +24,7 @@ fn a_splitter_drag_at_200_percent_saves_half_the_px() {
     let x = 300 + reprisekit::controls::explorerbar::SPLITTER_W / 2;
     ex.pointer(repriseapp::PointerInput::Motion { x, y: 200 }, &mut ctx);
     assert_eq!(ex.explorer_bar.width, 150);
-    ex.pointer(
-        repriseapp::PointerInput::Release {
-            x,
-            y: 200,
-            button: crate::BTN_LEFT,
-            mods: repriseapp::Mods::default(),
-        },
-        &mut ctx,
-    );
+    ex.pointer(release_input(x, 200), &mut ctx);
     assert_eq!(ex.settings.bar_width, 150);
     let bar = ex.layout(&ctx).bar.expect("bar");
     assert_eq!(bar.header.width, 300);
@@ -51,19 +35,7 @@ fn settings_changes_defer_the_write() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, ex) = folder_window(dir.path());
     assert!(!ex.settings_dirty);
-    let mut app = Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    };
+    let mut app = window(ex);
     ctx.at_pick = true;
     let _ = app.event(MAIN, Event::Resized, &mut ctx);
     let ex = app.inner.as_mut().expect("the window");
@@ -109,19 +81,7 @@ fn a_settings_change_is_written_a_moment_later_once_for_a_burst() {
 fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, ex) = folder_window(dir.path());
-    let mut app = Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    };
+    let mut app = window(ex);
     let resized = |app: &mut Lazy, ctx: &mut Ctx, text_size: u32, size: (i32, i32)| {
         ctx.text_size = text_size;
         ctx.size = size;
@@ -153,19 +113,7 @@ fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
 fn a_maximized_size_is_not_saved() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, ex) = folder_window(dir.path());
-    let mut app = Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    };
+    let mut app = window(ex);
     let resized = |app: &mut Lazy, ctx: &mut Ctx, size: (i32, i32), maximized: bool| {
         ctx.size = size;
         ctx.maximized = maximized;
@@ -190,19 +138,7 @@ fn a_maximized_size_is_not_saved() {
 fn a_held_opening_size_keeps_the_saved_size_and_a_users_size_is_saved() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, ex) = folder_window(dir.path());
-    let mut app = Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    };
+    let mut app = window(ex);
     let resized =
         |app: &mut Lazy, ctx: &mut Ctx, text_size: u32, size: (i32, i32), at_pick: bool| {
             ctx.text_size = text_size;
@@ -355,16 +291,7 @@ fn a_press_beside_the_splitter_grabs_it_where_it_lies() {
             let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
             let bar = ex.layout(&ctx).bar.expect("the Folders bar");
             let (x, y) = (bar.body.right(), bar.body.y + 50);
-            ex.pointer(
-                repriseapp::PointerInput::Press {
-                    x,
-                    y,
-                    button: crate::BTN_LEFT,
-                    time: 0,
-                    mods: repriseapp::Mods::default(),
-                },
-                &mut ctx,
-            );
+            ex.pointer(press_input(x, y, 0), &mut ctx);
             ex.pointer(repriseapp::PointerInput::Motion { x: x + 40, y }, &mut ctx);
             let moved = ex.layout(&ctx).bar.expect("the Folders bar");
             assert_eq!(
@@ -377,23 +304,8 @@ fn a_press_beside_the_splitter_grabs_it_where_it_lies() {
 }
 
 fn glass_at(dark: bool, pct: u32) -> Ctx {
-    let mut ctx = test_ctx();
-    let g = reprisekit::glass::Settings {
-        mode: match dark {
-            true => reprisekit::glass::Mode::Dark,
-            false => reprisekit::glass::Mode::Light,
-        },
-        ..Default::default()
-    };
-    let theme = reprisekit::interfaces::theme_with(
-        reprisekit::interface::Interface::Glass,
-        Default::default(),
-        false,
-        &g,
-    );
-    ctx.text = TextRenderer::load(&theme.fonts).into();
-    ctx.theme = theme.with_text_size(pct);
-    ctx.size = (1100, 600);
+    let mut ctx = glass(dark).with_size((1100, 600));
+    ctx.theme = ctx.theme.with_text_size(pct);
     ctx
 }
 
@@ -496,16 +408,7 @@ fn a_narrowed_folders_bar_follows_the_splitter_drag_from_where_it_shows() {
         let widest = u.len(400) - SPLITTER_W - u.len(160);
         assert_eq!(bar.header.width, widest, "{pct}%: the bar gives way");
         let (x, y) = (bar.splitter.x + SPLITTER_W / 2, bar.body.y + 50);
-        ex.pointer(
-            repriseapp::PointerInput::Press {
-                x,
-                y,
-                button: crate::BTN_LEFT,
-                time: 0,
-                mods: repriseapp::Mods::default(),
-            },
-            &mut ctx,
-        );
+        ex.pointer(press_input(x, y, 0), &mut ctx);
         for (dx, shown) in [(-u.len(10), widest - u.len(10)), (u.len(10), widest)] {
             ex.pointer(repriseapp::PointerInput::Motion { x: x + dx, y }, &mut ctx);
             let moved = ex.layout(&ctx).bar.expect("the Folders bar shows");

@@ -225,11 +225,7 @@ fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewShortcut, &mut ctx);
     let win = ex.dialog_win();
-    let mut app = crate::Lazy {
-        start: crate::parse_args([dir.path().as_os_str().to_os_string()]),
-        inner: Some(ex),
-        units: reprisekit::theme::TextUnits::ONE,
-    };
+    let mut app = crate::tests::window(ex);
     let px = ctx.theme.fonts.size_px;
     let mut drop = |file: &std::path::Path| {
         let drops = app.drop_form(win).expect("the wizard takes drops");

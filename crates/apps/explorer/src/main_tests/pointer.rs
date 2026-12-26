@@ -41,16 +41,7 @@ fn a_marquee_counts_its_entries_in_the_status_bar() {
         let c = sl.cells[i];
         (c.x + c.width / 2, c.y + c.height / 2)
     };
-    ex.pointer(
-        repriseapp::PointerInput::Press {
-            x: sl.body.right() - 2,
-            y: sl.body.bottom() - 2,
-            button: BTN_LEFT,
-            time: 5000,
-            mods: repriseapp::Mods::default(),
-        },
-        &mut ctx,
-    );
+    ex.pointer(press_input(sl.body.right() - 2, sl.body.bottom() - 2, 5000), &mut ctx);
     let (x, y) = centre(1);
     ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
     assert_eq!(ex.status.panels[0].text, "2 objects selected");
@@ -117,16 +108,7 @@ fn a_background_press_keeps_the_keyboard_and_a_shift_click_ranges_from_it() {
     assert_eq!((sel.focus, sel.anchor), (Some(1), None), "the keyboard stays on b");
 
     let escape = key_in(reprisekit::textedit::keysym::ESCAPE);
-    ex.pointer(
-        repriseapp::PointerInput::Press {
-            x: bare.0,
-            y: bare.1,
-            button: BTN_LEFT,
-            time: 9000,
-            mods: repriseapp::Mods::default(),
-        },
-        &mut ctx,
-    );
+    ex.pointer(press_input(bare.0, bare.1, 9000), &mut ctx);
     let (x, y) = centre(0);
     ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
     ex.key(escape, &mut ctx);
@@ -330,13 +312,7 @@ fn a_click_in_the_folders_pane_opens_the_folder() {
         (x + 2, y, i, path)
     };
     let open = |ex: &Explorer, path: &[usize]| ex.tree.node(path).is_some_and(|n| n.expanded);
-    let press = |x, y| PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    };
+    let press = |x, y| press_input(x, y, 0);
 
     let (x, y, i, a_path) = aim(&mut ex, &a, &ctx);
     assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
@@ -358,7 +334,6 @@ fn a_click_in_the_folders_pane_opens_the_folder() {
 
 #[test]
 fn closing_the_folder_over_the_view_picks_it_and_up_steps_from_it() {
-    use repriseapp::PointerInput;
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir_all(dir.path().join("a/inner")).expect("mkdir");
@@ -381,8 +356,7 @@ fn closing_the_folder_over_the_view_picks_it_and_up_steps_from_it() {
     let x = (tl.body.x..tl.body.right())
         .find(|&x| ex.tree.hit(&tl, x, y) == treeview::Hit::Expander(i))
         .expect("here's box");
-    let press =
-        PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: repriseapp::Mods::default() };
+    let press = press_input(x, y, 0);
     ex.pointer(press, &mut ctx);
     assert!(!ex.tree.node(&here_path).unwrap().expanded, "here closed");
     assert_eq!(ex.tree.selected, Some(here_path), "here is picked");
@@ -413,19 +387,12 @@ fn the_views_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
         .expect("200 files overflow the view");
     assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
     assert_eq!(ex.sv.bars.of(part), Interaction::Hot);
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: crate::BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    };
+    let press = press_input(x, y, 0);
     ex.pointer(press, &mut ctx);
     assert_eq!(ex.sv.bars.of(part), Interaction::Pressed);
     ex.pointer(PointerInput::Leave, &mut ctx);
     assert_eq!(ex.sv.bars.of(part), Interaction::Pressed, "held through a leave");
-    let release =
-        PointerInput::Release { x, y, button: crate::BTN_LEFT, mods: repriseapp::Mods::default() };
+    let release = release_input(x, y);
     ex.pointer(release, &mut ctx);
     ex.pointer(PointerInput::Leave, &mut ctx);
     assert_eq!(ex.sv.bars.lit(), None);
@@ -449,19 +416,8 @@ fn the_views_thumb_drags_and_its_track_pages() {
             .find(|&(x, y)| want(shellview::cell_hit(&ex.sv, &sl, x, y)))
             .expect("200 files overflow the view")
     };
-    let press = |x, y| PointerInput::Press {
-        x,
-        y,
-        button: crate::BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    };
-    let release = || PointerInput::Release {
-        x: 0,
-        y: 0,
-        button: crate::BTN_LEFT,
-        mods: repriseapp::Mods::default(),
-    };
+    let press = |x, y| press_input(x, y, 0);
+    let release = || release_input(0, 0);
     let (x, y) = find(&ex, &ctx, |h| h == shellview::Hit::VBar(BarHit::PageForward));
     ex.pointer(press(x, y), &mut ctx);
     let paged = ex.sv.top;
@@ -499,17 +455,10 @@ fn a_details_column_lights_under_the_pointer() {
         .expect("a second column");
     assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
     assert_eq!(ex.sv.header.of(1), Interaction::Hot);
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: crate::BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    };
+    let press = press_input(x, y, 0);
     ex.pointer(press, &mut ctx);
     assert_eq!(ex.sv.header.of(1), Interaction::Pressed);
-    let release =
-        PointerInput::Release { x, y, button: crate::BTN_LEFT, mods: repriseapp::Mods::default() };
+    let release = release_input(x, y);
     ex.pointer(release, &mut ctx);
     assert_eq!(ex.sv.header.of(1), Interaction::Hot, "hot again after the release");
     ex.pointer(PointerInput::Leave, &mut ctx);
@@ -548,22 +497,11 @@ fn a_column_title_sorts_on_the_click_not_the_press_in_every_look() {
         ex.sv.set_mode(shellview::Mode::Details);
         let before = ex.sv.sort;
         let (x, y) = details_point(&ex, &ctx, shellview::Hit::Header(1));
-        let press = repriseapp::PointerInput::Press {
-            x,
-            y,
-            button: crate::BTN_LEFT,
-            time: 0,
-            mods: repriseapp::Mods::default(),
-        };
+        let press = press_input(x, y, 0);
         assert!(ex.pointer(press, &mut ctx).redraw, "{i:?}: the held title draws");
         assert_eq!(ex.sv.header.of(1), Interaction::Pressed, "{i:?}");
         assert_eq!(ex.sv.sort, before, "{i:?}: the press alone sorts nothing");
-        let release = repriseapp::PointerInput::Release {
-            x,
-            y,
-            button: crate::BTN_LEFT,
-            mods: repriseapp::Mods::default(),
-        };
+        let release = release_input(x, y);
         ex.pointer(release, &mut ctx);
         assert_eq!(ex.sv.sort.map(|s| s.0), Some(1), "{i:?}: the click sorts by Size");
         assert_ne!(ex.sv.header.of(1), Interaction::Pressed, "{i:?}: the title lets go");
@@ -678,26 +616,8 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
     let (mut ctx, ex) = folder_window(dir.path());
-    let mut app = Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    };
-    let press = |x, y| PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 5000,
-        mods: repriseapp::Mods::default(),
-    };
+    let mut app = window(ex);
+    let press = |x, y| press_input(x, y, 5000);
     let ex = app.inner.as_mut().expect("the window");
     ex.sv.set_mode(shellview::Mode::List);
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
@@ -911,13 +831,7 @@ fn a_held_title_drops_where_it_was_when_the_listing_or_the_mode_changes() {
         ex.sv.set_mode(shellview::Mode::Details);
         let edge = details_point(ex, ctx, shellview::Hit::Divider(0));
         let at = details_point(ex, ctx, shellview::Hit::Header(2));
-        let press = repriseapp::PointerInput::Press {
-            x: at.0,
-            y: at.1,
-            button: crate::BTN_LEFT,
-            time: 0,
-            mods: repriseapp::Mods::default(),
-        };
+        let press = press_input(at.0, at.1, 0);
         ex.pointer(press, ctx);
         let to = repriseapp::PointerInput::Motion { x: edge.0, y: edge.1 };
         ex.pointer(to, ctx);

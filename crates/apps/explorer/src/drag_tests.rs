@@ -626,13 +626,7 @@ fn nothing_is_selected_once_a_drag_took_the_selection_away() {
     assert!(r.start_drag.is_some());
     ex.drag_ended();
     let at = centre(&ex, &ctx, index_of(&ex, "c.txt"));
-    let left = repriseapp::Event::Pointer(repriseapp::PointerInput::Press {
-        x: at.0,
-        y: at.1,
-        button: BTN_LEFT,
-        time: 0,
-        mods: repriseapp::Mods::default(),
-    });
+    let left = crate::tests::press_at(at.0, at.1, 0);
     ex.event(crate::MAIN, left, &mut ctx);
     ex.delete_now(&[dir.path().join("c.txt")], &[true], &mut ctx);
     ex.finish_puts(&mut ctx);

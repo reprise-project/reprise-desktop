@@ -713,26 +713,12 @@ mod tests {
         let l = ex.tab_layout(&ctx).expect("the strip");
         let (a, b) = (l.tabs[0], l.tabs[1]);
         let y = a.y + 5;
-        let press = repriseapp::PointerInput::Press {
-            x: a.x + 10,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: Default::default(),
-        };
+        let press = crate::tests::press_input(a.x + 10, y, 0);
         ex.pointer_inner(press, &mut ctx);
         ex.pointer_inner(repriseapp::PointerInput::Motion { x: b.x + b.width - 5, y }, &mut ctx);
         assert_eq!(labels(&ex), ["two", "one"]);
         assert_eq!(ex.tabs.strip.open, 1, "the dragged tab stays open");
-        ex.pointer_inner(
-            repriseapp::PointerInput::Release {
-                x: b.x + b.width - 5,
-                y,
-                button: BTN_LEFT,
-                mods: Default::default(),
-            },
-            &mut ctx,
-        );
+        ex.pointer_inner(crate::tests::release_input(b.x + b.width - 5, y), &mut ctx);
         assert!(ex.tabs.strip.dragging.is_none());
     }
 }

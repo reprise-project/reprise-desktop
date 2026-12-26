@@ -137,6 +137,50 @@ pub(crate) fn test_ctx() -> Ctx {
     .with_size((792, 573))
 }
 
+pub(crate) fn glass(dark: bool) -> Ctx {
+    glass_in(reprisekit::glass::Style::Glass, dark)
+}
+
+fn glass_in(style: reprisekit::glass::Style, dark: bool) -> Ctx {
+    let mut ctx = test_ctx();
+    let g = reprisekit::glass::Settings {
+        mode: match dark {
+            true => reprisekit::glass::Mode::Dark,
+            false => reprisekit::glass::Mode::Light,
+        },
+        style,
+        ..Default::default()
+    };
+    ctx.theme = reprisekit::interfaces::theme_with(
+        reprisekit::interface::Interface::Glass,
+        Default::default(),
+        false,
+        &g,
+    );
+    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+    ctx
+}
+
+fn plain(look: reprisekit::interface::Interface) -> Ctx {
+    let mut ctx = test_ctx();
+    ctx.theme = reprisekit::interfaces::theme_for(look);
+    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+    ctx
+}
+
+pub(crate) fn space_drive(mount: &str, device: &str, removable: bool) -> reprisefs::places::Drive {
+    reprisefs::places::Drive {
+        mount: PathBuf::from(mount),
+        device: device.into(),
+        fs: "ext4".into(),
+        label: None,
+        removable,
+        optical: false,
+        space: Default::default(),
+        twin: false,
+    }
+}
+
 /// Hands `ex` the token one of its replies asked for ([`Reply::handoffs`]), as the host does.
 pub(crate) fn hand(ex: &mut Explorer, token: Option<&str>, ctx: &mut Ctx) -> Reply {
     let handoff = Handoff { token: token.map(str::to_string), by_key: false };
@@ -308,23 +352,22 @@ fn browse_state(
     (lay, b.bf.tree.clone())
 }
 
-fn press_at(x: i32, y: i32, time: u32) -> Event {
-    Event::Pointer(repriseapp::PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time,
-        mods: repriseapp::Mods::default(),
-    })
+pub(crate) fn press_input(x: i32, y: i32, time: u32) -> repriseapp::PointerInput {
+    let mods = repriseapp::Mods::default();
+    repriseapp::PointerInput::Press { x, y, button: BTN_LEFT, time, mods }
 }
 
-fn release_at(x: i32, y: i32) -> Event {
-    Event::Pointer(repriseapp::PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: repriseapp::Mods::default(),
-    })
+pub(crate) fn release_input(x: i32, y: i32) -> repriseapp::PointerInput {
+    let mods = repriseapp::Mods::default();
+    repriseapp::PointerInput::Release { x, y, button: BTN_LEFT, mods }
+}
+
+pub(crate) fn press_at(x: i32, y: i32, time: u32) -> Event {
+    Event::Pointer(press_input(x, y, time))
+}
+
+pub(crate) fn release_at(x: i32, y: i32) -> Event {
+    Event::Pointer(release_input(x, y))
 }
 
 fn click_at(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
@@ -374,6 +417,33 @@ pub(crate) fn alt(c: char) -> Event {
         Some(&c.to_string()),
         repriseapp::Mods { alt: true, ..Default::default() },
     ))
+}
+
+/// A search through `find`, which every system has, in place of plocate or fd.
+fn find_search(
+    q: &reprisefs::search::Query,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Option<Vec<PathBuf>> {
+    let mut find = std::process::Command::new("find");
+    find.arg(&q.root).arg("-print0");
+    Some(reprisefs::search::collect(find, q, cancel))
+}
+
+/// The narrowed folder, its names sorted.
+fn shown(ex: &Explorer) -> Vec<String> {
+    let mut n: Vec<_> = ex.items.iter().map(|it| it.name.clone()).collect();
+    n.sort();
+    n
+}
+
+/// Types `text` into the Search field and lets it hold still.
+fn narrow_to(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
+    ex.search_focus();
+    ex.navrow.search.clear();
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert(text.into()));
+    let t0 = std::time::Instant::now();
+    ex.follow_search_text(t0, ctx);
+    ex.follow_search_text(t0 + search::NARROW_AFTER, ctx).0
 }
 
 fn opens(reply: &Reply, path: &std::path::Path) -> bool {

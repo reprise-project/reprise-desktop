@@ -399,15 +399,7 @@ fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
     ex.dialog_event(Event::Pointer(PointerInput::Motion { x: tx, y: ty + 30 }), &mut ctx);
     let dragged = top(&ex);
     assert!(dragged > 3, "the tree follows the thumb");
-    ex.dialog_event(
-        Event::Pointer(PointerInput::Release {
-            x: tx,
-            y: ty + 30,
-            button: BTN_LEFT,
-            mods: repriseapp::Mods::default(),
-        }),
-        &mut ctx,
-    );
+    ex.dialog_event(release_at(tx, ty + 30), &mut ctx);
     ex.dialog_event(Event::Pointer(PointerInput::Motion { x: tx, y: ty + 90 }), &mut ctx);
     assert_eq!(top(&ex), dragged, "a released thumb stays put");
 }

@@ -1055,23 +1055,6 @@ fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
     assert!(ex.narrow.applied.is_empty());
 }
 
-/// The narrowed folder, its names sorted.
-fn shown(ex: &Explorer) -> Vec<String> {
-    let mut n: Vec<_> = ex.items.iter().map(|it| it.name.clone()).collect();
-    n.sort();
-    n
-}
-
-/// Types `text` into the Search field and lets it hold still.
-fn narrow_to(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
-    ex.search_focus();
-    ex.navrow.search.clear();
-    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert(text.into()));
-    let t0 = std::time::Instant::now();
-    ex.follow_search_text(t0, ctx);
-    ex.follow_search_text(t0 + search::NARROW_AFTER, ctx).0
-}
-
 #[test]
 fn a_star_or_question_mark_narrows_to_the_names_it_matches_whole() {
     let dir = tempfile::tempdir().expect("a temp dir");

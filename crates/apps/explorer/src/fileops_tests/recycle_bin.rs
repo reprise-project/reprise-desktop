@@ -644,15 +644,7 @@ fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
     let (mut ctx, mut ex) = folder_window(&dir);
     let (columns, sort) = (ex.settings.columns.clone(), ex.settings.sort.clone());
     let release = |ex: &mut Explorer, ctx: &mut Ctx| {
-        ex.pointer(
-            repriseapp::PointerInput::Release {
-                x: 0,
-                y: 0,
-                button: crate::BTN_LEFT,
-                mods: repriseapp::Mods::default(),
-            },
-            ctx,
-        );
+        ex.pointer(release_input(0, 0), ctx);
     };
 
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
@@ -1230,22 +1222,14 @@ fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
 
 /// The process left by closing `ex`'s window with its first bin item's sheet up, Restore pressed
 /// on that sheet and woken till a box comes up.
-fn restored_from_kept_sheet(
-    dir: &Path,
-    mut ex: Explorer,
-    ctx: &mut repriseapp::Ctx,
-) -> crate::Lazy {
+fn restored_from_kept_sheet(mut ex: Explorer, ctx: &mut repriseapp::Ctx) -> crate::Lazy {
     use repriseapp::App;
     use reprisekit::controls::{form, propsheet};
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Properties, ctx);
     ex.finish_puts(ctx);
     assert!(ex.props.as_ref().is_some_and(|p| p.restore.is_some()));
-    let mut app = crate::Lazy {
-        start: crate::parse_args([dir.as_os_str().to_os_string()]),
-        inner: Some(ex),
-        units: reprisekit::theme::TextUnits::ONE,
-    };
+    let mut app = crate::tests::window(ex);
     let closed = app.event(crate::MAIN, repriseapp::Event::CloseRequest, ctx);
     assert!(!closed.quit, "the sheet keeps the process");
     let ex = app.inner.as_mut().expect("the process");
@@ -1281,7 +1265,7 @@ fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
     let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
-    let mut app = restored_from_kept_sheet(&dir, ex, &mut ctx);
+    let mut app = restored_from_kept_sheet(ex, &mut ctx);
     let ex = app.inner.as_ref().expect("the process");
     assert_eq!(asked(ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     let win = ex.dialog_win();
@@ -1301,7 +1285,7 @@ fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
     let (dir, ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
     std::fs::remove_file(dir.join("a.txt")).expect("rm");
     std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o555)).expect("chmod");
-    let mut app = restored_from_kept_sheet(&dir, ex, &mut ctx);
+    let mut app = restored_from_kept_sheet(ex, &mut ctx);
     std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o755)).expect("chmod back");
     let ex = app.inner.as_ref().expect("the process");
     let Some(Dialog::Message { title, .. }) = ex.dialog() else {

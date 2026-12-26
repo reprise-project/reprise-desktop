@@ -1,24 +1,10 @@
 use super::*;
 use crate::commands::{Command, LayoutPart};
 use crate::place::Place;
-use crate::tests::{test_ctx, test_explorer, wake_until};
+use crate::tests::{glass, test_explorer, wake_until};
 use reprisekit::controls::commandbar::Hit;
 use reprisekit::interface::Interface;
 use std::sync::Arc;
-
-fn glass(dark: bool) -> Ctx {
-    let mut ctx = test_ctx();
-    let g = reprisekit::glass::Settings {
-        mode: match dark {
-            true => reprisekit::glass::Mode::Dark,
-            false => reprisekit::glass::Mode::Light,
-        },
-        ..Default::default()
-    };
-    ctx.theme = reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-    ctx
-}
 
 /// A folder holding a text file, a binary file and a subfolder, its window with the pane shown.
 fn shown(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
