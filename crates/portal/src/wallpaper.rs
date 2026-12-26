@@ -5,16 +5,14 @@
 //! away with the app does not take the background with it.
 
 use crate::permit::Consent;
+use repriseconf::wallpaper::{IMAGE, Screens, Seen, point};
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use toml_edit::{DocumentMut, Value};
+use toml_edit::DocumentMut;
 use zbus::ObjectPath;
-
-const IMAGE: repriseconf::Key = repriseconf::key("wallpaper", "image");
-const SLIDESHOW: repriseconf::Key = repriseconf::key("wallpaper", "slideshow");
 
 /// xdg-desktop-portal's own entry. It denies a `no` itself, and an answer to its own prompt (a call
 /// without `show-preview`) is written here before the call arrives, so a `yes` may never have seen
@@ -174,7 +172,11 @@ impl Wallpaper {
         let name = file_name(&path);
         let dir = reprisexdg::data_home().unwrap_or_default().join("reprise/wallpapers");
         let config = repriseconf::config_path();
-        match blocking::unblock(move || install(&dir, &name, &picture, &config)).await {
+        let installed = blocking::unblock(move || {
+            let seen = Seen::told(reprisebus::tray::desktop_shown());
+            install(&dir, &name, &picture, &config, &seen)
+        });
+        match installed.await {
             Ok(to) => {
                 log::info!("SetWallpaperURI for {app_id:?}: {}", to.display());
                 crate::RESPONSE_OK
@@ -316,9 +318,15 @@ fn dimensions(picture: &File) -> Option<(u32, u32)> {
     }
 }
 
-/// Copy `picture`, from its start, as `name` into `dir`, point `[wallpaper]` in `config` at the
-/// copy and delete the copy in `dir` the config named before.
-fn install(dir: &Path, name: &str, mut picture: &File, config: &Path) -> Result<PathBuf, String> {
+/// Copy `picture`, from its start, as `name` into `dir`, make the copy the background as Set as
+/// Desktop Background does and delete the copy in `dir` the config named before.
+fn install(
+    dir: &Path,
+    name: &str,
+    mut picture: &File,
+    config: &Path,
+    seen: &Seen,
+) -> Result<PathBuf, String> {
     use std::io::Seek;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let (mut file, to) =
@@ -333,7 +341,8 @@ fn install(dir: &Path, name: &str, mut picture: &File, config: &Path) -> Result<
             repriseconf::edit(config, |text| {
                 let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
                 before = repriseconf::get(&doc, &IMAGE).and_then(|i| i.as_str()).map(PathBuf::from);
-                apply(&mut doc, &to)?;
+                let image = to.to_str().ok_or("the picture's path is not UTF-8")?;
+                point(&mut doc, image, &Screens::Desktop, seen)?;
                 Ok::<_, String>(doc.to_string())
             })
             .map_err(|e| e.to_string())?
@@ -347,14 +356,6 @@ fn install(dir: &Path, name: &str, mut picture: &File, config: &Path) -> Result<
         let _ = std::fs::remove_file(old);
     }
     Ok(to)
-}
-
-/// Set `image` as the picture, ending a slideshow, which would show in its place.
-fn apply(doc: &mut DocumentMut, image: &Path) -> Result<(), String> {
-    let image = image.to_str().ok_or("the picture's path is not UTF-8")?;
-    repriseconf::set(doc, &IMAGE, Value::from(image)).map_err(|e| e.to_string())?;
-    repriseconf::remove(doc, &SLIDESHOW);
-    Ok(())
 }
 
 #[cfg(test)]
@@ -405,21 +406,6 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_replaces_a_slideshow() {
-        let mut doc: DocumentMut = "# mine\n[wallpaper]\nslideshow = \"~/Pictures\"\n\
-                                    position = \"center\"\n"
-            .parse()
-            .unwrap();
-        let pic = Path::new("/home/u/.local/share/reprise/wallpapers/dunes.jpg");
-        apply(&mut doc, pic).unwrap();
-        let cfg = repriseconf::config::Config::parse(&doc.to_string()).unwrap();
-        assert_eq!(cfg.wallpaper.image.as_deref(), Some(pic));
-        assert_eq!(cfg.wallpaper.slideshow, None);
-        assert!(doc.to_string().starts_with("# mine\n"));
-        assert!(doc.to_string().contains("position = \"center\""));
-    }
-
-    #[test]
     fn only_a_regular_file_that_decodes_is_a_picture() {
         let dir = tempfile::tempdir().unwrap();
         let png = dir.path().join("dot.png");
@@ -457,11 +443,17 @@ mod tests {
         let to = dir.path().join("wallpapers");
         assert_eq!(file_name(&png), "dot.png");
         let config = dir.path().join("config.toml");
-        let copied = install(&to, "dot.png", &copy, &config).unwrap();
+        std::fs::write(&config, "[wallpaper]\ndesktops = [\"/own.png\", \"/kept.png\"]\n").unwrap();
+        let seen = Seen { screens: vec![], desktop: Some(0) };
+        let copied = install(&to, "dot.png", &copy, &config, &seen).unwrap();
         assert_eq!(copied, to.join("dot.png"));
         assert_eq!(std::fs::read(&copied).unwrap(), bytes);
         let written = std::fs::read_to_string(&config).unwrap();
         assert!(written.contains(&format!("image = \"{}\"", copied.display())), "{written}");
+        assert!(
+            written.contains("desktops = [\"\", \"/kept.png\"]"),
+            "the desktop shown: {written}"
+        );
     }
 
     fn memfd(bytes: &[u8]) -> File {
@@ -499,10 +491,10 @@ mod tests {
         let own = to.join("my-own-photo.jpg");
         std::fs::write(&own, b"photo").unwrap();
         let picture = memfd(&png(1, 1));
-        let first = install(&to, "a.png", &picture, &config).unwrap();
-        let again = install(&to, "a.png", &picture, &config).unwrap();
+        let first = install(&to, "a.png", &picture, &config, &Seen::default()).unwrap();
+        let again = install(&to, "a.png", &picture, &config, &Seen::default()).unwrap();
         assert_ne!(first, again);
-        let last = install(&to, "b.png", &picture, &config).unwrap();
+        let last = install(&to, "b.png", &picture, &config, &Seen::default()).unwrap();
         let left: std::collections::BTreeSet<PathBuf> =
             std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().path()).collect();
         assert_eq!(left, [own, last].into());
@@ -711,7 +703,7 @@ mod tests {
         assert_eq!(std::fs::read(fd_path(&copy)).unwrap(), bytes);
         let to = dir.path().join("wallpapers");
         let config = dir.path().join("config.toml");
-        let installed = install(&to, "grey.png", &copy, &config).unwrap();
+        let installed = install(&to, "grey.png", &copy, &config, &Seen::default()).unwrap();
         assert_eq!(std::fs::read(installed).unwrap(), bytes);
     }
 
