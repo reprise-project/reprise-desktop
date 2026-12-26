@@ -1076,14 +1076,51 @@ mod tests {
         }
     }
 
+    /// The least ratio of `ink` on the rows of a bar or pane that its letters stand on.
+    fn on_rows(ink: Color, down: crate::blue::scheme::Grad) -> f64 {
+        let row = |t| crate::blue::scheme::at(down, f64::from(t) / 100.0);
+        let ground = |t| crate::theme::packed(crate::shape::pack(row(t)));
+        (30..=72).map(|t| ink.contrast(ground(t))).fold(f64::INFINITY, f64::min)
+    }
+
     #[test]
     fn every_blue_scheme_and_twins_text_is_4_5_to_1_on_its_fill() {
+        let mut pale = Vec::new();
         for v in crate::blue::Tone::ALL {
-            let cs = &v.scheme().system;
-            for (what, ratio) in text_pairs(cs) {
-                assert!(ratio >= 4.5, "{v:?}: {what} is 4.5:1 on its fill, got {ratio:.2}");
+            let s = v.scheme();
+            let (cs, i) = (&s.system, &s.inks);
+            let group = i.group_label;
+            let detail = crate::blue::startpanel::detail_ink(cs);
+            let held = crate::blue::style_for(v)
+                .text_color(crate::style::Part::ToolbarButton, crate::style::State::Pressed)
+                .unwrap_or(cs.button_text);
+            let pairs = text_pairs(cs).into_iter().chain([
+                ("group label", group.contrast(cs.button_face)),
+                ("group label on a tab page", on_rows(group, s.tab_pane.down)),
+                ("address label", on_rows(i.rebar_label, s.rebar.down)),
+                ("held toolbar label", on_rows(held, s.toolbar_button.pressed.down)),
+                ("task pane link", i.task_link.contrast(s.task_group_body.across[1].1)),
+                ("place", s.start_menu.places_ink.contrast(s.start_menu.places)),
+                ("program's second line", detail.contrast(cs.window)),
+            ]);
+            let mut least = |what: &str, ratio: f64, least| {
+                if ratio < least {
+                    pale.push(format!("{v:?}: {what} is {least}:1 on its fill, got {ratio:.2}"));
+                }
+            };
+            for (what, ratio) in pairs {
+                least(what, ratio, 4.5);
+            }
+            use crate::blue::Variant::{Blue, Cobalt, Sapphire};
+            // Their light bars carry a pale title.
+            if !v.dark && matches!(v.variant, Blue | Cobalt | Sapphire) {
+                continue;
+            }
+            for f in [&s.caption, &s.max_caption] {
+                least("inactive title", on_rows(i.title_inactive, f.inactive.down), 3.0);
             }
         }
+        assert!(pale.is_empty(), "{pale:#?}");
     }
 
     #[test]

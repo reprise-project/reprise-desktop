@@ -11,7 +11,7 @@ use crate::startpanel::search::Grow;
 use crate::startpanel::{PROGRAM_ICON, Spot, StartPanel, all_programs, log_off, turn_off};
 use crate::style::State;
 use crate::text::TextRenderer;
-use crate::theme::Color;
+use crate::theme::{Color, ColorScheme};
 
 pub const TEXT_PX: u32 = 11;
 pub const NAME_PX: u32 = 17;
@@ -24,8 +24,6 @@ const PICTURE_CORNER: f64 = 3.0;
 pub const PLACE_ICON_PX: i32 = 24;
 const TILE_PX: i32 = 24;
 const ARROW: (i32, i32) = (16, 18);
-/// How far a pinned row's detail line goes from the row's ink toward the column, out of 255.
-const DETAIL: u8 = 0x80;
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 /// Design px at 100% text, from the rect's top-left.
@@ -45,6 +43,10 @@ mod at {
     pub const PLACE_ARROW: (i32, i32) = (14, 11);
     pub const TILE: (i32, i32) = (2, 1);
     pub const BUTTON_BASE: i32 = 17;
+}
+
+pub(crate) fn detail_ink(cs: &ColorScheme) -> Color {
+    cs.menu_text.toward(cs.window, 0x74)
 }
 
 /// [`StartPanel::foot_labels`] for `text` at `g`: each label's device width as the shortest 100%
@@ -147,11 +149,7 @@ pub fn draw(
                     Some(detail) => {
                         let name = &row.name;
                         line(canvas, at::PROGRAM_PEN, at::NAME_LINE, name, true, ink, true);
-                        let grey = if is_lit {
-                            hot_ink
-                        } else {
-                            s.system.menu_text.toward(s.system.window, DETAIL)
-                        };
+                        let grey = if is_lit { hot_ink } else { detail_ink(&s.system) };
                         line(canvas, at::PROGRAM_PEN, at::DETAIL_LINE, detail, false, grey, false);
                     }
                     None => line(
