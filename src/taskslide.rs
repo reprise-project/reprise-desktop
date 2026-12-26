@@ -734,8 +734,7 @@ mod tests {
         settle(&mut h);
         assert!(
             shown(&h).pixels
-                == h.bar_whole(h.state.bars[0].drawn.as_ref().expect("drawn").target).pixels,
-            "the settled glow is the kept picture"
+                == h.bar_whole(h.state.bars[0].drawn.as_ref().expect("drawn").target).pixels
         );
         h.pointer_to(512.0, 300.0);
         assert!(fading(&h), "Start's glow fades out");

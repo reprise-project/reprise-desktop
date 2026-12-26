@@ -2079,11 +2079,6 @@ mod tests {
         assert!(crate::glass::drawn_shapes(&p, Material::Frosted, 1.0).len() > 1);
     }
 
-    fn tap(h: &mut crate::harness::Harness, code: u32) {
-        h.tap_key(code);
-        h.dispatch();
-    }
-
     /// Two "test.app" windows on one pinned, combined button and a "test.other" window on the next,
     /// the bar's keyboard on the group.
     fn group_with_keys(
@@ -2135,14 +2130,14 @@ mod tests {
         h.until("the focused button's panel", |s| on(s, i));
         h.pointer_to(600.0, 200.0);
         assert!(on(&h.state, i), "the pointer moving elsewhere leaves it up");
-        tap(&mut h, KEY_RIGHT);
+        h.tap_key(KEY_RIGHT);
         assert!(on(&h.state, i + 1), "the next button's panel at once");
-        tap(&mut h, KEY_LEFT);
-        tap(&mut h, KEY_LEFT);
+        h.tap_key(KEY_LEFT);
+        h.tap_key(KEY_LEFT);
         assert!(!h.state.task_preview.is_shown(), "off the task buttons it goes");
-        tap(&mut h, KEY_RIGHT);
+        h.tap_key(KEY_RIGHT);
         h.until("the panel once back on the button", |s| on(s, i));
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_ESC);
         assert!(h.state.bar_shared.keys.is_none());
         assert!(
             !h.state.task_preview.is_shown(),
@@ -2153,17 +2148,17 @@ mod tests {
     #[test]
     fn enter_on_a_group_opens_its_panel_and_the_arrows_pick_the_window_enter_brings_up() {
         let (mut h, _c, [a, b, _], i) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         assert!(on(&h.state, i), "the panel opens at once");
         assert!(has_keys(&h.state));
         assert_eq!(h.state.focused, None, "no window is brought up yet");
         let first = hot_window(&h.state).expect("a hot cell");
         assert_eq!(first, b.id, "the window a click would bring up");
-        tap(&mut h, KEY_RIGHT);
+        h.tap_key(KEY_RIGHT);
         assert_eq!(hot_window(&h.state), Some(a.id));
         h.pointer_to(600.0, 200.0);
         assert_eq!(hot_window(&h.state), Some(a.id), "the pointer takes nothing");
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         assert_eq!(h.state.focused, Some(a.id));
         assert!(!h.state.task_preview.is_shown());
         assert!(h.state.bar_shared.keys.is_none(), "the window has the keyboard");
@@ -2172,9 +2167,9 @@ mod tests {
     #[test]
     fn delete_closes_the_hot_window_and_escape_goes_back_to_the_button() {
         let (mut h, mut c, [a, b, o], i) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         assert_eq!(hot_window(&h.state), Some(b.id));
-        tap(&mut h, KEY_DELETE);
+        h.tap_key(KEY_DELETE);
         h.roundtrip(&mut c);
         assert_eq!(c.side.closes, [b.shell], "asked to close");
         assert!(has_keys(&h.state), "the panel stays while the window goes");
@@ -2184,28 +2179,28 @@ mod tests {
         assert_eq!(shown, Some(vec![a.id]), "the rest of the group shows");
         assert_eq!(hot_window(&h.state), Some(a.id), "the hot cell is the one left");
         assert!(has_keys(&h.state));
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_ESC);
         assert!(!h.state.task_preview.is_shown());
         let at = h.state.bar_shared.keys.map(|k| k.at);
         assert_eq!(at, Some(TaskbarHit::Task(i)), "Escape goes back to the button");
         assert_eq!(h.state.focused, None);
-        tap(&mut h, KEY_RIGHT);
+        h.tap_key(KEY_RIGHT);
         let at = h.state.bar_shared.keys.map(|k| k.at);
         assert_eq!(at, Some(TaskbarHit::Task(i + 1)), "Right moves along");
         h.roundtrip(&mut c);
         assert_eq!(c.side.keyboard_focus, None);
         assert!(c.side.keys.is_empty(), "no window hears the arrows");
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_ESC);
         assert_eq!(h.state.focused, Some(o.id), "Escape gives it back");
     }
 
     #[test]
     fn the_panel_goes_with_the_last_window_it_closed() {
         let (mut h, mut c, [a, b, _], _) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         for w in [b, a] {
             assert!(h.state.task_preview.is_shown());
-            tap(&mut h, KEY_DELETE);
+            h.tap_key(KEY_DELETE);
             h.roundtrip(&mut c);
             c.destroy(w);
             h.roundtrip(&mut c);
@@ -2219,9 +2214,9 @@ mod tests {
         let tree = h.state.bars[0].tree;
         h.state.set_minimized(b.id, true);
         h.state.focus_bar_item(tree, TaskbarHit::Task(i));
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         assert_eq!(hot_window(&h.state), Some(b.id));
-        tap(&mut h, KEY_DELETE);
+        h.tap_key(KEY_DELETE);
         h.roundtrip(&mut c);
         assert_eq!(c.side.closes, [b.shell], "asked to close");
         assert!(h.state.win(b.id).expect("the window").minimized, "down until it answers");
@@ -2238,8 +2233,8 @@ mod tests {
     #[test]
     fn a_popup_mapping_while_a_close_waits_leaves_the_panel_up() {
         let (mut h, mut c, [_, _, o], _) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_DELETE);
+        h.tap_key(KEY_ENTER);
+        h.tap_key(KEY_DELETE);
         h.roundtrip(&mut c);
         let popup = |h: &mut crate::harness::Harness, on: bool| {
             if let Some(w) = h.state.win_mut(o.id) {
@@ -2256,8 +2251,8 @@ mod tests {
     #[test]
     fn another_programs_window_mapping_while_a_close_waits_leaves_the_panel_up() {
         let (mut h, mut c, [_, b, _], i) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_DELETE);
+        h.tap_key(KEY_ENTER);
+        h.tap_key(KEY_DELETE);
         h.roundtrip(&mut c);
         let mut other = h.connect_as(4_000_001);
         h.map_titled(&mut other, "test.chat", "Chat", (300, 200));
@@ -2270,8 +2265,8 @@ mod tests {
     #[test]
     fn a_window_of_the_closing_programs_process_on_another_connection_takes_the_panel_down() {
         let (mut h, mut c, _, i) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_DELETE);
+        h.tap_key(KEY_ENTER);
+        h.tap_key(KEY_DELETE);
         h.roundtrip(&mut c);
         assert!(on(&h.state, i));
         let pid = i32::try_from(std::process::id()).unwrap();
@@ -2284,8 +2279,8 @@ mod tests {
     fn end_program_over_the_window_a_close_waits_on_takes_the_panel_down() {
         const PID: i32 = i32::MAX - 4_200;
         let (mut h, _c, [_, b, _], i) = group_with_keys_as(true, Some(PID));
-        tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_DELETE);
+        h.tap_key(KEY_ENTER);
+        h.tap_key(KEY_DELETE);
         h.dispatch();
         assert!(on(&h.state, i), "the panel waits on the close");
         h.state.ping_runs_out(b.id);
@@ -2300,8 +2295,8 @@ mod tests {
     fn a_cancelled_save_prompt_leaves_the_panel_up_when_another_window_maps() {
         let (mut h, mut c, [_, b, _], i) = group_with_keys(true);
         let tree = h.state.bars[0].tree;
-        tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_DELETE);
+        h.tap_key(KEY_ENTER);
+        h.tap_key(KEY_DELETE);
         h.roundtrip(&mut c);
         let prompt = h.map_dialog(&mut c, "test.app", Some(b), "prompt", (200, 100));
         assert!(!h.state.task_preview.is_shown());
@@ -2439,15 +2434,15 @@ mod tests {
         h.roundtrip(&mut c);
         let at = h.state.bar_shared.keys.map(|k| k.at);
         assert_eq!(at, Some(TaskbarHit::Task(i)));
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_ESC);
         assert_eq!(h.state.focused, Some(b.id), "the top window takes it");
     }
 
     #[test]
     fn a_reader_follows_the_hot_cell_of_the_panel_with_the_arrows() {
         let (mut h, _c, [a, _, _], _) = group_with_keys(true);
-        tap(&mut h, KEY_ENTER);
-        tap(&mut h, KEY_RIGHT);
+        h.tap_key(KEY_ENTER);
+        h.tap_key(KEY_RIGHT);
         assert_eq!(hot_window(&h.state), Some(a.id));
         let tree = access(&h.state).expect("the panel's tree");
         let alpha = tree.find(reprisekit::access::accesskit::Role::Button, "Alpha");
@@ -2559,28 +2554,28 @@ mod tests {
             "Playing",
             false,
         );
-        tap(&mut h, KEY_RIGHT);
+        h.tap_key(KEY_RIGHT);
         h.until("the one window's panel", |s| on(s, i + 1));
         let focus = |h: &crate::harness::Harness| {
             (h.state.task_preview.shown.as_ref()).and_then(|p| p.media_focus)
         };
         let at = |h: &crate::harness::Harness| h.state.bar_shared.keys.map(|k| k.at);
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(focus(&h), Some(Transport::PlayPause), "Previous is greyed");
         assert!(has_keys(&h.state), "the panel draws the focus");
-        tap(&mut h, KEY_SPACE);
+        h.tap_key(KEY_SPACE);
         assert_eq!(sent(&h), [(PLAYER.to_string(), "PlayPause")]);
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_ESC);
         assert_eq!(focus(&h), None);
         assert!(on(&h.state, i + 1), "Escape went back to the button");
         assert_eq!(at(&h), Some(TaskbarHit::Task(i + 1)));
-        tap(&mut h, KEY_TAB);
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(focus(&h), Some(Transport::Next));
         let tree = access(&h.state).expect("the panel's tree");
         let focused = tree.get(tree.focus()).and_then(|n| n.label().map(str::to_string));
         assert_eq!(focused.as_deref(), Some("Next"), "a reader follows");
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(focus(&h), None);
         assert_ne!(
             at(&h),
@@ -2602,28 +2597,28 @@ mod tests {
             "Playing",
             false,
         );
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         let focus = |h: &crate::harness::Harness| {
             (h.state.task_preview.shown.as_ref()).and_then(|p| p.media_focus)
         };
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(focus(&h), Some(Transport::PlayPause), "Previous is greyed");
-        tap(&mut h, KEY_SPACE);
+        h.tap_key(KEY_SPACE);
         assert_eq!(sent(&h), [(PLAYER.to_string(), "PlayPause")]);
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(focus(&h), Some(Transport::Next));
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         assert_eq!(sent(&h).last(), Some(&(PLAYER.to_string(), "Next")));
         let tree = access(&h.state).expect("the panel's tree");
         let focused = tree.get(tree.focus()).and_then(|n| n.label().map(str::to_string));
         assert_eq!(focused.as_deref(), Some("Next"), "a reader follows the button");
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(focus(&h), None, "past the last, back on the cell");
-        tap(&mut h, KEY_TAB);
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_TAB);
+        h.tap_key(KEY_ESC);
         assert_eq!(focus(&h), None);
         assert!(h.state.task_preview.is_shown(), "Escape went back to the cell");
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_ESC);
         assert!(!h.state.task_preview.is_shown());
         assert_eq!(h.state.focused, None, "no window came up");
     }
@@ -2631,7 +2626,7 @@ mod tests {
     #[test]
     fn with_previews_off_enter_on_a_group_lists_its_windows() {
         let (mut h, _c, _, i) = group_with_keys(false);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         assert!(!h.state.task_preview.is_shown());
         let bar = h.state.bars[0].tree;
         assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(bar, i)));

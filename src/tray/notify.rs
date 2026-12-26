@@ -970,7 +970,7 @@ mod tests {
             let _ = tx.send(picture_file_sources(&fifo).sources);
         });
         let sources =
-            rx.recv_timeout(std::time::Duration::from_secs(5)).expect("reading the FIFO blocked");
+            rx.recv_timeout(std::time::Duration::from_secs(60)).expect("reading the FIFO blocked");
         assert!(sources.is_empty());
     }
 

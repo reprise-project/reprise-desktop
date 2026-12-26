@@ -3238,14 +3238,11 @@ mod tests {
         for (side, from, to) in [(64, 1.0, 2.0), (128, 2.0, 1.0)] {
             let mut h = drawing();
             let out = h.output("TEST-1", 640, 480);
-            let scaled = |h: &mut Harness, scale| {
-                h.rescale(&out, scale);
-            };
-            scaled(&mut h, from);
+            h.rescale(&out, from);
             let mut client = h.connect_capture((side, side));
             let mut s = client.cursor_session(&mut h);
             for scale in [from, to, from] {
-                scaled(&mut h, scale);
+                h.rescale(&out, scale);
                 let buffer = client.argb_buffer();
                 client.ext_frame_into(&mut h, &mut s, &buffer);
                 land(&mut h);

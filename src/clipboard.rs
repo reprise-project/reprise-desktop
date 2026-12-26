@@ -1065,14 +1065,14 @@ mod tests {
         let sink = got.clone();
         h.state.clip_files(move |_, clip| *sink.borrow_mut() = Some(clip.paths));
         // A refused list never calls back: wait for the reads to end instead.
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let end = std::time::Instant::now() + crate::harness::CEILING;
         loop {
             h.roundtrip(c);
             let reading = h.state.clip.paste.is_some() || h.state.clip.portal_paste.is_some();
             if got.borrow().is_some() || !reading {
                 break;
             }
-            assert!(std::time::Instant::now() < end, "the paste ends within 10 s");
+            assert!(std::time::Instant::now() < end, "the paste never ended");
             h.run_for(5);
         }
         got.take()

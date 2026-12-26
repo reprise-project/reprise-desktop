@@ -731,13 +731,11 @@ mod tests {
     /// Each open answers a read blocked on it.
     fn answer(hang: &std::path::Path, mut done: impl FnMut() -> bool) {
         use std::os::unix::fs::OpenOptionsExt;
-        let end = Instant::now() + Duration::from_secs(5);
-        while !done() {
-            assert!(Instant::now() < end, "timed out answering the reads");
+        reprisebus::testbus::until("the reads are answered", || {
             let _ =
                 std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(hang);
-            std::thread::sleep(Duration::from_millis(2));
-        }
+            done()
+        });
     }
 
     #[test]

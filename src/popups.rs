@@ -468,11 +468,6 @@ mod tests {
         assert_eq!(Popup::Launcher.output(&h.state), Some(two));
     }
 
-    fn tap(h: &mut crate::harness::Harness, code: u32) {
-        h.tap_key(code);
-        h.dispatch();
-    }
-
     fn open_now(h: &crate::harness::Harness) -> Vec<Popup> {
         Popup::open(&h.state).collect()
     }
@@ -485,7 +480,7 @@ mod tests {
                 two_windows_on_two("[appearance]\ninterface = \"glass\"\n");
             open_on(&mut h, p, &two);
             assert!(p.is_open(&h.state) || p.output(&h.state).is_some(), "{p:?} opened");
-            tap(&mut h, KEY_LEFTMETA);
+            h.tap_key(KEY_LEFTMETA);
             let left = match p {
                 Popup::Security => vec![Popup::Security],
                 Popup::Menu | Popup::StartPanel => vec![],
@@ -530,7 +525,7 @@ mod tests {
             h.state.open_overview();
             h.dispatch();
             assert_eq!(open_now(&h), [Popup::Overview], "over {p:?}");
-            tap(&mut h, KEY_ESC);
+            h.tap_key(KEY_ESC);
             assert_eq!(open_now(&h), [], "Escape after {p:?}");
         }
     }
@@ -541,7 +536,7 @@ mod tests {
         open_on(&mut h, Popup::Menu, &two);
         h.state.open_overview();
         h.dispatch();
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         assert_eq!(
             open_now(&h),
             [Popup::Launcher],
