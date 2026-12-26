@@ -662,16 +662,18 @@ pub fn merge(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
 
 fn merge_rows(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
     merged(menus, alike, |rows| {
+        let [Some(b), Some(m), Some(t)] = rows.map(Entry::below) else {
+            return mine_first(rows);
+        };
+        let below = merge_rows([b, m, t])?;
         let bare = rows.map(|e| {
             let mut e = e.clone();
             e.below_mut().into_iter().for_each(Vec::clear);
             e
         });
         let mut row = mine_first(bare.each_ref())?;
-        if let ([Some(b), Some(m), Some(t)], Some(below)) =
-            (rows.map(Entry::below), row.below_mut())
-        {
-            *below = merge_rows([b, m, t])?;
+        if let Some(rows) = row.below_mut() {
+            *rows = below;
         }
         Some(row)
     })
@@ -1978,6 +1980,14 @@ items = []
         let mut both = hides(1);
         assert!(show_page(&mut both, all_pages()[4].id().unwrap(), false));
         assert_eq!(merge([&default_menu(), &hides(1), &hides(4)]), Some(both));
+        // A whole list names no pages; the default menu, back once that list is gone, does.
+        let whole = plain(&default_menu());
+        let added = |mut menu: Vec<Entry>| {
+            put(&mut menu, &[2, 1], item("own")).expect("beside Control Panel");
+            menu
+        };
+        let met = merge([&whole, &added(whole.clone()), &default_menu()]);
+        assert_eq!(met, Some(added(default_menu())));
     }
 
     /// The rows of a menu as (label, folder).
