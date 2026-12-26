@@ -308,13 +308,17 @@ mod tests {
     }
 
     #[test]
-    fn a_subclass_is_its_parents_and_their_parents() {
+    fn a_type_is_its_parents_theirs_and_the_wildcard_of_each() {
         let t = tree();
         assert!(t.is_a("image/svg+xml", "application/xml"));
         assert!(t.is_a("image/svg+xml", "text/plain"), "two steps up");
         assert!(t.is_a("application/x-shellscript", "application/x-executable"));
         assert!(!t.is_a("application/xml", "image/svg+xml"), "not downwards");
         assert!(!t.is_a("application/zip", "application/pdf"));
+        assert!(t.is_a("image/png", "image/*"));
+        assert!(!t.is_a("text/plain", "image/*"));
+        assert!(t.is_a("image/svg+xml", "text/*"), "svg is xml is text");
+        assert!(t.is_a("application/vnd.oasis.opendocument.text", "application/*"));
     }
 
     #[test]
@@ -337,15 +341,6 @@ mod tests {
         assert!(!t.is_a("image/png", "text/plain"));
         assert!(t.is_a("image/png", "application/octet-stream"));
         assert!(!t.is_a("inode/directory", "application/octet-stream"));
-    }
-
-    #[test]
-    fn a_wildcard_takes_the_major_type_and_its_subclasses() {
-        let t = tree();
-        assert!(t.is_a("image/png", "image/*"));
-        assert!(!t.is_a("text/plain", "image/*"));
-        assert!(t.is_a("image/svg+xml", "text/*"), "svg is xml is text");
-        assert!(t.is_a("application/vnd.oasis.opendocument.text", "application/*"));
     }
 
     #[test]

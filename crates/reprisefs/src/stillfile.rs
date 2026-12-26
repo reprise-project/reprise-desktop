@@ -666,22 +666,10 @@ mod tests {
     }
 
     #[test]
-    fn an_encoder_child_past_its_deadline_is_killed() {
-        let mut c = std::process::Command::new("sh");
-        c.args(["-c", "cat >/dev/null; kill -STOP $$"]);
-        let deadline = Duration::from_millis(500);
-        let start = std::time::Instant::now();
-        assert_eq!(
-            in_child(c, Request { deadline, ..REQUEST }, &[], &[0; 6]),
-            Err(Failed::Late(deadline))
-        );
-        assert!(start.elapsed() < Duration::from_secs(10));
-    }
-
-    #[test]
-    fn an_encoder_child_that_closes_its_stdout_is_still_killed_at_the_deadline() {
+    fn an_encoder_child_is_killed_at_the_deadline_its_stdout_closed_or_not() {
         let deadline = Duration::from_millis(500);
         for script in [
+            "cat >/dev/null; kill -STOP $$",
             "cat >/dev/null; exec >&-; kill -STOP $$",
             "cat >/dev/null; printf '\\000file'; exec >&-; kill -STOP $$",
         ] {
