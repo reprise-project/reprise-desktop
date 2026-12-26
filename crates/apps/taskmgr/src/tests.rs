@@ -1075,8 +1075,21 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
     t.event(MAIN, Event::Pointer(PointerInput::Motion { x: edge + 30, y }), &mut ctx);
     click_release(&mut t, &mut ctx, (edge + 30, y));
     assert_eq!(t.procs.view.columns[1].width, dragged, "the divider drag widened PID");
-    let (_, mut again) = loaded(ctx);
-    again.restore(path.clone());
+    let restored = |ctx: Ctx| {
+        let (ctx, mut t) = loaded(ctx);
+        t.restore(path.clone());
+        (ctx, t)
+    };
+    t.show_all_users(true);
+    t.persist();
+    let (mut ctx, again) = restored(ctx);
+    assert!(!again.all_users, "what Go To Process ticks is for one run");
+    t.show_all_users(false);
+    pages::follow_form(&mut t, &ctx);
+    let check = t.form.rect(pages::ALL_USERS).unwrap();
+    click(&mut t, &mut ctx, (check.x + 5, check.y + 5));
+    let (_, again) = restored(ctx);
+    assert_eq!(again.proc_rows.len(), 4, "the box ticked by hand is kept");
     assert_eq!(titles(&again), titles(&t));
     assert_eq!(again.procs.view.columns[1].width, dragged);
     assert_eq!((again.speed, again.per_core), (Speed::Low, true));
