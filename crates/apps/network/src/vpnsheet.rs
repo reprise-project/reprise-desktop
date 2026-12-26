@@ -313,11 +313,7 @@ impl WgSheet {
         let lines: Vec<String> =
             self.cfg.peers.iter().enumerate().map(|(i, p)| peer_line(i, p)).collect();
         let shown = self.shown;
-        if let Some(list) = self.peers_form().list_mut("peers") {
-            list.items = lines;
-            list.selected = shown;
-            list.top = list.top.min(list.items.len().saturating_sub(1));
-        }
+        self.peers_form().refill_list("peers", lines, shown);
     }
 
     fn take_peer_fields(&mut self) {
@@ -1074,6 +1070,8 @@ mod tests {
         page(&mut s, form::Event::Pressed("remove"));
         assert!(s.cfg.peers.is_empty());
         assert_eq!(s.sheet.pages[TAB_PEERS].enabled("pk"), Some(false));
+        (0..20).for_each(|_| drop(page(&mut s, form::Event::Pressed("add"))));
+        assert!(s.sheet.pages[TAB_PEERS].list("peers").unwrap().top > 10, "the new peer shows");
     }
 
     #[test]

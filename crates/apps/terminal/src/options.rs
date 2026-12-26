@@ -285,11 +285,8 @@ impl Options {
     fn show_profiles(&mut self) {
         let lines: Vec<String> = self.profiles.iter().map(profile_line).collect();
         let page = &mut self.sheet.pages[PROFILES];
-        if let Some(list) = page.list_mut("profiles") {
-            list.items = lines;
-            list.selected = list.selected.filter(|&i| i < list.items.len());
-            list.top = list.top.min(list.items.len().saturating_sub(1));
-        }
+        let picked = page.list("profiles").and_then(|list| list.selected);
+        page.refill_list("profiles", lines, picked);
         let picked = self.picked().is_some();
         let page = &mut self.sheet.pages[PROFILES];
         page.set_enabled("edit", picked);
@@ -630,6 +627,15 @@ mod tests {
         pressed(&mut o, "remove");
         assert!(o.settings().profiles.is_empty());
         assert!(!o.dirty());
+
+        o.profiles = vec![Profile::default(); 40];
+        o.show_profiles();
+        o.sheet.pages[PROFILES].select_list_row("profiles", 39);
+        let top = |o: &Options| o.sheet.pages[PROFILES].list("profiles").unwrap().top;
+        let end = top(&o);
+        assert!(end > 0);
+        pressed(&mut o, "remove");
+        assert_eq!(top(&o), end - 1, "no blank row under the last profile");
     }
 
     #[test]

@@ -101,22 +101,20 @@ fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>
 
 /// `rows` is None while they are read. True when the rows' names changed, which drops their icons.
 pub fn fill(form: &mut Form, rows: Option<&[Row]>, pick: Option<usize>) -> bool {
-    let Some((list, icons)) = list_mut(form) else {
-        return false;
-    };
     let items: Vec<String> = match rows {
         Some([]) => vec![tr!("providerpage-no-installed-program-offers-search-results")],
         Some(rows) => rows.iter().map(|r| r.name.clone()).collect(),
         None => vec![tr!("pages-lists-loading")],
     };
     let rows = rows.unwrap_or_default();
-    let renamed = list.items != items;
+    let renamed = form.list(LIST).is_some_and(|list| list.items != items);
     let pick = pick.filter(|&i| i < rows.len());
+    form.refill_list(LIST, items, pick);
+    let Some((list, icons)) = list_mut(form) else {
+        return false;
+    };
     if renamed {
-        *list = ListBox::new(items, pick);
         *icons = Vec::new();
-    } else {
-        list.selected = pick;
     }
     list.checks = rows.iter().map(|r| r.on).collect();
     list.greyed = match rows.is_empty() {
@@ -365,6 +363,14 @@ mod tests {
         assert_eq!((f.enabled(UP), f.enabled(DOWN)), (Some(true), Some(true)));
         fill(&mut f, Some(&r), Some(2));
         assert_eq!(f.enabled(DOWN), Some(false), "the last row");
+
+        let mut many: Vec<Row> =
+            (0..40).map(|i| Row { name: format!("Program {i}"), ..r[0].clone() }).collect();
+        for pick in [39, 38, 37] {
+            fill(&mut f, Some(&many), Some(pick));
+            assert!(f.list(LIST).unwrap().top > 10, "row {pick} moves up in view");
+            many.swap(pick, pick - 1);
+        }
 
         fill(&mut f, Some(&[]), None);
         let lb = f.list(LIST).unwrap();
