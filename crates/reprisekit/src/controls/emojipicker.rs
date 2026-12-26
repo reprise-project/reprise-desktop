@@ -633,7 +633,7 @@ pub fn access(
 ) -> NodeId {
     let lay = layout(cm);
     let (edit, first) = (m.edit(), visible_from(m.edit(), &m.field.first));
-    let field = access_edit(edit, first, false, lay.field, true, text, px, tree, parent, "field");
+    let field = access_edit(edit, first, lay.field, true, text, px, tree, parent, "field");
     if let Some(n) = tree.get_mut(field) {
         n.set_label(tr!("emojipicker-search"));
     }

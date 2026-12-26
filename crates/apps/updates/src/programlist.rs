@@ -433,6 +433,7 @@ impl repriseapp::Extended for ProgramList {
                 let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
                 self.list.reveal(row, &lay)
             }
+            repriseapp::Reader::Select { .. } => false,
             repriseapp::Reader::Focus((x, y)) => {
                 let px = ctx.forms().fonts.size_px;
                 let moved = self.form.focus_at(x, y, &ctx.text, px) != form::Event::None;

@@ -67,7 +67,6 @@ impl FileDlg {
         let filename = widgets::access_edit(
             &self.filename,
             self.name_first(),
-            false,
             lay.filename,
             true,
             text,

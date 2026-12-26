@@ -957,6 +957,17 @@ impl MultiEdit {
         self.picked = true;
     }
 
+    /// The place of byte `at` of [`MultiEdit::text`]; the end when that is shorter.
+    pub fn pos_of(&self, mut at: usize) -> Pos {
+        for (line, text) in self.lines.iter().enumerate() {
+            if at <= text.len() {
+                return Pos { line, col: at };
+            }
+            at -= text.len() + 1;
+        }
+        self.end()
+    }
+
     /// Select `from..to` for the program (a Find match, a Go To target): no pick, so nothing is
     /// offered as the primary selection.
     pub fn select(&mut self, from: Pos, to: Pos) {

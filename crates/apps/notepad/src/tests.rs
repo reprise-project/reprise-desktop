@@ -493,6 +493,22 @@ fn a_double_click_in_find_selects_the_word() {
 }
 
 #[test]
+fn a_readers_caret_lands_in_the_text_and_in_finds_field() {
+    let ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.edit = MultiEdit::new("n\u{e9}\ntwo");
+    let select = |at| repriseapp::Reader::Select { at, anchor: 5, caret: 6 };
+    assert!(np.reader(MAIN, select((20, 90)), &ctx));
+    assert_eq!(np.edit.selected_text(), "w");
+    np.open_finder(FIND);
+    np.finder_form_mut(FIND).unwrap().show_edit_text(finddlg::QUERY, "alpha beta");
+    let field = np.finder_form(FIND).unwrap().rect(finddlg::QUERY).unwrap();
+    assert!(np.reader(FIND, select((field.x + 5, field.y + 5)), &ctx));
+    let picked = np.finder_form(FIND).unwrap().focused_edit().and_then(|e| e.copy_text());
+    assert_eq!(picked.as_deref(), Some(" "));
+}
+
+#[test]
 fn enter_in_an_empty_find_or_replace_box_looks_for_nothing() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);

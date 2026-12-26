@@ -1102,7 +1102,6 @@ pub fn access_parts(
         let fid = crate::classic::widgets::access_edit(
             &field.edit,
             first,
-            false,
             f,
             true,
             text,

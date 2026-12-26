@@ -16,8 +16,6 @@ use crate::text::TextRenderer;
 use crate::trackbar;
 use accesskit::{NodeId, Role};
 
-use std::borrow::Cow;
-
 use crate::textedit::mask::BULLET;
 
 use super::field::visible_from;
@@ -214,34 +212,15 @@ impl Form {
                     (id, Some(id))
                 }
                 Control::Edit { edit, first, enabled } => {
-                    // A secret field reads out its bullets, never the value, even while drawn
-                    // shown; `first` then counts in the value, so it moves onto the bullets.
-                    let (shown, from) = if edit.is_secret() {
-                        let from = match edit.is_shown() {
-                            true => {
-                                edit.text()[..visible_from(edit, first)].chars().count()
-                                    * BULLET.len()
-                            }
-                            false => first.get(),
-                        };
-                        let masked = edit.masked();
-                        let from = visible_from(&masked, &std::cell::Cell::new(from));
-                        (Cow::Owned(masked), from)
-                    } else {
-                        (Cow::Borrowed(edit), visible_from(edit, first))
+                    // `first` counts in what is drawn: in the bullets only while they are.
+                    let from = match (edit.is_masked(), visible_from(edit, first)) {
+                        (true, _) => first.get(),
+                        (false, from) if edit.is_secret() => {
+                            edit.text()[..from].chars().count() * BULLET.len()
+                        }
+                        (false, from) => from,
                     };
-                    let id = widgets::access_edit(
-                        &shown,
-                        from,
-                        edit.is_secret(),
-                        r,
-                        *enabled,
-                        text,
-                        px,
-                        tree,
-                        up,
-                        key,
-                    );
+                    let id = widgets::access_edit(edit, from, r, *enabled, text, px, tree, up, key);
                     (id, Some(id))
                 }
                 Control::Combo(c) => {

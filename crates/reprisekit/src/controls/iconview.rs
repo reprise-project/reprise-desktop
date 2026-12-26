@@ -1267,7 +1267,7 @@ pub fn access(
         }
         if let Some((_, edit, r)) = rename.filter(|(k, _, _)| *k == i) {
             field = Some(crate::classic::widgets::access_edit(
-                edit, 0, false, r, true, text, px, tree, id, "rename",
+                edit, 0, r, true, text, px, tree, id, "rename",
             ));
         }
     }

@@ -1016,6 +1016,37 @@ impl Form {
         Event::Redraw
     }
 
+    /// A reader put the caret at byte `caret` of the field at (`x`, `y`), selecting from byte
+    /// `anchor`: the field takes the keyboard.
+    pub fn select_at(
+        &mut self,
+        (x, y): (i32, i32),
+        (anchor, caret): (usize, usize),
+        text: &TextRenderer,
+        px: u32,
+    ) -> Event {
+        let moved = self.focus_at(x, y, text, px);
+        let at = self.hit(x, y, text, px).map(|h| h.item);
+        let Some(i) = at.filter(|_| self.focus == at) else {
+            return moved;
+        };
+        let edit = match &mut self.items[i].control {
+            Control::Edit { edit, .. } => Some(edit),
+            Control::Combo(c) => c.edit.as_mut(),
+            Control::Memo(m) => {
+                m.edit.select(m.edit.pos_of(anchor), m.edit.pos_of(caret));
+                return Event::Redraw;
+            }
+            _ => None,
+        };
+        let Some(edit) = edit else {
+            return moved;
+        };
+        edit.place(anchor, false);
+        edit.set_selection(anchor, caret);
+        Event::Redraw
+    }
+
     /// A reader asked to see row `row` of the list at (`x`, `y`): it scrolls in, nothing is picked.
     pub fn reveal(&mut self, x: i32, y: i32, row: usize, text: &TextRenderer, px: u32) -> Event {
         let Some(i) = self.hit(x, y, text, px).map(|h| h.item) else {
