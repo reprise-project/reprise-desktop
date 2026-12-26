@@ -256,9 +256,10 @@ mod tests {
     use crate::interfaces::glass_theme;
     use crate::interfaces::theme_for;
     use crate::look::widgets::item::Mark;
+    use crate::pins::text;
     use crate::raster::{Canvas, Rect};
     use crate::text::TextRenderer;
-    use crate::theme::{Color, FontConfig, Theme, packed};
+    use crate::theme::{Color, Theme, packed};
 
     fn rgb(v: u32) -> u32 {
         0xFF00_0000 | v
@@ -272,10 +273,6 @@ mod tests {
             .max()
             .unwrap_or(0);
         assert!(d <= tol, "{what}: {got:08X}, want {want:06X} within {tol}");
-    }
-
-    fn text() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
     }
 
     /// Six rows drawn at (10, 10); returns the canvas, the rows' top and the body's left edge.

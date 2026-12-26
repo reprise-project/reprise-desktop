@@ -35,10 +35,7 @@ fn a_memo_edits_lines_and_keeps_its_scrollbar() {
     assert_eq!(f.focus(), Some(1));
     assert_eq!(f.key(Key::NewLine), Event::Pressed("ok"), "off the memo it is Enter");
 
-    let mut c = Canvas::new(263, 80);
-    c.fill_rect(c.bounds(), cs.button_face);
-    let text = TextRenderer::load(&FontConfig::default());
-    draw(&mut c, &text, &classic_paint(cs, 1), &f, false, 11);
+    let c = shot(&f, &classic_paint(cs, 1), (263, 80), false);
     assert_eq!(c.get(0, 0), cs.button_shadow.argb(), "the sunken frame");
     assert_eq!(c.get(10, 40), cs.window.argb(), "the white box");
     assert_ne!(c.get(260 - 8, 40), cs.window.argb(), "the scrollbar");
@@ -65,13 +62,8 @@ fn an_enter_breaks_memo_takes_enter_as_a_line_break_and_ctrl_enter_as_the_defaul
     assert_eq!(f.key(Key::NewLine), Event::Default);
     assert!(!f.enter_presses_default(), "OK draws no default ring");
     let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
     let paint = classic_paint(&theme.colors, 1);
-    let ring = |f: &Form| {
-        let mut c = Canvas::new(263, 120);
-        draw(&mut c, &text, &paint, f, false, 11);
-        c.get(0, 90)
-    };
+    let ring = |f: &Form| shot(f, &paint, (263, 120), false).get(0, 90);
     let on_memo = ring(&f);
     let mut plain = Form::new(vec![
         Item::memo("m", Rect::new(0, 0, 263, 80), "a", true),
@@ -115,11 +107,7 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
     let t = tr();
     let mut f = Form::new(vec![Item::memo("m", Rect::new(0, 0, 120, 40), "abc", true)]);
     f.key(Key::Edit(EditKey::SelectAll));
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(240, 80);
-        draw(&mut c, &t, &classic_paint(cs, 2), f, false, 2 * PX);
-        c
-    };
+    let shot = |f: &Form| shot(f, &classic_paint(cs, 2), (120, 40), false);
     let c = shot(&f);
     let x0 = 4 + 2;
     let row = 4 + 2 + 6;
@@ -169,8 +157,7 @@ fn a_memo_takes_the_mouse_as_a_line_of_text_does() {
     memo.edit.set_read_only(true);
     let mut f = Form::new(vec![Item::new("m", r, Control::Memo(Box::new(memo)))]);
     let state = |f: &Form| {
-        let mut c = Canvas::new(200, 80);
-        draw(&mut c, &t, &classic_paint(&Theme::default().colors, 1), f, false, PX);
+        shot(f, &classic_paint(&Theme::default().colors, 1), (200, 80), false);
         match &f.items[0].control {
             Control::Memo(m) => (m.edit.selected_text(), m.view.get().top),
             _ => unreachable!(),
@@ -211,10 +198,7 @@ fn a_press_on_a_memos_scrollbar_scrolls_without_moving_the_caret() {
     let text: Vec<String> = (0..12).map(|k| format!("line {k}")).collect();
     let r = Rect::new(0, 0, 200, 80);
     let mut f = Form::new(vec![Item::memo("m", r, &text.join("\n"), true)]);
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 80);
-        draw(&mut c, &t, &classic_paint(cs, 1), f, false, PX);
-    };
+    let shot = |f: &Form| shot(f, &classic_paint(cs, 1), (200, 80), false);
     shot(&f);
     let memo = |f: &Form| match &f.items[0].control {
         Control::Memo(m) => (m.edit.caret(), m.view.get().top),
@@ -249,10 +233,7 @@ fn a_memos_thumb_drags_its_view() {
     let lines: Vec<String> = (0..12).map(|k| format!("line {k}")).collect();
     let r = Rect::new(0, 0, 200, 80);
     let mut f = Form::new(vec![Item::memo("m", r, &lines.join("\n"), true)]);
-    let shot = |f: &Form, s: i32| {
-        let mut c = Canvas::new(200 * s as u32, 80 * s as u32);
-        draw(&mut c, &t, &classic_paint(cs, s), f, false, s as u32 * PX);
-    };
+    let shot = |f: &Form, s| shot(f, &classic_paint(cs, s), (200, 80), false);
     let memo = |f: &Form| match &f.items[0].control {
         Control::Memo(m) => (m.edit.caret(), m.view.get()),
         _ => unreachable!(),
@@ -315,14 +296,10 @@ fn a_focused_memo_is_the_focused_edit() {
 #[test]
 fn the_wheel_scrolls_a_memos_view_and_not_its_caret() {
     let theme = Theme::default();
-    let t = tr();
     let text: Vec<String> = (0..12).map(|k| format!("line {k}")).collect();
     let r = Rect::new(0, 0, 200, 80);
     let mut f = Form::new(vec![Item::memo("m", r, &text.join("\n"), true)]);
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 80);
-        draw(&mut c, &t, &classic_paint(&theme.colors, 1), f, false, PX);
-    };
+    let shot = |f: &Form| shot(f, &classic_paint(&theme.colors, 1), (200, 80), false);
     let memo = |f: &Form| match &f.items[0].control {
         Control::Memo(m) => (m.edit.caret(), m.view.get().top, m.rows()),
         _ => unreachable!(),
@@ -350,13 +327,9 @@ fn the_wheel_scrolls_a_memos_view_and_not_its_caret() {
 #[test]
 fn page_keys_move_a_memos_caret_a_page() {
     let theme = Theme::default();
-    let t = tr();
     let text: Vec<String> = (0..20).map(|k| format!("line {k}")).collect();
     let mut f = Form::new(vec![Item::memo("m", Rect::new(0, 0, 200, 80), "", true)]);
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 80);
-        draw(&mut c, &t, &classic_paint(&theme.colors, 1), f, false, PX);
-    };
+    let shot = |f: &Form| shot(f, &classic_paint(&theme.colors, 1), (200, 80), false);
     let memo = |f: &Form| match &f.items[0].control {
         Control::Memo(m) => (m.edit.caret(), m.view.get().top, m.rows()),
         _ => unreachable!(),

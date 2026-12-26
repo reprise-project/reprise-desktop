@@ -271,6 +271,12 @@ fn arm(test_fonts: Result<PathBuf, Option<PathBuf>>) -> PathBuf {
     dir
 }
 
+/// The default font in this machine's faces: a pin calls [`fonts`] too.
+#[cfg(test)]
+pub(crate) fn text() -> crate::text::TextRenderer {
+    crate::text::TextRenderer::load(&crate::theme::FontConfig::default())
+}
+
 /// Notes a glyph from a font outside the test set: a panic once [`fonts`] ran on this thread, else
 /// kept for it.
 pub(crate) fn stray(face: &str) {

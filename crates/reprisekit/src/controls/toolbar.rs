@@ -553,16 +553,13 @@ pub fn access(
 mod tests {
     use super::*;
     use crate::look::classic_paint;
-    use crate::theme::{FontConfig, Theme};
+    use crate::pins::text as renderer;
+    use crate::theme::Theme;
 
     const BIG_HEIGHT: i32 = ToolbarMetrics::CLASSIC.height;
     const FOLDERS_W: i32 = 74;
     const VIEWS_W: i32 = 39;
     const FORWARD_W: i32 = 46;
-
-    fn renderer() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
-    }
 
     fn button(id: &'static str, label: Option<&str>, enabled: bool) -> Item {
         Item::Button { id, icon: None, label: label.map(str::to_string), enabled }

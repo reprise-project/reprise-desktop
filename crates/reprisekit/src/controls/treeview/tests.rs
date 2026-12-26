@@ -16,6 +16,13 @@ fn tree() -> TreeView {
     TreeView { roots: vec![desktop], ..Default::default() }
 }
 
+/// In the default font, whose size comes third.
+fn laid(tv: &TreeView, w: i32, h: i32) -> (Layout, TextRenderer, u32) {
+    let (text, px) = (TextRenderer::load(&FontConfig::default()), FontConfig::default().size_px);
+    let lay = layout(tv, &text, px, Rect::new(0, 0, w, h), &ControlMetrics::CLASSIC);
+    (lay, text, px)
+}
+
 #[test]
 fn visible_rows_are_shared_until_the_shape_changes() {
     let mut tv = tree();
@@ -75,9 +82,7 @@ fn visible_rows_follow_expansion_and_keys_walk_them() {
     );
     assert_eq!(rows[2].depth, 1);
     assert!(rows[5].last && !rows[2].last);
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = FontConfig::default().size_px;
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 200, 300);
     tv.step(1, &lay);
     assert_eq!(tv.selected, Some(vec![0]));
     tv.step(2, &lay);
@@ -113,8 +118,7 @@ fn collapsing_a_grandparent_selects_it() {
 fn plain_style_has_18_px_rows_and_no_expanders() {
     let mut tv = tree();
     tv.style = Style::Plain;
-    let text = TextRenderer::load(&FontConfig::default());
-    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 210), &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 200, 210);
     assert_eq!(lay.rows, 11, "206 px of body holds 11 full rows");
     let b = lay.body;
     let y = b.y + 2 * PLAIN_ROW_H + 8;
@@ -126,9 +130,7 @@ fn plain_style_has_18_px_rows_and_no_expanders() {
 #[test]
 fn hits_expanders_and_rows() {
     let tv = tree();
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = FontConfig::default().size_px;
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 200, 300);
     let b = lay.body;
     let y = b.y + 2 * ROW_H + 8;
     assert_eq!(tv.hit(&lay, b.x + INDENT + BOX_X + 4, y), Hit::Expander(2));
@@ -212,13 +214,10 @@ fn a_dropped_on_an_inactive_and_a_hot_row_pin() {
     let mut got = Vec::new();
     for s in [1, 2] {
         let theme = Theme::default().scaled(s);
-        let text = TextRenderer::load(&theme.fonts);
         for (name, tv) in &states {
-            let r = Rect::new(0, 0, 200, 120);
-            let lay =
-                layout(tv, &text, theme.fonts.size_px / s as u32, r, &ControlMetrics::CLASSIC);
+            let (lay, text, px) = laid(tv, 200, 120);
             let mut c = Canvas::new((200 * s) as u32, (120 * s) as u32);
-            draw(&mut c, &text, &theme.paint(), tv, &lay, None, theme.fonts.size_px);
+            draw(&mut c, &text, &theme.paint(), tv, &lay, None, px * s as u32);
             got.push((format!("{name} {s}"), crate::pins::fnv(&c)));
         }
     }
@@ -345,14 +344,10 @@ fn a_narrower_tree_holds_its_sideways_scroll_to_the_widest_row() {
 
 #[test]
 fn wide_labels_bring_the_horizontal_scrollbar() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
     let mut tv = tree();
-    let r = Rect::new(0, 0, 200, 300);
-    assert!(layout(&tv, &text, px, r, &ControlMetrics::CLASSIC).hscroll.is_none());
+    assert!(laid(&tv, 200, 300).0.hscroll.is_none());
     tv.roots[0].children[0].label = "a folder with a very, very long name".into();
-    let lay = layout(&tv, &text, px, r, &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 200, 300);
     let hb = lay.hscroll.expect("the label overflows the body");
     assert_eq!(
         hb,
@@ -435,12 +430,10 @@ fn icons() -> (Canvas, Canvas) {
 fn an_outline_root_has_an_expander_box_and_no_lines_or_edge() {
     let theme = Theme::default();
     let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
     for s in [1, 2] {
         let mut tv = tree();
         tv.style = Style::Outline;
-        let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+        let (lay, text, px) = laid(&tv, 200, 300);
         assert_eq!(lay.body, lay.frame, "@{s}: flat, no edge");
         let b = lay.body;
         let mid = b.y + ROW_H / 2;
@@ -472,11 +465,9 @@ fn an_outline_root_has_an_expander_box_and_no_lines_or_edge() {
 
 #[test]
 fn an_outline_without_icons_starts_each_label_where_its_icon_would() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let r = Rect::new(0, 0, 200, 300);
     let mut tv = tree();
     tv.style = Style::Outline;
-    let lay = layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 200, 300);
     assert!(lay.bare);
     for depth in 0..3 {
         assert_eq!(tv.label_x(depth, lay.icon, lay.bare), tv.icon_x(depth, lay.icon));
@@ -491,28 +482,18 @@ fn an_outline_without_icons_starts_each_label_where_its_icon_would() {
     hidden.style = Style::Outline;
     hidden.roots[0].children[1].expanded = false;
     hidden.roots[0].children[1].children[0].icon = Some(Canvas::new(16, 16));
-    assert!(
-        !layout(&hidden, &text, 11, r, &ControlMetrics::CLASSIC).bare,
-        "an icon under a collapsed node keeps the column"
-    );
+    assert!(!laid(&hidden, 200, 300).0.bare, "an icon under a collapsed node keeps the column");
     tv.roots[0].icon = Some(Canvas::new(16, 16));
-    assert!(
-        !layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC).bare,
-        "a tree given icons keeps the column"
-    );
+    assert!(!laid(&tv, 200, 300).0.bare, "a tree given icons keeps the column");
     let explorer = TreeView { style: Style::Explorer, ..tree() };
-    assert!(
-        !layout(&explorer, &text, 11, r, &ControlMetrics::CLASSIC).bare,
-        "only an outline drops it"
-    );
+    assert!(!laid(&explorer, 200, 300).0.bare);
 }
 
 #[test]
 fn a_click_opens_the_row_and_closes_the_old_branch() {
-    let text = TextRenderer::load(&FontConfig::default());
     let mut tv = tree();
     tv.style = Style::Explorer;
-    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 200, 300);
     tv.roots[0].children[1].children[0].children = vec![Node::new("App", false)];
     tv.roots[0].children[1].children[0].expanded = true;
     tv.selected = Some(vec![0, 1, 0]);
@@ -566,10 +547,9 @@ fn a_click_that_closes_a_long_branch_keeps_the_view_full() {
 
 #[test]
 fn the_icon_or_label_under_the_pointer_is_hot() {
-    let text = TextRenderer::load(&FontConfig::default());
     let mut tv = tree();
     tv.style = Style::Picker;
-    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+    let (lay, text, _) = laid(&tv, 200, 300);
     let b = lay.body;
     let y = b.y + ROW_H + 8;
     let end = b.x + 43 + text.measure("My Documents", false, 11);
@@ -596,12 +576,11 @@ fn the_icon_or_label_under_the_pointer_is_hot() {
 
 #[test]
 fn a_scroll_leaves_no_row_hot() {
-    let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
     b.children = (0..30).map(|k| Node::new(&format!("b{k}"), false)).collect();
     let mut tv = TreeView::new(vec![b], Style::Explorer);
-    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
+    let (lay, text, _) = laid(&tv, 200, 120);
     let y = lay.body.y + ROW_H + 8;
     assert!(tv.hover(&lay, &text, 11, lay.body.x + 30, y));
     assert!(tv.scroll(1, &lay));
@@ -610,12 +589,11 @@ fn a_scroll_leaves_no_row_hot() {
 
 #[test]
 fn a_revealed_row_scrolls_in_as_the_last_row_and_stays_unpicked() {
-    let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
     b.children = (0..30).map(|k| Node::new(&format!("b{k}"), false)).collect();
     let mut tv = TreeView::new(vec![b], Style::Explorer);
-    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 200, 120);
     assert!(!tv.reveal(1, &lay), "a row in view");
     assert!(tv.reveal(20, &lay));
     assert_eq!(tv.top + lay.rows, 21);
@@ -650,13 +628,12 @@ fn a_lifted_tree_stays_past_its_end_until_it_scrolls_up() {
 
 #[test]
 fn a_long_tree_publishes_the_rows_in_view_under_their_ancestors() {
-    let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
     b.children = (0..10_000).map(|k| Node::new(&format!("b{k}"), false)).collect();
     let mut tv = TreeView::new(vec![b], Style::Explorer);
     tv.selected = Some(vec![0, 9_000]);
-    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
+    let (lay, text, _) = laid(&tv, 200, 120);
     tv.top = 101;
     let mut t = Tree::window("", (200, 120));
     access(&tv, &lay, &text, 11, &mut t, ROOT, "tree", "Tree");
@@ -688,7 +665,6 @@ fn a_long_tree_publishes_the_rows_in_view_under_their_ancestors() {
 
 #[test]
 fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
-    let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
     b.children = (0..50).map(|k| Node::new(&format!("c{k}"), true)).collect();
@@ -696,7 +672,7 @@ fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
     b.children[10].children = (0..30).map(|k| Node::new(&format!("g{k}"), false)).collect();
     let mut tv = TreeView::new(vec![Node::new("A", false), b], Style::Explorer);
     tv.selected = Some(vec![1, 10, 20]);
-    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
+    let (lay, text, _) = laid(&tv, 200, 120);
     let mut t = Tree::window("", (200, 120));
     access(&tv, &lay, &text, 11, &mut t, ROOT, "tree", "Tree");
     let list = t.get(ROOT).unwrap().children()[0];
@@ -728,11 +704,9 @@ fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
 #[test]
 fn a_scrolled_classic_tree_keeps_its_ancestors_lines() {
     let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
     let mut tv = tree();
     tv.top = 3;
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+    let (lay, text, px) = laid(&tv, 200, 300);
     let mut c = Canvas::new(200, 300);
     draw(&mut c, &text, &classic_paint(&theme.colors, 1), &tv, &lay, None, px);
     let b = lay.body;
@@ -923,9 +897,7 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
 fn a_row_with_a_box_offers_the_toggle_a_reader_clicks_on_the_box() {
     use crate::access::{Act, Request, Route};
     let mut tv = tree();
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = FontConfig::default().size_px;
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+    let (lay, text, px) = laid(&tv, 200, 300);
     let mut t = Tree::window("", (200, 300));
     access(&tv, &lay, &text, px, &mut t, ROOT, "tree", "Tree");
     let row = |name: &str| {
@@ -971,9 +943,7 @@ fn an_explorer_root_without_a_box_offers_no_toggle() {
     use crate::access::{ROOT, Tree};
     let mut tv = tree();
     tv.style = Style::Explorer;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = FontConfig::default().size_px;
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
+    let (lay, text, px) = laid(&tv, 200, 300);
     let mut t = Tree::window("", (200, 300));
     access(&tv, &lay, &text, px, &mut t, ROOT, "tree", "Tree");
     let desktop = (t.nodes())
@@ -989,12 +959,10 @@ fn an_explorer_root_without_a_box_offers_no_toggle() {
 
 #[test]
 fn reveal_scrolls_a_box_scrolled_out_sideways_back_in() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = FontConfig::default().size_px;
     let mut tv = tree();
     tv.style = Style::Explorer;
     tv.roots[0].children[1].children[0].label = "a folder with a very, very long name".into();
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 160, 300), &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 160, 300);
     tv.hscroll(10_000, &lay);
     assert!(tv.left_in(&lay) > 0);
     let y = lay.body.y + 2 * lay.row_h + lay.row_h / 2;
@@ -1090,11 +1058,8 @@ fn deep(depth: usize, style: Style) -> TreeView {
 
 #[test]
 fn follow_keeps_the_sideways_scroll_until_the_selection_moves() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = FontConfig::default().size_px;
     let mut tv = deep(20, Style::Explorer);
-    let frame = Rect::new(0, 0, 180, 120);
-    let lay = layout(&tv, &text, px, frame, &ControlMetrics::CLASSIC);
+    let (lay, ..) = laid(&tv, 180, 120);
     tv.follow(&lay);
     let deepest = tv.left_in(&lay);
     assert!(deepest > 0, "the first follow scrolls to the deep row");
@@ -1110,12 +1075,9 @@ fn follow_keeps_the_sideways_scroll_until_the_selection_moves() {
 
 #[test]
 fn follow_scrolls_sideways_to_a_deep_selected_folder() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = FontConfig::default().size_px;
     for style in [Style::Explorer, Style::Picker, Style::Classic] {
         let mut tv = deep(20, style);
-        let frame = Rect::new(0, 0, 180, 120);
-        let lay = layout(&tv, &text, px, frame, &ControlMetrics::CLASSIC);
+        let (lay, ..) = laid(&tv, 180, 120);
         tv.follow(&lay);
         let rows = tv.visible();
         let i = tv.selected_row(&rows).unwrap();
@@ -1135,21 +1097,19 @@ fn follow_scrolls_sideways_to_a_deep_selected_folder() {
 
 #[test]
 fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
-    let text = TextRenderer::load(&FontConfig::default());
     let mut tv = TreeView::new(vec![Node::new("Desktop", false)], Style::Classic);
     tv.selected = Some(vec![0]);
     tv.inactive = true;
-    let r = Rect::new(0, 0, 200, 60);
-    let lay = layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC);
+    let (lay, text, px) = laid(&tv, 200, 60);
     let band_end =
-        tv.label_x(0, lay.icon, lay.bare) + text.measure("Desktop", false, 11) + BAND_AFTER;
+        tv.label_x(0, lay.icon, lay.bare) + text.measure("Desktop", false, px) + BAND_AFTER;
     let probe = (lay.body.x + band_end - 1, lay.body.y + lay.row_h / 2);
     for (name, lit) in
         [("High Contrast Black", true), ("High Contrast White", true), ("Reprise Standard", false)]
     {
         let cs = crate::schemes::scheme(name).expect("a scheme");
         let mut c = Canvas::new(200, 60);
-        draw(&mut c, &text, &classic_paint(&cs, 1), &tv, &lay, None, 11);
+        draw(&mut c, &text, &classic_paint(&cs, 1), &tv, &lay, None, px);
         let fill = match lit {
             true => cs.hilight,
             false => cs.button_face,

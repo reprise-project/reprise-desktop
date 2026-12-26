@@ -496,8 +496,9 @@ mod tests {
     use crate::art::icons;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
+    use crate::pins::text;
     use crate::raster::{Canvas, Rect};
-    use crate::theme::{FontConfig, Theme};
+    use crate::theme::Theme;
 
     const LABELS: [&str; 4] = ["Built-in display", "DELL U2720Q", "LG 27GL850", "AOC 24G2"];
 
@@ -515,10 +516,6 @@ mod tests {
 
     fn night(enabled: bool, on: bool) -> Night {
         Night { enabled, on, state: "until 07:00".into() }
-    }
-
-    fn text() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
     }
 
     fn any_px(c: &Canvas, r: Rect, f: impl Fn(u32) -> bool) -> bool {

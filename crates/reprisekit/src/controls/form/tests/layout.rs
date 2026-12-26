@@ -68,8 +68,7 @@ fn a_greyed_note_is_drawn_grey_and_rewraps() {
     assert!(matches!(note.control, Control::GreyedLines(_)));
     assert_eq!(note.clone().enabled(true), live);
     let form = Form::new(vec![note]);
-    let mut c = Canvas::new(200, 60).filled(cs.button_face);
-    draw(&mut c, &text, &classic_paint(cs, 1), &form, false, PX);
+    let c = shot(&form, &classic_paint(cs, 1), (200, 60), false);
     let count = |colour: Color| c.pixels.iter().filter(|&&p| p == colour.argb()).count();
     assert!(count(cs.gray_text) > 20);
     assert_eq!(count(cs.button_text), 0);
@@ -81,12 +80,10 @@ fn a_greyed_note_is_drawn_grey_and_rewraps() {
 
 #[test]
 fn a_greyed_note_draws_its_ampersand_like_the_live_note() {
-    let text = tr();
     let theme = Theme::default();
     let cs = &theme.colors;
     let ink = |item: Item| {
-        let mut c = Canvas::new(120, 30).filled(cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &Form::new(vec![item]), false, PX);
+        let c = shot(&Form::new(vec![item]), &classic_paint(cs, 1), (120, 30), false);
         let cols: Vec<i32> = (0..c.width as i32)
             .filter(|&x| (0..c.height as i32).any(|y| c.get(x, y) != cs.button_face.argb()))
             .collect();
@@ -123,8 +120,7 @@ fn a_two_line_check_box_label_is_one_control() {
     use crate::access::{ROOT, Tree};
     let text = tr();
     let f = Form::new(vec![Item::check("c", 10, 20, "First line\nsecond line")]);
-    let mut c = Canvas::new(200, 60);
-    draw(&mut c, &text, &blue().paint(), &f, false, PX);
+    shot(&f, &blue().paint(), (200, 60), false);
     let mut tree = Tree::window("Bin", (200, 60));
     f.access(&mut tree, ROOT, &text, PX);
     assert!(tree.find(Role::CheckBox, "First line second line").is_some());
@@ -136,14 +132,9 @@ fn a_two_line_check_box_label_is_one_control() {
 
 #[test]
 fn a_focused_check_box_with_an_empty_label_keeps_its_focus_ring() {
-    let t = tr();
     let cs = &Theme::default().colors;
     let f = Form::new(vec![Item::check("c", 10, 10, "")]);
-    let shot = |cues: bool| {
-        let mut c = Canvas::new(60, 40).filled(cs.button_face);
-        draw(&mut c, &t, &classic_paint(cs, 1), &f, cues, PX);
-        c
-    };
+    let shot = |cues| shot(&f, &classic_paint(cs, 1), (60, 40), cues);
     assert_eq!(f.focus(), Some(0));
     assert_ne!(shot(true).pixels, shot(false).pixels, "the focus rectangle shows");
 }
@@ -353,20 +344,17 @@ fn labels_at_their_ink_start_on_the_same_column_in_either_dialog_font() {
 
 #[test]
 fn a_check_boxs_label_starts_five_px_past_the_box() {
-    let text = TextRenderer::load(&FontConfig::default());
     crate::pins::fonts();
     let theme = Theme::default();
     let cs = &theme.colors;
-    let px = theme.fonts.size_px;
     let mut form = Form::new(vec![Item::check("ro", 10, 10, "&Read-only")]);
-    let mut c = Canvas::new(100, 40).filled(cs.button_face);
-    draw(&mut c, &text, &classic_paint(cs, 1), &form, false, px);
+    let c = shot(&form, &classic_paint(cs, 1), (100, 40), false);
     let ink = (24..60).find(|&x| (8..26).any(|y| c.get(x, y) == cs.button_text.argb()));
     assert_eq!(ink, Some(28));
     if let Some(Control::Check { mixed, .. }) = form.control_mut("ro") {
         *mixed = Some(true);
     }
-    draw(&mut c, &text, &classic_paint(cs, 1), &form, false, px);
+    let c = shot(&form, &classic_paint(cs, 1), (100, 40), false);
     assert_eq!(c.get(12, 12), cs.window.argb());
     assert_eq!(c.get(13, 12), cs.button_face.argb(), "the checkerboard");
     assert_eq!(form.check_state("ro"), Some(CheckState::Mixed));
@@ -379,8 +367,7 @@ fn a_form_hits_its_radios_at_its_last_draws_sizes() {
     let f = radio_form();
     let up = f.index_of("up");
     assert_eq!(f.hit(9, 12, &tr(), PX).map(|h| h.item), None);
-    let mut c = Canvas::new(120, 120);
-    draw(&mut c, &tr(), &theme.paint(), &f, false, PX);
+    shot(&f, &theme.paint(), (120, 120), false);
     assert_eq!(f.hit(9, 12, &tr(), PX).map(|h| h.item), up, "the circle's first column");
 }
 
@@ -406,17 +393,16 @@ fn a_forms_access_and_hit_follow_its_latest_draw() {
         (x1(Role::RadioButton, "Up"), x1(Role::CheckBox, "Match case"))
     };
     let hit = |x, y| f.hit(x, y, &text, PX).map(|h| h.item);
-    let mut c = Canvas::new(200, 80);
-    draw(&mut c, &text, &classic.paint(), &f, false, PX);
+    shot(&f, &classic.paint(), (200, 80), false);
     let (radio, check) = right_edges();
-    draw(&mut c, &text, &blue.paint(), &f, false, PX);
+    shot(&f, &blue.paint(), (200, 80), false);
     assert_eq!(right_edges(), (radio - 2.0, check - 2.0), "Blue labels end 2 px further left");
     let (r, k) = (radio as i32, check as i32);
     assert_eq!(hit(r - 3, 12), up, "the Blue radio's last column");
     assert_eq!(hit(r - 2, 12), None, "past the Blue radio");
     assert_eq!(hit(k - 3, 42), case, "the Blue check box's last column");
     assert_eq!(hit(k - 2, 42), None, "past the Blue check box");
-    draw(&mut c, &text, &classic.paint(), &f, false, PX);
+    shot(&f, &classic.paint(), (200, 80), false);
     assert_eq!(right_edges(), (radio, check), "Classic's edges again");
     assert_eq!(hit(r - 1, 12), up, "the Classic radio's last column");
     assert_eq!(hit(r, 12), None, "past the Classic radio");

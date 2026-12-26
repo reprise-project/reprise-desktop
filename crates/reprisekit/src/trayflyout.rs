@@ -223,10 +223,7 @@ mod tests {
     use crate::glass;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
-
-    fn text() -> TextRenderer {
-        TextRenderer::load(&crate::theme::FontConfig::default())
-    }
+    use crate::pins::text;
 
     #[test]
     fn four_icons_a_row_then_the_next_row() {

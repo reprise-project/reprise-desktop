@@ -13,13 +13,10 @@ use crate::glass;
 use crate::icon::IconSource;
 use crate::interface::Interface;
 use crate::interfaces::theme_with;
+use crate::pins::text;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{TextUnits, Theme};
-
-fn text() -> TextRenderer {
-    TextRenderer::load(&crate::theme::FontConfig::default())
-}
 
 fn glass_theme() -> Theme {
     theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass::Settings::default())
