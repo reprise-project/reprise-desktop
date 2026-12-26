@@ -531,6 +531,10 @@ pub struct Failed {
 /// None of them replaces a file. On a failure or a cancel the renames already done are reversed;
 /// when only the drive's flush of one fails, they stay with it.
 pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
+    let put_back = |done: usize, from: &Path, error| match reversed(&steps[..done], m) {
+        Some(stuck) if m.cancelled() => stuck,
+        stuck => Failed { from: from.into(), error, left: stuck.map_or(Vec::new(), |f| f.left) },
+    };
     for (i, (from, to)) in steps.iter().enumerate() {
         let renamed = m.hold().and_then(|()| {
             m.set_current(from.file_name().unwrap_or_default());
@@ -541,16 +545,12 @@ pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
             if there(to) && !there(from) {
                 return Err(Failed { from: from.clone(), error, left: steps[..=i].to_vec() });
             }
-            return Err(match reversed(&steps[..i], m) {
-                Some(stuck) if m.cancelled() => stuck,
-                stuck => {
-                    Failed { from: from.clone(), error, left: stuck.map_or(Vec::new(), |f| f.left) }
-                }
-            });
+            return Err(put_back(i, from, error));
         }
         m.settle(Totals { bytes: 0, items: i as u64 + 1 });
     }
-    Ok(())
+    // A Cancel during the last one.
+    m.hold().map_err(|error| put_back(steps.len(), Path::new(""), error))
 }
 
 /// Reverses the renames `done`, last first. The first that could not be, by its new name, with all

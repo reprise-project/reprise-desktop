@@ -790,12 +790,12 @@ mod tests {
 
     #[test]
     fn a_rename_of_several_puts_the_names_back_after_a_cancel_or_a_give_up() {
-        for given_up in [false, true] {
+        for (given_up, at) in [(false, 1), (true, 1), (false, 2)] {
             let t = tempfile::tempdir().unwrap();
             let steps = [("a", "x"), ("b", "y"), ("c", "z")]
                 .map(|(from, to)| (t.path().join(from), t.path().join(to)));
             steps.iter().for_each(|(from, _)| std::fs::write(from, "").unwrap());
-            let stuck = &steps[1].1;
+            let stuck = &steps[at].1;
             dead::hold("rename", stuck);
             let (clock, (wtx, woke)) = (Clock::held(), channel());
             let mut job = RemoveJob::start_metered(
@@ -810,7 +810,8 @@ mod tests {
             );
             dead::reached_soon("rename", stuck);
             let s = job.meter().snapshot();
-            assert_eq!((s.items, s.total_items, s.current.as_str()), (1, 3, "b"));
+            let held = ["a", "b", "c"][at];
+            assert_eq!((s.items, s.total_items, s.current.as_str()), (at as u64, 3, held));
             if given_up {
                 let got = run_held(&mut job, &woke, &clock, |_, _| true);
                 let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
