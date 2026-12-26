@@ -1,10 +1,9 @@
 use super::*;
 use repriseapp::Extended;
 
-/// A look switch asks again with the new theme and no event in between, so an idle folder
-/// window follows it both ways.
 #[test]
 fn the_folder_window_asks_for_a_bare_caption_under_glass_only() {
+    // A look switch asks again with the new theme and no event in between.
     let mut ctx = glass(false);
     let (_dir, ex) = in_folder(&mut ctx);
     let app = crate::tests::window(ex);

@@ -374,9 +374,8 @@ impl Explorer {
 
     /// The launcher box `ask`'s Allow Launching on the `.desktop` file at `path`: marked while it
     /// holds the bytes the box showed and the plan the box showed launched (a document shortcut's
-    /// file opened as [`Explorer::open_item`] opens it), or asked about again
-    /// on a fresh box when the file holds others ([`reprisefs::apps::allow_shown`]). Off the loop,
-    /// like an open.
+    /// file opened as [`Explorer::open_item`] opens it), or asked about again on a fresh box when
+    /// the file holds others ([`reprisefs::apps::allow_shown`]). Off the loop, like an open.
     pub(crate) fn allow_shown(
         &mut self,
         path: &Path,

@@ -122,9 +122,9 @@ fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
     assert!(ex.holds_a_job());
 }
 
-/// After Close the window is hidden, so a prompt could never be answered.
 #[test]
 fn a_paste_whose_clash_check_answers_after_close_keeps_the_clashes_puts_the_rest_and_quits() {
+    // After Close the window is hidden, so a prompt could never be answered.
     let (_t, src, dest) = two_folders(&[("a.txt", "new"), ("b.txt", "b")], &[("a.txt", "old")]);
     let (mut ctx, mut ex) = folder_window(&dest);
     let closed = Held::reads(&mut ex);
@@ -168,11 +168,9 @@ fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_res
     assert!(dest.join("c.txt").exists(), "c.txt, which did not clash, is copied");
 }
 
-/// The prompt whose files land after Close answers No and opens no box of its own, so a box a
-/// later step of the same wake raises waits behind the paste waiting at Close, which still puts
-/// what did not clash. The closed window quits once that box is answered.
 #[test]
 fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste() {
+    // After Close the prompt answers No and opens no box, so a later box of the wake must wait.
     let (_t, src, dest) = two_folders(
         &[("a.txt", "new"), ("b.txt", "new"), ("d.txt", "d")],
         &[("a.txt", "old"), ("b.txt", "old")],
@@ -313,9 +311,9 @@ fn undo_of_a_paste_brings_back_the_files_it_replaced() {
     assert!(earlier.exists());
 }
 
-/// Before each, an item that nothing needs fills four fifths of the bin (1% of the drive here).
 #[test]
 fn a_paste_and_its_redo_each_make_room_in_the_bin() {
+    // Before each, an item nothing needs fills four fifths of the bin (1% of the drive here).
     let mut ctx = test_ctx();
     let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
@@ -489,10 +487,9 @@ fn files_answered(ex: &Explorer) -> bool {
         if r.fields.subject == Subject::Folder(Inside::Answered))
 }
 
-/// What the box about a folder says of its files is what the questions after its Yes do: `follow`
-/// is how many of its two files are asked about.
 #[test]
 fn a_folders_box_says_which_of_its_files_are_asked_about() {
+    // `follow` is how many of the folder's two files are asked about after its Yes.
     use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Step};
     use reprisekit::controls::replacebox::Answer;
     let found = |clash, inside: &[&str]| {

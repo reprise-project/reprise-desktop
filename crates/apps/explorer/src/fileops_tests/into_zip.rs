@@ -332,8 +332,6 @@ fn folder_box(ex: &Explorer) -> Option<(replacebox::Inside, &str)> {
     }
 }
 
-/// A folder put into a zip asks one question for all in it: its box says what Yes does with the
-/// zip's files, and Yes does that, by a paste onto the zip and by a drop into a folder of it.
 #[test]
 fn a_folder_put_into_a_zip_replaces_its_files_as_its_box_says() {
     use replacebox::Inside;

@@ -1,9 +1,8 @@
-//! Computer's removable drives through UDisks2: opening an unmounted volume
-//! mounts it first (a locked one asks for its passphrase and unlocks it
-//! before that), and Eject safely removes the row's drive. A disk image
-//! opens by mounting it and shows in Computer until ejected. Phones and
-//! cameras mount and unmount through gvfs. The calls can wait on a polkit
-//! prompt or the device, so they run as jobs and finish at a wake.
+//! Computer's removable drives through UDisks2: opening an unmounted volume mounts it first (a
+//! locked one asks for its passphrase and unlocks it before that), and Eject safely removes the
+//! row's drive. A disk image opens by mounting it and shows in Computer until ejected. Phones and
+//! cameras mount and unmount through gvfs. The calls can wait on a polkit prompt or the device, so
+//! they run as jobs and finish at a wake.
 
 use crate::dialogs::Dialog;
 use crate::place::{self, Place};

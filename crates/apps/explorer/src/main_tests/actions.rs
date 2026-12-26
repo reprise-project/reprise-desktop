@@ -981,9 +981,9 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     );
 }
 
-/// The folder itself may sit on a mount that never answers.
 #[test]
 fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
+    // The folder itself may sit on a mount that never answers.
     use crate::foldertree::{self, Own};
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.folder("Reports");

@@ -168,8 +168,6 @@ fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
     assert_eq!(ex.place, Place::Archive(zip, "docs".into()));
 }
 
-/// Inside a compressed folder the Folders tree picks the compressed folder's node, and the
-/// folder's node inside it, with the folders it holds under it.
 #[test]
 fn inside_a_compressed_folder_the_tree_picks_its_node() {
     let (dir, zip) = pack();
@@ -637,7 +635,6 @@ fn a_program_in_a_compressed_folder_is_not_opened_and_says_to_extract_first() {
     }
 }
 
-/// Whatever its name says, and though a program is registered that would run it.
 #[test]
 fn a_script_in_a_compressed_folder_opens_only_to_be_read_in_notepad() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -1259,10 +1256,9 @@ fn a_cancel_during_the_check_lets_its_answer_go() {
     assert!(ex.archives.wants_key(&zip), "the window keeps no password");
 }
 
-/// The no-match note that replaces the password note searches again; it never asks for the
-/// password.
 #[test]
 fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
+    // The no-match note replaces the password note, so its button never asks for the password.
     let (dir, zip) = locked();
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))].into());

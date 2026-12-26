@@ -350,13 +350,11 @@ impl Drop for DragCopy {
 }
 
 impl Explorer {
-    /// The selection change is held back when the press lands on an
-    /// entry that is already selected and arms a drag of the selection
-    /// as it stands, so dragging one of several carries all of them, and
-    /// only a release that never became a drag applies the click:
-    /// collapsing a multi-selection to the one pressed, or toggling it
-    /// out under Ctrl. A press that arms no drag (a read-only place)
-    /// and a press outside the selection select (or Ctrl-add) at once.
+    /// The selection change is held back when the press lands on an entry that is already selected
+    /// and arms a drag of the selection as it stands, so dragging one of several carries all of
+    /// them, and only a release that never became a drag applies the click: collapsing a
+    /// multi-selection to the one pressed, or toggling it out under Ctrl. A press that arms no drag
+    /// (a read-only place) and a press outside the selection select (or Ctrl-add) at once.
     pub(crate) fn press_entry(
         &mut self,
         i: usize,
@@ -1190,8 +1188,7 @@ impl Explorer {
         self.land(paths, links, &dir, op, ctx)
     }
 
-    /// Files dropped on the Recycle Bin go there through Delete's Confirm box; its own items
-    /// stay.
+    /// Files dropped on the Recycle Bin go there through Delete's Confirm box; its own items stay.
     fn bin_drop(&mut self, data: Dropped, asks: bool, ctx: &mut Ctx) -> Reply {
         let (paths, _) = split_drop(data);
         if paths.is_empty() || crate::fileops::all_bin_entries(&paths) {
@@ -1489,10 +1486,9 @@ impl Explorer {
         let lay = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
         if lay.view.contains(x, y) {
-            // A read-only place's entries take no drop: a drive under
-            // Computer is a directory with a mount path, and a drop there
-            // would write into the mount. The tree branch checks the same
-            // through `writable_dir`.
+            // A read-only place's entries take no drop: a drive under Computer is a directory with
+            // a mount path, and a drop there would write into the mount. The tree branch checks the
+            // same through `writable_dir`.
             let here = self.drop_dir()?;
             let sl = self.view_layout(lay.view, ctx);
             let shellview::Hit::Entry(i) = shellview::cell_hit(&self.sv, &sl, x, y) else {

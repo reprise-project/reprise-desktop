@@ -764,8 +764,7 @@ impl Explorer {
         })
     }
 
-    /// Cancel on the dialog: the running job stops and the batches queued behind it never
-    /// start.
+    /// Cancel on the dialog: the running job stops and the batches queued behind it never start.
     pub(crate) fn cancel_extracts(&mut self) {
         self.extract_queue.clear();
         if let Some(ex) = &self.extracting {
@@ -790,7 +789,6 @@ impl Explorer {
     }
 }
 
-/// The name of archive `index` of `sources`.
 fn named(sources: &[PathBuf], index: usize) -> String {
     let name = sources.get(index).and_then(|zip| zip.file_name());
     name.unwrap_or_default().to_string_lossy().into_owned()

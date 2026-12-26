@@ -1463,8 +1463,7 @@ impl Explorer {
         reply.and(self.reread_sheet(target, now, action, read, ctx))
     }
 
-    /// Sheet `sheet`'s opens-with line names the program its Change... picked, and wears its
-    /// icon.
+    /// Sheet `sheet`'s opens-with line names the program its Change... picked, and wears its icon.
     pub(crate) fn props_set_opens_with(
         &mut self,
         sheet: SheetId,
@@ -1529,8 +1528,7 @@ pub(crate) fn wear_picks(p: &mut Props, ctx: &mut Ctx) {
     }
 }
 
-/// The most characters (grapheme clusters) of the first name a several-item sheet's caption
-/// keeps.
+/// The most characters (grapheme clusters) of the first name a several-item sheet's caption keeps.
 const SET_CAPTION_CHARS: usize = 24;
 
 /// A several-item sheet's caption: the first item's name, cut to [`SET_CAPTION_CHARS`], and
@@ -1633,7 +1631,6 @@ pub(crate) enum SheetRead {
 enum SheetIcon {
     /// A folder, with its own `.directory` icon.
     Folder(Option<String>),
-    /// A shortcut's icon.
     Shortcut(String),
     /// A file of this type.
     File(Option<String>),

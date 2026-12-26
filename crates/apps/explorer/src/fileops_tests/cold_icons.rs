@@ -98,10 +98,9 @@ fn the_delete_prompt_wears_a_stand_in_and_a_broken_entry_icon_gives_way() {
     assert_eq!(confirm_icon(&ex), Some(DRAWN));
 }
 
-/// The replace prompt's folder and its two files wear stand-ins, then their icons; the files'
-/// first pick decodes at no size and gives way to their type's next name.
 #[test]
 fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
+    // The files' first pick decodes at no size and gives way to their type's next name.
     let (art, t) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, t) = (art.expect("a temp dir"), t.expect("a temp dir"));
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
@@ -332,10 +331,9 @@ fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_wa
     assert_eq!(worn(&ex, "opens_icon"), Some(None), "a broken icon leaves none");
 }
 
-/// The preview of an entry its view drew no 48 px icon for wears a stand-in, then the file's
-/// icon; the first pick decodes at no size and gives way to the type's next name.
 #[test]
 fn the_preview_card_wears_its_cold_icon_once_it_lands() {
+    // The view drew no 48 px icon for the entry, and the first pick decodes at no size.
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
     dir.file("a.pdf", "x");

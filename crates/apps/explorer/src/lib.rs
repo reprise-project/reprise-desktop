@@ -2012,9 +2012,8 @@ impl Explorer {
         }
     }
 
-    /// Select exactly `paths`, focusing the first; what a re-listing or sort
-    /// keeps selected. Keyed by path, not shown name: two non-UTF-8 names can
-    /// show as the same text.
+    /// Select exactly `paths`, focusing the first; what a re-listing or sort keeps selected. Keyed
+    /// by path, not shown name: two non-UTF-8 names can show as the same text.
     pub(crate) fn select_paths(&mut self, paths: &[PathBuf]) {
         self.sv.selection.clear();
         for p in paths {

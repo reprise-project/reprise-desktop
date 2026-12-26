@@ -18,7 +18,6 @@ fn a_test_without_a_data_home_gets_the_scratch_bin() {
     assert_eq!(again.home, bins.home, "a data home puts the session's back");
 }
 
-/// A test that starts the terminal while another holds a [`DataHome`] still starts the test one.
 #[test]
 fn a_data_home_keeps_the_test_terminal() {
     test_ctx();
@@ -29,8 +28,6 @@ fn a_data_home_keeps_the_test_terminal() {
     assert_eq!(Path::new(&repriseconf::current().terminal), term);
 }
 
-/// Restore in the Recycle Bin puts the selected item back (with nothing selected, the rest). Undo
-/// Restore sends it to the bin again, and Undo no longer offers to restore what Restore put back.
 #[test]
 fn restore_puts_the_selection_back_then_everything() {
     let home = OwnBin::new();
@@ -78,8 +75,6 @@ fn restore_puts_the_selection_back_then_everything() {
     assert!(ex.dialog().is_none());
 }
 
-/// Cut in the Recycle Bin and Paste in a folder puts the item in that folder without its record;
-/// Undo sends it back to the bin.
 #[test]
 fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
     let home = OwnBin::new();
@@ -139,8 +134,6 @@ fn a_bin_item_another_program_erased_leaves_nothing_selected() {
     assert!(ex.sv.selection.is_empty());
 }
 
-/// The bin item cut in this window was emptied and another file of its name trashed since: the
-/// paste restores nothing and the other file stays in the bin.
 #[test]
 fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
     let home = OwnBin::new();
@@ -177,10 +170,9 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
     assert_eq!(bin_bodies(home.path()), ["other"]);
 }
 
-/// The window's cut item was restored and trashed again since, and the clipboard now holds
-/// another window's cut of it: the paste restores what the bin holds now.
 #[test]
 fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
+    // The clipboard holds another window's cut of the item this window cut.
     let home = OwnBin::new();
     let (dir, other, letters) =
         (home.path().join("folder"), home.path().join("other"), home.path().join("Letters"));
@@ -211,8 +203,6 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
     assert!(bin_bodies(home.path()).is_empty());
 }
 
-/// A restore of a cut bin item into a read-only folder fails: the item stays in the bin and on
-/// the clipboard, and a later paste into a writable folder restores it.
 #[test]
 fn a_failed_restore_keeps_the_bin_item_cut() {
     let home = OwnBin::new();
@@ -250,10 +240,9 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
     assert_eq!(read(&letters.join("a.txt")), "a");
 }
 
-/// A `--put` move of a bin item, the desktop's paste of a bin cut, restores it under its own name
-/// and takes its record; one into the bin is refused and the item stays.
 #[test]
 fn a_put_move_of_a_bin_item_restores_it() {
+    // The desktop pastes a bin cut with `--put`.
     let home = OwnBin::new();
     let desk = home.path().folder("Desktop");
     let mut ctx = test_ctx();
@@ -281,8 +270,6 @@ fn a_put_move_of_a_bin_item_restores_it() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 }
 
-/// A drag out of the bin offers a move alone, and its drop on a folder restores the item there
-/// under its own name, taking its record; a copy drop leaves it in the bin.
 #[test]
 fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
     let home = OwnBin::new();
@@ -309,8 +296,6 @@ fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 }
 
-/// A drive's bin item pasted onto another drive, or a bin item pasted into a trash, is refused
-/// with a box naming it as the bin shows it, and stays in the bin.
 #[test]
 fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
     let home = OwnBin::new();
@@ -356,8 +341,6 @@ fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
     assert!(bin.join("info/x.2.txt.trashinfo").exists());
 }
 
-/// A file on another drive goes to that drive's own trash. The Recycle Bin lists it beside the home
-/// trash's items, Restore puts it back, Empty clears both.
 #[test]
 fn the_recycle_bin_holds_every_drives_trash() {
     let home = OwnBin::new();
@@ -471,9 +454,6 @@ fn properties_greys_for_several_items_of_the_bin() {
     }
 }
 
-/// A folder in the Recycle Bin shows the bytes it holds in the Size column, the Details pane and
-/// the preview, an empty one 0 bytes, and the status bar counts them, for the folder selected and
-/// in the bin's total.
 #[test]
 fn a_recycled_folder_shows_and_counts_its_size() {
     use reprisefs::props::{format_size, short_size};
@@ -519,9 +499,6 @@ fn a_recycled_folder_shows_and_counts_its_size() {
     assert_eq!(ex.status.panels[1].text, short_size(5000), "the folder selected");
 }
 
-/// The Recycle Bin lists where each item came from and when it went, in its columns, status bar and
-/// sheet, whose Restore puts the item back. Delete there asks, then deletes the item and its record for
-/// good, and Undo no longer offers it, only the Restore; Copy copies nothing.
 #[test]
 fn the_bin_shows_origins_and_deletes_for_good() {
     use reprisekit::controls::shellview;
@@ -586,8 +563,6 @@ fn the_bin_shows_origins_and_deletes_for_good() {
     assert!(ex.dialog().is_none());
 }
 
-/// An item replaced in the bin under the same name since it was listed is left alone: Yes on the prompt
-/// over the old one refuses, Restore on its sheet refuses, and the sheet closes on the next re-listing.
 #[test]
 fn the_bin_acts_only_on_the_item_it_listed() {
     let home = OwnBin::new();
@@ -623,7 +598,6 @@ fn the_bin_acts_only_on_the_item_it_listed() {
     assert!(ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx).is_some());
 }
 
-/// Resizing a column or sorting in the Recycle Bin leaves the folder columns and sort settings alone; a folder still saves both.
 #[test]
 fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
     let home = OwnBin::new();
@@ -653,8 +627,6 @@ fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
     assert_eq!(ex.settings.folder_sort(), (2, true));
 }
 
-/// Emptying the Recycle Bin drops the undos that would have restored a trashed file and keeps every
-/// other one; a failed empty leaves the stack alone.
 #[test]
 fn emptying_the_bin_drops_only_the_trash_undos() {
     let home = OwnBin::new();
@@ -700,7 +672,6 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move));
 }
 
-/// An item in the bin that cannot go whole is named in the failure by its path in the bin.
 #[test]
 fn a_failed_empty_names_the_entry_by_its_path_in_the_bin() {
     let home = OwnBin::new();
@@ -782,7 +753,6 @@ fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
     assert_eq!(ex.undo, None, "a.txt's went with it");
 }
 
-/// The same file, restored and deleted again, is in the bin for a second time.
 #[test]
 fn an_item_restored_and_deleted_again_while_the_empty_question_stands_stays() {
     let home = OwnBin::new();
@@ -824,9 +794,9 @@ fn an_item_that_went_while_the_question_stood_is_no_error() {
     assert!(a.exists());
 }
 
-/// Items that a program moved into the bin without a record: the name is all they share.
 #[test]
 fn a_picked_item_without_a_record_goes_only_while_it_is_the_one_picked() {
+    // Items that a program moved into the bin without a record: the name is all they share.
     let home = OwnBin::new();
     let files = home.path().folder("Trash/files");
     let mut ctx = test_ctx();
@@ -847,9 +817,9 @@ fn a_picked_item_without_a_record_goes_only_while_it_is_the_one_picked() {
     }
 }
 
-/// The new file has the path in the bin that the history knows the erased one by.
 #[test]
 fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_undo() {
+    // The new file has the path in the bin that the history knows the erased one by.
     let home = OwnBin::new();
     let (mut ctx, mut ex) = folder_window(home.path());
     let a = home.file("a.txt", "old");
@@ -923,9 +893,9 @@ fn a_picked_item_of_a_drive_that_went_is_told_and_keeps_its_undo() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 }
 
-/// STICK's bin holds an item and cannot be opened.
 #[test]
 fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_items() {
+    // STICK's bin holds an item and cannot be opened.
     let home = OwnBin::new();
     let drive = home.path().join("STICK");
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
@@ -960,7 +930,6 @@ fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_ite
     assert!(!home.path().join("Trash/files/a.txt").exists());
 }
 
-/// The question counts what goes, also what the view hides, and says so.
 #[test]
 fn the_empty_question_counts_hidden_items_too() {
     let home = OwnBin::new();
@@ -983,10 +952,9 @@ fn the_empty_question_counts_hidden_items_too() {
     }
 }
 
-/// Two folders named `d` deleted from different places: the second sits in the bin as `d.2`, and
-/// the listing, the Delete question, its sheet, the failures and Empty's question all call it `d`.
 #[test]
 fn a_numbered_duplicate_is_shown_under_its_original_name() {
+    // The second folder named `d` sits in the bin as `d.2`.
     use reprisefs::progress::Decision;
     let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
@@ -1063,10 +1031,9 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     );
 }
 
-/// `notes` deleted twice sits in the bin as `notes.2` for its second copy: the Type column, the
-/// Details pane and its sheet read the type of `notes`, a plain "File".
 #[test]
 fn a_numbered_duplicate_is_typed_by_its_original_name() {
+    // The second `notes` sits in the bin as `notes.2`.
     let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     let (mut ctx, mut ex) = folder_window(home.path());
@@ -1149,9 +1116,6 @@ fn bin_bodies(home: &Path) -> Vec<String> {
     bodies
 }
 
-/// Restore onto taken names asks about each: Yes sends the file there to the bin and restores
-/// over it, Skip leaves the item in the bin, Keep both restores it numbered. Undo puts the
-/// replaced file back and both restored ones in the bin.
 #[test]
 fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
     let home = OwnBin::new();
@@ -1222,9 +1186,9 @@ fn quit_after(
     });
 }
 
-/// The user is still there to answer, so the closed window's No to every clash does not apply.
 #[test]
 fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
+    // The user is still there to answer, so the closed window's No to every clash does not apply.
     use repriseapp::{Caption, Extended};
     let home = OwnBin::new();
     let mut ctx = test_ctx();
@@ -1240,9 +1204,9 @@ fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
     assert_eq!(bin_bodies(home.path()), ["new a"]);
 }
 
-/// The folder the item goes back to is read-only, so its move fails.
 #[test]
 fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
+    // The folder the item goes back to is read-only, so its move fails.
     let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
@@ -1279,7 +1243,6 @@ fn cancel_on_a_restore_s_prompt_restores_nothing() {
     assert_eq!(bin_bodies(home.path()), ["old a", "old b"]);
 }
 
-/// A folder restored onto a folder merges: Yes on a file inside sends the file there to the bin.
 #[test]
 fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
     let home = OwnBin::new();
@@ -1309,10 +1272,9 @@ fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
     assert_eq!(bin_bodies(home.path()), ["new r"]);
 }
 
-/// Undo of a merge answered Yes on one file and Skip on another takes back what came in, puts the
-/// replaced file back, and leaves the folder's own Undo Delete, since part of it stayed in the bin.
 #[test]
 fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_delete() {
+    // The folder keeps its Undo Delete, since part of it stayed in the bin.
     let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
@@ -1347,10 +1309,9 @@ fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_d
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 }
 
-/// A merge that takes the whole folder out of the bin drops the folder's Undo Delete: Undo of the
-/// merge lists the folder again under a record of its own.
 #[test]
 fn undoing_a_whole_restore_merge_leaves_no_undo_delete_of_the_folder() {
+    // Undo of the merge lists the folder again under a record of its own.
     let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
@@ -1431,8 +1392,6 @@ fn a_restore_over_files_no_bin_takes_says_they_are_deleted_for_good_and_goes_on(
     assert_eq!((ex.undo, ex.redo), (None, None));
 }
 
-/// What holds the name changed between the prompt and its Yes: it stays, and the item comes back
-/// numbered beside it.
 #[test]
 fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
     let home = OwnBin::new();
@@ -1479,10 +1438,9 @@ fn undoing_a_restore_over_an_edited_file_says_it_changed_since_it_was_restored()
     assert_eq!(read(&dir.join("a.txt")), "old a, edited since");
 }
 
-/// Two items of one name from two folders, both restored over new files: Undo puts both replaced
-/// files back, though the second went to the bin under the name the first freed.
 #[test]
 fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
+    // The second replaced file goes to the bin under the name the first freed.
     let home = OwnBin::new();
     let dirs = [home.path().join("a"), home.path().join("b")];
     let (mut ctx, mut ex) = folder_window(home.path());

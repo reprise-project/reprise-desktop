@@ -722,8 +722,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A box raised at a wake while the password box is up waits behind it, and comes up once the
-    /// password box is answered.
     #[test]
     fn a_box_raised_over_the_password_box_waits_for_its_answer() {
         let mut ctx = test_ctx();
@@ -833,10 +831,9 @@ pub(crate) mod tests {
         assert_eq!(ex.place.parent_in(&[]), Some(Place::network()));
     }
 
-    /// A share opens before gvfs lists it: the tree waits under Computer, never walking Local
-    /// Disk's folders, and picks the folder once the share is listed.
     #[test]
     fn a_share_just_connected_is_not_walked_to_through_local_disk() {
+        // A share opens before gvfs lists it.
         let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("tempdir");
         let gvfs = dir.path().join("gvfs");
@@ -896,8 +893,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// A pinned share keeps its name and address: the pin goes to its folder while it is
-    /// connected and connects to it after.
     #[test]
     fn a_pinned_share_opens_while_connected_and_connects_after() {
         let mut ctx = test_ctx();
@@ -971,8 +966,6 @@ pub(crate) mod tests {
         assert_eq!(menu.facts.pinned, Some(true));
     }
 
-    /// Disk Usage on a share that is not connected connects first and opens on the share's folder,
-    /// after a failed try too; on a connected one it opens at once.
     #[test]
     fn disk_usage_on_a_share_connects_and_counts_the_share() {
         let mut ctx = test_ctx();
@@ -1021,8 +1014,6 @@ pub(crate) mod tests {
         assert_eq!(ex.tabs.list.len(), 1);
     }
 
-    /// Open in New Tab on a share connects; Copy and Properties have nothing on disk to act on, and
-    /// a server no files to count.
     #[test]
     fn a_share_not_connected_offers_what_its_address_can_do() {
         use reprisekit::controls::menu::MenuItem;
@@ -1054,8 +1045,6 @@ pub(crate) mod tests {
         assert!(!enabled(&mut ex, &mut ctx, Command::DiskUsage));
     }
 
-    /// A pinned server connects before it lists its shares, from the pane and in a new tab; once
-    /// its shares are shown, going there again reads them.
     #[test]
     fn a_pinned_server_connects_before_it_lists_its_shares() {
         use reprisefs::pins::Target;
@@ -1088,8 +1077,6 @@ pub(crate) mod tests {
         assert_eq!(connects_to(&ex).as_deref(), Some("smb://nas/"));
     }
 
-    /// Enter on a server's address keeps the keyboard in the Address while its boxes are up, and
-    /// the list has it once the share's folder is listed.
     #[test]
     fn the_list_has_the_keyboard_once_a_typed_share_is_listed() {
         let mut ctx = test_ctx();
@@ -1142,10 +1129,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// A connection that lands takes Connect to Server and opens no box of its own, so a box a
-    /// later step of the same wake raises waits behind the held box already waiting.
     #[test]
     fn a_box_raised_after_a_connection_lands_waits_behind_a_held_box() {
+        // A connection that lands opens no box of its own, so a later box of the wake must wait.
         let mut ctx = test_ctx();
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut ex, tx) = connecting("smb://nas/public", &mut ctx);

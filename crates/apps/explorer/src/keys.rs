@@ -1,10 +1,8 @@
-//! Where a key goes. An open menu or address list owns the keyboard; otherwise the
-//! window's accelerators answer first (they are [`Command`]s, and the
-//! table in [`crate::commands`] is the only place that says what a key
-//! means), then the menu bar's F10, Escape and Alt+letter access keys,
-//! then the Address field, Tab's and F6's focus ring and whatever pane has the
-//! focus. Nothing here changes the model directly: every branch ends in
-//! a [`Command`] and [`Explorer::run`].
+//! Where a key goes. An open menu or address list owns the keyboard; otherwise the window's
+//! accelerators answer first (they are [`Command`]s, and the table in [`crate::commands`] is the
+//! only place that says what a key means), then the menu bar's F10, Escape and Alt+letter access
+//! keys, then the Address field, Tab's and F6's focus ring and whatever pane has the focus. Nothing
+//! here changes the model directly: every branch ends in a [`Command`] and [`Explorer::run`].
 
 use crate::commands::{Command, command_for_key_in};
 use crate::dialogs::Dialog;
@@ -50,10 +48,9 @@ impl Explorer {
         }
 
         self.sync_menus();
-        // Escape abandons a drag in progress: the band goes
-        // and the selection or the column width goes back to what the
-        // press found. The button is still down, so the state is cleared
-        // here and the release finds nothing left to commit.
+        // Escape abandons a drag in progress: the band goes and the selection or the column width
+        // goes back to what the press found. The button is still down, so the state is cleared here
+        // and the release finds nothing left to commit.
         if k.sym == keysym::ESCAPE && self.cancel_drag() {
             self.refresh_chrome(ctx);
             return Reply::redraw();
@@ -101,9 +98,8 @@ impl Explorer {
             return reply;
         }
 
-        // The accelerators, ahead of the bar's access keys: none of them
-        // is a title's access key, and the bar must not swallow Alt+D
-        // while it sits merely active.
+        // The accelerators, ahead of the bar's access keys: none of them is a title's access key,
+        // and the bar must not swallow Alt+D while it sits merely active.
         let cmd = command_for_key_in(
             k.sym,
             k.mods.ctrl,
@@ -126,8 +122,7 @@ impl Explorer {
             return self.run(cmd, ctx);
         }
 
-        // An Alt+letter is never text, so the field lets it through to
-        // the bar's access keys below.
+        // An Alt+letter is never text, so the field lets it through to the bar's access keys below.
         if self.focus == Focus::Address && !k.mods.alt {
             if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
                 let ev = self.address.enter();
@@ -718,8 +713,6 @@ mod tests {
         assert!(ex.sv.edit.is_none());
     }
 
-    /// With the Folders tree off, Tab goes from the address bar through the search field to the
-    /// task pane's stops, then the view; Enter on a link runs it and Shift+Tab walks back.
     #[test]
     fn tab_reaches_the_task_panes_links_after_the_address_bar() {
         let dir = tempfile::tempdir().expect("a temp dir");
@@ -874,8 +867,7 @@ mod tests {
             assert_eq!(lay.view.intersect(&shown), shown, "scrolled away: {scrolled}");
         }
 
-        // With nothing selected it is the background menu, at the
-        // view's own corner.
+        // With nothing selected it is the background menu, at the view's own corner.
         ex.popup = None;
         ex.sv.selection.clear();
         ex.key_inner(key(keysym::MENU, None, false, false, false), &mut ctx);

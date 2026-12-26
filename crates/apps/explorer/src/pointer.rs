@@ -28,9 +28,6 @@ use std::time::Instant;
 
 type BarPart = (Axis, ScrollHit);
 
-/// One click of the tree's horizontal scrollbar arrows, in logical px: a little
-/// under an indent level.
-
 impl Explorer {
     pub(crate) fn holds_pointer(&self) -> bool {
         self.thumb.holding()
@@ -83,8 +80,7 @@ impl Explorer {
             }
             self.settings_dirty = true;
         }
-        // The Recycle Bin's columns are not the ones the settings
-        // keep.
+        // The Recycle Bin's columns are not the ones the settings keep.
         if self.resizing.take().is_some() && self.folder_columns() {
             (self.settings).keep_widths(&self.sv.fields, &self.sv.columns);
             self.settings_dirty = true;

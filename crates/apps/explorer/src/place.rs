@@ -1859,9 +1859,8 @@ mod tests {
         }
     }
 
-    /// A stick with an unmounted KINGSTON partition, an unmounted
-    /// partition on the fixed disk, and `/dev/sdc1` mounted at
-    /// `/run/media/u/CARD` on a card reader.
+    /// A stick with an unmounted KINGSTON partition, an unmounted partition on the fixed disk, and
+    /// `/dev/sdc1` mounted at `/run/media/u/CARD` on a card reader.
     fn udisks_snapshot() -> Snapshot {
         let disk = |path: &str, removable: bool| Disk {
             path: path.into(),

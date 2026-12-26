@@ -26,10 +26,9 @@ fn a_rename_writes_the_file_and_keeps_it_selected() {
     assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [0]);
 }
 
-/// A rename whose relist lands late (a read of the folder was already out, on a mount slow to
-/// answer) selects the item under its new name once the listing of it lands.
 #[test]
 fn a_rename_whose_relist_lands_late_keeps_the_renamed_item_selected() {
+    // A read of the folder was already out, on a mount slow to answer.
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in ["b.txt", "c.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
@@ -186,9 +185,6 @@ fn a_new_name_of_another_type_is_asked_about_before_the_file_takes_it() {
     assert!(!dir.path().join("Sunset.png").exists());
 }
 
-/// The folder watch makes the listing live, so a name free when the
-/// rename box opened can be taken by the time Enter lands. The write
-/// refuses it instead of replacing whatever took it.
 #[test]
 fn a_rename_onto_a_name_taken_since_the_listing_is_refused() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -267,9 +263,6 @@ fn type_text(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
     );
 }
 
-/// The tree menu's Rename on the node holding the shown folder renames it in a box on the node:
-/// the view, its address, the history and another tab move to the new path, and Undo names the
-/// folder back.
 #[test]
 fn renaming_the_shown_folders_parent_from_the_tree_menu_moves_the_view_and_its_tabs() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -310,9 +303,6 @@ fn renaming_the_shown_folders_parent_from_the_tree_menu_moves_the_view_and_its_t
     assert!(work.join("Inner").is_dir());
 }
 
-/// F2 in the Folders tree opens the rename box on the shown folder's node, which a reader is
-/// on. A name already beside it, or one holding a slash, is refused under a box that says why,
-/// and the rename box opens again on it; Escape keeps the old name.
 #[test]
 fn f2_in_the_folders_tree_refuses_a_taken_or_invalid_name_and_escape_keeps_the_old_one() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -442,7 +432,6 @@ fn undo_and_redo_of_a_folder_rename_take_what_knew_the_folder_with_it() {
     follows(&ex, 1, "Work", &done);
 }
 
-/// The Folders tree's watch refills wait only for an Undo that renames a folder holding a node.
 #[test]
 fn only_an_undo_renaming_a_folders_node_holds_the_tree_refills() {
     use crate::removing::renames_a_node;
@@ -535,8 +524,6 @@ fn the_arrows_move_nothing_under_the_tree_rename_box() {
     assert!(ex.tree.edit.is_some(), "the box stays open");
 }
 
-/// F10, Alt with a title's access key and a bare Alt each commit an open rename box, the list's
-/// or the Folders tree's, as a press on the bar does, and leave the bar idle.
 #[test]
 fn a_key_that_arms_the_menu_bar_commits_the_rename_box_instead() {
     let events = |name: &str| match name {

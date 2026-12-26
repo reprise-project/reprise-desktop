@@ -95,9 +95,9 @@ fn the_pickers_new_folder_is_named_in_place() {
     assert!(made.is_dir() && !photos.exists());
 }
 
-/// Home has a node under the Desktop and one under Computer.
 #[test]
 fn the_pickers_new_folder_and_rename_refill_the_folders_other_node() {
+    // Home has a node under the Desktop and one under Computer.
     let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     let here = Place::Folder(dir.path().to_path_buf());

@@ -264,10 +264,9 @@ pub(crate) fn reopen_arg(p: &Place) -> Option<String> {
 /// Starts a window even when one shows its place already: File > New Window.
 pub(crate) const NEW_WINDOW: &str = "--new-window";
 
-/// The start `args` ask for, and whether it names a place to show, so a window showing that
-/// place already comes forward instead. A bare start, File > New Window, session restore
-/// (`--tabs=`), and one that selects items, searches or connects to a server open a window of
-/// their own.
+/// The start `args` ask for, and whether it names a place to show, so a window showing that place
+/// already comes forward instead. A bare start, File > New Window, session restore (`--tabs=`), and
+/// one that selects items, searches or connects to a server open a window of their own.
 pub(crate) fn read_start(args: Vec<std::ffi::OsString>) -> (Start, bool) {
     let new_window = args.first().is_some_and(|a| a == NEW_WINDOW);
     let mut args = args.into_iter().skip(usize::from(new_window)).peekable();

@@ -91,8 +91,6 @@ fn the_rest_of_a_selection_stays_when_another_program_removes_one_of_it() {
     assert_eq!(picked(&ex), ["Apple"]);
 }
 
-/// The listing without the entries shows before the operation's report, after it, or after it from
-/// a folder that answers late.
 #[test]
 fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_first() {
     use reprisefs::ops::DropOp;
@@ -199,9 +197,9 @@ fn a_search_result_another_program_removed_leaves_nothing_selected() {
     assert_eq!(picked(&ex), [""; 0]);
 }
 
-/// Two non-UTF-8 names can show as the same text; a refresh still selects only the file that was selected.
 #[test]
 fn a_refresh_keeps_the_selection_apart_when_two_names_show_alike() {
+    // Two non-UTF-8 names can show as the same text.
     use std::os::unix::ffi::OsStrExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     for name in [b"a\xfe.txt".as_slice(), b"a\xff.txt".as_slice()] {
@@ -219,8 +217,6 @@ fn a_refresh_keeps_the_selection_apart_when_two_names_show_alike() {
     assert_eq!(chosen, [picked.as_path()]);
 }
 
-/// A Folders node whose read does not answer (a dead mount) stays open and empty, is not read a
-/// second time while it waits, and fills on the wake after the read lands.
 #[test]
 fn a_folders_node_read_late_fills_on_a_later_wake() {
     let dir = shown_dir();
@@ -261,10 +257,9 @@ fn a_walk_down_the_tree_waits_once_for_all_the_nodes_on_the_way() {
     assert_eq!(ex.waits.get(), waits + 1);
 }
 
-/// The Desktop node's children are read on a listing thread when the tree is built: a symlink
-/// among them may point into a mount that never answers.
 #[test]
 fn building_the_tree_reads_the_desktop_off_the_loop() {
+    // A symlink on the Desktop may point into a mount that never answers.
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let closed = Held::reads(&mut ex);
@@ -277,9 +272,6 @@ fn building_the_tree_reads_the_desktop_off_the_loop() {
     assert!(!ex.tree.roots[0].children.is_empty());
 }
 
-/// A Folders node on the way to the folder shown that does not answer (a Desktop on a home that
-/// stopped answering) holds neither the listing nor the loop: the folder lists, and the node fills
-/// once its own read lands.
 #[test]
 fn a_listing_lands_while_a_folders_node_on_its_way_does_not_answer() {
     let dir = shown_dir();
@@ -304,10 +296,9 @@ fn a_listing_lands_while_a_folders_node_on_its_way_does_not_answer() {
     assert_eq!(ex.tree.selected, Some(path));
 }
 
-/// A window heads for the folder clicked while its listing is still read, so a start naming the
-/// folder it leaves opens a window of its own; going back drops the read and heads home again.
 #[test]
 fn a_window_heads_for_a_folder_whose_listing_is_still_read() {
+    // A start naming the folder it leaves opens a window of its own.
     let dir = tempfile::tempdir().expect("tempdir");
     let next = Place::Folder(dir.path().join("next"));
     std::fs::create_dir(dir.path().join("next")).expect("mkdir");
@@ -323,8 +314,6 @@ fn a_window_heads_for_a_folder_whose_listing_is_still_read() {
     closed.let_go(&mut ex);
 }
 
-/// A Folders node read again after a file operation (a folder made in it) reads on a listing
-/// thread: one that does not answer (a dead mount) leaves the node as it was and fills on a wake.
 #[test]
 fn a_folders_refill_that_does_not_answer_fills_on_a_later_wake() {
     let dir = shown_dir();
@@ -350,10 +339,9 @@ fn a_folders_refill_that_does_not_answer_fills_on_a_later_wake() {
     assert_eq!(labels(&ex), ["new", "old"]);
 }
 
-/// A refill asked for while a read of the node that began before the change is out reads the node
-/// again once that read lands.
 #[test]
 fn a_folders_refill_during_an_older_read_reads_the_node_again() {
+    // The read that is out began before the change.
     let dir = shown_dir();
     std::fs::create_dir(dir.path().join("old")).expect("mkdir");
     let mut ctx = test_ctx();
@@ -527,9 +515,6 @@ fn a_tab_whose_drive_went_leaves_the_folders_pane_as_it_was() {
     assert_ne!(open(&ex), before, "a folder that is there unfolds");
 }
 
-/// The shown folder's parent renamed away: which folders still exist is asked on a listing
-/// thread, so on a dead mount the window stays where it is and goes to the nearest folder left on
-/// the wake after the answer.
 #[test]
 fn a_gone_folder_whose_check_answers_late_is_followed_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -550,8 +535,6 @@ fn a_gone_folder_whose_check_answers_late_is_followed_on_a_later_wake() {
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
 }
 
-/// The tree menu's Delete on the shown folder: the re-listing after the delete finds the folder
-/// gone and the window goes to the folder above.
 #[test]
 fn deleting_the_shown_folder_goes_to_the_folder_above() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -898,8 +881,6 @@ fn refresh_gives_an_unopened_subfolder_its_plus_when_it_gains_a_folder_and_takes
     );
 }
 
-/// A Folders node expanded beside the shown folder follows a subfolder or compressed folder made
-/// or removed outside the window; collapsing it stops its watch.
 #[test]
 fn a_subfolder_or_compressed_folder_made_outside_shows_under_its_expanded_tree_node() {
     let top = shown_dir();
@@ -1013,8 +994,6 @@ fn narrowing_keeps_matching_names_in_any_case_and_the_groups_still_holding_one()
     assert_eq!(kept.groups, [("Files".to_string(), 0)]);
 }
 
-/// Typing in the Search field narrows the folder once the text holds still, a re-listing keeps
-/// the narrowing, Escape shows the whole folder at once and a navigation empties the field.
 #[test]
 fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1078,8 +1057,6 @@ fn a_star_or_question_mark_narrows_to_the_names_it_matches_whole() {
     assert_eq!(shown(&ex).len(), 4, "plain text still matches anywhere");
 }
 
-/// A pause narrows the listing held in memory: a file gone from the disk since stays shown, and
-/// no read is started.
 #[test]
 fn a_pause_in_typing_reads_nothing() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1095,8 +1072,6 @@ fn a_pause_in_typing_reads_nothing() {
     assert!(ex.reading.is_none() && ex.left.is_empty(), "no read is out");
 }
 
-/// While a read of the folder hangs, as on a dead mount, typing narrows the listing before it and
-/// joins or starts no other read.
 #[test]
 fn typing_while_the_folder_read_hangs_starts_no_other_read() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1126,8 +1101,6 @@ fn typing_while_the_folder_read_hangs_starts_no_other_read() {
     drop(answer);
 }
 
-/// New Folder in a narrowed folder takes the next name free in the whole folder, shows the new
-/// folder though it doesn't match and opens its name's edit; once the edit ends it narrows away.
 #[test]
 fn new_folder_in_a_narrowed_folder_takes_a_free_name_and_opens_its_edit() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1152,7 +1125,6 @@ fn new_folder_in_a_narrowed_folder_takes_a_free_name_and_opens_its_edit() {
     ex.finish_puts(&mut ctx);
 }
 
-/// A narrowing that matches nothing says so, and an emptied field takes the note away.
 #[test]
 fn a_narrowing_that_matches_nothing_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1188,10 +1160,9 @@ fn folder_with_searches_held(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, Arc
     (dir, ex, gate)
 }
 
-/// The next result must not take the selection of the one renamed: Delete would send it to the
-/// Recycle Bin.
 #[test]
 fn a_search_result_that_is_renamed_stays_selected_once_a_slow_search_lands() {
+    // Selecting the next result instead would have Delete send that one to the Recycle Bin.
     for (new, left) in [("inner zeta.txt", 1), ("other.txt", 0)] {
         let mut ctx = test_ctx();
         let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
@@ -1221,8 +1192,6 @@ fn a_search_result_that_is_renamed_stays_selected_once_a_slow_search_lands() {
     }
 }
 
-/// While Enter's search runs, the window is named for it, the status bar says it searches, and
-/// the narrowing's note no longer asks for the Enter already given.
 #[test]
 fn a_search_under_way_names_itself_and_drops_the_press_enter_note() {
     let mut ctx = test_ctx();
@@ -1318,8 +1287,6 @@ fn renamed_results_show_their_names_before_the_search_that_looks_again_answers()
     drop(closed);
 }
 
-/// Escape while Enter's search runs empties the field and puts back the folder's whole listing
-/// at once, not the narrowing the search started from.
 #[test]
 fn escape_while_a_search_runs_brings_back_the_whole_folder() {
     let mut ctx = test_ctx();
@@ -1338,8 +1305,6 @@ fn escape_while_a_search_runs_brings_back_the_whole_folder() {
     drop(closed);
 }
 
-/// A folder change during the search's first run still relists on Escape after a refresh
-/// started the search again.
 #[test]
 fn escape_after_a_change_and_a_refresh_during_a_search_relists() {
     let mut ctx = test_ctx();
@@ -1358,8 +1323,6 @@ fn escape_after_a_change_and_a_refresh_during_a_search_relists() {
     assert_eq!(shown(&ex), ["new.txt", "report.txt", "sub"]);
 }
 
-/// A relist still out when Enter's search starts is dropped for it, so Escape relists, showing
-/// the folder's whole listing and no longer searching until that read lands.
 #[test]
 fn escape_after_a_search_dropped_a_relist_relists() {
     let mut ctx = test_ctx();
@@ -1394,8 +1357,6 @@ pub(super) fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
     )
 }
 
-/// An Enter pressed right after the last letter, before the folder narrows to the text, still
-/// searches the subfolders, and the narrowing due for the letters never lands over the results.
 #[test]
 fn enter_right_after_typing_searches_the_subfolders() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1415,7 +1376,6 @@ fn enter_right_after_typing_searches_the_subfolders() {
     assert!(ex.sv.note.is_none());
 }
 
-/// A search below the folder that finds nothing says so, and what it looks at.
 #[test]
 fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1435,8 +1395,6 @@ fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
     assert!(note.labels.is_empty(), "the note has no buttons");
 }
 
-/// Enter leaves the caret in the Search field over the results: Ctrl+A takes the query and
-/// typing replaces it.
 #[test]
 fn enter_keeps_the_caret_in_the_search_field_to_refine_the_query() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1472,7 +1430,6 @@ fn missed(ctx: &mut Ctx) -> (tempfile::TempDir, Place, Explorer) {
     (dir, here, ex)
 }
 
-/// Alt+C searches the root folder for the field's text; Back leaves the results, then the root.
 #[test]
 fn alt_c_on_a_narrowing_miss_searches_the_root_and_back_returns() {
     let mut ctx = test_ctx();
@@ -1489,7 +1446,6 @@ fn alt_c_on_a_narrowing_miss_searches_the_root_and_back_returns() {
     assert_eq!(ex.place, here);
 }
 
-/// A click on Search Home, or Alt+O, searches home for the field's text.
 #[test]
 fn a_click_on_search_home_or_alt_o_searches_home() {
     use reprisekit::access::accesskit::Role;
@@ -1516,7 +1472,6 @@ fn a_click_on_search_home_or_alt_o_searches_home() {
     assert_eq!(shown(&ex), ["yyy.txt"]);
 }
 
-/// Alt+H stays the Help menu's, and Enter on the view presses neither button.
 #[test]
 fn a_narrowing_miss_leaves_alt_h_to_help_and_enter_inert() {
     let mut ctx = test_ctx();
@@ -1532,7 +1487,6 @@ fn a_narrowing_miss_leaves_alt_h_to_help_and_enter_inert() {
     assert!(ex.search.asked().is_none());
 }
 
-/// A narrowing that applies while an item's name is being edited keeps that item and its edit.
 #[test]
 fn a_narrowing_keeps_the_item_whose_name_is_being_edited() {
     let dir = tempfile::tempdir().expect("a temp dir");
