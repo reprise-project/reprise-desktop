@@ -1,4 +1,4 @@
-use super::{FileDlg, Layout, TOOLBAR_VIEWS};
+use super::{FileDlg, Layout};
 use crate::controls::combo::{self, Combo};
 use crate::controls::droplist;
 use crate::controls::form;
@@ -10,10 +10,8 @@ use crate::text::TextRenderer;
 use crate::theme::Theme;
 use std::rc::Rc;
 
-/// The dialog's open Look in or Files of type list, its Views or context menu or an extra row's
-/// open list,
-/// for a host that shows it on a popup: `text` and `px` as the dialog is drawn with, in a client
-/// at `(0, 0)`. Dismissing it closes it.
+/// The dialog's open list or menu, for a host that shows it on a popup: `text` and `px` as the
+/// dialog is drawn with, in a client at `(0, 0)`. Dismissing it closes it.
 pub struct Popped<'a> {
     pub dlg: &'a mut FileDlg,
     pub text: Rc<TextRenderer>,
@@ -24,7 +22,6 @@ pub struct Popped<'a> {
 enum Open {
     Context,
     Complete,
-    Views,
     LookIn,
     FileType,
     Extra,
@@ -37,8 +34,6 @@ impl Popped<'_> {
             Some(Open::Context)
         } else if d.complete.list.is_open() {
             Some(Open::Complete)
-        } else if d.views_open {
-            Some(Open::Views)
         } else if d.lookin.open.is_some() {
             Some(Open::LookIn)
         } else if d.filetype.open.is_some() {
@@ -101,21 +96,16 @@ impl Hosted for Popped<'_> {
                 .collect();
         }
         let lay = self.layout();
-        let spot = match (open, &lay.views) {
-            (Open::Complete, _) => Spot {
+        let spot = match open {
+            Open::Complete => Spot {
                 rect: self.dlg.completion_layout(&lay, None).list,
                 anchor: Anchor::Below(lay.filename),
             },
-            (Open::Views, Some((rect, _))) => {
-                Spot { rect: *rect, anchor: Anchor::Below(lay.toolbar_rects[TOOLBAR_VIEWS]) }
-            }
-            (Open::LookIn, _) => {
-                Spot { rect: lay.lookin.list, anchor: Anchor::Below(lay.lookin.field) }
-            }
-            (Open::FileType, _) => {
+            Open::LookIn => Spot { rect: lay.lookin.list, anchor: Anchor::Below(lay.lookin.field) },
+            Open::FileType => {
                 Spot { rect: lay.filetype.list, anchor: Anchor::Below(lay.filetype.field) }
             }
-            (Open::Views, None) | (Open::Extra | Open::Context, _) => return Vec::new(),
+            Open::Extra | Open::Context => return Vec::new(),
         };
         vec![spot]
     }
@@ -129,7 +119,6 @@ impl Hosted for Popped<'_> {
         }
         match self.open().filter(|_| level == 0) {
             Some(Open::Complete) => self.dlg.complete.list.list_at = Some(origin),
-            Some(Open::Views) => self.dlg.views_at = Some(origin),
             Some(Open::LookIn) => self.dlg.lookin.list_at = Some(origin),
             Some(Open::FileType) => self.dlg.filetype.list_at = Some(origin),
             Some(Open::Context) | None => {}
@@ -144,7 +133,7 @@ impl Hosted for Popped<'_> {
 
     fn shadow(&self, theme: &Theme) -> i32 {
         match self.open() {
-            Some(Open::Views | Open::Context) => crate::controls::menu::level_shadow(theme),
+            Some(Open::Context) => crate::controls::menu::level_shadow(theme),
             Some(Open::Extra) => self.extra().map_or(0, |(f, _)| f.shadow(theme)),
             _ => combo::list_shadow(theme),
         }
@@ -204,22 +193,6 @@ impl Hosted for Popped<'_> {
             Open::LookIn => list(c, &self.dlg.lookin, &lay.lookin),
             Open::FileType => list(c, &self.dlg.filetype, &lay.filetype),
             Open::Extra | Open::Context => {}
-            Open::Views => {
-                if let Some((at, menu)) = &lay.views {
-                    let at = moved(*at);
-                    crate::controls::menu::draw_menu_at(
-                        c,
-                        (at.x, at.y),
-                        &Theme::for_draw(&p, self.px),
-                        text,
-                        menu,
-                        &self.dlg.views_menu_items(),
-                        None,
-                        "",
-                        false,
-                    );
-                }
-            }
         }
     }
 
@@ -238,7 +211,6 @@ impl Hosted for Popped<'_> {
     fn dismiss(&mut self) {
         self.dlg.context = None;
         self.dlg.complete.close();
-        self.dlg.views_open = false;
         self.dlg.lookin.open = None;
         self.dlg.filetype.open = None;
         if let Some((f, _)) = &mut self.dlg.extra {

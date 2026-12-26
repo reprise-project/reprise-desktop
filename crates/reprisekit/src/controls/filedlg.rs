@@ -323,7 +323,6 @@ pub enum Hit {
     Shell(shellview::Hit),
     LookIn(combo::Hit),
     ToolBar(usize),
-    ViewsItem(usize),
     Extra(form::Hit),
     Grip,
     /// The context menu's level and row; `None` on its border or a separator.
@@ -502,7 +501,6 @@ struct Layout {
     filetype_label: Rect,
     filetype: combo::Layout,
     cancel: Rect,
-    views: Option<(Rect, MenuLayout)>,
     shell: Rc<shellview::Layout>,
     grip: Rect,
     /// The shell's chrome under a look whose glass runs under the client.
@@ -549,15 +547,14 @@ pub struct FileDlg {
     keyboard: bool,
     /// The toolbar button the keyboard last stood on.
     toolbar_at: usize,
-    views_open: bool,
     /// The background menu's View > Hidden Items, or Ctrl+H: the host lists dot names and those
     /// a folder's `.hidden` lists.
     show_hidden: bool,
-    /// The Views menu's corner where a host showing it on a popup put it.
-    views_at: Option<(i32, i32)>,
-    /// A host shows the Look in and Files of type lists and the Views menu on popups
-    /// ([`Popped`]): `draw` leaves them out.
+    /// A host shows the Look in and Files of type lists and the menus on popups ([`Popped`]):
+    /// `draw` leaves them out.
     hosted: bool,
+    /// [`FileDlg::set_menu_room`]; the client while None.
+    menu_room: Option<(i32, i32)>,
     extra: Option<(form::Form, i32)>,
     /// The extra items' widths as the host set them: a narrow client shortens the items.
     extra_widths: Vec<i32>,
@@ -668,6 +665,10 @@ struct Drawn {
     /// The look takes the shell's chrome.
     chrome: Cell<bool>,
     chrome_layout: RefCell<Option<chrome::Layout>>,
+    /// The toolbar's Views button, for the menu under it.
+    views: Cell<Rect>,
+    /// Each open level of the menu, for the keys and the wheel.
+    menu: RefCell<Vec<MenuLayout>>,
     /// In device px per logical px, for the menus' icons.
     icon_scale: Cell<i32>,
     /// The crumbs « held when it last opened.
@@ -707,6 +708,11 @@ impl FileDlg {
 }
 
 impl FileDlg {
+    /// The size of the output, which a menu on popups stays inside.
+    pub fn set_menu_room(&mut self, room: (i32, i32)) {
+        self.menu_room = Some(room);
+    }
+
     /// The host calls `set_listing` before the first draw.
     pub fn new(fields: Fields, places: Vec<Place>) -> FileDlg {
         let filter_items: Vec<&str> = fields.filters.iter().map(String::as_str).collect();
@@ -782,10 +788,9 @@ impl FileDlg {
             focus: Focus::FileName,
             keyboard: true,
             toolbar_at: TOOLBAR_UP,
-            views_open: false,
             show_hidden: false,
-            views_at: None,
             hosted: false,
+            menu_room: None,
             extra: None,
             extra_widths: Vec::new(),
             extra_types: None,

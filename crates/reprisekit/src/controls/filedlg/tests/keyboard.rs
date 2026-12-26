@@ -199,10 +199,14 @@ fn the_toolbar_takes_tab_and_its_buttons_answer_the_arrows_enter_and_space() {
     assert!(matches!(key(&mut d, form::Key::Right), Event::Redraw));
     assert_eq!(d.toolbar_stop(), Some(TOOLBAR_VIEWS));
     key(&mut d, form::Key::Down);
-    assert!(d.views_open, "Down drops the Views menu");
+    assert!(d.context.is_some(), "Down drops the Views menu");
     key(&mut d, form::Key::Escape);
-    assert!(!d.views_open);
+    assert!(d.context.is_none());
     assert_eq!(d.focus, Focus::ToolBar, "Escape closes only the menu");
+    for k in [form::Key::Down, form::Key::Down, form::Key::Enter] {
+        assert!(matches!(key(&mut d, k), Event::Redraw));
+    }
+    assert_eq!(d.shell.mode, Mode::Thumbnails, "the second view");
 }
 
 #[test]

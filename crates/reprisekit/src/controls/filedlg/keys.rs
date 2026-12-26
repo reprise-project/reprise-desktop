@@ -13,7 +13,7 @@ use crate::textedit::{EditKey, TextEdit, keysym};
 
 /// Hosts send Left, Right, Home, End and typed letters as edit keys, which only File name edits
 /// with.
-fn flat(key: form::Key) -> form::Key {
+pub(super) fn flat(key: form::Key) -> form::Key {
     match key {
         form::Key::Edit(ek) => form::flat_key(&ek).unwrap_or(form::Key::Edit(ek)),
         k => k,
@@ -85,7 +85,7 @@ impl FileDlg {
                 }
                 _ => Event::None,
             },
-            form::Key::Down if at == TOOLBAR_VIEWS => self.toolbar_click(at),
+            form::Key::Down if at == TOOLBAR_VIEWS => self.toolbar_click(at, true),
             form::Key::Enter => self.toolbar_key_click(at),
             _ if space => self.toolbar_key_click(at),
             _ => Event::None,
@@ -95,7 +95,7 @@ impl FileDlg {
     /// New Folder hands the keyboard to the list, so the Enter that commits the name does not make
     /// another folder.
     fn toolbar_key_click(&mut self, at: usize) -> Event {
-        let ev = self.toolbar_click(at);
+        let ev = self.toolbar_click(at, true);
         if matches!(ev, Event::CreateFolder(_)) {
             self.focus = Focus::Shell;
         }
@@ -270,15 +270,6 @@ impl FileDlg {
         }
         if self.shell.edit.is_some() {
             return self.rename_key(key);
-        }
-        if self.views_open {
-            return match key {
-                form::Key::Escape | form::Key::Drop => {
-                    self.views_open = false;
-                    Event::Redraw
-                }
-                _ => Event::None,
-            };
         }
         if let form::Key::Access(ch) = key {
             return self.access_press(ch);

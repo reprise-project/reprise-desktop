@@ -232,6 +232,42 @@ fn the_last_chevron_lists_the_view_and_another_asks_the_host() {
     assert_eq!(menu_labels(&d), ["Desktop", "Documents"]);
 }
 
+#[test]
+fn a_crumbs_menu_of_many_folders_stays_on_the_output_and_every_row_can_be_reached() {
+    let (mut d, _, text) = glass(DlgMode::Open);
+    let (r, output) = (client(&d), (1920, 1080));
+    d.set_menu_room(output);
+    let long = "A folder whose name leaves no room for a second column ".repeat(6);
+    for scrolls in [false, true] {
+        let first = segment(&d, &text, 0);
+        click(&mut d, &text, mid(first.chevron));
+        let name = |i| match scrolls && i == 0 {
+            true => long.clone(),
+            false => format!("Folder {i}"),
+        };
+        assert!(d.set_chevron(HOME, (0..200).map(|i| (name(i), 100 + i as u64)).collect()));
+        let menu = |d: &FileDlg| d.context_levels(&text, 12, r, d.text).swap_remove(0);
+        let hot = |d: &FileDlg| d.context.as_ref().unwrap().hot[0];
+        let l = menu(&d);
+        assert!(l.rect.width <= output.0 && l.rect.height <= output.1, "{:?}", l.rect);
+        key(&mut d, form::Key::End);
+        assert_eq!(hot(&d), Some(199));
+        assert!(menu(&d).layout.shown(199), "scrolls {scrolls}");
+        let wheel = |d: &mut FileDlg, rows| {
+            let turned = d.wheel(r, Some(Hit::Menu { level: 0, row: None }), rows);
+            matches!(turned, Event::Redraw)
+        };
+        assert_eq!(wheel(&mut d, -3), scrolls);
+        assert_eq!(menu(&d).layout.shown(199), !scrolls);
+        assert_eq!([wheel(&mut d, 3), wheel(&mut d, 3)], [scrolls, false], "to its end");
+        key(&mut d, form::Key::Home);
+        key(&mut d, form::Key::Right);
+        let beside = if scrolls { 0 } else { l.layout.rows_per_column };
+        assert_eq!(hot(&d), Some(beside), "Right goes to the next column");
+        key(&mut d, form::Key::Escape);
+    }
+}
+
 /// The host's first folder has id 0.
 #[test]
 fn a_chevron_row_and_a_folded_crumb_go_to_the_folder_with_id_zero() {
@@ -633,6 +669,14 @@ fn a_result_is_picked_by_its_full_path_and_rename_and_delete_leave_it_alone() {
     d.open_context(true, (10, 10), false);
     let rows = menu_labels(&d);
     assert!(!rows.iter().any(|l| l.contains("Pin")), "no Pin: {rows:?}");
+    d.context = None;
+    let organize = parts(&d).bar.items[0].main;
+    click(&mut d, &text, mid(organize));
+    let greyed = |label: &str| {
+        let at = menu_labels(&d).iter().position(|l| l == label).expect(label);
+        !d.context_items(d.context.as_ref().unwrap())[0].0[at].selectable()
+    };
+    assert!(greyed("Delete") && greyed("Rename"), "Organize greys what does nothing there");
 
     let (mut d, _, _) = glass(DlgMode::Save);
     let serial = search(&mut d, "plan");
