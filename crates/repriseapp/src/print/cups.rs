@@ -73,6 +73,8 @@ pub enum Error {
     TimedOut,
     /// The print server takes encrypted connections alone.
     Encrypted,
+    /// The whole document was sent, then the answer failed: it may print.
+    Unanswered(Box<Error>),
     /// The driverless printer's name.
     Unreachable(String),
     /// A temporary queue stayed stopped, with cupsd's message, which may be empty.
@@ -98,6 +100,7 @@ impl Error {
             Error::Broken => tr!("print-broken"),
             Error::TimedOut => tr!("print-timed-out"),
             Error::Encrypted => tr!("print-encrypted"),
+            Error::Unanswered(e) => tr!("print-unanswered", why = e.text()),
             Error::Unreachable(name) => tr!("print-unreachable", name = name.as_str()),
             Error::NotReady(m) if m.is_empty() => tr!("print-not-ready"),
             Error::NotReady(m) => tr!("print-not-ready-why", why = m.as_str()),
@@ -118,6 +121,7 @@ impl From<http::Error> for Error {
             http::Error::Unread(why) => Error::Unread(why),
             http::Error::TimedOut(_) => Error::TimedOut,
             http::Error::Encrypted => Error::Encrypted,
+            http::Error::Unanswered(e) => Error::Unanswered(Box::new(Error::from(*e))),
             http::Error::Status(code) => Error::Http(code),
             http::Error::BadReply(_) => Error::BadReply,
         }
@@ -238,7 +242,10 @@ fn call(
     timeout: Duration,
 ) -> Result<ipp::Response, Error> {
     let len = data.len() as u64;
-    call_read(server, user, resource, req, &mut &*data, len, timeout)
+    call_read(server, user, resource, req, &mut &*data, len, timeout).map_err(|e| match e {
+        Error::Unanswered(e) => *e,
+        e => e,
+    })
 }
 
 /// [`call`] with the `len` bytes `data` reads after the request.
@@ -256,7 +263,7 @@ fn call_read(
     let reply = http::post_read(server, resource, &head, data, len, user, timeout)?;
     let resp = ipp::parse(&reply.body).map_err(|e| {
         log::warn!("print: unreadable IPP reply: {}", e.0);
-        Error::BadReply
+        Error::Unanswered(Box::new(Error::BadReply))
     })?;
     if resp.ok() {
         return Ok(resp);
@@ -483,9 +490,20 @@ pub fn options_of(g: &ipp::Group) -> Options {
 /// The job id.
 pub fn print(server: &Server, user: &str, queue: &str, mut job: Job) -> Result<i32, Error> {
     let req = print_request(queue, &job);
-    let resource = format!("/printers/{}", escape(queue));
     let len = spooled(&mut job.pdf).map_err(|e| Error::Spool(e.to_string()))?;
-    let r = call_read(server, user, &resource, req, &mut job.pdf, len, http::TIMEOUT)?;
+    send_job(server, user, queue, req, &mut job.pdf, len)
+}
+
+fn send_job(
+    server: &Server,
+    user: &str,
+    queue: &str,
+    req: Request,
+    file: &mut std::fs::File,
+    len: u64,
+) -> Result<i32, Error> {
+    let resource = format!("/printers/{}", escape(queue));
+    let r = call_read(server, user, &resource, req, file, len, http::TIMEOUT)?;
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 
@@ -658,10 +676,8 @@ pub fn print_document(
         .op_attr("printer-uri", Value::uri(&printer_uri(queue)))
         .op_attr("job-name", Value::name(&ipp_name(&file_name(path))))
         .op_attr("document-format", Value::mime("application/octet-stream"));
-    let resource = format!("/printers/{}", escape(queue));
     let len = spooled(&mut file).map_err(|e| Error::Unread(reprisekit::ioerr::why(&e)))?;
-    let r = call_read(server, user, &resource, req, &mut file, len, http::TIMEOUT)?;
-    Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
+    send_job(server, user, queue, req, &mut file, len)
 }
 
 pub fn printer_uri(name: &str) -> String {

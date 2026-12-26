@@ -119,6 +119,7 @@ impl From<http::Error> for Error {
             http::Error::Unreachable(_) => Error::NotRunning,
             http::Error::Encrypted => Error::Encrypted,
             http::Error::Denied => Error::Denied,
+            http::Error::Unanswered(e) => (*e).into(),
             e => Error::NoAnswer(print::Error::from(e).text()),
         }
     }

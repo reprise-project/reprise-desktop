@@ -154,6 +154,8 @@ struct ToPdf {
 }
 
 struct Listed {
+    /// Whose printers these are: the job goes there.
+    server: http::Server,
     queues: Result<cups::Queues, cups::Error>,
     laid: Arc<Laid>,
 }
@@ -280,18 +282,19 @@ impl Printing {
         });
         let poster = self.poster(ctx);
         std::thread::spawn(move || {
+            let server = http::Server::find();
             let browsing = std::thread::spawn(|| browse(&IPP_TYPES, UNSPEC, BROWSE_BUDGET));
-            let mut queues = cups::queues(&http::Server::find(), &login_name());
+            let mut queues = cups::queues(&server, &login_name());
             let laid = lay();
             // Else an early Enter would pick Save as PDF before the only printers are found.
             let alone = queues.as_mut().ok().filter(|q| q.list.is_empty());
             let found = || browsing.join().unwrap_or_default();
             if let Some(q) = alone {
                 q.add_driverless(&found());
-                poster.post(Msg::Listed(ask, Box::new(Listed { queues, laid })));
+                poster.post(Msg::Listed(ask, Box::new(Listed { server, queues, laid })));
                 return;
             }
-            poster.post(Msg::Listed(ask, Box::new(Listed { queues, laid })));
+            poster.post(Msg::Listed(ask, Box::new(Listed { server, queues, laid })));
             poster.post(Msg::Found(ask, found()));
         });
     }
@@ -625,7 +628,7 @@ impl Printing {
             let failed = |why| Msg::Sent(Err(cups::Error::Spool(why)));
             answer(&poster, failed, || {
                 let sent = send(
-                    &http::Server::find(),
+                    &listed.server,
                     &listed.laid,
                     choice.range,
                     &queue,
@@ -757,7 +760,7 @@ impl Printing {
                     true
                 }
                 Msg::Sent(Err(e)) => {
-                    self.refuse(crate::MAIN, tr!("print-failed", why = e.text()));
+                    self.refuse(crate::MAIN, not_sent(&e));
                     true
                 }
                 Msg::PdfSaved(dir) => {
@@ -1051,6 +1054,13 @@ fn send(
     cups::print(server, &user, &queue, job).map(|id| (Some(id), missed))
 }
 
+fn not_sent(e: &cups::Error) -> String {
+    match e {
+        cups::Error::Unanswered(_) => e.text(),
+        e => tr!("print-failed", why = e.text()),
+    }
+}
+
 /// The runs of blank pages, or the files left out, a box names before it counts the rest.
 const LISTED_RUNS: usize = 8;
 
@@ -1295,8 +1305,12 @@ mod tests {
     }
 
     fn list(p: &mut Printing, queues: cups::Queues) {
+        list_of(p, http::Server { own: true, ..http::Server::find() }, queues);
+    }
+
+    fn list_of(p: &mut Printing, server: http::Server, queues: cups::Queues) {
         let laid = Arc::new(Laid::new(text_doc(), p.setup.clone(), "t.txt"));
-        assert!(p.listed(p.asks, Box::new(Listed { queues: Ok(queues), laid })));
+        assert!(p.listed(p.asks, Box::new(Listed { server, queues: Ok(queues), laid })));
     }
 
     #[test]
@@ -1343,24 +1357,28 @@ mod tests {
     }
 
     #[test]
-    fn print_on_a_listed_printer_asks_no_token() {
+    fn a_job_goes_to_the_server_that_listed_its_printer_without_a_token() {
         let mut ctx = ctx();
         let mut p = looking(&ctx);
-        let queue = "reprise-test-no-such-queue";
-        list(&mut p, queues(&[queue], Some(queue)));
-        let Step::Reply(reply) = p.event(PRINT, &key(RETURN), &mut ctx) else {
-            panic!("a reply");
-        };
-        assert_eq!(reply.handoffs, 0, "no file dialog to hand a token to");
-        assert!(p.children(&ctx).is_empty(), "Print went ahead");
-        assert!(p.to_pdf.is_none(), "the job went to the printer");
-        assert!(!p.idle(), "the job's answer is still to come");
-        let end = Instant::now() + Duration::from_secs(60);
-        while !p.errors.is_shown() {
-            assert!(Instant::now() < end, "the refusal comes back");
-            p.wake();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        let ((), got) = http::tests::served("", |server| {
+            list_of(&mut p, server.clone(), queues(&["Laser"], Some("Laser")));
+            let Step::Reply(reply) = p.event(PRINT, &key(RETURN), &mut ctx) else {
+                panic!("a reply");
+            };
+            assert_eq!(reply.handoffs, 0, "no file dialog to hand a token to");
+            assert!(p.children(&ctx).is_empty(), "Print went ahead");
+            assert!(!p.idle(), "the job's answer is still to come");
+            reprisebus::testbus::until("the answer comes back", || {
+                p.wake();
+                p.errors.is_shown()
+            });
+            assert_eq!(
+                p.errors.shown().unwrap().fields.text,
+                "The connection to the printing service broke off. The document may have been \
+                 printed all the same. Look at the printer before you print it again."
+            );
+        });
+        assert!(got.starts_with(b"POST /printers/Laser "));
         assert!(!p.idle(), "the box is up");
         p.errors.close();
         assert!(p.idle());

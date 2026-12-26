@@ -141,6 +141,9 @@ pub(crate) fn failed_box(failed: &Failed) -> (String, Message) {
 fn sentence(path: &Path, why: &FileError) -> String {
     match why {
         FileError::Refused(r) => cups::refusal_text(r, path),
+        FileError::Cups(e @ cups::Error::Unanswered(_)) => {
+            tr!("print-why-unanswered", file = cups::file_name(path), why = e.text())
+        }
         FileError::Cups(e) => tr!("print-why-cups", file = cups::file_name(path), why = e.text()),
     }
 }
@@ -158,19 +161,25 @@ mod tests {
         let (title, text) = failed_box(&one);
         assert_eq!(title, "Could not print sub");
         assert_eq!(text, "sub is a folder, and only files print.");
-        let two = Failed::Files {
+        let three = Failed::Files {
             failed: vec![
                 ("/a/pipe".into(), FileError::Refused(cups::Refused::NotFile)),
                 ("/a/b.txt".into(), FileError::Cups(cups::Error::NotRunning)),
+                (
+                    "/a/c.txt".into(),
+                    FileError::Cups(cups::Error::Unanswered(Box::new(cups::Error::Broken))),
+                ),
             ],
             sent: None,
         };
-        let (title, text) = failed_box(&two);
-        assert_eq!(title, "Could not print 2 files");
+        let (title, text) = failed_box(&three);
+        assert_eq!(title, "Could not print 3 files");
         assert_eq!(
             text,
             format!(
-                "pipe is not a regular file, and only files print.\nb.txt did not print: {}",
+                "pipe is not a regular file, and only files print.\nb.txt did not print: {}\n\
+                 c.txt: The connection to the printing service broke off. The document may have \
+                 been printed all the same. Look at the printer before you print it again.",
                 cups::Error::NotRunning.text()
             )
         );
