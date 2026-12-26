@@ -201,6 +201,8 @@ impl TaskMgr {
         }
         if let Some(follow) = self.users.follow.take() {
             follow(self.users.post.clone());
+            let (post, own) = (&self.users.post, &self.users.own);
+            self.users.reader.get_or_insert_with(|| users::spawn(post.clone(), own.clone()));
         }
         self.read_users();
     }

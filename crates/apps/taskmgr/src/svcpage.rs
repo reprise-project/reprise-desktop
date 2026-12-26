@@ -377,6 +377,7 @@ impl TaskMgr {
         }
         if let Some(follow) = self.svc.follow.take() {
             follow(self.svc.post.clone());
+            self.svc.reader.get_or_insert_with(|| services::spawn(self.svc.post.clone()));
         }
         self.read_services(true);
     }
