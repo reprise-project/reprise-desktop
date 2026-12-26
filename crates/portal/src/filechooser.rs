@@ -4,6 +4,7 @@
 use crate::choices;
 use crate::dialog;
 use crate::filters::{self, Filter};
+use repriseapp::listjob::{self, Job};
 pub use reprisefs::filechild::{Input, Kind, Output};
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -57,10 +58,15 @@ fn snap_home(p: &Path, home: &Path) -> bool {
     p.strip_prefix(home.join("snap")).is_ok_and(|rest| rest.components().count() == 2)
 }
 
-/// The first of `asked` that is a folder, as bytes; empty when none is. Blocking: a caller's
-/// path may sit on a hung mount.
+/// The first of `asked` that is a folder, as bytes; empty when none is. A mount that does not
+/// answer in [`listjob::WAIT`] gives the first asked, unchecked: the dialog lists it off its loop.
 fn start_in(asked: Vec<PathBuf>) -> Vec<u8> {
-    (asked.into_iter().find(|p| p.is_dir()))
+    let first = asked.first().cloned();
+    folder_or(first, Job::spawn(None, move || asked.into_iter().find(|p| p.is_dir())))
+}
+
+fn folder_or(first: Option<PathBuf>, folder: Job<Option<PathBuf>>) -> Vec<u8> {
+    (folder.wait(listjob::WAIT).unwrap_or(first))
         .map(|p| p.into_os_string().into_vec())
         .unwrap_or_default()
 }
@@ -303,6 +309,18 @@ mod tests {
         assert_eq!(bytes_path(b"/tmp/a"), PathBuf::from("/tmp/a"));
         let latin1 = bytes_path(b"/tmp/caf\xe9\0");
         assert_eq!(latin1.as_os_str().as_bytes(), b"/tmp/caf\xe9");
+    }
+
+    #[test]
+    fn a_start_folder_that_does_not_answer_opens_unchecked() {
+        let path = |p: &str| Some(PathBuf::from(p));
+        for (answer, start) in [(Some(path("/b")), "/b"), (Some(None), ""), (None, "/a")] {
+            let (look, folder) = Job::pair();
+            if let Some(found) = answer {
+                look.send(found).unwrap();
+            }
+            assert_eq!(folder_or(path("/a"), folder), start.as_bytes());
+        }
     }
 
     #[test]
