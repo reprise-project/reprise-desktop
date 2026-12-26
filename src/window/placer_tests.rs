@@ -2,7 +2,7 @@
 
 use super::way::{Bounds, spaced};
 use crate::compositor::State;
-use crate::harness::{Harness, LEFT, TestClient, Toplevel};
+use crate::harness::{Harness, LEFT, TestClient, Toplevel, head_at};
 use crate::raster::Rect;
 use crate::window::WindowId;
 use repriseconf::projection::Projection;
@@ -1643,18 +1643,6 @@ fn a_snapped_window_whose_minimum_a_smaller_work_area_passes_is_cut_to_the_bound
     assert_fits_v2_height(&h, &c, t);
 }
 
-/// A driven output put at `at` at `scale`.
-fn put(at: (i32, i32), scale: f64) -> crate::output::HeadRequest {
-    crate::output::HeadRequest {
-        enabled: true,
-        mode: None,
-        position: Some(at),
-        transform: smithay::utils::Transform::Normal,
-        scale,
-        adaptive_sync: None,
-    }
-}
-
 type Placed = ((i32, i32), f64);
 
 /// V-1 (1920x1080) and V-2 (1440x900), each at its place and scale.
@@ -1663,8 +1651,8 @@ fn two_at(v1: Placed, v2: Placed) -> (Harness, TestClient, Output, Output) {
     let a = h.head("V-1", 1920, 1080);
     let b = h.head("V-2", 1440, 900);
     let mut c = h.connect();
-    assert!(h.state.apply_head(&a, &put(v1.0, v1.1)));
-    assert!(h.state.apply_head(&b, &put(v2.0, v2.1)));
+    assert!(h.state.apply_head(&a, &head_at(v1.0, v1.1)));
+    assert!(h.state.apply_head(&b, &head_at(v2.0, v2.1)));
     h.state.update_layout();
     h.roundtrip(&mut c);
     (h, c, a, b)
@@ -1699,8 +1687,8 @@ fn a_maximized_window_stays_maximized_on_its_screen_when_the_screens_swap_sides(
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     for (v1, v2) in [((960, 0), (0, 0)), ((0, 0), (1920, 0))] {
-        assert!(h.state.apply_head(&b, &put(v2, 1.5)));
-        assert!(h.state.apply_head(&a, &put(v1, 1.0)));
+        assert!(h.state.apply_head(&b, &head_at(v2, 1.5)));
+        assert!(h.state.apply_head(&a, &head_at(v1, 1.0)));
         h.state.update_layout();
         h.roundtrip(&mut c);
         assert_eq!(h.state.layout_box(Some(&a)).x, v1.0, "V-1 moved");
@@ -1715,13 +1703,13 @@ fn a_maximized_window_is_drawn_on_its_screen_when_screens_of_one_size_swap_sides
     let a = h.head("V-1", 1920, 1080);
     let b = h.head("V-2", 1920, 1080);
     let mut c = h.connect();
-    assert!(h.state.apply_head(&a, &put((0, 0), 1.0)));
-    assert!(h.state.apply_head(&b, &put((1920, 0), 1.0)));
+    assert!(h.state.apply_head(&a, &head_at((0, 0), 1.0)));
+    assert!(h.state.apply_head(&b, &head_at((1920, 0), 1.0)));
     h.state.update_layout();
     h.roundtrip(&mut c);
     let t = maximized_on_v2(&mut h, &mut c, &b);
-    assert!(h.state.apply_head(&b, &put((0, 0), 1.0)));
-    assert!(h.state.apply_head(&a, &put((1920, 0), 1.0)));
+    assert!(h.state.apply_head(&b, &head_at((0, 0), 1.0)));
+    assert!(h.state.apply_head(&a, &head_at((1920, 0), 1.0)));
     h.state.update_layout();
     h.roundtrip(&mut c);
     assert_maximized_on(&h, t, &b);
@@ -1750,12 +1738,12 @@ fn a_maximized_window_goes_back_maximized_to_its_screen_plugged_in_again() {
     let (mut h, mut c, a, b) = two_at(((0, 0), 1.0), ((1920, 0), 1.5));
     let t = maximized_on_v2(&mut h, &mut c, &b);
     h.pointer_to(500.0, 500.0);
-    let off = crate::output::HeadRequest { enabled: false, ..put((1920, 0), 1.5) };
+    let off = crate::output::HeadRequest { enabled: false, ..head_at((1920, 0), 1.5) };
     assert!(h.state.apply_head(&b, &off));
     h.state.update_layout();
     h.roundtrip(&mut c);
     assert_maximized_on(&h, t, &a);
-    assert!(h.state.apply_head(&b, &put((1920, 0), 1.5)));
+    assert!(h.state.apply_head(&b, &head_at((1920, 0), 1.5)));
     h.state.update_layout();
     // A second pass before the client answers the first, as a work area settling runs.
     h.state.refit_maximized();

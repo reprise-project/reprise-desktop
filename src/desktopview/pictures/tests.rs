@@ -245,19 +245,12 @@ fn a_folder_icon_wears_its_picture_once_it_lands() {
     let picture = picture("/p/trip.png", None);
     let view = h.state.desktop.as_mut().unwrap();
     view.entries.push(crate::desktop::DesktopEntry {
-        name: "Trip".into(),
-        label: "Trip".into(),
         icon: "folder".into(),
         target: crate::desktop::Target::Open(dir.join("Trip")),
         path: dir.join("Trip"),
-        shortcut: false,
-        broken: false,
-        kind: crate::desktop::Kind::File,
         is_dir: true,
-        allow_launching: false,
         picture: Some(picture.clone()),
-        zip: None,
-        facts: Default::default(),
+        ..crate::desktop::tests::file("Trip")
     });
     // A round already running holds off another, so nothing but the landing below lands.
     view.pictures.round = Some((ICON_PX, Arc::new(AtomicBool::new(false))));

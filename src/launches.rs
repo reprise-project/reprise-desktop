@@ -160,23 +160,7 @@ mod tests {
     use super::*;
 
     fn app(id: &str) -> AppEntry {
-        AppEntry {
-            plain_name: None,
-            name: id.parse::<DesktopId>().unwrap().stem().into(),
-            exec_line: id.into(),
-            terminal: false,
-            id: id.parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }
+        crate::harness::app(id, id.parse::<DesktopId>().unwrap().stem(), id)
     }
 
     #[test]

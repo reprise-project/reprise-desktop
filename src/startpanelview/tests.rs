@@ -50,21 +50,8 @@ fn press(sym: u32, mods: u32) -> DialogKey {
 
 fn app(name: &str, category: &str) -> AppEntry {
     AppEntry {
-        plain_name: None,
-        name: name.into(),
-        exec_line: name.into(),
-        terminal: false,
-        id: format!("{name}.desktop").parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
         categories: vec![category.into()],
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-        origin: None,
-        added_from: None,
+        ..crate::harness::app(&format!("{name}.desktop"), name, name)
     }
 }
 
@@ -300,12 +287,8 @@ fn the_program_search_lists_names_with_a_word_starting_with_the_text() {
 fn entry_file(keywords: &[&str]) -> reprisefs::apps::EntryFile {
     reprisefs::apps::EntryFile {
         path: "/x.desktop".into(),
-        subtitle: None,
-        comment: String::new(),
         keywords: keywords.iter().map(|k| k.to_string()).collect(),
-        generic_names: Vec::new(),
-        linked: false,
-        covers: false,
+        ..Default::default()
     }
 }
 

@@ -2214,12 +2214,8 @@ mod tests {
         h.state.config.outputs = vec![crate::config::OutputConfig {
             name: "TEST-2".into(),
             scale: Some(1.0),
-            mode: None,
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
             primary: true,
-            icc_profile: None,
+            ..Default::default()
         }];
         lock(&mut h.state);
         let l = h.state.lock.console.as_ref().unwrap();

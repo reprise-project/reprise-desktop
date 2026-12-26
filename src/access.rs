@@ -1490,18 +1490,10 @@ mod tests {
     #[test]
     fn the_login_screen_is_published_with_the_masked_password_focused_and_echoes_no_key() {
         let g = repriselogin::greeter::Greeting {
-            interface: repriselogin::Interface::Classic,
             show_users: false,
-            users: Vec::new(),
             last_user: Some("anna".into()),
-            recent_user: None,
-            keyboard: Default::default(),
-            notice: None,
-            outputs: Vec::new(),
-            background: None,
             animation: false,
-            color_scheme: None,
-            high_contrast: None,
+            ..crate::harness::greeting(repriselogin::Interface::Classic, Vec::new())
         };
         let config = crate::greeter::config_from(&g);
         let mut h = crate::harness::Harness::with_host(config, crate::compositor::Host::Greeter);

@@ -1840,21 +1840,8 @@ mod tests {
     #[test]
     fn end_program_names_the_desktop_entry_else_the_app_id() {
         let index = [reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Notepad".into(),
-            exec_line: "reprise-notepad".into(),
-            terminal: false,
-            id: "reprise-notepad.desktop".parse().unwrap(),
-            icon: None,
             startup_wm_class: Some("reprise.notepad".into()),
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app("reprise-notepad.desktop", "Notepad", "reprise-notepad")
         }];
         assert_eq!(app_name(&index, "reprise.notepad").as_deref(), Some("Notepad"));
         assert_eq!(app_name(&index, "foot").as_deref(), Some("foot"));

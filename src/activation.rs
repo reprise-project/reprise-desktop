@@ -3079,23 +3079,7 @@ pub(crate) mod tests {
     }
 
     fn chat_entry(id: &str) -> reprisefs::apps::AppEntry {
-        reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Chat".into(),
-            exec_line: String::new(),
-            terminal: false,
-            id: id.parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }
+        crate::harness::app(id, "Chat", "")
     }
 
     #[test]
@@ -3839,21 +3823,12 @@ pub(crate) mod tests {
     /// An entry `id` running a program the session refuses, in folder `dir`.
     fn entry_in(id: &str, dir: &std::path::Path) -> reprisefs::apps::AppEntry {
         reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: format!("{id} entry"),
-            exec_line: format!("{id}-program"),
-            terminal: false,
-            id: format!("{id}.desktop").parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
             path: Some(dir.to_path_buf()),
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app(
+                &format!("{id}.desktop"),
+                &format!("{id} entry"),
+                &format!("{id}-program"),
+            )
         }
     }
 
@@ -5070,23 +5045,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_start_menu_name_runs_after_habits_and_path_and_before_cannot_find() {
-        let paint = reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Paint".into(),
-            exec_line: "other-paint".into(),
-            terminal: false,
-            id: "other-paint.desktop".parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        };
+        let paint = crate::harness::app("other-paint.desktop", "Paint", "other-paint");
         let line = |cmd: &str, missing| {
             let word = cmd.split_whitespace().next().unwrap().to_string();
             program_line(cmd, word, missing, "foot", Some(paint.clone()))
@@ -5111,23 +5070,11 @@ pub(crate) mod tests {
     #[test]
     fn a_start_menu_name_typed_in_run_starts_its_entry() {
         let mut h = run_box("Reprise Test  thing");
-        h.state.app_index = vec![reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Reprise Test Thing".into(),
-            exec_line: "reprise-test-thing-program".into(),
-            terminal: false,
-            id: "reprise-test-thing.desktop".parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }];
+        h.state.app_index = vec![crate::harness::app(
+            "reprise-test-thing.desktop",
+            "Reprise Test Thing",
+            "reprise-test-thing-program",
+        )];
         tap(&mut h, KEY_ENTER);
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
         assert_eq!(crate::spawn::recorded(), ["reprise-test-thing-program"]);
@@ -5165,21 +5112,8 @@ pub(crate) mod tests {
     /// A `DBusActivatable=true` entry running `true`, whose instance never runs in a test.
     fn bus_editor() -> reprisefs::apps::AppEntry {
         reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Test Editor".into(),
-            exec_line: "true %U".into(),
-            terminal: false,
-            id: "org.example.Editor.desktop".parse().unwrap(),
-            icon: None,
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
             dbus_activatable: true,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app("org.example.Editor.desktop", "Test Editor", "true %U")
         }
     }
 

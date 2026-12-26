@@ -677,28 +677,10 @@ fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktop::tests::file;
     use crate::desktopview::{bin_menu, icon_menu, place_menu};
     use crate::harness::keys::*;
     use reprisefs::itemmenu::{Facts, Kind};
-
-    fn file(name: &str) -> DesktopEntry {
-        let path = PathBuf::from("/d").join(name);
-        DesktopEntry {
-            name: name.into(),
-            label: name.into(),
-            icon: "text-x-generic".into(),
-            target: desktop::Target::Open(path.clone()),
-            path,
-            shortcut: false,
-            broken: false,
-            kind: desktop::Kind::File,
-            is_dir: false,
-            allow_launching: false,
-            picture: None,
-            zip: None,
-            facts: Default::default(),
-        }
-    }
 
     #[test]
     fn a_cut_leaves_the_clipboard_only_once_it_moved() {

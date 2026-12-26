@@ -1349,21 +1349,8 @@ mod tests {
         let root = crate::icon::svg_theme(&["test-app"], &[]);
         let mut h = crate::icon::two_outputs("classic", &root);
         let entry = AppEntry {
-            plain_name: None,
-            name: "Test".into(),
-            exec_line: "true".into(),
-            terminal: false,
-            id: "test.desktop".parse().unwrap(),
             icon: Some("test-app".into()),
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app("test.desktop", "Test", "true")
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
         h.state.start_panel_row_press(spot, entry, PathBuf::from("/srv/test.desktop"));
@@ -1391,21 +1378,8 @@ mod tests {
         let root = crate::icon::svg_theme(&["test-app"], &[]);
         let mut h = crate::icon::two_outputs("classic", &root);
         let entry = AppEntry {
-            plain_name: None,
-            name: "Test".into(),
-            exec_line: "true".into(),
-            terminal: false,
-            id: "test.desktop".parse().unwrap(),
             icon: Some("test-app".into()),
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app("test.desktop", "Test", "true")
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
         h.state.start_panel_row_press(spot, entry, PathBuf::from("/srv/test.desktop"));
@@ -1483,12 +1457,7 @@ mod tests {
         let mut h = crate::menuview::tests::accessories_cascade_with(id);
         let file = reprisefs::apps::EntryFile {
             path: format!("/usr/share/applications/{id}").into(),
-            subtitle: None,
-            comment: String::new(),
-            keywords: Vec::new(),
-            generic_names: Vec::new(),
-            linked: false,
-            covers: false,
+            ..Default::default()
         };
         h.state.app_files.insert(id.parse().unwrap(), file);
         let m = &h.state.menus[2];
@@ -1623,19 +1592,11 @@ mod tests {
     #[test]
     fn a_dropped_file_on_the_desktop_is_found_by_its_file_name() {
         let entry = |name: &str, kind| desktop::DesktopEntry {
-            name: name.into(),
             label: name.trim_end_matches(".txt").into(),
-            icon: "text-x-generic".into(),
             target: desktop::Target::Open(PathBuf::from(name)),
             path: PathBuf::from(name),
-            shortcut: false,
-            broken: false,
             kind,
-            is_dir: false,
-            allow_launching: false,
-            picture: None,
-            zip: None,
-            facts: Default::default(),
+            ..crate::desktop::tests::file(name)
         };
         let entries = [
             entry("notes.txt", desktop::Kind::RecycleBin),
@@ -1748,21 +1709,13 @@ mod tests {
         is_dir: bool,
         allow: bool,
     ) -> desktop::DesktopEntry {
-        let name = path.rsplit('/').next().unwrap_or(path).to_string();
         desktop::DesktopEntry {
-            label: name.clone(),
-            name,
             icon: String::new(),
             target,
             path: PathBuf::from(path),
-            shortcut: false,
-            broken: false,
-            kind: desktop::Kind::File,
             is_dir,
             allow_launching: allow,
-            picture: None,
-            zip: None,
-            facts: Default::default(),
+            ..crate::desktop::tests::file(path.rsplit('/').next().unwrap_or(path))
         }
     }
 

@@ -624,12 +624,7 @@ mod tests {
             h.state.config.outputs.push(crate::config::OutputConfig {
                 name: "DP-2".into(),
                 scale: Some(1.0),
-                mode: None,
-                adaptive_sync: None,
-                transform: Default::default(),
-                position: None,
-                primary: false,
-                icc_profile: None,
+                ..Default::default()
             });
             h.state.apply_output_config(&old);
         };
@@ -822,11 +817,7 @@ mod tests {
             name: "DP-2".into(),
             scale: Some(1.0),
             mode: Some(crate::config::OutputMode::parse("1280x720").unwrap()),
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
-            primary: false,
-            icc_profile: None,
+            ..Default::default()
         });
         h.state.apply_output_config(&old);
         assert!(h.state.mode_refused("DP-2"));
@@ -851,11 +842,8 @@ mod tests {
         h.state.vrr_policy.insert("DP-2".into(), Fullscreen);
         let off = crate::output::HeadRequest {
             enabled: false,
-            mode: None,
             position: None,
-            transform: smithay::utils::Transform::Normal,
-            scale: 1.0,
-            adaptive_sync: None,
+            ..crate::harness::head_at((0, 0), 1.0)
         };
         assert!(h.state.apply_head(&b, &off));
         h.state.update_layout();

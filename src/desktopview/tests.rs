@@ -12,6 +12,7 @@ use super::scan::{
 use super::select::{band_crop, band_strip, source_of};
 use super::*;
 use crate::desktop::Target;
+use crate::desktop::tests::file;
 use crate::dialog::{Outcome, Pin, Style};
 use crate::dirwatch::Want;
 use crate::dragview::{DragSource, DropOp, DropTarget};
@@ -139,25 +140,6 @@ fn mail_recipient_with_a_browser_for_mail_shows_why_in_a_box() {
         ["The default mail program, Firefox, is a web browser, which cannot attach files. \
              Choose a mail program in Default Programs, then try again."]
     );
-}
-
-fn file(name: &str) -> DesktopEntry {
-    let path = PathBuf::from("/d").join(name);
-    DesktopEntry {
-        name: name.into(),
-        label: name.into(),
-        icon: "text-x-generic".into(),
-        target: Target::Open(path.clone()),
-        path,
-        shortcut: false,
-        broken: false,
-        kind: desktop::Kind::File,
-        is_dir: false,
-        allow_launching: false,
-        picture: None,
-        zip: None,
-        facts: Default::default(),
-    }
 }
 
 /// So drops, menus and the first draw ask neither the folders nor the files again.
@@ -411,19 +393,9 @@ fn cell_key_owned_copy_matches_its_borrowed_key_until_the_caret_blinks() {
 #[test]
 fn remap_follows_the_file_and_drops_a_gone_entry() {
     let entry = |name: &str| DesktopEntry {
-        name: name.into(),
-        label: name.into(),
-        icon: "text-x-generic".into(),
         target: Target::Open(PathBuf::from(name)),
         path: PathBuf::from(name),
-        shortcut: false,
-        broken: false,
-        kind: desktop::Kind::File,
-        is_dir: false,
-        allow_launching: false,
-        picture: None,
-        zip: None,
-        facts: Default::default(),
+        ..file(name)
     };
     let bin = DesktopEntry { kind: desktop::Kind::RecycleBin, ..entry("Recycle Bin") };
     let old = [entry("b.txt"), entry("c.txt"), bin.clone()];
@@ -438,19 +410,11 @@ fn remap_follows_the_file_and_drops_a_gone_entry() {
 #[test]
 fn a_late_answer_never_takes_a_cell_an_icon_landed_in_meanwhile() {
     let plain = |name: &str| DesktopEntry {
-        name: name.into(),
-        label: name.into(),
         icon: "folder".into(),
         target: Target::Open(PathBuf::from(name)),
         path: PathBuf::from(name),
-        shortcut: false,
-        broken: false,
-        kind: desktop::Kind::File,
         is_dir: true,
-        allow_launching: false,
-        picture: None,
-        zip: None,
-        facts: Default::default(),
+        ..file(name)
     };
     let area = Rect::new(0, 0, 800, 600);
     let square = desktop::Cell::square(desktop::CELL);

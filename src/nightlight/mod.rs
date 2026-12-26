@@ -689,12 +689,9 @@ mod tests {
         h.state.config.outputs.push(crate::config::OutputConfig {
             name: output.name(),
             scale: Some(1.0),
-            mode: None,
-            adaptive_sync: None,
             transform: crate::config::Transform::Normal,
-            position: None,
-            primary: false,
             icc_profile: Some(path),
+            ..Default::default()
         });
         update(&mut h.state);
         h.state.night.kelvin = None;

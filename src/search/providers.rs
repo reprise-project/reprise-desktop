@@ -349,23 +349,7 @@ mod tests {
     }
 
     fn app(id: &str, name: &str, shown: bool) -> AppEntry {
-        AppEntry {
-            plain_name: None,
-            name: name.into(),
-            exec_line: String::new(),
-            terminal: false,
-            id: id.parse().unwrap(),
-            icon: Some(format!("{name}-icon")),
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }
+        AppEntry { icon: Some(format!("{name}-icon")), shown, ..crate::harness::app(id, name, "") }
     }
 
     #[test]

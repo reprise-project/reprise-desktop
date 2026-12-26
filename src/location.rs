@@ -647,21 +647,8 @@ mod tests {
     fn ask_about(h: &mut crate::harness::Harness, icon: &str) -> async_channel::Receiver<bool> {
         let id = MAPS;
         h.state.app_index = vec![reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Maps".into(),
-            exec_line: "maps".into(),
-            terminal: false,
-            id: format!("{id}.desktop").parse().unwrap(),
             icon: Some(icon.into()),
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app(&format!("{id}.desktop"), "Maps", "maps")
         }];
         let rx = ask(h, id);
         h.until("the prompt", |s| waiting(s, id));

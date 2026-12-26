@@ -189,8 +189,7 @@ mod tests {
     use smithay::backend::renderer::element::Element;
     use smithay::utils::Scale;
 
-    use crate::harness::Harness;
-    use crate::output::HeadRequest;
+    use crate::harness::{Harness, head_at};
     use crate::render::Parts;
 
     fn at(h: &mut Harness, o: &Output, place: (i32, i32)) {
@@ -198,15 +197,7 @@ mod tests {
     }
 
     fn scaled(h: &mut Harness, o: &Output, place: (i32, i32), scale: f64) {
-        let req = HeadRequest {
-            enabled: true,
-            mode: None,
-            position: Some(place),
-            transform: Transform::Normal,
-            scale,
-            adaptive_sync: None,
-        };
-        assert!(h.state.apply_head(o, &req));
+        assert!(h.state.apply_head(o, &head_at(place, scale)));
         h.state.update_layout();
         h.dispatch();
     }
@@ -257,13 +248,8 @@ mod tests {
         let (mut h, _, _) = copied((1920, 1080));
         h.state.config.outputs = vec![crate::config::OutputConfig {
             name: "DP-2".into(),
-            scale: None,
-            mode: None,
-            adaptive_sync: None,
-            transform: Default::default(),
-            position: None,
             primary: true,
-            icc_profile: None,
+            ..Default::default()
         }];
         assert_eq!(h.state.primary_name(), Some("DP-2"));
         crate::lockview::lock(&mut h.state);

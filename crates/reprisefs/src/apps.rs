@@ -2414,7 +2414,7 @@ pub fn scan(dirs: &[PathBuf]) -> Vec<AppEntry> {
 }
 
 /// Read with the [`AppEntry`], so a click or hover never reads the file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EntryFile {
     /// The file [`find_file_in`] finds for the entry's id.
     pub path: PathBuf,

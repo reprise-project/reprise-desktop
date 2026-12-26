@@ -533,21 +533,8 @@ pub(crate) mod tests {
     fn an_app_icon_file_is_never_read_on_the_loop() {
         let file = "/srv/icons/viewer.png";
         let index = [reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Viewer".into(),
-            exec_line: "viewer".into(),
-            terminal: false,
-            id: "org.example.Viewer.desktop".parse().unwrap(),
             icon: Some(file.into()),
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app("org.example.Viewer.desktop", "Viewer", "viewer")
         }];
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         let app = "org.example.Viewer";
@@ -580,21 +567,8 @@ pub(crate) mod tests {
     #[test]
     fn a_sandboxed_x11_window_goes_by_its_apps_entry_while_its_class_has_none() {
         let entry = |id: &str, name: &str, icon: &str| reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: name.into(),
-            exec_line: "x".into(),
-            terminal: false,
-            id: id.parse().unwrap(),
             icon: Some(icon.into()),
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..crate::harness::app(id, name, "x")
         };
         let giraffe = "/srv/icons/giraffe.png";
         let mut index = vec![entry("giraffe_giraffe.desktop", "Giraffe", giraffe)];

@@ -115,18 +115,10 @@ mod tests {
 
     fn greeting() -> Greeting {
         Greeting {
-            interface: Interface::Blue,
             show_users: false,
-            users: Vec::new(),
             last_user: Some("anna".into()),
-            recent_user: None,
             keyboard: Keyboard::default(),
-            notice: None,
-            outputs: Vec::new(),
-            background: None,
-            animation: true,
-            color_scheme: None,
-            high_contrast: None,
+            ..crate::harness::greeting(Interface::Blue, Vec::new())
         }
     }
 
