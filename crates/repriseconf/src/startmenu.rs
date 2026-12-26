@@ -642,12 +642,20 @@ pub fn mine_first<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> Option
 }
 
 /// For [`merged`]: None for a row both changed, each in its own way.
-fn one_side<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> Option<T> {
+pub fn one_side<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> Option<T> {
     match () {
         _ if mine == base => Some(theirs.clone()),
         _ if theirs == base || theirs == mine => Some(mine.clone()),
         _ => None,
     }
+}
+
+/// `met`, which [`merged`] made of `sides`, for rows that each have a key of their own. None where
+/// each side gave one key a row.
+pub fn one_each<T>(met: Vec<T>, sides: [&[T]; 2], same_key: fn(&T, &T) -> bool) -> Option<Vec<T>> {
+    let rows = |list: &[T], of: &T| list.iter().filter(|row| same_key(row, of)).count();
+    let clash = |row: &T| sides.iter().all(|side| rows(side, row) < rows(&met, row));
+    (!met.iter().any(clash)).then_some(met)
 }
 
 /// [`merged`] for names that are there or not, in the order of `theirs`. One that either took out
