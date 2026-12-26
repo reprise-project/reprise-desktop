@@ -123,8 +123,8 @@ bin-sheet@1 178eddbe3a19acc9
 folder-sheet@1 8592a5069d44b48b
 import-sheet@1 59950a2e504b371a
 stats-panel@1 ea449f000d4dc793
-glass@1 472e5b5caf30a98f
-glass-dark@1 775de42a4677170d
+glass@1 6feca3e81a87672e
+glass-dark@1 ad45be6dbf2ccf07
 glass-scale2@1 4e10f0b000efdf0a
 glass-contrast-controls@1 3b04ad8836951aa1
 show-desktop@1 220bb86b64aaafa4

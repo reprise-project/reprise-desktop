@@ -232,16 +232,10 @@ fn under_glass_the_nav_row_is_clear_over_the_frames_glass() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     ctx.size = (792, 573);
-    for look in [Interface::Classic, Interface::Blue] {
-        ctx.theme = reprisekit::interfaces::theme_for(look);
-        let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        assert_eq!(ex.glass_top(&ctx), 0, "{look:?} keeps its rebar opaque");
-    }
     ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
     let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let lay = ex.layout(&ctx);
     let sl = ex.shell_layout(&ctx).expect("the shell layout");
-    assert_eq!(ex.glass_top(&ctx), 34, "the nav row");
     assert_eq!(lay.etch_y, 34, "the nav row ends at 34");
     let mut c = Canvas::new(792, 573);
     window::draw(&ex, &mut c, &ctx);

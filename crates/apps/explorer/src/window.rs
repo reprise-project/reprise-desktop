@@ -382,52 +382,26 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
 
     let rb = rebar(&ex.settings, &ctx.theme.controls());
     rebar::draw(c, &Paint { s: 1, ..ctx.theme.paint() }, &rb, lay.rebar);
-    let glass_top = ex.glass_top(ctx);
-    let glass = glass_top > 0;
-    if glass {
-        c.clear_rect(lay.rebar);
-        c.report_glass_top(glass_top);
-    }
     let paint = Paint { s: 1, ..ctx.theme.paint() };
-    let glass_ink = glass.then(|| reprisekit::look::ink_on_glass(&ctx.theme)).flatten();
-    let toolbar = lay.toolbar.map(|r| {
+    if let Some(r) = lay.toolbar {
         let fit = toolbar_fit(ex, r, ctx);
         let held = ex.more_held();
-        toolbar::draw_fit(c, &ctx.text, &paint, &ex.toolbar, r, &fit, held, glass_ink, px);
-        fit.rects
-    });
+        toolbar::draw_fit(c, &ctx.text, &paint, &ex.toolbar, r, &fit, held, None, px);
+    }
     let address = lay.address.map(|r| {
         let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
-        addressbar::draw_label_and_go(c, &ctx.text, &paint, &ex.address, &al, glass_ink, px);
+        addressbar::draw_label_and_go(c, &ctx.text, &paint, &ex.address, &al, None, px);
+        let focused = ex.focus == crate::Focus::Address;
+        let caret = reprisekit::textedit::Caret::new(focused && ex.keyboard, ctx.caret_on);
+        addressbar::draw_field(c, &ctx.text, &paint, &ex.address, &al, focused, caret, px);
         al
     });
-    let search = search_field(ex, ctx);
-    let draw_field = |c: &mut Canvas| {
-        if let Some(al) = &address {
-            let focused = ex.focus == crate::Focus::Address;
-            let caret = reprisekit::textedit::Caret::new(focused && ex.keyboard, ctx.caret_on);
-            addressbar::draw_field(c, &ctx.text, &paint, &ex.address, al, focused, caret, px);
-        }
-        if let Some(r) = search {
-            let focused = ex.focus == crate::Focus::Search;
-            let caret = reprisekit::textedit::Caret::new(focused && ex.keyboard, ctx.caret_on);
-            let sf = &ex.navrow.search;
-            searchfield::draw(c, &ctx.text, &paint, sf, r, focused, caret, px);
-        }
-    };
-    if !glass {
-        draw_field(c);
+    if let Some(r) = search_field(ex, ctx) {
+        let focused = ex.focus == crate::Focus::Search;
+        let caret = reprisekit::textedit::Caret::new(focused && ex.keyboard, ctx.caret_on);
+        searchfield::draw(c, &ctx.text, &paint, &ex.navrow.search, r, focused, caret, px);
     }
-    let ml = ex.bar_layout(ctx);
-    if glass {
-        ex.bar.draw_titles_on_glass(c, &ctx.text, &ctx.theme, &ml);
-        reprisekit::look::glow_under(c, &ctx.theme.paint(), lay.rebar);
-        if let Some(rects) = &toolbar {
-            toolbar::draw_glass_separators(c, &paint, &ex.toolbar, rects);
-        }
-        draw_field(c);
-    }
-    ex.draw_tabs(c, glass, ctx);
+    ex.draw_tabs(c, ctx);
     rebar::draw_closing_line(
         c,
         &Paint { s: 1, ..ctx.theme.paint() },
@@ -440,21 +414,9 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         statusbar::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &ex.status, r, px);
     }
 
-    if glass {
-        ex.bar.draw_popup(c, &ctx.text, &ctx.theme);
-    } else {
-        ex.bar.draw(c, &ctx.text, &ctx.theme, &ml);
-    }
-    if let Some(r) = lay.address {
-        let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
-        addressbar::draw_list(
-            c,
-            &ctx.text,
-            &Paint { s: 1, ..ctx.theme.paint() },
-            &ex.address,
-            &al,
-            px,
-        );
+    ex.bar.draw(c, &ctx.text, &ctx.theme, &ex.bar_layout(ctx));
+    if let Some(al) = address {
+        addressbar::draw_list(c, &ctx.text, &paint, &ex.address, &al, px);
     }
     draw_overlays(ex, c, ctx, &sl);
 }
@@ -496,7 +458,7 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, sl: &ShellLayout) {
         let cl = ex.cmdbar_layout(sl.command, ctx);
         commandbar::draw(c, &ctx.text, &paint, &ex.cmdbar_shown(), &cl, px);
     }
-    ex.draw_tabs(c, false, ctx);
+    ex.draw_tabs(c, ctx);
     if sl.menu.is_some() {
         ex.bar.draw(c, &ctx.text, &ctx.theme, &ex.bar_layout(ctx));
     }

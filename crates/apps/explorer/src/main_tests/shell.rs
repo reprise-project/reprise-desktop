@@ -68,7 +68,6 @@ fn the_glass_layout_puts_back_forward_address_and_search_in_one_row() {
     assert_eq!(sl.row.buttons.frame(), Rect::new(2, 3, 72, 29));
     assert_eq!(sl.row.address, Rect::new(76, 6, 599, 22), "the spare width");
     assert_eq!(sl.row.search, Rect::new(681, 6, 109, 22), "109 wide, 2 px in");
-    assert_eq!(ex.glass_top(&ctx), 34, "the nav row is clear over the glass");
     assert_eq!(sl.menu, None, "the menu bar waits for Alt");
     assert_eq!(sl.command, Rect::new(0, 36, 792, 31), "under the 2 px closing line");
     assert_eq!(sl.common.view.y + FIELD_PAD, 67, "the view under the command bar");
