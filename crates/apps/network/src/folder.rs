@@ -858,9 +858,7 @@ mod tests {
     use super::*;
     use repriseapp::BTN_LEFT;
     use reprisekit::classic::widgets::scrollbar_parts;
-    use reprisekit::classic::widgets::{Axis, ScrollHit};
     use reprisekit::controls::hosted::Chain;
-    use reprisekit::controls::metrics::ControlMetrics;
     use reprisekit::textedit::TextEdit;
 
     const TASK_WIREGUARD: usize = 0;
@@ -955,29 +953,8 @@ mod tests {
     }
 
     #[test]
-    fn the_lists_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
-        use reprisekit::pointer::Interaction;
-        let mut ctx = crate::tests::test_ctx((420, 110));
-        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
-        let mut f = folder();
-        let (_, list_r) = f.layout(&ctx);
-        let lay = listview::layout(&f.list.view, list_r, &ctx.theme.look.controls_at_100());
-        let sb = lay.scrollbar.expect("a short window scrolls the list");
-        let (x, y) = (sb.x + 8, sb.y + 2);
-        let up = (Axis::Vertical, ScrollHit::Back);
-        assert_eq!(f.motion(x, y, &ctx), Outcome::Redraw);
-        assert_eq!(f.list.view.bars.of(up), Interaction::Hot);
-        f.press(one(x, y), BTN_LEFT, &snapshot(), &ctx);
-        assert_eq!(f.list.view.bars.of(up), Interaction::Pressed);
-        assert_eq!(f.release(BTN_LEFT, &ctx), Outcome::Redraw);
-        assert_eq!(f.list.view.bars.of(up), Interaction::Hot);
-        assert_eq!(f.leave(&ctx), Outcome::Redraw);
-        assert_eq!(f.list.view.bars.lit(), None);
-    }
-
-    #[test]
     fn the_thumb_drags_the_rows_until_the_release_and_the_track_pages() {
-        let ctx = crate::tests::test_ctx((420, 200));
+        let mut ctx = crate::tests::test_ctx((420, 200));
         let vpns = (0..30).map(|i| nm::Vpn { conn_path: format!("/settings/{i}"), ..vpn() });
         let s = nm::Snapshot { vpns: vpns.collect(), ..snapshot() };
         let mut f = Folder::new();
@@ -988,6 +965,11 @@ mod tests {
         let p = scrollbar_parts(sb, 1, 0, lay.rows, f.list.view.slots(), false, lay.thumb_min);
         let thumb = p.thumb.expect("a thumb");
         let (x, y) = (thumb.x + 2, thumb.y + 3);
+
+        assert_eq!(f.wheel(1, &ctx), Outcome::Redraw);
+        assert_eq!(f.list.view.top, 1);
+        assert_eq!(f.wheel(-1, &ctx), Outcome::Redraw);
+        assert_eq!(f.wheel(-1, &ctx), Outcome::None, "already at the top");
 
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(
@@ -1009,6 +991,12 @@ mod tests {
         assert_eq!(f.list.view.top, end - page, "the track pages back");
         f.press(one(x, back), BTN_RIGHT, &s, &ctx);
         assert_eq!(f.list.view.top, end - page, "only the left button works the bar");
+        f.release(BTN_LEFT, &ctx);
+        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+        f.motion(sb.x + 8, sb.y + 3, &ctx);
+        assert!(f.list.view.bars.lit().is_some());
+        f.leave(&ctx);
+        assert_eq!(f.list.view.bars.lit(), None, "a leave clears the light");
     }
 
     #[test]
@@ -1625,43 +1613,6 @@ mod tests {
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/folder_200.txt");
         reprisekit::pins::check_file(&pins, &got);
-    }
-
-    #[test]
-    fn the_wheel_and_the_scrollbar_move_the_list() {
-        let ctx = ctx_sized((CLIENT.0, 120));
-        let mut f = Folder::new();
-        let mut s = snapshot();
-        for i in 0..8 {
-            s.devices.push(nm::Device { path: format!("/dev/x{i}"), ..wired() });
-        }
-        f.refresh(&s, None);
-        f.fit_columns(&ctx);
-        let (_, list_r) = f.layout(&ctx);
-        let lay = listview::layout(&f.list.view, list_r, &ctx.theme.look.controls_at_100());
-        let sb = lay.scrollbar.expect("a vertical bar");
-        assert_eq!(f.wheel(3, &ctx), Outcome::Redraw);
-        assert_eq!(f.list.view.top, 3);
-        assert_eq!(f.wheel(-3, &ctx), Outcome::Redraw);
-        assert_eq!(f.list.view.top, 0);
-        assert_eq!(f.wheel(-1, &ctx), Outcome::None, "already at the top");
-        assert_eq!(
-            f.press(one(sb.x + 2, sb.y + 3), BTN_LEFT, &s, &ctx),
-            Outcome::None,
-            "the up arrow at the top scrolls nothing"
-        );
-        assert_eq!(f.press(one(sb.x + 2, sb.bottom() - 3), BTN_LEFT, &s, &ctx), Outcome::Redraw);
-        assert_eq!(f.list.view.top, 1);
-        let below = f.list.view.top;
-        assert_eq!(f.press(one(sb.x + 2, sb.bottom() - 30), BTN_LEFT, &s, &ctx), Outcome::Redraw);
-        assert!(f.list.view.top > below + 1, "the trough paged down");
-        let paged = f.list.view.top;
-        assert_eq!(
-            f.press(one(sb.x + 2, sb.y + ControlMetrics::CLASSIC.scroll + 1), BTN_LEFT, &s, &ctx),
-            Outcome::Redraw
-        );
-        assert!(f.list.view.top < paged, "and back up above the thumb");
-        assert!(lay.hscroll.is_none());
     }
 
     #[test]

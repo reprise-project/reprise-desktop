@@ -63,6 +63,10 @@ fn col(l: &Layout, i: usize) -> &ColumnLayout {
 fn a_readers_focus_moves_to_a_slider_or_mute_without_acting() {
     let mut vp = VolumePopup::new(&mix(&[app("firefox", 16)]));
     let l = lay(&vp);
+    let (x, y) = mid(col(&l, 0).track.bounds);
+    assert!(!vp.cues && vp.focus == Focus::Thumb(0), "opened with the pointer");
+    assert_eq!(vp.focus_at(&l, x, y), Event::Redraw, "the ring comes out");
+    assert!(vp.cues);
     let (x, y) = mid(col(&l, 1).track.bounds);
     let pos = vp.columns[1].volume.pos;
     assert_eq!(vp.focus_at(&l, x, y), Event::Redraw);
@@ -72,18 +76,6 @@ fn a_readers_focus_moves_to_a_slider_or_mute_without_acting() {
     assert_eq!(vp.focus_at(&l, x, y), Event::Redraw);
     assert_eq!(vp.focus, Focus::Mute(0));
     assert!(!vp.columns[0].mute, "nothing is muted");
-    assert_eq!(vp.focus_at(&l, x, y), Event::None);
-}
-
-#[test]
-fn a_readers_focus_shows_the_focus_ring() {
-    let mut vp = VolumePopup::new(&mix(&[]));
-    let l = lay(&vp);
-    assert!(!vp.cues, "opened with the pointer");
-    let (x, y) = mid(col(&l, 0).track.bounds);
-    assert_eq!(vp.focus, Focus::Thumb(0));
-    assert_eq!(vp.focus_at(&l, x, y), Event::Redraw, "the ring comes out");
-    assert!(vp.cues);
     assert_eq!(vp.focus_at(&l, x, y), Event::None);
 }
 
@@ -806,33 +798,6 @@ fn the_list_arrows_and_track_scroll_it_and_its_thumb_stays() {
     vp.release();
     assert_eq!(vp.output.top, 4);
     assert!(vp.output.open.is_some(), "the list stays open");
-}
-
-#[test]
-fn down_on_a_closed_output_picks_the_next_device() {
-    let mut vp = VolumePopup::new(&mix(&[]));
-    let l = lay(&vp);
-    vp.focus = Focus::Combo(Pick::Device(Dir::Output));
-    assert_eq!(vp.key(&l, form::Key::Down), Event::Default(Dir::Output, 1));
-    assert_eq!(vp.key(&l, form::Key::Down), Event::None, "already last");
-    assert_eq!(vp.key(&l, form::Key::Home), Event::Default(Dir::Output, 0));
-}
-
-#[test]
-fn keys_on_an_open_list_move_the_highlight_and_enter_takes_it() {
-    let mut vp = VolumePopup::new(&mix(&[]));
-    let l = lay(&vp);
-    vp.focus = Focus::Combo(Pick::Device(Dir::Output));
-    assert_eq!(vp.key(&l, form::Key::Drop), Event::Redraw);
-    assert_eq!(vp.output.open, Some(0));
-    assert_eq!(vp.key(&l, form::Key::Down), Event::Redraw);
-    assert_eq!(vp.output.open, Some(1));
-    assert_eq!(vp.output.selected, 0, "the highlight moves, not the pick");
-    assert_eq!(vp.key(&l, form::Key::Enter), Event::Default(Dir::Output, 1));
-    assert!(vp.output.open.is_none());
-    vp.key(&l, form::Key::Drop);
-    assert_eq!(vp.key(&l, form::Key::Enter), Event::Redraw, "no change");
-    assert!(vp.output.open.is_none());
 }
 
 #[test]

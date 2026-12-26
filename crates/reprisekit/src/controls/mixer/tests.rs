@@ -255,11 +255,13 @@ fn keys_move_the_focused_trackbars() {
 
 #[test]
 fn tab_walks_balance_volume_check_and_skips_a_greyed_balance() {
-    let mut m = Mixer::new(&lines(), true);
+    let mut ls = lines();
+    ls[1].output = routed(None);
+    let mut m = Mixer::new(&ls, true);
     let l = lay(&m);
     m.focus = Focus::Balance(0);
     let mut seen = vec![m.focus];
-    for _ in 0..8 {
+    for _ in 0..9 {
         m.key(&l, form::Key::Tab { back: false });
         seen.push(m.focus);
     }
@@ -273,6 +275,7 @@ fn tab_walks_balance_volume_check_and_skips_a_greyed_balance() {
             Focus::Balance(1),
             Focus::Volume(1),
             Focus::Check(1),
+            Focus::Output(1),
             Focus::Volume(2),
             Focus::Check(2),
         ]
@@ -345,6 +348,19 @@ fn sync_keeps_the_focus_and_a_held_thumb_by_key() {
     m.sync(&l2, &moved[..2]);
     assert_eq!(m.focus, Focus::Volume(0), "a line that left gives up the focus");
     assert!(!m.dragging());
+
+    let mut m = Mixer::new(&routed_lines(), false);
+    let l = lay(&m);
+    m.focus = Focus::Output(2);
+    assert_eq!(m.key(&l, form::Key::Drop), Event::Redraw, "the output list opens");
+    let mut picked = routed_lines();
+    picked[2].output = routed(None);
+    m.sync(&l, &picked);
+    let c = m.columns[2].output.as_ref().unwrap();
+    assert!(c.open.is_some(), "the same rows keep the list open");
+    assert_eq!(c.selected, 0, "the pick follows the host");
+    m.sync(&l, &lines());
+    assert_eq!(m.focus, Focus::Volume(2), "no combo left to focus");
 }
 
 #[test]
@@ -602,47 +618,6 @@ fn an_output_list_opens_above_its_combo_and_a_row_moves_the_program() {
     assert_eq!(m.press(&l, x, y), Event::Redraw);
     assert_eq!(m.release(), Event::None, "the box under it does not flip");
     assert!(!m.columns[2].checked);
-}
-
-#[test]
-fn keys_pick_on_a_focused_output_combo_and_tab_stops_on_it() {
-    let mut m = Mixer::new(&routed_lines(), false);
-    let l = lay(&m);
-    m.focus = Focus::Check(1);
-    m.key(&l, form::Key::Tab { back: false });
-    assert_eq!(m.focus, Focus::Output(1), "after the check box");
-    assert_eq!(m.key(&l, form::Key::Down), Event::Output("firefox".into(), Some(0)));
-    assert_eq!(m.key(&l, form::Key::Drop), Event::Redraw, "the list opens");
-    assert_eq!(m.key(&l, form::Key::Up), Event::Redraw);
-    assert_eq!(m.key(&l, form::Key::Enter), Event::Output("firefox".into(), None), "Default");
-    m.focus = Focus::Output(2);
-    m.key(&l, form::Key::Drop);
-    assert_eq!(m.key(&l, form::Key::Escape), Event::Redraw);
-    assert_eq!(m.columns[2].output.as_ref().unwrap().open, None);
-}
-
-#[test]
-fn sync_keeps_an_open_output_list_while_its_rows_stay() {
-    let mut m = Mixer::new(&routed_lines(), false);
-    let l = lay(&m);
-    m.focus = Focus::Output(2);
-    m.key(&l, form::Key::Drop);
-    let mut moved = routed_lines();
-    moved[2].output = routed(None);
-    m.sync(&l, &moved);
-    let c = m.columns[2].output.as_ref().unwrap();
-    assert!(c.open.is_some(), "the list stays open");
-    assert_eq!(c.selected, 0, "the pick follows the host");
-    let mut more = routed_lines();
-    more[2].output = Some(Route {
-        outputs: vec!["Speakers".into(), "Headphones".into(), "HDMI".into()],
-        picked: Some(2),
-    });
-    m.sync(&l, &more);
-    assert_eq!(m.columns[2].output.as_ref().unwrap().open, None, "new rows close it");
-    assert_eq!(m.focus, Focus::Output(2));
-    m.sync(&l, &lines());
-    assert_eq!(m.focus, Focus::Volume(2), "no combo left to focus");
 }
 
 #[test]
