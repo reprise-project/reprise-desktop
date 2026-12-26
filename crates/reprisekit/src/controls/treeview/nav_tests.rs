@@ -119,6 +119,12 @@ fn access_lists_the_groups_and_their_rows_without_the_gaps() {
 
 /// Laid out at 100%, drawn at the theme's scale.
 fn render(mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) -> Canvas {
+    let mut c = Canvas::new((PANE.width * s) as u32, (PANE.height * s) as u32);
+    render_on(&mut c, mode, s, set);
+    c
+}
+
+fn render_on(c: &mut Canvas, mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) {
     let g = crate::glass::Settings { mode, ..Default::default() };
     let theme = theme_with(Interface::Glass, Default::default(), false, &g);
     let mut tv = nav();
@@ -127,10 +133,8 @@ fn render(mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) -> Canv
     let lay = layout(&tv, &one, theme.fonts.size_px, PANE, &theme.controls());
     let theme = theme.scaled(s);
     let text = TextRenderer::load(&theme.fonts);
-    let mut c = Canvas::new((PANE.width * s) as u32, (PANE.height * s) as u32);
     let lit = Default::default();
-    draw(&mut c, &text, &theme.paint(), &tv, &lay, lit, theme.fonts.size_px);
-    c
+    draw(c, &text, &theme.paint(), &tv, &lay, lit, theme.fonts.size_px);
 }
 
 type Scene = (&'static str, fn(&mut TreeView));
@@ -192,4 +196,14 @@ fn a_half_faded_expander_draws_between_hidden_and_shown() {
     let ink =
         |c: &Canvas| (0..NAV_ROW_H).map(|y| (c.get(cx + 2, y) & 0xFF) as i32).min().unwrap_or(255);
     assert!(ink(&none) > ink(&half) && ink(&half) > ink(&full));
+
+    for (lit, settled) in [(true, &full), (false, &none)] {
+        let mut still = Canvas::new(PANE.width as u32, PANE.height as u32);
+        still.set_reduce_motion(true);
+        render_on(&mut still, crate::glass::Mode::Light, 1, |tv| {
+            tv.show_expanders(lit, Instant::now());
+            tv.expanders.level = 0.5;
+        });
+        assert!(still.pixels == settled.pixels, "under reduce motion, shown: {lit}");
+    }
 }
