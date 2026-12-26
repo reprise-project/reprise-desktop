@@ -44,6 +44,25 @@ pub(crate) struct Progress {
 
 pub(crate) use repriseapp::jobbox::status;
 
+#[cfg(test)]
+thread_local! {
+    /// The last [`balloon`] of this thread.
+    pub(crate) static TOLD: std::cell::RefCell<Option<(String, String)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Shows a job's balloon, sent off the loop.
+pub(crate) fn balloon(summary: String, body: String) {
+    #[cfg(test)]
+    TOLD.set(Some((summary, body)));
+    #[cfg(not(test))]
+    std::thread::spawn(move || {
+        if let Err(e) = reprisebus::notify::notify(&tr!("explorer"), "folder", &summary, &body) {
+            log::warn!("explorer: the job's balloon: {e}");
+        }
+    });
+}
+
 /// The glass colour `[glass] color` names, or the High Contrast scheme's highlight, for the graph.
 fn accent() -> Color {
     repriseconf::current().glass.accent()
@@ -109,15 +128,9 @@ impl Progress {
     /// The job is over: an unwatched one leaves a balloon that says `told`, else what was done to
     /// `done` items from `first` on. A cancelled one, or one that did nothing, says nothing.
     pub fn ended(&self, first: &str, done: usize, told: Option<(&str, &str)>) {
-        let Some((summary, body)) = self.end_note(first, done, told) else {
-            return;
-        };
-        std::thread::spawn(move || {
-            if let Err(e) = reprisebus::notify::notify(&tr!("explorer"), "folder", &summary, &body)
-            {
-                log::warn!("explorer: the job's balloon: {e}");
-            }
-        });
+        if let Some((summary, body)) = self.end_note(first, done, told) {
+            balloon(summary, body);
+        }
     }
 
     pub(crate) fn end_note(
