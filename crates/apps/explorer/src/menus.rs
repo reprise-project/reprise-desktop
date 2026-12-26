@@ -269,7 +269,8 @@ fn keyed(label: impl AsRef<str>, enabled: bool, cmd: Command) -> MenuItem {
     row(label, enabled).shortcut(accel::shortcut(KEYS, cmd))
 }
 
-/// A row showing a key that is not a letter chord.
+/// A row showing a key that is not a letter chord. The tree's menu shows none: it is of the node
+/// clicked, and a key acts on the focused one.
 fn spelled(label: impl AsRef<str>, enabled: bool, shortcut: &str) -> MenuItem {
     row(label, enabled).shortcut(Some(shortcut.to_string()))
 }
@@ -471,7 +472,7 @@ fn go_to_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     m.row(spelled(tr!("menu-go-to-back"), state.can_back, "Alt+Left"), Command::Back);
     m.row(spelled(tr!("menu-go-to-forward"), state.can_forward, "Alt+Right"), Command::Forward);
-    m.row(row(tr!("menu-go-to-up-one-level"), true), Command::Up);
+    m.row(spelled(tr!("menu-go-to-up-one-level"), true, "Alt+Up"), Command::Up);
     m.sep();
     m.row(row(tr!("menu-go-to-home-page"), false), Command::Nothing);
     m.sep();
@@ -554,11 +555,14 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         rows.run(Command::CreateShortcut),
     );
     file.row(
-        row(tr!("menu-bar-delete"), rows.delete),
+        spelled(tr!("menu-bar-delete"), rows.delete, "Del"),
         rows.run(Command::Delete { erase: rows.erase }),
     );
-    file.row(row(tr!("menu-rename"), rows.rename), rows.run(Command::Rename));
-    file.row(row(tr!("menu-properties"), rows.properties), rows.run(Command::Properties));
+    file.row(spelled(tr!("menu-rename"), rows.rename, "F2"), rows.run(Command::Rename));
+    file.row(
+        spelled(tr!("menu-properties"), rows.properties, "Alt+Enter"),
+        rows.run(Command::Properties),
+    );
     file.sep();
     file.row(row(tr!("menu-bar-connect-to-server"), state.can_connect), Command::ConnectToServer);
     file.sep();
@@ -608,7 +612,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     view.sep();
     view.row(row(tr!("menu-bar-choose-details"), state.choose_details), Command::ChooseDetails);
     view.sub(row(tr!("menu-bar-go-to"), true), go_to_menu(state));
-    view.row(row(tr!("menu-bar-refresh"), true), Command::Refresh);
+    view.row(spelled(tr!("menu-bar-refresh"), true, "F5"), Command::Refresh);
 
     let mut favorites = Menu::default();
     favorites
@@ -700,11 +704,14 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     m.row(row(tr!("organize-folder-and-search-options"), true), Command::FolderOptions);
     m.sep();
     m.row(
-        worn(row(tr!("menu-bar-delete"), rows.delete), CmdGlyph::Delete),
+        worn(spelled(tr!("menu-bar-delete"), rows.delete, "Del"), CmdGlyph::Delete),
         rows.run(Command::Delete { erase: rows.erase }),
     );
-    m.row(row(tr!("menu-rename"), rows.rename), rows.run(Command::Rename));
-    m.row(row(tr!("menu-properties"), rows.properties), rows.run(Command::Properties));
+    m.row(spelled(tr!("menu-rename"), rows.rename, "F2"), rows.run(Command::Rename));
+    m.row(
+        spelled(tr!("menu-properties"), rows.properties, "Alt+Enter"),
+        rows.run(Command::Properties),
+    );
     m.sep();
     m.row(row(tr!("organize-close"), true), Command::Close);
     m
@@ -787,6 +794,9 @@ fn push_item_rows(
         match verb {
             Verb::OpenWith => m.sub(item, open_with_menu(open_with)),
             Verb::SendTo => m.sub(item, send_to_menu(send_to, Command::SendTo)),
+            Verb::Delete => m.row(item.shortcut(Some("Del".into())), item_command(verb)),
+            Verb::Rename => m.row(item.shortcut(Some("F2".into())), item_command(verb)),
+            Verb::Properties => m.row(item.shortcut(Some("Alt+Enter".into())), item_command(verb)),
             verb => m.row(item, item_command(verb)),
         }
     }
@@ -878,7 +888,7 @@ pub fn shell_row_menu(place: &Place) -> Menu {
     m.row(row(tr!("menu-shell-row-open-in-new-window"), true), Command::OpenInNewWindow);
     m.row(row(tr!("menu-shell-row-explore"), true), Command::Explore);
     m.sep();
-    m.row(row(tr!("menu-properties"), sheet), Command::Properties);
+    m.row(spelled(tr!("menu-properties"), sheet, "Alt+Enter"), Command::Properties);
     m
 }
 
@@ -898,8 +908,8 @@ fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
     m.row(row(tr!("menu-extract-all"), true), Command::ExtractAll);
     if writes {
         m.sep();
-        m.row(row(tr!("menu-item-delete"), true), Command::Delete { erase: false });
-        m.row(row(tr!("menu-rename"), true), Command::Rename);
+        m.row(spelled(tr!("menu-item-delete"), true, "Del"), Command::Delete { erase: false });
+        m.row(spelled(tr!("menu-rename"), true, "F2"), Command::Rename);
     }
     m
 }
@@ -911,9 +921,9 @@ fn bin_item_menu(sheet: bool) -> Menu {
     m.row(row(tr!("menu-bin-item-cut"), true), Command::Cut);
     m.row(row(tr!("menu-bin-item-copy-as-path"), false), Command::Nothing);
     m.sep();
-    m.row(row(tr!("menu-bin-item-delete"), true), Command::Delete { erase: true });
+    m.row(spelled(tr!("menu-bin-item-delete"), true, "Del"), Command::Delete { erase: true });
     m.sep();
-    m.row(row(tr!("menu-properties"), sheet).bold(true), Command::Properties);
+    m.row(spelled(tr!("menu-properties"), sheet, "Alt+Enter").bold(true), Command::Properties);
     m
 }
 
@@ -944,7 +954,7 @@ pub fn background_menu(state: &MenuState) -> Menu {
     m.sub(row(tr!("menu-view"), true), modes_menu(state.mode));
     m.sep();
     m.sub(row(tr!("menu-arrange-icons-by"), true), arrange_menu(state));
-    m.row(row(tr!("menu-background-refresh"), true), Command::Refresh);
+    m.row(spelled(tr!("menu-background-refresh"), true, "F5"), Command::Refresh);
     if writable {
         m.row(row(itemmenu::open_in_terminal(), true), Command::OpenTerminalHere);
     }
@@ -966,7 +976,11 @@ pub fn background_menu(state: &MenuState) -> Menu {
     // The background's Properties is the place's own sheet; the places with
     // no folder behind them have none, but for the Recycle Bin's.
     m.row(
-        row(tr!("menu-properties"), !state.sheetless && (writable || state.bin.is_some())),
+        spelled(
+            tr!("menu-properties"),
+            !state.sheetless && (writable || state.bin.is_some()),
+            "Alt+Enter",
+        ),
         Command::Properties,
     );
     m
