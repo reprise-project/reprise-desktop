@@ -15,7 +15,7 @@ pub fn dimensions(head: &[u8]) -> Option<(u32, u32)> {
     let dims = if head.starts_with(b"\x89PNG\r\n\x1a\n") {
         png(head)
     } else if head.starts_with(&[0xff, 0xd8]) {
-        jpeg(head)
+        jpeg_frame(&mut &head[2..]).map(|f| f.size)
     } else if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
         Some((u16_le(head, 6)?.into(), u16_le(head, 8)?.into()))
     } else if head.starts_with(b"BM") {
@@ -58,44 +58,101 @@ fn png(head: &[u8]) -> Option<(u32, u32)> {
     Some(upright(size, turned))
 }
 
-/// The size in the first SOFn frame header; none when scan data (SOS) or EOI comes first.
-fn jpeg(head: &[u8]) -> Option<(u32, u32)> {
-    let mut at = 2;
+struct JpegFrame {
+    /// Upright.
+    size: (u32, u32),
+    /// Of all components, in 8x8 blocks.
+    coefficients: u64,
+    progressive: bool,
+    components: u8,
+}
+
+/// A JPEG's next segment, its marker and its body; none at EOI. What lies between two segments is
+/// skipped, as the decoders skip it.
+fn jpeg_segment(file: &mut impl Read) -> Option<(u8, Vec<u8>)> {
+    fn byte(file: &mut impl Read) -> Option<u8> {
+        let mut b = [0];
+        file.read_exact(&mut b).ok().map(|()| b[0])
+    }
+    let mut marker = 0;
+    while marker == 0 {
+        while byte(file)? != 0xff {}
+        // Any number of 0xFF fill bytes may precede a marker.
+        marker = 0xff;
+        while marker == 0xff {
+            marker = byte(file)?;
+        }
+    }
+    if marker == 0xd9 {
+        return None;
+    }
+    let len = u16::from_be_bytes([byte(file)?, byte(file)?]);
+    let mut body = Vec::new();
+    file.take(u64::from(len).checked_sub(2)?).read_to_end(&mut body).ok()?;
+    Some((marker, body))
+}
+
+/// The first SOFn frame header of a JPEG from past its SOI; none when scan data (SOS) comes first.
+fn jpeg_frame(file: &mut impl Read) -> Option<JpegFrame> {
     let mut turned = false;
     loop {
-        if *head.get(at)? != 0xff {
-            return None;
-        }
-        // Any number of 0xFF fill bytes may precede a marker.
-        while *head.get(at)? == 0xff {
-            at += 1;
-        }
-        let marker = head[at];
-        at += 1;
+        let (marker, body) = jpeg_segment(file)?;
         match marker {
-            // Markers with no segment after them: TEM, RSTn, a stray SOI.
-            0x01 | 0xd0..=0xd8 => continue,
-            0xd9 | 0xda => return None,
+            0xda => return None,
+            // SOF0..SOF15, less DHT (C4), JPG (C8) and DAC (CC).
+            0xc4 | 0xc8 | 0xcc => {}
+            0xc0..=0xcf => {
+                let size = (u16_be(&body, 3)?.into(), u16_be(&body, 1)?.into());
+                let components = *body.get(5)?;
+                let parts = body.get(6..6 + 3 * usize::from(components))?.as_chunks::<3>().0;
+                return Some(JpegFrame {
+                    size: upright(size, turned),
+                    coefficients: coefficients(size, parts),
+                    progressive: marker & 3 == 2,
+                    components,
+                });
+            }
+            // The last Exif APP1 is the one that counts.
+            0xe1 => {
+                if let Some(tiff) = body.strip_prefix(b"Exif\0\0") {
+                    turned = exif_turned(tiff);
+                }
+            }
             _ => {}
         }
-        let len = usize::from(u16_be(head, at)?);
-        // SOF0..SOF15, less DHT (C4), JPG (C8) and DAC (CC).
-        if matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
-            let h = u16_be(head, at + 3)?;
-            let w = u16_be(head, at + 5)?;
-            return Some(upright((w.into(), h.into()), turned));
-        }
-        if len < 2 {
-            return None;
-        }
-        // The last Exif APP1 is the one that counts.
-        if marker == 0xe1
-            && let Some(tiff) = head.get(at + 2..at + len).and_then(|b| b.strip_prefix(b"Exif\0\0"))
-        {
-            turned = exif_turned(tiff);
-        }
-        at += len;
     }
+}
+
+/// `parts` are a frame header's components, the second byte of each its sampling factors.
+fn coefficients((w, h): (u32, u32), parts: &[[u8; 3]]) -> u64 {
+    let sampling = || parts.iter().map(|&[_, s, _]| (u32::from(s >> 4), u32::from(s & 15)));
+    let units =
+        |side: u32, most: Option<u32>| u64::from(side.div_ceil(8 * most.unwrap_or(1).max(1)));
+    let across = units(w, sampling().map(|s| s.0).max());
+    let down = units(h, sampling().map(|s| s.1).max());
+    across * down * sampling().map(|(h, v)| u64::from(h * v)).sum::<u64>() * 64
+}
+
+/// The bytes a decoder holds of the whole picture beside its pixels, at whatever size it decodes: the
+/// coefficients of a JPEG whose first scan does not finish the picture, 0 for any other file. None
+/// for a JPEG without a frame or a scan.
+pub fn jpeg_coefficients(file: &mut impl Read) -> Option<u64> {
+    let mut start = [0; 2];
+    if file.read_exact(&mut start).is_err() || start != [0xff, 0xd8] {
+        return Some(0);
+    }
+    let frame = jpeg_frame(file)?;
+    let scan = loop {
+        if let (0xda, scan) = jpeg_segment(file)? {
+            break scan;
+        }
+    };
+    Some(match frame.progressive {
+        true => 2 * frame.coefficients,
+        // zune-jpeg keeps these in four bytes each, and jpeg-decoder none of them.
+        false if *scan.first()? < frame.components => 4 * frame.coefficients,
+        false => 0,
+    })
 }
 
 /// Whether Exif `tiff` (from its byte-order mark) has an orientation that swaps the sides.
@@ -783,6 +840,36 @@ mod tests {
         // A progressive frame, behind a full-size 64 KiB Exif segment.
         let big = jpeg_head(0xc2, 65533, 4032, 3024);
         assert_eq!(dimensions(&big), Some((4032, 3024)));
+        // Bytes that belong to no segment.
+        let stray = [&big[..2], &[0, 7, 0xff, 0], &big[2..]].concat();
+        assert_eq!(dimensions(&stray), Some((4032, 3024)));
+    }
+
+    #[test]
+    fn a_jpeg_states_the_coefficients_its_decoder_holds() {
+        let held = |file: &[u8]| jpeg_coefficients(&mut &file[..]);
+        // A Huffman table's segment, then a scan of the first `n` components.
+        let scan = |mut head: Vec<u8>, n: u8| {
+            head.extend([0xff, 0xc4, 0, 3, 0, 0xff, 0xda, 0, 6 + 2 * n, n]);
+            head
+        };
+        let (whole, small) = ((16_384, 16_384), (17, 16));
+        // One part at full size and two at a quarter of it.
+        for (sof, (w, h), n, want) in [
+            (0xc2, whole, 3, 3 << 28),
+            (0xc2, small, 3, 2 * 6 * 64 * 2),
+            (0xc0, small, 1, 2 * 6 * 64 * 4),
+            (0xc0, whole, 3, 0),
+        ] {
+            let jpeg = scan(jpeg_head(sof, 40, w, h), n);
+            assert_eq!(held(&jpeg), Some(want), "{sof:x} {w}x{h}, {n} in the first scan");
+        }
+        let mut even = jpeg_head(0xc2, 40, 16, 8);
+        let first = even.len() - 8;
+        even[first] = 0x11;
+        assert_eq!(held(&scan(even, 3)), Some(2 * 3 * 128), "every part at full size");
+        assert_eq!(held(&png_head(16_384, 16_384)), Some(0), "no JPEG");
+        assert_eq!(held(&[0xff, 0xd8, 0xff, 0xda, 0, 8]), None, "no frame header");
     }
 
     #[test]
