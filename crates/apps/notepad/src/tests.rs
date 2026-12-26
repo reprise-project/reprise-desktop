@@ -1141,7 +1141,9 @@ fn f3_finds_the_next_match_and_shift_f3_the_one_before_also_from_find() {
         let mut at = vec![np.edit.selection().0.col];
         for shift in [false, true, true, true] {
             let mods = repriseapp::Mods { shift, ..Default::default() };
-            np.event(win, Event::Key(KeyInput::pressed(keysym::F3, None, mods)), &mut ctx);
+            let f3 = Event::Key(KeyInput::pressed(keysym::F3, None, mods));
+            let reply = np.event(win, f3, &mut ctx);
+            assert!(reply.redraw_all || win == MAIN && reply.draws(), "{win:?}: the text's window");
             at.push(np.edit.selection().0.col);
         }
         assert_eq!(at, [2, 9, 2, 16, 9], "{win:?}");
