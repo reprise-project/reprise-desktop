@@ -2964,6 +2964,26 @@ fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
 }
 
 #[test]
+fn a_paste_on_the_desktop_takes_a_link_whose_target_is_gone_and_skips_a_file_that_is() {
+    use crate::clipboard::FileClip;
+    crate::spawn::record();
+    let (mut h, _desk) = desktop_in("desktop-paste-link", &[]);
+    let from = crate::harness::scratch().join("desktop-paste-link-from");
+    std::fs::create_dir_all(&from).unwrap();
+    let [text, link, gone] = ["a.txt", "link", "gone"].map(|n| from.join(n));
+    std::fs::write(&text, "").unwrap();
+    std::os::unix::fs::symlink(&gone, &link).unwrap();
+    let paths = vec![text.clone(), link.clone(), gone];
+    let offers = crate::clipboard::file_offers(&FileClip { paths, cut: true }).unwrap();
+    h.state.clip_offer_each(offers, Mark::Host);
+    h.state.paste_on_desktop();
+    h.until("the job", |s| !s.filejobs.jobs.is_empty());
+    let args = job_args(&h).concat();
+    let named: Vec<&Path> = args.iter().map(Path::new).filter(|p| p.starts_with(&from)).collect();
+    assert_eq!(named, [&text, &link]);
+}
+
+#[test]
 fn ctrl_v_on_the_desktop_leaves_an_icon_cut_from_it_in_its_cell() {
     let (mut h, desk) = desktop_in("desktop-cut-paste-here", &["a.txt", "b.txt"]);
     h.state.place_icon("b.txt", (3, 3).into());
