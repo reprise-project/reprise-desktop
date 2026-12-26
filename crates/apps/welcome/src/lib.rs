@@ -15,7 +15,7 @@ reprisebus::test_session!();
 reprisekit::strings!("welcome");
 
 use reprise_accounts::welcome as accounts;
-use reprise_settings::welcome as settings;
+use reprise_settings::welcome::{self as settings, Shown};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::form_input;
@@ -284,7 +284,7 @@ impl WelcomeApp {
         self.text = text;
         if let Some(w) = &mut self.welcome {
             w.picks = self.wanted.clone();
-            w.set_sample(settings::sample(&self.text, &w.picks));
+            w.set_sample(Shown::new(&self.text, &w.picks, None).theme());
             w.keys = settings::ready_keys(&self.text);
             w.lay_out_again(&ctx.text, &ctx.forms());
         }
@@ -436,13 +436,13 @@ impl WelcomeApp {
             let dark = self.wanted.dark;
             if let Some(w) = &mut self.welcome {
                 w.picks.dark = dark;
-                w.set_sample(settings::sample(&self.text, &w.picks));
+                w.set_sample(Shown::new(&self.text, &w.picks, None).theme());
                 w.lay_out_again(&ctx.text, &forms);
             }
         }
         let links = self.shown_links();
         let mut w = self.welcome.take().unwrap_or_else(|| {
-            let sample = settings::sample(&self.text, &self.wanted);
+            let sample = Shown::new(&self.text, &self.wanted, None).theme();
             let mut w = Welcome::new(self.wanted.clone(), sample, links, &ctx.text, &forms);
             w.keys = settings::ready_keys(&self.text);
             self.offer_import(&mut w, ctx);
@@ -530,7 +530,7 @@ impl WelcomeApp {
             let mut had = self.wallpaper_paths.clone();
             let on = (ctx.screen.clone()).or_else(|| ctx.screens.first().cloned());
             if let Some(w) = &self.welcome
-                && let Some(p) = settings::shown_picture(&self.text, &w.picks, on.as_deref())
+                && let Some(p) = Shown::new(&self.text, &w.picks, on.as_deref()).picture()
                 && !had.contains(&p)
             {
                 had.push(p);
@@ -619,15 +619,11 @@ impl WelcomeApp {
         if w.page != Page::Background {
             return;
         }
-        let picks = w.picks.clone();
-        let on = (ctx.screen.clone()).or_else(|| ctx.screens.first().cloned());
-        let shown = settings::wallpaper(&self.text, &picks, on.as_deref());
+        let on = ctx.screen.as_ref().or_else(|| ctx.screens.first());
+        let shown = Shown::new(&self.text, &w.picks, on.map(String::as_str));
         let lit = w.picked_wallpaper();
-        if !self.listed || !lit.is_some_and(|v| settings::same_wallpaper(v, &shown)) {
-            let (list, icons, values) = settings::wallpapers(
-                &self.text,
-                &picks,
-                on.as_deref(),
+        if !self.listed || !lit.is_some_and(|v| settings::same_wallpaper(v, shown.wallpaper())) {
+            let (list, icons, values) = shown.wallpapers(
                 &self.wallpaper_paths,
                 self.row_icons.as_ref().map(|(_, icons)| icons),
                 &self.thumbs,
@@ -636,24 +632,19 @@ impl WelcomeApp {
             w.set_wallpapers(Wallpapers { list, icons, values });
             self.listed = true;
         }
-        let want = settings::monitor_file(&self.text, &picks, on.as_deref());
-        let shown = self.monitor.as_ref().filter(|m| m.path == want);
-        w.set_screen(settings::screen(&self.text, &picks, on.as_deref(), shown));
-        if shown.is_none() && self.decoding.is_none() && !want.is_empty() {
+        let want = shown.monitor_file();
+        let picture = self.monitor.as_ref().filter(|m| m.path == want);
+        w.set_screen(shown.screen(picture));
+        if picture.is_none() && self.decoding.is_none() && !want.is_empty() {
             self.decoding = Some(want.clone());
             self.off_loop(move || settings::decode(&want), |l, m| l.monitor = Some(m));
         }
         let px = listbox::icon_px(&ctx.forms().controls());
         let scale = ctx.icons.scale();
-        let key = (settings::glass(&self.text, &picks), px, scale);
+        let key = (shown.glass(), px, scale);
         if self.thumbs_for.as_ref() != Some(&key) {
             self.thumbs_for = Some(key);
-            let text = self.text.clone();
-            let draw = move || {
-                let thumbs = settings::thumbs(&text, &picks, on.as_deref(), px, scale);
-                (key, thumbs)
-            };
-            self.off_loop(draw, |l, t| l.thumbs = Some(t));
+            self.off_loop(move || (key, shown.thumbs(px, scale)), |l, t| l.thumbs = Some(t));
         }
     }
 
@@ -802,7 +793,7 @@ impl WelcomeApp {
             Some(written) => self.took_pick(written, ctx),
             None => {
                 log::warn!("the config file does not answer; the pick is written once it does");
-                let sample = settings::sample(&self.text, &picks);
+                let sample = Shown::new(&self.text, &picks, None).theme();
                 self.welcome(ctx).set_sample(sample);
                 self.follow_background(ctx);
             }
@@ -844,7 +835,7 @@ impl WelcomeApp {
             }
         }
         let picks = self.welcome(ctx).picks.clone();
-        let sample = settings::sample(&self.text, &picks);
+        let sample = Shown::new(&self.text, &picks, None).theme();
         self.welcome(ctx).set_sample(sample);
         self.follow_background(ctx);
     }

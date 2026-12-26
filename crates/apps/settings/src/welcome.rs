@@ -53,17 +53,86 @@ fn with(text: &str, picks: &Picks, screens: &[String]) -> (Settings, Settings) {
     (base, s)
 }
 
-fn shown(text: &str, picks: &Picks) -> Settings {
-    with(text, picks, &[]).1
-}
+/// The file's settings with the picks laid over, as one monitor shows them.
+pub struct Shown(Settings);
 
-/// `on` is a connector name; its own picture wins over the one for all.
-fn shown_on(text: &str, picks: &Picks, on: Option<&str>) -> Settings {
-    let Some(name) = on else {
-        return shown(text, picks);
-    };
-    let s = with(text, picks, &[name.to_string()]).1;
-    backgroundpage::view(&s, &Target::Monitor(name.to_string())).into_owned()
+impl Shown {
+    /// `on` is a connector name; its own picture wins over the one for all.
+    pub fn new(text: &str, picks: &Picks, on: Option<&str>) -> Shown {
+        let Some(name) = on else {
+            return Shown(with(text, picks, &[]).1);
+        };
+        let s = with(text, picks, &[name.to_string()]).1;
+        Shown(backgroundpage::view(&s, &Target::Monitor(name.to_string())).into_owned())
+    }
+
+    pub fn theme(&self) -> Theme {
+        appearancepage::theme(&self.0)
+    }
+
+    pub fn glass(&self) -> reprisekit::glass::Settings {
+        appearancepage::glass(&self.0)
+    }
+
+    /// As the config spells it: the picked one, else the screen's own, else the file's, else the
+    /// picked interface's own.
+    pub fn wallpaper(&self) -> &str {
+        &self.0.wallpaper
+    }
+
+    /// None for a built-in or none.
+    pub fn picture(&self) -> Option<PathBuf> {
+        picture(self.wallpaper())
+    }
+
+    /// `paths` are the pictures listed after the built-ins, and the shown one when it is a picture.
+    /// `icons` are the "(None)" row's and a picture row's ([`row_icons`]); `thumbs` the built-ins
+    /// drawn so far; `pictures` the thumbnails that stand in for a picture row's icon
+    /// ([`picture_icon`]).
+    pub fn wallpapers(
+        &self,
+        paths: &[PathBuf],
+        icons: Option<&RowIcons>,
+        thumbs: &[(Builtin, Rc<Canvas>)],
+        pictures: &HashMap<PathBuf, Rc<Canvas>>,
+    ) -> (ListBox, Vec<Option<Rc<Canvas>>>, Vec<String>) {
+        let mut paths = paths.to_vec();
+        if let Some(p) = self.picture()
+            && !paths.contains(&p)
+        {
+            paths.push(p);
+        }
+        let (list, mut icons, listed) =
+            backgroundpage::rows(&Target::All, &paths, self.wallpaper(), icons, thumbs);
+        backgroundpage::put_pictures(&mut icons, &listed, &paths, pictures);
+        let values = (0..list.items.len())
+            .map(|i| match listed.row(i) {
+                Some(Row::Builtin(b)) => b.uri(),
+                Some(Row::Picture(k)) => paths[k].to_string_lossy().into_owned(),
+                _ => String::new(),
+            })
+            .collect();
+        (list, icons, values)
+    }
+
+    /// A built-in in its glass colour, a picture's path, or empty for none.
+    pub fn monitor_file(&self) -> String {
+        backgroundpage::monitor_file(&self.0, &[], None)
+    }
+
+    /// `picture` is the decode of [`Shown::monitor_file`] once it lands.
+    pub fn screen(&self, picture: Option<&backgroundpage::Picture>) -> Screen {
+        backgroundpage::screen(&self.0, &self.monitor_file(), picture, None)
+    }
+
+    /// Draws each: off the loop.
+    pub fn thumbs(&self, px: i32, scale: i32) -> Vec<(Builtin, Canvas)> {
+        let glass = self.glass();
+        backgroundpage::listed_builtins(self.wallpaper())
+            .into_iter()
+            .map(|b| (b, backgroundpage::thumb(b, &glass, px, scale)))
+            .collect()
+    }
 }
 
 /// Light also drops a dark Classic scheme. A "night" or "hours" schedule stays while the session
@@ -98,48 +167,6 @@ pub fn entry(id: &str) -> Option<AppEntry> {
     crate::linkhost::find(id, &reprisefs::apps::default_dirs())
 }
 
-pub fn sample(text: &str, picks: &Picks) -> Theme {
-    appearancepage::theme(&shown(text, picks))
-}
-
-/// As the config spells it: the picked one, else the screen's own, else the file's, else the picked
-/// interface's own.
-pub fn wallpaper(text: &str, picks: &Picks, on: Option<&str>) -> String {
-    shown_on(text, picks, on).wallpaper
-}
-
-/// `paths` are the pictures listed after the built-ins, and the shown one when it is a picture.
-/// `icons` are the "(None)" row's and a picture row's ([`row_icons`]); `thumbs` the built-ins drawn
-/// so far; `pictures` the thumbnails that stand in for a picture row's icon ([`picture_icon`]).
-pub fn wallpapers(
-    text: &str,
-    picks: &Picks,
-    on: Option<&str>,
-    paths: &[PathBuf],
-    icons: Option<&RowIcons>,
-    thumbs: &[(Builtin, Rc<Canvas>)],
-    pictures: &HashMap<PathBuf, Rc<Canvas>>,
-) -> (ListBox, Vec<Option<Rc<Canvas>>>, Vec<String>) {
-    let shown = wallpaper(text, picks, on);
-    let mut paths = paths.to_vec();
-    if let Some(p) = picture(&shown)
-        && !paths.contains(&p)
-    {
-        paths.push(p);
-    }
-    let (list, mut icons, listed) =
-        backgroundpage::rows(&Target::All, &paths, &shown, icons, thumbs);
-    backgroundpage::put_pictures(&mut icons, &listed, &paths, pictures);
-    let values = (0..list.items.len())
-        .map(|i| match listed.row(i) {
-            Some(Row::Builtin(b)) => b.uri(),
-            Some(Row::Picture(k)) => paths[k].to_string_lossy().into_owned(),
-            _ => String::new(),
-        })
-        .collect();
-    (list, icons, values)
-}
-
 pub fn pictures(values: &[String]) -> Vec<PathBuf> {
     values.iter().filter_map(|v| picture(v)).collect()
 }
@@ -148,11 +175,6 @@ pub use backgroundpage::picture_icon;
 
 pub fn thumbnail_cache(text: &str) -> repriseconf::ThumbnailCache {
     model::load(text).thumbnail_setting()
-}
-
-/// None for a built-in or none.
-pub fn shown_picture(text: &str, picks: &Picks, on: Option<&str>) -> Option<PathBuf> {
-    picture(&wallpaper(text, picks, on))
 }
 
 /// A `~/` picture is the one under home.
@@ -180,43 +202,7 @@ pub fn scan() -> Vec<PathBuf> {
 
 pub use crate::wallpapers::merge as merge_scan;
 
-pub fn glass(text: &str, picks: &Picks) -> reprisekit::glass::Settings {
-    appearancepage::glass(&shown(text, picks))
-}
-
-/// A built-in in its glass colour, a picture's path, or empty for none.
-pub fn monitor_file(text: &str, picks: &Picks, on: Option<&str>) -> String {
-    backgroundpage::monitor_file(&shown_on(text, picks, on), &[], None)
-}
-
-/// `picture` is the decode of [`monitor_file`] once it lands.
-pub fn screen(
-    text: &str,
-    picks: &Picks,
-    on: Option<&str>,
-    picture: Option<&backgroundpage::Picture>,
-) -> Screen {
-    let s = shown_on(text, picks, on);
-    let want = backgroundpage::monitor_file(&s, &[], None);
-    backgroundpage::screen(&s, &want, picture, None)
-}
-
-/// Draws through the picture cache under home: off the loop.
-pub fn thumbs(
-    text: &str,
-    picks: &Picks,
-    on: Option<&str>,
-    px: i32,
-    scale: i32,
-) -> Vec<(Builtin, Canvas)> {
-    let glass = glass(text, picks);
-    backgroundpage::listed_builtins(&wallpaper(text, picks, on))
-        .into_iter()
-        .map(|b| (b, backgroundpage::thumb(b, &glass, px, scale)))
-        .collect()
-}
-
-/// `want` is a [`monitor_file`]. Off the loop.
+/// `want` is a [`Shown::monitor_file`]. Off the loop.
 pub fn decode(want: &str) -> MonitorPicture {
     let (w, h) = backgroundpage::DECODE_MAX;
     let (canvas, source_w) = match backgroundpage::builtin(want) {
@@ -362,6 +348,10 @@ mod tests {
         Picks { interface, dark, text_size, wallpaper: None }
     }
 
+    fn wallpaper(text: &str, picks: &Picks, on: Option<&str>) -> String {
+        Shown::new(text, picks, on).wallpaper().to_string()
+    }
+
     fn written(text: &str, p: Picks) -> String {
         let (base, want) = with(text, &p, &[]);
         model::save(text, &want, &base).unwrap()
@@ -373,7 +363,10 @@ mod tests {
         let text = "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n";
         repriseapp::set_session_dark(true);
         assert!(read(text).dark, "Dark is ticked while the session is dark");
-        assert!(sample(text, &read(text)).colors.is_dark(), "and the sample is dark");
+        assert!(
+            Shown::new(text, &read(text), None).theme().colors.is_dark(),
+            "and the sample is dark"
+        );
         assert!(
             written(text, picks(Interface::Blue, true, 100)).contains("mode = \"hours\""),
             "a tick that matches keeps the schedule"
@@ -384,7 +377,10 @@ mod tests {
         );
         repriseapp::set_session_dark(false);
         assert!(!read(text).dark, "Dark is clear while the session is light");
-        assert!(!sample(text, &read(text)).colors.is_dark(), "and the sample is light");
+        assert!(
+            !Shown::new(text, &read(text), None).theme().colors.is_dark(),
+            "and the sample is light"
+        );
     }
 
     #[test]
@@ -476,7 +472,8 @@ mod tests {
         let glass = picks(Interface::Glass, false, 100);
         assert_eq!(wallpaper("", &classic, None), "", "Classic has none");
         assert_ne!(wallpaper("", &glass, None), "", "Glass has its own");
-        let (list, _, values) = wallpapers("", &glass, None, &[], None, &[], &HashMap::new());
+        let (list, _, values) =
+            Shown::new("", &glass, None).wallpapers(&[], None, &[], &HashMap::new());
         assert_eq!(values.len(), list.items.len());
         assert_eq!(values[list.selected.unwrap()], wallpaper("", &glass, None));
         let other = values[2].clone();
@@ -497,7 +494,11 @@ mod tests {
         let none = picks(Interface::Classic, false, 100);
         assert_eq!(wallpaper(text, &none, Some("DP-1")), "/own.png", "DP-1 wears its own");
         assert_eq!(wallpaper(text, &flow, Some("DP-1")), "reprise:flow");
-        assert_ne!(monitor_file(text, &flow, Some("DP-1")), "", "the monitor shows the pick");
+        assert_ne!(
+            Shown::new(text, &flow, Some("DP-1")).monitor_file(),
+            "",
+            "the monitor shows the pick"
+        );
         let path = std::env::temp_dir().join(format!("welcome-all-{}.toml", std::process::id()));
         std::fs::write(&path, text).unwrap();
         let touched = Touched { wallpaper: true, ..Touched::default() };
@@ -513,9 +514,13 @@ mod tests {
 
     #[test]
     fn the_sample_shows_the_picks() {
-        assert!(sample("", &picks(Interface::Glass, false, 100)).glass().is_some());
-        assert!(sample("", &picks(Interface::Classic, false, 100)).glass().is_none());
-        let dark = sample("", &picks(Interface::Classic, true, 100));
+        assert!(
+            Shown::new("", &picks(Interface::Glass, false, 100), None).theme().glass().is_some()
+        );
+        assert!(
+            Shown::new("", &picks(Interface::Classic, false, 100), None).theme().glass().is_none()
+        );
+        let dark = Shown::new("", &picks(Interface::Classic, true, 100), None).theme();
         assert!(dark.colors.is_dark(), "Classic's dark scheme is dark");
     }
 
