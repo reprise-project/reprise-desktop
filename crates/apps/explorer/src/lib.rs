@@ -743,9 +743,11 @@ pub struct Explorer {
     pub(crate) clip_scratch: extracting::ClipCopies,
     /// Set by the thread of [`Explorer::follow_volumes`] as the mount table changes.
     pub(crate) mounts_moved: Arc<std::sync::atomic::AtomicBool>,
-    /// The bin records of the Recycle Bin items this window cut and has not restored, as they
-    /// were listed: a paste of its own cut restores only an item still holding its record.
-    pub(crate) bin_cut: Vec<(PathBuf, reprisefs::trash::Trashed)>,
+    /// What this window cut, faded while the clipboard holds it. An item of the Recycle Bin has
+    /// its record as it was listed: a paste restores only an item still holding that.
+    pub(crate) cut_here: HashMap<PathBuf, Option<reprisefs::trash::Trashed>>,
+    /// The clipboard held this window's files at the last event.
+    own_clip: bool,
     /// What a Delete still looks through, its rows dimmed meanwhile ([`Explorer::dim`]).
     looked_through: HashSet<PathBuf>,
     /// The scale the main window last drew at ([`Explorer::follow_scale`]).
@@ -1479,7 +1481,8 @@ impl Explorer {
             put_holds: Vec::new(),
             clip_scratch: Default::default(),
             mounts_moved: Default::default(),
-            bin_cut: Vec::new(),
+            cut_here: HashMap::new(),
+            own_clip: false,
             looked_through: HashSet::new(),
             departures: Default::default(),
             drawn_scale: 0,
@@ -2874,7 +2877,7 @@ impl Explorer {
                     is_dir: it.is_dir,
                     link: it.is_link || it.shortcut.is_some(),
                     broken: it.broken_link,
-                    cut: self.looked_through.contains(&it.path),
+                    cut: self.fades(&it.path),
                     hidden: it.hidden,
                     size: it.size,
                     sized: it.is_folder() && place::sized(it),
@@ -4237,7 +4240,9 @@ impl Explorer {
         let blink = ev == Event::Blink;
         let typed = matches!(ev, Event::Key(_));
         let passing = matches!(ev, Event::Tick | Event::Pointer(PointerInput::Motion { .. }));
+        let uncut = self.follow_clipboard();
         let mut reply = route(self, win, ev, ctx);
+        reply.redraw |= uncut;
         if !self.sv.selection.set.is_empty() || !self.sv.selection.placed {
             self.departures.settle();
         }

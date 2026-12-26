@@ -508,20 +508,37 @@ impl Explorer {
         if paths.is_empty() || self.place == Place::RecycleBin && !cut {
             return Reply::none();
         }
-        let picked: Vec<usize> = self.picked().map(|(i, _)| i).collect();
-        for ((i, e), it) in self.sv.entries.iter_mut().enumerate().zip(&self.items) {
-            e.cut = cut && picked.contains(&i) || self.looked_through.contains(&it.path);
-        }
-        let bin_cut = if self.place == Place::RecycleBin {
-            (self.picked())
-                .filter_map(|(_, it)| Some((it.path.clone(), (**it.trashed.as_ref()?).clone())))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let records: Vec<_> = (self.picked())
+            .filter_map(|(_, it)| Some((it.path.clone(), Some((**it.trashed.as_ref()?).clone()))))
+            .collect();
         let reply = self.clipboard_paths(cut, paths, ctx);
-        self.bin_cut = bin_cut;
+        self.cut_here.extend(records);
         reply
+    }
+
+    /// Whether the row of `path` is faded: cut, or looked through by a Delete.
+    pub(crate) fn fades(&self, path: &Path) -> bool {
+        self.cut_here.contains_key(path) || self.looked_through.contains(path)
+    }
+
+    fn fade_rows(&mut self) {
+        let faded: Vec<bool> = self.items.iter().map(|it| self.fades(&it.path)).collect();
+        for (e, cut) in self.sv.entries.iter_mut().zip(faded) {
+            e.cut = cut;
+        }
+    }
+
+    /// Lets go of the cut once the clipboard has moved on; whether rows change by it. A new cut is
+    /// kept until its offer is on the clipboard, a few events later.
+    pub(crate) fn follow_clipboard(&mut self) -> bool {
+        let own = repriseapp::clipboard().own_files;
+        let moved_on = std::mem::replace(&mut self.own_clip, own) && !own;
+        if !moved_on || self.cut_here.is_empty() {
+            return false;
+        }
+        self.cut_here.clear();
+        self.fade_rows();
+        true
     }
 
     /// Copy as Path: the selection's paths as text, when every one is a local path.
@@ -923,7 +940,11 @@ impl Explorer {
     pub fn clipboard_paths(&mut self, cut: bool, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
         // The copies a compressed folder's Copy put on the clipboard are let go with it.
         self.clip_scratch.0 = None;
-        self.bin_cut.clear();
+        self.cut_here = match cut {
+            true => paths.iter().map(|p| (p.clone(), None)).collect(),
+            false => HashMap::new(),
+        };
+        self.fade_rows();
         self.refresh_chrome(ctx);
         Reply { redraw: true, copy_files: Some(FileClip { cut, paths }), ..Default::default() }
     }
@@ -1075,11 +1096,8 @@ impl Explorer {
         self.put_batch(&pasteable(op, clip.paths, &dir), &dir, op, true, read, ctx)
     }
 
-    /// A paste of items cut in the Recycle Bin: a Restore into `dir`, which Undo sends back to
-    /// the bin. The restored items of cut `read` leave the clipboard when the Restore ends. While
-    /// the clipboard holds this window's cut, an item restores only while it holds the record it
-    /// was cut with ([`Explorer::bin_cut`]). A drive's item pastes only onto its drive, and none
-    /// into a trash.
+    /// Items cut in the Recycle Bin, restored into `dir`. Of this window's cut one restores only
+    /// while it holds the record it was cut with.
     fn paste_from_bin(
         &mut self,
         paths: Vec<PathBuf>,
@@ -1088,13 +1106,10 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         if !repriseapp::clipboard().own_files {
-            self.bin_cut.clear();
+            self.cut_here.clear();
         }
         let items = (paths.into_iter())
-            .map(|path| {
-                let cut = self.bin_cut.iter().find(|(p, _)| *p == path);
-                BinItem { record: cut.map(|(_, t)| t.clone()), path }
-            })
+            .map(|path| BinItem { record: self.cut_here.get(&path).cloned().flatten(), path })
             .collect();
         self.restore_into(items, Some(dir), read, ctx)
     }
@@ -2561,11 +2576,8 @@ impl Explorer {
     fn undim(&mut self, dimmed: &[PathBuf]) {
         for path in dimmed {
             self.looked_through.remove(path);
-            let row = self.index_of(path).and_then(|i| self.sv.entries.get_mut(i));
-            if let Some(e) = row {
-                e.cut = false;
-            }
         }
+        self.fade_rows();
     }
 
     pub(crate) fn too_big_step(
@@ -3070,7 +3082,7 @@ impl Explorer {
             reprisefs::apps::chooser_groups_in(apps, &d.tree(), seen.as_deref(), program_default);
         let stand_in = reprisefs::apps::StandIn::new(apps, program_default, default);
         let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
-        let names: std::collections::HashMap<usize, String> =
+        let names: HashMap<usize, String> =
             (listed.iter().copied()).zip(reprisefs::apps::shown_names(apps, &listed)).collect();
         let program = |i: usize| Program {
             id: apps[i].id.to_string(),
