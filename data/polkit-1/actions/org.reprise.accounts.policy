@@ -6,7 +6,7 @@
   <vendor_url>https://github.com/reprise-project/reprise-desktop</vendor_url>
   <action id="org.reprise.accounts.hand-over">
     <description>Make root the owner of the files a deleted account left, remove its scheduled jobs and fingerprints and end its background programs</description>
-    <message>Authentication is required to make root the owner of the files a deleted account left on this computer, remove its scheduled jobs and fingerprints and end its background programs</message>
+    <message>Authentication is required to run `$(command_line)', which makes root the owner of the files a deleted account left on this computer, removes its scheduled jobs and fingerprints and ends its background programs</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

@@ -108,5 +108,12 @@ polkit-add =
            *[standard] Standard user
         } account { $account }?
     }
-# After an account was deleted. $account is the user name it had, $uid its user ID.
-polkit-hand-over = Make root the owner of the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, remove its scheduled jobs and fingerprints, and end its background programs?
+# After an account was deleted. $known says which of $account, the user name it had, and $home,
+# the folder it kept, are known; $uid is its user ID.
+polkit-hand-over =
+    { $known ->
+        [account-home] Make root the owner of { $home } and the other files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, remove its scheduled jobs and fingerprints, and end its background programs?
+        [account] Make root the owner of the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, remove its scheduled jobs and fingerprints, and end its background programs?
+        [home] Make root the owner of { $home } and the other files the deleted account with user ID { NUMBER($uid, useGrouping: "false") } left on this computer, and remove its scheduled jobs?
+       *[none] Make root the owner of the files the deleted account with user ID { NUMBER($uid, useGrouping: "false") } left on this computer, and remove its scheduled jobs?
+    }
