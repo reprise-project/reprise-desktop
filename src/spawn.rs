@@ -618,25 +618,21 @@ fn republish() -> bool {
 }
 
 fn republish_commands(env: &SessionEnv) -> Vec<Vec<String>> {
-    let mut out: Vec<_> = unset_unpublished(env).into_iter().collect();
+    let mut out = unset_unpublished(env);
     out.push(export_argv(env));
     out
 }
 
 /// Unsets what another session published and `env` doesn't, such as `DISPLAY` when this one has no
 /// X11.
-pub(crate) fn unset_unpublished(env: &SessionEnv) -> Option<Vec<String>> {
+pub(crate) fn unset_unpublished(env: &SessionEnv) -> Vec<Vec<String>> {
     let published = env.pairs();
-    let stale: Vec<String> = owned_names(env)
+    let stale = owned_names(env)
         .into_iter()
         .filter(|k| !published.iter().any(|(p, _)| p == k))
         .map(String::from)
         .collect();
-    (!stale.is_empty()).then(|| {
-        let mut c = vec!["systemctl".into(), "--user".into(), "unset-environment".into()];
-        c.extend(stale);
-        c
-    })
+    environment_commands(Vec::new(), stale)
 }
 
 /// Waits for it; a failure is logged.
@@ -656,6 +652,8 @@ pub(crate) fn run_to_end(argv: &[String]) {
 
 /// Draws GTK3's print dialog (`Print=gtk` in reprise-portals.conf).
 const PORTAL_GTK_UNIT: &str = "xdg-desktop-portal-gtk.service";
+/// Under `$XDG_RUNTIME_DIR`.
+const PORTAL_GTK_DROP_IN: &str = "systemd/user/xdg-desktop-portal-gtk.service.d/reprise.conf";
 
 /// For the portal's print dialog. The backend reads GSettings, which Reprise leaves alone;
 /// `GTK_THEME` in a drop-in under `$XDG_RUNTIME_DIR` outranks that.
@@ -726,17 +724,29 @@ pub(crate) fn portal_gtk_drop_in(env: &SessionEnv, theme: &str) -> bool {
 
 /// True when the file changed.
 fn write_portal_gtk_drop_in(runtime: &std::path::Path, theme: &str) -> std::io::Result<bool> {
-    let dir = runtime.join("systemd/user").join(format!("{PORTAL_GTK_UNIT}.d"));
-    let path = dir.join("reprise.conf");
+    let path = runtime.join(PORTAL_GTK_DROP_IN);
     // systemd unquotes quoted assignments and expands % specifiers.
     let value = theme.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%");
     let text = format!("[Service]\nEnvironment=\"GTK_THEME={value}\"\n");
     if std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
         return Ok(false);
     }
-    std::fs::create_dir_all(&dir)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     std::fs::write(&path, text)?;
     Ok(true)
+}
+
+/// The next desktop's file dialogs come from the same backend, and the drop-in stays as long as the
+/// user manager does. `restart` for a desktop that runs already.
+fn untheme_portal_gtk(restart: bool) -> Vec<String> {
+    let mut script =
+        format!("rm -f \"$XDG_RUNTIME_DIR/{PORTAL_GTK_DROP_IN}\"; systemctl --user daemon-reload");
+    if restart {
+        script += &format!(" && systemctl --user --no-block try-restart {PORTAL_GTK_UNIT}");
+    }
+    vec!["sh".to_string(), "-c".into(), script]
 }
 
 /// All that `export_session_env` can publish.
@@ -930,6 +940,27 @@ fn manager_environment() -> Option<Vec<(String, String)>> {
     }
 }
 
+/// `set` are assignments, `unset` names, for the user manager and dbus-daemon, which keeps a copy
+/// of its own. That can unset nothing, so a name goes empty there, and first: dbus-broker has no
+/// copy and hands the empty value to the user manager.
+fn environment_commands(set: Vec<String>, unset: Vec<String>) -> Vec<Vec<String>> {
+    if set.is_empty() && unset.is_empty() {
+        return Vec::new();
+    }
+    let mut bus = vec!["dbus-update-activation-environment".to_string()];
+    bus.extend(set.iter().cloned());
+    bus.extend(unset.iter().map(|k| format!("{k}=")));
+    let mut out = vec![bus];
+    for (verb, args) in [("set-environment", set), ("unset-environment", unset)] {
+        if !args.is_empty() {
+            let mut c = vec!["systemctl".to_string(), "--user".into(), verb.into()];
+            c.extend(args);
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// In the order they run. With `end_processes` the session's programs end too; those in another
 /// display manager's session are left to [`end_leftovers`].
 pub fn end_commands(env: &SessionEnv, end_processes: bool, beside: &Beside) -> Vec<Vec<String>> {
@@ -940,13 +971,9 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, beside: &Beside) -> V
         Beside::Desktop(d) => d.hand_back(env, owned()),
         Beside::Nothing => (Vec::new(), owned()),
     };
-    let mut out = Vec::new();
-    for (verb, args) in [("set-environment", set), ("unset-environment", unset)] {
-        if !args.is_empty() {
-            let mut c = user(verb);
-            c.extend(args);
-            out.push(c);
-        }
+    let mut out = environment_commands(set, unset);
+    if !matches!(beside, Beside::Reprise) && !env.defers_user_units {
+        out.push(untheme_portal_gtk(matches!(beside, Beside::Desktop(_))));
     }
     let mut stop = user("stop");
     stop.insert(2, "--no-block".into());
@@ -1559,14 +1586,16 @@ pub fn drops_undo_history(after_crash: bool, defers: bool, others: Others) -> bo
     !after_crash && !defers && !others.may_run()
 }
 
-/// In order, all of them within `WAIT` together. Failures are only logged.
-fn run_waited(cmds: Vec<Vec<String>>) {
-    const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-    let deadline = std::time::Instant::now() + WAIT;
+fn run_waited(mut cmds: Vec<Vec<String>>) {
+    cmds.retain(|argv| !held_in_test(argv));
+    run_within(&cmds, std::time::Duration::from_secs(2));
+}
+
+/// In order, all of them within `wait` together. A failure is only logged, and past `wait` the rest
+/// is started and not waited for: the last ends the login session without the user manager.
+fn run_within(cmds: &[Vec<String>], wait: std::time::Duration) {
+    let deadline = std::time::Instant::now() + wait;
     for argv in cmds {
-        if held_in_test(&argv) {
-            continue;
-        }
         let mut c = std::process::Command::new(&argv[0]);
         c.args(&argv[1..]);
         detach(&mut c);
@@ -1574,7 +1603,7 @@ fn run_waited(cmds: Vec<Vec<String>>) {
             Ok(child) => child,
             Err(e) => {
                 log::warn!("{argv:?}: {e}");
-                return;
+                continue;
             }
         };
         loop {
@@ -1588,8 +1617,8 @@ fn run_waited(cmds: Vec<Vec<String>>) {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 Ok(None) | Err(_) => {
-                    log::warn!("{argv:?} still running at exit; not waiting for it");
-                    return;
+                    log::warn!("{argv:?} still running; not waiting for it");
+                    break;
                 }
             }
         }
@@ -2692,7 +2721,7 @@ mod tests {
         with_session_env(&mut c, &de, None);
         assert_eq!(env_of(&c, "LC_NUMERIC"), None, "nothing set empty for a child");
         assert!(
-            !end_commands(&de, true, &Beside::Nothing)[0].contains(&"LANG".to_string()),
+            !end_commands(&de, true, &Beside::Nothing)[1].contains(&"LANG".to_string()),
             "the user manager keeps a locale after the session"
         );
 
@@ -2771,12 +2800,16 @@ mod tests {
             "XDG_SEAT",
             "XDG_SEAT_PATH",
         ];
+        let mut empty = argv(&["dbus-update-activation-environment"]);
+        empty.extend(every.iter().map(|k| format!("{k}=")));
         let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
         unset.extend(every.iter().map(|s| s.to_string()));
         assert_eq!(
             end_commands(&env(None), true, &Beside::Nothing),
             vec![
+                empty,
                 unset,
+                untheme_portal_gtk(false),
                 argv(&[
                     "systemctl",
                     "--user",
@@ -3079,6 +3112,21 @@ mod tests {
     }
 
     #[test]
+    fn a_command_that_hangs_or_does_not_start_holds_no_later_one_up() {
+        let done = crate::harness::scratch().join("run-within-done");
+        let _ = std::fs::remove_file(&done);
+        let cmds = [
+            argv(&["/nonexistent/reprise-end"]),
+            argv(&["sleep", "30"]),
+            argv(&["touch", done.to_str().unwrap()]),
+        ];
+        let start = std::time::Instant::now();
+        run_within(&cmds, std::time::Duration::from_millis(50));
+        assert!(start.elapsed() < std::time::Duration::from_secs(20), "the sleep was waited for");
+        reprisebus::testbus::until("the last command", || done.exists());
+    }
+
+    #[test]
     fn a_test_build_holds_the_session_end_commands() {
         user_manager_calls();
         let e = env(Some(":1"));
@@ -3139,34 +3187,30 @@ mod tests {
             })
         };
         let e = env(Some(":1"));
-        let set = argv(&[
-            "systemctl",
-            "--user",
-            "set-environment",
-            "WAYLAND_DISPLAY=wayland-0",
-            "XDG_CURRENT_DESKTOP=KDE",
-        ]);
-        let unset = argv(&["systemctl", "--user", "unset-environment", version]);
+        let theirs = ["WAYLAND_DISPLAY=wayland-0", "XDG_CURRENT_DESKTOP=KDE"];
+        let emptied = format!("{version}=");
+        let start = vec![
+            argv(&["dbus-update-activation-environment", theirs[0], theirs[1], &emptied]),
+            argv(&["systemctl", "--user", "set-environment", theirs[0], theirs[1]]),
+            argv(&["systemctl", "--user", "unset-environment", version]),
+            untheme_portal_gtk(true),
+        ];
         let stop = ["systemctl", "--user", "--no-block", "stop"];
         let session_units = ["reprise-session.target", "reprise-portal.service"];
         let scopes = "app-reprise-*.scope";
         assert_eq!(
             end_commands(&e, true, &desktop(false)),
-            vec![
-                set.clone(),
-                unset.clone(),
-                argv(&[&stop[..], &session_units, &[scopes]].concat()),
-            ]
+            [&start[..], &[argv(&[&stop[..], &session_units, &[scopes]].concat())]].concat()
         );
         assert_eq!(
             end_commands(&e, true, &desktop(true)),
-            vec![
-                set,
-                unset,
-                argv(
+            [
+                &start[..],
+                &[argv(
                     &[&stop[..], &session_units, &["xdg-desktop-portal.service", scopes]].concat()
-                ),
+                )]
             ]
+            .concat()
         );
     }
 
@@ -3191,15 +3235,18 @@ mod tests {
     }
 
     /// The frontend is the other desktop's, and no app scopes stop.
-    fn stop_beside() -> Vec<String> {
-        argv(&[
+    fn end_beside(set: &[&str], unset: Vec<String>) -> Vec<Vec<String>> {
+        let mut out = environment_commands(argv(set), unset);
+        out.push(untheme_portal_gtk(true));
+        out.push(argv(&[
             "systemctl",
             "--user",
             "--no-block",
             "stop",
             "reprise-session.target",
             "reprise-portal.service",
-        ])
+        ]));
+        out
     }
 
     fn as_published(env: &SessionEnv) -> Vec<(String, String)> {
@@ -3221,30 +3268,26 @@ mod tests {
             replaced: None,
             frontend_ours: false,
         });
-        let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
-        unset.extend(
-            [
-                "WAYLAND_DISPLAY",
-                "XDG_CURRENT_DESKTOP",
-                reprisekit::theme::COLORS_ENV,
-                reprisekit::interface::ENV,
-                reprisekit::blue::ENV,
-                reprisekit::interface::MODE_ENV,
-                reprisekit::glass::MATERIAL_ENV,
-                reprisekit::glass::STYLE_ENV,
-                reprisekit::glass::OPAQUE_MAX_ENV,
-                reprisekit::icontheme::ENV,
-                reprisefs::sysinfo::RENDERER_ENV,
-                reprisefs::sysinfo::GL_RENDERER_ENV,
-                reprisefs::sysinfo::VERSION_ENV,
-                reprisefs::sysinfo::EXE_ENV,
-                reprisefs::configfile::ENV,
-                "DISPLAY",
-                "XAUTHORITY",
-            ]
-            .map(String::from),
-        );
-        assert_eq!(end_commands(&e, false, &beside), vec![unset, stop_beside()]);
+        let unset = [
+            "WAYLAND_DISPLAY",
+            "XDG_CURRENT_DESKTOP",
+            reprisekit::theme::COLORS_ENV,
+            reprisekit::interface::ENV,
+            reprisekit::blue::ENV,
+            reprisekit::interface::MODE_ENV,
+            reprisekit::glass::MATERIAL_ENV,
+            reprisekit::glass::STYLE_ENV,
+            reprisekit::glass::OPAQUE_MAX_ENV,
+            reprisekit::icontheme::ENV,
+            reprisefs::sysinfo::RENDERER_ENV,
+            reprisefs::sysinfo::GL_RENDERER_ENV,
+            reprisefs::sysinfo::VERSION_ENV,
+            reprisefs::sysinfo::EXE_ENV,
+            reprisefs::configfile::ENV,
+            "DISPLAY",
+            "XAUTHORITY",
+        ];
+        assert_eq!(end_commands(&e, false, &beside), end_beside(&[], argv(&unset)));
     }
 
     /// The others may be the other desktop's by now.
@@ -3253,11 +3296,9 @@ mod tests {
         let e = env(None);
         let beside =
             Beside::Desktop(DesktopBeside { manager: None, replaced: None, frontend_ours: false });
-        let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
-        unset.extend(
-            (owned_names(&e).into_iter()).filter(|k| k.starts_with("REPRISE_")).map(String::from),
-        );
-        assert_eq!(end_commands(&e, false, &beside), vec![unset, stop_beside()]);
+        let unset =
+            (owned_names(&e).into_iter()).filter(|k| k.starts_with("REPRISE_")).map(String::from);
+        assert_eq!(end_commands(&e, false, &beside), end_beside(&[], unset.collect()));
     }
 
     #[test]
@@ -3272,26 +3313,12 @@ mod tests {
             ])),
             frontend_ours: false,
         });
-        let cmds = end_commands(&e, false, &beside);
-        assert_eq!(
-            cmds[0],
-            argv(&[
-                "systemctl",
-                "--user",
-                "set-environment",
-                "WAYLAND_DISPLAY=wayland-0",
-                "XDG_CURRENT_DESKTOP=KDE",
-                "XCURSOR_SIZE=32",
-            ])
-        );
-        let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
-        unset.extend(
-            owned_names(&e)
-                .into_iter()
-                .filter(|k| !["WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XCURSOR_SIZE"].contains(k))
-                .map(String::from),
-        );
-        assert_eq!(cmds[1..], [unset, stop_beside()]);
+        let set = ["WAYLAND_DISPLAY=wayland-0", "XDG_CURRENT_DESKTOP=KDE", "XCURSOR_SIZE=32"];
+        let unset = owned_names(&e)
+            .into_iter()
+            .filter(|k| !["WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XCURSOR_SIZE"].contains(k))
+            .map(String::from);
+        assert_eq!(end_commands(&e, false, &beside), end_beside(&set, unset.collect()));
     }
 
     #[test]
@@ -3306,7 +3333,7 @@ mod tests {
             frontend_ours: false,
         });
         assert_eq!(
-            end_commands(&e, false, &beside)[0],
+            end_commands(&e, false, &beside)[1],
             argv(&[
                 "systemctl",
                 "--user",
@@ -3760,17 +3787,17 @@ mod tests {
         let tty = SessionEnv { login: vec![("XDG_SEAT", "seat0".into())], ..SessionEnv::default() };
         assert_eq!(
             unset_unpublished(&tty),
-            Some(argv(&[
-                "systemctl",
-                "--user",
-                "unset-environment",
-                "QT_FONT_DPI",
-                "DISPLAY",
-                "XAUTHORITY",
-                "XDG_SESSION_DESKTOP",
-                "XDG_SESSION_CLASS",
-                "XDG_SEAT_PATH"
-            ]))
+            environment_commands(
+                Vec::new(),
+                argv(&[
+                    "QT_FONT_DPI",
+                    "DISPLAY",
+                    "XAUTHORITY",
+                    "XDG_SESSION_DESKTOP",
+                    "XDG_SESSION_CLASS",
+                    "XDG_SEAT_PATH"
+                ])
+            )
         );
         let every = SessionEnv {
             x11: Some(X11Env::default()),
@@ -3778,7 +3805,7 @@ mod tests {
             text_size: 200,
             ..SessionEnv::default()
         };
-        assert_eq!(unset_unpublished(&every), None);
+        assert!(unset_unpublished(&every).is_empty());
     }
 
     #[test]
@@ -3789,12 +3816,12 @@ mod tests {
             ..SessionEnv::default()
         };
         let cmds = republish_commands(&env);
-        assert_eq!(cmds.len(), 2, "{cmds:?}");
-        assert!(cmds[0].iter().any(|a| a == "DISPLAY"), "{:?}", cmds[0]);
-        assert_eq!(cmds[1], export_argv(&env));
-        assert_eq!(cmds[1][..2], argv(&["dbus-update-activation-environment", "--systemd"])[..]);
+        assert_eq!(cmds.len(), 3, "{cmds:?}");
+        assert!(cmds[1].iter().any(|a| a == "DISPLAY"), "{:?}", cmds[1]);
+        assert_eq!(cmds[2], export_argv(&env));
+        assert_eq!(cmds[2][..2], argv(&["dbus-update-activation-environment", "--systemd"])[..]);
         for set in ["WAYLAND_DISPLAY=wayland-1", "XDG_CURRENT_DESKTOP=Reprise"] {
-            assert!(cmds[1].iter().any(|a| a == set), "{set}: {:?}", cmds[1]);
+            assert!(cmds[2].iter().any(|a| a == set), "{set}: {:?}", cmds[2]);
         }
     }
 
@@ -3974,7 +4001,7 @@ mod tests {
             let exported = export_argv(&e);
             let exported = exported.iter().find_map(|a| a.strip_prefix("QT_QPA_PLATFORMTHEME="));
             assert_eq!(exported, want, "the activation environment");
-            let unset = &end_commands(&e, false, &Beside::Nothing)[0];
+            let unset = &end_commands(&e, false, &Beside::Nothing)[1];
             let unset = unset.iter().any(|a| a == "QT_QPA_PLATFORMTHEME");
             assert_eq!(unset, want.is_some(), "a published {want:?} goes at the end");
         }
@@ -4037,7 +4064,7 @@ mod tests {
         let inherited = SessionEnv { text_size: 200, qt_font_dpi_inherited: true, ..env(None) };
         assert_eq!(dpi(&inherited), Vec::<String>::new());
         let unsets = |e: &SessionEnv| {
-            end_commands(e, false, &Beside::Nothing)[0].contains(&"QT_FONT_DPI".to_string())
+            end_commands(e, false, &Beside::Nothing)[1].contains(&"QT_FONT_DPI".to_string())
         };
         assert!(unsets(&env(None)), "the published value goes at the end");
         assert!(!unsets(&inherited), "the user manager keeps a value Reprise never published");
@@ -4063,6 +4090,17 @@ mod tests {
             "[Service]\nEnvironment=\"GTK_THEME=My \\\"50%%\\\" \\\\theme\"\n",
             "quotes and backslashes escaped, % doubled"
         );
+        let script = format!("systemctl() {{ echo \"$@\"; }}; {}", untheme_portal_gtk(true)[2]);
+        let out = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "--user daemon-reload\n--user --no-block try-restart xdg-desktop-portal-gtk.service\n"
+        );
+        assert!(!file.exists(), "the session's end takes the theme back");
         std::fs::remove_dir_all(&runtime).unwrap();
     }
 
