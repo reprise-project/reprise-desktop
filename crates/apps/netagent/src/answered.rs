@@ -5,7 +5,7 @@
 //!
 //! A box cancelled or timed out leaves the mark, so the retry still skips the keyring. An
 //! activation that took the answer drops it, and so does the repeat of a connection that may come
-//! up whatever the key (WireGuard, MACsec), and a disconnect by the person.
+//! up whatever the key (WireGuard, MACsec), and one that is taken down ([`Answered::taken_down`]).
 
 use reprisebus::mutex::lock;
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::dict::Settings;
 use crate::keyring::Slot;
-use crate::need::{Asked, Secret};
+use crate::need::{Asked, DOT1X, Secret, WIRELESS_SECURITY};
 
 /// The shortest window: NetworkManager's default authentication timeout is 25 s.
 /// `netagent-macsec-note` calls it half a minute.
@@ -58,7 +58,7 @@ struct Mark {
 pub struct Answered(Arc<Mutex<HashMap<(String, Slot), Mark>>>);
 
 impl Answered {
-    /// With `stays`, [`Answered::disconnected`] leaves the mark.
+    /// With `stays`, [`Answered::taken_down`] leaves the mark.
     pub fn note(&self, uuid: &str, slot: &Slot, now: Instant, window: Duration, stays: bool) {
         let mut all = lock(&self.0);
         all.retain(|_, m| m.until >= now);
@@ -75,9 +75,13 @@ impl Answered {
         all.remove(&(uuid.to_owned(), slot.clone()));
     }
 
-    /// The person ended the profile's connection, so the next request is no refusal.
-    pub fn disconnected(&self, uuid: &str) {
-        lock(&self.0).retain(|(of, _), m| of != uuid || m.stays);
+    /// The profile's connection did not fail. When it made way for another one (not `by_person`),
+    /// WireGuard keeps its mark: connecting again while it is up is how its key is typed again.
+    pub fn taken_down(&self, uuid: &str, by_person: bool) {
+        lock(&self.0).retain(|(of, slot), m| {
+            let wifi = [WIRELESS_SECURITY, DOT1X].contains(&slot.setting.as_str());
+            of != uuid || m.stays || !(by_person || wifi)
+        });
     }
 }
 
@@ -109,10 +113,15 @@ mod tests {
         {
             a.note(uuid, slot, t, REPEAT_WITHIN, stays);
         }
-        a.disconnected("u");
+        a.taken_down("u", true);
         assert!(!a.repeated("u", &key, t) && !a.repeated("u", &other, t));
         assert!(a.repeated("v", &key, t), "another profile");
         assert!(a.repeated("u", &pin, t), "one that stays");
+        let other = Slot::new(crate::need::PPPOE, "password");
+        a.note("u", &other, t, REPEAT_WITHIN, false);
+        a.note("u", &key, t, REPEAT_WITHIN, false);
+        a.taken_down("u", false);
+        assert!(!a.repeated("u", &key, t) && a.repeated("u", &other, t), "for another connection");
     }
 
     #[test]

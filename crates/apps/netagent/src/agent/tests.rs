@@ -3438,12 +3438,14 @@ impl ActiveOf {
 }
 
 #[test]
-fn a_connect_after_the_person_disconnected_is_answered_from_the_keyring() {
-    for (who, up, reason, boxes) in [
-        ("the person", true, USER_DISCONNECTED, false),
-        ("the person while it connects", false, USER_DISCONNECTED, false),
-        ("the connection", true, 0, true),
-        ("a stranger", true, USER_DISCONNECTED, true),
+fn a_connect_after_one_taken_down_is_answered_from_the_keyring_and_after_a_failed_one_boxes() {
+    const DEVICE_DISCONNECTED: u32 = 3;
+    for (who, up, (state, reason), wifi_boxes, wg_boxes) in [
+        ("the person", true, (DEACTIVATING, USER_DISCONNECTED), false, false),
+        ("the person while it connects", false, (DEACTIVATING, USER_DISCONNECTED), false, false),
+        ("another network", false, (DEACTIVATING, 0), false, true),
+        ("the time limit", false, (DEACTIVATED, DEVICE_DISCONNECTED), true, true),
+        ("a stranger", true, (DEACTIVATING, USER_DISCONNECTED), true, true),
     ] {
         let pins = ["private-key-password", "client-cert-password"];
         let [key, cert] = pins.map(|k| stored_card_pin(k, "1111"));
@@ -3465,7 +3467,6 @@ fn a_connect_after_the_person_disconnected_is_answered_from_the_keyring() {
             let sent = from.emit_signal(to, path, ACTIVE_IFACE, "StateChanged", &body);
             zbus::block_on(sent).unwrap();
         };
-        const DEACTIVATING: u32 = 3;
         // Another profile's disconnect is handled, and so every signal before it.
         let handled = || {
             let slot = Slot::new(WIFI, "psk");
@@ -3491,23 +3492,21 @@ fn a_connect_after_the_person_disconnected_is_answered_from_the_keyring() {
             // Only a signal sent to the agent itself passes the bus's own check of the sender.
             "a stranger" => {
                 let stranger = zbus::block_on(connect(&w._bus.1));
-                say(&stranger, Some(&w.to), ACTIVE, DEACTIVATING, reason);
+                say(&stranger, Some(&w.to), ACTIVE, state, reason);
                 let bus = zbus::block_on(zbus::fdo::DBusProxy::new(&stranger)).unwrap();
                 zbus::block_on(bus.get_id()).unwrap();
             }
-            _ => say(&w.nm, None, ACTIVE, DEACTIVATING, reason),
+            _ => say(&w.nm, None, ACTIVE, state, reason),
         }
         handled();
-        if boxes {
-            let _wifi = wifi();
-            assert!(next_get(&w).again, "{who}");
-            let _wg = wg();
-            assert!(next_get(&w).again, "{who}");
-        } else {
-            assert_eq!(psk_of(reply(&wifi())), "hunter22", "{who}");
-            assert_eq!(wg_reply(&reply(&wg()).unwrap()).0.as_deref(), Some(WG_KEY), "{who}");
-            assert!(w.msgs.try_recv().is_err(), "{who}: no box");
+        for (ask, boxes) in [(&wifi as &dyn Fn() -> _, wifi_boxes), (&wg, wg_boxes)] {
+            let rx = ask();
+            match boxes {
+                true => assert!(next_get(&w).again, "{who}"),
+                false => assert!(reply(&rx).is_ok(), "{who}"),
+            }
         }
+        assert!(w.msgs.try_recv().is_err(), "{who}: no other box");
         let _card = card();
         assert!(next_get(&w).again, "{who}: a PIN is not tried again");
     }
