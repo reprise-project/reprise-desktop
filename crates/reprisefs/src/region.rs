@@ -267,10 +267,10 @@ pub fn sample(locale: &str, secs: i64) -> Option<Sample> {
         | libc::LC_PAPER_MASK;
     let l = Loaded::new(mask, locale)?;
     let tm = crate::locale::localtime(secs);
-    let date_fmt = l.info(crate::locale::NL_DATE_FMT);
     let long = crate::locale::long_format_for(
+        &l.info(crate::locale::NL_TIME_NAME),
         &l.info(libc::D_FMT),
-        Some(date_fmt.as_str()).filter(|f| !f.is_empty()),
+        &l.info(crate::locale::NL_DATE_FMT),
     );
     Some(Sample {
         date: strftime(&l, &tm, &CString::new(long).unwrap_or_default()),
