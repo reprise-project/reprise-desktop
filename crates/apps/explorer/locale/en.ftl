@@ -363,6 +363,11 @@ browse-items-extract = Extract
 browse-event-cannot-create-new-folder-e = Cannot create New Folder: { $e }
 
 paste-title = Paste
+# Ctrl+V in a folder window, when the program that copied files did not let Explorer have them.
+paste-brought-nothing =
+    Nothing was pasted. The other program did not hand over the files.
+
+    Open the folder they are in and copy them from there.
 fileops-write-pasted-the-pasted-picture = the pasted picture
 # A cut Recycle Bin item from a drive's own Recycle Bin, pasted into a folder on another drive.
 fileops-bin-paste-off-drive = Cannot paste { $name } here: an item from a drive's Recycle Bin can be pasted only into a folder on that drive.

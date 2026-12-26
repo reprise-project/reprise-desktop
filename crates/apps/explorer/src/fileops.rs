@@ -1058,7 +1058,11 @@ impl Explorer {
 
     /// The clipboard's files landed for a paste; `read` names a cut's read.
     pub fn pasted_read(&mut self, clip: FileClip, read: Option<CutId>, ctx: &mut Ctx) -> Reply {
-        let (dir, shortcut) = match self.paste.take() {
+        let to = self.paste.take();
+        if to.is_some() && clip.paths.is_empty() {
+            return self.message_box(&tr!("paste-title"), tr!("paste-brought-nothing"), ctx);
+        }
+        let (dir, shortcut) = match to {
             None => return Reply::none(),
             Some(PasteTo::App { app, launcher }) => {
                 let mut paths = clip.paths;
@@ -1083,9 +1087,6 @@ impl Explorer {
                 (dir, shortcut)
             }
         };
-        if clip.paths.is_empty() {
-            return Reply::none();
-        }
         if clip.cut && all_bin_entries(&clip.paths) {
             return self.paste_from_bin(clip.paths, dir, read, ctx);
         }

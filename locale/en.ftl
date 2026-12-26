@@ -92,6 +92,11 @@ desk-mail-web-browser = The default mail program, { $name }, is a web browser, w
 desk-allow-launching = Allow Launching
 desk-allow-launching-failed = Cannot allow { $name } to launch: { $error }
 desk-paste = Paste
+# Ctrl+V on the desktop, when the program that copied files did not let Reprise have them.
+desk-paste-brought-nothing =
+    Nothing was pasted. The other program did not hand over the files.
+
+    Open the folder they are in and copy them from there.
 desk-paste-picture-failed = Cannot save the pasted picture: { $error }
 desk-new-folder = New Folder
 desk-new-text-document = New Text Document

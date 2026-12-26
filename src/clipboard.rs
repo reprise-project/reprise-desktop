@@ -453,7 +453,7 @@ impl State {
         });
     }
 
-    /// Runs portal paste `serial` when the portal lent the files.
+    /// Runs portal paste `serial` when the portal lent the files; else a box says why not.
     fn portal_answered(&mut self, serial: u64, got: std::io::Result<Vec<std::path::PathBuf>>) {
         let done = take_paste(&mut self.clip.portal_paste, serial);
         match got {
@@ -462,7 +462,15 @@ impl State {
                     done(self, FileClip { paths, cut: false });
                 }
             }
-            Err(e) => log::warn!("paste: {e}"),
+            Err(e) => {
+                log::warn!("paste: {e}");
+                if done.is_some() {
+                    self.open_dialog(crate::dialog::Dialog::error(
+                        &reprisekit::tr!("desk-paste"),
+                        reprisekit::tr!("desk-paste-brought-nothing"),
+                    ));
+                }
+            }
         }
     }
 
@@ -956,9 +964,9 @@ mod tests {
             h.roundtrip(&mut c);
             assert!(!h.state.clip_has_files(), "{mimes:?} greys Paste");
             h.state.paste_on_desktop();
-            h.wait_out(100);
             h.roundtrip(&mut c);
-            h.wait_out(100);
+            h.until("a box says why", |s| !s.dialogs.views.is_empty());
+            h.state.close_dialog_at(0);
             assert!(host.exists(), "{mimes:?} leaves the host file where it is");
             assert_eq!(std::fs::read_dir(&desk).unwrap().count(), 0, "{mimes:?}");
         }
