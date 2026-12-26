@@ -540,7 +540,7 @@ fn prints() -> crate::pages::Prints {
     crate::pages::Prints { fingerprint: "3F:9A:01".into(), thumbprint: "3f9a01".into() }
 }
 
-fn serving(clients: Vec<reprisebus::remote::Client>) -> reprisebus::remote::Status {
+pub(super) fn serving(clients: Vec<reprisebus::remote::Client>) -> reprisebus::remote::Status {
     reprisebus::remote::Status {
         listening: "0.0.0.0:3389".into(),
         port_error: None,
@@ -554,7 +554,7 @@ fn serving(clients: Vec<reprisebus::remote::Client>) -> reprisebus::remote::Stat
     }
 }
 
-fn client() -> reprisebus::remote::Client {
+pub(super) fn client() -> reprisebus::remote::Client {
     reprisebus::remote::Client {
         address: "192.168.1.30:51234".into(),
         user: "user".into(),
@@ -604,7 +604,10 @@ fn the_remote_desktop_pages_sign_in_note_names_the_last_refused_client_and_why()
         show_remote(page, Some(&status), on, None, None, None);
     };
     let show = |s: &mut PropSheet, why, on| show_from(s, "192.0.2.7", why, on);
-    let note = ["Clients sign in with TLS security and your login password."];
+    let note = [
+        "Clients sign in with TLS security and your login password.",
+        "On public networks anyone can try: use a VPN.",
+    ];
     assert_eq!(lines(&s, p, "sign_in_note"), note, "none yet");
     show(&mut s, Refusal::Nla, true);
     assert_eq!(

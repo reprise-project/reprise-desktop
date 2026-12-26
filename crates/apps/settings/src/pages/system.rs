@@ -750,11 +750,7 @@ pub fn remote_desktop(
         ),
     ]);
     if machine.is_none() {
-        items.push(Item::lines(
-            SIGN_IN_NOTE,
-            Rect::new(X, 461, a.w, 2 * LINE_H),
-            &[&tr!("pages-system-clients-sign-in-with-tls")],
-        ));
+        items.push(Item::lines(SIGN_IN_NOTE, Rect::new(X, 461, a.w, 2 * LINE_H), &[]));
     }
     let mut page = Form::new(items);
     show_remote(&mut page, status, enabled, None, None, machine);
@@ -861,9 +857,11 @@ pub fn show_remote(
     let shown = status.filter(|_| on);
     page.set_text(ENCODER, &shown.map_or(String::new(), |s| video_line(&s.encoder)));
     let refused = shown.and_then(|s| s.last_refused.as_ref());
-    let sign_in =
-        refused.map_or_else(|| tr!("pages-system-clients-sign-in-with-tls"), refused_text);
-    page.set_text(SIGN_IN_NOTE, &sign_in);
+    let sign_in = match refused {
+        Some(refused) => vec![refused_text(refused)],
+        None => vec![tr!("pages-system-clients-sign-in-with-tls"), tr!("pages-remote-advice")],
+    };
+    page.set_lines(SIGN_IN_NOTE, &sign_in);
     let offered: Vec<&str> =
         shown.map_or(Vec::new(), |s| s.encoders.iter().map(String::as_str).collect());
     grey_choices(page, REMOTE_ENCODER, &offered, &["auto"]);
@@ -874,6 +872,11 @@ pub fn show_remote(
     let prints = machine.cloned().or(own).unwrap_or_default();
     show_print(page, REMOTE_PRINT, REMOTE_FINGERPRINT, &prints);
     let clients = shown.map_or(&[][..], |s| s.clients.as_slice());
+    let note = match clients {
+        [] => tr!("pages-system-turning-this-on-or-off-takes"),
+        _ => tr!("pages-system-off-or-new-port"),
+    };
+    page.set_text(REMOTE_NOTE, &note);
     let items: Vec<String> = clients.iter().map(|c| client_address(&c.address, clients)).collect();
     let detail: Vec<String> = clients
         .iter()

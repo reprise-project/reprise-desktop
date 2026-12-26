@@ -115,6 +115,21 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
     assert_eq!(pages::shown_print(page), "3f9a", "the thumbprint");
     assert_eq!(a.want, a.loaded, "the pick is no change for Apply");
 
+    let mut ctx = test_ctx();
+    let untick = |a: &mut SettingsApp| {
+        let at = Page::RemoteDesktop.index();
+        a.sheet.pages[at].set_check(pages::REMOTE_ALLOW, false);
+        let ev = form::Event::Changed(pages::REMOTE_ALLOW);
+        a.sheet_event(propsheet::Event::Page(at, ev));
+        a.sheet.pages[at].checked(pages::REMOTE_ALLOW)
+    };
+    assert_eq!(untick(&mut a), Some(true), "ticked until the answer");
+    answer_question(&mut a, &mut ctx, keysym::RETURN);
+    assert!(!a.remote_acting, "Enter is Cancel");
+    untick(&mut a);
+    answer_question(&mut a, &mut ctx, 't' as u32);
+    assert!(a.remote_acting);
+
     remote_read(
         &mut a,
         remotehost::Remote::default(),
@@ -125,6 +140,10 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
     assert_eq!(page.checked(pages::REMOTE_ALLOW), Some(false));
     assert_eq!(remote_label(&a, "status"), "Off");
     assert_eq!(pages::shown_print(page), "");
+
+    remote_read(&mut a, remotehost::Remote { enabled: true, ..Default::default() }, None);
+    untick(&mut a);
+    assert!(a.remote_acting && a.asking.is_empty(), "nobody is connected");
 }
 
 fn answer_question(a: &mut SettingsApp, ctx: &mut Ctx, sym: u32) {

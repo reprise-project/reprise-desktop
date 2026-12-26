@@ -1,5 +1,6 @@
 //! The Backup page's Export... and Import..., and the question box that confirms a step (these,
-//! Restore Defaults, turning off Password Prompt and what a page removes at once) before it writes.
+//! Restore Defaults, what a page removes at once and turning Remote Desktop off under a connected
+//! client) before it writes.
 
 use crate::backup::{self, Bundle, Roots};
 use crate::filepick::Pick;
@@ -51,6 +52,7 @@ pub(crate) enum Then {
     /// Delete the Quick Launch button with this file name.
     RemoveQuick(String),
     ForgetLayouts,
+    RemoteOff,
 }
 
 pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Message {
@@ -133,6 +135,7 @@ impl SettingsApp {
             Then::RemoveStartup(id) => self.remove_startup(&id),
             Then::RemoveQuick(file) => self.remove_quick(&file),
             Then::ForgetLayouts => self.forget_layouts(),
+            Then::RemoteOff => self.remote_act(crate::remotehost::Act::Allow(false)),
         }
     }
 
