@@ -50,6 +50,12 @@ options-discoverable = Allow Bluetooth &devices to find this computer
 options-discovery-note =
     While this is on, other devices can see this computer
     and ask to pair with it.
+options-discovery-note-timed =
+    For { $minutes ->
+        [one] { $minutes } minute
+       *[other] { $minutes } minutes
+    }, other devices can see this computer
+    and ask to pair with it. Then this turns itself off.
 options-battery-group = Battery
 options-battery-label = &Warn when a device's battery drops to:
 options-battery-units = %
