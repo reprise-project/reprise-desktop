@@ -682,15 +682,20 @@ impl Daemon {
             true => "NLA logins are paused",
             false => "TLS logins are paused",
         };
-        match throttle.paused(now) {
-            Pause::Off => {}
+        let why = match throttle.paused(now) {
+            Pause::Off if checks < MAX_REMOTE_CHECKS => return None,
+            Pause::Off => "too many remote logins are being checked",
             Pause::Started => {
                 log::warn!("{paused} for 10 minutes after repeated failures");
-                return Some(paused);
+                paused
             }
-            Pause::Running => return Some(paused),
-        }
-        (checks >= MAX_REMOTE_CHECKS).then_some("too many remote logins are being checked")
+            Pause::Running => paused,
+        };
+        // The address backs off as after any refusal: one that never has to wait sees a pause or
+        // another login's check, and with them which accounts exist.
+        let attempt = throttle.failed(place(peer), now);
+        throttle.spare_others(attempt);
+        Some(why)
     }
 
     pub(super) fn member(&mut self, now: Instant, conn: u64, found: Looked, out: &mut Vec<Effect>) {

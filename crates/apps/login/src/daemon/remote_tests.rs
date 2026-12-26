@@ -5,7 +5,7 @@ use repriselogin::account::{MIN_REMOTE_PASSWORD, nt_hash};
 use repriselogin::front::{FrontEvent, FrontRequest, NlaUser, Secret};
 use repriselogin::greeter::{AuthKind, ErrorKind, GreeterRequest, Note};
 use repriselogin::machine::{MachineConfig, MachineRemote};
-use repriselogin::throttle::PAUSE_AFTER;
+use repriselogin::throttle::{PAUSE, PAUSE_AFTER};
 use zeroize::Zeroizing;
 
 use super::tests::{
