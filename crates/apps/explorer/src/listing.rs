@@ -514,13 +514,8 @@ impl Explorer {
         let place = self.place.clone();
         let (begun, job) = self.spawn_listing(place.clone(), ctx);
         self.reading = Some(Reading {
-            key: (place, self.folders.show_hidden, ctx.icons.scale()),
-            job,
-            begun,
-            again: false,
-            after: Vec::new(),
-            fresh: false,
             asked: false,
+            ..Reading::new((place, self.folders.show_hidden, ctx.icons.scale()), begun, job)
         });
     }
 

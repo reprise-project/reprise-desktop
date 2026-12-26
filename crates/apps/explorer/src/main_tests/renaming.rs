@@ -40,18 +40,14 @@ fn a_rename_whose_relist_lands_late_keeps_the_renamed_item_selected() {
     ex.sv.selection.set_only(Some(0));
     let before = ex.reader(place.clone(), &ctx)();
     let (answer, gate) = std::sync::mpsc::channel::<()>();
-    ex.reading = Some(crate::Reading {
-        key: (place, ex.folders.show_hidden, ctx.icons.scale()),
-        begun: 0,
-        job: repriseapp::listjob::Job::spawn(None, move || {
+    ex.reading = Some(crate::Reading::new(
+        (place, ex.folders.show_hidden, ctx.icons.scale()),
+        0,
+        repriseapp::listjob::Job::spawn(None, move || {
             gate.recv().ok();
             before
         }),
-        again: false,
-        after: Vec::new(),
-        fresh: false,
-        asked: true,
-    });
+    ));
 
     ex.held = Some(Arc::default());
     ex.sv.edit = Some((0, reprisekit::textedit::TextEdit::new("d.txt", false)));

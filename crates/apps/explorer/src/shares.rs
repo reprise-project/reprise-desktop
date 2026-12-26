@@ -1077,15 +1077,7 @@ pub(crate) mod tests {
 
         let mut ex = test_explorer(Place::Computer, &mut ctx);
         let (_shares, job) = repriseapp::listjob::Job::pair();
-        ex.reading = Some(crate::Reading {
-            key: (go.clone(), false, 1),
-            begun: 0,
-            job,
-            again: false,
-            after: Vec::new(),
-            fresh: false,
-            asked: true,
-        });
+        ex.reading = Some(crate::Reading::new((go.clone(), false, 1), 0, job));
         assert!(!ex.awaits_server(&go), "its shares are being read");
 
         let mut ex = test_explorer(Place::Computer, &mut ctx);
@@ -1130,18 +1122,14 @@ pub(crate) mod tests {
             ex.run(crate::commands::Command::AddressFocus, &mut ctx);
             let read = ex.reader(place.clone(), &ctx);
             let (answer, gate) = std::sync::mpsc::channel::<()>();
-            ex.reading = Some(crate::Reading {
-                key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
-                begun: 0,
-                job: repriseapp::listjob::Job::spawn(None, move || {
+            ex.reading = Some(crate::Reading::new(
+                (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
+                0,
+                repriseapp::listjob::Job::spawn(None, move || {
                     gate.recv().ok();
                     read()
                 }),
-                again: false,
-                after: Vec::new(),
-                fresh: false,
-                asked: true,
-            });
+            ));
             ex.once_listed(place.clone(), AfterRead::LeaveAddress, &mut ctx);
             assert!(ex.focus == Focus::Address, "till the folder is listed");
             if typed {

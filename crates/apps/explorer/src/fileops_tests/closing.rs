@@ -76,27 +76,26 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
     let gate = std::sync::Mutex::new(gate);
     let pending = PendingPut {
         label: None,
-        bins: None,
-        items: vec![PutItem {
-            src: t.path().join("a.txt"),
-            display_name: "a.txt".into(),
-            is_app: false,
-            tell: None,
-            op: DropOp::Shortcut,
-            shortcut: Box::new(move |_| {
-                let _ = gate.lock().expect("gate").recv();
-                Some(String::new())
-            }),
-            replace: None,
-            sub: None,
-        }],
-        folders: vec![false],
-        dir: dest.clone(),
         select_landed: false,
-        cut: None,
-        zip: None,
-        taken: Default::default(),
-        op: DropOp::Shortcut,
+        ..PendingPut::new(
+            DropOp::Shortcut,
+            vec![PutItem {
+                src: t.path().join("a.txt"),
+                display_name: "a.txt".into(),
+                is_app: false,
+                tell: None,
+                op: DropOp::Shortcut,
+                shortcut: Box::new(move |_| {
+                    let _ = gate.lock().expect("gate").recv();
+                    Some(String::new())
+                }),
+                replace: None,
+                sub: None,
+            }],
+            vec![false],
+            dest.clone(),
+            None,
+        )
     };
     let items = pending.items();
     ex.start_put(pending, items, &ctx);

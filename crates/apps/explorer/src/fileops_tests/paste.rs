@@ -1096,16 +1096,14 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         sub: None,
     };
     let mut pending = PendingPut {
-        label: None,
-        bins: None,
-        items: vec![item("a"), item("b.txt")],
-        folders: vec![true, false],
-        dir: PathBuf::from("/srv/dest"),
         select_landed: false,
-        cut: None,
-        zip: None,
-        taken: Default::default(),
-        op: DropOp::Copy,
+        ..PendingPut::new(
+            DropOp::Copy,
+            vec![item("a"), item("b.txt")],
+            vec![true, false],
+            PathBuf::from("/srv/dest"),
+            None,
+        )
     };
     pending.apply(&[Verdict::Skip, Verdict::Put]);
     assert_eq!(pending.items(), [(PathBuf::from("/srv/b.txt"), "b.txt".to_string(), false)]);
@@ -1121,25 +1119,23 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
     let (mut ctx, mut ex) = folder_window(t.path());
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let pending = PendingPut {
-        label: None,
-        bins: None,
-        items: vec![PutItem {
-            src: t.path().join("a.txt"),
-            display_name: "a.txt".into(),
-            is_app: false,
-            tell: None,
-            op: DropOp::Copy,
-            shortcut: Box::new(|_| None),
-            replace: None,
-            sub: None,
-        }],
-        folders: vec![false],
-        dir: dest.clone(),
         select_landed: false,
-        cut: None,
-        zip: None,
-        taken: Default::default(),
-        op: DropOp::Copy,
+        ..PendingPut::new(
+            DropOp::Copy,
+            vec![PutItem {
+                src: t.path().join("a.txt"),
+                display_name: "a.txt".into(),
+                is_app: false,
+                tell: None,
+                op: DropOp::Copy,
+                shortcut: Box::new(|_| None),
+                replace: None,
+                sub: None,
+            }],
+            vec![false],
+            dest.clone(),
+            None,
+        )
     };
     let items = pending.items();
     ex.start_put(pending, items, &ctx);
@@ -1271,25 +1267,23 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
     t.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(t.path());
     let pending = PendingPut {
-        label: None,
-        bins: None,
-        items: vec![PutItem {
-            src: t.path().join("a.txt"),
-            display_name: "a.txt".into(),
-            is_app: false,
-            tell: None,
-            op: DropOp::Copy,
-            shortcut: Box::new(|_| None),
-            replace: None,
-            sub: None,
-        }],
-        folders: vec![false],
-        dir: dest,
         select_landed: false,
-        cut: None,
-        zip: None,
-        taken: Default::default(),
-        op: DropOp::Copy,
+        ..PendingPut::new(
+            DropOp::Copy,
+            vec![PutItem {
+                src: t.path().join("a.txt"),
+                display_name: "a.txt".into(),
+                is_app: false,
+                tell: None,
+                op: DropOp::Copy,
+                shortcut: Box::new(|_| None),
+                replace: None,
+                sub: None,
+            }],
+            vec![false],
+            dest,
+            None,
+        )
     };
     let items = pending.items();
     ex.start_put(pending, items, &ctx);

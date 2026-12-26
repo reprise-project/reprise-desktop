@@ -306,6 +306,12 @@ pub(crate) struct Reading {
     asked: bool,
 }
 
+impl Reading {
+    pub(crate) fn new(key: (Place, bool, i32), begun: u64, job: Job<Read>) -> Reading {
+        Reading { key, job, begun, again: false, after: Vec::new(), fresh: false, asked: true }
+    }
+}
+
 /// An opened file whose opening ([`Explorer::open_file`]) has not answered.
 struct Opening {
     at: PathBuf,

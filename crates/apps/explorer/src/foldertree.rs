@@ -1049,9 +1049,23 @@ pub fn follow_read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::space_drive;
     use reprisebus::testsession::TestDir as _;
     use reprisefs::places::Drive;
     use reprisefs::udisks::Snapshot;
+
+    fn inputs_of(volumes: &Snapshot) -> Inputs<'_> {
+        Inputs {
+            // A temp dir's own name starts with a dot, and every ancestor of a node must show.
+            show_hidden: true,
+            drives: &[],
+            volumes,
+            shares: &[],
+            drive_mounts: &[],
+            portable: &[],
+            archives: None,
+        }
+    }
 
     /// Fills the node at `path` from a read here.
     fn fill(
@@ -1112,12 +1126,9 @@ mod tests {
         for show_hidden in [false, true] {
             let inp = Inputs {
                 show_hidden,
-                drives: &[],
-                volumes: &volumes,
-                shares: &[],
                 drive_mounts: &mounts,
-                portable: &[],
                 archives: Some(Archives { globs: &globs, listings: &listings }),
+                ..inputs_of(&volumes)
             };
             let place = Place::Folder(dir.to_path_buf());
             let cheap = subfolders(&place, &inp);
@@ -1232,28 +1243,17 @@ mod tests {
 
     #[test]
     fn computers_drives_wear_drive_icons() {
-        let drive = |mount: &str, device: &str, removable| Drive {
-            mount: PathBuf::from(mount),
-            device: device.into(),
-            fs: "ext4".into(),
-            label: None,
-            removable,
-            optical: false,
-            space: Default::default(),
-            twin: false,
-        };
-        let drives =
-            [drive("/", "/dev/sda1", false), drive("/run/media/u/STICK", "/dev/sdb1", true)];
+        let drives = [
+            space_drive("/", "/dev/sda1", false),
+            space_drive("/run/media/u/STICK", "/dev/sdb1", true),
+        ];
         let volumes = Snapshot::default();
         let mounts = drives.each_ref().map(|d| d.mount.clone());
         let inp = Inputs {
             show_hidden: false,
             drives: &drives,
-            volumes: &volumes,
-            shares: &[],
             drive_mounts: &mounts,
-            portable: &[],
-            archives: None,
+            ..inputs_of(&volumes)
         };
         let worn: Vec<Vec<String>> = read_kids(&Place::Computer, &inp, &[], (16, 1), &[])
             .into_iter()
@@ -1298,16 +1298,7 @@ mod tests {
     }
 
     fn drive_at(mount: &Path, device: &str, fs: &str) -> Drive {
-        Drive {
-            mount: mount.to_path_buf(),
-            device: device.into(),
-            fs: fs.into(),
-            label: None,
-            removable: true,
-            optical: false,
-            space: Default::default(),
-            twin: false,
-        }
+        Drive { mount: mount.into(), fs: fs.into(), ..space_drive("", device, true) }
     }
 
     #[test]
@@ -1333,11 +1324,9 @@ mod tests {
             let inp = Inputs {
                 show_hidden: false,
                 drives,
-                volumes: &volumes,
                 shares,
                 drive_mounts: &mounts,
-                portable: &[],
-                archives: None,
+                ..inputs_of(&volumes)
             };
             assert_eq!(
                 plus_through_an_empty_open(&inp, dir),
@@ -1352,26 +1341,13 @@ mod tests {
     fn a_refill_keeps_open_subfolders_and_the_selection() {
         let home = tempfile::tempdir().expect("a temp home");
         std::fs::create_dir_all(home.path().join("b/c")).expect("mkdir b/c");
-        let root_drive = Drive {
-            mount: PathBuf::from("/"),
-            device: "/dev/sda1".into(),
-            fs: "ext4".into(),
-            label: None,
-            removable: false,
-            optical: false,
-            space: Default::default(),
-            twin: false,
-        };
+        let root_drive = space_drive("/", "/dev/sda1", false);
         let volumes = Snapshot::default();
         let mounts = [PathBuf::from("/")];
         let inp = Inputs {
-            show_hidden: true,
             drives: std::slice::from_ref(&root_drive),
-            volumes: &volumes,
-            shares: &[],
             drive_mounts: &mounts,
-            portable: &[],
-            archives: None,
+            ..inputs_of(&volumes)
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut tree = TreeView::default();
@@ -1416,15 +1392,7 @@ mod tests {
             home.file("own/.directory", entry);
         };
         let volumes = Snapshot::default();
-        let inp = Inputs {
-            show_hidden: true,
-            drives: &[],
-            volumes: &volumes,
-            shares: &[],
-            drive_mounts: &[],
-            portable: &[],
-            archives: None,
-        };
+        let inp = inputs_of(&volumes);
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut places: Places = vec![Place::Folder(home.path().to_path_buf())].into();
         let mut tree = TreeView::new(vec![Node::new("home", true)], Default::default());
@@ -1457,15 +1425,7 @@ mod tests {
         home.file("listed/.hidden", "inner\n");
         let volumes = Snapshot::default();
         let boxes = |show_hidden: bool| {
-            let inp = Inputs {
-                show_hidden,
-                drives: &[],
-                volumes: &volumes,
-                shares: &[],
-                drive_mounts: &[],
-                portable: &[],
-                archives: None,
-            };
+            let inp = Inputs { show_hidden, ..inputs_of(&volumes) };
             let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
             let mut places: Places = vec![Place::Folder(home.path().to_path_buf())].into();
             let mut tree = TreeView::new(vec![Node::new("home", true)], Default::default());
@@ -1495,26 +1455,13 @@ mod tests {
     fn a_walk_fills_from_children_read_beforehand() {
         let home = tempfile::tempdir().expect("a temp home");
         std::fs::create_dir_all(home.path().join("a/b/c")).expect("mkdir a/b/c");
-        let root_drive = Drive {
-            mount: PathBuf::from("/"),
-            device: "/dev/sda1".into(),
-            fs: "ext4".into(),
-            label: None,
-            removable: false,
-            optical: false,
-            space: Default::default(),
-            twin: false,
-        };
+        let root_drive = space_drive("/", "/dev/sda1", false);
         let volumes = Snapshot::default();
         let mounts = [PathBuf::from("/")];
         let inp = Inputs {
-            show_hidden: true,
             drives: std::slice::from_ref(&root_drive),
-            volumes: &volumes,
-            shares: &[],
             drive_mounts: &mounts,
-            portable: &[],
-            archives: None,
+            ..inputs_of(&volumes)
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut tree = TreeView::default();
@@ -1541,28 +1488,13 @@ mod tests {
     fn follow_opens_and_picks_a_nested_folder() {
         let home = tempfile::tempdir().expect("a temp home");
         std::fs::create_dir_all(home.path().join("a/b")).expect("mkdir a/b");
-        let root_drive = Drive {
-            mount: PathBuf::from("/"),
-            device: "/dev/sda1".into(),
-            fs: "ext4".into(),
-            label: None,
-            removable: false,
-            optical: false,
-            space: Default::default(),
-            twin: false,
-        };
+        let root_drive = space_drive("/", "/dev/sda1", false);
         let volumes = Snapshot::default();
         let mounts = [PathBuf::from("/")];
         let inp = Inputs {
-            // A temp dir's own name starts with a dot, so every ancestor down to it must show
-            // hidden entries.
-            show_hidden: true,
             drives: std::slice::from_ref(&root_drive),
-            volumes: &volumes,
-            shares: &[],
             drive_mounts: &mounts,
-            portable: &[],
-            archives: None,
+            ..inputs_of(&volumes)
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut tree = TreeView::default();
@@ -1606,15 +1538,7 @@ mod tests {
     fn a_read_marks_a_mount_point_and_leaves_a_plain_folder_unmarked() {
         let plain = tempfile::tempdir().expect("a temp dir");
         let volumes = Snapshot::default();
-        let inp = Inputs {
-            show_hidden: true,
-            drives: &[],
-            volumes: &volumes,
-            shares: &[],
-            drive_mounts: &[],
-            portable: &[],
-            archives: None,
-        };
+        let inp = inputs_of(&volumes);
         let own =
             |dir: &Path| Own::read(&Place::Folder(dir.into()), inp.drive_mounts, (16, 1), &[]);
         // procfs is mounted on /proc on every Linux system.
