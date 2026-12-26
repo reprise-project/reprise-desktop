@@ -239,7 +239,8 @@ fn aiming_sets_the_entry_or_firmware_setup_and_clears_it() {
 
 fn top_offers(h: &crate::harness::Harness) -> bool {
     (h.state.dialogs.views.last()).is_some_and(|v| {
-        (v.dialog.buttons.iter()).any(|b| b.action == crate::dialog::DialogAction::RestartInto)
+        (v.dialog.buttons.iter())
+            .any(|b| b.action == crate::dialog::Outcome::RestartInto { keys: false })
     })
 }
 

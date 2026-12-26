@@ -154,8 +154,8 @@ fn restart_into_is_a_button_after_cancel_left_of_it_under_glass() {
     assert!(d.offer_restart_into(true));
     assert!(!d.offer_restart_into(true), "already offered");
     assert_eq!(d.buttons.len(), 5);
-    assert_eq!(d.buttons[3].action, DialogAction::Cancel);
-    assert_eq!(d.buttons[4].action, DialogAction::RestartInto);
+    assert_eq!(d.buttons[3].action, Outcome::Close);
+    assert_eq!(d.buttons[4].action, Outcome::RestartInto { keys: false });
     assert_eq!(d.press(4), Outcome::RestartInto { keys: false });
     assert_eq!(d.key(Key::Access('i')), Outcome::RestartInto { keys: true });
     let classic = Theme::default();
@@ -171,7 +171,7 @@ fn restart_into_is_a_button_after_cancel_left_of_it_under_glass() {
     }
     assert!(d.offer_restart_into(false));
     assert_eq!(d.buttons.len(), 4);
-    assert_eq!(d.buttons[3].action, DialogAction::Cancel);
+    assert_eq!(d.buttons[3].action, Outcome::Close);
     assert!(d.buttons[3].default, "the focus went to Cancel");
 }
 
@@ -349,11 +349,11 @@ fn a_ticked_box_greys_restart_into_and_lays_out_beside_it() {
     let mut t = turn_off();
     assert!(t.offer_restart_into(true));
     assert!(t.offer_updates(true, false));
-    let into = t.buttons.iter().position(|b| b.action == DialogAction::RestartInto);
+    let into = t.buttons.iter().position(|b| b.action == Outcome::RestartInto { keys: false });
     let into = into.expect("Restart Into...");
     assert!(!t.buttons[into].enabled, "greyed while the box is ticked");
     assert_eq!(t.key(Key::Access('i')), Outcome::Nothing);
-    let check = t.buttons.iter().position(|b| b.action == DialogAction::ToggleUpdates);
+    let check = t.buttons.iter().position(|b| b.action == Outcome::ToggleUpdates);
     assert_eq!(t.press(check.unwrap()), Outcome::Redraw);
     assert!(t.buttons[into].enabled, "live once unticked");
     let theme = Theme::default();

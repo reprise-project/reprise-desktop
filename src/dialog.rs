@@ -34,41 +34,11 @@ use self::layout::{CAPTION_H, DIALOG_FRAME, client_shift};
 pub use self::layout::{DialogHit, DialogLayout, ICON_PX, caption_button};
 use self::welcome::{IconButton, draw_icon_button, draw_welcome};
 
-/// What pressing a button (or Enter for the default one) does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DialogAction {
-    Cancel,
-    /// Run this `[power]` standby command, reporting a refusal (`sessionend::sleep`).
-    StandBy(String),
-    /// Run this `[power]` hibernate command, as `StandBy` does.
-    Hibernate(String),
-    /// End the session toward `Goal`, then run this command (`sessionend`).
-    EndSession(Goal, String),
-    /// Turn Off or Restart from the Turn Off Computer panel while an offline update is prepared:
-    /// [`DialogAction::EndSession`] doing as the Install updates check box says (`offlineupdate`).
-    EndSessionUpdates {
-        goal: Goal,
-        cmd: String,
-        updates: reprisekit::powerpanel::Updates,
-    },
-    /// The Turn Off Computer panel's Install updates check box.
-    ToggleUpdates,
-    /// Lock and hand the screen to the login screen (`loginlink::switch_user`).
-    SwitchUser,
-    /// Lock the console and let every remote client go (`console::disconnect`).
-    Disconnect,
-    /// Ask reprise-login to turn the machine off or restart it (`greeterview::power`).
-    GreeterPower(repriselogin::greeter::PowerAction),
-    /// Open the boot entries to restart into under the button (`restartinto`).
-    RestartInto,
-    Act(Action),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DialogButton {
     /// Label with an optional `&` access key.
     pub label: String,
-    pub action: DialogAction,
+    pub action: Outcome,
     /// Drawn with the black default ring; Enter presses it.
     pub default: bool,
     /// A Welcome panel's big button: what it offers, drawn as its tile above the label.
@@ -112,7 +82,7 @@ pub enum Style {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Welcome {
     pub panel: Panel,
-    pub actions: Vec<(Choice, DialogAction)>,
+    pub actions: Vec<(Choice, Outcome)>,
     /// Drawn Blue under glass too, as the Blue Start menu opens it.
     pub always_blue: bool,
     /// Offers the Install updates check box while an offline update is prepared.
@@ -455,15 +425,21 @@ pub enum Outcome {
     Redraw,
     Close,
     Spawn(String),
+    /// Run this `[power]` standby command, reporting a refusal (`sessionend::sleep`).
     StandBy(String),
+    /// Run this `[power]` hibernate command, as `StandBy` does.
     Hibernate(String),
+    /// End the session toward `Goal`, then run this command (`sessionend`).
     EndSession(Goal, String),
-    /// [`DialogAction::EndSessionUpdates`].
+    /// Turn Off or Restart from the Turn Off Computer panel while an offline update is prepared:
+    /// [`Outcome::EndSession`] doing as the Install updates check box says (`offlineupdate`).
     EndSessionUpdates {
         goal: Goal,
         cmd: String,
         updates: reprisekit::powerpanel::Updates,
     },
+    /// The Turn Off Computer panel's Install updates check box, which [`Dialog::press`] toggles.
+    ToggleUpdates,
     /// The session-end prompt's answer: End Now or Cancel.
     SessionEnd(reprisekit::controls::endsession::Choice),
     /// The location prompt's answer for the program `desktop_id`.
@@ -471,10 +447,14 @@ pub enum Outcome {
         desktop_id: String,
         answer: reprisekit::controls::locationprompt::Answer,
     },
+    /// Lock and hand the screen to the login screen (`loginlink::switch_user`).
     SwitchUser,
+    /// Lock the console and let every remote client go (`console::disconnect`).
     Disconnect,
+    /// Ask reprise-login to turn the machine off or restart it (`greeterview::power`).
     GreeterPower(repriselogin::greeter::PowerAction),
-    /// [`DialogAction::RestartInto`], pressed from the keyboard with `keys`.
+    /// Open the boot entries to restart into under the button (`restartinto`), pressed from the
+    /// keyboard with `keys`.
     RestartInto {
         keys: bool,
     },

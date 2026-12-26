@@ -8,6 +8,7 @@ impl Outcome {
             self,
             Outcome::Nothing
                 | Outcome::Redraw
+                | Outcome::ToggleUpdates
                 | Outcome::SessionEnd(_)
                 | Outcome::Location { .. }
                 | Outcome::RestartInto { .. }
@@ -25,7 +26,7 @@ impl State {
             self.close_dialog();
         }
         match outcome {
-            Outcome::Nothing | Outcome::Close => {}
+            Outcome::Nothing | Outcome::Close | Outcome::ToggleUpdates => {}
             Outcome::Redraw => self.redraw_top_dialog(),
             Outcome::Spawn(cmd) => self.spawn_activated(&cmd),
             Outcome::StandBy(cmd) => {

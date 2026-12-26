@@ -271,7 +271,7 @@ impl Dialog {
         use reprisekit::controls::form::{Control, Event};
         match hit {
             Some(DialogHit::Button(i)) => {
-                (self.buttons.get(i)).is_some_and(|b| b.action == DialogAction::Cancel)
+                (self.buttons.get(i)).is_some_and(|b| b.action == Outcome::Close)
             }
             Some(DialogHit::Control(h)) => self.form().is_some_and(|f| {
                 f.form.items.get(h.item).is_some_and(|it| {
@@ -389,28 +389,10 @@ impl Dialog {
         let Some(b) = self.buttons.get(i).filter(|b| b.enabled) else {
             return Outcome::Nothing;
         };
-        if matches!(b.action, DialogAction::ToggleUpdates) {
-            return self.welcome_toggle_updates();
+        match &b.action {
+            Outcome::ToggleUpdates => self.welcome_toggle_updates(),
+            action => action.clone(),
         }
-        outcome_of(&self.buttons[i].action)
-    }
-}
-
-pub(super) fn outcome_of(action: &DialogAction) -> Outcome {
-    match action {
-        DialogAction::Cancel => Outcome::Close,
-        DialogAction::StandBy(cmd) => Outcome::StandBy(cmd.clone()),
-        DialogAction::Hibernate(cmd) => Outcome::Hibernate(cmd.clone()),
-        DialogAction::EndSession(goal, cmd) => Outcome::EndSession(*goal, cmd.clone()),
-        DialogAction::EndSessionUpdates { goal, cmd, updates } => {
-            Outcome::EndSessionUpdates { goal: *goal, cmd: cmd.clone(), updates: *updates }
-        }
-        DialogAction::ToggleUpdates => Outcome::Nothing,
-        DialogAction::SwitchUser => Outcome::SwitchUser,
-        DialogAction::Disconnect => Outcome::Disconnect,
-        DialogAction::GreeterPower(a) => Outcome::GreeterPower(*a),
-        DialogAction::RestartInto => Outcome::RestartInto { keys: false },
-        DialogAction::Act(a) => Outcome::Act(a.clone()),
     }
 }
 

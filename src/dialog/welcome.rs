@@ -42,13 +42,13 @@ impl DialogLayout {
         let mut next_icon = 0;
         let mut next_plain = 0;
         let plains = (d.buttons.iter())
-            .filter(|x| x.choice.is_none() && x.action != DialogAction::ToggleUpdates)
+            .filter(|x| x.choice.is_none() && x.action != Outcome::ToggleUpdates)
             .count() as i32;
         let buttons = d
             .buttons
             .iter()
             .map(|x| {
-                if x.action == DialogAction::ToggleUpdates {
+                if x.action == Outcome::ToggleUpdates {
                     let left = x0 + GLASS_WELCOME_MARGIN;
                     let right = x0 + GLASS_WELCOME_W
                         - GLASS_WELCOME_MARGIN
@@ -127,11 +127,11 @@ fn index_of(w: &Welcome, part: Part) -> usize {
 
 /// With the Install updates check box shown, Turn Off and Restart install the update or take back
 /// one set elsewhere, as the box says ([`Panel::updates`](powerpanel::Panel::updates)).
-fn with_updates(action: DialogAction, updates: Updates) -> DialogAction {
+fn with_updates(action: Outcome, updates: Updates) -> Outcome {
     match (action, updates) {
         (a, Updates::Leave) => a,
-        (DialogAction::EndSession(goal, cmd), updates) if goal != Goal::LogOff => {
-            DialogAction::EndSessionUpdates { goal, cmd, updates }
+        (Outcome::EndSession(goal, cmd), updates) if goal != Goal::LogOff => {
+            Outcome::EndSessionUpdates { goal, cmd, updates }
         }
         (a, _) => a,
     }
@@ -149,7 +149,7 @@ fn buttons_of(w: &Welcome) -> Vec<DialogButton> {
                 .actions
                 .iter()
                 .find(|(c, _)| *c == choice)
-                .map_or(DialogAction::Cancel, |(_, a)| with_updates(a.clone(), p.updates())),
+                .map_or(Outcome::Close, |(_, a)| with_updates(a.clone(), p.updates())),
             default: p.focus == Part::Big(i),
             choice: Some(choice),
             enabled: on,
@@ -158,7 +158,7 @@ fn buttons_of(w: &Welcome) -> Vec<DialogButton> {
         .collect();
     out.push(super::build::button(
         &reprisekit::kit_tr!("cancel"),
-        DialogAction::Cancel,
+        Outcome::Close,
         p.focus == Part::Cancel,
     ));
     if p.restart_into {
@@ -166,7 +166,7 @@ fn buttons_of(w: &Welcome) -> Vec<DialogButton> {
             enabled: p.live(Part::RestartInto),
             ..super::build::button(
                 &powerpanel::restart_into_label(),
-                DialogAction::RestartInto,
+                Outcome::RestartInto { keys: false },
                 p.focus == Part::RestartInto,
             )
         });
@@ -174,7 +174,7 @@ fn buttons_of(w: &Welcome) -> Vec<DialogButton> {
     if p.updates.is_some() {
         out.push(super::build::button(
             &powerpanel::updates_label(),
-            DialogAction::ToggleUpdates,
+            Outcome::ToggleUpdates,
             p.focus == Part::Updates,
         ));
     }
@@ -186,7 +186,7 @@ fn buttons_of(w: &Welcome) -> Vec<DialogButton> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PowerBox {
     pub choices: Vec<Choice>,
-    pub actions: Vec<(Choice, DialogAction)>,
+    pub actions: Vec<(Choice, Outcome)>,
     pub touched: bool,
 }
 
@@ -210,9 +210,7 @@ impl PowerBox {
         match powerbox::answer(form, &self.choices, &ev) {
             Some(Answer::Go(choice)) => (self.actions.iter())
                 .find(|(c, _)| *c == choice)
-                .map_or(Outcome::Nothing, |(_, a)| {
-                    super::input::outcome_of(&with_updates(a.clone(), self.updates(form)))
-                }),
+                .map_or(Outcome::Nothing, |(_, a)| with_updates(a.clone(), self.updates(form))),
             Some(Answer::Cancel) => Outcome::Close,
             Some(Answer::RestartInto) => Outcome::RestartInto { keys: false },
             None if ev == FormEvent::None => Outcome::Nothing,
@@ -352,7 +350,7 @@ impl Dialog {
             return false;
         };
         let restarts = (w.actions.iter()).any(|(c, a)| {
-            *c == Choice::Restart && matches!(a, DialogAction::EndSession(Goal::Restart, _))
+            *c == Choice::Restart && matches!(a, Outcome::EndSession(Goal::Restart, _))
         });
         if !restarts || w.panel.restart_into == on {
             return false;
@@ -372,7 +370,8 @@ impl Dialog {
         {
             return f.form.rect(powerbox::RESTART_INTO);
         }
-        let i = (self.buttons.iter()).position(|b| b.action == DialogAction::RestartInto)?;
+        let i =
+            (self.buttons.iter()).position(|b| b.action == Outcome::RestartInto { keys: false })?;
         layout.buttons.get(i).copied()
     }
 
