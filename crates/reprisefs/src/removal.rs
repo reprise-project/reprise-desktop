@@ -304,6 +304,8 @@ impl Removal {
                 }
             },
             Removal::Rename(steps) => {
+                // Read before: sshfs takes its mount down as soon as its connection breaks.
+                let mounts = trash::read_mount_table();
                 let failed = batchrename::apply(steps, m).err();
                 m.set_phase(Phase::Finishing);
                 let stand = failed.as_ref().map_or(&steps[..], |f| &f.left);
@@ -319,8 +321,9 @@ impl Removal {
                 let mut stand: Vec<_> = stand.iter().rev().map(step).collect();
                 stand.reverse();
                 let failed = failed.map(|f| {
+                    let error = crate::netshare::cut_off(&[&f.from], f.error, &mounts);
                     let error = (f.from.parent().and_then(crate::places::drive_away))
-                        .unwrap_or_else(|| crate::netshare::met(&f.from, f.error));
+                        .unwrap_or_else(|| crate::netshare::met(&f.from, error));
                     (f.from, error)
                 });
                 Ok(Removed::Renamed { stand, failed })
@@ -637,6 +640,25 @@ mod tests {
             };
             assert_eq!(error.to_string(), "the drive STICK is not connected");
         }
+    }
+
+    #[test]
+    fn a_rename_that_sshfs_cut_off_as_it_took_its_mount_down_says_so() {
+        let t = tempfile::tempdir().unwrap();
+        let _bin = trash::TempBin::at(t.path());
+        let nas = t.folder("nas");
+        let line = format!("ann@nas:/ {} fuse.sshfs rw 0 0\n", nas.display());
+        trash::set_mount_table(Some(t.file("mounts", line)));
+        crate::ops::IN_FLUSH.set(Some(Box::new(|| {
+            trash::set_mount_table(Some("/dev/null".into()));
+        })));
+        let rename = Removal::Rename([(nas.file("a.txt", "a"), nas.join("b.txt"))].into());
+        // The step fails with EIO.
+        let done = crate::testfs::unflushable(0x4d44, || rename.run(None, None, &Meter::default()));
+        let Ok(Removed::Renamed { failed: Some((_, error)), .. }) = done else {
+            panic!("{done:?}");
+        };
+        assert_eq!(reprisekit::ioerr::why(&error), "The location is not responding");
     }
 
     /// Runs `job` to its end, moving `clock` an hour on at each turn once `stuck` holds, so only
