@@ -69,8 +69,7 @@ fn wrapped_to(width: i32, text: &str, ctx: &Ctx) -> Vec<String> {
     let width = forms.text.len(width);
     let mut out = Vec::new();
     for para in text.split('\n').filter(|l| !l.trim().is_empty()) {
-        let lines = reprisekit::text::wrap(&ctx.text, para, width, forms.fonts.size_px);
-        out.extend(lines.into_iter().map(String::from));
+        out.extend(reprisekit::text::wrap(&ctx.text, para, width, forms.fonts.size_px));
     }
     out
 }

@@ -34,7 +34,7 @@ use crate::look::widgets::{
 use crate::pointer::{Click, DoubleClick, Interaction, Lit, Pointer, Shape};
 use crate::raster::{Canvas, Rect, ReportedTip};
 use crate::selection::{Mods, Selection, TypeAhead, step_index};
-use crate::text::{Align, Cut, TextRenderer};
+use crate::text::{Align, TextRenderer};
 use crate::textedit::{Caret, TextEdit, TextSpot};
 use crate::theme::{Color, ColorScheme, TextUnits};
 use accesskit::{Node, NodeId, Role};
@@ -920,7 +920,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             _ => {
                 let cell = self.rows.cell(row, col);
                 let room = lay.col_w(&cols[col]) - 2 * CELL_X;
-                self.cut_cell(&cell, (row, col), room.max(0), text, px).text != cell
+                self.cut_cell(&cell, (row, col), room.max(0), text, px) != cell
             }
         };
         cut.then_some((row, col))
@@ -1017,15 +1017,14 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         let (tx, room) = self.name_room(lay, row);
         let name = self.rows.cell(row, 0);
         let shown = self.cut_name(&name, row, room.max(0), text, px);
-        let right =
-            (tx + text.pinned(shown.lang).measure(&shown.text, false, px) + 2).min(tx + room + 2);
+        let right = (tx + text.measure(&shown, false, px) + 2).min(tx + room + 2);
         Rect::new(tx - 2, y, (right - tx + 2).max(0), lay.row_h())
     }
 
     /// Whether the Name column cuts row `row`'s name short.
     pub fn name_cut(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> bool {
         let name = self.rows.cell(row, 0);
-        self.cut_name(&name, row, self.name_room(lay, row).1.max(0), text, px).text != name
+        self.cut_name(&name, row, self.name_room(lay, row).1.max(0), text, px) != name
     }
 
     /// Row `row`'s first-column `name` fitted to `room` as `draw` shows it.
@@ -1036,7 +1035,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         room: i32,
         text: &TextRenderer,
         px: u32,
-    ) -> Cut<'t> {
+    ) -> std::borrow::Cow<'t, str> {
         match self.rows.file_names() {
             true => text.ellipsize_name(name, room, px),
             false => self.cut_cell(name, (row, 0), room, text, px),
@@ -1051,7 +1050,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         room: i32,
         text: &TextRenderer,
         px: u32,
-    ) -> Cut<'t> {
+    ) -> std::borrow::Cow<'t, str> {
         text.ellipsize_keeping(cell, self.rows.keep(row, col), room, false, px)
     }
 
@@ -1580,19 +1579,10 @@ fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group
     let align = if col.right { Align::Right } else { Align::Left };
     let header = col.header_text();
     let shown = text.ellipsize(&header, tr.width, false, px);
-    text.pinned(shown.lang).draw(
-        c,
-        tr,
-        &shown.text,
-        false,
-        header_widgets::title_ink(p, ptr),
-        align,
-        px,
-    );
+    text.draw(c, tr, &shown, false, header_widgets::title_ink(p, ptr), align, px);
     if let Some((_, asc)) = sorted {
-        let ax = right_arrow.unwrap_or_else(|| {
-            tr.x + text.pinned(shown.lang).measure(&shown.text, false, px) + ARROW_GAP * s
-        });
+        let ax =
+            right_arrow.unwrap_or_else(|| tr.x + text.measure(&shown, false, px) + ARROW_GAP * s);
         header_widgets::draw_sort_arrow(c, p, ax, r, asc, ptr);
     }
 }
@@ -1775,7 +1765,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                 _ => lv.cut_cell(&cell, (i, ci), tr.width, text, px),
             };
             if let Some(tip) = lv.tip.filter(|t| (t.row, t.col) == (i, ci))
-                && shown.text != cell
+                && shown != cell
             {
                 c.offer_tip(ReportedTip { text: cell.to_string(), at: tip.at });
             }
@@ -1783,7 +1773,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
             if ci == 0 && (selected || ring) && !boxed {
                 let end = match lv.full_row {
                     true => row_end,
-                    false => tx + text.pinned(shown.lang).measure(&shown.text, false, px) + 2 * s,
+                    false => tx + text.measure(&shown, false, px) + 2 * s,
                 };
                 let hl = Rect::new(tx - 2 * s, y, end - tx + 2 * s, row_h).intersect(&body);
                 let ink = if selected {
@@ -1793,7 +1783,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                 } else {
                     cs.button_text
                 };
-                text.pinned(shown.lang).draw(c, tr, &shown.text, false, ink, align, px);
+                text.draw(c, tr, &shown, false, ink, align, px);
                 if ring {
                     draw_focus_ring(c, hl, s, ink);
                 }
@@ -1806,7 +1796,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                     (true, false) => cs.gray_text,
                     (false, _) => cs.button_text,
                 };
-                text.pinned(shown.lang).draw(c, tr, &shown.text, false, ink, align, px);
+                text.draw(c, tr, &shown, false, ink, align, px);
             }
         }
     }
@@ -1905,7 +1895,7 @@ pub(crate) fn draw_group_header(
         title_box.1,
     );
     let shown = text.ellipsize(title, tr.width, true, px);
-    text.pinned(shown.lang).draw(c, tr, &shown.text, true, ink, Align::Left, px);
+    text.draw(c, tr, &shown, true, ink, Align::Left, px);
     let ly = r.y + rule.y * s;
     let span = rule.width.max(1);
     // Not `Canvas::hgradient`: that spreads the ramp over the rect and rounds; this runs at a fixed rate and truncates.

@@ -102,12 +102,7 @@ pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, p
             let x = lay.controls.text.len(ICON_PX) + listview::NAME_GAP;
             let w = (cell.width - x).max(0);
             let shown = text.ellipsize_name(&e.name, w, px);
-            Rect::new(
-                cell.x + x,
-                cell.y,
-                text.pinned(shown.lang).measure(&shown.text, false, px).min(w),
-                cell.height,
-            )
+            Rect::new(cell.x + x, cell.y, text.measure(&shown, false, px).min(w), cell.height)
         }
         mode => shellgrid::label_of(mode, cell, e, text, px, lay.controls.text, 1),
     }

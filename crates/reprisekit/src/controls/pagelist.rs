@@ -13,7 +13,7 @@ use crate::look::widgets::page;
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar, group_label_ink};
 use crate::pointer::{Axis, Interaction, Pointer, ScrollHit};
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, Cut, TextRenderer};
+use crate::text::{Align, TextRenderer};
 use accesskit::{NodeId, Role};
 use std::time::Instant;
 
@@ -455,22 +455,14 @@ pub fn draw(
             let ink =
                 inks.map_or(cs.gray_text, |k| page::link_ink(&k, true, false, false, cs.gray_text));
             for (r, line) in no_match_lines(text, lay, s, px) {
-                (text.pinned(line.lang)).draw(
-                    c,
-                    r.scaled(s),
-                    &line.text,
-                    false,
-                    ink,
-                    Align::Left,
-                    px,
-                );
+                text.draw(c, r.scaled(s), &line, false, ink, Align::Left, px);
             }
         }
     });
 }
 
 /// The note in place of an empty filtered list's rows; rects at 1x.
-fn no_match_lines(text: &TextRenderer, lay: &Layout, s: i32, px: u32) -> Vec<(Rect, Cut<'static>)> {
+fn no_match_lines(text: &TextRenderer, lay: &Layout, s: i32, px: u32) -> Vec<(Rect, String)> {
     let inner = lay.inner;
     let w = inner.width - 2 * HEADING_X;
     let lines = crate::text::wrap(text, &tr!("shellview-no-match"), w * s, px);
@@ -1195,11 +1187,7 @@ mod tests {
                 }
                 let lines = no_match_lines(&text, &lay, 1, px);
                 assert!(!lines.is_empty());
-                assert!(
-                    lines
-                        .iter()
-                        .all(|(r, l)| text.pinned(l.lang).measure(&l.text, false, px) <= r.width)
-                );
+                assert!(lines.iter().all(|(r, l)| text.measure(l, false, px) <= r.width));
                 let first = lines[0].0;
                 assert!(
                     (first.y..first.bottom())

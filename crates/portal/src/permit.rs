@@ -509,7 +509,7 @@ fn prompt_line(kind: Kind, who: &str, w: i32, text: &TextRenderer, forms: &Theme
     }
     let mut name_room = room - ink(&kind.prompt(""));
     loop {
-        let shown = kind.prompt(&text.ellipsize(who, name_room, false, px).text);
+        let shown = kind.prompt(&text.ellipsize(who, name_room, false, px));
         let over = ink(&shown) - room;
         if over <= 0 || name_room <= 0 {
             let [line, _] = dialog::header(w, shown, String::new());

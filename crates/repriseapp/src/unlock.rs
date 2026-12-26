@@ -120,8 +120,7 @@ fn status_tops(dy: i32, caps_lock: bool) -> [i32; 2] {
 pub fn wrapped(message: &str, text: &TextRenderer, forms: &Theme) -> Vec<String> {
     let width = forms.text.len(MSG_W);
     let px = forms.fonts.size_px;
-    let lines = reprisekit::text::wrap_capped(text, message, width, px, false, MSG_LINES);
-    lines.into_iter().map(String::from).collect()
+    reprisekit::text::wrap_capped(text, message, width, px, false, MSG_LINES)
 }
 
 /// The first of `names` the theme has; a blank stand-in noted in `waits` while it decodes.

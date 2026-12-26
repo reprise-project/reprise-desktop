@@ -773,12 +773,11 @@ impl Content<'_> {
 
     /// `s`'s lines wrapped to `w`, at least one.
     fn lines(&self, s: &str, w: i32) -> Vec<String> {
-        let lines = reprisekit::text::wrap(self.text, s, w.max(1), self.px);
+        let mut lines = reprisekit::text::wrap(self.text, s, w.max(1), self.px);
         if lines.is_empty() {
-            vec![String::new()]
-        } else {
-            lines.into_iter().map(String::from).collect()
+            lines.push(String::new());
         }
+        lines
     }
 }
 

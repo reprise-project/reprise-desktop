@@ -174,8 +174,8 @@ fn draw_title(
             None => caption_text.baseline(title_rect, spec.bold, size),
         };
         baseline.map(|baseline| TitleRun {
-            text: caption_text.pinned(shown.lang),
-            title: &shown.text,
+            text: caption_text,
+            title: &shown,
             bold: spec.bold,
             size,
             clip: title_rect,
@@ -234,11 +234,11 @@ fn draw_title(
             title_rect.height,
         );
         canvas.without_lcd(|canvas| {
-            caption_text.inked().pinned(shown.lang).draw_clipped(
+            caption_text.inked().draw_clipped(
                 canvas,
                 shadow_rect,
                 title_rect,
-                &shown.text,
+                &shown,
                 spec.bold,
                 shadow,
                 Align::Left,
@@ -246,15 +246,7 @@ fn draw_title(
             );
         });
     }
-    caption_text.pinned(shown.lang).draw(
-        canvas,
-        title_rect,
-        &shown.text,
-        spec.bold,
-        ink,
-        Align::Left,
-        size,
-    );
+    caption_text.draw(canvas, title_rect, &shown, spec.bold, ink, Align::Left, size);
 }
 
 struct TitleRun<'a> {

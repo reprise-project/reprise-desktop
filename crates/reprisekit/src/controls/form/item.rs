@@ -3,7 +3,6 @@ use std::cell::Cell;
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::combo::{self, Combo};
 use crate::controls::metrics::ControlMetrics;
-use crate::fontfallback::Lang;
 use crate::look::widgets::CalcKey;
 use crate::raster::{Canvas, Rect};
 use crate::text::Align;
@@ -49,8 +48,6 @@ pub struct Item {
     pub keep: usize,
     /// See [`Item::tops`].
     pub tops: Option<Vec<i32>>,
-    /// See [`Item::lang`].
-    pub lang: Option<Lang>,
     /// See [`Item::short`].
     pub short: Option<String>,
     /// See [`Item::shrinks`].
@@ -91,7 +88,6 @@ impl Item {
             tip: None,
             keep: 0,
             tops: None,
-            lang: None,
             short: None,
             shrinks: false,
             least_h: 0,
@@ -109,12 +105,6 @@ impl Item {
     /// A label or unit of the field `id`: [`super::Form::set_enabled`] greys it with that field.
     pub fn belongs_to(self, id: &'static str) -> Item {
         Item { of: Some(id), ..self }
-    }
-
-    /// The language the CJK chars of a cut text draw in, the whole text's
-    /// ([`crate::text::Cut::lang`]); `None` takes the text's own.
-    pub fn lang(self, lang: Option<Lang>) -> Item {
-        Item { lang, ..self }
     }
 
     /// Drawn in place of the note's text when that wraps to more rows than its rect holds. A reader

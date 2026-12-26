@@ -401,12 +401,8 @@ mod tests {
         let over = reprisekit::interfaces::form_overflows(|_, theme, text| {
             let px = theme.fonts.size_px;
             let w = theme.paint().text.len(INTRO_W);
-            let wrap = |s: &str| {
-                reprisekit::text::wrap(text, s, w, px)
-                    .into_iter()
-                    .map(String::from)
-                    .collect::<Vec<_>>()
-            };
+            let wrap =
+                |s: &str| reprisekit::text::wrap(text, s, w, px).into_iter().collect::<Vec<_>>();
             let lines = wrap(&intro("Office", true));
             let note = wrap(&note(Greyed::NoKeyring));
             let row = Row { checked: false, greyed: Some(Greyed::NoKeyring) };
@@ -440,10 +436,7 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let wrap = |s: &str| {
-                    reprisekit::text::wrap(&text, s, INTRO_W, px)
-                        .into_iter()
-                        .map(String::from)
-                        .collect::<Vec<_>>()
+                    reprisekit::text::wrap(&text, s, INTRO_W, px).into_iter().collect::<Vec<_>>()
                 };
                 let lines = wrap(&intro("Office", false));
                 let note = row.greyed.map(|g| wrap(&note(g))).unwrap_or_default();

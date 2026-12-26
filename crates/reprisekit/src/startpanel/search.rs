@@ -161,8 +161,8 @@ pub fn line(
 ) -> i32 {
     let room = clip.right() - x;
     let shown = face.ellipsize(line, room, false, size);
-    face.pinned(shown.lang).draw_run(canvas, x, y, clip, &shown.text, false, color, size);
-    face.pinned(shown.lang).measure(&shown.text, false, size)
+    face.draw_run(canvas, x, y, clip, &shown, false, color, size);
+    face.measure(&shown, false, size)
 }
 
 /// Design pixels; (0, 0) when the style lacks the part.
@@ -227,7 +227,7 @@ pub fn field(
         let room = clip.right() - pen - s;
         let first = edit_first_visible(text, edit, room, size, 0);
         let (shown, from) = field_shown(text, query, first);
-        let (text, shown) = (text.pinned(shown.lang), &*shown.text);
+        let (text, shown) = (text, &shown);
         let pen = pen + field_pen(text, query, first, size);
         let local = |r: Range<usize>| r.start.max(from) - from..r.end.max(from) - from;
         let x_of = |i: usize| pen + text.pen_at(shown, i.max(from) - from, false, size);

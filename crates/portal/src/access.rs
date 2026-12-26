@@ -183,13 +183,13 @@ pub fn build_form(input: &Input, text: &TextRenderer, px: u32, u: TextUnits) -> 
     let next_y = |bottom: Option<i32>| bottom.map_or(FIRST_Y, |b| b + LINE_H);
     let lines = |id, s: &str, max, items: &mut Vec<Item>, bottom: &mut Option<i32>| {
         let lines = reprisekit::text::wrap_capped(text, s, wrap_w, px, false, max);
-        let Some(lang) = lines.first().map(|l| l.lang) else {
+        if lines.is_empty() {
             return;
-        };
+        }
         let y = next_y(*bottom);
-        let refs: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
         let h = LINE_H * refs.len() as i32;
-        items.push(Item::lines(id, Rect::new(TEXT_X, y, col, h), &refs).lang(lang));
+        items.push(Item::lines(id, Rect::new(TEXT_X, y, col, h), &refs));
         *bottom = Some(y + h);
     };
     lines("subtitle", &input.subtitle, SUBTITLE_LINES, &mut items, &mut bottom);
@@ -636,20 +636,6 @@ mod tests {
         assert_eq!(f.focus(), f.index_of("deny"));
         let default = |it: &Item| matches!(it.control, Control::Button { default: true, .. });
         assert!(default(deny) && !default(allow));
-    }
-
-    #[test]
-    fn a_capped_subtitle_and_body_keep_the_language_of_their_whole_text() {
-        let long = format!("漢字 {}の", "word ".repeat(400));
-        let (f, _) = form(&Input { subtitle: long.clone(), body: long, ..base() });
-        for id in ["subtitle", "body"] {
-            let it = f.item(id).unwrap();
-            let Control::Lines(lines) = &it.control else {
-                panic!("{id} is a note");
-            };
-            assert!(!lines.concat().contains('の'), "{id}'s kana is past its cap");
-            assert_eq!(it.lang, Some(reprisekit::text::Lang::Ja), "{id}");
-        }
     }
 
     fn jane(picture: bool) -> Input {

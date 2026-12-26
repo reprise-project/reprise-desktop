@@ -25,7 +25,7 @@ use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
 use crate::shape::Glyph;
 use crate::style::Part as StylePart;
-use crate::text::{Align, Cut, DialogFont, TextRenderer, wrap, wrap_capped};
+use crate::text::{Align, DialogFont, TextRenderer, wrap, wrap_capped};
 use crate::textedit::Caret;
 use crate::theme::{TextUnits, Theme};
 use crate::trackbar::{self, TrackBar};
@@ -921,14 +921,13 @@ fn check_ring(label: Rect) -> Rect {
 }
 
 /// Glass's two title rows, each cut to fit, and whether anything of the title is left out.
-fn title_lines(text: &TextRenderer, title: &str, w: i32, px: u32) -> (Vec<Cut<'static>>, bool) {
-    let text = text.lang_of(title);
+fn title_lines(text: &TextRenderer, title: &str, w: i32, px: u32) -> (Vec<String>, bool) {
     let whole = wrap(text, title, w, px);
     let mut lines = wrap_capped(text, title, w, px, false, 2);
     let mut cut = whole.len() > 2;
     for line in &mut lines {
-        if text.cuts(&line.text, w, false, px) {
-            *line = text.ellipsize(&line.text, w, false, px).into_owned();
+        if text.cuts(line, w, false, px) {
+            *line = text.ellipsize(line, w, false, px).into_owned();
             cut = true;
         }
     }
@@ -987,7 +986,7 @@ fn draw_column(
     i: usize,
     col: &Column,
     cl: &ColumnLayout,
-    row: Option<Cut>,
+    row: Option<std::borrow::Cow<str>>,
     px: u32,
 ) {
     let cs = p.cs;
@@ -1009,7 +1008,10 @@ fn draw_column(
     let (lines, align) = match cl.icon {
         Some(_) => (title_lines(text, &col.title, cl.title.width, px).0, Align::Center),
         None => (
-            vec![row.unwrap_or_else(|| text.ellipsize(&col.title, cl.title.width, false, px))],
+            vec![
+                row.unwrap_or_else(|| text.ellipsize(&col.title, cl.title.width, false, px))
+                    .into_owned(),
+            ],
             Align::Left,
         ),
     };
@@ -1019,12 +1021,11 @@ fn draw_column(
         let row = Rect::new(cl.title.x, cl.title.y + n as i32 * row_h, cl.title.width, row_h);
         let title_r = text.line_box(row, false, px);
         let room = Rect::new(title_r.x, top, title_r.width, title_r.bottom() - top);
-        let text = text.pinned(line.lang);
         if live {
             let ink = cs.button_text;
-            text.draw_tall(c, title_r, room, &line.text, false, ink, align, px);
+            text.draw_tall(c, title_r, room, line, false, ink, align, px);
         } else {
-            let plain = crate::text::escape_mnemonic(&line.text);
+            let plain = crate::text::escape_mnemonic(line);
             draw_disabled_label_tall(c, text, p, title_r, room, &plain, align, px, None);
         }
     }

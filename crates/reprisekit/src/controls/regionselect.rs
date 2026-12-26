@@ -342,7 +342,7 @@ fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i3
     let room = (screen_w - 2 * MODE_MARGIN) * theme.scale - tip_size(text, theme, "").0;
     let text = text.lang_of(&full);
     (wrap(text, &full, room, theme.fonts.size_px).iter())
-        .map(|l| &*l.text)
+        .map(|l| l.as_str())
         .collect::<Vec<_>>()
         .join("\n")
 }

@@ -49,12 +49,12 @@ pub fn draw(
             canvas.blit_over(ix, row.y + (row.height - icon.height as i32) / 2, icon);
         }
         if let Some(base) = text.baseline(row, false, size) {
-            (text.pinned(title.lang)).draw_run(
+            text.draw_run(
                 canvas,
                 tx,
                 base,
                 row,
-                &title.text,
+                &title,
                 false,
                 if i == selected { cs.hilight_text } else { on_dim },
                 size,

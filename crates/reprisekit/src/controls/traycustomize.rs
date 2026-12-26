@@ -295,9 +295,9 @@ pub struct TrayCustomize {
     /// The most client the host has room for, in px at the text size; `None` has room for all.
     pub room: Option<(i32, i32)>,
     /// As [`TrayCustomize::fit`] wrapped it; empty before.
-    intro: Vec<crate::text::Cut<'static>>,
+    intro: Vec<String>,
     /// As [`TrayCustomize::fit`] wrapped it; empty when it fits one line.
-    heading: Vec<crate::text::Cut<'static>>,
+    heading: Vec<String>,
     /// At 100%, as [`TrayCustomize::fit`] found the label needs; `None` before, as the next two.
     restore_w: Option<i32>,
     system_w: Option<i32>,

@@ -145,11 +145,11 @@ fn contrast_item(
         cs.hilight_text
     });
     if keys {
-        let (with, marked) = crate::logon::fitted_label(text, label, r.width, px);
-        with.draw_marked(c, r, &marked, false, ink, Align::Center, px, s);
+        let marked = crate::logon::fitted_label(text, label, r.width, px);
+        text.draw_marked(c, r, &marked, false, ink, Align::Center, px, s);
         return;
     }
     let words = plain(label);
     let shown = text.ellipsize(&words, r.width, false, px);
-    text.pinned(shown.lang).draw(c, r, &shown.text, false, ink, Align::Center, px);
+    text.draw(c, r, &shown, false, ink, Align::Center, px);
 }

@@ -56,8 +56,7 @@ pub(crate) fn draw_line(
     let s = p.s;
     let shown = text.ellipsize(msg, line.width, false, px / s as u32);
     let ink = p.cs.window_text;
-    let text = text.pinned(shown.lang);
-    widgets::draw_label(c, text, p, line.scaled(s), &shown.text, ink, Align::Center, px);
+    widgets::draw_label(c, text, p, line.scaled(s), &shown, ink, Align::Center, px);
 }
 
 /// The text's rect and the buttons', logical px, for the font's `px` at scale 1; None without a

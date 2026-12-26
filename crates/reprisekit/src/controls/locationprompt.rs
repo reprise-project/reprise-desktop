@@ -68,10 +68,10 @@ struct Plan {
 /// At 100%, for text at `px` that grows by `u`: a paragraph wraps at its grown column's width.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     let col = u.len(W - TEXT_X - MARGIN);
-    let wrap = |body: &str| crate::text::wrap(text, body, col, px).into_iter().map(String::from);
-    let question: Vec<String> = wrap(&f.question()).collect();
+    let wrap = |body: &str| crate::text::wrap(text, body, col, px);
+    let question = wrap(&f.question());
     let detail_y = TEXT_Y + question.len() as i32 * LINE_H + GAP;
-    let detail: Vec<String> = wrap(&tr!("locationprompt-detail-text")).collect();
+    let detail = wrap(&tr!("locationprompt-detail-text"));
     let check_y = (detail_y + detail.len() as i32 * LINE_H + GAP).max(ICON_XY.1 + ICON + GAP);
     let button_y = check_y + LINE_H + BUTTON_GAP_Y;
     Plan { question, detail, detail_y, check_y, button_y }

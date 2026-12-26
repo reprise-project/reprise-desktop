@@ -481,7 +481,7 @@ pub fn draw_message(
     c.fill_rect(r, ground);
     let line = Rect::new(r.x, r.y + (r.height - px as i32) / 2, r.width, px as i32 + 4);
     let shown = text.ellipsize(message, r.width, false, px);
-    text.pinned(shown.lang).draw(c, line, &shown.text, false, ink, Align::Center, px);
+    text.draw(c, line, &shown, false, ink, Align::Center, px);
 }
 
 /// Under a caption, premultiplied: white text reads on it over any picture.
@@ -496,14 +496,13 @@ pub fn caption_px((w, h): (i32, i32), least: u32) -> u32 {
 pub fn draw_caption(c: &mut Canvas, text: &TextRenderer, r: Rect, caption: &str, px: u32) {
     let em = px as i32;
     let shown = text.ellipsize(caption, r.width - 3 * em, false, px);
-    let text = text.pinned(shown.lang);
-    let w = text.measure(&shown.text, false, px) + em;
+    let w = text.measure(&shown, false, px) + em;
     let h = em * 2;
     let band = Rect::new(r.x + (r.width - w) / 2, r.bottom() - em - h, w, h);
     c.with_clip(r, |c| {
         c.compose_device(band, |_, _| CAPTION_BAND);
         let ink = Color::rgb(0xFF, 0xFF, 0xFF);
-        text.draw(c, band, &shown.text, false, ink, Align::Center, px);
+        text.draw(c, band, &shown, false, ink, Align::Center, px);
     });
 }
 

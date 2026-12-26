@@ -205,7 +205,7 @@ pub fn draw<'a>(
         let hp = page::heading_px(px);
         let tr = text.line_box(title_r.scaled(s), false, hp);
         let heading = text.lang_of(title);
-        let shown = heading.ellipsize(title, tr.width, false, hp).text;
+        let shown = heading.ellipsize(title, tr.width, false, hp);
         match page::inks(p) {
             Some(inks) => page::draw_heading(c, heading, &inks, tr, &shown, px),
             None => heading.draw(c, tr, &shown, false, cs.window_text, Align::Left, hp),
@@ -263,7 +263,7 @@ fn subtitle_lines(
     (lines.into_iter().enumerate())
         .map(|(k, line)| {
             let r = Rect { y: first.y + k as i32 * pitch, ..first };
-            (text.line_box(r, false, px), line.text.into_owned())
+            (text.line_box(r, false, px), line)
         })
         .collect()
 }

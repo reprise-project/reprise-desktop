@@ -492,7 +492,7 @@ pub fn overview_titles(
         (text.ellipsize_apart(&rooms, bold, size).iter().zip(&rooms))
             .map(|(cut, &(t, w))| match *cut == text.ellipsize(t, w, bold, size) {
                 true => t.to_string(),
-                false => cut.text.to_string(),
+                false => cut.to_string(),
             })
             .collect()
     };

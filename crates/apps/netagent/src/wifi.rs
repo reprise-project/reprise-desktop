@@ -719,10 +719,7 @@ mod tests {
             for (secret, why) in secrets.into_iter().zip(greyed.into_iter().cycle()) {
                 for again in [false, true] {
                     let wrap = |s: &str| {
-                        reprisekit::text::wrap(text, s, w, px)
-                            .into_iter()
-                            .map(String::from)
-                            .collect::<Vec<_>>()
+                        reprisekit::text::wrap(text, s, w, px).into_iter().collect::<Vec<_>>()
                     };
                     let mut lines = wrap(&intro("Home", "", secret, again));
                     lines.extend(wrap(&wps()));
@@ -893,10 +890,7 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let wrap = |s: &str| {
-                    reprisekit::text::wrap(&text, s, INTRO_W, px)
-                        .into_iter()
-                        .map(String::from)
-                        .collect::<Vec<_>>()
+                    reprisekit::text::wrap(&text, s, INTRO_W, px).into_iter().collect::<Vec<_>>()
                 };
                 let tls: Vec<TlsSecret> =
                     (st.tls.iter()).map(|(s, card)| (*s, card.map(str::to_owned))).collect();

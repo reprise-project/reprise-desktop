@@ -138,13 +138,13 @@ fn draw_band_title(
     let size = if grid.title_px == 0 { theme.fonts.size_px } else { grid.title_px * s as u32 };
     let band = layout.field;
     let title = text.ellipsize(title, band.width, true, size);
-    let w = text.pinned(title.lang).measure(&title.text, true, size);
-    text.pinned(title.lang).draw_run(
+    let w = text.measure(&title, true, size);
+    text.draw_run(
         canvas,
         band.x + (band.width - w) / 2,
         grid.title_baseline * s,
         band,
-        &title.text,
+        &title,
         true,
         theme.colors.button_text,
         size,

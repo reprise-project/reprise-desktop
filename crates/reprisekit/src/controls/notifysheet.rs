@@ -23,7 +23,7 @@ use crate::access::Tree;
 use crate::access::accesskit::NodeId;
 use crate::raster::Rect;
 use crate::style::{NotifyLook, SheetShape, Well};
-use crate::text::{Cut, TextRenderer};
+use crate::text::TextRenderer;
 use crate::theme::Theme;
 
 use super::tooltip::{
@@ -70,16 +70,16 @@ pub struct SheetLayout {
     pub badge: Option<Rect>,
     pub picture: Option<Rect>,
     pub parts: NotifyParts,
-    pub lines: Vec<Cut<'static>>,
+    pub lines: Vec<String>,
     pub app_px: u32,
     pub title_px: u32,
     pub body_px: u32,
-    app_line: Cut<'static>,
+    app_line: String,
     app_box: Rect,
     /// The title's lines; a Droplet's head row holds one unless it wraps under the app line.
-    title: Vec<Cut<'static>>,
+    title: Vec<String>,
     /// None shows the action's icon.
-    pub labels: Vec<Option<Cut<'static>>>,
+    pub labels: Vec<Option<String>>,
     line_h: i32,
     pill_px: u32,
 }

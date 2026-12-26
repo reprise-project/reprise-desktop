@@ -329,9 +329,7 @@ pub fn draw_sheet(
                 true => p.cs.window_text,
                 false => PAPER_INK,
             };
-            c.with_clip(r, |c| {
-                text.pinned(shown.lang).draw(c, line, &shown.text, false, ink, Align::Center, px)
-            });
+            c.with_clip(r, |c| text.draw(c, line, &shown, false, ink, Align::Center, px));
             return;
         }
         let Some((pic, at)) = picture else {

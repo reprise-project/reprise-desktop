@@ -250,10 +250,10 @@ pub fn draw_taskbar(
         let Some(Some((label, title))) = label else {
             continue;
         };
-        text.pinned(title.lang).draw(
+        text.draw(
             canvas,
             label,
-            &title.text,
+            &title,
             pressed,
             if asks { cs.hilight_text } else { cs.button_text },
             Align::Left,

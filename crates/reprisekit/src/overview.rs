@@ -859,10 +859,10 @@ pub fn title_run<'t>(
     text: &TextRenderer,
     bold: bool,
     px: u32,
-) -> (i32, i32, crate::text::Cut<'t>) {
+) -> (i32, i32, std::borrow::Cow<'t, str>) {
     let lead = title_lead(has_icon, s);
     let shown = text.ellipsize(title, row.width - lead, bold, px);
-    let w = lead + text.pinned(shown.lang).measure(&shown.text, bold, px);
+    let w = lead + text.measure(&shown, bold, px);
     let x = row.x + (row.width - w) / 2;
     (x, x + lead, shown)
 }
@@ -1231,7 +1231,7 @@ mod tests {
         let text = TextRenderer::stub(12, |_| 10);
         let (ix, tx, t) = title_run(row, "abcd", 1, true, &text, false, 12);
         // 16 + 4 + 40 = 60 wide, centred in 200: from 170.
-        assert_eq!((ix, tx, t.text.as_ref()), (170, 190, "abcd"));
+        assert_eq!((ix, tx, t.as_ref()), (170, 190, "abcd"));
         let (ix, tx, _) = title_run(row, "abcd", 1, false, &text, false, 12);
         assert_eq!((ix, tx), (180, 180));
     }

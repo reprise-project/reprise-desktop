@@ -241,12 +241,10 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
     let second = text.dialog(DialogFont::ShellDlg);
     assert_eq!(second.measure("End Now", false, 11), 44);
     let width = 354 - 18 - 58;
-    let want = wrap(second, &d.text, width, 11);
+    let mut want = wrap(second, &d.text, width, 11);
+    want.retain(|s| !s.is_empty());
     let got: Vec<&str> = l.lines.iter().map(|(_, s)| s.as_str()).collect();
-    assert_eq!(
-        got,
-        want.iter().filter(|s| !s.text.is_empty()).map(|s| &*s.text).collect::<Vec<_>>()
-    );
+    assert_eq!(got, want);
     assert!(l.lines.iter().all(|(r, _)| r.x == 57), "{:?}", l.lines);
     let ui = laid(&theme, &TextRenderer::load(&FontConfig::default()), &mut d.clone());
     assert!(ui.lines.iter().all(|(r, _)| r.x == 58), "{:?}", ui.lines);

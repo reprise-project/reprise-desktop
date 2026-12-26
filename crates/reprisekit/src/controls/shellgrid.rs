@@ -279,8 +279,8 @@ pub(crate) fn draw_tile(
             (None, _) => cs.gray_text,
         };
         let shown = text.ellipsize(line, avail, false, px);
-        let r = text.pinned(shown.lang).ink_box(r, &shown.text, false, px, c.scale());
-        text.pinned(shown.lang).draw(c, r, &shown.text, false, fg, Align::Left, px);
+        let r = text.ink_box(r, &shown, false, px, c.scale());
+        text.draw(c, r, &shown, false, fg, Align::Left, px);
     }
     if ring {
         let ink = lit.map_or(cs.window_text, |(_, ink)| ink);
@@ -372,8 +372,8 @@ pub(crate) fn draw_heading(
     let room = (r.right() - x - HEADING_RULE_GAP * s).max(0);
     let shown = text.ellipsize(title, room, false, px);
     let tr = Rect::new(x, line.y, room, line.height);
-    text.pinned(shown.lang).draw(c, tr, &shown.text, false, panes.heading, Align::Left, px);
-    let from = x + text.pinned(shown.lang).measure(&shown.text, false, px) + HEADING_RULE_GAP * s;
+    text.draw(c, tr, &shown, false, panes.heading, Align::Left, px);
+    let from = x + text.measure(&shown, false, px) + HEADING_RULE_GAP * s;
     let rule = Rect::new(from, line.y, r.right() - HEADING_RULE_GAP * s - from, line.height);
     if rule.width > 0 {
         (panes.heading_rule)(c, rule, s * c.scale());
@@ -562,10 +562,7 @@ pub(crate) fn label_of(
             let avail = (cell.width - TILE_TEXT_X).max(0);
             let shown: Vec<_> =
                 (lines.iter()).map(|l| text.ellipsize(l, avail * s, false, px)).collect();
-            let widest = (shown.iter())
-                .map(|l| text.pinned(l.lang).measure(&l.text, false, px))
-                .max()
-                .unwrap_or(0);
+            let widest = (shown.iter()).map(|l| text.measure(l, false, px)).max().unwrap_or(0);
             let widest = match e.space {
                 Some(_) => widest.max(tile_bar_w(avail, u) * s),
                 None => widest,

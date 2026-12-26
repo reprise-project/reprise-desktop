@@ -82,7 +82,7 @@ pub fn advanced_form(
         }
         _ => tr!("filesheet-attrs-options", kind = what),
     };
-    let mut lines = vec![crate::text::Cut::from(first)];
+    let mut lines = vec![first];
     if is_dir {
         let asked = tr!("filesheet-attrs-subfolders-asked");
         lines.extend(crate::text::wrap(text, &asked, u.len(ADV_TEXT_W), px));
@@ -91,7 +91,7 @@ pub fn advanced_form(
         vec![Item::picture("icon", Rect::new(ADV_ICON.0, ADV_ICON.1, ICON_PX, ICON_PX), icon)];
     const LINE_IDS: [&str; 3] = ["adv_l0", "adv_l1", "adv_l2"];
     for ((id, y), line) in LINE_IDS.iter().zip(grid.lines).zip(&lines) {
-        items.push(Item::label_at(id, ADV_TEXT_X, *y, ADV_TEXT_W, &line.text).lang(line.lang));
+        items.push(Item::label_at(id, ADV_TEXT_X, *y, ADV_TEXT_W, line));
     }
     let titles = [
         (("adv_g0", "adv_gap0", "adv_t0"), &tr!("filesheet-attrs-archive-and-index-attributes")),
@@ -175,16 +175,13 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
         Item::label_at("attr_verb", ATTR_CHANGE_X, ATTR_CHANGE_Y, width, verb),
     ];
     for (i, line) in crate::text::wrap(text, &question, u.len(width), px).into_iter().enumerate() {
-        items.push(
-            Item::label_at(
-                if i == 0 { "attr_q0" } else { "attr_q1" },
-                ATTR_TEXT_X,
-                ATTR_QUESTION_Y + i as i32 * LINE_H,
-                width,
-                &line.text,
-            )
-            .lang(line.lang),
-        );
+        items.push(Item::label_at(
+            if i == 0 { "attr_q0" } else { "attr_q1" },
+            ATTR_TEXT_X,
+            ATTR_QUESTION_Y + i as i32 * LINE_H,
+            width,
+            &line,
+        ));
     }
     for (i, (id, text)) in
         [(ATTR_ONLY, &labels[0]), (ATTR_TREE, &labels[1])].into_iter().enumerate()

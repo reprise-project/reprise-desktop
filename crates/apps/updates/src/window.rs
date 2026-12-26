@@ -395,9 +395,7 @@ impl Window {
         let (w, px) = (forms.text.len(MSG_W - self.cut.width), forms.fonts.size_px);
         let most = self.cut.message_lines();
         let lines = reprisekit::text::wrap_capped(text, &headline, w, px, false, most);
-        let lang = lines.first().and_then(|l| l.lang);
-        let lines: Vec<String> = lines.into_iter().map(String::from).collect();
-        self.form.set_lines_in("message", &lines, lang);
+        self.form.set_lines("message", &lines);
         self.list.focus_ring = self.list_focus;
         let about = match self.cut.about {
             0 => self.selected().map(Update::about).unwrap_or_default(),
@@ -467,8 +465,7 @@ impl Window {
             _ => String::new(),
         };
         let wide = forms.text.len(LIST.width - self.cut.width);
-        let lines = reprisekit::text::wrap(text, &about, wide, forms.fonts.size_px);
-        self.told = (lines.into_iter().map(String::from)).filter(|_| !about.is_empty()).collect();
+        self.told = reprisekit::text::wrap(text, &about, wide, forms.fonts.size_px);
         self.fit(self.size, forms.text, &forms.controls());
     }
 
@@ -1451,17 +1448,5 @@ mod tests {
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         w.draw(&mut c, &env.text, &env.theme, &env.theme, &phase);
         reprisekit::raster::write_preview(&c, "reprise-updates.png");
-    }
-
-    #[test]
-    fn a_message_cut_to_its_lines_keeps_the_language_of_its_whole_text() {
-        let env = Env::new();
-        let mut w = Window::new(None, Family::Debian);
-        let failed = format!("漢字 {}の", "word ".repeat(100));
-        env.sync(&mut w, &Phase::Failed(failed), &[]);
-        assert!(!message(&w).contains('の'), "the kana is past the kept lines");
-        assert!(message(&w).ends_with("..."), "{}", message(&w));
-        let lang = w.form.item("message").and_then(|i| i.lang);
-        assert_eq!(lang, Some(reprisekit::text::Lang::Ja));
     }
 }

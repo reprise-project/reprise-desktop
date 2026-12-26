@@ -696,15 +696,7 @@ pub fn draw_popup_base(
     let fits = |d: &&String| text.measure(d, false, px) <= date_row.width;
     if let Some(date) = cal.date.iter().find(fits).or(cal.date.last()) {
         let date = text.ellipsize(date, date_row.width, false, px);
-        text.pinned(date.lang).draw(
-            &mut c,
-            date_row,
-            &date.text,
-            false,
-            cs.button_text,
-            Align::Center,
-            px,
-        );
+        text.draw(&mut c, date_row, &date, false, cs.button_text, Align::Center, px);
     }
     let link = lay.settings.scaled(s);
     let lw = text.measure(&settings(), false, px);

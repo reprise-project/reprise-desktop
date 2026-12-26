@@ -62,10 +62,10 @@ pub fn draw(
         let end = close.map_or(row.right() - 8 * s, |b| b.x - 4 * s);
         if let Some(title) = text.ellipsize_showing(c.title, end - x, bold, size_px) {
             let at = Rect::new(x, row.y, end - x, row.height);
-            text.pinned(title.lang).draw(
+            text.draw(
                 canvas,
                 at,
-                &title.text,
+                &title,
                 bold,
                 if picked { cs.hilight_text } else { style.panel_ink() },
                 Align::Left,

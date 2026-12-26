@@ -421,10 +421,7 @@ impl PolkitApp {
 fn wrapped(message: &str, ctx: &Ctx) -> Vec<String> {
     let forms = ctx.forms();
     let width = forms.text.len(dialog::MSG_W);
-    reprisekit::text::wrap(&ctx.text, message, width, forms.fonts.size_px)
-        .into_iter()
-        .map(String::from)
-        .collect()
+    reprisekit::text::wrap(&ctx.text, message, width, forms.fonts.size_px).into_iter().collect()
 }
 
 /// The box's title, by what the password is for.

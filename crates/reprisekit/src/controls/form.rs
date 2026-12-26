@@ -87,7 +87,7 @@ pub fn button_cut(
     let (plain, key) = crate::text::split_mnemonic(label);
     let mut room = u.len(w - 2 * crate::controls::fit::BUTTON_PAD);
     loop {
-        let cut = draw::keyed(&text.ellipsize(&plain, room, false, px).text, key);
+        let cut = draw::keyed(&text.ellipsize(&plain, room, false, px), key);
         if room <= 0 || button_need(text, &cut, px, u) <= w {
             return cut;
         }

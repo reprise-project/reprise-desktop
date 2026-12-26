@@ -77,7 +77,7 @@ pub fn draw(
             None => draw_stand_in(canvas, pic, c),
         }
         let (ix, tx, title) = title_run(row, c.title, s, c.icon.is_some(), text, bold, size_px);
-        let w = text.pinned(title.lang).measure(&title.text, bold, size_px);
+        let w = text.measure(&title, bold, size_px);
         if w > 0 {
             let start = if c.icon.is_some() { ix } else { tx };
             draw_plate(canvas, style, row, (start, tx + w), s);
@@ -89,7 +89,6 @@ pub fn draw(
             continue;
         };
         // As wide as the text, so `draw_title` centres it where the title row put it.
-        let text = text.pinned(title.lang);
         let band = Rect::new(tx, row.y, w, row.height);
         draw_title(
             canvas,
@@ -100,7 +99,7 @@ pub fn draw(
             band,
             base,
             whole,
-            &title.text,
+            &title,
             s,
         );
     }

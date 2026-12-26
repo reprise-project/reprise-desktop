@@ -1293,7 +1293,7 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
 
 /// Wrapped as [`message_lines`] wraps it; `width` is in device px.
 pub fn wrapped_rows(text: &TextRenderer, msg: &str, width: i32, px: u32) -> usize {
-    crate::text::wrap(text.lang_of(msg), msg, width, px).len()
+    crate::text::wrap(text, msg, width, px).len()
 }
 
 pub fn message_lines(
@@ -1302,37 +1302,30 @@ pub fn message_lines(
     width: i32,
     px: u32,
     room: usize,
-) -> Vec<crate::text::Cut<'static>> {
-    let text = text.lang_of(msg);
+) -> Vec<String> {
     let mut lines = crate::text::wrap(text, msg, width, px);
     if lines.len() > room {
         lines.truncate(room);
         if let Some(last) = lines.last_mut() {
-            let last = last.text.to_mut();
             while text.measure(&format!("{last}..."), false, px) > width && last.pop().is_some() {}
             last.truncate(last.trim_end().len());
             last.push_str("...");
         }
     }
-    lines.iter().map(|l| text.ellipsize(&l.text, width, false, px).into_owned()).collect()
+    lines.iter().map(|l| text.ellipsize(l, width, false, px).into_owned()).collect()
 }
 
 /// `label` cut to `width` on its words alone; its access key's marker stays while the key survives
-/// the cut. The renderer is pinned to the cut's language.
-pub fn fitted_label<'r>(
-    text: &'r TextRenderer,
-    label: &str,
-    width: i32,
-    px: u32,
-) -> (&'r TextRenderer, String) {
+/// the cut.
+pub fn fitted_label(text: &TextRenderer, label: &str, width: i32, px: u32) -> String {
     let (words, key) = split_mnemonic(label);
     let cut = text.ellipsize(&words, width, false, px);
-    let kept = match *cut.text == *words {
+    let kept = match *cut == *words {
         true => usize::MAX,
-        false => cut.text.chars().count().saturating_sub("...".len()),
+        false => cut.chars().count().saturating_sub("...".len()),
     };
     let mut marked = String::with_capacity(label.len());
-    for (i, ch) in cut.text.chars().enumerate() {
+    for (i, ch) in cut.chars().enumerate() {
         if key == Some(i) && i < kept {
             marked.push('&');
         }
@@ -1341,7 +1334,7 @@ pub fn fitted_label<'r>(
         }
         marked.push(ch);
     }
-    (text.pinned(cut.lang), marked)
+    marked
 }
 
 #[cfg(test)]

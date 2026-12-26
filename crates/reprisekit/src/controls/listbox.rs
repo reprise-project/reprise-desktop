@@ -557,18 +557,9 @@ fn draw_heading_row(
     let Paint { cs, s, .. } = *p;
     let x = row.x + ICON_X * s;
     let label = text.ellipsize(&lb.items[i], row.right() - 2 * s - x, false, px);
-    let tw = text.pinned(label.lang).measure(&label.text, false, px);
+    let tw = text.measure(&label, false, px);
     let tr = Rect::new(x, row.y, row.right() - x, row.height);
-    text.pinned(label.lang).draw_clipped(
-        c,
-        tr,
-        row.intersect(&inner),
-        &label.text,
-        false,
-        cs.gray_text,
-        Align::Left,
-        px,
-    );
+    text.draw_clipped(c, tr, row.intersect(&inner), &label, false, cs.gray_text, Align::Left, px);
     let (x0, x1) = (x + tw + RULE_GAP * s, row.right() - RULE_GAP * s);
     if x0 < x1 {
         let y = row.y + (row.height / s / 2 - 1) * s;
@@ -690,13 +681,13 @@ pub fn draw_focused<I: Borrow<Canvas>>(
         let label_w = row_room(lb, lay, icons, i, label_w, s);
         let item = lb.items[i].as_str();
         let label = match lb.names_mark.and_then(|m| Some((m, item.split_once(m)?))) {
-            Some((mark, (a, b))) => text.ellipsize_names((a, mark, b), label_w, px),
+            Some((mark, (a, b))) => text.ellipsize_names((a, mark, b), label_w, px).into(),
             None => {
                 let keep = lb.keep.get(i).copied().unwrap_or(0);
                 text.ellipsize_keeping(item, keep, label_w, false, px)
             }
         };
-        let tw = text.pinned(label.lang).measure(&label.text, false, px);
+        let tw = text.measure(&label, false, px);
         let greyed = !lb.enabled || lb.greyed.get(i).copied().unwrap_or(false);
         let (fg, bg) = if mark.selected && !boxed {
             (cs.hilight_text, Some(cs.hilight))
@@ -711,7 +702,7 @@ pub fn draw_focused<I: Borrow<Canvas>>(
         }
         // A partly shown row keeps the baseline of a whole one; only the clip shrinks.
         let tr = Rect::new(tx, ly, (inner.right() - tx).max(0), line_h);
-        text.pinned(label.lang).draw_clipped(c, tr, row, &label.text, false, fg, Align::Left, px);
+        text.draw_clipped(c, tr, row, &label, false, fg, Align::Left, px);
         if mark.ring && !boxed {
             draw_focus_ring(c, p, band, fg);
         }
@@ -722,16 +713,7 @@ pub fn draw_focused<I: Borrow<Canvas>>(
             };
             let dr = Rect::new(inner.right() - 2 * s - column, ly, column, line_h);
             let shown = text.ellipsize(d, column, false, px);
-            text.pinned(shown.lang).draw_clipped(
-                c,
-                dr,
-                row,
-                &shown.text,
-                false,
-                ink,
-                Align::Right,
-                px,
-            );
+            text.draw_clipped(c, dr, row, &shown, false, ink, Align::Right, px);
         } else if let Some(d) = detail {
             let (dx, dy, dw) = match lb.tall {
                 true => {
@@ -749,16 +731,7 @@ pub fn draw_focused<I: Borrow<Canvas>>(
                 true => item::dimmed_on_selection(p),
                 false => cs.gray_text,
             };
-            text.pinned(shown.lang).draw_clipped(
-                c,
-                dr,
-                row,
-                &shown.text,
-                false,
-                ink,
-                Align::Left,
-                px,
-            );
+            text.draw_clipped(c, dr, row, &shown, false, ink, Align::Left, px);
         }
         if let (Some(Some(m)), Some(r)) = (lb.meters.get(i), meter_rect(lb, lay, i)) {
             c.with_clip(inner, |c| peakmeter::draw(c, p, m, &peakmeter::layout(r)));
