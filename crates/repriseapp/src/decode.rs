@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, sync_channel};
 
 use reprisefs::icc::Embedded;
 use reprisefs::{pictures, pngturn};
@@ -379,49 +380,94 @@ pub struct Frame {
 const MIN_DELAY_MS: u32 = 20;
 const SHORT_DELAY_MS: u32 = 100;
 
-/// The frames of an animated GIF, PNG or WebP at full size. `None` for a still picture, another
-/// format, or a canvas or all frames together past `budget`'s pixels.
-pub fn frames(bytes: &[u8], budget: Budget) -> Option<Vec<Frame>> {
+/// An animation at full size.
+pub struct Animation {
+    /// All of them, or the first alone where `ahead` gives the others.
+    pub frames: Vec<Frame>,
+    /// The frames that follow, over and over. Its decoder waits while nobody takes one, and ends
+    /// once this is dropped.
+    pub ahead: Option<Receiver<Frame>>,
+}
+
+/// Bytes of an animation's frames in memory at once, where that is [`LEAST_FRAMES`] or more.
+const ANIMATION_BYTES: u64 = 96 << 20;
+
+/// The one shown, two decoded ahead of it and the one its decoder is on.
+const LEAST_FRAMES: u64 = 4;
+
+/// The frames of an animated GIF, PNG or WebP. `None` for a still picture, another format, or
+/// frames too large for `budget`'s pixels to hold as many as playing them takes.
+pub fn frames(bytes: &[u8], budget: Budget) -> Option<Animation> {
+    let mut frames = Vec::new();
+    let mut spent = 0u64;
+    for f in composed(bytes, budget.pixels)? {
+        let f = f?;
+        let size = u64::from(f.canvas.width) * u64::from(f.canvas.height) * 4;
+        let held = budget.pixels.min(ANIMATION_BYTES).checked_div(size)?.max(LEAST_FRAMES);
+        if frames.len() as u64 == held {
+            drop(frames);
+            let ahead = play(bytes.into(), budget.pixels, held as usize - 2);
+            return Some(Animation { frames: vec![ahead.recv().ok()?], ahead: Some(ahead) });
+        }
+        spent += size;
+        if spent > budget.pixels {
+            return None;
+        }
+        frames.push(f);
+    }
+    (frames.len() > 1).then_some(Animation { frames, ahead: None })
+}
+
+/// Plays a file that is cut short up to there.
+fn play(bytes: Arc<[u8]>, pixels: u64, ahead: usize) -> Receiver<Frame> {
+    let (tx, rx) = sync_channel(ahead);
+    std::thread::spawn(move || {
+        while let Some(frames) = composed(&bytes, pixels) {
+            for f in frames.map_while(|f| f) {
+                if tx.send(f).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    rx
+}
+
+/// Each frame, or `None` where the file breaks off.
+fn composed(bytes: &[u8], pixels: u64) -> Option<impl Iterator<Item = Option<Frame>> + '_> {
     use image::AnimationDecoder as _;
     use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
     let cur = std::io::Cursor::new(bytes);
     let frames = match image::guess_format(bytes).ok()? {
         image::ImageFormat::Gif => {
-            animation_capped(GifDecoder::new(cur).ok()?, budget.pixels)?.into_frames()
+            animation_capped(GifDecoder::new(cur).ok()?, pixels)?.into_frames()
         }
         image::ImageFormat::Png => {
             let d = pngturn::decoder(bytes).ok()?;
             if !d.is_apng().ok()? {
                 return None;
             }
-            animation_capped(d, budget.pixels)?.apng().ok()?.into_frames()
+            animation_capped(d, pixels)?.apng().ok()?.into_frames()
         }
         image::ImageFormat::WebP => {
             let d = WebPDecoder::new(cur).ok()?;
             if !d.has_animation() {
                 return None;
             }
-            animation_capped(d, budget.pixels)?.into_frames()
+            animation_capped(d, pixels)?.into_frames()
         }
         _ => return None,
     };
-    let mut out = Vec::new();
-    let mut spent = 0u64;
-    for f in frames {
+    Some(frames.map(|f| {
         let f = f.ok()?;
         let (n, d) = f.delay().numer_denom_ms();
         let ms = n.checked_div(d).unwrap_or(0);
         let buf = f.into_buffer();
-        spent += u64::from(buf.width()) * u64::from(buf.height()) * 4;
-        if spent > budget.pixels {
-            return None;
-        }
-        out.push(Frame {
+        Some(Frame {
             canvas: fit_buffer(&buf, buf.width(), buf.height()),
             delay_ms: if ms < MIN_DELAY_MS { SHORT_DELAY_MS } else { ms },
-        });
-    }
-    (out.len() > 1).then_some(out)
+        })
+    }))
 }
 
 /// Read from the file's blocks without decoding a frame: true also where [`frames`] gives up on the
@@ -769,57 +815,67 @@ mod tests {
         assert!(!is_image(Path::new("/home/u/notes.txt")));
     }
 
+    /// Of 2x2 frames, each a colour and its delay in ms.
+    fn gif(frames: &[([u8; 4], u32)]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let frames = frames.iter().map(|&(rgba, ms)| {
+            let img = image::RgbaImage::from_pixel(2, 2, image::Rgba(rgba));
+            image::Frame::from_parts(img, 0, 0, image::Delay::from_numer_denom_ms(ms, 1))
+        });
+        image::codecs::gif::GifEncoder::new(&mut bytes).encode_frames(frames).unwrap();
+        bytes
+    }
+
     #[test]
     fn an_animated_gif_has_its_frames_and_a_still_one_none() {
-        use image::codecs::gif::{GifEncoder, Repeat};
-        let frame = |rgba: [u8; 4], ms: u32| {
-            image::Frame::from_parts(
-                image::RgbaImage::from_pixel(2, 2, image::Rgba(rgba)),
-                0,
-                0,
-                image::Delay::from_numer_denom_ms(ms, 1),
-            )
-        };
-        let gif = |frames: Vec<image::Frame>| {
-            let mut bytes = Vec::new();
-            {
-                let mut enc = GifEncoder::new(&mut bytes);
-                enc.set_repeat(Repeat::Infinite).unwrap();
-                enc.encode_frames(frames).unwrap();
-            }
-            bytes
-        };
-        let two = gif(vec![frame([255, 0, 0, 255], 250), frame([0, 0, 255, 255], 0)]);
+        let two = gif(&[([255, 0, 0, 255], 250), ([0, 0, 255, 255], 0)]);
         let got = frames(&two, Budget::THUMBNAIL).expect("two frames");
+        assert!(got.ahead.is_none());
+        let got = got.frames;
         assert_eq!(got.len(), 2);
         assert_eq!((got[0].delay_ms, got[1].delay_ms), (250, 100));
         assert_eq!(got[0].canvas.get(0, 0), 0xFFFF_0000);
         assert_eq!(got[1].canvas.get(1, 1), 0xFF00_00FF);
-        assert!(frames(&gif(vec![frame([0, 255, 0, 255], 100)]), Budget::THUMBNAIL).is_none());
+        let one = gif(&[([0, 255, 0, 255], 100)]);
+        assert!(frames(&one, Budget::THUMBNAIL).is_none());
         assert!(frames(&encode_png(1, 1, &[0, 0, 0, 255]), Budget::THUMBNAIL).is_none());
         assert!(animated(&two));
         assert!(animated(&two[..two.len() - 3]), "cut short inside its second frame");
-        assert!(!animated(&gif(vec![frame([0, 255, 0, 255], 100)])));
+        assert!(!animated(&one));
         assert!(!animated(&encode_png(1, 1, &[0, 0, 0, 255])));
+    }
+
+    #[test]
+    fn an_animation_past_the_budget_is_decoded_as_it_plays_until_it_is_dropped() {
+        let five = gif(&[50, 60, 70, 80, 90].map(|ms| ([ms as u8, 0, 0, 255], ms)));
+        let play_with = |frames_held: u64| {
+            frames(&five, Budget { file: MAX_FILE_BYTES, pixels: frames_held * 16 })
+        };
+        let long = play_with(4).expect("it plays");
+        let first = long.frames.into_iter();
+        let shown: Vec<_> = first.chain(long.ahead.expect("a decoder")).take(7).collect();
+        let delays: Vec<_> = shown.iter().map(|f| f.delay_ms).collect();
+        assert_eq!(delays, [50, 60, 70, 80, 90, 50, 60]);
+        assert!(play_with(5).is_some_and(|a| a.frames.len() == 5 && a.ahead.is_none()));
+        assert!(play_with(3).is_none(), "no room for the least it takes");
+
+        let bytes: Arc<[u8]> = five.into();
+        let ahead = play(bytes.clone(), 64, 2);
+        ahead.recv().unwrap();
+        assert!(Arc::strong_count(&bytes) == 2, "its decoder waits for the next one to be taken");
+        drop(ahead);
+        let asked = std::time::Instant::now();
+        while Arc::strong_count(&bytes) > 1 {
+            assert!(asked.elapsed().as_secs() < 60, "its decoder goes on");
+            std::thread::yield_now();
+        }
     }
 
     /// A few dozen bytes that claim a 65535x65535 canvas (16 GiB of RGBA).
     #[test]
     fn an_animation_with_a_canvas_past_the_budget_has_no_frames() {
-        use image::codecs::gif::GifEncoder;
-        let dot = |rgba: [u8; 4]| {
-            image::Frame::from_parts(
-                image::RgbaImage::from_pixel(1, 1, image::Rgba(rgba)),
-                0,
-                0,
-                image::Delay::from_numer_denom_ms(100, 1),
-            )
-        };
-        let mut gif = Vec::new();
-        GifEncoder::new(&mut gif)
-            .encode_frames(vec![dot([255, 0, 0, 255]), dot([0, 0, 255, 255])])
-            .unwrap();
-        assert!(frames(&gif, Budget::THUMBNAIL).is_some(), "the 1x1 screen plays");
+        let mut gif = gif(&[([255, 0, 0, 255], 100), ([0, 0, 255, 255], 100)]);
+        assert!(frames(&gif, Budget::THUMBNAIL).is_some(), "the 2x2 screen plays");
         gif[6..10].copy_from_slice(&[0xff; 4]);
         assert!(frames(&gif, Budget::THUMBNAIL).is_none());
         let actl = [0, 0, 0, 2, 0, 0, 0, 0];

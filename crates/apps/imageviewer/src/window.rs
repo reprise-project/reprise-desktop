@@ -147,7 +147,7 @@ impl Viewer {
             size: lay.content,
         };
         let rendered = (self.rendered.as_ref()).filter(|(k, _)| *k == key).map(|(_, r)| r);
-        Some(Source { picture: &p.frames[self.frame.min(p.frames.len() - 1)].0, rendered })
+        Some(Source { picture: self.frame_of(p), rendered })
     }
 
     /// The window's layer: the box at the output's own pixels ([`Viewer::layer_at`]).
