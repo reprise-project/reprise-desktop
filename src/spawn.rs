@@ -1189,22 +1189,11 @@ fn other_desktop(
 
 /// One walk of /proc.
 fn running_reprise(sessions: &[&str]) -> HashSet<String> {
-    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-    let own_comm = read("/proc/self/comm");
-    let me = std::process::id();
-    let Ok(dir) = std::fs::read_dir("/proc") else {
-        return HashSet::new();
-    };
-    let pids = dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
-    pids.filter(|&pid| pid != me)
-        .filter_map(|pid| {
-            let cgroup = read(&format!("/proc/{pid}/cgroup"));
-            let id = reprisebus::logind::session_of_cgroup(&cgroup)?;
-            (sessions.contains(&id)
-                && read(&format!("/proc/{pid}/comm")) == own_comm
-                && !exited(pid))
-            .then(|| id.to_string())
-        })
+    procs_like(std::path::Path::new("/proc"), &Own::read())
+        .iter()
+        .filter_map(|p| reprisebus::logind::session_of_cgroup(&p.cgroup))
+        .filter(|id| sessions.contains(id))
+        .map(String::from)
         .collect()
 }
 
@@ -1286,11 +1275,6 @@ fn procs_like(proc: &std::path::Path, own: &Own) -> Vec<Proc> {
             Proc::read(proc, pid, std::os::fd::AsFd::as_fd(&pidfd), own)
         })
         .collect()
-}
-
-/// Exited and waiting to be reaped.
-fn exited(pid: u32) -> bool {
-    stat_exited(&std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default())
 }
 
 /// As the compositor exits. The caller finishes the returned [`Leftovers`].
@@ -1440,9 +1424,7 @@ fn leftovers(
 }
 
 fn parent_of(pid: u32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, rest) = stat.rsplit_once(')')?;
-    rest.split_whitespace().nth(1)?.parse().ok()
+    parent_in_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
 /// Run it before this session starts any scope. None when the scopes are another session's, were
@@ -3750,21 +3732,6 @@ mod tests {
         assert_eq!(user_manager_calls(), publish_commands(&gone));
         end_session_env(&gone, false);
         assert!(!publish_live());
-    }
-
-    #[test]
-    fn a_compositor_that_exited_unreaped_runs_no_session() {
-        let mut child = std::process::Command::new("true").spawn().unwrap();
-        let pid = child.id();
-        for _ in 0..500 {
-            if exited(pid) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert!(exited(pid), "an unreaped child");
-        child.wait().unwrap();
-        assert!(!exited(std::process::id()));
     }
 
     #[test]
