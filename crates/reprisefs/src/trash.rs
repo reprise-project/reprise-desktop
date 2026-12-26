@@ -881,7 +881,7 @@ fn trash_at(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashed> {
     }
     let t = take_into(root, (dir.as_fd(), &name), path, id).map_err(off_drive)?;
     // Before the bin writes another file ([`crate::jobs::flush_renames`]).
-    crate::ops::sync_renamed(path, &t.files)?;
+    crate::ops::sync_binned(path, &t)?;
     Ok(t)
 }
 
@@ -1487,7 +1487,7 @@ pub fn restore_over(
     if let Some(then) = crate::ops::AFTER_BINNING.get() {
         then(&t.original, stop);
     }
-    let back = crate::ops::sync_renamed(&t.original, &held.files).and_then(|()| match drive {
+    let back = crate::ops::sync_binned(&t.original, &held).and_then(|()| match drive {
         Some(_) => restore_free_in(t, at.as_fd()),
         None => {
             use std::os::fd::AsRawFd;
@@ -5443,14 +5443,25 @@ mod tests {
     }
 
     #[test]
-    fn one_rename_or_delete_on_fat_waits_for_the_item_and_then_for_the_folder_it_left() {
+    fn one_rename_or_delete_without_a_journal_waits_for_the_item_and_then_for_the_folder_it_left() {
         type Way = fn(&Path, Bins) -> bool;
-        let binned = &["Trash/files/a.txt", "Trash/files", "Trash/files/..", "", ".."];
+        // The folders of a bin made just now go first.
+        let binned = &[
+            "Trash/files",
+            "Trash/info",
+            "Trash/files/a.txt",
+            "Trash/files",
+            "Trash",
+            "",
+            "in",
+            "Trash/info/a.txt.trashinfo",
+            "Trash/info",
+        ];
         let ways: [(&str, Way, &[&str]); 3] = [
             (
                 "rename",
                 |at, _| crate::hidden::rename(at, &at.with_file_name("new")).is_ok(),
-                &["new", "", ".."],
+                &["in/new", "in", ""],
             ),
             ("delete", |at, bins| bins.trash(at, None).is_ok(), binned),
             (
@@ -5460,19 +5471,37 @@ mod tests {
             ),
         ];
         for (way, run, order) in ways {
-            for (fs, passes) in [(0x4d44, false), (0xef53, true)] {
+            for (fs, passes) in
+                [(0x4d44, false), (0x2011_bab0, false), (0x7366_746e, false), (0xef53, true)]
+            {
                 let t = tempfile::tempdir().unwrap();
-                let at = t.path().join("a.txt");
+                std::fs::create_dir(t.path().join("in")).unwrap();
+                let at = t.path().join("in/a.txt");
                 let bins = || Bins::new(t.path().join("Trash"), Vec::new());
                 std::fs::write(&at, "a").unwrap();
                 let done = crate::testfs::unflushable(fs, || run(&at, bins()));
                 assert_eq!((done, at.exists()), (passes, false), "{way} {fs:x}");
                 std::fs::remove_dir_all(t.path().join("Trash")).ok();
-                std::fs::remove_file(t.path().join("new")).ok();
+                std::fs::remove_file(t.path().join("in/new")).ok();
                 std::fs::write(&at, "a").unwrap();
                 let synced = crate::testfs::synced(fs, t.path(), || assert!(run(&at, bins())));
                 assert_eq!(synced, if passes { &[] } else { order }, "{way} {fs:x}");
             }
+        }
+    }
+
+    #[test]
+    fn a_link_and_a_file_nobody_may_read_are_renamed_on_ntfs() {
+        let t = tempfile::tempdir().unwrap();
+        let (link, shut) = (t.path().join("link"), t.path().join("shut"));
+        std::os::unix::fs::symlink("gone", &link).unwrap();
+        std::fs::write(&shut, "a").unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o200)).unwrap();
+        for at in [link, shut] {
+            crate::ops::FS_TYPE.set(Some(0x7366_746e));
+            let renamed = crate::hidden::rename(&at, &at.with_extension("new"));
+            crate::ops::FS_TYPE.set(None);
+            assert!(renamed.is_ok(), "{at:?}: {renamed:?}");
         }
     }
 
@@ -5506,14 +5535,18 @@ mod tests {
             held = restore_over(&item, &over, &bins, &AtomicBool::new(false)).unwrap().replaced;
         });
         let below = |p: &Path| p.strip_prefix(t.path()).unwrap().display().to_string();
-        let (held, at) = (held.unwrap().files, at.as_path());
-        let order = [&held, at].map(|p| [below(p), below(p.parent().unwrap())]);
-        let items: Vec<_> = synced.iter().filter(|p| !p.ends_with("/..")).cloned().collect();
-        assert_eq!(items, [&order[0][..], &order[1][1..], &order[1][..], &order[0][1..]].concat());
+        let up = |p: &Path| -> Vec<String> {
+            p.ancestors().take_while(|at| at.starts_with(t.path())).map(below).collect()
+        };
+        let held = held.unwrap();
+        let bin = held.files.parent().unwrap();
+        let left = [bin, bin.parent().unwrap()].map(below).to_vec();
+        let record = [&held.info, held.info.parent().unwrap()].map(below).to_vec();
+        assert_eq!(synced, [up(&held.files), record, up(&at), left].concat());
     }
 
     #[test]
-    fn what_cannot_be_flushed_under_its_new_name_on_fat_stays_where_it_was() {
+    fn what_cannot_be_flushed_under_its_new_name_stays_where_it_was() {
         use crate::undo::{Reversed, Step, Undoable};
         // Takes the item at the first path to the second: where it was, and whether it left there.
         type Way = fn(&Path, &Path) -> (PathBuf, bool);
@@ -5537,7 +5570,7 @@ mod tests {
             (item.files, left.is_empty())
         };
         for (way, run) in [("move", moved), ("Undo", undone), ("restore", restored)] {
-            for (fs, goes) in [(0x4d44, false), (0x2011_bab0, true), (0xef53, true)] {
+            for (fs, goes) in [(0x4d44, false), (0x2011_bab0, false), (0xef53, true)] {
                 for name in ["a.txt", "dir"] {
                     let t = tempfile::tempdir().unwrap();
                     std::fs::write(t.path().join("a.txt"), "a").unwrap();

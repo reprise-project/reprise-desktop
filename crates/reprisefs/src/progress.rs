@@ -888,6 +888,8 @@ impl Writeback {
 pub(crate) enum FlushFault {
     /// Fails with EIO, as on a drive that cannot write.
     Eio,
+    /// The flush of one file fails with EPERM, as sshfs answers whatever its server could not do.
+    Denied,
     /// Waits at this barrier before flushing, as on a drive that stops answering.
     Hang(&'static std::sync::Barrier),
 }
@@ -907,7 +909,7 @@ pub(crate) fn sync_fs(file: &std::fs::File) -> std::io::Result<()> {
         Some(FlushFault::Hang(b)) => {
             b.wait();
         }
-        None => {}
+        Some(FlushFault::Denied) | None => {}
     }
     // SAFETY: the fd is open for the call.
     os_result(unsafe { libc::syncfs(file.as_raw_fd()) })

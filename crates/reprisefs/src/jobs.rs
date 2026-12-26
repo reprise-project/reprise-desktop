@@ -202,8 +202,8 @@ pub(crate) fn flush_at_end(
 /// How long the flush of a rename may wait for more of them.
 const RENAMES_WAIT: Duration = Duration::from_secs(1);
 
-/// The renames of a run on FAT drives, which [`ops::sync_renamed`] would take long to flush one by
-/// one: a write of any other file there puts their names on the disk without what they lead to.
+/// The renames of a run on drives without a journal ([`ops::unjournalled`]), which
+/// [`ops::sync_renamed`] would take long to flush one by one.
 #[derive(Debug, Default)]
 pub(crate) struct Renames {
     /// The drives met by number, open where a rename has to be flushed.
@@ -220,7 +220,7 @@ impl Renames {
             let Some(number) = drive_of(dir) else { continue };
             let known = self.drives.iter().position(|(n, _)| *n == number);
             let at = known.unwrap_or_else(|| {
-                let open = ops::on_fat(dir).then(|| open_for_flush(dir).ok()).flatten();
+                let open = ops::unjournalled(dir).then(|| open_for_flush(dir).ok()).flatten();
                 self.drives.push((number, open.filter(flushes_at_end)));
                 self.drives.len() - 1
             });
@@ -259,8 +259,8 @@ pub(crate) fn renamed<'a>(dirs: impl IntoIterator<Item = &'a Path>) {
     }
 }
 
-/// Flushes the renames of this thread's job, before it writes or removes anything: under the mount
-/// option `flush` either puts the names of all on the disk, without their data.
+/// Flushes the renames of this thread's job before it writes, removes (FAT mounted with `flush`) or
+/// flushes anything (exFAT, NTFS): each of these takes all old names off the disk.
 pub(crate) fn flush_renames() {
     if let Some(m) = progress::current() {
         lock(&m.renames).flush();
@@ -490,7 +490,8 @@ impl PutJob {
                     Err(unlanded) => &unlanded.over,
                 };
                 if let Some(filled) = &mut *lock(&fills) {
-                    filled.add(did.steps.iter().filter_map(Undoable::replaced).cloned());
+                    let binned = did.steps.iter().filter_map(Undoable::replaced);
+                    filled.add(binned.map(|old| old.files.clone()));
                 }
                 for (path, name) in did.kept.clone() {
                     let _ = tx.send(PutEvent::OldBeside { path, name });
@@ -2404,11 +2405,15 @@ mod tests {
     }
 
     #[test]
-    fn a_run_of_renames_on_a_fat_drive_is_flushed_after_a_second_and_at_its_end() {
+    fn a_run_of_renames_without_a_journal_is_flushed_after_a_second_and_at_its_end() {
         let (t, start) = (tempfile::tempdir().unwrap(), Instant::now());
-        for (fs, drive, flushes) in
-            [(0x4d44, true, true), (0x4d44, false, false), (0xef53, true, false)]
-        {
+        for (fs, drive, flushes) in [
+            (0x4d44, true, true),
+            (0x4d44, false, false),
+            (0x2011_bab0, true, true),
+            (0x7366_746e, true, true),
+            (0xef53, true, false),
+        ] {
             ONTO_A_DRIVE.set(Some(drive));
             crate::testfs::unflushable(fs, || {
                 let mut renames = Renames::default();
@@ -2445,13 +2450,18 @@ mod tests {
             let (old, seen) = (p("old"), crate::replace::Seen::of(&p("old")).unwrap());
             drop(ops::put_restored(&p("new"), (&old, &old), seen, &AtomicBool::new(false)));
         };
+        let landing = || {
+            let dir = std::fs::File::open(t.path()).unwrap();
+            drop(ops::sync_landed(t.path(), &dir, &AtomicBool::new(false)));
+        };
         // The folder that comes back writes the sizes itself.
-        let ways: [(&str, bool, &dyn Fn()); 5] = [
+        let ways: [(&str, bool, &dyn Fn()); 6] = [
             ("a record", true, &record),
             ("the sizes", false, &sizes),
             ("a question", true, &ask),
             ("a removal", true, &undo),
             ("a replacement for good", true, &for_good),
+            ("the flush of a copy", true, &landing),
         ];
         for (before, earlier, run) in ways {
             let m = Arc::<Meter>::default();

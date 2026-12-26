@@ -5571,21 +5571,42 @@ fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original()
 }
 
 #[test]
-fn a_put_over_a_file_on_fat_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_it_landed() {
+fn a_move_to_another_drive_that_refuses_the_flush_of_the_copy_changes_nothing() {
+    use crate::progress::{FLUSH_FAULT, FlushFault};
+    let b = Binned::new();
+    b.write("src/a.txt", "new");
+    b.write("dest/a.txt", "old");
+    let before = b.tree();
+    crate::trash::CROSS_MOUNTS.set(true);
+    FLUSH_FAULT.set(Some(FlushFault::Denied));
+    let put = b.put("a.txt", DropOp::Move, &AtomicBool::new(false));
+    FLUSH_FAULT.set(None);
+    crate::trash::CROSS_MOUNTS.set(false);
+    assert!(put.is_err());
+    assert_eq!(b.tree(), before);
+}
+
+#[test]
+fn a_put_over_a_file_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_it_landed() {
     let replaced = &[
+        "Trash/files",
+        "Trash/info",
         "Trash/files/a.txt",
         "Trash/files",
-        "Trash/files/..",
+        "Trash",
+        "",
+        "Trash/info/a.txt.trashinfo",
+        "Trash/info",
         "dest/a.txt",
         "dest",
-        "dest/..",
+        "",
     ][..];
-    let beside = &["dest/a (2).txt", "dest", "dest/.."][..];
-    for (op, far, saved, order) in [
-        (DropOp::Move, true, false, replaced),
-        (DropOp::Move, true, true, beside),
-        (DropOp::Move, false, false, &[replaced, &["src", "src/.."]].concat()),
-        (DropOp::Copy, false, false, replaced),
+    let beside = &["dest/a (2).txt", "dest", ""][..];
+    for (fs, op, far, saved, order) in [
+        (0x2011_bab0, DropOp::Move, true, false, replaced),
+        (0x4d44, DropOp::Move, true, true, beside),
+        (0x4d44, DropOp::Move, false, false, &[replaced, &["src"]].concat()),
+        (0x7366_746e, DropOp::Copy, false, false, replaced),
     ] {
         let b = Binned::new();
         b.write("src/a.txt", "new");
@@ -5599,7 +5620,7 @@ fn a_put_over_a_file_on_fat_flushes_the_old_one_in_the_bin_and_then_the_new_one_
             })));
         }
         crate::trash::CROSS_MOUNTS.set(far);
-        let synced = crate::testfs::synced(0x4d44, b.t.path(), || {
+        let synced = crate::testfs::synced(fs, b.t.path(), || {
             assert!(b.put("a.txt", op, &AtomicBool::new(false)).is_ok());
         });
         crate::trash::CROSS_MOUNTS.set(false);
