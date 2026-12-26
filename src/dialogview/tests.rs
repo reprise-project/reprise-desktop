@@ -1,6 +1,6 @@
 use super::{
-    blur_cues_without_keyboard, client_part, glass_pane, raise_order, reader_focus, refit_origin,
-    to_local,
+    blur_cues_without_keyboard, client_part, glass_pane, panel_key, raise_order, reader_focus,
+    refit_origin, to_local,
 };
 use crate::dialog::Dialog;
 use crate::harness::Harness;
@@ -1142,4 +1142,30 @@ fn meta_l_and_a_key_under_a_held_alt_underline_a_dialog() {
     h.dispatch();
     assert!(underlined(&h), "a key under the held Alt brings them out");
     h.key(ALT, false);
+}
+
+#[test]
+fn a_panel_reads_the_keypad_both_tabs_and_shift_f10_whatever_else_is_held() {
+    use crate::keys::*;
+    let back = Some(Key::Tab { back: true });
+    for (sym, mods, key) in [
+        (KEY_KP_Left, 0, Some(Key::Left)),
+        (KEY_KP_Down, MOD_ALT, Some(Key::Down)),
+        (KEY_KP_End, MOD_CTRL, Some(Key::End)),
+        (KEY_KP_Page_Up, 0, Some(Key::PageUp)),
+        (KEY_KP_Enter, 0, Some(Key::Enter)),
+        (KEY_space, 0, Some(Key::Space)),
+        (KEY_Tab, 0, Some(Key::Tab { back: false })),
+        (KEY_Tab, MOD_SHIFT, back.clone()),
+        (KEY_ISO_Left_Tab, 0, back),
+        (KEY_Menu, 0, Some(Key::Menu)),
+        (KEY_F10, MOD_SHIFT, Some(Key::Menu)),
+        (KEY_F10, MOD_SHIFT | MOD_MOD2 | MOD_CAPS, Some(Key::Menu)),
+        (KEY_F10, MOD_SHIFT | MOD_CTRL, None),
+        (KEY_F10, 0, None),
+        (KEY_F4, 0, None),
+        (KEY_a, 0, None),
+    ] {
+        assert_eq!(panel_key(sym, mods), key, "{sym:#x} with {mods:#x}");
+    }
 }

@@ -48,7 +48,7 @@ fn a_greyed_item_takes_no_focus_key_letter_or_press() {
     assert_eq!(m.focus, Part::Item(Item::LogOff), "Down skips Switch User");
     m.key(Key::Down);
     assert_eq!(m.focus, Part::Item(Item::TaskManager), "Down skips Change a password");
-    assert_eq!(m.key(Key::Letter('p')), Event::None);
+    assert_eq!(m.key(Key::Char('p')), Event::None);
     assert_eq!(m.click(Some(Part::Item(Item::SwitchUser))), Event::None);
     assert_eq!(m.hover(Some(Part::Item(Item::Password))), Event::None);
     assert_eq!(m.focus, Part::Item(Item::TaskManager));
@@ -57,13 +57,13 @@ fn a_greyed_item_takes_no_focus_key_letter_or_press() {
 #[test]
 fn disconnect_takes_switch_users_place_and_its_letter() {
     let mut m = page(&[]);
-    assert_eq!(m.key(Key::Letter('d')), Event::None);
+    assert_eq!(m.key(Key::Char('d')), Event::None);
     m.disconnect = true;
     m.key(Key::Down);
     assert_eq!(m.focus, Part::Item(Item::Disconnect), "Down from Lock");
     assert_eq!(m.key(Key::Enter), Event::Pick(Item::Disconnect));
-    assert_eq!(m.key(Key::Letter('d')), Event::Pick(Item::Disconnect));
-    assert_eq!(m.key(Key::Letter('s')), Event::None);
+    assert_eq!(m.key(Key::Char('d')), Event::Pick(Item::Disconnect));
+    assert_eq!(m.key(Key::Char('s')), Event::None);
     for (look, i, g) in looks() {
         let mut m = Security::new(i, Vec::new());
         let at = drawn(&m, &g, 1).1.rect(Part::Item(Item::SwitchUser));
@@ -78,9 +78,9 @@ fn disconnect_takes_switch_users_place_and_its_letter() {
 fn enter_letters_and_presses_pick_and_escape_and_cancel_close() {
     let mut m = page(&[]);
     assert_eq!(m.key(Key::Enter), Event::Pick(Item::Lock));
-    assert_eq!(m.key(Key::Letter('T')), Event::Pick(Item::TaskManager));
-    assert_eq!(m.key(Key::Letter('o')), Event::Pick(Item::LogOff));
-    assert_eq!(m.key(Key::Letter('z')), Event::None);
+    assert_eq!(m.key(Key::Char('T')), Event::Pick(Item::TaskManager));
+    assert_eq!(m.key(Key::Char('o')), Event::Pick(Item::LogOff));
+    assert_eq!(m.key(Key::Char('z')), Event::None);
     assert_eq!(m.key(Key::Escape), Event::Close);
     assert_eq!(m.click(Some(Part::Cancel)), Event::Close);
     assert_eq!(m.click(Some(Part::Power)), Event::Power);
@@ -108,9 +108,9 @@ fn glass_names_the_power_halves_as_the_lock_does_and_each_opens_the_power_choice
 fn alt_brings_out_the_underlines_for_the_pages_life() {
     let mut m = page(&[]);
     assert!(!m.underlined);
-    assert_eq!(m.key(Key::Alt), Event::Redraw);
+    assert_eq!(m.alt(), Event::Redraw);
     assert!(m.underlined);
-    assert_eq!(m.key(Key::Alt), Event::None, "they are already out");
+    assert_eq!(m.alt(), Event::None, "they are already out");
     m.key(Key::Down);
     assert!(m.underlined, "and they stay");
 }

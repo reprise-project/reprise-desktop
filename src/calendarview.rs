@@ -14,12 +14,13 @@
 //! The lock closes it as it engages; an output going away closes the one it opened.
 
 use crate::compositor::{SceneOwner, State};
+use crate::dialogview::panel_key;
 use crate::glass::{self, Backdrop};
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 use reprisekit::access::accesskit::Role;
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::controls::calendar::{self, Agenda, Calendar, DayEvent, PopupHit, PopupKey};
+use reprisekit::controls::calendar::{self, Agenda, Calendar, DayEvent, PopupHit};
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::text::TextRenderer;
@@ -423,22 +424,6 @@ pub fn close(state: &mut State) {
     crate::autohideview::poke(state);
 }
 
-fn popup_key(sym: u32) -> Option<PopupKey> {
-    use crate::keys;
-    Some(match sym {
-        keys::KEY_Left | keys::KEY_KP_Left => PopupKey::Left,
-        keys::KEY_Right | keys::KEY_KP_Right => PopupKey::Right,
-        keys::KEY_Up | keys::KEY_KP_Up => PopupKey::Up,
-        keys::KEY_Down | keys::KEY_KP_Down => PopupKey::Down,
-        keys::KEY_Page_Up | keys::KEY_KP_Page_Up => PopupKey::PageUp,
-        keys::KEY_Page_Down | keys::KEY_KP_Page_Down => PopupKey::PageDown,
-        keys::KEY_Home | keys::KEY_KP_Home => PopupKey::Home,
-        keys::KEY_Tab => PopupKey::Tab { back: false },
-        keys::KEY_ISO_Left_Tab => PopupKey::Tab { back: true },
-        _ => return None,
-    })
-}
-
 pub fn key(state: &mut State, sym: u32) {
     use crate::keys;
     if sym == keys::KEY_Escape {
@@ -451,7 +436,7 @@ pub fn key(state: &mut State, sym: u32) {
         }
         return;
     }
-    let (Some(key), Some(v)) = (popup_key(sym), state.calendar.view.as_mut()) else {
+    let (Some(key), Some(v)) = (panel_key(sym, 0), state.calendar.view.as_mut()) else {
         return;
     };
     let month = (v.model.year, v.model.month);

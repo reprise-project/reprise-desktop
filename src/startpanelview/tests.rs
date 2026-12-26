@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use reprisefs::apps::{AppEntry, one_per_name};
 use reprisefs::places::UserDirs;
-use reprisekit::startpanel::{Key, Mode, ProgramRow, TreeRow, layout};
+use reprisekit::keys::Key;
+use reprisekit::startpanel::{Mode, ProgramRow, TreeRow, layout};
 use reprisekit::taskbar::Edge;
 use reprisekit::taskbar::StartMenuDock::{self, Into, OnTop};
 use reprisekit::textedit::EditKey;
@@ -546,7 +547,7 @@ fn the_walking_keys_win_over_the_fields_edit_key() {
     assert_eq!(key_of(&press(keys::KEY_ISO_Left_Tab, keys::MOD_SHIFT)), back);
     assert_eq!(key_of(&press(keys::KEY_Menu, 0)), Some(Key::Menu));
     assert_eq!(key_of(&press(keys::KEY_F10, keys::MOD_SHIFT)), Some(Key::Menu));
-    assert_eq!(key_of(&press(keys::KEY_x, 0)), Some(Key::Char(EditKey::Insert("x".into()))));
+    assert_eq!(key_of(&press(keys::KEY_x, 0)), Some(Key::Edit(EditKey::Insert("x".into()))));
 }
 
 #[test]
@@ -556,7 +557,7 @@ fn a_chorded_caret_key_edits_the_field() {
         mods: keys::MOD_SHIFT,
         edit: Some(EditKey::Left { select: true, word: false }),
     };
-    assert_eq!(key_of(&shift_left), Some(Key::Char(EditKey::Left { select: true, word: false })));
+    assert_eq!(key_of(&shift_left), Some(Key::Edit(EditKey::Left { select: true, word: false })));
     let shift = DialogKey { syms: vec![keys::KEY_Shift_L], mods: keys::MOD_SHIFT, edit: None };
     assert_eq!(key_of(&shift), None, "a modifier alone does nothing");
 }

@@ -6,18 +6,9 @@ pub use crate::snaplayouts::*;
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
 use crate::flyout;
+use crate::keys::Key;
 use crate::raster::{Canvas, Rect};
 use crate::theme::Theme;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Left,
-    Right,
-    Up,
-    Down,
-    Enter,
-    Escape,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -55,19 +46,22 @@ impl SnapPicker {
         if order.is_empty() {
             return if key == Key::Escape { Event::Close } else { Event::None };
         }
-        let next = match (key, self.hot) {
+        let next = match (&key, self.hot) {
             (Key::Escape, _) => return Event::Close,
-            (Key::Enter, hot) => return hot.map_or(Event::None, Event::Pick),
-            (_, None) => order[0],
-            (Key::Right | Key::Left, Some(h)) => {
+            (Key::Enter | Key::Space, hot) => return hot.map_or(Event::None, Event::Pick),
+            (Key::Left | Key::Right | Key::Up | Key::Down | Key::Tab { back: false }, None) => {
+                order[0]
+            }
+            (Key::Left | Key::Right | Key::Tab { back: false }, Some(h)) => {
                 let i = order.iter().position(|&z| z == h).unwrap_or(0);
-                let step = if key == Key::Right { 1 } else { order.len() - 1 };
+                let step = if key == Key::Left { order.len() - 1 } else { 1 };
                 order[(i + step) % order.len()]
             }
             (Key::Down | Key::Up, Some(h)) => match vertical(layout, &order, h, key == Key::Down) {
                 Some(z) => z,
                 None => return Event::None,
             },
+            _ => return Event::None,
         };
         self.hot = Some(next);
         Event::Redraw

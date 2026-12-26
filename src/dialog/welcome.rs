@@ -3,7 +3,7 @@ use crate::raster::Canvas;
 use crate::text::{Align, split_mnemonic};
 use crate::theme::TextUnits;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, draw_label};
-use reprisekit::controls::form::{Event as FormEvent, Form, Key};
+use reprisekit::controls::form::{Event as FormEvent, Form, Key, flat_key};
 use reprisekit::controls::powerbox::{self, Answer};
 use reprisekit::cues::Cues;
 use reprisekit::look::Paint;
@@ -292,29 +292,16 @@ impl Dialog {
     }
 
     pub(super) fn welcome_key(&mut self, key: &Key) -> Outcome {
-        use crate::textedit::EditKey;
         let Style::Welcome(w) = &mut self.style else {
             return Outcome::Nothing;
         };
         let k = match key {
-            Key::Left | Key::Edit(EditKey::Left { .. }) => powerpanel::Key::Left,
-            Key::Right | Key::Edit(EditKey::Right { .. }) => powerpanel::Key::Right,
-            Key::Up => powerpanel::Key::Up,
-            Key::Down => powerpanel::Key::Down,
-            Key::Tab { back } => powerpanel::Key::Tab { back: *back },
-            Key::Enter => powerpanel::Key::Enter,
-            Key::Escape => powerpanel::Key::Escape,
-            Key::Space => powerpanel::Key::Space,
-            Key::Char(c) | Key::Access(c) => powerpanel::Key::Char(*c),
-            Key::Edit(EditKey::Insert(s)) => {
-                let mut chars = s.chars();
-                match (chars.next(), chars.next()) {
-                    (Some(' '), None) => powerpanel::Key::Space,
-                    (Some(c), None) => powerpanel::Key::Char(c),
-                    _ => return Outcome::Nothing,
-                }
-            }
-            _ => return Outcome::Nothing,
+            Key::Edit(e) => flat_key(e),
+            Key::Access(c) => Some(Key::Char(*c)),
+            key => Some(key.clone()),
+        };
+        let Some(k) = k else {
+            return Outcome::Nothing;
         };
         match w.panel.key(k) {
             Event::None => Outcome::Nothing,

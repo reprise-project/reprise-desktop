@@ -694,7 +694,7 @@ mod tests {
         p.jump = vec![section("Recent", &["notes.txt", "todo.txt"])];
         match mode {
             Mode::Search => {
-                p.key(crate::startpanel::Key::Char(EditKey::Insert("no".into())));
+                p.key(crate::keys::Key::Edit(EditKey::Insert("no".into())));
                 p.set_results(vec![
                     ResultGroup {
                         title: "Programs (3)".into(),
@@ -1154,9 +1154,9 @@ mod tests {
 
     fn typed(typed: &str, then: Option<EditKey>) -> StartPanel {
         let mut p = StartPanel::new();
-        p.key(crate::startpanel::Key::Char(EditKey::Insert(typed.into())));
+        p.key(crate::keys::Key::Edit(EditKey::Insert(typed.into())));
         if let Some(k) = then {
-            p.key(crate::startpanel::Key::Char(k));
+            p.key(crate::keys::Key::Edit(k));
         }
         p
     }
@@ -1194,7 +1194,7 @@ mod tests {
         assert!(field(&typed("notepad", Some(shift_home.clone()))), "selected");
         assert!(!field(&typed("notepad", None)), "nothing selected");
         let mut away = typed("notepad", Some(shift_home));
-        away.key(crate::startpanel::Key::Tab { back: false });
+        away.key(crate::keys::Key::Tab { back: false });
         assert_ne!(away.focus(), Spot::Search);
         assert!(!field(&away), "the keyboard left the field");
     }

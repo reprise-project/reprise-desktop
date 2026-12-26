@@ -5,12 +5,11 @@ use crate::compositor::{SceneOwner, State};
 use crate::dialogview::DialogKey;
 use crate::glass::{self, Backdrop};
 use crate::input::Interaction;
-use crate::keys;
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 use reprisekit::access::accesskit::Role;
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::controls::displaypanel::{self, DisplayPanel, Event, Hit, Key, Layout, Row};
+use reprisekit::controls::displaypanel::{self, DisplayPanel, Event, Hit, Layout, Row};
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
@@ -275,7 +274,7 @@ pub fn wheel(state: &mut State, lx: f64, ly: f64, discrete: i32, continuous: f64
 }
 
 pub fn key(state: &mut State, k: &DialogKey) {
-    let Some(key) = key_of(k) else {
+    let Some(key) = k.panel_key(|_| true) else {
         return;
     };
     let Some(v) = state.displays_view.view.as_mut() else {
@@ -283,27 +282,6 @@ pub fn key(state: &mut State, k: &DialogKey) {
     };
     let event = v.model.key(key);
     act(state, event);
-}
-
-fn key_of(k: &DialogKey) -> Option<Key> {
-    let shift = k.mods & keys::MOD_SHIFT != 0;
-    k.syms.iter().find_map(|&sym| match sym {
-        keys::KEY_ISO_Left_Tab => Some(Key::BackTab),
-        keys::KEY_Tab if shift => Some(Key::BackTab),
-        keys::KEY_Tab => Some(Key::Tab),
-        keys::KEY_Left | keys::KEY_KP_Left => Some(Key::Left),
-        keys::KEY_Right | keys::KEY_KP_Right => Some(Key::Right),
-        keys::KEY_Up | keys::KEY_KP_Up => Some(Key::Up),
-        keys::KEY_Down | keys::KEY_KP_Down => Some(Key::Down),
-        keys::KEY_Page_Up | keys::KEY_KP_Page_Up => Some(Key::PageUp),
-        keys::KEY_Page_Down | keys::KEY_KP_Page_Down => Some(Key::PageDown),
-        keys::KEY_Home | keys::KEY_KP_Home => Some(Key::Home),
-        keys::KEY_End | keys::KEY_KP_End => Some(Key::End),
-        keys::KEY_space => Some(Key::Space),
-        keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
-        keys::KEY_Escape => Some(Key::Escape),
-        _ => None,
-    })
 }
 
 pub fn access(state: &State) -> Option<Tree> {
@@ -328,20 +306,6 @@ mod tests {
     use reprisekit::controls::osd::Level;
     use reprisekit::metrics::ControlMetrics;
     use reprisekit::text::TextRenderer;
-
-    fn press(sym: u32, mods: u32) -> Option<Key> {
-        key_of(&DialogKey { syms: vec![sym], mods, edit: None })
-    }
-
-    #[test]
-    fn shift_tab_walks_back_and_the_keypad_steps() {
-        assert_eq!(press(keys::KEY_ISO_Left_Tab, 0), Some(Key::BackTab));
-        assert_eq!(press(keys::KEY_Tab, keys::MOD_SHIFT), Some(Key::BackTab));
-        assert_eq!(press(keys::KEY_Tab, 0), Some(Key::Tab));
-        assert_eq!(press(keys::KEY_KP_Right, 0), Some(Key::Right));
-        assert_eq!(press(keys::KEY_KP_Page_Up, 0), Some(Key::PageUp));
-        assert_eq!(press(keys::KEY_a, 0), None);
-    }
 
     #[test]
     fn the_panel_tree_sits_at_the_panel_and_focuses_the_first_slider() {

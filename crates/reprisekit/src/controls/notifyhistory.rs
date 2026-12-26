@@ -24,10 +24,12 @@ use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
 use crate::cues::Cues;
 use crate::flyout;
+use crate::keys::Key;
 use crate::look::widgets::{draw_button, draw_checkbox, draw_disabled_label, draw_focus_ring};
 use crate::pointer::{Interaction, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer, wrap_capped};
+use crate::textedit::EditKey;
 use crate::theme::{TextUnits, Theme};
 
 /// The panel's width at 100% text inside Classic's flyout edge.
@@ -237,28 +239,6 @@ pub enum Hit {
     Action(usize, usize),
     Clear,
     Panel,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Up,
-    Down,
-    PageUp,
-    PageDown,
-    Home,
-    End,
-    /// Folds the group from any of its rows; Right opens a folded one.
-    Left,
-    Right,
-    Enter,
-    Delete,
-    /// The Menu key.
-    Menu,
-    Escape,
-    Tab {
-        back: bool,
-    },
-    Space,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -590,9 +570,9 @@ impl History {
         let unringed = self.cues.key(false);
         self.pointer_last = false;
         self.keep_focus();
-        match (key, self.focus()) {
+        match (&key, self.focus()) {
             (Key::Escape, _) => return Event::Close,
-            (Key::Tab { back }, _) => return self.tab(back),
+            (Key::Tab { back }, _) => return self.tab(*back),
             (Key::Space, Stop::Dnd) => {
                 self.dnd = !self.dnd;
                 return Event::Dnd;
@@ -621,13 +601,13 @@ impl History {
             Key::PageDown => page,
             Key::Home => i64::MIN / 2,
             Key::End => i64::MAX / 2,
-            Key::Enter | Key::Left | Key::Right | Key::Delete | Key::Menu => {
+            Key::Enter | Key::Left | Key::Right | Key::Edit(EditKey::Delete { .. }) | Key::Menu => {
                 // With nothing picked the ring is on the first row, so the key is that row's.
                 let ringed = self.list.selected.is_none() && !self.list.rows.is_empty();
                 if ringed {
                     let unseen = unringed || self.list.top > 0;
                     self.list.select(0, self.page);
-                    if unseen && key == Key::Delete {
+                    if unseen && matches!(key, Key::Edit(EditKey::Delete { .. })) {
                         return Event::Redraw;
                     }
                 }
@@ -639,7 +619,7 @@ impl History {
                     event => event,
                 };
             }
-            Key::Escape | Key::Tab { .. } | Key::Space => return Event::None,
+            _ => return Event::None,
         };
         if self.list.step(step, self.page) { Event::Redraw } else { Event::None }
     }
@@ -652,10 +632,10 @@ impl History {
             (Meta::Header { open, .. }, Key::Enter) => self.set_open(&app, !open),
             (Meta::Header { open: false, .. }, Key::Right) => self.set_open(&app, true),
             (_, Key::Left) => self.set_open(&app, false),
-            (Meta::Header { .. }, Key::Delete) => Event::ClearGroup(app),
+            (Meta::Header { .. }, Key::Edit(EditKey::Delete { .. })) => Event::ClearGroup(app),
             (Meta::Header { .. }, Key::Menu) => Event::GroupMenu(app),
             (Meta::Note { id, live: true, .. }, Key::Enter) => Event::Invoke(id),
-            (Meta::Note { id, .. }, Key::Delete) => Event::Dismiss(id),
+            (Meta::Note { id, .. }, Key::Edit(EditKey::Delete { .. })) => Event::Dismiss(id),
             (Meta::Note { id, .. }, Key::Menu) => Event::Menu(id),
             _ => Event::None,
         }
@@ -1611,16 +1591,24 @@ mod tests {
             assert_eq!(h.list.selected, Some(0));
         }
         let (mut h, app) = opened(true);
-        assert_eq!(h.key(Key::Delete), Event::ClearGroup(app));
+        assert_eq!(h.key(Key::Edit(EditKey::Delete { word: false })), Event::ClearGroup(app));
         let (mut h, app) = opened(false);
-        assert_eq!(h.key(Key::Delete), Event::Redraw, "no ring said which row");
-        assert_eq!(h.key(Key::Delete), Event::ClearGroup(app));
+        assert_eq!(
+            h.key(Key::Edit(EditKey::Delete { word: false })),
+            Event::Redraw,
+            "no ring said which row"
+        );
+        assert_eq!(h.key(Key::Edit(EditKey::Delete { word: false })), Event::ClearGroup(app));
         let (mut h, app) = opened(true);
         h.page = 2;
         assert!(h.scroll(1));
-        assert_eq!(h.key(Key::Delete), Event::Redraw, "the ring is out of view");
+        assert_eq!(
+            h.key(Key::Edit(EditKey::Delete { word: false })),
+            Event::Redraw,
+            "the ring is out of view"
+        );
         assert_eq!((h.list.selected, h.list.top), (Some(0), 0));
-        assert_eq!(h.key(Key::Delete), Event::ClearGroup(app));
+        assert_eq!(h.key(Key::Edit(EditKey::Delete { word: false })), Event::ClearGroup(app));
         let mut empty = History::new();
         assert_eq!(empty.key(Key::Menu), Event::None);
     }
@@ -1826,10 +1814,13 @@ mod tests {
     fn enter_runs_a_live_notification_and_delete_dismisses() {
         let mut h = sample();
         assert_eq!(h.key(Key::Enter), Event::Invoke(4));
-        assert_eq!(h.key(Key::Delete), Event::Dismiss(4));
+        assert_eq!(h.key(Key::Edit(EditKey::Delete { word: false })), Event::Dismiss(4));
         assert_eq!(h.key(Key::Menu), Event::Menu(4), "the Menu key opens its actions");
         assert_eq!(h.key(Key::Up), Event::Redraw);
-        assert_eq!(h.key(Key::Delete), Event::ClearGroup("Mail".into()));
+        assert_eq!(
+            h.key(Key::Edit(EditKey::Delete { word: false })),
+            Event::ClearGroup("Mail".into())
+        );
         let mut dead = sample();
         dead.reveal("Calendar");
         assert_eq!(dead.list.selected, Some(6));

@@ -1,6 +1,7 @@
 //! The Log Off and Turn Off Computer panels: model and layout. `blue::powerpanel`
 //! paints them and `interfaces::draw_power_panel` adds Cancel, Restart Into... and the check box.
 
+use crate::keys::Key;
 use crate::raster::Rect;
 use crate::text::split_mnemonic;
 use crate::theme::TextUnits;
@@ -128,19 +129,6 @@ pub fn restart_into_label() -> String {
 /// With its access key marked by `&`.
 pub fn updates_label() -> String {
     tr!("powerpanel-install-updates")
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Left,
-    Right,
-    Up,
-    Down,
-    Tab { back: bool },
-    Enter,
-    Space,
-    Escape,
-    Char(char),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,6 +264,7 @@ impl Panel {
                     None => Event::None,
                 }
             }
+            _ => Event::None,
         }
     }
 

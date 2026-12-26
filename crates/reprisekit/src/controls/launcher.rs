@@ -17,6 +17,7 @@ use crate::completion::Inline;
 use crate::controls::listbox::{self, ListBox, RULE_GAP};
 use crate::controls::scrollbar::{RowBar, RowScroll};
 use crate::controls::searchfield::{self, SearchField};
+use crate::keys::Key;
 use crate::look::panel;
 use crate::look::widgets::draw_scrollbar;
 use crate::raster::{Canvas, Rect};
@@ -25,7 +26,7 @@ use crate::startpanel::no_results;
 use crate::startpanel::search;
 use crate::style::{Part, State, Style};
 use crate::text::TextRenderer;
-use crate::textedit::{Caret, EditKey, FieldPress, Preedit, TextEdit};
+use crate::textedit::{Caret, FieldPress, Preedit, TextEdit};
 use crate::theme::{TextUnits, Theme};
 
 pub const MAX_ROWS: usize = 8;
@@ -114,18 +115,6 @@ pub struct Launcher {
     /// The highlight moved since [`settle`] last scrolled it into view.
     reveal: bool,
     bar: RowBar,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Key {
-    Char(EditKey),
-    Up,
-    Down,
-    Enter,
-    CtrlEnter,
-    Escape,
-    /// The menu key or Shift+F10: the highlighted row's context menu.
-    Menu,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -372,7 +361,7 @@ impl Launcher {
 
     pub fn key(&mut self, k: Key) -> Event {
         match k {
-            Key::Char(ek) => {
+            Key::Edit(ek) => {
                 let before = self.query().to_string();
                 let tail = self.inline.tail();
                 self.inline.key(&mut self.field.edit, ek);
@@ -391,13 +380,14 @@ impl Launcher {
                 Event::None
             }
             Key::Enter => self.picked().map_or(Event::Close, Event::Launch),
-            Key::CtrlEnter => match self.picked() {
+            Key::NewLine => match self.picked() {
                 Some(Pick::Found(s, i)) => Event::OpenContainer(s, i),
                 Some(p) => Event::Launch(p),
                 None => Event::Close,
             },
             Key::Escape => Event::Close,
             Key::Menu => self.picked().map_or(Event::None, Self::context_of),
+            _ => Event::None,
         }
     }
 
@@ -966,6 +956,7 @@ fn close_group(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::textedit::EditKey;
 
     fn part_px(style: &Style, part: Part, w: i32, h: i32, x: i32, y: i32) -> u32 {
         let mut c = Canvas::new(w as u32, h as u32);
@@ -1229,7 +1220,7 @@ mod tests {
     }
 
     fn typed(l: &mut Launcher, s: &str) -> Event {
-        l.key(Key::Char(EditKey::Insert(s.into())))
+        l.key(Key::Edit(EditKey::Insert(s.into())))
     }
 
     #[test]
@@ -1319,7 +1310,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         show(&mut l, &["Notepad"]);
-        assert_eq!(l.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
+        assert_eq!(l.key(Key::Edit(EditKey::Backspace { word: false })), Event::QueryChanged);
         assert_eq!(l.edit().text(), "no");
         assert_eq!(l.query(), "no");
         show(&mut l, &["Notepad"]);
@@ -1404,7 +1395,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "n");
         show(&mut l, &["Notepad"]);
-        l.key(Key::Char(EditKey::Left { select: false, word: false }));
+        l.key(Key::Edit(EditKey::Left { select: false, word: false }));
         assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
         assert_eq!(l.edit().text(), "nxotepad");
         assert_eq!(l.query(), "nxotepad");
@@ -1415,8 +1406,8 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         show(&mut l, &["Notepad"]);
-        l.key(Key::Char(EditKey::Backspace { word: false }));
-        l.key(Key::Char(EditKey::Home { select: false }));
+        l.key(Key::Edit(EditKey::Backspace { word: false }));
+        l.key(Key::Edit(EditKey::Home { select: false }));
         show(&mut l, &["Notepad"]);
         assert_eq!(l.edit().text(), "no");
         assert!(!l.edit().has_selection());
@@ -1426,12 +1417,12 @@ mod tests {
     fn backspace_over_a_plain_selection_is_not_mistaken_for_a_completion_tail() {
         let mut l = Launcher::new();
         typed(&mut l, "note");
-        l.key(Key::Char(EditKey::Left { select: false, word: false }));
-        l.key(Key::Char(EditKey::Left { select: false, word: false }));
+        l.key(Key::Edit(EditKey::Left { select: false, word: false }));
+        l.key(Key::Edit(EditKey::Left { select: false, word: false }));
         assert_eq!(l.edit().caret(), 2);
-        l.key(Key::Char(EditKey::End { select: true }));
+        l.key(Key::Edit(EditKey::End { select: true }));
         assert_eq!(l.edit().selection(), 2..4);
-        assert_eq!(l.key(Key::Char(EditKey::Backspace { word: false })), Event::QueryChanged);
+        assert_eq!(l.key(Key::Edit(EditKey::Backspace { word: false })), Event::QueryChanged);
         assert_eq!(l.edit().text(), "no");
     }
 
@@ -1460,16 +1451,16 @@ mod tests {
         let mut l = Launcher::new();
         // 'É' straddles the byte offset the tail is dropped at: a cut by the wrong string panics.
         typed(&mut l, "hxxxxÉyo");
-        l.key(Key::Char(EditKey::Home { select: false }));
+        l.key(Key::Edit(EditKey::Home { select: false }));
         for _ in 0..4 {
-            l.key(Key::Char(EditKey::Right { select: true, word: false }));
+            l.key(Key::Edit(EditKey::Right { select: true, word: false }));
         }
         // An undo checkpoint, then "i" over the 4-byte selection.
         typed(&mut l, "i");
         assert_eq!(l.edit().text(), "ixÉyo");
         show(&mut l, &["ixÉyoZZZ"]);
         assert_eq!(l.edit().text(), "ixÉyoZZZ");
-        assert_eq!(l.key(Key::Char(EditKey::Undo)), Event::QueryChanged);
+        assert_eq!(l.key(Key::Edit(EditKey::Undo)), Event::QueryChanged);
         assert_eq!(l.edit().text(), "ixÉyo");
         assert!(!l.edit().has_selection());
         // Undo dropping the tail holds completion off too, as Backspace does.
@@ -1486,11 +1477,11 @@ mod tests {
         typed(&mut l, "i");
         show(&mut l, &["Firefox"]);
         assert_eq!(l.edit().text(), "firefox");
-        l.key(Key::Char(EditKey::Undo));
+        l.key(Key::Edit(EditKey::Undo));
         assert_eq!(l.edit().text(), "fi", "the first undo drops the completion");
-        l.key(Key::Char(EditKey::Undo));
+        l.key(Key::Edit(EditKey::Undo));
         assert_eq!(l.edit().text(), "", "the typing run is one step");
-        l.key(Key::Char(EditKey::Redo));
+        l.key(Key::Edit(EditKey::Redo));
         assert_eq!(l.edit().text(), "fi");
     }
 
@@ -1499,7 +1490,7 @@ mod tests {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
         type Off<'a> = &'a dyn Fn(&mut Launcher) -> Event;
-        let key: Off = &|l| l.key(Key::Char(EditKey::SelectAll));
+        let key: Off = &|l| l.key(Key::Edit(EditKey::SelectAll));
         let press: Off = &|l| l.in_field(&theme, &text, 0, |e, _, at| _ = e.place(at, false));
         for (off, selection, then) in [(key, 0..7, "x"), (press, 0..0, "xnotepad")] {
             let mut l = Launcher::new();
@@ -1597,10 +1588,10 @@ mod tests {
         l.key(Key::Down);
         assert_eq!(l.picked(), Some(Pick::Found(0, 0)), "Down steps over the heading");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Found(0, 0)));
-        assert_eq!(l.key(Key::CtrlEnter), Event::OpenContainer(0, 0));
+        assert_eq!(l.key(Key::NewLine), Event::OpenContainer(0, 0));
         l.key(Key::Up);
         assert_eq!(l.picked(), Some(Pick::App(0)), "Up steps back over it");
-        assert_eq!(l.key(Key::CtrlEnter), Event::Launch(Pick::App(0)));
+        assert_eq!(l.key(Key::NewLine), Event::Launch(Pick::App(0)));
         assert_eq!(l.pick(1), None, "the heading is no row");
     }
 
@@ -1633,7 +1624,7 @@ mod tests {
         l.key(Key::Down);
         assert_eq!(l.picked(), Some(Pick::Found(1, 0)), "over both headings");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Found(1, 0)));
-        assert_eq!(l.key(Key::CtrlEnter), Event::OpenContainer(1, 0));
+        assert_eq!(l.key(Key::NewLine), Event::OpenContainer(1, 0));
         assert_eq!(l.key(Key::Menu), Event::Context(Pick::Found(1, 0)));
         let empty_names = |l: &mut Launcher| {
             l.set_found(vec![
@@ -2062,7 +2053,7 @@ mod tests {
         assert_eq!(l.picked(), Some(Pick::Setting(0)));
         l.key(Key::Up);
         assert_eq!(l.picked(), Some(Pick::Setting(0)), "only the heading above");
-        assert_eq!(l.key(Key::CtrlEnter), Event::Launch(Pick::Setting(0)));
+        assert_eq!(l.key(Key::NewLine), Event::Launch(Pick::Setting(0)));
     }
 
     #[test]

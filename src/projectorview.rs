@@ -4,8 +4,10 @@
 //! a move, Enter or a click picks (`State::project`). Opened and let go without a move, it stays
 //! for the arrows. Escape, a press elsewhere, the lock and a reload close it.
 
-use reprisekit::controls::projector::{self, Event, Key, Projector, ProjectorLayout};
+use crate::dialogview::panel_key;
+use reprisekit::controls::projector::{self, Event, Projector, ProjectorLayout};
 use reprisekit::interfaces;
+use reprisekit::keys::Key;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
@@ -53,7 +55,7 @@ fn place(area: Rect, size: (i32, i32)) -> (i32, i32) {
 pub fn bind(state: &mut State, mods: u32) {
     if let Some(s) = state.projector.shown.as_mut() {
         s.moved = true;
-        let e = s.model.key(Key::Next);
+        let e = s.model.key(Key::Right);
         return act(state, e);
     }
     open(state, mods);
@@ -170,16 +172,8 @@ pub fn press(state: &mut State, tile: Option<usize>, button: u32) {
 
 /// By its first keysym (`KeyRoute::Projector`).
 pub fn key(state: &mut State, sym: u32) {
-    let key = match sym {
-        keys::KEY_Left | keys::KEY_KP_Left | keys::KEY_Up | keys::KEY_KP_Up => Key::Prev,
-        keys::KEY_Right
-        | keys::KEY_KP_Right
-        | keys::KEY_Down
-        | keys::KEY_KP_Down
-        | keys::KEY_Tab => Key::Next,
-        keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_space => Key::Enter,
-        keys::KEY_Escape => Key::Escape,
-        _ => return,
+    let Some(key) = panel_key(sym, 0) else {
+        return;
     };
     let e = state.projector.shown.as_mut().map(|s| s.model.key(key));
     if let Some(e) = e {

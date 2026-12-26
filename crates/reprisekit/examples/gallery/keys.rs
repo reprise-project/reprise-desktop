@@ -2,9 +2,10 @@
 
 use crate::interfaces::{glass, theme_for};
 use reprisekit::controls::keysheet::{self, Binding, Group, KeySheet};
-use reprisekit::controls::launcher::{self, Key, Launcher, Matches, Row};
+use reprisekit::controls::launcher::{self, Launcher, Matches, Row};
 use reprisekit::glass::{Mode, Settings};
 use reprisekit::interface::Interface;
+use reprisekit::keys::Key;
 use reprisekit::look::panel;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -22,7 +23,7 @@ fn square(px: i32, colour: Color) -> Canvas {
 /// "fire" typed with a browser window open: the window leads, the program under "Programs".
 fn windows_first(scale: i32) -> Launcher {
     let mut l = Launcher::new();
-    l.key(Key::Char(EditKey::Insert("fire".into())));
+    l.key(Key::Edit(EditKey::Insert("fire".into())));
     let icon = Some(square(16 * scale, Color::rgb(230, 120, 30)));
     let row = |name: &str| Row { name: name.into(), icon: icon.clone(), ..Row::default() };
     l.set_matches(Matches {

@@ -2,6 +2,7 @@ use super::cued;
 use crate::interfaces;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::interface::Interface;
+use reprisekit::keys::Key;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::EditKey;
@@ -169,7 +170,7 @@ fn start_panels(
     };
     let search = {
         let mut p = base();
-        p.key(sp::Key::Char(EditKey::Insert("no".into())));
+        p.key(Key::Edit(EditKey::Insert("no".into())));
         p.set_results(vec![
             ResultGroup {
                 title: "Programs (3)".into(),

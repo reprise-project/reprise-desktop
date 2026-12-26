@@ -6,6 +6,7 @@ use reprisekit::art::signalbars;
 use reprisekit::classic::frame::{
     CaptionButton, Chrome, FrameGeometry, FrameState, Glow, draw_frame,
 };
+use reprisekit::keys::Key;
 use reprisekit::paint::draw_edit;
 use reprisekit::trayart::TrayArt;
 // Classic helpers with no look::widgets twin.
@@ -131,7 +132,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
 
     {
         let mut l = launcher::Launcher::new();
-        l.key(launcher::Key::Char(EditKey::Insert("no".into())));
+        l.key(Key::Edit(EditKey::Insert("no".into())));
         let apps = vec![launcher::Row { name: "Notepad".to_string(), ..Default::default() }];
         l.set_matches(launcher::Matches { apps, ..Default::default() });
         l.set_found(vec![launcher::Section {
@@ -170,7 +171,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     }
 
     {
-        use reprisekit::controls::emojipicker::{self, EmojiPicker, Key};
+        use reprisekit::controls::emojipicker::{self, EmojiPicker};
         use reprisekit::emoji::{self, EmojiFont, catalog};
         let font = EmojiFont::load();
         let recent = ["👍", "🎉"].into_iter().filter_map(emoji::get).collect();

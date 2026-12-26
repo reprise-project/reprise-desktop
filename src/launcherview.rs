@@ -9,9 +9,8 @@
 use reprisekit::tr;
 use std::path::Path;
 
-use reprisekit::controls::launcher::{
-    self, Event, Hit, Key, Launcher, Matches, Pick, Row, Section,
-};
+use reprisekit::controls::launcher::{self, Event, Hit, Launcher, Matches, Pick, Row, Section};
+use reprisekit::keys::Key;
 use reprisekit::look::panel;
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::output::Output;
@@ -55,19 +54,11 @@ pub struct LauncherView {
 
 /// None for a key it does not use.
 fn key_of(k: &DialogKey) -> Option<Key> {
-    let mods = k.mods & !(keys::MOD_CAPS | keys::MOD_MOD2);
-    let ctrl = mods & keys::MOD_CTRL != 0;
-    let special = k.syms.iter().find_map(|&sym| match sym {
-        keys::KEY_Menu => Some(Key::Menu),
-        keys::KEY_F10 if mods == keys::MOD_SHIFT => Some(Key::Menu),
-        keys::KEY_Return | keys::KEY_KP_Enter if ctrl => Some(Key::CtrlEnter),
-        keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
-        keys::KEY_Escape => Some(Key::Escape),
-        keys::KEY_Up | keys::KEY_KP_Up => Some(Key::Up),
-        keys::KEY_Down | keys::KEY_KP_Down => Some(Key::Down),
-        _ => None,
-    });
-    special.or_else(|| k.edit.clone().map(Key::Char))
+    use Key::{Down, Enter, Escape, Menu, Up};
+    match k.panel_key(|k| matches!(k, Up | Down | Enter | Escape | Menu)) {
+        Some(Enter) if k.mods & keys::MOD_CTRL != 0 => Some(Key::NewLine),
+        key => key,
+    }
 }
 
 pub fn open_on(state: &State) -> Option<Output> {
@@ -149,7 +140,7 @@ impl State {
             return;
         };
         // Copy and Cut offer the field's selection; Paste's text lands in `launcher_paste`.
-        if let Key::Char(e) = &key {
+        if let Key::Edit(e) = &key {
             self.clip_edit_key(e);
         }
         let menu = key == Key::Menu;
@@ -638,20 +629,13 @@ mod tests {
             mods,
             edit: Some(EditKey::Insert("x".into())),
         };
-        assert_eq!(key_of(&press(keys::KEY_Return, 0)), Some(Key::Enter));
-        assert_eq!(key_of(&press(keys::KEY_KP_Enter, keys::MOD_CTRL)), Some(Key::CtrlEnter));
+        assert_eq!(key_of(&press(keys::KEY_KP_Enter, keys::MOD_CTRL)), Some(Key::NewLine));
         assert_eq!(key_of(&press(keys::KEY_Escape, 0)), Some(Key::Escape));
         assert_eq!(key_of(&press(keys::KEY_KP_Up, 0)), Some(Key::Up));
-        assert_eq!(key_of(&press(keys::KEY_Down, 0)), Some(Key::Down));
         assert_eq!(key_of(&press(keys::KEY_Menu, 0)), Some(Key::Menu));
-        assert_eq!(key_of(&press(keys::KEY_F10, keys::MOD_SHIFT)), Some(Key::Menu));
-        assert_eq!(
-            key_of(&press(keys::KEY_F10, keys::MOD_SHIFT | keys::MOD_MOD2 | keys::MOD_CAPS)),
-            Some(Key::Menu),
-            "the lock keys make no difference"
-        );
-        assert_ne!(key_of(&press(keys::KEY_F10, 0)), Some(Key::Menu));
-        assert_eq!(key_of(&press(keys::KEY_x, 0)), Some(Key::Char(EditKey::Insert("x".into()))));
+        for field in [keys::KEY_x, keys::KEY_Left, keys::KEY_Page_Up, keys::KEY_space] {
+            assert_eq!(key_of(&press(field, 0)), Some(Key::Edit(EditKey::Insert("x".into()))));
+        }
         let shift = DialogKey { syms: vec![keys::KEY_Shift_L], mods: keys::MOD_SHIFT, edit: None };
         assert_eq!(key_of(&shift), None, "a modifier alone does nothing");
     }
@@ -669,7 +653,7 @@ mod tests {
 
     fn typed(h: &mut crate::harness::Harness, text: &str) {
         let v = h.state.launcher.as_mut().expect("the launcher is open");
-        let event = v.model.key(Key::Char(EditKey::Insert(text.into())));
+        let event = v.model.key(Key::Edit(EditKey::Insert(text.into())));
         h.state.apply_launcher(event);
     }
 

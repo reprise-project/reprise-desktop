@@ -6,18 +6,11 @@ pub use crate::projector::*;
 use crate::access::accesskit::{NodeId, Role, Toggled};
 use crate::access::{self, Tree};
 use crate::flyout;
+use crate::keys::Key;
 use crate::projection::Projection;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Theme;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Next,
-    Prev,
-    Enter,
-    Escape,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -54,10 +47,10 @@ impl Projector {
         let n = self.enabled.len();
         let step = match key {
             Key::Escape => return Event::Close,
-            Key::Enter if self.enabled[self.lit] => return Event::Pick(self.choice()),
-            Key::Enter => return Event::None,
-            Key::Next => 1,
-            Key::Prev => n - 1,
+            Key::Enter | Key::Space if self.enabled[self.lit] => return Event::Pick(self.choice()),
+            Key::Right | Key::Down | Key::Tab { back: false } => 1,
+            Key::Left | Key::Up => n - 1,
+            _ => return Event::None,
         };
         let next = (1..=n).map(|k| (self.lit + k * step) % n).find(|&i| self.enabled[i]);
         match next {
@@ -179,16 +172,16 @@ mod tests {
     #[test]
     fn next_and_prev_skip_greyed_tiles_and_wrap() {
         let mut p = Projector { lit: 2, hot: None, enabled: [true, false, true, false] };
-        assert_eq!(p.key(Key::Next), Event::Redraw);
+        assert_eq!(p.key(Key::Right), Event::Redraw);
         assert_eq!(p.lit, 0, "past the greyed Only 2, round to Extend");
-        p.key(Key::Next);
+        p.key(Key::Right);
         assert_eq!(p.lit, 2, "past the greyed Duplicate");
-        p.key(Key::Prev);
+        p.key(Key::Left);
         assert_eq!(p.lit, 0);
-        p.key(Key::Prev);
+        p.key(Key::Left);
         assert_eq!(p.lit, 2, "round from the first back to the last enabled");
         let mut alone = Projector::new(Projection::Only(0), 1);
-        assert_eq!(alone.key(Key::Next), Event::None, "the only enabled tile");
+        assert_eq!(alone.key(Key::Right), Event::None, "the only enabled tile");
     }
 
     #[test]
@@ -197,7 +190,7 @@ mod tests {
         assert_eq!(p.key(Key::Enter), Event::Pick(Projection::Duplicate));
         let mut stale = Projector::new(Projection::Extend, 1);
         assert_eq!(stale.key(Key::Enter), Event::None, "Extend with one display");
-        stale.key(Key::Next);
+        stale.key(Key::Right);
         assert_eq!(stale.key(Key::Enter), Event::Pick(Projection::Only(0)));
         assert_eq!(stale.key(Key::Escape), Event::Close);
     }

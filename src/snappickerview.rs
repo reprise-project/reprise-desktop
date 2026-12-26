@@ -4,9 +4,10 @@
 
 use std::time::Duration;
 
+use crate::dialogview::panel_key;
 use reprisekit::classic::frame::{CaptionButton, FrameHit};
 use reprisekit::controls::snappicker::{
-    self, CellSpec, Event, Key, PickerLayout, Shape, SnapPicker, Zone,
+    self, CellSpec, Event, PickerLayout, Shape, SnapPicker, Zone,
 };
 use reprisekit::interfaces;
 use reprisekit::tr;
@@ -17,7 +18,6 @@ use smithay::reexports::calloop::RegistrationToken;
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{self, Backdrop};
 use crate::input::BTN_LEFT;
-use crate::keys;
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 use crate::snap::{Suggestion, ZoneLayout};
@@ -352,14 +352,8 @@ pub fn press(state: &mut State, zone: Option<Zone>, button: u32) {
 }
 
 pub fn key(state: &mut State, sym: u32) {
-    let key = match sym {
-        keys::KEY_Left | keys::KEY_KP_Left => Key::Left,
-        keys::KEY_Right | keys::KEY_KP_Right | keys::KEY_Tab => Key::Right,
-        keys::KEY_Up | keys::KEY_KP_Up => Key::Up,
-        keys::KEY_Down | keys::KEY_KP_Down => Key::Down,
-        keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_space => Key::Enter,
-        keys::KEY_Escape => Key::Escape,
-        _ => return,
+    let Some(key) = panel_key(sym, 0) else {
+        return;
     };
     let Some(p) = state.snap_picker.shown.as_mut() else {
         return;

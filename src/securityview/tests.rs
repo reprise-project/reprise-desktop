@@ -92,7 +92,7 @@ fn assert_disconnects(h: &mut Harness) {
     assert!(m.live(Part::Item(Item::Disconnect)));
     assert!(m.stops().contains(&Part::Item(Item::Disconnect)));
     assert!(!m.stops().contains(&Part::Item(Item::SwitchUser)));
-    let e = h.state.security.shown.as_mut().map(|s| s.model.key(Key::Letter('d')));
+    let e = h.state.security.shown.as_mut().map(|s| s.model.key(Key::Char('d')));
     act(&mut h.state, e);
     assert!(!h.state.security.is_open());
     assert!(h.state.console_locked());

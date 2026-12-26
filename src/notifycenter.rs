@@ -1,9 +1,12 @@
 use std::rc::Rc;
 
+use crate::dialogview::panel_key;
 use reprisekit::controls::grouplist;
 use reprisekit::controls::menu::{MenuItem, place_popup};
 use reprisekit::controls::metrics::ControlMetrics;
-use reprisekit::controls::notifyhistory::{self, Entry, Event, History, Hit, Key};
+use reprisekit::controls::notifyhistory::{self, Entry, Event, History, Hit};
+use reprisekit::keys::Key;
+use reprisekit::textedit::EditKey;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
@@ -415,25 +418,12 @@ pub fn key(state: &mut State, sym: u32, mods: u32) {
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 fn key_of(sym: u32, mods: u32) -> Option<Key> {
     use crate::keys::*;
-    Some(match sym {
-        KEY_Up | KEY_KP_Up => Key::Up,
-        KEY_Down | KEY_KP_Down => Key::Down,
-        KEY_Left | KEY_KP_Left => Key::Left,
-        KEY_Right | KEY_KP_Right => Key::Right,
-        KEY_Page_Up | KEY_KP_Page_Up => Key::PageUp,
-        KEY_Page_Down | KEY_KP_Page_Down => Key::PageDown,
-        KEY_Home | KEY_KP_Home => Key::Home,
-        KEY_End | KEY_KP_End => Key::End,
-        KEY_Return | KEY_KP_Enter => Key::Enter,
-        KEY_Delete | KEY_KP_Delete if mods & (MOD_CTRL | MOD_ALT) == 0 => Key::Delete,
-        KEY_Menu => Key::Menu,
-        KEY_F10 if mods == MOD_SHIFT => Key::Menu,
-        KEY_Escape => Key::Escape,
-        KEY_Tab => Key::Tab { back: mods & MOD_SHIFT != 0 },
-        KEY_ISO_Left_Tab => Key::Tab { back: true },
-        KEY_space => Key::Space,
-        _ => return None,
-    })
+    match sym {
+        KEY_Delete | KEY_KP_Delete if mods & (MOD_CTRL | MOD_ALT) == 0 => {
+            Some(Key::Edit(EditKey::Delete { word: false }))
+        }
+        _ => panel_key(sym, mods),
+    }
 }
 
 fn apply(state: &mut State, event: Event) {
@@ -870,18 +860,10 @@ mod tests {
     }
 
     #[test]
-    fn shift_f10_opens_the_row_menu_like_the_menu_key() {
-        assert_eq!(key_of(KEY_F10, MOD_SHIFT), Some(Key::Menu));
-        assert_eq!(key_of(KEY_Menu, 0), Some(Key::Menu));
-        assert_eq!(key_of(KEY_F10, 0), None);
-        assert_eq!(key_of(KEY_F10, MOD_SHIFT | MOD_CTRL), None);
-    }
-
-    #[test]
     fn delete_dismisses_only_with_neither_ctrl_nor_alt_held() {
         for sym in [KEY_Delete, KEY_KP_Delete] {
-            assert_eq!(key_of(sym, 0), Some(Key::Delete));
-            assert_eq!(key_of(sym, MOD_SHIFT), Some(Key::Delete));
+            assert_eq!(key_of(sym, 0), Some(Key::Edit(EditKey::Delete { word: false })));
+            assert_eq!(key_of(sym, MOD_SHIFT), Some(Key::Edit(EditKey::Delete { word: false })));
             assert_eq!(key_of(sym, MOD_CTRL), None);
             assert_eq!(key_of(sym, MOD_ALT), None);
             assert_eq!(key_of(sym, MOD_CTRL | MOD_ALT), None);
