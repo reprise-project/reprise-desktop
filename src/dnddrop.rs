@@ -735,8 +735,7 @@ impl State {
         }
     }
 
-    /// Within the deadline [`State::receive_drop`] set. Asked for only once the link is in: an X11
-    /// source answers one request at a time, and a second one replaces the first.
+    /// Within the deadline [`State::receive_drop`] set.
     fn receive_picture(&mut self, id: u64, items: Vec<Dropped>) {
         let Some(r) = self.dnd.drops.receiving.iter().find(|r| r.id == id) else {
             return;

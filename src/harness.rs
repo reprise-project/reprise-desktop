@@ -906,16 +906,14 @@ impl Harness {
         c: &mut TestClient,
         receive: impl FnOnce(std::os::fd::BorrowedFd<'_>),
     ) -> Vec<u8> {
-        let (mut read, write) = std::io::pipe().expect("pipe");
-        receive(write.as_fd());
-        c.queue.flush().expect("client flush");
-        drop(write);
-        let reader = std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            std::io::Read::read_to_end(&mut read, &mut bytes).map(|_| bytes)
-        });
-        self.until("the paste ends", |_| reader.is_finished());
-        reader.join().expect("reader").expect("read")
+        let reader = c.ask_offer(receive);
+        self.read_asked(reader)
+    }
+
+    /// What a read of [`TestClient::ask_drag`] gets, turning the loop while the owner writes.
+    pub fn read_asked(&mut self, reader: std::thread::JoinHandle<Vec<u8>>) -> Vec<u8> {
+        self.until("the read ends", |_| reader.is_finished());
+        reader.join().expect("reader")
     }
 
     /// Requests and events back and forth until both sides have nothing left.
@@ -2002,6 +2000,27 @@ impl TestClient {
             .find(|(o, _)| o == offer)
             .map(|(_, m)| m.clone())
             .unwrap_or_default()
+    }
+
+    /// Asks for `mime` of the drag over the client.
+    pub fn ask_drag(&mut self, mime: &str) -> std::thread::JoinHandle<Vec<u8>> {
+        let (offer, _) = self.side.offers.last().expect("a drag");
+        let offer = offer.clone();
+        self.ask_offer(|fd| offer.receive(mime.into(), fd))
+    }
+
+    fn ask_offer(
+        &mut self,
+        receive: impl FnOnce(std::os::fd::BorrowedFd<'_>),
+    ) -> std::thread::JoinHandle<Vec<u8>> {
+        let (mut read, write) = std::io::pipe().expect("pipe");
+        receive(write.as_fd());
+        self.queue.flush().expect("client flush");
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut read, &mut bytes).expect("read");
+            bytes
+        })
     }
 
     /// The types the last offer this client's data device heard names, a drag's while it is
