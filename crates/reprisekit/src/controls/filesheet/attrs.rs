@@ -30,7 +30,7 @@ pub fn advanced_size(subject: Subject) -> (i32, i32) {
 }
 
 struct AdvancedGrid {
-    lines: &'static [i32],
+    first_y: i32,
     groups: [i32; 2],
     checks: [i32; 4],
     details_y: i32,
@@ -38,14 +38,14 @@ struct AdvancedGrid {
 }
 
 const FILE_ADVANCED: AdvancedGrid = AdvancedGrid {
-    lines: &[22],
+    first_y: 22,
     groups: [62, 148],
     checks: [83, 104, 168, 191],
     details_y: 186,
     buttons_y: 229,
 };
 const FOLDER_ADVANCED: AdvancedGrid = AdvancedGrid {
-    lines: &[16, 34, 47],
+    first_y: 16,
     groups: [82, 170],
     checks: [103, 126, 191, 213],
     details_y: 209,
@@ -54,6 +54,8 @@ const FOLDER_ADVANCED: AdvancedGrid = AdvancedGrid {
 const ADV_ICON: (i32, i32) = (11, 12);
 const ADV_TEXT_X: i32 = 54;
 const ADV_TEXT_W: i32 = 313;
+/// Three lines end above the first group.
+const ADV_ASKED: Rect = Rect::new(ADV_TEXT_X, 34, ADV_TEXT_W, 3 * LINE_H);
 const ADV_GROUP_X: i32 = 11;
 const ADV_GROUP_W: i32 = 357;
 const ADV_GROUP_H: i32 = 70;
@@ -82,16 +84,13 @@ pub fn advanced_form(
         }
         _ => tr!("filesheet-attrs-options", kind = what),
     };
-    let mut lines = vec![first];
+    let mut items = vec![
+        Item::picture("icon", Rect::new(ADV_ICON.0, ADV_ICON.1, ICON_PX, ICON_PX), icon),
+        Item::label_at("adv_first", ADV_TEXT_X, grid.first_y, ADV_TEXT_W, &first),
+    ];
     if is_dir {
         let asked = tr!("filesheet-attrs-subfolders-asked");
-        lines.extend(crate::text::wrap(text, &asked, u.len(ADV_TEXT_W), px));
-    }
-    let mut items =
-        vec![Item::picture("icon", Rect::new(ADV_ICON.0, ADV_ICON.1, ICON_PX, ICON_PX), icon)];
-    const LINE_IDS: [&str; 3] = ["adv_l0", "adv_l1", "adv_l2"];
-    for ((id, y), line) in LINE_IDS.iter().zip(grid.lines).zip(&lines) {
-        items.push(Item::label_at(id, ADV_TEXT_X, *y, ADV_TEXT_W, line));
+        items.push(Item::lines("adv_asked", ADV_ASKED, &[&asked]));
     }
     let titles = [
         (("adv_g0", "adv_gap0", "adv_t0"), &tr!("filesheet-attrs-archive-and-index-attributes")),
@@ -164,7 +163,7 @@ pub fn set_attr_labels() -> [String; 2] {
     ]
 }
 
-pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
+pub fn attr_form(verb: &str, subject: Subject) -> Form {
     let (question, labels) = match subject {
         Subject::Set { .. } => (tr!("attrs-set-attr-question"), set_attr_labels()),
         _ => (tr!("attrs-attr-question"), attr_labels()),
@@ -173,16 +172,12 @@ pub fn attr_form(verb: &str, subject: Subject, text: &TextRenderer, px: u32, u: 
     let mut items = vec![
         Item::label_at("attr_intro", ATTR_TEXT_X, ATTR_INTRO_Y, width, &tr!("attrs-attr-intro")),
         Item::label_at("attr_verb", ATTR_CHANGE_X, ATTR_CHANGE_Y, width, verb),
+        Item::lines(
+            "attr_question",
+            Rect::new(ATTR_TEXT_X, ATTR_QUESTION_Y, width, 3 * LINE_H),
+            &[&question],
+        ),
     ];
-    for (i, line) in crate::text::wrap(text, &question, u.len(width), px).into_iter().enumerate() {
-        items.push(Item::label_at(
-            if i == 0 { "attr_q0" } else { "attr_q1" },
-            ATTR_TEXT_X,
-            ATTR_QUESTION_Y + i as i32 * LINE_H,
-            width,
-            &line,
-        ));
-    }
     for (i, (id, text)) in
         [(ATTR_ONLY, &labels[0]), (ATTR_TREE, &labels[1])].into_iter().enumerate()
     {

@@ -95,9 +95,6 @@ fn raise(i: usize) -> Option<Raised> {
                 &reprisefs::props::AttrMoves::default(),
                 Some(true),
                 subject,
-                &ex.dialog_text,
-                ctx.base_px(),
-                reprisekit::theme::TextUnits::ONE,
             );
             ex.raise(Dialog::AttrConfirm(crate::props_dialog::AttrConfirm {
                 set: None,

@@ -420,13 +420,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         c.blit_canvas(10, 4120, &property_sheet(theme, text, &general));
 
         let (aw, ah) = filesheet::ATTR_SIZE;
-        let attr = filesheet::attr_form(
-            "set read-only",
-            filesheet::Subject::Folder,
-            text,
-            px,
-            reprisekit::theme::TextUnits::ONE,
-        );
+        let attr = filesheet::attr_form("set read-only", filesheet::Subject::Folder);
         c.blit_canvas(400, 4120, &form_box(theme, text, (aw, ah), &attr));
 
         for (x, is_dir) in [(10, true), (400, false)] {

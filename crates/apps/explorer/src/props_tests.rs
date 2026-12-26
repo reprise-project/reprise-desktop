@@ -19,6 +19,7 @@ use reprisekit::controls::form::{Control, Item};
 use reprisekit::controls::propsheet::Event as Sheet;
 use reprisekit::controls::{form, propsheet};
 use reprisekit::raster::Canvas;
+use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{TextEdit, keysym};
 use reprisekit::theme::{FontConfig, Theme};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -319,7 +320,7 @@ fn the_tree_attribute_write_reaches_the_subfolders_and_closes_the_sheet() {
     ex.open_properties(&full, "Reports", "Reports", &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ctx.base_px(), TextUnits::ONE);
+    let form = attr_form(&RO_TRUE, None, FOLDER);
     assert!(attr_tree_picked(&form));
     let a = AttrConfirm { set: None, moves: read_only(), close: true, form };
     ex.attrs_confirmed(a, &mut ctx);
@@ -700,7 +701,7 @@ fn hidden_renames_and_an_indeterminate_box_writes_nothing() {
 
 #[test]
 fn the_attribute_question_names_the_change_and_the_scope() {
-    let f = attr_form(&RO_TRUE, None, FOLDER, &text(), px(), TextUnits::ONE);
+    let f = attr_form(&RO_TRUE, None, FOLDER);
     let label_of = |id: &str| match f.control(id) {
         Some(Control::Label { text, .. }) => text.clone(),
         Some(Control::Radio { label, .. }) => label.clone(),
@@ -712,7 +713,7 @@ fn the_attribute_question_names_the_change_and_the_scope() {
     assert_eq!(label_of(ATTR_ONLY), attr_labels()[0]);
     assert!(attr_tree_picked(&f), "opens on the tree radio");
     assert_eq!(
-        attr_form(&RO_FALSE, None, FOLDER, &text(), px(), TextUnits::ONE)
+        attr_form(&RO_FALSE, None, FOLDER)
             .item("attr_verb")
             .map(|i| match &i.control {
                 Control::Label { text, .. } => text.clone(),
@@ -791,7 +792,7 @@ fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let mut ex =
         crate::tests::test_explorer(crate::Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ctx.base_px(), TextUnits::ONE);
+    let form = attr_form(&RO_TRUE, None, FOLDER);
     let only = form.item(ATTR_ONLY).expect("the this-folder radio").rect;
     ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
         set: None,
@@ -818,7 +819,7 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let mut ex =
         crate::tests::test_explorer(crate::Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ctx.base_px(), TextUnits::ONE);
+    let form = attr_form(&RO_TRUE, None, FOLDER);
     let only = form.index_of(ATTR_ONLY).expect("the this-folder radio");
     let cancel = form.index_of(ATTR_CANCEL).expect("Cancel");
     let (r, cr) = (form.items[only].rect, form.items[cancel].rect);
@@ -1586,14 +1587,8 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
     ex.held = Some(gate.clone());
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     assert!(ex.props.is_some());
-    let form = attr_form(
-        &AttrMoves::default(),
-        Some(true),
-        filesheet::Subject::Set { has_dir: false },
-        &ex.dialog_text,
-        ctx.base_px(),
-        TextUnits::ONE,
-    );
+    let form =
+        attr_form(&AttrMoves::default(), Some(true), filesheet::Subject::Set { has_dir: false });
     ex.raise(Dialog::AttrConfirm(AttrConfirm {
         set: Some(paths.clone()),
         moves: Moves { hidden: Some(true), ..Moves::default() },
