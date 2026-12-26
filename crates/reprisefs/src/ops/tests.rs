@@ -3811,11 +3811,12 @@ fn a_save_on_fat_that_cannot_flush_the_file_under_its_name_fails() {
     let over: fn(&Path) -> io::Result<()> = |doc| write_document(doc, b"new");
     let beside: fn(&Path) -> io::Result<()> =
         |doc| write_numbered(doc, |f| f.write_all(b"new")).map(drop);
-    for (save, how) in [(over, "over"), (beside, "beside")] {
+    for (save, how, files) in [(over, "over", 1), (beside, "beside", 2)] {
         for (fs, lands) in [(0x4d44, false), (0xef53, true)] {
-            let (_tmp, doc) = old_doc(0o644);
+            let (tmp, doc) = old_doc(0o644);
             let saved = crate::testfs::unflushable(fs, || save(&doc));
             assert_eq!(saved.is_ok(), lands, "{how} {fs:x}: {saved:?}");
+            assert_eq!(texts(tmp.path()).len(), if lands { files } else { 1 }, "{how} {fs:x}");
         }
     }
 }
