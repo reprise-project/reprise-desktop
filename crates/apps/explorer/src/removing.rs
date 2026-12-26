@@ -242,23 +242,34 @@ fn empty_failure(error: &std::io::Error) -> (String, String) {
 }
 
 impl PendingRemoval {
-    /// Delete or Shift+Delete of `plan` outside the bin, from the folder titled `from`.
-    pub(crate) fn delete(plan: Vec<(PathBuf, Plan)>, bins: Option<Bins>, from: String) -> Self {
-        let erase = plan.iter().all(|(_, p)| matches!(p, Plan::Erase));
-        let (paths, items) =
-            plan.into_iter().map(|(path, p)| (path.clone(), Removal::planned(path, p))).unzip();
+    fn new(
+        purpose: Purpose,
+        kind: Kind,
+        from: String,
+        paths: Vec<PathBuf>,
+        items: Vec<Removal>,
+    ) -> Self {
         PendingRemoval {
             items,
             paths,
-            bins,
-            purpose: Purpose::Delete,
-            kind: if erase { Kind::Erase } else { Kind::Delete },
+            bins: None,
+            purpose,
+            kind,
             from,
             to: String::new(),
             undo: None,
             after_close: false,
             cut: None,
         }
+    }
+
+    /// Delete or Shift+Delete of `plan` outside the bin, from the folder titled `from`.
+    pub(crate) fn delete(plan: Vec<(PathBuf, Plan)>, bins: Option<Bins>, from: String) -> Self {
+        let erase = plan.iter().all(|(_, p)| matches!(p, Plan::Erase));
+        let (paths, items) =
+            plan.into_iter().map(|(path, p)| (path.clone(), Removal::planned(path, p))).unzip();
+        let kind = if erase { Kind::Erase } else { Kind::Delete };
+        PendingRemoval { bins, ..Self::new(Purpose::Delete, kind, from, paths, items) }
     }
 
     /// Delete of the bin's `items`.
@@ -270,18 +281,8 @@ impl PendingRemoval {
                 (path, erase)
             })
             .unzip();
-        PendingRemoval {
-            items,
-            paths,
-            bins: None,
-            purpose: Purpose::EraseFromBin,
-            kind: Kind::Erase,
-            from: Place::RecycleBin.title(),
-            to: String::new(),
-            undo: None,
-            after_close: false,
-            cut: None,
-        }
+        let from = Place::RecycleBin.title();
+        Self::new(Purpose::EraseFromBin, Kind::Erase, from, paths, items)
     }
 
     /// Restore of the bin's `items` to where each came from, or into folder `into` by a paste of
@@ -308,52 +309,28 @@ impl PendingRemoval {
                 )
             })
             .unzip();
+        let from = Place::RecycleBin.title();
         PendingRemoval {
-            items,
-            paths,
             // Where a Yes sends the file holding the name.
             bins: over.then(Bins::system).flatten(),
-            purpose: Purpose::Restore,
-            kind: Kind::Restore,
-            from: Place::RecycleBin.title(),
-            to: String::new(),
-            undo: None,
             after_close,
             cut: read,
+            ..Self::new(Purpose::Restore, Kind::Restore, from, paths, items)
         }
     }
 
     /// Empty Recycle Bin of what its question `counted`.
     pub(crate) fn empty(counted: &Counted) -> Self {
         let bins = counted.bins();
-        PendingRemoval {
-            items: bins.iter().cloned().map(Removal::Empty).collect(),
-            paths: bins.iter().map(|b| b.root().to_path_buf()).collect(),
-            bins: None,
-            purpose: Purpose::Empty,
-            kind: Kind::Empty,
-            from: Place::RecycleBin.title(),
-            to: String::new(),
-            undo: None,
-            after_close: false,
-            cut: None,
-        }
+        let items = bins.iter().cloned().map(Removal::Empty).collect();
+        let paths = bins.iter().map(|b| b.root().to_path_buf()).collect();
+        Self::new(Purpose::Empty, Kind::Empty, Place::RecycleBin.title(), paths, items)
     }
 
     /// Rotate of the pictures `paths` in the folder titled `from`, clockwise when `cw`.
     pub(crate) fn rotate(paths: Vec<PathBuf>, cw: bool, from: String) -> Self {
-        PendingRemoval {
-            items: Removal::turns(&paths, cw),
-            paths,
-            bins: None,
-            purpose: Purpose::Rotate,
-            kind: Kind::Rotate,
-            from,
-            to: String::new(),
-            undo: None,
-            after_close: false,
-            cut: None,
-        }
+        let items = Removal::turns(&paths, cw);
+        Self::new(Purpose::Rotate, Kind::Rotate, from, paths, items)
     }
 
     /// The renames `steps`, which give items of the folder titled `from` the names `landed`.
@@ -362,17 +339,10 @@ impl PendingRemoval {
         landed: Vec<PathBuf>,
         from: String,
     ) -> Self {
+        let items = vec![Removal::Rename(steps.into())];
         PendingRemoval {
-            items: vec![Removal::Rename(steps.into())],
-            paths: landed,
-            bins: None,
-            purpose: Purpose::Rename,
-            kind: Kind::Rename,
             to: from.clone(),
-            from,
-            undo: None,
-            after_close: false,
-            cut: None,
+            ..Self::new(Purpose::Rename, Kind::Rename, from, landed, items)
         }
     }
 
@@ -389,18 +359,8 @@ impl PendingRemoval {
             picked: picked.clone(),
             room: room.clone(),
         };
-        PendingRemoval {
-            items: paths.iter().map(item).collect(),
-            paths,
-            bins: None,
-            purpose: Purpose::Rights,
-            kind: Kind::Rights,
-            from,
-            to: String::new(),
-            undo: None,
-            after_close: false,
-            cut: None,
-        }
+        let items = paths.iter().map(item).collect();
+        Self::new(Purpose::Rights, Kind::Rights, from, paths, items)
     }
 
     /// Undo's steps of `undo`; `erase` removes for good what `bins` refuse.
@@ -438,12 +398,7 @@ impl PendingRemoval {
             _ => (Kind::Delete, None, None),
         };
         PendingRemoval {
-            items,
-            paths,
             bins,
-            purpose: Purpose::Undo,
-            kind,
-            from: from.unwrap_or_default(),
             to: to.unwrap_or_default(),
             undo: Some(Undoing {
                 dirs: undo.dirs(),
@@ -453,8 +408,7 @@ impl PendingRemoval {
                 passed: Vec::new(),
                 running,
             }),
-            after_close: false,
-            cut: None,
+            ..Self::new(Purpose::Undo, kind, from.unwrap_or_default(), paths, items)
         }
     }
 }

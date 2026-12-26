@@ -510,14 +510,7 @@ impl Explorer {
                 reach,
                 read: Read {
                     place,
-                    listed: Listed {
-                        items,
-                        groups: Vec::new(),
-                        error: None,
-                        zip_writes: false,
-                        extract_to: None,
-                        hidden: 0,
-                    },
+                    listed: Listed { items, ..Listed::default() },
                     icons,
                     sizes,
                     templates: None,
