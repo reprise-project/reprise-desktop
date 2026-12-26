@@ -4,6 +4,7 @@ use crate::compositor::State;
 use crate::menuview::{MenuFrom, MenuKind, Rows, split};
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle, place_submenu};
+use reprisekit::tr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuNode {
@@ -142,8 +143,13 @@ impl Submenus {
     }
 }
 
-pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec<MenuNode>) {
-    let (items, node_ids) = split(menu_items(&nodes));
+pub(super) fn open_layout(
+    state: &mut State,
+    id: String,
+    parent: i32,
+    nodes: Option<Vec<MenuNode>>,
+) {
+    let (mut items, mut node_ids) = split(menu_items(nodes.as_deref().unwrap_or_default()));
     let pending_root =
         state.tray.as_mut().and_then(|t| t.pending_menu.take_if(|c| c.id == id && parent == 0));
     if let Some(clicked) = pending_root {
@@ -156,8 +162,8 @@ pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec
         if !state.scene.outputs().contains(&output) {
             return;
         }
-        // An unreadable menu comes with no rows: the item gets `ContextMenu`, as one without a menu
-        // does, and the bar the request held may hide again.
+        // With no rows the item gets `ContextMenu`, as one without a menu does, and the bar the
+        // request held may hide again.
         if items.is_empty() {
             let kind = ClickKind::ContextMenu;
             let token = None;
@@ -200,8 +206,13 @@ pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec
     let Some(parent_menu) = state.menus.get(depth) else {
         return;
     };
-    if !matches!(&parent_menu.kind, MenuKind::Tray { id: pid, .. } if *pid == id) {
+    if nodes.is_none() || !matches!(&parent_menu.kind, MenuKind::Tray { id: pid, .. } if *pid == id)
+    {
         return;
+    }
+    if items.is_empty() {
+        items.push(MenuItem::entry(tr!("start-empty")).enabled(false));
+        node_ids.push(None);
     }
     let parent_rect = Rect::new(
         parent_menu.x,

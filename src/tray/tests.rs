@@ -1317,22 +1317,35 @@ fn opens_late(button: u32, mut meanwhile: impl FnMut(&mut crate::harness::Harnes
         assert!(asks_menu());
     }
     meanwhile(&mut h, 1);
-    let row = MenuNode {
-        id: 1,
-        label: "Quit".into(),
-        separator: false,
-        enabled: true,
-        visible: true,
-        checked: None,
-        radio: false,
-        has_children: false,
-        default: false,
-    };
-    let layout = TrayEvent::MenuLayout { id: "chat".into(), parent: 0, items: vec![row] };
+    let items = Some(vec![node(1, "Quit")]);
+    let layout = TrayEvent::MenuLayout { id: "chat".into(), parent: 0, items };
     handle_event(&mut h.state, layout);
     let tray = h.state.tray.as_ref().expect("the tray");
     assert!(tray.pending_menu.is_none(), "the request is over");
     !h.state.menus.is_empty()
+}
+
+#[test]
+fn a_submenu_with_no_rows_says_that_it_is_empty_and_one_not_read_stays_shut() {
+    let mut h = crate::harness::Harness::new();
+    let output = h.output("TEST-1", 1024, 768);
+    let (_, _heard) = headless(&mut h.state);
+    let mut chat = item("chat", false);
+    chat.menu_path = Some("/Menu".into());
+    handle_event(&mut h.state, TrayEvent::Added(chat));
+    let icon = Rect::new(900, 740, 16, 16);
+    click_item(&mut h.state, output, "chat".into(), icon, (908, 740), BTN_RIGHT);
+    let answer = |h: &mut crate::harness::Harness, parent, items| {
+        handle_event(&mut h.state, TrayEvent::MenuLayout { id: "chat".into(), parent, items });
+    };
+    let recent = MenuNode { has_children: true, ..node(1, "Recent") };
+    answer(&mut h, 0, Some(vec![recent]));
+    for (items, menus) in [(None, 1), (Some(vec![]), 2)] {
+        menu_hover(&mut h.state, 0, Some(0));
+        answer(&mut h, 1, items);
+        assert_eq!(h.state.menus.len(), menus);
+    }
+    assert_eq!(h.state.menus[1].items, [MenuItem::entry("(Empty)").enabled(false)]);
 }
 
 fn type_a(h: &mut crate::harness::Harness) {
