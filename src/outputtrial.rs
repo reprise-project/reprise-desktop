@@ -262,7 +262,8 @@ fn asks(noted: &[Noted], heads: &[HeadState]) -> Vec<(String, HeadAsk)> {
             let ask = HeadAsk {
                 enabled: n.enabled,
                 mode,
-                position: n.enabled.then_some(n.position),
+                place: n.enabled.then_some(n.place),
+                position: None,
                 transform: n.transform,
                 scale: n.scale,
                 adaptive_sync: h.adaptive_sync,

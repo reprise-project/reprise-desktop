@@ -357,8 +357,10 @@ fn windows_wider_than_their_room_that_draw_their_minimum_settle_in_one_pass() {
     assert!(held(&h), "their right edges meet A-1's work area's");
     assert_apart(&h, &ts);
     plug(&mut h, &mut c, "Z-1", (1920, 1080), Some((-1920, 0)));
-    assert_eq!(h.state.usable_area(Some(&a)), area);
-    assert!(held(&h), "no window hangs further onto Z-1");
+    let moved = Rect::new(area.x + 1920, area.y, area.width, area.height);
+    assert_eq!(h.state.usable_area(Some(&a)), moved, "Z-1 is shown at 0, A-1 beside it");
+    let held = ts.iter().all(|&t| frame(&h, t).right() == moved.right());
+    assert!(held, "no window hangs further onto Z-1");
     assert_apart(&h, &ts);
 }
 
@@ -948,19 +950,22 @@ fn a_program_that_grew_past_the_work_area_is_not_cut_by_another_setting() {
     assert!(pending.is_none_or(|s| (s.w, s.h) == (900, 600)), "no cut is asked: {pending:?}");
 }
 
-/// V-2 above V-1, its box at negative y.
+/// V-2 above V-1, its place below 0: it is shown at y 0 and V-1 under it.
 const STACKED: &str = "[[outputs]]\nname = \"V-1\"\nposition = [0, 0]\n\
                        [[outputs]]\nname = \"V-2\"\nposition = [240, -900]\n";
 
 #[test]
 fn a_window_on_a_screen_stacked_above_keeps_its_place_through_its_scale_and_an_unplug() {
     let (mut h, mut c) = glass_two();
+    let under = open(&mut h, &mut c, 400, 300, (100, 300));
+    let was = frame(&h, under);
     reload(&mut h, &mut c, STACKED);
     let v2 = output(&h, "V-2");
-    assert_eq!(h.state.layout_box(Some(&v2)), Rect::new(240, -900, 1440, 900));
-    let t = open(&mut h, &mut c, 600, 400, (1000, -700));
+    assert_eq!(h.state.layout_box(Some(&v2)), Rect::new(240, 0, 1440, 900));
+    assert_eq!(frame(&h, under), Rect { y: was.y + 900, ..was }, "it moved with V-1");
+    let t = open(&mut h, &mut c, 600, 400, (1000, 200));
     let user = frame(&h, t);
-    h.pointer_to(500.0, 500.0);
+    h.pointer_to(500.0, 1400.0);
     reload(&mut h, &mut c, &STACKED.replace("-900]\n", "-900]\nscale = 2\n"));
     let b = h.state.layout_box(Some(&v2));
     let (x, y) = buttons(&h, t);

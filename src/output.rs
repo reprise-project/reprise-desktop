@@ -117,6 +117,8 @@ struct Spot {
     placement: Cell<Option<Point<i32, Logical>>>,
     /// A built-in panel's transform before auto-rotation turned it, and the turn.
     turned: Cell<Option<(Transform, Transform)>>,
+    /// Where the layout has it, left of or above 0,0 too ([`State::place_outputs`]).
+    place: Cell<Point<i32, Logical>>,
     /// None before the output's first layout and once it leaves.
     laid_out: Cell<Option<Rect>>,
     /// What stands a panel upright that is mounted turned; Normal for any other.
@@ -169,10 +171,15 @@ pub fn inherit_box(to: &Output, from: &Output) {
     spot(to).laid_out.set(spot(from).laid_out.get());
 }
 
+/// `output`'s box as places are set and saved: it may be shown further right or down.
+pub fn placed_rect(output: &Output) -> Rectangle<i32, Logical> {
+    Rectangle::new(spot(output).place.get(), reprisescene::output_rect(output).size)
+}
+
 fn tiles(outputs: &[Output]) -> Vec<arrange::Tile> {
     (outputs.iter().zip(1..))
         .map(|(o, number)| {
-            let r = reprisescene::output_rect(o);
+            let r = placed_rect(o);
             arrange::Tile {
                 number,
                 name: o.name(),
@@ -447,7 +454,7 @@ impl State {
         let name = output.name();
         let others: Vec<_> = (self.scene.outputs().iter())
             .filter(|o| *o != output && !crate::backend::is_virtual(o))
-            .map(reprisescene::output_rect)
+            .map(placed_rect)
             .collect();
         let configured = match saved {
             Some(_) => None,
@@ -691,13 +698,19 @@ impl State {
         }
         let mut geometry_changed = false;
         let mut refused = Vec::new();
-        for head in crate::backend::heads(self) {
+        let heads = crate::backend::heads(self);
+        // The places count from one origin: with one edited, each output that has one goes there.
+        let rearranged = heads.iter().any(|h| {
+            crate::configwatch::output_change(old, &self.config, &h.output.name()).position
+        });
+        for head in heads {
             if !head.enabled {
                 continue;
             }
             let output = head.output;
             let name = output.name();
-            let change = crate::configwatch::output_change(old, &self.config, &name);
+            let mut change = crate::configwatch::output_change(old, &self.config, &name);
+            change.position |= rearranged && self.config.position_for_output_name(&name).is_some();
             let retry = self.mode_refused(&name);
             if !change.any() && !retry {
                 continue;
@@ -895,7 +908,8 @@ impl State {
         crate::idle::outputs_changed(self);
     }
 
-    /// The physical outputs first, then the remote screens beside them (`virtualout::remote_origin`).
+    /// The physical outputs, shown further right or down than their places while one is below 0,
+    /// then the remote screens beside them.
     fn place_outputs(&mut self) {
         let outputs = self.scene.outputs().to_vec();
         let before: Vec<(Output, Rect)> =
@@ -909,8 +923,14 @@ impl State {
                 (spot(o).placement.get().map(|p| (p.x, p.y)), (size.w, size.h))
             })
             .collect();
-        for (o, at) in physical.iter().zip(place(&asked)) {
-            move_output(o, at);
+        let places = place(&asked);
+        // X11 has no coordinate below 0: its programs' windows get no pointer there.
+        let by = places.iter().fold((0, 0), |by: (i32, i32), at| {
+            (by.0.max(at.0.saturating_neg()), by.1.max(at.1.saturating_neg()))
+        });
+        for (o, at) in physical.iter().zip(places) {
+            spot(o).place.set(at.into());
+            move_output(o, (at.0.saturating_add(by.0), at.1.saturating_add(by.1)));
         }
         let asked: Vec<(i32, i32)> = (remote.iter())
             .map(|o| spot(o).placement.get().map_or((0, 0), |p| (p.x, p.y)))

@@ -601,7 +601,7 @@ impl State {
             .filter(|o| !crate::virtualout::is_remote(o))
             .cloned()
             .collect();
-        let shown: Vec<_> = on_screen.iter().map(reprisescene::output_rect).collect();
+        let shown: Vec<_> = on_screen.iter().map(crate::output::placed_rect).collect();
         let places = crate::output::chosen_places(&on_screen);
         let right = (shown.iter())
             .max_by_key(|r| r.loc.x + r.size.w)
@@ -689,6 +689,7 @@ mod tests {
     use super::*;
     use crate::compositor::Host;
     use crate::config::{OutputMode, Transform as T};
+    use smithay::backend::input::{Switch, SwitchState};
     use smithay::utils::Transform;
 
     fn mode(width: i32, height: i32, refresh_mhz: i32, preferred: bool) -> ModeInfo {
@@ -1050,7 +1051,7 @@ mod tests {
 
     /// Saves each of `layouts`, a list of (connector, serial, x, scale) monitors.
     fn save_layouts(h: &crate::harness::Harness, layouts: &[&[(&str, &str, i32, f32)]]) {
-        let start = displays::outputs_fingerprint(&[]);
+        let start = displays::outputs_fingerprint(&h.state.config.outputs);
         let mut all = Layouts::parse("");
         for monitors in layouts {
             let named: Vec<Monitor> = (monitors.iter())
@@ -1077,6 +1078,147 @@ mod tests {
     fn set_of(h: &crate::harness::Harness) -> Vec<(String, String)> {
         let heads = crate::backend::heads(&h.state);
         connected_set(&heads, &ids_of(&heads))
+    }
+
+    /// Where each output is shown, copies left out, in the order they came.
+    fn shown(h: &crate::harness::Harness) -> Vec<(String, (i32, i32))> {
+        (h.state.own_outputs().iter())
+            .map(|o| (o.name(), reprisescene::output_rect(o).loc.into()))
+            .collect()
+    }
+
+    /// A reload that leaves `outputs` as the file's `[[outputs]]`.
+    fn reload_outputs(h: &mut crate::harness::Harness, outputs: &str) {
+        let config = crate::config::Config::parse(outputs).unwrap();
+        crate::configwatch::reload(&mut h.state, config);
+        h.until("the scale warm ends", |s| s.scale_warm.is_none());
+        h.dispatch();
+        crate::state::flush();
+    }
+
+    fn plug_scan(h: &mut crate::harness::Harness, name: &str, serial: &str) -> Output {
+        let o = plugged(h, name, serial);
+        let mut changes = ConnectorChanges::default();
+        changes.plugged(o.clone());
+        h.state.connectors_changed(changes);
+        h.dispatch();
+        o
+    }
+
+    const LEFT: &str = "[[outputs]]\nname = \"DP-2\"\nposition = [-1920, 0]\n";
+
+    #[test]
+    fn a_screen_the_file_places_below_0_lies_beside_the_ones_shown() {
+        let one: &[_] = &[("DP-1", "A", 0, 1.0)];
+        let two: &[_] = &[("DP-1", "A", 0, 1.0), ("DP-3", "C", 1920, 1.0)];
+        for (what, others, keys, at) in [
+            ("left", one, "position = [-1920, 0]", &[(1920, 0)][..]),
+            ("above", one, "position = [0, -1080]", &[(0, 1080)]),
+            ("turned", one, "position = [-1080, -840]\ntransform = \"90\"", &[(1080, 840)]),
+            ("scaled", one, "position = [-960, 0]\nscale = 2\nmode = \"1920x1080\"", &[(960, 0)]),
+            ("the third", two, "position = [-1920, 0]", &[(1920, 0), (3840, 0)]),
+        ] {
+            let text = format!("[[outputs]]\nname = \"DP-2\"\n{keys}\n");
+            for plug in [false, true] {
+                let what = format!("{what}, {}", if plug { "plugged in" } else { "a reload" });
+                let mut h = crate::harness::Harness::with_toml(if plug { &text } else { "" });
+                for (name, serial, ..) in others {
+                    driven(&mut h, name, serial);
+                }
+                let right = ("DP-2", "B", 1920 * others.len() as i32, 1.0);
+                match plug {
+                    true => save_layouts(&h, &[others]),
+                    false => {
+                        driven(&mut h, "DP-2", "B");
+                        save_layouts(&h, &[&[others, &[right]].concat()]);
+                    }
+                }
+                h.state.saved_layouts.set.clear();
+                assert!(h.state.monitors_changed(), "{what}: the saved layout is taken");
+                match plug {
+                    true => drop(plug_scan(&mut h, "DP-2", "B")),
+                    false => reload_outputs(&mut h, &text),
+                }
+                let want: Vec<_> = (others.iter().zip(at))
+                    .map(|((name, ..), at)| (name.to_string(), *at))
+                    .chain([("DP-2".to_string(), (0, 0))])
+                    .collect();
+                assert_eq!(shown(&h), want, "{what}");
+                h.state.save_layout();
+                crate::state::flush();
+                h.state.saved_layouts.set.clear();
+                assert!(h.state.monitors_changed(), "{what}: the next start");
+                assert_eq!(shown(&h), want, "{what}: the next start");
+            }
+        }
+    }
+
+    /// DP-2 left of DP-1, by the file `outputs`, which placed it as it was plugged in.
+    fn left_by_the_file(outputs: &str) -> (crate::harness::Harness, Output) {
+        let mut h = crate::harness::Harness::with_toml(outputs);
+        driven(&mut h, "DP-1", "A");
+        save_layouts(&h, &[&[("DP-1", "A", 0, 1.0)]]);
+        h.state.saved_layouts.set.clear();
+        h.state.monitors_changed();
+        let left = plug_scan(&mut h, "DP-2", "B");
+        assert_eq!(at_of(&h), [("DP-1", 1920), ("DP-2", 0)].map(|(n, x)| (n.to_string(), x)));
+        (h, left)
+    }
+
+    /// [`shown`], each one's x.
+    fn at_of(h: &crate::harness::Harness) -> Vec<(String, i32)> {
+        shown(h).into_iter().map(|(name, at)| (name, at.0)).collect()
+    }
+
+    #[test]
+    fn a_screen_shown_further_right_for_one_below_0_goes_back_without_it() {
+        let right = "[[outputs]]\nname = \"DP-5\"\nposition = [1920, 0]\n";
+        let named = |x: [(&str, i32); 2]| x.map(|(n, x)| (n.to_string(), x));
+        let (mut h, left) = left_by_the_file(&format!("{LEFT}{right}"));
+        // The next start, which never saw DP-1 alone.
+        save_layouts(&h, &[]);
+        h.state.save_layout();
+        crate::state::flush();
+        h.state.saved_layouts.set.clear();
+        assert!(h.state.monitors_changed());
+        unplug_scan(&mut h, &left);
+        plug_scan(&mut h, "DP-5", "E");
+        assert_eq!(at_of(&h), named([("DP-1", 0), ("DP-5", 1920)]), "another on its other side");
+
+        let (mut h, _) = left_by_the_file(LEFT);
+        reload_outputs(&mut h, &LEFT.replace("-1920", "1920"));
+        assert_eq!(at_of(&h), named([("DP-1", 0), ("DP-2", 1920)]), "taken to the right");
+    }
+
+    #[test]
+    fn a_panel_that_a_shut_lid_holds_out_is_saved_at_its_place() {
+        let mut h = crate::harness::Harness::new();
+        driven(&mut h, "eDP-1", "P");
+        let left = driven(&mut h, "DP-2", "B");
+        save_layouts(&h, &[&[("eDP-1", "P", 0, 1.0), ("DP-2", "B", -1920, 1.0)]]);
+        h.state.saved_layouts.set.clear();
+        assert!(h.state.monitors_changed());
+        crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+        h.dispatch();
+        assert_eq!(h.state.scene.outputs(), [left]);
+        h.state.save_layout();
+        crate::state::flush();
+        let places: Vec<_> = on_file(&h).into_iter().map(|(c, m)| (c, m.position.0)).collect();
+        assert_eq!(places, [("DP-2", -1920), ("eDP-1", 0)].map(|(n, x)| (n.to_string(), x)));
+    }
+
+    #[test]
+    fn an_edited_place_puts_a_screen_that_a_tool_moved_at_its_own_again() {
+        let first = "[[outputs]]\nname = \"DP-1\"\nposition = [0, 0]\n";
+        let (mut h, _) = left_by_the_file(&format!("{first}{LEFT}"));
+        // Settings has them swap sides, and writes both places as they are shown then.
+        let swap = [("DP-1", (-1920, 0)), ("DP-2", (0, 0))]
+            .map(|(name, at)| (name.to_string(), crate::harness::head_at(at, 1.0)));
+        assert!(crate::outputmgmt::apply(&mut h.state, swap.to_vec()));
+        let want = [("DP-1", 0), ("DP-2", 1920)].map(|(n, x)| (n.to_string(), x));
+        assert_eq!(at_of(&h), want);
+        reload_outputs(&mut h, &format!("{first}{}", LEFT.replace("-1920", "1920")));
+        assert_eq!(at_of(&h), want);
     }
 
     #[test]
@@ -1255,7 +1397,6 @@ mod tests {
 
     #[test]
     fn unplugging_the_only_monitor_on_lights_the_laptops_panel_with_the_lid_open_or_shut() {
-        use smithay::backend::input::{Switch, SwitchState};
         for shut in [false, true] {
             let mut h = crate::harness::Harness::new();
             let dp = driven(&mut h, "DP-1", "A");
@@ -1475,13 +1616,13 @@ mod tests {
 
     #[test]
     fn an_output_turned_on_with_no_place_comes_back_where_it_was() {
-        for (what, off, on, at) in [
-            ("the left one", "DP-1", "DP-2", (0, 0)),
-            ("the right one", "DP-2", "DP-1", (1920, 0)),
-            ("one below", "DP-2", "DP-1", (0, 1080)),
+        for (what, off, on, there, at, shown) in [
+            ("the left one", "DP-1", "DP-2", (1920, 0), (0, 0), (0, 0)),
+            ("the right one", "DP-2", "DP-1", (0, 0), (1920, 0), (1920, 0)),
+            ("one below", "DP-2", "DP-1", (0, 0), (0, 1080), (0, 1080)),
+            ("beside one below 0", "DP-1", "DP-2", (-1920, 0), (0, 100), (1920, 100)),
         ] {
             let (mut h, a, b) = saved_pair();
-            let there = if off == "DP-1" { (1920, 0) } else { (0, 0) };
             let place = |h: &mut crate::harness::Harness, req: HeadRequest| {
                 let both =
                     vec![(on.into(), crate::harness::head_at(there, 1.0)), (off.into(), req)];
@@ -1496,7 +1637,7 @@ mod tests {
             h.state.output_places = Default::default();
             place(&mut h, HeadRequest { position: None, ..back });
             let o = if off == "DP-1" { a } else { b };
-            assert_eq!(o.current_location(), at.into(), "{what}");
+            assert_eq!(o.current_location(), shown.into(), "{what}");
             assert_eq!(h.state.own_outputs().len(), 2, "{what}: no copy");
         }
     }
