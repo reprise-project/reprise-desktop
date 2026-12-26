@@ -887,8 +887,7 @@ fn would_stick(new: &Path, dest: &Path) -> bool {
     else {
         return false;
     };
-    // SAFETY: geteuid has no failure mode.
-    let me = unsafe { libc::geteuid() };
+    let me = super::fileio::euid();
     dir.mode() & libc::S_ISVTX != 0 && ![dir.uid(), old.uid()].contains(&me)
 }
 

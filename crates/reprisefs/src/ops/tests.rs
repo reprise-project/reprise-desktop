@@ -3288,7 +3288,7 @@ fn a_paths_mount_id_is_its_open_files() {
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("a");
     fs::write(&file, "").unwrap();
-    let id = super::fileio::mount_id(&fs::File::open(&file).unwrap());
+    let id = super::fileio::mount_id(fs::File::open(&file).unwrap());
     assert!(id.is_some());
     assert_eq!(super::fileio::path_mount_id(&file), id);
     assert_eq!(super::fileio::path_mount_id(&t.path().join("gone")), None);
@@ -3298,7 +3298,7 @@ fn a_paths_mount_id_is_its_open_files() {
 fn a_files_mount_id_names_the_mount_it_is_on() {
     let t = tempfile::tempdir().unwrap();
     let path = t.path().canonicalize().unwrap();
-    let id = super::fileio::mount_id(&fs::File::open(&path).unwrap()).expect("a mount id");
+    let id = super::fileio::mount_id(fs::File::open(&path).unwrap()).expect("a mount id");
     let info = fs::read("/proc/self/mountinfo").unwrap();
     let mount = crate::places::mount_by_id(&info, id).expect("the table lists the mount");
     let point = mount.point();

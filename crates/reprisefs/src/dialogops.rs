@@ -145,13 +145,10 @@ pub fn not_connected_text(address: &Address) -> String {
     tr!("server-not-connected", address = address.uri())
 }
 
-/// The most bytes one file or folder name may have (Linux's `NAME_MAX`).
-pub const NAME_MAX: usize = 255;
-
-/// None when each of `path`'s names fits in [`NAME_MAX`] bytes.
+/// None when each of `path`'s names fits in 255 bytes.
 pub fn too_long_text(path: &Path) -> Option<String> {
     use std::os::unix::ffi::OsStrExt;
-    let long = (path.components()).any(|c| c.as_os_str().as_bytes().len() > NAME_MAX);
+    let long = (path.components()).any(|c| c.as_os_str().as_bytes().len() > names::NAME_MAX);
     long.then(|| tr!("file-name-too-long"))
 }
 

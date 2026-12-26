@@ -9,8 +9,7 @@ use std::path::Path;
 /// `e`, saying whose folder `dir` is when that is why it refused an item. Only on a drive that
 /// keeps owners, where an administrator can hand over a folder that is no person's.
 pub(crate) fn met(e: io::Error, dir: &Path) -> io::Error {
-    // SAFETY: geteuid cannot fail and touches no memory.
-    met_by(e, dir, unsafe { libc::geteuid() }, || on_a_drive(dir))
+    met_by(e, dir, super::fileio::euid(), || on_a_drive(dir))
 }
 
 fn on_a_drive(dir: &Path) -> bool {
@@ -41,8 +40,7 @@ fn taken_by(e: &io::Error, dir: &Path, me: u32, drive: impl FnOnce() -> bool) ->
 /// [`met`] where nothing else tells which folder items go into: names `dir` when this person can put
 /// nothing in it.
 pub(crate) fn shut(e: io::Error, dir: &Path) -> io::Error {
-    // SAFETY: geteuid cannot fail and touches no memory.
-    shut_by(e, dir, unsafe { libc::geteuid() }, || on_a_drive(dir))
+    shut_by(e, dir, super::fileio::euid(), || on_a_drive(dir))
 }
 
 /// [`shut`] for the user ID `me`; `drive` tells whether `dir` is on a drive.
@@ -64,8 +62,7 @@ fn shut_by(e: io::Error, dir: &Path, me: u32, drive: impl FnOnce() -> bool) -> i
 
 /// `e`, saying whose `from` is when this process may not read it.
 pub(crate) fn unread(e: io::Error, from: &Path) -> io::Error {
-    // SAFETY: geteuid cannot fail and touches no memory.
-    unread_by(e, from, unsafe { libc::geteuid() }, || {
+    unread_by(e, from, super::fileio::euid(), || {
         let mount = crate::props::Mount::of(from);
         !mount.fixed_modes && !mount.remote
     })

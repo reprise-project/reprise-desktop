@@ -447,8 +447,7 @@ pub(super) fn clear_old(dir: BorrowedFd, name: &CStr, now: SystemTime) -> bool {
     };
     let now = now.duration_since(SystemTime::UNIX_EPOCH);
     let now = now.map_or(0, |t| t.as_secs() as i64);
-    // SAFETY: geteuid has no preconditions.
-    let uid = unsafe { libc::geteuid() };
+    let uid = super::fileio::euid();
     !alive(pid, start)
         && super::at::stat_at(dir, name).is_ok_and(|st| {
             let file = st.st_mode & libc::S_IFMT == libc::S_IFREG;
@@ -486,8 +485,7 @@ pub(super) fn sweep(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    // SAFETY: geteuid has no preconditions.
-    let uid = unsafe { libc::geteuid() };
+    let uid = super::fileio::euid();
     for entry in entries.flatten() {
         if !crate::progress::go_on() {
             if let (Some(folder), Some(all)) = (&folder, &mut *swept()) {

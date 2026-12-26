@@ -103,7 +103,7 @@ pub(crate) struct Made {
 #[derive(Debug)]
 pub(crate) enum Entry {
     Leaf(Ident),
-    Folder(Made),
+    Folder(Box<Made>),
 }
 
 impl Made {
@@ -122,7 +122,7 @@ impl Made {
     ) -> io::Result<()> {
         let words = |e| reprisekit::ioerr::why(&crate::netshare::met(dest, e));
         for (name, why, cut) in self.cut.drain(..) {
-            unless_cancelled(stop)?;
+            super::go_on(stop)?;
             crate::progress::step();
             let removed = dir.map_err(str::to_owned);
             let why = match removed.and_then(|d| cut.remove(d).map_err(words)) {
@@ -177,7 +177,7 @@ impl Made {
                 out.add(under.join(name), why);
             }
             for (name, m) in folders {
-                walk(m, &under.join(name), out);
+                walk(*m, &under.join(name), out);
             }
         }
         let mut out = LeftOut::default();
@@ -357,7 +357,7 @@ fn copy_entries(
     made: &mut Made,
 ) -> io::Result<()> {
     for name in entries {
-        unless_cancelled(stop)?;
+        super::go_on(stop)?;
         crate::progress::step();
         let os = OsStr::from_bytes(name.to_bytes());
         let (from_path, to_path) = (from.path.join(os), to.path.join(os));
@@ -407,14 +407,6 @@ fn copy_entries(
         }
     }
     Ok(())
-}
-
-/// Fails with `Interrupted` once `stop` is set.
-fn unless_cancelled(stop: &AtomicBool) -> io::Result<()> {
-    match stop.load(Ordering::Relaxed) {
-        true => Err(io::Error::new(io::ErrorKind::Interrupted, tr!("copy-cancelled"))),
-        false => Ok(()),
-    }
 }
 
 /// Ends a folder copy whose host answered Cancel about one of its entries
@@ -481,7 +473,7 @@ fn copy_entry(
             made.clear_cut(dst.as_fd(), stop);
             // Once its entries have landed: each one landing moves the folder's mtime.
             super::fileio::copy_meta(&src, &src_meta, &dst, false, gadget)?;
-            Ok(Some(Entry::Folder(made)))
+            Ok(Some(Entry::Folder(Box::new(made))))
         }
         libc::S_IFREG => {
             #[cfg(test)]

@@ -124,16 +124,7 @@ pub(crate) fn erase_at(
 
 /// Whether `name` in the folder open as `dir` is a folder, not a link to one.
 fn is_dir_at(dir: BorrowedFd, name: &CStr) -> io::Result<bool> {
-    // SAFETY: a zeroed `stat` is a valid out-buffer; `name` is NUL-terminated.
-    let (r, mode) = unsafe {
-        let mut st: libc::stat = std::mem::zeroed();
-        let r = libc::fstatat(dir.as_raw_fd(), name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW);
-        (r, st.st_mode)
-    };
-    if r != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(mode & libc::S_IFMT == libc::S_IFDIR)
+    Ok(stat_at(dir, name)?.st_mode & libc::S_IFMT == libc::S_IFDIR)
 }
 
 pub(crate) fn unlink_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io::Result<()> {
@@ -371,22 +362,7 @@ impl Mount {
     }
 
     pub(crate) fn with(fd: BorrowedFd, st: &libc::stat) -> Mount {
-        let mut stx = std::mem::MaybeUninit::<libc::statx>::zeroed();
-        // SAFETY: the empty path is NUL-terminated, `fd` is open and `stx` is a writable statx
-        // buffer.
-        let r = unsafe {
-            libc::statx(
-                fd.as_raw_fd(),
-                c"".as_ptr(),
-                libc::AT_EMPTY_PATH,
-                libc::STATX_MNT_ID,
-                stx.as_mut_ptr(),
-            )
-        };
-        // SAFETY: statx filled `stx` on success, and the zeroed buffer is a valid value otherwise.
-        let stx = unsafe { stx.assume_init() };
-        let id = (r == 0 && stx.stx_mask & libc::STATX_MNT_ID != 0).then_some(stx.stx_mnt_id);
-        Mount { dev: st.st_dev, id }
+        Mount { dev: st.st_dev, id: super::fileio::mount_id(fd) }
     }
 }
 
@@ -606,9 +582,7 @@ fn whole(
         .map(|entry| {
             let (name, kind) = entry?;
             let is_dir = match kind {
-                libc::DT_UNKNOWN => {
-                    stat_at(dir, &name).is_ok_and(|st| st.st_mode & libc::S_IFMT == libc::S_IFDIR)
-                }
+                libc::DT_UNKNOWN => is_dir_at(dir, &name).unwrap_or(false),
                 kind => kind == libc::DT_DIR,
             };
             Ok((name, is_dir))

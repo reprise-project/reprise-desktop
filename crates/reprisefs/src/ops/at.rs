@@ -103,8 +103,19 @@ pub(crate) fn c_name(name: &OsStr) -> io::Result<CString> {
 }
 
 pub(crate) fn open_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io::Result<OwnedFd> {
+    open_mode_at(dir, name, flags, 0)
+}
+
+/// [`open_at`] with the `mode` of the file that `O_CREAT` or `O_TMPFILE` in `flags` makes.
+pub(crate) fn open_mode_at(
+    dir: BorrowedFd,
+    name: &CStr,
+    flags: libc::c_int,
+    mode: libc::mode_t,
+) -> io::Result<OwnedFd> {
+    let flags = flags | libc::O_CLOEXEC;
     // SAFETY: `name` is NUL-terminated and `dir` is open (or AT_FDCWD).
-    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC) };
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, mode as libc::c_uint) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -165,14 +176,7 @@ pub(crate) fn open_dir(dir: BorrowedFd, name: &CStr, follow: bool) -> io::Result
 
 /// Open for writing; any entry already there, a link included, fails with `AlreadyExists`.
 pub(crate) fn create_at(dir: BorrowedFd, name: &CStr, mode: libc::mode_t) -> io::Result<OwnedFd> {
-    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: `name` is NUL-terminated and `dir` is open (or AT_FDCWD).
-    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, mode as libc::c_uint) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `fd` was just opened and is owned by nothing else.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    open_mode_at(dir, name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW, mode)
 }
 
 pub(crate) fn mkdir_at(dir: BorrowedFd, name: &CStr, mode: libc::mode_t) -> io::Result<()> {

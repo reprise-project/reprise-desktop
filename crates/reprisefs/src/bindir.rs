@@ -1,7 +1,9 @@
 //! A trash's folders reached by descriptor, no link followed: every listing, erase, purge and drive
 //! Restore of a Recycle Bin goes through here.
 
-use crate::ops::at::{c_name, c_path, cwd, open_at, open_dir, rename_free, stat_at, stat_fd};
+use crate::ops::at::{
+    c_name, c_path, create_at, cwd, mkdir_at, open_at, open_dir, rename_free, stat_at, stat_fd,
+};
 use crate::ops::{Mount, sync_each};
 use crate::progress::Meter;
 use std::ffi::{CStr, OsStr, OsString};
@@ -350,7 +352,7 @@ impl BinDir {
         for stem in stems {
             let record_name = crate::trash::info_name(OsStr::new(&stem));
             let record = c_name(&record_name)?;
-            let claim = match create_new(info.as_fd(), &record) {
+            let claim = match create_at(info.as_fd(), &record, 0o600) {
                 Ok(fd) => fd,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
@@ -498,16 +500,10 @@ fn open_steps(
     for part in rel.components() {
         let part = c_name(part.as_os_str())?;
         if let Some(made) = made.as_deref_mut() {
-            // SAFETY: `part` is NUL-terminated; mkdirat takes the umask like any new folder.
-            let new = unsafe { libc::mkdirat(at.as_raw_fd(), part.as_ptr(), 0o777) } == 0;
-            if !new {
-                let e = io::Error::last_os_error();
-                if e.raw_os_error() != Some(libc::EEXIST) {
-                    return Err(e);
-                }
-            }
-            if new {
-                made.push((at.try_clone()?, part.clone()));
+            match mkdir_at(at.as_fd(), &part, 0o777) {
+                Ok(()) => made.push((at.try_clone()?, part.clone())),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
             }
         }
         let step = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
@@ -640,13 +636,9 @@ fn fchmod(fd: BorrowedFd, mode: u32) -> io::Result<()> {
 
 /// Exactly `mode`, past the umask and never wider than 0700 before. False when the name is taken.
 fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
-    // SAFETY: `name` is NUL-terminated and `dir` is an open folder.
-    if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
-        let e = io::Error::last_os_error();
-        return match e.raw_os_error() {
-            Some(libc::EEXIST) => Ok(false),
-            _ => Err(e),
-        };
+    match mkdir_at(dir, name, 0o700) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+        made => made?,
     }
     let set = open_dir(dir, name, false).and_then(|fd| fchmod(fd.as_fd(), mode));
     if let Err(e) = set {
@@ -700,7 +692,7 @@ fn write_temp(dir: BorrowedFd, stem: &str, bytes: &[u8]) -> io::Result<std::ffi:
     let (tmp, fd) = loop {
         let tag = std::hash::RandomState::new().build_hasher().finish();
         let tmp = std::ffi::CString::new(format!(".{stem}.{tag:016x}.tmp"))?;
-        match create_new(dir, &tmp) {
+        match create_at(dir, &tmp, 0o600) {
             Ok(fd) => break (tmp, fd),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
@@ -711,18 +703,6 @@ fn write_temp(dir: BorrowedFd, stem: &str, bytes: &[u8]) -> io::Result<std::ffi:
         return Err(e);
     }
     Ok(tmp)
-}
-
-/// A new file `name` (0600) in `dir`, opened to write; `AlreadyExists` when the name is taken.
-fn create_new(dir: BorrowedFd, name: &CStr) -> io::Result<OwnedFd> {
-    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: `name` is NUL-terminated and `dir` is an open folder.
-    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, 0o600) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `fd` was just opened and is owned by nothing else.
-    Ok(unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) })
 }
 
 fn rename_over(dir: BorrowedFd, from: &CStr, to: &CStr) -> io::Result<()> {

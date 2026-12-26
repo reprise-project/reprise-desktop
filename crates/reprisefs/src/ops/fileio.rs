@@ -1,6 +1,8 @@
+use super::at::{create_at, cwd, mkdir_at, open_at, open_dir, open_mode_at, read_link_at};
 use super::mounts::mountinfo;
+use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 /// The regular file at `path` ([`open_regular`]), at most `max` bytes, else `FileTooLarge`; a FIFO
@@ -462,24 +464,21 @@ fn save(
     spot: Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<Option<std::fs::Metadata>> {
-    use std::os::{fd::AsFd, unix::ffi::OsStrExt, unix::fs::MetadataExt};
+    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
     let meta = spot.meta.as_ref();
     if spot.linked && meta.is_none() {
         #[cfg(test)]
         if let Some(swap) = AFTER_STAT.get() {
             swap(&spot.shown);
         }
-        let f = spot.open(
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_NOCTTY,
-            0o666,
-        )?;
+        let f = File::from(create_at(spot.dir.as_fd(), &spot.name, 0o666)?);
         fill(&f)?;
         f.sync_all()?;
         return Ok(f.metadata().ok());
     }
     let file = meta.is_some_and(|m| m.is_file());
     if file {
-        spot.open(libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY, 0)?;
+        spot.open(libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)?;
     }
     #[cfg(test)]
     if let Some(swap) = AFTER_STAT.get() {
@@ -539,8 +538,8 @@ fn save(
     let saved = super::at::proc_path(spot.dir.as_fd()).join(name);
     super::sync_renamed(&saved, &saved)?;
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
-    if let Ok(d) = open_at(Some(&spot.dir), c".", libc::O_RDONLY | libc::O_DIRECTORY, 0) {
-        let _ = d.sync_all();
+    if let Ok(d) = open_dir(spot.dir.as_fd(), c".", false) {
+        let _ = File::from(d).sync_all();
     }
     Ok(stat)
 }
@@ -621,10 +620,9 @@ impl Spot {
         {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
-        let mut dir = match path.has_root() {
-            true => open_at(None, c"/", libc::O_PATH | libc::O_DIRECTORY, 0)?,
-            false => open_at(None, c".", libc::O_PATH | libc::O_DIRECTORY, 0)?,
-        };
+        let folder = libc::O_PATH | libc::O_DIRECTORY;
+        let start = if path.has_root() { c"/" } else { c"." };
+        let mut dir = File::from(open_at(cwd(), start, folder)?);
         let mut shown = PathBuf::new();
         let mut todo = std::collections::VecDeque::from(Step::all(path)?);
         let (mut links, mut linked) = (0, false);
@@ -632,12 +630,12 @@ impl Spot {
             let last = todo.is_empty();
             let name = match step {
                 Step::Root => {
-                    dir = open_at(None, c"/", libc::O_PATH | libc::O_DIRECTORY, 0)?;
+                    dir = open_at(cwd(), c"/", folder)?.into();
                     shown = PathBuf::from("/");
                     continue;
                 }
                 Step::Up => {
-                    dir = open_at(Some(&dir), c"..", libc::O_PATH | libc::O_DIRECTORY, 0)?;
+                    dir = open_at(dir.as_fd(), c"..", folder)?.into();
                     shown.push("..");
                     continue;
                 }
@@ -646,35 +644,31 @@ impl Spot {
             let here = shown.join(std::ffi::OsStr::from_bytes(name.as_bytes()));
             if !last {
                 // O_DIRECTORY gives ENOTDIR for a link, and mounts an automounted folder.
-                let sub = || {
-                    open_at(
-                        Some(&dir),
-                        &name,
-                        libc::O_PATH | libc::O_NOFOLLOW | libc::O_DIRECTORY,
-                        0,
-                    )
-                };
+                let sub = || open_at(dir.as_fd(), &name, folder | libc::O_NOFOLLOW);
                 let mut opened = sub();
                 if make_folders
                     && opened.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
                 {
-                    make_folder(&dir, &name)?;
-                    opened = sub();
+                    match mkdir_at(dir.as_fd(), &name, 0o777) {
+                        // Another program may have made it meanwhile.
+                        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                        _ => opened = sub(),
+                    }
                 }
                 match opened {
                     Ok(sub) => {
-                        (dir, shown) = (sub, here);
+                        (dir, shown) = (sub.into(), here);
                         continue;
                     }
                     Err(e) if e.raw_os_error() != Some(libc::ENOTDIR) => return Err(e),
                     Err(_) => {}
                 }
             }
-            let at = match open_at(Some(&dir), &name, libc::O_PATH | libc::O_NOFOLLOW, 0) {
+            let at = match open_at(dir.as_fd(), &name, libc::O_PATH | libc::O_NOFOLLOW) {
                 Err(e) if last && e.kind() == io::ErrorKind::NotFound => {
                     return Ok(Spot { dir, name, shown: here, held: None, meta: None, linked });
                 }
-                opened => opened?,
+                opened => File::from(opened?),
             };
             let meta = at.metadata()?;
             if !meta.file_type().is_symlink() {
@@ -702,9 +696,12 @@ impl Spot {
             if let Some(swap) = AFTER_LINK.get() {
                 swap(&here);
             }
-            let to = read_link(&at)?;
+            // An empty name is the `O_PATH` descriptor's own link.
+            let to = read_link_at(at.as_fd(), c"")?;
             linked |= last;
-            for step in Step::all(Path::new(std::ffi::OsStr::from_bytes(&to)))?.into_iter().rev() {
+            for step in
+                Step::all(Path::new(std::ffi::OsStr::from_bytes(to.as_bytes())))?.into_iter().rev()
+            {
                 todo.push_front(step);
             }
         }
@@ -725,10 +722,10 @@ impl Spot {
             libc::O_PATH | libc::O_DIRECTORY,
         )?);
         let name = std::ffi::CString::new(name.as_bytes())?;
-        let (held, meta) = match open_at(Some(&dir), &name, libc::O_PATH | libc::O_NOFOLLOW, 0) {
+        let (held, meta) = match open_at(dir.as_fd(), &name, libc::O_PATH | libc::O_NOFOLLOW) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None),
             opened => {
-                let at = opened?;
+                let at = File::from(opened?);
                 let meta = at.metadata()?;
                 if meta.file_type().is_symlink() {
                     return Err(io::Error::from_raw_os_error(libc::ELOOP));
@@ -740,8 +737,8 @@ impl Spot {
     }
 
     /// `name` opened with `flags`, never through a link at it when they hold `O_NOFOLLOW`.
-    fn open(&self, flags: libc::c_int, mode: libc::mode_t) -> io::Result<std::fs::File> {
-        open_at(Some(&self.dir), &self.name, flags, mode)
+    fn open(&self, flags: libc::c_int) -> io::Result<File> {
+        open_at(self.dir.as_fd(), &self.name, flags).map(File::from)
     }
 
     /// The new file of a write-then-rename save: unnamed (`O_TMPFILE`) where the file system has
@@ -751,8 +748,9 @@ impl Spot {
         mode: Option<std::fs::Permissions>,
     ) -> io::Result<(std::fs::File, Option<std::ffi::CString>)> {
         let first = if mode.is_some() { 0o600 } else { 0o666 };
-        match open_at(Some(&self.dir), c".", libc::O_WRONLY | libc::O_TMPFILE, first) {
+        match open_mode_at(self.dir.as_fd(), c".", libc::O_WRONLY | libc::O_TMPFILE, first) {
             Ok(f) => {
+                let f = File::from(f);
                 if let Some(m) = mode {
                     take_mode(&f, m)?;
                 }
@@ -780,11 +778,10 @@ impl Spot {
 
     /// `.{name}.{random}.tmp` made beside `name` with `O_EXCL`, retried under a fresh name on a clash.
     fn create_temp(&self, mode: libc::mode_t) -> io::Result<(std::fs::File, std::ffi::CString)> {
-        let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
         for _ in 0..16 {
             let tmp = self.temp_name();
-            match open_at(Some(&self.dir), &tmp, flags, mode) {
-                Ok(f) => return Ok((f, tmp)),
+            match create_at(self.dir.as_fd(), &tmp, mode) {
+                Ok(f) => return Ok((f.into(), tmp)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }
@@ -851,7 +848,7 @@ impl Spot {
     /// (libsmbclient does) and fail between the two: `tmp` then takes the free name, or stays. An
     /// error names a `tmp` that stays, as it may be the only copy there.
     fn replace_after(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Result<Replaced> {
-        use std::os::{fd::AsFd, unix::fs::MetadataExt};
+        use std::os::unix::fs::MetadataExt;
         let Some(old) = &self.meta else {
             self.unlink(tmp);
             return Err(e);
@@ -867,7 +864,7 @@ impl Spot {
                 let done = match cannot_replace && old.is_file() {
                     true => {
                         let flags = libc::O_RDONLY | libc::O_NOFOLLOW;
-                        let new = open_at(Some(&self.dir), tmp, flags, 0);
+                        let new = open_at(self.dir.as_fd(), tmp, flags).map(File::from);
                         new.map_err(Unwritten::from).and_then(|mut new| {
                             rewrite_at(self, |mut f| std::io::copy(&mut new, &mut f).map(drop))
                         })
@@ -902,13 +899,12 @@ impl Spot {
     }
 
     fn unlink(&self, leaf: &std::ffi::CStr) {
-        // SAFETY: `leaf` is NUL-terminated and `self.dir` is open.
-        unsafe { libc::unlinkat(self.dir.as_raw_fd(), leaf.as_ptr(), 0) };
+        let _ = super::unlink_at(self.dir.as_fd(), leaf, 0);
     }
 
     /// [`copy_xattrs`] from the regular file at `name` onto `to`, which sits in the same folder.
     fn copy_xattrs(&self, to: &std::fs::File) {
-        let Ok(held) = self.open(libc::O_PATH | libc::O_NOFOLLOW, 0) else {
+        let Ok(held) = self.open(libc::O_PATH | libc::O_NOFOLLOW) else {
             return;
         };
         if held.metadata().is_ok_and(|m| m.is_file())
@@ -917,52 +913,6 @@ impl Spot {
             copy_xattrs_from(XattrSource::Path(&src, true), to, None);
         }
     }
-}
-
-/// `openat` with `O_CLOEXEC`, in `dir` or the working folder.
-fn open_at(
-    dir: Option<&std::fs::File>,
-    name: &std::ffi::CStr,
-    flags: libc::c_int,
-    mode: libc::mode_t,
-) -> io::Result<std::fs::File> {
-    use std::os::fd::FromRawFd;
-    let dir = dir.map_or(libc::AT_FDCWD, |d| d.as_raw_fd());
-    // SAFETY: `name` is NUL-terminated and `dir` is open or AT_FDCWD.
-    let fd =
-        unsafe { libc::openat(dir, name.as_ptr(), flags | libc::O_CLOEXEC, mode as libc::c_uint) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `fd` was just opened and nothing else owns it.
-    Ok(std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
-}
-
-/// Makes folder `name` in `dir`; one made meanwhile by another is no error.
-fn make_folder(dir: &std::fs::File, name: &std::ffi::CStr) -> io::Result<()> {
-    // SAFETY: `name` is NUL-terminated and `dir` is open.
-    if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o777) } == 0 {
-        return Ok(());
-    }
-    match io::Error::last_os_error() {
-        e if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        e => Err(e),
-    }
-}
-
-/// The target of the link held `O_PATH` in `link`.
-fn read_link(link: &std::fs::File) -> io::Result<Vec<u8>> {
-    let mut to = vec![0u8; libc::PATH_MAX as usize];
-    // SAFETY: an empty name is the `O_PATH` descriptor's own link (Linux 2.6.39), and `to` holds
-    // `to.len()` bytes.
-    let n = unsafe {
-        libc::readlinkat(link.as_raw_fd(), c"".as_ptr(), to.as_mut_ptr().cast(), to.len())
-    };
-    if n < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    to.truncate(n as usize);
-    Ok(to)
 }
 
 /// A link the save would not follow ([`may_follow`]), as a `PermissionDenied` worded as `EACCES`.
@@ -1056,7 +1006,7 @@ fn rewrite_at(
         return Err(io::Error::from(io::ErrorKind::NotFound).into());
     };
     let f = reopen_held_as(held.try_clone()?.into(), true)?;
-    let (was, now) = (f.metadata()?, spot.open(libc::O_PATH | libc::O_NOFOLLOW, 0)?.metadata()?);
+    let (was, now) = (f.metadata()?, spot.open(libc::O_PATH | libc::O_NOFOLLOW)?.metadata()?);
     // Another file at the name since the walk: the save may be tried again. The held file keeps
     // its inode number from being reused meanwhile.
     if (was.dev(), was.ino()) != (now.dev(), now.ino()) {
@@ -1160,7 +1110,6 @@ pub(crate) fn copy_meta(
     trust: bool,
     gadget: Option<u32>,
 ) -> io::Result<()> {
-    use std::os::fd::AsFd;
     use std::os::unix::fs::PermissionsExt;
     if !leaves_drive(mount_id(from), to) {
         copy_xattrs_from(XattrSource::Open(from.as_fd()), to, trust.then_some(from));
@@ -1378,8 +1327,8 @@ fn leaves_drive(src: Option<u64>, to: &std::fs::File) -> bool {
 }
 
 /// The id of the mount `file` is on, as mountinfo's first field names it.
-pub(super) fn mount_id(file: &std::fs::File) -> Option<u64> {
-    statx_mount_id(file.as_raw_fd(), c"", libc::AT_EMPTY_PATH)
+pub(super) fn mount_id(file: impl AsFd) -> Option<u64> {
+    statx_mount_id(file.as_fd().as_raw_fd(), c"", libc::AT_EMPTY_PATH)
 }
 
 /// The id of the mount `path` is on, no link followed.
