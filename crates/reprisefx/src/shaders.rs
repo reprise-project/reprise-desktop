@@ -9,10 +9,7 @@ use smithay::backend::renderer::gles::{
     GlesError, GlesRenderer, GlesTexProgram, UniformName, UniformType,
 };
 
-/// One pass of a separable Gaussian along `dir`. Texels `2i+1` and `2i+2` either
-/// side are read as one linear lookup at their weighted centre, so `pairs`
-/// lookups each way cover `2·pairs` texels; weights are renormalised over the kernel.
-const BLUR_FRAG: &str = r#"#version 100
+const HEAD: &str = r#"#version 100
 //_DEFINES_
 #if defined(EXTERNAL)
 #extension GL_OES_EGL_image_external : require
@@ -28,6 +25,26 @@ varying vec2 v_coords;
 #if defined(DEBUG_FLAGS)
 uniform float tint;
 #endif
+"#;
+
+pub(crate) fn frag(body: &str) -> String {
+    format!("{HEAD}{body}")
+}
+
+/// How far `p` lies outside the box about the origin; `r` holds its corner radii from the top left
+/// on, clockwise.
+const ROUND_BOX: &str = r#"
+float sd_round_box(vec2 p, vec2 half_size, vec4 r) {
+    float rr = p.x > 0.0 ? (p.y > 0.0 ? r.z : r.y) : (p.y > 0.0 ? r.w : r.x);
+    vec2 q = abs(p) - half_size + rr;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rr;
+}
+"#;
+
+/// One pass of a separable Gaussian along `dir`. Texels `2i+1` and `2i+2` either
+/// side are read as one linear lookup at their weighted centre, so `pairs`
+/// lookups each way cover `2·pairs` texels; weights are renormalised over the kernel.
+const BLUR_FRAG: &str = r#"
 // One texel along this pass's axis, in texture coordinates.
 uniform vec2 dir;
 // The Gaussian's sigma, in texels.
@@ -72,22 +89,7 @@ void main() {
 /// A lookup near the kept box (the window's own client in the blurred backdrop) first moves out
 /// from it, so the blur reads what lies behind the window. Molten then bends the lookup and lights
 /// the edge (`crate::lens`).
-const GLASS_SRC: &str = r#"#version 100
-//_DEFINES_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
+const GLASS_SRC: &str = r#"
 // Where the backdrop texture lies, in the shape's own framebuffer pixels
 // (turned with the output, as the texture is): its top-left (xy) and size
 // (zw). A texture coordinate t is the shape-local point xy + t * zw.
@@ -118,12 +120,6 @@ uniform vec4 keep;
 uniform float keep_reach;
 // Framebuffer pixels per texel of the backdrop texture.
 uniform vec2 texel;
-
-float sd_round_box(vec2 p, vec2 half_size, vec4 r) {
-    float rr = p.x > 0.0 ? (p.y > 0.0 ? r.z : r.y) : (p.y > 0.0 ? r.w : r.x);
-    vec2 q = abs(p) - half_size + rr;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rr;
-}
 
 float sd_lens(vec2 p) {
     vec2 h = lens_box.zw * 0.5;
@@ -217,22 +213,7 @@ void main() {
 /// Streaks inside the shape's rounded rectangle, anti-aliased as the glass is, blended over what was
 /// drawn there (premultiplied, their light may exceed their alpha). The texture is their one row
 /// (`reprisekit::glass::streak::Row`), laid over the output a texel a pixel.
-const STREAK_SRC: &str = r#"#version 100
-//_DEFINES_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
+const STREAK_SRC: &str = r#"
 // Where the texture lies, in the shape's own pixels: top-left (xy) and size (zw).
 uniform vec4 cap;
 uniform vec2 size;
@@ -240,12 +221,6 @@ uniform vec2 size;
 uniform vec4 radii;
 // Where along the row (v_coords, 1) reads.
 uniform vec3 along;
-
-float sd_round_box(vec2 p, vec2 half_size, vec4 r) {
-    float rr = p.x > 0.0 ? (p.y > 0.0 ? r.z : r.y) : (p.y > 0.0 ? r.w : r.x);
-    vec2 q = abs(p) - half_size + rr;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rr;
-}
 
 void main() {
     vec2 p = cap.xy + v_coords * cap.zw;
@@ -275,7 +250,9 @@ fn glass_frag() -> String {
         ("SHADE", SHADE),
     ]
     .iter()
-    .fold(GLASS_SRC.to_string(), |src, (name, v)| src.replace(name, &format!("{v:.4}")))
+    .fold(frag(&format!("{ROUND_BOX}{GLASS_SRC}")), |src, (name, v)| {
+        src.replace(name, &format!("{v:.4}"))
+    })
 }
 
 /// A picture laid on a plane in perspective. The quad drawn is the card's bounds on screen; each
@@ -284,22 +261,7 @@ fn glass_frag() -> String {
 ///
 /// The outline is drawn here, as a frame's own does not survive minifying. The picture is read
 /// before any pixel is discarded, so its mipmaps get the derivatives of whole pixel quads.
-const FLIP_FRAG: &str = r#"#version 100
-//_DEFINES_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
+const FLIP_FRAG: &str = r#"
 // Where the quad lies on the output, in pixels: top-left (xy), size (zw).
 uniform vec4 dst;
 // The inverse homography's rows.
@@ -372,22 +334,7 @@ float unpack(vec2 c) {
 /// `damping` per step (`reprisekit::water::Energy` takes `damping` squared). A splash goes into
 /// both lanes: it lifts the water at rest rather than pushing it, so the mean height doesn't drift
 /// from 0.
-const WATER_STEP_FRAG: &str = r#"#version 100
-//_DEFINES_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
+const WATER_STEP_FRAG: &str = r#"
 uniform vec2 size;
 uniform float damping;
 uniform float c2;
@@ -438,22 +385,7 @@ void main() {
 
 /// Desktop water's normals: the field's slope times `gain` in R and G, and the
 /// light the slope catches in B, each as 128 + 127 * v so a flat field is exactly (128, 128, 128).
-const WATER_NORMALS_FRAG: &str = r#"#version 100
-//_DEFINES_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
+const WATER_NORMALS_FRAG: &str = r#"
 uniform vec2 size;
 uniform float gain;
 //_PACK_
@@ -473,22 +405,7 @@ void main() {
 
 /// Desktop water's draw: the wallpaper (`tex`) looked up `refraction` (texture
 /// units) along the slope from the normals texture on unit 1, lightened or darkened by `shine`.
-const WATER_DRAW_FRAG: &str = r#"#version 100
-//_DEFINES_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
+const WATER_DRAW_FRAG: &str = r#"
 uniform sampler2D normals;
 uniform vec2 refraction;
 uniform float shine;
@@ -509,7 +426,7 @@ void main() {
 pub(crate) fn compile_water(
     renderer: &mut GlesRenderer,
 ) -> Result<(GlesTexProgram, GlesTexProgram, GlesTexProgram), GlesError> {
-    let with_pack = |src: &str| src.replace("//_PACK_", WATER_PACK);
+    let with_pack = |src: &str| frag(src).replace("//_PACK_", WATER_PACK);
     let step = renderer.compile_custom_texture_shader(
         with_pack(WATER_STEP_FRAG),
         &[
@@ -530,7 +447,7 @@ pub(crate) fn compile_water(
         &[UniformName::new("size", UniformType::_2f), UniformName::new("gain", UniformType::_1f)],
     )?;
     let draw = renderer.compile_custom_texture_shader(
-        WATER_DRAW_FRAG,
+        frag(WATER_DRAW_FRAG),
         &[
             UniformName::new("normals", UniformType::_1i),
             UniformName::new("refraction", UniformType::_2f),
@@ -543,22 +460,7 @@ pub(crate) fn compile_water(
 /// Each texel's straight colour through the affine map `row_r`, `row_g`, `row_b` (fourth column the
 /// offset), clamped, in linear light while `linear_light` is 1
 /// (`reprisekit::colorfilter::Matrix::apply`).
-const COLOR_FRAG: &str = r#"#version 100
-//_DEFINES_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
+const COLOR_FRAG: &str = r#"
 uniform vec4 row_r;
 uniform vec4 row_g;
 uniform vec4 row_b;
@@ -592,7 +494,7 @@ void main() {
 
 pub(crate) fn compile_color(renderer: &mut GlesRenderer) -> Result<GlesTexProgram, GlesError> {
     renderer.compile_custom_texture_shader(
-        COLOR_FRAG,
+        frag(COLOR_FRAG),
         &[
             UniformName::new("row_r", UniformType::_4f),
             UniformName::new("row_g", UniformType::_4f),
@@ -603,22 +505,7 @@ pub(crate) fn compile_color(renderer: &mut GlesRenderer) -> Result<GlesTexProgra
 }
 
 /// The texture, opaque, with the premultiplied `over` blended onto it.
-const DIM_FRAG: &str = r#"#version 100
-//_DEFINES_
-#if defined(EXTERNAL)
-#extension GL_OES_EGL_image_external : require
-#endif
-precision highp float;
-#if defined(EXTERNAL)
-uniform samplerExternalOES tex;
-#else
-uniform sampler2D tex;
-#endif
-uniform float alpha;
-varying vec2 v_coords;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
+const DIM_FRAG: &str = r#"
 uniform vec4 over;
 
 void main() {
@@ -627,12 +514,15 @@ void main() {
 "#;
 
 pub(crate) fn compile_dim(renderer: &mut GlesRenderer) -> Result<GlesTexProgram, GlesError> {
-    renderer.compile_custom_texture_shader(DIM_FRAG, &[UniformName::new("over", UniformType::_4f)])
+    renderer.compile_custom_texture_shader(
+        frag(DIM_FRAG),
+        &[UniformName::new("over", UniformType::_4f)],
+    )
 }
 
 pub(crate) fn compile_flip(renderer: &mut GlesRenderer) -> Result<GlesTexProgram, GlesError> {
     renderer.compile_custom_texture_shader(
-        FLIP_FRAG,
+        frag(FLIP_FRAG),
         &[
             UniformName::new("dst", UniformType::_4f),
             UniformName::new("hx", UniformType::_3f),
@@ -655,7 +545,7 @@ pub(crate) struct Programs {
 impl Programs {
     pub fn compile(renderer: &mut GlesRenderer) -> Result<Programs, GlesError> {
         let blur = renderer.compile_custom_texture_shader(
-            BLUR_FRAG,
+            frag(BLUR_FRAG),
             &[
                 UniformName::new("dir", UniformType::_2f),
                 UniformName::new("sigma", UniformType::_1f),
@@ -682,7 +572,8 @@ impl Programs {
             ],
         )?;
         let streak = renderer.compile_custom_texture_shader(
-            STREAK_SRC.replace("ROW_STEPS", &format!("{ROW_STEPS:.1}")),
+            frag(&format!("{ROUND_BOX}{STREAK_SRC}"))
+                .replace("ROW_STEPS", &format!("{ROW_STEPS:.1}")),
             &[
                 UniformName::new("cap", UniformType::_4f),
                 UniformName::new("size", UniformType::_2f),

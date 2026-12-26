@@ -3,16 +3,15 @@
 //! `LIBGL_ALWAYS_SOFTWARE=1`.
 
 use reprisefx::headless;
-use reprisefx::water::{Pool, WaterElement, WaterFx};
+use reprisefx::water::{Pool, WaterFx};
 use reprisekit::water::{REFERENCE_HZ, Splash, Step};
-use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::utils::CommitCounter;
-use smithay::backend::renderer::{Bind, ExportMem, ImportMem, Offscreen};
-use smithay::render_elements;
 use smithay::utils::{Physical, Rectangle, Size, Transform};
+
+mod common;
+use common::{picture, shoot};
 
 fn rig() -> (GlesRenderer, WaterFx) {
     let mut r = headless::renderer();
@@ -24,6 +23,17 @@ fn pool(r: &mut GlesRenderer, fx: &WaterFx, w: i32, h: i32) -> Pool {
     let mut p = Pool::new();
     assert!(p.fit(r, fx, Size::from((w, h))).unwrap(), "a new field is made");
     p
+}
+
+fn step_once(
+    p: &mut Pool,
+    r: &mut GlesRenderer,
+    fx: &WaterFx,
+    splashes: &[Splash],
+    obstacles: &[Rectangle<i32, Physical>],
+    step: Step,
+) {
+    p.advance(r, fx, &[splashes.to_vec()], obstacles, step, 1.0).unwrap();
 }
 
 fn still() -> Step {
@@ -52,7 +62,7 @@ fn heights_round_trip_through_the_packing() {
     // No damping, one step: the disc's centre holds the splash depth.
     for depth in [-0.5f32, 0.25, -0.999] {
         p.flatten(&mut r, &fx).unwrap();
-        p.step(&mut r, &fx, &[Splash::disc((16.5, 16.5), 4.0, depth)], &[], still()).unwrap();
+        step_once(&mut p, &mut r, &fx, &[Splash::disc((16.5, 16.5), 4.0, depth)], &[], still());
         let h = p.heights(&mut r).unwrap();
         let c = at(&h, 32, 16, 16);
         assert!((c - depth).abs() < 2.0 / 65535.0 * 4.0, "{depth} read back as {c}");
@@ -63,9 +73,9 @@ fn heights_round_trip_through_the_packing() {
 fn a_disc_spreads_to_a_ring() {
     let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 64, 64);
-    p.step(&mut r, &fx, &[Splash::disc((32.5, 32.5), 3.0, -0.8)], &[], still()).unwrap();
+    step_once(&mut p, &mut r, &fx, &[Splash::disc((32.5, 32.5), 3.0, -0.8)], &[], still());
     for _ in 0..12 {
-        p.step(&mut r, &fx, &[], &[], still()).unwrap();
+        step_once(&mut p, &mut r, &fx, &[], &[], still());
     }
     let h = p.heights(&mut r).unwrap();
     // The crest has moved out: the largest |height| along the row through
@@ -82,9 +92,9 @@ fn a_small_drops_ring_is_as_high_on_the_diagonals_as_along_the_rows() {
     let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 128, 128);
     let step = Step::new(1.0, 60.0);
-    p.step(&mut r, &fx, &[Splash::disc((64.5, 64.5), 2.0, -0.8)], &[], step).unwrap();
+    step_once(&mut p, &mut r, &fx, &[Splash::disc((64.5, 64.5), 2.0, -0.8)], &[], step);
     for _ in 0..50 {
-        p.step(&mut r, &fx, &[], &[], step).unwrap();
+        step_once(&mut p, &mut r, &fx, &[], &[], step);
     }
     let h = p.heights(&mut r).unwrap();
     // The highest crest within 8 degrees of `turn` in the lower right quarter.
@@ -111,9 +121,9 @@ fn a_small_drops_ring_is_as_high_on_the_diagonals_as_along_the_rows() {
 fn front_after_half_a_second(r: &mut GlesRenderer, fx: &WaterFx, hz: f32) -> i32 {
     let mut p = pool(r, fx, 128, 128);
     let step = Step::new(1.0, hz);
-    p.step(r, fx, &[Splash::disc((64.5, 64.5), 3.0, -0.8)], &[], step).unwrap();
+    step_once(&mut p, r, fx, &[Splash::disc((64.5, 64.5), 3.0, -0.8)], &[], step);
     for _ in 1..(hz / 2.0).round() as i32 {
-        p.step(r, fx, &[], &[], step).unwrap();
+        step_once(&mut p, r, fx, &[], &[], step);
     }
     let h = p.heights(r).unwrap();
     (0..64)
@@ -142,9 +152,9 @@ fn an_obstacle_stays_flat_and_reflects() {
     let block: Rectangle<i32, Physical> = Rectangle::new((40, 0).into(), (8, 64).into());
     let run = |r: &mut GlesRenderer, obstacles: &[Rectangle<i32, Physical>]| {
         let mut p = pool(r, &fx, 64, 64);
-        p.step(r, &fx, &[Splash::disc((30.5, 32.5), 3.0, -0.8)], obstacles, still()).unwrap();
+        step_once(&mut p, r, &fx, &[Splash::disc((30.5, 32.5), 3.0, -0.8)], obstacles, still());
         for _ in 0..20 {
-            p.step(r, &fx, &[], obstacles, still()).unwrap();
+            step_once(&mut p, r, &fx, &[], obstacles, still());
         }
         p.heights(r).unwrap()
     };
@@ -169,9 +179,9 @@ fn an_obstacle_is_laid_flat_after_the_step_it_holds() {
     ];
     let splash = [Splash::disc((14.5, 12.5), 7.0, -0.8)];
     let mut open = pool(&mut r, &fx, 32, 32);
-    open.step(&mut r, &fx, &splash, &[], calm()).unwrap();
+    step_once(&mut open, &mut r, &fx, &splash, &[], calm());
     let mut walled = pool(&mut r, &fx, 32, 32);
-    walled.step(&mut r, &fx, &splash, &blocks, calm()).unwrap();
+    step_once(&mut walled, &mut r, &fx, &splash, &blocks, calm());
     let (open, walled) = (open.heights(&mut r).unwrap(), walled.heights(&mut r).unwrap());
     for y in 0..32 {
         for x in 0..32 {
@@ -186,9 +196,9 @@ fn an_obstacle_is_laid_flat_after_the_step_it_holds() {
 fn damping_settles_the_field() {
     let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 32, 32);
-    p.step(&mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], calm()).unwrap();
+    step_once(&mut p, &mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], calm());
     for _ in 0..240 {
-        p.step(&mut r, &fx, &[], &[], calm()).unwrap();
+        step_once(&mut p, &mut r, &fx, &[], &[], calm());
     }
     let peak = p.heights(&mut r).unwrap().iter().fold(0.0f32, |a, h| a.max(h.abs()));
     assert!(peak < 0.02, "4 s of calm leaves {peak}");
@@ -206,11 +216,11 @@ fn rms_each_second(
 ) -> Vec<f32> {
     let mut p = pool(r, fx, 32, 32);
     let step = Step::new(damping, hz);
-    p.step(r, fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], step).unwrap();
+    step_once(&mut p, r, fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], step);
     let per_second = hz as i32;
     let mut out = Vec::new();
     for i in 1..=seconds * per_second {
-        p.step(r, fx, &[], &[], step).unwrap();
+        step_once(&mut p, r, fx, &[], &[], step);
         if i % per_second == 0 {
             let h = p.heights(r).unwrap();
             out.push((h.iter().map(|v| v * v).sum::<f32>() / h.len() as f32).sqrt());
@@ -243,60 +253,11 @@ fn damping_settles_the_field_alike_at_240_hertz() {
 fn a_resized_pool_starts_flat() {
     let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 32, 32);
-    p.step(&mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], still()).unwrap();
+    step_once(&mut p, &mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], still());
     assert!(!p.fit(&mut r, &fx, Size::from((32, 32))).unwrap(), "same size keeps the field");
     assert!(p.fit(&mut r, &fx, Size::from((48, 20))).unwrap(), "another size remakes it");
     assert_eq!(p.size(), Some(Size::from((48, 20))));
     assert!(p.heights(&mut r).unwrap().iter().all(|&h| h == 0.0));
-}
-
-render_elements! {
-    El<=GlesRenderer>;
-    Water=WaterElement,
-}
-
-fn picture(r: &mut GlesRenderer, w: i32, h: i32, f: impl Fn(i32, i32) -> [u8; 3]) -> GlesTexture {
-    let mut bytes = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let [cr, cg, cb] = f(x, y);
-            bytes.extend_from_slice(&[cr, cg, cb, 255]);
-        }
-    }
-    r.import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false).unwrap()
-}
-
-/// Read back as seen (upright), RGB, row by row.
-fn shoot(r: &mut GlesRenderer, el: WaterElement, w: i32, h: i32, t: Transform) -> Vec<[u8; 3]> {
-    let mode = t.transform_size(Size::<i32, Physical>::from((w, h)));
-    let mut target: GlesTexture =
-        r.create_buffer(Fourcc::Abgr8888, (mode.w, mode.h).into()).unwrap();
-    let mut tracker = OutputDamageTracker::new(mode, 1.0, t);
-    {
-        let mut fb = r.bind(&mut target).unwrap();
-        tracker.render_output(r, &mut fb, 0, &[El::from(el)], [0.0, 0.0, 0.0, 1.0]).unwrap();
-    }
-    let fb = r.bind(&mut target).unwrap();
-    let m = r
-        .copy_framebuffer(&fb, Rectangle::from_size((mode.w, mode.h).into()), Fourcc::Abgr8888)
-        .unwrap();
-    drop(fb);
-    let px: Vec<[u8; 3]> =
-        r.map_texture(&m).unwrap().as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect();
-    // Back to upright: read the turned framebuffer through the transform.
-    (0..h)
-        .flat_map(|y| (0..w).map(move |x| (x, y)))
-        .map(|(x, y)| {
-            let (mx, my) = match t {
-                Transform::Normal => (x, y),
-                // Turned a quarter, the target is h x w and upright
-                // (x, y) lies at column y, row w - 1 - x.
-                Transform::_90 => (y, w - 1 - x),
-                _ => unimplemented!("shoot reads Normal and _90"),
-            };
-            px[(my * mode.w + mx) as usize]
-        })
-        .collect()
 }
 
 fn checker(x: i32, y: i32) -> [u8; 3] {
@@ -352,8 +313,14 @@ fn a_slope_shifts_the_wallpaper() {
     // the lookup so pixels left of the border pick up the other colour.
     let wall = picture(&mut r, 64, 16, |x, _| if x < 32 { [255, 0, 0] } else { [0, 0, 255] });
     let mut p = pool(&mut r, &fx, 16, 4);
-    p.step(&mut r, &fx, &[Splash::segment((8.0, -2.0), (8.0, 6.0), 2.0, 0.9)], &[], still())
-        .unwrap();
+    step_once(
+        &mut p,
+        &mut r,
+        &fx,
+        &[Splash::segment((8.0, -2.0), (8.0, 6.0), 2.0, 0.9)],
+        &[],
+        still(),
+    );
     p.shade(&mut r, &fx, 4.0).unwrap();
     let geo = Rectangle::from_size((64, 16).into());
     let flat = {
@@ -397,7 +364,7 @@ fn a_splash_near_the_top_bends_only_the_top() {
     };
     // A disc 3.5 texels from the field's top edge: output rows 0 to 22.
     let mut p = pool(&mut r, &fx, 16, 16);
-    p.step(&mut r, &fx, &[Splash::disc((8.5, 3.5), 2.0, 0.9)], &[], still()).unwrap();
+    step_once(&mut p, &mut r, &fx, &[Splash::disc((8.5, 3.5), 2.0, 0.9)], &[], still());
     p.shade(&mut r, &fx, 4.0).unwrap();
     let bent = shoot(
         &mut r,
@@ -468,7 +435,7 @@ fn steps_and_normals_in_one_frame_match_a_frame_each() {
         let mut chained = pool(&mut r, &fx, 16, 12);
         for _ in 0..2 {
             for s in &laid[..n] {
-                apart.step(&mut r, &fx, s, &obstacles, calm()).unwrap();
+                step_once(&mut apart, &mut r, &fx, s, &obstacles, calm());
             }
             apart.shade(&mut r, &fx, 4.0).unwrap();
             chained.advance(&mut r, &fx, &laid[..n], &obstacles, calm(), 4.0).unwrap();

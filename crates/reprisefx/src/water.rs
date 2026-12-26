@@ -95,33 +95,6 @@ impl Pool {
         self.shade(r, fx, 1.0)
     }
 
-    pub fn step(
-        &mut self,
-        r: &mut GlesRenderer,
-        fx: &WaterFx,
-        splashes: &[Splash],
-        obstacles: &[Rectangle<i32, Physical>],
-        step: Step,
-    ) -> Result<(), GlesError> {
-        let (Some(front), Some(back)) = (self.front.clone(), self.back.as_mut()) else {
-            return Ok(());
-        };
-        let size = front.size();
-        let inside = inside(obstacles, size);
-        let seed = self.steps;
-        // One frame for the step and the obstacles.
-        nearest(r, |r| {
-            let mut target = r.bind(back)?;
-            let mut frame = r.render(&mut target, (size.w, size.h).into(), Transform::Normal)?;
-            draw_step(&mut frame, fx, &front, splashes, &inside, step, seed)?;
-            frame.finish_unsynced()?;
-            Ok(())
-        })?;
-        std::mem::swap(&mut self.front, &mut self.back);
-        self.steps = self.steps.wrapping_add(1);
-        Ok(())
-    }
-
     /// A step for each entry of `splashes` (its splashes laid in that step), then the normals at
     /// `gain`: all in one frame. None when empty.
     pub fn advance(

@@ -632,8 +632,7 @@ fn copy_into(
         Some(t) => (t, damage),
         None => {
             let t: GlesTexture = renderer.create_buffer(fourcc, size)?;
-            crate::offscreen::clamp_to_edge(renderer, &t)
-                .map_err(|_| GlesError::FramebufferBindingError)?;
+            reprisefx::blur::clamp_to_edge(renderer, &t)?;
             (t, &full[..])
         }
     };

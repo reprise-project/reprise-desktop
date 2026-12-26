@@ -1,18 +1,11 @@
 //! Strokes drawn on a real GLES renderer and read back. Runs on the first hardware EGL device, or
 //! Mesa's software one with `LIBGL_ALWAYS_SOFTWARE=1`.
 
-use reprisefx::{Stroke, StrokeElement, StrokeFx, Strokes, headless};
-use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::damage::OutputDamageTracker;
-use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
-use smithay::backend::renderer::{Bind, ExportMem, Offscreen};
-use smithay::render_elements;
-use smithay::utils::{Physical, Rectangle, Size, Transform};
+use reprisefx::{Stroke, StrokeFx, Strokes, headless};
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::utils::{Rectangle, Transform};
 
-render_elements! {
-    El<=GlesRenderer>;
-    Strokes=StrokeElement,
-}
+mod common;
 
 const W: i32 = 40;
 const H: i32 = 24;
@@ -27,7 +20,7 @@ fn white(from: [f32; 2], to: [f32; 2], width: f32) -> Stroke {
     Stroke { from, to, width, color: [1.0; 4] }
 }
 
-/// Read back upright: the red channel per pixel, row by row.
+/// The red channel per pixel, row by row.
 fn shoot(
     r: &mut GlesRenderer,
     fx: &StrokeFx,
@@ -35,34 +28,9 @@ fn shoot(
     at: (i32, i32),
     t: Transform,
 ) -> Vec<u8> {
-    let mode = t.transform_size(Size::<i32, Physical>::from((W, H)));
-    let mut target: GlesTexture =
-        r.create_buffer(Fourcc::Abgr8888, (mode.w, mode.h).into()).unwrap();
-    let mut tracker = OutputDamageTracker::new(mode, 1.0, t);
-    let s = Strokes::default();
     let geometry = Rectangle::new(at.into(), (W - at.0, H - at.1).into());
-    let el = s.element(fx, geometry, strokes, 1.0);
-    {
-        let mut fb = r.bind(&mut target).unwrap();
-        tracker.render_output(r, &mut fb, 0, &[El::from(el)], [0.0, 0.0, 0.0, 1.0]).unwrap();
-    }
-    let fb = r.bind(&mut target).unwrap();
-    let m = r
-        .copy_framebuffer(&fb, Rectangle::from_size((mode.w, mode.h).into()), Fourcc::Abgr8888)
-        .unwrap();
-    drop(fb);
-    let px: Vec<u8> = r.map_texture(&m).unwrap().as_chunks::<4>().0.iter().map(|p| p[0]).collect();
-    (0..H)
-        .flat_map(|y| (0..W).map(move |x| (x, y)))
-        .map(|(x, y)| {
-            let (mx, my) = match t {
-                Transform::Normal => (x, y),
-                Transform::_90 => (y, W - 1 - x),
-                _ => unimplemented!("shoot reads Normal and _90"),
-            };
-            px[(my * mode.w + mx) as usize]
-        })
-        .collect()
+    let el = Strokes::default().element(fx, geometry, strokes, 1.0);
+    common::shoot(r, el, W, H, t).iter().map(|p| p[0]).collect()
 }
 
 fn at(px: &[u8], x: i32, y: i32) -> u8 {

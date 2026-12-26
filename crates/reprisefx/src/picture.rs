@@ -214,7 +214,7 @@ impl Picture {
             draw_alone(renderer, u.backdrop, d)?;
         }
         if self.clamped.as_ref().map(GlesTexture::tex_id) != Some(u.backdrop.tex_id()) {
-            blur::clamp(renderer, u.backdrop)?;
+            blur::clamp_to_edge(renderer, u.backdrop)?;
             self.clamped = Some(u.backdrop.clone());
         }
         let parts =
