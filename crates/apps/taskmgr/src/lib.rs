@@ -55,7 +55,7 @@ use reprisekit::access::Tree;
 use reprisekit::controls::accel::Accel;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::listview::{self, Branch, Group, TreeRows, TreeStep};
+use reprisekit::controls::listview::{self, Branch, Group, IconRows, TreeStep};
 use reprisekit::controls::menu::{MenuItem, MenuTree};
 use reprisekit::controls::menubar::{Action, Bar, Key};
 
@@ -377,7 +377,7 @@ pub struct TaskMgr {
     snap: Snapshot,
     tabs: TabStrip,
     keys: focus::Stop,
-    apps: List<TreeRows>,
+    apps: List<IconRows>,
     forest: apptree::Forest,
     lines: Vec<apptree::Line>,
     open: std::collections::HashSet<NodeKey>,
@@ -900,7 +900,7 @@ impl TaskMgr {
     fn show_app_columns(&mut self) {
         let v = &mut self.apps.view;
         self.app_cols.show(v);
-        for ((row, _), l) in v.rows.0.iter_mut().zip(&self.lines) {
+        for (row, l) in v.rows.iter_mut().zip(&self.lines) {
             row.cells = self.app_cols.order.iter().map(|&c| l.cell(c)).collect();
         }
         self.want_readings();
@@ -1154,18 +1154,20 @@ impl TaskMgr {
             commands,
         );
         self.lines = lines;
-        let rows: Vec<(listview::Row, Branch)> = (0..self.lines.len())
+        let rows = (0..self.lines.len())
             .map(|i| {
                 let icon = self.lines[i].icon.clone();
                 let l = &self.lines[i];
-                let branch = Branch { depth: l.depth, open: l.open };
+                let branch = Some(Branch { depth: l.depth, open: l.open });
                 let cells = self.app_cols.order.iter().map(|&c| l.cell(c)).collect();
-                let row = listview::Row { icon: icon.and_then(|n| self.icon(&n, ctx)), cells };
-                (row, branch)
+                listview::Row {
+                    branch,
+                    ..listview::Row::new(icon.and_then(|n| self.icon(&n, ctx)), cells)
+                }
             })
             .collect();
         let v = &mut self.apps.view;
-        v.rows = TreeRows(rows);
+        v.rows = rows;
         v.groups = [
             (at.background > 0).then(|| Group { title: tr!("tab-applications"), first: 0 }),
             (at.background < at.reprise)
@@ -1282,9 +1284,11 @@ impl TaskMgr {
             .collect();
         columns::sort(&mut rows, self.columns.sort.0, self.columns.sort.1);
         self.procs.view.rows = (rows.iter())
-            .map(|p| listview::Row {
-                icon: None,
-                cells: self.columns.order.iter().map(|&c| columns::text(c, p)).collect(),
+            .map(|p| {
+                listview::Row::new(
+                    None,
+                    self.columns.order.iter().map(|&c| columns::text(c, p)).collect(),
+                )
             })
             .collect();
         self.proc_rows = rows;

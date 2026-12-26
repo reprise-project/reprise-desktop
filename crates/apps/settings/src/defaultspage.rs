@@ -778,14 +778,14 @@ pub fn fill_list(lv: &mut ListView<IconRows>, d: &Defaults, keep: Option<&str>) 
         .iter()
         .map(|&i| {
             let t = &d.types[i];
-            Row {
-                icon: None,
-                cells: vec![
+            Row::new(
+                None,
+                vec![
                     t.ext.clone().unwrap_or_else(|| t.mime.clone()),
                     t.description.clone(),
                     d.program_name(&t.mime),
                 ],
-            }
+            )
         })
         .collect();
     let at = keep.and_then(|m| (0..d.shown.len()).find(|&r| d.types[d.shown[r]].mime == m));

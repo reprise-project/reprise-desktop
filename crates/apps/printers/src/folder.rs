@@ -346,11 +346,10 @@ impl Folder {
             .iter()
             .map(|p| {
                 let is_default = s.default.as_deref() == Some(p.name.as_str());
-                listview::Row {
-                    icon: icon
-                        .map(|i| std::rc::Rc::new(printbadge::apply(i, &badges(p, is_default)))),
-                    cells: cells(p, s),
-                }
+                listview::Row::new(
+                    icon.map(|i| std::rc::Rc::new(printbadge::apply(i, &badges(p, is_default)))),
+                    cells(p, s),
+                )
             })
             .collect();
         self.filter(s);

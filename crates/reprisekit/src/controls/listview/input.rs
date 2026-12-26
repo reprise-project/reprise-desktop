@@ -181,7 +181,7 @@ mod tests {
         ListView {
             columns: vec![Column::new("Name", 120), Column::new("Size", 60)],
             rows: (0..n)
-                .map(|i| Row { icon: None, cells: vec![format!("file{i}.txt"), format!("{i} KB")] })
+                .map(|i| Row::new(None, vec![format!("file{i}.txt"), format!("{i} KB")]))
                 .collect(),
             checks: Some(vec![true; n]),
             ..Default::default()

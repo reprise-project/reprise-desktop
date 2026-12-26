@@ -14,7 +14,7 @@ fn view(n: usize) -> ListView {
     ListView {
         columns: vec![Column::new("Name", 120), Column::new("Size", 60)],
         rows: (0..n)
-            .map(|i| Row { icon: None, cells: vec![format!("file{i}.txt"), format!("{i} KB")] })
+            .map(|i| Row::new(None, vec![format!("file{i}.txt"), format!("{i} KB")]))
             .collect(),
         ..Default::default()
     }
@@ -1167,7 +1167,7 @@ fn a_bar_cell_fills_its_share_in_every_look_and_scale() {
 fn tree_rows_grow_their_icon_column_with_the_text() {
     for pct in [100, 125, 150, 175, 200] {
         let u = Theme::default().with_text_size(pct).controls().text;
-        assert_eq!(TreeRows::default().icon_slot(u), icon_px(u), "at {pct}%");
+        assert_eq!(tree_sample().rows.icon_slot(u), icon_px(u), "at {pct}%");
     }
 }
 
@@ -1195,9 +1195,11 @@ fn icon_rows_grow_their_icons_with_the_text_and_names_clear_them() {
                 let ic = std::rc::Rc::new(ic);
                 let rows = |label: bool| -> Vec<Row> {
                     (names.iter())
-                        .map(|n| Row {
-                            icon: Some(ic.clone()),
-                            cells: vec![if label { n.to_string() } else { String::new() }],
+                        .map(|n| {
+                            Row::new(
+                                Some(ic.clone()),
+                                vec![if label { n.to_string() } else { String::new() }],
+                            )
                         })
                         .collect()
                 };
@@ -1350,10 +1352,10 @@ fn a_black_outlined_icon_gets_a_light_halo_on_a_dark_list_only() {
                 );
                 let lv = ListView {
                     columns: vec![Column::new("Program", 200)],
-                    rows: IconRows::from(vec![Row {
-                        icon: Some(std::rc::Rc::new(ic)),
-                        cells: vec!["Notepad".into()],
-                    }]),
+                    rows: IconRows::from(vec![Row::new(
+                        Some(std::rc::Rc::new(ic)),
+                        vec!["Notepad".into()],
+                    )]),
                     ..ListView::default()
                 };
                 let frame =
@@ -1417,7 +1419,7 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
 #[test]
 fn tree_step_opens_closes_and_walks_the_tree() {
     let mut lv = tree_sample();
-    let step = |lv: &ListView<TreeRows>, row, open| lv.tree_step(row, open);
+    let step = |lv: &ListView<IconRows>, row, open| lv.tree_step(row, open);
     assert_eq!(step(&lv, 5, true), Some(TreeStep::Toggle(5)), "Right opens");
     assert_eq!(step(&lv, 0, true), Some(TreeStep::Select(1)), "Right enters");
     assert_eq!(step(&lv, 2, true), None, "Right on a leaf");
@@ -1425,7 +1427,7 @@ fn tree_step_opens_closes_and_walks_the_tree() {
     assert_eq!(step(&lv, 3, false), Some(TreeStep::Select(1)), "Left to the parent");
     assert_eq!(step(&lv, 4, false), Some(TreeStep::Select(0)), "past the siblings' children");
     assert_eq!(step(&lv, 5, false), None, "a closed root has no parent");
-    lv.rows[3].1.open = Some(true);
+    lv.rows[3].branch = Some(Branch { depth: 2, open: Some(true) });
     assert_eq!(step(&lv, 3, true), None, "an open branch with no children shown");
     assert_eq!(view(3).tree_step(0, true), None, "a flat list");
 }
@@ -1535,7 +1537,7 @@ fn collapse_scrolls_an_expander_scrolled_out_sideways_back_in_and_lands_on_it() 
     let r = Rect::new(0, 0, 150, 200);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     lv.left = 100;
-    let route = |lv: &ListView<TreeRows>| {
+    let route = |lv: &ListView<IconRows>| {
         let mut tree = crate::access::Tree::window("", (150, 200));
         lv.access(&lay, &mut tree, ROOT, "list", "List");
         let terminal = tree.find(Role::ListBoxOption, "Terminal").unwrap();
@@ -1573,7 +1575,7 @@ fn a_tree_draws_expanders_and_indents_down_the_first_column() {
             let mut ic = Canvas::new((ICON_PX * s) as u32, (ICON_PX * s) as u32);
             ic.pixels.fill(INK);
             let ic = std::rc::Rc::new(ic);
-            for (row, _) in lv.rows.iter_mut() {
+            for row in lv.rows.iter_mut() {
                 row.icon = Some(ic.clone());
             }
             let frame = Rect::new(0, 0, 300, cm.list_header + 6 * ROW_H + 4);
@@ -1592,7 +1594,7 @@ fn a_list_with_check_boxes_draws_no_tree() {
     let mut lv = tree_sample();
     lv.checks = Some(vec![false; lv.rows.len()]);
     let flat = ListView {
-        rows: lv.rows.iter().map(|(r, _)| r.clone()).collect::<Vec<Row>>(),
+        rows: lv.rows.iter().map(|r| Row { branch: None, ..r.clone() }).collect::<Vec<Row>>(),
         columns: lv.columns.clone(),
         selection: lv.selection.clone(),
         checks: lv.checks.clone(),
@@ -1629,9 +1631,11 @@ fn movable() -> ListView {
             Column::new("Date", 50),
         ],
         rows: (0..3)
-            .map(|i| Row {
-                icon: None,
-                cells: vec![format!("file{i}"), "1 KB".into(), "Text".into(), "Today".into()],
+            .map(|i| {
+                Row::new(
+                    None,
+                    vec![format!("file{i}"), "1 KB".into(), "Text".into(), "Today".into()],
+                )
             })
             .collect(),
         reorder: true,
@@ -2168,14 +2172,14 @@ fn a_cut_name_keeps_its_rows_mark_whole() {
     const MARK: &str = " (not found)";
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
-    let row = |name: &str| Row { icon: None, cells: vec![name.into()] };
+    let row = |name: &str| Row::new(None, vec![name.into()]);
     let marked = format!("Nextcloud Desktop Client{MARK}");
     let lv = ListView {
         columns: vec![Column::new("Startup Item", 160)],
-        rows: IconRows {
-            rows: vec![row(&marked), row("A long name with no mark at its end")],
-            kept: vec![MARK.len()],
-        },
+        rows: vec![
+            Row { keep: MARK.len(), ..row(&marked) },
+            row("A long name with no mark at its end"),
+        ],
         ..ListView::default()
     };
     let lay = layout(&lv, Rect::new(0, 0, 220, 100), &ControlMetrics::CLASSIC);

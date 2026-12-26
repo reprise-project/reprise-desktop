@@ -233,8 +233,7 @@ impl<T: Line> Table<T> {
             let o = a.order(b, col).then(a.id().cmp(&b.id()));
             if ascending { o } else { o.reverse() }
         });
-        self.list.view.rows =
-            (self.rows.iter()).map(|r| Row { icon: None, cells: r.cells(words) }).collect();
+        self.list.view.rows = (self.rows.iter()).map(|r| Row::new(None, r.cells(words))).collect();
         let find = |row: &T| self.rows.iter().position(|r| r.same(row));
         let at = picked.as_ref().and_then(find);
         // A caret whose row went stays on the row that took its place.

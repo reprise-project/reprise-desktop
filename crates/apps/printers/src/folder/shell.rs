@@ -482,10 +482,7 @@ impl Folder {
         });
         let icon = self.scanner_icon.as_ref().map(|i| std::rc::Rc::new(i.clone()));
         let scanner_rows: Vec<listview::Row> = (self.shown_scanners.iter())
-            .map(|d| listview::Row {
-                icon: icon.clone(),
-                cells: scanner_cells(d, &self.scanner_label(d)),
-            })
+            .map(|d| listview::Row::new(icon.clone(), scanner_cells(d, &self.scanner_label(d))))
             .collect();
         let view = &mut self.list.view;
         view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();

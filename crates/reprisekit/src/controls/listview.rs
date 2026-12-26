@@ -145,11 +145,21 @@ impl Column {
     }
 }
 
-/// One row: its icon (16 px, already sized) and a cell per column.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One row: its icon (already sized) and a cell per column; the rest as [`Rows`] names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub icon: Option<std::rc::Rc<Canvas>>,
     pub cells: Vec<String>,
+    /// Of the first cell.
+    pub keep: usize,
+    pub greyed: bool,
+    pub branch: Option<Branch>,
+}
+
+impl Row {
+    pub fn new(icon: Option<std::rc::Rc<Canvas>>, cells: Vec<String>) -> Row {
+        Row { icon, cells, ..Default::default() }
+    }
 }
 
 /// What the view reads of its rows. A host with its own rows implements this over a borrow instead of
@@ -252,115 +262,74 @@ impl Rows for Vec<Row> {
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
         Cow::Borrowed(self.get(row).and_then(|r| r.cells.get(col)).map_or("", String::as_str))
     }
+    fn keep(&self, row: usize, col: usize) -> usize {
+        self.get(row).filter(|_| col == 0).map_or(0, |r| r.keep)
+    }
+    fn greyed(&self, row: usize) -> bool {
+        self.get(row).is_some_and(|r| r.greyed)
+    }
+    fn branch(&self, row: usize) -> Option<Branch> {
+        self.get(row).and_then(|r| r.branch)
+    }
 }
 
-/// A row's icon edge (logical px) in a list whose icons grow with the text ([`IconRows`],
-/// [`TreeRows`]): 16 px at 100% text, grown with the text and never smaller. Hosts load the rows'
-/// icons at it.
+/// A row's icon edge (logical px) in [`IconRows`]: 16 px at 100% text, grown with the text and
+/// never smaller. Hosts load the rows' icons at it.
 pub fn icon_px(u: TextUnits) -> i32 {
     u.icon(ICON_PX)
 }
 
-/// `Row`s whose icon column grows with the text ([`icon_px`]) once they hold an icon, and is
-/// left out while none does; a plain `Vec<Row>` keeps [`ICON_PX`].
+/// `Row`s whose icon column grows with the text ([`icon_px`]) in a tree or once they hold an icon,
+/// and is left out otherwise; a plain `Vec<Row>` keeps [`ICON_PX`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct IconRows {
-    pub rows: Vec<Row>,
-    /// How many last bytes of each row's name stay whole ([`Rows::keep`]); a row past its end keeps
-    /// none.
-    pub kept: Vec<usize>,
-}
+pub struct IconRows(pub Vec<Row>);
 
 impl From<Vec<Row>> for IconRows {
     fn from(rows: Vec<Row>) -> IconRows {
-        IconRows { rows, kept: Vec::new() }
+        IconRows(rows)
     }
 }
 
 impl std::ops::Deref for IconRows {
     type Target = Vec<Row>;
     fn deref(&self) -> &Vec<Row> {
-        &self.rows
+        &self.0
     }
 }
 
 impl std::ops::DerefMut for IconRows {
     fn deref_mut(&mut self) -> &mut Vec<Row> {
-        &mut self.rows
+        &mut self.0
     }
 }
 
 impl FromIterator<Row> for IconRows {
     fn from_iter<I: IntoIterator<Item = Row>>(rows: I) -> IconRows {
-        rows.into_iter().collect::<Vec<_>>().into()
+        IconRows(rows.into_iter().collect())
     }
 }
 
 impl Rows for IconRows {
     fn len(&self) -> usize {
-        self.rows.len()
-    }
-    fn icon(&self, row: usize) -> Option<&Canvas> {
-        Rows::icon(&self.rows, row)
-    }
-    fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
-        self.rows.cell(row, col)
-    }
-    fn keep(&self, row: usize, col: usize) -> usize {
-        match col {
-            0 => self.kept.get(row).copied().unwrap_or(0),
-            _ => 0,
-        }
-    }
-    fn icon_slot(&self, u: TextUnits) -> i32 {
-        match self.rows.iter().any(|r| r.icon.is_some()) {
-            true => icon_px(u),
-            false => 0,
-        }
-    }
-}
-
-/// Rows that form a tree: each row with its branch. The icon column grows with the text
-/// ([`icon_px`]) and stays while no row has an icon, so the names line up either way.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TreeRows(pub Vec<(Row, Branch)>);
-
-impl std::ops::Deref for TreeRows {
-    type Target = Vec<(Row, Branch)>;
-    fn deref(&self) -> &Vec<(Row, Branch)> {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for TreeRows {
-    fn deref_mut(&mut self) -> &mut Vec<(Row, Branch)> {
-        &mut self.0
-    }
-}
-
-impl FromIterator<(Row, Branch)> for TreeRows {
-    fn from_iter<I: IntoIterator<Item = (Row, Branch)>>(rows: I) -> TreeRows {
-        TreeRows(rows.into_iter().collect())
-    }
-}
-
-impl Rows for TreeRows {
-    fn len(&self) -> usize {
         self.0.len()
     }
     fn icon(&self, row: usize) -> Option<&Canvas> {
-        self.0.get(row).and_then(|(r, _)| r.icon.as_deref())
+        Rows::icon(&self.0, row)
     }
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
-        Cow::Borrowed(
-            (self.0.get(row)).and_then(|(r, _)| r.cells.get(col)).map_or("", String::as_str),
-        )
+        self.0.cell(row, col)
     }
-    fn icon_slot(&self, u: TextUnits) -> i32 {
-        icon_px(u)
+    fn keep(&self, row: usize, col: usize) -> usize {
+        self.0.keep(row, col)
     }
     fn branch(&self, row: usize) -> Option<Branch> {
-        self.0.get(row).map(|&(_, b)| b)
+        self.0.branch(row)
+    }
+    fn icon_slot(&self, u: TextUnits) -> i32 {
+        match self.0.iter().any(|r| r.icon.is_some() || r.branch.is_some()) {
+            true => icon_px(u),
+            false => 0,
+        }
     }
 }
 
@@ -2071,9 +2040,11 @@ pub fn sample() -> ListView {
         ],
         rows: rows
             .iter()
-            .map(|(n, s, k)| Row {
-                icon: None,
-                cells: vec![(*n).into(), (*s).into(), (*k).into(), "14/09/2026 21:40".into()],
+            .map(|(n, s, k)| {
+                Row::new(
+                    None,
+                    vec![(*n).into(), (*s).into(), (*k).into(), "14/09/2026 21:40".into()],
+                )
             })
             .collect(),
         sort: Some((0, true)),
@@ -2088,7 +2059,7 @@ pub fn sample() -> ListView {
 
 /// For the gallery and the tree pins: an open branch holding an open one with two leaves and a
 /// leaf, then a closed branch; a leaf selected, CPU and Memory right-aligned.
-pub fn tree_sample() -> ListView<TreeRows> {
+pub fn tree_sample() -> ListView<IconRows> {
     let rows = [
         ("Terminal", 0, Some(true), "4", "38,212 K"),
         ("bash", 1, Some(true), "0", "5,120 K"),
@@ -2106,7 +2077,7 @@ pub fn tree_sample() -> ListView<TreeRows> {
         rows: (rows.iter())
             .map(|&(name, depth, open, cpu, mem)| {
                 let cells = [name, cpu, mem].map(String::from).to_vec();
-                (Row { icon: None, cells }, Branch { depth, open })
+                Row { branch: Some(Branch { depth, open }), ..Row::new(None, cells) }
             })
             .collect(),
         ..Default::default()

@@ -283,7 +283,7 @@ mod tests {
         let mut lv = ListView {
             columns: vec![Column::new("Name", 120), Column::new("Size", 60)],
             rows: (0..6)
-                .map(|i| Row { icon: None, cells: vec![format!("Item {i}"), format!("{i} KB")] })
+                .map(|i| Row::new(None, vec![format!("Item {i}"), format!("{i} KB")]))
                 .collect(),
             ..ListView::default()
         };
