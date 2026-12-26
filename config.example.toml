@@ -1,319 +1,234 @@
-# Reprise configuration. Every key is optional. A value that is not valid keeps the one in force, or takes the default at log on; a notice names the key.
+# Reprise configuration. Every key is optional. Reprise Settings sets most of them and keeps your comments.
+# A value that is not valid keeps the one in force, or takes the default at log on; a notice names the key.
 
-terminal = "reprise-terminal"   # a command line, arguments included (quote a program path with spaces); programs that need a terminal run as <terminal> -e <program> (gnome-terminal takes them after --, xfce4-terminal, mate-terminal and lxterminal as one quoted string, xterm and konsole a lone program after /usr/bin/env --), so the arguments hold no -e; a Terminal=true launcher runs only in a terminal Reprise knows (reprise-terminal, xterm, foot, alacritty, konsole, ghostty, urxvt, st and those three); Default Programs sets it
-# script_open = "run"   # what opening a script from the desktop, Explorer or a search does: "run" runs it with no window, "terminal" runs it in `terminal`; its menu has Run and Run in terminal either way; Default Programs sets it
-# confirm_scripts = true   # opening a script asks Run / Run in Terminal / Open in Notepad / Cancel (the `script_open` way first), a binary or a file its program runs (.exe, .msi, .jar, .appimage) Run / Cancel, every time; a script's Run row never asks; Default Programs sets it
-# script_terminal = "stay"   # a script run in `terminal`: "stay" waits for Enter after it ends, "close" closes the window at once unless the script fails; in both, R at the wait runs it again. A Terminal=true launcher's window waits when its program ends within 5 seconds; Default Programs sets it
-# task_manager = "gnome-system-monitor"   # what the taskbar menu's Task Manager row and Ctrl+Shift+Escape start; default: Reprise's Task Manager (reprise-taskmgr)
-startmenu_banner = "Reprise Desktop"   # text of the vertical band on the Start menu's left edge
-# startmenu_style = "glass"   # the Start menu: "classic" (the band and the [[startmenu]] entries), "blue" (programs and places in two columns under your picture) or "glass" (programs, search and places in two columns); default: the interface's own
-# startmenu_places = ["documents", "pictures", "music", "computer", "control-panel", "printers", "run"]   # the places the Blue and Glass Start menus list on the right; the home folder, Recent Items and Help and Support always show; Settings > Start Menu sets it
-# startmenu_power = "shut_down"   # the Glass Start menu's power button: "shut_down", "log_off", "lock" or "restart"; its arrow lists the others (Onyx's arrow always ends with Shut down); Settings > Start Menu sets it
-# startmenu_programs = 10   # 0 to 10: how many frequently used programs the Blue and Glass Start menus list under the pinned ones; Settings > Start Menu sets it
-desktop_icons = true          # icons for the files in ~/Desktop (XDG_DESKTOP_DIR); false hides them and the desktop takes no files, the system icons stay
-start_icon = false            # the Start button's logo: the icon theme's start-here (true) or the Reprise mark (false)
-system_icons = ["documents", "computer", "home", "recycle-bin"]   # the desktop's system icons, in order; home is your home folder
-# desktop_widgets = ["clock", "calendar", "meter"] # widgets standing on the desktop, each once; default none; the desktop menu's Widgets and Settings > Background set it; places and options are kept in $XDG_STATE_HOME/reprise/widgets.toml
+terminal = "reprise-terminal" # a command line with its arguments, a path with spaces in quotes. Programs run in it as
+                             # `<terminal> -e <program>`, so it holds no -e. A Terminal=true launcher needs one that
+                             # Reprise knows: reprise-terminal, xterm, foot, alacritty, konsole, ghostty, urxvt, st,
+                             # gnome-terminal, xfce4-terminal, mate-terminal or lxterminal
+# script_open = "run"        # what opening a script does: "run" it with no window, or in the "terminal"
+# confirm_scripts = true     # ask before a script, a binary or a file its program runs (.exe, .msi, .jar, .appimage)
+#                            # runs; a script's Run row never asks
+# script_terminal = "stay"   # a script run in the terminal: "stay" waits for Enter after it ends, "close" closes the
+#                            # window at once unless the script fails
+# task_manager = "gnome-system-monitor" # what Ctrl+Shift+Escape and the taskbar menu's Task Manager start; default:
+#                            # Reprise's own
+startmenu_banner = "Reprise Desktop" # text of the vertical band on the Classic Start menu's left edge
+# startmenu_style = "glass"  # "classic" (the band and the [[startmenu]] entries), "blue" (two columns under your
+#                            # picture) or "glass" (two columns and a search box); default: the interface's own
+# startmenu_places = ["documents", "pictures", "music", "computer", "control-panel", "printers", "run"]
+#                            # what the Blue and Glass Start menus list on the right, beside the home folder, Recent
+#                            # Items and Help and Support
+# startmenu_power = "shut_down" # the Glass Start menu's power button: "shut_down", "log_off", "lock" or "restart";
+#                            # its arrow lists the others
+# startmenu_programs = 10    # 0 to 10: how many frequently used programs the Blue and Glass Start menus list under
+#                            # the pinned ones
+desktop_icons = true         # icons for the files in ~/Desktop (XDG_DESKTOP_DIR); false hides them and the desktop
+                             # takes no files, the system icons stay
+start_icon = false           # the Start button's logo: true is the icon theme's start-here, false the Reprise mark
+system_icons = ["documents", "computer", "home", "recycle-bin"] # the desktop's system icons, in order; home is your
+                             # home folder
+# desktop_widgets = ["clock", "calendar", "meter"] # widgets on the desktop, each once; default none. Their places are
+#                            # kept in $XDG_STATE_HOME/reprise/widgets.toml
 
-[colors]                     # "#RRGGBB" or "r g b"; a key set here overrides
-                              # the interface's own colour, so every line
-                              # below is commented out: each already equals
-                              # Classic's default scheme, Reprise Standard
-# active_title = "10 36 106"  # the focused window's title bar, left end
-# gradient_active_title = "166 202 240"    # its right end
+[colors]                     # "#RRGGBB" or "r g b"; a key here overrides the interface's own colour. The lines below
+                             # are Classic's default scheme, Reprise Standard
+# active_title = "10 36 106" # the focused window's title bar, left end
+# gradient_active_title = "166 202 240" # its right end
 # inactive_title = "128 128 128"
 # gradient_inactive_title = "192 192 192"
 # title_text = "255 255 255"
 # inactive_title_text = "212 208 200"
-# button_face = "212 208 200"  # buttons, dialogs, the taskbar
-# button_hilight = "255 255 255"  # the four edges of a raised button: outer lit,
-# button_light = "212 208 200"    # inner lit,
-# button_shadow = "128 128 128"   # inner shaded,
-# button_dk_shadow = "64 64 64"   # outer shaded
+# button_face = "212 208 200" # buttons, dialogs, the taskbar
+# button_hilight = "255 255 255" # the four edges of a raised button: outer lit,
+# button_light = "212 208 200" # inner lit,
+# button_shadow = "128 128 128" # inner shaded,
+# button_dk_shadow = "64 64 64" # outer shaded
 # button_text = "0 0 0"
-# background = "#3A6EA5"      # the desktop colour, behind [wallpaper]'s picture; the Background page sets it
-# window = "255 255 255"      # text fields, lists and documents
-# window_frame = "0 0 0"      # thin outlines, as round a tooltip
+# background = "#3A6EA5"     # the desktop colour, behind [wallpaper]'s picture
+# window = "255 255 255"     # text fields, lists and documents
+# window_frame = "0 0 0"     # thin outlines, as round a tooltip
 # window_text = "0 0 0"
-# hilight = "10 36 106"       # what is selected, and the lit menu row
+# hilight = "10 36 106"      # what is selected, and the lit menu row
 # hilight_text = "255 255 255"
-# gray_text = "128 128 128"   # greyed labels
+# gray_text = "128 128 128"  # greyed labels
 # menu = "212 208 200"
 # menu_text = "0 0 0"
-# menu_band = "0 0 128"       # the band at the Start menu's left edge,
-# menu_band_top = "0 0 0"     # its top
-# gradient_menu_band = "0 0 255"  # and its brightest part
+# menu_band = "0 0 128"      # the band at the Start menu's left edge,
+# menu_band_top = "0 0 0"    # its top
+# gradient_menu_band = "0 0 255" # and its brightest part
 # menu_band_text = "255 255 255"
 # desktop_text = "255 255 255" # desktop labels, over a 1 px black shadow (white under a dark colour)
-# info_bk = "255 255 225"      # tooltips and balloons
+# info_bk = "255 255 225"    # tooltips and balloons
 # info_text = "0 0 0"
-# hot_light = "0 0 128"       # links
-# menu_hilight = "10 36 106"  # the lit menu row under Blue, in place of hilight
-# menu_bar = "212 208 200"    # the menu bar under Blue, in place of button_face
+# hot_light = "0 0 128"      # links
+# menu_hilight = "10 36 106" # the lit menu row under Blue, in place of hilight
+# menu_bar = "212 208 200"   # the menu bar under Blue, in place of button_face
 
-[metrics]                    # pixels, except where noted, 0 to 10000; a key set here
-                              # overrides the interface's own metric, so
-                              # every line below is commented out: each
-                              # already equals Reprise Classic's built-in
-                              # default
-# frame_width = 4             # round a window that can be resized
-# dialog_frame_width = 3      # round one that cannot
+[metrics]                    # pixels, except where noted, 0 to 10000; a key here overrides the interface's own. The
+                             # lines below are Classic's defaults
+# frame_width = 4            # round a window that can be resized
+# dialog_frame_width = 3     # round one that cannot
 # caption_height = 18
 # caption_button_width = 16
 # caption_button_height = 14
 # caption_button_right_margin = 2
-# caption_button_gap = 0       # extra space between minimize and maximize; Blue's own default is 2
-# taskbar_height = 28          # at least 22
+# caption_button_gap = 0     # extra space between minimize and maximize; Blue's own default is 2
+# taskbar_height = 28        # at least 22
 # task_button_max_width = 160
 # start_button_width = 54
 # menu_item_height = 20
-# menu_width = 0               # the least width; a longer row makes the menu wider
-# menu_shadow = 4               # drop shadow under menus, 0 for none
+# menu_width = 0             # the least width; a longer row makes the menu wider
+# menu_shadow = 4            # drop shadow under menus, 0 for none
 # startmenu_item_height = 32
-# startmenu_width = 0          # the least width, as menu_width
+# startmenu_width = 0        # the least width, as menu_width
 # startmenu_band_width = 21
-# resize_border = 4            # how far from its edge a window can be dragged to size, at least the frame
+# resize_border = 4          # how far from its edge a window can be dragged to size, at least the frame
 # cascade_origin = 32
 # cascade_step = 24
-# double_click_ms = 500         # milliseconds, not scaled on HiDPI outputs
-# menu_hover_ms = 400           # milliseconds a hovered row waits before its submenu opens or closes
-# menu_fade_ms = 150            # milliseconds a menu takes to open ([effects] menu_animation), 0 for at once
+# double_click_ms = 500      # milliseconds, not scaled on HiDPI outputs
+# menu_hover_ms = 400        # milliseconds a hovered row waits before its submenu opens or closes
+# menu_fade_ms = 150         # milliseconds a menu takes to open ([effects] menu_animation), 0 for at once
 
-[fonts]                       # a key set here overrides the interface's own font, so the
-                              # lines below are commented out: each equals Classic's and Blue's;
-                              # Glass sets ["Segoe UI", "Selawik", "Noto Sans", "DejaVu Sans"],
-                              # 12 px, antialias = true
+[fonts]                      # a key here overrides the interface's own. The lines below are Classic's and Blue's
+                             # defaults; Glass has ["Segoe UI", "Selawik", "Noto Sans", "DejaVu Sans"], 12 px and
+                             # antialias on
 # family = ["Tahoma", "DejaVu Sans"]
-# size_px = 11                # 6 to 72
-# antialias = false           # Reprise's own text; false: hinted monochrome; true: hinted grayscale
-#                             # programs' text follows [toolkits] font_smoothing
-# subpixel = "off"            # off | auto | rgb | bgr: Reprise's own smoothed text on scale-1 screens;
-#                             # auto takes each monitor's reported order, grey where none is reported;
-#                             # rgb and bgr set it on every monitor but one that reports no subpixels,
-#                             # which stays grey. They also set the order wl_output and toolkits
-#                             # are told. Screenshots and screen sharing show the coloured edges;
-#                             # Reprise's own text draws grey on a screen the magnifier zooms or
-#                             # Remote Desktop streams.
-# contrast = "off"            # off | mild | strong: Reprise's own smoothed text in dark ink draws
-#                             # heavier; light ink keeps its weight. Does nothing while antialias
-#                             # is off
-# shell_dlg = ""              # second dialog font, a family or a .ttf path, for End Program,
-#                             # Power Options, a folder's Properties and the other dialogs
-#                             # docs/assets.md lists; unset, they use family
+# size_px = 11               # 6 to 72
+# antialias = false          # Reprise's own text: false is hinted black and white, true hinted grayscale. Programs'
+#                            # text follows [toolkits] font_smoothing
+# subpixel = "off"           # off | auto | rgb | bgr: coloured edges for Reprise's own smoothed text on screens at
+#                            # scale 1. auto takes each monitor's reported order; rgb and bgr also tell programs the
+#                            # order
+# contrast = "off"           # off | mild | strong: Reprise's own dark text is drawn heavier; does nothing while
+#                            # antialias is off
+# shell_dlg = ""             # a family or a .ttf path for the wide dialogs (End Program, Power Options, a folder's
+#                            # Properties, ...); empty: family
 
 [icons]
 theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captions and the programs Reprise starts
 
 [cursor]                     # the pointer; programs started from Reprise get it too
-# theme = ""                 # an XCursor theme from ~/.icons or /usr/share/icons; empty
-#                            # keeps XCURSOR_THEME, or the "default" theme without it
-# size = 0                   # pixels, up to 256; 0 keeps XCURSOR_SIZE, or 24 without it
+# theme = ""                 # an XCursor theme from ~/.icons or /usr/share/icons; empty: XCURSOR_THEME, else
+#                            # "default"
+# size = 0                   # pixels, up to 256; 0: XCURSOR_SIZE, else 24
 
 [toolkits]                   # how GTK and Qt programs look
-# gtk_theme = "auto"         # a GTK theme's name, handed to GTK3 and GTK4 through the
-#                            # portal, and to X11 GTK programs with the icon theme and
-#                            # font through XSETTINGS; "auto" is Adwaita, Adwaita-dark
-#                            # under a dark look;
-#                            # "reprise" is Adwaita (GTK3) and GTK4's own theme in the
-#                            # look's colours, with Classic's 3D edges under Classic
-#                            # (its check boxes and radio buttons grown with
-#                            # [accessibility] text_size),
-#                            # written to ~/.local/share/themes/Reprise
-#                            # and Reprise-alt and rewritten when the look changes;
-#                            # libadwaita programs ignore it, see gtk4_colors
-# qt_platform_theme = "auto" # QT_QPA_PLATFORMTHEME for programs Reprise starts and those
-#                            # systemd or D-Bus starts in the session
-#                            # (xdgdesktopportal, qt6ct, qt5ct, kde, gtk3); "auto" keeps
-#                            # one Reprise itself started with (one set only in
-#                            # environment.d does not count), else xdgdesktopportal
-#                            # (Reprise's file dialog and dark scheme; a running Qt
-#                            # program keeps the light or dark it started in), but
-#                            # under a High Contrast scheme with qt6ct or qt5ct
-#                            # installed "auto" takes the "reprise" palette below,
-#                            # for Qt programs started after the switch;
-#                            # "reprise" is qt6ct or qt5ct with Fusion in the look's
-#                            # colours, which running programs follow, the icon
-#                            # theme GTK gets and Reprise's file dialog through the portal
-#                            # (needs one of them; Reprise writes qt6ct.conf
-#                            # and qt5ct.conf only when they are absent or its own)
-#                            # Above 100% text size the same programs get QT_FONT_DPI at the
-#                            # text size (Qt 6 under Wayland draws the whole program that
-#                            # much larger), read when a program starts, so a change reaches
-#                            # programs started after it. Not under "reprise" with qt6ct,
-#                            # whose font has the size, nor while xwayland_native_scale tells
-#                            # X11 programs a scale above 1 (an output at scale 2 or more; Qt
-#                            # under X11 takes QT_FONT_DPI in place of Xft.dpi): then Qt
-#                            # programs, Wayland ones too, keep their text size. Under
-#                            # "reprise" with only qt5ct, a Qt 5 program that falls back to
-#                            # X11 gets the size twice, from QT_FONT_DPI and qt5ct's font.
-#                            # One Reprise itself started with stays; else Reprise takes
-#                            # QT_FONT_DPI out of the systemd user environment when it sets none
-# gtk4_colors = false        # true: GTK4 and libadwaita programs take the look's colours
-#                            # from ~/.config/gtk-4.0/gtk.css, which Reprise writes when it
-#                            # is absent or its own and rewrites when the look changes;
-#                            # programs already running keep theirs until they restart;
-#                            # false removes the file if Reprise wrote it. Under Classic with
-#                            # gtk_theme = "reprise" the file also carries Classic's 3D edges,
-#                            # so libadwaita programs draw them on GTK's own widgets (boxed
-#                            # lists, cards and libadwaita's other widgets keep their shapes),
-#                            # and programs' own button and entry styles give way to them
-# font_smoothing = "grayscale" # grayscale | subpixel | none: how GTK and the browsers
-#                            # smooth their text; none is fully hinted monochrome
+# gtk_theme = "auto"         # a theme's name for GTK3, GTK4 and X11 GTK programs. "auto": Adwaita, dark under a dark
+#                            # look. "reprise": the look's colours, from ~/.local/share/themes/Reprise and
+#                            # Reprise-alt, which Reprise writes. libadwaita programs ignore it: see gtk4_colors
+# qt_platform_theme = "auto" # QT_QPA_PLATFORMTHEME for the programs Reprise starts. "auto": one set before Reprise
+#                            # started, else xdgdesktopportal (Reprise's file dialog; light or dark as the program
+#                            # starts), under High Contrast "reprise". "reprise": Fusion in the look's colours through
+#                            # qt6ct or qt5ct, one of which it needs. Else a plugin's name (kde, gtk3, ...)
+# gtk4_colors = false        # true: GTK4 and libadwaita programs take the look's colours when they start, from
+#                            # ~/.config/gtk-4.0/gtk.css. Reprise writes that file only when it is absent or its own;
+#                            # false removes its own
+# font_smoothing = "grayscale" # grayscale | subpixel | none: how GTK programs and browsers smooth their text
 
 [appearance]
 interface = "classic"        # classic | blue | glass
-# color_scheme = "Brick"     # Classic: a scheme name (Reprise Settings' Appearance page lists them); Blue: "Blue", "Olive Green", "Silver", "Slate", "Sapphire", "Obsidian", "Ember", "Cobalt", "Carbon" or "Steel"; Glass: a High Contrast scheme's name, else the [glass] color
-#                            # a name from another interface takes that interface's default and the config notice names it; Glass ignores any name but the four High Contrast ones
-# mode = "light"             # light | dark | night (dark from sunset to sunrise, or between
-#                            # [night_light]'s fixed times, night light on or not) | hours;
-#                            # every interface, the portal (GTK, Qt, browsers) and the generated toolkit themes follow it
-# dark_from = "19:00"        # local times for mode = "hours", which must differ; a dark_to
-# dark_to = "07:00"          # before dark_from is the next morning
-# dark_color_scheme = "One Dark"  # Classic: the scheme worn while dark, unless color_scheme is High Contrast; each Blue scheme wears its dark twin, Glass wears dark glass
+# color_scheme = "Brick"     # Classic: a scheme from Settings' Appearance page. Blue: "Blue", "Olive Green",
+#                            # "Silver", "Slate", "Sapphire", "Obsidian", "Ember", "Cobalt", "Carbon" or "Steel".
+#                            # Glass: one of the four High Contrast schemes, else the [glass] color
+# mode = "light"             # light | dark | night (dark from sunset to sunrise, or between [night_light]'s fixed
+#                            # times) | hours. GTK programs, Qt programs and browsers follow it
+# dark_from = "19:00"        # local times for mode = "hours", which must differ;
+# dark_to = "07:00"          # one before dark_from is the next morning
+# dark_color_scheme = "One Dark" # Classic's scheme while dark, unless color_scheme is High Contrast; Blue and Glass
+#                            # have a dark form of their own
 
-# [wallpaper]                # the picture under the desktop icons, drawn over [colors] background
-# image = "/usr/share/backgrounds/picture.jpg"   # bmp, jpg, png, dib, jxl or avif; "" or a file that does not decode shows the colour alone
-# image = "reprise:tarn/dusk"   # a built-in drawn picture, see below; unset, classic shows the colour alone, blue tarn/blue, glass flow/glass
-#                            # built-ins: caustic, reeded, panes (sky ruby green violet dark), ridges, tarn (dawn day dusk night blue; blue is night in dark mode),
-#                            # terraces (spring harvest dusk frost blue), fold (teal steel sand night), contour (teal night paper dusk),
-#                            # flow (night ink teal ember). caustic, reeded, panes and flow also take glass (tinted from [glass] color, grey for a grey one;
-#                            # flow is night in dark mode), grey, grey-dark, hue-<0..359> and hue-<0..359>-dark. A design alone ("reprise:tarn") is its first variant.
-#                            # A built-in always fills the screen; position does not apply
-# position = "fill"          # fill (cover the screen evenly, cropped) | fit (whole, on the colour) | stretch | tile | center
-#                            # | span (one fill over the box of every screen showing the same picture with span, each screen its part; on one screen, fill)
-# desktops = ["", "reprise:tarn/dusk"]   # each virtual desktop's own picture, entry 1 for desktop 1; "" shows image (or the slideshow)
-#                            # a monitor can have its own picture too: [[outputs]] wallpaper, below
-# slideshow = "~/Pictures/Wallpapers"   # a folder whose pictures take turns in place of image, each fading into the next
-# interval = 30              # minutes each slideshow picture shows, 1 to 1440; the desktop menu's Next Desktop Background skips ahead
-# shuffle = false            # true: the slideshow goes in random order, every picture once a round, instead of by file name (case ignored, numbers by value)
-# water = "off"              # off | calm | lively | rain | ink | glow | sparks | neon: calm, lively and rain ripple the wallpaper after the pointer, the icons and the windows (rain adds a drop every second or so); ink, glow, sparks and neon are a fluid stirred by dragging on the desktop, needing OpenGL ES 3 with half-float targets
-# water_rate = "refresh"     # "refresh" | 30 to 240: steps a second; refresh steps once a frame at each output's own refresh. The screen draws the water only when it steps, so a lower rate draws fewer frames. Rain alone draws at most 30 frames a second, two or more steps each, until the pointer, a click or a window stirs the water. The ripples settle and travel alike at any rate, but below 60 they travel slower, at rate/60 of their speed
+# [wallpaper]                # the picture under the desktop icons, over [colors] background
+# image = "/usr/share/backgrounds/picture.jpg" # bmp, jpg, png, dib, jxl or avif; "" shows the colour alone
+# image = "reprise:tarn/dusk" # a built-in picture, which always fills the screen; unset, Classic shows the colour
+#                            # alone, Blue tarn/blue, Glass flow/glass. caustic, reeded, panes (sky ruby green violet
+#                            # dark), ridges, tarn (dawn day dusk night blue), terraces (spring harvest dusk frost
+#                            # blue), fold (teal steel sand night), contour (teal night paper dusk), flow (night ink
+#                            # teal ember). caustic, reeded, panes and flow also take glass (the [glass] color), grey,
+#                            # grey-dark, hue-<0..359> and hue-<0..359>-dark. A name alone ("reprise:tarn") is its
+#                            # first variant
+# position = "fill"          # fill (cover the screen, cropped) | fit (whole, on the colour) | stretch | tile | center
+#                            # | span (one fill over all the screens that show the same picture with span)
+# desktops = ["", "reprise:tarn/dusk"] # each virtual desktop's own picture, desktop 1 first; "" shows image or the
+#                            # slideshow. For one monitor: [[outputs]] wallpaper
+# slideshow = "~/Pictures/Wallpapers" # a folder whose pictures take turns in place of image
+# interval = 30              # minutes each slideshow picture shows, 1 to 1440
+# shuffle = false            # true: the slideshow in random order instead of by file name
+# water = "off"              # off | calm | lively | rain: ripples after the pointer, the icons and the windows | ink
+#                            # | glow | sparks | neon: a fluid that dragging on the desktop stirs, which needs OpenGL
+#                            # ES 3 with half-float targets
+# water_rate = "refresh"     # "refresh" (each screen's own rate) or 30 to 240 steps a second. A lower rate costs less
+#                            # GPU time; below 60 the ripples travel slower
 
 # [glass]                    # Reprise Glass only
-# color = "sky"              # sky twilight sea leaf lime sun pumpkin ruby fuchsia blush
-#                            # violet lavender taupe chocolate slate frost, or "#RRGGBB"
-# intensity = 42             # 0 to 100: how much of the colour shows; part of it follows the
-#                            # brightness behind, so translucent glass shows more colour over
-#                            # a light backdrop than a dark one (not under smoked)
+# color = "sky"              # sky twilight sea leaf lime sun pumpkin ruby fuchsia blush violet lavender taupe
+#                            # chocolate slate frost, or "#RRGGBB"
+# intensity = 42             # 0 to 100: how much of the colour shows, more of it over a light backdrop than over a
+#                            # dark one
 # transparency = true        # false: opaque glass, no blur, least GPU work
 # blur = 2                   # 1 (lightest, least GPU work) to 5 (strongest)
 # streaks = true             # false: no reflection streaks over frosted glass
-# fast_drag = true           # while a window is dragged or sized: the blur at a quarter
-#                            # of the resolution, the same spread; on the screens the window
-#                            # is on, the glass is brought up to date after each frame, so
-#                            # it trails the window by one frame. Once let go the blur is
-#                            # full and current again. At output scale 2 and up the blur
-#                            # is always at a quarter
-# blur_frames = true         # glass over another window's frame and glass, a dialog's
-#                            # or the taskbar's shows them blurred; false: one blur less
-#                            # per such glass
-# blur_rate = 30             # at most this many times a second a program drawing
-#                            # next to the glass (a video) or desktop water blurs
-#                            # into it again; 0: every frame
+# fast_drag = true           # true: a coarser blur while a window is dragged or sized, for less GPU work
+# blur_frames = true         # glass over another window's frame, a dialog's or the taskbar's blurs it; false: less
+#                            # GPU work
+# blur_rate = 30             # how often a second, at most, the glass beside a moving picture (a video, desktop water)
+#                            # is blurred again; 0: every frame
 # material = "frosted"       # frosted | smoked (darker, white titles) | molten (bent edges)
 # frame = "rounded"          # rounded | square (flat, separate caption buttons)
-# style = "glass"           # glass | onyx: a near-black 30 px taskbar with a labelled
-#                            # button per window; onyx's [taskbar] defaults are
-#                            # buttons = "never", small_icons = true and false for
-#                            # pinned and show_desktop_button; a key set there wins;
-#                            # onyx's Start menu has a lock button and no jump lists
-# opaque_when_maximized = false  # true: while a screen shows a maximized or fullscreen
-#                            # window its taskbar is opaque, and a maximized window's
-#                            # frame always is; default true under style = "onyx"
-# onyx_menu = "light"        # light | dark: the Onyx Start panel in this mode
-#                            # whatever mode says; left out, it follows mode.
-#                            # The menus it opens follow mode
-# notification_style = "lozenge"  # lozenge | halo (the app icon breaks out of the top-left edge, the glass washed in its colour) | droplet (one row, opens on hover)
+# style = "glass"            # glass | onyx: a near-black 30 px taskbar with labelled buttons. Its [taskbar] defaults
+#                            # are buttons = "never", small_icons = true and false for pinned and show_desktop_button
+# opaque_when_maximized = false # true: opaque glass for the frame of a maximized window, and for the taskbar of a
+#                            # screen that shows one or a fullscreen one; default true under style = "onyx"
+# onyx_menu = "light"        # light | dark: the Onyx Start menu, whatever mode says; left out, it follows mode
+# notification_style = "lozenge" # lozenge | halo (the app icon breaks out of the corner, the glass in its colour) |
+#                            # droplet (one row, opens on hover)
 # orb_glow = 100             # 0 to 100: how strongly the Start button's icon glows; 0: none
 
-# [taskbar]                  # a key left out follows the interface: Glass's
-#                            # defaults are shown; Classic and Blue use
-#                            # buttons = "when_full" and false for pinned,
-#                            # show_desktop_button and peek; [glass] style =
-#                            # "onyx" has its own
-# position = "bottom"        # bottom | top | left | right: the output edge
-#                            # every bar sits on, under every interface
-# side_width = 0             # a left or right bar's width; 0: the
-#                            # interface's own (Start's width, or one icon
-#                            # in Glass), widened to hold the clock's one
-#                            # line; one icon to a third of the output;
-#                            # Settings > Taskbar and dragging an unlocked
-#                            # side bar's edge set it, and dragging its empty
-#                            # space to an edge sets position. A side bar puts the buttons that
-#                            # don't fit behind a » button
-# rows = 1                   # a top or bottom bar's rows, up to half the
-#                            # output: the task buttons fill the top row first,
-#                            # and Quick Launch and the tray take every row.
-#                            # Dragging an unlocked bar's inner edge sets it
-# buttons = "combine"        # combine: one icon-only button per app;
-#                            # when_full: one labelled button per window, an
-#                            # app's windows grouped once the row is full;
-#                            # never: one labelled button per window, always;
-#                            # group: as never, an app's buttons side by side
-# pinned = true              # the Quick Launch programs share the task row;
-#                            # a right click opens a button's jump list,
-#                            # a left click on a group its last active window
+# [taskbar]                  # a key left out follows the interface. Glass's defaults are shown; Classic and Blue use
+#                            # buttons = "when_full" and false for pinned, show_desktop_button and peek. For Onyx see
+#                            # [glass] style
+# position = "bottom"        # bottom | top | left | right, under every interface
+# side_width = 0             # px, the width of a left or right bar, from one icon to a third of the screen; 0: the
+#                            # interface's own
+# rows = 1                   # the rows of a top or bottom bar, which takes up to half the screen
+# buttons = "combine"        # combine: one icon per app. when_full: one labelled button per window, an app's grouped
+#                            # once the row is full. never: one labelled button per window, always. group: as never,
+#                            # an app's buttons side by side
+# pinned = true              # the Quick Launch programs share the task row
 # small_icons = false        # a 30 px Glass bar with 44 px task buttons
 # show_desktop_button = true # a Show desktop strip at the bar's right end
-# peek = true                # hovering the strip or a window picture shows
-#                            # the desktop or that window alone; so does
-#                            # holding Super+comma (peek-desktop), at once
-# tray_overflow = true       # Passive tray items wait behind an arrow (a ^
-#                            # flyout in Glass); Customize... sets single items apart
-# badges = true              # a program's unread count (LauncherEntry count)
-#                            # shows in a badge on its task buttons, 99+ above 99
-# per_monitor_buttons = false # with two or more monitors, each one's bar shows
-#                            # only the buttons of the windows whose centre
-#                            # is on it; a window moved across takes its
-#                            # button along. Off, every bar shows every button
-# all_displays = true        # every monitor has a bar; off, only the primary
-#                            # one does, it shows every window's button and
-#                            # the other monitors give windows their full height
-# network_meter = false      # download and upload speed on two lines between
-#                            # the tray icons and the clock, once a second, in
-#                            # thousands of bytes (2.4 MB/s)
-# icons_off = []             # icons kept off the bar: "clock", "volume",
-#                            # "network", "power", "layout",
-#                            # "notifications"; balloons still show.
-#                            # Unlike the desktop's system_icons, it lists
-#                            # what is off. Customize... > System Icons sets it
-# calendar_events = true     # the clock's calendar lists the picked day's
-#                            # events (today's at first) from
-#                            # evolution-data-server; a click on one opens
-#                            # the default calendar program
-# auto_hide = false          # the bar slides off its edge when unused, leaving
-#                            # a 2 px line; windows take the rest of the screen
-# reveal_on_edge = true      # it comes back when the pointer rests on that
-#                            # line, clicks it or drags onto it
+# peek = true                # pointing at the strip or at a window picture shows the desktop or that window alone,
+#                            # and so does holding Super+comma
+# tray_overflow = true       # Passive tray items wait behind an arrow; Customize... on the taskbar's menu sets single
+#                            # items apart
+# badges = true              # a program's unread count on its task buttons, 99+ above 99
+# per_monitor_buttons = false # true: each monitor's bar shows only the buttons of the windows on it
+# all_displays = true        # false: only the primary monitor has a bar, with every window's button
+# network_meter = false      # download and upload speed between the tray icons and the clock, in thousands of bytes a
+#                            # second
+# icons_off = []             # icons kept off the bar: "clock", "volume", "network", "power", "layout",
+#                            # "notifications"
+# calendar_events = true     # the clock's calendar lists the picked day's events from evolution-data-server
+# auto_hide = false          # true: the bar slides off its edge when unused, leaving a 2 px line
+# reveal_on_edge = true      # it comes back when the pointer rests on that line, clicks it or drags onto it
 # reveal_on_keys = true      # ... for the Start key, Ctrl+Esc and Alt+Tab
-# reveal_on_attention = true # ... while a window asks for attention, and for
-#                            # a new balloon
-# attention_flash = 30       # seconds a window's button flashes when it asks
-#                            # for attention, then it stays lit until the
-#                            # window is focused; 0: lit at once, no flashing;
-#                            # at most 3600.
-#                            # Settings > Pointer and Alerts
+# reveal_on_attention = true # ... while a window asks for attention, and for a new balloon
+# attention_flash = 30       # seconds a window's button flashes when it asks for attention, at most 3600; then it
+#                            # stays lit until the window is focused. 0: lit at once
 
 [keyboard]                   # xkb model/layout/variant/options
 # model = ""                 # empty means the system default
-# layout = ""                # empty means $XKB_DEFAULT_LAYOUT, else the system's layout with
-#                            # its variant and options (localectl), else "us"; "us,hu" gives
-#                            # two layouts (four at most), a tray indicator and
-#                            # the next-layout chord between them
-# variant = ""               # empty means no variant once layout is set; per
-#                            # layout, comma separated (",qwerty" with "us,hu")
-# options = ""               # empty uses the xkb/XKB_DEFAULT_OPTIONS default;
-#                            # comma separated, e.g. "compose:ralt,ctrl:nocaps"
+# layout = ""                # "us,hu" gives two layouts, four at most. Empty: $XKB_DEFAULT_LAYOUT, else the system's
+#                            # layout with its variant and options (localectl), else "us"
+# variant = ""               # one per layout, comma separated (",qwerty" with "us,hu"); empty: none once layout is
+#                            # set
+# options = ""               # comma separated, as "compose:ralt,ctrl:nocaps"; empty: the XKB_DEFAULT_OPTIONS default
 # repeat_rate = 25           # keys per second, 0 (no repeat) to 255
 # repeat_delay = 600         # milliseconds before repeat starts
-# layout_per_window = false  # true: each window keeps the layout it last had;
-#                            # a new window starts on the first, a dialog on
-#                            # its window's
+# layout_per_window = false  # true: each window keeps the layout it last had, and a new one starts on the first
 
 # [shortcut_overlay]         # hold Super alone: a sheet of every shortcut in force
 # enabled = true
-# delay_ms = 1000            # 200 to 5000: how long Super is held first; a quicker
-#                            # release is a tap and opens Start
+# delay_ms = 1000            # 200 to 5000: how long Super is held first; a shorter tap opens Start
 
 [mouse]                      # every libinput pointer that cannot tap
 # speed = 0.0                # -1.0 (slowest) to 1.0 (fastest)
@@ -326,33 +241,29 @@ interface = "classic"        # classic | blue | glass
 [touchpad]                   # every libinput pointer that can tap
 # speed = 0.0
 # acceleration = true
-# natural_scroll = false     # true reverses scrolling and the [gestures] desktop swipe:
-#                            # content and desktops follow the fingers
+# natural_scroll = false     # true reverses scrolling and the [gestures] desktop swipe
 # tap_to_click = true        # a one-finger tap clicks, a double tap double-clicks
 # two_finger_scroll = true   # both axes; false scrolls along the pad's edges
-# two_finger_tap_right_click = true  # false: two fingers middle, three right
-# disable_while_typing = true  # ignore the pad (and a clickpad's click) right after a key
+# two_finger_tap_right_click = true # false: two fingers middle, three right
+# disable_while_typing = true # ignore the pad (and a clickpad's click) right after a key
 # scroll_speed = 1.0         # 0.1 to 10, apart from the mouse's
 # middle_emulation = false   # on a pad with buttons: left and right together are middle
 # left_handed = false        # true swaps the pad's buttons and its click areas
-# click_method = "default"   # what pressing a clickpad clicks: "areas" (the bottom strip
-#                            # is left, middle and right), "clickfinger" (one, two or three
-#                            # fingers click left, right or middle), "default" (the pad's own)
+# click_method = "default"   # what pressing a clickpad clicks: "areas" (the bottom strip is left, middle and right),
+#                            # "clickfinger" (one, two or three fingers click left, right or middle), "default" (the
+#                            # pad's own)
 # enabled = true             # false turns the pad off; the touchpad key flips this
 # disable_with_mouse = false # the pad is off while a mouse is plugged in
 
-# [gestures]                 # touchpad swipes Reprise keeps; other finger counts, pinches
-#                            # and holds go to the program under the pointer
+# [gestures]                 # touchpad swipes; other finger counts, pinches and holds go to the program under the
+#                            # pointer
 # enabled = true
-# fingers = 3                # 3 or 4: right goes to the next desktop and left to the one
-#                            # before (the other way round with [touchpad] natural_scroll),
-#                            # up fades the window overview in, down fades it out
-# distance = 400             # 100 to 2000: the travel for a whole desktop or the whole fade, in
-#                            # libinput's swipe units (about 3 to 4 cm of finger travel)
+# fingers = 3                # 3 or 4: right goes to the next desktop and left to the one before (the other way round
+#                            # with [touchpad] natural_scroll), up opens the window overview and down closes it
+# distance = 400             # 100 to 2000: the travel for a whole desktop or the whole overview, in libinput's swipe
+#                            # units; 400 is about 3 to 4 cm
 # commit_at = 30             # 5 to 95: percent of the way past which a lifted swipe goes through
-# flick_speed = 300          # 50 to 5000: swipe units a second over the last 100 ms that make
-#                            # a lift a flick, which goes through from any distance; a flick
-#                            # back springs back
+# flick_speed = 300          # 50 to 5000 swipe units a second: a lift faster than this goes through from any distance
 
 [touchscreen]                # a finger on an app that takes touch is touch; anywhere else it clicks and drags
 # output = "eDP-1"           # the output it covers; default: what udev says, else the laptop's own panel
@@ -364,58 +275,55 @@ interface = "classic"        # classic | blue | glass
 
 # [[tablet_pads]]            # a drawing tablet's pad: the first entry whose name matches a pad maps it
 # name = "Wacom Intuos* Pad" # glob over the device name (* and ?); left out, every pad
-# buttons = { 1 = "zoom-in", 2 = "ctrl+z", 3 = "mode" }  # 1 is the first button
+# buttons = { 1 = "zoom-in", 2 = "ctrl+z", 3 = "mode" } # 1 is the first button
 # ring_up = "ctrl+plus"      # each 15 degrees clockwise; ring_down counter-clockwise
 # ring_down = "ctrl+minus"
 # strip_up = "volume-up"     # each tenth of the strip towards its top; strip_down away from it
 # dial_up = "desktop-prev"   # each detent of a dial, as a wheel scrolling up; dial_down as one scrolling down
-# keys = { controlpanel = "run" }  # the pad keys some pads have: buttonconfig, controlpanel, onscreen_keyboard
-#                            # a value is a [[keybinds]] action name, "mode" (the next mode),
-#                            # "spawn:" and a command ("spawn:krita"), "none", or keys as
-#                            # [[keybinds]] spell them, sent to the app in front;
-#                            # a button's keys stay down while it does
+# keys = { controlpanel = "run" } # the keys some pads have: buttonconfig, controlpanel, onscreen_keyboard. A value is
+#                            # a [[keybinds]] action name, "mode" (the next mode), "spawn:krita" (a command), "none",
+#                            # or keys as [[keybinds]] spell them, sent to the app in front
 # ring_step = 15             # degrees of ring per step, above 0 to 360
 # strip_step = 0.1           # strip per step, of its length, above 0 to 1
 # [[tablet_pads.modes]]      # optional, one per mode, the first mode first: what that mode binds
-# ring_up = "volume-up"      # over the entry's own keys. Pads with mode buttons and LEDs count
-#                            # their own modes; others move on with a button bound to "mode"
+# ring_up = "volume-up"      # over the entry's own keys. Pads with mode buttons and LEDs count their own modes;
+#                            # others move on with a button bound to "mode"
 
-[power]                      # what the Turn Off dialog's buttons run
-standby = "systemctl suspend"    # exactly "systemctl|loginctl <verb>" calls logind itself;
-poweroff = "systemctl poweroff"  # another command is judged by its exit status;
-reboot = "systemctl reboot"      # a refusal or failure shows a message saying why
-hibernate = "systemctl hibernate"  # Shift turns Stand By into Hibernate; an empty standby greys it
-# The lock's power menu runs these too; one that asks for a password there finds nobody to answer.
-# The lid and the buttons (reprise-power's Power Options edits these):
-# nothing | screen_off | lock | standby | hibernate | turnoff | ask (the Turn Off dialog)
+[power]                      # what the Turn Off dialog and the lock's power menu run. "systemctl <verb>" or "loginctl
+                             # <verb>" and nothing more asks logind itself; the lock cannot answer a command that asks
+                             # for a password
+standby = "systemctl suspend" # empty greys Stand By
+poweroff = "systemctl poweroff"
+reboot = "systemctl reboot"
+hibernate = "systemctl hibernate" # Shift turns Stand By into Hibernate
+# The lid and the buttons: nothing | screen_off | lock | standby | hibernate | turnoff | ask (the Turn Off dialog)
 lid_close = "standby"
 power_button = "ask"
 sleep_button = "standby"
-lock_on_sleep = true         # lock before the machine sleeps, whoever asked (logind's PrepareForSleep); Settings' Screen Saver and Lock page sets it
-# locker = "swaylock"        # an ext-session-lock-v1 locker to draw the lock screen; the built-in screen is the fallback
-battery_low = 10             # percent; reprise-power shows a balloon
-low_battery_saver = true     # from battery_low until plugged in, hold power-profiles-daemon's power saver profile; picking a profile meanwhile wins
-battery_critical = 3         # percent; a balloon, then critical_action
-critical_action = "hibernate"   # nothing | standby | hibernate | turnoff; a sleep logind cannot do shuts down
-always_show_icon = false     # reprise-power's tray icon on a machine without a battery too
+lock_on_sleep = true         # lock before the machine sleeps, whoever asked
+# locker = "swaylock"        # an ext-session-lock-v1 locker to draw the lock screen; the built-in screen is the
+#                            # fallback
+battery_low = 10             # percent, for a balloon
+low_battery_saver = true     # the power saver profile from battery_low until plugged in; one you pick meanwhile wins
+battery_critical = 3         # percent, for a balloon and then critical_action
+critical_action = "hibernate" # nothing | standby | hibernate | turnoff; a sleep logind cannot do shuts down
+always_show_icon = false     # true: the tray icon on a machine without a battery too
 
 [idle]                       # seconds of no input; 0 disables the step
-blank_after = 0              # start the [screensaver] over every output until input; a fullscreen window holds it off
+blank_after = 0              # start the [screensaver]; a fullscreen window holds it off
 lock_after = 600             # lock the screen
-lock_fade = 0                # dim the desktop to grey over this many seconds before the lock
-screen_off_after = 900       # power every output off; any input turns them back on
+lock_fade = 0                # seconds in which the desktop dims to grey before the lock
+screen_off_after = 900       # power every output off
 suspend_after = 0            # run [power] standby
 
-# [lock]                     # Reprise Settings' Screen Saver and Lock page edits these
-# away_device = "AA:BB:CC:DD:EE:FF"  # a paired Bluetooth device, by address or BlueZ object path; empty is off.
-#                            # Seen connected, then disconnected away_after_s seconds, it locks the
-#                            # session; it never unlocks. It must stay connected while near (docs/configuration.md)
-# away_after_s = 30          # 0 locks at once
-# media = "title"            # the lock's now-playing strip: title (the track's title and artist with
-#                            # Previous, Play or Pause and Next), controls (the buttons alone) or off
-#                            # (any other value reads as off)
+# [lock]
+# away_device = "AA:BB:CC:DD:EE:FF" # a paired Bluetooth device, by address or BlueZ object path: the session locks
+#                            # once it is gone. It must stay connected while near (docs/configuration.md); empty: off
+# away_after_s = 30          # seconds it has been gone; 0 locks at once
+# media = "title"            # the lock's now-playing strip: title (title, artist and buttons), controls (the buttons
+#                            # alone) or off
 
-# [screensaver]              # what [idle] blank_after starts; Reprise Settings' Screen Saver and Lock page edits it
+# [screensaver]              # what [idle] blank_after starts
 # name = "blank"             # blank | starfield | mystify | logo | photos
 # speed = 5                  # 1 to 10: how fast starfield, mystify and logo move
 # stars = 200                # starfield: 10 to 1000 stars
@@ -424,285 +332,219 @@ suspend_after = 0            # run [power] standby
 # folder = "~/Pictures"      # photos: the folder shown, its subfolders too; unset is the Pictures folder
 # photo_seconds = 10         # photos: 3 to 600 seconds per picture
 
-[idle.battery]               # the same keys while on battery (UPower says so); without a key here
-screen_off_after = 300       # the value that [idle] sets holds, and without that one the value below
+[idle.battery]               # the same keys while on battery. One that you leave out here follows your [idle], and is
+                             # as below when that has none either
+screen_off_after = 300
 suspend_after = 1200
 
 # [display]
-# auto_rotate = true         # the built-in screen (eDP, LVDS, DSI) turns with the machine while iio-sensor-proxy reports an accelerometer; false is the rotation lock, which the XF86RotationLockToggle key and Rotate automatically on the Display page also set
-# gpu = "/dev/dri/card1"     # read when Reprise starts: the GPU that draws and whose connectors light up; the seat's primary GPU when left out. On a laptop whose HDMI port hangs off the discrete GPU, name that one: the screens on the other GPU then stay dark. A /dev/dri/by-path/ link keeps its name across boots, a cardN may not
-# all_gpus = false           # read when Reprise starts: true also opens the other GPUs and tracks their monitors. Only the GPU above draws, so monitors on the others stay dark (and go dark at login); an open discrete GPU cannot power down, which costs battery
-# overlay_planes = true      # an opaque video or game window goes straight to a free display plane instead of being drawn into the screen, which saves GPU time; it is drawn while anything covers it or a window is dragged or resized. false draws every window into the screen
-# shm_gpu_copy = false       # on an Intel integrated GPU, Linux 6.13 or later and with access to /dev/udmabuf (docs/install.md), the GPU copies a window's pixels from the program's shared memory instead of the CPU: less CPU time for busy windows, more GPU time. Advanced in Reprise Settings sets it; switching it takes effect at each window's next frame
-# xwayland_native_scale = false  # X11 programs (Xwayland) draw at the largest screen's whole scale instead of scale 1 and are told it through Xft.dpi and XSETTINGS, so they are sharp on a HiDPI screen if they scale themselves; one that does not comes out small. A change leaves open X11 windows their size in X pixels, and a maximized, snapped, grouped or tabbed one its size on screen: a running program that follows XSETTINGS resizes itself to the new scale, one that reads only Xft.dpi takes it when started again. Advanced in Reprise Settings sets it
+# auto_rotate = true         # the built-in screen turns with the machine, which needs iio-sensor-proxy; false is the
+#                            # rotation lock
+# gpu = "/dev/dri/card1"     # the GPU that draws and whose connectors light up; default: the seat's primary one. A
+#                            # laptop whose HDMI port hangs off the discrete GPU needs that one, and the other GPU's
+#                            # screens then stay dark. A /dev/dri/by-path/ link keeps its name across boots, a cardN
+#                            # may not. Read when Reprise starts
+# all_gpus = false           # true also opens the other GPUs and tracks their monitors, which stay dark; an open
+#                            # discrete GPU costs battery. Read when Reprise starts
+# overlay_planes = true      # an opaque video or game window goes straight to a display plane, which saves GPU time;
+#                            # false draws every window
+# shm_gpu_copy = false       # true: the GPU copies windows' pixels instead of the CPU. Needs an Intel integrated GPU,
+#                            # Linux 6.13 or later and access to /dev/udmabuf (docs/install.md)
+# xwayland_native_scale = false # true: X11 programs draw at the largest screen's whole scale: sharp on a HiDPI screen
+#                            # if they scale themselves, small if they do not
 
-# [[outputs]]                # per-output settings, matched by connector name; the Display page of Reprise Settings writes mode, transform, scale, position and adaptive_sync here after you keep the change
-#                            # each change is also saved as the layout of the monitors connected then, which wins over these when that set connects again; an edit here while Reprise is not running wins over every saved layout, but for scale = 1 added to an entry with a mode, a position or a transform other than normal, which means 1 without it too
-# name = "DP-1"
-# position = [1920, 0]       # top-left in the layout, in logical pixels; outputs without one line up right of the rightmost placed one, and one turned off and on comes back where it was placed unless another output now covers that spot
-# primary = true             # desktop icons not yet placed on a screen, notification balloons and the media keys' panel go here; the first output when none is marked. A set of monitors with a saved layout uses that layout's primary instead, which the Display page and the display switcher set
-# scale = 1.5                # 1 to 4 in steps of 0.25; drawn at the next whole scale, then scaled down. Left out: 1 in an entry with a mode, a position or a transform other than normal; in any other, and for an output with no entry, 2 on a screen of about 190 dots per inch or more that keeps at least 1280x720, else 1
+# [[outputs]]                # one block per output. The Display page also saves a layout for each set of connected
+#                            # monitors, which wins when that set connects again; an edit here while Reprise is not
+#                            # running wins over the saved layouts
+# name = "DP-1"              # the connector
+# position = [1920, 0]       # top-left in the layout, in logical pixels; left out, right of the rightmost placed one
+# primary = true             # desktop icons, notification balloons and the media keys' panel go here; the first
+#                            # output when none is marked
+# scale = 1.5                # 1 to 4 in steps of 0.25. Left out: 2 on a screen of about 190 dots per inch or more
+#                            # that keeps at least 1280x720, else 1; in an entry with a mode, a position or a
+#                            # transform, always 1
 # mode = "2560x1440@59.95"   # WIDTHxHEIGHT[@HZ]; the preferred mode when left out or not offered
 # transform = "90"           # normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270
-# adaptive_sync = "fullscreen"  # variable refresh rate: true, false (the default) or "fullscreen", only while the focused window is fullscreen on this output (games and videos, without flicker on the desktop)
-# icc_profile = "~/.local/share/icc/studio.icc"  # an ICC profile whose calibration curves (vcgt) go into this output's gamma table, night light on top; the Display page's Color profile list sets it
-# wallpaper = "~/Pictures/left.jpg"   # this output's own picture, shown on every desktop in place of [wallpaper]'s image, desktops and slideshow; "none" shows the desktop colour alone, "" or no key shows those. Settings > Background's Use for writes it
-# wallpaper_position = "fit" # how this output places its picture, in place of [wallpaper] position
+# adaptive_sync = "fullscreen" # variable refresh rate: true, false (the default) or "fullscreen", only while the
+#                            # focused window is fullscreen on this output
+# icc_profile = "~/.local/share/icc/studio.icc" # an ICC profile whose calibration curves (vcgt) go into this output's
+#                            # gamma table
+# wallpaper = "~/Pictures/left.jpg" # this output's own picture, in place of [wallpaper]'s; "none" shows the desktop
+#                            # colour alone, "" those of [wallpaper]
+# wallpaper_position = "fit" # in place of [wallpaper] position
 
-# [screenshot]               # every screenshot goes to the clipboard; Settings > Screen Capture sets these
-# save = true                # and to Pictures/Screenshots (or ~/Screenshots) as a file in the format below
-# format = "png"             # the file's format: png, jpg or jxl (JPEG XL); the clipboard always takes a PNG
-# png_compression = "default"  # fast, default or best: smaller files for a slower save; every level keeps every pixel
+# [screenshot]               # every screenshot goes to the clipboard, as a PNG
+# save = true                # and to Pictures/Screenshots (or ~/Screenshots), in the format below
+# format = "png"             # png, jpg or jxl (JPEG XL)
+# png_compression = "default" # fast, default or best: smaller files for a slower save; every level keeps every pixel
 # jpg_quality = 90           # 1 to 100
 # jxl_lossless = true        # keeps every pixel; false saves at jxl_quality
-# jxl_quality = 90           # 1 to 100, for a lossy JPEG XL; 100 saves at 99 (jxl_lossless keeps every pixel)
-# jxl_effort = 7             # 1 (fastest) to 9 (smallest file); 8 and 9 take many seconds a shot, and shots save one at a time
-# delay = 0                  # seconds, 0 to 10, from a screenshot key (or Shift+PrtSc's pick) to the
-#                            # picture; a screenshot key pressed meanwhile, or a lock, cancels it. An
-#                            # app's interactive screenshot dialog starts at it; an app's other shots
-#                            # never wait
-# screen = "all"             # what PrtSc takes: "all" screens in one picture, or "pointer" for
-#                            # the screen under the pointer when the picture is taken
+# jxl_quality = 90           # 1 to 100, for a lossy JPEG XL; 100 saves at 99
+# jxl_effort = 7             # 1 (fastest) to 9 (smallest file); 8 and 9 take many seconds a shot
+# delay = 0                  # seconds, 0 to 10, from a screenshot key to the picture; another screenshot key or a
+#                            # lock cancels it
+# screen = "all"             # what PrtSc takes: "all" screens in one picture, or "pointer" for the screen under the
+#                            # pointer
 # record_sound = false       # screen recordings (Videos/Screencasts) also carry what plays
-# record_microphone = false  # with record_sound, the default microphone is mixed into that sound; the taskbar's
-#                            # microphone shows while a recording hears it. With no microphone the recording has
-#                            # what plays only, and one that goes away mid-recording leaves the recording running
+# record_microphone = false  # with record_sound, the default microphone too
 
-# [recording]                # how screen recordings are coded, read as each one starts (Settings > Screen Capture);
-#                            # an invalid key takes its default and the config notice names it. Recordings are MP4 files
-# codec = "h264"             # "h264", "h265" (tagged hvc1, which QuickTime and Safari play) or "av1"; with no
-#                            # encoder for it here, the recording fails with a notice; no other codec stands in
+# [recording]                # how screen recordings are coded, read as each one starts; they are MP4 files
+# codec = "h264"             # "h264", "h265" or "av1"; with no encoder for it here, the recording fails with a notice
 # encoder = "auto"           # "auto", "vaapi", "nvenc", "vulkan" or "software" (x264, x265 or SVT-AV1)
-# rate = "quality"           # "quality": a constant quality; "average": bitrate on average, peaks up to twice it
-#                            # (SVT-AV1 caps none); "constant": bitrate each second, a frame each slot, a still
-#                            # screen padded to it by x264, x265 and NVENC (SVT-AV1, VA-API and Vulkan can stay
-#                            # under it; before SVT-AV1 4.3 software AV1 codes it as average). Quality and
-#                            # average add a picture only when the screen changes
-# quality = 55               # 1 to 100, for "quality"; 55 is x264's CRF 23 and the hardware encoders' QP 24,
-#                            # H.265 and AV1 on their own scales
+# rate = "quality"           # "quality": a constant quality; "average": bitrate on average, peaks up to twice it;
+#                            # "constant": bitrate each second, for a still screen too
+# quality = 55               # 1 to 100, for "quality"; 55 is about x264's CRF 23
 # bitrate = 8000             # kbit/s, 500 to 100000, for "average" and "constant"
-# frame_rate = 0             # most frames a second, 1 to 240, one in each slot of a grid at that rate; 0 is the
-#                            # screen's refresh rate (60 when it can't be read, at most 60 for constant)
-# keyframe_interval = 4      # seconds after a keyframe that the next picture is one, 1 to 60
-# audio_codec = "aac"        # "aac", "opus" or "flac", for [screenshot] record_sound; with no encoder for it
-#                            # here, the recording fails before the screen is shared
+# frame_rate = 0             # most frames a second, 1 to 240; 0 is the screen's refresh rate, at most 60 for
+#                            # "constant"
+# keyframe_interval = 4      # seconds between keyframes, 1 to 60
+# audio_codec = "aac"        # "aac", "opus" or "flac", for [screenshot] record_sound
 # audio_bitrate = 160        # kbit/s, 32 to 512, for AAC and Opus
-# audio_vbr = true           # Opus at a variable bitrate; false holds the bitrate, as AAC always does
-# flac_compression = 5       # 0 (fastest) to 12 (smallest), for FLAC; the sound is the same at every level
+# audio_vbr = true           # Opus at a variable bitrate
+# flac_compression = 5       # 0 (fastest) to 12 (smallest)
 
 # [previews]                 # live pictures of windows, redrawn while they change
 # taskbar = true             # pointing at a task button shows its windows; false keeps the text tip
 # fps = 10                   # how often a changing picture is redrawn, 1 to 60; more costs more GPU
 
-# [osd]                      # the on-screen panel the media keys show; Settings > Keyboard also sets these
+# [osd]                      # the on-screen panel the media keys show
 # caps_lock = true           # Caps Lock On / Off when it changes
 # num_lock = true            # Num Lock On / Off when it changes
 # layout = true              # the keyboard layout's name when you switch it
 
-# [switcher]                 # Alt+Tab; a key left out follows the interface:
-#                            # Glass's defaults are shown; Classic and Blue use
-#                            # style = "icons", desktop = false, peek = false,
-#                            # flip = false
-# style = "thumbnails"       # icons: a grid of icons; thumbnails: a live
-#                            # picture of every window, its icon bottom-right
-# size = "small"             # thumbnails only: "medium" draws the pictures 1.5
-#                            # times as large, "large" twice, "huge" three times
+# [switcher]                 # Alt+Tab; a key left out follows the interface. Glass's defaults are shown; Classic and
+#                            # Blue use style = "icons" and false for desktop, peek and flip
+# style = "thumbnails"       # icons: a grid of icons; thumbnails: a live picture of every window
+# size = "small"             # thumbnails only: "medium" is 1.5 times as large, "large" twice, "huge" three times
 # preview = true             # icons only: the selected window live above them
 # desktop = true             # the desktop is the last entry; picking it shows it
 # peek = true                # resting on an entry shows that window alone
 # flip = true                # Super+Tab tilts the windows into a 3D stack; false opens the panel
 
 # [overview]                 # every window of this desktop side by side (Super+W)
-# hot_corner = "none"        # or "top-left", "top-right", "bottom-left", "bottom-right":
-#                            # pushing the pointer into that screen corner opens it
+# hot_corner = "none"        # or "top-left", "top-right", "bottom-left", "bottom-right": pushing the pointer into
+#                            # that screen corner opens it
 
 # [clipboard]                # the last 25 things copied, in memory only, for Super+V
-# history = true             # false records nothing and turns the Super+V popup off;
-#                            # a copy then leaves the clipboard when its program quits
+# history = true             # false records nothing and turns Super+V off; a copy then goes when its program quits
 # terminal_apps = ["reprise.terminal", "foot", "kitty", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty", "org.gnome.Console", "konsole", "xterm"]
 #                            # app ids a pick pastes into with Ctrl+Shift+V instead of Ctrl+V
-#                            # (Settings > Privacy)
-# trusted_apps = []          # Flatpak app ids given the clipboard managers' protocols, for a
-#                            # clipboard manager or sync tool; they read everything you copy
-#                            # and replace it, even in the background. Settings > Privacy > Clipboard Access
-#                            # ticks them. See docs/flatpak-clipboard.md
+# trusted_apps = []          # Flatpak app ids of clipboard managers and sync tools, which may then read and replace
+#                            # everything you copy, even in the background (docs/flatpak-clipboard.md)
 
 # [notifications]
-# sound = true               # a balloon plays the sound its program asks for, else the
-#                            # theme's message-new-instant; low urgency, a suppress-sound
-#                            # hint and Do Not Disturb keep it silent
-# quiet_hours = []           # ["22:00", "07:00"] holds balloons back from 22:00 until 07:00,
-#                            # then they show; critical ones, the shortcuts notice and the
-#                            # accessibility notice always show
-# auto_dnd = true            # balloons also wait while a window is full screen, on any screen, and
-#                            # while the screen is shared (a Remote Desktop client is no
-#                            # share); false shows them then. The shortcuts and
-#                            # accessibility notices never wait
-# no_balloons = []           # programs whose balloons go to the history only, e.g.
-#                            # ["discord"]; critical ones still show. A program is the
-#                            # desktop-entry hint it sends (org.mozilla.Thunderbird), else
-#                            # the name it sends (notify-send -a); a Flatpak or snap app is always
-#                            # its own app id. Settings > Notifications and a right
-#                            # click on its group in the history also set these
+# sound = true               # a balloon plays the sound its program asks for, else the theme's message-new-instant;
+#                            # low urgency and Do Not Disturb are silent
+# quiet_hours = []           # ["22:00", "07:00"] holds balloons back between these times; critical ones still show
+# auto_dnd = true            # balloons wait while a window is full screen or the screen is shared; a Remote Desktop
+#                            # client does not count as a share
+# no_balloons = []           # programs whose balloons go to the history only, but for critical ones: the
+#                            # desktop-entry hint a program sends (org.mozilla.Thunderbird), else its name
+#                            # (notify-send -a); for a Flatpak or snap app its app id
 # no_sounds = []             # programs whose balloons show without a sound
 
-# [sounds]                   # Settings > Sound also sets these
-# theme = "freedesktop"      # an XDG sound theme under /usr/share/sounds or
-#                            # ~/.local/share/sounds, for balloons, the bell and events; a
-#                            # name it lacks comes from freedesktop
-# bell = true                # a program's system bell plays the theme's bell; false keeps
-#                            # it silent, and an unfocused window's task button still flashes
-# events = true              # log on and off, error and warning boxes, a USB device plugged
-#                            # in or out, emptying the Recycle Bin, a screenshot and the
-#                            # charger plugged in or out each play their theme sound, an
-#                            # event repeated within 2 s once; the screen reader's own
-#                            # on and off sounds stay
-# allow_boost = false        # true lets the volume sliders, the tray wheel and the volume
-#                            # keys go past 100 % up to 150 %; turned off, louder outputs
-#                            # and programs come back to 100 %
-# on_connect = "playback"    # an audio device that connects (Bluetooth, USB, a monitor's
-#                            # HDMI) becomes the default output; "playback_and_recording"
-#                            # also makes its microphone the default input, which moves
-#                            # a Bluetooth headset to its lower-quality headset profile
-#                            # while something records; "keep" leaves the defaults alone.
-#                            # Sounds and Audio Devices sets it
+# [sounds]
+# theme = "freedesktop"      # an XDG sound theme under /usr/share/sounds or ~/.local/share/sounds; what it lacks
+#                            # comes from freedesktop
+# bell = true                # a program's system bell plays the theme's bell; false keeps it silent
+# events = true              # sounds for log on and off, error and warning boxes, USB devices, emptying the Recycle
+#                            # Bin, screenshots and the charger
+# allow_boost = false        # true: the volume goes up to 150 %; turned off, what is louder comes back to 100 %
+# on_connect = "playback"    # an audio device that connects: "playback" makes it the default output,
+#                            # "playback_and_recording" its microphone the default input too (a Bluetooth headset then
+#                            # sounds worse while something records), "keep" changes nothing
 
 # [privacy]
-# recent_files = true        # false hides the recently used files GTK and KDE apps record
-#                            # (recently-used.xbel) from the Start menu's Documents, the
-#                            # jump lists and the file dialogs' Recent Items, and
-#                            # records none of the files the shell opens or screenshots
-#                            # save, or Reprise's programs open and save, nor the
-#                            # page Document Viewer keeps for each document
-# location = true            # false refuses every program that asks geoclue for the
-#                            # location, without the prompt
-# capture_border = true      # a red border on the screen around each output, window
-#                            # or area being recorded or shared; never in the capture
+# recent_files = true        # false hides the recently used files and records none: in the Start menu's Documents,
+#                            # the jump lists, the file dialogs' Recent Items and Document Viewer, which then forgets
+#                            # the page
+# location = true            # false refuses every program that asks geoclue for the location, without the prompt
+# capture_border = true      # a red border around each output, window or area being recorded or shared; never in the
+#                            # capture
 
 # [time_zone]
-# automatic = false          # true sets the time zone from the location (geoclue) at
-#                            # most hourly: at login, on resume and on a new network.
-#                            # Needs [privacy] location and polkit allowing
-#                            # org.freedesktop.timedate1.set-timezone without a password
+# automatic = false          # true sets the time zone from the location (geoclue). Needs [privacy] location and
+#                            # polkit allowing org.freedesktop.timedate1.set-timezone without a password
 
-# [drives]                   # Settings > Default Programs also sets this
-# on_insert = "ask"          # what a plugged-in drive does: "ask" shows a balloon with
-#                            # Mount and Open and Mount buttons; "mount" mounts it;
-#                            # "open" mounts it and opens a window; "nothing" leaves it
-#                            # in Computer. Read as each drive arrives. A phone or
-#                            # camera gets a balloon that opens it, except with "nothing"
+# [drives]
+# on_insert = "ask"          # a plugged-in drive: "ask" shows a balloon with Mount and Open and Mount buttons,
+#                            # "mount" mounts it, "open" also opens a window, "nothing" leaves it in Computer, a phone
+#                            # or camera too
 
-# [storage]                  # Settings > Advanced also sets this
-# low_space_percent = 5      # 0 to 50: a balloon warns once when the disk of your home
-#                            # or / has less free than this share of it or than 1 GiB
-#                            # (a tenth of a disk under 10 GiB), again after it climbs
-#                            # a point past that and falls back; 0 turns it off. Read
-#                            # every two minutes
+# [storage]
+# low_space_percent = 5      # 0 to 50: a balloon warns when the disk of your home or / has less free than this share
+#                            # of it or than 1 GiB (a tenth of a disk under 10 GiB); 0 turns it off
 
-# [bluetooth]                # Bluetooth Devices > Options also sets these
-# battery_warning = 15       # 0 to 50: a balloon warns once when a connected device's
-#                            # battery drops to this percent, again after it charges
-#                            # past this plus 5; 0 turns it off. Read with each reading
-# receive_files = false      # true lets a paired device send files: each one asks Accept
-#                            # or Decline and goes to Downloads. Needs obexd (bluez-obex);
-#                            # off, Reprise never starts it. Read at start and when
-#                            # Options is applied
+# [bluetooth]
+# battery_warning = 15       # 0 to 50 percent: a balloon warns when a connected device's battery drops to it; 0 turns
+#                            # it off
+# receive_files = false      # true lets a paired device send files: each one asks first and goes to Downloads. Needs
+#                            # obexd (bluez-obex)
 
-# [remote_desktop]           # the Remote Desktop server; Settings > Remote Desktop
-#                            # also sets these and turns it on
-# port = 3389                # the TCP port it listens on, on every interface; a change
-#                            # moves it at once and ends every connected session; a port
-#                            # that can't be bound is tried again on the next save. Unused
-#                            # under reprise-login, whose /etc/reprise/login.toml sets it
-# quality = "balanced"       # "speed", "balanced" or "sharp": H.264 quantizer 30, 25 or 21;
-#                            # "balanced" and "sharp" send full colour to a client that takes it
-# frame_rate = 60            # 30, 60, 120 or 144 frames a second at most, and never more
-#                            # than the screen's refresh rate
-# encoder = "auto"           # "auto", "vaapi", "nvenc", "vulkan", "software" (x264) or "none"
-#                            # (RemoteFX bitmaps); one that doesn't work here falls back to "auto"
-# sound = true               # true plays this computer's sound on every connected one, not
-#                            # here; false plays nothing there
+# [remote_desktop]           # the Remote Desktop server, which Settings > Remote Desktop turns on. Under
+#                            # reprise-login, /etc/reprise/login.toml sets port and allow_256_bit_key_exchange, and
+#                            # these two do nothing
+# port = 3389                # TCP, on every interface; a change ends every connected session
+# quality = "balanced"       # "speed", "balanced" or "sharp"; the last two send full colour to a client that takes it
+# frame_rate = 60            # 30, 60, 120 or 144 frames a second at most, and never more than the screen's refresh
+#                            # rate
+# encoder = "auto"           # "auto", "vaapi", "nvenc", "vulkan", "software" (x264) or "none" (RemoteFX bitmaps); one
+#                            # that doesn't work here falls back to "auto"
+# sound = true               # true plays this computer's sound on the connected ones, not here; false plays nothing
+#                            # there
 # max_viewers = 4            # how many computers may be connected at once, 1 to 16
 # lock_on_leave = true       # false leaves the session unlocked when the last computer leaves
-# lock_grace_s = 5           # 0 to 60: when the last one left because its screens went and
-#                            # could not be shared again, seconds to wait for it to reconnect
-#                            # before locking
-# capture_border = false     # true draws [privacy] capture_border's red border around the
-#                            # screen while a computer is connected too; the Sharing icon
-#                            # shows either way
-# laptop_screen = "lock"     # "lock": while a computer is connected, this screen shows the
-#                            # lock and the viewer gets screens sized to its window; "show"
-#                            # keeps the session on this screen too, as does a [power] locker
-# second_client = "join"     # "join": a computer logging in joins those connected;
-#                            # "replace": it ends them, even with max_viewers connected
-# allow_256_bit_key_exchange = false  # true also offers X25519 and P-256 key exchange,
-#                            # which every client without the post-quantum hybrid then
-#                            # prefers to P-384; applies to the next connection. Unused under
-#                            # reprise-login, whose /etc/reprise/login.toml sets it
+# lock_grace_s = 5           # 0 to 60: when the last one left because its screens went, seconds to wait for it to
+#                            # reconnect before locking
+# capture_border = false     # true draws [privacy] capture_border's border while a computer is connected too
+# laptop_screen = "lock"     # "lock": while a computer is connected, this screen shows the lock and the viewer gets
+#                            # screens sized to its window; "show" keeps the session on this screen too
+# second_client = "join"     # "join": a computer that logs in joins those connected; "replace": it ends them
+# allow_256_bit_key_exchange = false # true also offers X25519 and P-256 key exchange, which a client without the
+#                            # post-quantum hybrid then prefers to P-384
 
-# [debug]                    # Settings > Advanced also sets these
-# overlay = false            # true shows frame rate, render times, damage, clients
-#                            # and memory in each screen's top-right corner
-# overlay_in_captures = false  # true shows it in screenshots and screen sharing too
+# [debug]
+# overlay = false            # true shows frame rate, render times, damage, clients and memory in each screen's
+#                            # top-right corner
+# overlay_in_captures = false # true shows it in screenshots and screen sharing too
 
-# [recycle_bin]              # what Delete does, in the desktop and Explorer alike;
-#                            # Recycle Bin Properties writes this table. While this file
-#                            # cannot be read or is empty, Delete always asks and nothing
-#                            # in the Recycle Bin is erased to make room
-# confirm = true             # false deletes without asking (an erase on a drive with no
-#                            # Recycle Bin, a folder in Explorer's Folders tree, and Empty
-#                            # Recycle Bin, still ask)
+# [recycle_bin]              # what Delete does, on the desktop and in Explorer
+# confirm = true             # false deletes without asking; an erase on a drive with no Recycle Bin, a folder in
+#                            # Explorer's Folders tree and Empty Recycle Bin still ask
 # independent = false        # true: each drive follows its [recycle_bin.drives] entry
 # remove_immediately = false # true erases instead of moving files to the Recycle Bin
-# max_percent = 10           # 0 to 100: how much of its drive a Recycle Bin may fill; past it
-#                            # the oldest items go first, and an item bigger than the
-#                            # whole of it asks to be deleted for good. A Restore that sends
-#                            # a replaced file there erases nothing, and the next Delete
-#                            # makes the room
-# older_than_days = 0        # 1 to 3650: items deleted longer ago than this are erased from
-#                            # every drive's Recycle Bin, at login and daily; 0 keeps them
-# [recycle_bin.drives.home]  # the drive the home folder's Recycle Bin is on; another
-# max_percent = 5            # drive by its file system UUID, else its mount point
+# max_percent = 10           # 0 to 100: how much of its drive a Recycle Bin may fill; past it the oldest items go
+#                            # first, and an item larger than the whole of it asks to be deleted for good
+# older_than_days = 0        # 1 to 3650: items deleted longer ago than this are erased from every drive's Recycle
+#                            # Bin; 0 keeps them
+# [recycle_bin.drives.home]  # the home folder's drive; another drive by its file system UUID, else its mount point
+# max_percent = 5
 
-# [folders]                  # Explorer and the desktop; Explorer's Tools > Folder Options...
-#                            # writes this table, and open windows follow it at once
-# new_window = false         # true: a folder opened from an Explorer window gets a window of
-#                            # its own; the Folders tree, Address bar, Back and Up stay in it
-# single_click = false       # true: pointing at an item selects it, a click opens it (Ctrl and
-#                            # Shift clicks still select); false: a double click opens
-# show_hidden = false        # hidden files and folders (a leading dot, or a line of the
-#                            # folder's .hidden) list in Explorer and on the desktop; Explorer's
-#                            # View > Hidden Items (Ctrl+H) flips it
-# hide_extensions = false    # true: Explorer and the desktop leave off a known file type's
-#                            # extension (report.pdf lists as report; report.pdf.sh always shows
-#                            # in full); Folder Options and Settings > Background both set it
+# [folders]                  # Explorer and the desktop
+# new_window = false         # true: a folder opened from an Explorer window gets a window of its own
+# single_click = false       # true: pointing at an item selects it and a click opens it; false: a double click opens
+# show_hidden = false        # true lists hidden files too: a leading dot, or a line of the folder's .hidden. Ctrl+H
+#                            # in Explorer flips it
+# hide_extensions = false    # true leaves off a known file type's extension: report.pdf lists as report,
+#                            # report.pdf.sh always in full
 # tips = true                # Explorer shows an item's description when the pointer rests on it
 
-# [thumbnail_cache]          # thumbnails in Explorer and every file dialog, kept in
-#                            # ~/.cache/thumbnails and shared with other file managers
-# enabled = true             # false decodes each picture every time it is shown and keeps nothing,
-#                            # nor the lengths and tags of songs and videos Explorer reads
-# max_mb = 512               # 1 to 4096: the cap; past it the least recently used thumbnails go,
-#                            # whichever program wrote them. Read as a window or dialog opens
-# external_thumbnailers = true
-#                            # PDFs, videos, fonts and other types get thumbnails from the
-#                            # installed freedesktop thumbnailers, each run in a bubblewrap
-#                            # jail (none run without bubblewrap); false: pictures only
+# [thumbnail_cache]          # thumbnails in Explorer and every file dialog, in ~/.cache/thumbnails, shared with other
+#                            # file managers
+# enabled = true             # false decodes each picture every time it is shown and keeps nothing
+# max_mb = 512               # 1 to 4096; past it the least recently used thumbnails go, whichever program wrote them
+# external_thumbnailers = true # PDFs, videos, fonts and more get thumbnails from the installed freedesktop
+#                            # thumbnailers, each in a bubblewrap jail; false, or without bubblewrap: pictures only
 
 # [launcher]                 # the Super+Space launcher
-# search_files = true        # false finds programs only; true also lists files and folders
-#                            # in the home folder from two typed characters on
-# contents = false           # true also lists files by their text and metadata, with
-#                            # search_files on and localsearch installed; the first search
-#                            # starts localsearch, which then indexes in the background.
-#                            # false never asks or starts it
-# windows = true             # also lists open windows by title or program name; Enter
-#                            # brings one up. Above the programs when it matches as well
-# providers = []             # programs' search providers by desktop id, in the order their
-#                            # sections show; those not listed follow by name. One whose
-#                            # provider file says DefaultDisabled is asked only once listed
-# providers_off = []         # desktop ids of providers never asked, e.g.
-#                            # ["org.gnome.Nautilus.desktop"]
+# search_files = true        # true also lists files and folders in the home folder, from two typed characters on
+# contents = false           # true also finds files by their text and metadata. Needs search_files and localsearch,
+#                            # which it starts
+# windows = true             # also lists open windows by title or program name; Enter brings one up
+# providers = []             # programs' search providers by desktop id, in the order their sections show; the others
+#                            # follow by name. One that its program leaves off (DefaultDisabled) is asked only when
+#                            # listed
+# providers_off = []         # desktop ids of providers never asked, e.g. ["org.gnome.Nautilus.desktop"]
 
 # [night_light]              # warm the screen by night; a client that sets the gamma takes precedence
 # enabled = false
@@ -713,233 +555,133 @@ suspend_after = 1200
 # latitude = 47.5            # where sunset is worked out for, both or neither;
 # longitude = 19.08          # unset uses the time zone's city (tzdata's zone1970.tab)
 
-# [workspaces]               # virtual desktops, shared by every screen; the taskbar's pager switches
+# [workspaces]               # virtual desktops, shared by every screen
 # count = 4                  # 1 to 16; 1 turns them off
-# animation = "none"         # how a switch moves the screen: "none" (it just happens), "slide"
-#                            # (sideways, a later desktop comes in from the right), "slide-vertical"
-#                            # (a later one comes up from below), "fade", "zoom" (the old desktop
-#                            # shrinks as it fades) or "wipe" (an edge sweeps the old one away);
-#                            # a three-finger swipe slides after the fingers whatever is set here
-# animation_ms = 200         # 0 to 2000; 0 is no animation, and a lifted swipe lands at once;
-#                            # [effects] reduce_motion = true overrides both with no animation
+# animation = "none"         # how a switch moves the screen: "none", "slide" (sideways), "slide-vertical", "fade",
+#                            # "zoom" (the old desktop shrinks as it fades) or "wipe" (an edge sweeps it away); a
+#                            # swipe always slides
+# animation_ms = 200         # 0 to 2000; 0 is no animation
 # wheel_on_desktop = false   # true: the wheel over the desktop steps desktops as over the pager
-# names = ["Work", "Chat"]   # each desktop's name, first for desktop 1, in the pager's tip and the
-#                            # Move to desktop menus; "" or a missing one is "Desktop N"
-# pager = "light"           # how the Glass taskbar marks the current desktop: "light" (a light
-#                            # under its number) or "tile" (a glass tile behind it); other
-#                            # interfaces ignore it
+# names = ["Work", "Chat"]   # first for desktop 1; "" or a missing one is "Desktop N"
+# pager = "light"            # how the Glass taskbar marks the current desktop: "light" (under its number) or "tile"
+#                            # (glass behind it)
 
-# [effects]                  # motion, for every interface; a key left out
-#                            # follows the interface: Glass's defaults are
-#                            # shown, Classic and Blue use false for the switches
+# [effects]                  # motion, for every interface. All of it is on by default, but for window_animation,
+#                            # hover_fade and taskbar_slide, which only Glass turns on
 # window_animation = true    # windows fade and grow as they open, shrink as they close
 # window_open_ms = 250       # 0 to 2000; 0 is no animation
 # window_close_ms = 200      # 0 to 2000; 0 is no animation
 # window_scale = 0.95        # 0.8 to 1.0: the size an opening window starts at
-# hover_fade = true          # caption buttons and Start fade their highlight, and a
-#                            # task button's spot fades in
+# hover_fade = true          # caption buttons, Start and task buttons fade their highlight
 # hover_in_ms = 120          # 0 to 2000; 0 lights at once
 # hover_out_ms = 250         # 0 to 2000; 0 goes dark at once
-# taskbar_slide = true       # task buttons slide aside as a drag reorders them, and the
-#                            # dropped one glides into its slot
-# taskbar_hide_ms = 200      # 0 to 2000: an auto-hidden taskbar's slide; 0 hides
-#                            # and shows it at once
-# task_button_slide = true   # a task button fades in or out as its window opens or
-#                            # closes and the others slide aside; on under every interface
-# menu_animation = "fade"    # how menus and the Start menu open, the same under every
-#                            # interface: "fade", "slide" (it unrolls from the side
-#                            # facing what opened it) or "none"; over [metrics]
-#                            # menu_fade_ms. Unless "none", they fade out on
-#                            # close in two thirds of that time, and the tray
-#                            # flyout fades in and out
-# session_fade = true       # the screen fades in from black at log on and out to
-#                            # black at Log Off, Turn Off and Restart; on under
-#                            # every interface. The fade in waits a second after
-#                            # the display's mode is set, so a monitor syncing to
-#                            # it shows the whole fade
+# taskbar_slide = true       # task buttons slide aside as a drag reorders them
+# taskbar_hide_ms = 200      # 0 to 2000: an auto-hidden taskbar's slide; 0 is at once
+# task_button_slide = true   # a task button fades in or out as its window opens or closes
+# menu_animation = "fade"    # how menus and the Start menu open: "fade", "slide" (it unrolls from the side facing
+#                            # what opened it) or "none"; [metrics] menu_fade_ms is how long
+# session_fade = true        # the screen fades in from black at log on and out to black at Log Off, Turn Off and
+#                            # Restart
 # session_fade_in_ms = 600   # 0 to 2000; 0 shows the desktop at once
 # session_fade_out_ms = 400  # 0 to 2000; 0 ends at once
-# logon_animation = true     # the lock screen's transitions, its fade at unlock and Glass's
-#                            # busy ring turning; [login] animation in login.toml does the
-#                            # same for the login screen
-# peek_fade = true           # windows fade into and out of a peek ([taskbar] peek,
-#                            # [switcher] peek); on under every interface
-# tooltip_fade = true        # tooltips and balloon tips fade in and out; on under every
-#                            # interface
-# preview_fade = true        # the task button's preview panel fades in and out, and
-#                            # glides between buttons; on under every interface
-# switcher_fade = true       # the Alt+Tab panel fades in as it opens and out as it
-#                            # closes; on under every interface
-# switcher_glide = true      # the Alt+Tab selection glides to the next entry and the
-#                            # title cross-fades; on under every interface
-# minimize_animation = true  # windows shrink into their task button as they minimize and
-#                            # grow back out as they restore; on under every interface
-# reduce_motion = false      # true: the desktop's motion off or at once, over the keys above
-#                            # and [workspaces] animation; GTK programs are told through the
-#                            # settings portal to stop animating too
+# logon_animation = true     # the lock screen's transitions; [login] animation in login.toml does the same for the
+#                            # login screen
+# peek_fade = true           # windows fade into and out of a peek ([taskbar] peek, [switcher] peek)
+# tooltip_fade = true        # tooltips and balloon tips fade in and out
+# preview_fade = true        # the task button's preview panel fades, and glides between buttons
+# switcher_fade = true       # the Alt+Tab panel fades in and out
+# switcher_glide = true      # the Alt+Tab selection glides to the next entry
+# minimize_animation = true  # windows shrink into their task button as they minimize and grow back out as they
+#                            # restore
+# reduce_motion = false      # true: no motion, over the keys above and [workspaces] animation; GTK programs are told
+#                            # to stop animating too
 
-# [accessibility]            # keyboard and pointer aids, for every program and the desktop's own keys
+# [accessibility]            # keyboard and pointer aids, for every program
 # sticky_keys = false        # a tap of Shift, Ctrl, Alt or Super holds it for the next key
 # sticky_lock = true         # a second tap locks the modifier, a third lets it go
 # sticky_two_keys_off = true # a key pressed while a modifier is held turns StickyKeys off
 # slow_keys = false          # a key counts only once it has been held down for the delay
 # slow_keys_delay = 1.0      # seconds, 0.3 to 2.0
-# bounce_keys = false        # a key pressed again within the delay after it was let go is
-#                            # ignored, until another key is pressed
+# bounce_keys = false        # a key pressed again within the delay after it was let go is ignored
 # bounce_keys_delay = 0.5    # seconds, 0.1 to 2.0
-# shortcuts = true           # Shift five times toggles StickyKeys, right Shift held 8 s SlowKeys,
-#                            # left Alt+left Shift+Num Lock MouseKeys
-# high_contrast_shortcut = true  # Super+Alt+H asks to turn High Contrast on or off: Classic
-#                            # and Glass take a High Contrast color_scheme, Blue switches to
-#                            # Classic for it. Under a window holding the desktop's shortcuts
-#                            # (a game, a remote desktop) Super+Alt+H goes to it; otherwise the
-#                            # shortcut wins over a [[keybinds]] on Super+Alt+H
-# high_contrast_scheme = "High Contrast #1"  # the scheme it turns on: written as it turns
-#                            # one on or off; High Contrast #1, #2, Black or White
-# high_contrast_restore = "blue"  # written while it has High Contrast on: the interface
-# high_contrast_restore_scheme = "Olive Green"  # and color_scheme it puts back when it turns
-#                            # High Contrast off (none, another interface or scheme picked
-#                            # since: color_scheme is taken out)
-# mouse_keys = false         # the numeric keypad moves the pointer: 1-9 move, 5 clicks,
-#                            # + double-clicks, / * - pick left, middle, right, 0 holds, . lets go;
-#                            # Ctrl glides at twice the top speed, Shift at 20 pixels a second
+# shortcuts = true           # Shift five times toggles StickyKeys, right Shift held 8 s SlowKeys, left Alt+left
+#                            # Shift+Num Lock MouseKeys
+# high_contrast_shortcut = true # Super+Alt+H asks to turn High Contrast on or off, over a [[keybinds]] on the same
+#                            # keys; Blue switches to Classic for it
+# high_contrast_scheme = "High Contrast #1" # the scheme it turns on: High Contrast #1, #2, Black or White
+# high_contrast_restore = "blue" # written while it has High Contrast on: the interface
+# high_contrast_restore_scheme = "Olive Green" # and color_scheme it puts back
+# mouse_keys = false         # the numeric keypad moves the pointer: 1-9 move, 5 clicks, + double-clicks, / * - pick
+#                            # left, middle, right, 0 holds, . lets go; Ctrl glides at twice the top speed, Shift at
+#                            # 20 pixels a second
 # mouse_keys_speed = 400     # top speed in pixels a second, 50 to 2000
-# mouse_keys_acceleration = 1.0  # seconds a held key takes to reach it, 0 to 5
+# mouse_keys_acceleration = 1.0 # seconds a held key takes to reach it, 0 to 5
 # mouse_keys_num_lock = true # only while Num Lock is on; false: always
-# text_size = 100            # percent, 100 to 200 in steps of 25: the taskbar, Start menu, menus,
-#                            # captions, tooltips and notifications, the heights that hold them (and
-#                            # the caption buttons), dialogs, settings
-#                            # pages and program forms (they grow with the text; bevels and most
-#                            # icons keep their size; the file dialog's places, toolbar and Look
-#                            # in icons, List and Details icons in Explorer and the file dialog,
-#                            # and User Accounts' pictures grow), the file
-#                            # dialog, Open With, Log Off and Turn Off, the windows of
-#                            # Explorer, Notepad, Network
-#                            # Connections, Printers, Volume Control, Software Updates, User
-#                            # Accounts, Bluetooth Devices and Safely Remove Hardware, Notepad's
-#                            # and Terminal's text, GTK's text (text-scaling-factor) and Qt
-#                            # programs (the qt6ct font or QT_FONT_DPI, see qt_platform_theme).
-#                            # The desktop's labels grow and its grid with them; icons keep
-#                            # 32 px, and one placed by hand keeps its place on the wider grid.
-#                            # Other programs' lists and bars keep their size.
-#                            # Check boxes, radio buttons, scrollbars, sliders, drop-down and
-#                            # spin arrows, tree expanders and menu check marks and arrows
-#                            # grow by whole steps wherever Reprise draws them: twice their
-#                            # size at 200%, their own size below.
-#                            # When it changes, an open window at its program's own size
-#                            # takes the program's size at the new text size, larger or
-#                            # smaller; one the user (or a kept size) resized takes the
-#                            # program's size held between its own and its own scaled by the
-#                            # ratio of the two text sizes, at least its new minimum, and the
-#                            # user's size again back at the text size it was given at or when
-#                            # the minimum drops. A sheet larger than the screen scrolls its page;
-#                            # Calculator, held shorter than its size, draws its keys at the
-#                            # largest text size that fits.
-# color_filter = "none"      # the whole screen through a filter: "grayscale", "invert", or a
-#                            # correction for "deuteranopia", "protanopia" or "tritanopia";
-#                            # screenshots and screen sharing stay unfiltered
-# color_filter_intensity = 100  # percent, how strongly a correction applies
-# magnifier_follow = "pointer+focus"  # "pointer": a zoomed view follows the pointer alone;
-#                            # "pointer+focus": also the text cursor and keyboard focus
+# text_size = 100            # percent, 100 to 200 in steps of 25: text in Reprise, its programs, GTK and Qt programs,
+#                            # with the rows and controls that hold it; most icons keep their size. Qt programs take
+#                            # it when they start
+# color_filter = "none"      # the whole screen in "grayscale", "invert", or a correction for "deuteranopia",
+#                            # "protanopia" or "tritanopia"; screenshots and screen sharing stay unfiltered
+# color_filter_intensity = 100 # percent, how strongly a correction applies
+# magnifier_follow = "pointer+focus" # what a zoomed view follows: the "pointer" alone, or also the text cursor and
+#                            # the keyboard focus
 # locate_pointer = false     # a tap of Ctrl on its own rings the pointer
-# visual_bell = "none"       # a program's bell flashes "window" (the window that rang; the
-#                            # screen when it can't be seen) or "screen"; [sounds] bell
+# visual_bell = "none"       # a program's bell flashes the "window" that rang or the whole "screen"; [sounds] bell
 #                            # says whether it sounds too
 
 # [focus]                    # which other programs' windows may take the keyboard as they open
-# prompts = ["ksecretd", "kiod6"]  # programs whose modal dialog takes the keyboard when it opens
-#                            # within 10 s of your key or click in a program's window, while
-#                            # a window has the keyboard: password boxes background services
-#                            # draw (the KDE wallet's unlock box, KDE file transfers' logins).
-#                            # A name matches a program file of that name a package installed
-#                            # under /usr (outside /usr/local); an absolute path matches that
-#                            # file. Sandboxed apps' and X11 windows never count. Any program
-#                            # can ask a listed one for a box, and kiod6 hands what is typed
-#                            # back to the program that asked. Not a security boundary: an
-#                            # unsandboxed program of yours can still pass as a listed one.
-#                            # Settings > Privacy > Password Prompts... See docs/security.md#focus
+# prompts = ["ksecretd", "kiod6"] # programs whose password box takes the keyboard when it opens within 10 s of your
+#                            # key or click in a program's window (the KDE wallet, KDE file transfers). A name is a
+#                            # program that a package installed under /usr, not /usr/local; an absolute path is that
+#                            # file. Sandboxed and X11 programs never count. No security boundary: any program can ask
+#                            # a listed one for a box, and kiod6 hands on what you type (docs/security.md#focus)
 
 # [windows]
-# remember = true            # an app's next window opens where its last one closed (size, place,
-#                            # screen, maximized); its further windows cascade from it. Started
-#                            # from another screen's Start menu, taskbar or desktop, it opens on
-#                            # that screen at the same place, kept inside its work area. Each set
-#                            # of connected screens keeps its own places, in
-#                            # $XDG_STATE_HOME/reprise/windows.toml; a place whose title bar is
-#                            # off every screen opens at the default place. The size kept is the
-#                            # window's inside, frame left out, so it holds under every interface.
-#                            # A size kept at another text_size scales by the ratio of the two, no
-#                            # further than the size the program opens at. An X11 program asking
-#                            # a new size (xterm -geometry) keeps its own. Settings' Forget
-#                            # Positions drops them all
-# tabs = true                # a window dragged onto another's title bar joins its tab group;
-#                            # false: no tab groups, and turning it off splits the open ones
-# shake = "auto"             # shaking a window by its title bar minimizes the other windows on its
-#                            # screen and desktop; shaking it again brings them back. Super+Home
-#                            # (minimize-others) does the same for the focused window. "auto" is on
-#                            # under Glass and off under Classic and Blue; true or false sets it
-# title_double_click = "maximize"  # a double click on a title bar: "maximize" (or restore),
-#                            # "shade" rolls the window up to its title bar and back,
-#                            # "minimize", or "none"
-# dim_inactive = 0           # every window but the focused one (and its dialogs or parent) draws
-#                            # this many percent darker, 0 to 40; 0 is off. Its client area only,
-#                            # not the frame; full-screen windows, previews and window screenshots
-#                            # stay undimmed. Fades in 150 ms with window_animation
-# hidden_frame_rate = 30     # 0 to 240: a program that waits on the screen for each frame
-#                            # (a Vulkan or EGL game with vsync) runs at most this many frames
-#                            # a second while no screen shows its window: covered, minimized
-#                            # or on another desktop. A window that is shared, recorded or in
-#                            # Mini View keeps the refresh rate. 0 keeps it for every window,
-#                            # for a program whose speed follows its frames. Window Behavior page of Reprise Settings
+# remember = true            # an app's next window opens where its last one closed; each set of connected screens
+#                            # keeps its own places, in $XDG_STATE_HOME/reprise/windows.toml. Settings' Forget
+#                            # Positions drops them
+# tabs = true                # a window dragged onto another's title bar joins its tab group; turning it off splits
+#                            # the open ones
+# shake = "auto"             # shaking a window by its title bar minimizes the others on its screen, and again brings
+#                            # them back; Super+Home does the same. "auto" is on under Glass and off under Classic and
+#                            # Blue; true or false sets it
+# title_double_click = "maximize" # "maximize" (or restore), "shade" (roll the window up to its title bar and back),
+#                            # "minimize" or "none"
+# dim_inactive = 0           # 0 to 40 percent darker for every window without the keyboard; 0 is off
+# hidden_frame_rate = 30     # 0 to 240: the most frames a second for a program that waits on the screen (a game with
+#                            # vsync) while no screen shows its window. 0 is no limit, for a program whose speed
+#                            # follows its frames
 
 # [session]
-# restore = true             # the apps open at Log Off, Turn Off or Restart (or a crash) start
-#                            # again at the next login, each on its old desktop, and their tab
-#                            # groups come back in their own frames with the same tab shown; only
-#                            # apps with a desktop entry, and none hidden from the Start menu
-#                            # that a service runs (the keyring's unlock prompt, which the bus
-#                            # starts); Notepad, Explorer and Settings come back with the file,
-#                            # folder and page they showed; false: nothing starts again
-# exclude = ["foot"]         # app ids never started again. Globs: * and ?. X11: the class.
-#                            # Settings > Startup
-# end_processes = true       # Log Off ends every program Reprise started and, after a display
-#                            # manager login, every one left in the login session, windowless
-#                            # ones too, killing any still running 5 s later (a text login's
-#                            # session keeps its processes); false leaves them running
+# restore = true             # the apps open at Log Off, Turn Off, Restart or a crash start again at the next login,
+#                            # on their desktops and in their tab groups; only apps with a desktop entry
+# exclude = ["foot"]         # app ids never started again. Globs: * and ?. X11: the class
+# end_processes = true       # Log Off ends every program Reprise started and, after a display manager login, all that
+#                            # is left in the session, by force after 5 s; false leaves them running
 
 # [updates]
-# restart_notice = true      # Software Updates says when the system needs a restart: a kernel
-#                            # update removed the running kernel's modules, or a package left
-#                            # /run/reboot-required; or a log off: Reprise was upgraded since
-#                            # the session started. A balloon once a boot, the tray icon and the
-#                            # window until the restart; false shows none of them (Settings > Advanced)
+# restart_notice = true      # a balloon, the tray icon and Software Updates say when an upgrade needs a restart or a
+#                            # log off
 
-# [[window_rules]]           # every rule that matches applies, in file order; later ones win,
-#                            # and a rule beats the remembered place. Settings > Window Rules
+# [[window_rules]]           # every rule that matches applies, in file order; later ones win, and a rule beats the
+#                            # remembered place. Built in before them: a browser's "Picture-in-Picture" window is
+#                            # always on top and sticky, by its English title. The last block here does it for German
+#                            # Firefox
 # app_id = "foot"            # Globs: * and ?. X11: the class.
 # title = "*build*"          # optional; matched once, when the window opens
-# size = [800, 600]          # outer size, frame included; for a program drawing its own frame,
-#                            # the frame it shows, without the shadow it draws around it
-# position = [40, 40]        # frame's top-left from the screen's top-left, kept inside the work area
-# output = "DP-1"            # the screen by connector name or monitor id ("make|model|serial");
-#                            # when absent, the keyboard's screen after a key, else the pointer's
+# size = [800, 600]          # outer size, frame included; a window of fixed size ignores it
+# position = [40, 40]        # frame's top-left from the screen's top-left, kept inside the work area; a dialog stays
+#                            # on its owner
+# output = "DP-1"            # the screen by connector name or monitor id ("make|model|serial"); left out, the
+#                            # keyboard's screen after a key, else the pointer's
 # state = "maximized"        # normal, maximized, minimized or fullscreen
 # desktop = 2                # 1 to [workspaces] count
 # always_on_top = true
 # sticky = true              # on every desktop
-# keep_awake = true          # no dim, lock, screen off or suspend while it shows full screen: for a
-#                            # game played with a controller, which counts as no input
-# tab_group = "shells"       # windows matching rules with the same name share one tab group: the
-#                            # first one opens on its own, later ones join it as the last tab; a
-#                            # window pulled out of the group is passed over until regrouped
-#                            # dialogs keep centring on their owner; fixed-size windows ignore size
-# from_menu = true           # written by the window menu's Always Open Here, which ticks, replaces
-#                            # and removes it; one per app id, last so it beats hand-written rules
-#                            # Settings drops it from a rule edited there
-#                            # Built in before every rule: a window titled "Picture-in-Picture" or
-#                            # "Picture in picture" (a browser's video) is always on top and sticky.
-#                            # Those are the English titles; for a browser in another language, add
-#                            # a rule with its title, for German Firefox:
+# keep_awake = true          # no dim, lock, screen off or suspend while it shows full screen: for a game played with
+#                            # a controller, which counts as no input
+# tab_group = "shells"       # windows matching rules with the same name share one tab group
+# from_menu = true           # written by the window menu's Always Open Here, which ticks, replaces and removes it
 # [[window_rules]]
 # app_id = "*"
 # title = "Bild-im-Bild"
@@ -949,31 +691,19 @@ suspend_after = 1200
 # [window_snapping]          # snap a window to the screen's edges and the zones of its layout
 # enabled = true             # drag snapping; the Super+arrow binds always work
 # picker = true              # resting on a maximize button shows the snap layouts; Super+z always does
-# bar = true                 # with enabled, dragging a title bar toward the top shows the snap layouts in a bar there
+# bar = true                 # with enabled, dragging a title bar toward the top shows the snap layouts there
 # distance = 30              # px from a screen edge where a drag snaps, 1 to 100; corners reach twice as far
-# layouts = ["1|1", "2|1", "1|1:2"]  # the flyout's and the bar's layouts, up to 6; unset gives six built-in ones.
-#                            # Columns' weights joined by |, or rows' by -; weight:n cuts that one
-#                            # into n: "2|1" is two thirds and a third, "1-1:2" a top half over two
-#                            # quarters. After a layout is picked, holding Shift while dragging
-#                            # shows its zones. After a snap, the other zones offer the desktop's
-#                            # other windows to fill them.
+# layouts = ["1|1", "2|1", "1|1:2"] # the flyout's and the bar's layouts, up to 6; unset gives six built-in ones.
+#                            # Columns' weights joined by |, or rows' by -; weight:n cuts that one into n: "2|1" is
+#                            # two thirds and a third, "1-1:2" a top half over two quarters
 
-# The [[keybinds]] below are the defaults. A list in your file layers over
-# them: an entry on a default's keys (compared by key and modifiers, so
-# "super+Q" is Super+q) replaces that bind, and every other default stays.
-# action = "none" leaves its keys unbound, a default's included. Binding an
-# action to other keys keeps its default keys too; a "none" frees them.
-# keys may end in a mouse trigger instead of a key, with at least one
-# modifier: WheelUp, WheelDown, WheelLeft, WheelRight (one notch of a mouse
-# wheel each), Middle, Back, Forward, or Button12 to Button20 (Button2 is
-# Middle, Button8 and 11 Back, Button9 and 10 Forward). The left and right
-# buttons never bind.
-# The matched press and its release, or the notch, reach no program.
-# While a dialog (Run, Turn Off, ...) has the keyboard, only the zoom, color
-# filter, lock, screenshot, layout, do-not-disturb, night light, media,
-# brightness and Wi-Fi binds and chords run, with Alt+Tab and Super+Tab
-# outside a Welcome panel and Show Desktop over a windowed dialog; every other
-# press goes to the dialog.
+# [[keybinds]] in your file layer over the defaults below: an entry on a default's keys ("super+Q" is Super+q)
+# replaces that bind, and every other default stays. Binding an action to other keys keeps its default keys
+# too. action = "none" leaves its keys unbound, a default's included.
+# keys may end in a mouse trigger instead of a key, with at least one modifier: WheelUp, WheelDown, WheelLeft,
+# WheelRight (one notch each), Middle, Back, Forward, or Button12 to Button20; never the left or right button.
+# While a dialog (Run, Turn Off, ...) has the keyboard, it gets the keys, but for the zoom, color filter, lock,
+# screenshot, layout, do-not-disturb, night light, media, brightness, Wi-Fi and window switcher binds.
 #[[keybinds]]
 #keys = "Super+q"
 #action = "none"
@@ -1090,10 +820,8 @@ suspend_after = 1200
 # Media keys (volume, mute, brightness, play/pause, ...) work without a bind, over the lock screen too.
 # A bind on one replaces that and does not work while the screen is locked.
 
-# The shortcuts that programs ask for through the GlobalShortcuts portal. Its
-# prompt writes both blocks, and Settings > Shortcuts changes them. A program
-# you allowed has one entry for each of its shortcuts; `keys` is "" for one
-# that has none.
+# The shortcuts that programs asked for and you allowed. The prompt and Settings > Shortcuts write both blocks;
+# `keys` is "" for a shortcut that has none.
 #[[global_shortcuts]]
 #app = "com.obsproject.Studio"   # the program's app ID
 #id = "record"                   # its own name for the shortcut
