@@ -1,6 +1,8 @@
 use crate::backgroundpage::{OwnKey, Target};
 use crate::registry::{self, Page};
-use crate::{SettingsApp, appearancepage, backgroundpage, displaypage, pages, wallpapers};
+use crate::{
+    SettingsApp, appearancepage, backgroundpage, configwatch, displaypage, pages, wallpapers,
+};
 use repriseapp::Ctx;
 use repriseapp::thumbs::Thumbs;
 use reprisekit::raster::Rect;
@@ -94,6 +96,27 @@ impl SettingsApp {
                 self.for_all_monitors(OwnKey::Position);
             }
         }
+    }
+
+    /// Reads and watches what only this page shows, once it opens.
+    pub(crate) fn ensure_background(&mut self, ctx: &mut Ctx) {
+        if registry::open(&self.sheet) != Page::Background || self.wallpaper_icons.is_some() {
+            return;
+        }
+        self.load_wallpaper_icons(ctx);
+        if let Some(waker) = &self.waker {
+            if let Some(path) = &self.compositor_state {
+                let moved = self.slide_moved.clone();
+                configwatch::spawn("reprise-settings-state", path, moved, waker.waking());
+            }
+            match configwatch::FolderWatch::spawn(self.slides_touched.clone(), waker.waking()) {
+                Ok(watch) => self.folder_watch = Some(watch),
+                Err(e) => log::warn!("the slideshow folder is not watched: {e}"),
+            }
+        }
+        let had = self.wallpapers.clone();
+        self.scan = self.spawn_outside(move || wallpapers::scan(&had));
+        self.want_preview();
     }
 
     pub(crate) fn load_wallpaper_icons(&mut self, ctx: &mut Ctx) {
@@ -381,8 +404,12 @@ impl SettingsApp {
         self.show_monitor();
     }
 
-    /// One decode at a time: its end calls this again. A slideshow folder is listed first.
+    /// One decode at a time: its end calls this again. A slideshow folder is listed first. Nothing
+    /// before the page first opens.
     pub(crate) fn want_preview(&mut self) {
+        if self.wallpaper_icons.is_none() {
+            return;
+        }
         self.list_slide_folder();
         let want =
             backgroundpage::monitor_file(&self.bg_preview(), self.listed(), self.live_slide());

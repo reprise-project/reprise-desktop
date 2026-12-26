@@ -31,7 +31,7 @@ pub fn refusal(path: &Path) -> Option<String> {
     })
 }
 
-/// As the start's picture scan read it, off the loop.
+/// As the start read it, off the loop.
 static USER_DIRS: std::sync::OnceLock<UserDirs> = std::sync::OnceLock::new();
 
 /// Reads `user-dirs.dirs` for [`pictures`], so off the loop.
