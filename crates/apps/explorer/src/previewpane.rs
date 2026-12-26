@@ -1,21 +1,17 @@
-//! Glass's preview pane right of the view. One read is out at a time: while it is, a selection
-//! change only notes the file now wanted, whose read starts once the one out answers.
+//! Glass's preview pane right of the view.
 
 use crate::Explorer;
-use crate::panereader::{Held, Key, Parts, Reader, Request};
-use crate::place::Place;
-use crate::preview::Loaded;
+use crate::panereader::{Reads, Request};
+use crate::preview::{Loaded, text_box};
 use repriseapp::{Ctx, Reply};
 use reprisekit::controls::explorerbar::{NAV_DIVIDER_W, NAV_GRAB};
 use reprisekit::controls::filepreview::{self, Body, FilePreview};
-use reprisekit::controls::multiedit::{Metrics, MultiEdit};
+use reprisekit::controls::multiedit::Metrics;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::tr;
 
-/// The text box's face size at 100%, as Space's preview sets it.
-const MONO_PX: u32 = 13;
 /// How many times the pane's size a picture is read at, so a wider pane still draws it whole.
 const READ_ROOM: i32 = 2;
 /// The least the view keeps beside the panes, and the preview pane's own least width.
@@ -24,15 +20,9 @@ pub(crate) const PANE_MIN_W: i32 = reprisekit::controls::explorerbar::MIN_W;
 
 pub(crate) struct Pane {
     pub qv: FilePreview,
-    /// The file it shows, or is waiting to show.
-    shown: Option<Key>,
-    reader: Reader,
-    read: bool,
+    pub reads: Reads,
     mono: TextRenderer,
     metrics: Metrics,
-    /// Reads started, for tests.
-    #[cfg(test)]
-    pub started: usize,
 }
 
 #[derive(Debug, PartialEq)]
@@ -43,37 +33,20 @@ enum Want {
 
 impl Pane {
     fn new(ctx: &Ctx) -> Pane {
-        #[cfg(test)]
-        let parts = Parts::unhurried();
-        #[cfg(not(test))]
-        let parts = Parts::installed();
-        Pane::with_parts(ctx, parts)
-    }
-
-    pub(crate) fn with_parts(ctx: &Ctx, parts: Parts) -> Pane {
-        let (mono, metrics) = text_box(ctx);
-        Pane {
-            qv: FilePreview::new(empty_facts(), None),
-            shown: None,
-            reader: Reader::spawn(parts, ctx.wake.clone()),
-            read: false,
-            mono,
-            metrics,
-            #[cfg(test)]
-            started: 0,
-        }
+        let (mono, metrics) = text_box(ctx, true);
+        let reads = Reads::new(ctx.wake.clone());
+        Pane { qv: FilePreview::new(empty_facts(), None), reads, mono, metrics }
     }
 
     /// The pane is blank until the selection is shown again. The reader and the read out stay.
     pub(crate) fn follow_text(&mut self, ctx: &Ctx) {
-        (self.mono, self.metrics) = text_box(ctx);
+        (self.mono, self.metrics) = text_box(ctx, true);
         self.qv = FilePreview::new(empty_facts(), None);
-        self.shown = None;
+        self.reads.want_none();
     }
 
-    /// A read out keeps running and its answer is dropped.
     fn note(&mut self, text: String) {
-        self.shown = None;
+        self.reads.want_none();
         if !matches!(self.qv.body(), Body::Note(t) if *t == text) {
             self.qv = FilePreview::new(empty_facts(), None);
             self.qv.set_body(Body::Note(text));
@@ -81,30 +54,13 @@ impl Pane {
     }
 
     fn land(&mut self, l: Loaded) {
-        match l {
-            Loaded::Picture(c) => self.qv.set_body(Body::Picture(c)),
-            Loaded::Text(t) => self.qv.set_body(Body::Text(MultiEdit::new(&t))),
-            Loaded::Nothing => self.qv.set_body(Body::Note(tr!("preview-pane-none"))),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn reading(&self) -> bool {
-        self.read
+        self.qv.set_body(l.body().unwrap_or_else(|| Body::Note(tr!("preview-pane-none"))));
     }
 
     #[cfg(test)]
     pub fn mono_px(&self) -> u32 {
         self.metrics.font_px
     }
-}
-
-fn text_box(ctx: &Ctx) -> (TextRenderer, Metrics) {
-    let px = ctx.theme.text.px(MONO_PX);
-    let mono = TextRenderer::monospace(px);
-    let mut metrics = Metrics { bars_always: false, wrap: true, ..Metrics::for_font(&mono, px) };
-    metrics.follow_look(&ctx.theme.controls());
-    (mono, metrics)
 }
 
 fn empty_facts() -> filepreview::Facts {
@@ -132,13 +88,12 @@ fn grip(frame: Rect) -> Rect {
 }
 
 impl Explorer {
-    /// A file is read again only when it is another or changed, and only once no read is out.
     /// Hidden, the pane goes once no read is out: shown again, it waits behind that read instead of
     /// starting a second.
     pub(crate) fn sync_pane(&mut self, ctx: &mut Ctx) {
         if !self.pane_on() {
             match self.pane.as_mut() {
-                Some(p) if p.read => p.note(String::new()),
+                Some(p) if p.reads.busy() => p.note(String::new()),
                 _ => self.pane = None,
             }
             return;
@@ -151,40 +106,23 @@ impl Explorer {
             },
         };
         let frame = self.shell_layout(ctx).and_then(|sl| sl.preview);
-        let busy = self.pane.as_ref().is_some_and(|p| p.read);
+        let entry = want.as_ref().ok().and_then(|(it, _)| self.held_of(it));
         let pane = self.pane.get_or_insert_with(|| Pane::new(ctx));
         let (it, facts) = match want {
             Err(text) => return pane.note(text),
             Ok(file) => file,
         };
         let key = (it.path.clone(), it.size, it.modified, it.changed);
-        if pane.shown.as_ref() == Some(&key) {
+        if pane.reads.shows(&key) {
             return;
         }
         pane.qv = FilePreview::new(facts, None);
         pane.qv.set_body(Body::Note(String::new()));
-        pane.shown = Some(key.clone());
-        if busy {
-            return;
-        }
         let scale = ctx.icons.scale();
         let (w, h) = frame.map_or(filepreview::CARD, |r| (r.width, r.height));
         let room = |v: i32| ((v - 2 * filepreview::PAD).max(1) * READ_ROOM * scale) as u32;
         let route = filepreview::route(it.mime.as_deref());
-        let entry = match &self.place {
-            Place::Archive(file, _) => (it.path.strip_prefix(file).ok()).map(|entry| Held {
-                archive: file.clone(),
-                entry: entry.to_path_buf(),
-                archives: self.archives.clone(),
-            }),
-            _ => None,
-        };
-        let max = (room(w), room(h));
-        pane.read = pane.reader.ask(Request { key, route, max, scale, entry });
-        #[cfg(test)]
-        {
-            pane.started += 1;
-        }
+        pane.reads.want(Request { key, route, max: (room(w), room(h)), scale, entry });
     }
 
     fn pane_on(&self) -> bool {
@@ -204,26 +142,17 @@ impl Explorer {
         }
     }
 
-    /// The pane's read answered: it shows the file when that is still the one wanted, else the
-    /// read for the one wanted now starts. Some when the pane changed.
-    pub(crate) fn take_pane(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+    /// Some when the read of the file shown landed.
+    pub(crate) fn take_pane(&mut self) -> Option<Reply> {
         let pane = self.pane.as_mut()?;
-        let (key, landed) = pane.reader.take()?;
-        pane.read = false;
-        if !self.pane_on() {
-            self.pane = None;
-            return Some(Reply::none());
-        }
-        let pane = self.pane.as_mut()?;
-        if pane.shown.as_ref() == Some(&key) {
+        if let Some(landed) = pane.reads.take() {
             pane.land(landed);
             return Some(Reply::redraw());
         }
-        if pane.shown.is_some() {
-            pane.shown = None;
-            self.sync_pane(ctx);
+        if !pane.reads.busy() && !self.pane_on() {
+            self.pane = None;
         }
-        Some(Reply::none())
+        None
     }
 
     pub(crate) fn draw_pane(&self, c: &mut Canvas, frame: Rect, ctx: &Ctx) {

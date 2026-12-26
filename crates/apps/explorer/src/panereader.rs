@@ -1,5 +1,5 @@
-//! The preview pane's reader: a thread of its own taking one file at a time, so a read that hangs
-//! never holds the listing threads the window navigates with.
+//! What Space's preview window and the preview pane read with: a thread of its own taking one file at
+//! a time, so a read that hangs never holds the listing threads the window navigates with.
 //!
 //! Every route opens the file (`open_regular`, which refuses anything but a regular file) and reads
 //! up to its byte cap in one call, inside [`repriseapp::thumbs::named_read`]'s deadline; a
@@ -16,18 +16,18 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-/// A file as the pane tells it apart: its path, size, time and
+/// A file as a preview tells it apart: its path, size, time and
 /// [`changed`](reprisefs::listing::Item::changed), so a changed file is read again.
 pub(crate) type Key = (PathBuf, u64, Option<i64>, Option<(i64, i64)>);
 
 const THUMBNAIL: Budget = Budget::THUMBNAIL;
 
 /// A font file larger than this has no preview.
-const FONT_BYTES: u64 = 32 << 20;
+const FONT_BYTES: u64 = 128 << 20;
 
-/// What the reader is asked: a file, how to read it, and the device px and scale a picture fits.
+/// What a reader is asked: a file, how to read it, and the device px and scale a picture fits.
 pub(crate) struct Request {
     pub key: Key,
     pub route: Route,
@@ -102,6 +102,17 @@ impl Parts {
     pub(crate) fn unhurried() -> Parts {
         Parts { guard: Arc::new(|_, call| call()), ..Parts::installed() }
     }
+
+    /// Every fetch waits until `gate`'s write lock drops.
+    #[cfg(test)]
+    pub(crate) fn held_by(self, gate: &Arc<std::sync::RwLock<()>>) -> Parts {
+        let (real, gate) = (self.fetch.clone(), gate.clone());
+        let fetch: Fetch = Arc::new(move |p, cap| {
+            drop(gate.read());
+            real(p, cap)
+        });
+        Parts { fetch, ..self }
+    }
 }
 
 pub(crate) struct Reader {
@@ -133,9 +144,91 @@ impl Reader {
     pub(crate) fn ask(&self, req: Request) -> bool {
         self.ask.send(req).is_ok()
     }
+}
 
-    pub(crate) fn take(&self) -> Option<(Key, Loaded)> {
-        self.answers.try_recv().ok()
+/// A preview's reader with the one read it has out. A file wanted meanwhile only takes the place of
+/// the one wanted before, and its read starts once the one out answers.
+pub(crate) struct Reads {
+    reader: Reader,
+    out: Option<Key>,
+    next: Option<Request>,
+    /// The file it shows, or is waiting to show.
+    shown: Option<Key>,
+    #[cfg(test)]
+    pub started: usize,
+}
+
+impl Reads {
+    pub(crate) fn new(wake: Waker) -> Reads {
+        #[cfg(test)]
+        let parts = Parts::unhurried();
+        #[cfg(not(test))]
+        let parts = Parts::installed();
+        Reads::with_parts(parts, wake)
+    }
+
+    pub(crate) fn with_parts(parts: Parts, wake: Waker) -> Reads {
+        Reads {
+            reader: Reader::spawn(parts, wake),
+            out: None,
+            next: None,
+            shown: None,
+            #[cfg(test)]
+            started: 0,
+        }
+    }
+
+    pub(crate) fn shows(&self, key: &Key) -> bool {
+        self.shown.as_ref() == Some(key)
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        self.out.is_some()
+    }
+
+    pub(crate) fn want(&mut self, req: Request) {
+        self.shown = Some(req.key.clone());
+        match &self.out {
+            Some(out) => self.next = (*out != req.key).then_some(req),
+            None => self.ask(req),
+        }
+    }
+
+    /// The answer of a read out is dropped.
+    pub(crate) fn want_none(&mut self) {
+        (self.shown, self.next) = (None, None);
+    }
+
+    fn ask(&mut self, req: Request) {
+        let key = req.key.clone();
+        #[cfg(test)]
+        {
+            self.started += 1;
+        }
+        self.out = self.reader.ask(req).then_some(key);
+    }
+
+    /// What the wanted file's read made of it, once it answered.
+    pub(crate) fn take(&mut self) -> Option<Loaded> {
+        let answer = self.reader.answers.try_recv().ok()?;
+        self.answered(answer)
+    }
+
+    /// [`Reads::take`], waiting up to `wait` for a read of the wanted file.
+    pub(crate) fn wait(&mut self, wait: Duration) -> Option<Loaded> {
+        if self.out != self.shown {
+            return None;
+        }
+        let answer = self.reader.answers.recv_timeout(wait).ok()?;
+        self.answered(answer)
+    }
+
+    fn answered(&mut self, (key, loaded): (Key, Loaded)) -> Option<Loaded> {
+        self.out = None;
+        if let Some(next) = self.next.take() {
+            self.ask(next);
+        }
+        self.shows(&key).then_some(loaded)
     }
 }
 
