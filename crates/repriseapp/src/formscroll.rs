@@ -60,9 +60,8 @@ pub fn bar_input(fit: &mut FormScroll, form: &mut Form, ev: &Event) -> Option<Re
     Some(Reply { redraw: moved, tick: fit.ticking(), ..Default::default() })
 }
 
-/// After the form took `ev`; `before` is what [`focus`] gave before that. The wheel the form's
-/// controls left scrolls it, and a key that moved the focus scrolls it into view, as a click
-/// does once released.
+/// After the form took `ev`, [`focus`] having given `before`. A wheel the form left scrolls it. A
+/// focus that moved (by a press: once released) and a key to a control scroll that into view.
 pub fn after_input(
     fit: &mut FormScroll,
     form: &mut Form,
@@ -73,16 +72,24 @@ pub fn after_input(
     if !fit.scrolls(form) {
         return reply;
     }
-    reply.redraw |= match *ev {
-        Event::Pointer(PointerInput::Motion { x, y }) => fit.motion(form, x, y),
-        Event::Pointer(PointerInput::Leave) => fit.leave(),
-        Event::Pointer(PointerInput::Scroll { rows, .. }) if !reply.redraw => fit.wheel(form, rows),
-        Event::Tick if fit.ticking() => fit.tick(form, std::time::Instant::now()),
-        Event::Key(_) if focus(form) != before => fit.reveal_focus(form),
-        Event::Pointer(PointerInput::Press { button: BTN_LEFT, .. }) => {
-            fit.pressed(focus(form) != before);
+    let refocused = focus(form) != before;
+    let whole = form.focus_part_px().is_some_and(|r| r.height <= fit.clip(form).height);
+    reply.redraw |= match ev {
+        Event::Pointer(PointerInput::Press { button, .. }) => {
+            if *button == BTN_LEFT {
+                fit.pressed(refocused);
+            }
             false
         }
+        _ if refocused => fit.reveal_focus(form),
+        // Enter and an access key answer the form, which may show an error elsewhere for it.
+        Event::Key(k) if whole && !(k.is_enter() || k.mods.alt) => fit.reveal_focus(form),
+        &Event::Pointer(PointerInput::Motion { x, y }) => fit.motion(form, x, y),
+        Event::Pointer(PointerInput::Leave) => fit.leave(),
+        &Event::Pointer(PointerInput::Scroll { rows, .. }) if !reply.redraw => {
+            fit.wheel(form, rows)
+        }
+        Event::Tick if fit.ticking() => fit.tick(form, std::time::Instant::now()),
         Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => fit.released(form),
         _ => false,
     };
@@ -171,8 +178,9 @@ mod tests {
     use super::*;
     use crate::{BTN_RIGHT, Mods};
     use reprisekit::access::{Tree, accesskit};
-    use reprisekit::controls::form::Item;
-    use reprisekit::raster::Canvas;
+    use reprisekit::controls::form::{Control, Item};
+    use reprisekit::controls::listbox::ListBox;
+    use reprisekit::raster::{Canvas, Rect};
     use reprisekit::text::TextRenderer;
     use reprisekit::textedit::keysym;
     use reprisekit::theme::Theme;
@@ -182,7 +190,12 @@ mod tests {
     /// Eight check boxes in a client a third their height, scrolled to the end.
     fn scrolled() -> (Form, FormScroll) {
         let items = (IDS.into_iter().zip(0..)).map(|(id, i)| Item::check(id, 9, 9 + 28 * i, id));
-        let mut form = Form::new(items.collect());
+        cut_short(items.collect())
+    }
+
+    /// In a client 80 px high, scrolled to the end.
+    fn cut_short(items: Vec<Item>) -> (Form, FormScroll) {
+        let mut form = Form::new(items);
         let theme = Theme::default();
         form.drawn_with(&theme.paint());
         let mut fit = FormScroll::new(&[], |_, _| (200, 241));
@@ -270,17 +283,34 @@ mod tests {
     }
 
     #[test]
-    fn a_key_that_kept_the_focus_leaves_the_scroll_where_the_form_put_it() {
-        let (mut form, mut fit) = scrolled();
-        form.focus_id("a");
-        let key = Event::Key(crate::KeyInput::pressed(keysym::RETURN, None, Mods::default()));
-        let before = focus(&form);
-        fit.wheel(&mut form, -1);
-        let at = fit.offset();
-        assert!(!after_input(&mut fit, &mut form, &key, before, Reply::default()).redraw);
-        assert_eq!(fit.offset(), at, "the key's own scroll stays, the focus out of view");
-        assert!(take(&mut fit, &mut form, key, Some("b")));
-        assert_ne!(fit.offset(), at, "a key that moved the focus shows it");
+    fn a_key_shows_the_focus_unless_it_answered_the_form() {
+        let key = |sym, utf8, mods| Event::Key(crate::KeyInput::pressed(sym, utf8, mods));
+        let enter = key(keysym::RETURN, None, Mods::default());
+        for (ev, to, shown) in [
+            (enter.clone(), None, false),
+            (key(u32::from(b'n'), Some("n"), Mods::ALT), None, false),
+            (key(u32::from(b'n'), Some("n"), Mods::default()), None, true),
+            (key(keysym::DOWN, None, Mods::default()), None, true),
+            (enter, Some("b"), true),
+            (Event::Wake, Some("b"), true),
+        ] {
+            let (mut form, mut fit) = scrolled();
+            form.focus_id("a");
+            let at = fit.offset();
+            let case = format!("{ev:?} to {to:?}");
+            assert_eq!(take(&mut fit, &mut form, ev, to), shown, "{case}");
+            assert_eq!(fit.offset() != at, shown, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_key_in_a_list_taller_than_the_view_leaves_the_scroll() {
+        let list = Control::ListBox { list: ListBox::default(), icons: Vec::new() };
+        let item = Item::new("list", Rect::new(9, 9, 150, 150), list);
+        let (mut form, mut fit) = cut_short(vec![item]);
+        form.focus_id("list");
+        let key = crate::KeyInput::pressed(keysym::DOWN, None, Mods::default());
+        assert!(!take(&mut fit, &mut form, Event::Key(key), None));
     }
 
     #[test]
@@ -299,5 +329,8 @@ mod tests {
         assert!(take(&mut fit, &mut form, button(BTN_LEFT, false), None));
         let (clip, part) = (fit.clip(&form), form.focus_part_px().unwrap());
         assert_eq!(clip.intersect(&part), part, "the release shows the control it focused");
+        form.focus_id("h");
+        assert!(!take(&mut fit, &mut form, button(BTN_LEFT, true), None));
+        assert!(take(&mut fit, &mut form, button(BTN_LEFT, false), Some("d")), "a refused OK");
     }
 }
