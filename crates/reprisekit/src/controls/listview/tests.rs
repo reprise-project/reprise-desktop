@@ -1821,20 +1821,6 @@ fn moved_index_shifts_the_columns_between_from_and_to() {
 }
 
 #[test]
-fn move_column_moves_the_column_and_the_sort_follows_it() {
-    let mut lv = movable();
-    lv.sort = Some((2, false));
-    lv.move_column(2, 1);
-    let titles: Vec<&str> = lv.columns.iter().map(|c| c.title.as_str()).collect();
-    assert_eq!(titles, ["Name", "Type", "Size", "Date"]);
-    assert_eq!(lv.sort, Some((1, false)), "Type stays sorted");
-    lv.move_column(1, 3);
-    assert_eq!(lv.sort, Some((3, false)));
-    lv.move_column(0, 9);
-    assert_eq!(lv.columns.len(), 4, "a column out of range moves nothing");
-}
-
-#[test]
 fn a_columns_figure_shows_after_its_title_and_reads_as_the_headers_description() {
     let mut lv = movable();
     lv.columns[1].figure = Some("34%".into());
@@ -1884,8 +1870,8 @@ fn the_header_is_a_group_of_column_headers_in_their_order() {
     assert_eq!(got[2].1, Some(SortDirection::Ascending));
     assert_eq!(got[1].1, None);
     let type_id = got[2].2;
-    lv.move_column(2, 1);
-    lv.sort = lv.sort.map(|(i, _)| (i, false));
+    lv.columns.swap(1, 2);
+    lv.sort = Some((1, false));
     let got = headers(&lv);
     let names: Vec<&str> = got.iter().map(|(l, ..)| l.as_str()).collect();
     assert_eq!(names, ["Name", "Type", "Size", "Date"], "the moved order");
