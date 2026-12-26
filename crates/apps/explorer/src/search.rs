@@ -599,7 +599,8 @@ impl Explorer {
                 let shown = self.keeping_view(ctx, |ex, ctx| ex.show_read(found.read, ctx));
                 if let Some((to, _)) = renamed {
                     // One whose new name is no match is not picked, nor is the next item.
-                    self.select_paths(&to);
+                    self.sv.selection.clear();
+                    self.select_shown(&to, ctx);
                     self.refresh_chrome(ctx);
                 }
                 shown

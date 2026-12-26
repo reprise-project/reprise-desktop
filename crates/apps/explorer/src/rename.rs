@@ -628,9 +628,8 @@ impl Explorer {
             self.select_once_listed(self.place.clone(), to, since, ctx);
         } else if self.search_job.is_some() {
             self.renamed = Some((to, since));
-        } else if to.iter().any(|path| self.index_of(path).is_some()) {
-            self.select_paths(&to);
-            self.refresh_chrome(ctx);
+        } else {
+            self.select_shown(&to, ctx);
         }
     }
 

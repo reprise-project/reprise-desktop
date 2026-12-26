@@ -27,6 +27,39 @@ fn a_rename_writes_the_file_and_keeps_it_selected() {
 }
 
 #[test]
+fn a_renamed_item_that_sorts_far_away_is_scrolled_into_view() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..300 {
+        dir.file(format!("a{i}.txt"), "");
+    }
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    for late in [false, true] {
+        if late {
+            ex.search_run = |q, _| {
+                let found = std::fs::read_dir(&q.root).expect("the folder");
+                Some(found.map(|e| e.expect("an entry").path()).collect::<Vec<_>>().into())
+            };
+            narrow_to(&mut ex, "txt", &mut ctx);
+            press(&mut ex, keysym::RETURN, &mut ctx);
+            wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+            // Nothing answers at once.
+            ex.held = Some(Arc::default());
+        }
+        ex.select_shown(&[ex.items[0].path.clone()], &mut ctx);
+        ex.run(Command::Rename, &mut ctx);
+        ex.sv.edit.as_mut().expect("the box is up").1 = TextEdit::new("z.txt", false);
+        press(&mut ex, keysym::RETURN, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty() && ex.search_job.is_none());
+        assert_eq!(ex.selected_paths(), [dir.path().join("z.txt")], "{late}");
+        let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
+        let cell = sl.cells[ex.sv.selection.single().expect("one item")];
+        assert!(cell.y >= sl.body.y && cell.bottom() <= sl.body.bottom(), "{late}: {cell:?}");
+        std::fs::rename(dir.path().join("z.txt"), dir.path().join("a0.txt")).expect("rename");
+        ex.refresh(&mut ctx);
+    }
+}
+
+#[test]
 fn a_rename_whose_relist_lands_late_keeps_the_renamed_item_selected() {
     // A read of the folder was already out, on a mount slow to answer.
     let dir = tempfile::tempdir().expect("a temp dir");
