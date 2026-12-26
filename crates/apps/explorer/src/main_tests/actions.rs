@@ -690,11 +690,7 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
     ex.properties(&mut ctx);
     let p = ex.props.as_ref().expect("the sheet");
     assert_eq!(ex.props_child().expect("the sheet").title, "Terminal Properties");
-    assert_eq!(
-        reprisekit::controls::filesheet::typed_name(p.general()),
-        "a.foot.desktop",
-        "the field holds the file name"
-    );
+    assert_eq!(reprisekit::controls::filesheet::typed_name(p.general()), "Terminal");
     ex.props = None;
 
     ex.run(Command::Rename, &mut ctx);

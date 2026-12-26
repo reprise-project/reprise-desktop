@@ -668,7 +668,7 @@ impl Explorer {
 }
 
 /// Labels the shortcut at `path` `typed`, which has no undo and so ends the history `undos`.
-fn label_shortcut(
+pub(crate) fn label_shortcut(
     path: &Path,
     typed: &str,
     undos: &reprisefs::undo::SharedUndo,

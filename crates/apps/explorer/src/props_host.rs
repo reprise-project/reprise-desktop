@@ -627,7 +627,7 @@ impl Explorer {
         let app = (info.opens_with_icon.as_deref())
             .and_then(|n| waits.first(&mut ctx.icons, &[n], app_px));
         // The Hidden box stands for the leading dot, so the field leaves it out.
-        let shown = filesheet::shown_name(&info.file_name(), &info.hidden_ext, info.hidden);
+        let shown = crate::props_dialog::shown_name(&info, info.hidden);
         let facts = crate::props_dialog::facts(&info, reprisefs::locale::is_12h());
         let (page, height) = general_page(&facts, &shown, icon.clone(), app);
         let over = crate::props_dialog::over(&info);
@@ -1070,7 +1070,7 @@ impl Explorer {
         let summary = p.summary_moves();
         let folder_icon = p.folder_icon_move();
         let picture = p.picture_move();
-        let launcher = p.launcher_edits();
+        let (launcher, label) = (p.launcher_edits(), p.new_label());
         let own_icon =
             (p.icon_chosen.as_ref()).and_then(|icon| p.picks.picture.own_icon(icon.as_deref()));
         if new_name.is_none()
@@ -1080,6 +1080,7 @@ impl Explorer {
             && folder_icon.is_none()
             && picture.is_none()
             && launcher.is_empty()
+            && label.is_none()
         {
             if close {
                 return self.close_props(ctx);
@@ -1089,7 +1090,7 @@ impl Explorer {
         let info = p.info.clone();
         let (path, name) = (p.info.path.clone(), p.info.name.clone());
         let look_inside = (attrs.boxes() || hidden.is_some()) && p.info.is_dir;
-        let (at, moves) = (path.clone(), attrs.clone());
+        let (at, moves, undos) = (path.clone(), attrs.clone(), self.undos.clone());
         let work = move |gate: &Gate| -> Result<bool, String> {
             // The write that follows says what another item under this name means.
             if !gate.change(&at) || moves.check(&at).is_err() {
@@ -1097,17 +1098,16 @@ impl Explorer {
             }
             // The description goes first, while the file is where the sheet found it; the rest
             // may rename it.
-            if let Err(e) = reprisefs::meta::write_summary(&at, &summary) {
-                return Err(tr!(
-                    "props-change-failed",
-                    name = name,
-                    e = reprisekit::ioerr::why(&e)
-                ));
-            }
-            if !launcher.is_empty()
-                && let Err(e) =
-                    reprisefs::shortcuticon::write_keys(&at, &launcher, own_icon.as_ref())
-            {
+            let written = reprisefs::meta::write_summary(&at, &summary)
+                .and_then(|()| match launcher.is_empty() {
+                    true => Ok(()),
+                    false => reprisefs::shortcuticon::write_keys(&at, &launcher, own_icon.as_ref()),
+                })
+                .and_then(|()| match &label {
+                    Some(label) => crate::rename::label_shortcut(&at, label, &undos),
+                    None => Ok(()),
+                });
+            if let Err(e) = written {
                 return Err(tr!(
                     "props-change-failed",
                     name = name,
@@ -1124,6 +1124,7 @@ impl Explorer {
             Ok(look_inside && folder_has_contents(&at))
         };
         self.act(ctx, Action::changes(tr!("props-title")).of(sheet), work, move |ex, pre, ctx| {
+            ex.sync_undo();
             let ask = match pre {
                 Ok(ask) => ask,
                 Err(text) => {
@@ -1501,7 +1502,8 @@ impl Explorer {
         let listed = self.index_of(path).and_then(|j| self.items.get(j));
         // Another sheet's Name field holds the name it opened with, not the one written.
         let name = match (listed, p.name()) {
-            (Some(it), _) => Some(it.label().to_string()),
+            // The list may still show the label from before.
+            (Some(it), _) if it.shortcut.is_none() => Some(it.label().to_string()),
             (None, typed) if target == sheet && typed.is_empty() => Some(p.info.name.clone()),
             _ => None,
         };

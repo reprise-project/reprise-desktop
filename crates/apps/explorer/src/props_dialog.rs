@@ -70,6 +70,18 @@ fn contains_text(files: u64, folders: u64, partial: bool, denied: bool) -> Strin
     }
 }
 
+/// The Name field at first: a `Name=`, else the file's name less what the icon and Hidden stand for.
+pub(crate) fn shown_name(info: &FileInfo, hidden: bool) -> String {
+    match info.labelled {
+        true => info.name.clone(),
+        false => file_shown(info, hidden),
+    }
+}
+
+fn file_shown(info: &FileInfo, hidden: bool) -> String {
+    filesheet::shown_name(&info.file_name(), &info.hidden_ext, hidden)
+}
+
 pub fn over(info: &FileInfo) -> filesheet::Over {
     use reprisefs::launcher::Kind;
     match &info.launcher {
@@ -320,7 +332,7 @@ impl Props {
             return;
         }
         let hidden = now.starts_with('.') || self.info.listed;
-        let shown = filesheet::shown_name(&now, &self.info.hidden_ext, hidden);
+        let shown = shown_name(&self.info, hidden);
         if filesheet::typed_name(self.general()) == self.opened_name {
             self.general_mut().show_edit_text(filesheet::NAME, &shown);
         }
@@ -331,15 +343,25 @@ impl Props {
         }
     }
 
+    /// The `Name=` OK writes into a launcher or a web link.
+    pub fn new_label(&self) -> Option<String> {
+        let typed = self.name();
+        (self.info.labelled && !typed.is_empty() && typed != self.info.name).then_some(typed)
+    }
+
     /// The name OK gives the item ([`reprisefs::props::rename_for`]); the refusal text when the
     /// rename rules refuse the typed one.
     pub fn new_name(&self) -> Result<Option<std::ffi::OsString>, String> {
         if self.set.is_some() || self.drive.is_some() || self.volume.is_some() {
             return Ok(None);
         }
+        let kept = file_shown(&self.info, self.info.hidden);
         reprisefs::props::rename_for(
             &self.info.path,
-            filesheet::typed_name(self.general()),
+            match self.info.labelled {
+                true => &kept,
+                false => filesheet::typed_name(self.general()),
+            },
             filesheet::hidden(self.general()),
             self.info.listed,
             &self.info.hidden_ext,
@@ -529,6 +551,7 @@ impl Props {
             || self.icon_move().is_some()
             || self.picture_move().is_some()
             || !self.launcher_edits().is_empty()
+            || self.new_label().is_some()
     }
 
     pub fn shown_picture(&self) -> Option<&Path> {
