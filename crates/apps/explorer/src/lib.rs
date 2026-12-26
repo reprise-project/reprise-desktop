@@ -671,6 +671,8 @@ pub struct Explorer {
     /// Batches being checked on a listing thread ([`fileops::Checked`]: a folder merge walks the
     /// folder), oldest first.
     pub(crate) clashing: std::collections::VecDeque<fileops::Clashing>,
+    /// Removals that ended, kept as `unsettled` is.
+    pub(crate) given_up: Vec<removing::Removing>,
     pub(crate) removing: Option<removing::Removing>,
     pub(crate) remove_queue: std::collections::VecDeque<removing::PendingRemoval>,
     /// An Undo, or a Redo when true, asked for while a Rotate runs, which reverses what that left
@@ -1433,6 +1435,7 @@ impl Explorer {
             link_status: None,
             put: None,
             unsettled: Vec::new(),
+            given_up: Vec::new(),
             put_queue: std::collections::VecDeque::new(),
             clashing: std::collections::VecDeque::new(),
             removing: None,

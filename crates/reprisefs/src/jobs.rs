@@ -267,10 +267,10 @@ pub(crate) fn flush_renames() {
     }
 }
 
-/// Marks the put's thread returned and wakes the host, on every way out of the thread.
-struct Settle<W: Fn()> {
-    settled: Arc<AtomicBool>,
-    wake: Arc<W>,
+/// Marks the job's thread returned and wakes the host, on every way out of the thread.
+pub(crate) struct Settle<W: Fn()> {
+    pub(crate) settled: Arc<AtomicBool>,
+    pub(crate) wake: Arc<W>,
 }
 
 impl<W: Fn()> Drop for Settle<W> {

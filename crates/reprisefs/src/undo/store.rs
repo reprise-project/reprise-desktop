@@ -576,6 +576,22 @@ impl SharedUndo {
         self.take_with(|s| s.take_redo(id))
     }
 
+    /// Records that the call which the Undo of entry `id` was stuck in as it was put back reversed
+    /// `step` after all.
+    pub fn went_back_late(
+        &self,
+        id: EntryId,
+        step: &Undoable,
+        reversed: Reversed,
+    ) -> Result<(), Unsaved> {
+        let Ok(Some((mut undo, running))) = self.take_with(|s| s.take_late(id)) else {
+            return Ok(());
+        };
+        let done = usize::from(undo.first(step));
+        let reversed = if done == 1 { reversed } else { Reversed::default() };
+        self.put_back(undo, running, done, None, reversed).map(drop)
+    }
+
     fn take_with(
         &self,
         take: impl FnOnce(&mut UndoStack) -> Option<Undo>,
@@ -1870,6 +1886,39 @@ mod tests {
             assert_eq!(left.is_some(), stays, "a Delete whose copy is gone goes at the second try");
         }
         assert_eq!(b.label(), None);
+    }
+
+    #[test]
+    fn a_step_that_went_back_late_leaves_its_entry_wherever_that_is() {
+        let rename =
+            |from: &str, to: &str| Undoable::Rename { from: from.into(), to: to.into(), id: None };
+        let timed_out = io::Error::new(io::ErrorKind::TimedOut, "not responding");
+        // Whether a later action came, whether a later try took the step, and what is left.
+        for (newer, tried) in [(false, false), (true, false), (false, true)] {
+            let (_t, a, b) = two_windows();
+            a.push_all(vec![rename("/a", "/A"), rename("/b", "/B")]);
+            let (undo, running) = a.take().unwrap();
+            let (id, step) = (undo.entry(), undo.steps()[0].clone());
+            a.put_back(undo, running, 0, Some(&timed_out), Reversed::default()).unwrap();
+            if newer {
+                b.push(rename("/c", "/C"));
+            }
+            if tried {
+                let (undo, running) = b.take().unwrap();
+                b.put_back(undo, running, 1, None, Reversed::default()).unwrap();
+            }
+            let inverses = vec![rename("/B", "/b")];
+            let reversed = Reversed { inverses, ..Default::default() };
+            a.went_back_late(id, &step, reversed).unwrap();
+
+            let what = format!("newer {newer}, tried {tried}");
+            assert_eq!(a.heads().1.is_some(), !newer && !tried, "{what}: the Redo");
+            if newer {
+                assert_eq!(path_of(&b.take().unwrap().0), Path::new("/C"), "{what}");
+            }
+            assert_eq!(path_of(&b.take().unwrap().0), Path::new("/A"), "{what}");
+            assert!(b.take().is_none(), "{what}");
+        }
     }
 
     #[test]

@@ -715,6 +715,51 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
 }
 
 #[test]
+fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
+    use reprisefs::removal::{RemoveEvent, RemoveJob, Removed};
+    use reprisefs::undo::{Label, Reversed};
+    let renamed = |from: &Path, to: &Path| Undoable::Rename {
+        from: from.into(),
+        to: to.into(),
+        id: item_id(to),
+    };
+    let made_late = |ex: &mut Explorer, removed: Removed, ctx: &mut Ctx| {
+        until("the job starts", || {
+            ex.poll_jobs(ctx);
+            ex.removing.is_some()
+        });
+        let error = std::io::ErrorKind::TimedOut.into();
+        ex.removing.as_mut().expect("the job").job = RemoveJob::replaying(vec![
+            RemoveEvent::Failed { index: 0, error },
+            RemoveEvent::Finished,
+            RemoveEvent::Done { index: 0, removed },
+        ]);
+        ex.finish_puts(ctx);
+        assert!(ex.dialog().is_some(), "the give-up is told");
+        ex.take_up();
+    };
+    let home = OwnBin::new();
+    let dir = home.folder();
+    let [a, b] = ["a.txt", "b.txt"].map(|n| dir.join(n));
+    std::fs::write(&b, "b").expect("write");
+    let (mut ctx, mut ex) = folder_window(&dir);
+
+    ex.undos.push(renamed(&a, &b));
+    ex.sync_undo();
+    ex.run(Command::Undo, &mut ctx);
+    let mut reversed = Reversed::default();
+    reversed.inverses.push(renamed(&b, &a));
+    made_late(&mut ex, Removed::Undone(reversed), &mut ctx);
+    assert_eq!((ex.undo, ex.redo), (None, Some(Label::Rename)), "the undo went through");
+
+    std::fs::write(&b, "b").expect("write");
+    ex.undos.push(renamed(&a, &b));
+    ex.delete_now(std::slice::from_ref(&b), &[true], &mut ctx);
+    made_late(&mut ex, Removed::Erased, &mut ctx);
+    assert_eq!(ex.undo, None, "no undo reaches the deleted file");
+}
+
+#[test]
 fn undo_of_create_shortcut_asks_about_the_shortcuts() {
     use reprisefs::undo::Label;
     let home = OwnBin::new();
