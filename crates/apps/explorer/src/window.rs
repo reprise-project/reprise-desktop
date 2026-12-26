@@ -1144,23 +1144,10 @@ mod tests {
             name: name.to_string(),
             path: std::path::PathBuf::from("/tmp").join(name),
             is_dir,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
             size,
             modified: Some(1_158_329_100),
-            mime: None,
             kind: kind.to_string(),
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
+            ..Item::default()
         }
     }
 
