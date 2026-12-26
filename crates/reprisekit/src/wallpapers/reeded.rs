@@ -19,7 +19,6 @@ struct Reeded {
     mag: f32,
     /// Red bends this much more than green, blue this much less.
     disp: f32,
-    lean: f32,
 }
 
 impl Reeded {
@@ -44,12 +43,11 @@ impl Reeded {
     }
 
     fn shade(&self, x: f32, y: f32, aa: f32) -> C {
-        let ex = x - self.lean * y;
         let clear = self.behind(x, y);
-        if ex < self.edge - aa * 4.0 - 0.01 {
+        if x < self.edge - aa * 4.0 - 0.01 {
             return clear;
         }
-        let f = (ex - self.edge) / self.rib;
+        let f = (x - self.edge) / self.rib;
         let fi = ffloor(f);
         // -1..1 across one rib.
         let u = (f - fi) * 2.0 - 1.0;
@@ -68,7 +66,7 @@ impl Reeded {
         let lightness = self.glow_at(x, y);
         c = add(c, mul(self.glow, 0.10 * crown * (0.3 + lightness)));
         // The pane's own edge: a bright bevel line.
-        let de = ex - self.edge;
+        let de = x - self.edge;
         let bevel = (-(de * de) / (0.0025 * 0.0025)).exp();
         c = add(c, mul(self.core, 0.6 * bevel * (0.35 + lightness)));
         let cov = smooth(-aa, aa, de);
@@ -96,7 +94,6 @@ pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
         rib: 0.045,
         mag: 2.6,
         disp: 0.06,
-        lean: 0.0,
     };
     let aa = 0.8 / h as f32;
     let mut px: Vec<C> = vec![[0.0; 3]; w * h];

@@ -5,6 +5,17 @@ use super::noise::land::{Field, fbm, noise, ridged};
 use super::tone::{C, hex, lerp, mix, mul, mulc, quantise_grain, sat, screen, smooth};
 use super::{SEED, Variant, par_rows};
 
+/// Bilinear, with clamped edges, from the first rows of a picture of `w` by `h`.
+#[inline]
+fn sample(px: &[C], w: usize, h: usize, x: f32, y: f32) -> C {
+    let x = x.clamp(0.0, w as f32 - 1.001);
+    let y = y.clamp(0.0, h as f32 - 1.001);
+    let (ix, iy) = (x as usize, y as usize);
+    let (tx, ty) = (x - ix as f32, y - iy as f32);
+    let i = iy * w + ix;
+    mix(mix(px[i], px[i + 1], tx), mix(px[i + w], px[i + w + 1], tx), ty)
+}
+
 pub(super) fn render(w: usize, h: usize, v: Variant) -> Vec<u32> {
     let var = match v {
         Variant::Named(n) => n,
@@ -306,11 +317,11 @@ fn draw(w: usize, h: usize, mut p: Tarn) -> Img {
         smooth(0.2, 0.6, fbm(u / wv * 0.06, 0.22 / wv, 3, SEED + 250) * 0.5 + 0.5)
     });
     let (top, bottom) = img.px.split_at_mut(ymax * w);
-    let above = Img { w, h, px: top.to_vec() };
+    let top = &*top;
     par_rows(bottom, w, |k, row| {
         let y = ymax + k;
         for (x, out) in row.iter_mut().enumerate() {
-            let (u, v) = above.uv(x, y);
+            let (u, v) = ((x as f32 + 0.5 - w as f32 * 0.5) / hf, (y as f32 + 0.5) / hf);
             let wv = (v - v0).max(px * 0.5);
             let (pu, pz) = (u / wv, 1.0 / wv);
             let calm = calm_f.at(x as f32 + 0.5, y as f32 + 0.5);
@@ -318,7 +329,7 @@ fn draw(w: usize, h: usize, mut p: Tarn) -> Img {
             let amp = (0.1 + 0.9 * calm) * wv * hf * 0.05;
             let sy = 2.0 * y0 - (y as f32 + 0.5) + rip * amp;
             let sx = x as f32 + 0.5 + rip * amp * 0.2;
-            let mut c = above.sample(sx - 0.5, sy.min(y0 - 1.0) - 0.5);
+            let mut c = sample(top, w, h, sx - 0.5, sy.min(y0 - 1.0) - 0.5);
             let streak =
                 smooth(0.3, 0.75, calm) * smooth(0.1, 0.6, noise(pu * 0.35, pz * 3.0, SEED + 252));
             c = mix(c, mix(p.sky.zen, p.sky.mid, 0.55), streak * 0.3);

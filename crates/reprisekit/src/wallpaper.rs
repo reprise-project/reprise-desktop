@@ -52,20 +52,8 @@ pub fn cover_size(sw: u32, sh: u32, w: u32, h: u32) -> (u32, u32) {
 
 /// Borrows `img` when it already is the result: an opaque picture stretched or filled to its own
 /// size. `scale` is the image's draw size relative to its own for Center and Tile; the others
-/// ignore it.
-pub fn composed(
-    img: &Canvas,
-    w: u32,
-    h: u32,
-    position: Position,
-    bg: Color,
-    scale: f32,
-) -> Cow<'_, Canvas> {
-    composed_known(img, w, h, position, bg, scale, None)
-}
-
-/// For an `img` already known to be opaque or not, which spares a stretched picture the scan of its
-/// pixels.
+/// ignore it. An `img` already known to be opaque or not spares a stretched picture the scan of
+/// its pixels.
 pub fn composed_known(
     img: &Canvas,
     w: u32,
@@ -181,7 +169,7 @@ pub fn spanned(img: &Canvas, w: u32, h: u32, whole: Rect, part: Rect, bg: Color)
 }
 
 pub fn compose(img: &Canvas, w: u32, h: u32, position: Position, bg: Color, scale: f32) -> Canvas {
-    composed(img, w, h, position, bg, scale).into_owned()
+    composed_known(img, w, h, position, bg, scale, None).into_owned()
 }
 
 fn opaque(c: &Canvas) -> bool {
@@ -261,8 +249,14 @@ mod tests {
         let c = compose(&glassy, 11, 9, Position::Stretch, bg, 1.0);
         assert_eq!(c.pixels, over.pixels, "a translucent picture");
         assert_eq!(c.get(5, 0), 0xFF40_007F, "half red over blue");
-        assert!(matches!(composed(&pic, 11, 9, Position::Stretch, bg, 1.0), Cow::Borrowed(_)));
-        assert_eq!(composed(&glassy, 11, 9, Position::Stretch, bg, 1.0).pixels, over.pixels);
+        assert!(matches!(
+            composed_known(&pic, 11, 9, Position::Stretch, bg, 1.0, None),
+            Cow::Borrowed(_)
+        ));
+        assert_eq!(
+            composed_known(&glassy, 11, 9, Position::Stretch, bg, 1.0, None).pixels,
+            over.pixels
+        );
     }
 
     #[test]
@@ -310,7 +304,10 @@ mod tests {
         assert_eq!(tall.get(10, 0), red);
         let same = edged(20, 10);
         assert!(
-            matches!(composed(&same, 20, 10, Position::Fill, bg, 1.0), Cow::Borrowed(_)),
+            matches!(
+                composed_known(&same, 20, 10, Position::Fill, bg, 1.0, None),
+                Cow::Borrowed(_)
+            ),
             "a picture of the screen's size is its own fill"
         );
     }
