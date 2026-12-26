@@ -86,7 +86,7 @@ pub fn delete_failed_text(path: &Path, e: &io::Error) -> String {
 }
 
 pub fn delete_failed(name: &str, why: &str) -> String {
-    tr!("delete-failed", name = name, why = why)
+    tr!("delete-failed", name = name, why = crate::ops::unstopped(why))
 }
 
 /// Where `name`, typed into File name, points from `base`, the folder shown: `~` is `home`, and a
@@ -322,6 +322,6 @@ mod tests {
         let (path, e) = delete(plan).unwrap_err();
         assert_eq!(path, gone);
         assert!(after.is_file(), "the item after the failure stays");
-        assert!(delete_failed_text(&path, &e).starts_with("Cannot delete gone.txt: "));
+        assert!(delete_failed_text(&path, &e).starts_with("Cannot delete 'gone.txt': "));
     }
 }

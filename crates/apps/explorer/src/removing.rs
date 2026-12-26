@@ -510,13 +510,14 @@ impl Explorer {
                 }
                 RemoveEvent::Failed { index, error } => {
                     let name = &r.names[index];
+                    let why = reprisekit::ioerr::why(&error);
                     let failure = match r.purpose {
                         Purpose::Restore => (
                             tr!("removing-poll-removal-error-restoring-file-or-folder"),
                             tr!(
                                 "removing-poll-removal-cannot-restore-name-error",
                                 name = name,
-                                error = reprisekit::ioerr::why(&error)
+                                error = reprisefs::ops::unstopped(&why)
                             ),
                         ),
                         Purpose::Empty => empty_failure(&error),
@@ -525,18 +526,14 @@ impl Explorer {
                             tr!(
                                 "removing-poll-removal-cannot-change-permissions",
                                 name = name,
-                                error = reprisekit::ioerr::why(&error)
+                                error = why.as_str()
                             ),
                         ),
                         _ => (
                             reprisekit::kit_tr!("error-deleting"),
-                            reprisefs::dialogops::delete_failed(
-                                name,
-                                &reprisekit::ioerr::why(&error),
-                            ),
+                            reprisefs::dialogops::delete_failed(name, &why),
                         ),
                     };
-                    let why = reprisekit::ioerr::why(&error);
                     let why = match r.purpose {
                         Purpose::Restore => Reason::Restore(why),
                         Purpose::Rights => Reason::Allow(why),

@@ -325,9 +325,10 @@ pub(crate) fn refused_by(folder: &std::path::Path, e: io::Error) -> io::Error {
     io::Error::new(e.kind(), why)
 }
 
-/// The error a removal fails with once it made no headway for [`ACTION_DEADLINE`].
+/// The error a removal fails with once it made no headway for [`ACTION_DEADLINE`]: the call it is
+/// stuck in may still go through.
 fn not_responding() -> io::Error {
-    io::Error::new(io::ErrorKind::TimedOut, tr!("not-responding"))
+    io::Error::new(io::ErrorKind::TimedOut, crate::deadline::not_responding(true, true))
 }
 
 impl RemoveJob {
@@ -513,7 +514,9 @@ impl RemoveJob {
             if let Err(e) = progress::metered(&m, || lock(&m.renames).end())
                 && !ended.load(Ordering::Acquire)
             {
-                let _ = tx.send(RemoveEvent::Unflushed { error: PutError::Io(e) });
+                let mut folders = places.iter().flatten().map(|(_, folder, _)| folder);
+                let error = folders.find_map(|f| crate::places::drive_away(f)).unwrap_or(e);
+                let _ = tx.send(RemoveEvent::Unflushed { error: PutError::Io(error) });
             }
             finish(holds);
         });

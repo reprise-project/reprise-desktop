@@ -168,7 +168,7 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
     ex.finish_puts(&mut ctx);
     let (_, text) =
         (ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx)).expect("a failure box");
-    assert!(text.starts_with("Cannot restore a.txt"), "{text:?}");
+    assert!(text.starts_with("Cannot restore 'a.txt': "), "{text:?}");
     assert!(!letters.join("a.txt").exists(), "nothing restored");
     assert_eq!(bin_bodies(home.path()), ["other"]);
 }
@@ -938,7 +938,7 @@ fn a_picked_item_of_a_drive_that_went_is_told_and_keeps_its_undo() {
 
     let (_, text) =
         ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx).expect("a box says so");
-    assert_eq!(text, "Cannot delete d.txt: the drive STICK is not connected");
+    assert_eq!(text, "Cannot delete 'd.txt': the drive STICK is not connected.");
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 }
@@ -1052,7 +1052,10 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     let (_, text) = ex.answer_failed(Decision::Abort, &mut ctx).expect("a box");
     assert_eq!(
         text,
-        format!("Cannot restore d: you do not have permission to add files to {}", two.display())
+        format!(
+            "Cannot restore 'd': you do not have permission to add files to {}.",
+            two.display()
+        )
     );
     shut(&two, 0o700);
 
@@ -1062,7 +1065,7 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     ex.erase_from_bin(vec![(d2, now)], &mut ctx);
     ex.finish_puts(&mut ctx);
     let (_, text) = ex.answer_failed(Decision::Abort, &mut ctx).expect("a box");
-    assert_eq!(text, "Cannot delete d: sub/locked: Access is denied");
+    assert_eq!(text, "Cannot delete 'd': sub/locked: Access is denied.");
 
     let first = ex.items.iter().position(|it| it.path != numbered).expect("d");
     ex.restore_items(vec![ex.bin_item(first).expect("d")], &mut ctx);
