@@ -309,7 +309,7 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s}"), fnv(&c)));
             v.last_find.text = "ge 2".into();
-            v.find_next();
+            v.find_next(false);
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s} found"), fnv(&c)));
             v.toggle_side(Side::Bookmarks, &ctx);
@@ -324,7 +324,7 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s} bookmarks"), fnv(&c)));
             v.last_find.text = "page".into();
-            v.find_next();
+            v.find_next(false);
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s} hits"), fnv(&c)));
             let mut v = unopened();
@@ -369,6 +369,25 @@ fn find_next_picks_each_match_down_the_pages_round_to_the_first_then_says_none_i
 }
 
 #[test]
+fn shift_f3_goes_back_to_the_match_before_also_from_find() {
+    let mut ctx = test_ctx();
+    for win in [MAIN, FIND] {
+        let mut v = opened(fixture::pages(&[(200, 100); 3]));
+        settle(&mut v, &mut ctx, 1);
+        v.last_find.text = "page".into();
+        v.open_find();
+        let mut pages = Vec::new();
+        for shift in [false, false, true, true] {
+            let mods = held(false, shift, false);
+            v.event(win, Event::Key(KeyInput::pressed(keysym::F3, None, mods)), &mut ctx);
+            settle(&mut v, &mut ctx, 1);
+            pages.push(v.picked().map(|(from, _)| from.0));
+        }
+        assert_eq!(pages, [Some(0), Some(1), Some(0), Some(2)], "{win:?}");
+    }
+}
+
+#[test]
 fn find_lights_every_hit_in_view_but_the_current_one_until_the_pick_changes() {
     let mut v = opened(fixture::pages(&[(200, 100); 3]));
     let mut ctx = test_ctx();
@@ -408,7 +427,7 @@ fn a_match_under_the_find_dialogs_corner_scrolls_clear_of_it() {
     };
     settle(&mut v, &mut ctx, 1);
     assert!(under(&mut v, &ctx), "the match's top starts under the corner");
-    v.find_next();
+    v.find_next(false);
     settle(&mut v, &mut ctx, 1);
     assert_eq!(v.picked().map(|(a, _)| a.0), Some(2));
     assert!(!under(&mut v, &ctx), "and is scrolled clear of it");
@@ -432,7 +451,7 @@ fn a_match_scrolls_clear_of_the_find_dialog_where_the_compositor_reports_it() {
     let dialog = Rect::new(0, y - 10, 380, 100);
     ctx.tool_frames = vec![(FIND, dialog)];
     assert_eq!(v.find_cover(&ctx), Some(dialog), "dragged over the pages");
-    v.find_next();
+    v.find_next(false);
     settle(&mut v, &mut ctx, 1);
     assert_eq!(v.picked().map(|(a, _)| a.0), Some(2));
     let (_, y) = on_page(&mut v, &ctx, 2, (40.0, 42.0));
@@ -484,13 +503,13 @@ fn closing_find_stops_its_search() {
     settle(&mut v, &mut ctx, 1);
     v.open_find();
     v.last_find.text = "missing".into();
-    v.find_next();
+    v.find_next(false);
     assert_eq!(status(&mut v, &ctx)[0], tr!("searching", page = 1, count = 3));
     v.event(FIND, Event::CloseRequest, &mut ctx);
     assert!(v.find.is_none() && v.seek.is_none());
     settle(&mut v, &mut ctx, 1);
     assert!(!v.error.is_shown(), "no late answer");
-    v.find_next();
+    v.find_next(false);
     key(&mut v, keysym::ESCAPE, false, &mut ctx);
     assert_eq!(status(&mut v, &ctx)[0], "Page 1 of 3", "Escape stops it too");
 }
@@ -2187,6 +2206,11 @@ fn zoom_and_digit_keys_run_with_shift_held_or_not() {
     assert_eq!(input::accel(0x2d, ctrl), zoom_out, "Ctrl+-");
     assert_eq!(input::accel(keysym::KP_SUBTRACT, ctrl), zoom_out, "Ctrl+keypad -");
     assert_eq!(input::accel(0x31, shifted), Some((title::VIEW, row::FIT_PAGE)), "a shifted Ctrl+1");
+    for (sym, row) in
+        [(keysym::KP_0, row::ACTUAL), (keysym::KP_1, row::FIT_PAGE), (keysym::KP_2, row::FIT_WIDTH)]
+    {
+        assert_eq!(input::accel(sym, ctrl), Some((title::VIEW, row)), "Ctrl+keypad {sym:#x}");
+    }
 }
 
 #[test]
@@ -2450,6 +2474,7 @@ mod glass {
                 "-",
                 "Find...",
                 "Find Next",
+                "Find Previous",
                 "-",
                 "Menu Bar",
                 "-",
@@ -2811,7 +2836,7 @@ fn turned_and_two_page_views_are_pinned_per_interface_and_scale() {
             v.toggle_side(Side::Thumbnails, &ctx);
             v.command(title::VIEW, row::ROTATE_RIGHT, &ctx);
             v.last_find.text = "page".into();
-            v.find_next();
+            v.find_next(false);
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s} right"), fnv(&c)));
             v.command(title::VIEW, row::TWO_PAGES, &ctx);

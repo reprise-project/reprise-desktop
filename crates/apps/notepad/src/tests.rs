@@ -78,6 +78,7 @@ fn menu_constants_point_at_their_rows() {
     assert_eq!(label_at(title::EDIT, row::UNDO), "Undo");
     assert_eq!(label_at(title::EDIT, row::FIND), "Find...");
     assert_eq!(label_at(title::EDIT, row::FIND_NEXT), "Find Next");
+    assert_eq!(label_at(title::EDIT, row::FIND_PREVIOUS), "Find Previous");
     assert_eq!(label_at(title::EDIT, row::REPLACE), "Replace...");
     assert_eq!(label_at(title::EDIT, row::GOTO), "Go To...");
     assert_eq!(label_at(title::EDIT, row::SELECT_ALL), "Select All");
@@ -618,7 +619,7 @@ fn find_next_selects_a_match_and_reports_a_miss() {
     np.edit = MultiEdit::new("hello world hello");
     np.last_query = Some(("hello".into(), multiedit::FindOpts { match_case: true, down: true }));
     np.edit.place(multiedit::Pos { line: 0, col: 1 }, false);
-    assert!(np.find_next());
+    assert!(np.find_next(false));
     assert_eq!(
         np.edit.selection(),
         (multiedit::Pos { line: 0, col: 12 }, multiedit::Pos { line: 0, col: 17 },)
@@ -626,7 +627,7 @@ fn find_next_selects_a_match_and_reports_a_miss() {
     assert!(np.asks.is_empty(), "a hit raises no box");
 
     np.last_query = Some(("zzz".into(), multiedit::FindOpts { match_case: true, down: true }));
-    assert!(!np.find_next());
+    assert!(!np.find_next(false));
     assert_eq!(
         np.asks.up().map(|(b, _)| b.fields.text.as_str()),
         Some("Cannot find \"zzz\""),
@@ -1174,9 +1175,32 @@ fn find_next_goes_on_from_the_other_end_past_the_last_match() {
     {
         np.last_query = Some(("hello".into(), multiedit::FindOpts { match_case: true, down }));
         np.edit.place(from, false);
-        assert!(np.find_next(), "down {down}: found past the end");
+        assert!(np.find_next(false), "down {down}: found past the end");
         assert_eq!(np.edit.selection(), found, "down {down}");
         assert!(np.asks.is_empty(), "down {down}: no box");
+    }
+}
+
+#[test]
+fn f3_finds_the_next_match_and_shift_f3_the_one_before_also_from_find() {
+    let mut ctx = test_ctx();
+    for win in [MAIN, FIND] {
+        let mut np = Notepad::new(None);
+        np.edit = MultiEdit::new("a cat, a cat, a cat");
+        np.sync_menus();
+        np.open_finder(FIND);
+        for c in ["c", "a", "t"] {
+            let typed = KeyInput::pressed(c.as_bytes()[0].into(), Some(c), Default::default());
+            np.event(FIND, Event::Key(typed), &mut ctx);
+        }
+        np.event(FIND, key(keysym::F3), &mut ctx);
+        let mut at = vec![np.edit.selection().0.col];
+        for shift in [false, true, true, true] {
+            let mods = repriseapp::Mods { shift, ..Default::default() };
+            np.event(win, Event::Key(KeyInput::pressed(keysym::F3, None, mods)), &mut ctx);
+            at.push(np.edit.selection().0.col);
+        }
+        assert_eq!(at, [2, 9, 2, 16, 9], "{win:?}");
     }
 }
 
@@ -1185,7 +1209,7 @@ fn replace_swaps_the_match_then_advances() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("a a a");
     np.last_query = Some(("a".into(), multiedit::FindOpts { match_case: true, down: true }));
-    assert!(np.find_next(), "select the first match");
+    assert!(np.find_next(false), "select the first match");
     np.replace_once("a", "b", true);
     assert_eq!(np.edit.text(), "b a a");
 
@@ -1202,7 +1226,7 @@ fn replace_once_ignores_case_when_match_case_is_off() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("Cat cat");
     np.last_query = Some(("cat".into(), multiedit::FindOpts { match_case: false, down: true }));
-    assert!(np.find_next(), "case-insensitively selects \"Cat\"");
+    assert!(np.find_next(false), "case-insensitively selects \"Cat\"");
     assert_eq!(np.edit.selected_text(), "Cat");
     np.replace_once("cat", "dog", false);
     assert_eq!(np.edit.text(), "dog cat");
@@ -4918,7 +4942,7 @@ fn a_drag_or_a_shift_pick_is_offered_as_the_primary_selection_and_a_middle_click
 
     let opts = multiedit::FindOpts { match_case: false, down: true };
     np.last_query = Some(("second".into(), opts));
-    assert!(np.find_next());
+    assert!(np.find_next(false));
     let released = np.pointer(release, &ctx);
     assert_eq!(released.copy_primary, None, "a Find match is no pick");
 }

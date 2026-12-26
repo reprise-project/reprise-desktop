@@ -4234,6 +4234,9 @@ fn zoom_and_digit_keys_run_with_shift_held_or_not() {
         Some((menu::title::VIEW, menu::row::FIT)),
         "a shifted Ctrl+1"
     );
+    for (sym, row) in [(keysym::KP_0, menu::row::ACTUAL), (keysym::KP_1, menu::row::FIT)] {
+        assert_eq!(input::accel(sym, ctrl), Some((menu::title::VIEW, row)), "Ctrl+keypad {sym:#x}");
+    }
 }
 
 #[test]

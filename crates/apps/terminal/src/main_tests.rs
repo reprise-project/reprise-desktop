@@ -2764,6 +2764,20 @@ fn closing_find_leaves_its_match_selected_for_copy() {
 }
 
 #[test]
+fn f3_steps_to_the_next_match_and_shift_f3_back_while_find_has_the_keyboard() {
+    let mut ctx = test_ctx();
+    let mut t = printed("Col COL col", &mut ctx);
+    t.last_find.text = "col".into();
+    t.event(MAIN, key(0x46, true, true), &mut ctx);
+    let mut found = Vec::new();
+    for shift in [false, false, true, true] {
+        t.event(FIND, key(keysym::F3, false, shift), &mut ctx);
+        found.push(t.w.tabs.current().and_then(|tab| tab.select_match()).expect("a match"));
+    }
+    assert_eq!(found, ["Col", "COL", "Col", "col"]);
+}
+
+#[test]
 fn with_the_cursor_hidden_shift_f10_opens_the_menu_on_the_last_row() {
     use reprisekit::access::accesskit::Role;
     let mut ctx = test_ctx();

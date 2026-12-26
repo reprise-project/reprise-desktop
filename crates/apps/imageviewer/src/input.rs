@@ -26,8 +26,8 @@ pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
         return Some(match sym {
             0x2b | 0x3d | keysym::KP_ADD => (title::VIEW, row::ZOOM_IN),
             0x2d | keysym::KP_SUBTRACT => (title::VIEW, row::ZOOM_OUT),
-            0x30 => (title::VIEW, row::ACTUAL),
-            0x31 => (title::VIEW, row::FIT),
+            0x30 | keysym::KP_0 => (title::VIEW, row::ACTUAL),
+            0x31 | keysym::KP_1 => (title::VIEW, row::FIT),
             _ => return None,
         });
     }

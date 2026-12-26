@@ -10,11 +10,12 @@ use reprisekit::controls::statusbar;
 use reprisekit::pointer::{Nav, Shape, nav_button};
 use reprisekit::textedit::keysym;
 
-/// The menu row key `sym` stands for with `held` down. Home, End and F3 take any modifiers.
+/// The menu row key `sym` stands for with `held` down. Home and End take any modifiers.
 pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
     match sym {
         keysym::HOME | keysym::KP_HOME => return Some((title::VIEW, row::FIRST)),
         keysym::END | keysym::KP_END => return Some((title::VIEW, row::LAST)),
+        keysym::F3 if held.shift => return Some((title::EDIT, row::FIND_PREVIOUS)),
         keysym::F3 => return Some((title::EDIT, row::FIND_NEXT)),
         keysym::F5 | keysym::F11 => return Some((title::VIEW, row::FULL_SCREEN)),
         _ => {}
@@ -27,9 +28,9 @@ pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
         return Some(match sym {
             0x2b | 0x3d | keysym::KP_ADD => (title::VIEW, row::ZOOM_IN),
             0x2d | keysym::KP_SUBTRACT => (title::VIEW, row::ZOOM_OUT),
-            0x30 => (title::VIEW, row::ACTUAL),
-            0x31 => (title::VIEW, row::FIT_PAGE),
-            0x32 => (title::VIEW, row::FIT_WIDTH),
+            0x30 | keysym::KP_0 => (title::VIEW, row::ACTUAL),
+            0x31 | keysym::KP_1 => (title::VIEW, row::FIT_PAGE),
+            0x32 | keysym::KP_2 => (title::VIEW, row::FIT_WIDTH),
             _ => return None,
         });
     }

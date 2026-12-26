@@ -462,16 +462,16 @@ fn find_next_reads_on_through_the_pages_and_wraps_to_the_first() {
     let mut np = paged_np(tmp.path());
     let opts = |down| multiedit::FindOpts { match_case: false, down };
     np.last_query = Some(("LINE 047".into(), opts(true)));
-    np.find_next();
+    np.find_next(false);
     np.finish_walk();
     assert_eq!(np.edit.selected_text(), "line 047");
     assert_eq!(np.bar_text(), "Ln 48, Col 9");
     np.last_query = Some(("line 003".into(), opts(true)));
-    np.find_next();
+    np.find_next(false);
     np.finish_walk();
     assert_eq!(np.paged.as_ref().map(|p| p.page), Some(0));
     np.last_query = Some(("line 050".into(), opts(false)));
-    np.find_next();
+    np.find_next(false);
     np.finish_walk();
     assert_eq!(np.edit.selected_text(), "line 050");
     np.last_query = Some(("missing".into(), opts(true)));
@@ -585,7 +585,7 @@ fn a_paged_file_sits_on_its_pixels_in_every_look() {
         got.push((format!("{look:?} first page"), reprisekit::pins::fnv(&first)));
         np.last_query =
             Some(("line 020".into(), multiedit::FindOpts { match_case: true, down: true }));
-        np.find_next();
+        np.find_next(false);
         np.finish_walk();
         ctx.caret_on = true;
         let mut found = Canvas::new(360, 200);
@@ -657,7 +657,7 @@ fn find_matches_across_a_page_cut_inside_a_line_and_col_counts_the_whole_line() 
         assert_eq!(np.paged.as_ref().map(|p| p.page), Some(from));
         np.last_query = Some(("needle".into(), FindOpts { match_case: false, down }));
         for (n, (page, selected, bar)) in found.into_iter().enumerate() {
-            np.find_next();
+            np.find_next(false);
             np.finish_walk();
             let row = format!("{text} from {from}, down {down}, press {n}");
             assert_eq!(np.paged.as_ref().map(|p| p.page), Some(page), "{row}");
