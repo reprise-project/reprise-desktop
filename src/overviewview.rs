@@ -195,20 +195,6 @@ fn swap_sheet(v: &mut OverviewView, s: &mut Sheet) {
     std::mem::swap(&mut v.grids, &mut s.grids);
 }
 
-/// None while the grids slide, as a cell's resting place is not where it is drawn.
-fn resting_hit(
-    layouts: &[OverviewLayout],
-    rows: &[OverviewLayout],
-    sliding: bool,
-    x: i32,
-    y: i32,
-) -> Option<Spot> {
-    if sliding {
-        return None;
-    }
-    overview::spot(layouts, rows, x, y)
-}
-
 /// A released vertical swipe's run-on from `opacity` to shown (`open`) or gone, timed as a desktop
 /// swipe's run-on of `ms`.
 fn fade_run(opacity: f32, open: bool, ms: u32, now: Instant) -> Tween {
@@ -541,10 +527,10 @@ impl State {
                 (b, pictures)
             })
             .unzip();
-        let waiting = assist.as_ref().map_or_else(Vec::new, |(_, z)| waiting_zones(z));
+        // The grid fills the first zone.
+        let waiting = assist.iter().flat_map(|(_, zones)| zones.iter().skip(1));
         let outlines = waiting
-            .into_iter()
-            .filter_map(|r| self.outline_tree(r, reprisekit::classic::snapframe::BAND))
+            .filter_map(|&(_, r)| self.outline_tree(r, reprisekit::classic::snapframe::BAND))
             .collect();
         let mut layouts = Vec::with_capacity(grids.len());
         let screens = self.overview_screens(grids.iter().map(|(o, _)| o));
@@ -965,9 +951,10 @@ impl State {
         }
     }
 
+    /// None while the grids slide, as a cell's resting place is not where it is drawn.
     pub fn overview_hit(&self, lx: f64, ly: f64) -> Option<Spot> {
-        let v = self.overview.view.as_ref()?;
-        resting_hit(&v.layouts, &v.rows, v.slide.is_some(), lx as i32, ly as i32)
+        let v = self.overview.view.as_ref().filter(|v| v.slide.is_none())?;
+        overview::spot(&v.layouts, &v.rows, lx as i32, ly as i32)
     }
 
     /// Also carries a held window's drag on.
@@ -1687,11 +1674,6 @@ fn assist_offer(
     (!left.is_empty()).then_some(left)
 }
 
-/// Every one after the zone the grid fills.
-fn waiting_zones(zones: &[(usize, Rect)]) -> Vec<Rect> {
-    zones.iter().skip(1).map(|&(_, r)| r).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1867,16 +1849,6 @@ mod tests {
     }
 
     #[test]
-    fn grids_take_no_hits_while_they_slide() {
-        let layout = OverviewLayout::compute(2, Rect::new(0, 0, 1000, 600), 0);
-        let c = layout.cells[0];
-        let (x, y) = (c.x + c.width / 2, c.y + c.height / 2);
-        let layouts = [layout];
-        assert_eq!(resting_hit(&layouts, &[], false, x, y), Some(Spot::Window(0)));
-        assert_eq!(resting_hit(&layouts, &[], true, x, y), None);
-    }
-
-    #[test]
     fn a_released_fade_runs_on_from_where_the_fingers_left_it() {
         let now = Instant::now();
         let run = fade_run(0.6, true, 200, now);
@@ -1898,18 +1870,6 @@ mod tests {
         assert_eq!(key_of(&press(&[keys::KEY_Return], 0)), Some(Key::Enter));
         assert_eq!(key_of(&press(&[keys::KEY_Escape], 0)), Some(Key::Escape));
         assert_eq!(key_of(&press(&[keys::KEY_a], 0)), None, "text goes on");
-    }
-
-    #[test]
-    fn snap_assist_outlines_the_empty_zones_after_the_one_it_fills() {
-        let (a, b, c) = (
-            Rect::new(0, 0, 640, 1032),
-            Rect::new(640, 0, 640, 1032),
-            Rect::new(1280, 0, 640, 1032),
-        );
-        assert_eq!(waiting_zones(&[(0, a), (1, b), (2, c)]), vec![b, c]);
-        assert_eq!(waiting_zones(&[(2, c)]), Vec::<Rect>::new(), "the last zone");
-        assert_eq!(waiting_zones(&[]), Vec::<Rect>::new());
     }
 
     #[test]
@@ -2100,7 +2060,10 @@ mod tests {
         let (mut h, _c, _) = four_desktops();
         let v = h.state.overview.view.as_mut().unwrap();
         (v.model.desk_focus, v.model.hot_desk) = (Some((0, 2)), Some(3));
+        let (x, y) = middle(v.rows[0].cells[0]);
+        assert!(h.state.overview_hit(x, y).is_some());
         h.state.overview_slide_target(1);
+        assert_eq!(h.state.overview_hit(x, y), None, "no hit while the grids slide");
         h.state.overview_slide_commit();
         let v = h.state.overview.view.as_ref().expect("the overview");
         assert!(v.windows.is_empty(), "the second desktop's grids are the open ones");
@@ -2193,7 +2156,10 @@ mod tests {
         let mut c = h.connect();
         let a = h.map_toplevel(&mut c, "a", 300, 200).id;
         h.map_toplevel(&mut c, "b", 300, 200);
-        h.state.open_snap_assist(a, vec![(1, Rect::new(512, 0, 512, 700))]);
+        let zones = [(512, 700), (0, 300)].map(|(x, h)| Rect::new(x, 0, 512, h));
+        h.state.open_snap_assist(a, zones.into_iter().enumerate().collect());
+        let v = h.state.overview.view.as_ref().expect("snap assist");
+        assert_eq!(v.outlines.len(), 1, "the zone after the one it fills");
         let thumbs = |h: &crate::harness::Harness| {
             let v = h.state.overview.view.as_ref().expect("snap assist");
             v.grids[0].thumbs.clone()
