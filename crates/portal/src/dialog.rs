@@ -292,20 +292,7 @@ pub fn read_input<T: DeserializeOwned>() -> Option<T> {
 /// killed portal closes. The signal follows the spawning thread, which polls
 /// until the child exits, so it fires only when the portal dies.
 fn spawn_tied(mut cmd: Command) -> std::io::Result<Child> {
-    let parent = std::process::id() as libc::pid_t;
-    // SAFETY: the closure runs in the forked child before exec and calls
-    // only prctl, getppid and _exit, which are async-signal-safe.
-    unsafe {
-        cmd.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if libc::getppid() != parent {
-                libc::_exit(1);
-            }
-            Ok(())
-        });
-    }
+    reprisefs::subprocess::die_with_thread_by(&mut cmd, libc::SIGTERM);
     cmd.spawn()
 }
 
