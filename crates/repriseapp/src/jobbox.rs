@@ -83,6 +83,7 @@ pub fn status(s: Snapshot, waiting: usize) -> Status {
         phase: s.phase,
         paused: s.paused,
         asking: s.asking,
+        cancelled: s.cancelled,
         bytes: s.bytes,
         total_bytes: s.total_bytes,
         items: s.items,
@@ -95,7 +96,7 @@ pub fn status(s: Snapshot, waiting: usize) -> Status {
 /// What an event but the host's own asks of a progress box.
 pub fn box_input(cp: &mut CopyProgress, ev: &Event, ctx: &Ctx) -> Outcome {
     let took = match ev {
-        Event::CloseRequest => Some(Outcome::Cancel),
+        Event::CloseRequest => Some(cp.event(form::Event::Cancel)),
         Event::Key(k) => match dialog_key(k) {
             Some(form::Key::Access(c)) => cp.access_key(c),
             _ => None,
@@ -210,7 +211,7 @@ impl JobBox {
             }
             Outcome::Cancel => {
                 meter.cancel();
-                Reply::redraw()
+                Reply { tick: true, ..Reply::redraw() }
             }
             Outcome::Redraw | Outcome::Resized => Reply::redraw(),
             Outcome::None => Reply::none(),

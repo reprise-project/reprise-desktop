@@ -130,6 +130,8 @@ pub struct Snapshot {
     pub paused: bool,
     /// A failed item waits for the host's [`Decision`] ([`Meter::asking`]).
     pub asking: bool,
+    /// [`Meter::cancelled`].
+    pub cancelled: bool,
     pub bytes: u64,
     pub total_bytes: u64,
     pub items: u64,
@@ -202,6 +204,7 @@ impl Meter {
             },
             paused: self.paused.load(Ordering::Relaxed),
             asking: self.asking(),
+            cancelled: self.cancelled(),
             bytes: self.bytes.load(Ordering::Relaxed),
             total_bytes: self.total_bytes.load(Ordering::Relaxed),
             items: self.items.load(Ordering::Relaxed),
