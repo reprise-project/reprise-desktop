@@ -2245,10 +2245,15 @@ fn a_shortcut_to_a_file_that_is_gone_says_so() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let file = crate::harness::scratch().join("gone-without-entry.AppImage");
-    h.state.open_document(&file, None, Confirm::Ask, false);
-    assert!(last_box(&h).contains("the file is not there"));
-    assert_eq!(asked(&h), [crate::dialog::Outcome::Close]);
+    let entry = "[Desktop Entry]\nType=Application\nName=Notepad\nExec=notepad %f\n";
+    let notepad = reprisefs::apps::parse_desktop(entry, &"notepad.desktop".parse().unwrap());
+    for (name, with) in [("gone-without-entry.AppImage", None), ("gone.txt", notepad)] {
+        let file = crate::harness::scratch().join(name);
+        h.state.open_document(&file, with, Confirm::Ask, false);
+        assert!(last_box(&h).contains("the file is not there"), "{name}");
+        assert_eq!(asked(&h), [crate::dialog::Outcome::Close], "{name}");
+        h.state.dismiss_dialog();
+    }
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
