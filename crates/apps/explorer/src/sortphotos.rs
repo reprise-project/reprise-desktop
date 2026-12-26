@@ -1373,14 +1373,8 @@ pub(crate) mod tests {
         let (t, mut ex) = folder(&mut ctx);
         let (src, sub) = (t.path().join("late.jpg"), t.path().join("2022"));
         let item = PutItem {
-            src: src.clone(),
-            display_name: "late.jpg".into(),
-            is_app: false,
-            tell: None,
-            op: DropOp::Move,
-            shortcut: Box::new(|_| None),
-            replace: None,
             sub: Some("elsewhere".into()),
+            ..PutItem::new(src.clone(), "late.jpg", DropOp::Move)
         };
         let pending = PendingPut::sorting(vec![item], t.path().into(), None);
         let items = pending.items();

@@ -1171,15 +1171,8 @@ fn render_the_pages() {
         name: (*name).into(),
         exec: (*exec).into(),
         exec_line: (*exec).into(),
-        hidden: false,
-        only_show_in: Vec::new(),
-        not_show_in: Vec::new(),
-        try_exec: None,
-        path: None,
-        terminal: false,
-        under_systemd: false,
         user: *user,
-        stand_in: false,
+        ..Entry::default()
     })
     .collect();
     fill_list(&mut lv, &entries, &Default::default(), &[true, false, true]);
