@@ -826,23 +826,22 @@ pub fn date_text(secs: i64, is_12h: bool) -> String {
 mod tests {
     use super::*;
     use reprisebus::testbus::{CEILING, until};
+    use reprisebus::testsession::TestDir as _;
     #[test]
     fn a_type_only_homes_database_describes_lists_as_the_generic_type_while_home_does_not_answer() {
         if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let t = tempfile::tempdir().unwrap();
-        let home = t.path().join("home");
-        std::fs::create_dir_all(&home).unwrap();
+        let home = t.folder("home");
         // SAFETY: the child runs this one test, and no other thread reads the environment.
         unsafe {
             std::env::set_var("HOME", &home);
             std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
             std::env::set_var("XDG_DATA_DIRS", t.path().join("system"));
         }
-        let local = t.path().join("local");
-        std::fs::create_dir_all(&local).unwrap();
-        std::fs::write(local.join("notes.rhome"), "x").unwrap();
+        let local = t.folder("local");
+        local.file("notes.rhome", "x");
         std::os::unix::fs::symlink("notes.rhome", local.join("link")).unwrap();
         let db = Arc::new(MimeDb::parse(["50:application/x-reprise-home:*.rhome\n"]));
         let kinds = {
@@ -881,7 +880,7 @@ mod tests {
     #[test]
     fn a_read_that_breaks_off_fails_the_listing() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.txt"), "").unwrap();
+        t.file("a.txt", "");
         let first = std::fs::read_dir(t.path()).unwrap().next().unwrap();
         let broken = [first, Err(std::io::Error::from_raw_os_error(libc::EACCES))];
         let listed = entries_of(t.path(), broken, &MimeDb::empty(), target_of, LINK_WAIT);
@@ -891,8 +890,7 @@ mod tests {
     #[test]
     fn a_listing_reads_programs_only_after_the_rest_and_until_its_wait() {
         let t = tempfile::tempdir().unwrap();
-        let run = t.path().join("run.sh");
-        std::fs::write(&run, b"#!/bin/sh\n").unwrap();
+        let run = t.file("run.sh", b"#!/bin/sh\n");
         std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
         let read = std::fs::read_dir(t.path()).unwrap();
         let mut items = entries_of(t.path(), read, &MimeDb::empty(), target_of, LINK_WAIT).unwrap();
@@ -916,8 +914,7 @@ mod tests {
     #[test]
     fn a_links_program_is_read_with_its_target() {
         let t = tempfile::tempdir().unwrap();
-        let run = t.path().join("run.sh");
-        std::fs::write(&run, b"#!/bin/sh\n").unwrap();
+        let run = t.file("run.sh", b"#!/bin/sh\n");
         std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::os::unix::fs::symlink(&run, t.path().join("to-run")).unwrap();
         let read = std::fs::read_dir(t.path()).unwrap();
@@ -939,8 +936,7 @@ mod tests {
         let rows = |dir: &Path| dialog_rows(dir, &db, true, |_| true).map(|r| r.len());
         assert_eq!(rows(t.path()).unwrap(), 0);
         assert!(rows(&t.path().join("gone")).is_err(), "a folder not there");
-        let shut = t.path().join("shut");
-        std::fs::create_dir(&shut).unwrap();
+        let shut = t.folder("shut");
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
         let denied = rows(&shut);
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -956,9 +952,8 @@ mod tests {
     #[test]
     fn a_listing_stats_its_folders_without_triggering_an_automount() {
         let t = tempfile::tempdir().unwrap();
-        let share = t.path().join("share");
-        std::fs::create_dir(&share).unwrap();
-        std::fs::write(t.path().join("a.txt"), "").unwrap();
+        let share = t.folder("share");
+        t.file("a.txt", "");
         STATX_CALLS.take();
         let items = try_read_dir(t.path(), &MimeDb::empty()).unwrap();
         let calls = STATX_CALLS.take();
@@ -976,7 +971,7 @@ mod tests {
     fn a_date_of_0_lists_as_none() {
         let t = tempfile::tempdir().unwrap();
         std::fs::create_dir(t.path().join("DCIM")).unwrap();
-        std::fs::write(t.path().join("a.jpg"), "").unwrap();
+        t.file("a.jpg", "");
         for n in ["DCIM", "a.jpg"] {
             let f = std::fs::File::open(t.path().join(n)).unwrap();
             f.set_modified(std::time::UNIX_EPOCH).unwrap();
@@ -993,7 +988,7 @@ mod tests {
         for n in ["b.txt", "A.txt", ".dot", "c.txt"] {
             std::fs::write(t.path().join(n), "").unwrap();
         }
-        std::fs::write(t.path().join(".hidden"), "c.txt\n").unwrap();
+        t.file(".hidden", "c.txt\n");
         std::fs::create_dir(t.path().join("zdir")).unwrap();
         let items = read_dir(t.path(), &MimeDb::empty());
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
@@ -1014,7 +1009,7 @@ mod tests {
             std::fs::write(&p, "1").unwrap();
             crate::trash::trash_in(&root, &p).unwrap();
         }
-        std::fs::write(root.join("files/orphan.2.txt"), "1").unwrap();
+        root.file("files/orphan.2.txt", "1");
         let items = read_bin(&root.join("files"), &MimeDb::empty());
         let got: Vec<(&str, &str)> = items.iter().map(|i| (i.name.as_str(), i.label())).collect();
         assert_eq!(
@@ -1035,9 +1030,8 @@ mod tests {
                 crate::trash::trash_in(&root, &p).unwrap();
             }
         }
-        std::fs::write(root.join("files/orphan.2"), "1").unwrap();
-        let run = t.path().join("run");
-        std::fs::write(&run, "#!/bin/sh\n").unwrap();
+        root.file("files/orphan.2", "1");
+        let run = t.file("run", "#!/bin/sh\n");
         std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
         crate::trash::trash_in(&root, &run).unwrap();
         let db = MimeDb::parse(["50:text/plain:*.txt\n"]);
@@ -1066,8 +1060,8 @@ mod tests {
         let root = t.path().join("Trash");
         let dir = t.path().join("big");
         std::fs::create_dir_all(dir.join("inner")).unwrap();
-        std::fs::write(dir.join("a"), [0u8; 100]).unwrap();
-        std::fs::write(dir.join("inner/b"), [0u8; 50]).unwrap();
+        dir.file("a", [0u8; 100]);
+        dir.file("inner/b", [0u8; 50]);
         std::fs::create_dir(t.path().join("empty")).unwrap();
         crate::trash::trash_in(&root, &dir).unwrap();
         crate::trash::trash_in(&root, &t.path().join("empty")).unwrap();
@@ -1082,9 +1076,8 @@ mod tests {
     fn a_trashed_folder_whose_record_changed_since_its_cache_line_lists_unsized() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let dir = t.path().join("big");
-        std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join("a"), [0u8; 100]).unwrap();
+        let dir = t.folder("big");
+        dir.file("a", [0u8; 100]);
         crate::trash::trash_in(&root, &dir).unwrap();
         crate::bincap::used(&root);
         assert_eq!(bin_size(&root, "big"), Some(100));
@@ -1102,7 +1095,7 @@ mod tests {
         let link = "[Desktop Entry]\nType=Link\nName=Example\nURL=https://example.org/\n";
         crate::apps::write_launcher(&t.path().join("org.foot.desktop"), app).unwrap();
         crate::apps::write_launcher(&t.path().join("web.desktop"), link).unwrap();
-        std::fs::write(t.path().join("plain.desktop"), app).unwrap();
+        t.file("plain.desktop", app);
         let items = read_dir(t.path(), &MimeDb::empty());
         let got: Vec<(&str, &str, Option<&str>)> = items
             .iter()
@@ -1127,9 +1120,9 @@ mod tests {
         let link = "[Desktop Entry]\nType=Link\nName=Example\nURL=https://example.org/\n";
         crate::apps::write_launcher(&t.path().join("app.desktop"), app).unwrap();
         crate::apps::write_launcher(&t.path().join("web.desktop"), link).unwrap();
-        std::fs::write(t.path().join("plain.desktop"), app).unwrap();
+        t.file("plain.desktop", app);
         std::fs::create_dir(t.path().join("dir")).unwrap();
-        std::fs::write(t.path().join("a.txt"), "").unwrap();
+        t.file("a.txt", "");
         std::os::unix::fs::symlink("dir", t.path().join("to-dir")).unwrap();
         std::os::unix::fs::symlink("a.txt", t.path().join("to-file")).unwrap();
         let kinds: Vec<(String, String)> =
@@ -1173,8 +1166,7 @@ mod tests {
     #[test]
     fn a_symlink_lists_its_own_size_and_date() {
         let t = tempfile::tempdir().unwrap();
-        let target = t.path().join("big.txt");
-        std::fs::write(&target, vec![b'x'; 5000]).unwrap();
+        let target = t.file("big.txt", vec![b'x'; 5000]);
         let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
         std::fs::File::options().write(true).open(&target).unwrap().set_modified(old).unwrap();
         std::os::unix::fs::symlink("big.txt", t.path().join("link")).unwrap();
@@ -1198,8 +1190,7 @@ mod tests {
     #[test]
     fn a_file_dated_before_1970_shows_its_date() {
         let t = tempfile::tempdir().unwrap();
-        let old = t.path().join("old.txt");
-        std::fs::write(&old, "x").unwrap();
+        let old = t.file("old.txt", "x");
         let before = |d| std::time::UNIX_EPOCH - d;
         let at = |t| {
             let file = std::fs::File::options().write(true).open(&old).unwrap();
@@ -1217,8 +1208,8 @@ mod tests {
     fn a_symlink_to_a_folder_sorts_among_the_files() {
         let t = tempfile::tempdir().unwrap();
         std::fs::create_dir(t.path().join("mfolder")).unwrap();
-        std::fs::write(t.path().join("a.txt"), "x").unwrap();
-        std::fs::write(t.path().join("c.txt"), "x").unwrap();
+        t.file("a.txt", "x");
+        t.file("c.txt", "x");
         std::os::unix::fs::symlink("mfolder", t.path().join("b link")).unwrap();
         let items = read_dir(t.path(), &MimeDb::empty());
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
@@ -1242,7 +1233,7 @@ mod tests {
     #[test]
     fn a_link_to_nothing_is_broken_until_its_target_is_there() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("README"), "x").unwrap();
+        t.file("README", "x");
         for (link, to) in [("works", "README"), ("gone", "nowhere"), ("loop", "loop")] {
             std::os::unix::fs::symlink(to, t.path().join(link)).unwrap();
         }
@@ -1256,7 +1247,7 @@ mod tests {
         assert_eq!(broken(), [named("gone"), named("loop")]);
         let sheet = |n: &str| props::glance(&t.path().join(n), n, &[]).unwrap().type_name;
         assert_eq!((sheet("gone"), sheet("works")), (broken_shortcut_text(), shortcut_text()));
-        std::fs::write(t.path().join("nowhere"), "x").unwrap();
+        t.file("nowhere", "x");
         assert_eq!(broken(), [named("loop")]);
     }
 
@@ -1266,7 +1257,7 @@ mod tests {
         let fifo = t.path().join("pipe");
         reprisebus::testbus::mkfifo(&fifo);
         std::fs::create_dir(t.path().join("folder")).unwrap();
-        std::fs::write(t.path().join("doc.txt"), "x").unwrap();
+        t.file("doc.txt", "x");
         std::os::unix::fs::symlink("folder", t.path().join("a live")).unwrap();
         std::os::unix::fs::symlink("pipe", t.path().join("b dead.txt")).unwrap();
         let started = std::time::Instant::now();
@@ -1379,8 +1370,8 @@ mod tests {
         let t = dead_and_live();
         std::os::unix::fs::symlink("pipe", t.path().join("dead")).unwrap();
         std::os::unix::fs::symlink("gone", t.path().join("broken")).unwrap();
-        std::fs::write(t.path().join("a.png"), "").unwrap();
-        std::fs::write(t.path().join("b.txt"), "").unwrap();
+        t.file("a.png", "");
+        t.file("b.txt", "");
         let wait = Duration::from_millis(100);
         let entries = try_entries_with(t.path(), &MimeDb::empty(), waits_on_a_pipe, wait).unwrap();
         let rows = rows(entries, false, |i| i.is_dir || i.name.ends_with(".txt"));
@@ -1641,7 +1632,7 @@ mod tests {
         for n in ["b.txt", "a.png", ".dot.txt", "listed.txt"] {
             std::fs::write(t.path().join(n), "").unwrap();
         }
-        std::fs::write(t.path().join(".hidden"), "listed.txt\n").unwrap();
+        t.file(".hidden", "listed.txt\n");
         std::fs::create_dir(t.path().join("dir")).unwrap();
         let rows = dialog_rows(t.path(), &MimeDb::empty(), false, |i| {
             i.is_dir || i.name.ends_with(".txt")
@@ -1658,7 +1649,7 @@ mod tests {
         for n in ["b.txt", ".dot.txt", "listed.txt", ".x.png"] {
             std::fs::write(t.path().join(n), "").unwrap();
         }
-        std::fs::write(t.path().join(".hidden"), "listed.txt\n").unwrap();
+        t.file(".hidden", "listed.txt\n");
         let rows =
             dialog_rows(t.path(), &MimeDb::empty(), true, |i| i.name.ends_with(".txt")).unwrap();
         let named: Vec<(&str, bool)> =
@@ -1684,7 +1675,7 @@ mod tests {
     #[test]
     fn a_folder_with_a_file_system_mounted_on_it_is_a_mount_root() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("file"), "").unwrap();
+        t.file("file", "");
         let db = MimeDb::empty();
         let proc = item_at(Path::new("/proc"), &db);
         assert!(proc.mount_root && proc.is_dir, "/proc is a mounted folder");
@@ -1709,12 +1700,12 @@ mod tests {
     #[test]
     fn a_listing_opens_no_zip() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("a.zip"), crate::zipwrite::EMPTY_ZIP).unwrap();
+        t.file("a.zip", crate::zipwrite::EMPTY_ZIP);
         let mut opens = inotify::Inotify::init().unwrap();
         opens.watches().add(t.path(), inotify::WatchMask::OPEN).unwrap();
         let db = MimeDb::parse(["50:application/zip:*.zip\n"]);
         assert!(read_dir(t.path(), &db)[0].takes_writes);
-        std::fs::write(t.path().join("own"), "").unwrap();
+        t.file("own", "");
         let mut buf = [0; 4096];
         let events = opens.read_events_blocking(&mut buf).unwrap();
         assert_eq!(events.filter_map(|e| e.name).collect::<Vec<_>>(), ["own"]);

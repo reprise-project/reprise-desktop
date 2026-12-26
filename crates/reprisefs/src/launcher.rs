@@ -408,6 +408,7 @@ pub fn icon_names(apps: &[crate::apps::AppEntry], has: impl Fn(&str) -> bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn at(path: &Path) -> Option<Launcher> {
         let db = crate::apps::MimeDb::empty();
@@ -535,8 +536,7 @@ Exec=firefox --new-window %u
     fn a_write_replaces_the_launcher_and_keeps_its_mode() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("firefox.desktop");
-        std::fs::write(&path, FIREFOX).unwrap();
+        let path = dir.file("firefox.desktop", FIREFOX);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
         crate::testfs::open_till_flushed(&path, || {
             write_keys(&path, &[(Key::Path, "/srv")]).unwrap();
@@ -618,15 +618,13 @@ Exec=firefox --new-window %u
             assert_eq!(at(&own.join(file)), Some(Kind::Program), "{file}");
         }
 
-        let elsewhere = dir.path().join("own-entry.desktop");
-        std::fs::write(&elsewhere, entry).unwrap();
+        let elsewhere = dir.file("own-entry.desktop", entry);
         assert_eq!(at(&elsewhere), None, "in another folder");
         symlink(dir.path(), own.join("shared")).unwrap();
         assert_eq!(at(&own.join("shared/own-entry.desktop")), None, "linked in");
         symlink(&elsewhere, own.join("one-link.desktop")).unwrap();
         assert_eq!(at(&own.join("one-link.desktop")), Some(Kind::Symlink));
-        let hidden = own.join("own-hidden.desktop");
-        std::fs::write(&hidden, format!("{entry}NoDisplay=true\n")).unwrap();
+        let hidden = own.file("own-hidden.desktop", format!("{entry}NoDisplay=true\n"));
         assert_eq!(at(&hidden), None, "the menu does not show it");
         for file in [
             "own-entry.desktop",
@@ -658,8 +656,7 @@ Exec=firefox --new-window %u
     #[test]
     fn a_symlink_is_a_shortcut_to_its_target() {
         let dir = tempfile::tempdir().unwrap();
-        let docs = dir.path().join("docs");
-        std::fs::create_dir(&docs).unwrap();
+        let docs = dir.folder("docs");
         let link = dir.path().join("to-docs");
         std::os::unix::fs::symlink("docs", &link).unwrap();
         let l = at(&link).expect("a symlink");
@@ -677,10 +674,7 @@ Exec=firefox --new-window %u
         );
         assert_eq!(at(&docs), None, "a folder is no symlink");
 
-        use std::os::unix::fs::PermissionsExt;
-        let tool = dir.path().join("tool");
-        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let tool = reprisebus::testbus::script(dir.path(), "tool", "");
         let run = dir.path().join("run");
         std::os::unix::fs::symlink(&tool, &run).unwrap();
         assert!(at(&run).unwrap().runs, "a link to a program");
@@ -717,8 +711,7 @@ Exec=firefox --new-window %u
         assert_eq!(std::fs::read_link(&link).unwrap(), PathBuf::from("/srv"));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
         assert!(relink(&link, "").is_err());
-        let file = dir.path().join("f");
-        std::fs::write(&file, "x").unwrap();
+        let file = dir.file("f", "x");
         assert!(relink(&file, "/srv").is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "x");
     }

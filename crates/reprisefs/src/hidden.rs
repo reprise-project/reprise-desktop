@@ -241,6 +241,7 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn os(s: &str) -> &OsStr {
         OsStr::new(s)
@@ -253,7 +254,7 @@ mod tests {
     #[test]
     fn a_listed_name_or_a_leading_dot_hides() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join(FILE), "a b\n\nc\nd").unwrap();
+        t.file(FILE, "a b\n\nc\nd");
         let l = Listed::read(t.path());
         for n in ["a b", "c", "d", ".x"] {
             assert!(l.hides(os(n)), "{n} is hidden");
@@ -275,8 +276,7 @@ mod tests {
     #[test]
     fn an_edit_keeps_other_lines_in_order() {
         let t = tempfile::tempdir().unwrap();
-        let file = t.path().join(FILE);
-        std::fs::write(&file, "zeta\n\nalpha\nmid\n").unwrap();
+        let file = t.file(FILE, "zeta\n\nalpha\nmid\n");
         edit(t.path(), &[os("new"), os("alpha"), os("new")], &[os("mid")]).unwrap();
         assert_eq!(read(t.path()), "zeta\n\nalpha\nnew\n");
         let before = std::fs::metadata(&file).unwrap().modified().unwrap();
@@ -315,8 +315,7 @@ mod tests {
     #[test]
     fn a_replaced_list_stays_open_until_the_new_one_is_on_the_stick() {
         let t = tempfile::tempdir().unwrap();
-        let list = t.path().join(FILE);
-        std::fs::write(&list, "x\n").unwrap();
+        let list = t.file(FILE, "x\n");
         crate::testfs::open_till_flushed(&list, || edit(t.path(), &[os("y")], &[]).unwrap());
         assert_eq!(read(t.path()), "x\ny\n");
     }
@@ -324,7 +323,7 @@ mod tests {
     #[test]
     fn a_share_that_keeps_no_modes_takes_the_list() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join(FILE), "x\n").unwrap();
+        t.file(FILE, "x\n");
         crate::ops::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
         let listed = edit(t.path(), &[os("y")], &[]);
         crate::ops::MODE_FAILS.set(None);
@@ -336,8 +335,7 @@ mod tests {
     fn a_rewritten_list_drops_set_id_and_exec_bits() {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
-        let file = t.path().join(FILE);
-        std::fs::write(&file, "x\n").unwrap();
+        let file = t.file(FILE, "x\n");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o6755)).unwrap();
         edit(t.path(), &[os("y")], &[]).unwrap();
         assert_eq!(read(t.path()), "x\ny\n");
@@ -376,7 +374,7 @@ mod tests {
     #[test]
     fn a_linked_list_is_left_alone() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("real"), "a\n").unwrap();
+        t.file("real", "a\n");
         std::os::unix::fs::symlink("real", t.path().join(FILE)).unwrap();
         assert!(edit(t.path(), &[os("b")], &[]).is_err());
         assert_eq!(std::fs::read_to_string(t.path().join("real")).unwrap(), "a\n");
@@ -386,12 +384,11 @@ mod tests {
     #[test]
     fn a_listed_item_stays_hidden_under_its_new_name() {
         let t = tempfile::tempdir().unwrap();
-        let sub = t.path().join("sub");
-        std::fs::create_dir(&sub).unwrap();
+        let sub = t.folder("sub");
         for n in ["a", "b", "c"] {
             std::fs::write(t.path().join(n), n).unwrap();
         }
-        std::fs::write(t.path().join(FILE), "a\nb\n").unwrap();
+        t.file(FILE, "a\nb\n");
         rename(&t.path().join("a"), &t.path().join("A 2")).unwrap();
         assert_eq!(read(t.path()), "b\nA 2\n");
         assert!(is_hidden(&t.path().join("A 2")));
@@ -407,7 +404,7 @@ mod tests {
     #[test]
     fn unlist_takes_one_name_off() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join(FILE), "a\nb\n").unwrap();
+        t.file(FILE, "a\nb\n");
         unlist(&t.path().join("a")).unwrap();
         unlist(&t.path().join("c")).unwrap();
         assert_eq!(read(t.path()), "b\n");

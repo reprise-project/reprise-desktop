@@ -192,6 +192,7 @@ pub fn line(r: Rate) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::time::Duration;
 
     fn c(name: &str, rx: u64, tx: u64) -> (String, Counters) {
@@ -314,9 +315,9 @@ mod tests {
             if device {
                 std::fs::create_dir(d.join("device")).unwrap();
             }
-            std::fs::write(d.join("operstate"), format!("{state}\n")).unwrap();
-            std::fs::write(d.join("statistics/rx_bytes"), format!("{rx}\n")).unwrap();
-            std::fs::write(d.join("statistics/tx_bytes"), format!("{tx}\n")).unwrap();
+            d.file("operstate", format!("{state}\n"));
+            d.file("statistics/rx_bytes", format!("{rx}\n"));
+            d.file("statistics/tx_bytes", format!("{tx}\n"));
         };
         iface("lo", false, "unknown", 1, 1);
         iface("enp3s0", true, "up", 10, 20);
@@ -324,23 +325,17 @@ mod tests {
         iface("virbr0", false, "up", 50, 60);
         iface("wg0", false, "unknown", 70, 80);
         iface("eth9", true, "up", 90, 100);
-        let proc_net = root.path().join("proc/net");
-        std::fs::create_dir_all(&proc_net).unwrap();
-        std::fs::write(
-            proc_net.join("route"),
+        let proc_net = root.folder("proc/net");
+        proc_net.file(
+            "route",
             "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n\
              enp3s0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n\
              virbr0\t007AA8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n",
-        )
-        .unwrap();
-        std::fs::write(
-            proc_net.join("ipv6_route"),
-            format!(
+        );
+        proc_net.file("ipv6_route", format!(
                 "{z} 00 {z} 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003 wg0\n",
                 z = "0".repeat(32)
-            ),
-        )
-        .unwrap();
+            ));
         let got = read(root.path());
         assert_eq!(got, vec![c("enp3s0", 10, 20), c("eth9", 90, 100)]);
         for card in ["enp3s0", "eth9"] {

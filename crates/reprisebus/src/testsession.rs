@@ -257,6 +257,26 @@ fn past_capture(line: &str) {
     let _ = writeln!(std::io::stderr(), "{line}");
 }
 
+/// Files and folders of a test below its temp folder, made with the folders above them.
+pub trait TestDir: AsRef<Path> {
+    #[track_caller]
+    fn file(&self, name: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> PathBuf {
+        let path = self.as_ref().join(name);
+        self.folder(path.parent().unwrap());
+        std::fs::write(&path, bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        path
+    }
+
+    #[track_caller]
+    fn folder(&self, name: impl AsRef<Path>) -> PathBuf {
+        let path = self.as_ref().join(name);
+        std::fs::create_dir_all(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        path
+    }
+}
+
+impl<T: AsRef<Path> + ?Sized> TestDir for T {}
+
 /// A FUSE mount over a folder that never answers, like a stopped network mount: a call under it
 /// blocks until the drop unmounts it, which fails the call with `ENOTCONN`.
 pub struct StoppedMount {

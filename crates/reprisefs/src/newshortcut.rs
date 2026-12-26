@@ -299,6 +299,7 @@ pub fn write(dir: &Path, name: &str, text: &str) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn read(text: &str) -> Result<Target, String> {
         read_typed_with(text, Some(Path::new("/home/u")), |p| p == "htop")
@@ -307,8 +308,7 @@ mod tests {
     #[test]
     fn a_quoted_location_is_a_path_with_its_spaces_and_home() {
         let home = tempfile::tempdir().unwrap();
-        let file = home.path().join("my notes.txt");
-        std::fs::write(&file, "a").unwrap();
+        let file = home.file("my notes.txt", "a");
         let full = file.to_str().unwrap();
         for typed in [
             "\"~/my notes.txt\"".to_string(),
@@ -336,8 +336,7 @@ mod tests {
             Ok(Target::Web("https://example.org/a".into()))
         );
         let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("notes.txt");
-        std::fs::write(&file, "").unwrap();
+        let file = tmp.file("notes.txt", "");
         assert_eq!(
             read(&file.to_string_lossy()),
             Ok(Target::Path { path: file.clone(), is_dir: false })
@@ -372,8 +371,7 @@ mod tests {
     fn a_typed_executable_path_becomes_a_command() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("my tool");
-        std::fs::write(&file, "#!/bin/sh\n").unwrap();
+        let file = tmp.file("my tool", "#!/bin/sh\n");
         let typed = file.to_str().unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
         let target = read_typed(typed, None).unwrap();
@@ -381,10 +379,8 @@ mod tests {
         let text = target.launcher("Tool", None).unwrap();
         assert!(text.contains(&format!("Exec=\"{typed}\"\n")), "{text}");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let photo = tmp.path().join("photo.jpg");
-        std::fs::write(&photo, b"\xff\xd8\xff").unwrap();
-        let launcher = tmp.path().join("Firefox.desktop");
-        std::fs::write(&launcher, "#!/usr/bin/env xdg-open\n[Desktop Entry]\n").unwrap();
+        let photo = tmp.file("photo.jpg", b"\xff\xd8\xff");
+        let launcher = tmp.file("Firefox.desktop", "#!/usr/bin/env xdg-open\n[Desktop Entry]\n");
         for f in [&photo, &launcher] {
             std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
@@ -432,7 +428,7 @@ mod tests {
     #[test]
     fn a_tilde_stands_for_home() {
         let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("a.txt"), "").unwrap();
+        tmp.file("a.txt", "");
         let got = read_typed_with("~/a.txt", Some(tmp.path()), |_| false);
         assert_eq!(got, Ok(Target::Path { path: tmp.path().join("a.txt"), is_dir: false }));
     }

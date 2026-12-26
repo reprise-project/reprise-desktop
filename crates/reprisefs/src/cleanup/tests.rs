@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::testbus::script;
+use reprisebus::testsession::TestDir as _;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -31,19 +32,16 @@ impl Places {
 /// A cache folder with a file, a folder, a link out to `outside` and a thumbnail cache.
 fn cache_in(root: &Path, outside: &Path) -> PathBuf {
     let cache = root.join("cache");
-    fs::create_dir_all(cache.join("program/deep")).unwrap();
-    fs::write(cache.join("program/deep/blob"), vec![1u8; 16 * 1024]).unwrap();
-    fs::write(cache.join("loose"), vec![1u8; 8 * 1024]).unwrap();
+    cache.file("program/deep/blob", vec![1u8; 16 * 1024]);
+    cache.file("loose", vec![1u8; 8 * 1024]);
     symlink(outside, cache.join("out")).unwrap();
-    fs::create_dir_all(cache.join("thumbnails/normal")).unwrap();
-    fs::write(cache.join("thumbnails/normal/a.png"), vec![1u8; 4096]).unwrap();
+    cache.file("thumbnails/normal/a.png", vec![1u8; 4096]);
     cache
 }
 
 fn outside(root: &Path) -> PathBuf {
-    let out = root.join("outside");
-    fs::create_dir(&out).unwrap();
-    fs::write(out.join("keep"), b"keep").unwrap();
+    let out = root.folder("outside");
+    out.file("keep", b"keep");
     out
 }
 
@@ -161,7 +159,7 @@ fn only_the_confirmed_caches_go() {
     assert_eq!(found.size, found.caches.iter().map(|c| c.size).sum::<u64>());
     found.caches.retain(|c| c.name() != Some(OsStr::new("shaders")));
     assert!(p.left(Part::Caches, &found) >= 128 * 1024);
-    fs::write(cache.join("later"), b"made after the count").unwrap();
+    cache.file("later", b"made after the count");
     p.clean(Part::Caches, &found).unwrap();
     for (f, stays) in [
         ("browser", false),
@@ -179,11 +177,9 @@ fn only_the_confirmed_caches_go() {
 fn a_link_above_a_kept_folder_is_left_alone() {
     let t = tempfile::tempdir().unwrap();
     let out = t.path().join("elsewhere");
-    fs::create_dir_all(out.join("zip-undo")).unwrap();
-    fs::write(out.join("zip-undo/a"), b"keep").unwrap();
-    fs::write(out.join("other"), b"keep").unwrap();
-    let cache = t.path().join("cache");
-    fs::create_dir(&cache).unwrap();
+    out.file("zip-undo/a", b"keep");
+    out.file("other", b"keep");
+    let cache = t.folder("cache");
     symlink(&out, cache.join("reprise")).unwrap();
     let p = places(&cache);
     p.empty(Part::Caches).unwrap();
@@ -225,8 +221,7 @@ fn a_cache_folder_that_is_a_link_is_neither_counted_nor_emptied() {
 fn a_thumbnail_cache_that_is_a_link_is_left_alone() {
     let t = tempfile::tempdir().unwrap();
     let out = outside(t.path());
-    let cache = t.path().join("cache");
-    fs::create_dir(&cache).unwrap();
+    let cache = t.folder("cache");
     symlink(&out, cache.join("thumbnails")).unwrap();
     let p = places(&cache);
     assert_eq!(p.count(Part::Thumbnails), Found::nothing(false));
@@ -247,8 +242,7 @@ fn a_missing_cache_folder_holds_nothing() {
 #[test]
 fn emptying_the_recycle_bin_takes_every_item() {
     let t = tempfile::tempdir().unwrap();
-    let bin = t.path().join("Trash");
-    fs::create_dir(&bin).unwrap();
+    let bin = t.folder("Trash");
     for name in ["a", "b"] {
         let f = t.path().join(name);
         fs::write(&f, vec![1u8; 8192]).unwrap();
@@ -267,8 +261,7 @@ fn emptying_the_recycle_bin_takes_every_item() {
 #[test]
 fn emptying_the_recycle_bin_leaves_what_came_after_the_count() {
     let t = tempfile::tempdir().unwrap();
-    let bin = t.path().join("Trash");
-    fs::create_dir(&bin).unwrap();
+    let bin = t.folder("Trash");
     let delete = |name: &str| {
         fs::write(t.path().join(name), "x").unwrap();
         crate::trash::trash_in(&bin, &t.path().join(name)).unwrap();
@@ -390,8 +383,7 @@ fn only_archived_journal_files_begun_before_the_limit_count() {
     };
     assert!(size_with(&format!("system@{id}-{old}.journal")));
     assert!(size_with(&format!("user-1000@{old}-0123456789abcdef.journal~")));
-    let restored = folder.join(format!("system@{id}-{new}.journal"));
-    fs::write(&restored, vec![1u8; 64 * 1024]).unwrap();
+    let restored = folder.file(format!("system@{id}-{new}.journal"), vec![1u8; 64 * 1024]);
     let file = fs::File::options().write(true).open(&restored).unwrap();
     file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
     assert!(j.size(SystemTime::now()) > 0, "a file older than its name");
@@ -595,8 +587,7 @@ fn flatpak_lists_only_the_system_installation_while_the_user_has_none() {
 fn a_cache_folder_that_is_home_or_above_it_is_refused() {
     let t = tempfile::tempdir().unwrap();
     let home = t.path().join("u");
-    fs::create_dir_all(home.join("Documents")).unwrap();
-    fs::write(home.join("Documents/letter.txt"), b"keep").unwrap();
+    home.file("Documents/letter.txt", b"keep");
     for cache in [home.clone(), t.path().to_path_buf(), home.join("..")] {
         let p = Places { home: Some(home.clone()), ..places(&cache) };
         for part in [Part::Caches, Part::Thumbnails] {
@@ -611,8 +602,7 @@ fn a_cache_folder_that_is_home_or_above_it_is_refused() {
 fn a_cache_folder_holding_the_data_folder_is_refused() {
     let t = tempfile::tempdir().unwrap();
     let cache = t.path().join("c");
-    fs::create_dir_all(cache.join("data/app")).unwrap();
-    fs::write(cache.join("data/app/state"), b"keep").unwrap();
+    cache.file("data/app/state", b"keep");
     let p = Places { kept: vec![cache.join("data")], ..places(&cache) };
     assert_eq!(p.count(Part::Caches), Found::nothing(false));
     assert!(p.empty(Part::Caches).is_err());
@@ -623,10 +613,8 @@ fn a_cache_folder_holding_the_data_folder_is_refused() {
 fn a_cache_folder_holding_where_a_user_folder_link_leads_is_refused() {
     let t = tempfile::tempdir().unwrap();
     let cache = t.path().join("data/stuff");
-    fs::create_dir_all(cache.join("docs")).unwrap();
-    fs::write(cache.join("docs/letter.txt"), b"keep").unwrap();
-    let home = t.path().join("u");
-    fs::create_dir(&home).unwrap();
+    cache.file("docs/letter.txt", b"keep");
+    let home = t.folder("u");
     symlink(cache.join("docs"), home.join("Documents")).unwrap();
     let p =
         Places { home: Some(home.clone()), kept: vec![home.join("Documents")], ..places(&cache) };
@@ -638,7 +626,7 @@ fn a_cache_folder_holding_where_a_user_folder_link_leads_is_refused() {
 #[test]
 fn without_a_home_the_cache_folder_is_refused() {
     let t = tempfile::tempdir().unwrap();
-    fs::write(t.path().join("blob"), b"keep").unwrap();
+    t.file("blob", b"keep");
     let p = Places { home: None, ..places(t.path()) };
     for part in [Part::Caches, Part::Thumbnails] {
         assert_eq!(p.count(part), Found::nothing(false), "{part:?}");
@@ -667,9 +655,8 @@ fn a_relative_cache_folder_is_refused() {
 #[test]
 fn a_file_with_two_links_counts_once() {
     let t = tempfile::tempdir().unwrap();
-    let cache = t.path().join("cache");
-    fs::create_dir(&cache).unwrap();
-    fs::write(cache.join("a"), vec![1u8; 64 * 1024]).unwrap();
+    let cache = t.folder("cache");
+    cache.file("a", vec![1u8; 64 * 1024]);
     let one = p_size(&cache);
     fs::hard_link(cache.join("a"), cache.join("b")).unwrap();
     assert_eq!(p_size(&cache), one);
@@ -683,8 +670,7 @@ fn p_size(cache: &Path) -> u64 {
 fn a_set_stop_ends_a_count_early() {
     let t = tempfile::tempdir().unwrap();
     let cache = t.path().join("cache");
-    fs::create_dir_all(cache.join("deep")).unwrap();
-    fs::write(cache.join("deep/a"), vec![1u8; 64 * 1024]).unwrap();
+    cache.file("deep/a", vec![1u8; 64 * 1024]);
     let stopped = places(&cache).measure(Part::Caches, &AtomicBool::new(true));
     assert_eq!(stopped.size, 0);
 }
@@ -715,15 +701,13 @@ fn a_read_only_folder_deep_in_the_thumbnails_keeps_its_files_and_the_rest_goes()
     let locked = large.join("locked");
     fs::create_dir_all(&large).unwrap();
     for i in 0..20 {
-        fs::write(large.join(format!("a{i}.png")), vec![1u8; 4096]).unwrap();
+        large.file(format!("a{i}.png"), vec![1u8; 4096]);
     }
-    fs::create_dir(&locked).unwrap();
-    fs::write(locked.join("held.png"), vec![1u8; 4096]).unwrap();
+    locked.file("held.png", vec![1u8; 4096]);
     for i in 0..20 {
-        fs::write(large.join(format!("b{i}.png")), vec![1u8; 4096]).unwrap();
+        large.file(format!("b{i}.png"), vec![1u8; 4096]);
     }
-    fs::create_dir_all(cache.join("thumbnails/normal/inner")).unwrap();
-    fs::write(cache.join("thumbnails/normal/inner/c.png"), vec![1u8; 4096]).unwrap();
+    cache.file("thumbnails/normal/inner/c.png", vec![1u8; 4096]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
     let p = places(&cache);
     let got = p.empty(Part::Thumbnails);
@@ -750,12 +734,11 @@ fn a_read_only_folder_deep_in_the_thumbnails_keeps_its_files_and_the_rest_goes()
 fn a_read_only_folder_of_thousands_of_files_is_one_count_and_one_error() {
     let t = tempfile::tempdir().unwrap();
     let tree = t.path().join("tool");
-    let locked = tree.join("locked");
-    fs::create_dir_all(&locked).unwrap();
+    let locked = tree.folder("locked");
     for i in 0..3000 {
         fs::write(locked.join(i.to_string()), b"").unwrap();
     }
-    fs::write(tree.join("loose"), b"").unwrap();
+    tree.file("loose", b"");
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
     let dir = fs::File::open(t.path()).unwrap();
     let mut failed = Failures::default();

@@ -3,6 +3,7 @@
 //! one's temp folder.
 
 use reprisebus::testbus::until;
+use reprisebus::testsession::TestDir as _;
 use reprisefs::archive::{self, Entry, Kind};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Meter;
@@ -224,7 +225,7 @@ fn files_added_into_a_folder_of_the_zip_land_below_it_and_merge() {
 #[test]
 fn a_folder_that_keeps_the_zips_files_brings_in_only_what_the_zip_lacks() {
     let dir = fresh(&[("docs/deep/a.txt", b"old a"), ("docs/deep/b.txt", b"old b")]);
-    std::fs::write(dir.join("src/docs/deep/l"), b"old l").expect("write");
+    dir.file("src/docs/deep/l", b"old l");
     let held = ["docs", "docs/deep", "docs/deep/a.txt", "docs/deep/b.txt", "docs/deep/l"];
     let zip = zip_of(&dir, &held);
     let drop = fresh(&[("deep/a.txt", b"new a!"), ("deep/c.txt", b"c"), ("deep/more/d.txt", b"d")]);
@@ -428,8 +429,7 @@ fn a_rewrite_keeps_the_zips_xattrs() {
 #[test]
 fn files_go_into_an_empty_zip() {
     let dir = fresh(&[("one.txt", b"1")]);
-    let zip = dir.join("New.zip");
-    std::fs::write(&zip, zipwrite::EMPTY_ZIP).expect("write");
+    let zip = dir.file("New.zip", zipwrite::EMPTY_ZIP);
     assert!(zipwrite::is_zip(&zip));
     assert!(listing(&zip).is_empty(), "the empty zip lists");
     rewrite(&zip, &add(&dir.join("src"), &["one.txt"])).expect("added");
@@ -447,8 +447,7 @@ fn eocd_end(zip: &Path) -> usize {
 #[test]
 fn a_rewritten_zip_ends_at_its_end_of_central_directory() {
     let dir = fresh(&[("a.txt", b"a"), ("b.txt", b"b")]);
-    let zip = dir.join("New.zip");
-    std::fs::write(&zip, zipwrite::EMPTY_ZIP).expect("write");
+    let zip = dir.file("New.zip", zipwrite::EMPTY_ZIP);
     rewrite(&zip, &add(&dir.join("src"), &["a.txt", "b.txt"])).expect("added");
     let len = std::fs::metadata(&zip).expect("stat").len();
     assert_eq!(len as usize, eocd_end(&zip), "an add leaves no padding");
@@ -702,8 +701,7 @@ fn a_rewrite_sweeps_stale_temp_files_of_any_zip_in_its_folder() {
     let (f, saved) = reprisefs::ops::create_temp_beside(&zip, None).expect("a save's temp file");
     f.set_modified(stale).expect("age it");
     drop(f);
-    let fresh_one = dir.join(".Third.zip.fedcba9876543210.zipwrite");
-    std::fs::write(&fresh_one, b"").expect("create");
+    let fresh_one = dir.file(".Third.zip.fedcba9876543210.zipwrite", b"");
     rewrite(&zip, &add(&dir.join("src"), &["a.txt"])).expect("rewritten");
     assert!(!other.exists(), "another zip's stale temp file goes");
     assert!(text.exists(), "a rewrite's temp file of a file not named as a zip stays");
@@ -812,8 +810,7 @@ fn a_zip_with_a_password_or_no_files_gets_none_and_is_left_alone() {
     assert_eq!(why, "Cannot add a password to a.zip: it already has a password.");
     assert_eq!(std::fs::read(&zip).expect("read"), locked);
 
-    let empty = dir.join("empty.zip");
-    std::fs::write(&empty, zipwrite::EMPTY_ZIP).expect("write");
+    let empty = dir.file("empty.zip", zipwrite::EMPTY_ZIP);
     let why = add_password(&empty, "pw").expect_err("nothing to protect");
     assert_eq!(
         why,
@@ -982,8 +979,7 @@ fn a_cancelled_password_job_leaves_the_zip_as_it_was_and_the_passwords_off_bsdta
     ];
     // Each job starts from a copy: deflating the noise is most of the test's time.
     let (dir, zip) = big_zip(96);
-    let kept = dir.join("kept");
-    std::fs::create_dir(&kept).expect("mkdir");
+    let kept = dir.folder("kept");
     std::fs::rename(&zip, kept.join("plain.zip")).expect("keep the plain zip");
     locked_zip_of(&dir, &["noise.bin", "small.txt"], old);
     std::fs::rename(&zip, kept.join("locked.zip")).expect("keep the locked zip");
@@ -1199,8 +1195,7 @@ fn a_password_job_refuses_what_it_cannot_do_before_any_password_is_asked() {
         why(&link, Rekey::Add).as_deref(),
         Some("Cannot add a password to link.zip: it is a link, or not a file of yours.")
     );
-    let cut = dir.join("cut.zip");
-    std::fs::write(&cut, b"PK\x03\x04 and no central directory").expect("write");
+    let cut = dir.file("cut.zip", b"PK\x03\x04 and no central directory");
     assert_eq!(
         why(&cut, Rekey::Add).as_deref(),
         Some("Cannot add a password to cut.zip: the list of what it holds could not be read.")
@@ -1223,8 +1218,7 @@ fn a_password_job_refuses_what_it_cannot_do_before_any_password_is_asked() {
     );
     std::fs::remove_file(&other).expect("remove");
 
-    let empty = dir.join("empty.zip");
-    std::fs::write(&empty, zipwrite::EMPTY_ZIP).expect("write");
+    let empty = dir.file("empty.zip", zipwrite::EMPTY_ZIP);
     assert_eq!(
         why(&empty, Rekey::Add).as_deref(),
         Some(

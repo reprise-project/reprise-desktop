@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
     let moves = AttrMoves { read_only: Some(on), ..Default::default() };
@@ -12,7 +13,7 @@ fn set_hidden_tree(path: &Path, hide: bool) -> std::io::Result<()> {
 #[test]
 fn a_stopped_walk_gives_up() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a"), "1234").expect("write");
+    dir.file("a", "1234");
     let go = AtomicBool::new(false);
     assert_eq!(folder_totals_unless(dir.path(), &go).map(|t| (t.files, t.size)), Some((1, 4)));
     let stop = AtomicBool::new(true);
@@ -143,8 +144,7 @@ fn type_names_and_defaults_come_from_mime_data() {
         Some("Compressed (zipped) Folder")
     );
     let db = tempfile::tempdir().unwrap();
-    std::fs::create_dir(db.path().join("audio")).unwrap();
-    std::fs::write(db.path().join("audio/amr.xml"), "<comment>AMR audio</comment>").unwrap();
+    db.file("audio/amr.xml", "<comment>AMR audio</comment>");
     assert_eq!(
         mime_description_in("audio/AMR", &[db.path().into()]).unwrap().as_deref(),
         Some("AMR audio")
@@ -764,12 +764,11 @@ fn inspect_reads_a_file_and_a_folder() {
     let sub = base.join("Reports").join("2026");
     std::fs::create_dir_all(&sub).unwrap();
     std::fs::write(base.join("Reports").join("a.txt"), "hello").unwrap();
-    std::fs::write(sub.join("b.txt"), "hello world").unwrap();
-    let notes = base.join(".notes.txt");
-    std::fs::write(&notes, "12345").unwrap();
+    sub.file("b.txt", "hello world");
+    let notes = base.file(".notes.txt", "12345");
     let f = inspect(&notes, ".notes.txt", &[]).unwrap();
     assert!(!f.is_dir && f.hidden && !f.listed && !f.read_only);
-    std::fs::write(base.join(".hidden"), "Reports\n").unwrap();
+    base.file(".hidden", "Reports\n");
     let listed = glance(&base.join("Reports"), "Reports", &[]).unwrap();
     assert!(listed.hidden && listed.listed);
     std::fs::remove_file(base.join(".hidden")).unwrap();
@@ -819,8 +818,7 @@ fn an_untrusted_launcher_is_the_plain_file_it_lists_as() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let app = "[Desktop Entry]\nType=Application\nName=Terminal\nExec=foot\n";
-    let plain = dir.path().join("plain.desktop");
-    std::fs::write(&plain, app).unwrap();
+    let plain = dir.file("plain.desktop", app);
     let trusted = dir.path().join("app.desktop");
     crate::apps::write_launcher(&trusted, app).unwrap();
     let db = MimeDb::empty();
@@ -842,10 +840,10 @@ fn an_untrusted_launcher_is_the_plain_file_it_lists_as() {
 fn a_set_adds_up_its_items_and_names_what_they_share() {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path();
-    std::fs::write(base.join("a.txt"), "12345678").unwrap();
-    std::fs::write(base.join("b.txt"), "1234").unwrap();
+    base.file("a.txt", "12345678");
+    base.file("b.txt", "1234");
     std::fs::create_dir_all(base.join("Reports/old")).unwrap();
-    std::fs::write(base.join("Reports/x.txt"), "123").unwrap();
+    base.file("Reports/x.txt", "123");
     let a = inspect(&base.join("a.txt"), "a", &[]).unwrap();
     let b = inspect(&base.join("b.txt"), "b", &[]).unwrap();
     let files = glance_set(&[a.clone(), b.clone()]);
@@ -911,8 +909,7 @@ fn a_set_holds_a_program_only_with_a_launcher_or_a_link_to_one() {
 #[test]
 fn only_the_sheet_of_one_file_looks_for_the_driver_of_its_drive() {
     let t = tempfile::tempdir().unwrap();
-    let file = t.path().join("a.txt");
-    std::fs::write(&file, "a").unwrap();
+    let file = t.file("a.txt", "a");
     let db = apps::mime_globs();
     DRIVER_ASKED.set(Some(0));
     glance_among(&file, "a.txt", &[], &db, None).unwrap();
@@ -940,8 +937,7 @@ fn attribute_changes_read_as_one_line() {
 #[test]
 fn glance_in_types_the_file_from_the_given_tables() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("song.rtest");
-    std::fs::write(&file, "x").unwrap();
+    let file = dir.file("song.rtest", "x");
     let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
     let player = AppEntry {
         plain_name: None,
@@ -990,8 +986,7 @@ fn a_kind_no_program_opens_keeps_its_opens_with_line_and_a_name_that_tells_none_
 #[test]
 fn a_typed_files_opens_with_is_blank_until_the_hosts_lists_are_read() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("song.rtest");
-    std::fs::write(&file, "x").unwrap();
+    let file = dir.file("song.rtest", "x");
     let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
     let player = [app("player.desktop", &["application/x-reprise-test"])];
     let unread = glance_in(&file, "song", &player, &db, None).unwrap();
@@ -1007,8 +1002,7 @@ fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
         return;
     }
     let t = tempfile::tempdir().unwrap();
-    let home = t.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    let home = t.folder("home");
     // SAFETY: the child runs this one test, and no other thread reads the environment.
     unsafe {
         std::env::set_var("HOME", &home);
@@ -1022,10 +1016,8 @@ fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
     std::fs::write(&described, xml).unwrap();
     // SAFETY: as above.
     unsafe { std::env::set_var("XDG_DATA_DIRS", &system) };
-    let local = t.path().join("local");
-    std::fs::create_dir_all(&local).unwrap();
-    let file = local.join("song.rtest");
-    std::fs::write(&file, "x").unwrap();
+    let local = t.folder("local");
+    let file = local.file("song.rtest", "x");
     let entry = local.join("tool.desktop");
     let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";
     std::fs::write(&entry, text).unwrap();
@@ -1044,7 +1036,7 @@ fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
 #[test]
 fn a_symlink_to_a_document_shows_what_opens_its_target() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("song.rtest"), "x").unwrap();
+    dir.file("song.rtest", "x");
     let link = dir.path().join("Song");
     std::os::unix::fs::symlink("song.rtest", &link).unwrap();
     let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
@@ -1084,8 +1076,7 @@ fn a_symlink_to_a_document_shows_what_opens_its_target() {
 fn an_executable_script_opens_with_nothing_and_is_described_by_its_name() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let f = dir.path().join("hi.sh");
-    std::fs::write(&f, "#!/bin/sh\n").unwrap();
+    let f = dir.file("hi.sh", "#!/bin/sh\n");
     let db = apps::MimeDb::parse(["50:application/x-shellscript:*.sh\n"]);
     let editor = AppEntry {
         plain_name: None,
@@ -1121,9 +1112,7 @@ fn read_only_clears_and_restores_the_write_bits() {
     use std::os::unix::fs::PermissionsExt;
     let base = std::env::temp_dir().join(format!("reprise-attrs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
-    let f = base.join("a.txt");
-    std::fs::write(&f, "x").unwrap();
+    let f = base.file("a.txt", "x");
     std::fs::set_permissions(&f, PermissionsExt::from_mode(0o644)).unwrap();
     set_read_only(&f, true).unwrap();
     let mode = || std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
@@ -1140,9 +1129,7 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
     use std::os::unix::fs::PermissionsExt;
     let base = std::env::temp_dir().join(format!("reprise-exec-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
-    let f = base.join("hi.sh");
-    std::fs::write(&f, "#!/bin/sh\n").unwrap();
+    let f = base.file("hi.sh", "#!/bin/sh\n");
     let mode = || std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
     for (from, want) in [(0o644, 0o755), (0o640, 0o750), (0o600, 0o700), (0o604, 0o705)] {
         std::fs::set_permissions(&f, PermissionsExt::from_mode(from)).unwrap();
@@ -1169,8 +1156,7 @@ fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let me = rustix::process::geteuid().as_raw();
     let t = tempfile::tempdir().unwrap();
-    let file = t.path().join("a.txt");
-    fs::write(&file, "x").unwrap();
+    let file = t.file("a.txt", "x");
     let fixed = |path: &Path| glance(path, "a", &[]).unwrap().fixed;
     assert_eq!(fixed(&file), Fixed::default());
     assert!(can_set_hidden(&file, me + 1, false), "anyone in the folder renames");
@@ -1200,10 +1186,9 @@ fn a_folder_that_may_not_be_opened_is_denied_and_one_below_makes_the_totals_a_fl
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
-    let shut = t.path().join("shut");
-    fs::create_dir(&shut).unwrap();
-    fs::write(shut.join("a.txt"), "x").unwrap();
-    fs::write(t.path().join("b.txt"), "x").unwrap();
+    let shut = t.folder("shut");
+    shut.file("a.txt", "x");
+    t.file("b.txt", "x");
     let mode = |m| fs::set_permissions(&shut, fs::Permissions::from_mode(m)).unwrap();
     mode(0o000);
     let (own, over) = (folder_totals(&shut), folder_totals(t.path()));
@@ -1282,11 +1267,11 @@ fn the_hidden_tree_lists_names_and_never_renames() {
     for d in [&deep, &git, &outside] {
         std::fs::create_dir_all(d).unwrap();
     }
-    std::fs::write(tree.join("a.txt"), "x").unwrap();
-    std::fs::write(tree.join(".config"), "x").unwrap();
-    std::fs::write(deep.join("b.txt"), "x").unwrap();
-    std::fs::write(git.join("HEAD"), "x").unwrap();
-    std::fs::write(outside.join("d.txt"), "x").unwrap();
+    tree.file("a.txt", "x");
+    tree.file(".config", "x");
+    deep.file("b.txt", "x");
+    git.file("HEAD", "x");
+    outside.file("d.txt", "x");
     std::fs::write(tree.join("sub").join(".hidden"), "keep me\n").unwrap();
     std::os::unix::fs::symlink(&outside, tree.join("link")).unwrap();
     let list = |d: &Path| std::fs::read_to_string(d.join(".hidden")).ok();
@@ -1311,8 +1296,7 @@ fn the_hidden_tree_lists_names_and_never_renames() {
     }
     assert_eq!(std::fs::read_dir(&git).unwrap().count(), 1);
 
-    let file = base.path().join("f.txt");
-    std::fs::write(&file, "x").unwrap();
+    let file = base.file("f.txt", "x");
     set_hidden_tree(&file, true).unwrap();
     assert_eq!(list(base.path()), None, "a file has nothing under it");
 }
@@ -1385,10 +1369,9 @@ fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
         let t = tempfile::tempdir().unwrap();
         let (tree, outside) = (t.path().join("tree"), t.path().join("outside"));
         for dir in [&tree.join("sub"), &outside] {
-            std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("in.txt"), "x").unwrap();
+            dir.file("in.txt", "x");
         }
-        std::fs::write(tree.join("a.txt"), "x").unwrap();
+        tree.file("a.txt", "x");
         let (at, aside, to) = (tree.join("sub"), t.path().join("aside"), outside.clone());
         BEFORE_ENTRY.set(Some(Box::new(move |name: &std::ffi::CStr| {
             if name == c"sub" && !aside.exists() {
@@ -1446,7 +1429,7 @@ fn the_read_only_tree_leaves_symlinked_files_and_folders_alone() {
     std::fs::create_dir_all(tree.join("sub")).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(tree.join("sub").join("a.txt"), "x").unwrap();
-    std::fs::write(outside.join("b.txt"), "x").unwrap();
+    outside.file("b.txt", "x");
     std::os::unix::fs::symlink(outside.join("b.txt"), tree.join("b-link")).unwrap();
     std::os::unix::fs::symlink(&outside, tree.join("sub").join("outside-link")).unwrap();
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
@@ -1476,8 +1459,8 @@ fn apply_to_subfolders_skips_a_folder_link() {
     let link = base.path().join("link");
     std::fs::create_dir_all(&real).unwrap();
     std::fs::create_dir_all(outside.join("sub")).unwrap();
-    std::fs::write(real.join("a.txt"), "x").unwrap();
-    std::fs::write(outside.join("b.txt"), "x").unwrap();
+    real.file("a.txt", "x");
+    outside.file("b.txt", "x");
     std::fs::set_permissions(outside.join("b.txt"), PermissionsExt::from_mode(0o644)).unwrap();
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
@@ -1499,8 +1482,7 @@ fn a_folder_link_is_no_real_dir_and_its_tree_is_not_entered() {
     let base = tempfile::tempdir().unwrap();
     let outside = base.path().join("outside");
     let link = base.path().join("link");
-    std::fs::create_dir(&outside).unwrap();
-    std::fs::write(outside.join("b.txt"), "x").unwrap();
+    outside.file("b.txt", "x");
     std::fs::set_permissions(outside.join("b.txt"), PermissionsExt::from_mode(0o644)).unwrap();
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     assert!(is_real_dir(&outside));
@@ -1525,7 +1507,7 @@ fn a_walk_past_the_limit_is_partial() {
     let t = folder_totals(dir.path());
     assert!(t.partial, "a walk cut at the limit is partial");
     let small = tempfile::tempdir().unwrap();
-    std::fs::write(small.path().join("a"), "x").unwrap();
+    small.file("a", "x");
     assert!(!folder_totals(small.path()).partial, "a whole walk is exact");
 }
 
@@ -1613,7 +1595,7 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
     let top = t.path().join("top");
     let (sub, mnt) = (top.join("sub"), top.join("sub/drive"));
     std::fs::create_dir_all(&mnt).unwrap();
-    std::fs::write(sub.join("mine"), "").unwrap();
+    sub.file("mine", "");
     let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
     // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
     let mounted = unsafe {
@@ -1621,7 +1603,7 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
     };
     assert_eq!(mounted, 0, "{}", std::io::Error::last_os_error());
     std::fs::create_dir(mnt.join("folder")).unwrap();
-    std::fs::write(mnt.join("theirs"), "").unwrap();
+    mnt.file("theirs", "");
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let drive_modes = [mode(&mnt), mode(&mnt.join("theirs"))];
 

@@ -378,11 +378,11 @@ fn set_marker(target: &std::fs::File, v: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::os::unix::fs::PermissionsExt;
 
     fn marked(dir: &Path) -> PathBuf {
-        let path = dir.join("app.desktop");
-        std::fs::write(&path, "[Desktop Entry]\nExec=true\n").unwrap();
+        let path = dir.file("app.desktop", "[Desktop Entry]\nExec=true\n");
         set_trusted(&path).unwrap();
         path
     }
@@ -438,8 +438,7 @@ mod tests {
     fn a_marker_copied_raw_onto_another_file_is_not_trusted() {
         let t = tempfile::tempdir().unwrap();
         let path = marked(t.path());
-        let other = t.path().join("other.desktop");
-        std::fs::write(&other, "x").unwrap();
+        let other = t.file("other.desktop", "x");
         put_raw(&other, &raw(&path));
         assert!(!is_trusted(&other));
     }
@@ -481,13 +480,11 @@ mod tests {
         let changed = marked(t.path());
         std::fs::write(&changed, "[Desktop Entry]\nExec=ruin\n").unwrap();
         assert!(looks_allowed(&changed));
-        let bare = t.path().join("bare.desktop");
-        std::fs::write(&bare, "[Desktop Entry]\nExec=true\n").unwrap();
+        let bare = t.file("bare.desktop", "[Desktop Entry]\nExec=true\n");
         assert!(!looks_allowed(&bare));
         std::fs::set_permissions(&bare, std::fs::Permissions::from_mode(0o744)).unwrap();
         assert!(looks_allowed(&bare));
-        let folder = t.path().join("folder.desktop");
-        std::fs::create_dir(&folder).unwrap();
+        let folder = t.folder("folder.desktop");
         assert!(looks_allowed(&folder));
     }
 

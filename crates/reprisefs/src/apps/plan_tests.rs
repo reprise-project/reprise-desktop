@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use std::os::unix::fs::PermissionsExt;
 
 /// The entry `tool.desktop` holding `keys` in its `[Desktop Entry]` group, names in German.
@@ -232,8 +233,7 @@ fn a_document_shortcut_names_the_file_it_opens() {
     let bin = t.path().join("bin");
     program(&bin.join("xdg-open"));
     program(&bin.join("xterm"));
-    let notes = t.path().join("My notes.txt");
-    std::fs::write(&notes, "n").unwrap();
+    let notes = t.file("My notes.txt", "n");
     let doc = plan(&format!("Name=D\nExec=xdg-open \"{}\"", notes.display()), &bin).unwrap();
     let opened = crate::apps::Document::from(notes.clone());
     assert_eq!(doc.opens(), Some(&opened));
@@ -274,10 +274,8 @@ fn a_document_shortcut_leaves_nothing_to_xdg_open() {
     let t = tempfile::tempdir().unwrap();
     let bin = t.path().join("bin");
     program(&bin.join("xdg-open"));
-    let notes = t.path().join("notes.txt");
-    std::fs::write(&notes, "n").unwrap();
-    let folder = t.path().join("Backup.zip");
-    std::fs::create_dir(&folder).unwrap();
+    let notes = t.file("notes.txt", "n");
+    let folder = t.folder("Backup.zip");
     let link = t.path().join("link");
     std::os::unix::fs::symlink(&folder, &link).unwrap();
     for file in [&notes, &folder, &link, &t.path().join("gone.txt")] {

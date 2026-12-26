@@ -87,6 +87,7 @@ pub fn new_menu_icons(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::fs;
 
     #[test]
@@ -115,10 +116,10 @@ mod tests {
     #[test]
     fn templates_list_visible_files_by_label_without_extensions() {
         let t = tempfile::tempdir().unwrap();
-        fs::write(t.path().join("Report.odt"), "r").unwrap();
-        fs::write(t.path().join("blank"), "").unwrap();
-        fs::write(t.path().join("Mr. Smith"), "").unwrap();
-        fs::write(t.path().join(".hidden.txt"), "").unwrap();
+        t.file("Report.odt", "r");
+        t.file("blank", "");
+        t.file("Mr. Smith", "");
+        t.file(".hidden.txt", "");
         fs::create_dir(t.path().join("Folder")).unwrap();
         let labels: Vec<String> = list(t.path()).into_iter().map(|t| t.label).collect();
         assert_eq!(labels, ["blank", "Mr. Smith", "Report"]);
@@ -128,10 +129,8 @@ mod tests {
     #[test]
     fn a_template_is_copied_under_its_name_and_numbered_past_a_taken_one() {
         let t = tempfile::tempdir().unwrap();
-        let template = t.path().join("Report.odt");
-        fs::write(&template, "body").unwrap();
-        let dest = t.path().join("dest");
-        fs::create_dir(&dest).unwrap();
+        let template = t.file("Report.odt", "body");
+        let dest = t.folder("dest");
         assert_eq!(make(&template, &dest).unwrap(), dest.join("Report.odt"));
         assert_eq!(make(&template, &dest).unwrap(), dest.join("Report (2).odt"));
         assert_eq!(fs::read_to_string(dest.join("Report (2).odt")).unwrap(), "body");
@@ -140,8 +139,7 @@ mod tests {
     #[test]
     fn a_copy_is_writable_by_its_owner_and_keeps_only_the_execute_bits() {
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        fs::create_dir(&dest).unwrap();
+        let dest = t.folder("dest");
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
         let (read_only, program) = (t.path().join("Form.txt"), t.path().join("run.sh"));
         fs::write(&read_only, "").unwrap();
@@ -160,10 +158,8 @@ mod tests {
     #[test]
     fn a_share_that_keeps_no_modes_takes_a_copy() {
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        fs::create_dir(&dest).unwrap();
-        let template = t.path().join("Letter.txt");
-        fs::write(&template, "Dear").unwrap();
+        let dest = t.folder("dest");
+        let template = t.file("Letter.txt", "Dear");
         crate::ops::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
         let made = make(&template, &dest);
         crate::ops::MODE_FAILS.set(None);
@@ -173,8 +169,7 @@ mod tests {
     #[test]
     fn a_template_that_is_not_a_file_is_refused_without_waiting() {
         let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        fs::create_dir(&dest).unwrap();
+        let dest = t.folder("dest");
         let fifo = t.path().join("pipe");
         reprisebus::testbus::mkfifo(&fifo);
         let folder = t.path().join("linked");

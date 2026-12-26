@@ -516,6 +516,7 @@ pub fn clean_name(raw: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn a_document_portal_path_names_a_file_in_one_document() {
@@ -636,13 +637,11 @@ pub(crate) mod tests {
     /// outside it.
     fn linked_root(t: &Path) -> PathBuf {
         use std::os::unix::fs::symlink;
-        let outside = t.join("outside");
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::write(outside.join("key"), "secret").unwrap();
+        let outside = t.folder("outside");
+        outside.file("key", "secret");
         let root = t.join("doc");
-        let dir = root.join("abc/dir");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("mine.txt"), "mine").unwrap();
+        let dir = root.folder("abc/dir");
+        dir.file("mine.txt", "mine");
         symlink(&outside, dir.join("link")).unwrap();
         symlink(outside.join("key"), dir.join("key")).unwrap();
         root
@@ -732,8 +731,7 @@ pub(crate) mod tests {
     fn a_keys_file_opens_through_a_link_above_the_home_folder_and_none_below() {
         let t = tempfile::tempdir().unwrap();
         let home = t.path().join("home/u");
-        std::fs::create_dir_all(t.path().join("var/home/u/d")).unwrap();
-        std::fs::write(t.path().join("var/home/u/d/a.txt"), "a").unwrap();
+        t.file("var/home/u/d/a.txt", "a");
         std::os::unix::fs::symlink("var/home", t.path().join("home")).unwrap();
         std::os::unix::fs::symlink("d", home.join("link")).unwrap();
         let opens = |home: Option<&Path>, path: PathBuf| {

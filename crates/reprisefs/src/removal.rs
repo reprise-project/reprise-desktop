@@ -590,6 +590,7 @@ mod tests {
     use super::*;
     use crate::testfs::{dead, waker};
     use reprisebus::testbus::{CEILING, until};
+    use reprisebus::testsession::TestDir as _;
     use std::path::Path;
     use std::sync::mpsc::channel;
     use std::time::Duration;
@@ -618,8 +619,7 @@ mod tests {
     #[test]
     fn a_job_on_a_drive_that_was_pulled_out_names_the_drive() {
         let t = tempfile::tempdir().unwrap();
-        let stick = t.path().join("STICK");
-        std::fs::create_dir(&stick).unwrap();
+        let stick = t.folder("STICK");
         let [a, b] = ["a.txt", "b.txt"].map(|n| stick.join(n));
         for item in [Removal::Erase(a.clone()), Removal::Rename([(a, b)].into())] {
             crate::places::PULLED.set(Some(stick.clone()));
@@ -667,7 +667,7 @@ mod tests {
                 1 => root.join("sub"),
                 _ => root.join("sub/deeper"),
             };
-            std::fs::write(dir.join(format!("f{i}")), "x").unwrap();
+            dir.file(format!("f{i}"), "x");
         }
     }
 
@@ -737,10 +737,8 @@ mod tests {
     #[test]
     fn a_removal_that_stops_answering_fails_as_not_responding_and_finishes() {
         let t = tempfile::tempdir().unwrap();
-        let a = t.path().join("a.txt");
-        std::fs::write(&a, "a").unwrap();
-        let b = t.path().join("b.txt");
-        std::fs::write(&b, "b").unwrap();
+        let a = t.file("a.txt", "a");
+        let b = t.file("b.txt", "b");
         let root = t.path().join("Trash");
         std::fs::create_dir_all(root.join("files")).unwrap();
         // Trashing b.txt waits on this lock as a call on a drive that stopped answering waits.
@@ -1054,7 +1052,7 @@ mod tests {
         for n in ["a.txt", "b.txt", "c.txt"] {
             std::fs::write(to.join(n), n).unwrap();
         }
-        std::fs::write(from.join("b.txt"), "in the way").unwrap();
+        from.file("b.txt", "in the way");
         let mut u = UndoStack::default();
         u.push_all(vec![moved("a.txt"), moved("b.txt"), moved("c.txt")]);
         let undo = u.take().expect("the batch");
@@ -1091,10 +1089,8 @@ mod tests {
     fn empty_and_restore_report_per_item() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let home = t.path().join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        let keep = home.join("keep.txt");
-        std::fs::write(&keep, "k").unwrap();
+        let home = t.folder("home");
+        let keep = home.file("keep.txt", "k");
         let gone = home.join("gone");
         tree(&gone, 9);
         let kept = trash::trash_in(&root, &keep).unwrap();
@@ -1133,8 +1129,7 @@ mod tests {
     fn a_restore_another_program_overtook_has_no_undo_and_names_the_kept_file() {
         for taken in [false, true] {
             let t = tempfile::tempdir().unwrap();
-            let x = t.path().join("x.txt");
-            std::fs::write(&x, "old").unwrap();
+            let x = t.file("x.txt", "old");
             let bins = Bins::new(t.path().join("Trash"), Vec::new());
             let put = bins.trash(&x, None).unwrap();
             std::fs::write(&x, "new").unwrap();
@@ -1195,8 +1190,7 @@ mod tests {
         use crate::undo::UndoStack;
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let x = t.path().join("x.txt");
-        std::fs::write(&x, "old").unwrap();
+        let x = t.file("x.txt", "old");
         let put = trash::trash_in(&root, &x).unwrap();
         std::fs::write(&x, "new").unwrap();
         let over = Replacing {
@@ -1277,8 +1271,8 @@ mod tests {
         let (home, shut) = (t.path().join("home"), t.path().join("shut"));
         std::fs::create_dir_all(home.join("d/sub")).unwrap();
         std::fs::create_dir_all(&shut).unwrap();
-        std::fs::write(home.join("d/sub/f.txt"), "f").unwrap();
-        std::fs::write(home.join("report"), "r").unwrap();
+        home.file("d/sub/f.txt", "f");
+        home.file("report", "r");
         let put = trash::trash_in(&root, &home.join("d")).unwrap();
         let report = trash::trash_in(&root, &home.join("report")).unwrap();
         std::fs::create_dir_all(shut.join("report")).unwrap();
@@ -1316,8 +1310,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let shut = t.path().join("shut");
-        std::fs::create_dir(&shut).unwrap();
+        let shut = t.folder("shut");
         let mut items = vec![Removal::Erase(t.path().join("gone.txt"))];
         for n in ["a.txt", "b.txt"] {
             let path = t.path().join(n);
@@ -1355,10 +1348,8 @@ mod tests {
         for empty in [true, false] {
             let t = tempfile::tempdir().unwrap();
             let bins = Bins::new(t.path().join("Trash"), Vec::new());
-            let folder = t.path().join("Letters");
-            std::fs::create_dir(&folder).unwrap();
-            let x = t.path().join("x.txt");
-            std::fs::write(&x, "x").unwrap();
+            let folder = t.folder("Letters");
+            let x = t.file("x.txt", "x");
             let put = bins.trash_only(&x, None).unwrap();
             match empty {
                 true => std::fs::write(&put.info, "").unwrap(),
@@ -1394,8 +1385,7 @@ mod tests {
         let (home, letters) = (t.path().join("home"), t.path().join("Letters"));
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&letters).unwrap();
-        let x = home.join("x.txt");
-        std::fs::write(&x, "x").unwrap();
+        let x = home.file("x.txt", "x");
         let put = trash::trash_in(&root, &x).unwrap();
         let bins = Bins::new(root.clone(), Vec::new());
         let (wake, woke) = waker();
@@ -1444,8 +1434,7 @@ mod tests {
         use crate::undo::{Label, UndoStack};
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let x = t.path().join("x.txt");
-        std::fs::write(&x, "old").unwrap();
+        let x = t.file("x.txt", "old");
         let put = trash::trash_in(&root, &x).unwrap();
         std::fs::write(&x, "new").unwrap();
         let bins = Bins::new(root.clone(), Vec::new());
@@ -1498,8 +1487,7 @@ mod tests {
         use crate::undo::UndoStack;
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let dir = t.path().join("D");
-        std::fs::create_dir(&dir).unwrap();
+        let dir = t.folder("D");
         for (name, body) in [("a.txt", "old a"), ("b.txt", "old b"), ("c.txt", "c")] {
             std::fs::write(dir.join(name), body).unwrap();
         }
@@ -1652,8 +1640,7 @@ mod tests {
     #[test]
     fn a_paused_removal_let_go_is_cancelled_and_its_threads_end() {
         let t = tempfile::tempdir().unwrap();
-        let a = t.path().join("a.txt");
-        std::fs::write(&a, "a").unwrap();
+        let a = t.file("a.txt", "a");
         let (wake, woke) = waker();
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);

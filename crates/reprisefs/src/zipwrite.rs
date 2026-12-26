@@ -2119,6 +2119,7 @@ mod tests {
     use crate::flock::tests::refuse;
     use crate::progress::Decision;
     use reprisebus::testbus::until;
+    use reprisebus::testsession::TestDir as _;
 
     /// Where a rewrite calls the hook a test set for its zip.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2406,7 +2407,7 @@ mod tests {
     fn a_link_the_listing_leaves_out_is_never_pasted_over_nor_taken_out() {
         let (t, zip) = zip_of(&[("kept.txt", "kept"), ("n.txt", "-> kept.txt")], &[]);
         let src = t.path().join("src");
-        std::fs::write(src.join("n.txt"), "n").expect("write");
+        src.file("n.txt", "n");
         let before = std::fs::read(&zip).expect("read");
         assert_eq!(
             paste(&zip, &["n.txt"]).err().as_deref(),
@@ -2415,8 +2416,7 @@ mod tests {
         );
         assert_eq!(std::fs::read(&zip).expect("read"), before);
 
-        std::fs::create_dir(src.join("d")).expect("mkdir");
-        std::fs::write(src.join("d/x.txt"), "x").expect("write");
+        src.file("d/x.txt", "x");
         let added = pasted(&zip, &["d"]);
         std::os::unix::fs::symlink("x.txt", src.join("d/l")).expect("a link");
         by_hand(&zip, &["-C", src.to_str().expect("utf-8"), "d/l"]);
@@ -2443,8 +2443,7 @@ mod tests {
         let links = [("ln", "-> big.txt"), ("dead", "-> gone"), ("big.txt", "target")];
         let (t, zip) = zip_of(&[("a.txt", "a")], &links);
         pasting(&zip, &["ln", "dead"]).expect("written");
-        let out = t.path().join("out");
-        std::fs::create_dir(&out).expect("mkdir");
+        let out = t.folder("out");
         let status = std::process::Command::new("bsdtar")
             .args(["-x", "-f"])
             .arg(&zip)
@@ -2764,8 +2763,7 @@ mod tests {
     fn a_file_system_that_refuses_the_lock_still_takes_the_rewrite() {
         for errno in [libc::ENOLCK, libc::EOPNOTSUPP, libc::EBADF, 524] {
             let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
-            let keep = t.path().join("keep");
-            std::fs::create_dir(&keep).expect("mkdir");
+            let keep = t.folder("keep");
             let _refused = [t.path(), keep.as_path()].map(|dir| refuse(dir, Some(errno)));
             let out = paste(&zip, &["b.txt"]);
             assert!(out.is_ok(), "errno {errno}: {out:?}");
@@ -2862,7 +2860,7 @@ mod tests {
 
         // The older copy put back under the zip's name, and a file under the next one.
         std::fs::write(&zip, &old).unwrap();
-        std::fs::write(t.path().join("a (2).zip"), "other").unwrap();
+        t.file("a (2).zip", "other");
         let temp = left_by_a_rewrite(&zip, &newer);
         sweep_beside(&zip);
         assert!(!temp.exists());
@@ -3157,10 +3155,8 @@ mod tests {
     #[test]
     fn a_file_that_cannot_swap_back_is_kept_under_a_free_name_the_sweep_leaves() {
         let t = tempfile::tempdir().unwrap();
-        let zip = t.path().join("a.zip");
-        std::fs::write(&zip, "ours").unwrap();
-        let tmp = t.path().join(".a.zip.0123456789abcdef.zipwrite");
-        std::fs::write(&tmp, "theirs").unwrap();
+        let zip = t.file("a.zip", "ours");
+        let tmp = t.file(".a.zip.0123456789abcdef.zipwrite", "theirs");
         let why = kept_apart(Temp(tmp.clone()), &zip);
         assert!(why.ends_with("was kept as a (2).zip."), "{why}");
         assert_eq!(std::fs::read(t.path().join("a (2).zip")).unwrap(), b"theirs");
@@ -3186,8 +3182,7 @@ mod tests {
     #[test]
     fn a_taken_name_is_never_renamed_over() {
         let t = tempfile::tempdir().unwrap();
-        let tmp = t.path().join(".a.zip.0123456789abcdef.zipwrite");
-        std::fs::write(&tmp, "theirs").unwrap();
+        let tmp = t.file(".a.zip.0123456789abcdef.zipwrite", "theirs");
         for taken in ["a.zip", "a (2).zip"] {
             std::fs::write(t.path().join(taken), taken).unwrap();
         }
@@ -3405,8 +3400,7 @@ mod tests {
     fn a_delete_whose_copy_cannot_be_made_deletes_nothing_and_says_why() {
         let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
         let before = std::fs::read(&zip).expect("read");
-        let keep = t.path().join("keep");
-        std::fs::write(&keep, "a file where the folder goes").expect("write");
+        let keep = t.file("keep", "a file where the folder goes");
         let refused = delete(&zip, &[PathBuf::from("a.txt")], Some(&keep), &meter());
         assert!(matches!(&refused, Err(Unwritten::Unkept(NoUndo::Unkept(_)))), "{refused:?}");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
@@ -3899,8 +3893,7 @@ mod tests {
         for (spoil, why) in cases {
             let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
             let undo = crate::undo::SharedUndo::at(t.path().join("reprise-undo"));
-            let older = t.path().join("older");
-            std::fs::create_dir(&older).expect("mkdir");
+            let older = t.folder("older");
             let id = crate::undo::item_id(&older);
             undo.push(crate::undo::Undoable::New(older, id));
             delete_kept(&zip, "a.txt", &undo);
@@ -3988,8 +3981,7 @@ mod tests {
     #[test]
     fn a_delete_past_what_the_copies_may_take_together_deletes_nothing_and_says_why() {
         let (t, zip) = zip_of(&[("a.txt", "a")], &[]);
-        let keep = t.path().join("keep");
-        std::fs::create_dir(&keep).expect("mkdir");
+        let keep = t.folder("keep");
         let big =
             std::fs::File::create(keep.join(".deleted.0123456789abcdef.zip")).expect("a copy");
         big.set_len(edits::COPIES_MOST).expect("a sparse copy");
@@ -4041,7 +4033,7 @@ mod tests {
             panic!("a rename with an undo entry");
         };
         let src = zip.with_file_name("src");
-        std::fs::write(src.join("c.txt"), "z").expect("write");
+        src.file("c.txt", "z");
         paste(&zip, &["c.txt"]).expect("saved over");
         let before = std::fs::read(&zip).expect("read");
         let refused = rename_back(&zip, &from, &now, &meter()).expect_err("c.txt changed");

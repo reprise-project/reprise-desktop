@@ -795,6 +795,7 @@ fn abandon(mut child: std::process::Child) {
 mod tests {
     use super::*;
     use reprisebus::testbus;
+    use reprisebus::testsession::TestDir as _;
 
     fn q(root: &str, depth: Option<usize>) -> Query {
         Query {
@@ -846,8 +847,7 @@ mod tests {
     fn fd_walks_the_whole_folder_after_plocate_answered() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path();
-        let hit = root.join("note-indexed");
-        std::fs::write(&hit, "x").unwrap();
+        let hit = root.file("note-indexed", "x");
         let args = root.join("args");
         let engines = [
             Engine::Plocate(testbus::script(
@@ -959,8 +959,7 @@ u@h:/ /home/u nfs rw 0 0
     fn a_network_mount_whose_name_matches_is_a_hit_unless_the_filter_reads_it() {
         let t = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(t.path()).unwrap();
-        let local = root.join("note-local");
-        std::fs::write(&local, "x").unwrap();
+        let local = root.file("note-local", "x");
         let fd = Engine::Fd(testbus::script(
             &root,
             "fd",
@@ -1050,7 +1049,7 @@ u@h:/ /home/u nfs rw 0 0
     fn a_plocate_hit_whose_file_is_gone_is_dropped() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path();
-        std::fs::write(root.join("note-kept"), "x").unwrap();
+        root.file("note-kept", "x");
         let body = format!(
             "printf '%s\\0%s\\0' {} {}",
             root.join("note-gone").display(),
@@ -1095,10 +1094,9 @@ u@h:/ /home/u nfs rw 0 0
         std::fs::create_dir_all(&usr).unwrap();
         std::fs::create_dir_all(&home).unwrap();
         for i in 0..20 {
-            std::fs::write(usr.join(format!("note-{i:02}")), "x").unwrap();
+            usr.file(format!("note-{i:02}"), "x");
         }
-        let own = home.join("note-own");
-        std::fs::write(&own, "x").unwrap();
+        let own = home.file("note-own", "x");
         let system = format!("printf '%s\\0' {}/*", usr.display());
         // fd from the root answers with system files, from home with home's.
         let fd = format!(
@@ -1128,8 +1126,7 @@ u@h:/ /home/u nfs rw 0 0
     fn fd_from_above_home_walks_home_first_and_once() {
         let t = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(t.path()).unwrap();
-        let home = root.join("home/u");
-        std::fs::create_dir_all(&home).unwrap();
+        let home = root.folder("home/u");
         std::os::unix::fs::symlink(&home, root.join("link")).unwrap();
         let passes = |home: &Path, mounts: &str| {
             let query =
@@ -1409,8 +1406,8 @@ u@h:/ /home/u nfs rw 0 0
         let t = tempfile::tempdir().unwrap();
         let root = t.path();
         std::fs::create_dir_all(root.join("a/secret")).unwrap();
-        std::fs::write(root.join(".hidden"), "b\n").unwrap();
-        std::fs::write(root.join("a/.hidden"), "secret\nnote\n").unwrap();
+        root.file(".hidden", "b\n");
+        root.file("a/.hidden", "secret\nnote\n");
         let mut lists = std::collections::HashMap::new();
         let mut hid = |p: &str| listed_below(root, &root.join(p), &mut lists);
         assert!(hid("b"));
@@ -1426,7 +1423,7 @@ u@h:/ /home/u nfs rw 0 0
     fn a_listed_name_is_found_when_hidden_entries_are_asked_for() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path();
-        std::fs::write(root.join(".hidden"), "note-a\n").unwrap();
+        root.file(".hidden", "note-a\n");
         let mut query = q(&root.to_string_lossy(), None);
         let lines = format!(
             "printf '%s\\0%s\\0' {} {}",

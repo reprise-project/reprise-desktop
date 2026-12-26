@@ -2399,6 +2399,7 @@ impl UndoStack {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::fs;
 
     #[test]
@@ -2442,7 +2443,7 @@ mod tests {
         let to = t.path().join("new.txt");
         fs::write(&from, "hi").unwrap();
         fs::rename(&from, &to).unwrap();
-        fs::write(t.path().join(".hidden"), "new.txt\n").unwrap();
+        t.file(".hidden", "new.txt\n");
 
         let mut u = UndoStack::default();
         u.push(Undoable::Rename { from: from.clone(), to: to.clone(), id: item_id(&to) });
@@ -2459,8 +2460,7 @@ mod tests {
     fn undo_reverses_a_trash() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let src = t.path().join("x.txt");
-        fs::write(&src, "hi").unwrap();
+        let src = t.file("x.txt", "hi");
         let trashed = trash::trash_in(&root, &src).unwrap();
 
         let mut u = UndoStack::default();
@@ -2705,8 +2705,7 @@ mod tests {
     fn an_undo_killed_once_the_new_file_went_puts_the_one_it_replaced_back() {
         let t = tempfile::tempdir().unwrap();
         let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
-        let at = t.path().join("a");
-        fs::write(&at, "old").unwrap();
+        let at = t.file("a", "old");
         let old = bins.trash_only(&at, None).unwrap();
         fs::write(&at, "new").unwrap();
         let copied = Undoable::Landed(at.clone(), landed(&at), Label::Copy);
@@ -3004,10 +3003,10 @@ mod tests {
         let (from, to) = (t.join("proj"), t.join("moved"));
         fs::create_dir_all(from.join("sub")).unwrap();
         fs::create_dir_all(to.join("sub")).unwrap();
-        fs::write(from.join("kept.txt"), "kept").unwrap();
-        fs::write(from.join("sub/stays.txt"), "stays").unwrap();
-        fs::write(to.join("a.txt"), "a").unwrap();
-        fs::write(to.join("sub/b.txt"), "b").unwrap();
+        from.file("kept.txt", "kept");
+        from.file("sub/stays.txt", "stays");
+        to.file("a.txt", "a");
+        to.file("sub/b.txt", "b");
         let undo = Undoable::Move {
             from: from.clone(),
             to: to.clone(),
@@ -3041,10 +3040,9 @@ mod tests {
     #[test]
     fn undo_of_a_delete_that_restores_only_part_leaves_nothing_to_redo() {
         let t = tempfile::tempdir().unwrap();
-        let src = t.path().join("proj");
-        fs::create_dir(&src).unwrap();
-        fs::write(src.join("notes.txt"), "old").unwrap();
-        fs::write(src.join("other.txt"), "x").unwrap();
+        let src = t.folder("proj");
+        src.file("notes.txt", "old");
+        src.file("other.txt", "x");
         let item = trash::trash_in(&t.path().join("Trash"), &src).unwrap();
         let path = item.files.join("notes.txt");
         crate::ops::IN_FLUSH.set(Some(Box::new(move || {
@@ -3101,7 +3099,7 @@ mod tests {
     fn undo_of_a_part_move_keeps_both_files_where_a_name_is_taken_and_says_so() {
         let t = tempfile::tempdir().unwrap();
         let (from, to, undo) = part_moved(t.path());
-        fs::write(from.join("a.txt"), "newer").unwrap();
+        from.file("a.txt", "newer");
         let mut out = Reversed::default();
         undo.reverse(None, false, Since::Copied, &mut out).unwrap();
         assert_eq!(fs::read_to_string(from.join("a.txt")).unwrap(), "newer");
@@ -3140,7 +3138,7 @@ mod tests {
     fn a_part_undo_of_a_move_takes_its_entry_and_leaves_nothing_to_redo() {
         let t = tempfile::tempdir().unwrap();
         let (from, _, undo) = part_moved(t.path());
-        fs::write(from.join("a.txt"), "newer").unwrap();
+        from.file("a.txt", "newer");
         let mut u = UndoStack::default();
         u.push(undo);
         u.undo().unwrap().unwrap();
@@ -3200,8 +3198,7 @@ mod tests {
     #[test]
     fn undo_of_a_copy_never_erases_a_different_item_that_took_its_path() {
         let t = tempfile::tempdir().unwrap();
-        let copy = t.path().join("copy.txt");
-        fs::write(&copy, "copied").unwrap();
+        let copy = t.file("copy.txt", "copied");
         let mut u = UndoStack::default();
         u.push(Undoable::Landed(copy.clone(), landed(&copy), Label::Copy));
         // Kept under another name so the new file can't reuse the copy's inode.
@@ -3219,8 +3216,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let dir = t.path().join("Photos");
-        let locked = dir.join("locked");
-        fs::create_dir_all(&locked).unwrap();
+        let locked = dir.folder("locked");
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
         let landing = landed(&dir);
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
@@ -3245,11 +3241,9 @@ mod tests {
     #[test]
     fn undo_of_a_trash_removes_only_the_record_its_bin_holds() {
         let t = tempfile::tempdir().unwrap();
-        let src = t.path().join("x.txt");
-        fs::write(&src, "hi").unwrap();
+        let src = t.file("x.txt", "hi");
         let trashed = trash::trash_in(&t.path().join("Trash"), &src).unwrap();
-        let other = t.path().join("other.txt");
-        fs::write(&other, "keep").unwrap();
+        let other = t.file("other.txt", "keep");
         let mut u = UndoStack::default();
         u.push(Undoable::trashed(Trashed { info: other.clone(), ..trashed.clone() }));
 
@@ -3266,8 +3260,7 @@ mod tests {
         let root = t.path().join("Trash");
         let (x, y) = (t.path().join("x"), t.path().join("y"));
         for d in [&x, &y] {
-            fs::create_dir(d).unwrap();
-            fs::write(d.join("a.txt"), d.to_string_lossy().as_bytes()).unwrap();
+            d.file("a.txt", d.to_string_lossy().as_bytes());
         }
         let first = trash::trash_in(&root, &x.join("a.txt")).unwrap();
         trash::restore(&first).unwrap();
@@ -3418,13 +3411,12 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let dir = t.path().join("Photos");
-        fs::create_dir_all(dir.join("2024")).unwrap();
-        fs::write(dir.join("2024/a.jpg"), "a").unwrap();
+        dir.file("2024/a.jpg", "a");
         let mut u = UndoStack::default();
         u.push(Undoable::Landed(dir.clone(), landed(&dir), Label::Copy));
         // Past the file system's time granularity.
         std::thread::sleep(std::time::Duration::from_millis(50));
-        fs::write(dir.join("2024/mine.txt"), "added since").unwrap();
+        dir.file("2024/mine.txt", "added since");
 
         let mut bins = trash::Bins::new(root.clone(), Vec::new());
         bins.policy.global.remove_immediately = true;
@@ -3441,8 +3433,7 @@ mod tests {
         let root = t.path().join("Trash");
         let dir = t.path().join("Photos");
         let away = t.path().join("Holiday");
-        fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("a.jpg"), "a").unwrap();
+        dir.file("a.jpg", "a");
         let mut u = UndoStack::default();
         u.push(Undoable::Landed(dir.clone(), landed(&dir), Label::Copy));
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -3461,8 +3452,7 @@ mod tests {
     #[test]
     fn undo_of_a_copied_file_refuses_once_its_text_changed() {
         let t = tempfile::tempdir().unwrap();
-        let copy = t.path().join("run.sh");
-        fs::write(&copy, "echo a").unwrap();
+        let copy = t.file("run.sh", "echo a");
         let mut u = UndoStack::default();
         u.push(Undoable::Landed(copy.clone(), landed(&copy), Label::Copy));
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -3478,9 +3468,8 @@ mod tests {
     fn undo_of_a_copied_folder_trashes_it_with_its_contents() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let dir = t.path().join("Photos");
-        fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("a.jpg"), "a").unwrap();
+        let dir = t.folder("Photos");
+        dir.file("a.jpg", "a");
 
         let mut u = UndoStack::default();
         u.push(Undoable::Landed(dir.clone(), landed(&dir), Label::Copy));
@@ -3567,8 +3556,7 @@ mod tests {
     fn undo_of_new_trashes_the_file() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let file = t.path().join("New Text Document.txt");
-        fs::write(&file, "typed since").unwrap();
+        let file = t.file("New Text Document.txt", "typed since");
 
         let mut u = UndoStack::default();
         u.push(Undoable::New(file.clone(), None));
@@ -3586,9 +3574,8 @@ mod tests {
     #[test]
     fn undo_of_new_refuses_a_folder_that_is_no_longer_empty() {
         let t = tempfile::tempdir().unwrap();
-        let dir = t.path().join("New Folder");
-        fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("notes.txt"), "mine").unwrap();
+        let dir = t.folder("New Folder");
+        dir.file("notes.txt", "mine");
 
         let mut u = UndoStack::default();
         u.push(Undoable::New(dir.clone(), None));
@@ -3603,8 +3590,7 @@ mod tests {
     fn undo_of_new_refuses_a_different_file_that_took_its_path() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
-        let file = t.path().join("New Text Document.txt");
-        fs::write(&file, "").unwrap();
+        let file = t.file("New Text Document.txt", "");
         let mut u = UndoStack::default();
         u.push(Undoable::New(file.clone(), item_id(&file)));
         fs::rename(&file, t.path().join("Notes.txt")).unwrap();
@@ -3689,7 +3675,7 @@ mod tests {
     #[test]
     fn what_an_undo_leaves_goes_back_under_the_entries_pushed_since_whatever_left_below_it() {
         let t = tempfile::tempdir().unwrap();
-        fs::write(t.path().join("a.txt"), "a").unwrap();
+        t.file("a.txt", "a");
         let trashed = trash::trash_in(&t.path().join("Trash"), &t.path().join("a.txt")).unwrap();
         let mut u = UndoStack::default();
         u.push(Undoable::trashed(trashed.clone()));
@@ -3799,8 +3785,7 @@ mod tests {
     fn a_named_entry_keeps_its_label_through_undo_and_redo() {
         let t = tempfile::tempdir().unwrap();
         let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
-        let at = t.path().join("a.desktop");
-        fs::write(&at, "a").unwrap();
+        let at = t.file("a.desktop", "a");
         let mut u = UndoStack::default();
         let made = Undoable::Landed(at.clone(), landed(&at), Label::Copy);
         u.push(Undoable::Batch(Some(Label::Shortcut), vec![made]));
@@ -3904,8 +3889,7 @@ mod tests {
     #[test]
     fn a_step_whose_folder_is_on_another_drive_or_gone_fails_to_try_again() {
         let t = tempfile::tempdir().unwrap();
-        let to = t.path().join("b.txt");
-        fs::write(&to, "b").unwrap();
+        let to = t.file("b.txt", "b");
         let (dev, ino) = file_id(&to).unwrap();
         fs::remove_file(&to).unwrap();
         let rename = |to: PathBuf, id| Undoable::Rename { from: t.path().join("a.txt"), to, id };
@@ -4049,7 +4033,7 @@ mod tests {
         let stick = t.path().join("STICK");
         let moves = moved_into(&stick);
         // The first to go back finds its name taken, then the drive goes away.
-        fs::write(t.path().join("c.txt"), "another").unwrap();
+        t.file("c.txt", "another");
         let undos = SharedUndo::at(t.path().join("undo"));
         undos.push(Undoable::Batch(Some(Label::Move), moves));
         let (undo, running) = undos.take().unwrap();
@@ -4130,8 +4114,7 @@ mod tests {
     #[test]
     fn a_timed_out_step_stays_as_on_a_cancel() {
         let t = tempfile::tempdir().unwrap();
-        let a = t.path().join("a.txt");
-        fs::write(&a, "a").unwrap();
+        let a = t.file("a.txt", "a");
         let mut u = UndoStack::default();
         u.push(Undoable::Landed(a.clone(), landed(&a), Label::Copy));
         let undo = u.take().unwrap();
@@ -4145,9 +4128,8 @@ mod tests {
     #[test]
     fn only_an_undo_check_stops_its_walk_on_a_cancel() {
         let t = tempfile::tempdir().unwrap();
-        let copy = t.path().join("copy");
-        fs::create_dir_all(&copy).unwrap();
-        fs::write(copy.join("a.txt"), "a").unwrap();
+        let copy = t.folder("copy");
+        copy.file("a.txt", "a");
         let whole = contents(&copy, Walk::ToEnd).unwrap();
         let m = std::sync::Arc::new(crate::progress::Meter::default());
         m.cancel();
@@ -4326,8 +4308,7 @@ mod tests {
     fn a_redo_its_bin_refuses_now_goes_and_never_erases() {
         let t = tempfile::tempdir().unwrap();
         let mut bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
-        let x = t.path().join("x.txt");
-        fs::write(&x, "x").unwrap();
+        let x = t.file("x.txt", "x");
         let mut u = UndoStack::default();
         u.push(Undoable::trashed(bins.trash(&x, None).unwrap()));
         u.undo_in(Some(&bins), false).unwrap().unwrap();
@@ -4344,8 +4325,7 @@ mod tests {
     fn a_redo_of_a_delete_refuses_an_item_changed_since_undo_put_it_back() {
         let t = tempfile::tempdir().unwrap();
         let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
-        let x = t.path().join("x.txt");
-        fs::write(&x, "x").unwrap();
+        let x = t.file("x.txt", "x");
         let mut u = UndoStack::default();
         u.push(Undoable::trashed(bins.trash(&x, None).unwrap()));
         u.undo_in(Some(&bins), false).unwrap().unwrap();
@@ -4401,8 +4381,7 @@ mod tests {
         let merged = u.take().unwrap();
         u.turn(merged.turn(Reversed::default(), 0));
         assert_eq!(redo_label(&u), Some(Label::Rename), "a merged move cancelled before it began");
-        let folder = t.path().join("New Folder");
-        fs::create_dir(&folder).unwrap();
+        let folder = t.folder("New Folder");
         u.add(Undoable::New(folder.clone(), item_id(&folder)));
         u.undo().unwrap().unwrap();
         assert!(!folder.exists());
