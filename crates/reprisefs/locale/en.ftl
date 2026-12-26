@@ -1012,6 +1012,8 @@ attr-items-unchanged = { $own ->
        *[other] { $count } items
     } in it could not be changed, the first of them { $path }: { $why }
 }
+# Why "hide" with everything in a folder left the items of one folder as they were.
+hidden-too-many = the folder has too many items to hide them one by one. Hide the folder itself.
 # Several of them on one line: $line holds the ones before $next.
 attr-changes = { $line }, { $next }
 # $type is the shared type's name.
