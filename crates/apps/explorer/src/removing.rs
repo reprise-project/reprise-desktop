@@ -16,7 +16,7 @@ use reprisefs::rights::{Picked, Room};
 use reprisefs::trash::{Bins, Counted, Emptied};
 use reprisefs::undo::{Running, SharedUndo, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
-use reprisekit::controls::copyprogress::Kind;
+use reprisekit::controls::copyprogress::{InZip, Kind};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -364,19 +364,18 @@ impl PendingRemoval {
             Some(Undoable::Trash(t) | Undoable::Binned { old: t, .. }) => {
                 (Kind::Restore, Some(Place::RecycleBin.title()), title(&t.original))
             }
-            // Putting a Delete's entries back or a Rename's name rewrites the zip.
-            Some(Undoable::InZip {
-                zip,
-                wrote: ZipUndo::Deleted(_) | ZipUndo::Renamed { .. },
-                ..
-            }) => (
-                Kind::Compress,
-                title(zip),
-                zip.file_name().map(|n| n.to_string_lossy().into_owned()),
-            ),
-            Some(
-                Undoable::Landed(p, ..) | Undoable::New(p, _) | Undoable::InZip { zip: p, .. },
-            ) => (if erase { Kind::Erase } else { Kind::Delete }, title(p), None),
+            Some(Undoable::InZip { zip, wrote, .. }) => {
+                let does = match wrote {
+                    ZipUndo::Added { .. } => InZip::Delete,
+                    ZipUndo::Deleted(_) => InZip::Restore,
+                    ZipUndo::Renamed { .. } => InZip::Rename,
+                };
+                let of = zip.file_name().map(|n| n.to_string_lossy().into_owned());
+                (Kind::InZip(does), of.clone(), of)
+            }
+            Some(Undoable::Landed(p, ..) | Undoable::New(p, _)) => {
+                (if erase { Kind::Erase } else { Kind::Delete }, title(p), None)
+            }
             Some(Undoable::FromBin(t, _)) => (Kind::Delete, title(&t.original), None),
             _ => (Kind::Delete, None, None),
         };

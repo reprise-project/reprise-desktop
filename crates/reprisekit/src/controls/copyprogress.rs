@@ -40,6 +40,8 @@ pub enum Kind {
     Rights,
     /// A zip written again with its password changed.
     Password(Rekey),
+    /// A zip, both `from` and `to`, written again with items in it changed.
+    InZip(InZip),
 }
 
 reprisexdg::names! {
@@ -53,12 +55,29 @@ reprisexdg::names! {
     }
 }
 
+reprisexdg::names! {
+    /// What a job does to items in a zip, by its word in the `$doing` selector of its messages.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum InZip {
+        Delete = "delete",
+        Rename = "rename",
+        New = "new",
+        /// Undo of a delete.
+        Restore = "restore",
+    }
+}
+
 impl Kind {
     /// Whether the job is measured in items rather than bytes.
     pub fn by_items(self) -> bool {
         !matches!(
             self,
-            Kind::Copy | Kind::Move | Kind::Extract | Kind::Compress | Kind::Password(_)
+            Kind::Copy
+                | Kind::Move
+                | Kind::Extract
+                | Kind::Compress
+                | Kind::Password(_)
+                | Kind::InZip(_)
         )
     }
 
@@ -215,6 +234,10 @@ pub fn ended_note(
         Kind::Password(rekey) => {
             (tr!("copyprogress-done-password", doing = rekey.name()), to.to_string())
         }
+        Kind::InZip(doing) => (
+            tr!("copyprogress-done-in-zip", doing = doing.name(), items = items),
+            tr!("copyprogress-done-in-zip-body", doing = doing.name(), zip = to),
+        ),
         Kind::Empty => {
             (tr!("copyprogress-done-empty"), tr!("copyprogress-done-delete", items = items))
         }
@@ -256,6 +279,7 @@ impl CopyProgress {
             Kind::Rotate => tr!("copyprogress-title-rotate"),
             Kind::Rights => tr!("copyprogress-title-rights"),
             Kind::Password(rekey) => tr!("copyprogress-title-password", doing = rekey.name()),
+            Kind::InZip(doing) => tr!("copyprogress-title-in-zip", doing = doing.name()),
         }
     }
 
@@ -391,6 +415,7 @@ impl CopyProgress {
             Kind::Rotate => tr!("copyprogress-verb-rotate"),
             Kind::Rights => tr!("copyprogress-verb-rights"),
             Kind::Password(rekey) => tr!("copyprogress-verb-password", doing = rekey.name()),
+            Kind::InZip(doing) => tr!("copyprogress-verb-in-zip", doing = doing.name()),
         }
     }
 
@@ -411,6 +436,7 @@ impl CopyProgress {
                     | Kind::Rotate
                     | Kind::Rights
                     | Kind::Password(_)
+                    | Kind::InZip(InZip::Rename | InZip::New | InZip::Restore)
             ),
             stage: match self.status.phase {
                 Phase::Preparing | Phase::Waiting => Stage::Preparing,
@@ -430,9 +456,10 @@ impl CopyProgress {
                 | Kind::Shortcut
                 | Kind::Rotate
                 | Kind::Rights
-                | Kind::Password(_) => End::Folder,
+                | Kind::Password(_)
+                | Kind::InZip(InZip::Rename | InZip::New | InZip::Restore) => End::Folder,
                 Kind::Delete => End::Bin,
-                Kind::Erase | Kind::Empty => End::Gone,
+                Kind::Erase | Kind::Empty | Kind::InZip(InZip::Delete) => End::Gone,
             },
         }
     }
@@ -561,7 +588,9 @@ impl CopyProgress {
             (Phase::Preparing, Kind::Shortcut) => tr!("copyprogress-preparing-shortcut"),
             (Phase::Preparing, Kind::Rotate) => tr!("copyprogress-preparing-rotate"),
             (Phase::Preparing, Kind::Rights) => tr!("copyprogress-preparing-rights"),
-            (Phase::Preparing, Kind::Password(_)) => tr!("copyprogress-preparing-password"),
+            (Phase::Preparing, Kind::Password(_) | Kind::InZip(_)) => {
+                tr!("copyprogress-preparing-zip")
+            }
             (Phase::Preparing, _) => tr!("copyprogress-preparing-delete"),
             _ => self.status.current.clone(),
         }
@@ -957,6 +986,7 @@ mod tests {
             Kind::Rotate,
             Kind::Rights,
             Kind::Empty,
+            Kind::InZip(InZip::Delete),
         ] {
             let cp = CopyProgress::new(kind, "Sub", "Sub", SKY);
             assert_eq!(ended(&cp, 0), None, "{kind:?}");
