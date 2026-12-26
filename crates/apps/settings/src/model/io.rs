@@ -9,7 +9,7 @@ use super::{
 };
 use repriseconf::config::parse_hhmm;
 use repriseconf::fields::words;
-use repriseconf::startmenu::{merged, merged_set, mine_first};
+use repriseconf::startmenu::{merged, merged_set, one_each, one_side};
 use repriseconf::{Key, get, key as k, remove, set};
 use reprisekit::interface::Interface;
 use reprisekit::tr;
@@ -175,8 +175,9 @@ fn merge_moved(
     let binds = merge_shortcuts(&want.shortcuts, &base.shortcuts, &have.shortcuts);
     let rules =
         crate::windowrules::merge(&want.window_rules, &base.window_rules, &have.window_rules);
-    let papers = [&base.output_wallpapers, &want.output_wallpapers, &have.output_wallpapers];
-    let papers = merged(papers.map(Vec::as_slice), |_, a, b| a.name == b.name, mine_first);
+    let [old, mine, now] = [base, want, have].map(|settings| settings.output_wallpapers.as_slice());
+    let papers = merged([old, mine, now], |_, a, b| a.name == b.name, one_side)
+        .and_then(|met| one_each(met, [mine, now], |a, b| a.name == b.name));
     let denied = merged_set([&base.denied, &want.denied, &have.denied]);
     let mut lists: Vec<(bool, &str)> =
         (FIELDS.iter()).map(|f| (f.merge([base, want, have], out), f.key().name)).collect();

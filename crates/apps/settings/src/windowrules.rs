@@ -1,7 +1,7 @@
 //! `[[window_rules]]` as the Window Rules page edits them. Apply writes each rule over the table it
 //! came from, so its comments stay.
 
-use crate::startmenu::{merged, mine_first, tables, write_list};
+use crate::startmenu::{merged, one_side, tables, write_list};
 pub use repriseconf::config::file::FileWindowRule as Rule;
 use repriseconf::{Key, key as k};
 use toml_edit::{DocumentMut, Item, TableLike};
@@ -43,7 +43,7 @@ fn read_rule(t: &dyn TableLike) -> Rule {
 
 /// `want`, edited from `base`, over what the file reads now (`have`), as [`merged`].
 pub fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Option<Vec<Rule>> {
-    merged([base, want, have], alike, mine_first)
+    merged([base, want, have], alike, one_side)
 }
 
 /// Looser with each `pass` of `paired`: 0 is equal, 1 the same app and title, 2 the same app.

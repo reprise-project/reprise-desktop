@@ -636,11 +636,6 @@ pub fn merged<T: PartialEq + Clone>(
     Some(out.into_iter().map(|(row, _)| row).collect())
 }
 
-/// For [`merged`]: a row changed in both is `mine`'s.
-pub fn mine_first<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> Option<T> {
-    Some(if mine != base { mine.clone() } else { theirs.clone() })
-}
-
 /// For [`merged`]: None for a row both changed, each in its own way.
 pub fn one_side<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> Option<T> {
     match () {
@@ -664,7 +659,7 @@ pub fn merged_set([base, mine, theirs]: [&[String]; 3]) -> Option<Vec<String>> {
     // One taken out and put back stands last, which is no other order.
     let mut mine = mine.to_vec();
     mine.sort_by_key(|name| base.iter().position(|b| b == name).unwrap_or(base.len()));
-    merged([base, theirs, &mine], |_, a, b| a == b, mine_first)
+    merged([base, theirs, &mine], |_, a, b| a == b, one_side)
 }
 
 /// [`merged`] for a list whose places each hold a value of their own, "" past its end. None where
@@ -703,7 +698,7 @@ pub fn merge(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
 fn merge_rows(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
     merged(menus, alike, |rows| {
         let [Some(b), Some(m), Some(t)] = rows.map(Entry::below) else {
-            return mine_first(rows);
+            return one_side(rows);
         };
         let below = merge_rows([b, m, t])?;
         let bare = rows.map(|e| {
@@ -711,7 +706,7 @@ fn merge_rows(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
             e.below_mut().into_iter().for_each(Vec::clear);
             e
         });
-        let mut row = mine_first(bare.each_ref())?;
+        let mut row = one_side(bare.each_ref())?;
         if let Some(rows) = row.below_mut() {
             *rows = below;
         }
@@ -1982,10 +1977,12 @@ items = []
             vec![RowEdit::Move { from: at(from), into: at(into), slot }]
         };
         let without_b = [gone(&[(2, "B")]), moved(&[(2, "C")], &[], 0)].concat();
+        let without_a = [named(&[(2, "B")], "B1"), gone(&[(0, "A")])].concat();
         let emptied = [moved(&[(1, "F"), (0, "x")], &[], 0), gone(&[(2, "F")])].concat();
         let (x, f, b) = ([(1, "F"), (0, "x")], [(1, "F")], [(2, "B")]);
         for (mine, theirs, met) in [
-            (named(&b, "B1"), named(&b, "B2"), Some("A F{x y} B1 C")),
+            (named(&b, "B1"), named(&b, "B2"), None),
+            (named(&b, "B1"), without_a, Some("F{x y} B1 C")),
             (named(&b, "B1"), gone(&b), Some("A F{x y} B1 C")),
             (gone(&b), named(&b, "B2"), Some("A F{x y} B2 C")),
             (gone(&f), named(&x, "x2"), Some("A F{x2 y} B C")),
