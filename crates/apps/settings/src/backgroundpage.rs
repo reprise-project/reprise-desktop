@@ -226,9 +226,9 @@ pub fn page(a: Area) -> Form {
             Rect::new(RX, 300 + dh, rw(a), 82),
             &tr!("backgroundpage-desktop-widgets"),
         ),
-        Item::check("widget_clock", RX + 12, 322 + dh, &tr!("label-background-widget_clock")),
-        Item::check("widget_calendar", RX + 12, 344 + dh, &tr!("label-background-widget_calendar")),
-        Item::check("widget_meter", RX + 12, 366 + dh, &tr!("label-background-widget_meter")),
+        Item::check("widget_clock", RX + 12, 320 + dh, &tr!("label-background-widget_clock")),
+        Item::check("widget_calendar", RX + 12, 340 + dh, &tr!("label-background-widget_calendar")),
+        Item::check("widget_meter", RX + 12, 360 + dh, &tr!("label-background-widget_meter")),
         Item::label_at(
             "interval_label",
             X,

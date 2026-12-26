@@ -93,7 +93,7 @@ fn secret(id: &'static str, y: i32) -> Item {
 }
 
 fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
-    let gy = 168;
+    let gy = 174;
     let mut items = vec![
         Item::new(
             FACE,
