@@ -149,18 +149,8 @@ fn the_layouts_list_names_each_layout_and_its_buttons_follow_it() {
     let two = Settings { kb_layout: "us,hu".into(), ..Settings::default() };
     let mut s = with(&two);
     let rows =
-        |s: &PropSheet| match &s.pages[Page::Keyboard.index()].item(KB_LAYOUTS).unwrap().control {
-            Control::ListBox { list, .. } => list.items.clone(),
-            _ => panic!("a list box"),
-        };
-    let enabled = |s: &PropSheet, id: &str| match &s.pages[Page::Keyboard.index()]
-        .item(id)
-        .unwrap()
-        .control
-    {
-        Control::Button { enabled, .. } => *enabled,
-        _ => panic!("{id} is a button"),
-    };
+        |s: &PropSheet| s.pages[Page::Keyboard.index()].list(KB_LAYOUTS).unwrap().items.clone();
+    let enabled = |s: &PropSheet, id: &str| s.pages[Page::Keyboard.index()].enabled(id).unwrap();
     assert_eq!(rows(&s), vec!["English (US)", "Hungarian"]);
     assert!(enabled(&s, KB_ADD));
     assert!(!enabled(&s, KB_REMOVE), "nothing picked");
@@ -200,21 +190,14 @@ fn an_empty_layout_list_shows_the_layout_in_use_greyed() {
     let k = Keyboard { layout: "hu".into(), ..Keyboard::default() };
     assert_eq!(system_layout(Some("de,us"), Some(&k)), [pair("de", "")]);
     let mut s = with(&Settings::default());
-    let list = |s: &mut PropSheet| match s.pages[Page::Keyboard.index()]
-        .item_mut(KB_LAYOUTS)
-        .map(|i| &mut i.control)
-    {
-        Some(Control::ListBox { list, .. }) => list.clone(),
-        _ => panic!("a list box"),
-    };
+    let list =
+        |s: &mut PropSheet| s.pages[Page::Keyboard.index()].list_mut(KB_LAYOUTS).unwrap().clone();
     let l = list(&mut s);
     assert_eq!(
         (l.items.as_slice(), l.greyed.as_slice(), l.selected),
         (&["English (US) (system default)".to_string()][..], &[true][..], None)
     );
-    if let Some(Control::ListBox { list, .. }) =
-        s.pages[Page::Keyboard.index()].item_mut(KB_LAYOUTS).map(|i| &mut i.control)
-    {
+    if let Some(list) = s.pages[Page::Keyboard.index()].list_mut(KB_LAYOUTS) {
         list.selected = Some(0);
     }
     follow(&mut s, &Settings::default());
@@ -339,10 +322,7 @@ fn the_compose_and_caps_lock_drop_downs_edit_the_options_field() {
         COMPOSE_KEY.rows.len(),
         "the id's own row goes once it is replaced"
     );
-    let edit = |s: &PropSheet| match &s.pages[p.index()].item("kb_options").unwrap().control {
-        Control::Edit { edit, .. } => edit.text().to_string(),
-        _ => panic!("kb_options is an edit"),
-    };
+    let edit = |s: &PropSheet| s.pages[p.index()].edit("kb_options").unwrap().text().to_string();
     assert_eq!(edit(&s), got.kb_options);
     type_in(&mut s.pages[p.index()], "kb_options", "caps:escape");
     read_one(&s, "kb_options", &mut got);
@@ -408,13 +388,9 @@ fn the_cursor_preview_and_its_group_are_cut_to_the_pointers_rows() {
 
 #[test]
 fn the_keyboard_model_is_picked_from_the_registrys_models_by_description() {
-    let combo_texts = |sheet: &PropSheet| match &sheet.pages[Page::Keyboard.index()]
-        .item(KB_MODEL)
-        .unwrap()
-        .control
-    {
-        Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
-        _ => panic!("the model combo"),
+    let combo_texts = |sheet: &PropSheet| {
+        let c = sheet.pages[Page::Keyboard.index()].combo(KB_MODEL).unwrap();
+        c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>()
     };
     let mut sheet = with(&Settings::default());
     assert_eq!(combo_texts(&sheet), ["(Default)", "Apple Aluminium (ANSI)", "Generic 105-key PC"]);
@@ -448,9 +424,7 @@ fn the_model_rows_sort_ignoring_case_and_shared_descriptions_name_their_code() {
         model("kb2", "kiosk Keyboard"),
     ];
     let form = crate::pages::keyboard(Area::MIN, &models);
-    let Control::Combo(c) = &form.item(KB_MODEL).unwrap().control else {
-        panic!("the model combo");
-    };
+    let c = form.combo(KB_MODEL).unwrap();
     let rows: Vec<(&str, Option<&str>)> =
         (c.items.iter()).map(|i| (i.text.as_str(), i.value.as_deref())).collect();
     assert_eq!(

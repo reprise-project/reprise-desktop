@@ -133,10 +133,8 @@ fn use_virtual_desktops_takes_the_count_the_box_shows() {
     let mut s = with(&one);
     let p = Page::VirtualDesktops;
     assert_eq!(s.pages[p.index()].checked("use_desktops"), Some(false));
-    match &s.pages[p.index()].item("desktops").unwrap().control {
-        Control::UpDown(u) => assert_eq!((u.value(), u.min, u.max), (4, 2, 16)),
-        _ => panic!("an up-down"),
-    }
+    let u = s.pages[p.index()].spin("desktops").unwrap();
+    assert_eq!((u.value(), u.min, u.max), (4, 2, 16));
 
     let mut got = one.clone();
     tick(&mut s, &mut got, p, "use_desktops", true);
@@ -153,9 +151,9 @@ fn named_combos_show_labels_and_carry_values() {
         ..Settings::default()
     };
     let s = with(&want);
-    let shown = |page: Page, id: &str| match &s.pages[page.index()].item(id).unwrap().control {
-        Control::Combo(c) => c.items[c.selected].text.clone(),
-        _ => panic!("{id} is a combo"),
+    let shown = |page: Page, id: &str| {
+        let c = s.pages[page.index()].combo(id).unwrap();
+        c.items[c.selected].text.clone()
     };
     assert_eq!(shown(Page::Switcher, "switcher_style"), "Thumbnails");
     assert_eq!(shown(Page::VirtualDesktops, "desktop_animation"), "Slide vertically");
@@ -207,10 +205,8 @@ fn a_side_taskbars_size_box_holds_its_width() {
     let p = Page::Taskbar;
     let mut got = Settings { taskbar_height: 40, ..Settings::default() };
     let mut s = with(&got);
-    let field = |s: &PropSheet, id: &str| match s.pages[p.index()].item(id).map(|i| &i.control) {
-        Some(Control::UpDown(u)) => Some((u.value(), u.enabled)),
-        _ => None,
-    };
+    let field =
+        |s: &PropSheet, id: &str| s.pages[p.index()].spin(id).map(|u| (u.value(), u.enabled));
     assert_eq!(field(&s, "taskbar_height"), Some((40, true)));
     let size = rect(&s, p, "taskbar_height");
     got.taskbar_position = "left".into();
@@ -237,9 +233,9 @@ fn a_side_taskbars_size_box_holds_its_width() {
 #[test]
 fn glass_small_icons_grey_the_height_box_at_the_small_bars_height() {
     let p = Page::Taskbar;
-    let height = |s: &PropSheet| match &s.pages[p.index()].item("taskbar_height").unwrap().control {
-        Control::UpDown(u) => (u.value(), u.enabled),
-        _ => panic!("an up-down"),
+    let height = |s: &PropSheet| {
+        let u = s.pages[p.index()].spin("taskbar_height").unwrap();
+        (u.value(), u.enabled)
     };
     let mut got = Settings::for_interface("glass");
     got.interface = "glass".into();
@@ -378,10 +374,8 @@ fn the_window_behavior_page_reads_back_tabs_shaking_the_picker_the_bar_the_dista
     };
     let s = with(&want);
     let p = &s.pages[Page::WindowBehavior.index()];
-    match &p.item("title_double_click").unwrap().control {
-        Control::Combo(c) => assert_eq!(c.items[c.selected].text, "Roll up"),
-        _ => panic!("title_double_click is a combo"),
-    }
+    let c = p.combo("title_double_click").unwrap();
+    assert_eq!(c.items[c.selected].text, "Roll up");
     assert_eq!(p.checked("window_tabs"), Some(false));
     assert_eq!(p.checked("window_shake"), Some(true));
     assert_eq!(p.checked("snap_picker"), Some(false));
@@ -393,14 +387,8 @@ fn the_window_behavior_page_reads_back_tabs_shaking_the_picker_the_bar_the_dista
 
 #[test]
 fn the_switcher_preview_greys_with_thumbnails() {
-    let enabled = |s: &PropSheet| match &s.pages[Page::Switcher.index()]
-        .item("switcher_preview")
-        .unwrap()
-        .control
-    {
-        Control::Check { enabled, .. } => *enabled,
-        _ => panic!("a check box"),
-    };
+    let enabled =
+        |s: &PropSheet| s.pages[Page::Switcher.index()].enabled("switcher_preview").unwrap();
     let mut want = Settings { switcher_style: "thumbnails".into(), ..Settings::default() };
     let mut s = with(&want);
     assert!(!enabled(&s));

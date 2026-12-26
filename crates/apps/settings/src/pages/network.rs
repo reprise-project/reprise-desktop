@@ -160,7 +160,7 @@ pub fn show_proxy(page: &mut Form, p: &Proxy) {
     }
     for (i, s) in p.servers.iter().enumerate() {
         page.show_edit_text(PROXY_HOSTS[i], &s.host);
-        if let Some(Control::UpDown(u)) = page.item_mut(PROXY_PORTS[i]).map(|i| &mut i.control) {
+        if let Some(u) = page.spin_mut(PROXY_PORTS[i]) {
             u.set(s.port.parse().unwrap_or(0));
         }
     }
@@ -205,8 +205,8 @@ pub fn read_proxy(page: &mut Form) -> Proxy {
     follow_proxy(page, mode);
     let server = |i: usize| Server {
         host: page.edit_text(PROXY_HOSTS[i]).into(),
-        port: match page.item(PROXY_PORTS[i]).map(|i| &i.control) {
-            Some(Control::UpDown(u)) if u.value() > 0 => u.value().to_string(),
+        port: match page.spin(PROXY_PORTS[i]) {
+            Some(u) if u.value() > 0 => u.value().to_string(),
             _ => String::new(),
         },
     };

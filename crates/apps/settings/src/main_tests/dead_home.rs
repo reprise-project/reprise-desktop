@@ -434,10 +434,7 @@ fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_a
 
 fn cursor_rows(a: &SettingsApp) -> usize {
     let page = &a.sheet.pages[Page::Cursor.index()];
-    match page.item("cursor_theme").map(|i| &i.control) {
-        Some(form::Control::Combo(c)) => c.items.len(),
-        _ => panic!("the Cursor page has its theme combo"),
-    }
+    page.combo("cursor_theme").unwrap().items.len()
 }
 
 #[test]
@@ -446,7 +443,7 @@ fn themes_that_land_late_fill_the_lists_and_leave_the_focus_and_an_open_list() {
     let cursor = Page::Cursor.index();
     let page = &mut a.sheet.pages[cursor];
     page.focus_id("cursor_theme");
-    if let Some(form::Control::Combo(c)) = page.item_mut("cursor_theme").map(|i| &mut i.control) {
+    if let Some(c) = page.combo_mut("cursor_theme") {
         assert!(c.toggle());
     }
     let themes = homeread::Themes {
@@ -457,10 +454,7 @@ fn themes_that_land_late_fill_the_lists_and_leave_the_focus_and_an_open_list() {
     let page = &a.sheet.pages[cursor];
     assert_eq!(cursor_rows(&a), 4, "the default row and three themes");
     assert_eq!(page.focus().map(|i| page.items[i].id), Some("cursor_theme"));
-    let open = match page.item("cursor_theme").map(|i| &i.control) {
-        Some(form::Control::Combo(c)) => c.open,
-        _ => None,
-    };
+    let open = page.combo("cursor_theme").and_then(|c| c.open);
     assert_eq!(open, Some(0), "the list stays open on the default row");
 }
 
@@ -574,12 +568,7 @@ fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
 }
 
 fn lit(a: &SettingsApp, page: Page, id: &str) -> bool {
-    match a.sheet.pages[page.index()].item(id).map(|i| &i.control) {
-        Some(form::Control::Radio { enabled, .. } | form::Control::Button { enabled, .. }) => {
-            *enabled
-        }
-        other => panic!("{id} is a radio or button: {other:?}"),
-    }
+    a.sheet.pages[page.index()].enabled(id).unwrap()
 }
 
 #[test]

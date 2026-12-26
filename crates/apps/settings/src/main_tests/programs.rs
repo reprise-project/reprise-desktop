@@ -36,9 +36,7 @@ fn picking_a_terminal_keeps_its_arguments_and_typed_arguments_follow_the_program
     a.sheet.pages[page].set_combo(defaultspage::TERMINAL, 1);
     a.defaults_changed(defaultspage::TERMINAL);
     assert_eq!(a.want.terminal, "/usr/bin/kitty -e tmux");
-    if let Some(form::Control::Edit { edit, .. }) =
-        a.sheet.pages[page].item_mut(defaultspage::TERMINAL_ARGS).map(|i| &mut i.control)
-    {
+    if let Some(edit) = a.sheet.pages[page].edit_mut(defaultspage::TERMINAL_ARGS) {
         *edit = reprisekit::textedit::TextEdit::new("--hold", false);
     }
     a.defaults_changed(defaultspage::TERMINAL_ARGS);
@@ -306,13 +304,8 @@ fn a_rebound_zoom_key_rewrites_the_magnifier_note() {
     let dir = tmp("zoom-note");
     dir.file("config.toml", "");
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
-    let note = |app: &SettingsApp| match &app.sheet.pages[Page::MagnifierFilters.index()]
-        .item("mag_note")
-        .unwrap()
-        .control
-    {
-        form::Control::Lines(lines) => lines.join(" "),
-        _ => panic!("the note is lines"),
+    let note = |app: &SettingsApp| {
+        app.sheet.pages[Page::MagnifierFilters.index()].lines("mag_note").unwrap().join(" ")
     };
     assert!(note(&app).starts_with("Super+= zooms in"), "{}", note(&app));
     let i = (app.want.shortcuts.iter())
@@ -420,13 +413,8 @@ fn a_link_row_starts_its_program_in_its_app_scope_and_settings_stays() {
 
 #[test]
 fn audio_devices_greys_without_a_shown_sounds_entry() {
-    let enabled = |a: &SettingsApp| match a.sheet.pages[Page::Sound.index()]
-        .item(pages::AUDIO_DEVICES)
-        .map(|it| &it.control)
-    {
-        Some(form::Control::Button { enabled, .. }) => *enabled,
-        other => panic!("Audio Devices... is a button: {other:?}"),
-    };
+    let enabled =
+        |a: &SettingsApp| a.sheet.pages[Page::Sound.index()].enabled(pages::AUDIO_DEVICES).unwrap();
     let mut a = app("audio-devices");
     assert!(!enabled(&a), "greyed with no entry");
     let dir = tmp("audio-devices-apps");
@@ -485,10 +473,7 @@ fn restore_defaults_lights_for_a_role_combo_set_apart_and_names_it() {
     a.refill_defaults();
     let lit = |a: &SettingsApp| {
         let page = &a.sheet.pages[Page::DefaultPrograms.index()];
-        match page.item(propsheet::RESTORE).map(|i| &i.control) {
-            Some(form::Control::Button { enabled, .. }) => *enabled,
-            _ => panic!("Default Programs has Restore Defaults"),
-        }
+        page.enabled(propsheet::RESTORE) == Some(true)
     };
     a.sync_apply();
     assert!(!lit(&a), "nothing is off its default");

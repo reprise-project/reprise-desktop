@@ -127,8 +127,7 @@ impl SettingsApp {
                     saverpage::pick_away(&self.away_devices, &mut self.want, row.unwrap_or(0));
                 }
                 if id == saverpage::WAIT
-                    && let Some(form::Control::UpDown(u)) =
-                        self.sheet.pages[Page::ScreenSaverLock.index()].item(id).map(|i| &i.control)
+                    && let Some(u) = self.sheet.pages[Page::ScreenSaverLock.index()].spin(id)
                 {
                     saverpage::set_wait(&mut self.want, u.value() as i64);
                 }

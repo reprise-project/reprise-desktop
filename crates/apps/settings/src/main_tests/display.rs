@@ -68,11 +68,7 @@ fn apply_greys_once_a_profile_pick_is_written() {
     app.display.model.set_profiles(vec![srgb], Vec::new());
     app.display.model.pick_profile(1);
     app.sync_apply();
-    let lit = |app: &SettingsApp| match &app.sheet.pages[0].item(propsheet::APPLY).unwrap().control
-    {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("Apply is a button, not {c:?}"),
-    };
+    let lit = |app: &SettingsApp| app.sheet.pages[0].enabled(propsheet::APPLY).unwrap();
     assert!(lit(&app));
     assert!(app.apply());
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
@@ -169,10 +165,7 @@ fn a_kept_arrangement_writes_every_place_and_the_primary() {
 
 fn apply_lit(app: &SettingsApp) -> bool {
     let page = &app.sheet.pages[Page::Display.index()];
-    match page.item(propsheet::APPLY).map(|i| &i.control) {
-        Some(form::Control::Button { enabled, .. }) => *enabled,
-        _ => panic!("Apply is a button"),
-    }
+    page.enabled(propsheet::APPLY) == Some(true)
 }
 
 #[test]
@@ -218,7 +211,7 @@ fn ok_waits_for_the_primary_call_and_a_failed_one_keeps_the_sheet_with_a_box() {
 /// (checked, enabled).
 fn primary_check(app: &SettingsApp) -> (bool, bool) {
     let page = &app.sheet.pages[Page::Display.index()];
-    match page.item(displaypage::PRIMARY).map(|i| &i.control) {
+    match page.control(displaypage::PRIMARY) {
         Some(form::Control::Check { checked, enabled, .. }) => (*checked, *enabled),
         _ => panic!("the primary control is a check box"),
     }
@@ -226,10 +219,8 @@ fn primary_check(app: &SettingsApp) -> (bool, bool) {
 
 fn drop_orientation(app: &mut SettingsApp) {
     let page = &mut app.sheet.pages[Page::Display.index()];
-    match page.item_mut(displaypage::ORIENTATION).map(|i| &mut i.control) {
-        Some(form::Control::Combo(c)) => assert!(c.toggle()),
-        _ => panic!("orientation is a combo box"),
-    }
+    let c = page.combo_mut(displaypage::ORIENTATION).unwrap();
+    assert!(c.toggle());
     assert!(app.sheet.open().popup_open());
 }
 
@@ -249,10 +240,8 @@ fn an_error_box_closes_the_combo_list_open_on_the_add_layout_dialog() {
     let mut app = app("error-closes-dialog-list");
     let ctx = test_ctx();
     let mut d = layoutdlg::LayoutDialog::new(&app.xkb);
-    match d.form.item_mut(layoutdlg::LAYOUT).map(|i| &mut i.control) {
-        Some(form::Control::Combo(c)) => assert!(c.toggle()),
-        _ => panic!("the layout is a combo box"),
-    }
+    let c = d.form.combo_mut(layoutdlg::LAYOUT).unwrap();
+    assert!(c.toggle());
     assert!(d.form.popup_open());
     app.add_layout = Some(d);
     fail_under_box(&mut app, &ctx, "refused");

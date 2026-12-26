@@ -91,10 +91,8 @@ mod tests {
         let mut d = MonitorDialog::new(15, None);
         assert!(!d.set_left(15), "unchanged");
         assert!(d.set_left(14));
-        match &d.form.item(COUNTDOWN).unwrap().control {
-            form::Control::Label { text, .. } => assert_eq!(text, "Reverting in 14 seconds"),
-            other => panic!("{other:?}"),
-        }
+        let text = d.form.label(COUNTDOWN).unwrap();
+        assert_eq!(text, "Reverting in 14 seconds");
         assert_eq!(countdown_text(1), "Reverting in 1 second");
         assert_eq!(countdown_text(0), "Reverting in 0 seconds");
     }

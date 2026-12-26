@@ -497,14 +497,8 @@ fn tick(s: &mut PropSheet, got: &mut Settings, page: Page, id: &str, on: bool) {
 }
 
 fn rows(s: &PropSheet, page: Page, id: &str) -> (Vec<String>, usize) {
-    match &s.pages[page.index()]
-        .item(id)
-        .unwrap_or_else(|| panic!("{id} is on {}", page.label()))
-        .control
-    {
-        Control::Combo(c) => (c.items.iter().map(|i| i.text.clone()).collect(), c.selected),
-        _ => panic!("{id} is a combo"),
-    }
+    let c = s.pages[page.index()].combo(id).unwrap_or_else(|| panic!("{id} on {}", page.label()));
+    (c.items.iter().map(|i| i.text.clone()).collect(), c.selected)
 }
 
 #[test]
@@ -892,19 +886,7 @@ fn enabled_on(s: &PropSheet, page: Page, id: &str) -> bool {
 }
 
 fn enabled(f: &Form, id: &str) -> bool {
-    match &f.item(id).unwrap_or_else(|| panic!("{id}")).control {
-        Control::Check { enabled, .. }
-        | Control::Label { enabled, .. }
-        | Control::Edit { enabled, .. }
-        | Control::Button { enabled, .. }
-        | Control::Radio { enabled, .. } => *enabled,
-        Control::Combo(c) => c.enabled,
-        Control::UpDown(u) => u.enabled,
-        Control::TrackBar(t) => t.enabled,
-        Control::Time(t) => t.enabled,
-        Control::Memo(m) => m.enabled,
-        _ => panic!("{id} has no greyed state here"),
-    }
+    f.enabled(id).unwrap_or_else(|| panic!("{id}"))
 }
 
 #[test]
@@ -1129,9 +1111,7 @@ fn lock_after_is_in_minutes_and_rounds_a_part_of_one_up() {
         let mut got = Settings { lock_after: seconds, ..Settings::default() };
         let mut sheet = with(&got);
         let form = &mut sheet.pages[Page::ScreenSaverLock.index()];
-        let Some(Control::UpDown(u)) = form.item_mut("lock_after").map(|i| &mut i.control) else {
-            panic!("an up-down");
-        };
+        let u = form.spin_mut("lock_after").unwrap();
         assert_eq!(u.value(), minutes, "{seconds} s");
         u.set(5);
         read_one(&sheet, "lock_after", &mut got);

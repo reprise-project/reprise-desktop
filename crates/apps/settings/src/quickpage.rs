@@ -131,17 +131,14 @@ pub fn remove(dir: &Path, file: &str) -> std::io::Result<()> {
 }
 
 fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>>>)> {
-    match form.item_mut(LIST).map(|i| &mut i.control) {
+    match form.control_mut(LIST) {
         Some(Control::ListBox { list, icons }) => Some((list, icons)),
         _ => None,
     }
 }
 
 pub fn selected(form: &Form) -> Option<usize> {
-    match form.item(LIST).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => list.selected,
-        _ => None,
-    }
+    form.list(LIST)?.selected
 }
 
 pub fn fill(form: &mut Form, list: &[Launcher], pick: Option<usize>) {
@@ -300,10 +297,7 @@ mod tests {
                 })
                 .collect()
         };
-        let on = |f: &Form, id| match f.item(id).map(|i| &i.control) {
-            Some(Control::Button { enabled, .. }) => *enabled,
-            _ => panic!("{id} is a button"),
-        };
+        let on = |f: &Form, id| f.enabled(id).unwrap();
         fill(&mut f, &list(3), None);
         assert!(on(&f, ADD) && !on(&f, REMOVE) && !on(&f, UP) && !on(&f, DOWN));
         fill(&mut f, &list(3), Some(0));
@@ -311,9 +305,6 @@ mod tests {
         fill(&mut f, &list(3), Some(2));
         assert!(on(&f, UP) && !on(&f, DOWN));
         fill(&mut f, &list(8), Some(7));
-        match f.item(LIST).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => assert_eq!(list.top, 2, "the last row shows"),
-            _ => panic!("a list box"),
-        }
+        assert_eq!(f.list(LIST).unwrap().top, 2, "the last row shows");
     }
 }

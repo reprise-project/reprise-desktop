@@ -470,8 +470,7 @@ pub fn label_folder(path: &Path) -> String {
 /// `picked` is in the config's spelling.
 pub fn fill_folders(form: &mut Form, folders: &[PathBuf], picked: &str, icon: Option<&Canvas>) {
     let at = expand(picked).and_then(|p| folders.iter().position(|q| *q == p));
-    if let Some(Control::ListBox { list, icons }) = form.item_mut(WALLPAPER).map(|i| &mut i.control)
-    {
+    if let Some(Control::ListBox { list, icons }) = form.control_mut(WALLPAPER) {
         *list = ListBox::new(folders.iter().map(|p| label_folder(p)).collect(), None);
         if let Some(at) = at {
             list.select(at, LIST_ROWS);
@@ -570,8 +569,7 @@ pub fn fill(
     thumbs: &[(Builtin, Rc<Canvas>)],
 ) -> Listed {
     let (rows, row_icons, listed) = rows(target, paths, picked, icons, thumbs);
-    if let Some(Control::ListBox { list, icons }) = form.item_mut(WALLPAPER).map(|i| &mut i.control)
-    {
+    if let Some(Control::ListBox { list, icons }) = form.control_mut(WALLPAPER) {
         list.refill(rows);
         *icons = row_icons;
     }
@@ -645,7 +643,7 @@ fn thumb_of(thumbs: &[(Builtin, Rc<Canvas>)], b: Builtin) -> Option<Rc<Canvas>> 
 
 /// Leaves the selection and scroll as they are.
 pub fn set_thumbs(form: &mut Form, listed: &Listed, thumbs: &[(Builtin, Rc<Canvas>)]) {
-    if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
+    if let Some(Control::ListBox { icons, .. }) = form.control_mut(WALLPAPER) {
         for (slot, r) in icons.iter_mut().zip(&listed.0) {
             if let Row::Builtin(b) = r {
                 *slot = thumb_of(thumbs, *b);
@@ -661,7 +659,7 @@ pub fn set_pictures(
     paths: &[PathBuf],
     pictures: &HashMap<PathBuf, Rc<Canvas>>,
 ) {
-    if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
+    if let Some(Control::ListBox { icons, .. }) = form.control_mut(WALLPAPER) {
         put_pictures(icons, listed, paths, pictures);
     }
 }
@@ -688,7 +686,7 @@ pub fn pictures_in_view<'a>(
     cm: &ControlMetrics,
 ) -> Vec<&'a PathBuf> {
     let (Some(rect), Some(Control::ListBox { list, .. })) =
-        (form.rect(WALLPAPER), form.item(WALLPAPER).map(|i| &i.control))
+        (form.rect(WALLPAPER), form.control(WALLPAPER))
     else {
         return Vec::new();
     };
@@ -734,10 +732,7 @@ pub enum Row {
 }
 
 pub fn selected(form: &Form) -> Option<usize> {
-    match form.item(WALLPAPER).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => list.selected,
-        _ => None,
-    }
+    form.list(WALLPAPER)?.selected
 }
 
 /// Under Span: the box of every monitor spanning the picture, and the parts the monitor draws.
@@ -866,7 +861,7 @@ pub fn show(
     pending: bool,
 ) {
     let want = screen(s, want, picture, spread);
-    if let Some(Control::Monitor(on)) = form.item_mut(MONITOR).map(|i| &mut i.control)
+    if let Some(Control::Monitor(on)) = form.control_mut(MONITOR)
         && *on != want
         && !(pending && matches!(on, Screen::Picture(_)))
     {
@@ -887,7 +882,7 @@ pub fn follow(form: &mut Form, s: &Settings) {
     let fluid = reprisekit::water::Water::parse(&s.wallpaper_water).is_some_and(|w| w.is_fluid());
     form.set_enabled(WATER_NOTE, fluid);
     if s.background.is_empty()
-        && let Some(Control::Color(b)) = form.item_mut("background").map(|i| &mut i.control)
+        && let Some(Control::Color(b)) = form.control_mut("background")
     {
         b.color = crate::appearancepage::theme(s).colors.background;
     }
@@ -904,7 +899,7 @@ pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor], t: &T
         }
         _ => 0,
     };
-    if let Some(Control::Combo(c)) = form.item_mut(USE_FOR).map(|i| &mut i.control)
+    if let Some(c) = form.combo_mut(USE_FOR)
         && !c.items.iter().map(|i| &i.text).eq(rows.iter())
     {
         c.items = (rows.iter().enumerate())
@@ -930,7 +925,7 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
     form.set_combo(MODE, show as usize);
     let has = (!s.wallpaper.is_empty() && builtin(&s.wallpaper).is_none()) || slideshow(&shown);
     form.set_enabled(POSITION, has);
-    if let Some(Control::Combo(c)) = form.item_mut(POSITION).map(|i| &mut i.control) {
+    if let Some(c) = form.combo_mut(POSITION) {
         for (item, (value, _)) in c.items.iter_mut().zip(POSITIONS) {
             item.greyed = *value == "span" && matches!(t, Target::Monitor(_));
         }
@@ -1030,10 +1025,7 @@ mod tests {
             ..Settings::default()
         };
         let span = POSITIONS.iter().position(|(v, _)| *v == "span").unwrap();
-        let greyed = |f: &Form| match f.item(POSITION).map(|i| &i.control) {
-            Some(Control::Combo(c)) => c.items[span].greyed,
-            _ => panic!("the Position combo"),
-        };
+        let greyed = |f: &Form| f.combo(POSITION).unwrap().items[span].greyed;
         let mut f = page(Area::MIN);
         follow_use_for(&mut f, &s, &monitors, &Target::All);
         assert_eq!(f.combo_selected(POSITION), Some(span));
@@ -1270,9 +1262,9 @@ mod tests {
         let mut f = page(Area::MIN);
         let dp_2 = Target::Monitor("DP-2".into());
         follow_use_for(&mut f, &s, &monitors, &dp_2);
-        let combo = |f: &Form, id: &str| match &f.item(id).unwrap().control {
-            Control::Combo(c) => (c.enabled, c.selected),
-            _ => panic!("{id} is a combo"),
+        let combo = |f: &Form, id: &str| {
+            let c = f.combo(id).unwrap();
+            (c.enabled, c.selected)
         };
         assert!(!combo(&f, MODE).0, "a monitor shows one picture");
         assert_eq!(combo(&f, POSITION), (true, 3), "DP-2 tiles");
@@ -1363,19 +1355,15 @@ mod tests {
                 .map(PathBuf::from);
         fill(&mut f, &Target::All, &paths, "", None, &[]);
         let n = builtins().len();
-        match &f.item(WALLPAPER).unwrap().control {
-            Control::ListBox { list, .. } => {
-                assert_eq!(
-                    list.items[n + 3..],
-                    ["conv.jxl", "conv.png", "default.png", "default.png", "dunes"]
-                );
-                assert_eq!(list.detail[n + 3..], ["", "", "a", "b", ""]);
-                assert_eq!(list.tips.len(), n + 8);
-                assert!(list.tips[..n + 3].iter().all(String::is_empty));
-                assert_eq!(list.tips[n + 3..], paths.map(|p| p.display().to_string()));
-            }
-            _ => panic!("the wallpaper list is a list box"),
-        }
+        let list = f.list(WALLPAPER).unwrap();
+        assert_eq!(
+            list.items[n + 3..],
+            ["conv.jxl", "conv.png", "default.png", "default.png", "dunes"]
+        );
+        assert_eq!(list.detail[n + 3..], ["", "", "a", "b", ""]);
+        assert_eq!(list.tips.len(), n + 8);
+        assert!(list.tips[..n + 3].iter().all(String::is_empty));
+        assert_eq!(list.tips[n + 3..], paths.map(|p| p.display().to_string()));
     }
 
     #[test]
@@ -1453,10 +1441,7 @@ mod tests {
         let mut f = page(Area::MIN);
         follow(&mut f, &s);
         follow_use_for(&mut f, &s, &[], &Target::All);
-        match &f.item(POSITION).unwrap().control {
-            Control::Combo(c) => assert!(!c.enabled),
-            _ => panic!("the position is a combo"),
-        }
+        assert_eq!(f.enabled(POSITION), Some(false));
     }
 
     #[test]
@@ -1474,13 +1459,9 @@ mod tests {
         );
         let mut f = page(Area::MIN);
         fill_folders(&mut f, &found, "/w/b", None);
-        match &f.item(WALLPAPER).unwrap().control {
-            Control::ListBox { list, .. } => {
-                assert_eq!(list.items, ["a", "b", "Mine"]);
-                assert_eq!(list.selected, Some(1));
-            }
-            _ => panic!("the wallpaper list is a list box"),
-        }
+        let list = f.list(WALLPAPER).unwrap();
+        assert_eq!(list.items, ["a", "b", "Mine"]);
+        assert_eq!(list.selected, Some(1));
         let s = Settings {
             wallpaper: "/w/b/dunes.jpg".into(),
             slideshow: "/w/a".into(),
@@ -1568,11 +1549,7 @@ mod tests {
         follow(&mut f, &s);
         follow_use_for(&mut f, &s, &[], &Target::All);
         assert_eq!(f.combo_selected(MODE), Some(0));
-        let on = |f: &Form, id: &str| match &f.item(id).unwrap().control {
-            Control::Check { enabled, .. } => *enabled,
-            Control::Combo(c) => c.enabled,
-            _ => true,
-        };
+        let on = |f: &Form, id| f.enabled(id).unwrap();
         assert!(!on(&f, INTERVAL) && !on(&f, "slideshow_shuffle"));
         s.slideshow = "~/Pictures".into();
         follow(&mut f, &s);

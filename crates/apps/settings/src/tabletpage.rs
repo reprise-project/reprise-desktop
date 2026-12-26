@@ -623,7 +623,6 @@ mod tests {
 
     #[test]
     fn a_step_row_is_an_up_down_with_its_unit_after_it() {
-        use reprisekit::controls::form::Control;
         use reprisekit::controls::updown;
         let p = Pad { dials: 1, keys: vec!["controlpanel".into()], ..pad("Pad", 2, 1, 1) };
         let entries = [PadEntry { strip_step: Some(0.25), ..PadEntry::default() }];
@@ -636,12 +635,8 @@ mod tests {
         assert_eq!(r(STRIP_STEP).y, y(8) - 4);
         assert_eq!(r(ROW_IDS[10]).y, y(10) - 4, "dial down last");
         assert!(f.item(ROW_IDS[5]).is_none(), "a step row has no combo");
-        let value = |id: &str| match &f.item(id).unwrap().control {
-            Control::UpDown(u) => u.value(),
-            _ => panic!("{id} is no up-down"),
-        };
-        assert_eq!(value(RING_STEP), 15, "the default when the file has none");
-        assert_eq!(value(STRIP_STEP), 25);
+        assert_eq!(f.spin(RING_STEP).unwrap().value(), 15, "the default when the file has none");
+        assert_eq!(f.spin(STRIP_STEP).unwrap().value(), 25);
         let no_ring = page(Area::MIN, &[pad("Pad", 2, 0, 1)], 0, &[]);
         assert!(no_ring.item(RING_STEP).is_none() && no_ring.item(STRIP_STEP).is_some());
     }

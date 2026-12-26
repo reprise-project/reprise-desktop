@@ -151,9 +151,7 @@ impl AddItemDialog {
             .iter()
             .map(|a| get(a.icon.as_deref().unwrap_or(GENERIC_ICON)).map(Rc::new))
             .collect();
-        if let Some(Control::ListBox { icons: at, .. }) =
-            self.form.item_mut(PROGRAMS).map(|i| &mut i.control)
-        {
+        if let Some(Control::ListBox { icons: at, .. }) = self.form.control_mut(PROGRAMS) {
             *at = icons;
         }
         self.icons_due = false;
@@ -202,16 +200,11 @@ impl AddItemDialog {
     }
 
     fn picked(&self) -> Option<&AppEntry> {
-        match self.form.item(PROGRAMS).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => self.apps.get(list.selected?),
-            _ => None,
-        }
+        self.apps.get(self.form.list(PROGRAMS)?.selected?)
     }
 
     fn set_field(&mut self, id: &str, text: &str) {
-        if let Some(Control::Edit { edit, first, .. }) =
-            self.form.item_mut(id).map(|i| &mut i.control)
-        {
+        if let Some(Control::Edit { edit, first, .. }) = self.form.control_mut(id) {
             *edit = TextEdit::new(text, false);
             first.set(0);
         }
@@ -242,9 +235,7 @@ mod tests {
     }
 
     fn pick(d: &mut AddItemDialog, i: usize) -> Outcome {
-        if let Some(Control::ListBox { list, .. }) =
-            d.form.item_mut(PROGRAMS).map(|i| &mut i.control)
-        {
+        if let Some(list) = d.form.list_mut(PROGRAMS) {
             list.selected = Some(i);
         }
         d.event(form::Event::Changed(PROGRAMS))
@@ -355,9 +346,7 @@ mod tests {
         own.id = "reprise-calc.desktop".parse().unwrap();
         let d =
             AddItemDialog::new(vec![own, flatpak, kalk, app("Editor", "gedit %U", false)], "foot");
-        let Some(Control::ListBox { list, .. }) = d.form.item(PROGRAMS).map(|i| &i.control) else {
-            panic!("the program list");
-        };
+        let list = d.form.list(PROGRAMS).unwrap();
         assert_eq!(
             list.items,
             ["Calculator (Reprise)", "Calculator (GNOME)", "Calculator (KDE)", "Editor",]
@@ -375,9 +364,7 @@ mod tests {
             vec![app("Editor", "gedit %U", false), helper, app("Top", "htop", false)],
             "foot",
         );
-        let Some(Control::ListBox { list, .. }) = d.form.item(PROGRAMS).map(|i| &i.control) else {
-            panic!("the program list");
-        };
+        let list = d.form.list(PROGRAMS).unwrap();
         assert_eq!(list.items.len(), 2);
         pick(&mut d, 1);
         assert_eq!(d.value().unwrap().name, "Top");

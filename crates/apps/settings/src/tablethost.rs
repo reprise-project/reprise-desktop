@@ -1,7 +1,6 @@
 use crate::registry::Page;
 use crate::{SettingsApp, registry, tabletpage};
 use repriseapp::Reply;
-use reprisekit::controls::form;
 
 impl SettingsApp {
     pub(crate) fn ensure_pads(&mut self) -> bool {
@@ -49,7 +48,7 @@ impl SettingsApp {
             _ => None,
         };
         if let Some(step) = step {
-            if let Some(form::Control::UpDown(u)) = page.item(id).map(|i| &i.control) {
+            if let Some(u) = page.spin(id) {
                 tabletpage::set_step(list, &pad.name, step, u.value());
                 self.sync_apply();
             }
