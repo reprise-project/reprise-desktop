@@ -110,7 +110,7 @@ pub struct Thumbs {
     generation: u64,
     done_tx: Sender<(u32, Done)>,
     /// For [`Thumbs::follow_thumbnailers`].
-    thumbnailers: Option<reprisefs::thumbnailers::HomeReadWait>,
+    thumbnailers: Option<reprisexdg::worker::Late>,
 }
 
 impl Thumbs {

@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 
 #[test]
 fn theme_from_env_with_no_interface_is_the_default_theme() {

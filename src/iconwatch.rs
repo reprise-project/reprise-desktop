@@ -3,14 +3,10 @@
 //! without; the loop then reloads the theme.
 use crate::compositor::State;
 use crate::fsjobs::on_loop;
-use reprisefs::dirchange::{Stop, Woke};
+use reprisefs::dirchange::Stop;
 use reprisekit::icontheme::IconTheme;
 use smithay::reexports::calloop::channel::Sender;
 use std::sync::{Arc, Weak};
-use std::time::Duration;
-
-/// One package install is one reload.
-const SETTLE: Duration = Duration::from_millis(500);
 
 /// The loop's end of the watch, and the [`Stop`] of the thread watching the current theme.
 #[derive(Default)]
@@ -68,36 +64,8 @@ fn watch(state: &mut State) {
     let Some(tx) = state.icon_watch.tx.clone() else {
         return;
     };
-    let (stop, stopped) = match reprisefs::dirchange::stop() {
-        Ok(pair) => pair,
-        Err(e) => {
-            log::warn!("icon theme watch: {e}");
-            return;
-        }
-    };
-    state.icon_watch.stop = Some(stop);
-    let theme = state.icons.theme();
-    reprisebus::thread::start("icon-watch", move || {
-        theme.warm();
-        let (dirs, read) = (theme.watch_dirs(), home_read(&theme));
-        let watched = Arc::downgrade(&theme);
-        drop(theme);
-        if let Ok(Woke::Changed) = reprisefs::dirchange::wait_or_read(&dirs, SETTLE, &stopped, read)
-        {
-            let _ = tx.send(watched);
-        }
-    });
-}
-
-/// For a theme read without home's roots: the end of that read, with the whole theme once it found
-/// one.
-fn home_read(
-    theme: &IconTheme,
-) -> Option<(reprisefs::dirchange::Stopped, impl FnOnce() -> bool + use<>)> {
-    let read = theme.home_read()?;
-    let (stop, ended) = reprisefs::dirchange::stop().ok()?;
-    read.on_end(stop);
-    Some((ended, move || read.found()))
+    let changed = move |theme| _ = tx.send(theme);
+    state.icon_watch.stop = reprisefs::dirchange::watch_icons(state.icons.theme(), changed);
 }
 
 /// Reads the theme again unless another replaced it since.

@@ -4,7 +4,7 @@ use crate::flock::Locked;
 use crate::subprocess;
 use repriseconfine::seccomp;
 use reprisexdg::under_home;
-use reprisexdg::worker::{WAIT, Worker};
+use reprisexdg::worker::{Ends, Late, WAIT, Worker};
 use std::ffi::OsString;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
@@ -182,54 +182,12 @@ struct Installed {
     list: Arc<Thumbnailers>,
 }
 
-/// A read of the folders that went on past [`installed`]'s wait.
-#[derive(Default)]
-struct HomeRead {
-    ended: bool,
-    /// Dropped when the read ends.
-    on_end: Vec<Box<dyn Send>>,
-}
-
-/// Ends its [`HomeRead`] when dropped, also when the job panicked.
-struct Ends(Arc<Mutex<HomeRead>>);
-
-impl Drop for Ends {
-    fn drop(&mut self) {
-        let on_end = {
-            let mut read = reprisebus::mutex::lock(&self.0);
-            read.ended = true;
-            std::mem::take(&mut read.on_end)
-        };
-        drop(on_end);
-    }
-}
-
-static HOME_READ: Mutex<std::sync::Weak<Mutex<HomeRead>>> = Mutex::new(std::sync::Weak::new());
-
-/// See [`home_read`].
-pub struct HomeReadWait(Arc<Mutex<HomeRead>>);
-
-impl HomeReadWait {
-    /// Drops `token` when the read ends, or now if it has: a host hands it what wakes its loop.
-    pub fn on_end(&self, token: impl Send + 'static) {
-        let mut read = reprisebus::mutex::lock(&self.0);
-        if !read.ended {
-            read.on_end.push(Box::new(token));
-        }
-    }
-
-    /// [`installed`] then lists home's thumbnailers too.
-    pub fn ended(&self) -> bool {
-        reprisebus::mutex::lock(&self.0).ended
-    }
-}
+static HOME_READ: Mutex<Option<Late>> = Mutex::new(None);
 
 /// The read of the user's folders that [`installed`] stopped waiting for, while it is out. A host
 /// that got no thumbnail for a type waits for it to end and asks again.
-pub fn home_read() -> Option<HomeReadWait> {
-    let out = reprisebus::mutex::lock(&HOME_READ).upgrade()?;
-    let ended = reprisebus::mutex::lock(&out).ended;
-    (!ended).then_some(HomeReadWait(out))
+pub fn home_read() -> Option<Late> {
+    reprisebus::mutex::lock(&HOME_READ).clone().filter(|read| !read.ended())
 }
 
 /// The thumbnailers in [`dirs`], read again when a folder changes, on a worker for [`WAIT`]; past
@@ -258,8 +216,8 @@ pub fn installed() -> Arc<Thumbnailers> {
         return fallback(&mut held);
     }
     let last = held.as_ref().map(|i| (i.stamps.clone(), i.list.clone()));
-    let read = Arc::new(Mutex::new(HomeRead::default()));
-    *lock(&HOME_READ) = Arc::downgrade(&read);
+    let read = Late::default();
+    *lock(&HOME_READ) = Some(read.clone());
     let ends = Ends(read);
     let late = move |(stamps, list)| {
         *lock(&LANDED) = Some(Installed { stamps, checked: Instant::now(), list });
