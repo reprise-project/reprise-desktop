@@ -281,6 +281,7 @@ impl repriseapp::Extended for NetAgent {
 
     /// Every request ends with AgentCanceled, so NetworkManager asks the next agent.
     fn emergency(&mut self) {
+        vpn::dialog::kill_live();
         self.shown = None;
         let replies = self.requests.cancel_all();
         self.send(replies);
@@ -292,10 +293,8 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
     repriseapp::resident();
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     reprisebus::coredump::off();
-    let ran = {
-        let _dialogs = vpn::dialog::KillLive;
-        repriseapp::run(Box::new(NetAgent::default()))
-    };
+    let ran = repriseapp::run(Box::new(NetAgent::default()));
+    vpn::dialog::kill_live();
     ran.unwrap_or_else(|e| e.exit());
 }
 
