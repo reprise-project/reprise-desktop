@@ -506,6 +506,32 @@ pub fn push(doc: &mut DocumentMut, key: &Key, table: Table) {
     set_tables(doc, key, tables);
 }
 
+/// Takes the entries that `gone` picks, by place and table, out of the `[[key]]` list. The comments
+/// above each and above its keys go on to what follows, as [`remove`]'s do.
+pub fn remove_entries(doc: &mut DocumentMut, key: &Key, gone: impl Fn(usize, &Table) -> bool) {
+    let list = doc.get(key.name).and_then(Item::as_array_of_tables);
+    let picked = list.into_iter().flatten().enumerate().filter(|(i, t)| gone(*i, t));
+    let at: Vec<usize> = picked.map(|(i, _)| i).collect();
+    for i in at.into_iter().rev() {
+        let list = doc.get_mut(key.name).and_then(Item::as_array_of_tables_mut);
+        let list = list.expect("the entries picked are its");
+        let t = list.get_mut(i).expect("picked above, and those after it went first");
+        let within = t.iter().filter_map(|(k, _)| t.key(k));
+        let within: String = within.map(|k| comments(raw(k.leaf_decor().prefix()))).collect();
+        let said = prefix(t.decor()) + &within;
+        t.decor_mut().set_prefix(&said);
+        if list.len() == 1 {
+            return remove(doc, key);
+        }
+        list.remove(i);
+        match list.get_mut(i) {
+            _ if !said.contains('#') => {}
+            Some(next) => crate::prepend(next.decor_mut(), &said),
+            None => crate::carry_past_table(doc, key.name, &said),
+        }
+    }
+}
+
 fn array(doc: &DocumentMut, key: &Key) -> Vec<Table> {
     crate::get(doc, key).map_or_else(Vec::new, blocks)
 }
@@ -561,8 +587,8 @@ fn comments(space: &str) -> String {
     lines.flat_map(|l| [l, "\n"]).collect()
 }
 
-/// For each of `want`, the index of the item in `old` it takes the place of: the first one not
-/// taken that `same` matches in the lowest of `passes` passes.
+/// For each of `want`, the index of the item in `old` it takes the place of: the one at the same
+/// place, else the first not taken, that `same` matches in the lowest of `passes` passes.
 pub fn paired<O, W>(
     old: &[O],
     want: &[W],
@@ -572,8 +598,10 @@ pub fn paired<O, W>(
     let mut from: Vec<Option<usize>> = vec![None; want.len()];
     let mut used = vec![false; old.len()];
     for pass in 0..passes {
-        for (w, f) in want.iter().zip(&mut from).filter(|(_, f)| f.is_none()) {
-            *f = (0..old.len()).find(|&j| !used[j] && same(pass, &old[j], w));
+        for (i, (w, f)) in want.iter().zip(&mut from).enumerate().filter(|(_, (_, f))| f.is_none())
+        {
+            let mut near = (i..old.len()).take(1).chain(0..old.len());
+            *f = near.find(|&j| !used[j] && same(pass, &old[j], w));
             if let Some(j) = *f {
                 used[j] = true;
             }
@@ -583,16 +611,17 @@ pub fn paired<O, W>(
 }
 
 /// Whether `r` is `w`'s row in `pass`: 0 reads as it, 1 has its label, 2 its command, action or
-/// submenu.
+/// submenu, or as a folder one of its rows.
 fn alike(pass: usize, r: &Entry, w: &Entry) -> bool {
-    let target = |e: &Entry| match e {
-        Entry::Item { target, .. } if !matches!(target, Target::Folder(_)) => Some(target.clone()),
-        _ => None,
-    };
-    match pass {
-        0 => r == w,
-        1 => r.label().is_some() && r.label() == w.label(),
-        _ => target(r).is_some() && target(r) == target(w),
+    let shared = |r: &[Entry], w: &[Entry]| r.iter().any(|e| e.label().is_some() && w.contains(e));
+    match (pass, r, w) {
+        (0, ..) => r == w,
+        (1, ..) => r.label().is_some() && r.label() == w.label(),
+        (_, Entry::Item { target: r, .. }, Entry::Item { target: w, .. }) => match (r, w) {
+            (Target::Folder(r), Target::Folder(w)) => r == w || shared(r, w),
+            _ => r == w,
+        },
+        _ => false,
     }
 }
 
@@ -697,8 +726,7 @@ fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
 /// `new` over `old`, the table it replaces: keys `new` lacks go, a changed value keeps the comment
 /// beside it, added keys follow the rest, and a folder's items are [`rewritten`].
 fn merged(old: &Table, new: Table) -> Table {
-    let mut t = old.clone();
-    t.set_position(None);
+    let mut t = unplaced(old);
     t.retain(|k, _| new.contains_key(k));
     for (k, v) in new {
         match (t.get_mut(&k), v) {
@@ -706,6 +734,9 @@ fn merged(old: &Table, new: Table) -> Table {
                 let bare = |v: &Value| {
                     let mut v = v.clone();
                     v.decor_mut().clear();
+                    if let Value::Array(a) = &mut v {
+                        a.fmt();
+                    }
                     v.to_string()
                 };
                 if bare(o) != bare(&n) {
@@ -715,8 +746,11 @@ fn merged(old: &Table, new: Table) -> Table {
             }
             (Some(o), n @ Item::ArrayOfTables(_)) => {
                 let kids = blocks(o);
-                let items: Vec<Entry> = read_list(&blocks(&n)).into_iter().flatten().collect();
-                put_tables(&mut t, &k, rewritten(&kids, &read_list(&kids), &items, alike, table));
+                let (was, items) = (read_list(&kids), read_list(&blocks(&n)));
+                if was != items {
+                    let items: Vec<Entry> = items.into_iter().flatten().collect();
+                    put_tables(&mut t, &k, rewritten(&kids, &was, &items, alike, table));
+                }
             }
             (Some(slot), v) => *slot = v,
             (None, v) => {
@@ -1353,6 +1387,40 @@ items = []
         );
         assert_eq!(load(&text), menu);
         assert_eq!(load(&text.replacen("items = []\n", "", 1)), menu, "no items key");
+    }
+
+    #[test]
+    fn a_renamed_folder_keeps_its_comments_and_the_form_of_its_list() {
+        let head = "[[startmenu]]\nlabel = \"A\"\ncommand = \"a\"\n\n# mine\n[[startmenu]]\n\
+                    label = \"Tools\" # often\n";
+        let blocks = "# the first\n[[startmenu.items]]\nlabel = \"X\"\ncommand = \"x\" # one\n\n\
+                      [[startmenu.items]]\nlabel = \"Y\"\ncommand = \"y\"\n";
+        let inline = "items = [{ label = \"X\", command = \"x\" }, { label = \"Y\", command = \"y\" }]  # by hand\n";
+        let empty = "items = [\n  # { label = \"X\", command = \"x\" },\n]\n";
+        for items in [blocks, inline, empty] {
+            let text = format!("{head}{items}");
+            let mut menu = load(&text);
+            rename(&mut menu, &[1], "My Tools");
+            let now = saved(&text, &menu);
+            assert_eq!(now, text.replace("Tools", "My Tools"));
+            assert_eq!(saved(&now, &load(&text)), text, "and back");
+        }
+        let text = format!("{head}{blocks}");
+        let mut menu = load(&text);
+        rename(&mut menu, &[1, 1], "Z");
+        rename(&mut menu, &[1], "My Tools");
+        assert_eq!(
+            saved(&text, &menu),
+            text.replace("Tools", "My Tools").replace("\"Y\"", "\"Z\"")
+        );
+
+        let folder = |c: &str, label: &str| {
+            format!("# {c}\n[[startmenu]]\nlabel = \"{label}\"\nitems = []\n")
+        };
+        let text = [folder("one", "New Folder"), folder("two", "New Folder")].join("\n");
+        let mut menu = load(&text);
+        rename(&mut menu, &[0], "Games");
+        assert_eq!(saved(&text, &menu), text.replacen("New Folder", "Games", 1), "each its own");
     }
 
     #[test]

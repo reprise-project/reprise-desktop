@@ -4,7 +4,7 @@
 use crate::startmenu;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, value};
 
-const OUTPUTS: crate::Key = crate::key("", "outputs");
+pub const OUTPUTS: crate::Key = crate::key("", "outputs");
 
 /// Reads only, so callers check before they mutate. Err as [`check_list`](startmenu::check_list).
 pub fn check_outputs(doc: &DocumentMut) -> Result<(), String> {

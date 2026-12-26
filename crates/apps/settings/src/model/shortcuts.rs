@@ -1,5 +1,5 @@
 use super::Settings;
-use repriseconf::startmenu::{paired, tables, write_list};
+use repriseconf::startmenu::{in_blocks, paired, tables, write_list};
 use repriseconf::{Key, key as k};
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::keycap::shown_chord;
@@ -235,7 +235,12 @@ pub(super) fn write_shortcuts(
     have: &[Shortcut],
 ) -> Result<(), String> {
     use repriseconf::keybind;
-    let rows = repriseconf::get(doc, &KEYBINDS).and_then(read_shortcuts).unwrap_or_default();
+    in_blocks(doc, &KEYBINDS)?;
+    let listed = doc.get(KEYBINDS.name).and_then(Item::as_array_of_tables);
+    let file: Vec<(Shortcut, bool)> = (listed.into_iter().flatten())
+        .filter_map(|t| Some((read_shortcut(t)?, has_comment(t))))
+        .collect();
+    let rows: Vec<Shortcut> = file.iter().map(|(r, _)| r.clone()).collect();
     let (want, have) = (keybind_entries(want), keybind_entries(have));
     let does = |list: &[Shortcut], keys: &str| -> Vec<(String, String)> {
         (list.iter())
@@ -244,8 +249,14 @@ pub(super) fn write_shortcuts(
             .collect()
     };
     let stays = |b: &&Shortcut| does(&want, &b.keys) == does(&have, &b.keys);
-    let entries: Vec<Shortcut> =
-        (rows.iter().filter(stays)).chain(want.iter().filter(|b| !stays(b))).cloned().collect();
+    // The comment on a row may tell of the ones below it, so a row back at its default stays with it.
+    let back = (file.iter())
+        .filter(|(r, noted)| *noted && !stays(&r) && does(&want, &r.keys).is_empty())
+        .filter_map(|(r, _)| Some(Shortcut::new(&r.keys, default_on(&r.keys)?.1, "")));
+    let entries: Vec<Shortcut> = (rows.iter().filter(stays).cloned())
+        .chain(back)
+        .chain(want.iter().filter(|b| !stays(b)).cloned())
+        .collect();
     let same = |pass, r: &Shortcut, w: &Shortcut| match pass {
         0 => r == w,
         1 => keybind::same(&r.keys, &w.keys),
@@ -263,6 +274,12 @@ pub(super) fn write_shortcuts(
         }
         t
     })
+}
+
+/// Whether a comment is above `t`'s header, beside it or among its keys.
+fn has_comment(t: &Table) -> bool {
+    let around = [t.decor().prefix(), t.decor().suffix()].into_iter().flatten();
+    around.filter_map(|s| s.as_str()).any(|s| s.contains('#')) || t.to_string().contains('#')
 }
 
 /// Each default chord `binds` changes ("none" when nothing holds it), then the binds on no default

@@ -1,8 +1,8 @@
 //! What a removed Flatpak leaves in config.toml.
 
-use toml_edit::{Array, DocumentMut, Item, Table, Value};
+use toml_edit::{Array, DocumentMut, Item, Value};
 
-const SHORTCUTS: &str = "global_shortcuts";
+const SHORTCUTS: crate::Key = crate::key("", "global_shortcuts");
 const SANDBOXED: crate::Key = crate::key("portal", "shortcuts_sandboxed");
 
 /// Takes the shortcuts the Flatpak `app` was allowed out of config.toml. Those of a host program
@@ -27,12 +27,9 @@ fn forget_in(doc: &mut DocumentMut, app: &str) {
     if !listed.iter().any(|a| a == app) {
         return;
     }
-    if let Some(all) = doc.get_mut(SHORTCUTS).and_then(Item::as_array_of_tables_mut) {
-        all.retain(|t: &Table| t.get("app").and_then(Item::as_str) != Some(app));
-        if all.is_empty() {
-            doc.remove(SHORTCUTS);
-        }
-    }
+    crate::startmenu::remove_entries(doc, &SHORTCUTS, |_, t| {
+        t.get("app").and_then(Item::as_str) == Some(app)
+    });
     let left: Array = (listed.iter().filter(|a| *a != app)).map(String::as_str).collect();
     if left.is_empty() {
         crate::remove(doc, &SANDBOXED);
@@ -68,6 +65,11 @@ mod tests {
         let none = without("org.example.B", &left);
         assert!(!none.contains("shortcuts_sandboxed"), "{none}");
         assert!(none.contains("Ctrl+H"), "{none}");
+        let noted = CONFIG.replacen("[[global", "# F8 is taken\n[[global", 1);
+        assert_eq!(
+            without("org.example.A", &noted),
+            left.replacen("[[global", "# F8 is taken\n\n[[global", 1)
+        );
     }
 
     #[test]

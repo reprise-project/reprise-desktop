@@ -690,10 +690,11 @@ fn a_changed_shortcut_leaves_the_files_comments_and_every_other_row_in_its_place
         row("Super+F11", "lock"),
     );
     let example = include_str!("../../../../../config.example.toml");
-    for (text, was, now) in [
-        (mine.as_str(), ("Super+F11", "lock"), ("Super+F12", "lock")),
-        (&mine, ("Super+e", "explorer"), ("Super+e", "lock")),
-        (example, ("Super+Down", "snap-down"), ("Super+Down", "lock")),
+    for (text, was, now, noted) in [
+        (mine.as_str(), ("Super+F11", "lock"), ("Super+F12", "lock"), true),
+        (&mine, ("Super+e", "explorer"), ("Super+e", "lock"), true),
+        (example, ("Super+Return", "terminal"), ("Super+Return", "lock"), true),
+        (example, ("Super+Down", "snap-down"), ("Super+Down", "lock"), false),
     ] {
         let base = load(text);
         let mut want = base.clone();
@@ -702,6 +703,16 @@ fn a_changed_shortcut_leaves_the_files_comments_and_every_other_row_in_its_place
         let changed = text.replacen(&row(was.0, was.1), &row(now.0, now.1), 1);
         assert_ne!(changed, text, "{was:?}");
         assert_eq!(save(text, &want, &base).unwrap(), changed, "{was:?}");
+        let back = save(&changed, &base, &load(&changed)).unwrap();
+        assert_eq!(
+            back,
+            if noted {
+                text.to_string()
+            } else {
+                text.replacen(&format!("[[keybinds]]\n{}\n", row(was.0, was.1)), "", 1)
+            },
+            "{was:?} back"
+        );
     }
 }
 
@@ -1231,6 +1242,8 @@ fn an_outputs_own_wallpaper_is_written_into_its_entry_and_its_comments_stay() {
 name = \"DP-1\"   # the desk monitor
 mode = \"2560x1440\"
 hdr_tweak = 3
+
+# the end
 ";
     let base = load(text);
     assert!(base.output_wallpapers.is_empty());
@@ -1268,7 +1281,7 @@ hdr_tweak = 3
     let cleared = save(&saved, &back, &applied).unwrap();
     assert!(!cleared.contains("wallpaper"), "{cleared}");
     assert!(!cleared.contains("HDMI-A-1"), "an entry left with its name alone goes: {cleared}");
-    assert!(cleared.contains("mode = \"2560x1440\""), "{cleared}");
+    assert_eq!(cleared, text);
 }
 
 #[test]
