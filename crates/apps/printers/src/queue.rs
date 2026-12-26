@@ -699,12 +699,12 @@ mod tests {
         let (x, y) = row_point(&q, &ctx, 1);
         q.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(q.key(&key(keysym::F10), &s, &ctx), Outcome::Redraw);
-        assert!(q.popup.is_none(), "F10 alone goes to the menu bar");
+        assert!(q.popup.is_none());
         assert!(q.bar.is_active());
         let mut shift_f10 = key(keysym::F10);
         shift_f10.mods.shift = true;
         assert_eq!(q.key(&shift_f10, &s, &ctx), Outcome::Redraw);
-        assert!(!q.bar.is_active(), "the menu bar lets go");
+        assert!(!q.bar.is_active());
         assert_eq!(
             q.key(&key(keysym::RETURN), &s, &ctx),
             Outcome::Job(2, JobOp::Resume),
@@ -744,7 +744,7 @@ mod tests {
         let any = cups::Prompts { any: true, ..Default::default() };
         q.shield(any, &s);
         q.freshen(&s);
-        assert_eq!(q.bar.open, Some(PRINTER_MENU), "the open menu stays");
+        assert_eq!(q.bar.open, Some(PRINTER_MENU));
         q.blur();
         q.freshen(&s);
         assert!(pause_shielded(&q));

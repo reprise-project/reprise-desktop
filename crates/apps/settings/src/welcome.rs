@@ -333,11 +333,8 @@ mod tests {
     fn a_schedule_reads_as_the_session_is_now() {
         let text = "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n";
         repriseapp::set_session_dark(true);
-        assert!(read(text).dark, "Dark is ticked while the session is dark");
-        assert!(
-            Shown::new(text, &read(text), None).theme().colors.is_dark(),
-            "and the sample is dark"
-        );
+        assert!(read(text).dark);
+        assert!(Shown::new(text, &read(text), None).theme().colors.is_dark());
         assert!(
             written(text, picks(Interface::Blue, true, 100)).contains("mode = \"hours\""),
             "a tick that matches keeps the schedule"
@@ -347,11 +344,8 @@ mod tests {
             "an untick drops the schedule for Light, the default mode"
         );
         repriseapp::set_session_dark(false);
-        assert!(!read(text).dark, "Dark is clear while the session is light");
-        assert!(
-            !Shown::new(text, &read(text), None).theme().colors.is_dark(),
-            "and the sample is light"
-        );
+        assert!(!read(text).dark);
+        assert!(!Shown::new(text, &read(text), None).theme().colors.is_dark());
     }
 
     #[test]
@@ -457,11 +451,7 @@ mod tests {
         let none = picks(Interface::Classic, false, 100);
         assert_eq!(wallpaper(text, &none, Some("DP-1")), "/own.png", "DP-1 wears its own");
         assert_eq!(wallpaper(text, &flow, Some("DP-1")), "reprise:flow");
-        assert_ne!(
-            Shown::new(text, &flow, Some("DP-1")).monitor_file(),
-            "",
-            "the monitor shows the pick"
-        );
+        assert_ne!(Shown::new(text, &flow, Some("DP-1")).monitor_file(), "");
         let path = std::env::temp_dir().join(format!("welcome-all-{}.toml", std::process::id()));
         std::fs::write(&path, text).unwrap();
         let touched = Touched { wallpaper: true, ..Touched::default() };
@@ -469,7 +459,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let s = model::load(&out.unwrap());
         assert_eq!(s.wallpaper, "reprise:flow");
-        assert_eq!(s.slideshow, "", "the slideshow stops");
+        assert_eq!(s.slideshow, "");
         let own: Vec<_> =
             (s.output_wallpapers.iter()).map(|o| (o.name.as_str(), o.wallpaper.as_str())).collect();
         assert_eq!(own, [("HDMI-1", "/off.png")], "only DP-1 is connected");

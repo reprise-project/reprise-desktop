@@ -564,7 +564,7 @@ mod tests {
                 ..PadEntry::default()
             }]
         );
-        assert_eq!(saved(text, &base, &base), text, "nothing moved, nothing written");
+        assert_eq!(saved(text, &base, &base), text);
 
         let mut want = base.clone();
         let name = "Reprise Test Pad";

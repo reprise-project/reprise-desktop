@@ -201,7 +201,7 @@ mod tests {
             );
         }
         t.remove(anna);
-        assert!(!rows(&t, 0)[0].at_least, "nothing is missed any more");
+        assert!(!rows(&t, 0)[0].at_least);
     }
 
     #[test]

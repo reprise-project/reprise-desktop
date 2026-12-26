@@ -61,7 +61,7 @@ fn escape_in_the_search_field_clears_it_and_elsewhere_closes_settings_with_nothi
     a.key(space(), &ctx.forms().controls());
     assert!(!a.dirty());
     plain_key(&mut a, &ctx, escape);
-    assert!(cancelled(&a), "with nothing unapplied Escape is Cancel");
+    assert!(cancelled(&a));
 }
 
 #[test]

@@ -200,10 +200,10 @@ fn a_column_keeps_its_width_through_a_move_and_a_toggle() {
         t.svc.cols.order,
         [SvcCol::Name, SvcCol::Group, SvcCol::Description, SvcCol::Status, SvcCol::Startup]
     );
-    assert_eq!(width(&t, SvcCol::Status), 111, "a move keeps Status' width");
-    assert_eq!(width(&t, SvcCol::Group), spec(SvcCol::Group).width, "Group keeps its own width");
+    assert_eq!(width(&t, SvcCol::Status), 111);
+    assert_eq!(width(&t, SvcCol::Group), spec(SvcCol::Group).width);
     t.header_act(HeaderAct::Toggle(at(SvcCol::Description)), &mut ctx);
-    assert_eq!(width(&t, SvcCol::Status), 111, "a toggle keeps it too");
+    assert_eq!(width(&t, SvcCol::Status), 111);
     t.apps.view.resize_column(2, 25);
     t.move_list_column(Page::Applications, 2, 1, &mut ctx);
     pages::follow_form(&mut t, &ctx);
@@ -223,7 +223,7 @@ fn description_fills_again_when_shown_and_a_dragged_last_column_keeps_its_width(
     t.svc.list.view.resize_column(last, 111);
     t.move_list_column(Page::Services, 2, 3, &mut ctx);
     pages::follow_form(&mut t, &ctx);
-    assert_eq!(width(&t, SvcCol::Group), 111, "a move keeps Group's dragged width");
+    assert_eq!(width(&t, SvcCol::Group), 111);
     let toggle = || HeaderAct::Toggle(at(SvcCol::Description));
     t.header_act(toggle(), &mut ctx);
     pages::follow_form(&mut t, &ctx);
@@ -343,8 +343,8 @@ fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_
     t.event(MAIN, crate::tests::alt('g'), &mut ctx);
     let (ctx, mut again) = loaded(ctx);
     again.restore(path.clone());
-    assert_eq!(again.net.cols.order, t.net.cols.order, "a restart keeps the columns");
-    assert_eq!(again.net.options, t.net.options, "and the check boxes");
+    assert_eq!(again.net.cols.order, t.net.cols.order);
+    assert_eq!(again.net.options, t.net.options);
     assert!(again.net.options.hide_listening && again.net.options.group);
     std::fs::write(&path, "speed = \"low\"\n").unwrap();
     let (_, mut old) = loaded(ctx);
@@ -381,8 +381,8 @@ fn the_open_tab_and_each_list_s_sort_come_back_at_the_next_start() {
     );
     let (_, mut again) = loaded(ctx);
     again.restore(path);
-    assert_eq!(again.page(), Page::Users, "the tab comes back");
-    assert_eq!(sorts(&again), sorts(&t), "and each list's sort");
+    assert_eq!(again.page(), Page::Users);
+    assert_eq!(sorts(&again), sorts(&t));
     let views = |t: &TaskMgr| {
         [
             t.apps.view.sort,

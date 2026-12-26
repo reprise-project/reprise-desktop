@@ -34,10 +34,9 @@ fn a_classic_high_contrast_scheme_shows_in_dark_mode_and_greys_the_dark_scheme()
     let s = with(&got);
     assert_eq!(
         appearancepage::theme(&got).colors,
-        reprisekit::schemes::scheme("High Contrast #1").unwrap(),
-        "the sample wears it in dark mode"
+        reprisekit::schemes::scheme("High Contrast #1").unwrap()
     );
-    assert!(!enabled_on(&s, p, appearancepage::DARK_SCHEME), "the dark scheme is greyed");
+    assert!(!enabled_on(&s, p, appearancepage::DARK_SCHEME));
 }
 
 #[test]
@@ -181,11 +180,7 @@ fn the_sample_takes_glass_material_frame_and_style() {
         pick(&mut s, &mut got, p, id, 1);
     }
     let g = appearancepage::glass(&got);
-    assert_eq!(
-        (g.material, g.frame, g.style),
-        (Material::Smoked, Frame::Square, Style::Onyx),
-        "the sample draws with them"
-    );
+    assert_eq!((g.material, g.frame, g.style), (Material::Smoked, Frame::Square, Style::Onyx));
 }
 
 #[test]
@@ -269,10 +264,10 @@ fn the_scheme_list_is_the_interfaces_own() {
     assert_eq!((glass[0].as_str(), at), ("Sky", 0));
     let named: Vec<String> =
         reprisekit::glass::swatch_names().map(|n| n[..1].to_uppercase() + &n[1..]).collect();
-    assert_eq!(glass[..named.len()], named[..], "each swatch row is its name capitalised");
+    assert_eq!(glass[..named.len()], named[..]);
     let (blue, _) = rows(&under("blue"), p, appearancepage::BLUE_SCHEME);
     let named: Vec<&str> = reprisekit::blue::Variant::ALL.iter().map(|v| v.name()).collect();
-    assert_eq!(blue, named, "each Blue row reads as its variant's name");
+    assert_eq!(blue, named);
 }
 
 #[test]
@@ -331,7 +326,7 @@ fn a_custom_glass_colour_keeps_its_row() {
     assert_eq!(got, untouched, "an untouched sheet writes nothing");
     pick(&mut s, &mut got, p, appearancepage::GLASS_COLOR, 3);
     assert_eq!(got.glass_color, "leaf");
-    assert_eq!(rows(&s, p, appearancepage::GLASS_COLOR).0.len(), list.len(), "Custom stays");
+    assert_eq!(rows(&s, p, appearancepage::GLASS_COLOR).0.len(), list.len());
     pick(&mut s, &mut got, p, appearancepage::GLASS_COLOR, list.len() - 1);
     assert_eq!(got.glass_color, "#102030");
 }
@@ -786,7 +781,7 @@ fn the_water_style_greys_while_water_is_off() {
     let mut s = built();
     let mut want = Settings { wallpaper_water: "off".into(), ..Settings::default() };
     follow(&mut s, &want);
-    assert!(!enabled_on(&s, Page::Background, WATER_STYLE), "greyed while off");
+    assert!(!enabled_on(&s, Page::Background, WATER_STYLE));
     assert!(!enabled_on(&s, Page::Background, "water_note"));
     for (style, stirs) in [("calm", false), ("ink", true), ("rain", false)] {
         want.wallpaper_water = style.into();
@@ -959,8 +954,7 @@ fn glass_picks_a_high_contrast_scheme_and_greys_the_glass_rows() {
     assert_eq!(got.color_scheme, "High Contrast Black");
     assert_eq!(
         appearancepage::glass(&got).contrast,
-        Some(reprisekit::glass::contrast::Contrast::Black),
-        "the sample draws in it"
+        Some(reprisekit::glass::contrast::Contrast::Black)
     );
     for row in glassy {
         assert!(!enabled_on(&s, p, row), "{row} greys");
@@ -1041,9 +1035,5 @@ fn glass_tabs_row_by_row_to_the_high_contrast_palette_last_and_alt_p_reaches_it(
     let form = &mut s.pages[Page::Appearance.index()];
     form.focus_id("interface");
     form.key(form::Key::Access('p'));
-    assert_eq!(
-        form.focus().map(|f| form.items[f].id),
-        Some(appearancepage::CONTRAST),
-        "Alt+P focuses the palette"
-    );
+    assert_eq!(form.focus().map(|f| form.items[f].id), Some(appearancepage::CONTRAST));
 }

@@ -2334,7 +2334,7 @@ mod tests {
                 (k, v.collect())
             })
             .collect();
-        assert_eq!(ProfileIp4::read(&back), Some(ip4), "reads back as written");
+        assert_eq!(ProfileIp4::read(&back), Some(ip4));
     }
 
     #[test]
@@ -2456,7 +2456,7 @@ mod tests {
             &[],
             HashMap::new(),
         );
-        assert!(!s["vpn"].contains_key("secrets"), "no secret goes back");
+        assert!(!s["vpn"].contains_key("secrets"));
         assert_eq!(s["connection"]["id"], Variant::from("Office"));
         assert_eq!(s["connection"]["uuid"], Variant::from("abcd"));
         assert_eq!(

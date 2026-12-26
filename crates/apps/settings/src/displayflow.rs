@@ -311,13 +311,9 @@ mod tests {
         assert_eq!(asked.len(), 1);
         let (serial, name, cfg) = asked[0].clone();
         assert_eq!((name.as_str(), cfg.mode), ("DP-1", Some(HD)));
-        assert_eq!(
-            req.take_trial(),
-            [TrialAsk::Begin { serial, seconds: KEEP_SECONDS }],
-            "the mode goes on trial"
-        );
+        assert_eq!(req.take_trial(), [TrialAsk::Begin { serial, seconds: KEEP_SECONDS }]);
         assert_eq!(flow.applied(serial, true, &mut d, &mut req, Instant::now()), vec![]);
-        assert!(flow.question.is_some(), "the question is up");
+        assert!(flow.question.is_some());
         assert_eq!(
             flow.answer(true, &mut req),
             vec![],
@@ -408,7 +404,7 @@ mod tests {
         flow.applied(serial, true, &mut d, &mut req, began + Duration::from_secs(4));
         let q = flow.question.as_ref().unwrap();
         assert_eq!(q.opened, began);
-        assert_eq!(q.dialog.left, KEEP_SECONDS - 4, "the seconds the trial has left");
+        assert_eq!(q.dialog.left, KEEP_SECONDS - 4);
     }
 
     #[test]
@@ -579,7 +575,7 @@ mod tests {
         flow.applied(serial, true, &mut d, &mut req, Instant::now());
         req.take_trial();
         assert_eq!(flow.cancel(&mut req), vec![]);
-        assert_eq!(req.take_trial(), [TrialAsk::Revert], "the old mode is asked back");
+        assert_eq!(req.take_trial(), [TrialAsk::Revert]);
         assert_eq!(flow.trial_ended(TrialEnd::Reverted), vec![Effect::Quit]);
     }
 
@@ -629,7 +625,7 @@ mod tests {
         let (mut d, mut req, mut flow, asked) = cancelled(false, true);
         req.take_trial();
         assert_eq!(flow.applied(asked[0].0, true, &mut d, &mut req, Instant::now()), vec![]);
-        assert!(flow.question.is_none(), "no question");
+        assert!(flow.question.is_none());
         assert_eq!(req.take_trial(), [TrialAsk::Revert]);
         assert_eq!(flow.trial_ended(TrialEnd::Reverted), vec![Effect::Quit]);
     }

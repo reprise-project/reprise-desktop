@@ -859,7 +859,7 @@ mod tests {
         assert!(matches!(p.event(propsheet::Event::Apply, &snap()), Outcome::Apply { .. }));
         p.rename_failed("Hall_Laser");
         assert_eq!(p.sheet.pages[GENERAL].edit_text(NAME), "Laser");
-        assert!(!p.dirty(), "Apply greys again");
+        assert!(!p.dirty());
 
         type_into(&mut p, GENERAL, NAME, "Office");
         p.rename_failed("Hall_Laser");
@@ -884,14 +884,14 @@ mod tests {
         assert!(!p.sheet.apply_lit(), "Apply greys while cupsd answers");
 
         p.modified(&first, false);
-        assert!(p.sheet.apply_lit(), "Apply lights again");
+        assert!(p.sheet.apply_lit());
         assert_eq!(p.applied.comment, "Hall");
         assert_eq!(p.applied.media.as_deref(), Some("iso_a4_210x297mm"));
         assert_eq!(p.sheet.pages[GENERAL].edit_text(COMMENT), "Front hall");
         assert_eq!(p.sheet.pages[DEVICE].combo_selected(MEDIA), Some(1));
 
         let again = applied(&mut p);
-        assert_eq!(again, first, "a second Apply sends the same change");
+        assert_eq!(again, first);
         assert_eq!(
             again.defaults,
             [("media-default".to_string(), Value::keyword("na_letter_8.5x11in"))]

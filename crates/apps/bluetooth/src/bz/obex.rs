@@ -1235,7 +1235,7 @@ pub(super) mod tests {
         let second_offer = offer(SECOND);
         drop(first_offer);
         assert!(rejected(first.join().unwrap()));
-        assert!(gone(TRANSFER), "the first prompt closes");
+        assert!(gone(TRANSFER));
         zbus::block_on(obexd_cancels(&obexd, &conn));
         assert!(gone(SECOND), "obexd's next Cancel is about the second offer");
         drop(second_offer);

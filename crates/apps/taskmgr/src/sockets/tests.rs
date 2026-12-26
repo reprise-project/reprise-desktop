@@ -141,7 +141,7 @@ fn a_process_is_read_again_only_when_a_socket_is_new() {
     let got = o.read(&procs, &own(&[100]), &HashMap::new());
     assert_eq!(got.get(&100), Some(&(10, 5)), "no new socket: nothing is read again");
     let got = o.read(&procs, &own(&[100, 300]), &HashMap::new());
-    assert_eq!(got.get(&300), Some(&(12, 7)), "a new socket reads the processes again");
+    assert_eq!(got.get(&300), Some(&(12, 7)));
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn sockets_no_readable_process_holds_are_named_by_the_helper() {
         asked = unnamed.to_vec();
         HashMap::from([(200, (20, 2))])
     });
-    assert_eq!(asked, [200], "only the socket no readable process holds");
+    assert_eq!(asked, [200]);
     let owners: Vec<Option<Key>> = net.conns.iter().map(|c| c.owner).collect();
     assert_eq!(owners, [Some((10, 1)), Some((20, 2)), None]);
     assert!(

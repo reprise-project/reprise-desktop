@@ -82,7 +82,7 @@ mod tests {
                 icon: "audio-headphones",
             }]
         );
-        assert_eq!(warns(&mut w, 12), 0, "a further drop does not warn again");
+        assert_eq!(warns(&mut w, 12), 0);
         assert_eq!(warns(&mut w, 5), 0);
     }
 

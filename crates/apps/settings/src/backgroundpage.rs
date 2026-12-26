@@ -1397,7 +1397,7 @@ mod tests {
         let at = list.selected.unwrap();
         assert_eq!(list.items[at], "Tarn (dusk)");
         assert_eq!(list.detail[at], "Reprise", "a built-in says whose it is");
-        assert!(icons[at].is_some(), "a built-in row shows its thumbnail");
+        assert!(icons[at].is_some());
         assert_eq!(built.row(at), Some(Row::Builtin(builtin("reprise:tarn/dusk").unwrap())));
         assert!(list.items.contains(&"Flow (glass color)".to_string()));
         assert!(list.items.contains(&"Terraces (frost)".to_string()));

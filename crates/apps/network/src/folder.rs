@@ -1014,10 +1014,10 @@ mod tests {
             "off the bar's side it still steers"
         );
         let end = f.list.view.top;
-        assert!(end > lay.rows, "the drag reaches the end");
+        assert!(end > lay.rows);
         assert_eq!(f.wheel(1, &ctx), Outcome::None, "nothing lies past the end");
         f.release(&ctx);
-        assert_eq!(f.motion(x, sb.y, &ctx), Outcome::None, "the release lets go");
+        assert_eq!(f.motion(x, sb.y, &ctx), Outcome::None);
         assert_eq!(f.list.view.top, end);
 
         // Scrolled past its group titles, the body fits one more row.
@@ -1032,7 +1032,7 @@ mod tests {
         f.motion(sb.x + 8, sb.y + 3, &ctx);
         assert!(f.list.view.bars.lit().is_some());
         f.leave(&ctx);
-        assert_eq!(f.list.view.bars.lit(), None, "a leave clears the light");
+        assert_eq!(f.list.view.bars.lit(), None);
     }
 
     #[test]
@@ -1267,7 +1267,7 @@ mod tests {
         let (x, y) = row_point(&f, &ctx, 1);
         assert_eq!(f.press(one(x, y), BTN_RIGHT, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.list.view.selection.single(), Some(1));
-        assert!(f.popup.is_some(), "the menu is open");
+        assert!(f.popup.is_some());
         let key = |sym| KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None };
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
         assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Disable("/dev/2".into()));
@@ -1436,7 +1436,7 @@ mod tests {
         assert_eq!(f.list.view.rows[1].cells[2], "Hotspot: Desk (2 devices)");
         let head = lay.sections[0].header;
         assert_eq!(f.press(one(head.x + 2, head.y + 2), BTN_LEFT, &s, &ctx), Outcome::Redraw);
-        assert!(!f.pane.sections[0].open, "the header folded the section");
+        assert!(!f.pane.sections[0].open);
     }
 
     #[test]
@@ -1482,7 +1482,7 @@ mod tests {
         assert_eq!(f.pane.focus, None, "Shift+Tab past the first stop gives the list back");
         assert!(!greyed(&mut f));
         press(&mut f, keysym::DOWN, false);
-        assert_eq!(f.list.selected(), Some(0), "the list takes Down again");
+        assert_eq!(f.list.selected(), Some(0));
         assert_eq!(press(&mut f, keysym::F6, false), Outcome::Redraw);
         assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
         assert_eq!(press(&mut f, keysym::DELETE, false), Outcome::None);
@@ -1697,7 +1697,7 @@ mod tests {
         let moved = [before[NAME] + 30, before[TYPE], before[STATUS], before[DEVICE] - 30];
         assert_eq!(widths, moved);
         let ll = listview::layout(&f.list.view, list_r, &ctx.theme.controls());
-        assert_eq!(ll.total_w, ll.body.width, "the columns still fill the body");
+        assert_eq!(ll.total_w, ll.body.width);
     }
 
     #[test]
@@ -1931,7 +1931,7 @@ mod tests {
         assert_eq!(actions[4], None);
         assert_eq!(key_in(&mut f, &s, &ctx, keysym::F2, None), Outcome::None);
         assert!(!f.editing());
-        assert_eq!(f.list.view.rows[0].cells[0], "Wired connection 1", "still named by it");
+        assert_eq!(f.list.view.rows[0].cells[0], "Wired connection 1");
     }
 
     #[test]

@@ -999,7 +999,7 @@ mod tests {
         let mut w = AddWizard::new(&s, None);
         assert_eq!(w.step, Step::Choose);
         w.devices_in(Ok(found()));
-        assert_eq!(w.picked_row(), Some(0), "the first found printer is picked");
+        assert_eq!(w.picked_row(), Some(0));
         assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &s), Outcome::Redraw);
         assert_eq!(w.step, Step::Name);
         assert_eq!(w.name, "Office_Jet_2");
@@ -1148,12 +1148,12 @@ mod tests {
         type_into(&mut w, ADDRESS, "printer.lan", &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
         assert_eq!(w.step, Step::Name);
-        assert_eq!(w.name, "printer.lan", "another pick gets its own name");
+        assert_eq!(w.name, "printer.lan");
 
         type_into(&mut w, NAME, "Hall", &s);
         w.event(form::Event::Pressed(wizard::BACK), &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
-        assert_eq!(w.name, "Hall", "a typed name stays while the pick is the same");
+        assert_eq!(w.name, "Hall");
         assert_eq!(w.page.form.edit_text(NAME), "Hall");
 
         w.event(form::Event::Pressed(wizard::BACK), &s);
@@ -1242,12 +1242,12 @@ mod tests {
         w.event(form::Event::Pressed(wizard::BACK), &s);
         pick_device(&mut w, 2, &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
-        assert_eq!(w.search, "EPSON", "another pick searches its own maker");
+        assert_eq!(w.search, "EPSON");
 
         type_into(&mut w, SEARCH, "laserjet", &s);
         w.event(form::Event::Pressed(wizard::BACK), &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
-        assert_eq!(w.search, "laserjet", "a typed search stays while the pick is the same");
+        assert_eq!(w.search, "laserjet");
         assert_eq!(w.page.form.edit_text(SEARCH), "laserjet");
 
         w.event(form::Event::Pressed(wizard::BACK), &s);
@@ -1273,7 +1273,7 @@ mod tests {
         assert_eq!(w.ppd.as_deref(), Some("drv:///brlaser.drv/br1110.ppd"));
 
         type_into(&mut w, SEARCH, "laserjet", &s);
-        assert_eq!(w.ppd, None, "a driver the search hides is not picked");
+        assert_eq!(w.ppd, None);
         assert!(w.page.form.item(STATUS).unwrap().live, "a search without a match is spoken");
         assert_eq!(w.event(form::Event::Pressed(wizard::NEXT), &s), Outcome::None);
 
@@ -1288,11 +1288,7 @@ mod tests {
         w.file_in("/tmp/brother.ppd".into(), &s);
         w.event(form::Event::Pressed(wizard::BACK), &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
-        assert_eq!(
-            w.driver(),
-            Driver::File("/tmp/brother.ppd".into()),
-            "the driver stays while the pick is the same"
-        );
+        assert_eq!(w.driver(), Driver::File("/tmp/brother.ppd".into()));
 
         w.event(form::Event::Pressed(wizard::BACK), &s);
         type_into(&mut w, ADDRESS, "socket://10.0.0.7:9100", &s);

@@ -182,7 +182,7 @@ mod tests {
         put(&path, |e| e.page(Page::TextKeys)).unwrap();
         assert_eq!(read_all(&path).page, Some(Page::TextKeys));
         assert!(std::fs::read_to_string(&path).unwrap().contains("page = \"text-and-keys\""));
-        assert_eq!(load(&path, (544, 528), 100), (900, 700), "the size stays");
+        assert_eq!(load(&path, (544, 528), 100), (900, 700));
         std::fs::write(&path, "page = \"gone\"\n").unwrap();
         assert_eq!(read_all(&path).page, None, "a page no longer known");
     }
@@ -217,7 +217,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
         let written = put(&path, |e| e.slideshow("/tmp/pictures"));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(written.is_err(), "the write says it did not happen");
+        assert!(written.is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "page = \"display\"\n");
     }
 }

@@ -123,7 +123,7 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
         remotehost::Remote::default(),
         Some("Remote Desktop could not be turned on.".into()),
     );
-    assert!(a.error.is_shown(), "a failed switch says why");
+    assert!(a.error.is_shown());
     let page = &a.sheet.pages[Page::RemoteDesktop.index()];
     assert_eq!(page.checked(pages::REMOTE_ALLOW), Some(false));
     assert_eq!(remote_label(&a, "status"), "Off");
@@ -295,7 +295,7 @@ fn unchecking_run_as_asks_first_and_only_ok_unchecks_it() {
     let key = |sym| key_input(sym, Mods::default(), None);
 
     a.list_key(&form::Key::Space, &cm);
-    assert_eq!(a.list.checks, Some(vec![true]), "checked until the question is answered");
+    assert_eq!(a.list.checks, Some(vec![true]));
     assert_eq!(
         a.asking.up().map(|(b, _)| b.fields.text.as_str()),
         Some(apply::run_as_question().as_str())
@@ -308,7 +308,7 @@ fn unchecking_run_as_asks_first_and_only_ok_unchecks_it() {
     a.list_key(&form::Key::Space, &cm);
     let win = a.asking.win().expect("the question is up again");
     a.event(win, Event::Key(key(keysym::RETURN)), &mut ctx);
-    assert_eq!(a.list.checks, Some(vec![false]), "OK unchecks it");
+    assert_eq!(a.list.checks, Some(vec![false]));
     assert!(a.dirty(), "Apply writes it");
 }
 
@@ -341,7 +341,7 @@ fn the_content_search_note_and_check_grey_without_localsearch() {
         note(&a),
         ("To find files by their contents, install localsearch.".to_string(), false)
     );
-    assert!(!check(&a), "greyed without localsearch");
+    assert!(!check(&a));
     read(&mut a, true);
     assert_eq!(
         note(&a),
@@ -475,7 +475,7 @@ fn the_calendar_events_row_greys_without_evolution_data_server() {
         row(&a, "taskbar_events_note"),
         ("(needs evolution-data-server)".to_string(), false)
     );
-    assert!(!row(&a, "taskbar_calendar_events").1, "the check box greys");
+    assert!(!row(&a, "taskbar_calendar_events").1);
     read(&mut a, true);
     assert_eq!(row(&a, "taskbar_events_note"), (String::new(), true));
     assert!(row(&a, "taskbar_calendar_events").1);
@@ -537,7 +537,7 @@ fn the_screen_reader_boxes_follow_the_reads_and_grey_without_orca() {
     );
 
     reader_read(&mut a, running, Some("The screen reader could not be started.".into()));
-    assert!(a.error.is_shown(), "a failed switch says why");
+    assert!(a.error.is_shown());
     assert_eq!(a.sheet.pages[at].checked(magnifierpage::READER), Some(true));
     a.sheet.pages[at].set_check(magnifierpage::READER, false);
     a.sheet_event(propsheet::Event::Page(at, form::Event::Changed(magnifierpage::READER)));
@@ -575,7 +575,7 @@ fn the_airplane_check_box_acts_at_once_and_follows_the_radios() {
 
     a.airplane.acting = true;
     airplane_read(&mut a, Some(Mode::On), Some("Airplane mode could not be turned off.".into()));
-    assert!(a.error.is_shown(), "a failed change says why");
+    assert!(a.error.is_shown());
     assert_eq!(a.sheet.pages[p].checked(pages::AIRPLANE), Some(true));
 }
 
@@ -585,11 +585,11 @@ fn under_a_hardware_kill_the_airplane_check_box_greys_and_a_click_sends_nothing(
     let p = Page::Network.index();
     airplane_read(&mut a, Some(Mode::Killed), None);
     assert_eq!(a.sheet.pages[p].checked(pages::AIRPLANE), Some(true));
-    assert!(!lit(&a), "greyed while a hardware switch holds the radios off");
+    assert!(!lit(&a));
 
     a.sheet.pages[p].set_check(pages::AIRPLANE, false);
     a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(pages::AIRPLANE)));
-    assert!(!a.airplane.acting, "no change goes out");
+    assert!(!a.airplane.acting);
     assert_eq!(a.sheet.pages[p].checked(pages::AIRPLANE), Some(true));
     assert!(!lit(&a));
 }
@@ -724,10 +724,7 @@ fn after_apply_writes_locale_conf_the_note_says_changes_and_the_clock_wait_for_t
     a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(FORMATS)));
     assert_eq!(note(&a), next_logon(), "a choice not yet applied");
     assert!(a.apply());
-    assert!(
-        std::fs::read_to_string(&a.region_conf).unwrap().contains("LC_TIME="),
-        "the formats were written"
-    );
+    assert!(std::fs::read_to_string(&a.region_conf).unwrap().contains("LC_TIME="));
     assert_eq!(note(&a), applied_next_logon());
     assert!(note(&a).contains("the clock's too"), "{}", note(&a));
 }
@@ -786,7 +783,7 @@ fn region_and_language_saves_locale_conf_on_apply_and_sets_the_system_at_once() 
     };
     a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed(SYSTEM)));
     region_set(&mut a, Err(Some("You are not allowed to make this change.".into())));
-    assert!(a.error.is_shown(), "a refusal says why");
+    assert!(a.error.is_shown());
 }
 
 fn thunderbolt_read(a: &mut SettingsApp, found: Option<Found>, failed: Option<String>) {
@@ -849,13 +846,10 @@ fn a_first_read_without_boltd_or_a_radio_reaches_the_page() {
     let page = &a.sheet.pages[Page::Network.index()];
     assert_eq!(label(page, "airplane_status"), "This computer has no radio to turn off.");
     assert!(!lit(&a));
-    assert!(
-        matches!(
-            page.item("airplane_note").unwrap().control,
-            form::Control::Label { enabled: false, .. }
-        ),
-        "the note greys"
-    );
+    assert!(matches!(
+        page.item("airplane_note").unwrap().control,
+        form::Control::Label { enabled: false, .. }
+    ));
 }
 
 #[test]
@@ -911,7 +905,7 @@ fn authorize_acts_at_once_on_the_picked_device_and_says_why_it_failed() {
     assert!(a.thunderbolt.acting);
     assert!(!tb_lit(&a, pages::TB_AUTHORIZE), "greyed while boltd answers");
     thunderbolt_read(&mut a, Some(found), Some("Acme Dock could not be authorized.".into()));
-    assert!(a.error.is_shown(), "a failed change says why");
+    assert!(a.error.is_shown());
     assert!(tb_lit(&a, pages::TB_AUTHORIZE));
     assert_eq!(a.want, a.loaded, "the buttons are no change for Apply");
 }
@@ -1006,7 +1000,7 @@ fn a_rescan_keeps_an_unapplied_startup_check_on_its_entry() {
     a.applied_checks = vec![true, true, true];
     a.show_startup(&pending);
     assert_eq!(a.list.checks, Some(vec![true, true, false]));
-    assert!(a.dirty(), "Apply stays lit for it");
+    assert!(a.dirty());
 }
 
 #[test]
@@ -1043,7 +1037,7 @@ fn shortcut_edit_and_delete_stay_greyed_until_a_row_is_picked() {
     assert!(!lit(&a, pages::SC_EDIT) && !lit(&a, pages::SC_REMOVE));
     a.shortcuts.selection.set_only(Some(0));
     a.sync_apply();
-    assert!(lit(&a, pages::SC_EDIT) && lit(&a, pages::SC_REMOVE), "a picked row lights both");
+    assert!(lit(&a, pages::SC_EDIT) && lit(&a, pages::SC_REMOVE));
 }
 
 #[test]
@@ -1071,7 +1065,7 @@ fn remove_stays_greyed_and_does_nothing_until_a_row_is_picked() {
     assert!(a.asking.is_empty(), "there is nothing to ask about");
     a.list.selection.set_only(Some(0));
     a.sync_apply();
-    assert!(remove_lit(&a), "a picked row lights Remove");
+    assert!(remove_lit(&a));
 }
 
 #[test]
@@ -1115,7 +1109,7 @@ fn an_empty_photos_folder_is_listed_once_while_the_page_stays_open() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     a.saver_tick(&ctx);
-    assert!(listed(&a), "an empty listing is kept, not listed again");
+    assert!(listed(&a));
     let note = a.saver_preview.as_ref().and_then(|(p, _)| p.saver.note());
     assert!(note.is_some(), "the monitor says the folder has no pictures");
 }
@@ -1154,13 +1148,13 @@ fn photos_browse_fills_the_folder_and_ok_refuses_a_missing_one() {
         a.saver_outcome(out)
     };
     pressed(&mut a, "browse");
-    assert!(a.add.is_some() && a.add_for == Pick::SaverFolder, "Browse... opens the folder picker");
+    assert!(a.add.is_some() && a.add_for == Pick::SaverFolder);
     assert_eq!(a.parent(ADD_WIN), Some(SAVER_WIN), "over the settings box");
     a.add = None;
     a.saver_dlg.as_mut().unwrap().set_folder("/nonexistent/folder");
     pressed(&mut a, "ok");
-    assert!(a.saver_dlg.is_some(), "OK keeps the box up");
-    assert!(a.error.shown().is_some(), "and says the folder is not there");
+    assert!(a.saver_dlg.is_some());
+    assert!(a.error.shown().is_some());
     assert_ne!(a.want.saver_folder, "/nonexistent/folder");
     a.error.close();
     a.saver_dlg.as_mut().unwrap().set_folder(&folder.display().to_string());
@@ -1297,7 +1291,7 @@ fn a_press_beside_the_text_size_list_only_closes_it() {
         })
         .expect("Use StickyKeys lies beside the list");
     press(&mut a, &mut ctx, beside);
-    assert!(!a.sheet.open().popup_open(), "the press closes the list");
+    assert!(!a.sheet.open().popup_open());
     assert_eq!(a.sheet.open().checked("sticky_keys"), Some(false));
     press(&mut a, &mut ctx, beside);
     assert_eq!(
@@ -1527,11 +1521,7 @@ fn a_double_click_selects_a_number_fields_digits_and_a_list_rows_leaves_the_shee
     let Some(form::Control::UpDown(u)) = a.sheet.open().item("desktops").map(|i| &i.control) else {
         panic!("the number of desktops is a number field");
     };
-    assert_eq!(
-        u.edit().map(|e| e.selection()),
-        Some(0..u.shown().len()),
-        "the digits are selected"
-    );
+    assert_eq!(u.edit().map(|e| e.selection()), Some(0..u.shown().len()));
 
     a.open_page(Page::Search, None);
     a.event(MAIN, Event::Resized, &mut ctx);
@@ -1540,7 +1530,7 @@ fn a_double_click_selects_a_number_fields_digits_and_a_list_rows_leaves_the_shee
     });
     click_at(&mut a, &mut ctx, row, 3000);
     let reply = click_at(&mut a, &mut ctx, row, 3200);
-    assert!(!reply.quit, "the sheet stays open");
+    assert!(!reply.quit);
 }
 
 #[test]
@@ -1565,10 +1555,10 @@ fn under_a_schedule_the_sample_wears_the_sessions_look_now() {
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     repriseapp::set_session_dark(true);
     a.draw(MAIN, &mut c, &ctx);
-    assert!(sample_dark(&a), "dark while the session is dark");
+    assert!(sample_dark(&a));
     repriseapp::set_session_dark(false);
     a.draw(MAIN, &mut c, &ctx);
-    assert!(!sample_dark(&a), "light again once the session is light");
+    assert!(!sample_dark(&a));
 }
 
 fn sample_colors(a: &SettingsApp) -> reprisekit::theme::ColorScheme {
@@ -1644,7 +1634,7 @@ fn restore_defaults_turns_a_picked_preview_back_on_appearance_only() {
     };
     pick_face(&mut a, true);
     a.restore_defaults(Page::Taskbar);
-    assert_eq!(dark(&a), Some(true), "another page's defaults keep the face");
+    assert_eq!(dark(&a), Some(true));
     a.restore_defaults(Page::Appearance);
     assert_eq!(dark(&a), Some(false), "Appearance's defaults show the mode's face");
 }
@@ -1692,7 +1682,7 @@ fn browse_on_the_font_boxes_picks_an_installed_family_for_each() {
     a.event(FONT_WIN, enter(), &mut ctx);
     assert!(a.font_dlg.is_none(), "Enter is OK");
     assert_eq!(a.want.font_family, format!("{}, Verdana, DejaVu Sans", families[first]));
-    assert_eq!(a.sheet.pages[p].edit_text("font_family"), a.want.font_family, "the box shows it");
+    assert_eq!(a.sheet.pages[p].edit_text("font_family"), a.want.font_family);
 
     a.sheet_event(propsheet::Event::Page(p, form::Event::Pressed(pages::SHELL_DLG_BROWSE)));
     let dlg = a.font_dlg.as_mut().unwrap();
@@ -1841,7 +1831,7 @@ fn esc_mid_divider_drag_puts_the_startup_column_back() {
     assert!(r.redraw && !r.quit, "Esc ends the drag and leaves the window up");
     assert_eq!(a.list.columns[0].width, width);
     a.list_motion(x + 80, y, &cm);
-    assert_eq!(a.list.columns[0].width, width, "the drag is over");
+    assert_eq!(a.list.columns[0].width, width);
 }
 
 #[test]
@@ -1924,8 +1914,7 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
     assert!(a.chooser.is_none(), "OK closes the chooser");
     assert_eq!(
         std::fs::read_to_string(dir.join("autostart/games-foo.desktop")).ok(),
-        Some("[Desktop Entry]\nType=Application\nName=Foo Tool\nExec=foo\n".into()),
-        "Foo Tool's entry is in autostart under its desktop id"
+        Some("[Desktop Entry]\nType=Application\nName=Foo Tool\nExec=foo\n".into())
     );
     assert!(
         a.entries.iter().any(|e| e.id == "games-foo"),
@@ -2097,7 +2086,7 @@ fn startup_add_on_a_stuck_home_writes_nothing_on_the_loop_and_lists_the_entry_on
     let apps = startup_files(&mut a, &dir);
     let go = reprisebus::testbus::held(a.home());
     a.browsed_startup(&apps.join("games/foo.desktop"));
-    assert!(!dir.join("autostart/games-foo.desktop").exists(), "the add waits for home");
+    assert!(!dir.join("autostart/games-foo.desktop").exists());
 
     go.send(()).expect("release");
     wake_until(&mut a, "the add never landed", |a| a.entries.iter().any(|e| e.id == "games-foo"));
@@ -2112,7 +2101,7 @@ fn a_close_waits_for_a_startup_add_out_on_a_stuck_home() {
     let go = reprisebus::testbus::held(a.home());
     a.browsed_startup(&apps.join("games/foo.desktop"));
     assert!(a.writes.pending(), "the add is a write a close waits for");
-    assert!(!a.quit_now(true), "the close waits for the add");
+    assert!(!a.quit_now(true));
 
     go.send(()).expect("release");
     wake_until(&mut a, "the close never ended", |a| a.closed());
@@ -2131,7 +2120,7 @@ fn startup_add_that_fails_on_a_stuck_home_says_why_once_it_lands() {
     };
     let go = reprisebus::testbus::held(a.home());
     a.browsed_startup(&gone);
-    assert!(!said(&a), "nothing is said before the add lands");
+    assert!(!said(&a));
 
     go.send(()).expect("release");
     wake_until(&mut a, "the failed add was never said", said);
@@ -2157,11 +2146,11 @@ fn startup_add_greys_until_a_late_programs_read_lands() {
     let go = reprisebus::testbus::held(a.home());
     click_at(&mut a, &mut ctx, add, 1000);
     assert!(a.chooser.is_none());
-    assert!(!add_live(&a), "Add... is greyed while the read is out");
+    assert!(!add_live(&a));
 
     go.send(()).expect("release");
     wake_until(&mut a, "the programs never landed", |a| a.chooser.is_some());
-    assert!(add_live(&a), "Add... is live once the read landed");
+    assert!(add_live(&a));
 }
 
 #[test]

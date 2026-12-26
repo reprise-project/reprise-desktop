@@ -1343,10 +1343,7 @@ mod tests {
         let a = &s.sheet.pages[TAB_AUTH];
         assert_eq!(cue_of(a, "keypass"), keep_password_cue());
         assert!(live(a, "keypass"));
-        assert!(
-            matches!(s.event(propsheet::Event::Ok), Outcome::SaveOpenVpn(_)),
-            "OK saves without a password"
-        );
+        assert!(matches!(s.event(propsheet::Event::Ok), Outcome::SaveOpenVpn(_)));
     }
 
     #[test]

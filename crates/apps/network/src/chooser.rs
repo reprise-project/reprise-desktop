@@ -1058,12 +1058,8 @@ mod tests {
         let mut c = chooser();
         let (x, y) = slot_point(&ctx, &c, 1);
         assert_eq!(c.press(one(x, y), BTN_RIGHT, &ctx), Outcome::Redraw);
-        assert_eq!(
-            c.selected().map(|r| r.ap.ssid.to_string()).as_deref(),
-            Some("Work"),
-            "the right press picks the row"
-        );
-        assert!(c.popup.is_some(), "the row's menu is open");
+        assert_eq!(c.selected().map(|r| r.ap.ssid.to_string()).as_deref(), Some("Work"));
+        assert!(c.popup.is_some());
         assert_eq!(c.menu_key(&key(keysym::ESCAPE), &ctx), Some(Outcome::Redraw));
         assert!(c.popup.is_none(), "Escape closes the menu");
         assert_eq!(c.menu_key(&key(keysym::MENU), &ctx), Some(Outcome::Redraw));
@@ -1104,8 +1100,7 @@ mod tests {
         let rows = rows_for(&w, nm::State::Disconnected, &None);
         assert_eq!(
             rows.iter().map(|r| r.ap.ssid.0.clone()).collect::<Vec<_>>(),
-            [b"Caf\xe8".to_vec(), b"Caf\xe9".to_vec()],
-            "two rows, each with its own bytes"
+            [b"Caf\xe8".to_vec(), b"Caf\xe9".to_vec()]
         );
     }
 
@@ -1199,7 +1194,7 @@ mod tests {
         let mut c = Chooser::new(&d, TextUnits::ONE);
         c.list.select_row(Some(0));
         c.sync_button();
-        assert!(button_live(&c), "Connect is live");
+        assert!(button_live(&c));
         assert_eq!(
             c.activate(),
             Outcome::Connect {
@@ -1276,7 +1271,7 @@ mod tests {
         let attic = c.rows.iter().position(|r| r.ap.ssid == "Attic".into());
         c.list.select_row(attic);
         c.sync_button();
-        assert!(button_live(&c), "Disconnect is live");
+        assert!(button_live(&c));
         let btn = c.button.item("connect").unwrap().rect;
         assert_eq!(c.press(one(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx), Outcome::Disconnect);
     }
@@ -1320,7 +1315,7 @@ mod tests {
         assert!(!connect(&mut c), "a saved key is used as it is");
         let ssid = c.selected().unwrap().ap.ssid.clone();
         c.refused.insert(ssid);
-        assert!(connect(&mut c), "a refused key is asked for");
+        assert!(connect(&mut c));
     }
 
     #[test]
@@ -1365,8 +1360,8 @@ mod tests {
         assert!(pane_r.right() <= list_r.x && pane_r.bottom() <= CLIENT.1);
         let btn = c.button.item("connect").unwrap().rect;
         assert!(btn.right() <= CLIENT.0 && btn.bottom() <= CLIENT.1);
-        assert!(btn.y > list_r.bottom(), "the button clears the list");
-        assert_eq!(list_r.right(), btn.right(), "both end on one column");
+        assert!(btn.y > list_r.bottom());
+        assert_eq!(list_r.right(), btn.right());
         assert_eq!(c.page(), 6);
     }
 
@@ -1415,7 +1410,7 @@ mod tests {
         c.draw(&mut canvas, &ctx);
         let btn = c.button.units().rect(c.button.item("connect").unwrap().rect);
         assert!(btn.right() <= ctx.size.0 && btn.bottom() <= ctx.size.1);
-        assert!(btn.y > list_r.bottom(), "the button clears the grown list");
+        assert!(btn.y > list_r.bottom());
         let (x, y) = slot_point(&ctx, &c, 2);
         c.press(one(x, y), BTN_LEFT, &ctx);
         assert_eq!(c.list.selected_row(), Some(2));
@@ -1439,11 +1434,11 @@ mod tests {
         let btn = c.button.rect("connect").unwrap();
         assert!(btn.bottom() <= ctx.size.1, "{btn:?} shows in {:?}", ctx.size);
         assert!(btn.y > list_r.bottom(), "{btn:?} clears the list at {list_r:?}");
-        assert_eq!(list_r.right(), btn.right(), "both end on one column");
+        assert_eq!(list_r.right(), btn.right());
         assert!(c.page() < tall, "the list gives up rows");
         ctx.size = full;
         c.fit(&ctx);
-        assert_eq!(c.page(), tall, "a full window gets them back");
+        assert_eq!(c.page(), tall);
     }
 
     #[test]
@@ -1913,8 +1908,7 @@ mod tests {
         c.refresh(&left);
         assert_eq!(ssids(&c), ["Home", "Work", "Cafe", "Neighbour"]);
         assert!(
-            matches!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::Connect { ssid, .. } if ssid == "Home".into()),
-            "the double-click joins the network it was aimed at"
+            matches!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::Connect { ssid, .. } if ssid == "Home".into())
         );
         assert_eq!(c.leave(&ctx), Outcome::Redraw);
         assert_eq!(ssids(&c), ["Work", "Home", "Cafe", "Neighbour"]);

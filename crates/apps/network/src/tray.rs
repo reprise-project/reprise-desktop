@@ -681,7 +681,7 @@ mod tests {
         let nodes = menu_nodes(&shape);
         assert_eq!(nodes[0].label, "Airplane Mode");
         assert_eq!(nodes[0].toggle, Some(true));
-        assert!(!nodes[0].enabled, "the row greys");
+        assert!(!nodes[0].enabled);
         assert_eq!(nodes[1].label, "Turned off by a hardware switch");
         assert!(!nodes[1].enabled);
         assert!(nodes[2].separator);
@@ -705,8 +705,8 @@ mod tests {
         assert_eq!(b[0].summary, "Sign in to the network");
         assert_eq!(b[0].tag, Some(TAG_PORTAL));
         let badged = TrayArt::Net { icon: NetIcon::Wired, vpn: false, limited: true };
-        assert_eq!(b[0].art, badged, "the tray's picture, limited badge and all");
-        assert_eq!(edges.feed(&s), vec![], "once per sign-in page");
+        assert_eq!(b[0].art, badged);
+        assert_eq!(edges.feed(&s), vec![]);
         s.connectivity = nm::Connectivity::Limited;
         assert!(tooltip(&s).ends_with("\nLimited or no connectivity"));
         s.connectivity = nm::Connectivity::None;
@@ -918,11 +918,7 @@ mod tests {
         let down = nm::Snapshot::default();
         assert_eq!(edges.feed(&down), vec![]);
         // It comes back with everything at once; that is not a link change.
-        assert_eq!(
-            edges.feed(&snap(vec![wired(nm::State::Connected, true, 100)])),
-            vec![],
-            "a service bounce is no connection event"
-        );
+        assert_eq!(edges.feed(&snap(vec![wired(nm::State::Connected, true, 100)])), vec![]);
     }
 
     #[test]

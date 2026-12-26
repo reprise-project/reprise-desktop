@@ -424,7 +424,7 @@ mod tests {
         let bin = root.file("my\napp", "#!/bin/sh\n");
         let err = add(&dir, &bin, None, &[]).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
-        assert!(!dir.exists(), "nothing was written");
+        assert!(!dir.exists());
         let bin = root.file("my\rapp", "#!/bin/sh\n");
         assert!(add(&dir, &bin, None, &[]).is_err());
     }
@@ -439,7 +439,7 @@ mod tests {
         let err = add(&dir, &bin, None, &[]).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(err.to_string(), "its name is not valid UTF-8");
-        assert!(!dir.exists(), "nothing was written");
+        assert!(!dir.exists());
     }
 
     #[test]
@@ -486,8 +486,7 @@ mod tests {
         assert_eq!(add(&dir, &src, None, &[]).unwrap(), "thing");
         assert_eq!(
             std::fs::read_to_string(dir.join("thing.desktop")).unwrap(),
-            "[Desktop Entry]\nName=Thing\nExec=thing %U\n",
-            "copied as it stands"
+            "[Desktop Entry]\nName=Thing\nExec=thing %U\n"
         );
 
         assert!(

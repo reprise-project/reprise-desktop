@@ -240,9 +240,9 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     pick_row(&mut a, row_of("reprise:fold/sand") + 1);
     a.sheet.pages[bg].set_combo(backgroundpage::POSITION, 4);
     a.sheet_event(propsheet::Event::Page(bg, form::Event::Changed(backgroundpage::POSITION)));
-    assert_eq!(a.want.wallpaper, "reprise:tarn/blue", "the picture for all stays");
+    assert_eq!(a.want.wallpaper, "reprise:tarn/blue");
     assert_eq!(a.want.wallpaper_position, "fill");
-    assert_eq!(a.bg().wallpaper, "reprise:fold/sand", "the monitor shows its own");
+    assert_eq!(a.bg().wallpaper, "reprise:fold/sand");
     assert!(a.apply());
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
@@ -354,7 +354,7 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
 
     a.sheet.pages[bg].set_combo(backgroundpage::USE_FOR, 2);
     a.sheet_event(propsheet::Event::Page(bg, form::Event::Changed(backgroundpage::USE_FOR)));
-    assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")), "desktop 2 shows the slideshow");
+    assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")));
     let rows = backgroundpage::builtins().len() + 4;
     assert_eq!(backgroundpage::selected(&a.sheet.pages[bg]), Some(0));
     pick_row(&mut a, rows - 1);
@@ -416,7 +416,7 @@ fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
     );
     let kept: Vec<&str> = (a.want.output_wallpapers.iter()).map(|o| o.name.as_str()).collect();
     assert_eq!(kept, ["DP-9"]);
-    assert_eq!(a.loaded, a.want, "nothing is left pending");
+    assert_eq!(a.loaded, a.want);
     assert!(!lit(&a), "greyed once the connected monitors have none");
 }
 
@@ -444,7 +444,7 @@ fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(text, "[appearance]\ninterface = \"glass\"\n");
     assert_eq!(model::load(&text), a.loaded, "the file reads back as the sheet holds it");
-    assert_eq!(a.loaded, a.want, "nothing is left pending");
+    assert_eq!(a.loaded, a.want);
     assert!(!lit(&a), "greyed once the file sets none of the page's keys");
 }
 

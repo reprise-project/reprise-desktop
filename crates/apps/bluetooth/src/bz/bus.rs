@@ -782,16 +782,12 @@ mod tests {
             });
             settled.await.expect("the removal and the other pairing");
             let other = server.interface::<_, FakeDevice>(OTHER).await.unwrap();
-            assert!(other.get().await.trusted, "the paired device is trusted");
+            assert!(other.get().await.trusted);
             (seen, paired)
         });
         seen.extend(calls.try_iter());
         seen.sort();
-        assert_eq!(
-            seen,
-            [format!("Connect {OTHER}"), format!("RemoveDevice {DEVICE}")],
-            "the cancelled device goes and the other stays"
-        );
+        assert_eq!(seen, [format!("Connect {OTHER}"), format!("RemoveDevice {DEVICE}")]);
         paired.extend(std::iter::from_fn(|| posted.try_recv().ok()).filter_map(paired_of));
         assert_eq!(paired, [OTHER], "only the pairing left alone reports Paired");
     }

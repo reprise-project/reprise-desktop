@@ -76,7 +76,7 @@ fn apply_greys_once_a_profile_pick_is_written() {
     assert!(lit(&app));
     assert!(app.apply());
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
-    assert!(!lit(&app), "the pick is written");
+    assert!(!lit(&app));
 }
 
 #[test]
@@ -89,8 +89,8 @@ fn the_questions_close_box_puts_the_old_mode_back_and_keeps_the_sheet() {
     assert!(ctx.heads.take().is_empty(), "the compositor puts it back");
     assert_eq!(ctx.heads.take_trial(), [TrialAsk::Revert]);
     let r = app.event(MAIN, Event::TrialEnded(TrialEnd::Reverted), &mut ctx);
-    assert!(!r.quit, "the sheet stays open after the put-back");
-    assert!(!app.path.exists(), "nothing written");
+    assert!(!r.quit);
+    assert!(!app.path.exists());
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn yes_after_the_compositor_put_the_mode_back_writes_nothing() {
     assert_eq!(ctx.heads.take_trial().last(), Some(&TrialAsk::Keep));
     let r = app.event(MAIN, Event::TrialEnded(TrialEnd::Reverted), &mut ctx);
     assert!(r.quit, "OK closes the sheet as after No");
-    assert!(!app.path.exists(), "nothing written");
+    assert!(!app.path.exists());
 }
 
 #[test]
@@ -111,13 +111,10 @@ fn a_trial_the_compositor_put_back_takes_the_question_down_unanswered() {
     ctx.heads.take_trial();
     let r = app.event(MAIN, Event::TrialEnded(TrialEnd::Reverted), &mut ctx);
     assert!(r.redraw_all && !r.quit);
-    assert!(
-        !(app.children(&ctx).iter()).any(|c| c.id == displayhost::MONITOR_WIN),
-        "Display Settings is gone"
-    );
-    assert!(ctx.heads.take_trial().is_empty(), "nothing left to revert");
-    assert!(!app.path.exists(), "nothing written");
-    assert!(apply_lit(&app), "the picks can be applied again");
+    assert!(!(app.children(&ctx).iter()).any(|c| c.id == displayhost::MONITOR_WIN));
+    assert!(ctx.heads.take_trial().is_empty());
+    assert!(!app.path.exists());
+    assert!(apply_lit(&app));
 }
 
 #[test]
@@ -134,10 +131,7 @@ fn yes_after_ok_writes_the_output_and_quits() {
     assert!(!app.event(win, Event::Pointer(press), &mut ctx).quit);
     assert!(!app.event(win, Event::Pointer(release), &mut ctx).quit);
     assert_eq!(ctx.heads.take_trial().last(), Some(&TrialAsk::Keep));
-    assert!(
-        !(app.children(&ctx).iter()).any(|c| c.id == displayhost::MONITOR_WIN),
-        "the question closes at Yes"
-    );
+    assert!(!(app.children(&ctx).iter()).any(|c| c.id == displayhost::MONITOR_WIN));
     assert!(!app.path.exists(), "written once the compositor kept the trial");
     let r = app.event(MAIN, Event::TrialEnded(TrialEnd::Kept), &mut ctx);
     assert!(r.quit);
@@ -162,7 +156,7 @@ fn a_kept_arrangement_writes_every_place_and_the_primary() {
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
     assert_eq!(app.display.sent_primary.as_deref(), Some("HDMI-A-1"));
     let asked = ctx.heads.take();
-    assert_eq!(asked.len(), 1, "one request");
+    assert_eq!(asked.len(), 1);
     let places: Vec<_> = asked[0].1.iter().map(|(n, c)| (n.as_str(), c.position)).collect();
     assert_eq!(places, vec![("DP-1", Some((0, 0))), ("HDMI-A-1", Some((0, 1080)))]);
     app.event(MAIN, Event::HeadsApplied { serial: asked[0].0, ok: true }, &mut ctx);
@@ -199,13 +193,13 @@ fn ok_waits_for_the_primary_call_and_a_failed_one_keeps_the_sheet_with_a_box() {
     assert!(!r.quit);
     app.display.flow.answer(true, &mut ctx.heads);
     let r = app.event(MAIN, Event::TrialEnded(TrialEnd::Kept), &mut ctx);
-    assert!(!r.quit, "OK waits for the primary call");
+    assert!(!r.quit);
     assert!(app.display.quit_after_primary);
     assert_eq!(app.primary_done(), None, "still running");
     app.display.model.pick_orientation(1);
     assert!(app.dirty());
     app.sync_apply();
-    assert!(!apply_lit(&app), "Apply greyed while it runs");
+    assert!(!apply_lit(&app));
     assert_ne!(
         app.sheet.key(form::Key::Escape, None),
         reprisekit::controls::propsheet::Event::Cancel,
@@ -218,7 +212,7 @@ fn ok_waits_for_the_primary_call_and_a_failed_one_keeps_the_sheet_with_a_box() {
     let text = app.error.shown().map(|b| b.fields.text.clone());
     assert_eq!(text.as_deref(), Some("refused"));
     assert!(app.display.primary_job.is_none());
-    assert!(apply_lit(&app), "Apply lights once the call ended");
+    assert!(apply_lit(&app));
 }
 
 /// (checked, enabled).
@@ -281,12 +275,12 @@ fn a_refused_primary_stays_picked_and_a_taken_one_leaves_a_later_pick_to_apply()
     };
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
     assert_eq!(app.display.sent_primary.as_deref(), Some("HDMI-A-1"));
-    assert!(!apply_lit(&app), "Apply greyed while it runs");
+    assert!(!apply_lit(&app));
     answered(&mut app, Err("refused".into()));
-    assert!(app.error.is_shown(), "the error box is up");
+    assert!(app.error.is_shown());
     app.display_changed();
     assert_eq!(primary_check(&app), (true, false), "HDMI-A-1 stays ticked");
-    assert!(apply_lit(&app), "and can be applied again");
+    assert!(apply_lit(&app));
 
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
     app.display.model.pick_monitor(2);
@@ -327,18 +321,14 @@ fn a_refused_vrr_on_ok_says_so_and_keeps_the_sheet() {
     let asked = ctx.heads.take();
     assert_eq!(asked.len(), 1, "only VRR is asked for");
     let r = app.event(MAIN, Event::HeadsApplied { serial: asked[0].0, ok: false }, &mut ctx);
-    assert!(!r.quit, "the sheet stays open");
+    assert!(!r.quit);
     let text = app.error.shown().map(|b| b.fields.text.clone());
     assert_eq!(
         text.as_deref(),
         Some(tr!("displayflow-this-monitor-did-not-accept-variable").as_str())
     );
-    assert!(app.children(&ctx).iter().any(|c| app.error.owns(c.id)), "the error box is up");
-    assert_eq!(
-        app.display.model.pick().unwrap().vrr,
-        repriseconf::config::VrrPolicy::Off,
-        "the combo goes back to Off"
-    );
+    assert!(app.children(&ctx).iter().any(|c| app.error.owns(c.id)));
+    assert_eq!(app.display.model.pick().unwrap().vrr, repriseconf::config::VrrPolicy::Off);
 }
 
 /// One layout for `heads`, saved under `config`'s `[[outputs]]`, each head on as `on` has it.

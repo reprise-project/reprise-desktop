@@ -162,5 +162,5 @@ fn a_device_with_another_ones_label_does_not_take_its_pick() {
     let mut gone = after.clone();
     gone.devices.remove(1);
     show_thunderbolt(&mut f, Some(&gone), Some(&after), false);
-    assert_eq!(list(&f).selected, None, "the pick goes with its device");
+    assert_eq!(list(&f).selected, None);
 }

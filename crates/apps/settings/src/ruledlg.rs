@@ -484,7 +484,7 @@ mod tests {
         let menu = Rule { output: Some("Dell Inc.|DELL U2412M|ABC".into()), ..full() };
         let d = RuleDialog::new(Some(&menu), screens(&heads));
         assert_eq!(d.form.combo_selected(OUTPUT_NAME), Some(1));
-        assert_eq!(d.value(), menu, "an Always Open Here rule stays on its monitor");
+        assert_eq!(d.value(), menu);
     }
 
     #[test]

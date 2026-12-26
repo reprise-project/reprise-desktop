@@ -527,11 +527,8 @@ mod tests {
         assert_eq!(r.io, Got::Denied);
         assert_eq!(r.rollup, Some(Got::Denied));
         assert_eq!(r.files, Got::Denied);
-        assert!(
-            matches!(r.threads, Got::Value(ref t) if !t.is_empty()),
-            "the threads stay readable"
-        );
-        assert!(r.status.rss.is_some(), "status stays readable");
+        assert!(matches!(r.threads, Got::Value(ref t) if !t.is_empty()));
+        assert!(r.status.rss.is_some());
     }
 
     #[test]

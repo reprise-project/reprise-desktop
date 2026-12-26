@@ -179,7 +179,7 @@ fn a_subfolder_gone_after_a_count_gives_way_to_the_nearest_folder_left() {
     assert_eq!(names(&d), ["left"]);
     assert_eq!(d.picked_path(), None);
     d.button("back", &ctx);
-    assert_eq!(d.at, r, "Back leaves the folder shown");
+    assert_eq!(d.at, r);
 }
 
 fn press(d: &mut DiskUsage, ctx: &mut Ctx, (x, y): (i32, i32)) -> Reply {
@@ -247,7 +247,7 @@ fn a_top_button_acts_on_its_release_and_not_when_let_go_off_it() {
 
     press(&mut d, &mut ctx, back);
     release(&mut d, &mut ctx, back);
-    assert_eq!(d.at, r, "Back clicked goes back");
+    assert_eq!(d.at, r);
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     let before = d.scan.as_ref().unwrap().tree().node(ROOT).size;
     pick(&mut d, "photo.jpg");
     d.ask_trash(r.join("photo.jpg"));
-    assert!(d.confirm.is_empty(), "asked nothing");
+    assert!(d.confirm.is_empty());
     let until = Instant::now() + Duration::from_secs(10);
     while names(&d).contains(&"photo.jpg") {
         assert!(Instant::now() < until, "the move lands");
@@ -317,7 +317,7 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     let mut d = counted(&r);
     d.ask_trash(r.join("notes.txt"));
     wake_until(&mut d, "the bin refuses", |d| d.note.is_shown());
-    assert!(d.confirm.is_empty(), "asked nothing");
+    assert!(d.confirm.is_empty());
     assert!(r.join("notes.txt").exists());
     reprisefs::configfile::set_path(None);
     reprisefs::trash::set_home_trash(None);
@@ -340,7 +340,7 @@ fn a_folder_whose_name_is_not_utf8_opens_and_goes_to_the_recycle_bin() {
     let mut d = counted(&r);
     pick(&mut d, "caf\u{fffd}");
     d.sync();
-    assert!(d.picked().is_some(), "the pick stays on its row");
+    assert!(d.picked().is_some());
     d.open_picked(&ctx);
     assert_eq!(d.at, odd);
     assert_eq!(d.root, r, "inside the count: no new one");
@@ -350,7 +350,7 @@ fn a_folder_whose_name_is_not_utf8_opens_and_goes_to_the_recycle_bin() {
     pick(&mut d, "caf\u{fffd}");
     d.event(MAIN, key(keysym::DELETE), &mut ctx);
     wake_until(&mut d, "the move lands", |d| {
-        assert!(!d.note.is_shown(), "nothing failed");
+        assert!(!d.note.is_shown());
         d.list.view.rows.lines.is_empty()
     });
     assert!(!odd.exists());
@@ -501,7 +501,7 @@ fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
     let c = d.cleanup.as_ref().unwrap();
     assert!(c.checked(Part::RecycleBin));
     assert!(c.checked(Part::Thumbnails));
-    assert!(!c.checked(Part::Caches), "the caches wait for a check");
+    assert!(!c.checked(Part::Caches));
     let text = c.confirm_text();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "Are you sure you want to permanently remove these files?");
@@ -520,7 +520,7 @@ fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
     let mut ctx = test_ctx(reprisekit::theme::Theme::default());
     d.event(win, key(keysym::RETURN), &mut ctx);
     assert!(d.clean_ask.is_empty(), "Enter answers No");
-    assert!(d.cleanup.is_some(), "No goes back to Clean Up");
+    assert!(d.cleanup.is_some());
     assert!(cache.join("thumbnails/normal/a.png").exists());
     assert_eq!(fs::read_dir(t.path().join("Trash/files")).unwrap().count(), 1);
 
@@ -533,7 +533,7 @@ fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
     wake_until(&mut d, "the removal ends", |d| d.cleaning.is_none());
     assert_eq!(fs::read_dir(cache.join("thumbnails")).unwrap().count(), 0);
     assert_eq!(fs::read_dir(t.path().join("Trash/files")).unwrap().count(), 0);
-    assert!(cache.join("blob").exists(), "an unchecked part stays");
+    assert!(cache.join("blob").exists());
     assert!(!d.note.is_shown());
     let (b, _) = d.cleaned_box.up().expect("a box says what went");
     assert_eq!(b.fields.text, format!("Clean Up freed {}.", reprisefs::props::short_size(freed)));
@@ -860,7 +860,7 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
         Part::Flatpak,
         Found { size: 2048, removable: true, items: vec![runtime], ..Found::default() },
     );
-    assert!(!c.checked(Part::Flatpak), "runtimes wait for a check");
+    assert!(!c.checked(Part::Flatpak));
     c.set_checked(Part::Flatpak, true);
     assert_eq!(
         c.confirm_text(),
@@ -1059,7 +1059,7 @@ fn under_glass_a_command_bar_holds_the_buttons_commands() {
     let t = tempfile::tempdir().unwrap();
     let (mut d, mut ctx) = in_glass(&t);
     assert!(d.form.rect("up").is_none(), "no push buttons");
-    assert!(d.form.rect("path").is_some(), "the path stays");
+    assert!(d.form.rect("path").is_some());
     let commands = [
         ("Back", true),
         ("Up", true),
@@ -1075,7 +1075,7 @@ fn under_glass_a_command_bar_holds_the_buttons_commands() {
     assert_eq!(l.bar.bottom(), ctx.forms().text.len(MARGIN + BUTTON_H), "where the buttons ended");
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     d.event(MAIN, Event::Resized, &mut ctx);
-    assert!(d.form.rect("up").is_some(), "Blue takes the buttons back");
+    assert!(d.form.rect("up").is_some());
 }
 
 #[test]
@@ -1091,7 +1091,7 @@ fn a_command_runs_on_its_release_over_it() {
     assert_eq!(d.at, t.path().join("a"), "Up let go over the list stays put");
     press(&mut d, &mut ctx, up);
     release(&mut d, &mut ctx, up);
-    assert_eq!(d.at, t.path(), "Up clicked goes up");
+    assert_eq!(d.at, t.path());
 }
 
 #[test]
@@ -1106,12 +1106,12 @@ fn tab_reaches_the_command_bar_and_arrows_walk_it() {
     d.event(MAIN, key(keysym::RETURN), &mut ctx);
     assert_eq!(d.at, t.path(), "Enter on Up goes up");
     d.event(MAIN, key(keysym::TAB), &mut ctx);
-    assert!(!d.cmdbar.focused(), "Tab again goes back to the list");
+    assert!(!d.cmdbar.focused());
     let mut tree = Tree::window("Disk Usage", CLIENT);
     d.event(MAIN, key(keysym::TAB), &mut ctx);
     repriseapp::Extended::access(&mut d, MAIN, &mut tree, &ctx);
     let focus = tree.get(tree.focus()).expect("a focus");
-    assert_eq!(focus.label(), Some("Back"), "the reader hears the command");
+    assert_eq!(focus.label(), Some("Back"));
 }
 
 #[test]
@@ -1119,9 +1119,9 @@ fn alt_and_a_commands_letter_still_runs_it_under_glass() {
     let t = tempfile::tempdir().unwrap();
     let (mut d, mut ctx) = in_glass(&t);
     d.event(MAIN, alt('u'), &mut ctx);
-    assert_eq!(d.at, t.path(), "Alt+U goes up");
+    assert_eq!(d.at, t.path());
     d.event(MAIN, alt('b'), &mut ctx);
-    assert_eq!(d.at, t.path().join("a"), "Alt+B goes back");
+    assert_eq!(d.at, t.path().join("a"));
 }
 
 #[test]
@@ -1133,12 +1133,12 @@ fn commands_past_a_narrow_window_fold_into_more_whose_menu_runs_them() {
     let l = d.bar_layout(&ctx);
     let more = l.more.expect("»");
     press(&mut d, &mut ctx, centre(more));
-    assert!(d.popup.is_some(), "» opens the folded commands");
+    assert!(d.popup.is_some());
     let rows = d.cmdbar.folded(&l);
     assert_eq!(rows.last().map(|r| r.1), Some(Some(5)), "Clean Up... folded");
     d.event(MAIN, key(keysym::ESCAPE), &mut ctx);
     assert!(d.popup.is_none());
-    assert_eq!(d.cmdbar.bar.pressed, None, "» lets go once its menu closes");
+    assert_eq!(d.cmdbar.bar.pressed, None);
 }
 
 /// Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png`.
@@ -1173,10 +1173,10 @@ fn browse_shows_the_folder_its_dialog_picks() {
         edit: None,
     });
     d.event(PICK, enter, &mut ctx);
-    assert!(d.pick.is_none(), "the dialog closes on the pick");
+    assert!(d.pick.is_none());
     assert_eq!(d.at, r.join("elsewhere"));
     d.button("back", &ctx);
-    assert_eq!(d.at, r.join("a"), "Back returns to the folder before");
+    assert_eq!(d.at, r.join("a"));
 }
 
 #[test]
@@ -1224,18 +1224,14 @@ fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_the_f
     repriseapp::fake_focus_cues(false);
     let v = &d.list.view;
     assert_eq!((v.selection.focus, v.selection.picked()), (Some(0), None));
-    assert!(v.focus_ring, "the first row carries the focus rectangle");
+    assert!(v.focus_ring);
     let mut tree = Tree::window("Disk Usage", CLIENT);
     repriseapp::Extended::access(&mut d, MAIN, &mut tree, &ctx);
     let focused = tree.get(tree.focus()).map(|n| n.role());
-    assert_eq!(
-        focused,
-        Some(reprisekit::access::accesskit::Role::ListBoxOption),
-        "the reader is on the first row"
-    );
+    assert_eq!(focused, Some(reprisekit::access::accesskit::Role::ListBoxOption));
     d.event(MAIN, key(keysym::TAB), &mut ctx);
-    assert!(d.form.focus().is_some(), "Tab reaches the form");
-    assert!(!d.list.view.focus_ring, "the list's rectangle goes");
+    assert!(d.form.focus().is_some());
+    assert!(!d.list.view.focus_ring);
 }
 
 #[test]
@@ -1259,17 +1255,17 @@ fn tab_rings_from_the_list_through_the_live_buttons_and_back() {
     let stops = [Some("up"), Some("browse"), Some("refresh")];
     let rest = [Some("explore"), Some("cleanup"), None];
     assert_eq!(walk, [stops, rest].concat(), "Back is grey");
-    assert!(d.list.view.focus_ring, "the list's rectangle is back");
+    assert!(d.list.view.focus_ring);
 
     d.event(MAIN, key(keysym::ISO_LEFT_TAB), &mut ctx);
-    assert_eq!(on(&d), Some("cleanup"), "Shift+Tab from the list");
+    assert_eq!(on(&d), Some("cleanup"));
     d.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_eq!(d.list.selected(), None, "a button keeps Down");
     d.event(MAIN, key(keysym::TAB), &mut ctx);
     assert_eq!(d.form.focus(), None, "past the last button");
     d.event(MAIN, key(keysym::DOWN), &mut ctx);
     repriseapp::fake_focus_cues(false);
-    assert_eq!(d.list.selected(), Some(0), "Down picks the ringed row");
+    assert_eq!(d.list.selected(), Some(0));
 }
 
 #[test]

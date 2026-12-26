@@ -161,13 +161,13 @@ fn the_permission_list_is_read_off_the_loop_once_the_privacy_page_shows() {
     let file = dir.file("location.toml", "[apps]\n\"org.example.NoSuchMaps\" = true\n");
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
     app.location_file = file;
-    assert!(app.permissions.rows.is_empty(), "opening reads no answers");
+    assert!(app.permissions.rows.is_empty());
     app.ensure_permissions();
-    assert!(app.reading_permissions.is_none(), "no read while another page shows");
+    assert!(app.reading_permissions.is_none());
 
     app.sheet.tabs.open = Page::Privacy.index();
     app.ensure_permissions();
-    assert!(app.reading_permissions.is_some(), "the Privacy page starts the read");
+    assert!(app.reading_permissions.is_some());
     assert_eq!(cells(&app), [["Loading...", "", ""].map(String::from)]);
     app.permissions.selection.set_only(Some(0));
     app.sync_apply();
@@ -178,7 +178,7 @@ fn the_permission_list_is_read_off_the_loop_once_the_privacy_page_shows() {
     assert_eq!(cells(&app), [["org.example.NoSuchMaps", "Location", "Allowed"].map(String::from)]);
     assert_eq!(app.permissions.selection.focus, None, "the loading row's pick is dropped");
     app.ensure_permissions();
-    assert!(app.reading_permissions.is_none(), "the list is read once");
+    assert!(app.reading_permissions.is_none());
 }
 
 #[test]
@@ -385,7 +385,7 @@ fn forget_saved_layouts_drops_the_file_and_greys_the_button() {
     assert!(forget(&app), "lit while layouts are saved");
     app.forget_layouts();
     assert!(!app.display.layouts.exists());
-    assert!(!forget(&app), "greyed once forgotten");
+    assert!(!forget(&app));
 }
 
 #[test]

@@ -223,11 +223,11 @@ fn a_command_runs_on_its_printer_and_organize_renames_it_in_place() {
     assert_eq!(click(&mut f, cl.items[2].main, &s, &ctx), Some(Outcome::Open("Laser".into())));
     let (x, y) = mid(cl.items[0].main);
     f.shell_pointer(&press(x, y), &s, &ctx);
-    assert!(f.popup.is_some(), "Organize opens on the press");
+    assert!(f.popup.is_some());
     let step = (f.popup.as_mut().unwrap()).press(x, sl.command.bottom() + 8, &ctx);
     assert_eq!(f.popup_step(step), Outcome::Redraw);
     assert_eq!(f.list.view.edit.as_ref().map(|(i, e)| (*i, e.text())), Some((1, "Laser")));
-    assert_eq!(f.shell.cmdbar.bar.pressed, None, "Organize lets go");
+    assert_eq!(f.shell.cmdbar.bar.pressed, None);
     assert_eq!(f.shell.focus, Part::List);
     let acts: Vec<bool> =
         organize(None, Default::default()).iter().map(|(_, a)| a.is_some()).collect();
@@ -311,7 +311,7 @@ fn the_search_keeps_the_printers_named_by_its_text_and_esc_brings_them_back() {
     assert_eq!(f.names.len(), 3);
     assert_eq!(f.list.selected(), Some(1));
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
-    assert_eq!(f.shell.focus, Part::List, "the list takes the keyboard back");
+    assert_eq!(f.shell.focus, Part::List);
 }
 
 #[test]
@@ -386,8 +386,8 @@ fn glass_to_blue_and_back_closes_menus_and_keeps_the_selection_and_the_list_focu
     assert!(f.popup.is_some());
     let blue = blue();
     assert!(f.follow_look(&s, &blue));
-    assert!(f.popup.is_none(), "the menu closes");
-    assert!(!f.shell.nav.row.crumbs.editing(), "the edit ends");
+    assert!(f.popup.is_none());
+    assert!(!f.shell.nav.row.crumbs.editing());
     assert_eq!(f.selected_name(), Some("Label Maker"));
     assert_eq!(f.shell.focus, Part::List);
     assert!(f.layout(&blue).0.width > 0, "the task pane is back");
@@ -408,7 +408,7 @@ fn a_name_with_a_newline_and_a_direction_override_stays_in_its_row_and_pane() {
     assert_eq!(f.shell.details.facts.title, odd);
     let crumbs: Vec<&str> =
         (f.shell.nav.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
-    assert!(crumbs.iter().all(|c| !c.contains("Work")), "crumbs never show it");
+    assert!(crumbs.iter().all(|c| !c.contains("Work")));
     let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
     f.draw(&mut c, &ctx);
     f.shell.nav.row.search.edit = TextEdit::new("work", false);
@@ -485,7 +485,7 @@ fn alt_o_opens_organize() {
     select(&mut f, Some(0));
     f.key(&alt('o'), &s, &ctx);
     assert!(f.popup.is_some());
-    assert!(f.shell.cmdbar.menu_open(), "Alt+O holds Organize as a click does");
+    assert!(f.shell.cmdbar.menu_open());
     f.draw(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
     assert!(f.list.view.inactive, "the selection greys while Organize's menu is open");
 }
@@ -575,7 +575,7 @@ fn at_a_narrow_width_the_commands_fold_into_more() {
     select(&mut f, Some(1));
     let sl = f.shell_layout(&ctx).unwrap();
     let cl = f.cmdbar_layout(sl.command, &ctx);
-    assert!(cl.more.is_some(), "» holds the rest");
+    assert!(cl.more.is_some());
     assert!(!f.shell.cmdbar.folded(&cl).is_empty());
 }
 
@@ -686,7 +686,7 @@ fn a_name_edit_ask_nobody_answered_does_not_take_the_next_search_paste() {
     };
     assert!(f.shell_pointer(&middle, &s, &ctx).0.is_some());
     assert_eq!(f.paste("label", &s), Outcome::Redraw);
-    assert_eq!(f.names, ["Label Maker"], "the search took the answer");
+    assert_eq!(f.names, ["Label Maker"]);
 }
 
 #[test]
@@ -695,7 +695,7 @@ fn a_task_pane_held_under_blue_lets_go_when_the_look_turns_glass() {
     let mut f = folder(&blue);
     select(&mut f, Some(0));
     f.key(&plain(keysym::TAB), &s, &blue);
-    assert!(f.pane.focus.is_some(), "Tab under Blue takes the task pane");
+    assert!(f.pane.focus.is_some());
     assert!(f.follow_look(&s, &ctx));
     assert_eq!(f.pane.focus, None);
     f.key(&plain(keysym::DOWN), &s, &ctx);

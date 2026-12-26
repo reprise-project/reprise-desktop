@@ -594,7 +594,7 @@ mod tests {
         off.carrier = false;
         s.refresh(&off);
         let after = picture_of(&s.sheet.pages[TAB_SUPPORT], "conn_icon");
-        assert_ne!(before, after, "the icon follows the state");
+        assert_ne!(before, after);
         let art = |px| {
             let art = TrayArt::Net { icon: NetIcon::WiredUnplugged, vpn: false, limited: false };
             Some(interfaces::tray_art(Interface::Classic, art, px))

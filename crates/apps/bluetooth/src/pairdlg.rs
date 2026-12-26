@@ -298,7 +298,7 @@ mod tests {
     fn only_a_started_pairing_or_the_ticked_box_trusts_the_device() {
         let (d, _wait) = asked(Ask::Confirm(7), true);
         assert!(d.trusts());
-        assert!(d.form.item(TRUST).is_none(), "no box to tick");
+        assert!(d.form.item(TRUST).is_none());
         let (mut d, _wait) = asked(Ask::Confirm(7), false);
         assert_eq!(d.form.checked(TRUST), Some(false), "off by default");
         assert!(!d.trusts());

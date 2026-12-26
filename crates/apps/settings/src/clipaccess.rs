@@ -257,7 +257,7 @@ mod tests {
         fill(&mut f, None, &[]);
         let lb = list(&f);
         assert_eq!(lb.items, ["Loading..."]);
-        assert!(lb.checks.is_empty(), "nothing to tick");
+        assert!(lb.checks.is_empty());
         assert_eq!(lb.greyed, [true]);
     }
 }

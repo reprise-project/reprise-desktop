@@ -228,7 +228,7 @@ mod tests {
         let mut unique = ids.clone();
         unique.sort();
         unique.dedup();
-        assert_eq!(unique.len(), ids.len(), "every row has its own id");
+        assert_eq!(unique.len(), ids.len());
         assert_eq!(
             translate(Msg::Clicked(nodes[1].id), &p),
             Some(TrayMsg::Profile(p.available[1].clone()))

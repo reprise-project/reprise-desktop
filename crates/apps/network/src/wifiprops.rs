@@ -487,7 +487,7 @@ mod tests {
         let ok = p.form.item("ok").unwrap().rect;
         assert!(band.y < ok.y && band.bottom() == p.client.1 && band.width == p.client.0);
         let auto = p.form.item("auto").unwrap().rect;
-        assert!(auto.bottom() <= band.y, "the band starts below the last row");
+        assert!(auto.bottom() <= band.y);
     }
 
     #[test]

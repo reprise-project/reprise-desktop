@@ -8,7 +8,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     assert!(!app.fixed());
     let min = app.min_size(MAIN, &ctx).unwrap();
     assert_eq!(min, (556, 528));
-    assert_eq!(app.sheet.size, min, "built at its smallest");
+    assert_eq!(app.sheet.size, min);
     let (w, h) = winstate::DEFAULT;
     assert!(w * 10 >= min.0 * 13 && h * 10 >= min.1 * 12, "opens noticeably larger");
     let state = tmp("resize-state").join("settings.toml");
@@ -46,7 +46,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     ctx.size = (300, 200);
     ctx.maximized = false;
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.sheet.size, min, "no smaller than its smallest");
+    assert_eq!(app.sheet.size, min);
     assert_eq!(add(&app), before);
 }
 
@@ -517,7 +517,7 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
     assert_eq!(closed.get(32, 60), 0xFFFF_0000, "the theme's folder");
     let click = |time| reprisekit::pointer::Click { x: 0, y: 0, time, double_ms: 500 };
     a.click_test.press(true, click(1000));
-    assert!(a.click_test.press(true, click(1100)), "a double click opens it");
+    assert!(a.click_test.press(true, click(1100)));
     a.prime_icons(&mut ctx);
     let open = folder(&a);
     assert_eq!(
@@ -719,10 +719,10 @@ fn at_200_percent_tab_reaches_the_file_types_list_last_and_scrolls_it_into_view(
         r.filter(|r| clip.intersect(r) == *r)
     };
     tab(&mut app, &ctx, true);
-    assert_eq!(focused_id(&app), Some(defaultspage::FILTER), "the filter is the stop before");
+    assert_eq!(focused_id(&app), Some(defaultspage::FILTER));
     assert!(shows(&app).is_some(), "the filter shows in {clip:?}");
     tab(&mut app, &ctx, false);
-    assert_eq!(app.side_held, Some(Page::DefaultPrograms), "Tab comes back into the list");
+    assert_eq!(app.side_held, Some(Page::DefaultPrograms));
     plain_key(&mut app, &ctx, keysym::DOWN);
     tab(&mut app, &ctx, false);
     let after = focused_id(&app);
@@ -768,7 +768,7 @@ fn at_200_percent_a_press_on_a_partly_shown_file_types_list_picks_the_row_under_
     };
     let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     app.event(MAIN, Event::Pointer(press), &mut ctx);
-    assert_eq!(app.types.selection.picked(), Some(row), "the row pressed");
+    assert_eq!(app.types.selection.picked(), Some(row));
     assert_eq!(app.types_rect(), list, "the page keeps its scroll");
 }
 
@@ -796,11 +796,7 @@ fn at_200_percent_a_search_hit_on_a_file_types_row_scrolls_the_page_to_it() {
     plain_key(&mut app, &ctx, keysym::RETURN);
     app.draw(MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
     assert_eq!(registry::open(&app.sheet), Page::DefaultPrograms);
-    assert_eq!(
-        app.side_held,
-        Some(Page::DefaultPrograms),
-        "the File types list holds the keyboard"
-    );
+    assert_eq!(app.side_held, Some(Page::DefaultPrograms));
     let last = app.types.rows.len() - 1;
     assert_eq!(app.types.selection.picked(), Some(last), "the row holding pdf");
     let px = ctx.forms().fonts.size_px;

@@ -1086,8 +1086,7 @@ mod tests {
         );
         assert_eq!(
             ids(jobs.read(None, &queue(vec![]), vec![job(6, JobState::Completed)], none)),
-            [],
-            "a job ends once"
+            []
         );
         assert_eq!(
             ids(jobs.read(
@@ -1352,7 +1351,7 @@ mod tests {
         st.jobs.active = Some(BTreeMap::from([(7, Job::default())]));
         st.server_moved(Some(Cmd::Delete("Office".into())));
         assert_eq!(changes(), 0);
-        assert!(!cupsd.requests().is_empty(), "its own printers are read");
+        assert!(!cupsd.requests().is_empty());
         let told: Vec<Msg> = rx.try_iter().collect();
         let refused =
             |m: &Msg| matches!(m, Msg::Failed { body, .. } if *body == tr!("cups-server-moved"));
@@ -1762,7 +1761,7 @@ mod tests {
             assert_eq!(title, print::failed_title(path, 1), "{path:?}");
             assert!(!body.contains("was sent"), "{path:?}: {body}");
         }
-        assert!(cupsd.requests().is_empty(), "cupsd is never asked");
+        assert!(cupsd.requests().is_empty());
     }
 
     #[test]

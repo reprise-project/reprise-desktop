@@ -343,7 +343,7 @@ fn the_compose_and_caps_lock_drop_downs_edit_the_options_field() {
         Control::Edit { edit, .. } => edit.text().to_string(),
         _ => panic!("kb_options is an edit"),
     };
-    assert_eq!(edit(&s), got.kb_options, "the Options field follows the picks");
+    assert_eq!(edit(&s), got.kb_options);
     type_in(&mut s.pages[p.index()], "kb_options", "caps:escape");
     read_one(&s, "kb_options", &mut got);
     follow(&mut s, &got);
@@ -384,7 +384,7 @@ fn the_speed_trackbars_run_from_minus_one_to_one_in_tenths() {
 fn the_cursor_preview_grows_with_the_text() {
     let s = built();
     let preview = s.pages[Page::Cursor.index()].item(CURSOR_PREVIEW).unwrap();
-    assert!(preview.grows, "the preview grows with the text");
+    assert!(preview.grows);
     let u = reprisekit::theme::TextUnits::new(12, 8);
     assert_eq!(preview_size(Area::MIN, u), (495, 306));
 }

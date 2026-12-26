@@ -1502,7 +1502,7 @@ mod tests {
             !app.run(ops, After::Props { close: false, sheet: 0, uid: 1000 }),
             "a second job is dropped"
         );
-        assert!(!file.exists(), "the dropped Apply's picture is gone");
+        assert!(!file.exists());
     }
 
     use crate::users::tests::{faces, user};
@@ -1563,7 +1563,7 @@ mod tests {
         let mut users = users::Users::new();
         users.restyle(true);
         let first = frame(&users);
-        assert!(first == frame(&users), "the second frame redraws the first");
+        assert!(first == frame(&users));
     }
 
     #[test]
@@ -1606,14 +1606,14 @@ mod tests {
                 edit: None,
             })
         };
-        assert!(app.users.list_focus, "the list has the keyboard once read");
+        assert!(app.users.list_focus);
         app.main_event(key(keysym::TAB), &mut ctx);
         let focused = app.users.form.focus().map(|i| app.users.form.items[i].id);
-        assert_eq!(focused, Some(users::ADD), "Tab from the list reaches Add");
+        assert_eq!(focused, Some(users::ADD));
         app.users.list_focus = false;
         app.users.form.focus_id(form::CLOSE);
         app.main_event(key(keysym::TAB), &mut ctx);
-        assert!(app.users.list_focus, "Tab from Close reaches the list");
+        assert!(app.users.list_focus);
         app.main_event(key(keysym::ISO_LEFT_TAB), &mut ctx);
         assert!(!app.users.list_focus);
         let focused = app.users.form.focus().map(|i| app.users.form.items[i].id);
@@ -1654,7 +1654,7 @@ mod tests {
             Some("Cannot find 'zzz'. Check the spelling and try again.")
         );
         let edit = app.users.nav.row.crumbs.edit.combo.edit.as_ref();
-        assert_eq!(edit.map(|e| e.selected_text()), Some("zzz"), "the address edits it again");
+        assert_eq!(edit.map(|e| e.selected_text()), Some("zzz"));
     }
 
     #[test]
@@ -1678,7 +1678,7 @@ mod tests {
         app.nav_event(&Event::Key(input(keysym::HOME, true, None)), &ctx);
         app.nav_event(&Event::KeyUp(input(keysym::SHIFT_L, false, None)), &ctx);
         let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
-        assert_eq!(offered.as_deref(), Some("jo"), "letting Shift go offers the pick");
+        assert_eq!(offered.as_deref(), Some("jo"));
 
         app.users.nav.set_focus(None);
         let search = app.users.nav.layout(&ctx).search;
@@ -1749,7 +1749,7 @@ mod tests {
         assert!(app.accounts_done());
         let p = app.props.as_ref().expect("al's sheet stays open");
         assert_eq!(p.user.uid, 1001);
-        assert!(p.dirty(), "al's edit stays");
+        assert!(p.dirty());
         assert_eq!(error_text(&app).as_deref(), Some("The account jo:\n\nNot authorized."));
     }
 
@@ -1863,7 +1863,7 @@ mod tests {
         app.job = Some((rx, After::Remove));
         assert!(app.accounts_done());
         assert!(app.props.is_none());
-        assert!(app.rd_password.is_none(), "no dialog is left without its sheet");
+        assert!(app.rd_password.is_none());
     }
 
     #[test]
@@ -1917,7 +1917,7 @@ mod tests {
         app.keep_files_event(release(bo), &ctx);
         assert!(app.keep_files.is_some(), "one click only picks the row");
         app.keep_files_event(press((bo.0 + 1, bo.1), 1100), &ctx);
-        assert!(app.keep_files.is_none(), "a double click chooses it");
+        assert!(app.keep_files.is_none());
         assert_eq!(APPLIED.take().pop(), sent(acct::Files::Give("bo".into())));
     }
 
@@ -1972,17 +1972,17 @@ mod tests {
         app.open_rd_password(remotepassword::Action::Create);
         assert_eq!(app.parent(RD_PASSWORD), Some(PROPS));
         app.open_browse(app.forms.text);
-        assert_eq!(app.parent(BROWSE), Some(PROPS), "Browse covers the sheet");
+        assert_eq!(app.parent(BROWSE), Some(PROPS));
         let view = app.browse.as_ref().map(FileDlg::view);
-        assert_eq!(view, Some(Mode::Thumbnails), "Browse shows the pictures");
+        assert_eq!(view, Some(Mode::Thumbnails));
         app.fingers_done();
         app.fingers_action(fingerprints::Action::Add);
         assert_eq!(app.parent(ADD_FINGER), Some(PROPS));
         app.fingers_action(fingerprints::Action::DeleteAll);
         let question = app.asking.win().expect("Delete All is up");
-        assert_eq!(app.parent(question), Some(PROPS), "Delete All covers the sheet");
+        assert_eq!(app.parent(question), Some(PROPS));
         app.close_props();
-        assert!(app.asking.is_empty(), "Delete All leaves with the sheet");
+        assert!(app.asking.is_empty());
         app.ask_remove(1001);
         let question = app.asking.win().expect("Delete Account is up");
         assert_eq!(app.parent(question), Some(MAIN));
@@ -2007,7 +2007,7 @@ mod tests {
         app.users.refresh(rows.clone(), faces(2));
         app.open_props(1000);
         app.submitted(props::Outcome::Refuse("refused".into()));
-        assert_eq!(error_over(&app), Some(PROPS), "the refusal covers the sheet");
+        assert_eq!(error_over(&app), Some(PROPS));
         let after = After::Props { close: true, sheet: app.sheets, uid: 1000 };
         job_fails(&mut app, after, rows.clone());
         assert!(app.props.is_some(), "a failed OK keeps the sheet");
@@ -2020,7 +2020,7 @@ mod tests {
         app.props_event(Event::CloseRequest, &mut test_ctx());
         assert!(app.props.is_none());
         assert_eq!(error_text(&app).as_deref(), Some("about the list"));
-        assert_eq!(app.error.boxes().count(), 1, "the sheet's error left with it");
+        assert_eq!(app.error.boxes().count(), 1);
         assert_eq!(error_over(&app), Some(MAIN));
     }
 
@@ -2075,12 +2075,12 @@ mod tests {
         app.open_add();
         let after = After::Add { dialog: app.adds };
         job_fails(&mut app, after, rows.clone());
-        assert!(app.add.is_some(), "a failed Create keeps the dialog");
+        assert!(app.add.is_some());
         assert_eq!(error_over(&app), Some(ADD));
 
         app.add_event(Event::CloseRequest, &test_ctx());
         assert!(app.add.is_none());
-        assert!(!app.error.is_shown(), "the error left with the dialog");
+        assert!(!app.error.is_shown());
         job_fails(&mut app, after, rows);
         assert_eq!(error_over(&app), Some(MAIN), "with no dialog the main window");
     }
@@ -2104,11 +2104,11 @@ mod tests {
         app.add_event(Event::CloseRequest, &test_ctx());
         app.open_add();
         assert!(app.accounts_done());
-        assert!(app.add.is_some(), "the new dialog stays");
+        assert!(app.add.is_some());
         assert_eq!(error_text(&app).as_deref(), Some("no accounts under test"));
         assert_eq!(error_over(&app), Some(MAIN));
         app.add_event(Event::CloseRequest, &test_ctx());
-        assert!(app.error.is_shown(), "the failure stays up");
+        assert!(app.error.is_shown());
     }
 
     #[test]
@@ -2122,7 +2122,7 @@ mod tests {
         app.add_event(Event::CloseRequest, &test_ctx());
         app.open_add();
         assert!(app.accounts_done());
-        assert!(app.add.is_some(), "the new dialog stays");
+        assert!(app.add.is_some());
         let listed: Vec<&str> = app.users.rows.iter().map(|u| u.login.as_str()).collect();
         assert_eq!(listed, ["jo", "al"]);
     }
@@ -2311,7 +2311,7 @@ mod tests {
         app.job = Some((rx, After::Read));
         let ask = app.asking.close().unwrap();
         app.answered(ask, Some(0));
-        assert_eq!(up(&app), asked, "the question stays");
+        assert_eq!(up(&app), asked);
         assert_eq!(error_text(&app), Some(tr!("accounts-busy")));
         app.error.close();
         app.job = None;
@@ -2366,11 +2366,7 @@ mod tests {
         app.answered(Ask::LogOff(1001), Some(0));
         assert_eq!(APPLIED.take(), [vec![Op::LogOff { uid: 1001 }]]);
         app.event(MAIN, Event::Wake, &mut test_ctx());
-        assert_eq!(
-            app.asking.up().map(|(_, a)| a),
-            Some(&Ask::Remove(1001)),
-            "the Delete question follows"
-        );
+        assert_eq!(app.asking.up().map(|(_, a)| a), Some(&Ask::Remove(1001)));
     }
 
     #[test]
@@ -2398,7 +2394,7 @@ mod tests {
         let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
         app.answered(Ask::LogOff(1001), Some(0));
         app.event(MAIN, Event::Wake, &mut test_ctx());
-        assert!(app.asking.is_empty(), "no second Log Off question");
+        assert!(app.asking.is_empty());
         assert_eq!(
             error_text(&app).as_deref(),
             Some("al still has programs running. Delete the account once they have ended.")
@@ -2460,7 +2456,7 @@ mod tests {
             error_text(&app).as_deref(),
             Some("You weren't allowed to delete the fingerprint.")
         );
-        assert_eq!(error_over(&app), Some(PROPS), "the refusal covers the sheet");
+        assert_eq!(error_over(&app), Some(PROPS));
         assert_eq!(app.fingers.found, Some(virtual_reader()));
         assert!(!app.fingers.facts(true).busy);
     }
@@ -2516,7 +2512,7 @@ mod tests {
         tx.send(fingers::Msg::Ended(Err(reprisebus::fprint::Refusal::Failed))).unwrap();
         app.fingers_done();
         assert_eq!(app.fingers.queued, None);
-        assert_eq!(app.fingers.add.as_ref().map(|a| a.from), Some(from), "the queued add starts");
+        assert_eq!(app.fingers.add.as_ref().map(|a| a.from), Some(from));
         let d = app.add_finger.as_ref().unwrap();
         assert!(
             matches!(d.step, addfinger::Step::Waiting(_)),
@@ -2594,11 +2590,8 @@ mod tests {
         let mut app = password_alone(vec![you_with(Regular)], &mut ctx);
         let p = app.props.as_ref().expect("your sheet opens");
         assert_eq!(p.sheet.tabs.open, props::TAB_PASSWORD);
-        assert!(repriseapp::Extended::hidden(&app), "the list window stays hidden");
-        assert!(
-            app.event(PROPS, Event::CloseRequest, &mut ctx).quit,
-            "closing the sheet ends Accounts"
-        );
+        assert!(repriseapp::Extended::hidden(&app));
+        assert!(app.event(PROPS, Event::CloseRequest, &mut ctx).quit);
     }
 
     #[test]
@@ -2606,7 +2599,7 @@ mod tests {
         let mut ctx = test_ctx();
         let mut app = password_alone(vec![user(1001, "al", false, false)], &mut ctx);
         assert!(app.props.is_none());
-        assert!(!repriseapp::Extended::hidden(&app), "the list shows");
+        assert!(!repriseapp::Extended::hidden(&app));
         assert!(!app.event(MAIN, Event::Wake, &mut ctx).quit);
     }
 
@@ -2668,11 +2661,7 @@ mod tests {
         assert_eq!(error_text(&app).as_deref(), Some("Type your current password first."));
         assert!(APPLIED.with_borrow(Vec::is_empty));
         let p = app.props.as_ref().expect("the sheet stays open");
-        assert_eq!(
-            p.sheet.pages[props::TAB_PASSWORD].edit_text("new"),
-            "newpass1",
-            "the new password stays typed"
-        );
+        assert_eq!(p.sheet.pages[props::TAB_PASSWORD].edit_text("new"), "newpass1");
     }
 
     #[test]

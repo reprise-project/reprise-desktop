@@ -318,7 +318,7 @@ fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_bac
     pick(&mut t, &Key::Sensors);
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_eq!(t.perf.selected(), &Key::Sensors, "Sensors is the last row");
-    assert!(t.perf.list.focus_ring, "the arrows ring the row");
+    assert!(t.perf.list.focus_ring);
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert_eq!(t.keys, Stop::Pane, "Tab goes to the sensors list");
     assert!(!t.perf.list.focus_ring);
@@ -344,14 +344,14 @@ fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_bac
     t.focus(Stop::Pane);
     assert_eq!(t.perf.selected(), &Key::Sensors, "and not in the sidebar");
     t.event(MAIN, key(keysym::TAB), &mut ctx);
-    assert!(t.tabs.focused, "then the tab strip");
+    assert!(t.tabs.focused);
     assert!(!t.perf.sensors.view.focus_ring);
     assert_eq!(focused(&mut t, &ctx), (Role::Tab, Some("Performance".into())));
     t.event(MAIN, key(keysym::RIGHT), &mut ctx);
-    assert_eq!(t.page(), Page::Networking, "Right turns the page");
+    assert_eq!(t.page(), Page::Networking);
     t.event(MAIN, key(keysym::LEFT), &mut ctx);
     assert_eq!(t.page(), Page::Performance);
-    assert!(t.tabs.focused, "the strip keeps the keyboard");
+    assert!(t.tabs.focused);
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert!(!t.tabs.focused);
     assert_eq!(t.keys, Stop::List, "round to the sidebar");
@@ -362,9 +362,9 @@ fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_bac
         "the reader is on the sidebar: {role:?}"
     );
     t.event(MAIN, shift_tab(), &mut ctx);
-    assert!(t.tabs.focused, "Shift+Tab steps back to the strip");
+    assert!(t.tabs.focused);
     t.event(MAIN, shift_tab(), &mut ctx);
-    assert_eq!(t.keys, Stop::Pane, "and on back to the pane");
+    assert_eq!(t.keys, Stop::Pane);
     t.event(MAIN, shift_tab(), &mut ctx);
     assert_eq!(t.keys, Stop::List);
 }
@@ -382,21 +382,17 @@ fn the_figures_take_the_keyboard_while_they_scroll_and_the_keys_scroll_them() {
     let mut tree = Tree::window("Task Manager", ctx.size);
     Extended::access(&mut t, MAIN, &mut tree, &ctx);
     let n = tree.get(tree.focus()).unwrap();
-    assert_eq!(
-        (n.role(), n.label()),
-        (Role::ScrollView, Some("Figures")),
-        "a reader names the figures on Tab"
-    );
-    assert!(n.supports_action(Action::Focus), "they take the focus");
+    assert_eq!((n.role(), n.label()), (Role::ScrollView, Some("Figures")));
+    assert!(n.supports_action(Action::Focus));
     assert!(
         !n.supports_action(Action::Click),
         "no click: the tree drops one aimed at a scroll view"
     );
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
-    assert_eq!(t.perf.figs.offset().1, LINE_H, "Down scrolls a line");
+    assert_eq!(t.perf.figs.offset().1, LINE_H);
     assert_eq!(t.perf.selected(), &disk, "the sidebar stays");
     t.event(MAIN, key(keysym::END), &mut ctx);
-    assert_eq!(t.perf.figs.offset().1, col.frame.range().1, "End scrolls to the end");
+    assert_eq!(t.perf.figs.offset().1, col.frame.range().1);
     t.event(MAIN, key(keysym::HOME), &mut ctx);
     assert_eq!(t.perf.figs.offset().1, 0);
 }
@@ -414,7 +410,7 @@ fn figures_that_stop_scrolling_hand_the_keyboard_to_the_sidebar_for_good() {
     let col = pages::layout(&t, &ctx).perf.unwrap().column.unwrap();
     assert!(col.view.bar.is_none(), "the figures fit");
     assert_eq!(t.keys, Stop::List);
-    assert!(t.perf.list.focus_ring, "the sidebar rings its row");
+    assert!(t.perf.list.focus_ring);
     ctx.size = small;
     t.event(MAIN, Event::Resized, &mut ctx);
     pages::follow_form(&mut t, &ctx);
@@ -809,8 +805,8 @@ fn the_figures_column_scrolls_under_the_wheel_and_starts_at_the_top_for_another_
     t.event(MAIN, Event::Pointer(PointerInput::Scroll { rows: 3, x, y }), &mut ctx);
     pages::follow_form(&mut t, &ctx);
     let down = t.perf.figs.offset().1;
-    assert!(down > 0, "the wheel scrolls the column");
-    assert_eq!(group(&t).y, before.y - down, "its groups move up with it");
+    assert!(down > 0);
+    assert_eq!(group(&t).y, before.y - down);
     let moved = pages::layout(&t, &ctx).perf.unwrap();
     assert_eq!(moved.parts[0].name.y, lay.parts[0].name.y - down);
     t.event(MAIN, Event::Pointer(PointerInput::Scroll { rows: 99, x, y }), &mut ctx);
@@ -820,7 +816,7 @@ fn the_figures_column_scrolls_under_the_wheel_and_starts_at_the_top_for_another_
     assert_eq!(last.bottom(), end.column.unwrap().view.clip.bottom(), "down to its end");
     pick(&mut t, &Key::Cpu);
     pages::follow_form(&mut t, &ctx);
-    assert_eq!(t.perf.figs.offset(), (0, 0), "another device starts at the top");
+    assert_eq!(t.perf.figs.offset(), (0, 0));
 }
 
 #[test]
@@ -840,11 +836,11 @@ fn dragging_the_figures_thumb_scrolls_the_column_and_the_release_lets_go() {
     t.event(MAIN, Event::Pointer(press), &mut ctx);
     t.event(MAIN, Event::Pointer(PointerInput::Motion { x, y: y + 20 }), &mut ctx);
     let down = t.perf.figs.offset().1;
-    assert!(down > 0, "the thumb drags the column down");
+    assert!(down > 0);
     let release = PointerInput::Release { x, y: y + 20, button: BTN_LEFT, mods };
     t.event(MAIN, Event::Pointer(release), &mut ctx);
     t.event(MAIN, Event::Pointer(PointerInput::Motion { x, y: y + 60 }), &mut ctx);
-    assert_eq!(t.perf.figs.offset().1, down, "the released thumb stays");
+    assert_eq!(t.perf.figs.offset().1, down);
 }
 
 #[test]

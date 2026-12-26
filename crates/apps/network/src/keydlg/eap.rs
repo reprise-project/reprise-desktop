@@ -732,7 +732,7 @@ mod tests {
     #[test]
     fn remember_off_greys_and_empties_the_password_but_not_the_key_password() {
         let mut d = dialog();
-        assert_eq!(d.form.checked("remember"), Some(true), "Remember starts checked");
+        assert_eq!(d.form.checked("remember"), Some(true));
         tick_no_ca(&mut d);
         type_into(&mut d, "user", "alice");
         type_into(&mut d, "password", "hunter22");
@@ -743,7 +743,7 @@ mod tests {
         d.form.set_check("remember", false);
         d.event(form::Event::Changed("remember"));
         assert!(!live(&d, "password") && !live(&d, "password_l"));
-        assert_eq!(d.form.edit_text("password"), "", "the typed password is wiped");
+        assert_eq!(d.form.edit_text("password"), "");
         assert!(live(&d, "connect"), "no password is needed now");
         let Outcome::Connect(e) = d.event(form::Event::Default) else {
             panic!("no login");
