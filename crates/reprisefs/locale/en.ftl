@@ -125,6 +125,8 @@ archive-unread = bsdtar could not read it.
 archive-unknown = it is not an archive that can be opened here, or it is damaged.
 archive-too-many = it holds more than { $most } items.
 archive-no-room = it takes { $size }, and there is not that much room here.
+# Files pasted or dropped into a compressed folder; $folder is Reprise's private one.
+archive-no-room-first = what a sandboxed program hands over is copied to { $folder } first. It takes { $size }, and there is not that much room there.
 # What came off an encrypted drive goes into memory; $most is how much still goes there.
 archive-no-room-in-memory = it takes { $size }, and what comes out of a compressed folder on an encrypted drive is held in memory, which has room for { $most }. Use Copy To Folder... or Extract All... instead.
 archive-more-than-listed = it holds more than its listing says.

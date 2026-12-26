@@ -1824,7 +1824,7 @@ fn sweep_at(base: &Path, keep_secs: u64, now: std::time::SystemTime) -> std::io:
         // The lock stays until the folder is gone, so no hold is taken on it meanwhile.
         if let Some(d) = open_dir(&path).and_then(|d| Locked::try_new(d, libc::LOCK_EX).ok()) {
             if wrote::unfinished(&path).unwrap_or(false) {
-                let _ = std::fs::remove_dir_all(&path);
+                let _ = crate::ops::remove_built(&path, None);
             } else {
                 let before = now - std::time::Duration::from_secs(keep_secs);
                 wrote::settle(&path, before, until);
@@ -2010,7 +2010,7 @@ impl Drop for Held {
         }
         // The lock stays until the folder is gone, so no sweep removes it twice.
         erasing(move || {
-            let _ = std::fs::remove_dir_all(&gone);
+            let _ = crate::ops::remove_built(&gone, None);
             drop(dir);
         });
     }
@@ -4463,6 +4463,14 @@ pub(crate) mod tests {
         until_gone(&dir);
     }
 
+    /// `docs/a.txt` in `dir`, as the copy of a folder that its owner may not write.
+    fn copied_docs(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("docs/a.txt"), "a").unwrap();
+        std::fs::set_permissions(dir.join("docs"), PermissionsExt::from_mode(0o500)).unwrap();
+    }
+
     #[test]
     fn a_scratch_folder_stays_while_any_holder_holds_it_and_goes_with_the_last() {
         let t = tempfile::tempdir().unwrap();
@@ -4470,8 +4478,7 @@ pub(crate) mod tests {
         let owner = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = owner.path().to_path_buf();
         assert!(dir.file_name().unwrap().as_bytes().starts_with(b"copy-"));
-        std::fs::create_dir(dir.join("docs")).unwrap();
-        std::fs::write(dir.join("docs/a.txt"), "a").unwrap();
+        copied_docs(&dir);
         // A hold opens the folder again, as a put in another process does.
         let reader = Scratch::hold_in(&base, &dir.join("docs/a.txt")).expect("held");
         assert_eq!(reader.path(), dir);
@@ -4558,6 +4565,7 @@ pub(crate) mod tests {
         let removing = make_scratch(&base, "copy-XXXXXX", &Store::Cache).unwrap();
         let left = PathBuf::from(format!("{}.gone", removing.display()));
         std::fs::rename(&removing, &left).unwrap();
+        copied_docs(&crashed);
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
         for d in [&dir, &crashed] {
             std::fs::File::open(d).unwrap().set_modified(old).unwrap();

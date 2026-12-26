@@ -15,8 +15,8 @@ use crate::compress::{Surveyed, tell_left};
 use crate::dropdata;
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, Written};
 use crate::flock::Locked;
-use crate::ops::LeftOut;
-use crate::progress::{Meter, Phase, Totals};
+use crate::ops::{DropOp, LeftOut, put_in_until};
+use crate::progress::{self, Meter, Phase, Totals};
 use crate::undo::format;
 use crate::undo::{Rewrote, ZipFile};
 use reprisekit::controls::copyprogress::Rekey;
@@ -987,7 +987,7 @@ fn spelled<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<HashMap<PathBuf,
 
 fn rewrite_watched(
     (zip, held): (&Path, Held),
-    (m, watch): (&Meter, &Watch),
+    (m, watch): (&Arc<Meter>, &Watch),
     forced: Option<Duration>,
     writes: Writes,
     stale: Duration,
@@ -1054,7 +1054,10 @@ fn rewrite_watched(
         Writes::Adds { pick, .. } => pick(&old, &left_out)?,
         _ => Vec::new(),
     };
-    let (mut adds, unlinked) = hold_unlinked(picked)?;
+    let work = Scratch::new(&Store::of(zip)).map_err(io)?;
+    let mut surveyed = Surveyed::default();
+    let own_time = forced.is_none().then_some(watch);
+    let (mut adds, copied) = copy_named(picked, (zip, &work), (m, own_time), &mut surveyed.left)?;
     for a in &mut adds {
         a.under = archive::joined(&a.under);
     }
@@ -1091,7 +1094,6 @@ fn rewrite_watched(
         return Err(archive::refusal(Some(key)));
     }
     let most_new = MAX_ENTRIES.saturating_sub(old.len() as u64);
-    let mut surveyed = Surveyed::default();
     if let Writes::Adds { asks: Some(asks), .. } = writes {
         for a in &adds {
             let items: Vec<PathBuf> = a.names.iter().map(|n| a.dir.join(n)).collect();
@@ -1218,12 +1220,16 @@ fn rewrite_watched(
     if password.is_some() {
         budget = budget.saturating_add(count.div_ceil(KEYED_ENTRIES_PER_SEC));
     }
-    // The bar runs over the old password's check or a Delete's copy, then over the rewrite.
+    // The bar runs over the old password's check, a Delete's copy or [`copy_named`]'s, then over
+    // the rewrite.
     let checked = match old_key {
         Some(_) => bytes,
-        None => kept_bytes,
+        None => kept_bytes + copied.bytes,
     };
-    m.add_totals(Totals { bytes: checked.saturating_add(bytes), items: expected.len() as u64 });
+    m.add_totals(Totals {
+        bytes: checked.saturating_add(bytes).saturating_sub(2 * copied.bytes),
+        items: (expected.len() as u64).saturating_sub(copied.items),
+    });
     m.set_phase(Phase::Copying);
     if let Some(key) = old_key {
         if forced.is_none() {
@@ -1256,7 +1262,6 @@ fn rewrite_watched(
     };
     let rules = edit.rules(in_zip)?;
     let copy = edit.back.as_ref().map(|(copy, _, _)| copy.as_path());
-    let work = Scratch::new(&Store::of(zip)).map_err(io)?;
     sweep_temps(dir, zip, stale);
     let (out, tmp) = temp_beside(zip, &before).map_err(io)?;
     let tmp = Temp(tmp);
@@ -1314,7 +1319,7 @@ fn rewrite_watched(
         run(
             &argvs,
             (input, sink),
-            (&keys, &unlinked),
+            &keys,
             (budget, out_most),
             Written { from: checked, total, packed: password.is_some() },
             m,
@@ -1445,15 +1450,8 @@ fn keep_copy(
     }
     let input = file.try_clone().map_err(io)?;
     let sink = out.try_clone().map_err(io)?;
-    run(
-        &[argv],
-        (input, sink),
-        (&[], &[]),
-        (cpu, most),
-        Written { from: 0, total, packed: true },
-        m,
-    )
-    .map_err(|why| extract::unwritten(why, dir, most))?;
+    run(&[argv], (input, sink), &[], (cpu, most), Written { from: 0, total, packed: true }, m)
+        .map_err(|why| extract::unwritten(why, dir, most))?;
     archive::unflag_bad_names(&out).map_err(io)?;
     match edits::kept_whole(&kept.path, taken, listing, m) {
         true => Ok(kept),
@@ -1757,24 +1755,56 @@ impl Drop for Temp {
     }
 }
 
-/// `adds` with the folder of an item that a sandboxed program named opened through no link
-/// ([`dropdata::unlinked_root`]) and named by its descriptor, which the chain keeps open.
-fn hold_unlinked(
-    mut adds: Vec<Adding>,
-) -> Result<(Vec<Adding>, Vec<std::os::fd::OwnedFd>), String> {
-    use std::os::fd::AsRawFd;
-    let mut held = Vec::new();
-    for a in &mut adds {
-        let root = a.names.iter().find_map(|n| dropdata::unlinked_root(&a.dir.join(n)));
-        let Some(root) = root else {
-            continue;
-        };
-        let flags = libc::O_PATH | libc::O_DIRECTORY;
-        let dir = dropdata::open_unlinked_below(&root, &a.dir, flags).map_err(io)?;
-        a.dir = format!("/proc/self/fd/{}", dir.as_raw_fd()).into();
-        held.push(dir);
+/// `adds` with each item that a sandboxed program named ([`dropdata::unlinked_root`]) copied into
+/// `work`, as that program can put a link on a path while bsdtar reads by it; and what it copied.
+fn copy_named(
+    adds: Vec<Adding>,
+    (zip, work): (&Path, &Scratch),
+    (m, watch): (&Arc<Meter>, Option<&Watch>),
+    left: &mut LeftOut,
+) -> Result<(Vec<Adding>, Totals), String> {
+    let (mut out, mut named) = (Vec::new(), Vec::new());
+    let mut size = Totals::default();
+    for mut a in adds {
+        let (theirs, own): (Vec<_>, Vec<_>) = (std::mem::take(&mut a.names).into_iter())
+            .partition(|n| dropdata::unlinked_root(&a.dir.join(n)).is_some());
+        for n in theirs {
+            let from = a.dir.join(&n);
+            size =
+                size + progress::walk(&from, false, m).ok_or_else(|| Failure::Cancelled.why())?;
+            named.push((from, Adding { names: vec![n], ..a.clone() }));
+        }
+        if !own.is_empty() {
+            out.push(Adding { names: own, ..a });
+        }
     }
-    Ok((adds, held))
+    if named.is_empty() {
+        return Ok((out, size));
+    }
+    if size.bytes > archive::make_room(work.path(), size.bytes, zip) {
+        let folder = work.path().parent().unwrap_or(work.path()).display().to_string();
+        let size = crate::props::short_size(size.bytes);
+        return Err(tr!("archive-no-room-first", folder = folder, size = size));
+    }
+    if let Some(watch) = watch {
+        watch.reset(Duration::from_secs(2 * archive::cpu_secs(size.bytes)));
+    }
+    // Each byte is read once more, into the zip.
+    m.add_totals(Totals { bytes: 2 * size.bytes, ..size });
+    m.set_phase(Phase::Copying);
+    for (i, (from, mut a)) in named.into_iter().enumerate() {
+        a.dir = work.path().join(format!("copy-{i}"));
+        let to = a.dir.join(&a.names[0]);
+        let to = to.parent().unwrap_or(&a.dir);
+        std::fs::create_dir_all(to).map_err(io)?;
+        let (op, stop) = (DropOp::Copy, &m.cancel);
+        let copy =
+            || put_in_until(&from, "", false, None, to, op, &[], &|_| None, None, None, None, stop);
+        let landed = progress::metered(m, copy).map_err(|e| e.error.to_string())?;
+        left.absorb(&a.at(&a.names[0]), landed.left);
+        out.push(a);
+    }
+    Ok((out, size))
 }
 
 /// What the rewritten zip lists, and apart the links, which its listing leaves out. Each adding
@@ -1979,11 +2009,11 @@ fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
 }
 
 /// Pausing stops the last child, and the rest wait on their pipes. With `keys` the chain is one
-/// [`keyed_stage`]. Every child keeps `keep` open ([`hold_unlinked`]).
+/// [`keyed_stage`].
 fn run(
     argvs: &[Vec<OsString>],
     (zip, out): (std::fs::File, std::fs::File),
-    (keys, keep): (&[Key], &[std::os::fd::OwnedFd]),
+    keys: &[Key],
     (cpu, out_most): (u64, u64),
     bar: Written,
     m: &Meter,
@@ -2012,9 +2042,6 @@ fn run(
         let env = |cmd: &mut std::process::Command| {
             cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
             archive::limit(cmd, cpu, fsize);
-            for fd in keep {
-                crate::subprocess::keep_open(cmd, std::os::fd::AsRawFd::as_raw_fd(fd));
-            }
         };
         let spawned = match keys {
             [] => extract::spawn_io(argv, (input, output), env),
@@ -2197,6 +2224,14 @@ mod tests {
     }
 
     fn adding(zip: &Path, adds: &[Adding]) -> Result<(Wrote, Rewrote), Unwritten> {
+        adding_on(zip, adds, &meter())
+    }
+
+    fn adding_on(
+        zip: &Path,
+        adds: &[Adding],
+        m: &Arc<Meter>,
+    ) -> Result<(Wrote, Rewrote), Unwritten> {
         let writes = Writes::Adds {
             pick: &|_, _| Ok(adds.to_vec()),
             most: None,
@@ -2204,7 +2239,7 @@ mod tests {
             shown: None,
             asks: None,
         };
-        rewrite_keeping(zip, &meter(), writes)
+        rewrite_keeping(zip, m, writes)
     }
 
     fn pasted(zip: &Path, names: &[&str]) -> Entries {
@@ -2511,6 +2546,55 @@ mod tests {
         assert!(now.contains(&"mine.txt".into()), "{now:?}");
         assert!(now.contains(&"d/mine.txt".into()), "{now:?}");
         add("outside", "key", "").expect("a folder outside the document portal");
+    }
+
+    #[test]
+    fn a_folder_of_a_portal_key_goes_in_as_offered_whatever_link_the_program_puts_in_it() {
+        const LEN: usize = 8 << 20;
+        let (t, zip) = zip_of(&[("old.txt", "old")], &[("folder/a/1", ""), ("home/1", "")]);
+        let src = zip.with_file_name("src");
+        let (a, home) = (src.join("folder/a"), src.join("home"));
+        // Slow to pack, so the link is there before the second one is read.
+        let mut noise = 1u32;
+        let byte = |_| {
+            noise ^= noise << 13;
+            noise ^= noise >> 17;
+            noise ^= noise << 5;
+            noise as u8
+        };
+        let theirs: Vec<u8> = (0..LEN).map(byte).collect();
+        for name in ["1", "2"] {
+            std::fs::write(a.join(name), &theirs).expect("write");
+            std::fs::write(home.join(name), vec![b's'; LEN]).expect("write");
+        }
+        let pasted = crate::dropdata::tests::pasting(src.join("folder"))().expect("a paste");
+        assert_eq!(pasted, [src.join("folder")]);
+        let adds = [Adding {
+            dir: src.clone(),
+            names: vec!["folder".into()],
+            under: PathBuf::new(),
+            over: Over::Replaces,
+        }];
+        let m = meter();
+        std::thread::scope(|s| {
+            let add = s.spawn(|| adding_on(&zip, &adds, &m));
+            while !m.snapshot().current.contains("folder/a/") && !add.is_finished() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::fs::rename(&a, src.join("was")).expect("rename");
+            std::os::unix::fs::symlink(&home, &a).expect("a link");
+            add.join().expect("no panic").expect("written");
+        });
+        let status = std::process::Command::new("bsdtar")
+            .args(["-x", "-f", "a.zip", "folder"])
+            .current_dir(t.path())
+            .status()
+            .expect("bsdtar runs");
+        assert!(status.success());
+        for name in ["1", "2"] {
+            let went_in = std::fs::read(t.path().join("folder/a").join(name)).expect("read");
+            assert!(went_in == theirs, "{name}");
+        }
     }
 
     #[test]
@@ -2931,7 +3015,7 @@ mod tests {
         let got = run(
             &[["sleep", "60"].map(OsString::from).to_vec()],
             (std::fs::File::open(&zip).unwrap(), out),
-            (&[], &[]),
+            &[],
             (60, 1 << 20),
             Written { from: 0, total: Totals::default(), packed: false },
             &m,
@@ -2956,7 +3040,7 @@ mod tests {
             let got = run(
                 &[child(first), child(last)],
                 (std::fs::File::open("/dev/null").unwrap(), tempfile::tempfile().unwrap()),
-                (&[], &[]),
+                &[],
                 (60, 1 << 20),
                 Written { from: 0, total: Totals::default(), packed: false },
                 &meter(),

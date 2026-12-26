@@ -490,7 +490,7 @@ pub fn clean_name(raw: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -632,7 +632,7 @@ mod tests {
     }
 
     /// Trades a key that a sandboxed program got for `item`, as each paste of it does.
-    fn pasting(item: PathBuf) -> impl Fn() -> io::Result<Vec<PathBuf>> {
+    pub(crate) fn pasting(item: PathBuf) -> impl Fn() -> io::Result<Vec<PathBuf>> {
         use reprisebus::testbus;
         let bus = testbus::bus_with_no_services();
         let (portal, conn) = zbus::block_on(async {
