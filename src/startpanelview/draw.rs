@@ -141,7 +141,7 @@ pub(super) fn panel_pane(l: &Layout) -> Pane {
 }
 
 pub(super) fn takes_pointer(l: &Layout) -> impl Fn(Point<f64, Logical>) -> bool + 'static {
-    let (panel, picture, origin) = (l.panel, l.picture, (l.canvas.x, l.canvas.y));
+    let (panel, picture, origin) = (l.panel, l.rect(Spot::Picture), (l.canvas.x, l.canvas.y));
     move |p| {
         let (x, y) = (p.x.floor() as i32 + origin.0, p.y.floor() as i32 + origin.1);
         panel.contains(x, y) || picture.is_some_and(|r| r.contains(x, y))
@@ -323,7 +323,7 @@ impl State {
                 rects.push((inside(sl.pane), Duration::ZERO, CROSSFADE));
             }
             if old.picture != picture
-                && let Some(r) = sl.picture
+                && let Some(r) = sl.rect(Spot::Picture)
             {
                 let (hold, fade) = match v.model.shape {
                     Shape::Onyx => (ONYX_PICTURE_HOLD, ONYX_PICTURE_FADE),

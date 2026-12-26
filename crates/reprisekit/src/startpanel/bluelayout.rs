@@ -119,7 +119,6 @@ pub(super) fn layout_100(p: &StartPanel) -> Layout {
         spots,
         rules,
         headers: Vec::new(),
-        picture: Some(PICTURE_FRAME),
         tree_bar: None,
         scale: 1,
     }

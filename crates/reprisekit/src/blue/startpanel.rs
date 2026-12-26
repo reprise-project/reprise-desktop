@@ -92,7 +92,7 @@ pub fn draw(
         rule(canvas, r, colour);
     }
 
-    if let Some(frame) = l.picture.map(at) {
+    if let Some(frame) = l.rect(Spot::Picture).map(at) {
         picture(canvas, m, frame, p.user_picture.as_ref(), d);
         let x = frame.right() + g.len(at::NAME_GAP);
         let y = band.y + g.len(at::NAME_BASE);
