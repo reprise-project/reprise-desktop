@@ -2,8 +2,8 @@
 //! Verification runs in PAM (`pam_fprintd`), never here.
 
 use std::cell::Cell;
-use std::time::Duration;
 
+use crate::METHOD_TIMEOUT;
 use crate::polkit::{self, PROMPT_TIMEOUT};
 use futures_util::StreamExt;
 use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
@@ -14,12 +14,11 @@ const MANAGER_PATH: &str = "/net/reactivated/Fprint/Manager";
 const MANAGER: &str = "net.reactivated.Fprint.Manager";
 const DEVICE: &str = "net.reactivated.Fprint.Device";
 
-const TIMEOUT: Duration = Duration::from_secs(5);
-
 /// [`enrolled`], blocking, each call cut off after 5 s (false).
 pub fn has_finger(user: &str) -> bool {
     zbus::block_on(async {
-        let Ok(conn) = zbus::connection::Builder::system().method_timeout(TIMEOUT).build().await
+        let Ok(conn) =
+            zbus::connection::Builder::system().method_timeout(METHOD_TIMEOUT).build().await
         else {
             return false;
         };
@@ -86,16 +85,13 @@ pub enum Found {
 
 /// [`read_on`], blocking, each call cut off after 5 s.
 pub fn read() -> Found {
-    zbus::block_on(async {
-        let built = zbus::connection::Builder::system().method_timeout(TIMEOUT).build().await;
-        match built {
-            Ok(conn) => read_on(&conn).await,
-            Err(e) => {
-                log::warn!("fprint: no system bus ({e})");
-                Found::Silent
-            }
+    match crate::system() {
+        Ok(conn) => crate::wait(read_on(&conn)),
+        Err(e) => {
+            log::warn!("no system bus ({e})");
+            Found::Silent
         }
-    })
+    }
 }
 
 pub async fn read_on(conn: &Connection) -> Found {
@@ -157,7 +153,7 @@ fn refusal(doing: &str, e: &zbus::Error) -> Refusal {
 }
 
 async fn asking(work: impl AsyncFnOnce(Connection) -> Result<(), Refusal>) -> Result<(), Refusal> {
-    let built = zbus::connection::Builder::system().method_timeout(TIMEOUT).build().await;
+    let built = zbus::connection::Builder::system().method_timeout(METHOD_TIMEOUT).build().await;
     match built {
         Ok(conn) => work(conn).await,
         Err(e) => Err(refusal("system bus", &e)),
@@ -238,14 +234,17 @@ pub async fn add_on(
     let run = async {
         interactive(&device, "Claim", Some("")).await.map_err(|e| refusal("claim", &e))?;
         claimed.set(true);
-        let mut status =
-            device.receive_signal("EnrollStatus").await.map_err(|e| refusal("follow", &e))?;
+        let rule = crate::On::signal(device.path().as_str(), DEVICE, "EnrollStatus");
+        let (mut status, lost) = crate::owner_stream(conn, NAME, &[rule], true).await;
+        if let Some(e) = lost {
+            return Err(refusal("follow", &e));
+        }
         interactive(&device, "EnrollStart", Some(finger))
             .await
             .map_err(|e| refusal("start", &e))?;
         started.set(true);
         tell(Adding::Started);
-        while let Some(msg) = status.next().await {
+        while let Some(crate::Signal::Message(msg)) = status.next().await {
             let Ok((result, done)) = msg.body().deserialize::<(String, bool)>() else {
                 continue;
             };
@@ -340,13 +339,15 @@ mod tests {
         NoEnrolledPrints(String),
     }
 
-    /// Adds a finger in two scans, or with `hang` waits for one forever, and logs every call.
+    /// Adds a finger in two scans, or with `hang` waits for one forever and with `quits` leaves the
+    /// bus, and logs every call.
     #[derive(Clone, Default)]
     struct Reader {
         fingers: Arc<Mutex<Vec<String>>>,
         calls: Arc<Mutex<Vec<String>>>,
         deny: bool,
         hang: bool,
+        quits: bool,
     }
 
     impl Reader {
@@ -391,7 +392,10 @@ mod tests {
             #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
         ) -> Result<(), FprintError> {
             self.log(format!("EnrollStart {finger}"));
-            if self.hang {
+            if self.quits {
+                emitter.connection().release_name(NAME).await?;
+            }
+            if self.hang || self.quits {
                 return Ok(());
             }
             for (result, done) in [
@@ -541,6 +545,17 @@ mod tests {
             calls(&r),
             ["Claim \"\" (may ask)", "EnrollStart left-thumb", "EnrollStop", "Release"]
         );
+    }
+
+    #[test]
+    fn an_add_fails_once_fprintd_leaves_the_bus() {
+        let r = Reader { quits: true, ..Reader::default() };
+        let (_stop, signal) = Stop::new();
+        let out = with_reader(&r, async |c| {
+            let added = add_on(c, "left-thumb", signal, |_| {});
+            crate::or_late(std::time::Duration::from_secs(60), added).await
+        });
+        assert_eq!(out, Some(Err(Refusal::Failed)));
     }
 
     #[test]
