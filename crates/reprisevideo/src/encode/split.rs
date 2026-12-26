@@ -701,7 +701,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::encode::avc444::Rgb;
     use crate::encode::avc444::tests::{self, Rng};
-    use crate::encode::probe::RENDER_NODE;
+    use crate::encode::probe::{RENDER_NODE, gbm_device};
     use crate::stream::XRGB8888;
     use crate::testgpu::{Need, lacks};
     use std::fs::File;
@@ -878,9 +878,7 @@ pub(crate) mod tests {
             return;
         }
         let size = (100, 50);
-        let gbm =
-            gbm::Device::new(File::options().read(true).write(true).open(RENDER_NODE).unwrap())
-                .unwrap();
+        let gbm = gbm_device(Path::new(RENDER_NODE)).unwrap();
         // Random colours, greys in the top right, a coloured 1-px column and row, and the
         // picture's edge cutting macroblocks.
         let random = Rng(0x9E37_79B9_7F4A_7C15).rgb(100 * 50);
@@ -918,7 +916,7 @@ pub(crate) mod tests {
         }
         let (frame_size, origin, size) = ((100, 50), (13, 7), (64, 32));
         let node = Path::new(RENDER_NODE);
-        let gbm = gbm::Device::new(File::options().read(true).write(true).open(node).unwrap());
+        let gbm = gbm_device(node);
         let random = Rng(0x2545_F491_4F6C_DD1D).rgb(100 * 50);
         let pixel = |x: u32, y: u32| random[(y * 100 + x) as usize];
         let (frame, data, _bo) = dmabuf_frame(&gbm.unwrap(), frame_size, pixel);
@@ -949,7 +947,7 @@ pub(crate) mod tests {
         use crate::encode::ffmpeg::tests::{colour_pixel, patch_error, shown_444};
         let (source, half) = ((1920, 1080), (960, 540));
         let node = Path::new(RENDER_NODE);
-        let gbm = gbm::Device::new(File::options().read(true).write(true).open(node).unwrap());
+        let gbm = gbm_device(node);
         let (frame, _, _bo) = dmabuf_frame(&gbm.unwrap(), source, colour_pixel());
         for layout in [AuxLayout::V1, AuxLayout::V2] {
             let mut split =
