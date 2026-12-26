@@ -1340,11 +1340,12 @@ fn update_faces_in(home: &Path, file: &Path) {
         if name == ".face.icon" && meta.file_type().is_symlink() && linked() {
             continue;
         }
-        let tmp = home.join(format!("{name}.new"));
-        let done = std::fs::copy(file, &tmp).and_then(|_| std::fs::rename(&tmp, &dest));
+        // Over the link itself, as `~/.face` may lead to a photo.
+        let done = reprisefs::ops::write_beside(&dest, None, |new| {
+            std::io::copy(&mut std::fs::File::open(file)?, new).map(drop)
+        });
         if let Err(e) = done {
             log::warn!("~/{name}: {e}");
-            let _ = std::fs::remove_file(&tmp);
         }
     }
 }
@@ -2126,6 +2127,12 @@ mod tests {
         update_faces_in(&d, &pic);
         assert_eq!(std::fs::read(d.join(".face")).unwrap(), b"new");
         assert!(!d.join(".face.icon").exists(), "a missing ~/.face.icon stays missing");
+        std::fs::remove_file(d.join(".face")).unwrap();
+        std::fs::write(d.join("beach.jpg"), b"photo").unwrap();
+        std::os::unix::fs::symlink("beach.jpg", d.join(".face")).unwrap();
+        update_faces_in(&d, &pic);
+        assert_eq!(std::fs::read(d.join(".face")).unwrap(), b"new");
+        assert_eq!(std::fs::read(d.join("beach.jpg")).unwrap(), b"photo");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

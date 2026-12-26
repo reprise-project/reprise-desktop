@@ -3,6 +3,7 @@
 //! ours by [`ours`].
 
 use crate::newtask::problem;
+use reprisefs::ops::write_atomic;
 use reprisekit::tr;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -608,7 +609,7 @@ pub fn stamp_run(dir: &Path, stem: &str, boot: &str) -> io::Result<()> {
         ));
     }
     std::fs::create_dir_all(dir)?;
-    put_over(&dir.join(format!("{stem}.{boot}")), "")?;
+    write_atomic(&dir.join(format!("{stem}.{boot}")), b"")?;
     if let Err(e) = forget_runs(dir, stem, Some(boot)) {
         log::warn!("{stem}: a stamp of an earlier boot stays: {e}");
     }
@@ -760,26 +761,12 @@ pub fn rewrite(dir: &Path, timer: &str, task: &NewTask, notifier: Option<&Path>)
     let stem = stem.ok_or_else(|| io::Error::other(tr!("not-ours")))?;
     let service_path = dir.join(format!("{stem}.service"));
     let was = std::fs::read_to_string(&service_path)?;
-    put_over(&service_path, &service)?;
-    if let Err(e) = put_over(&dir.join(timer), &timer_text) {
-        let _ = put_over(&service_path, &was);
+    write_atomic(&service_path, service.as_bytes())?;
+    if let Err(e) = write_atomic(&dir.join(timer), timer_text.as_bytes()) {
+        let _ = write_atomic(&service_path, was.as_bytes());
         return Err(e);
     }
     Ok(())
-}
-
-/// Puts `text` in the file `path`, whole or not at all.
-pub fn put_over(path: &Path, text: &str) -> io::Result<()> {
-    let (mut f, tmp) = reprisefs::ops::create_temp_beside(path, None)?;
-    let done = (|| {
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    done
 }
 
 fn put_new(path: &Path, text: &str) -> io::Result<()> {

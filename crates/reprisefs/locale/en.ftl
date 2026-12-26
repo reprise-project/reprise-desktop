@@ -686,7 +686,12 @@ server-lost = The connection to { $server } was lost. Open { $address } in a new
 drive-full-bin = The drive is full. Its Recycle Bin holds { $size }
 # A save whose drive went away halfway. $why is why the drive failed ("The server nas no longer
 # answers"), $file the name of a hidden file. No full stop at the end.
-save-left-under = { $why }. The new version is in the hidden file { $file } in the same folder
+save-left-under =
+    { $text ->
+        [new] { $why }. The new version is in the hidden file { $file } in the same folder
+        [old] { $why }. The file is damaged. Its old version is in the hidden file { $file } in the same folder
+       *[none] { $why }. The file is damaged. Save it again, or save it in another folder
+    }
 not-responding-unchanged = The location is not responding. Nothing was changed.
 not-responding-may-change = The location is not responding. The change may still be made once it answers.
 
