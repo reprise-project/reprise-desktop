@@ -77,6 +77,8 @@ pub(super) struct Chrome {
     pub(super) pane: bool,
     /// Each folder shown so far, by id: its name and icon, which the recent places wear.
     seen: HashMap<FolderId, (String, Option<Canvas>)>,
+    /// The words of the search's text that a name has to hold.
+    name_words: fn(&str) -> String,
     /// The whole listing while a search narrows the view to `shell.entries`.
     pub(super) unsearched: Option<Vec<shellview::Entry>>,
     pub(super) found: super::found::Found,
@@ -140,6 +142,7 @@ impl Chrome {
             tree: TreeView::new(Vec::new(), Style::Nav),
             pane: true,
             seen: HashMap::new(),
+            name_words: str::to_string,
             unsearched: None,
             found: Default::default(),
             chevron: None,
@@ -805,6 +808,11 @@ impl FileDlg {
         self.note_misses();
     }
 
+    /// `name_words` leaves out the words that only [`Event::Search`] reads (`kind:picture`).
+    pub fn set_name_words(&mut self, name_words: fn(&str) -> String) {
+        self.chrome.name_words = name_words;
+    }
+
     /// Narrows the view to the names matching the search, the whole listing kept; false with no
     /// text.
     fn narrow_to_search(&mut self) -> bool {
@@ -812,8 +820,9 @@ impl FileDlg {
         if text.is_empty() {
             return false;
         }
+        let words = (self.chrome.name_words)(&text);
         let all = std::mem::take(&mut self.shell.entries);
-        let hits = all.iter().filter(|e| glob::name_matches(&text, &e.name));
+        let hits = all.iter().filter(|e| glob::name_matches(&words, &e.name));
         self.shell.set_entries(hits.cloned().collect());
         self.chrome.unsearched = Some(all);
         true

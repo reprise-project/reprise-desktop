@@ -166,9 +166,7 @@ impl Search {
         self.serial += 1;
         self.stale = false;
         self.last_start = Some(Instant::now());
-        let terms = Terms::parse(text, &Calendar::local());
-        let mut query = Query::folder(&terms.name, &root);
-        terms.narrow(&mut query.filter, globs);
+        let mut query = Query::typed(text, &root, globs);
         query.filter.hidden = hidden;
         let stop = StopOnDrop::default();
         let cancel = stop.flag();
