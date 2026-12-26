@@ -125,6 +125,14 @@ const RULES: &[Rule] = &[
         instead: "reprisebus::thread::start, as a refused thread would end the desktop",
     },
     Rule {
+        banned: &["remove_global::<"],
+        part: Part::Product,
+        under: "src/",
+        home: "src/backend/outputs.rs",
+        right: &[],
+        instead: "backend::retire_global, as a client that binds a removed global is cut off",
+    },
+    Rule {
         banned: &["\"/usr/bin/pkexec\""],
         part: Part::Product,
         under: "",

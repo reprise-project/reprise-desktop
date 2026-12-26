@@ -765,7 +765,7 @@ impl State {
         let owed = start.owed;
 
         let ime = crate::textinput::Ime::new(&dh, &seat);
-        let tabs_global = crate::tabsproto::advertise(&dh, config.window_tabs, None);
+        let tabs_global = config.window_tabs.then(|| crate::tabsproto::advertise(&dh));
         crate::windowproto::advertise(&dh);
         crate::focusproto::advertise(&dh);
         crate::framedproto::advertise(&dh);
