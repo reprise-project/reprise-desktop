@@ -321,34 +321,20 @@ mod tests {
     }
 
     #[test]
-    fn an_error_reply_of_the_app_counts_as_handed() {
-        with_app("/org/example/my_app", Answer::Fails, |conn, _, calls| async move {
-            let proc = host();
-            let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), TIMEOUT).await;
-            assert_eq!(got, Outcome::Handed, "the app saw it; Exec could act twice");
-            assert_eq!(calls.lock().unwrap().len(), 1);
-        });
-    }
-
-    #[test]
-    fn no_answer_in_time_counts_as_handed() {
-        with_app("/org/example/my_app", Answer::Never, |conn, _, calls| async move {
-            let proc = host();
-            let short = Duration::from_millis(50);
-            let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), short).await;
-            assert_eq!(got, Outcome::Handed, "the app may still act on it");
-            crate::testbus::until("the app got the call", || !calls.lock().unwrap().is_empty());
-            assert_eq!(calls.lock().unwrap().len(), 1);
-        });
-    }
-
-    #[test]
-    fn an_owner_leaving_without_an_answer_is_not_there() {
-        with_app("/org/example/my_app", Answer::Leaves, |conn, _, calls| async move {
-            let proc = host();
-            let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), TIMEOUT).await;
-            assert_eq!(got, Outcome::NotThere, "the caller starts it by Exec");
-            assert_eq!(calls.lock().unwrap().len(), 1);
-        });
+    fn a_call_the_app_got_counts_as_handed_unless_it_left_without_an_answer() {
+        let short = Duration::from_millis(50);
+        for (answer, wait, outcome, why) in [
+            (Answer::Fails, TIMEOUT, Outcome::Handed, "the app saw it; Exec could act twice"),
+            (Answer::Never, short, Outcome::Handed, "the app may still act on it"),
+            (Answer::Leaves, TIMEOUT, Outcome::NotThere, "the caller starts it by Exec"),
+        ] {
+            with_app("/org/example/my_app", answer, |conn, _, calls| async move {
+                let proc = host();
+                let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), wait).await;
+                assert_eq!(got, outcome, "{why}");
+                crate::testbus::until("the app got the call", || !calls.lock().unwrap().is_empty());
+                assert_eq!(calls.lock().unwrap().len(), 1);
+            });
+        }
     }
 }
