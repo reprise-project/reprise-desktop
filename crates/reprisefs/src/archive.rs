@@ -784,8 +784,8 @@ pub(crate) struct Stored {
     pub size: u64,
 }
 
-/// Every entry of the zip `file` by its central directory, in order, less one naming its top
-/// folder (`./`). None when it does not read or names an entry outside its folder.
+/// Every entry of the zip `file` by its central directory, in order, each path [`joined`], less one
+/// naming its top folder (`./`). None when it does not read or names an entry outside its folder.
 pub(crate) fn zip_stored(file: &Path) -> Option<Vec<Stored>> {
     let dir = zip_directory(file)?;
     let mut stored = Vec::new();
@@ -799,7 +799,7 @@ pub(crate) fn zip_stored(file: &Path) -> Option<Vec<Stored>> {
             }
         };
         stored.push(Stored {
-            path,
+            path: joined(&path),
             folder: name.ends_with(b"/"),
             crc: r.crc as u32,
             size: zip64_size(&r)?,
@@ -1151,6 +1151,16 @@ pub(crate) fn clean(name: &[u8]) -> Option<PathBuf> {
         }
     }
     (!path.as_os_str().is_empty()).then_some(path)
+}
+
+/// `path` as a zip that bsdtar wrote lists it: with each mark joined to its letter, as bsdtar flags
+/// every name as UTF-8.
+pub fn joined(path: &Path) -> PathBuf {
+    let step = |step: &OsStr| match step.to_str() {
+        Some(name) => reprisekit::names::composed(name).into(),
+        None => step.to_owned(),
+    };
+    path.iter().map(step).collect()
 }
 
 /// An archive as it was listed: its device, inode, size and modification time.
@@ -1620,6 +1630,19 @@ pub fn holds_folder(entries: &[Entry], inner: &Path) -> bool {
             Ok(rest) => e.kind == Kind::Folder || !rest.as_os_str().is_empty(),
             Err(_) => false,
         })
+}
+
+/// The folder `inner` as `entries` spell it, who may hold its accents apart where it has them
+/// [`joined`], or the reverse; `inner` itself when they hold neither.
+pub fn folder_in(entries: &[Entry], inner: &Path) -> PathBuf {
+    if holds_folder(entries, inner) {
+        return inner.to_path_buf();
+    }
+    let (steps, name) = (inner.iter().count(), joined(inner));
+    (entries.iter())
+        .map(|e| e.path.iter().take(steps).collect::<PathBuf>())
+        .find(|folder| joined(folder) == name && holds_folder(entries, folder))
+        .unwrap_or_else(|| inner.to_path_buf())
 }
 
 /// What the folder `inner` of the archive holds directly, by name. An entry listed twice keeps
@@ -3601,7 +3624,7 @@ pub(crate) mod tests {
             let listed = &listed(&zip)[0];
             assert_eq!(listed.path.as_os_str().as_bytes(), lists, "bsdtar");
             assert_eq!(listed.crc, Some(crc32fast::hash(b"hi")), "{held:x?}");
-            assert_eq!(zip_stored(&zip).unwrap()[0].path, listed.path, "{held:x?}");
+            assert_eq!(zip_stored(&zip).unwrap()[0].path, joined(&listed.path), "{held:x?}");
         }
         // A field left from before the entry was renamed names nothing.
         let extra = path_field(b"old.txt", "old.txt");

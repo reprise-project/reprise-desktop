@@ -122,10 +122,10 @@ impl Edit {
         }
     }
 
-    /// The `-s` rules the stage reading the zip takes.
-    pub fn rules(&self) -> Result<Vec<OsString>, String> {
+    /// The `-s` rules the stage reading the zip takes, `in_zip` the spelling of a path there.
+    pub fn rules(&self, in_zip: impl Fn(&Path) -> PathBuf) -> Result<Vec<OsString>, String> {
         match &self.renaming {
-            Some((from, to, _)) => rename_rules(from, to),
+            Some((from, to, _)) => rename_rules(&in_zip(from), to),
             None => Ok(Vec::new()),
         }
     }
@@ -444,7 +444,7 @@ impl Drop for KeptFile {
 
 /// A pattern to include by starts at the entry's name, past its leading `./` run, and takes what is
 /// below it too.
-pub(super) fn keep_argv(roots: &[PathBuf]) -> Vec<OsString> {
+pub(super) fn keep_argv(roots: impl Iterator<Item = PathBuf>) -> Vec<OsString> {
     let os = |s: &str| OsString::from(s);
     let mut argv: Vec<OsString> =
         ["bsdtar", "-c", "-v", "-f", "/proc/self/fd/1", "--format"].map(os).into();

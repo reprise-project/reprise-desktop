@@ -424,7 +424,8 @@ impl Explorer {
         let select = match &batch {
             Batch::RenameInZip { zip, from, name } => {
                 let folder = from.parent().unwrap_or(Path::new(""));
-                let to = crate::place::in_archive(zip, &folder.join(name));
+                let to = archive::joined(&folder.join(name));
+                let to = crate::place::in_archive(zip, &to);
                 Some((Place::Archive(zip.clone(), folder.to_path_buf()), to))
             }
             _ => None,

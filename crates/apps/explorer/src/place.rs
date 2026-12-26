@@ -1100,13 +1100,15 @@ fn row_item(place: &Place) -> Option<Item> {
     })
 }
 
+/// `inner` becomes the zip's own spelling of the folder, which a write may have changed.
 pub fn archive_listing(
     archives: &reprisefs::archive::Listings,
-    (file, inner): (&Path, &Path),
+    (file, inner): (&Path, &mut PathBuf),
     globs: &reprisefs::apps::MimeDb,
     show_hidden: bool,
 ) -> Listed {
     match archives.entries(file).map(|entries| {
+        *inner = reprisefs::archive::folder_in(&entries, inner);
         let children = reprisefs::archive::children(&entries, inner);
         let items = (children.iter()).map(|c| archive_item(&in_archive(file, inner), c, globs));
         less_hidden(items.collect(), show_hidden)

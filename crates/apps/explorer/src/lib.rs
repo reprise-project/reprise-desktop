@@ -2484,7 +2484,11 @@ impl Explorer {
     }
 
     /// The read of `place` for a listing's thread.
-    pub(crate) fn reader(&self, place: Place, ctx: &Ctx) -> impl FnOnce() -> Read + Send + 'static {
+    pub(crate) fn reader(
+        &self,
+        mut place: Place,
+        ctx: &Ctx,
+    ) -> impl FnOnce() -> Read + Send + 'static {
         let (globs, show_hidden) = (self.globs.clone(), self.folders.show_hidden);
         let (drives, volumes) = (self.drives.clone(), self.volumes.clone());
         let shares = self.shares.shares.clone();
@@ -2506,11 +2510,11 @@ impl Explorer {
                 portable: &portable,
                 opened: &opened,
             };
-            let listed = match &place {
+            let listed = match &mut place {
                 Place::Archive(file, inner) => {
                     place::archive_listing(&archives, (file, inner), &globs, show_hidden)
                 }
-                _ => list(&place, &globs, show_hidden, devices),
+                place => list(place, &globs, show_hidden, devices),
             };
             let icons = place::read_icons(&listed.items, &opened, sizes, scale);
             Read { place, listed, icons, sizes, templates: Some(place::templates()) }
