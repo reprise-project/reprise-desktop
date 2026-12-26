@@ -963,13 +963,12 @@ impl State {
     pub fn water_wallpaper(
         &mut self,
         out: &Output,
-        pane: Pane,
         canvas: &Canvas,
         texture: Option<GlesTexture>,
         fading_in: bool,
     ) {
         let picture = texture.map_or_else(|| Picture::Canvas(canvas.clone()), Picture::Texture);
-        self.water_picture(out, pane, picture, fading_in);
+        self.water_picture(out, Pane::Desktop, picture, fading_in);
     }
 
     pub(crate) fn water_picture(
