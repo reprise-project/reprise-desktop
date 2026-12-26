@@ -543,6 +543,7 @@ groups! {
         input_client::reprise_input_v1::RepriseInputV1,
     ],
     gl_locks_and_sandboxes: [
+        core::wl_fixes::WlFixes,
         ext::session_lock::v1::client::ext_session_lock_manager_v1::ExtSessionLockManagerV1,
         wp::security_context::v1::client::wp_security_context_manager_v1::WpSecurityContextManagerV1,
     ],
