@@ -252,21 +252,13 @@ pub fn reach(p: &Paint) -> Insets {
     }
 }
 
-fn classic_edge(c: &mut Canvas, p: &Paint, r: Rect) {
+pub(crate) fn classic_edge(c: &mut Canvas, p: &Paint, r: Rect) {
     let s = p.s.max(1);
     let (shadow, frame) = (p.cs.button_dk_shadow, p.cs.window_frame);
     let sh = CLASSIC_SHADOW * s;
     c.fill_rect(Rect::new(r.right() + s, r.y + sh, sh, r.height + s), shadow);
     c.fill_rect(Rect::new(r.x + sh, r.bottom() + s, r.width + s, sh), shadow);
-    let f = r.inset(-s);
-    for edge in [
-        Rect::new(f.x, f.y, f.width, s),
-        Rect::new(f.x, f.bottom() - s, f.width, s),
-        Rect::new(f.x, r.y, s, r.height),
-        Rect::new(r.right(), r.y, s, r.height),
-    ] {
-        c.fill_rect(edge, frame);
-    }
+    c.ring_t(r.inset(-s), frame, frame, s);
 }
 
 /// The shadow falls outside the frame only, so the translucent frame never doubles it.
@@ -286,21 +278,11 @@ fn soft_page_edge(c: &mut Canvas, p: &Paint, r: Rect, e: SoftEdge) {
         shape::pack(shape::premul(Color::rgb(0, 0, 0), a))
     };
     let g = reach_box(f, e, s);
-    for band in [
-        Rect::new(g.x, g.y, g.width, f.y - g.y),
-        Rect::new(g.x, f.bottom(), g.width, g.bottom() - f.bottom()),
-        Rect::new(g.x, f.y, f.x - g.x, f.height),
-        Rect::new(f.right(), f.y, g.right() - f.right(), f.height),
-    ] {
+    for band in g.around(&f) {
         c.compose_device(band, shade);
     }
     let ink = shape::pack(shape::premul(Color::rgb(0, 0, 0), e.frame));
-    for edge in [
-        Rect::new(f.x, f.y, f.width, s),
-        Rect::new(f.x, f.bottom() - s, f.width, s),
-        Rect::new(f.x, r.y, s, r.height),
-        Rect::new(r.right(), r.y, s, r.height),
-    ] {
+    for edge in f.around(&r) {
         c.compose_device(edge, |_, _| ink);
     }
 }
@@ -467,15 +449,7 @@ pub fn draw_thumb(
         draw_page(c, p, r, picture, None);
         let lit = selected && !boxed;
         if lit {
-            let ring = r.inset(-pad);
-            for band in [
-                Rect::new(ring.x, ring.y, ring.width, pad),
-                Rect::new(ring.x, r.bottom(), ring.width, pad),
-                Rect::new(ring.x, r.y, pad, r.height),
-                Rect::new(r.right(), r.y, pad, r.height),
-            ] {
-                c.fill_rect(band, cs.hilight);
-            }
+            c.ring_t(r.inset(-pad), cs.hilight, cs.hilight, pad);
             c.fill_rect(line, cs.hilight);
         }
         let ink = if lit { cs.hilight_text } else { cs.window_text };

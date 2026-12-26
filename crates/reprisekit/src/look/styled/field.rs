@@ -55,13 +55,7 @@ pub fn draw_combo_frame(
     let text = Rect::new(r.x, r.y, drop.x - r.x, r.height);
     st.draw(c, text, part, State::Disabled, p.s);
     let back = text.inset(2 * p.s);
-    let s = p.s;
-    for side in [
-        Rect::new(back.x, back.y, back.width, s),
-        Rect::new(back.x, back.bottom() - s, back.width, s),
-        Rect::new(back.x, back.y + s, s, back.height - 2 * s),
-        Rect::new(back.right() - s, back.y + s, s, back.height - 2 * s),
-    ] {
+    for side in back.around(&back.inset(p.s)) {
         p.fill_back(c, side);
     }
     draw_well(c, p, drop);
