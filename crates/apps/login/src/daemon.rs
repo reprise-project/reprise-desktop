@@ -1748,7 +1748,9 @@ impl Daemon {
         if entry.started.is_none() {
             out.push(Effect::Disallocate(entry.vt));
         }
-        if seat_active.is_none() {
+        // seat0 has no active session either while a text login waits for a name.
+        let shown = !entry.background || entry.vt == world.active_vt;
+        if seat_active.is_none() && shown {
             if entry.started.is_some_and(|t| now.duration_since(t) < EARLY_END) {
                 self.notice = Some(Notice::SessionEndedEarly);
             }
