@@ -3,7 +3,7 @@
 
 use reprisekit::interface::Interface;
 use reprisekit::kit_tr;
-use reprisekit::logon::{Logon, LogonAction, LogonUser, UserNote};
+use reprisekit::logon::{Logon, LogonAction, LogonUser, Part, UserNote};
 use repriselogin::greeter::{GreeterReply, Greeting, Note, Notice, PowerAction, UserEntry};
 use smithay::backend::input::InputTime;
 use smithay::input::keyboard::KeysymHandle;
@@ -204,7 +204,8 @@ fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     };
     let afresh = g.view.model.interface != worn.0;
     let cancel = if afresh {
-        g.view.model = screen(fresh, worn.0);
+        let last_user = picked(&g.view.model).or_else(|| fresh.last_user.clone());
+        g.view.model = screen(&Greeting { last_user, ..fresh.clone() }, worn.0);
         g.users = if fresh.show_users { fresh.users.clone() } else { Vec::new() };
         g.conv.cancel()
     } else {
@@ -221,6 +222,14 @@ fn rewear(state: &mut State, fresh: &Greeting) -> bool {
         false => redraw(state),
     }
     afresh
+}
+
+fn picked(m: &Logon) -> Option<String> {
+    let name = match m.focus {
+        Part::Tile(i) => &m.users[i].name,
+        _ => m.name.text(),
+    };
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 /// A later Greeting: the list, the tiles' notes and the notice follow it in place, and Switch
