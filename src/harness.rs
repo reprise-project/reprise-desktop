@@ -1726,9 +1726,9 @@ impl TestClient {
         &self.side.outputs
     }
 
-    /// Whether the registry offered a global of `interface`.
-    pub fn offered(&self, interface: &str) -> bool {
-        self.side.globals.iter().any(|(_, i, _)| i == interface)
+    /// The interfaces of the globals its registry offered.
+    pub fn offered(&self) -> std::collections::BTreeSet<&str> {
+        self.side.globals.iter().map(|(_, i, _)| i.as_str()).collect()
     }
 
     /// Bind `reprise_window_v1`; its events land in [`ClientSide::on_top`],
