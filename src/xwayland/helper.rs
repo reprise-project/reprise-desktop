@@ -57,7 +57,8 @@ pub enum Req {
     /// The X input focus moved (the event thread's): it goes back to the focused window unless
     /// that window's program has it ([`FocusKeeper`]).
     FocusMoved,
-    Icon(u32),
+    /// Read the properties of a new window that [`Req::Property`] follows.
+    Opened(u32),
     Property(u32, u32),
     DragActions,
     /// Whether an X client holds the pointer grab as override-redirect `window` shows.
@@ -85,6 +86,9 @@ pub enum Req {
 
 pub enum Back {
     Icon(u32, Option<IconSource>),
+    /// The outputs whose mode this X window's program set through RandR, x, y, width and height
+    /// each: Xwayland shows its window there at the output's size while it has exactly this one.
+    EmulatedModes(u32, Vec<[u32; 4]>),
     Idle,
     DragActions(Vec<DndAction>),
     Grabbed(u32),
@@ -136,6 +140,8 @@ const AXIS_PAIR_GAP: Duration = Duration::from_millis(100);
 /// The most `_NET_WM_ICON` CARDINALs read (8 MiB): a 1024x1024 image and every size up to
 /// `MAX_CLIENT_ICON` after it.
 const MAX_ICON_LEN: u32 = 1 << 21;
+/// The most CARDINALs read of [`Back::EmulatedModes`], four for each output.
+const MAX_MODES_LEN: u32 = 4 * 32;
 
 pub struct Helper {
     tx: mpsc::Sender<Req>,
@@ -255,6 +261,7 @@ fn run(
         net_active_window: atom(b"_NET_ACTIVE_WINDOW")?,
     };
     let net_wm_icon = atom(b"_NET_WM_ICON")?;
+    let emulated_modes = atom(b"_XWAYLAND_RANDR_EMU_MONITOR_RECTS")?;
     let xdnd_selection = atom(b"XdndSelection")?;
     let xdnd_action_list = atom(b"XdndActionList")?;
     let xdnd_actions = [
@@ -262,6 +269,22 @@ fn run(
         (atom(b"XdndActionMove")?, DndAction::Move),
         (atom(b"XdndActionAsk")?, DndAction::Ask),
     ];
+    // Whether the compositor still listens to what the window's property says.
+    let read = |window: u32, property: u32| -> Result<bool, ConnectionError> {
+        let icon = property == net_wm_icon;
+        let most = if icon { MAX_ICON_LEN } else { MAX_MODES_LEN };
+        let reply =
+            conn.get_property(false, window, property, AtomEnum::CARDINAL, 0, most)?.reply();
+        // A window gone by now answers with an error: nothing there.
+        let data: Vec<u32> =
+            reply.ok().and_then(|r| r.value32().map(Iterator::collect)).unwrap_or_default();
+        let answer = if icon {
+            Back::Icon(window, best_icon(&data))
+        } else {
+            Back::EmulatedModes(window, data.as_chunks().0.to_vec())
+        };
+        Ok(back.send(answer).is_ok())
+    };
     let mut focused: Option<Focus> = None;
     // When `focused` was last given the focus, and when to look where it went since: after it moved,
     // and once more where no event may tell.
@@ -477,17 +500,13 @@ fn run(
                     set_primary(&conn, root, name, randr);
                 }
             }
-            Req::Property(_, a) if a != net_wm_icon => {}
-            Req::Icon(window) | Req::Property(window, _) => {
-                let reply = conn
-                    .get_property(false, window, net_wm_icon, AtomEnum::CARDINAL, 0, MAX_ICON_LEN)?
-                    .reply();
-                // A window gone by now answers with an error: no icon.
-                let icon = reply
-                    .ok()
-                    .and_then(|r| r.value32().map(|v| v.collect::<Vec<u32>>()))
-                    .and_then(|data| best_icon(&data));
-                if back.send(Back::Icon(window, icon)).is_err() {
+            Req::Opened(window) => {
+                if !read(window, net_wm_icon)? || !read(window, emulated_modes)? {
+                    return Ok(());
+                }
+            }
+            Req::Property(window, a) => {
+                if (a == net_wm_icon || a == emulated_modes) && !read(window, a)? {
                     return Ok(());
                 }
             }

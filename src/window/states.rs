@@ -265,8 +265,16 @@ impl State {
         };
         win.x = out.x;
         win.y = out.y;
-        let (cw, ch) =
+        let filled =
             FrameGeometry::client_size_for_total(&m, out.width, out.height, true, win.chrome());
+        let emulated = (win.x11_modes.iter().filter(|_| win.fullscreen))
+            .find(|&&[x, y, w, h]| {
+                (x, y) == (out.x, out.y)
+                    && (1..=out.width).contains(&w)
+                    && (1..=out.height).contains(&h)
+            })
+            .map(|&[_, _, w, h]| (w, h));
+        let (cw, ch) = emulated.unwrap_or(filled);
         self.relayout(w);
         // Its bounds go with the size, from the output it now fills.
         self.set_bounds(w);

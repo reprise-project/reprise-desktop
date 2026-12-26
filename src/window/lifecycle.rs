@@ -121,6 +121,7 @@ impl State {
             ask_open: false,
             x11_kept: None,
             x11_unkept: None,
+            x11_modes: Vec::new(),
             fit_on_hints: false,
             asked_maximized: false,
             carried: None,

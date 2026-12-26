@@ -337,6 +337,9 @@ pub struct Window {
     /// commit against: the kept size was no size of its own. Taken by its next placement or
     /// `State::cut_kept`; a size Reprise asks or the end of a move or size clears it.
     pub x11_unkept: Option<(Rect, (i32, i32))>,
+    /// The outputs whose mode an X11 window's program changed, x, y, width and height each in
+    /// layout pixels. Full screen on one, it is configured to that size and Xwayland enlarges it.
+    pub x11_modes: Vec<[i32; 4]>,
     /// An X11 window mapped before its program set its size hints: `State::fit_hinted` fits it
     /// once they come, unless it is snapped then. A size Reprise asks or the end of a move or size
     /// clears it.
@@ -608,9 +611,14 @@ impl Window {
     /// no [`Window::x11_kept`] size.
     fn x11_configured(&self) -> Option<(i32, i32)> {
         let s = self.x11()?.last_configure().size;
-        Some((s.w, s.h)).filter(|&c| {
-            s.w > 0 && s.h > 0 && c != (self.client_w, self.client_h) && Some(c) != self.x11_kept
-        })
+        Some((s.w, s.h))
+            .filter(|&c| {
+                s.w > 0
+                    && s.h > 0
+                    && c != (self.client_w, self.client_h)
+                    && Some(c) != self.x11_kept
+            })
+            .filter(|&(w, h)| !self.fullscreen || !self.x11_modes.iter().any(|m| m[2..] == [w, h]))
     }
 
     pub fn x11(&self) -> Option<&X11Surface> {

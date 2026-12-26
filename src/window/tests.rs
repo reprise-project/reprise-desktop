@@ -1316,6 +1316,58 @@ fn an_x11_window_near_the_far_corner_leaves_fullscreen_where_it_was() {
     assert_eq!(h.state.win(t).expect("window").frame_rect(), before);
 }
 
+/// The program of `x` picks the 800x600 mode for its screen, or its first one again.
+fn x11_mode(x: &crate::harness::x11::X11Client, small: bool) {
+    use x11rb::protocol::randr::{ConnectionExt as _, Rotation};
+    let res = x.conn().randr_get_screen_resources_current(x.root()).unwrap().reply().unwrap();
+    let crtc = res.crtcs[0];
+    let now = x.conn().randr_get_crtc_info(crtc, 0).unwrap().reply().unwrap();
+    let size = if small { (800, 600) } else { (1024, 768) };
+    let mode = (res.modes.iter()).find(|m| (m.width, m.height) == size).expect("the mode");
+    x.conn()
+        .randr_set_crtc_config(crtc, 0, 0, 0, 0, mode.id, Rotation::ROTATE0, &now.outputs)
+        .unwrap()
+        .reply()
+        .unwrap();
+}
+
+#[test]
+fn an_x11_program_at_a_lower_mode_fills_the_screen_at_its_own_size() {
+    for set_first in [true, false] {
+        let mut h = crate::harness::Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let draws_at = |h: &mut crate::harness::Harness, t: WindowId, size: (i32, i32)| {
+            let end = std::time::Instant::now() + crate::harness::CEILING;
+            let done = |h: &crate::harness::Harness| {
+                let win = h.state.win(t).expect("window");
+                let asked = win.x11().expect("an X11 window").last_configure().size;
+                (asked.w, asked.h) == size
+                    && win.frame_rect() == Rect::new(0, 0, 1024, 768)
+                    && !win.size_pending()
+            };
+            while !done(h) {
+                assert!(std::time::Instant::now() < end, "{size:?}, {set_first}");
+                h.show_frames();
+                crate::backend::send_frame_callbacks(&mut h.state, &out);
+                h.run_for(5);
+            }
+        };
+        if set_first {
+            x11_mode(&x, true);
+        }
+        let t = h.map_x11(&x, "test.app", 300, 200);
+        h.state.set_fullscreen(t, true);
+        if !set_first {
+            draws_at(&mut h, t, (1024, 768));
+            x11_mode(&x, true);
+        }
+        draws_at(&mut h, t, (800, 600));
+        x11_mode(&x, false);
+        draws_at(&mut h, t, (1024, 768));
+    }
+}
+
 #[test]
 fn a_maximized_window_leaving_fullscreen_on_another_output_is_maximized_where_it_was() {
     let (mut h, mut c) = screens_bound();
