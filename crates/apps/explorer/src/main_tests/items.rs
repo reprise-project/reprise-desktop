@@ -2,7 +2,9 @@ use super::*;
 
 #[test]
 fn ascending_puts_folders_first_and_descending_reverses_it_all() {
+    let link = Item { is_link: true, ..item("link", true, 7, "Shortcut", Some(5)) };
     let items = [
+        link,
         item("zeta", true, 0, "File Folder", Some(10)),
         item("b.txt", false, 300, "Text Document", Some(30)),
         item("A.txt", false, 100, "Text Document", Some(20)),
@@ -20,41 +22,17 @@ fn ascending_puts_folders_first_and_descending_reverses_it_all() {
         .map(|i| items[i].name.clone())
         .collect::<Vec<_>>()
     };
-    assert_eq!(order(0, true), ["zeta", "A.txt", "b.txt", "c.bin"]);
-    assert_eq!(order(0, false), ["c.bin", "b.txt", "A.txt", "zeta"]);
-    assert_eq!(order(1, true), ["zeta", "A.txt", "c.bin", "b.txt"]);
-    assert_eq!(order(1, false), ["b.txt", "c.bin", "A.txt", "zeta"]);
-    assert_eq!(order(2, true), ["zeta", "c.bin", "A.txt", "b.txt"]);
-    assert_eq!(order(3, true), ["zeta", "A.txt", "b.txt", "c.bin"]);
-    assert_eq!(order(3, false), ["c.bin", "b.txt", "A.txt", "zeta"]);
-}
-
-#[test]
-fn a_symlink_to_a_folder_sorts_among_the_files() {
-    let link =
-        Item { is_link: true, broken_link: false, ..item("b link", true, 7, "Shortcut", Some(5)) };
-    let items = [
-        item("c", false, 1, "Text Document", Some(30)),
-        link,
-        item("a", false, 1, "Text Document", Some(20)),
-        item("mfolder", true, 0, "File Folder", Some(10)),
-    ];
-    let order = |col: usize| {
-        crate::place::sort_order(
-            &items,
-            shellview::details_fields()[col],
-            true,
-            &Default::default(),
-            &Default::default(),
-        )
-        .into_iter()
-        .map(|i| items[i].name.as_str())
-        .collect::<Vec<_>>()
-    };
-    assert_eq!(order(0), ["mfolder", "a", "b link", "c"], "Name");
-    assert_eq!(order(1), ["mfolder", "a", "c", "b link"], "Size");
-    assert_eq!(order(2), ["mfolder", "b link", "a", "c"], "Type");
-    assert_eq!(order(3), ["mfolder", "b link", "a", "c"], "Date Modified");
+    for (col, name, up) in [
+        (0, "Name", ["zeta", "A.txt", "b.txt", "c.bin", "link"]),
+        (1, "Size", ["zeta", "link", "A.txt", "c.bin", "b.txt"]),
+        (2, "Type", ["zeta", "c.bin", "link", "A.txt", "b.txt"]),
+        (3, "Date Modified", ["zeta", "link", "A.txt", "b.txt", "c.bin"]),
+    ] {
+        assert_eq!(order(col, true), up, "{name}, the link among the files");
+        let mut down = up;
+        down.reverse();
+        assert_eq!(order(col, false), down, "{name}, descending");
+    }
 }
 
 #[test]

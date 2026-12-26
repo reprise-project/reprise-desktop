@@ -848,22 +848,6 @@ fn emptied_after(
 }
 
 #[test]
-fn what_another_program_deletes_while_the_empty_question_stands_stays() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let mut ctx = test_ctx();
-    let late = home.path().join("late.txt");
-    std::fs::write(&late, "late").expect("write");
-    let (ex, [files, info]) = emptied_after(home.path(), &mut ctx, |_, _| {
-        reprisefs::trash::trash(&late).expect("trash");
-    });
-    assert_eq!((files, info), (vec!["late.txt".into()], vec!["late.txt.trashinfo".into()]));
-    assert!(ex.dialog().is_none(), "no error box");
-    assert_eq!(ex.items.len(), 1, "the window lists it");
-}
-
-#[test]
 fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
@@ -871,10 +855,13 @@ fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
     let mut ctx = test_ctx();
     let late = home.path().join("late.txt");
     std::fs::write(&late, "late").expect("write");
-    let (mut ex, _) = emptied_after(home.path(), &mut ctx, |ex, ctx| {
+    let (mut ex, [files, info]) = emptied_after(home.path(), &mut ctx, |ex, ctx| {
         ex.delete_now(std::slice::from_ref(&late), &[], ctx);
         ex.finish_puts(ctx);
     });
+    assert_eq!((files, info), (vec!["late.txt".into()], vec!["late.txt.trashinfo".into()]));
+    assert!(ex.dialog().is_none(), "no error box");
+    assert_eq!(ex.items.len(), 1, "the window lists it");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);

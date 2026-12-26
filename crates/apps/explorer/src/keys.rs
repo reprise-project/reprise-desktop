@@ -750,12 +750,9 @@ mod tests {
             ex.event(crate::MAIN, repriseapp::Event::Key(key(sym, None, false, back, false)), ctx);
         };
         ex.focus = Focus::Address;
-        let search = crate::window::search_field(&ex, &ctx).is_some();
         tab(&mut ex, &mut ctx, false);
-        if search {
-            assert_eq!(ex.focus, Focus::Search);
-            tab(&mut ex, &mut ctx, false);
-        }
+        assert_eq!(ex.focus, Focus::Search);
+        tab(&mut ex, &mut ctx, false);
         assert_eq!(ex.focus, Focus::Tasks);
         let first = ex.taskpane.stops()[0];
         assert_eq!(ex.taskpane.focus, Some(first), "the first stop takes the keyboard");
@@ -793,19 +790,9 @@ mod tests {
             ex.focus
         };
         ex.focus = Focus::View;
-        let ring: Vec<Focus> = (0..5).map(|_| f6(&mut ex, &mut ctx, false)).collect();
-        let search = crate::window::search_field(&ex, &ctx).is_some();
-        let want = match search {
-            true => vec![Focus::Address, Focus::Search, Focus::Tree, Focus::View],
-            false => vec![Focus::Address, Focus::Tree, Focus::View],
-        };
-        assert_eq!(ring[..want.len()], want[..]);
-        ex.focus = Focus::View;
-        let back: Vec<Focus> = (0..want.len()).map(|_| f6(&mut ex, &mut ctx, true)).collect();
-        let mut rev = want.clone();
-        rev.reverse();
-        rev.rotate_left(1);
-        assert_eq!(back, rev);
+        let mut ring = |back| [0; 4].map(|_| f6(&mut ex, &mut ctx, back));
+        assert_eq!(ring(false), [Focus::Address, Focus::Search, Focus::Tree, Focus::View]);
+        assert_eq!(ring(true), [Focus::Tree, Focus::Search, Focus::Address, Focus::View]);
     }
 
     #[test]

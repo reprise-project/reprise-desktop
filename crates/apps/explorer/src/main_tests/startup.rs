@@ -129,6 +129,11 @@ fn a_start_folder_that_answers_opens_there_and_selects_its_entry() {
     let i = ex.index_of(&file).expect("listed");
     assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [i]);
 
+    let plain = open(&[dir.path().as_os_str()], &mut ctx);
+    assert_eq!(plain.place, Place::Folder(dir.path().to_path_buf()));
+    assert_eq!(plain.tabs.list.len(), 1);
+    assert_eq!(parse_args([dir.path().as_os_str().to_os_string()]).tabs, None);
+
     let missing = open(&[dir.path().join("gone").as_os_str()], &mut ctx);
     assert_eq!(missing.place, Place::Home);
     assert!(missing.checking.is_none());
@@ -549,19 +554,6 @@ fn a_window_of_tabs_reopens_each_tab_in_its_view_on_the_one_it_showed() {
         Some(format!("--tabs=0;details:{}", one.display())),
         "one tab left is still a tabs argument"
     );
-}
-
-#[test]
-fn a_plain_folder_argument_reopens_one_tab() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let start = parse_args([dir.path().as_os_str().to_os_string()]);
-    assert_eq!(start.tabs, None);
-    let mut ctx = test_ctx();
-    let mut app = Lazy { start, inner: None, units: TextUnits::ONE };
-    let _ = app.event(MAIN, Event::Resized, &mut ctx);
-    let ex = app.inner.as_ref().expect("the window");
-    assert_eq!(ex.tabs.list.len(), 1);
-    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
 }
 
 #[test]

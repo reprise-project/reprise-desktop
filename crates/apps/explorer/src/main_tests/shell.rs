@@ -170,18 +170,6 @@ fn shift_then_alt_switches_the_layout_and_leaves_the_menu_bar_hidden() {
 }
 
 #[test]
-fn alt_f_opens_file_with_the_bar_hidden() {
-    let mut ctx = glass(false);
-    let (_dir, mut ex) = in_folder(&mut ctx);
-    assert_eq!(shell(&ex, &ctx).menu, None);
-    ex.key(key('f' as u32, Some("f"), true), &mut ctx);
-    assert_eq!(ex.bar.open, Some(0), "File opens");
-    let row = shell(&ex, &ctx).menu.expect("the bar shows with it");
-    let file = ex.bar_layout(&ctx).frames[0];
-    assert!(row.contains(file.x, file.y), "File sits in the shown row");
-}
-
-#[test]
 fn f10_shows_the_bar_focused_on_file() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = in_folder(&mut ctx);
@@ -196,7 +184,12 @@ fn f10_shows_the_bar_focused_on_file() {
 fn the_bar_hides_when_its_menu_closes_and_focus_returns_to_the_view() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = in_folder(&mut ctx);
+    assert_eq!(shell(&ex, &ctx).menu, None);
     ex.key(key('f' as u32, Some("f"), true), &mut ctx);
+    assert_eq!(ex.bar.open, Some(0), "File opens");
+    let row = shell(&ex, &ctx).menu.expect("the bar shows with it");
+    let file = ex.bar_layout(&ctx).frames[0];
+    assert!(row.contains(file.x, file.y), "File sits in the shown row");
     ex.key(key(keysym::ESCAPE, None, false), &mut ctx);
     assert_eq!(ex.bar.open, None);
     assert!(shell(&ex, &ctx).menu.is_some(), "the first Escape closes File only");
@@ -765,22 +758,6 @@ fn the_divider_drags_from_either_side_clamps_and_keeps_glasss_own_width() {
 }
 
 #[test]
-fn the_navigation_pane_width_round_trips_the_state_file() {
-    let s = Settings { nav_width: 240, ..Settings::default() };
-    let text = toml::to_string(&s).expect("serialise");
-    let back: Settings = toml::from_str(&text).expect("parse");
-    assert_eq!((back.nav_width, back.bar_width), (240, 200));
-    let old: Settings = toml::from_str("bar_width = 260\n").expect("parse");
-    assert_eq!(old.nav_width, crate::settings::NAV_W, "an older file opens at 158");
-    let huge =
-        Settings { nav_width: i32::MAX, preview_width: i32::MAX, ..Settings::default() }.clamped();
-    assert_eq!(
-        (huge.nav_width, huge.preview_width),
-        (crate::settings::MAX_PANE_W, crate::settings::MAX_PANE_W)
-    );
-}
-
-#[test]
 fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = in_folder(&mut ctx);
@@ -803,17 +780,6 @@ fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
     press_at(&mut ex, sl.row.splitter.expect("the gap").x + 2, y, &mut ctx);
     assert_eq!(ex.settings.search_width, reprisekit::controls::searchfield::NAV_WIDTH);
     assert_eq!(shell(&ex, &ctx).row.splitter.expect("the gap"), gap);
-}
-
-#[test]
-fn the_search_width_round_trips_the_state_file_and_keeps_its_least() {
-    let s = Settings { search_width: 240, ..Settings::default() };
-    let back: Settings = toml::from_str(&toml::to_string(&s).expect("serialise")).expect("parse");
-    assert_eq!(back.search_width, 240);
-    let old: Settings = toml::from_str("nav_width = 200\n").expect("parse");
-    assert_eq!(old.search_width, reprisekit::controls::searchfield::NAV_WIDTH);
-    let tiny = Settings { search_width: 0, ..Settings::default() }.clamped();
-    assert_eq!(tiny.search_width, reprisekit::controls::navrow::SEARCH_MIN);
 }
 
 #[test]
@@ -1050,7 +1016,7 @@ fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
 }
 
 #[test]
-fn a_classic_file_list_greys_its_selection_while_the_folders_tree_holds_the_keyboard() {
+fn a_classic_file_list_greys_its_selection_without_the_keyboard() {
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "a").expect("write");
@@ -1058,83 +1024,22 @@ fn a_classic_file_list_greys_its_selection_while_the_folders_tree_holds_the_keyb
     ex.sv.set_mode(shellview::Mode::Details);
     ex.sv.selection.set_only(Some(0));
     let view = ex.layout(&ctx).view;
-    let mut app = Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    };
-    app.event(MAIN, Event::Focus(true), &mut ctx);
+    let mut app = window(ex);
     let cs = ctx.theme.colors.clone();
-    let mut count = |focus: Focus, color: reprisekit::theme::Color| {
+    let mut count = |focus: Focus, active: bool, color: reprisekit::theme::Color| {
+        app.event(MAIN, Event::Focus(active), &mut ctx);
         app.inner.as_mut().unwrap().focus = focus;
         let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
         app.draw(MAIN, &mut c, &ctx);
         let view = c.copy_rect(view);
         view.pixels.iter().filter(|&&px| px == color.argb()).count()
     };
+    assert!(count(Focus::View, true, cs.hilight) > 0);
+    assert_eq!(count(Focus::Tree, true, cs.hilight), 0, "the tree holds the keyboard");
+    assert_eq!(count(Focus::View, false, cs.hilight), 0, "the window is inactive");
     assert!(
-        count(Focus::View, cs.hilight) > 0,
-        "the list's selection is filled with the highlight while it holds the keyboard"
-    );
-    assert_eq!(
-        count(Focus::Tree, cs.hilight),
-        0,
-        "the list's selection drops the highlight while the tree holds the keyboard"
-    );
-    assert!(
-        count(Focus::Tree, cs.button_face) > count(Focus::View, cs.button_face),
+        count(Focus::Tree, true, cs.button_face) > count(Focus::View, true, cs.button_face),
         "the list's selection is filled with the face colour while the tree holds the keyboard"
-    );
-}
-
-#[test]
-fn a_classic_file_list_greys_its_selection_while_its_window_is_inactive() {
-    let mut ctx = test_ctx();
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.sv.set_mode(shellview::Mode::Details);
-    ex.sv.selection.set_only(Some(0));
-    let view = ex.layout(&ctx).view;
-    let mut app = Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    };
-    let cs = ctx.theme.colors.clone();
-    let lit = |app: &mut Lazy, ctx: &Ctx| {
-        let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
-        app.draw(MAIN, &mut c, ctx);
-        let view = c.copy_rect(view);
-        view.pixels.iter().filter(|&&px| px == cs.hilight.argb()).count()
-    };
-    app.event(MAIN, Event::Focus(true), &mut ctx);
-    app.inner.as_mut().unwrap().focus = Focus::View;
-    assert!(
-        lit(&mut app, &ctx) > 0,
-        "the selection is filled with the highlight in the active window"
-    );
-    app.event(MAIN, Event::Focus(false), &mut ctx);
-    assert_eq!(
-        lit(&mut app, &ctx),
-        0,
-        "the selection drops the highlight once the window is inactive"
     );
 }
 

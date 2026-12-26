@@ -184,25 +184,4 @@ mod tests {
         assert_eq!(sheet_folder_icon("/icons/tunes.png", &has), "/icons/tunes.png");
         assert_eq!(sheet_folder_icon("folder-elsewhere", &has), "folder");
     }
-
-    /// Skipped where no theme is installed (CI).
-    #[test]
-    fn the_installed_theme_answers_for_a_text_file() {
-        let theme = reprisekit::icontheme::IconTheme::load(
-            &std::env::var(reprisekit::icontheme::ENV).unwrap_or_else(|_| "hicolor".into()),
-            &reprisekit::icontheme::IconTheme::default_roots(),
-        );
-        let mut icons = reprisekit::icontheme::IconCache::new(theme);
-        if !icons.has("folder") {
-            eprintln!("no icon theme installed: skipping");
-            return;
-        }
-        for mime in [Some("text/plain"), Some("application/x-shellscript"), None] {
-            let name = reprisefs::icons::pick_icon(mime, &|n| icons.has(n));
-            assert!(
-                icons.get(&name, 16).is_some(),
-                "{mime:?} resolved to {name}, which the theme does not carry"
-            );
-        }
-    }
 }

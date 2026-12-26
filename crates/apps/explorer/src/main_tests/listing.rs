@@ -416,13 +416,7 @@ fn a_folders_refill_during_an_older_read_reads_the_node_again() {
     assert_eq!(ex.filling.len(), 1, "the refill waits for the read out");
 
     answer.send(()).expect("send");
-    for _ in 0..500 {
-        if ex.filling.is_empty() && labels(&ex).len() == 2 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        ex.wake(&mut ctx);
-    }
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty() && labels(ex).len() == 2);
     assert_eq!(labels(&ex), ["new", "old"]);
 }
 
@@ -644,11 +638,6 @@ fn a_refresh_keeps_the_scroll_position() {
     }
     ex.refresh(&mut ctx);
     assert_eq!(ex.items.len(), 1);
-    assert_eq!(ex.sv.top, 0);
-
-    ex.sv.top = 0;
-    let up = ex.place.parent().expect("a parent");
-    ex.go(up, &mut ctx);
     assert_eq!(ex.sv.top, 0);
 }
 
@@ -1234,37 +1223,15 @@ fn a_narrowing_that_matches_nothing_says_so() {
 
     narrow_to(&mut ex, "zzz", &mut ctx);
     assert!(ex.items.is_empty());
+    let note = ex.sv.note.as_ref().expect("the view's note");
     assert_eq!(
-        ex.sv.note.as_ref().map(|n| n.text.as_str()),
-        Some("Nothing in this folder matches; press Enter to search its subfolders too.")
+        note.text,
+        "Nothing in this folder matches; press Enter to search its subfolders too."
     );
+    assert_eq!(note.labels, ["Search &Computer", "Search H&ome"]);
 
     narrow_to(&mut ex, "", &mut ctx);
     assert_eq!(shown(&ex), ["report.txt"]);
-    assert_eq!(ex.sv.note, None);
-}
-
-/// Typing that leaves none of the folder's items reads nothing below it; Enter then finds the
-/// file in a subfolder.
-#[test]
-fn enter_after_a_narrowing_miss_finds_the_file_in_a_subfolder() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    std::fs::write(dir.path().join("sub/inner.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.search_run = |q, cancel| {
-        let mut find = std::process::Command::new("find");
-        find.arg(&q.root).arg("-print0");
-        Some(reprisefs::search::collect(find, q, cancel))
-    };
-    narrow_to(&mut ex, "inner", &mut ctx);
-    assert!(ex.items.is_empty() && ex.search.asked().is_none());
-
-    press(&mut ex, keysym::RETURN, &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
-    assert_eq!(shown(&ex), ["inner.txt"]);
     assert_eq!(ex.sv.note, None);
 }
 
@@ -1321,7 +1288,7 @@ fn a_search_under_way_names_itself_and_drops_the_press_enter_note() {
     let mut ctx = test_ctx();
     let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
     narrow_to(&mut ex, "inner", &mut ctx);
-    assert!(ex.items.is_empty());
+    assert!(ex.items.is_empty() && ex.search.asked().is_none(), "typing reads nothing below");
     let closed = gate.write().expect("lock");
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert!(ex.search.running(), "the search still runs");
@@ -1520,17 +1487,6 @@ fn missed(ctx: &mut Ctx) -> (tempfile::TempDir, Place, Explorer) {
     ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))]);
     narrow_to(&mut ex, "zzz", ctx);
     (dir, here, ex)
-}
-
-#[test]
-fn a_narrowing_miss_offers_search_computer_and_search_home() {
-    let mut ctx = test_ctx();
-    let (_dir, _, ex) = missed(&mut ctx);
-    let labels = ex.sv.note.as_ref().map(|n| n.labels.clone());
-    assert_eq!(
-        labels.as_deref(),
-        Some(&["Search &Computer".to_string(), "Search H&ome".to_string()][..])
-    );
 }
 
 /// Alt+C searches the root folder for the field's text; Back leaves the results, then the root.

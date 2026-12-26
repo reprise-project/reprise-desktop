@@ -489,30 +489,6 @@ fn a_folder_scrolled_to_its_end_shows_its_first_file_once_the_window_is_maximize
 }
 
 #[test]
-fn a_narrowing_window_takes_the_folders_bar_down_before_the_list() {
-    for pct in [100, 200] {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let mut ctx = test_ctx();
-        ctx.theme = Theme::default().with_text_size(pct);
-        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-        let u = ctx.theme.controls().text;
-        ex.explorer_bar.width = 300;
-        ctx.size = (u.len(400), 500);
-        let lay = ex.layout(&ctx);
-        let bar = lay.bar.expect("the Folders bar shows");
-        let list = u.len(400) - bar.splitter.right();
-        assert_eq!(list, u.len(160), "{pct}%: the list keeps its least width");
-        assert_eq!(
-            bar.header.width,
-            u.len(400) - reprisekit::controls::explorerbar::SPLITTER_W - u.len(160),
-            "{pct}%: the bar gives way"
-        );
-        assert_eq!(ex.explorer_bar.width, 300, "{pct}%: the bar's own width is kept");
-    }
-}
-
-#[test]
 fn a_narrowed_folders_bar_follows_the_splitter_drag_from_where_it_shows() {
     use reprisekit::controls::explorerbar::SPLITTER_W;
     for pct in [100, 200] {

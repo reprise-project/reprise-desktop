@@ -226,6 +226,10 @@ fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
     use reprisefs::udisks::{Image, Snapshot, Volume};
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let drives: Vec<Place> = std::iter::once(Place::Home)
+        .chain((ex.drives.iter()).map(|d| Place::Folder(d.mount.clone())))
+        .collect();
+    assert_eq!(computer_nodes(&ex), drives);
     let mount = PathBuf::from("/run/media/u/DEBIAN_13");
     let mounted = Snapshot {
         filesystems: Vec::new(),
@@ -248,11 +252,13 @@ fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
 
     ex.volumes_changed(mounted, &mut ctx);
     assert!(listed(&ex), "the image is a drive row in Computer");
-    assert!(ex.drive_mounts.contains(&mount), "and under Computer in the tree");
+    let with_image: Vec<Place> =
+        drives.iter().cloned().chain([Place::Folder(mount.clone())]).collect();
+    assert_eq!(computer_nodes(&ex), with_image, "and under Computer in the tree");
 
     ex.volumes_changed(Snapshot::default(), &mut ctx);
     assert!(!listed(&ex), "ejected, its row goes");
-    assert!(!ex.drive_mounts.contains(&mount));
+    assert_eq!(computer_nodes(&ex), drives, "Home and the drives stay");
 }
 
 /// Checks that each place but Home (walked to through the Desktop) and an unmounted volume's device
@@ -602,42 +608,6 @@ fn home_picked_under_computer_in_the_tree_stays_picked_there() {
     ex.run(Command::Back, &mut ctx);
     assert_eq!(ex.place, Place::Home);
     assert_eq!(ex.tree.selected, Some(home), "Back to Home stays under Computer");
-}
-
-#[test]
-fn computer_in_the_folders_tree_holds_home_and_the_drives_across_an_image_mount_and_eject() {
-    use reprisefs::udisks::{Image, Snapshot, Volume};
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
-    let drives: Vec<Place> = std::iter::once(Place::Home)
-        .chain((ex.drives.iter()).map(|d| Place::Folder(d.mount.clone())))
-        .collect();
-    assert_eq!(computer_nodes(&ex), drives);
-
-    let mount = PathBuf::from("/run/media/u/TESTISO");
-    let mounted = Snapshot {
-        filesystems: Vec::new(),
-        disks: vec![],
-        volumes: vec![Volume {
-            path: "/block/loop0".into(),
-            device: "/dev/loop0".into(),
-            label: Some("TESTISO".into()),
-            fs_type: "iso9660".into(),
-            filesystem: true,
-            mounts: vec![mount.clone()],
-            image: Some(Image {
-                file: "/home/u/test.iso".into(),
-                loop_path: "/block/loop0".into(),
-            }),
-            ..Default::default()
-        }],
-    };
-    ex.volumes_changed(mounted, &mut ctx);
-    let with_image: Vec<Place> = (drives.iter().cloned()).chain([Place::Folder(mount)]).collect();
-    assert_eq!(computer_nodes(&ex), with_image);
-
-    ex.volumes_changed(Snapshot::default(), &mut ctx);
-    assert_eq!(computer_nodes(&ex), drives, "ejected, Home and the drives stay");
 }
 
 #[test]
@@ -1007,47 +977,26 @@ fn a_phones_folder_leaves_no_node_under_its_parent_after_a_mount_or_an_unmount()
 }
 
 #[test]
-fn a_mount_landing_above_the_open_folder_moves_the_tree_under_computer() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let at = dir.path().join("mtp:host=Reprise_Test_Phone");
-    let dcim = at.join("Internal shared storage/DCIM");
-    std::fs::create_dir_all(&dcim).expect("the phone's folders");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dcim.clone()), &mut ctx);
-    ex.shares_changed(phone_mount(at.clone()), &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
-    });
-    let computer = ex.tree_path_of(&Place::Computer).unwrap();
-    assert_eq!(
-        ex.tree.selected.as_ref().map(|p| p.len()),
-        Some(computer.len() + 3),
-        "DCIM is selected two levels under the phone, Computer's child"
-    );
-}
-
-#[test]
-fn a_mount_landing_under_the_open_folder_moves_the_tree_under_computer() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let at = dir.path().join("mtp:host=Reprise_Test_Phone");
-    std::fs::create_dir(&at).expect("the phone's folder");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(at.clone()), &mut ctx);
-    assert_eq!(
-        ex.place.chain_in(&ex.drive_mounts)[1],
-        Place::Computer,
-        "before the mount, the folder hangs off a drive"
-    );
-    ex.shares_changed(phone_mount(at.clone()), &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
-    });
-    let computer = ex.tree_path_of(&Place::Computer).unwrap();
-    assert_eq!(
-        ex.tree.selected.as_ref().map(|p| p.len()),
-        Some(computer.len() + 1),
-        "the phone's folder is selected as Computer's child"
-    );
+fn a_mount_landing_at_or_above_the_open_folder_moves_the_tree_under_computer() {
+    for (open, below) in [("", 1), ("Internal shared storage/DCIM", 3)] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let at = dir.path().join("mtp:host=Reprise_Test_Phone");
+        std::fs::create_dir_all(at.join(open)).expect("the phone's folders");
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(at.join(open)), &mut ctx);
+        assert_eq!(
+            ex.place.chain_in(&ex.drive_mounts)[1],
+            Place::Computer,
+            "before the mount, the folder hangs off a drive"
+        );
+        ex.shares_changed(phone_mount(at.clone()), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| {
+            ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
+        });
+        let computer = ex.tree_path_of(&Place::Computer).unwrap();
+        let depth = ex.tree.selected.as_ref().map(|p| p.len());
+        assert_eq!(depth, Some(computer.len() + below), "{open:?} in the phone");
+    }
 }
 
 #[test]
@@ -1888,22 +1837,10 @@ fn the_main_window_icon_is_the_shown_places() {
     use repriseapp::Extended;
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Computer, &mut ctx);
-    let mut app = Lazy {
-        start: Start {
-            place: Place::Computer,
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: None,
-        units: TextUnits::ONE,
-    };
+    let mut app = window(test_explorer(Place::Computer, &mut ctx));
+    let ex = app.inner.take();
     assert_eq!(app.window_icon(MAIN), Some("computer"), "before the window loads");
-    app.inner = Some(ex);
+    app.inner = ex;
     assert_eq!(app.window_icon(MAIN), Some("computer"));
     let ex = app.inner.as_mut().expect("the window");
     ex.go(Place::Folder(dir.path().to_path_buf()), &mut ctx);

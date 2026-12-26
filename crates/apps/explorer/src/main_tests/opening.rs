@@ -38,8 +38,8 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     let reply = open_as(0, ScriptOpen::Run, &mut ex, &mut ctx);
     assert!(reply.spawn.is_empty(), "run, not opened");
     assert_eq!(reply.handoffs, 1, "a token is asked for");
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    assert!(!marker.exists(), "nothing runs before the token");
+    assert_eq!(ex.launches.len(), 1);
+    assert!(!marker.exists());
     hand(&mut ex, Some("run"), &mut ctx);
     assert_eq!(ran(), "run");
     assert!(ex.dialog().is_none());
@@ -163,10 +163,9 @@ fn opening_an_executable_script_asks_before_it_runs() {
 
     ex.sv.selection.set_only(Some(0));
     let reply = ex.open_selected(&mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing spawns before the answer");
+    assert!(reply.spawn.is_empty() && reply.handoffs == 0, "nothing starts before the answer");
+    assert!(ex.launches.is_empty(), "nor waits to");
     assert!(asked(&ex), "the question is up");
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    assert!(!marker.exists(), "the script did not run");
 
     let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[2]), &mut ctx);
     assert!(ex.dialog().is_none());
@@ -718,21 +717,23 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
 }
 
 #[test]
-fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels() {
+fn opening_a_file_that_wine_could_run_or_read_asks_and_enter_cancels() {
     use reprisekit::controls::form::Event;
-    for name in ["x.msp", "x.reg", "x.url", "x.hta"] {
+    for name in ["x.msp", "x.reg", "x.url", "x.hta", "x.pif"] {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join(name), b"plain").expect("write");
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         let globs = format!(
             "50:{}:*.msp\n50:text/x-ms-regedit:*.reg\n\
-             50:application/x-mswinurl:*.url\n50:application/hta:*.hta\n",
+             50:application/x-mswinurl:*.url\n50:application/hta:*.hta\n\
+             50:application/x-wine-extension-pif:*.pif\n",
             reprisefs::program::PATCH_TYPE
         );
         ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([globs.as_str()]));
         ex.app_index = handler_of(&format!(
-            "{};text/x-ms-regedit;application/x-mswinurl;application/hta",
+            "{};text/x-ms-regedit;application/x-mswinurl;application/hta;\
+             application/x-wine-extension-pif",
             reprisefs::program::PATCH_TYPE
         ));
         ex.sv.selection.set_only(Some(0));
@@ -750,32 +751,6 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
             "{name}: Enter cancels"
         );
     }
-}
-
-#[test]
-fn opening_a_file_of_a_type_wine_registers_asks_and_enter_cancels() {
-    use reprisekit::controls::form::Event;
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("x.pif"), b"plain").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.globs =
-        Arc::new(reprisefs::apps::MimeDb::parse(["50:application/x-wine-extension-pif:*.pif\n"]));
-    ex.app_index = handler_of("application/x-wine-extension-pif");
-    ex.sv.selection.set_only(Some(0));
-
-    let reply = ex.open_selected(&mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing opens first");
-    assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
-    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
-        panic!("the question is up");
-    };
-    assert_eq!(c.default_button(), 1, "Cancel is the default");
-    let reply = ex.dialog_outcome(Event::Default, &mut ctx);
-    assert!(
-        reply.spawn.is_empty() && reply.handoffs == 0 && ex.dialog().is_none(),
-        "Enter cancels"
-    );
 }
 
 #[test]

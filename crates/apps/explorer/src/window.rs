@@ -1296,31 +1296,28 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_tip_reads_the_folder() {
+    fn a_folder_tip_sizes_the_folder_and_names_what_shows() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let d = dir.path();
-        std::fs::create_dir(d.join("docs")).expect("mkdir");
-        std::fs::write(d.join("docs").join("a.txt"), "12345").expect("write");
-        std::fs::write(d.join("notes.txt"), "123456").expect("write");
-        std::fs::write(d.join(".hidden"), "").expect("write");
+        for name in ["docs", "private"] {
+            std::fs::create_dir(d.join(name)).expect("mkdir");
+        }
+        let hidden = "secret.txt\nprivate\n";
+        for (name, text) in [
+            ("docs/a.txt", "12345"),
+            ("notes.txt", "123456"),
+            ("secret.txt", "2"),
+            (".hidden", hidden),
+        ] {
+            std::fs::write(d.join(name), text).expect("write");
+        }
         let go = std::sync::atomic::AtomicBool::new(false);
         let lines = |show_hidden| folder_tip_lines(d, show_hidden, &go).expect("not stopped");
-        assert_eq!(lines(false), ["Size: 11 bytes", "Folders: docs", "Files: notes.txt"]);
-        assert_eq!(lines(true)[2], "Files: .hidden, notes.txt");
-    }
-
-    #[test]
-    fn a_folder_tip_leaves_out_what_hidden_lists() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let d = dir.path();
-        std::fs::write(d.join("notes.txt"), "1").expect("write");
-        std::fs::write(d.join("secret.txt"), "2").expect("write");
-        std::fs::create_dir(d.join("private")).expect("mkdir");
-        std::fs::write(d.join(".hidden"), "secret.txt\nprivate\n").expect("write");
-        let go = std::sync::atomic::AtomicBool::new(false);
-        let lines = |show_hidden| folder_tip_lines(d, show_hidden, &go).expect("not stopped");
-        assert_eq!(lines(false)[1..], ["Files: notes.txt"]);
-        assert_eq!(lines(true)[1..], ["Folders: private", "Files: .hidden, notes.txt, secret.txt"]);
+        assert_eq!(lines(false), ["Size: 31 bytes", "Folders: docs", "Files: notes.txt"]);
+        assert_eq!(
+            lines(true)[1..],
+            ["Folders: docs, private", "Files: .hidden, notes.txt, secret.txt"]
+        );
     }
 
     #[test]

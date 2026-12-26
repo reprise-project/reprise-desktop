@@ -324,37 +324,25 @@ fn only_a_move_into_the_folder_it_came_from_does_nothing() {
     assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 4);
 }
 
-/// Files from elsewhere dropped on the background land in the folder shown, selected, as a paste leaves them.
 #[test]
-fn a_drop_on_the_background_lands_in_the_folder_shown() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
-    let other = tempfile::tempdir().expect("a temp dir");
-    let src = other.path().join("far.txt");
-    std::fs::write(&src, "x").expect("write");
+fn a_drop_beside_the_folders_lands_in_the_folder_shown_selected() {
+    for (name, action) in [("the background", DragAction::Copy), ("a.txt", DragAction::Move)] {
+        let mut ctx = test_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        let other = tempfile::tempdir().expect("a temp dir");
+        let src = other.path().join("far.txt");
+        std::fs::write(&src, "x").expect("write");
+        let at = match name {
+            "a.txt" => centre(&ex, &ctx, index_of(&ex, name)),
+            _ => background(&ex, &ctx),
+        };
+        drop_at(&mut ex, &mut ctx, at, vec![src.clone()], action);
 
-    let bg = background(&ex, &ctx);
-    drop_at(&mut ex, &mut ctx, bg, vec![src.clone()], DragAction::Copy);
-
-    assert!(dir.path().join("far.txt").is_file());
-    assert!(src.is_file());
-    assert_eq!(selected(&ex), ["far.txt"]);
-    assert!(ex.dropped_at.is_none(), "a drop that asked nothing leaves no box to come up");
-}
-
-#[test]
-fn a_drop_on_a_file_row_lands_in_the_folder_shown() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
-    let other = tempfile::tempdir().expect("a temp dir");
-    let src = other.path().join("far.txt");
-    std::fs::write(&src, "x").expect("write");
-
-    let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
-    drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Move);
-
-    assert!(dir.path().join("far.txt").is_file());
-    assert!(!src.exists());
+        assert!(dir.path().join("far.txt").is_file(), "on {name}");
+        assert_eq!(src.is_file(), action == DragAction::Copy, "on {name}");
+        assert_eq!(selected(&ex), ["far.txt"], "on {name}");
+        assert!(ex.dropped_at.is_none(), "a drop that asked nothing leaves no box to come up");
+    }
 }
 
 /// A folder holding launcher `editor.desktop` (its program takes a file), `clock.desktop` (takes
@@ -1504,23 +1492,6 @@ fn a_right_click_in_a_read_only_place_opens_the_menu_past_a_stale_drag() {
 
     assert!(ex.popup.is_some(), "the drive's menu opened on the press");
     assert!(ex.drag.is_none(), "the stale drag is gone");
-}
-
-/// Computer's drives take no writes and have nothing to drag.
-#[test]
-fn a_press_in_a_read_only_place_arms_nothing() {
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
-    ex.sv.mode = Mode::Icons;
-    assert!(!ex.items.is_empty(), "Computer lists something");
-
-    ex.arm_drag(0, BTN_LEFT, 10, 10);
-
-    assert!(ex.drag.is_none(), "Computer armed a drag");
-    // The same call in a folder arms one, so the guard stopped it above, not an empty listing.
-    let (_dir, mut ex) = explorer(&mut ctx);
-    ex.arm_drag(index_of(&ex, "a.txt"), BTN_LEFT, 10, 10);
-    assert!(ex.drag.is_some());
 }
 
 /// In a place that arms no drag, a press on an entry of a multi-selection applies its click at

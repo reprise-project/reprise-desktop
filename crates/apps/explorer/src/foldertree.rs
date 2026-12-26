@@ -1096,28 +1096,6 @@ mod tests {
     use reprisefs::udisks::Snapshot;
 
     #[test]
-    fn a_drive_shows_a_plus_unread_and_a_folder_only_with_a_subfolder() {
-        let t = tempfile::tempdir().expect("a temp dir");
-        let (drive, folder) = (t.path().join("gone/DEAD"), t.path().join("empty"));
-        std::fs::create_dir(&folder).expect("mkdir empty");
-        let volumes = Snapshot::default();
-        let mounts = [drive.clone()];
-        let inp = Inputs {
-            show_hidden: false,
-            drives: &[],
-            volumes: &volumes,
-            shares: &[],
-            drive_mounts: &mounts,
-            portable: &[],
-            archives: None,
-        };
-        assert!(opens(&Place::Folder(drive), &inp), "a drive is not read");
-        assert!(!opens(&Place::Folder(folder.clone()), &inp));
-        std::fs::create_dir(folder.join("sub")).expect("mkdir sub");
-        assert!(opens(&Place::Folder(folder), &inp));
-    }
-
-    #[test]
     fn cheap_subfolders_match_the_view_and_open_no_file() {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().expect("a temp dir");

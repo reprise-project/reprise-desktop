@@ -8,6 +8,8 @@ fn the_picker_resizes() {
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let child = ex.children().into_iter().find(|c| c.id == DIALOG).expect("the picker's window");
     assert!(!child.fixed, "it resizes");
+    assert_eq!(ex.caption(DIALOG), repriseapp::Caption::Help);
+    assert_eq!(ex.caption(MAIN), repriseapp::Caption::Window, "the main window keeps its own");
     assert_eq!(child.size, CLIENT);
     assert_eq!(ex.min_size(DIALOG), Some(MIN));
     ctx.size = (CLIENT.0 + 100, CLIENT.1 + 50);
@@ -38,15 +40,6 @@ fn the_status_bars_grip_resizes_the_window() {
     ctx.maximized = true;
     assert!(!ex.pointer(press(w - 4, h - 4), &mut ctx).resize, "no grip while maximized");
     assert!(!ex.status.grip, "nor one drawn");
-}
-
-#[test]
-fn the_picker_has_the_help_caption() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
-    ex.open_browse(crate::browse::Pick::Move, &mut ctx);
-    assert_eq!(ex.caption(DIALOG), repriseapp::Caption::Help);
-    assert_eq!(ex.caption(MAIN), repriseapp::Caption::Window, "the main window keeps its own");
 }
 
 #[test]

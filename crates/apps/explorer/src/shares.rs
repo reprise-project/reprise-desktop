@@ -775,25 +775,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_connection_problem_names_the_server_and_keeps_gios_words_last() {
-        assert_eq!(
-            problem_text(&Problem::UnknownHost, "nosuchhost"),
-            "Can't find the server 'nosuchhost'. Check the name and the network."
-        );
-        assert_eq!(
-            problem_text(&Problem::Other("Device busy".into()), "nas"),
-            "Can't connect to 'nas' (Device busy)."
-        );
-    }
-
-    #[test]
-    fn a_disconnect_or_device_problem_names_the_share_and_keeps_gios_words_last() {
-        assert_eq!(gio_problem_text(&Problem::NoGio, "nas"), "gio is not installed.");
-        assert_eq!(gio_problem_text(&Problem::NoAnswer, "Pixel 9"), "'Pixel 9' did not answer.");
-        assert_eq!(
-            gio_problem_text(&Problem::Other("Input/output error".into()), "Pixel 9"),
-            "Something went wrong with 'Pixel 9' (Input/output error)."
-        );
+    fn a_problem_names_its_server_or_device_and_keeps_gios_words_last() {
+        let other = |why: &str| Problem::Other(why.into());
+        for (text, want) in [
+            (
+                problem_text(&Problem::UnknownHost, "nosuchhost"),
+                "Can't find the server 'nosuchhost'. Check the name and the network.",
+            ),
+            (problem_text(&other("Device busy"), "nas"), "Can't connect to 'nas' (Device busy)."),
+            (gio_problem_text(&Problem::NoGio, "nas"), "gio is not installed."),
+            (gio_problem_text(&Problem::NoAnswer, "Pixel 9"), "'Pixel 9' did not answer."),
+            (
+                gio_problem_text(&other("Input/output error"), "Pixel 9"),
+                "Something went wrong with 'Pixel 9' (Input/output error).",
+            ),
+        ] {
+            assert_eq!(text, want);
+        }
     }
 
     #[test]
@@ -1229,21 +1227,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_cancelled_connection_leaves_the_address_naming_the_place() {
+    fn a_cancelled_or_failed_connection_leaves_the_address_naming_the_place() {
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Computer, &mut ctx);
         let here = Place::Computer.address_in(&[]);
         enter_address(&mut ex, "smb://nas/share", &mut ctx);
         assert_eq!(ex.address.text(), here, "the address is in the box");
         ex.cancel_connection();
-        assert_eq!(ex.address.text(), here);
-    }
+        assert_eq!(ex.address.text(), here, "cancelled");
 
-    #[test]
-    fn a_failed_connection_leaves_the_address_naming_the_place() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
-        let here = Place::Computer.address_in(&[]);
         enter_address(&mut ex, "smb://nas/share", &mut ctx);
         let (tx, steps) = std::sync::mpsc::channel();
         ex.connection.as_mut().expect("connecting").steps = steps;

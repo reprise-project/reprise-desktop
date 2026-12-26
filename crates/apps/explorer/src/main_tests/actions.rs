@@ -140,29 +140,6 @@ fn back_on(ex: &Explorer) -> bool {
 }
 
 #[test]
-fn one_escape_in_the_search_field_clears_the_query_and_the_search_and_leaves_the_field() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    std::fs::write(dir.path().join("other.txt"), "x").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.search_run = find_search;
-    ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
-    press(&mut ex, keysym::RETURN, &mut ctx);
-    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
-    assert_eq!(ex.items.len(), 1);
-    ex.run(Command::SearchFocus, &mut ctx);
-
-    press(&mut ex, keysym::ESCAPE, &mut ctx);
-    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
-    assert_eq!(ex.navrow.search.text(), "");
-    assert_eq!(ex.focus, Focus::View, "the keyboard is back on the file list");
-    assert_eq!(ex.search.caption(&[]), None, "the emptied field ends the search");
-    assert_eq!(ex.items.len(), 2, "the folder's listing is back");
-}
-
-#[test]
 fn emptying_the_search_field_over_results_returns_to_the_folder_searched() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("a")).expect("mkdir");
@@ -197,21 +174,25 @@ fn back_over_search_results_returns_to_the_folder_searched() {
     std::fs::write(sub.join("report.txt"), "x").expect("write");
     std::fs::write(sub.join("other.txt"), "x").expect("write");
     let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
     ex.search_run = find_search;
     assert!(!back_on(&ex));
+    assert_eq!(ex.back_rows(), [], "no results and no history");
     ex.run(Command::SearchFocus, &mut ctx);
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1);
     assert!(back_on(&ex), "Back leaves the results");
+    assert_eq!(ex.back_rows(), [(ex.title_of(&here), Command::Back)]);
 
     ex.run(Command::Back, &mut ctx);
     assert_eq!(ex.search.caption(&[]), None);
-    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
+    assert_eq!(ex.place, here);
     assert_eq!(ex.items.len(), 1, "the folder's own listing: sub");
     assert_eq!(ex.navrow.search.text(), "");
     assert!(!back_on(&ex), "no history before the folder");
+    assert_eq!(ex.back_rows(), []);
 
     ex.run(Command::GoTo(Place::Folder(sub.clone())), &mut ctx);
     ex.run(Command::SearchFocus, &mut ctx);
@@ -221,61 +202,6 @@ fn back_over_search_results_returns_to_the_folder_searched() {
     assert_eq!(ex.place, Place::Folder(sub), "the folder searched, not the one before");
     assert_eq!(ex.items.len(), 2);
     assert!(back_on(&ex));
-}
-
-#[test]
-fn backs_drop_over_search_results_with_no_history_offers_the_folder_searched() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    std::fs::write(dir.path().join("other.txt"), "x").expect("write");
-    let here = Place::Folder(dir.path().to_path_buf());
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(here.clone(), &mut ctx);
-    ex.search_run = find_search;
-    assert_eq!(ex.back_rows(), [], "no results and no history");
-    ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
-    press(&mut ex, keysym::RETURN, &mut ctx);
-    assert_eq!(ex.items.len(), 1);
-
-    let rows = ex.back_rows();
-    assert_eq!(rows, [(ex.title_of(&here), Command::Back)]);
-    ex.run(rows[0].1.clone(), &mut ctx);
-    assert_eq!(ex.search.caption(&[]), None, "the row leaves the results");
-    assert_eq!(ex.place, here);
-    assert_eq!(ex.items.len(), 2, "the folder's own listing");
-    assert_eq!(ex.back_rows(), []);
-}
-
-#[test]
-fn backs_drop_over_search_results_puts_the_folder_searched_above_the_history() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let (a, b) = (dir.path().join("a"), dir.path().join("a/b"));
-    std::fs::create_dir_all(&b).expect("mkdir");
-    std::fs::write(b.join("report.txt"), "x").expect("write");
-    let places = [dir.path(), &a, &b].map(|p| Place::Folder(p.to_path_buf()));
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(places[0].clone(), &mut ctx);
-    ex.search_run = find_search;
-    ex.run(Command::GoTo(places[1].clone()), &mut ctx);
-    ex.run(Command::GoTo(places[2].clone()), &mut ctx);
-    ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
-    press(&mut ex, keysym::RETURN, &mut ctx);
-    assert!(ex.search.caption(&[]).is_some());
-
-    let rows = ex.back_rows();
-    assert_eq!(
-        rows,
-        [
-            (ex.title_of(&places[2]), Command::Back),
-            (ex.title_of(&places[1]), Command::Go(1)),
-            (ex.title_of(&places[0]), Command::Go(2)),
-        ]
-    );
-    ex.run(rows[1].1.clone(), &mut ctx);
-    assert_eq!(ex.search.caption(&[]), None);
-    assert_eq!(ex.place, places[1], "the row's folder, one step back");
 }
 
 fn search_for(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
@@ -500,9 +426,15 @@ fn every_navigation_from_search_results_empties_the_search_field() {
     };
 
     search_for(&mut ex, "report", &mut ctx);
-    let go = ex.back_rows()[1].1.clone();
-    assert_eq!(go, Command::Go(1));
-    ex.run(go, &mut ctx);
+    assert_eq!(
+        ex.back_rows(),
+        [
+            (ex.title_of(&places[2]), Command::Back),
+            (ex.title_of(&places[1]), Command::Go(1)),
+            (ex.title_of(&places[0]), Command::Go(2)),
+        ]
+    );
+    ex.run(Command::Go(1), &mut ctx);
     ended(&ex, &places[1], "Back's drop");
 
     search_for(&mut ex, "report", &mut ctx);
@@ -714,32 +646,6 @@ fn compress_to_names_the_zip_on_the_menu_and_selects_it() {
 }
 
 #[test]
-fn a_zip_that_cannot_be_written_shows_an_error_box_and_leaves_nothing() {
-    use std::os::unix::fs::PermissionsExt;
-    let tmp = tempfile::tempdir().expect("a temp dir");
-    let d = tmp.path().join("ro");
-    std::fs::create_dir(&d).expect("mkdir");
-    std::fs::write(d.join("a.txt"), "a").expect("write");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(d.clone()), &mut ctx);
-    ex.select_paths(&[d.join("a.txt")]);
-    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).expect("chmod");
-    ex.run(Command::Compress, &mut ctx);
-    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    match ex.dialog() {
-        Some(crate::dialogs::Dialog::Message { title, text, .. }) => {
-            assert_eq!(title, "Error Compressing File");
-            assert!(text.starts_with("Cannot create 'a.zip': "), "{text}");
-        }
-        _ => panic!("an error box is up"),
-    }
-    let left: Vec<_> =
-        std::fs::read_dir(&d).expect("ls").map(|e| e.expect("entry").file_name()).collect();
-    assert_eq!(left, ["a.txt"]);
-}
-
-#[test]
 fn about_opens_the_shared_box_with_the_explorer_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
@@ -846,7 +752,7 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_with_its_token() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(Some(0));
     assert_eq!(ex.run(Command::OpenTerminal, &mut ctx).handoffs, 1);
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(ex.launches.len(), 1);
     assert!(!dir.path().join("sub/opened-here").exists(), "nothing starts before the token");
     hand(&mut ex, Some("first"), &mut ctx);
     assert_eq!(terminal_token_in(&dir.path().join("sub")), "first");

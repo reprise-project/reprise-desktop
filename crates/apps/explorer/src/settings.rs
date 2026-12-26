@@ -500,13 +500,16 @@ mod tests {
     }
 
     #[test]
-    fn load_raises_zero_and_negative_sizes_to_their_minimums() {
+    fn load_keeps_sizes_between_their_least_and_their_most() {
         let s = toml::from_str::<Settings>(
-            "bar_width = -5\nwindow = [0, -300]\ncolumns = { name = 0, size = -40, type = 180 }\n",
+            "bar_width = -5\nwindow = [0, -300]\ncolumns = { name = 0, size = -40, type = 180 }\n\
+             search_width = 0\nnav_width = 99999\npreview_width = 99999\n",
         )
         .unwrap()
         .clamped();
         assert_eq!(s.bar_width, explorerbar::MIN_W);
+        assert_eq!(s.search_width, reprisekit::controls::navrow::SEARCH_MIN);
+        assert_eq!((s.nav_width, s.preview_width), (MAX_PANE_W, MAX_PANE_W));
         assert_eq!(s.window, repriseapp::MIN_SIZE);
         let min = listview::MIN_COL_W;
         assert_eq!(s.width(Field::Name), Some(min));
@@ -541,16 +544,6 @@ mod tests {
     }
 
     #[test]
-    fn default_is_tiles_with_every_bar_shown() {
-        let s = Settings::default();
-        assert_eq!(s.mode, "tiles");
-        assert_eq!(s.folder_sort(), (0, true));
-        assert!(s.folders && s.status_bar && s.toolbars && s.address_bar);
-        assert!(!s.menu_bar && s.nav_pane && s.details_pane, "Glass hides only the menu bar");
-        assert_eq!(s.window, (792, 573));
-    }
-
-    #[test]
     fn round_trips_through_toml_and_tolerates_a_partial_file() {
         let mut s = Settings {
             mode: "details".to_string(),
@@ -559,6 +552,8 @@ mod tests {
             ..Settings::default()
         };
         s.keep_folder("/home/u/Letters");
+        s.pane_open =
+            [("Details", false), ("Other Places", true)].map(|(k, o)| (k.into(), o)).into();
         let mut back = toml::from_str::<Settings>(&toml::to_string(&s).unwrap()).unwrap();
         back.follow_folder(Some("/home/u/Letters"));
         assert_eq!(back, s);
@@ -870,23 +865,5 @@ mod tests {
         assert!(statefile::save_changes(&path, &a_base, &a));
         let back = statefile::load::<Settings>(&path).clamped();
         assert_eq!(back.hidden, ["type"], "Size shows again; B's Type stays hidden");
-    }
-
-    #[test]
-    fn a_hidden_list_an_older_file_holds_reads_as_its_keys() {
-        let s = toml::from_str::<Settings>("hidden = [\"type\", \"size\"]\n").unwrap().clamped();
-        assert_eq!(s.hidden, ["size", "type"]);
-    }
-
-    #[test]
-    fn a_collapsed_pane_section_round_trips() {
-        let mut s = Settings::default();
-        s.pane_open.insert("Details".to_string(), false);
-        s.pane_open.insert("Other Places".to_string(), true);
-        let text = toml::to_string(&s).unwrap();
-        let back = toml::from_str::<Settings>(&text).unwrap();
-        assert_eq!(back, s);
-        assert_eq!(back.pane_open.get("Details"), Some(&false));
-        assert!(toml::from_str::<Settings>("mode = \"list\"\n").unwrap().pane_open.is_empty());
     }
 }

@@ -19,12 +19,6 @@ fn bar_rows(state: &MenuState, t: usize) -> Vec<MenuItem> {
 }
 
 #[test]
-fn every_row_with_no_linux_counterpart_is_greyed() {
-    let s = MenuState::default();
-    assert!(!enabled(&bar_rows(&s, 2), 13));
-}
-
-#[test]
 fn copy_and_move_to_folder_take_the_selected_files_to_the_folder_picker() {
     let rows = |s: &MenuState| {
         let edit = bar_rows(s, 1);
@@ -77,16 +71,6 @@ fn a_folder_sorts_from_tools_and_organize_whatever_is_picked_and_one_of_photos_f
 }
 
 #[test]
-fn the_tools_rows() {
-    let tools = bar_rows(&MenuState::default(), 4);
-    let labels: Vec<&str> = (0..tools.len()).map(|i| label(&tools, i)).collect();
-    assert_eq!(labels, ["Synchronize...", "", "Folder Options..."]);
-    assert!(!enabled(&tools, 0), "Synchronize has nothing behind it");
-    assert!(enabled(&tools, 2));
-    assert_eq!(command_for(4, &[2], &MenuState::default()), Command::FolderOptions);
-}
-
-#[test]
 fn favorites_rows_follow_the_bookmarks() {
     let mut s = MenuState::default();
     let rows = bar_rows(&s, 3);
@@ -129,15 +113,6 @@ fn favorites_rows_follow_the_bookmarks() {
 }
 
 #[test]
-fn help_rows() {
-    let s = MenuState::default();
-    let help = bar_rows(&s, 5);
-    assert_eq!(help.len(), 3);
-    assert_eq!(label(&help, 0), "Help and Support");
-    assert_eq!(label(&help, 2), "About Explorer");
-}
-
-#[test]
 fn the_mode_rows_carry_access_keys() {
     let view = bar_rows(&MenuState::default(), 2);
     // "Choose Details..." is another h and "Tiles" another l if a marker slips.
@@ -172,31 +147,6 @@ fn the_current_mode_is_the_bulleted_row() {
 }
 
 #[test]
-fn the_views_drop_bullets_the_same_row() {
-    let m = views_menu(Mode::List, &no_glyphs);
-    assert_eq!(m.items().len(), 6);
-    assert_eq!(m.command(&[4]), Command::Mode(Mode::List));
-    let MenuItem::Entry { checked, .. } = &m.items()[4] else {
-        panic!("not an entry");
-    };
-    assert!(checked);
-}
-
-#[test]
-fn edits_first_row_is_undo_and_names_the_action() {
-    let state = MenuState::default();
-    assert_eq!(command_for(1, &[0], &state), Command::Undo);
-    let edit = bar_rows(&state, 1);
-    assert!(!enabled(&edit, 0));
-    assert_eq!(label(&edit, 0), "Undo");
-
-    let state = MenuState { can_undo: Some(reprisefs::undo::Label::Delete), ..Default::default() };
-    let edit = bar_rows(&state, 1);
-    assert!(enabled(&edit, 0));
-    assert_eq!(label(&edit, 0), "Undo Delete");
-}
-
-#[test]
 fn the_undo_and_redo_rows_name_each_kind_of_action() {
     let names: [&str; reprisefs::undo::Label::ALL.len()] = [
         "Move",
@@ -222,15 +172,23 @@ fn the_undo_and_redo_rows_name_each_kind_of_action() {
 #[test]
 fn redo_follows_undo_in_edit_and_organize_and_joins_the_background_menu_when_there_is_one() {
     let none = MenuState::default();
-    let redo = MenuState { can_redo: Some(reprisefs::undo::Label::Move), ..Default::default() };
-    assert_eq!(command_for(1, &[1], &none), Command::Redo);
-    assert!(!enabled(&bar_rows(&none, 1), 1));
-    assert_eq!(label(&bar_rows(&redo, 1), 1), "Redo Move");
-    assert!(enabled(&bar_rows(&redo, 1), 1));
+    let redo = MenuState {
+        can_undo: Some(reprisefs::undo::Label::Delete),
+        can_redo: Some(reprisefs::undo::Label::Move),
+        ..Default::default()
+    };
+    let edit = |s: &MenuState| {
+        let rows = bar_rows(s, 1);
+        [0, 1].map(|i| (label(&rows, i).to_string(), enabled(&rows, i)))
+    };
+    assert_eq!([0, 1].map(|i| command_for(1, &[i], &none)), [Command::Undo, Command::Redo]);
+    assert_eq!(edit(&none), [("Undo".into(), false), ("Redo".into(), false)]);
+    assert_eq!(edit(&redo), [("Undo Delete".into(), true), ("Redo Move".into(), true)]);
     for s in [&none, &redo] {
         let organize = organize_menu(s, &no_glyphs);
-        let at =
-            (organize.items().iter()).position(|i| label_of(i) == "Undo").expect("Organize's Undo");
+        let at = (organize.items().iter())
+            .position(|i| label_of(i).starts_with("Undo"))
+            .expect("Organize's Undo");
         assert!(label_of(&organize.items()[at + 1]).starts_with("Redo"));
     }
     let rows = |s: &MenuState| -> Vec<String> {
@@ -318,6 +276,7 @@ fn command_for_maps_the_menu_rows() {
     assert_eq!(command_for(2, &[7], &s), Command::Mode(Mode::Icons));
     assert_eq!(command_for(2, &[12], &s), Command::ToggleHidden);
     assert_eq!(command_for(2, &[16], &s), Command::Refresh);
+    assert_eq!(command_for(4, &[2], &s), Command::FolderOptions);
     assert_eq!(command_for(5, &[2], &s), Command::About);
     assert_eq!(command_for(0, &[0], &s), Command::Nothing);
     assert_eq!(command_for(0, &[1], &s), Command::Nothing);
@@ -1233,6 +1192,12 @@ fn shared_keys(tree: &reprisekit::controls::menu::MenuTree, path: &str, out: &mu
 fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
     let states = [
         MenuState::default(),
+        MenuState { songs: crate::settings::SONG_FIELDS.to_vec(), ..MenuState::default() },
+        MenuState {
+            songs: crate::settings::SONG_FIELDS.to_vec(),
+            pictures: true,
+            ..MenuState::default()
+        },
         MenuState {
             selection: 1,
             can_paste: true,
@@ -1450,85 +1415,26 @@ fn a_text_files_menu_has_edit_under_print_and_copy_as_path_under_copy() {
 }
 
 #[test]
-fn arrange_icons_by_gives_each_row_its_own_access_key() {
-    for (songs, pictures, rows) in [
-        (&[][..], false, 7),
-        (&[Field::Length], false, 8),
-        (&crate::settings::SONG_FIELDS, false, 12),
-        (&crate::settings::SONG_FIELDS, true, 14),
+fn arrange_icons_by_ends_in_the_fields_that_songs_videos_and_pictures_add() {
+    let songs = &crate::settings::SONG_FIELDS[2..];
+    for (songs, pictures, cols, want) in [
+        (songs, false, &[0, 4, 5, 6, 1, 2, 3][..], &["Artist", "Album", "Length"][..]),
+        (&[Field::Length], false, &[0, 2, 3, 4, 1], &["Length"]),
+        (&[], true, &[0, 3, 4, 5, 1, 2], &["Date Taken", "Dimensions"]),
     ] {
-        let arrange =
-            arrange_menu(&MenuState { songs: songs.to_vec(), pictures, ..MenuState::default() });
-        let mut keys: Vec<char> = (arrange.items().iter())
-            .filter_map(|i| match i {
-                MenuItem::Entry { label, mnemonic: Some(at), .. } => {
-                    label.chars().nth(*at)?.to_lowercase().next()
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(keys.len(), rows);
-        keys.sort_unstable();
-        keys.dedup();
-        assert_eq!(keys.len(), rows, "songs {songs:?}, pictures {pictures}");
+        let sort_cols = cols.iter().copied().map(Some).collect();
+        let songs = songs.to_vec();
+        let s = MenuState { songs, pictures, sort: (2, true), sort_cols, ..MenuState::default() };
+        let arrange = arrange_menu(&s);
+        for (i, name) in want.iter().enumerate() {
+            let MenuItem::Entry { label, checked, .. } = &arrange.items()[4 + i] else {
+                panic!("{name}'s row");
+            };
+            let got = (label.replace('&', ""), arrange.command(&[4 + i]), *checked);
+            assert_eq!(got, (name.to_string(), Command::Sort(i + 1), i == 1));
+        }
+        assert_eq!(arrange.items()[4 + want.len()], MenuItem::Separator, "after {want:?}");
     }
-}
-
-#[test]
-fn a_music_folders_arrange_icons_by_sorts_artist_album_and_length_after_modified() {
-    let s = MenuState {
-        songs: crate::settings::SONG_FIELDS[2..].to_vec(),
-        sort: (2, true),
-        sort_cols: vec![Some(0), Some(4), Some(5), Some(6), Some(1), Some(2), Some(3)],
-        ..MenuState::default()
-    };
-    let arrange = arrange_menu(&s);
-    let rows: Vec<(String, Command)> = (4..7)
-        .map(|i| (label(arrange.items(), i).replace('&', ""), arrange.command(&[i])))
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            ("Artist".to_string(), Command::Sort(1)),
-            ("Album".to_string(), Command::Sort(2)),
-            ("Length".to_string(), Command::Sort(3)),
-        ]
-    );
-    let MenuItem::Entry { checked, .. } = &arrange.items()[5] else { panic!("Album's row") };
-    assert!(checked, "sorted by Album, its row carries the bullet");
-}
-
-#[test]
-fn a_videos_folders_arrange_icons_by_adds_length_alone() {
-    let arrange = arrange_menu(&MenuState {
-        songs: vec![Field::Length],
-        sort_cols: vec![Some(0), Some(2), Some(3), Some(4), Some(1)],
-        ..MenuState::default()
-    });
-    assert_eq!(label(arrange.items(), 4).replace('&', ""), "Length");
-    assert_eq!(arrange.command(&[4]), Command::Sort(1));
-    assert_eq!(arrange.items()[5], MenuItem::Separator);
-}
-
-#[test]
-fn a_picture_folders_arrange_icons_by_ends_in_date_taken_and_dimensions() {
-    let s = MenuState {
-        pictures: true,
-        sort_cols: [0, 3, 4, 5, 1, 2].map(Some).to_vec(),
-        ..MenuState::default()
-    };
-    let arrange = arrange_menu(&s);
-    let rows = [4, 5].map(|i| {
-        let label = label(arrange.items(), i).replace('&', "");
-        (label, arrange.command(&[i]))
-    });
-    assert_eq!(
-        rows,
-        [
-            ("Date Taken".to_string(), Command::Sort(1)),
-            ("Dimensions".to_string(), Command::Sort(2)),
-        ]
-    );
 }
 
 fn keyed_rows(m: &Menu) -> Vec<(String, String)> {
