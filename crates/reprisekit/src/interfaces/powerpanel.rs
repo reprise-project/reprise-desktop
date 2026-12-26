@@ -31,16 +31,8 @@ pub fn draw_power_panel(
     blue::powerpanel::draw(c, text, v, p, lay, lit, cues, px, s);
     let style = blue::style_for(v).at_scale(s);
     let look = Look::Styled(style.clone());
-    let blue = Paint {
-        cs: &style.colors,
-        look: &look,
-        s,
-        back: Backdrop::Face,
-        active: true,
-        text: lay.units,
-        access_keys: cues.keys,
-        maximized: false,
-    };
+    let blue =
+        Paint { s, text: lay.units, access_keys: cues.keys, ..Paint::plain(&style.colors, &look) };
     // Before any key too: the tile's lighter face alone hardly shows what Enter presses.
     if let Part::Big(i) = p.focus
         && let Some((choice, true)) = p.shown(i)

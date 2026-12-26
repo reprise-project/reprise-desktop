@@ -1655,16 +1655,7 @@ mod tests {
         let style = one_part_style(Part::ScrollTrackV, img()).with_part(Part::ScrollTrackH, img());
         let look = crate::look::Look::Styled(std::sync::Arc::new(style));
         let cs = crate::theme::ColorScheme::default();
-        let p = Paint {
-            cs: &cs,
-            look: &look,
-            s: 1,
-            back: crate::look::Backdrop::Face,
-            active: true,
-            access_keys: true,
-            maximized: false,
-            text: crate::theme::TextUnits::ONE,
-        };
+        let p = Paint::plain(&cs, &look);
         let r = Rect::new(2, 2, 16, 16);
         let (mut a, mut b) = (Canvas::new(20, 20), Canvas::new(20, 20));
         draw_scroll_corner(&mut a, &p, r, true);

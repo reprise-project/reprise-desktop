@@ -311,16 +311,7 @@ mod tests {
             let img = PartImage::new(solid_frames(&[Color::rgb(10, 0, 0)]), &[State::Normal], 1)
                 .content(content);
             let look = crate::look::styled::fixture::one_part_look_with(Part::PushButton, img);
-            let p = Paint {
-                cs: &cs,
-                look: &look,
-                s: 2,
-                back: crate::look::Backdrop::Face,
-                active: true,
-                access_keys: true,
-                maximized: false,
-                text: crate::theme::TextUnits::ONE,
-            };
+            let p = Paint { s: 2, ..Paint::plain(&cs, &look) };
             let mut c = Canvas::new(150, 46);
             let r = Rect::new(0, 0, 150, 46);
             draw_button(&mut c, &text, &p, r, "Ab", false, Interaction::Idle, true, false, 22);

@@ -90,6 +90,20 @@ pub struct Paint<'a> {
 }
 
 impl<'a> Paint<'a> {
+    /// The active window's face at scale 1 and 100% text, access keys underlined.
+    pub fn plain(cs: &'a ColorScheme, look: &'a Look) -> Self {
+        Paint {
+            cs,
+            look,
+            s: 1,
+            back: Backdrop::Face,
+            active: true,
+            text: crate::theme::TextUnits::ONE,
+            access_keys: true,
+            maximized: false,
+        }
+    }
+
     /// Draws the look's own `part`; false in a look without it.
     pub fn part(&self, c: &mut Canvas, r: Rect, part: Part, state: State) -> bool {
         self.look.style().is_some_and(|st| st.try_draw(c, r, part, state, self.s))
@@ -299,16 +313,7 @@ pub fn draw_edit_dropping(
 #[cfg(test)]
 pub(crate) fn classic_paint(cs: &ColorScheme, s: i32) -> Paint<'_> {
     static CLASSIC: Look = Look::Classic;
-    Paint {
-        cs,
-        look: &CLASSIC,
-        s,
-        back: Backdrop::Face,
-        active: true,
-        text: crate::theme::TextUnits::ONE,
-        access_keys: true,
-        maximized: false,
-    }
+    Paint { s, ..Paint::plain(cs, &CLASSIC) }
 }
 
 /// The caret's rect, all of it `off` inverted, and whether it covers ink (a pixel other than

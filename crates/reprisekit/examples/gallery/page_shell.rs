@@ -289,15 +289,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             theme,
             text,
             &g,
-            &FrameState {
-                title,
-                active,
-                maximized: false,
-                pressed,
-                glow: Glow::lit(None),
-                icon: None,
-                tabbed: false,
-            },
+            &FrameState { pressed, ..FrameState::titled(title, active) },
         );
         c.fill_rect(g.client, cs.window);
     }
@@ -323,15 +315,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 text,
                 &caption_text,
                 &g,
-                &FrameState {
-                    title: "Notes",
-                    active,
-                    maximized: false,
-                    pressed,
-                    glow: Glow::lit(None),
-                    icon: None,
-                    tabbed: false,
-                },
+                &FrameState { pressed, ..FrameState::titled("Notes", active) },
             );
             c.fill_rect(g.client, bcs.window);
         }
@@ -343,15 +327,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             text,
             &caption_text,
             &g,
-            &FrameState {
-                title: "Notes",
-                active: true,
-                maximized: true,
-                pressed: None,
-                glow: Glow::lit(None),
-                icon: None,
-                tabbed: false,
-            },
+            &FrameState { maximized: true, ..FrameState::titled("Notes", true) },
         );
         c.fill_rect(g.client, bcs.window);
         for (i, active) in [true, false].into_iter().enumerate() {
@@ -365,13 +341,8 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 text,
                 &g,
                 &FrameState {
-                    title: "Run",
-                    active,
-                    maximized: false,
-                    pressed: None,
                     glow: Glow::lit(active.then_some(CaptionButton::Close)),
-                    icon: None,
-                    tabbed: false,
+                    ..FrameState::titled("Run", active)
                 },
                 Interaction::Idle,
             );
@@ -980,30 +951,9 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             text.measure("00:00", false, blue_theme.fonts.size_px),
         );
         let tasks = vec![
-            TaskEntry {
-                title: "Notepad".into(),
-                active: true,
-                attention: reprisekit::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            },
-            TaskEntry {
-                title: "A window with a title too long for its button".into(),
-                active: false,
-                attention: reprisekit::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            },
-            TaskEntry {
-                title: "Explorer".into(),
-                active: false,
-                attention: reprisekit::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            },
+            TaskEntry { active: true, ..TaskEntry::titled("Notepad") },
+            TaskEntry::titled("A window with a title too long for its button"),
+            TaskEntry::titled("Explorer"),
         ];
         let state = TaskbarState {
             orb_glow: 100,

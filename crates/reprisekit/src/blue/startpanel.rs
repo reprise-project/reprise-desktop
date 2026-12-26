@@ -399,13 +399,7 @@ mod tests {
     use crate::startpanel::{PlaceRow, ProgramRow, Shape};
 
     fn prog(name: &str, detail: Option<&str>) -> ProgramRow {
-        ProgramRow {
-            name: name.into(),
-            icon: None,
-            jump: false,
-            new_pin: false,
-            detail: detail.map(String::from),
-        }
+        ProgramRow { name: name.into(), detail: detail.map(String::from), ..ProgramRow::default() }
     }
 
     fn sample(hot: Option<Spot>) -> StartPanel {

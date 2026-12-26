@@ -1,5 +1,5 @@
 use crate::taskbar::{paint_bar, task};
-use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
+use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState};
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState};
@@ -16,22 +16,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         let (x, y) = (r.x + 10 + i as i32 * 310, r.y + 8);
         let g = FrameGeometry::layout(&theme.metrics, 290, 60, false, Chrome::WINDOW)
             .translated(-x, -y);
-        look::draw_frame(
-            c,
-            theme,
-            text,
-            &caption_text,
-            &g,
-            &FrameState {
-                title: "Notes",
-                active,
-                maximized: false,
-                pressed: None,
-                glow: Glow::lit(None),
-                icon: None,
-                tabbed: false,
-            },
-        );
+        look::draw_frame(c, theme, text, &caption_text, &g, &FrameState::titled("Notes", active));
         c.fill_rect(g.client, theme.colors.window);
     }
     let clock = "4:02 PM";

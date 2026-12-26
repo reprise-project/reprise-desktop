@@ -10,7 +10,7 @@ use crate::classic::widgets::{
     draw_caption_button, draw_check, draw_checkbox_disabled, draw_checkbox_held, draw_list_check,
     draw_radio, draw_radio_disabled,
 };
-use crate::paint::{Backdrop, Look, Paint};
+use crate::paint::{Look, Paint};
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::theme::{Color, ColorScheme, TextUnits, packed};
 use crate::trackbar::{CHANNEL_Y, THUMB_H, THUMB_W};
@@ -283,16 +283,7 @@ fn stack(rings: &[(Color, Color)]) -> String {
 /// [`ART`] at scale `s` for text grown by `u`.
 fn art(cs: &ColorScheme, s: i32, u: TextUnits) -> Vec<Canvas> {
     let k = u.small();
-    let p = Paint {
-        cs,
-        look: &Look::Classic,
-        s: s * k,
-        back: Backdrop::Face,
-        active: true,
-        access_keys: true,
-        maximized: false,
-        text: crate::theme::TextUnits::ONE,
-    };
+    let p = Paint { s: s * k, ..Paint::plain(cs, &Look::Classic) };
     let draw = |w: i32, h: i32, f: &dyn Fn(&mut Canvas, Rect)| {
         let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
         let r = c.bounds();

@@ -80,7 +80,7 @@ pub enum Part {
 }
 
 /// `latched` is held down while its pane is open (Explorer's Folders); `big` is the labelled strip.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ToolBar {
     pub items: Vec<Item>,
     pub hot: Option<usize>,
@@ -600,15 +600,7 @@ mod tests {
     }
 
     fn small(items: Vec<Item>) -> ToolBar {
-        ToolBar {
-            items,
-            hot: None,
-            pressed: None,
-            latched: None,
-            big: false,
-            more_hot: false,
-            more_held: false,
-        }
+        ToolBar { items, ..ToolBar::default() }
     }
 
     fn explorer_strip() -> ToolBar {
@@ -622,12 +614,9 @@ mod tests {
                 Item::Separator,
                 drop_button(VIEWS, None, true),
             ],
-            hot: None,
-            pressed: None,
             latched: Some(4),
             big: true,
-            more_hot: false,
-            more_held: false,
+            ..ToolBar::default()
         }
     }
 
@@ -794,12 +783,8 @@ mod tests {
         let text = renderer();
         let tb = ToolBar {
             items: vec![drop_button(VIEWS, None, true), button(UP, None, true)],
-            hot: None,
-            pressed: None,
-            latched: None,
             big: true,
-            more_hot: false,
-            more_held: false,
+            ..ToolBar::default()
         };
         let r = Rect::new(0, 0, 200, BIG_HEIGHT);
         let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
@@ -986,12 +971,8 @@ mod tests {
         let r = Rect::new(0, 0, FOLDERS_W, BIG_HEIGHT);
         let tb = ToolBar {
             items: vec![button(FOLDERS, Some("Folders"), true)],
-            hot: None,
-            pressed: None,
-            latched: None,
             big: true,
-            more_hot: false,
-            more_held: false,
+            ..ToolBar::default()
         };
         let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
         draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, px);
@@ -1019,11 +1000,8 @@ mod tests {
             let tb = ToolBar {
                 items: vec![button(FOLDERS, Some("Folders"), true)],
                 hot,
-                pressed: None,
-                latched: None,
                 big: true,
-                more_hot: false,
-                more_held: false,
+                ..ToolBar::default()
             };
             let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
             draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, 11);
@@ -1050,12 +1028,8 @@ mod tests {
                 label: Some("Back".into()),
                 enabled: false,
             }],
-            hot: None,
-            pressed: None,
-            latched: None,
             big: true,
-            more_hot: false,
-            more_held: false,
+            ..ToolBar::default()
         };
         let r = Rect::new(0, 0, 80, BIG_HEIGHT);
         let rects = layout(&tb, &text, 11, r, &theme.controls());

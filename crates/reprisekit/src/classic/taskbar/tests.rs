@@ -3,14 +3,7 @@ use crate::taskbar::{Edge, PagerButton, TaskEntry, TaskbarCounts, TaskbarShape};
 use crate::theme::FontConfig;
 
 fn entry(title: &str, active: bool) -> TaskEntry {
-    TaskEntry {
-        title: title.into(),
-        active,
-        attention: crate::taskbar::Attention::None,
-        icon: None,
-        glow: None,
-        keep: 0,
-    }
+    TaskEntry { active, ..TaskEntry::titled(title) }
 }
 
 fn classic_row(

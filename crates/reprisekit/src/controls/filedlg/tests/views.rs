@@ -407,16 +407,7 @@ fn hit_follows_the_scrollbar_thickness_of_the_last_draw() {
     let style = one_part_style(Part::Caption, caption).with_controls(thick);
     let look = crate::look::Look::Styled(std::sync::Arc::new(style));
     let theme = Theme::default();
-    let p = Paint {
-        cs: &theme.colors,
-        look: &look,
-        s: 1,
-        back: crate::look::Backdrop::Face,
-        active: true,
-        access_keys: true,
-        maximized: false,
-        text: crate::theme::TextUnits::ONE,
-    };
+    let p = Paint::plain(&theme.colors, &look);
     let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
     d.draw(&mut c, &text(), &p, R, 11);
     assert_eq!(c.take_across(), [hb]);

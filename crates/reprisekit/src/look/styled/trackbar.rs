@@ -173,16 +173,7 @@ mod tests {
     fn a_style_with_only_the_track_part_falls_back_to_classic_whole() {
         let look = crate::look::styled::fixture::one_part_look(Part::TrackbarTrack);
         let cs = crate::theme::ColorScheme::default();
-        let p = crate::look::Paint {
-            cs: &cs,
-            look: &look,
-            s: 1,
-            back: crate::look::Backdrop::Face,
-            active: true,
-            access_keys: true,
-            maximized: false,
-            text: crate::theme::TextUnits::ONE,
-        };
+        let p = crate::look::Paint::plain(&cs, &look);
         let lay = trackbar::layout(&trackbar::TrackBar::new(13, 18), 4, 4, 71, 1);
         let (mut a, mut b) = (Canvas::new(90, 40), Canvas::new(90, 40));
         draw_trackbar(&mut a, &p, &lay, true, false, Interaction::Idle);

@@ -206,8 +206,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
             pressed,
             latched,
             big: true,
-            more_hot: false,
-            more_held: false,
+            ..ToolBar::default()
         }
     };
     let one_band = [toolbar::height(true, &cm)];
@@ -236,10 +235,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
         ],
         hot: Some(0),
         pressed: Some(1),
-        latched: None,
-        big: false,
-        more_hot: false,
-        more_held: false,
+        ..ToolBar::default()
     };
     let strip = Rect::new(460, 14, 200, toolbar::HEIGHT);
     let rects = toolbar::layout(&small, &text, px, strip, &cm);
@@ -308,15 +304,7 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     {
         let g = FrameGeometry::layout(&theme.metrics, 200, 2, false, Chrome::HELP_DIALOG);
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-        let st = FrameState {
-            title: "Run",
-            active,
-            maximized: false,
-            pressed,
-            glow: Glow::lit(hot),
-            icon: None,
-            tabbed: false,
-        };
+        let st = FrameState { pressed, glow: Glow::lit(hot), ..FrameState::titled("Run", active) };
         look::draw_dialog_frame(&mut f, theme, &text, &g, &st, help);
         let (x, y) = (10 + 232 * (i % 4) as i32, 114 + 46 * (i / 4) as i32);
         c.blit_canvas(x, y, &f);

@@ -43,11 +43,10 @@ fn start_panels(
     };
     let blue = Color::rgb(40, 120, 220);
     let prog = |name: &str, jump: bool| ProgramRow {
-        detail: None,
         name: name.into(),
         icon: Some(square(grown(32), blue)),
         jump,
-        new_pin: false,
+        ..ProgramRow::default()
     };
     let row = |name: &str| ResultRow {
         name: name.into(),
@@ -274,9 +273,8 @@ pub fn render_blue_start_panel(n: i32, pct: u32) -> Canvas {
     let prog = |name: &str, detail: Option<&str>| ProgramRow {
         name: name.into(),
         icon: Some(square(grown(32), blue)),
-        jump: false,
-        new_pin: false,
         detail: detail.map(String::from),
+        ..ProgramRow::default()
     };
     let base = || {
         let mut p = StartPanel::new();

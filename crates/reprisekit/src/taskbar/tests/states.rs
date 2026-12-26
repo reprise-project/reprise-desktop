@@ -46,12 +46,9 @@ fn drawn(
         pager: vec![PagerButton::default(); 3],
         tasks: (0..stacks.len())
             .map(|k| TaskEntry {
-                title: format!("Document {k}"),
-                active: false,
-                attention: Attention::None,
                 icon: Some(icon(shape.task_icon * s, k).into()),
                 glow: Some(crate::theme::Color::rgb(113, 164, 168)),
-                keep: 0,
+                ..TaskEntry::titled(&format!("Document {k}"))
             })
             .collect(),
         tray_icons: (0..l.tray.len()).map(|k| Some(icon(ICON_SIZE * s, k).into())).collect(),

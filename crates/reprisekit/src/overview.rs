@@ -265,7 +265,7 @@ pub fn spot(grids: &[OverviewLayout], rows: &[OverviewLayout], x: i32, y: i32) -
 }
 
 /// The frames are of the windows it shows on the row's screen, bottom to top.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Desk<'a> {
     pub name: &'a str,
     pub windows: &'a [Rect],
@@ -1677,13 +1677,8 @@ mod tests {
         let r = Rect::new(10, 10, 160, 100);
         let screen = Rect::new(0, 0, 1600, 1000);
         let windows = [Rect::new(0, 0, 800, 500), Rect::new(800, 500, 800, 500)];
-        let d = Desk {
-            name: "Desktop 1",
-            windows: &windows,
-            live: &[false, true],
-            icons: &[],
-            wallpaper: None,
-        };
+        let d =
+            Desk { name: "Desktop 1", windows: &windows, live: &[false, true], ..Desk::default() };
         draw_map(&mut c, &colors, r, screen, &d, 1);
         assert_eq!(map_box(r, screen, windows[1], 1), Rect::new(90, 60, 80, 50));
         assert_eq!(c.get(120, 90), colors.background.argb(), "the live one");

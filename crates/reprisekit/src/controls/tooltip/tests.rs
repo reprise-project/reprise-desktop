@@ -731,8 +731,7 @@ fn the_balloon_is_a_live_alert_naming_its_parts() {
         body,
         actions: &acts,
         opens: true,
-        urgent: false,
-        answer_key: None,
+        ..NotifySays::default()
     };
     let mut tree = crate::access::Tree::window("", (lay.width, lay.height));
     let px = theme.fonts.size_px;
@@ -774,15 +773,7 @@ fn an_urgent_balloon_is_assertive_and_follows_the_bubble() {
     let theme = Theme::default();
     let lay =
         notify_layout(&theme, &t, "Battery low", "", &[], &[], None, false).on_edge(Edge::Top);
-    let says = NotifySays {
-        app: "",
-        title: "Battery low",
-        body: "",
-        actions: &[],
-        opens: false,
-        urgent: true,
-        answer_key: None,
-    };
+    let says = NotifySays { title: "Battery low", urgent: true, ..NotifySays::default() };
     let mut tree = crate::access::Tree::window("", (lay.width, lay.height));
     let alert = access_parts(1, &lay.parts, &says, None, &t, 11, &mut tree, ROOT);
     let n = tree.get(alert).unwrap();
@@ -811,9 +802,7 @@ fn the_reply_row_reads_as_a_field_and_send() {
         title: "Ana",
         body: "Lunch?",
         actions: &["Reply"],
-        opens: false,
-        urgent: false,
-        answer_key: None,
+        ..NotifySays::default()
     };
     let px = theme.fonts.size_px;
     let mut field = ReplyField::default();
