@@ -513,12 +513,7 @@ fn a_quick_overflow_row_launches_its_own_file() {
 
 fn quick_item(file: &str, extra: &str) -> crate::quicklaunch::QuickItem {
     let text = format!("[Desktop Entry]\nType=Application\nName={file}\nExec=run\n{extra}");
-    let id = file.parse().unwrap();
-    crate::quicklaunch::QuickItem {
-        file: file.into(),
-        entry: crate::quicklaunch::parse(&text, &id, "foot", false).unwrap(),
-        app: reprisefs::apps::parse_desktop(&text, &id),
-    }
+    crate::harness::pinned(file, &text)
 }
 
 /// With every Quick Launch item behind the » menu.

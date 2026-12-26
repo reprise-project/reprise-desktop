@@ -368,11 +368,7 @@ fn a_top_bar_lays_its_task_row_against_the_screen_edge() {
 fn pin(file: &str, class: Option<&str>) -> QuickItem {
     let class = class.map_or(String::new(), |c| format!("StartupWMClass={c}\n"));
     let text = format!("[Desktop Entry]\nType=Application\nName={file}\nExec=x\n{class}");
-    QuickItem {
-        file: file.into(),
-        entry: crate::quicklaunch::parse(&text, &file.parse().unwrap(), "foot", false).unwrap(),
-        app: reprisefs::apps::parse_desktop(&text, &file.parse().unwrap()),
-    }
+    crate::harness::pinned(file, &text)
 }
 
 #[test]

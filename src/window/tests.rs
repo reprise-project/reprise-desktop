@@ -4637,7 +4637,7 @@ fn x11_sets_minimum(
     w: super::WindowId,
     min: (i32, i32),
 ) {
-    let xid = (h.state.win(w).and_then(super::Window::x11)).expect("an X11 window").window_id();
+    let xid = h.x11_id(w);
     let mut hints = x11rb::properties::WmSizeHints::new();
     hints.min_size = Some(min);
     (hints.set(x.conn(), xid, x11rb::protocol::xproto::AtomEnum::WM_NORMAL_HINTS)).unwrap();
@@ -4881,7 +4881,7 @@ fn an_x11_window_that_asks_to_start_minimized_does_unless_a_rule_names_a_state()
         let x = h.connect_x11();
         let front = h.map_x11(&x, "front", 300, 200);
         let t = h.map_x11_iconic(&x, "iconic");
-        let xid = h.state.win(t).unwrap().x11().unwrap().window_id();
+        let xid = h.x11_id(t);
         let win = h.state.win(t).unwrap();
         assert_eq!((win.minimized, win.attention.is_some()), (minimized, false), "{rule}");
         assert_eq!(h.state.focused == Some(front), minimized, "{rule}");

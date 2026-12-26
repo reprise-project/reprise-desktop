@@ -26,29 +26,11 @@ fn remote_window(h: &mut Harness) -> (TestClient, WindowId) {
     (c, t.id)
 }
 
-pub(super) fn keys_heard(c: &TestClient) -> Vec<(u32, bool)> {
-    (c.side.key_log.iter())
-        .filter_map(|k| match *k {
-            KeyHeard::Key(code, down) => Some((code, down)),
-            KeyHeard::Mods(_) => None,
-        })
-        .collect()
-}
-
 fn notch() -> AxisFrame {
     AxisFrame::new(InputTime::now())
         .source(AxisSource::Wheel)
         .value(Axis::Vertical, 15.0)
         .v120(Axis::Vertical, 120)
-}
-
-fn lock_mode(h: &mut Harness) -> (TestClient, crate::harness::LockScreen) {
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
-    assert!(super::remote_side(&h.state));
-    (portal, lock)
 }
 
 #[test]
@@ -61,7 +43,7 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
     h.state.enter_keyboard(Some(s.clone()));
     h.key(SHIFT, true);
     h.roundtrip(&mut c);
-    let (_portal, _lock) = lock_mode(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.state.move_to(t.id, 2100, 200);
     h.state.enter_keyboard(Some(s));
     h.roundtrip(&mut c);
@@ -71,7 +53,7 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
     h.remote_key(A, true);
     h.remote_key(A, false);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
     assert!(
         !(c.side.key_log.iter()).any(|k| matches!(k, KeyHeard::Mods(m) if m & 1 != 0)),
         "no Shift reaches the window: {:?}",
@@ -103,7 +85,7 @@ fn in_lock_mode_remote_keys_reach_the_focused_window_while_the_console_is_locked
     h.remote_key(A, true);
     h.remote_key(A, false);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
     assert!(h.state.console_locked());
     assert_eq!(lock_input(&h), "");
 }
@@ -116,7 +98,7 @@ fn in_lock_mode_an_apps_keys_reach_the_remote_window_until_the_remote_side_locks
     h.state.keys_key(keys, A, true);
     h.state.keys_key(keys, A, false);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
     assert_eq!(lock_input(&h), "", "the console's screen hears nothing");
     h.from(InputSource::Remote, crate::lockview::lock_desktop);
     h.roundtrip(&mut c);
@@ -124,7 +106,7 @@ fn in_lock_mode_an_apps_keys_reach_the_remote_window_until_the_remote_side_locks
     h.state.keys_key(keys, A, true);
     h.state.keys_key(keys, A, false);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [], "the remote side's lock holds it back");
+    assert_eq!(c.keys_heard(), [], "the remote side's lock holds it back");
     let remote = h.state.lock.remote.as_ref().expect("the remote side is locked");
     assert_eq!(remote.input(), "", "and its screen hears nothing");
 }
@@ -155,7 +137,7 @@ fn in_lock_mode_eis_regions_cover_the_remote_screens_only() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
     assert_eq!(names(&h), ["eDP-1"]);
-    let (_portal, _lock) = lock_mode(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert_eq!(names(&h), ["REMOTE-1"]);
 }
 
@@ -283,7 +265,7 @@ fn a_mouse_keys_direction_held_at_lock_mode_start_stops_moving_the_remote_pointe
     h.state.mousekeys_configured();
     h.pointer_to(960.0, 540.0);
     h.key(KP6, true);
-    let (_portal, _lock) = lock_mode(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let at = h.state.pointer_location();
     h.run_for(600);
     assert_eq!(h.state.pointer_location(), at, "the remote pointer stays");
@@ -298,14 +280,14 @@ fn a_sticky_modifier_latched_at_lock_mode_start_never_reaches_the_remote() {
     h.key(SHIFT, true);
     h.key(SHIFT, false);
     assert_ne!(h.state.xkb_mask().0.latched, 0, "Shift latched");
-    let (_portal, _lock) = lock_mode(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let seat = h.state.keyboard();
     assert!(!seat.modifier_state().shift, "the seat holds no Shift");
     let (mut c, _) = remote_window(&mut h);
     h.remote_key(A, true);
     h.remote_key(A, false);
     h.roundtrip(&mut c);
-    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
     assert!(
         !(c.side.key_log.iter()).any(|k| matches!(k, KeyHeard::Mods(m) if m & 1 != 0)),
         "no Shift reaches the window: {:?}",
@@ -320,7 +302,7 @@ fn a_button_held_under_the_console_lock_is_released_when_lock_mode_starts() {
     crate::lockview::lock(&mut h.state);
     h.pointer_to(100.0, 100.0);
     h.button(BTN_LEFT, true);
-    let (_portal, _lock) = lock_mode(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.button(BTN_LEFT, false);
     let (mut c, _) = remote_window(&mut h);
     h.remote_click(2200.0, 300.0);
@@ -358,6 +340,6 @@ fn a_client_gesture_under_way_as_lock_mode_starts_ends_cancelled() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
     h.state.pointers.client_gesture = Some(crate::pointers::Gesture::Pinch);
-    let (_portal, _lock) = lock_mode(&mut h);
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert_eq!(h.state.pointers.client_gesture, None);
 }

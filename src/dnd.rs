@@ -1717,14 +1717,12 @@ mod tests {
     #[test]
     fn a_flatpak_programs_drag_names_its_app_and_a_host_programs_names_none() {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
-        use wayland_client::Proxy;
+
         let mut h = crate::harness::Harness::new();
         let offered = |c: &mut crate::harness::TestClient, h: &mut crate::harness::Harness| {
             let theirs = c.data_source(&[dropdata::URI_LIST], b"file:///tmp/a\r\n");
             h.roundtrip(c);
-            let ours: WlDataSource = (c.server)
-                .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
-                .expect("the server's source");
+            let ours: WlDataSource = h.server_object(c, &theirs);
             let source = DragSource::new(Origin::Client(ours));
             Mark::of(&source.metadata().unwrap().mime_types)
         };

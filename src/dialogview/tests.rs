@@ -238,7 +238,7 @@ fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
 #[test]
 fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streamed() {
     use crate::magnifier::ZoomStep;
-    use crate::raster::Canvas;
+
     use reprisekit::raster::{Lcd, Order, Target};
     // The test set's Tahoma draws the bar grey; DejaVu Sans draws it per subpixel.
     let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"auto\"\n";
@@ -253,17 +253,8 @@ fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streame
     let bar = |h: &mut Harness, target: Target| {
         h.state.redraw_taskbars();
         let d = h.state.bars[0].drawn.as_ref().expect("the bar is drawn");
-        let mut whole = Canvas::new(d.layout.width as u32, d.layout.height as u32);
-        reprisekit::look::draw_taskbar(
-            &mut whole,
-            &h.state.config.theme.scaled(target.scale()),
-            h.state.text.for_target(target),
-            h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(target),
-            &d.layout,
-            &d.state,
-        );
         let shown = h.state.bars[0].picture(&h.state.scene);
-        (d.target, shown.expect("its picture").pixels == whole.pixels)
+        (d.target, shown.expect("its picture").pixels == h.bar_whole(target).pixels)
     };
     let rgb = h.state.target_at(Some(&one));
     let grey = Target::plain(1);

@@ -650,6 +650,13 @@ mod tests {
         assert!(actions(&long).is_empty());
     }
 
+    /// `map` as the bus hands it over. Its bytes are leaked, as the hints borrow them.
+    fn sent(map: HashMap<&str, Variant>) -> HashMap<String, Hint<'static>> {
+        let bytes: &[u8] = round_trip(map).leak();
+        let data = zbus::wire::serialized::Data::new(bytes, Context::new(LE, 0));
+        Box::leak(Box::new(data)).deserialize().unwrap().0
+    }
+
     fn round_trip(map: HashMap<&str, Variant<'_>>) -> Vec<u8> {
         let ctxt = Context::new(LE, 0);
         to_bytes(ctxt, &map).unwrap().to_vec()
@@ -724,9 +731,7 @@ mod tests {
         );
         map.insert("action-icons", Variant::Bool(true));
         map.insert("x-other", Variant::from(vec![1u32, 2, 3]));
-        let bytes = round_trip(map);
-        let data = zbus::wire::serialized::Data::new(&bytes[..], Context::new(LE, 0));
-        let (raw, _): (HashMap<String, Hint>, _) = data.deserialize().unwrap();
+        let raw = sent(map);
         assert_eq!(raw.get("x-other"), Some(&Hint::Other));
         let h = hints(raw);
         assert_eq!(h.urgency, Urgency::Critical);
@@ -759,10 +764,7 @@ mod tests {
     #[test]
     fn sound_hints_pick_a_file_over_a_name_and_suppress_silences_both() {
         let read = |map: HashMap<&str, Variant>| {
-            let bytes = round_trip(map);
-            let data = zbus::wire::serialized::Data::new(&bytes[..], Context::new(LE, 0));
-            let (raw, _): (HashMap<String, Hint>, _) = data.deserialize().unwrap();
-            let h = hints(raw);
+            let h = hints(sent(map));
             (h.sound.clone(), h.balloon_sound())
         };
         let mut map: HashMap<&str, Variant> = HashMap::new();
@@ -788,12 +790,7 @@ mod tests {
 
     #[test]
     fn hints_drop_a_long_sound_name_or_file() {
-        let read = |map: HashMap<&str, Variant>| {
-            let bytes = round_trip(map);
-            let data = zbus::wire::serialized::Data::new(&bytes[..], Context::new(LE, 0));
-            let (raw, _): (HashMap<String, Hint>, _) = data.deserialize().unwrap();
-            hints(raw).sound
-        };
+        let read = |map: HashMap<&str, Variant>| hints(sent(map)).sound;
         let long_name = "b".repeat(300);
         let mut map: HashMap<&str, Variant> = HashMap::new();
         map.insert("sound-name", Variant::from(long_name.as_str()));
@@ -830,10 +827,7 @@ mod tests {
         map.insert("urgency", Variant::U8(0));
         map.insert("transient", Variant::I32(1));
         map.insert("image_path", Variant::from("dialog-information"));
-        let bytes = round_trip(map);
-        let data = zbus::wire::serialized::Data::new(&bytes[..], Context::new(LE, 0));
-        let (raw, _): (HashMap<String, Hint>, _) = data.deserialize().unwrap();
-        let h = hints(raw);
+        let h = hints(sent(map));
         assert_eq!(h.urgency, Urgency::Low);
         assert!(h.transient);
         assert_eq!(h.image_path.as_deref(), Some("dialog-information"));
@@ -844,10 +838,7 @@ mod tests {
         let read = |id: &str| {
             let mut map: HashMap<&str, Variant> = HashMap::new();
             map.insert(ART_HINT, Variant::from(id));
-            let bytes = round_trip(map);
-            let data = zbus::wire::serialized::Data::new(&bytes[..], Context::new(LE, 0));
-            let (raw, _): (HashMap<String, Hint>, _) = data.deserialize().unwrap();
-            hints(raw).art
+            hints(sent(map)).art
         };
         assert_eq!(read("phone"), Some(TrayArt::Phone));
         assert_eq!(read("bell-2"), None, "a compositor cell");

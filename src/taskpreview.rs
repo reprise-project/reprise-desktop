@@ -1554,12 +1554,7 @@ mod tests {
     /// A Quick Launch pin whose app id is `id`, so a window of that app sits on its button.
     fn pin(id: &str) -> crate::quicklaunch::QuickItem {
         let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec=x\n");
-        let file = format!("{id}.desktop");
-        crate::quicklaunch::QuickItem {
-            entry: crate::quicklaunch::parse(&text, &file.parse().unwrap(), "foot", false).unwrap(),
-            app: reprisefs::apps::parse_desktop(&text, &file.parse().unwrap()),
-            file,
-        }
+        crate::harness::pinned(&format!("{id}.desktop"), &text)
     }
 
     #[test]

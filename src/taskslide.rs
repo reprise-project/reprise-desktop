@@ -556,21 +556,6 @@ mod tests {
         (h.state.bars[0].picture(&h.state.scene)).expect("the bar's picture")
     }
 
-    /// What the shown picture must equal, drawn whole.
-    fn drawn_whole(h: &crate::harness::Harness) -> Canvas {
-        let d = h.state.bars[0].drawn.as_ref().expect("drawn");
-        let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
-        reprisekit::look::draw_taskbar(
-            &mut want,
-            &h.state.config.theme.scaled(d.target.scale()),
-            h.state.text.for_target(d.target),
-            h.state.start_text.as_ref().unwrap_or(&h.state.text).for_target(d.target),
-            &d.layout,
-            &d.state,
-        );
-        want
-    }
-
     #[test]
     fn a_button_closed_mid_slide_fades_out_from_where_it_was_drawn() {
         let (mut h, mut c, _, mut tops) =
@@ -618,12 +603,7 @@ mod tests {
 
     fn pin(id: &str) -> crate::quicklaunch::QuickItem {
         let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec=x\n");
-        let file = format!("{id}.desktop");
-        crate::quicklaunch::QuickItem {
-            entry: crate::quicklaunch::parse(&text, &file.parse().unwrap(), "foot", false).unwrap(),
-            app: reprisefs::apps::parse_desktop(&text, &file.parse().unwrap()),
-            file,
-        }
+        crate::harness::pinned(&format!("{id}.desktop"), &text)
     }
 
     #[test]
@@ -699,7 +679,9 @@ mod tests {
                 let bar = &h.state.bars[0];
                 assert!(!bar.task_ghosts.is_empty(), "{interface}: still fading");
                 assert!(
-                    shown(&h).pixels == drawn_whole(&h).pixels,
+                    shown(&h).pixels
+                        == h.bar_whole(h.state.bars[0].drawn.as_ref().expect("drawn").target)
+                            .pixels,
                     "{interface}: the bar as a full draw gives it"
                 );
             }
@@ -754,7 +736,11 @@ mod tests {
         h.pointer_to(4.0, 764.0);
         assert!(fading(&h), "Start's glow fades in");
         settle(&mut h);
-        assert!(shown(&h).pixels == drawn_whole(&h).pixels, "the settled glow is the kept picture");
+        assert!(
+            shown(&h).pixels
+                == h.bar_whole(h.state.bars[0].drawn.as_ref().expect("drawn").target).pixels,
+            "the settled glow is the kept picture"
+        );
         h.pointer_to(512.0, 300.0);
         assert!(fading(&h), "Start's glow fades out");
         let at = {

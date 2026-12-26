@@ -221,11 +221,7 @@ fn lock_mode_closes_the_power_menu_and_refuses_its_rows() {
     lockview::lock(&mut h.state);
     press(&mut h, Part::Power);
     menu_rows(&mut h);
-    let mut portal = h.connect_portal();
-    let lock = portal.lock_screen();
-    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-    h.roundtrip(&mut portal);
-    assert!(crate::console::remote_side(&h.state));
+    let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     assert!(!menu_open(&h.state), "the menu closes");
     assert_eq!(part(&h, Part::Power), None, "the button goes");
     pick_from(&mut h, InputSource::Physical, LockPower::TurnOff);

@@ -1084,24 +1084,17 @@ mod tests {
 
     #[test]
     fn an_inhibitor_counts_only_on_a_surface_that_shows() {
-        use wayland_client::Proxy;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let bare = h.bare_surface_drawn(&mut c, 10, 10);
         assert!(!shows(&h.state, &bare), "a surface with no role shows nowhere");
         let flyout = h.map_flyout(&mut c);
-        let flyout = c
-            .server
-            .object_from_protocol_id(&h.state.dh, flyout.id().protocol_id())
-            .expect("the flyout on the compositor's side");
+        let flyout = h.server_object(&c, &flyout);
         assert!(shows(&h.state, &flyout), "a mapped layer surface shows");
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         let menu = h.map_popup(&mut c, t, 100, 80);
-        let menu = c
-            .server
-            .object_from_protocol_id(&h.state.dh, menu.surface.id().protocol_id())
-            .expect("the popup on the compositor's side");
+        let menu = h.server_object(&c, &menu.surface);
         assert!(shows(&h.state, &menu), "a popup on a shown window shows");
     }
 
@@ -1208,16 +1201,12 @@ mod tests {
 
     #[test]
     fn a_step_due_in_the_turn_an_inhibitor_comes_waits_for_it() {
-        use wayland_client::Proxy;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.config.idle.screen_off_after = 60;
         let mut c = h.connect();
         let flyout = h.map_flyout(&mut c);
-        let flyout = c
-            .server
-            .object_from_protocol_id(&h.state.dh, flyout.id().protocol_id())
-            .expect("the flyout on the compositor's side");
+        let flyout = h.server_object(&c, &flyout);
         IdleInhibitHandler::inhibit(&mut h.state, flyout);
         idle_for(&mut h.state, Duration::from_secs(61));
         assert!(!h.state.idle.steps.screen_off, "the inhibitor holds the outputs on");

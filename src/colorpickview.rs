@@ -343,13 +343,10 @@ mod tests {
 
     /// The harness takes no stills, so the picker opens over one made here.
     fn portals_picker(h: &mut Harness, portal: &mut Portal, asker: &str) {
-        use wayland_client::Proxy;
         let pick = portal.input.pick_color(&portal.c.qh(), ());
         pick.asker(asker.into());
         h.roundtrip(&mut portal.c);
-        let object = (portal.c.server)
-            .object_from_protocol_id(&h.state.dh, pick.id().protocol_id())
-            .expect("the portal's object");
+        let object = h.server_object(&portal.c, &pick);
         let r = h.state.layout_box(None);
         let still = flat((r.width, r.height), 0xff11_2233);
         h.state.show_color_pick(vec![(r, still)], Asker::Portal(object));
@@ -406,16 +403,14 @@ mod tests {
     fn a_held_arrow_walks_the_loupe_for_the_user_and_not_for_an_app() {
         use crate::consent::answering::Portal;
         use crate::inputproto::InputSource;
-        use wayland_client::Proxy;
+
         const KEY_RIGHT: u32 = 106;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut portal = Portal::new(&mut h);
         let pick = portal.input.pick_color(&portal.c.qh(), ());
         h.roundtrip(&mut portal.c);
-        let object = (portal.c.server)
-            .object_from_protocol_id(&h.state.dh, pick.id().protocol_id())
-            .expect("the portal's object");
+        let object = h.server_object(&portal.c, &pick);
         h.state.config.keyboard.repeat_delay = 40;
         h.state.config.keyboard.repeat_rate = 50;
         let r = h.state.layout_box(None);
@@ -641,11 +636,7 @@ mod tests {
         h.output("eDP-1", 1920, 1080);
         assert_eq!(open_over_flat(&mut h), ["eDP-1"]);
         assert!(h.state.panels.colorpick.is_some());
-        let mut portal = h.connect_portal();
-        let lock = portal.lock_screen();
-        lock.set_layout(&[(0, 0, 1280, 720, 100)]);
-        h.roundtrip(&mut portal);
-        assert!(crate::console::remote_side(&h.state));
+        let (mut portal, lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
         assert!(h.state.panels.colorpick.is_none(), "closed as it begins");
         open_over_flat(&mut h);
         assert!(h.state.panels.colorpick.is_some());

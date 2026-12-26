@@ -874,10 +874,7 @@ mod tests {
             assert_eq!(error_of(&mut h, &mut c, &top), expected, "{levels} levels");
             if levels <= MAX_NESTING {
                 for (depth, p) in (1..).zip(&chain) {
-                    let server: ServerSurface = c
-                        .server
-                        .object_from_protocol_id(&h.state.dh, p.surface.id().protocol_id())
-                        .expect("the popup's surface on the compositor's side");
+                    let server: ServerSurface = h.server_object(&c, &p.surface);
                     assert!(
                         h.state.popups.find_popup(&server).is_some(),
                         "popup {depth} is tracked"

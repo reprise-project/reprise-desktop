@@ -651,17 +651,7 @@ pub(crate) mod tests {
         let file = "/srv/icons/editor.svg";
         let text =
             format!("[Desktop Entry]\nType=Application\nName=Editor\nExec=ed\nIcon={file}\n");
-        let item = crate::quicklaunch::QuickItem {
-            file: "editor.desktop".into(),
-            entry: crate::quicklaunch::parse(
-                &text,
-                &"editor.desktop".parse().unwrap(),
-                "foot",
-                false,
-            )
-            .unwrap(),
-            app: reprisefs::apps::parse_desktop(&text, &"editor.desktop".parse().unwrap()),
-        };
+        let item = crate::harness::pinned("editor.desktop", &text);
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         assert!(
             crate::taskbarview::quick_icon(&mut icons, item.entry.icon.as_deref(), 16).is_none()

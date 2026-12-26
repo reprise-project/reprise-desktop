@@ -229,13 +229,6 @@ mod tests {
         assert_eq!(crate::spawn::recorded(), [EXPLORER, EXPLORER]);
     }
 
-    /// The command lines of the file jobs started, after the program's name.
-    fn jobs(h: &Harness) -> Vec<Vec<String>> {
-        (h.state.filejobs.jobs.iter())
-            .map(|j| (j.args.iter()).map(|a| a.to_string_lossy().into_owned()).collect())
-            .collect()
-    }
-
     #[test]
     fn delete_and_shift_delete_on_icons_hand_their_files_to_explorer() {
         crate::spawn::record();
@@ -245,7 +238,7 @@ mod tests {
         h.state.delete_files(vec![PathBuf::from("/d/c.txt")], true);
         h.state.delete_files(Vec::new(), false);
         assert_eq!(
-            jobs(&h),
+            h.job_args(),
             [vec!["--delete", "/d/a.txt", "/d/b.txt"], vec!["--delete", "--erase", "/d/c.txt"],]
         );
         assert_eq!(crate::spawn::recorded(), [EXPLORER, EXPLORER]);
@@ -258,16 +251,16 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.empty_bin();
-        assert_eq!(jobs(&h), [vec!["--empty-bin"]]);
+        assert_eq!(h.job_args(), [vec!["--empty-bin"]]);
         let mut sleeper = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
         crate::spawn::adopt(sleeper.id() as libc::pid_t, "sleep");
         h.state.filejobs.jobs[0].pid = sleeper.id();
         h.state.empty_bin();
-        assert_eq!(jobs(&h).len(), 1, "the running one stays alone");
+        assert_eq!(h.job_args().len(), 1, "the running one stays alone");
         let _ = sleeper.kill();
         let _ = sleeper.wait();
         crate::spawn::reap_children();
         h.state.empty_bin();
-        assert_eq!(jobs(&h).len(), 2, "once it ends, Empty starts again");
+        assert_eq!(h.job_args().len(), 2, "once it ends, Empty starts again");
     }
 }

@@ -1968,8 +1968,7 @@ pub(crate) mod tests {
         let xid = h.hide_x11(&x, list);
         let named = h.x11_id(editor);
         let set = |window: u32, name: &str, kind: AtomEnum, value: u32| {
-            let atom = (x.conn().intern_atom(false, name.as_bytes())).expect("intern_atom");
-            let atom = atom.reply().expect("the atom").atom;
+            let atom = x.atom(name);
             (x.conn())
                 .change_property32(PropMode::REPLACE, window, atom, kind, &[value])
                 .expect("the property");
@@ -2088,8 +2087,7 @@ pub(crate) mod tests {
     /// `x` asks for its X window `window` to be active.
     fn send_ask(x: &X11Client, window: u32) {
         use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
-        let atom = x.conn().intern_atom(false, b"_NET_ACTIVE_WINDOW");
-        let atom = atom.expect("intern_atom").reply().expect("the atom").atom;
+        let atom = x.atom("_NET_ACTIVE_WINDOW");
         let event = ClientMessageEvent::new(32, window, atom, [2, 0, 0, 0, 0]);
         let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
         (x.conn().send_event(false, x.root(), mask, event)).expect("the message");
@@ -2371,11 +2369,8 @@ pub(crate) mod tests {
         let editor_xid = h.x11_id(editor);
         let root = x.root();
         let active = move |c: &x11rb::rust_connection::RustConnection| {
-            let atom = c.intern_atom(false, b"_NET_ACTIVE_WINDOW");
-            let atom = atom.expect("intern_atom").reply().expect("the atom").atom;
-            let asked = c.get_property(false, root, atom, AtomEnum::WINDOW, 0, 1);
-            let reply = asked.expect("get_property").reply().expect("the property");
-            reply.value32().and_then(|mut v| v.next()).unwrap_or(0)
+            let active = crate::harness::x11::x_prop32(c, root, "_NET_ACTIVE_WINDOW");
+            active.first().copied().unwrap_or(0)
         };
         assert_eq!(x_answer(&mut h, &x, &editor_xid, active), editor_xid);
         h.hide_x11(&x, editor);

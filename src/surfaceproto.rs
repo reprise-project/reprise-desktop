@@ -539,12 +539,6 @@ mod tests {
         (h, output)
     }
 
-    fn server_side(h: &Harness, c: &TestClient, surface: &ClientSurface) -> WlSurface {
-        c.server
-            .object_from_protocol_id(&h.state.dh, surface.id().protocol_id())
-            .expect("the surface on the compositor's side")
-    }
-
     fn buffer_scale(surface: &WlSurface) -> i32 {
         with_states(surface, |d| d.cached_state.get::<SurfaceAttributes>().current().buffer_scale)
     }
@@ -636,7 +630,7 @@ mod tests {
         let (mut h, _) = harness();
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         commit_behind_barrier(&mut h, &mut c, &surface);
         assert_eq!(buffer_scale(&server), 1, "the commit waits on the barrier");
         assert!(!tick(&mut h.state), "nothing is left to wait on");
@@ -650,7 +644,7 @@ mod tests {
             let mut c = h.connect();
             let t = h.map_toplevel(&mut c, "fifo", 200, 150);
             let surface = c.side.shells[t.shell].surface.clone();
-            let server = server_side(&h, &c, &surface);
+            let server = h.server_object::<WlSurface>(&c, &surface);
             assert_eq!(h.state.scene.surface_primary_output(&server).as_ref(), Some(&output));
             commit_behind_barrier(&mut h, &mut c, &surface);
             tick(&mut h.state);
@@ -671,7 +665,7 @@ mod tests {
         h.roundtrip(&mut c);
         h.draw_opaque(&mut c, f, 0xff00_0000);
         let surface = c.side.shells[t.shell].surface.clone();
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         assert_eq!(h.state.scene.surface_primary_output(&server), None, "covered");
         let am: WpAlphaModifierV1 = c.bind("wp_alpha_modifier_v1", 1);
         let fs = c.side.shells[f.shell].surface.clone();
@@ -703,7 +697,7 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "fifo", 200, 150);
         let surface = c.side.shells[t.shell].surface.clone();
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         let manager: WpFifoManagerV1 = c.bind("wp_fifo_manager_v1", 1);
         let fifo: WpFifoV1 = manager.get_fifo(&surface, &c.qh(), ());
         fifo.set_barrier();
@@ -728,7 +722,7 @@ mod tests {
         let (mut h, _) = harness();
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         let lead = Duration::from_secs(60);
         let at = h.state.now() + lead;
         commit_timed(&mut h, &mut c, &surface, at);
@@ -745,7 +739,7 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "timed", 200, 150);
         let surface = c.side.shells[t.shell].surface.clone();
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         let at = h.state.now() + Duration::from_secs(60);
         commit_timed(&mut h, &mut c, &surface, at);
         before_frame(&mut h.state, &output, at - HZ60);
@@ -768,7 +762,7 @@ mod tests {
         h.run_for(1100);
         assert_eq!(crate::virtualout::armed(&h.state, &output), None, "idle");
         let surface = c.side.shells[t.shell].surface.clone();
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         assert_eq!(h.state.scene.surface_primary_output(&server).as_ref(), Some(&output));
         (h, output, c, t, server)
     }
@@ -1013,7 +1007,7 @@ mod tests {
         h.state.set_fullscreen(cover.id, true);
         h.roundtrip(&mut c);
         let surface = c.side.shells[t.shell].surface.clone();
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         let fifos: WpFifoManagerV1 = c.bind("wp_fifo_manager_v1", 1);
         let fifo: WpFifoV1 = fifos.get_fifo(&surface, &c.qh(), ());
         let timers: WpCommitTimingManagerV1 = c.bind("wp_commit_timing_manager_v1", 1);
@@ -1080,7 +1074,7 @@ mod tests {
         assert_eq!(tick_interval(&h.state), Duration::from_millis(10));
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         commit_behind_barrier(&mut h, &mut c, &surface);
         assert!(
             applies_within(&mut h, &server, Duration::from_millis(300)),
@@ -1091,7 +1085,7 @@ mod tests {
         assert_eq!(tick_interval(&h.state), Duration::from_millis(250));
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         commit_behind_barrier(&mut h, &mut c, &surface);
         assert!(
             !applies_within(&mut h, &server, Duration::from_millis(100)),
@@ -1119,7 +1113,7 @@ mod tests {
             h.state.move_to_desktop(&[t.id], 1);
             h.run_for(50);
             let surface = c.side.shells[t.shell].surface.clone();
-            let server = server_side(&h, &c, &surface);
+            let server = h.server_object::<WlSurface>(&c, &surface);
             commit_behind_barrier(&mut h, &mut c, &surface);
             assert_eq!(buffer_scale(&server), 1, "{how}: no output's frame passes it");
             assert_eq!(
@@ -1135,7 +1129,7 @@ mod tests {
         let mut h = at_100hz(4);
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         commit_behind_barrier(&mut h, &mut c, &surface);
         h.state.surface_protos.hidden_due = h.state.now() + Duration::from_millis(20);
         assert!(tick(&mut h.state));
@@ -1152,7 +1146,7 @@ mod tests {
         let mut h = at_100hz(1);
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
-        let server = server_side(&h, &c, &surface);
+        let server = h.server_object::<WlSurface>(&c, &surface);
         commit_behind_barrier(&mut h, &mut c, &surface);
         assert_eq!(tick_interval(&h.state), Duration::from_secs(1));
         let uncapped = Config::parse("[windows]\nhidden_frame_rate = 0\n").unwrap();
@@ -1291,13 +1285,13 @@ mod tests {
         let mut c = h.connect();
         let parent = h.bare_client_surface(&mut c);
         let child = h.bare_client_surface(&mut c);
-        let parent_server = server_side(&h, &c, &parent);
+        let parent_server = h.server_object::<WlSurface>(&c, &parent);
         let sub: WlSubcompositor = c.bind("wl_subcompositor", 1);
         let subsurface = sub.get_subsurface(&child, &parent, &c.qh(), ());
         parent.commit();
         h.roundtrip(&mut c);
         let (live, pings) = (Arc::new(()), Pings::default());
-        hold_commits(&server_side(&h, &c, &child), &live, &pings);
+        hold_commits(&h.server_object::<WlSurface>(&c, &child), &live, &pings);
         child.commit();
         parent.set_buffer_scale(2);
         parent.commit();
@@ -1319,7 +1313,7 @@ mod tests {
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
         let (live, pings) = (Arc::new(()), Pings::default());
-        hold_commits(&server_side(&h, &c, &surface), &live, &pings);
+        hold_commits(&h.server_object::<WlSurface>(&c, &surface), &live, &pings);
         commit_n(&mut h, &mut c, &surface, 10);
         assert_eq!(sources(&live), 10, "each held commit has its source");
         surface.destroy();
@@ -1337,7 +1331,7 @@ mod tests {
         let mut c = h.connect();
         let surface = h.bare_client_surface(&mut c);
         let (live, pings) = (Arc::new(()), Pings::default());
-        hold_commits(&server_side(&h, &c, &surface), &live, &pings);
+        hold_commits(&h.server_object::<WlSurface>(&c, &surface), &live, &pings);
         for round in 0..3 {
             commit_n(&mut h, &mut c, &surface, MAX_SYNC_SOURCES);
             assert!(connected(&h, &c), "connected in round {round}");
@@ -1356,12 +1350,12 @@ mod tests {
         let surfaces = MAX_SYNC_SOURCES / 64;
         for _ in 0..surfaces {
             let surface = h.bare_client_surface(&mut c);
-            hold_commits(&server_side(&h, &c, &surface), &live, &pings);
+            hold_commits(&h.server_object::<WlSurface>(&c, &surface), &live, &pings);
             commit_n(&mut h, &mut c, &surface, MAX_SYNC_SOURCES / surfaces);
         }
         assert!(connected(&h, &c), "at the cap");
         let last = h.bare_client_surface(&mut c);
-        let server = server_side(&h, &c, &last);
+        let server = h.server_object::<WlSurface>(&c, &last);
         hold_commits(&server, &live, &pings);
         let count = applied(&server);
         commit_n(&mut h, &mut c, &last, 1);
