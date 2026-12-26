@@ -120,8 +120,7 @@ impl FormScroll {
         self.lay_in(form, room, false);
         self.flow(form, text, px);
         if self.frame(form).bars().0 {
-            let bar = u.design(form.controls().scroll);
-            self.lay_in(form, (room.0 - bar, room.1), true);
+            self.lay_in(form, (room.0 - self.bar_len(form), room.1), true);
             self.flow(form, text, px);
         }
         let f = self.frame(form);
@@ -268,10 +267,16 @@ impl FormScroll {
         Frame {
             inside: Rect::new(0, view_top, room.0, bottom - view_top),
             reach,
-            bar: u.design(form.controls().scroll),
+            bar: self.bar_len(form),
             edge: 0,
         }
         .hanging(false)
+    }
+
+    /// What a bar takes of the client at 100%. A form that grows to all the px it leaves fits.
+    fn bar_len(&self, form: &Form) -> i32 {
+        let (u, w) = (form.units(), self.client.0);
+        u.within(w) - u.within(w - form.controls().scroll)
     }
 
     /// In px at the form's text size.
