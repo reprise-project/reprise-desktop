@@ -1105,6 +1105,10 @@ fn a_seven_digit_pid_and_a_sorted_title_show_whole() {
     let need = listview::cells_width(&t.procs.view.rows, pid, &ctx.text, px, u);
     let width = t.procs.view.columns[pid].width;
     assert!(width >= need, "Processes: PID is {width} wide and its cells need {need}");
+    open(&mut t, &mut ctx, Page::Networking);
+    let pid = t.net.cols.order.iter().position(|&c| c == crate::netpage::Col::Pid).unwrap();
+    let (width, need) = (t.net.list.view.columns[pid].width, pid_width(&ctx));
+    assert!(width >= need, "Networking: PID is {width} wide and its cells need {need}");
 }
 
 #[test]
@@ -4552,9 +4556,12 @@ fn end_process_on_another_users_process_goes_through_the_helper_for_an_administr
     t.answered(ask, Some(0));
     assert_eq!(END_ELEVATED.take(), [(vec![(300, 400)], libc::SIGTERM)]);
     assert!(t.ending.is_empty(), "nothing is waited on until the prompt is answered");
-    t.signalled.0.post((0, vec![(300, 400)]));
+    t.signalled.0.post((0, vec![(300, 400)], None));
     t.take_signalled();
     assert_eq!(t.ending.len(), 1, "once signalled, End Now is offered if it outlives the wait");
+    t.signalled.0.post((1, Vec::new(), Some(elevated::Failure::NotAllowed)));
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert!(t.errors.shown().is_some(), "a refusal without a prompt is said");
 }
 
 #[test]
@@ -4567,10 +4574,10 @@ fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
     let tree = vec![root(300, 400), root(301, 401)];
     t.answered(Ask::EndProcess { name: "sshd".into(), procs: tree.clone() }, Some(0));
     assert_eq!(END_ELEVATED.take(), [(vec![(300, 400), (301, 401)], libc::SIGTERM)]);
-    t.signalled.0.post((7, vec![(301, 401)]));
+    t.signalled.0.post((7, vec![(301, 401)], None));
     t.take_signalled();
     assert!(t.ending.is_empty(), "another call's report is none of this End's");
-    t.signalled.0.post((0, vec![(300, 400), (301, 401)]));
+    t.signalled.0.post((0, vec![(300, 400), (301, 401)], None));
     t.take_signalled();
     assert_eq!(
         (t.ending.iter().map(|e| &e.target)).collect::<Vec<_>>(),
@@ -4587,7 +4594,7 @@ fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
         own: own.clone(),
         others: vec![root(300, 400), root(301, 401)],
     });
-    t.signalled.0.post((1, vec![(301, 401)]));
+    t.signalled.0.post((1, vec![(301, 401)], None));
     t.take_signalled();
     assert_eq!(
         (t.ending.iter().map(|e| &e.target)).collect::<Vec<_>>(),
@@ -4624,8 +4631,9 @@ fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
     }
     t.take(s.clone(), &mut ctx);
     assert!(!end_now_up(&t), "no End Now while the password prompt is up");
-    t.signalled.0.post((0, Vec::new()));
+    t.signalled.0.post((0, Vec::new(), Some(elevated::Failure::Dismissed)));
     t.take_signalled();
+    assert!(t.errors.shown().is_none());
     assert!(t.ending.is_empty() && t.ending_elevated.is_empty());
     t.take(s, &mut ctx);
     assert!(!end_now_up(&t), "no End Now for a process left running");

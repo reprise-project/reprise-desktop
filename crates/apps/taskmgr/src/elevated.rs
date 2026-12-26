@@ -36,7 +36,7 @@ const STOP_WAIT: Duration = Duration::from_secs(2);
 const REPLY_WAIT: Duration =
     Duration::from_secs(reprise_taskmgr_helper::serve::REQUEST_LIMIT.as_secs() + 2);
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum Failure {
     /// Nothing was signalled: pkexec did not start, or the helper ended before its greeting.
     NotRun(String),
@@ -497,24 +497,24 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     }
 }
 
-/// An [`end_all`] call's number and the processes the helper signalled.
-pub type Signalled = (u64, Vec<Key>);
+/// An [`end_all`] call's number, the processes the helper signalled, and why it left the rest.
+pub type Signalled = (u64, Vec<Key>, Option<Failure>);
 
 /// Signals `procs` off the event loop, with one helper and password prompt per [`MAX_TARGETS`], and
-/// reports to `told` once, at the end. A dismissed prompt leaves the rest unsignalled.
+/// reports to `told` once, at the end. A dismissed or refused prompt leaves the rest unsignalled.
 pub fn end_all(call: u64, procs: Vec<Key>, sig: i32, told: Poster<Signalled>) {
     end_all_with(PathBuf::from("/proc"), call, procs, sig, told, end_set);
 }
 
-/// `end_set` answers whether each was signalled, or None when its prompt was dismissed. A pid the
-/// helper would refuse, or one [`gone`] right before the prompt, is left out.
+/// `end_set` answers whether each was signalled. A pid the helper would refuse, or one [`gone`]
+/// right before the prompt, is left out.
 fn end_all_with(
     root: PathBuf,
     call: u64,
     procs: Vec<Key>,
     sig: i32,
     told: Poster<Signalled>,
-    end_set: fn(&Ends) -> Option<Vec<bool>>,
+    end_set: fn(&Ends) -> Result<Vec<bool>, Failure>,
 ) -> Option<std::thread::JoinHandle<()>> {
     let signal = Signal::of(sig)?;
     Some(std::thread::spawn(move || {
@@ -522,6 +522,7 @@ fn end_all_with(
         let mut left = (procs.into_iter())
             .filter(|&(pid, _)| u32::try_from(pid).is_ok_and(|p| p > 1) && seen.insert(pid));
         let mut signalled = Vec::new();
+        let mut failure = None;
         loop {
             let running = left.by_ref().filter(|&key| !gone(&root, key));
             let set: Vec<Key> = running.take(MAX_TARGETS).collect();
@@ -534,10 +535,16 @@ fn end_all_with(
                     .map(|&(pid, start)| Target { pid: pid as u32, start })
                     .collect(),
             };
-            let Some(each) = end_set(&ends) else { break };
-            signalled.extend(set.into_iter().zip(each).filter_map(|(key, s)| s.then_some(key)));
+            match end_set(&ends) {
+                Ok(each) => signalled
+                    .extend(set.into_iter().zip(each).filter_map(|(key, s)| s.then_some(key))),
+                Err(e) => {
+                    failure = Some(e);
+                    break;
+                }
+            }
         }
-        told.post((call, signalled));
+        told.post((call, signalled, failure));
     }))
 }
 
@@ -549,8 +556,8 @@ fn gone(root: &Path, (pid, start): Key) -> bool {
     }
 }
 
-/// None when the prompt was dismissed. Once a reply fails, the rest are not read.
-fn end_set(ends: &Ends) -> Option<Vec<bool>> {
+/// Once a reply fails, the rest are not read.
+fn end_set(ends: &Ends) -> Result<Vec<bool>, Failure> {
     let came = Helper::start(Run::End(ends.clone())).map(|mut h| {
         let mut failed = false;
         (ends.targets.iter())
@@ -585,26 +592,20 @@ fn failure(code: Option<i32>, e: io::Error) -> Failure {
 
 /// An unknown outcome (a helper of another version, a missing reply) counts as signalled, so End
 /// Now still follows if the process outlives the wait.
-fn outcome(ends: &Ends, came: Result<Vec<io::Result<Ended>>, Failure>) -> Option<Vec<bool>> {
+fn outcome(
+    ends: &Ends,
+    came: Result<Vec<io::Result<Ended>>, Failure>,
+) -> Result<Vec<bool>, Failure> {
     let pids: Vec<u32> = ends.targets.iter().map(|t| t.pid).collect();
-    let all = |signalled| Some(vec![signalled; pids.len()]);
     let replies = match came {
         Ok(replies) => replies,
-        Err(Failure::Dismissed) => {
-            log::info!("End Process {pids:?}: the prompt was dismissed; the rest are left");
-            return None;
-        }
-        Err(Failure::NotAllowed) => {
-            log::info!("End Process {pids:?}: not allowed");
-            return all(false);
-        }
-        Err(Failure::NotRun(why)) => {
-            log::warn!("End Process {pids:?}: {why}");
-            return all(false);
-        }
         Err(Failure::Other(why)) => {
             log::warn!("End Process {pids:?}: {why}");
-            return all(true);
+            return Ok(vec![true; pids.len()]);
+        }
+        Err(e) => {
+            log::info!("End Process {pids:?}: {e:?}; the rest are left");
+            return Err(e);
         }
     };
     let signal = ends.signal.arg();
@@ -622,7 +623,7 @@ fn outcome(ends: &Ends, came: Result<Vec<io::Result<Ended>>, Failure>) -> Option
             true
         }
     });
-    Some(told.collect())
+    Ok(told.collect())
 }
 
 #[cfg(test)]
@@ -973,7 +974,10 @@ pub(crate) mod tests {
                 std::fs::remove_dir_all(root.join("120")).unwrap();
             }
             ended.push(pids.clone());
-            (!pids.contains(&130)).then(|| pids.iter().map(|p| p % 2 == 0).collect())
+            match pids.contains(&130) {
+                true => Err(Failure::Dismissed),
+                false => Ok(pids.iter().map(|p| p % 2 == 0).collect()),
+            }
         };
         let thread =
             end_all_with(root.path().to_owned(), 3, procs.clone(), libc::SIGTERM, told, end_set);
@@ -994,7 +998,8 @@ pub(crate) mod tests {
         let reports: Vec<Signalled> = reports.try_iter().collect();
         let even: Vec<Key> =
             (sets[0].iter().filter(|p| *p % 2 == 0)).map(|&p| (p as i32, 7)).collect();
-        assert_eq!(reports, [(3, even)], "nothing of the dismissed prompt's set or after it");
+        let left = Some(Failure::Dismissed);
+        assert_eq!(reports, [(3, even, left)], "nothing of the dismissed prompt's set or after it");
     }
 
     #[test]
@@ -1019,29 +1024,27 @@ pub(crate) mod tests {
         let exited = |code, e| came(Err(failure(Some(code), e)));
         assert_eq!(
             came(Ok(vec![Ok(Ended::Sent), Ok(Ended::Gone), Err(unsaid())])),
-            Some(vec![true, false, true]),
+            Ok(vec![true, false, true]),
             "each target by its own reply, one that did not come as signalled"
         );
         assert_eq!(
             exited(0, other()),
-            Some(vec![true; 3]),
+            Ok(vec![true; 3]),
             "a helper of another version signals before Task Manager reads its greeting"
         );
         assert_eq!(
             exited(1, other()),
-            Some(vec![true; 3]),
+            Ok(vec![true; 3]),
             "and fails writing its reply once Task Manager let go"
         );
         for code in [1, 2] {
-            assert_eq!(
-                exited(code, unsaid()),
-                Some(vec![false; 3]),
+            assert!(
+                matches!(exited(code, unsaid()), Err(Failure::NotRun(_))),
                 "a helper that exits {code} without greeting signalled nothing"
             );
         }
-        assert_eq!(exited(127, unsaid()), Some(vec![false; 3]), "not allowed");
-        assert_eq!(came(Err(Failure::NotRun("pkexec: not found".into()))), Some(vec![false; 3]));
-        assert_eq!(exited(126, unsaid()), None, "dismissed");
+        assert_eq!(exited(127, unsaid()), Err(Failure::NotAllowed));
+        assert_eq!(exited(126, unsaid()), Err(Failure::Dismissed));
     }
 
     #[test]
