@@ -115,6 +115,25 @@ pub struct Spot {
 }
 
 impl Way {
+    /// The output of `now` it goes to, and whether that is its home; while the home is gone, the
+    /// one it is lodged on, else `pointer`'s. `room` passes over an output with no work area left.
+    pub fn seat<'a>(
+        &mut self,
+        now: &'a [Laid],
+        pointer: Option<&Screen>,
+        room: bool,
+    ) -> Option<(&'a Laid, bool)> {
+        let usable = |l: &&Laid| !room || (l.area.width > 0 && l.area.height > 0);
+        let there = |s: Option<&Screen>| find(now, s?).filter(usable);
+        let home = there(self.home.as_ref());
+        let lodged = match home {
+            Some(_) => None,
+            None => there(self.lodged.as_ref()).or_else(|| there(pointer)),
+        };
+        self.lodged = lodged.map(|l| l.screen.clone());
+        Some((home.or(lodged)?, home.is_some()))
+    }
+
     /// `text` is the text size, `buttons` the frame's caption-button point.
     pub fn of(r: Rect, client: (i32, i32), text: u32, laid: &[Laid], buttons: (i32, i32)) -> Way {
         let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);

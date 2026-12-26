@@ -386,6 +386,30 @@ fn windows_of_an_unplugged_screen_stay_where_the_pointer_was_when_it_went() {
 }
 
 #[test]
+fn a_maximized_window_leaves_a_screen_that_a_panel_fills_and_a_full_screen_one_stays() {
+    let (mut h, mut c) = glass_two();
+    let [max, full] = [(2100, 200), (2300, 300)].map(|at| open(&mut h, &mut c, 400, 300, at));
+    let restored = frame(&h, max);
+    h.state.set_maximized(max.id, true);
+    h.state.set_fullscreen(full.id, true);
+    h.roundtrip(&mut c);
+    let mut panel = h.connect();
+    h.pointer_to(2500.0, 500.0);
+    h.map_reserving_panel(&mut panel, 900);
+    h.pointer_to(500.0, 500.0);
+    reload(&mut h, &mut c, &text(150));
+    reload(&mut h, &mut c, "");
+    let on = |h: &Harness, t: Toplevel| h.state.window_output(t.id).unwrap().name();
+    assert_eq!([on(&h, max), on(&h, full)], ["V-1", "V-2"]);
+    panel.hang_up();
+    h.until("the room is back", |s| s.window_output(max.id).is_some_and(|o| o.name() == "V-2"));
+    h.roundtrip(&mut c);
+    h.state.set_maximized(max.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, max), restored);
+}
+
+#[test]
 fn a_maximized_window_restores_inside_its_screen_after_the_screen_left_of_it_scales() {
     let (mut h, mut c) = glass_two();
     let t = open(&mut h, &mut c, 400, 300, (2100, 200));
