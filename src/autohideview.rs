@@ -17,7 +17,6 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use crate::autohide::{AutoHide, Rules, Signals};
 use crate::compositor::State;
 use crate::config::Config;
-use crate::input::Interaction;
 use crate::menuview::Menu;
 use crate::taskbarview::Bar;
 
@@ -137,16 +136,7 @@ fn signals(state: &State, bar: &Bar) -> Signals {
         .then_some(bar.layout.start_above)
         .flatten()
         .map(|r| drawn.cell(r));
-    let dragging = matches!(
-        &state.interaction,
-        Interaction::TaskPress { bar: t, .. }
-            | Interaction::QuickPress { bar: t, .. }
-            | Interaction::ArrowPress { bar: t }
-            | Interaction::TrayPress { bar: t, .. }
-            | Interaction::Band { bar: t, .. }
-            | Interaction::BarMove { bar: t, .. }
-            | Interaction::BarSize { bar: t, .. } if *t == bar.tree
-    );
+    let dragging = state.interaction.bar() == Some(bar.tree);
     Signals {
         on_line: drawn.reserved.contains(x, y),
         over_bar: s.intersect(&area).contains(x, y) || orb.is_some_and(|r| r.contains(x, y)),

@@ -352,6 +352,20 @@ impl Interaction {
         matches!(self, Interaction::Resize { window, .. } if window == w)
     }
 
+    /// The taskbar whose part is held or dragged.
+    pub fn bar(self) -> Option<TreeId> {
+        match self {
+            Interaction::TaskPress { bar, .. }
+            | Interaction::QuickPress { bar, .. }
+            | Interaction::ArrowPress { bar }
+            | Interaction::TrayPress { bar, .. }
+            | Interaction::Band { bar, .. }
+            | Interaction::BarMove { bar, .. }
+            | Interaction::BarSize { bar, .. } => Some(bar),
+            _ => None,
+        }
+    }
+
     /// Whether this moves, sizes or holds a caption button of `w`: the gestures a change to the
     /// window's frame (maximize, snap, a new desktop) cuts short.
     pub fn acts_on(self, w: WindowId) -> bool {
