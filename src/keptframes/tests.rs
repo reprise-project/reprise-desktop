@@ -33,6 +33,31 @@ fn frames_are_kept_per_set_of_screens_and_read_back_from_the_text() {
 }
 
 #[test]
+fn two_sessions_of_one_file_keep_each_others_frames_and_a_forget_drops_all() {
+    let path = crate::harness::scratch_dir("two-sessions").join("windows.toml");
+    let read = crate::state::Read::of(Some(&Default::default())).unwrap();
+    let text = || std::fs::read_to_string(&path).unwrap_or_default();
+    let mut first = KeptFrames::parse(path.clone(), "");
+    first.store("DP-1", "a", frame(1));
+    first.save(read);
+    crate::state::flush();
+    let mut second = KeptFrames::parse(path.clone(), &text());
+    for (session, set) in [(&mut second, "HDMI-A-1"), (&mut first, "DP-2")] {
+        session.store(set, "a", frame(2));
+        session.save(read);
+    }
+    crate::state::flush();
+    let kept = KeptFrames::parse(path.clone(), &text());
+    for (set, x) in [("DP-1", 1), ("HDMI-A-1", 2), ("DP-2", 2)] {
+        assert_eq!(kept.get(set, "a"), Some(&frame(x)), "{set}");
+    }
+    first.clear();
+    first.save(read);
+    crate::state::flush();
+    assert_eq!(text(), "");
+}
+
+#[test]
 fn storing_the_newest_frame_again_needs_no_write() {
     let mut k = kept();
     assert!(k.store("s", "a", frame(1)));
