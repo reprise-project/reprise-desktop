@@ -53,27 +53,9 @@ pub fn draw(
             let clip = Rect::new(row.x, row.y, row.width + s, row.height + s);
             canvas.without_lcd(|canvas| {
                 let shadow = text.inked();
-                (shadow.pinned(title.lang)).draw_run(
-                    canvas,
-                    tx + s,
-                    base + s,
-                    clip,
-                    &title.text,
-                    true,
-                    SHADOW,
-                    size,
-                );
+                (shadow).draw_run(canvas, tx + s, base + s, clip, &title, true, SHADOW, size);
             });
-            (text.pinned(title.lang)).draw_run(
-                canvas,
-                tx,
-                base,
-                clip,
-                &title.text,
-                true,
-                WHITE,
-                size,
-            );
+            text.draw_run(canvas, tx, base, clip, &title, true, WHITE, size);
         }
     }
 }

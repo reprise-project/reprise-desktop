@@ -23,7 +23,7 @@
 use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::form::{CANCEL, Event, Form, Item};
 use crate::raster::{Canvas, Rect};
-use crate::text::{Cut, TextRenderer};
+use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 
 pub const YES: &str = "yes";
@@ -338,7 +338,7 @@ const TALL: i32 = PICTURE - ICON;
 /// The lines of text with their rows, each file block's row, the foot's
 /// rows, and the buttons' row.
 struct Plan {
-    lines: Vec<(Cut<'static>, i32)>,
+    lines: Vec<(String, i32)>,
     /// Each file block's top, existing then incoming.
     sides: Vec<(i32, Side)>,
     /// How much taller than an icon the file blocks are: [`TALL`] with room for the pictures.
@@ -469,11 +469,8 @@ fn plan_of(
                 true => Op::Put,
                 false => f.op,
             };
-            lines.push((
-                tr!("replacebox-would-you-like-to-replace-the", op = op_key(op)).into(),
-                rows[0],
-            ));
-            lines.push((tr!("replacebox-with-this-one").into(), rows[2]));
+            lines.push((tr!("replacebox-would-you-like-to-replace-the", op = op_key(op)), rows[0]));
+            lines.push((tr!("replacebox-with-this-one"), rows[2]));
             Plan {
                 lines,
                 sides: vec![(rows[1], Side::clone(existing)), (rows[3], Side::clone(incoming))],
@@ -527,16 +524,13 @@ fn first_line_of(what: &str, dir: Option<&str>, name: &str) -> String {
 }
 
 /// The first line on one row of `max` px: past that the folder loses its start at a slash
-/// (".../2024/Q3") and then the name its middle. A cut line keeps the whole line's language.
-fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, max: i32) -> Cut<'static> {
+/// (".../2024/Q3") and then the name its middle.
+fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, max: i32) -> String {
     let line = |dir: Option<&str>, name: &str| first_line_of(what, dir, name);
     let full = line(f.folder.as_deref(), &f.name);
-    let text = text.lang_of(&full);
     if text.measure(&full, false, px) <= max {
-        return full.into();
+        return full;
     }
-    let lang = text.lang_for(&full);
-    let shortened = |text: String| Cut { text: text.into(), lang };
     let dots = "...";
     if let Some(dir) = &f.folder {
         use unicode_segmentation::UnicodeSegmentation;
@@ -551,12 +545,12 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, max: i32) ->
         }
         if cut < dir.len() {
             cut += dir[cut..].find('/').unwrap_or(0);
-            return shortened(line(Some(&format!("{dots}{}", &dir[cut..])), &f.name));
+            return line(Some(&format!("{dots}{}", &dir[cut..])), &f.name);
         }
     }
     let dir = f.folder.as_ref().map(|_| dots);
     let room = max - text.measure(&line(dir, ""), false, px);
-    shortened(line(dir, &text.ellipsize_name(&f.name, room, px).text))
+    line(dir, &text.ellipsize_name(&f.name, room, px))
 }
 
 fn side_text_x(tall: bool) -> i32 {
@@ -571,10 +565,7 @@ fn button_row_w(n: usize, button_w: i32) -> i32 {
 /// width, or wider for a long name, and tall enough for its rows and buttons.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let p = plan(f, text, px, u, (i32::MAX, i32::MAX));
-    let lines = p.lines.iter().map(|(l, _)| {
-        let text = l.lang.map_or_else(|| text.lang_of(&l.text), |g| text.pinned(Some(g)));
-        TEXT_X + u.design(text.measure(&l.text, false, px))
-    });
+    let lines = p.lines.iter().map(|(l, _)| TEXT_X + u.design(text.measure(l, false, px)));
     // The incoming file's size line takes its longer form's room at once: the files are compared
     // and a picture's width and height read while the prompt is up.
     let room = f.pictures.then_some(WIDEST_DIMS);
@@ -637,9 +628,9 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         ));
     }
     for ((line, y), id) in p.lines.iter().zip(LINE_IDS) {
-        let shown = crate::text::escape_mnemonic(&line.text);
-        let item = Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &shown).lang(line.lang);
-        items.push(match id == LINE_IDS[0] && line.text != whole {
+        let shown = crate::text::escape_mnemonic(line);
+        let item = Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &shown);
+        items.push(match id == LINE_IDS[0] && *line != whole {
             true => item.tip(whole.as_str()),
             false => item,
         });
@@ -1331,7 +1322,7 @@ mod tests {
                 .lines
                 .into_iter()
                 .skip(1)
-                .map(|(l, _)| String::from(l))
+                .map(|(l, _)| l)
                 .collect::<Vec<_>>()
                 .join(" ")
         };
@@ -1436,21 +1427,5 @@ mod tests {
             );
             crate::raster::write_preview(&c, name);
         }
-    }
-
-    #[test]
-    fn a_cut_first_line_keeps_the_language_of_the_whole_line() {
-        use crate::fontfallback::Lang::Ja;
-        let text = TextRenderer::cjk_stub(9, 12);
-        let name = |name: String| Fields { name, ..file() };
-        let lang = |f: &Fields| form(f, &text, 11, TextUnits::ONE).item("line0").unwrap().lang;
-        let built =
-            form(&name(format!("漢字{0}の{0}.txt", "a".repeat(100))), &text, 11, TextUnits::ONE);
-        let form::Control::Label { text: line, .. } = &built.item("line0").unwrap().control else {
-            panic!("line0 is a label");
-        };
-        assert!(!line.contains('の'), "the premise: the kana is cut off: {line}");
-        assert_eq!(built.item("line0").unwrap().lang, Some(Ja));
-        assert_eq!(lang(&name("漢字.txt".into())), None, "a whole line shows its own language");
     }
 }

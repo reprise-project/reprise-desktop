@@ -696,8 +696,8 @@ fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
         "the name must not already fit, or this test proves nothing"
     );
     let shown = text.ellipsize_name(long, EXPECTED_LABEL_W, px);
-    assert!(shown.text.len() < long.len(), "the shown text is trimmed");
-    let (start, end) = shown.text.split_once("...").expect("an ellipsis");
+    assert!(shown.len() < long.len(), "the shown text is trimmed");
+    let (start, end) = shown.split_once("...").expect("an ellipsis");
     assert!(
         long.starts_with(start) && long.ends_with(end) && !end.is_empty(),
         "cut in the middle, keeping the end"
@@ -713,15 +713,7 @@ fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
     let mut want = Canvas::new(400, 100);
     want.fill_rect(Rect::new(0, 0, 400, 100), cs.window);
     let label = Rect::new(cell.x + 18, cell.y, EXPECTED_LABEL_W, cell.height);
-    text.pinned(shown.lang).draw(
-        &mut want,
-        label,
-        &shown.text,
-        false,
-        cs.window_text,
-        Align::Left,
-        px,
-    );
+    text.draw(&mut want, label, &shown, false, cs.window_text, Align::Left, px);
 
     for y in cell.y..cell.bottom() {
         for x in cell.x..cell.right() {
@@ -897,7 +889,7 @@ fn a_long_in_folder_path_keeps_its_start_and_last_folder() {
     assert_eq!(rows.keep(0, 2), 0, "a size is cut at its end");
     let folder = rows.cell(0, 1);
     let cut = text.ellipsize_keeping(&folder, rows.keep(0, 1), 168, false, px);
-    assert!(cut.text.starts_with("/home/u/") && cut.text.ends_with(".../Week 3"), "{}", cut.text);
+    assert!(cut.starts_with("/home/u/") && cut.ends_with(".../Week 3"), "{}", cut);
     let r = Rect::new(0, 0, 420, 60);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let mut got = Vec::new();

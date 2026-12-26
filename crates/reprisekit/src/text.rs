@@ -17,6 +17,7 @@ use crate::theme::{Color, FontConfig};
 use freetype::Library;
 use freetype::face::LoadFlag;
 use rustc_hash::FxHashMap;
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -147,7 +148,6 @@ mod blink_tests;
 pub(crate) mod contrast;
 #[cfg(test)]
 mod contrast_tests;
-pub(crate) mod cut;
 #[cfg(test)]
 mod emoji_tests;
 pub mod fontfile;
@@ -165,7 +165,6 @@ mod wrap;
 pub use crate::fontfallback::Lang;
 pub(crate) use bidi::{has_rtl, rtl_paragraph};
 pub use contrast::{Contrast, current_contrast, set_contrast};
-pub use cut::Cut;
 pub(crate) use fonts::font_bytes;
 pub(crate) use fonts::hide_tahoma;
 pub(crate) use fonts::stray_note;
@@ -2007,21 +2006,15 @@ impl TextRenderer {
     }
 
     /// Cut to end in "..." within `width`; only the dots that fit when even "..." doesn't.
-    pub fn ellipsize<'t>(&self, text: &'t str, width: i32, bold: bool, size_px: u32) -> Cut<'t> {
-        let lang = self.lang_for(text);
-        let text = self.pinned(lang).ellipsized(text, width, bold, size_px);
-        Cut { text, lang }
-    }
-
-    fn ellipsized<'t>(
+    pub fn ellipsize<'t>(
         &self,
         text: &'t str,
         width: i32,
         bold: bool,
         size_px: u32,
-    ) -> std::borrow::Cow<'t, str> {
+    ) -> Cow<'t, str> {
         if !self.cuts(text, width, bold, size_px) {
-            return std::borrow::Cow::Borrowed(text);
+            return text.into();
         }
         crate::pins::shortened(text, width, size_px);
         if crate::textlog::on() {
@@ -2077,7 +2070,7 @@ impl TextRenderer {
         width: i32,
         bold: bool,
         size_px: u32,
-    ) -> Option<Cut<'t>> {
+    ) -> Option<Cow<'t, str>> {
         self.ellipsize_showing_keeping(text, 0, width, bold, size_px)
     }
 
@@ -2091,22 +2084,20 @@ impl TextRenderer {
         width: i32,
         bold: bool,
         size_px: u32,
-    ) -> Option<Cut<'t>> {
+    ) -> Option<Cow<'t, str>> {
         let tail = text.get(text.len().saturating_sub(keep)..).unwrap_or("");
         if !tail.is_empty() {
             let cut = self.ellipsize_keeping(text, keep, width, bold, size_px);
-            let start = match &cut.text {
-                std::borrow::Cow::Borrowed(_) => return Some(cut),
-                std::borrow::Cow::Owned(s) => {
-                    s.strip_suffix(tail).and_then(|h| h.strip_suffix("..."))
-                }
+            let start = match &cut {
+                Cow::Borrowed(_) => return Some(cut),
+                Cow::Owned(s) => s.strip_suffix(tail).and_then(|h| h.strip_suffix("...")),
             };
             if start.is_some_and(|h| h.graphemes(true).count() >= LEAST_SHOWN) {
                 return Some(cut);
             }
         }
         let cut = self.ellipsize(text, width, bold, size_px);
-        if let std::borrow::Cow::Owned(s) = &cut.text {
+        if let Cow::Owned(s) = &cut {
             let kept = s.strip_suffix("...").unwrap_or_default();
             if kept.graphemes(true).count() < LEAST_SHOWN {
                 return None;
@@ -2124,20 +2115,7 @@ impl TextRenderer {
         width: i32,
         bold: bool,
         size_px: u32,
-    ) -> Cut<'t> {
-        let lang = self.lang_for(text);
-        let text = (self.pinned(lang)).ellipsized_keeping(text, keep, width, bold, size_px);
-        Cut { text, lang }
-    }
-
-    fn ellipsized_keeping<'t>(
-        &self,
-        text: &'t str,
-        keep: usize,
-        width: i32,
-        bold: bool,
-        size_px: u32,
-    ) -> std::borrow::Cow<'t, str> {
+    ) -> Cow<'t, str> {
         let at = text.len().saturating_sub(keep);
         let dots = self.measure("...", bold, size_px);
         if keep == 0
@@ -2145,7 +2123,7 @@ impl TextRenderer {
             || dots > width
             || self.measure(text, bold, size_px) <= width
         {
-            return self.ellipsized(text, width, bold, size_px);
+            return self.ellipsize(text, width, bold, size_px);
         }
         crate::pins::shortened(text, width, size_px);
         if crate::textlog::on() {
@@ -2187,13 +2165,12 @@ impl TextRenderer {
 
     /// Cuts in the middle: the extension and as much of the end as half the room holds stay, so
     /// names that differ at their end (a time) stay told apart.
-    pub fn ellipsize_name<'t>(&self, name: &'t str, width: i32, size_px: u32) -> Cut<'t> {
+    pub fn ellipsize_name<'t>(&self, name: &'t str, width: i32, size_px: u32) -> Cow<'t, str> {
         if !self.cuts(name, width, false, size_px) {
-            return self.ellipsize(name, width, false, size_px);
+            return name.into();
         }
-        let r = self.pinned(self.lang_for(name));
-        let half = (width - r.measure("...", false, size_px)) / 2;
-        let from = r.tail_from(name, half, false, size_px);
+        let half = (width - self.measure("...", false, size_px)) / 2;
+        let from = self.tail_from(name, half, false, size_px);
         let ext = (name.rfind('.'))
             .filter(|&i| i > 0 && name.len() - i <= NAME_EXT_MAX && !name[i..].contains(' '))
             .unwrap_or(name.len());
@@ -2211,13 +2188,11 @@ impl TextRenderer {
         (first, mark, second): (&str, &str, &str),
         width: i32,
         size_px: u32,
-    ) -> Cut<'static> {
+    ) -> String {
         let whole = [first, mark, second].concat();
-        let lang = self.lang_for(&whole);
-        let r = self.pinned(lang);
-        let wide = |s: &str| r.measure(s, false, size_px);
-        if !r.cuts(&whole, width, false, size_px) {
-            return Cut { text: whole.into(), lang };
+        let wide = |s: &str| self.measure(s, false, size_px);
+        if !self.cuts(&whole, width, false, size_px) {
+            return whole;
         }
         let room = (width - wide(mark)).max(0);
         let first_w = match (wide(first), wide(second)) {
@@ -2225,9 +2200,8 @@ impl TextRenderer {
             (_, b) if b <= room / 2 => room - b,
             _ => room / 2,
         };
-        let cut = |s, w| r.ellipsize_name(s, w, size_px).text.into_owned();
-        let text = [&cut(first, first_w), mark, &cut(second, room - first_w)].concat();
-        Cut { text: text.into(), lang }
+        let cut = |s, w| self.ellipsize_name(s, w, size_px);
+        [&*cut(first, first_w), mark, &cut(second, room - first_w)].concat()
     }
 
     /// [`TextRenderer::ellipsize`] for side-by-side `labels` (text, width) that must stay told
@@ -2238,15 +2212,15 @@ impl TextRenderer {
         labels: &[(&'t str, i32)],
         bold: bool,
         size_px: u32,
-    ) -> Vec<Cut<'t>> {
-        let ends: Vec<Cut<'t>> = (labels.iter())
+    ) -> Vec<Cow<'t, str>> {
+        let ends: Vec<Cow<'t, str>> = (labels.iter())
             .map(|&(text, width)| self.ellipsize(text, width, bold, size_px))
             .collect();
         let apart = |i: usize| {
             let (text, width) = labels[i];
-            let cut = matches!(ends[i].text, std::borrow::Cow::Owned(_));
+            let cut = matches!(ends[i], Cow::Owned(_));
             let shared = (0..labels.len())
-                .filter(|&j| cut && labels[j].0 != text && ends[j].text == ends[i].text)
+                .filter(|&j| cut && labels[j].0 != text && ends[j] == ends[i])
                 .map(|j| shared_start(text, labels[j].0))
                 .max()?;
             self.ellipsize_from(text, cluster_floor(text, shared), width, bold, size_px)
@@ -2263,23 +2237,21 @@ impl TextRenderer {
         width: i32,
         bold: bool,
         size_px: u32,
-    ) -> Option<Cut<'t>> {
+    ) -> Option<Cow<'t, str>> {
         let tail = &text[at..];
-        let lang = self.lang_for(text);
-        let r = self.pinned(lang);
-        let room = width - r.measure("...", bold, size_px);
+        let room = width - self.measure("...", bold, size_px);
         if tail.trim().is_empty() || room <= 0 {
             return None;
         }
         let kept = self.ellipsize_showing_keeping(text, tail.len(), width, bold, size_px);
-        if let Some(cut) = kept.filter(|c| c.text.ends_with(&format!("...{tail}"))) {
+        if let Some(cut) = kept.filter(|c| c.ends_with(&format!("...{tail}"))) {
             return Some(cut);
         }
-        let rest = r.ellipsized(tail.trim_start(), room, bold, size_px);
+        let rest = self.ellipsize(tail.trim_start(), room, bold, size_px);
         if rest.trim_end_matches('.').is_empty() {
             return None;
         }
-        Some(Cut { text: format!("...{rest}").into(), lang })
+        Some(format!("...{rest}").into())
     }
 
     /// A left-aligned first glyph that inks left of its pen starts that much right

@@ -141,13 +141,7 @@ fn message_width(m: &Logon, g: &Geometry, s: i32) -> i32 {
 }
 
 /// `width` is in device px.
-fn said_lines(
-    m: &Logon,
-    text: &TextRenderer,
-    width: i32,
-    px: u32,
-    rows: usize,
-) -> Vec<crate::text::Cut<'static>> {
+fn said_lines(m: &Logon, text: &TextRenderer, width: i32, px: u32, rows: usize) -> Vec<String> {
     let mut lines = Vec::new();
     if m.caps_lock {
         lines.push(text.ellipsize(&tr!("caps-lock-on"), width, false, px).into_owned());
@@ -269,7 +263,7 @@ pub fn draw(
     let label_w = (name.x - g.label_x) * s;
     let label_at = |row: Rect| Rect::new((g.label_x - o.x) * s, row.y, label_w, row.height);
     let label = |c: &mut Canvas, row: Rect, name: &str| {
-        let (text, name) = fitted_label(text, name, label_w, px);
+        let name = fitted_label(text, name, label_w, px);
         let r = label_at(row);
         let name = p.label(&name);
         widgets::draw_label(c, text, r, &name, false, cs.button_text, Align::Left, px, s);
@@ -292,7 +286,7 @@ pub fn draw(
         Some(q) => {
             let asked = text.ellipsize(&q.text, label_w, false, px);
             let r = label_at(password);
-            text.pinned(asked.lang).draw(c, r, &asked.text, false, cs.button_text, Align::Left, px);
+            text.draw(c, r, &asked, false, cs.button_text, Align::Left, px);
         }
         None => label(c, password, &tr!("logon-password")),
     }
@@ -308,16 +302,7 @@ pub fn draw(
         let r = Rect::new(message.x, message.y + i as i32 * line_h, width, line_h);
         let r = text.line_box(r, false, px);
         let room = Rect::new(r.x, password.bottom(), r.width, r.bottom() - password.bottom());
-        (text.pinned(line.lang)).draw_tall(
-            c,
-            r,
-            room,
-            &line.text,
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-        );
+        text.draw_tall(c, r, room, line, false, cs.button_text, Align::Left, px);
     }
     if let Some(short) = &m.layout {
         // The badge is the taskbar's picture: its label keeps the 100% size.
@@ -378,16 +363,7 @@ pub fn draw(
             let r = text.line_box(at(line), false, px);
             let words = text.ellipsize(words, r.width, false, px);
             let ink = cs.button_text;
-            (text.pinned(words.lang)).draw_tall(
-                c,
-                r,
-                inside,
-                &words.text,
-                false,
-                ink,
-                Align::Left,
-                px,
-            );
+            text.draw_tall(c, r, inside, &words, false, ink, Align::Left, px);
         }
     }
 }
@@ -443,7 +419,7 @@ fn short_name(m: &Logon, text: &TextRenderer, width: i32, px: u32) -> Option<Tex
         return None;
     }
     let cut = text.ellipsize_keeping(&named.text, named.keep, width, false, px);
-    Some(fixed_name(cut.text.into_owned()))
+    Some(fixed_name(cut.into_owned()))
 }
 
 /// Shows `edit` from its start while it lacks the focus; a read-only one keeps the face colour.

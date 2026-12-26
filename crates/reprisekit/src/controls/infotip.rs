@@ -2,7 +2,7 @@
 
 use crate::controls::tooltip::{box_size, draw_box, line_pitch, place_below};
 use crate::raster::{Canvas, Rect};
-use crate::text::{Cut, TextRenderer};
+use crate::text::TextRenderer;
 use crate::theme::Theme;
 
 /// On every side of the text; [`crate::controls::tooltip::draw_info_tip`] has 2.
@@ -11,17 +11,12 @@ pub const PAD: i32 = 5;
 pub const BELOW_POINTER: (i32, i32) = (0, 19);
 
 pub fn size(text: &TextRenderer, theme: &Theme, lines: &[String]) -> (i32, i32) {
-    box_size(text, theme, &whole(lines), PAD, line_pitch(theme))
-}
-
-/// Each line finds its own language.
-fn whole(lines: &[String]) -> Vec<Cut<'_>> {
-    (lines.iter()).map(|l| Cut { text: l.into(), lang: None }).collect()
+    box_size(text, theme, lines, PAD, line_pitch(theme))
 }
 
 /// `canvas_scale` is the scale of the canvas the tip is blitted onto.
 pub fn draw(theme: &Theme, text: &TextRenderer, lines: &[String], canvas_scale: i32) -> Canvas {
-    draw_box(theme, text, &whole(lines), (PAD, line_pitch(theme)), canvas_scale)
+    draw_box(theme, text, lines, (PAD, line_pitch(theme)), canvas_scale)
 }
 
 /// [`BELOW_POINTER`] from the hotspot, pushed left and up to stay inside `within`.

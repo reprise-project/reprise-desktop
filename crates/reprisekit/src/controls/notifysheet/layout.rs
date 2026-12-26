@@ -7,7 +7,7 @@ use crate::controls::tooltip::{
 use crate::look::widgets::BUTTON_ICON;
 use crate::raster::Rect;
 use crate::style::{NotifyLook, SheetShape, Well};
-use crate::text::{Cut, TextRenderer, wrap_capped};
+use crate::text::{TextRenderer, wrap_capped};
 use crate::theme::{TextUnits, Theme};
 
 use super::{SheetContent, SheetLayout, notify_look};
@@ -170,7 +170,7 @@ fn app_line(c: &SheetContent) -> String {
 /// its send pill on the first row, the rows keeping the height the pills give them.
 struct ActionRow {
     buttons: Vec<Rect>,
-    labels: Vec<Option<Cut<'static>>>,
+    labels: Vec<Option<String>>,
     more: Option<Rect>,
     field: Option<Rect>,
     send: Option<Rect>,
@@ -389,7 +389,7 @@ fn droplet_layout(
         (head_w * s - gap - text.measure(&app, false, app_px)).max(head_w * s * TITLE_SHARE / 5);
     let beside = text.measure(c.title, true, title_px) <= room;
     let title = if beside {
-        vec![Cut { text: c.title.to_string().into(), lang: text.lang_for(c.title) }]
+        vec![c.title.to_string()]
     } else {
         title_lines(text, c.title, head_w * s, true, title_px)
     };
@@ -517,7 +517,7 @@ pub fn open_layout(collapsed: &SheetLayout, expanded: &SheetLayout, t: f64) -> S
     let fits = |r: &Rect| r.bottom() <= bottom;
     let p = &mut lay.parts;
     p.bubble = lay.sheet;
-    let kept: Vec<(Rect, Option<Cut>)> =
+    let kept: Vec<(Rect, Option<String>)> =
         p.buttons.drain(..).zip(lay.labels.drain(..)).filter(|(r, _)| fits(r)).collect();
     (p.buttons, lay.labels) = kept.into_iter().unzip();
     p.more = p.more.filter(fits);

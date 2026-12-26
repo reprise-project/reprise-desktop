@@ -22,7 +22,7 @@ use crate::shape::{
     rounded4, shares, stroke, unpack,
 };
 use crate::style::State;
-use crate::text::{Align, Cut, TextRenderer, split_mnemonic};
+use crate::text::{Align, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, TextEdit, edit_first_visible};
 use crate::theme::{Color, TextUnits, Theme};
 
@@ -506,32 +506,32 @@ impl Pen<'_> {
     fn line(&self, c: &mut Canvas, r: Rect, text: &str, bold: bool, px: u32, align: Align) {
         let r = self.at(r);
         let shown = self.text.ellipsize(text, r.width, bold, px);
-        self.text.pinned(shown.lang).draw(c, r, &shown.text, bold, self.ink, align, px);
+        self.text.draw(c, r, &shown, bold, self.ink, align, px);
     }
 
     /// Cut to fit on its words, its access key underlined while `keys`.
     fn label(&self, c: &mut Canvas, r: Rect, label: &str, keys: bool) {
         let r = self.at(r);
-        let (with, marked) = fitted_label(self.text, label, r.width, self.px);
+        let marked = fitted_label(self.text, label, r.width, self.px);
         let marked = Cues { focus: false, keys }.label(&marked);
-        with.draw_marked(c, r, &marked, false, self.ink, Align::Left, self.px, self.s);
+        self.text.draw_marked(c, r, &marked, false, self.ink, Align::Left, self.px, self.s);
     }
 
-    fn wrapped(&self, msg: &str, w: i32, room: usize) -> Vec<Cut<'static>> {
+    fn wrapped(&self, msg: &str, w: i32, room: usize) -> Vec<String> {
         message_lines(self.text, msg, w * self.s, self.px, room)
     }
 
     fn lines(
         &self,
         c: &mut Canvas,
-        lines: &[Cut],
+        lines: &[String],
         (x, y, w): (i32, i32, i32),
         k: Lines,
         align: Align,
     ) {
         for (i, line) in lines.iter().enumerate() {
             let r = self.at(Rect::new(x, y + i as i32 * k.line, w, k.line));
-            self.text.pinned(line.lang).draw(c, r, &line.text, false, self.ink, align, self.px);
+            self.text.draw(c, r, line, false, self.ink, align, self.px);
         }
     }
 }
@@ -914,7 +914,7 @@ fn said_lines(
     text: &TextRenderer,
     px: u32,
     s: i32,
-) -> Vec<Cut<'static>> {
+) -> Vec<String> {
     let (r, room) = said_under(m, l, field, k);
     let mut lines = Vec::new();
     if m.caps_lock {

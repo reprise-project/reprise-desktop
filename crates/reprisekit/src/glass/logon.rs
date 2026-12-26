@@ -18,7 +18,7 @@ use crate::shape::{
     rounded, stroke,
 };
 use crate::style::{Part as StylePart, State};
-use crate::text::{Align, Contrast, Cut, TextRenderer, split_mnemonic};
+use crate::text::{Align, Contrast, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, edit_first_visible};
 use crate::theme::{Color, ColorScheme, Theme};
 use std::ops::Range;
@@ -397,13 +397,7 @@ fn notice_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
         .fold(NOTICE_ROWS, usize::max)
 }
 
-fn notice_lines(
-    m: &Logon,
-    text: &TextRenderer,
-    width: i32,
-    px: u32,
-    rows: usize,
-) -> Vec<Cut<'static>> {
+fn notice_lines(m: &Logon, text: &TextRenderer, width: i32, px: u32, rows: usize) -> Vec<String> {
     let caps = m.caps_lock.then(|| tr!("caps-lock-on"));
     match (caps, m.standing()) {
         (Some(caps), Some(notice)) if m.shows_whole_text() => {
@@ -877,7 +871,7 @@ fn draw_block(
         let lines = notice_lines(m, text, r.width, ui, laid(theme, l).rows);
         for (k, line) in lines.iter().enumerate() {
             let row = Rect { y: r.y + k as i32 * r.height, ..r };
-            label(c, text.pinned(line.lang), row, &line.text, ui, note_ink, s);
+            label(c, text, row, line, ui, note_ink, s);
         }
     }
     for &(part, _, name, note_at) in &g.tiles {
@@ -949,7 +943,7 @@ fn draw_block(
         let room = r.width - (ICON + ICON_GAP) * s;
         let msg = m.message.clone().unwrap_or_default();
         let lines = message_lines(text, &msg, room, ui, 2);
-        let widest = (lines.iter()).map(|l| text.pinned(l.lang).measure(&l.text, false, ui)).max();
+        let widest = (lines.iter()).map(|l| text.measure(l, false, ui)).max();
         let x = r.x + (room - widest.unwrap_or(0)) / 2;
         error_icon(c, x, r.y + (r.height - ICON * s) / 2, s);
         let line_h = r.height / 2;
@@ -957,7 +951,7 @@ fn draw_block(
         for (k, line) in lines.iter().enumerate() {
             let y = r.y + if lines.len() == 1 { line_h / 2 } else { k as i32 * line_h };
             let row = Rect::new(left, y, r.right() - left, line_h);
-            left_label(c, text.pinned(line.lang), row, &line.text, ui, ink, s);
+            left_label(c, text, row, line, ui, ink, s);
         }
     }
     if let Some(b) = busy_row(m, g, theme, text, o, s) {
@@ -1346,9 +1340,8 @@ impl Ink {
 /// `words` centred on `r` in `ink`, cut short to fit.
 fn label(c: &mut Canvas, text: &TextRenderer, r: Rect, words: &str, px: u32, ink: Ink, s: i32) {
     let shown = text.ellipsize(words, r.width, false, px);
-    let text = text.pinned(shown.lang);
-    let w = text.measure(&shown.text, false, px);
-    inked(c, text, r, r.x + (r.width - w) / 2, &shown.text, false, px, ink, s);
+    let w = text.measure(&shown, false, px);
+    inked(c, text, r, r.x + (r.width - w) / 2, &shown, false, px, ink, s);
 }
 
 /// Cut on its words to fit; the access key is underlined while `keys`.
@@ -1366,7 +1359,7 @@ fn keyed_label(
     if !keys {
         return self::label(c, text, r, &plain(label), px, ink, s);
     }
-    let (text, marked) = crate::logon::fitted_label(text, label, r.width, px);
+    let marked = crate::logon::fitted_label(text, label, r.width, px);
     let w = text.measure(&plain(&marked), false, px);
     inked(c, text, r, r.x + (r.width - w) / 2, &marked, true, px, ink, s);
 }
@@ -1381,7 +1374,7 @@ fn left_label(
     s: i32,
 ) {
     let shown = text.ellipsize(words, r.width, false, px);
-    inked(c, text.pinned(shown.lang), r, r.x, &shown.text, false, px, ink, s);
+    inked(c, text, r, r.x, &shown, false, px, ink, s);
 }
 
 /// `pen` is the first word's x. With `marked`, `words` carry an access key's marker.

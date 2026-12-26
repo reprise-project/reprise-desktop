@@ -191,7 +191,7 @@ pub fn draw_nav(
     if sf.text().is_empty() && !focused {
         let (it, cue) = (text.italic(), sf.cue_label());
         let shown = it.ellipsize(&cue, inner.width, false, px);
-        it.pinned(shown.lang).draw(c, inner, &shown.text, false, p.cs.gray_text, Align::Left, px);
+        it.draw(c, inner, &shown, false, p.cs.gray_text, Align::Left, px);
     } else {
         let mut edit = sf.edit.clone();
         edit.set_cue("");

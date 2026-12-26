@@ -2185,7 +2185,7 @@ fn a_cut_name_keeps_its_rows_mark_whole() {
     let lay = layout(&lv, Rect::new(0, 0, 220, 100), &ControlMetrics::CLASSIC);
     let shown = |i: usize| {
         let name = lv.rows.cell(i, 0).into_owned();
-        lv.cut_name(&name, i, lv.name_room(&lay, i).1, &text, px).text.into_owned()
+        lv.cut_name(&name, i, lv.name_room(&lay, i).1, &text, px).into_owned()
     };
     let cut = shown(0);
     assert!(cut.starts_with("Nextcloud") && cut.ends_with(&format!("...{MARK}")), "{cut}");

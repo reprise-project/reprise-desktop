@@ -292,7 +292,6 @@ pub fn layout_at(
     let wrap_in = |room: i32, button_rows: i32| {
         let most = f.most_rows(&cm, button_rows, u);
         let rows = wrap(text, f.text, room * s, device_px);
-        let rows = rows.into_iter().map(|l| l.text.into_owned()).collect();
         let last = wrap(text, msgbox::last_line(f.text), room * s, device_px).len();
         msgbox::rows_within(rows, last, most, text, room * s, device_px)
     };

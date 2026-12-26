@@ -233,7 +233,7 @@ pub fn draw_edit_dropping(
         None => (own, first, None, true),
     };
     let (shown, from) = field_shown(text, edit.text(), first);
-    let (text, shown) = (text.pinned(shown.lang), &*shown.text);
+    let (text, shown) = (text, &shown);
     let pen = inner.x + field_pen(text, edit.text(), first, px);
     let at = |i: usize| (pen + text.pen_at(shown, i.max(from) - from, false, px)).max(inner.x);
     let from_pen = Rect { x: pen, ..inner };

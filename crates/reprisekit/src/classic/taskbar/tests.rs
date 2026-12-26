@@ -990,7 +990,6 @@ fn a_narrow_grouped_button_cuts_its_title_and_keeps_the_window_count() {
     let cut = text
         .ellipsize_showing_keeping(title, " (4)".len(), label_w, false, theme.fonts.size_px)
         .expect("room for the title")
-        .text
         .into_owned();
     assert!(cut.ends_with("... (4)") && cut.len() < title.len(), "{cut}");
     let (whole, _) = classic_row(&[&cut], |_, l| narrow(l));

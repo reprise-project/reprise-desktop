@@ -1531,7 +1531,7 @@ mod tests {
                 let short = client.1 < 1000;
                 assert!(lines.len() > 1 || !short, "{name}: {lines:?}");
                 assert_eq!(
-                    lines.iter().map(|l| &*l.text).collect::<String>().replace(' ', ""),
+                    lines.iter().map(|l| l.as_str()).collect::<String>().replace(' ', ""),
                     words.replace(' ', ""),
                     "{name}: every word shows"
                 );

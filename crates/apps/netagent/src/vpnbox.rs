@@ -55,8 +55,7 @@ pub fn intro_lines(
     px: u32,
 ) -> Vec<String> {
     let intro = intro(asked, network, again);
-    let lines = reprisekit::text::wrap_capped(text, &intro, width, px, false, INTRO_LINES);
-    lines.into_iter().map(String::from).collect()
+    reprisekit::text::wrap_capped(text, &intro, width, px, false, INTRO_LINES)
 }
 
 #[derive(Debug)]

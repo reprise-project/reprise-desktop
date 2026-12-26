@@ -156,8 +156,7 @@ fn body(
             let y = (size(u, false).1 - 2 * h - DEVICE_GAP) / 2;
             for (line, y) in [(first, y), (second, y + h + DEVICE_GAP)] {
                 let r = Rect::new(lay.title.x, y, lay.title.width, h).scaled(s);
-                let text = text.pinned(line.lang);
-                put(c, text, r, &line.text, true, ink, Align::Left, px, glass);
+                put(c, text, r, line, true, ink, Align::Left, px, glass);
             }
             return;
         }
@@ -175,8 +174,8 @@ fn body(
     if let (Some(name), Some(r)) = (osd.device.as_deref(), lay.device) {
         let r = down(r);
         let name = text.ellipsize(name, r.width, false, px);
-        let pinned = text.pinned(name.lang);
-        put(c, pinned, r, &name.text, false, ink, Align::Left, px, glass);
+        let pinned = text;
+        put(c, pinned, r, &name, false, ink, Align::Left, px, glass);
     }
     let percent = osd
         .meter
@@ -185,34 +184,17 @@ fn body(
     let percent_w = percent.as_deref().map_or(0, |t| text.measure(t, true, px) + PERCENT_GAP * s);
     // A long title (a player's Identity, say).
     let title = text.ellipsize(&osd.title, title_r.width - percent_w, true, px);
-    let title_r = text.pinned(title.lang).ink_box(title_r, &title.text, true, px, c.scale());
+    let title_r = text.ink_box(title_r, &title, true, px, c.scale());
     let title_r = text.ink_box(title_r, percent.as_deref().unwrap_or(""), true, px, c.scale());
     if glass {
         let baseline = text.baseline(title_r, true, px).unwrap_or(title_r.bottom());
-        text.pinned(title.lang).draw_run(
-            c,
-            title_r.x,
-            baseline,
-            title_r,
-            &title.text,
-            true,
-            ink,
-            px,
-        );
+        text.draw_run(c, title_r.x, baseline, title_r, &title, true, ink, px);
         if let Some(t) = percent.as_deref() {
             let x = title_r.right() - text.measure(t, true, px);
             text.draw_run(c, x, baseline, title_r, t, true, ink, px);
         }
     } else {
-        text.pinned(title.lang).draw(
-            c,
-            title_r,
-            &title.text,
-            true,
-            cs.button_text,
-            Align::Left,
-            px,
-        );
+        text.draw(c, title_r, &title, true, cs.button_text, Align::Left, px);
         if let Some(t) = percent.as_deref() {
             text.draw(c, title_r, t, true, cs.button_text, Align::Right, px);
         }
@@ -366,24 +348,14 @@ fn lines_body(
         if glass { (panel::ink(p), panel::dim_ink(p)) } else { (cs.button_text, cs.gray_text) };
     let title_r = lay.title.scaled(s);
     let title = text.ellipsize(&lines.title, title_r.width, true, px);
-    let title_text = text.pinned(title.lang);
-    put(c, title_text, title_r, &title.text, true, ink, Align::Left, px, glass);
+    let title_text = text;
+    put(c, title_text, title_r, &title, true, ink, Align::Left, px, glass);
     for (line, l) in lines.lines.iter().zip(&lay.lines) {
         line.icon.paint(c, l.icon.x * s, l.icon.y * s, s);
         let label_r = l.label.scaled(s);
         let label = text.ellipsize(&line.label, label_r.width, false, px);
         let label_ink = if line.level == Level::Fixed { dim } else { ink };
-        put(
-            c,
-            text.pinned(label.lang),
-            label_r,
-            &label.text,
-            false,
-            label_ink,
-            Align::Left,
-            px,
-            glass,
-        );
+        put(c, text, label_r, &label, false, label_ink, Align::Left, px, glass);
         match line.level {
             Level::Unread => {}
             Level::At(v) => {
@@ -581,7 +553,7 @@ mod tests {
                     let lines = wrap_capped(&text, LONG_LAYOUT, w, theme.fonts.size_px, true, 2);
                     let case = format!("{look:?} {pct}% x{scale}");
                     assert_eq!(lines.len(), 2, "{case}");
-                    assert!(!lines[1].text.ends_with("..."), "{case}: {:?}", lines[1].text);
+                    assert!(!lines[1].ends_with("..."), "{case}: {:?}", lines[1]);
                     if pct != 150 {
                         let c = draw(&theme, &text, &alone(LONG_LAYOUT), None);
                         got.push((case, fnv(&c)));

@@ -5,7 +5,7 @@ use crate::controls::tooltip::{NotifyHit, NotifyParts};
 use crate::raster::{Canvas, Rect};
 use crate::shape::{mix, over, pack, rounded, unpack};
 use crate::style::NotifyLook;
-use crate::text::{Align, Cut, TextRenderer};
+use crate::text::{Align, TextRenderer};
 use crate::textedit::{Caret, Preedit, TextEdit};
 use crate::theme::{Color, Theme};
 
@@ -80,7 +80,7 @@ impl OpeningKey {
         tint: Option<Color>,
         reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
     ) -> OpeningKey {
-        let bare = |lay: &SheetLayout| SheetLayout { app_line: Cut::default(), ..lay.clone() };
+        let bare = |lay: &SheetLayout| SheetLayout { app_line: String::new(), ..lay.clone() };
         OpeningKey {
             collapsed: bare(collapsed),
             expanded: bare(expanded),
@@ -268,7 +268,7 @@ impl SheetOpening {
             None => {
                 let mut c =
                     Canvas::new(expanded.width.max(1) as u32, expanded.height.max(1) as u32);
-                let bare = SheetLayout { app_line: Cut::default(), ..open.clone() };
+                let bare = SheetLayout { app_line: String::new(), ..open.clone() };
                 draw_parts(&mut c, theme, text, &look, &bare, icons, None, None, reply);
                 layers.open_parts.push((want, c));
                 layers.open_parts.len() - 1
@@ -280,10 +280,10 @@ impl SheetOpening {
         let r = f64::from(corner_radius((look.corner)(open.shape))) * f64::from(s);
         let mut c =
             blend_opening(under, &layers.shut_parts, &open_parts, open.sheet, r, opening_fades(t));
-        text.pinned(open.app_line.lang).draw(
+        text.draw(
             &mut c,
             open.app_box,
-            &open.app_line.text,
+            &open.app_line,
             false,
             look.inks.app,
             Align::Left,

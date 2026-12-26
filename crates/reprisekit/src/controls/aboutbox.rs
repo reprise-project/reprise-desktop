@@ -296,7 +296,7 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     let fit = |line: &str| {
         let shown = crate::text::split_mnemonic(line).0;
         let cut = text.ellipsize(&shown, grown_w, false, u.px(px));
-        (cut != shown).then(|| (crate::text::escape_mnemonic(&cut.text), cut.lang, shown.clone()))
+        (cut != shown).then(|| (crate::text::escape_mnemonic(&cut), shown.clone()))
     };
     let mut lines = groups.iter().flat_map(|g| g.lines.iter());
     let mut last_group = None;
@@ -312,7 +312,7 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
         let line = lines.next().map(String::as_str).unwrap_or_default();
         let r = Rect::new(LINE_X, y, line_w, row_h(px));
         items.push(match fit(line) {
-            Some((cut, lang, whole)) => Item::label(LINE_IDS[i], r, &cut).tip(whole).lang(lang),
+            Some((cut, whole)) => Item::label(LINE_IDS[i], r, &cut).tip(whole),
             None => Item::label(LINE_IDS[i], r, line),
         });
     }
@@ -832,23 +832,5 @@ mod tests {
             memory_value: "16,000,000 KB".into(),
             icon: None,
         }
-    }
-
-    #[test]
-    fn a_cut_line_keeps_the_language_of_its_whole_text() {
-        use crate::fontfallback::Lang::Ja;
-        let text = TextRenderer::cjk_stub(9, 12);
-        let system = System {
-            logo: None,
-            groups: vec![Group {
-                label: "Name:".into(),
-                lines: vec![format!("漢字{}の", "a".repeat(200)), "漢字".into()],
-            }],
-        };
-        let built = system_form(&system, &text, 11, TextUnits::ONE);
-        let item = |id: &str| built.item(id).expect(id);
-        assert!(item("line0").tip.is_some(), "the premise: line0 is cut");
-        assert_eq!(item("line0").lang, Some(Ja));
-        assert_eq!(item("line1").lang, None, "a whole line shows its own language");
     }
 }

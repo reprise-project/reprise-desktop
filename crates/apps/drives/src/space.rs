@@ -290,9 +290,7 @@ mod tests {
                 let lay = sheet_layout(&theme, &text, shape, &c, true).unwrap();
                 let whole: Vec<Option<String>> =
                     actions.iter().map(|a| Some(a.to_string())).collect();
-                let labels: Vec<_> =
-                    (lay.labels.iter()).map(|l| l.clone().map(String::from)).collect();
-                assert_eq!(labels, whole, "{shape:?}, bin {bin}");
+                assert_eq!(lay.labels, whole, "{shape:?}, bin {bin}");
             }
         }
     }

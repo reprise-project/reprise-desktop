@@ -598,8 +598,7 @@ pub(super) fn note_lines<'a>(
     if lines.iter().all(|l| text.measure(l, false, px) <= width) {
         lines.into()
     } else {
-        let lines = crate::text::wrap(text, &lines.join(" "), width, px);
-        lines.into_iter().map(|l| l.text.into_owned()).collect()
+        crate::text::wrap(text, &lines.join(" "), width, px).into()
     }
 }
 
@@ -621,13 +620,12 @@ pub(super) fn shown_note<'a>(
     }
 }
 
-/// `text` in the item's [`Item::lang`] when set, else in a label's own language or that of a note's
-/// first kana or Hangul, so every line draws alike.
+/// `text` in a label's own language or that of a note's first kana or Hangul, so every line draws
+/// alike.
 pub(super) fn item_text<'r>(text: &'r TextRenderer, it: &Item) -> &'r TextRenderer {
-    match (&it.control, it.lang) {
-        (_, Some(lang)) => text.pinned(Some(lang)),
-        (Control::Label { text: label, .. }, None) => text.lang_of(label),
-        (Control::Lines(lines) | Control::GreyedLines(lines), None) => {
+    match &it.control {
+        Control::Label { text: label, .. } => text.lang_of(label),
+        Control::Lines(lines) | Control::GreyedLines(lines) => {
             text.pinned(lines.iter().find_map(|l| text.lang_for(l)))
         }
         _ => text,

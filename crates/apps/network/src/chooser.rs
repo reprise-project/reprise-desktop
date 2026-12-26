@@ -795,7 +795,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     let name = row.ap.ssid.to_string();
     let name = ctx.text.ellipsize(&name, name_w, true, px);
     let name_r = ctx.text.line_box(Rect::new(name_x, name_y, name_w, line_h), true, px);
-    (ctx.text).draw_tall(c, name_r, r, &name.text, true, ink, Align::Left, px);
+    (ctx.text).draw_tall(c, name_r, r, &name, true, ink, Align::Left, px);
     let lock = row.ap.security != nm::Security::Open;
     if lock {
         sprite(c, r.x + TEXT_X, caption_y + lift + k * 2, &PADLOCK, ink, k);
@@ -807,7 +807,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         c,
         ctx.text.line_box(Rect::new(cap_x, caption_y, cap_w, line_h), false, px),
         r,
-        &ctx.text.ellipsize(&cap, cap_w, false, px).text,
+        &ctx.text.ellipsize(&cap, cap_w, false, px),
         false,
         ink,
         Align::Left,

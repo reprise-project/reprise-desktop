@@ -446,7 +446,7 @@ pub fn draw_only(
                 };
                 let r = at_ink(r);
                 let text = text.lang_of(label);
-                let shown = text.ellipsize(label, r.width, false, px).text;
+                let shown = text.ellipsize(label, r.width, false, px);
                 let r = text.ink_box(r, &shown, false, px, c.scale());
                 let mut ring_ink = cs.button_text;
                 if let Some(inks) = page::inks(p) {
@@ -617,7 +617,7 @@ pub(super) fn ellipsized<'a>(
         0 => text.ellipsize(&plain, width, false, px),
         keep => text.ellipsize_keeping(&plain, keep, width, false, px),
     };
-    keyed(&cut.text, key).into()
+    keyed(&cut, key).into()
 }
 
 /// Marks the access key at char `key` again in `cut`, when the cut leaves it.
@@ -656,7 +656,7 @@ pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Re
     let frame = tooltip::tip_size(text, theme, "").0;
     let text = text.lang_of(&full);
     let lines = crate::text::wrap(text, &full, room.width - 2 - frame, theme.fonts.size_px);
-    let label = (lines.iter()).map(|l| &*l.text).collect::<Vec<_>>().join("\n");
+    let label = (lines.iter()).map(|l| l.as_str()).collect::<Vec<_>>().join("\n");
     let size = tooltip::tip_size(text, theme, &label);
     let at = tooltip::place((x * s, y * s), size, room, true);
     let tip = tooltip::draw_tip_at(theme, text, &label, c.scale());

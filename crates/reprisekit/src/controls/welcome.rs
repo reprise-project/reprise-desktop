@@ -650,8 +650,7 @@ fn text_and_links<'a>(
             lines.push(String::new());
         }
         // A px short of the body, so a last glyph's ink past its advance stays inside.
-        let wrapped = wrap(text, p, forms.text.len(body.width) - 1, forms.fonts.size_px);
-        lines.extend(wrapped.into_iter().map(String::from));
+        lines.extend(wrap(text, p, forms.text.len(body.width) - 1, forms.fonts.size_px));
     }
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
     let mut items = vec![Item::lines_at(id, body.x, body.y, body.width, &refs)];

@@ -985,7 +985,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
             let r = r.scaled(s);
             let room = r.width - 2 * ROW_BUTTON_PAD * s;
             let label = text.ellipsize(whole, room, false, px);
-            if pointed_button == Some((i, k)) && label.text != whole.as_str() {
+            if pointed_button == Some((i, k)) && label != whole.as_str() {
                 cut = Some((r, whole.as_str()));
             }
             draw_button(
@@ -993,7 +993,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
                 text,
                 p,
                 r,
-                &label.text,
+                &label,
                 false,
                 h.pointer.of(Hit::Action(i, k)),
                 true,
@@ -1103,7 +1103,6 @@ fn tip_lines(
     let mut cap = WHOLE_LINES;
     loop {
         let lines = wrap_capped(text, whole, wrap_w, px, false, cap);
-        let lines: Vec<String> = lines.into_iter().map(String::from).collect();
         if cap == 1 || infotip::size(text, theme, &lines).1 <= room {
             break lines;
         }

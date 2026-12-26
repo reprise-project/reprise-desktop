@@ -706,15 +706,15 @@ impl OpenWith {
                 Rect::new(lay.file.x + indent, lay.file.y, lay.file.width - indent, line.height);
             let host = i32::from(!self.host.is_empty());
             let lines = match lay.file.height / line.height.max(1) - host {
-                ..2 => vec![text.ellipsize(&self.file, name_r.width * s, false, px)],
+                ..2 => vec![text.ellipsize(&self.file, name_r.width * s, false, px).into_owned()],
                 n => wrap_capped(text, &self.file, name_r.width * s, px, false, n as usize),
             };
             for (i, cut) in lines.iter().enumerate() {
                 let y = name_r.y + i as i32 * line.height;
-                text.pinned(cut.lang).draw(
+                text.draw(
                     c,
                     Rect { y, ..name_r }.scaled(s),
-                    &cut.text,
+                    cut,
                     false,
                     cs.button_text,
                     Align::Left,

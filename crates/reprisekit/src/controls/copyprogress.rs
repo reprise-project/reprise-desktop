@@ -578,7 +578,7 @@ impl CopyProgress {
         let ink = cs.button_text;
         let r = line(NAME_Y);
         let cut = text.ellipsize(&name, r.width, false, px);
-        text.pinned(cut.lang).draw(c, r, &cut.text, false, ink, Align::Left, px);
+        text.draw(c, r, &cut, false, ink, Align::Left, px);
         let r = line(FROM_Y);
         let from_to = if self.kind.has_dest() {
             tr!("copyprogress-from-to", from = self.from.as_str(), to = self.to.as_str())
@@ -586,7 +586,7 @@ impl CopyProgress {
             tr!("copyprogress-from", from = self.from.as_str())
         };
         let cut = text.ellipsize(&from_to, r.width, false, px);
-        text.pinned(cut.lang).draw(c, r, &cut.text, false, ink, Align::Left, px);
+        text.draw(c, r, &cut, false, ink, Align::Left, px);
         let bar = u.rect(Rect::new(MARGIN, BAR_Y, W - 2 * MARGIN, BAR_H));
         self.draw_bar(c, p, bar);
         let r = line(LEFT_Y);
@@ -681,15 +681,7 @@ impl CopyProgress {
                 let v = u.rect(Rect::new(GLASS_MARGIN + LABEL_W, y, w - LABEL_W, LINE_H + 2));
                 text.draw(c, l, label, false, cs.gray_text, Align::Left, px);
                 let value = text.ellipsize(value, v.width, false, px);
-                text.pinned(value.lang).draw(
-                    c,
-                    v,
-                    &value.text,
-                    false,
-                    cs.window_text,
-                    Align::Left,
-                    px,
-                );
+                text.draw(c, v, &value, false, cs.window_text, Align::Left, px);
             }
         } else {
             let bar = u.rect(Rect::new(GLASS_MARGIN, FEWER_BAR_Y, w, BAR_H));
@@ -750,13 +742,12 @@ impl CopyProgress {
             text.ellipsize(&self.to, each, false, px)
         };
         let mut x = r.x;
-        for (s, lang, ink) in [
-            (lead.as_str(), None, p.cs.window_text),
-            (&from.text, from.lang, p.cs.hot_light),
-            (to.as_str(), None, p.cs.window_text),
-            (&dest.text, dest.lang, p.cs.hot_light),
+        for (s, ink) in [
+            (lead.as_str(), p.cs.window_text),
+            (&from, p.cs.hot_light),
+            (to.as_str(), p.cs.window_text),
+            (&dest, p.cs.hot_light),
         ] {
-            let text = text.pinned(lang);
             let w = text.measure(s, false, px);
             text.draw(c, Rect::new(x, r.y, w + 1, r.height), s, false, ink, Align::Left, px);
             x += w;

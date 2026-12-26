@@ -558,7 +558,8 @@ pub struct EditLine {
 impl EditLine {
     /// `text` laying this line out in its name's paragraph direction and language.
     pub fn laid<'t>(&self, text: &'t TextRenderer) -> &'t TextRenderer {
-        (self.rtl.map_or(text, |rtl| text.paragraph(rtl))).pinned(self.lang)
+        let text = text.pinned(self.lang);
+        self.rtl.map_or(text, |rtl| text.paragraph(rtl))
     }
 
     pub fn at(&self, text: &TextRenderer, font: u32, b: usize) -> i32 {
@@ -1748,7 +1749,7 @@ mod tests {
         assert!(n > 0 && name.starts_with(&lines[0]), "line 1 was {:?}", lines[0]);
         assert!(t.measure(&lines[0], false, size) <= max_w);
         assert!(t.measure(&name[..=n], false, size) > max_w);
-        assert_eq!(lines[1], t.ellipsize(&name[n..], max_w, false, size).text);
+        assert_eq!(lines[1], t.ellipsize(&name[n..], max_w, false, size));
     }
 
     #[test]

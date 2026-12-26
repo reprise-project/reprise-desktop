@@ -99,9 +99,7 @@ impl PropSheet {
             true => tr!("propsheet-link-opened"),
             false => tr!("propsheet-link-hint", enter = shown_chord("Enter")),
         };
-        let lines: Vec<String> = (crate::text::wrap(text, &hint, w * s, px).into_iter())
-            .map(|l| l.text.into_owned())
-            .collect();
+        let lines = crate::text::wrap(text, &hint, w * s, px);
         let r = Rect::new(title.x + dx, title.bottom() + line_h, w, line_h * lines.len() as i32);
         (r, lines)
     }

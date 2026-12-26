@@ -318,17 +318,7 @@ fn body(
                 put_text(c, text, glass, time, &clock.text, false, ink, Align::Center, size);
                 let date = Rect::new(inner.x, inner.y + time_h, inner.width, date_h).scaled(s);
                 let date_text = text.ellipsize(&clock.date, date.width, false, px);
-                put_text(
-                    c,
-                    text.pinned(date_text.lang),
-                    glass,
-                    date,
-                    &date_text.text,
-                    false,
-                    ink,
-                    Align::Center,
-                    px,
-                );
+                put_text(c, text, glass, date, &date_text, false, ink, Align::Center, px);
             }
         },
         Content::Calendar(cal) => {

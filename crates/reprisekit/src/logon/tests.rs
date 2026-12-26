@@ -1385,8 +1385,8 @@ fn a_label_is_cut_on_its_words_without_the_access_key_marker() {
     let px = theme.fonts.size_px;
     let width = text.measure("Password:", false, px);
     assert!(text.cuts("&Password:", width, false, px));
-    assert_eq!(fitted_label(&text, "&Password:", width, px).1, "&Password:");
-    let cut = fitted_label(&text, "&Password:", width - 1, px).1;
+    assert_eq!(fitted_label(&text, "&Password:", width, px), "&Password:");
+    let cut = fitted_label(&text, "&Password:", width - 1, px);
     assert!(cut.starts_with("&P") && cut.ends_with("..."), "a cut label keeps its key: {cut:?}");
-    assert_eq!(fitted_label(&text, "A&&&B", 1000, px).1, "A&&&B");
+    assert_eq!(fitted_label(&text, "A&&&B", 1000, px), "A&&&B");
 }

@@ -9,7 +9,7 @@ use crate::look::Paint;
 use crate::look::widgets::taskpane as look;
 use crate::look::widgets::{Interaction, draw_scrollbar};
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, Cut, TextRenderer, wrap, wrap_bold};
+use crate::text::{Align, TextRenderer, wrap, wrap_bold};
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
 
@@ -104,7 +104,7 @@ pub struct Laid {
     pub header: Rect,
     pub body: Rect,
     pub links: Vec<Link>,
-    pub lines: Vec<(Cut<'static>, bool)>,
+    pub lines: Vec<(String, bool)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,7 +112,7 @@ pub struct Link {
     pub row: Rect,
     /// What a click takes: the row's icon and its widest line, not the blank row after them.
     pub target: Rect,
-    pub lines: Vec<Cut<'static>>,
+    pub lines: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -169,16 +169,11 @@ fn lines_width(sect_w: i32) -> i32 {
     (sect_w - 1 - 2 * TEXT_INSET).max(1)
 }
 
-fn lines_of(
-    text: &TextRenderer,
-    lines: &[(String, bool)],
-    w: i32,
-    px: u32,
-) -> Vec<(Cut<'static>, bool)> {
+fn lines_of(text: &TextRenderer, lines: &[(String, bool)], w: i32, px: u32) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     for (line, bold) in lines {
         if line.is_empty() {
-            out.push((Cut::default(), *bold));
+            out.push((String::new(), *bold));
             continue;
         }
         for part in wrap_bold(text, line, w.max(1), px, *bold) {
@@ -256,9 +251,7 @@ fn lay_in(
                     let lines = wrap(text, &row.text, text_w, px);
                     let h = (lines.len().max(1) as i32 * tm.line).max(icon) + ROW_PAD;
                     let row = Rect::new(sect_x + TEXT_INSET, ry, sect_w - TEXT_INSET, h);
-                    let ink = (lines.iter())
-                        .map(|l| text.pinned(l.lang).measure(&l.text, false, px))
-                        .max();
+                    let ink = (lines.iter()).map(|l| text.measure(l, false, px)).max();
                     let reach = text_x - row.x + ink.unwrap_or(0);
                     let target = Rect::new(row.x, ry, reach.min(row.width), h);
                     laid.links.push(Link { row, target, lines });
@@ -268,7 +261,7 @@ fn lay_in(
             }
             Body::Lines(lines) => {
                 laid.lines = lines_of(text, lines, lines_width(sect_w), px);
-                let text_h: i32 = laid.lines.iter().map(|(l, _)| line_h(&l.text, tm.line)).sum();
+                let text_h: i32 = laid.lines.iter().map(|(l, _)| line_h(l, tm.line)).sum();
                 BODY_TOP_PAD + text_h + LINES_BOTTOM_PAD + 1
             }
         };
@@ -538,18 +531,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                     for line in &link.lines {
                         let lr = Rect::new(tx * s, ly * s, tw * s, lay.line_h * s);
                         let ink_r = text.line_box(lr, false, px);
-                        text.pinned(line.lang).draw_tall(
-                            c,
-                            ink_r,
-                            body.scaled(s),
-                            &line.text,
-                            false,
-                            ink,
-                            Align::Left,
-                            px,
-                        );
+                        text.draw_tall(c, ink_r, body.scaled(s), line, false, ink, Align::Left, px);
                         if hot {
-                            let w = text.pinned(line.lang).measure(&line.text, false, px);
+                            let w = text.measure(line, false, px);
                             c.fill_rect(Rect::new(lr.x, lr.bottom() - s, w, s), ink);
                         }
                         ly += lay.line_h;
@@ -563,17 +547,17 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                 for (line, bold) in &laid.lines {
                     let lr = Rect::new(tx * s, ly * s, tw * s, lay.line_h * s);
                     let lr = text.line_box(lr, *bold, px);
-                    text.pinned(line.lang).draw_tall(
+                    text.draw_tall(
                         c,
                         lr,
                         body.scaled(s),
-                        &line.text,
+                        line,
                         *bold,
                         cs.window_text,
                         Align::Left,
                         px,
                     );
-                    ly += line_h(&line.text, lay.line_h);
+                    ly += line_h(line, lay.line_h);
                 }
             }
         }
@@ -636,7 +620,7 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
                 }
             }
             Body::Lines(_) => {
-                let text: Vec<&str> = laid.lines.iter().map(|(l, _)| &*l.text).collect();
+                let text: Vec<&str> = laid.lines.iter().map(|(l, _)| l.as_str()).collect();
                 tree.push(g, "lines", access::static_text(laid.body, &text.join(" "), true));
             }
         }
@@ -720,22 +704,22 @@ mod tests {
         let sect_w = lay.sections[2].body.width;
         let wrapped = &lay.sections[2].lines;
         assert_eq!(wrapped.len(), 5);
-        assert_eq!((&*wrapped[0].0.text, wrapped[0].1), ("My Documents", true));
-        assert_eq!((&*wrapped[2].0.text, wrapped[2].1), ("", false), "the gap stays one line");
-        assert!(wrapped[3].0.text.starts_with("Date Modified: "));
-        assert!(!wrapped[4].0.text.is_empty());
+        assert_eq!((&*wrapped[0].0, wrapped[0].1), ("My Documents", true));
+        assert_eq!((&*wrapped[2].0, wrapped[2].1), ("", false), "the gap stays one line");
+        assert!(wrapped[3].0.starts_with("Date Modified: "));
+        assert!(!wrapped[4].0.is_empty());
         // Laid out regular, a bold line would fit on one line and overrun the box when drawn.
         let long = "a very long file name that must wrap in the pane.txt";
         let bold = lines_of(&text, &[(long.into(), true)], lines_width(sect_w), px);
         assert!(bold.len() > 1, "{bold:?}");
         for (line, _) in &bold {
             assert!(
-                text.pinned(line.lang).measure(&line.text, true, px) <= lines_width(sect_w),
+                text.measure(line, true, px) <= lines_width(sect_w),
                 "{line:?} overruns the pane"
             );
         }
         assert_eq!(
-            bold.iter().map(|(l, _)| &*l.text).collect::<Vec<_>>().join(" "),
+            bold.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join(" "),
             long,
             "no word is lost"
         );

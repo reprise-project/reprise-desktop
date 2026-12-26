@@ -62,7 +62,7 @@ impl TrayCustomize {
         for (i, line) in lines.iter().enumerate() {
             let r = Rect::new(lay.intro.x, lay.intro.y + i as i32 * pitch, lay.intro.width, pitch);
             let r = text.line_box(r.scaled(s), false, px);
-            text.pinned(line.lang).draw(c, r, &line.text, false, cs.button_text, Align::Left, px);
+            text.draw(c, r, line, false, cs.button_text, Align::Left, px);
         }
         let prompt = lay.prompt.scaled(s);
         text.draw(c, prompt, &w.prompt(), false, cs.button_text, Align::Left, px);
@@ -83,15 +83,7 @@ impl TrayCustomize {
                     hr.height - g.header_under * s,
                 );
                 let title = text.ellipsize(&titles[i], tr.width, false, px);
-                text.pinned(title.lang).draw(
-                    c,
-                    tr,
-                    &title.text,
-                    false,
-                    cs.button_text,
-                    Align::Left,
-                    px,
-                );
+                text.draw(c, tr, &title, false, cs.button_text, Align::Left, px);
             }
             let end = lay.columns[1].right();
             let filler =
@@ -223,22 +215,14 @@ impl TrayCustomize {
             let p = lay.prompt;
             let first = p.height - (self.heading.len() as i32 - 1) * pitch;
             let r = Rect::new(p.x, p.y + k as i32 * pitch, p.width, first);
-            text.pinned(line.lang).draw(
-                c,
-                r.scaled(s),
-                &line.text,
-                false,
-                inks.heading,
-                Align::Left,
-                heading_px,
-            );
+            text.draw(c, r.scaled(s), line, false, inks.heading, Align::Left, heading_px);
         }
         let intro = lay.intro.scaled(s);
         let first = self.metrics.text.rect(GLASS.intro).height * s;
         let pitch = self.metrics.text.len(LINE_H) * s;
         for (k, line) in self.intro.iter().enumerate() {
             let r = Rect::new(intro.x, intro.y + k as i32 * pitch, intro.width, first);
-            text.pinned(line.lang).draw(c, r, &line.text, false, cs.window_text, Align::Left, px);
+            text.draw(c, r, line, false, cs.window_text, Align::Left, px);
         }
 
         let frame = lay.frame.scaled(s);
@@ -347,7 +331,7 @@ impl TrayCustomize {
             let b = u.rect(Rect { width: name_w, ..b });
             let tr = Rect::new(x0 + b.x, r.y + b.y, b.width, b.height).scaled(s);
             let shown = face.ellipsize(line, tr.width, false, px);
-            face.pinned(shown.lang).draw(c, tr, &shown.text, false, ink, Align::Left, px);
+            face.draw(c, tr, &shown, false, ink, Align::Left, px);
         }
         let Some(&(_, field)) = lay.fields.iter().find(|(j, _)| *j == i) else {
             return;
@@ -452,7 +436,7 @@ impl TrayCustomize {
                     draw_focus_ring_screen(c, hl, s, cs.hilight.inverted(), (0, 0));
                 }
             }
-            text.pinned(name.lang).draw(c, name_r, &name.text, false, name_ink, Align::Left, px);
+            text.draw(c, name_r, &name, false, name_ink, Align::Left, px);
             let bx = row.x + (g.columns[0] + CELL_X) * s;
             let br = Rect::new(
                 bx,
@@ -462,7 +446,7 @@ impl TrayCustomize {
             );
             let label = w.label(w.choices()[w.index(e.behaviour, e.passive)]);
             let label = text.ellipsize(&label, br.width, false, px);
-            text.pinned(label.lang).draw(c, br, &label.text, false, ink, Align::Left, px);
+            text.draw(c, br, &label, false, ink, Align::Left, px);
         }
     }
 

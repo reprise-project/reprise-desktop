@@ -30,12 +30,12 @@ fn ellipsize_keeps_fitting_text_and_trims_the_rest() {
     let full = r.measure("Printers", false, 11);
     assert_eq!(r.ellipsize("Printers", full, false, 11), "Printers");
     let short = r.ellipsize("Printers", full - 20, false, 11);
-    assert!(short.text.ends_with("..."), "{short:?}");
-    assert!(short.text.len() < "Printers".len());
-    assert!(r.pinned(short.lang).measure(&short.text, false, 11) <= full - 20);
+    assert!(short.ends_with("..."), "{short:?}");
+    assert!(short.len() < "Printers".len());
+    assert!(r.measure(&short, false, 11) <= full - 20);
     for width in 0..r.measure("Recycle Bin", false, 11) {
         let short = r.ellipsize("Recycle Bin", width, false, 11);
-        assert!(!short.text.ends_with(" ..."), "no space before the dots: {short:?}");
+        assert!(!short.ends_with(" ..."), "no space before the dots: {short:?}");
     }
     let dots = r.measure("...", false, 11);
     assert_eq!(r.ellipsize("abc", dots, false, 11), "...");
@@ -52,10 +52,10 @@ fn ellipsize_never_cuts_inside_a_grapheme_cluster() {
         ends.push(text.len());
         for width in 0..r.measure(text, false, 11) {
             let cut = r.ellipsize(text, width, false, 11);
-            let kept = cut.text.trim_end_matches('.').len();
+            let kept = cut.trim_end_matches('.').len();
             assert!(ends.contains(&kept), "{text:?} at {width}: {cut:?}");
             let tail = r.ellipsize_keeping(text, 4, width, false, 11);
-            if let Some(end) = tail.text.strip_prefix("...") {
+            if let Some(end) = tail.strip_prefix("...") {
                 let from = text.len() - end.len();
                 assert!(ends.contains(&from), "{text:?} at {width}: {tail:?}");
             }
@@ -68,12 +68,12 @@ fn ellipsize_showing_gives_up_below_its_least_characters() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);
     let cut = |width| r.ellipsize_showing("Notepad", width, false, 11);
-    assert_eq!(cut(w("Notepad")).map(|c| c.text).as_deref(), Some("Notepad"));
-    assert_eq!(cut(w("No...")).map(|c| c.text).as_deref(), Some("No..."));
+    assert_eq!(cut(w("Notepad")).as_deref(), Some("Notepad"));
+    assert_eq!(cut(w("No...")).as_deref(), Some("No..."));
     assert_eq!(cut(w("No...") - 1), None, "one letter says nothing");
     assert_eq!(cut(w("...")), None, "nor do the dots alone");
     assert_eq!(cut(0), None);
-    assert_eq!(r.ellipsize_showing("", 0, false, 11).map(|c| c.text).as_deref(), Some(""));
+    assert_eq!(r.ellipsize_showing("", 0, false, 11).as_deref(), Some(""));
     let accent = "e\u{301}xplorer";
     assert_eq!(
         r.ellipsize_showing(accent, w("e\u{301}..."), false, 11),
@@ -88,8 +88,7 @@ fn ellipsize_showing_keeping_cuts_the_name_and_keeps_the_count() {
     let w = |s: &str| r.measure(s, false, 11);
     let title = "Explorer (4)";
     let cut = |width| {
-        (r.ellipsize_showing_keeping(title, " (4)".len(), width, false, 11))
-            .map(|c| c.text.into_owned())
+        (r.ellipsize_showing_keeping(title, " (4)".len(), width, false, 11)).map(Cow::into_owned)
     };
     assert_eq!(cut(w(title)).as_deref(), Some(title));
     assert_eq!(cut(w("Expl... (4)")).as_deref(), Some("Expl... (4)"));
@@ -97,7 +96,7 @@ fn ellipsize_showing_keeping_cuts_the_name_and_keeps_the_count() {
     let narrow = w("Ex... (4)") - 1;
     assert_eq!(
         cut(narrow),
-        (r.ellipsize_showing(title, narrow, false, 11)).map(|c| c.text.into_owned()),
+        (r.ellipsize_showing(title, narrow, false, 11)).map(Cow::into_owned),
         "with one letter of the name left the count gives way"
     );
     assert_eq!(cut(w("...")), None, "nor do the dots alone");
@@ -116,13 +115,13 @@ fn ellipsize_apart_cuts_out_the_start_two_names_share_only_where_they_would_read
         false,
         11,
     );
-    let start = |c: &Cut| c.text.split_once("...").map(|(s, _)| s.to_string());
-    assert!(cuts[0].text.ends_with("...dummy"), "{cuts:?}");
-    assert!(cuts[1].text.ends_with("...espeak-ng"), "{cuts:?}");
+    let start = |c: &str| c.split_once("...").map(|(s, _)| s.to_string());
+    assert!(cuts[0].ends_with("...dummy"), "{cuts:?}");
+    assert!(cuts[1].ends_with("...espeak-ng"), "{cuts:?}");
     for c in &cuts[..2] {
         let start = start(c).unwrap();
         assert!(start.len() >= 2 && dummy.starts_with(&start), "{c:?}");
-        assert!(r.measure(&c.text, false, 11) <= width, "{c:?}");
+        assert!(r.measure(c, false, 11) <= width, "{c:?}");
     }
     assert_eq!(cuts[2], r.ellipsize(long, width, false, 11), "no other cuts so");
     assert_eq!(cuts[3], "Firefox");
@@ -130,9 +129,9 @@ fn ellipsize_apart_cuts_out_the_start_two_names_share_only_where_they_would_read
     let played = |name: &str| format!("{name}: a sound file with a long name.wav");
     let (a, b) = (played(dummy), played(espeak));
     let cuts = r.ellipsize_apart(&[(&a, width), (&b, width)], false, 11);
-    assert!(cuts[0].text.starts_with("...dummy"), "{cuts:?}");
-    assert!(cuts[1].text.starts_with("...espeak"), "{cuts:?}");
-    assert!(cuts.iter().all(|c| r.measure(&c.text, false, 11) <= width));
+    assert!(cuts[0].starts_with("...dummy"), "{cuts:?}");
+    assert!(cuts[1].starts_with("...espeak"), "{cuts:?}");
+    assert!(cuts.iter().all(|c| r.measure(c, false, 11) <= width));
 
     let twice = r.ellipsize_apart(&[(dummy, width), (dummy, width)], false, 11);
     assert_eq!(
@@ -143,7 +142,7 @@ fn ellipsize_apart_cuts_out_the_start_two_names_share_only_where_they_would_read
     let longer = format!("{dummy} two");
     let cuts = r.ellipsize_apart(&[(dummy, width), (&longer, width)], false, 11);
     assert_eq!(cuts[0], r.ellipsize(dummy, width, false, 11), "nothing follows the start");
-    assert!(cuts[1].text.ends_with("... two"), "{cuts:?}");
+    assert!(cuts[1].ends_with("... two"), "{cuts:?}");
 }
 
 #[test]
@@ -163,7 +162,7 @@ fn ellipsize_name_keeps_the_extension_and_the_end_that_tells_names_apart() {
     let names = ["Screenshot 2026-12-20 03-04-05.png", "Screenshot 2026-12-20 03-04-17.png"];
     let width = w("Screenshot 2026...");
     let cuts: Vec<String> =
-        (names.iter()).map(|n| r.ellipsize_name(n, width, 11).text.into_owned()).collect();
+        (names.iter()).map(|n| r.ellipsize_name(n, width, 11).into_owned()).collect();
     for (name, cut) in names.iter().zip(&cuts) {
         assert!(cut.ends_with(".png") && cut.contains("..."), "{name}: {cut}");
         assert!(w(cut) <= width, "{cut} fits {width}");
@@ -174,10 +173,10 @@ fn ellipsize_name_keeps_the_extension_and_the_end_that_tells_names_apart() {
     assert_eq!(r.ellipsize_name(names[0], w(names[0]), 11), names[0]);
     let long_ext = "notes.a-very-long-extension";
     let cut = r.ellipsize_name(long_ext, w(long_ext) - 20, 11);
-    assert!(cut.text.ends_with("extension"), "{cut:?}");
+    assert!(cut.ends_with("extension"), "{cut:?}");
     for width in w("...") + 1..w(names[0]) {
         let cut = r.ellipsize_name(names[0], width, 11);
-        assert!(w(&cut.text) <= width, "{width}: {cut:?}");
+        assert!(w(&cut) <= width, "{width}: {cut:?}");
     }
 }
 
@@ -188,7 +187,7 @@ fn ellipsize_name_keeps_a_combining_mark_with_its_letter() {
     let name = format!("Cafe\u{301} {}.txt", "e\u{301}".repeat(12));
     for width in w("...") + 1..w(&name) {
         let cut = r.ellipsize_name(&name, width, 11);
-        let Some((_, tail)) = cut.text.split_once("...") else {
+        let Some((_, tail)) = cut.split_once("...") else {
             continue;
         };
         assert!(!tail.starts_with('\u{301}'), "{width}: the end starts with its letter: {cut:?}");
@@ -211,7 +210,7 @@ fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
     );
     assert_eq!(cut(w("...Virtual-2")), "...Virtual-2", "the start gives way");
     for width in w("...") + 1..w(label) {
-        assert!(w(&cut(width).text) <= width, "{width}: {:?}", cut(width));
+        assert!(w(&cut(width)) <= width, "{width}: {:?}", cut(width));
     }
     assert_eq!(
         r.ellipsize_keeping(label, 0, w(label) - 40, false, 11),
@@ -550,44 +549,6 @@ fn a_caret_in_cjk_text_measures_its_prefix_in_the_whole_text_s_language() {
     assert_eq!(r.selection_boxes(text, 3..6, false, 11), [(3..6, 12, 24)]);
 }
 
-#[test]
-fn a_japanese_name_cut_to_kanji_draws_its_kanji_in_japanese() {
-    use crate::fontfallback::Lang::Ja;
-    let r = TextRenderer::cjk_stub(9, 12);
-    let cut = r.ellipsize("漢字漢字の", 12 * 2 + 15, false, 11);
-    assert_eq!(cut, "漢字...");
-    assert_eq!(cut.lang, Some(Ja));
-    let drawn = r.pinned(cut.lang);
-    let pieces: Vec<_> = drawn.pieces(&cut.text, false).map(|(.., p)| p).take(2).collect();
-    assert_eq!(pieces, [Piece::Hinted('漢', Ja), Piece::Hinted('字', Ja)]);
-    assert_eq!(drawn.measure(&cut.text, false, 11), 12 * 2 + 15, "measured as it was cut");
-    let kept = r.ellipsize_keeping("漢字漢字の.txt", 4, 12 + 15 + 20, false, 11);
-    assert_eq!((&*kept.text, kept.lang), ("漢....txt", Some(Ja)));
-}
-
-#[test]
-fn a_wrapped_line_before_the_first_kana_draws_in_the_body_s_language() {
-    use crate::fontfallback::Lang::Ja;
-    let r = TextRenderer::cjk_stub(9, 12);
-    let lines = wrap(&r, "漢字 字の", 12 * 2, 11);
-    assert_eq!(lines, ["漢字", "字の"]);
-    assert!(lines.iter().all(|l| l.lang == Some(Ja)));
-    let first = &lines[0];
-    let pieces: Vec<_> =
-        (r.pinned(first.lang).pieces(&first.text, false)).map(|(.., p)| p).collect();
-    assert_eq!(pieces, [Piece::Hinted('漢', Ja), Piece::Hinted('字', Ja)]);
-    let capped = wrap_capped(&r, "漢字 字の 漢字", 12 * 2 + 15, 11, false, 1);
-    assert_eq!((&*capped[0].text, capped[0].lang), ("漢字...", Some(Ja)));
-}
-
-#[test]
-fn a_cut_of_latin_text_pins_no_language() {
-    let r = TextRenderer::cjk_stub(9, 12);
-    assert_eq!(r.ellipsize("Printers", 20, false, 11).lang, None);
-    assert!(wrap(&r, "Printers and Faxes", 40, 11).iter().all(|l| l.lang.is_none()));
-    assert!(std::ptr::eq(r.pinned(None), &r), "an unpinned cut draws with the renderer itself");
-}
-
 fn missing_chars(r: &TextRenderer, n: usize) -> Vec<char> {
     let face = r.face(false).expect("a face");
     let v: Vec<char> = (0x10_0000u32..0x10_FFFD)
@@ -890,10 +851,10 @@ fn wrap_breaks_a_word_wider_than_the_line_at_the_widest_prefix() {
     let max_w = r.measure(word, false, 11) / 3;
     let lines = wrap(&r, word, max_w, 11);
     assert!(lines.len() >= 3, "{lines:?}");
-    assert_eq!(super::cut::texts(&lines).concat(), word);
+    assert_eq!(lines.concat(), word);
     for pair in lines.windows(2) {
-        assert!(r.measure(&pair[0].text, false, 11) <= max_w, "{pair:?} fits {max_w}");
-        let more = format!("{}{}", pair[0].text, pair[1].text.chars().next().unwrap());
+        assert!(r.measure(&pair[0], false, 11) <= max_w, "{pair:?} fits {max_w}");
+        let more = format!("{}{}", pair[0], pair[1].chars().next().unwrap());
         assert!(r.measure(&more, false, 11) > max_w, "{more:?} is over {max_w}");
     }
 }
@@ -915,8 +876,8 @@ fn wrap_capped_keeps_the_head_of_the_wrap_and_ends_a_cut_in_an_ellipsis() {
     let capped = wrap_capped(&r, &body, 120, 11, false, 3);
     assert_eq!(capped.len(), 3);
     assert_eq!(capped[..2], full[..2]);
-    assert!(capped[2].text.ends_with("..."), "{:?} ends in ...", capped[2]);
-    assert!(r.measure(&capped[2].text, false, 11) <= 120);
+    assert!(capped[2].ends_with("..."), "{:?} ends in ...", capped[2]);
+    assert!(r.measure(&capped[2], false, 11) <= 120);
     let short = wrap_capped(&r, "one two", 120, 11, false, 3);
     assert_eq!(short, ["one two"], "a body that fits is not cut");
     let three = wrap_capped(&r, "one\ntwo\nthree", 120, 11, false, 3);
@@ -933,11 +894,11 @@ fn wrap_fills_each_line_to_the_measured_width() {
     for bold in [false, true] {
         for max_w in [60, 90, 150] {
             let lines = wrap_bold(&r, body, max_w, 11, bold);
-            assert_eq!(super::cut::texts(&lines).join(" "), body);
+            assert_eq!(lines.join(" "), body);
             for pair in lines.windows(2) {
-                assert!(r.measure(&pair[0].text, bold, 11) <= max_w, "{pair:?} fits {max_w}");
-                let next = pair[1].text.split(' ').next().unwrap();
-                let joined = format!("{} {next}", pair[0].text);
+                assert!(r.measure(&pair[0], bold, 11) <= max_w, "{pair:?} fits {max_w}");
+                let next = pair[1].split(' ').next().unwrap();
+                let joined = format!("{} {next}", pair[0]);
                 assert!(r.measure(&joined, bold, 11) > max_w, "{joined:?} is over {max_w}");
             }
         }

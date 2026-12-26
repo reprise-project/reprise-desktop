@@ -368,9 +368,9 @@ fn a_late_name_takes_its_numbers_place_and_a_long_one_leaves_the_permissions_who
         {
             let (it, whole) = (page.item(id).expect(id), label_of(&page, id));
             let cut = t.ellipsize_keeping(whole, it.keep, it.rect.width, false, px);
-            assert!(cut.text.starts_with(start), "{}", cut.text);
-            assert!(cut.text.ends_with(end), "{}", cut.text);
-            assert!(cut.text.contains("...") == (name != "staff") || id == "v_owner");
+            assert!(cut.starts_with(start), "{}", cut);
+            assert!(cut.ends_with(end), "{}", cut);
+            assert!(cut.contains("...") == (name != "staff") || id == "v_owner");
         }
     }
 }
@@ -1203,17 +1203,4 @@ fn a_drives_page_pins_in_each_look_at_scale_1_and_2() {
         let page = drive_page(&drive_facts(), "Local Disk (/)", None);
         vec![("", page, (SHEET_W, DRIVE_SHEET_H))]
     });
-}
-
-#[test]
-fn the_wrapped_question_rows_keep_the_language_they_were_wrapped_in() {
-    use crate::fontfallback::Lang::Ja;
-    let stub = TextRenderer::cjk_stub(9, 12);
-    let ja = stub.pinned(Some(Ja));
-    let lang = |f: &Form, id: &str| f.item(id).expect(id).lang;
-    let f = attr_form("set read-only", Subject::Folder, ja, 11, TextUnits::ONE);
-    assert_eq!(lang(&f, "attr_q0"), Some(Ja));
-    let adv = advanced_form(Subject::Folder, None, None, ja, 11, TextUnits::ONE);
-    assert_eq!(lang(&adv, "adv_l1"), Some(Ja));
-    assert_eq!(lang(&adv, "adv_l0"), None, "a whole line shows its own language");
 }

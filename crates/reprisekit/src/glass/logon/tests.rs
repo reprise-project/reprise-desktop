@@ -284,8 +284,8 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
 }
 
 /// `lines` hold the Caps Lock notice when it shows, then the text shown whole.
-fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
-    let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
+fn assert_whole(m: &Logon, lines: &[String], what: &str) {
+    let got: Vec<&str> = lines.iter().map(|l| l.as_str()).collect();
     let want = crate::logon::tests::whole(m);
     assert_eq!(got.join(" "), want, "{what}: {got:?}");
 }

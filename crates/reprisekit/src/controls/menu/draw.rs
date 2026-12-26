@@ -9,7 +9,7 @@ use crate::look::styled::state;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::{Part, State};
-use crate::text::{Align, Cut, TextRenderer};
+use crate::text::{Align, TextRenderer};
 use crate::theme::Theme;
 use std::borrow::Cow;
 
@@ -247,18 +247,8 @@ pub fn draw_menu_at(
                     r.height,
                 );
                 let shown = text.ellipsize(title, text_rect.width, true, size);
-                text.pinned(shown.lang).draw(
-                    canvas,
-                    text_rect,
-                    &shown.text,
-                    true,
-                    cs.menu_text,
-                    Align::Left,
-                    size,
-                );
-                let x0 = text_rect.x
-                    + text.pinned(shown.lang).measure(&shown.text, true, size)
-                    + HEADING_GAP * g;
+                text.draw(canvas, text_rect, &shown, true, cs.menu_text, Align::Left, size);
+                let x0 = text_rect.x + text.measure(&shown, true, size) + HEADING_GAP * g;
                 let x1 = r.right() - layout.style.separator_x;
                 let y = r.y + (r.height / s / 2) * s;
                 if x0 < x1 {
@@ -381,23 +371,15 @@ pub fn draw_menu_at(
                         text_rect.width,
                         text_rect.height,
                     );
-                    text.pinned(shown.lang).draw(
-                        canvas,
-                        lit,
-                        &shown.text,
-                        *bold,
-                        cs.button_hilight,
-                        Align::Left,
-                        size,
-                    );
+                    text.draw(canvas, lit, &shown, *bold, cs.button_hilight, Align::Left, size);
                 }
                 let mnemonic = mnemonic.filter(|_| underline);
                 draw_label(
                     canvas,
-                    text.pinned(shown.lang),
+                    text,
                     text_rect,
-                    &shown.text,
-                    matches!(shown.text, Cow::Owned(_)),
+                    &shown,
+                    matches!(shown, Cow::Owned(_)),
                     *bold,
                     mnemonic,
                     fg,
@@ -446,20 +428,20 @@ fn draw_detail(
     canvas: &mut Canvas,
     text: &TextRenderer,
     r: Rect,
-    (shown, bold): (&Cut, bool),
+    (shown, bold): (&str, bool),
     detail: &str,
     ink: crate::theme::Color,
     size: u32,
     gap: i32,
 ) {
-    let x = r.x + text.pinned(shown.lang).measure(&shown.text, bold, size) + gap;
+    let x = r.x + text.measure(shown, bold, size) + gap;
     let room = r.right() - x;
     if room <= 0 {
         return;
     }
     let cut = cut_detail(text, detail, room, size);
     let at = Rect::new(x, r.y, room, r.height);
-    (text.pinned(cut.lang)).draw(canvas, at, &cut.text, false, ink, Align::Left, size);
+    text.draw(canvas, at, &cut, false, ink, Align::Left, size);
 }
 
 /// Cut from its start, so a folder keeps the parts that tell it from another.
@@ -468,7 +450,7 @@ pub(super) fn cut_detail<'t>(
     detail: &'t str,
     room: i32,
     size: u32,
-) -> Cut<'t> {
+) -> std::borrow::Cow<'t, str> {
     text.ellipsize_keeping(detail, detail.len(), room, false, size)
 }
 
@@ -523,18 +505,8 @@ fn draw_gutter_menu(
             let text_rect =
                 Rect::new(r.x + layout.style.text_x, r.y, r.width - layout.style.text_x, r.height);
             let shown = text.ellipsize(title, text_rect.width, false, size);
-            text.pinned(shown.lang).draw(
-                canvas,
-                text_rect,
-                &shown.text,
-                false,
-                m.heading,
-                Align::Left,
-                size,
-            );
-            let x0 = text_rect.x
-                + text.pinned(shown.lang).measure(&shown.text, false, size)
-                + HEADING_GAP * g;
+            text.draw(canvas, text_rect, &shown, false, m.heading, Align::Left, size);
+            let x0 = text_rect.x + text.measure(&shown, false, size) + HEADING_GAP * g;
             let x1 = r.right() - m.shortcut_end * s;
             if x0 < x1 {
                 let y = r.y + (r.height / s / 2) * s;
@@ -642,10 +614,10 @@ fn draw_gutter_menu(
         let mnemonic = mnemonic.filter(|_| underline);
         draw_label(
             canvas,
-            text.pinned(shown.lang),
+            text,
             text_rect,
-            &shown.text,
-            matches!(shown.text, Cow::Owned(_)),
+            &shown,
+            matches!(shown, Cow::Owned(_)),
             *bold,
             mnemonic,
             fg,

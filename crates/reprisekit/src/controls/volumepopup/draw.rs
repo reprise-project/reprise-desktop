@@ -10,7 +10,7 @@ use crate::look::widgets::{
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::shape::Glyph;
-use crate::text::{Align, Cut, DialogFont, TextRenderer};
+use crate::text::{Align, DialogFont, TextRenderer};
 use crate::textedit::Caret;
 use crate::theme::Theme;
 
@@ -163,7 +163,7 @@ pub(super) fn draw_column(
     i: usize,
     col: &Column,
     cl: &ColumnLayout,
-    name: Option<Cut>,
+    name: Option<std::borrow::Cow<str>>,
     px: u32,
 ) {
     let cs = p.cs;
@@ -185,16 +185,7 @@ pub(super) fn draw_column(
     } else {
         // A program's name is plain text: an `&` in it is no access key.
         let name = name.unwrap_or_else(|| text.ellipsize(&col.label, name_room(label), false, px));
-        text.pinned(name.lang).draw_tall(
-            c,
-            label,
-            room,
-            &name.text,
-            false,
-            cs.button_text,
-            Align::Center,
-            px,
-        );
+        text.draw_tall(c, label, room, &name, false, cs.button_text, Align::Center, px);
     }
     let level = level_text(col);
     if live && !col.mute {
@@ -276,16 +267,7 @@ pub(super) fn draw_strip(
     for (r, line) in lines {
         let r = text.line_box(r, false, px);
         let cut = text.ellipsize(line, r.width, false, px);
-        text.pinned(cut.lang).draw_tall(
-            c,
-            r,
-            st.rect,
-            &cut.text,
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-        );
+        text.draw_tall(c, r, st.rect, &cut, false, cs.button_text, Align::Left, px);
     }
     for t in Transport::ALL {
         let (glyph, _) = np.glyph(t);

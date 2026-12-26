@@ -80,8 +80,7 @@ fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> 
         let mut out = Vec::new();
         for line in body.split('\n') {
             if text.ink_reach(line, px) > room {
-                let wrapped = crate::text::wrap(text, line, room, px);
-                out.extend(wrapped.into_iter().map(String::from));
+                out.extend(crate::text::wrap(text, line, room, px));
             } else {
                 out.push(line.to_string());
             }

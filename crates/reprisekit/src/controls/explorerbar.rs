@@ -180,7 +180,7 @@ pub fn draw(
         );
         let ink = if eb.greyed { cs.gray_text } else { cs.button_text };
         let shown = text.ellipsize(&eb.title, title.width, false, px);
-        text.pinned(shown.lang).draw(c, title, &shown.text, false, ink, Align::Left, px);
+        text.draw(c, title, &shown, false, ink, Align::Left, px);
         let ptr = if eb.hot_close { Interaction::Hot } else { Interaction::Idle };
         look::draw_close(c, p, lay.close.scaled(s), ptr);
     });

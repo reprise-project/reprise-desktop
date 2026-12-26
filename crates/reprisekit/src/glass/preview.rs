@@ -110,16 +110,7 @@ pub fn draw_cells(
             Rect::new(r.x + TEXT_X * s, r.y, (TEXT_END - TEXT_X) * s, layout.grid.cell.1 * s);
         let title = text.ellipsize(cell.title, clip.width, false, size_px);
         let baseline = r.y + BASELINE * s;
-        text.pinned(title.lang).draw_run(
-            canvas,
-            clip.x,
-            baseline,
-            clip,
-            &title.text,
-            false,
-            style.panel_ink(),
-            size_px,
-        );
+        text.draw_run(canvas, clip.x, baseline, clip, &title, false, style.panel_ink(), size_px);
         if let Some(p) = cell.picture {
             let b = at(well).inset(2 * s);
             let (w, h) = (p.width as i32, p.height as i32);

@@ -537,8 +537,8 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
 }
 
 /// At 125% the longest IPv6 address is wider than the area and breaks inside itself.
-fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
-    let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
+fn assert_whole(m: &Logon, lines: &[String], what: &str) {
+    let got: Vec<&str> = lines.iter().map(|l| l.as_str()).collect();
     let bare = |s: String| s.replace(' ', "");
     let want = crate::logon::tests::whole(m);
     assert_eq!(bare(got.concat()), bare(want), "{what}: {got:?}");

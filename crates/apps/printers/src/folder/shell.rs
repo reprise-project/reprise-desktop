@@ -10,7 +10,7 @@ use reprisekit::controls::commandbar::{Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
 use reprisekit::controls::shellview;
-use reprisekit::text::{Align, Cut};
+use reprisekit::text::Align;
 
 pub const ME: &str = "reprise-printers.desktop";
 
@@ -507,7 +507,7 @@ impl Folder {
         self.set_pane(s);
     }
 
-    fn down_lines(&self, list: Rect, ctx: &Ctx) -> Vec<(Rect, Cut<'static>, bool)> {
+    fn down_lines(&self, list: Rect, ctx: &Ctx) -> Vec<(Rect, String, bool)> {
         let (u, px) = (ctx.theme.text, ctx.theme.fonts.size_px);
         let body = self.list.layout(list, ctx).body;
         let (pad, line_h) = (u.len(DOWN_PAD), u.len(DOWN_LINE_H));
@@ -534,8 +534,7 @@ impl Folder {
         c.fill_rect(c.bounds(), cs.window);
         self.list.draw(c, sl.list, ctx);
         for (r, line, bold) in self.down_lines(sl.list, ctx) {
-            let text = ctx.text.pinned(line.lang);
-            text.draw(c, r, &line.text, bold, cs.window_text, Align::Left, px);
+            ctx.text.draw(c, r, &line, bold, cs.window_text, Align::Left, px);
         }
         let cm = ctx.theme.controls();
         let dl = detailspane::layout(&self.shell.details, &ctx.text, px, sl.details, &cm);
@@ -562,7 +561,7 @@ impl Folder {
             &tr!("folder-printers"),
         );
         for (i, (r, text, _)) in self.down_lines(sl.list, ctx).into_iter().enumerate() {
-            let node = reprisekit::access::static_text(r, &text.text, true);
+            let node = reprisekit::access::static_text(r, &text, true);
             tree.push(ROOT, ("cups down", i), node);
         }
         let cm = ctx.theme.controls();

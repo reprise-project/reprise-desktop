@@ -647,10 +647,7 @@ fn a_long_note_wraps_to_the_width_of_its_page() {
 
 /// Panics when the wrapped text takes more rows than `r` holds.
 fn wrapped(text: &TextRenderer, lines: &[String], r: Rect, px: u32) -> Vec<String> {
-    let wrapped: Vec<String> = reprisekit::text::wrap(text, &lines.join(" "), r.width, px)
-        .into_iter()
-        .map(|l| l.text.into_owned())
-        .collect();
+    let wrapped = reprisekit::text::wrap(text, &lines.join(" "), r.width, px);
     let rows = r.height / reprisekit::classic::widgets::LINE_H;
     assert!(
         wrapped.len() as i32 <= rows,

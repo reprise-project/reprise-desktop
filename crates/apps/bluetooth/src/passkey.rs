@@ -52,7 +52,7 @@ pub fn items(
 ) -> Vec<Item> {
     let wrap_w = forms.text.len(body.width);
     let lines = wrap(text, &sentence(ask, name), wrap_w, forms.fonts.size_px);
-    let refs: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
+    let refs: Vec<&str> = lines.iter().map(|l| l.as_str()).collect();
     let mut out = vec![Item::lines_at("sentence", body.x, body.y, body.width, &refs)];
     let mut y = body.y + LINE_H * lines.len() as i32 + 12;
     if let Some(code) = shown_code(ask) {

@@ -184,11 +184,11 @@ fn body(
         match ink {
             Some(ink) => {
                 let base = text.baseline(r, bold, px).unwrap_or(r.bottom());
-                text.pinned(t.lang).draw_run(c, r.x, base, r, &t.text, bold, ink, px);
+                text.draw_run(c, r.x, base, r, &t, bold, ink, px);
             }
-            None => text.pinned(t.lang).draw(c, r, &t.text, bold, cs.button_text, Align::Left, px),
+            None => text.draw(c, r, &t, bold, cs.button_text, Align::Left, px),
         }
-        text.pinned(t.lang).measure(&t.text, bold, px)
+        text.measure(&t, bold, px)
     };
     put(c, lay.title, &title(), true);
     for ((g, head), rows) in k.groups.iter().zip(&lay.headings).zip(&lay.rows) {

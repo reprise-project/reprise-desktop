@@ -579,15 +579,7 @@ pub fn draw(
         Some(e) => {
             let label = crate::names::capitalised(e.name());
             let fitted = text.ellipsize(&label, name.width, false, px);
-            text.pinned(fitted.lang).draw(
-                &mut c,
-                name,
-                &fitted.text,
-                false,
-                cs.button_text,
-                Align::Left,
-                px,
-            );
+            text.draw(&mut c, name, &fitted, false, cs.button_text, Align::Left, px);
         }
         None if !m.edit.text().is_empty() => {
             let r = lay.cells.scaled(s);

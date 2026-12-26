@@ -268,8 +268,8 @@ fn wrapped(
     u: TextUnits,
 ) -> Item {
     let lines = crate::text::wrap_capped(text, body, u.len(COL_W), px, false, max);
-    let shown: Vec<&str> = lines.iter().map(|l| l.text.as_ref()).collect();
-    Item::lines_at(id, TEXT_X, y, COL_W, &shown).lang(lines.first().and_then(|l| l.lang))
+    let shown: Vec<&str> = lines.iter().map(String::as_str).collect();
+    Item::lines_at(id, TEXT_X, y, COL_W, &shown)
 }
 
 /// Lay `s`'s stage out as a consent form ([`Form::set_consent`]) whose default is Cancel (Close once
@@ -291,19 +291,13 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         let y = FACTS_Y + i as i32 * FACT_H;
         let value = text.ellipsize(value, u.len(value_w), false, px);
         items.push(Item::label_at(lid, TEXT_X, y, LABEL_W, &escape_mnemonic(label)));
-        items.push(
-            Item::label_at(vid, TEXT_X + LABEL_W, y, value_w, &escape_mnemonic(&value.text))
-                .lang(value.lang),
-        );
+        items.push(Item::label_at(vid, TEXT_X + LABEL_W, y, value_w, &escape_mnemonic(&value)));
     }
     let y = note_y(s);
     match &s.stage {
         Stage::Running { doing, fraction, .. } => {
             let doing = text.ellipsize(doing, u.len(COL_W), false, px);
-            items.push(
-                Item::label_at(DOING, TEXT_X, y, COL_W, &escape_mnemonic(&doing.text))
-                    .lang(doing.lang),
-            );
+            items.push(Item::label_at(DOING, TEXT_X, y, COL_W, &escape_mnemonic(&doing)));
             let done = fraction.unwrap_or(0.0).clamp(0.0, 1.0) * f64::from(BAR_OF);
             items.push(Item::progress(BAR, bar_rect(s), done.round() as u32, BAR_OF).running());
         }

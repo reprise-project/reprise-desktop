@@ -233,10 +233,8 @@ impl NetAgent {
         let forms = ctx.forms();
         let (px, width) = (forms.fonts.size_px, forms.text.len(wifi::INTRO_W));
         let icon_px = forms.text.len(wifi::ICON.width);
-        let wrap = |s: &str| {
-            let lines = reprisekit::text::wrap_capped(&ctx.text, s, width, px, false, INTRO_LINES);
-            lines.into_iter().map(String::from).collect::<Vec<_>>()
-        };
+        let wrap =
+            |s: &str| reprisekit::text::wrap_capped(&ctx.text, s, width, px, false, INTRO_LINES);
         let mut note = (ask.remember.greyed).map(|g| wrap(&remember::note(g))).unwrap_or_default();
         let title = wifi::title(&ask.network);
         let mut b = match &ask.asked {

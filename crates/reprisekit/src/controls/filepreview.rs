@@ -378,7 +378,7 @@ pub fn draw(
     match &qv.body {
         Body::Note(note) => {
             let shown = text.ellipsize(note, r.inset(PAD).width, false, px);
-            text.pinned(shown.lang).draw(c, r, &shown.text, false, cs.gray_text, Align::Center, px);
+            text.draw(c, r, &shown, false, cs.gray_text, Align::Center, px);
         }
         Body::Picture(pic) => {
             let at = picture_rect(pic, r);
@@ -401,26 +401,10 @@ pub fn draw(
                 c.blit_over(icon.x, icon.y, &i);
             }
             let name = text.ellipsize(&qv.facts.name, rows[0].width, true, px);
-            text.pinned(name.lang).draw(
-                c,
-                rows[0],
-                &name.text,
-                true,
-                cs.window_text,
-                Align::Left,
-                px,
-            );
+            text.draw(c, rows[0], &name, true, cs.window_text, Align::Left, px);
             for (line, row) in lines.iter().zip(&rows[1..]) {
                 let shown = text.ellipsize(line, row.width, false, px);
-                text.pinned(shown.lang).draw(
-                    c,
-                    *row,
-                    &shown.text,
-                    false,
-                    cs.window_text,
-                    Align::Left,
-                    px,
-                );
+                text.draw(c, *row, &shown, false, cs.window_text, Align::Left, px);
             }
         }
     }

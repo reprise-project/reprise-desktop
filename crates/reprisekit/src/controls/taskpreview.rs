@@ -155,10 +155,10 @@ pub fn draw_cells(
         let end = close.map_or(row.right(), |c| c.x);
         let tw = end - 2 * s - tx;
         let title = text.ellipsize(cell.title, tw, cell.active, size);
-        text.pinned(title.lang).draw(
+        text.draw(
             canvas,
             Rect::new(tx, row.y, tw, row.height),
-            &title.text,
+            &title,
             cell.active,
             fg,
             Align::Left,

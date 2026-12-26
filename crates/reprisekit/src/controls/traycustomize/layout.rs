@@ -1,7 +1,7 @@
 use crate::classic::widgets::{LINE_H, bar_hit, scrollbar_parts};
 use crate::controls::combo;
 use crate::raster::Rect;
-use crate::text::{self, Cut, TextRenderer, split_mnemonic};
+use crate::text::{self, TextRenderer, split_mnemonic};
 
 use super::geometry::{
     HEADING_SCALE, PAGE_BODY_Y, PAGE_CANCEL_X, PAGE_CHECK_LABEL, PAGE_COMBO, PAGE_OK_X,
@@ -248,9 +248,8 @@ impl TrayCustomize {
         put("cancel", button(&tr!("cancel"), lay.cancel));
         if self.is_page() {
             let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;
-            let widest = |lines: &[Cut], px: u32| {
-                let wide = |l: &Cut| text.pinned(l.lang).measure(&l.text, false, px);
-                lines.iter().map(wide).max().unwrap_or(0)
+            let widest = |lines: &[String], px: u32| {
+                lines.iter().map(|l| text.measure(l, false, px)).max().unwrap_or(0)
             };
             put("heading", widest(&self.heading, heading_px) - lay.prompt.width);
             put("intro", widest(&self.intro, px) - lay.intro.width);

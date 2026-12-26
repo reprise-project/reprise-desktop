@@ -25,11 +25,7 @@ fn long_pills_show_whole_on_wrapped_rows_on_every_shape_and_scale() {
                 let shown = n.min(NOTIFY_BUTTONS);
                 let whole: Vec<Option<String>> =
                     LONG_PILLS[..shown].iter().map(|a| Some(a.to_string())).collect();
-                assert_eq!(
-                    lay.labels.iter().map(|l| l.clone().map(String::from)).collect::<Vec<_>>(),
-                    whole,
-                    "{at}"
-                );
+                assert_eq!(lay.labels, whole, "{at}");
                 assert_eq!(lay.parts.more.is_some(), n > NOTIFY_BUTTONS, "{at}");
                 let (all, rows) = pill_rows(&lay);
                 let inner = lay.sheet.inset(10 * s);
@@ -71,11 +67,7 @@ fn a_pill_wider_than_the_text_column_shows_whole_out_to_the_padding() {
                 .expect("the sentence overruns the column");
             let c = SheetContent { actions: &[label], ..content("Music", "Now playing", "A song") };
             let lay = sheet_layout(&glass(false, s), &t, shape, &c, true).unwrap();
-            assert_eq!(
-                lay.labels.iter().map(|l| l.clone().map(String::from)).collect::<Vec<_>>(),
-                [Some(label.to_string())],
-                "{shape:?} x{s}"
-            );
+            assert_eq!(lay.labels, [Some(label.to_string())], "{shape:?} x{s}");
             let pill = lay.parts.buttons[0];
             assert!(pill.x >= lay.sheet.x + 14 * s, "{shape:?} x{s}: {pill:?}");
             assert!(pill.y >= lay.icon.bottom(), "{shape:?} x{s}: under the icon");
