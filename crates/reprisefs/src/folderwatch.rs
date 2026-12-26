@@ -316,6 +316,12 @@ impl Watch {
         self.changed.swap(false, Ordering::SeqCst)
     }
 
+    /// [`Self::take_changed`], left for the next call, for tests in other crates.
+    #[doc(hidden)]
+    pub fn changed(&self) -> bool {
+        self.changed.load(Ordering::SeqCst)
+    }
+
     /// Once the folder [`Watch::watch`] shows, or one above it, was deleted or moved away: the
     /// folder's new path when the move stayed within the watched levels, else its old one. Given
     /// once per [`Watch::watch`].
