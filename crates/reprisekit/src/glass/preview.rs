@@ -73,7 +73,6 @@ const ICON_AT: (i32, i32) = (8, 8);
 const TEXT_X: i32 = 29;
 const BASELINE: i32 = 20;
 const TEXT_END: i32 = 189;
-const INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 /// Without the cells.
 pub fn draw_frame(canvas: &mut Canvas, style: &Style, layout: &TaskPreviewLayout) {
@@ -118,7 +117,7 @@ pub fn draw_cells(
             clip,
             &title.text,
             false,
-            INK,
+            style.panel_ink(),
             size_px,
         );
         if let Some(p) = cell.picture {
@@ -333,6 +332,31 @@ mod tests {
         let got = [("rest", None), ("lit", Some(1))]
             .map(|(name, hot)| (name.to_string(), crate::pins::fnv(&over_grey(3, hot).1)));
         crate::pins::check("glass/preview_strip", &got);
+    }
+
+    #[test]
+    fn under_high_contrast_the_titles_read_on_the_panel_and_the_lit_window_is_boxed() {
+        for (name, theme) in crate::schemes::high_contrast_glass() {
+            let style = theme.look.style().expect("a drawn look");
+            let text = TextRenderer::load(&theme.fonts);
+            let l = TaskPreviewLayout::compute(GRID, 2, BUTTON, BOUNDS, Edge::Bottom);
+            let a = l.canvas();
+            let mut c = Canvas::new(a.width as u32, a.height as u32);
+            let cells =
+                [0, 1].map(|_| Cell { title: "Notepad", icon: None, active: false, picture: None });
+            draw_frame(&mut c, style, &l);
+            draw_cells(&mut c, style, &text, 12, &l, &cells, Some(1));
+            let ink = theme.colors.button_text.argb();
+            let [rest, lit] = [0, 1].map(|i| {
+                let r = l.cells[i];
+                let (x, y) = (r.x - a.x, r.y - a.y);
+                let mut title =
+                    (y + 8..y + 24).flat_map(|y| (x + TEXT_X..x + TEXT_END).map(move |x| (x, y)));
+                assert!(title.any(|(x, y)| c.get(x, y) == ink), "{name}: title {i}");
+                c.get(x, y + r.height / 2)
+            });
+            assert_eq!((lit, rest), (ink, theme.colors.button_face.argb()), "{name}: the edges");
+        }
     }
 
     #[test]

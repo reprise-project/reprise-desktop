@@ -32,15 +32,27 @@ pub fn draw(
         canvas.blit_over_faded(r.x, r.y, &t, alpha, 255);
     };
     let bold = style.caption_text.bold;
-    let white = Color::rgb(0xFF, 0xFF, 0xFF);
+    let cs = &style.colors;
+    let ring = super::switcher::SELECT.radius as i32 * s;
     for (i, c) in cells.iter().enumerate().take(layout.cells.len()) {
         let (card, row, pic) = (layout.cells[i], layout.titles[i], layout.pictures[i]);
         let on = hot == Some(i) || lit == Some(i);
-        faded(canvas, card, if on { LIT } else { SHEET });
+        let picked = style.high_contrast && on;
+        if picked {
+            style.draw(canvas, card, Part::SwitcherSelect, State::Normal, s);
+        } else if !style.high_contrast {
+            faded(canvas, card, if on { LIT } else { SHEET });
+        }
         if c.picture.is_none() {
             draw_stand_in(canvas, pic, c);
         }
-        faded(canvas, row, HEADER);
+        if !style.high_contrast {
+            faded(canvas, row, HEADER);
+        } else if picked {
+            let inside =
+                Rect::new(row.x + ring, row.y + ring, row.width - 2 * ring, row.height - ring);
+            canvas.fill_rect(inside, cs.hilight);
+        }
         let mut x = row.x + 8 * s;
         if let Some(icon) = c.icon {
             canvas.blit_over(x, row.y + (row.height - icon.height as i32) / 2, icon);
@@ -55,7 +67,7 @@ pub fn draw(
                 at,
                 &title.text,
                 bold,
-                white,
+                if picked { cs.hilight_text } else { style.panel_ink() },
                 Align::Left,
                 size_px,
             );
@@ -85,6 +97,31 @@ mod tests {
         draw(&mut c, &s, &text, 12, &l, &cells, None, None);
         let p = l.pictures[0];
         assert_eq!(c.get(p.x + p.width / 2, p.y + p.height / 2), red.argb(), "the stand-in");
+    }
+
+    #[test]
+    fn under_high_contrast_the_picked_card_is_ringed_under_a_highlighted_title() {
+        for (name, theme) in crate::schemes::high_contrast_glass() {
+            let (cs, st) = (&theme.colors, theme.look.style().expect("a drawn look"));
+            let text = TextRenderer::load(&theme.fonts);
+            let l = OverviewLayout::compute_assist(2, Rect::new(0, 0, 480, 400), (960, 800));
+            let cell = Cell { title: "Notepad", icon: None, picture: None, stand_in: None };
+            let mut c = Canvas::new(480, 400);
+            draw(&mut c, st, &text, 12, &l, &[cell, cell], Some(0), None);
+            let cards = [
+                (0, cs.button_text, cs.hilight, cs.hilight_text),
+                (1, cs.button_face, cs.button_face, cs.button_text),
+            ];
+            for (i, edge, ground, ink) in cards {
+                let (card, row) = (l.cells[i], l.titles[i]);
+                let what = format!("{name}: card {i}");
+                assert_eq!(c.get(card.x, card.y + card.height / 2), edge.argb(), "{what}'s edge");
+                assert_eq!(c.get(row.right() - 6, row.y + 6), ground.argb(), "{what}'s title row");
+                let mut px = (row.y..row.bottom())
+                    .flat_map(|y| (row.x + 8..row.right() - 8).map(move |x| (x, y)));
+                assert!(px.any(|(x, y)| c.get(x, y) == ink.argb()), "{what}'s title");
+            }
+        }
     }
 
     #[test]

@@ -439,7 +439,7 @@ fn flat(part: Part, state: State, cs: &ColorScheme, w: f64) -> Option<Vec<(Outli
     let filled = |c: Color| vec![(0.0, f64::INFINITY, c)];
     let ringed = |by: f64, c: Color| vec![(0.0, by, c), (by, f64::INFINITY, rest.ground)];
     let o = match part {
-        SwitcherSelect | SwitcherHot => SWITCHER_OUTLINE,
+        SwitcherSelect | SwitcherHot | PreviewThumb => SWITCHER_OUTLINE,
         StartHotRight => RIGHT_ROW_OUTLINE,
         StartHotLeft | StartHotAll | StartHotJump | StartLitResult => LEFT_ROW_OUTLINE,
         CommandButton => COMMAND_OUTLINE,
@@ -684,6 +684,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     st.start_bloom = None;
     st.client_glass_edges = None;
     st.bar_text = cs.button_text;
+    (st.track_marks.ink, st.track_marks.boost) = (cs.button_text, cs.button_text);
     st.start_text.color = cs.button_text;
     st.start_text.inactive = cs.button_text;
     if let Some(g) = st.glass.as_mut() {
@@ -831,6 +832,10 @@ mod tests {
             );
             assert!(st.caption_title.glow.is_none() && st.label_glow.is_none());
             assert!(st.task_spot().is_none() && st.task_glow.is_none());
+            assert_eq!(
+                (st.track_marks.ink, st.track_marks.boost),
+                (cs.button_text, cs.button_text)
+            );
             assert_eq!(st.text_color(Part::TaskButton, State::Checked), Some(cs.hilight_text));
         }
     }

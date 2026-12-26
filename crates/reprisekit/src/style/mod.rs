@@ -854,6 +854,14 @@ impl Style {
         self.parts.get(&part).map(|art| LazyLock::force(art))
     }
 
+    /// For text on a glass panel over the desktop, which is a High Contrast scheme's opaque face.
+    pub(crate) fn panel_ink(&self) -> Color {
+        match self.high_contrast {
+            true => self.colors.button_text,
+            false => Color::rgb(0xFF, 0xFF, 0xFF),
+        }
+    }
+
     /// A cache of pictures drawn from it holds it as their key.
     pub(crate) fn part_art(&self, part: Part) -> Option<Art> {
         self.parts.get(&part).cloned()
