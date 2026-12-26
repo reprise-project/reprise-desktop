@@ -671,7 +671,7 @@ mod tests {
     const SEVEN: [i32; 7] = [50, 89, 59, 62, 87, 103, 50];
 
     #[test]
-    fn tabs_that_overflow_wrap_into_rows_spread_to_the_width() {
+    fn tabs_that_overflow_wrap_into_full_rows_the_open_tabs_next_to_the_page() {
         assert_eq!(
             place(&SEVEN, 0, 8, 0, 401, TAB_H),
             vec![
@@ -684,10 +684,6 @@ mod tests {
                 Rect::new(305, 2, 102, 18),
             ]
         );
-    }
-
-    #[test]
-    fn the_open_tabs_row_moves_next_to_the_page() {
         assert_eq!(
             place(&SEVEN, 4, 8, 0, 401, TAB_H),
             vec![

@@ -146,35 +146,25 @@ mod tests {
     }
 
     #[test]
-    fn a_star_matches_any_run() {
+    fn stars_question_marks_and_classes_match_the_whole_name_in_either_case() {
         assert!(matches("*.png", "a.png"));
         assert!(matches("*.png", ".png"));
         assert!(matches("*", ""));
         assert!(!matches("*.png", "a.png.txt"), "the whole name must match");
-    }
-
-    #[test]
-    fn a_question_mark_is_one_char() {
         assert!(matches("IMG_????.jpg", "IMG_0042.jpg"));
         assert!(!matches("IMG_????.jpg", "IMG_042.jpg"));
         assert!(matches("?", "é"), "one char, not one byte");
-    }
-
-    #[test]
-    fn classes_ranges_and_negation() {
         assert!(matches("*.[ch]", "x.c"));
         assert!(matches("*.[ch]", "x.h"));
         assert!(!matches("*.[ch]", "x.o"));
         assert!(matches("[a-c]x", "bx"));
         assert!(!matches("[!a-c]x", "bx"));
         assert!(matches("[^a-c]x", "dx"));
-    }
-
-    #[test]
-    fn case_is_folded() {
         assert!(matches("*.PNG", "a.png"));
         assert!(matches("*.png", "A.PNG"));
         assert!(matches("[A-C]", "b"));
+        assert!(matches("a[", "a["));
+        assert!(!matches("a[", "ab"));
     }
 
     #[test]
@@ -190,11 +180,5 @@ mod tests {
         assert!(name_matches("gaard 2", name));
         assert!(name_matches("2  odegaard", name));
         assert!(!name_matches("gaard 3", name));
-    }
-
-    #[test]
-    fn an_unclosed_bracket_is_literal() {
-        assert!(matches("a[", "a["));
-        assert!(!matches("a[", "ab"));
     }
 }

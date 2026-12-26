@@ -269,42 +269,24 @@ mod tests {
     }
 
     #[test]
-    fn rank_paths_scores_the_file_name_and_puts_the_shorter_path_first_on_a_tie() {
-        let paths: Vec<std::path::PathBuf> = [
+    fn rank_paths_scores_the_file_name_then_the_words_order_then_the_shorter_path() {
+        let ranks = |typed: &str, paths: &[&str]| {
+            rank_paths(typed, &paths.iter().map(Into::into).collect::<Vec<std::path::PathBuf>>())
+        };
+        let notes = [
             "/home/u/a/b/c/notes.txt",
             "/home/u/nightowl-test",
             "/home/u/notes.txt",
             "/home/u/notes/readme",
-        ]
-        .iter()
-        .map(Into::into)
-        .collect();
+        ];
         // "notes/readme" matches only through its folder, which is not scored.
-        assert_eq!(rank_paths("note", &paths), vec![2, 0, 1]);
-    }
-
-    #[test]
-    fn rank_paths_finds_a_name_holding_the_words_in_another_order() {
-        let paths: Vec<std::path::PathBuf> = [
-            "/home/u/Letter to Mrs. Ödegaard number 2.txt",
-            "/home/u/Letter to Mrs. Ödegaard number 1.txt",
-        ]
-        .iter()
-        .map(Into::into)
-        .collect();
-        assert_eq!(rank_paths("2 gaard", &paths), vec![0]);
+        assert_eq!(ranks("note", &notes), [2, 0, 1]);
+        let two = "/home/u/Letter to Mrs. Ödegaard number 2.txt";
+        let one = "/home/u/Letter to Mrs. Ödegaard number 1.txt";
+        assert_eq!(ranks("2 gaard", &[two, one]), [0]);
         assert_eq!(score_words("2 zz", "Ödegaard number 2.txt"), None);
-    }
-
-    #[test]
-    fn words_in_typed_order_rank_above_words_in_another_order() {
         // "2 Ödegaard.txt" is shorter and its words score higher one by one, as a prefix.
-        let paths: Vec<std::path::PathBuf> =
-            ["/u/2 Ödegaard.txt", "/home/u/Letter to Mrs. Ödegaard number 2.txt"]
-                .iter()
-                .map(Into::into)
-                .collect();
-        assert_eq!(rank_paths("gaard 2", &paths), vec![1, 0]);
-        assert_eq!(rank_paths("2 gaard", &paths), vec![0, 1]);
+        assert_eq!(ranks("gaard 2", &["/u/2 Ödegaard.txt", two]), [1, 0]);
+        assert_eq!(ranks("2 gaard", &["/u/2 Ödegaard.txt", two]), [0, 1]);
     }
 }

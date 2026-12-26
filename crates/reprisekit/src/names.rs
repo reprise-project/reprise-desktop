@@ -299,23 +299,17 @@ mod tests {
     }
 
     #[test]
-    fn a_digit_run_sorts_against_a_character_as_its_digits_do() {
+    fn names_sort_by_bare_letter_then_accent_and_their_numbers_by_value() {
         let long = ["a9".to_string() + &"0".repeat(254), "a1".to_string() + &"0".repeat(256)];
-        let sorted = ["a", "a-", "a9", "a9z", "a10", &long[0], &long[1], "a~"];
-        let mut names: Vec<&str> = sorted.iter().rev().copied().collect();
-        names.sort_by_cached_key(|n| natural_key(n));
-        assert_eq!(names, sorted);
-    }
-
-    #[test]
-    fn accented_letters_sort_with_their_bare_letter_and_after_it() {
-        let mut names =
-            vec!["Zebra", "café", "Ünïcödé", "apple", "Øl", "cafg", "Ärger", "b", "cafe"];
-        names.sort_by_cached_key(|n| natural_key(n));
-        assert_eq!(
-            names,
-            ["apple", "Ärger", "b", "cafe", "café", "cafg", "Øl", "Ünïcödé", "Zebra"]
-        );
+        for sorted in [
+            &["apple", "Ärger", "b", "cafe", "café", "cafg", "Øl", "Ünïcödé", "Zebra"][..],
+            &["a", "a-", "a9", "a9z", "a10", &long[0], &long[1], "a~"],
+            &["Etape 2", "étape 9", "Étape 10", "zz", "日本語.txt"],
+        ] {
+            let mut names: Vec<&str> = sorted.iter().rev().copied().collect();
+            names.sort_by_cached_key(|n| natural_key(n));
+            assert_eq!(names, sorted);
+        }
     }
 
     #[test]
@@ -323,13 +317,6 @@ mod tests {
         assert_eq!(folded_key("Abbey Road"), folded_key("abbéy road"));
         assert_eq!(folded_key("Band 2"), folded_key("band 02"));
         assert!(folded_key("Band 9") < folded_key("band 10"));
-    }
-
-    #[test]
-    fn accented_names_keep_numbers_by_value_and_other_scripts_after_latin() {
-        let mut names = vec!["日本語.txt", "Étape 10", "zz", "étape 9", "Etape 2"];
-        names.sort_by_cached_key(|n| natural_key(n));
-        assert_eq!(names, ["Etape 2", "étape 9", "Étape 10", "zz", "日本語.txt"]);
     }
 
     #[test]
@@ -352,12 +339,18 @@ mod tests {
     }
 
     #[test]
-    fn ligatures_fullwidth_letters_and_two_letter_spellings_fold_to_plain_letters() {
+    fn fold_drops_accents_case_and_ligatures_but_keeps_other_scripts_letters() {
+        assert_eq!(fold("Ünïcödé Ordner"), "unicode ordner");
+        assert_eq!(fold("O\u{308}degaard"), "odegaard", "a decomposed name");
+        assert_eq!(fold("Łódź Øresund"), "lodz oresund");
+        assert_eq!(fold("Ἀθῆναι"), "αθηναι");
+        assert_eq!(fold("한국 がぎ क़"), "한국 がぎ क़");
         assert_eq!(fold("Straße STRAẞE"), "strasse strasse");
         assert_eq!(fold("Æble Œuvre Þing Ðað Ǽ"), "aeble oeuvre thing dad ae");
         assert_eq!(fold("ﬁle ﬂow ﬃx ǅemal"), "file flow ffix dzemal");
         assert_eq!(fold("ＲＥＡＤＭＥ１"), "readme1");
         assert_eq!(fold("ẛ"), "s", "a long s under an accent");
+        assert_eq!(fold("ΟΔΟΣ"), fold("οδος"));
     }
 
     #[test]
@@ -413,19 +406,5 @@ mod tests {
         let mut names = vec!["キ", "ｶﾞｲﾄﾞ", "ﾊﾟﾝ", "ガイド", "ｶｲﾛ", "ハム", "パン"];
         names.sort_by_cached_key(|n| natural_key(n));
         assert_eq!(names, ["ｶｲﾛ", "ガイド", "ｶﾞｲﾄﾞ", "キ", "ハム", "パン", "ﾊﾟﾝ"]);
-    }
-
-    #[test]
-    fn a_final_sigma_folds_as_sigma() {
-        assert_eq!(fold("ΟΔΟΣ"), fold("οδος"));
-    }
-
-    #[test]
-    fn fold_drops_accents_and_case_but_keeps_other_scripts_letters() {
-        assert_eq!(fold("Ünïcödé Ordner"), "unicode ordner");
-        assert_eq!(fold("O\u{308}degaard"), "odegaard", "a decomposed name");
-        assert_eq!(fold("Łódź Øresund"), "lodz oresund");
-        assert_eq!(fold("Ἀθῆναι"), "αθηναι");
-        assert_eq!(fold("한국 がぎ क़"), "한국 がぎ क़");
     }
 }

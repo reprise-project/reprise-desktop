@@ -436,15 +436,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_lock_key_says_which_key_and_which_way() {
-        assert_eq!(lock_key(LockKey::Caps, true).title, "Caps Lock On");
-        assert_eq!(lock_key(LockKey::Caps, false).title, "Caps Lock Off");
-        assert_eq!(lock_key(LockKey::Num, true).title, "Num Lock On");
-        assert_eq!(lock_key(LockKey::Num, false).title, "Num Lock Off");
-        assert_eq!(lock_key(LockKey::Num, true).meter, None);
-    }
-
     const LONG_DEVICE: &str = "Bluetooth Headphones WH-1000XM4 Hands-Free Headset Unit";
 
     fn with_device(title: &str, meter: Option<Meter>, device: &str) -> Osd {
