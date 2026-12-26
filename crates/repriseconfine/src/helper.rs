@@ -136,18 +136,36 @@ pub fn run(c: Command, input: impl Read, cap: ReplyCap, deadline: Duration) -> i
     run_until(c, input, cap, deadline, &|| false)
 }
 
+/// `signal` when the spawning thread or the process ends. A set-id program drops it at exec.
+pub fn die_with_thread_by(cmd: &mut Command, signal: libc::c_int) {
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: prctl and getppid are async-signal-safe, and nothing allocates between fork and
+    // exec. A parent gone before prctl leaves the child reparented, which getppid catches.
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, signal) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+}
+
 /// Starts `c` as a helper with the stdio its caller set: it dies with the calling thread, and
 /// starts with every fd above 2 closed and no signal blocked.
 pub fn spawn(mut c: Command) -> io::Result<Child> {
-    // SAFETY: the closure runs between fork and exec; sigemptyset, pthread_sigmask, signal,
-    // prctl and close_range are async-signal-safe and nothing allocates.
+    die_with_thread_by(&mut c, libc::SIGKILL);
+    // SAFETY: the closure runs between fork and exec; sigemptyset, pthread_sigmask, signal
+    // and close_range are async-signal-safe and nothing allocates.
     unsafe {
         c.pre_exec(|| {
             let mut set: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut set);
             libc::pthread_sigmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
             libc::signal(libc::SIGINT, libc::SIG_DFL);
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             // Close-on-exec rather than closed: std reports a failed exec on a descriptor above 2.
             libc::close_range(3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC as libc::c_int);
             Ok(())
@@ -639,6 +657,21 @@ mod tests {
         assert_eq!(ran.reply, b"abc");
         assert_eq!(ran.said, "said ");
         assert!(!ran.late && !ran.past_cap);
+    }
+
+    #[test]
+    fn a_program_whose_parent_is_gone_does_not_start() {
+        let mut orphan = Command::new("true");
+        die_with_thread_by(&mut orphan, libc::SIGKILL);
+        let mut other = Command::new("true");
+        // SAFETY: glibc keeps its allocator usable in the child of a fork.
+        unsafe {
+            other.pre_exec(move || match orphan.spawn() {
+                Err(e) if e.raw_os_error() == Some(libc::ESRCH) => Ok(()),
+                _ => Err(io::ErrorKind::Other.into()),
+            });
+        }
+        assert!(other.status().unwrap().success());
     }
 
     #[test]

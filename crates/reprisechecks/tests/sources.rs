@@ -231,11 +231,8 @@ const RULES: &[Rule] = &[
         banned: &["PR_SET_PDEATHSIG"],
         part: Part::Product,
         under: "",
-        home: "crates/reprisefs/src/subprocess.rs",
-        right: &[
-            // More than the signal is asked for between fork and exec.
-            ("crates/repriseconfine/src/helper.rs", "SIGKILL"),
-        ],
+        home: "crates/repriseconfine/src/helper.rs",
+        right: &[],
         instead: "reprisefs::subprocess::die_with_thread or die_with_thread_by",
     },
     Rule {
