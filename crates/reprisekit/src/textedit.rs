@@ -1393,11 +1393,16 @@ impl FieldPress {
 
 /// The byte a sweep with the pointer at `x` runs to: `at` within the text's box `inner`, past either
 /// edge that end of the text.
-pub fn sweep_to(edit: &TextEdit, inner: Rect, x: i32, at: usize) -> usize {
-    match x {
-        _ if x < inner.x => 0,
-        _ if x >= inner.right() => edit.text.len(),
-        _ => at,
+pub fn sweep_to(
+    text: &crate::text::TextRenderer,
+    edit: &TextEdit,
+    inner: Rect,
+    x: i32,
+    at: usize,
+) -> usize {
+    match (inner.x..inner.right()).contains(&x) {
+        true => at,
+        false => text.end_byte(&edit.text, x < inner.x),
     }
 }
 
@@ -1537,7 +1542,7 @@ pub(crate) fn index_under(
 ) -> usize {
     let from = visible_from(edit, first);
     let at = field_index_at(text, edit.text(), from, x - inner.x, px);
-    if press.holding() { sweep_to(edit, inner, x, at) } else { at }
+    if press.holding() { sweep_to(text, edit, inner, x, at) } else { at }
 }
 
 /// The byte a draw starts at so that the caret shows `width` px wide, kept in `first` for the next

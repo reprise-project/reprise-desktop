@@ -169,7 +169,7 @@ impl AddressBar {
         }
         let i = self.combo.edit_index(text, px, x - lay.combo.text.x);
         let edit = self.combo.edit.as_mut()?;
-        let to = sweep_to(edit, lay.combo.text, x, i);
+        let to = sweep_to(text, edit, lay.combo.text, x, i);
         Some(self.press.motion(edit, to))
     }
 

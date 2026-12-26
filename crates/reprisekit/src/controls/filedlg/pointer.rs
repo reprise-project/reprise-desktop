@@ -882,7 +882,7 @@ impl FileDlg {
             return None;
         }
         let field = self.layout(text, px, r, &self.drawn.controls.get()).filename;
-        let at = sweep_to(&self.filename, field, x, self.name_at(text, px, r, x));
+        let at = sweep_to(text, &self.filename, field, x, self.name_at(text, px, r, x));
         Some(self.name_press.motion(&mut self.filename, at))
     }
 

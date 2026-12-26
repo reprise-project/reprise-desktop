@@ -2443,14 +2443,19 @@ impl TextRenderer {
         self.caret_x(text, at, 0, bold, size_px, 1)
     }
 
+    /// The byte at the left end of `text` as it is drawn, or at its right end.
+    pub(crate) fn end_byte(&self, text: &str, left: bool) -> usize {
+        let rtl = self.bidi(text) && self.para.unwrap_or_else(|| rtl_paragraph(text));
+        if left == rtl { text.len() } else { 0 }
+    }
+
     /// The byte a click `x` px into bidi `text` means, by the half of the cluster under it. At a
     /// change of direction its caret stands elsewhere, beside the cluster before it.
     pub(crate) fn byte_at(&self, text: &str, x: i32, bold: bool, size_px: u32) -> usize {
         let placed = self.pens(text, bold, size_px, 1, 0);
         let width = self.measure(text, bold, size_px);
         if !(0..width).contains(&x) {
-            let rtl = self.para.unwrap_or_else(|| rtl_paragraph(text));
-            return if (x < 0) == rtl { text.len() } else { 0 };
+            return self.end_byte(text, x < 0);
         }
         let spans = Carets::new(text, &placed, width, |g| g.pen).0;
         let under = spans.iter().position(|&(_, l, r, _)| (l..r).contains(&x));
