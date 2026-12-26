@@ -62,6 +62,7 @@ netagent-balloon = { $secret ->
    *[password] { $network } needs a password to connect.
 }
 netagent-balloon-action = Connect...
+netagent-balloon-failed = Reprise could not connect to { $network }. Open Network Connections to try again.
 
 ## Keyring item names, as a keyring manager lists them
 netagent-item = Network secret for { $id }/{ $setting }/{ $key }

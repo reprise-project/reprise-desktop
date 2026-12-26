@@ -106,7 +106,7 @@ impl Agent {
                 && (self.plugins.find(&service)).is_some_and(|p| p.auth_dialog.is_some())
             {
                 let shown = (crate::vpnbox::ICON_NAME, "password");
-                self.offer_balloon(r, flags, &key, &uuid, &network, shown);
+                self.offer_balloon(r, flags, &uuid, &network, shown);
             }
             return match refuse {
                 true => Err(r.into()),
