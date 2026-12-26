@@ -39,8 +39,6 @@ const NAME: &str = "org.reprise.FailedTasks";
 const PATH: &str = "/org/reprise/FailedTasks";
 /// How long the follower stays with no balloon up.
 const LINGER: Duration = Duration::from_secs(5);
-/// Short of [`reprisebus::METHOD_TIMEOUT`], when the caller gives up and shows the notice itself.
-const FRESH: Duration = Duration::from_secs(4);
 const STARTING: Duration = Duration::from_secs(5);
 
 /// None for a run that succeeded. A run its conditions skip never starts, so it is never told.
@@ -209,7 +207,7 @@ async fn ask(conn: &Connection, failure: &Failure) -> zbus::Result<bool> {
     }
     let run = failure.run.run.as_deref().unwrap_or_default();
     let service = failure.run.service.as_str();
-    let body = (service, run, failure.body.as_str(), monotonic());
+    let body = (service, run, failure.body.as_str());
     let shown = conn.call_method(Some(owner.as_str()), PATH, Some(NAME), "Show", &body);
     match shown.await {
         Ok(_) => Ok(true),
@@ -224,22 +222,9 @@ fn left(e: &zbus::Error) -> bool {
     no_service(e) || name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply")
 }
 
-/// `CLOCK_MONOTONIC` in µs, which every process of the machine reads alike.
-fn monotonic() -> u64 {
-    systemd::clock(libc::CLOCK_MONOTONIC)
-}
-
 struct Asked {
     failure: Failure,
-    /// When the caller made it ([`monotonic`]): a follower that hung reads it late.
-    at: u64,
     shown: async_channel::Sender<zbus::Result<()>>,
-}
-
-impl Asked {
-    fn fresh(&self) -> bool {
-        monotonic().saturating_sub(self.at) < FRESH.as_micros() as u64
-    }
 }
 
 struct Follower {
@@ -249,20 +234,19 @@ struct Follower {
 
 #[zbus::interface(name = "org.reprise.FailedTasks")]
 impl Follower {
-    /// Answers once the server has the balloon, asked for at `at` ([`monotonic`]).
+    /// Answers once the server has the balloon.
     async fn show(
         &self,
         service: String,
         run: String,
         body: String,
-        at: u64,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         self.host_only.check(conn, &header).await?;
         let failure = Failure { run: Source::new(&service, &run), body };
         let (tx, shown) = async_channel::bounded(1);
-        let asked = Asked { failure, at, shown: tx };
+        let asked = Asked { failure, shown: tx };
         let ending = |_| fdo::Error::NoReply("the follower is ending".into());
         (self.asked.send(asked).await).map_err(|_| ending(()))?;
         let shown = shown.recv().await.map_err(|_| ending(()))?;
@@ -308,10 +292,7 @@ async fn following(
             false => next.next().await,
         };
         match came {
-            Some(Next::Asked(asked)) if !asked.fresh() => {
-                log::info!("{}: its caller showed this notice", asked.failure.run.service);
-            }
-            Some(Next::Asked(Asked { failure, shown, .. })) => {
+            Some(Next::Asked(Asked { failure, shown })) => {
                 let sent = failure.send(conn, true).await;
                 let _ = shown.try_send(sent.map(|id| drop(up.insert(id, failure.run))));
             }
@@ -628,7 +609,6 @@ mod tests {
             _service: String,
             _run: String,
             _body: String,
-            _at: u64,
             #[zbus(connection)] conn: &Connection,
         ) {
             conn.clone().close().await.unwrap();
@@ -684,26 +664,6 @@ mod tests {
         let failure = Failure { run: Source::new("a.service", RUN), body: "refused".into() };
         let e = hand(&conn, &failure, start).unwrap_err();
         assert!(e.to_string().contains("too many"), "{e}");
-    }
-
-    #[test]
-    fn a_failure_its_caller_gave_up_on_is_not_shown_again() {
-        let bus = bus_with_no_services();
-        let ((_server, sent), conn) =
-            zbus::block_on(async { (server(&bus).await, connect(&bus.1).await) });
-        let mut name = String::new();
-        let start = || {
-            name = follower(&bus, LONG, &Opened::default()).1;
-            Ok(())
-        };
-        let failure = Failure { run: Source::new("a.service", RUN), body: "in time".into() };
-        hand(&conn, &failure, start).unwrap();
-        let given_up = monotonic() - reprisebus::METHOD_TIMEOUT.as_micros() as u64;
-        let body = ("a.service", RUN, "late", given_up);
-        let to = Some(name.as_str());
-        let late = conn.call_method(to, super::PATH, Some(NAME), "Show", &body);
-        assert!(reprisebus::wait(late).is_err());
-        assert_eq!(bodies(&sent), ["in time"]);
     }
 
     #[test]
