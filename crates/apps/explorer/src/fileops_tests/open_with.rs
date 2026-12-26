@@ -40,7 +40,7 @@ fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for()
 
 #[test]
 fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
-    use std::sync::{Arc, RwLock};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
@@ -55,9 +55,7 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     assert_eq!(rows(&mut ex, &mut ctx), 1);
     let first = ex.defaults.clone();
 
-    let gate = Arc::new(RwLock::new(()));
-    let held = gate.write().unwrap();
-    ex.held = Some(gate.clone());
+    let held = Held::reads(&mut ex);
     let start = Instant::now();
     assert_eq!(rows(&mut ex, &mut ctx), 1, "the last lists stand");
     assert!(ex.defaults_read.is_some(), "the read is kept");
@@ -65,9 +63,7 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     assert!(start.elapsed() < Duration::from_secs(5), "a menu waited");
     assert!(Arc::ptr_eq(&first, &ex.defaults));
 
-    let next = Arc::new(RwLock::new(()));
-    let next_held = next.write().unwrap();
-    ex.held = Some(next.clone());
+    let next_held = Held::reads(&mut ex);
     drop(held);
     until("the late answer is taken", || {
         rows(&mut ex, &mut ctx);

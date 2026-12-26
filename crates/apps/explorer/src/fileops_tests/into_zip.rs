@@ -76,13 +76,10 @@ fn new_compressed_folder_writes_an_empty_zip_and_starts_a_rename() {
 
 #[test]
 fn a_zip_takes_no_drop_until_the_mime_apps_lists_are_read() {
-    use std::sync::{Arc, RwLock};
     let mut ctx = test_ctx();
     let (_t, zip, mut ex) = unread_zip_beside(&[("a.txt", "1")], &[], &mut ctx);
     let i = ex.index_of(&zip).expect("the zip is listed");
-    let gate = Arc::new(RwLock::new(()));
-    let held = gate.write().unwrap();
-    ex.held = Some(gate.clone());
+    let held = Held::reads(&mut ex);
     let _ = ex.item_menu_state(i, &mut Default::default(), &mut ctx);
     assert_eq!(ex.entry_dir(i), None, "no read has landed");
     drop(held);

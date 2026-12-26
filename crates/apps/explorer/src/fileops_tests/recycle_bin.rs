@@ -880,10 +880,8 @@ fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_und
     ex.finish_puts(&mut ctx);
     // The window hears of the end of the job in `finish_puts`.
     empty_now(&mut ex, &mut ctx);
-    while std::fs::symlink_metadata(home.path().join("Trash/info/a.txt.trashinfo")).is_ok() {
-        std::thread::yield_now();
-    }
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    let meter = ex.removing.as_ref().expect("the job").progress.meter.clone();
+    until("the job's thread returns", || std::sync::Arc::strong_count(&meter) == 3);
     std::fs::write(&a, "new").expect("write");
     let again = reprisefs::trash::trash(&a).expect("trash");
     ex.undos.push(Undoable::Trash(again));

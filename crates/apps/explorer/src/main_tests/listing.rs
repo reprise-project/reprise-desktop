@@ -424,16 +424,13 @@ fn a_late_read_of_one_of_two_nodes_for_a_folder_fills_the_node_opened() {
     let dir = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let (mut ex, _, first, twin) = twin_nodes(dir.path(), &mut ctx);
-    let gate = Arc::new(RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.fill_node(twin.clone(), &mut ctx);
     assert!(kids(&ex, &twin).is_empty(), "the read is held");
     ex.fill_node(first.clone(), &mut ctx);
     assert_eq!(ex.filling.len(), 2, "each node is read");
 
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     assert_eq!(kids(&ex, &twin), ["inner"]);
     assert_eq!(kids(&ex, &first), ["inner"]);

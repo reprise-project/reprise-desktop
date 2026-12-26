@@ -1822,8 +1822,7 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
         _ => panic!("the give-up box is up"),
     }
 
-    closed.let_go(&mut ex);
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    closed.run_out(&mut ex);
     ex.wake(&mut ctx);
     assert!(!dir.path().join("Example Page.desktop").exists());
 }
