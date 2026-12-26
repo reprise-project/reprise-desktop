@@ -316,19 +316,26 @@ fn shell(user: &PasswdEntry) -> &str {
     if user.shell.is_empty() { "/bin/sh" } else { &user.shell }
 }
 
-/// A bare name is looked up on the session's `PATH`.
-pub fn session_argv(user: &PasswdEntry, mode: Mode, greeter_socket: bool) -> Vec<String> {
-    let argv: &[&str] = match mode {
-        Mode::Greeter if greeter_socket => &["reprise", "--greeter", "--greeter-socket"],
-        Mode::Greeter => &["reprise", "--greeter"],
+/// The program, a bare name being looked up on the session's `PATH`, and its argv.
+pub fn session_argv(user: &PasswdEntry, mode: Mode, greeter_socket: bool) -> (&str, Vec<&str>) {
+    match mode {
+        Mode::Greeter if greeter_socket => {
+            ("reprise", vec!["reprise", "--greeter", "--greeter-socket"])
+        }
+        Mode::Greeter => ("reprise", vec!["reprise", "--greeter"]),
         Mode::Login
         | Mode::Reauth
         | Mode::Autologin
         | Mode::Remote
         | Mode::RemoteNla
-        | Mode::Check => &[shell(user), "-l", "-c", "exec reprise"],
-    };
-    argv.iter().map(|s| s.to_string()).collect()
+        | Mode::Check => match shell(user) {
+            // csh refuses `-l` beside `-c`; the dash in front of its name makes it a login shell.
+            csh if csh.ends_with("/csh") || csh.ends_with("/tcsh") => {
+                (csh, vec!["-tcsh", "-c", "exec reprise"])
+            }
+            shell => (shell, vec![shell, "-l", "-c", "exec reprise"]),
+        },
+    }
 }
 
 /// `LANG` and `LC_*` assignments from locale.conf text.
@@ -670,8 +677,8 @@ fn run_program(
         return Err("pam_systemd registered no session (no XDG_SESSION_ID)".into());
     };
     let env = session_env(account, mode, pam_env);
-    let argv = session_argv(account, mode, greeter_socket);
-    let launch = Launch::new(account, mode, argv, env, groups)?;
+    let command = session_argv(account, mode, greeter_socket);
+    let launch = Launch::new(account, mode, command, env, groups)?;
     let waited = block_session_signals();
     // Checked with the signals blocked: a later stop stays pending for `wait_for`.
     if stopped() {
@@ -988,15 +995,15 @@ impl Launch {
     fn new(
         account: &PasswdEntry,
         mode: Mode,
-        argv: Vec<String>,
+        (program, argv): (&str, Vec<&str>),
         env: Vec<(String, String)>,
         groups: Vec<libc::gid_t>,
     ) -> Result<Launch, String> {
         let nul = |what: &str| format!("{what} holds a NUL byte");
         let path_var =
             env.iter().rev().find(|(k, _)| k == "PATH").map_or(SESSION_PATH, |(_, v)| v.as_str());
-        let path = find_program(&argv[0], path_var)
-            .ok_or_else(|| format!("{} is not on {path_var}", argv[0]))?;
+        let path = find_program(program, path_var)
+            .ok_or_else(|| format!("{program} is not on {path_var}"))?;
         let path = CString::new(path.as_os_str().as_bytes()).map_err(|_| nul("program"))?;
         let argv: Vec<CString> = argv
             .into_iter()
