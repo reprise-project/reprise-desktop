@@ -775,9 +775,8 @@ fn uncover(state: &mut State, surface: Surface, act: Act, at: (f64, f64)) -> Opt
     Some(hit)
 }
 
-/// A reader's focus on a row or icon whose click switches, launches or opens: it takes the
-/// selection (an overview desktop the keyboard) and nothing else happens. False for any other
-/// `hit`.
+/// A reader's focus on what a click switches to, opens or pastes only selects it (an overview
+/// desktop takes the keyboard). False for any other `hit`.
 fn select(state: &mut State, hit: &Hit) -> bool {
     match *hit {
         Hit::Desktop { index: Some(i) } => {
@@ -793,6 +792,18 @@ fn select(state: &mut State, hit: &Hit) -> bool {
         }
         Hit::Launcher { hit: reprisekit::controls::launcher::Hit::Row(p) } => {
             state.launcher_highlight(p)
+        }
+        Hit::ClipView { hit: reprisekit::controls::cliphistory::Hit::Row(i) } => {
+            if let Some(v) = state.panels.clipview.as_mut() {
+                v.model.light(i);
+                state.redraw_clipview();
+            }
+        }
+        Hit::EmojiView { hit: reprisekit::controls::emojipicker::Hit::Cell(i) } => {
+            if let Some(v) = state.panels.emojiview.as_mut() {
+                v.model.light(i);
+                state.redraw_emoji();
+            }
         }
         Hit::Projector { tile: Some(i) } => crate::projectorview::light(state, i),
         Hit::SnapPicker { zone: Some(z) } => crate::snappickerview::hover_panel(state, Some(z)),
@@ -1144,6 +1155,37 @@ mod tests {
             !select(&mut h.state, &Hit::Desktop { index: None }),
             "another hit takes the click"
         );
+    }
+
+    #[test]
+    fn a_readers_focus_on_a_copied_text_or_an_emoji_lights_it_and_pastes_nothing() {
+        use reprisekit::controls::{cliphistory, emojipicker};
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        for text in ["older", "newer"] {
+            h.state.clip_copy(text);
+            h.until("it is recorded", |s| {
+                let newest = s.panels.history.history.entries().next();
+                newest.is_some_and(|e| e.kind == crate::cliphistory::Kind::Text(text.into()))
+            });
+        }
+        let newer = h.state.clip_live_entry();
+        h.state.toggle_clipview();
+        let row = |_: &State, h: &Hit| matches!(h, Hit::ClipView { hit: cliphistory::Hit::Row(1) });
+        let hit = h.state.scene_hit(find(&h.state, row).into());
+        assert!(select(&mut h.state, &hit));
+        let v = h.state.panels.clipview.as_ref().expect("the history stays up");
+        assert!(v.model.selected().is_some_and(|id| Some(id) != newer), "the older row is lit");
+        assert_eq!(h.state.clip_live_entry(), newer, "the clipboard stays");
+        h.state.close_clipview();
+
+        h.state.toggle_emoji();
+        let cell =
+            |_: &State, h: &Hit| matches!(h, Hit::EmojiView { hit: emojipicker::Hit::Cell(1) });
+        let hit = h.state.scene_hit(find(&h.state, cell).into());
+        assert!(select(&mut h.state, &hit));
+        let v = h.state.panels.emojiview.as_ref().expect("the picker stays up");
+        assert_eq!(v.model.selected, Some(1));
     }
 
     #[test]

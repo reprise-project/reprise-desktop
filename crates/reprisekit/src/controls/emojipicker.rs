@@ -303,6 +303,12 @@ impl EmojiPicker {
         scroll_into_view(&mut self.top, i / COLS, ROWS);
     }
 
+    /// For a reader's focus: picks nothing.
+    pub fn light(&mut self, i: usize) {
+        self.on_tab = None;
+        self.select(i);
+    }
+
     /// For a reader: cell `i`'s row scrolls in and the highlight stays. True when it moved.
     pub fn reveal(&mut self, i: usize) -> bool {
         let top = self.top;
