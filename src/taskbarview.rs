@@ -649,7 +649,6 @@ impl State {
             return;
         };
         self.handle.remove(t);
-        reprisefs::locale::refresh_zone();
         self.redraw_taskbars();
         crate::calendarview::clock_ticked(self);
         self.arm_clock();

@@ -925,7 +925,7 @@ impl State {
 
     /// Whether a maximized window and the taskbar leave nothing of `output`'s desktop to see.
     fn maximized_over(&self, output: &Output) -> bool {
-        if crate::glass::wanted(&self.config) && !crate::opaquebar::enabled(&self.config) {
+        if self.sees_through_maximized() {
             return false;
         }
         let b = self.layout_box(Some(output));
@@ -933,10 +933,21 @@ impl State {
             true => crate::barplace::clear_of(b, &self.bar_drawn(output)),
             false => b,
         };
+        self.maximized_hides(rest, output)
+    }
+
+    fn sees_through_maximized(&self) -> bool {
+        crate::glass::wanted(&self.config) && !crate::opaquebar::enabled(&self.config)
+    }
+
+    /// Whether a maximized window leaves nothing of `r` on `output` to see.
+    pub(crate) fn maximized_hides(&self, r: Rect, output: &Output) -> bool {
         self.windows.iter().filter(|w| w.maximized).any(|w| {
-            let size = (w.geom.client.width, w.geom.client.height);
-            let client = Rectangle::new(w.client_origin().into(), size.into());
-            w.frame_rect().intersect(&rest) == rest && self.scene.hides(w.surface, client, output)
+            let (x, y) = w.client_origin();
+            let client = Rect::new(x, y, w.geom.client.width, w.geom.client.height);
+            let holds = if self.sees_through_maximized() { client } else { w.frame_rect() };
+            let area = Rectangle::new((x, y).into(), (client.width, client.height).into());
+            holds.intersect(&r) == r && self.scene.hides(w.surface, area, output)
         })
     }
 

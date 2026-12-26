@@ -22,7 +22,7 @@ mod outputs;
 mod render;
 mod reset;
 mod schedule;
-mod session;
+pub(crate) mod session;
 mod steps;
 #[cfg(test)]
 mod tests;

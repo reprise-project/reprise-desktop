@@ -233,9 +233,10 @@ impl State {
         }
     }
 
-    /// [`State::saved_monitors`] with the ids as the store keeps them.
-    fn monitor_ids(&self) -> Vec<(Output, String)> {
-        (self.saved_monitors().into_iter()).map(|(o, id)| (o, id.0)).collect()
+    /// Of each output with widgets, the one of a widget without a home first, its work area and the
+    /// monitor id the store keeps for it.
+    fn widget_desks(&self) -> (Vec<Rect>, Vec<(Output, String)>) {
+        self.desks().into_iter().map(|d| (d.area, (d.output, d.screen.0))).unzip()
     }
 
     fn widget_content(&self, kind: Kind) -> Content {
@@ -250,9 +251,18 @@ impl State {
         }
     }
 
+    /// Whether nobody can see `output`'s desktop, whatever window stands on it.
     pub fn desktop_covered(&self, output: &Output) -> bool {
         let b = self.layout_box(Some(output));
-        self.locked_on(output) || crate::saverview::running(self) || self.fullscreen_on(b)
+        let away = !crate::backend::session_active(self) && !crate::virtualout::is_remote(output);
+        away || self.locked_on(output)
+            || crate::saverview::running(self)
+            || self.fullscreen_on(b)
+            || crate::backend::output_power(self, output) == Some(false)
+    }
+
+    fn widget_covered(&self, s: &Shown) -> bool {
+        self.desktop_covered(&s.output) || self.maximized_hides(s.panel, &s.output)
     }
 
     /// `relayout_desktop` runs it first, so the icons see where the widgets stand.
@@ -270,21 +280,17 @@ impl State {
             self.arm_widget_timer();
             return;
         }
-        let ids = self.monitor_ids();
-        let Some(primary) = self.first_output() else {
+        let (areas, ids) = self.widget_desks();
+        let Some((primary, _)) = ids.first() else {
             return;
         };
         let grid = self.desktop_grid();
         let cm = self.config.theme.controls();
         let mut saved_any = false;
-        for (out, id) in &ids {
-            let area = self.usable_area(Some(out));
-            if area.width <= 0 {
-                continue;
-            }
+        for (&area, (out, id)) in areas.iter().zip(&ids) {
             let home = |k: Kind| {
                 let saved = self.widgets.store.of(k).monitor.as_deref();
-                saved.and_then(|h| named(&ids, h)).unwrap_or(&primary) == out
+                saved.and_then(|h| named(&ids, h)).unwrap_or(primary) == out
             };
             let here: Vec<Placing> = (wanted.iter().copied())
                 .filter(|&k| home(k))
@@ -393,7 +399,8 @@ impl State {
                 let s = &self.widgets.shown[i];
                 (s.kind, s.output.clone())
             };
-            if self.desktop_covered(&out) && self.widgets.shown[i].drawn.is_some() {
+            let s = &self.widgets.shown[i];
+            if s.drawn.is_some() && self.widget_covered(s) {
                 continue;
             }
             let content = self.widget_content(kind);
@@ -424,7 +431,7 @@ impl State {
     fn sample_meter(&mut self) {
         let showing = (self.widgets.shown.iter())
             .find(|s| s.kind == Kind::Meter)
-            .is_some_and(|s| !self.desktop_covered(&s.output));
+            .is_some_and(|s| !self.widget_covered(s));
         if !showing {
             return;
         }
@@ -460,13 +467,14 @@ impl State {
     /// Covered desktops count too: a cover change redraws at once (`widgets_cover_changed`), and
     /// the minute tick bounds what one missed would leave stale.
     fn arm_widget_timer(&mut self) {
-        let showing = (self.widgets.shown.iter()).any(|s| !self.desktop_covered(&s.output));
-        let each_second = showing
-            && self.widgets.shown.iter().any(|s| match s.kind {
+        let each_second = self.widgets.shown.iter().any(|s| {
+            let moves = match s.kind {
                 Kind::Meter => true,
                 Kind::Clock => self.widgets.store.clock.seconds,
                 Kind::Calendar => false,
-            });
+            };
+            moves && !self.widget_covered(s)
+        });
         let want = (!self.widgets.shown.is_empty()).then_some(each_second);
         if self.widgets.timer.as_ref().map(|t| t.1) == want {
             return;
@@ -485,6 +493,16 @@ impl State {
             state.arm_widget_timer();
         });
         self.widgets.timer = Some((token, each_second));
+    }
+
+    /// The timer counts on a clock that stood still through a sleep, towards a minute of the old
+    /// time.
+    pub fn widgets_clock_moved(&mut self) {
+        if let Some((t, _)) = self.widgets.timer.take() {
+            self.handle.remove(t);
+        }
+        self.refresh_widgets();
+        self.arm_widget_timer();
     }
 
     /// The cells the widgets on `output` cover, which its icons flow round.
@@ -514,8 +532,7 @@ impl State {
             list.push(kind);
             let under = self.desktop_menu_at.and_then(|(x, y)| {
                 let out = self.output_at(f64::from(x), f64::from(y))?;
-                let ids = self.monitor_ids();
-                ids.into_iter().find(|(o, _)| *o == out).map(|(_, id)| id)
+                self.widget_home(&out)
             });
             if let Some(id) = under {
                 self.widgets.store.of_mut(kind).monitor = Some(id);
@@ -589,6 +606,10 @@ impl State {
         self.redraw_nodes(was, &[tree.into()]);
     }
 
+    fn widget_home(&self, out: &Output) -> Option<String> {
+        self.widget_desks().1.into_iter().find(|(o, _)| o == out).map(|(_, id)| id)
+    }
+
     /// Lands on the grid cell nearest its corner, off the other widgets; the icons make way. A
     /// press that never moved changes nothing.
     pub fn widget_drop(&mut self, held: Held, pos: (f64, f64)) {
@@ -614,7 +635,7 @@ impl State {
         let want = ((corner.0 - area.x).div_euclid(grid.w), (corner.1 - area.y).div_euclid(grid.h));
         let cell =
             deskwidget::place(deskwidget::dims(grid, area), span, want, &others, &HashSet::new());
-        let Some(id) = self.monitor_ids().into_iter().find(|(o, _)| *o == out).map(|p| p.1) else {
+        let Some(id) = self.widget_home(&out) else {
             return;
         };
         let saved = self.widgets.store.of_mut(held.kind);

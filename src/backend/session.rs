@@ -50,6 +50,7 @@ pub(crate) fn pause(state: &mut State) {
     // The releases of keypad keys held now come only after resume.
     state.mousekeys_forget();
     crate::lockview::seat_away(state, true);
+    state.widgets_cover_changed();
     // Under reprise-login, Switch User or another VT hands the screen to someone else.
     if state.login_link.is_some() && !state.console_locked() {
         crate::lockview::lock(state);
@@ -70,6 +71,7 @@ pub(crate) fn pause(state: &mut State) {
 
 pub(crate) fn activate(state: &mut State) {
     crate::lockview::seat_away(state, false);
+    state.widgets_cover_changed();
     crate::greeterview::came_forward(state);
     crate::idle::resumed(state);
     state.redraw_top_dialog();

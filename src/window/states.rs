@@ -221,6 +221,7 @@ impl State {
                 None => self.send_configure(w),
             }
         }
+        self.widgets_cover_changed();
     }
 
     /// At its normal client size `(cw, ch)`, or a size of its own when it never had one

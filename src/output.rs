@@ -1230,7 +1230,7 @@ mod tests {
         assert_eq!(h.state.toolkit_rgba_order(), "vrgb", "the setting's order, turned");
 
         let (_events, heard) = crate::tray::headless(&mut h.state);
-        let mut told = |h: &mut crate::harness::Harness| {
+        let told = |h: &mut crate::harness::Harness| {
             h.state.update_layout();
             std::iter::from_fn(|| heard.try_recv().ok())
                 .filter_map(|c| match c {
