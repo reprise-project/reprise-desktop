@@ -434,6 +434,15 @@ fn a_drag_in_file_name_selects_and_a_double_click_takes_the_word() {
     press_name(&mut d, &t, 2, 5100, false);
     assert_eq!(d.filename.selected_text(), "report");
     d.release();
+
+    d.set_file_name("שלום");
+    drawn(&d, &t);
+    press_name(&mut d, &t, 4, 9000, false);
+    let at = d.filename.caret();
+    for (x, all) in [(0, at..8), (R.width, 0..at)] {
+        d.motion(&t, 11, R, x, y);
+        assert_eq!(d.filename.selection(), all, "right to left, swept to {x}");
+    }
 }
 
 #[test]

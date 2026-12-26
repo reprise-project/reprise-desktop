@@ -334,7 +334,7 @@ impl Viewer {
         let (Some(updown::Hit::Edit(at)), Some(e)) = (at, self.field.open_edit_mut()) else {
             return Reply::none();
         };
-        let to = sweep_to(e, r, x, at);
+        let to = sweep_to(&ctx.text, e, r, x, at);
         Reply { redraw: self.field_press.motion(e, to), ..Reply::none() }
     }
 

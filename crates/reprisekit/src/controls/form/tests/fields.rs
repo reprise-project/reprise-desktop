@@ -227,6 +227,20 @@ fn clicking_an_edit_places_the_caret_and_dragging_extends_it() {
     assert_eq!(f.motion(back, 15, over), Event::Redraw);
     let Control::Edit { edit, .. } = &f.items[1].control else { panic!() };
     assert_eq!(edit.selection(), to..at, "the drag swept back to `to`");
+    f.release();
+
+    let Control::Edit { edit, .. } = &mut f.items[1].control else { panic!() };
+    *edit = TextEdit::new("שלום", false);
+    let r = f.at(&f.items[1]);
+    let mid = r.x + crate::classic::widgets::FIELD_PAD + t.measure("של", false, PX);
+    f.click(f.hit(mid, 15, &t, PX));
+    let Control::Edit { edit, .. } = &f.items[1].control else { panic!() };
+    let at = edit.caret();
+    for (x, all) in [(r.x - 5, at..8), (r.right() + 5, 0..at)] {
+        f.motion(x, 15, f.hit(x, 15, &t, PX));
+        let Control::Edit { edit, .. } = &f.items[1].control else { panic!() };
+        assert_eq!(edit.selection(), all, "right to left, swept to {x}");
+    }
 }
 
 #[test]

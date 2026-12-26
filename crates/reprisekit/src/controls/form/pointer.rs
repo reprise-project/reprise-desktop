@@ -233,8 +233,17 @@ impl Form {
             let at = multiedit::pos_at(text, &m, &memo.edit, &lay, view, x, y);
             return Some(Hit { item: i, part: Part::Memo(at) });
         }
-        if r.contains(x, y) || x < r.x || x >= r.right() {
+        if r.contains(x, y) {
             return None;
+        }
+        if x < r.x || x >= r.right() {
+            let edit = match &self.items[i].control {
+                Control::Edit { edit, .. } if !edit.is_masked() => edit,
+                Control::Combo(c) => c.edit.as_ref()?,
+                _ => return None,
+            };
+            let at = text.end_byte(edit.text(), x < r.x);
+            return Some(Hit { item: i, part: Part::Edit(at) });
         }
         self.control_hit(x, r.y + r.height / 2, text, px)
             .filter(|h| h.item == i)
@@ -854,8 +863,8 @@ impl Form {
                 let Some(edit) = line_edit_mut(control) else {
                     return lit;
                 };
-                // [`Form::hit`] follows a sweep's x above and below the field, so its index arrives
-                // in `over`; past either edge the sweep runs to that end of the value.
+                // [`Form::hit`] follows a sweep outside the field, so its index arrives in `over`;
+                // past the edge of a number or of a masked text it does not.
                 let to = match over {
                     Some(h) if h.item == i => match h.part {
                         Part::Edit(at) | Part::UpDown(updown::Hit::Edit(at)) => at,
