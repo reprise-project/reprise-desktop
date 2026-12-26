@@ -338,17 +338,37 @@ impl Sheet {
             self.zones.push(zone.to_string());
             self.zones.sort();
             self.offsets.extend(zone_offsets(&[zone.to_string()], self.offsets_at));
-            let items = zone_items(&self.zones, &self.offsets);
-            if let Some(c) = self.sheet.pages[TAB_ZONE].combo_mut("zone") {
-                c.set_items(items, 0, ZONE_DROP);
-            }
+            self.list_zones();
         }
-        let shown = picked.as_deref().unwrap_or(zone);
-        if let Some(i) = self.zones.iter().position(|z| z == shown) {
-            self.sheet.pages[TAB_ZONE].set_combo("zone", i);
-        }
+        self.show_zone(picked.as_deref().unwrap_or(zone));
         self.write_zone();
         self.sync_apply();
+    }
+
+    /// The first read of timedated came after the window: [`Sheet::unapplied`], with `zones` to
+    /// pick from.
+    pub fn read_late(&mut self, system: &System, zones: &[String]) {
+        self.unapplied(system);
+        let shown = self.pending_zone();
+        self.zones = zones.to_vec();
+        self.zones.extend([system.zone.clone(), shown.clone()]);
+        self.zones.sort();
+        self.zones.dedup();
+        self.list_zones();
+        self.show_zone(&shown);
+    }
+
+    fn list_zones(&mut self) {
+        let items = zone_items(&self.zones, &self.offsets);
+        if let Some(c) = self.sheet.pages[TAB_ZONE].combo_mut("zone") {
+            c.set_items(items, 0, ZONE_DROP);
+        }
+    }
+
+    fn show_zone(&mut self, zone: &str) {
+        if let Some(i) = self.zones.iter().position(|z| z == zone) {
+            self.sheet.pages[TAB_ZONE].set_combo("zone", i);
+        }
     }
 
     /// What the host's worker looks up for [`Sheet::offsets_landed`].

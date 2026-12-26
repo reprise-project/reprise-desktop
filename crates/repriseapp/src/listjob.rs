@@ -12,6 +12,10 @@ pub use reprisexdg::worker::StopOnDrop;
 /// How long a loop waits for a listing before it goes on showing the old one.
 pub const WAIT: Duration = Duration::from_millis(300);
 
+/// How long a start waits for a system service or another program before its window opens without
+/// the answer.
+pub const OPEN_WAIT: Duration = Duration::from_millis(100);
+
 /// Threads at once, those on a mount that does not answer included; past it, later reads wait.
 pub const MOST: usize = 32;
 

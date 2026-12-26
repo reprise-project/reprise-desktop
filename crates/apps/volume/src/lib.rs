@@ -916,7 +916,7 @@ impl repriseapp::Extended for Volume {
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let view = if args.iter().any(|a| a == "--record") { View::Recording } else { View::Playback };
-    let snapshot = repriseaudio::snapshot_now();
+    let snapshot = repriseaudio::snapshot_within(repriseapp::listjob::OPEN_WAIT);
     let path = repriseconf::statefile::path("volume");
     let mut app = Volume::new(view, snapshot, repriseconf::statefile::load(&path));
     app.state_path = Some(path);
