@@ -3,7 +3,9 @@
 
 use crate::glass::Settings;
 use crate::raster::Canvas;
-use crate::shape::{CLEAR, Px, Stops, draw, ellipse, hsv_of, over, pack, premul, rgb_of, scale};
+use crate::shape::{
+    CLEAR, Px, Stops, blur, draw, ellipse, hsv_of, over, pack, premul, rgb_of, scale,
+};
 use crate::shape::{shares, smooth};
 use crate::style::startbloom::Bloom;
 use crate::style::{Part, PartImage, State, Style};
@@ -223,7 +225,7 @@ pub fn bloom(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom {
     let (iw, ih) = icon.device_size();
     let (iw, ih) = (iw as i32, ih as i32);
     let (ox, oy) = ((n as i32 - iw) / 2, (n as i32 - ih) / 2);
-    let mut buf = vec![[0.0_f64; 4]; n * n];
+    let mut planes = [(); 4].map(|_| vec![0.0; n * n]);
     for y in 0..ih {
         for x in 0..iw {
             let (bx, by) = (x + ox, y + oy);
@@ -232,10 +234,12 @@ pub fn bloom(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom {
             }
             let p = icon.pixels[(y * iw + x) as usize];
             let ch = |k: u32| f64::from((p >> k) & 0xFF);
-            buf[by as usize * n + bx as usize] = [ch(24), ch(16), ch(8), ch(0)];
+            for (plane, k) in planes.iter_mut().zip([24, 16, 8, 0]) {
+                plane[by as usize * n + bx as usize] = ch(k);
+            }
         }
     }
-    gaussian(&mut buf, n, spread.sigma * f64::from(d));
+    let planes = planes.map(|plane| blur(&plane, n, n, spread.sigma * f64::from(d)));
     let (cx, cy) = (f64::from(ox) + f64::from(iw) / 2.0, f64::from(oy) + f64::from(ih) / 2.0);
     let k = f64::from(d);
     let mut out = Canvas::new(n as u32, n as u32);
@@ -251,7 +255,7 @@ pub fn bloom(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom {
             for i in 0..BLOOM_STEPS {
                 let t = i as f64 / (BLOOM_STEPS - 1) as f64;
                 let z = 1.0 + (spread.reach - 1.0) * t;
-                let p = read_between(&buf, n, cx + vx / z - 0.5, cy + vy / z - 0.5);
+                let p = read_between(&planes, n, cx + vx / z - 0.5, cy + vy / z - 0.5);
                 let w = BLOOM_LEAN + t;
                 for c in 0..4 {
                     acc[c] += p[c] * w;
@@ -269,51 +273,19 @@ pub fn bloom(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom {
     Bloom { canvas: out, x: -ox, y: -oy }
 }
 
-fn gaussian(buf: &mut [[f64; 4]], n: usize, sigma: f64) {
-    let r = (sigma * 3.0).ceil() as i32;
-    let weights: Vec<f64> =
-        (-r..=r).map(|i| (-(f64::from(i) * f64::from(i)) / (2.0 * sigma * sigma)).exp()).collect();
-    let total: f64 = weights.iter().sum();
-    let weights: Vec<f64> = weights.iter().map(|w| w / total).collect();
-    let mut tmp = vec![[0.0; 4]; n * n];
-    for pass in 0..2 {
-        let (src, dst): (&[[f64; 4]], &mut [[f64; 4]]) =
-            if pass == 0 { (&*buf, &mut tmp) } else { (&tmp, &mut *buf) };
-        for y in 0..n {
-            for x in 0..n {
-                let mut acc = [0.0; 4];
-                for (j, w) in weights.iter().enumerate() {
-                    let o = j as i32 - r;
-                    let (sx, sy) =
-                        if pass == 0 { (x as i32 + o, y as i32) } else { (x as i32, y as i32 + o) };
-                    if sx < 0 || sy < 0 || sx >= n as i32 || sy >= n as i32 {
-                        continue;
-                    }
-                    let p = src[sy as usize * n + sx as usize];
-                    for c in 0..4 {
-                        acc[c] += p[c] * w;
-                    }
-                }
-                dst[y * n + x] = acc;
-            }
-        }
-    }
-}
-
-fn read_between(buf: &[[f64; 4]], n: usize, x: f64, y: f64) -> [f64; 4] {
+fn read_between(planes: &[Vec<f64>; 4], n: usize, x: f64, y: f64) -> [f64; 4] {
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
-    let at = |px: f64, py: f64| {
-        if px < 0.0 || py < 0.0 || px >= n as f64 || py >= n as f64 {
-            [0.0; 4]
-        } else {
-            buf[py as usize * n + px as usize]
-        }
-    };
-    let (a, b, c, e) = (at(x0, y0), at(x0 + 1.0, y0), at(x0, y0 + 1.0), at(x0 + 1.0, y0 + 1.0));
-    std::array::from_fn(|i| {
-        let top = a[i] + (b[i] - a[i]) * fx;
-        let bottom = c[i] + (e[i] - c[i]) * fx;
+    planes.each_ref().map(|plane| {
+        let at = |px: f64, py: f64| {
+            if px < 0.0 || py < 0.0 || px >= n as f64 || py >= n as f64 {
+                0.0
+            } else {
+                plane[py as usize * n + px as usize]
+            }
+        };
+        let along = |py: f64| at(x0, py) + (at(x0 + 1.0, py) - at(x0, py)) * fx;
+        let (top, bottom) = (along(y0), along(y0 + 1.0));
         top + (bottom - top) * fy
     })
 }

@@ -5,7 +5,7 @@ use super::art;
 use super::tint::{self, Recolour, Surface};
 use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Insets};
-use crate::shape::{Px, centre, pack, phi, premul, ringed, rounded, smooth};
+use crate::shape::{Px, blur, centre, pack, phi, premul, ringed, rounded, shares, smooth, unpack};
 use crate::style::{PartImage, State};
 use crate::theme::Color;
 
@@ -335,12 +335,7 @@ pub fn draw(p: &Panel, s: &Settings, w: i32, h: i32, d: i32) -> Canvas {
                 _ if !(whole(o) && whole(l) && whole(g)) => {
                     let layers =
                         [(c.get(cx, cy), 1.0 - o), (outline, o - l), (light, l - g), (glass(), g)];
-                    let ch = |sh: u32| {
-                        let v: f64 =
-                            layers.iter().map(|&(px, k)| f64::from((px >> sh) & 0xFF) * k).sum();
-                        (v.round() as u32).min(255) << sh
-                    };
-                    ch(24) | ch(16) | ch(8) | ch(0)
+                    pack(shares(&layers.map(|(px, k)| (unpack(px), k))))
                 }
                 _ if l == 0.0 => outline,
                 _ if g == 0.0 => light,
@@ -408,30 +403,7 @@ fn rounded_shadow(sh: &Shadow, w: i32, h: i32) -> Canvas {
         .flat_map(|y| (0..cw).map(move |x| (x, y)))
         .map(|(x, y)| rounded(f64::from(x) - x0, f64::from(y) - y0, rw, rh, sh.radius + sh.grow))
         .collect();
-    let reach = (3.0 * sh.sigma).ceil() as i32;
-    let kernel: Vec<f64> =
-        (-reach..=reach).map(|d| (-f64::from(d * d) / (2.0 * sh.sigma * sh.sigma)).exp()).collect();
-    let total: f64 = kernel.iter().sum();
-    let blur = |src: &[f64], step: (i32, i32)| -> Vec<f64> {
-        (0..ch)
-            .flat_map(|y| (0..cw).map(move |x| (x, y)))
-            .map(|(x, y)| {
-                (-reach..=reach)
-                    .map(|d| {
-                        let (sx, sy) = (x + d * step.0, y + d * step.1);
-                        let v = if (0..cw).contains(&sx) && (0..ch).contains(&sy) {
-                            src[(sy * cw + sx) as usize]
-                        } else {
-                            0.0
-                        };
-                        v * kernel[(d + reach) as usize]
-                    })
-                    .sum::<f64>()
-                    / total
-            })
-            .collect()
-    };
-    let blurred = blur(&blur(&cov, (1, 0)), (0, 1));
+    let blurred = blur(&cov, cw as usize, ch as usize, sh.sigma);
     let mut c = Canvas::new(cw as u32, ch as u32);
     for (i, k) in blurred.iter().enumerate() {
         let a = (sh.alpha * k).round().clamp(0.0, 255.0) as u32;
