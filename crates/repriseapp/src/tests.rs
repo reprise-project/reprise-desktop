@@ -418,7 +418,8 @@ pub(crate) fn test_ctx(theme: Theme) -> Ctx {
 fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
     use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg, Hit};
     let mut ctx = test_ctx(Theme::default()).with_size((600, 400));
-    ctx.output_size = Some((600, 60));
+    ctx.output_size = Some((600, 400));
+    ctx.bounds = Some((590, 60));
     let fields = Fields {
         title: "Open".into(),
         accept_label: "Open".into(),
@@ -436,7 +437,7 @@ fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
         reprisekit::selection::Mods::default(),
     );
     let open = spots(&mut app);
-    assert!(matches!(&open[..], [menu] if menu.rect.height <= 60), "inside the output: {open:?}");
+    assert!(matches!(&open[..], [menu] if menu.rect.height <= 60), "over the taskbar: {open:?}");
 }
 
 #[test]
