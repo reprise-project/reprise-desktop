@@ -1736,7 +1736,7 @@ fn of_two_calls_for_one_notification_sent_at_once_the_later_one_holds() {
         let id = notify(0, "first", None).await;
         let ids = futures_util::join!(notify(id, "slow", Some(&cover)), notify(id, "last", None));
         assert_eq!(ids, (id, id));
-        futures_util::join!(notify(id, "too late", None), close(id));
+        futures_util::join!(notify(id, "too late", Some(&cover)), close(id));
         let shown = events.try_iter().map(|e| match e {
             TrayEvent::Notify(n) => n.summary,
             TrayEvent::CloseRequest(_) => "closed".into(),
