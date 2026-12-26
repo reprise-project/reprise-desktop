@@ -179,6 +179,7 @@ impl SettingsApp {
         changed |= self.profiles_done();
         changed |= self.take_defaults_written();
         changed |= self.take_writes();
+        changed |= self.backup_done();
         let mut quit = false;
         if let Some(close) = self.login_done() {
             changed = true;
@@ -248,6 +249,9 @@ impl SettingsApp {
             if !self.defaults_writes.is_empty() {
                 log::error!("settings: quit with Default Programs writes still out");
             }
+            if self.backup_job.is_some() {
+                log::error!("settings: quit while the picked settings file did not answer");
+            }
             if self.writes_late() {
                 log::error!("settings: quit with an Apply's writes still landing");
             }
@@ -276,6 +280,7 @@ impl SettingsApp {
     fn writes_hold(&self) -> bool {
         (!self.defaults_writes.is_empty()
             || self.writes.pending()
+            || self.backup_job.is_some()
             || (self.writes_late() && !self.late_told))
             && self.close_by.is_none_or(|by| std::time::Instant::now() < by)
     }

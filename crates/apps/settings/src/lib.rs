@@ -583,6 +583,7 @@ struct SettingsApp {
 
     error: NoticeBox,
     asking: Asks<backuphost::Then>,
+    backup_job: Option<Receiver<backuphost::Picked>>,
     open_error: Option<String>,
     preview_for: Option<PreviewKey>,
     /// As last read on `home`.
@@ -1025,6 +1026,7 @@ impl SettingsApp {
             add_for: Pick::Autostart,
             error: NoticeBox::default(),
             asking: Asks::default(),
+            backup_job: None,
             open_error,
             preview_for: None,
             pointers: None,
