@@ -477,9 +477,12 @@ fn a_script_that_opens_as_text_opens_in_a_program_with_a_window_that_declares_it
     assert_eq!(opener(&[editor], &py, python, &apps), "ide");
     let apps = [vi(), kate(), notepad()];
     assert_eq!(opener(&[editor], &py, python, &apps), "org.kde.kate");
-    let runs = AppEntry { exec_line: "wine start /ProgIDOpen pyfile %f".into(), ..ide() };
-    let apps = [runs, notepad()];
-    assert_eq!(opener(&[], &py, python, &apps), "reprise-notepad");
+    let wine = AppEntry { exec_line: "wine start /ProgIDOpen pyfile %f".into(), ..ide() };
+    let kitty = AppEntry { categories: vec!["TerminalEmulator".into()], ..ide() };
+    for runs in [wine, kitty] {
+        let apps = [runs, notepad()];
+        assert_eq!(opener(&[], &py, python, &apps), "reprise-notepad");
+    }
 
     let apps = [vi(), ide(), notepad()];
     let picked = own("[Default Applications]\ntext/x-python=vi.desktop\n");
