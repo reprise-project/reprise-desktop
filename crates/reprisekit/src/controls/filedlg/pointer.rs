@@ -930,14 +930,6 @@ impl FileDlg {
         let followed = match hit {
             Some(Hit::LookIn(combo::Hit::Row(i))) => self.lookin.hover(i),
             Some(Hit::FileType(combo::Hit::Row(i))) => self.filetype.hover(i),
-            Some(Hit::Extra(form::Hit {
-                item,
-                part: form::Part::Combo(combo::Hit::Row(i)),
-                ..
-            })) => match self.extra.as_mut().and_then(|(f, _)| f.items.get_mut(item)) {
-                Some(form::Item { control: form::Control::Combo(c), .. }) => c.hover(i),
-                _ => false,
-            },
             _ => false,
         };
         if followed {

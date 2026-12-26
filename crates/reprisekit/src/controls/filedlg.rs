@@ -996,16 +996,25 @@ impl FileDlg {
 
     fn restore_view(&mut self, kept: KeptView) {
         let sv = &mut self.shell;
-        let at = |name: &str| sv.entries.iter().position(|e| e.name == name);
+        // Backwards, so that the first of two entries of one name is found.
+        let index: HashMap<&str, usize> =
+            (sv.entries.iter().enumerate().rev()).map(|(i, e)| (&*e.name, i)).collect();
+        let at = |name: &str| index.get(name).copied();
         let focus = kept.focus.as_deref().and_then(at);
-        let selection = crate::selection::Selection {
-            set: kept.selected.iter().filter_map(|n| at(n)).collect(),
+        let mut selection = crate::selection::Selection {
             focus,
             anchor: kept.anchor.as_deref().and_then(at),
             placed: kept.placed && focus.is_some(),
+            ..Default::default()
         };
+        let mut gone = Vec::new();
+        for name in &kept.selected {
+            match at(name) {
+                Some(i) => _ = selection.set.insert(i),
+                None => gone.push(name),
+            }
+        }
         sv.edit = kept.edit.and_then(|(n, ed)| Some((at(&n)?, ed)));
-        let gone: Vec<&String> = (kept.selected.iter()).filter(|n| at(n).is_none()).collect();
         let shown = self.names();
         let lost = gone.iter().any(|n| shown.contains(*n));
         let sv = &mut self.shell;
