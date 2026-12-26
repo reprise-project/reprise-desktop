@@ -39,7 +39,7 @@ fn every_screen_change_is_noted_with_its_change() {
     m.click(Part::Tile(0));
     m.take_motion();
     m.key(LogonKey::Text("abc"));
-    assert_eq!(change(&mut m), None, "typing changes no screen");
+    assert_eq!(change(&mut m), None);
     m.sent();
     assert_eq!(change(&mut m), Some(Change::Busy));
     m.starting();
@@ -83,14 +83,14 @@ fn nothing_is_noted_when_off_or_under_classic() {
     off.click(Part::Tile(0));
     off.sent();
     off.enter();
-    assert!(off.motion.is_none(), "Off notes nothing");
+    assert!(off.motion.is_none());
     let mut classic = Logon::new(Interface::Classic, users(2), true, None);
     classic.moves = Moves::Full;
     classic.key(LogonKey::Text("user0"));
     classic.sent();
     classic.fail(tr!("logon-incorrect"));
     classic.enter();
-    assert!(classic.motion.is_none(), "Classic notes nothing");
+    assert!(classic.motion.is_none());
 }
 
 #[test]

@@ -549,7 +549,7 @@ mod tests {
             "only the first row moves: {moved:?} in {first:?}"
         );
         assert!(g.step(1, l.visible));
-        assert_eq!(g.selected, Some(0), "Down picks the ringed row");
+        assert_eq!(g.selected, Some(0));
     }
 
     #[test]

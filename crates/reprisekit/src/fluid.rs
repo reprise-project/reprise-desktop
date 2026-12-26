@@ -922,7 +922,7 @@ mod tests {
         h.moved(Source::Pointer, (10.0, 0.0), 10);
         let f = forces(&mut h, 10);
         let s = splats(&f);
-        assert_eq!(s.len(), 1, "the held stroke goes on");
+        assert_eq!(s.len(), 1);
         let dark = Profile::Ink.look().palettes[1];
         assert_eq!(s[0].3, at_position(dark, 10.0 / MOUSE_DRIFT_PX));
         assert!(h.active());

@@ -24,7 +24,7 @@ fn a_top_bar_mirrors_every_rect_across_its_height() {
         "along the bar nothing moves"
     );
     assert_eq!(top.to_along(top.start), bottom.start, "to_along maps a Top rect back");
-    assert_eq!(bottom.to_along(bottom.start), bottom.start, "a Bottom bar keeps its rects");
+    assert_eq!(bottom.to_along(bottom.start), bottom.start);
     assert_eq!(top.on_edge(Edge::Bottom), bottom, "back on the foot it is the Bottom bar");
 }
 
@@ -73,7 +73,7 @@ fn a_scaled_top_bar_stays_on_the_top() {
 
 #[test]
 fn an_edge_goes_by_its_config_name() {
-    assert_eq!(Edge::default(), Edge::Bottom, "a bar runs along the foot by default");
+    assert_eq!(Edge::default(), Edge::Bottom);
     assert_eq!(Edge::ALL.map(Edge::name), ["bottom", "top", "left", "right"]);
     assert!(Edge::Left.is_side() && Edge::Right.is_side());
     assert!(!Edge::Bottom.is_side() && !Edge::Top.is_side());
@@ -86,7 +86,7 @@ fn a_top_glass_bar_hangs_its_orb_below_the_bar() {
     let small = crate::glass::small_bar_style(&Default::default()).taskbar;
     let bottom = TaskbarLayout::compute(&m, &small, 1920, true, counts(0, 2, 0), 30);
     let l = bottom.clone().on_edge(Edge::Top);
-    assert_eq!(l.start, Rect::new(0, 0, 54, 30), "Start is 54x30 at (0, 0)");
+    assert_eq!(l.start, Rect::new(0, 0, 54, 30));
     assert_eq!(
         l.start_above,
         Some(Rect::new(0, 30, 54, 13)),

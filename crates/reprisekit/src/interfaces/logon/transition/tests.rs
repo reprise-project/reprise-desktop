@@ -292,8 +292,8 @@ fn entering_tiles_rise_one_after_another() {
             .filter(|&(x, y)| c.get(x, y) >> 24 > 0)
             .count()
     };
-    assert!(ink(&early, first) > 0, "the first tile has begun");
-    assert_eq!(ink(&early, last), 0, "the last tile waits its turn");
+    assert!(ink(&early, first) > 0);
+    assert_eq!(ink(&early, last), 0);
 }
 
 #[test]
@@ -312,8 +312,8 @@ fn escape_mid_pick_flies_back_from_where_the_frame_is() {
     let mut c = p.still(&p.m);
     let (back, _) = Transition::then_within(&p.t, mid, &motion, &d, &[OUTPUT], &mut c);
     let back = back.expect("the way back plays");
-    assert_eq!(back.carried_at(0), p.t.carried_at(mid), "from where it is");
-    assert!(c.pixels == shown.pixels, "the first frame back is the frame it left");
+    assert_eq!(back.carried_at(0), p.t.carried_at(mid));
+    assert!(c.pixels == shown.pixels);
     let mut end = p.still(&m);
     back.frame(&mut end, &m, back.ms());
     assert!(end.pixels == p.still(&m).pixels, "it ends on the tiles");

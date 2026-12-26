@@ -552,7 +552,7 @@ fn a_greyed_list_box_takes_no_focus_click_wheel_or_tab() {
     ]);
     f.focus_id("rows");
     f.set_enabled("rows", false);
-    assert_ne!(f.focus(), Some(0), "the focus leaves the greyed list");
+    assert_ne!(f.focus(), Some(0));
     let list = |f: &Form| match &f.items[0].control {
         Control::ListBox { list, .. } => (list.selected, list.top, list.hot),
         _ => unreachable!(),
@@ -623,7 +623,7 @@ fn a_reader_scrolls_a_list_box_row_in_without_picking_it() {
     };
     let visible = listbox::layout(list, f.at(&f.items[0]), &f.rendered.controls.get()).visible;
     assert_eq!(list.top + visible, 13, "row 12 is the last row shown");
-    assert_eq!(list.selected, Some(0), "the pick stays");
+    assert_eq!(list.selected, Some(0));
     assert_eq!(f.reveal(x, y, 12, &tr(), PX), Event::None);
 }
 
@@ -810,7 +810,7 @@ fn a_forms_tree_nests_labels_and_reports_state_and_focus() {
         .find(|(_, n)| n.role() == Role::TextInput)
         .map(|(id, _)| id)
         .expect("a text input");
-    assert_eq!(focus, Some(edit), "the focused field is the focus");
+    assert_eq!(focus, Some(edit));
     let label = tree.get(edit).unwrap().labelled_by()[0];
     assert_eq!(tree.get(label).unwrap().value(), Some("Name:"));
 

@@ -742,8 +742,8 @@ mod tests {
         let caption = std::rc::Rc::downgrade(&look::caption_text(style));
         let italic = std::rc::Rc::downgrade(&startpanel::search::italic(&theme.fonts));
         forget(Interface::Glass);
-        assert!(caption.upgrade().is_none(), "the caption renderer");
-        assert!(italic.upgrade().is_none(), "the search field's italic");
+        assert!(caption.upgrade().is_none());
+        assert!(italic.upgrade().is_none());
     }
 
     #[test]
@@ -1238,7 +1238,7 @@ mod tests {
         assert_eq!(theme_for(Interface::Classic), Theme::default());
         let backdrop = [Interface::Classic, Interface::Blue, Interface::Glass]
             .map(|i| theme_for(i).glass().is_some());
-        assert_eq!(backdrop, [false, false, true], "only Glass has a backdrop");
+        assert_eq!(backdrop, [false, false, true]);
     }
 
     #[test]
@@ -1294,8 +1294,8 @@ mod tests {
             glass::Settings { color: glass::swatch("sky").unwrap(), ..glass::Settings::default() };
         let ruby = glass::Settings { color: glass::swatch("ruby").unwrap(), ..sky };
         let smoked = glass::Settings { material: glass::Material::Smoked, ..sky };
-        assert_ne!(theme(&sky), theme(&ruby), "the colour tells them apart");
-        assert_ne!(theme(&sky), theme(&smoked), "the material tells them apart");
+        assert_ne!(theme(&sky), theme(&ruby));
+        assert_ne!(theme(&sky), theme(&smoked));
         assert_eq!(
             theme(&sky),
             theme(&glass::Settings { blur: 1, ..sky }),

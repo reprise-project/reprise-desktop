@@ -358,7 +358,7 @@ mod tests {
         pw.select_all();
         let r = Rect::new(10, 10, 100, 20);
         let live = Live::of(&pw.spot(r, r), true);
-        assert_eq!(live, Live::of_edit(&pw, true), "the spot says what the edit does");
+        assert_eq!(live, Live::of_edit(&pw, true));
         assert_eq!(
             enabled(&tree(live)),
             [

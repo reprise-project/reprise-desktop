@@ -736,7 +736,7 @@ mod tests {
         assert_eq!(m.click(press), Event::None);
         assert!(m.holding());
         assert!(m.drag(x + 200, lay.scrollbar.bottom() + 50, &cm), "off the bar it still steers");
-        assert_eq!(m.top, m.rows() - ROWS, "the last row shows");
+        assert_eq!(m.top, m.rows() - ROWS);
         assert!(m.release());
         assert!(!m.drag(x, y, &cm), "released: the grid stays");
         assert_eq!(m.top, m.rows() - ROWS);
@@ -873,7 +873,7 @@ mod tests {
         let (t, _, rows) = cells(&m);
         let (_, field) = t.nodes().find(|(_, n)| n.role() == Role::TextInput).unwrap();
         assert_eq!(field.label(), Some("Search emoji"));
-        assert!(t.find(Role::ListBox, "Emoji").is_some(), "the grid is named");
+        assert!(t.find(Role::ListBox, "Emoji").is_some());
         assert_eq!(rows.len(), (ROWS + 1) * COLS, "the rows in view and the next");
         assert_eq!(
             crate::access::heard_place(&t, rows[0]),
@@ -893,7 +893,7 @@ mod tests {
         assert_eq!(p.reveal(next).map(|r| r.row), Some(below));
         assert!(m.reveal(below));
         assert_eq!(m.top, 1, "its row is the last shown");
-        assert_eq!(m.selected, Some(0), "the highlight stays");
+        assert_eq!(m.selected, Some(0));
         assert!(!m.reveal(below));
 
         let last = m.len() - 1;
@@ -905,7 +905,7 @@ mod tests {
             Some(0),
             "the highlighted cell stays listed"
         );
-        assert_eq!(focus, rows[0], "and focused");
+        assert_eq!(focus, rows[0]);
     }
 
     #[test]
@@ -1001,11 +1001,11 @@ mod tests {
         assert_eq!(m.lit_tab(), None);
         m.click(Hit::Tab(8));
         assert_eq!(m.edit().text(), "");
-        assert_eq!(m.len(), m.entries.len(), "the whole catalog again");
+        assert_eq!(m.len(), m.entries.len());
         assert_eq!(m.selected_entry().unwrap().group(), emojis::Group::Flags);
         assert_eq!(m.lit_tab(), Some(8));
         m.key(Key::Edit(EditKey::Undo));
-        assert_eq!(m.edit().text(), "cat", "Undo brings the filter back");
+        assert_eq!(m.edit().text(), "cat");
         assert_eq!(m.edit().cue(), searchfield::cue());
     }
 
@@ -1050,7 +1050,7 @@ mod tests {
         m.key(Key::Tab { back: true });
         assert_eq!(m.on_tab, Some(1));
         typed(&mut m, "dog");
-        assert_eq!((m.on_tab, m.edit().text()), (None, "dog"), "typing goes to the field");
+        assert_eq!((m.on_tab, m.edit().text()), (None, "dog"));
         m.key(Key::Tab { back: false });
         assert_eq!(m.on_tab, Some(0), "no tab lit while filtered: the first");
         assert_eq!(m.key(Key::Escape), Event::Close);

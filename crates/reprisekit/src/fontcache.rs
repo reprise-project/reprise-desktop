@@ -957,10 +957,7 @@ mod tests {
     #[test]
     fn the_tests_scan_reads_and_keeps_nothing_of_the_users_own() {
         let session = crate::testsession::dir();
-        assert!(
-            cache_path().is_some_and(|p| p.starts_with(&session)),
-            "the scan is kept under the test session's folder"
-        );
+        assert!(cache_path().is_some_and(|p| p.starts_with(&session)));
         assert!(
             reprisexdg::config_home().is_some_and(|p| p.starts_with(&session)),
             "fontconfig reads its config under the test session's folder"
@@ -1158,7 +1155,7 @@ mod tests {
         })
         .unwrap();
         let first = first.expect("the racing read");
-        assert!(std::ptr::eq(&*second, &*first), "both get the first read's bytes");
+        assert!(std::ptr::eq(&*second, &*first));
     }
 
     fn fs_read(path: &Path) -> std::io::Result<FontBytes> {
@@ -1205,7 +1202,7 @@ mod tests {
         let (answer, read) = hanging();
         let asked = Instant::now();
         let again = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, read);
-        assert!(asked.elapsed() < wait / 2, "it is asked without the wait");
+        assert!(asked.elapsed() < wait / 2);
         assert_eq!(again, Err(Unread::Waiting));
         answer.send(Ok(b"bytes".to_vec().into())).unwrap();
         assert_eq!(woken.recv_timeout(LONG), Ok(()), "the bytes land");

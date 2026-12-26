@@ -102,7 +102,7 @@ fn a_bodyless_droplet_centres_its_title_on_the_icon() {
 fn a_droplet_title_that_repeats_the_app_name_is_left_out() {
     let lay = droplet(&content("Network Connections", "Network Connections", "VPN failed"), false);
     assert_eq!(lay.title, vec![String::new()]);
-    assert_eq!(lay.app_box.x, lay.parts.title.x, "the app line starts at the text column");
+    assert_eq!(lay.app_box.x, lay.parts.title.x);
 }
 
 #[test]

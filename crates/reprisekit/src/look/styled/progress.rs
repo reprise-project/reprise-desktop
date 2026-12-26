@@ -83,7 +83,7 @@ mod tests {
         let (mut a, mut b) = (Canvas::new(110, 26), Canvas::new(110, 26));
         draw_progress(&mut a, &theme.paint(), r, 0.4, false);
         classic::progress::draw(&mut b, &theme.paint(), r, 0.4, false);
-        assert!(a == b, "a Classic look paints the Classic painter");
+        assert!(a == b);
     }
 
     #[test]
@@ -117,10 +117,7 @@ mod tests {
         let draw = |c: &mut Canvas, p: &crate::look::Paint| {
             draw_progress(c, p, Rect::new(3, 3, 101, 16), 0.37, true);
         };
-        assert!(
-            crate::look::styled::fixture::blue_doubles_at_paint_scale_2(110, 23, draw),
-            "a bar 37% full at s = 2 is its s = 1 pixels doubled"
-        );
+        assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(110, 23, draw));
     }
 
     #[test]

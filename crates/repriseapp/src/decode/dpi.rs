@@ -143,7 +143,7 @@ mod tests {
         let ok = png_with(&[ihdr.clone(), (b"pHYs", phys(11811, 1)), (b"IDAT", vec![])]);
         assert_eq!(dpi(&ok), Some(300), "11811 per metre is 300 dpi");
         let late = png_with(&[ihdr.clone(), (b"IDAT", vec![]), (b"pHYs", phys(11811, 1))]);
-        assert_eq!(dpi(&late), None, "pHYs after IDAT is not read");
+        assert_eq!(dpi(&late), None);
         let aspect = png_with(&[ihdr.clone(), (b"pHYs", phys(1, 0)), (b"IDAT", vec![])]);
         assert_eq!(dpi(&aspect), None, "unit 0 is an aspect ratio only");
         let none = png_with(&[ihdr, (b"IDAT", vec![])]);

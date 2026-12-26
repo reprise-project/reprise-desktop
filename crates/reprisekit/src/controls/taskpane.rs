@@ -726,11 +726,7 @@ mod tests {
                 "{line:?} overruns the pane"
             );
         }
-        assert_eq!(
-            bold.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join(" "),
-            long,
-            "no word is lost"
-        );
+        assert_eq!(bold.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join(" "), long);
         assert_eq!(
             lay.sections[2].body.height,
             BODY_TOP_PAD + 4 * TaskMetrics::CLASSIC.line + GROUP_GAP + LINES_BOTTOM_PAD + 1
@@ -1081,8 +1077,8 @@ mod tests {
         }
         assert_eq!(cut, Vec::new(), "(look, text size, scale, line)");
         let at = |pct| (sizes.iter()).filter(move |&&(p, _)| p == pct).map(|&(_, icon)| icon);
-        assert!(at(100).all(|icon| icon == ICON), "16 px at 100% in every look");
-        assert!(at(200).all(|icon| icon == 32), "32 px at 200%");
+        assert!(at(100).all(|icon| icon == ICON));
+        assert!(at(200).all(|icon| icon == 32));
         crate::pins::check("controls/taskpane_icons_200", &hashes);
     }
 
@@ -1337,11 +1333,7 @@ mod tests {
         }
         let lay = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
         let last = lay.sections.last().expect("the pane has sections").body;
-        assert_eq!(
-            last.bottom(),
-            short.bottom() - GAP,
-            "the last body ends GAP above the frame's bottom"
-        );
+        assert_eq!(last.bottom(), short.bottom() - GAP);
         tp.click(Hit::Bar(BarHit::Back), &lay);
         let back = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
         assert_eq!(

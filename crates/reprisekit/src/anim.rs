@@ -449,8 +449,8 @@ mod tests {
         assert_eq!(peaks(&lit), 5, "five breaths, the last held: {lit:?}");
         let rest_ms = (rested - start).as_millis();
         assert!(rest_ms.abs_diff(11_250) <= 1, "rests at the fifth peak, got {rest_ms} ms");
-        assert_eq!(p.light(rested), (1.0, None), "rests lit, asking nothing");
-        assert_eq!(p.light(rested + Duration::from_secs(600)), (1.0, None), "and stays so");
+        assert_eq!(p.light(rested), (1.0, None));
+        assert_eq!(p.light(rested + Duration::from_secs(600)), (1.0, None));
     }
 
     #[test]

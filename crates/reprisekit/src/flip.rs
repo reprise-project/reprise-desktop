@@ -447,7 +447,7 @@ mod tests {
             assert!(s[1].1.abs() < s[0].1.abs(), "y steps shrink: {steps:?}");
         }
         let h = |k: usize| card(&cards, k).bounds.height;
-        assert!(h(1) < h(0) && h(2) < h(1), "cards further back draw smaller");
+        assert!(h(1) < h(0) && h(2) < h(1));
     }
 
     #[test]

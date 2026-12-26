@@ -270,10 +270,10 @@ mod tests {
         assert_eq!(m.event(MAIN, &ev, spot.as_ref(), true, &cx(&ctx)), Outcome::Pass);
         assert!(m.is_pending(MAIN));
         form_input(&mut f, &ev, &ctx);
-        assert_eq!(f.focus(), f.index_of("name"), "the press focused the field");
+        assert_eq!(f.focus(), f.index_of("name"));
         assert!(m.drawn(MAIN, drawn(&f, &ctx).as_ref(), true, &cx(&ctx)));
         let r = m.menu(MAIN).unwrap().rect();
-        assert_eq!((r.x, r.y), at, "the menu's corner sits at the press");
+        assert_eq!((r.x, r.y), at);
         assert_eq!(
             rows(&m),
             [false, false, false, false, true, false, true],
@@ -284,10 +284,7 @@ mod tests {
         let off = right_press(NAME.x, NAME.bottom() + 5);
         m.event(MAIN, &off, None, true, &cx(&ctx));
         form_input(&mut f, &off, &ctx);
-        assert!(
-            !m.drawn(MAIN, drawn(&f, &ctx).as_ref(), true, &cx(&ctx)),
-            "a press off the field opens nothing"
-        );
+        assert!(!m.drawn(MAIN, drawn(&f, &ctx).as_ref(), true, &cx(&ctx)));
     }
 
     #[test]
@@ -325,11 +322,11 @@ mod tests {
         assert!(drawn(&f, &ctx).is_some_and(|s| s.can_undo), "the delete can be undone");
         let undo = Event::Key(pick_key(editmenu::Command::Undo));
         form_input(&mut f, &undo, &ctx);
-        assert_eq!(name(&f), "alpha beta", "Undo puts it back");
+        assert_eq!(name(&f), "alpha beta");
         assert!(drawn(&f, &ctx).is_some_and(|s| s.can_redo));
         let redo = Event::Key(pick_key(editmenu::Command::Redo));
         form_input(&mut f, &redo, &ctx);
-        assert_eq!(name(&f), "", "Redo deletes it again");
+        assert_eq!(name(&f), "");
     }
 
     #[test]

@@ -27,10 +27,10 @@ fn extra_rows_grow_the_client_and_leave_the_rest_in_place() {
     let t = text();
     let base = multi(DlgMode::Open, false).layout(&t, 11, R, &ControlMetrics::CLASSIC);
     let grown = d.layout(&t, 11, big, &ControlMetrics::CLASSIC);
-    assert_eq!(grown.filename, base.filename, "File name field unchanged");
-    assert_eq!(grown.accept, base.accept, "accept button unchanged");
-    assert_eq!(grown.cancel, base.cancel, "Cancel unchanged");
-    assert_eq!(grown.shell.frame, base.shell.frame, "shell view unchanged");
+    assert_eq!(grown.filename, base.filename);
+    assert_eq!(grown.accept, base.accept);
+    assert_eq!(grown.cancel, base.cancel);
+    assert_eq!(grown.shell.frame, base.shell.frame);
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn a_cut_extra_label_tips_its_whole_text_after_a_blink() {
         Some((LONG.to_string(), (x, y))),
         "the drawn rows report the tip at the pointer"
     );
-    assert!(matches!(d.leave(), Event::Redraw), "leaving takes it down");
+    assert!(matches!(d.leave(), Event::Redraw));
     assert_eq!(d.extra().unwrap().label_tip(), None);
 }
 
@@ -144,5 +144,5 @@ fn a_blue_extra_check_box_lights_under_the_pointer_and_cools_when_it_leaves() {
     assert!(matches!(d.motion(&t, 11, big, x, y), Event::Redraw));
     assert!(shot(&d).pixels != cold.pixels, "the check box draws lit");
     assert!(matches!(d.leave(), Event::Redraw));
-    assert!(shot(&d).pixels == cold.pixels, "cold again once the pointer left");
+    assert!(shot(&d).pixels == cold.pixels);
 }

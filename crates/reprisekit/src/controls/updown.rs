@@ -537,7 +537,7 @@ mod tests {
         assert_eq!((ud.value(), ud.shown().as_str()), (300, "999"));
         ud.leave();
         assert!(!ud.editing());
-        assert_eq!(ud.shown(), "300", "the field shows the clamped value");
+        assert_eq!(ud.shown(), "300");
         // Back by the keyboard: the number is selected, so a digit replaces it.
         ud.enter();
         assert!(ud.digit('1'));
@@ -617,7 +617,7 @@ mod tests {
         assert_eq!(ud.shown(), "130", "the caret stayed in front");
         assert!(ud.set(5));
         assert!(ud.digit('7'));
-        assert_eq!(ud.value(), 7, "a new value is selected");
+        assert_eq!(ud.value(), 7);
         assert!(ud.step(1));
         assert!(ud.digit('9'));
         assert_eq!(ud.value(), 9, "so is a stepped one");
@@ -893,7 +893,7 @@ mod tests {
         let mut tree = Tree::window("Page", (100, 40));
         let id = access(&ud, &l, &text, 11, &mut tree, access::ROOT, "page");
         let n = tree.get(id).unwrap();
-        assert_eq!(n.numeric_value(), None, "no value read out");
+        assert_eq!(n.numeric_value(), None);
     }
 
     #[test]

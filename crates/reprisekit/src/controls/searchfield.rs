@@ -407,7 +407,7 @@ mod tests {
         };
         assert!(lit(true), "the focused field shows its selected query");
         assert!(!lit(false), "without the focus no highlight");
-        assert!(sf.edit.all_selected(), "the selection itself is kept");
+        assert!(sf.edit.all_selected());
     }
 
     #[test]

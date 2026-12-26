@@ -171,7 +171,7 @@ fn the_wheel_scrolls_an_open_combo_list() {
     assert_eq!((c.top, c.selected), (2, 0));
     assert_eq!(f.wheel(None, WHEEL_ROWS), Event::Redraw);
     assert_eq!(f.wheel(None, WHEEL_ROWS), Event::None, "at the bottom");
-    assert!(f.popup_open(), "the list stays open");
+    assert!(f.popup_open());
 }
 
 #[test]
@@ -350,7 +350,7 @@ fn an_open_list_alone_lights_under_the_pointer() {
         Control::Combo(c) => c.open,
         _ => None,
     };
-    assert_eq!(open, Some(row), "the list's row under the pointer lights");
+    assert_eq!(open, Some(row));
 
     f.click(at(&f, 190, 190));
     f.motion(15, 45, at(&f, 15, 45));

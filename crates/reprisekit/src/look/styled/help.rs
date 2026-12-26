@@ -94,7 +94,7 @@ mod tests {
             NO_CLOSE,
             1
         ));
-        assert!(c == before, "a style with no help button part leaves the canvas untouched");
+        assert!(c == before);
     }
 
     fn lit(v: Variant, active: bool, ptr: Interaction, s: i32) -> Canvas {

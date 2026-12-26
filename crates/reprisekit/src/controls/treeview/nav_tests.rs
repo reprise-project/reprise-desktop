@@ -38,7 +38,7 @@ fn nav_rows_put_a_gap_between_roots_and_keys_step_over_it() {
     tv.step(-1, &lay);
     assert_eq!(tv.selected, Some(vec![0, 1]), "Up from Computer lands on Downloads");
     let gap_y = lay.body.y + 3 * lay.row_h + 5;
-    assert_eq!(tv.hit(&lay, 60, gap_y), Hit::Nothing, "a gap row is never hit");
+    assert_eq!(tv.hit(&lay, 60, gap_y), Hit::Nothing);
     assert!(!tv.select(3, &lay), "nor picked");
     assert_eq!(tv.click_row(3, &lay), None);
     assert_eq!(tv.selected, Some(vec![0, 1]));
@@ -57,7 +57,7 @@ fn a_nav_click_selects_without_opening_or_closing_branches() {
     assert!(!tv.roots[2].expanded);
     tv.roots[1].children[0].expanded = false;
     tv.click_row(5, &lay);
-    assert!(!tv.roots[1].children[0].expanded, "a click opens nothing");
+    assert!(!tv.roots[1].children[0].expanded);
 }
 
 #[test]

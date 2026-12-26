@@ -19,7 +19,7 @@ fn hovering_a_submenu_row_opens_it_and_leaving_it_closes_it() {
     let (x, y) = row_point(&p, 0, 1);
     assert!(p.motion_at(&t, x, y, &cx, now));
     assert!(p.settle(later));
-    assert_eq!(p.depth(), 2, "resting on the row opens its child");
+    assert_eq!(p.depth(), 2);
     let (cxp, cyp) = row_point(&p, 1, 2);
     assert!(p.motion_at(&t, cxp, cyp, &cx, later));
     assert_eq!(p.levels()[0].hovered, Some(1));

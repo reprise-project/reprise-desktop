@@ -859,7 +859,7 @@ mod tests {
         let strip = TabStrip::document(labels(4), 0);
         let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 600, 22), TextUnits::ONE);
         let b = l.closes[2];
-        assert!(l.tabs[2].contains(b.x, b.y), "the close box lies on its tab");
+        assert!(l.tabs[2].contains(b.x, b.y));
         assert_eq!(doc_hit(&l, b.x + 6, b.y + 6), DocHit::Close(2));
         assert_eq!(doc_hit(&l, l.tabs[2].x + 4, l.tabs[2].y + 8), DocHit::Tab(2));
         assert_eq!(doc_hit(&l, l.add.x + 4, l.add.y + 8), DocHit::Add);
@@ -885,11 +885,7 @@ mod tests {
         assert!(!l.tabs[28].is_empty(), "the tab before the open one shows");
         strip.open = 0;
         let first = doc_layout(&text, px, &strip, area, TextUnits::ONE);
-        assert_eq!(
-            first.tabs[0],
-            Rect::new(0, 0, DOC_MIN + 4, 20),
-            "open = 0 lays out from the left"
-        );
+        assert_eq!(first.tabs[0], Rect::new(0, 0, DOC_MIN + 4, 20));
         assert_eq!(first.tabs[1].x, 2 + DOC_MIN);
     }
 
@@ -927,7 +923,7 @@ mod tests {
         let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
         let [(back, b), (on, f)] = l.arrows.expect("12 tabs overflow 664 px");
         assert_eq!((back.width, back.height), (ARROW, ARROW));
-        assert_eq!(on.right(), area.right() - 2, "the arrows end the strip");
+        assert_eq!(on.right(), area.right() - 2);
         assert_eq!(on.x, back.right());
         assert!(l.menu.right() <= back.x, "the adder stays left of the arrows");
         assert!(!b && f, "only forward moves from the first tab");
@@ -1112,7 +1108,7 @@ mod tests {
         let strip = TabStrip::document(labels(30), 0);
         let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 400, 22), TextUnits::ONE);
         let last = l.tabs[29];
-        assert!(last.x >= l.add.x, "the last tab runs past the adder");
+        assert!(last.x >= l.add.x);
         assert_eq!(doc_hit(&l, l.add.x + 2, l.add.y + 8), DocHit::Add);
         assert_eq!(doc_hit(&l, last.x + 4, last.y + 8), DocHit::Empty);
     }

@@ -190,7 +190,7 @@ fn look_in_picks_the_shown_folders_crumb_and_crumbs_without_an_icon_wear_the_fol
             ("Stick", 0, Some(2)),
         ]
     );
-    assert_eq!(d.lookin.selected, 1, "the shown folder is picked");
+    assert_eq!(d.lookin.selected, 1);
 
     d.set_crumb_icons(vec![icon(5), None, icon(6)]);
     let widths: Vec<_> =

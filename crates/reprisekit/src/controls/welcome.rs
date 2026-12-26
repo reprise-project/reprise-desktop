@@ -709,7 +709,7 @@ mod tests {
             assert_eq!(w.page, *page);
         }
         assert_eq!(w.event(next, &text, &theme), Outcome::Close, "Finish");
-        assert_eq!(w.picks, picks(), "a page passed with Next picks nothing");
+        assert_eq!(w.picks, picks());
         w.event(form::Event::Pressed(wizard::BACK), &text, &theme);
         assert_eq!(w.page, Page::Background);
         w.go(Page::Interface, &text, &theme);
@@ -731,7 +731,7 @@ mod tests {
         w.event(next, &text, &theme);
         assert_eq!(w.page, Page::Interface);
         w.event(form::Event::Pressed(wizard::BACK), &text, &theme);
-        assert_eq!(w.page, Page::Import, "Back leads to it");
+        assert_eq!(w.page, Page::Import);
         w.go(Page::Ready, &text, &theme);
         assert!(w.wizard.form.item("import").is_none());
         assert!(w.wizard.form.item("settings").is_some());
@@ -782,8 +782,8 @@ mod tests {
         }
         w.set_wallpapers(filled(60));
         let l = list(&mut w);
-        assert_eq!(l.items.len(), 60, "the added rows show");
-        assert_eq!(l.top, 20, "the list stays scrolled where it was");
+        assert_eq!(l.items.len(), 60);
+        assert_eq!(l.top, 20);
         let mut moved = filled(60);
         moved.list.items.swap(0, 1);
         w.set_wallpapers(moved);
@@ -829,7 +829,7 @@ mod tests {
             let ev = w.wizard.form.key(Key::Right);
             assert_eq!(w.event(ev, &text, &theme), Outcome::Redraw);
         }
-        assert_eq!(userpicture::picked(&w.wizard.form), None, "the arrows pick nothing");
+        assert_eq!(userpicture::picked(&w.wizard.form), None);
         let mut tree = Tree::window("", CLIENT);
         w.access(&mut tree, &text, theme.fonts.size_px);
         let third = userpic::ALL[2];
@@ -876,7 +876,7 @@ mod tests {
             list.top = 3;
         }
         w.set_wallpapers(filled);
-        assert_eq!(top(&w), 3, "the same rows keep the scroll");
+        assert_eq!(top(&w), 3);
     }
 
     #[test]
@@ -912,7 +912,7 @@ mod tests {
             Some(Control::ListBox { icons, .. }) => icons.clone(),
             _ => panic!("the list"),
         };
-        assert_eq!(icons, refill.icons, "the new icons show");
+        assert_eq!(icons, refill.icons);
         let mut l = list(&mut w);
         assert_eq!(l.hot, Some(3), "the row under the pointer stays lit");
         l.jump('l', 4);
@@ -975,9 +975,9 @@ mod tests {
         w.wizard.form.focus_id("settings");
         w.set_links(links()[..1].to_vec(), &text, &theme);
         assert!(w.wizard.form.item("settings").is_some());
-        assert!(w.wizard.form.item("import").is_none(), "its button is gone");
+        assert!(w.wizard.form.item("import").is_none());
         let focused = w.wizard.form.focus().map(|i| w.wizard.form.items[i].id);
-        assert_eq!(focused, Some("settings"), "the focus stays on its link");
+        assert_eq!(focused, Some("settings"));
     }
 
     #[test]

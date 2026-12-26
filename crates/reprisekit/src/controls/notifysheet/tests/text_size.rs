@@ -43,7 +43,7 @@ fn at_200_percent_text_the_sheets_widen_by_their_text_column_and_grow_their_line
     let mid = |r: Rect| r.y + r.height / 2;
     assert_eq!(mid(drop_body.icon), mid(drop_body.sheet), "the slot centres on the taller row");
     assert_eq!(mid(drop_body.parts.close), mid(drop_body.sheet));
-    assert_eq!(chip_layout(&theme, &t, 2).1, u.len(28), "the chip grows too");
+    assert_eq!(chip_layout(&theme, &t, 2).1, u.len(28));
 }
 
 #[test]

@@ -509,18 +509,14 @@ mod tests {
                 w.name
             );
         }
-        assert_eq!(SWATCHES[0].name, "sky", "Sky is first");
-        assert_eq!(
-            SWATCHES[0].intensity,
-            Settings::default().intensity,
-            "Sky comes at the default intensity"
-        );
+        assert_eq!(SWATCHES[0].name, "sky");
+        assert_eq!(SWATCHES[0].intensity, Settings::default().intensity);
     }
 
     #[test]
     fn intensity_0_and_100_bracket_the_sky_rows() {
-        assert_eq!(balance(0), [0.05, 0.05, 0.90], "intensity 0");
-        assert_eq!(balance(100), [0.85, 0.0, 0.15], "intensity 100");
+        assert_eq!(balance(0), [0.05, 0.05, 0.90]);
+        assert_eq!(balance(100), [0.85, 0.0, 0.15]);
         for surface in SURFACES {
             let alpha = |i| plain(&settings([112, 175, 252], i, true), surface).0;
             let steps = [0, 25, 42, 50, 75, 100].map(alpha);

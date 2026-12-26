@@ -158,11 +158,11 @@ mod tests {
         let (mut a, mut b) = (Canvas::new(46, 26), Canvas::new(46, 26));
         draw_field_frame(&mut a, &p, r, p.cs.button_face);
         classic::widgets::draw_field_frame(&mut b, &p, r, p.cs.button_face);
-        assert!(a == b, "a Classic look draws Classic's 2 px sunken edge");
+        assert!(a == b);
         let (mut a, mut b) = (Canvas::new(46, 26), Canvas::new(46, 26));
         let ia = draw_sunken_field(&mut a, &p, r, p.cs.button_face);
         let ib = classic::widgets::draw_sunken_field(&mut b, &p, r, p.cs.button_face);
-        assert!(a == b && ia == ib, "a Classic look draws Classic's sunken field");
+        assert!(a == b && ia == ib);
     }
 
     #[test]
@@ -217,9 +217,6 @@ mod tests {
             let down = Rect::new(89, 13, 15, 8).scaled(s);
             crate::look::widgets::draw_spin_field(c, p, r, up, down, true);
         };
-        assert!(
-            crate::look::styled::fixture::blue_doubles_at_paint_scale_2(110, 145, draw),
-            "field, edit, greyed field, combo and spinner frames at s = 2 are their s = 1 pixels doubled"
-        );
+        assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(110, 145, draw));
     }
 }

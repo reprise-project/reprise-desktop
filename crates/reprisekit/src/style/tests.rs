@@ -220,11 +220,7 @@ fn a_radio_has_eight_frames_and_mixed_falls_back_to_unchecked_normal() {
         nth(7),
         "Checked Disabled is the last of 8 frames"
     );
-    assert_eq!(
-        p.check_frame(Check::Mixed, State::Hot),
-        nth(0),
-        "a radio's Mixed falls back to Unchecked Normal, frame 0"
-    );
+    assert_eq!(p.check_frame(Check::Mixed, State::Hot), nth(0));
 }
 
 #[test]

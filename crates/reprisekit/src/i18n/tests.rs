@@ -312,7 +312,7 @@ fn a_tag_without_a_script_reaches_the_installed_likely_script() {
     assert_eq!(pick("de-DE"), ["de"]);
     let only_hant = [lang("zh-Hant")];
     let got = negotiate(&[lang("zh-CN")], |l| only_hant.contains(l));
-    assert!(got.is_empty(), "zh-CN does not take zh-Hant");
+    assert!(got.is_empty());
 }
 
 /// `text` parsed whole, what every lookup has to agree with.

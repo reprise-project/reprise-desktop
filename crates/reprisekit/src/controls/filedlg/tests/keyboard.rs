@@ -90,7 +90,7 @@ fn escape_closes_an_open_combo_and_then_the_dialog() {
     d.lookin.open = Some(0);
     let ev = d.key(R, form::Key::Escape, None, Mods::default());
     assert!(matches!(ev, Event::Redraw), "got {ev:?}");
-    assert!(d.lookin.open.is_none(), "the list closed");
+    assert!(d.lookin.open.is_none());
     let ev = d.key(R, form::Key::Escape, None, Mods::default());
     assert!(matches!(ev, Event::Cancel), "got {ev:?}");
 }
@@ -106,7 +106,7 @@ fn enter_commits_an_open_combo_instead_of_accepting() {
         !matches!(ev, Event::Accept(_) | Event::Cancel),
         "the dialog must not end while a list is dropped: {ev:?}"
     );
-    assert!(d.lookin.open.is_none(), "the list closed");
+    assert!(d.lookin.open.is_none());
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
     d.focus = Focus::Shell;
     assert!(d.hold_list_keys());
     assert_eq!(d.shell.selection.focus, Some(0), "on the first entry");
-    assert!(d.shell.selection.set.is_empty(), "left unselected");
+    assert!(d.shell.selection.set.is_empty());
     let held = shot(&d);
     assert!(!same(&before, &held, list(&d)), "the first entry is ringed");
 
@@ -355,7 +355,7 @@ fn a_listing_that_lands_while_the_list_holds_the_keyboard_rings_its_first_entry(
     d.hold_list_keys();
     d.set_listing(folder(2, Some(1), vec![dir("one"), dir("two")]));
     assert_eq!(d.shell.selection.focus, Some(0), "on the first entry");
-    assert!(d.shell.selection.set.is_empty(), "left unselected");
+    assert!(d.shell.selection.set.is_empty());
     assert!(d.shell.focus_ring);
     assert!(!d.hold_list_keys(), "nothing left for the next input to change");
 }

@@ -310,7 +310,7 @@ mod tests {
         let lay = layout(&k, &theme, &text, room);
         assert!(lay.columns >= 2, "the room is too short for one column");
         assert!(lay.height <= room.1 * TALL / 100, "the sheet keeps to its height");
-        assert!(lay.width <= room.0, "the columns still fit the room");
+        assert!(lay.width <= room.0);
     }
 
     #[test]

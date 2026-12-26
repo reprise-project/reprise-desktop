@@ -259,7 +259,7 @@ mod tests {
         let mut tree = Tree::new(access::node(Role::Window, r));
         access(&sb, r, TextUnits::ONE, &mut tree, access::ROOT);
         let said = tree.nodes().find(|(_, n)| n.value() == Some("Tom & Jerry.mp3"));
-        assert!(said.is_some(), "the & is read out");
+        assert!(said.is_some());
     }
 
     #[test]
@@ -296,7 +296,7 @@ mod tests {
         let r = Rect::new(0, 0, 400, HEIGHT);
         let with = layout(&bar(), r, TextUnits::ONE);
         let without = layout(&StatusBar { grip: false, ..bar() }, r, TextUnits::ONE);
-        assert_eq!(with, without, "the grip must not change panel layout");
+        assert_eq!(with, without);
 
         // Pinned exactly, since containment also admits a grip flush to the corner.
         let last = *with.last().unwrap();

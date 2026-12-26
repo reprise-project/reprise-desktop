@@ -752,7 +752,7 @@ mod tests {
         let (violet, base) = (glass([112, 58, 157], 50), Settings::default());
         let straight = sat(violet) / sat(base) * shown(50) / shown(base.intensity);
         assert!(straight > 1.0 && straight < KNEE, "violet at 50: {straight}");
-        assert_eq!(Tint::new(&violet).gain, straight, "violet at 50 keeps its gain");
+        assert_eq!(Tint::new(&violet).gain, straight);
     }
 
     #[test]

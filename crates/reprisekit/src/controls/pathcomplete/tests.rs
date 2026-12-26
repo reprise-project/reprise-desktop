@@ -157,7 +157,7 @@ fn backspace_eats_the_tail_and_does_not_bring_it_back() {
     typed(&mut pc, &mut edit, "~/Dow");
     serve(&mut pc, &mut edit, &[HOME]);
     pc.edit(&mut edit, EditKey::Backspace { word: false });
-    assert_eq!(edit.text(), "~/Dow", "only the tail went");
+    assert_eq!(edit.text(), "~/Dow");
     assert!(pc.list.is_open(), "the match still lists");
 }
 
@@ -186,7 +186,7 @@ fn a_shell_line_with_no_path_lists_program_names_without_case_and_completes_none
     let mut edit = TextEdit::new("", false);
     typed(&mut pc, &mut edit, "t");
     assert_eq!(pc.list.rows(), ["Task Manager", "Terminal"]);
-    assert_eq!(shown(&edit), ("t", ""), "names complete in the list only");
+    assert_eq!(shown(&edit), ("t", ""));
     assert_eq!(pc.take_want(), None, "no folder is listed");
     typed(&mut pc, &mut edit, "ask  m");
     assert_eq!(pc.list.rows(), ["Task Manager"], "spaces fold as Run's lookup folds them");
@@ -300,7 +300,7 @@ fn copy_and_select_all_over_the_tail_keep_the_field_and_undo_takes_the_tail_off(
     typed(&mut pc, &mut edit, "~/Dow");
     serve(&mut pc, &mut edit, &[HOME]);
     pc.edit(&mut edit, EditKey::Copy);
-    assert_eq!(shown(&edit), ("~/Dow", "nloads/"), "the copied tail stays selected");
+    assert_eq!(shown(&edit), ("~/Dow", "nloads/"));
     assert_eq!(pc.inline.tail(), None);
     pc.edit(&mut edit, EditKey::SelectAll);
     assert_eq!(edit.selection(), 0..12);

@@ -239,10 +239,7 @@ mod tests {
         ] {
             assert!(css.lines().any(|l| l == want), "missing {want}");
         }
-        assert!(
-            css.contains("background-image: linear-gradient(to right, #0a246a, #a6caf0);"),
-            "the caption's gradient left to right"
-        );
+        assert!(css.contains("background-image: linear-gradient(to right, #0a246a, #a6caf0);"));
         assert!(css.contains(GTK3_RULES));
     }
 

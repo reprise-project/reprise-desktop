@@ -125,7 +125,7 @@ fn ctrl_h_lists_hidden_entries_faded_and_the_next_dialog_opens_with_them() {
 
     let mut h = host_of(&file, "test.app");
     let mut dlg = h.open(&dir, open_fields(), theme.text);
-    assert!(dlg.show_hidden(), "the next dialog opens with them");
+    assert!(dlg.show_hidden());
     let id = h.folder.expect("a folder");
     h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
     assert!(has(&dlg, ".x"));
@@ -185,11 +185,11 @@ fn each_app_opens_in_its_own_last_folder_and_view() {
 
     let mut editor = host_of(&file, "org.example.Editor");
     let dlg = editor.open_last(at(t.path()), open_fields(), u);
-    assert_eq!(shown(&editor), docs, "the editor's last folder");
-    assert_eq!(dlg.remembered().mode, Mode::Icons, "and its view");
+    assert_eq!(shown(&editor), docs);
+    assert_eq!(dlg.remembered().mode, Mode::Icons);
     let mut player = host_of(&file, "org.example.Player");
     let dlg = player.open_last(at(t.path()), open_fields(), u);
-    assert_eq!(shown(&player), music, "the player's last folder");
+    assert_eq!(shown(&player), music);
     assert_eq!(dlg.remembered(), Remembered::default(), "and its own view");
     let mut fresh = host_of(&file, "org.example.New");
     fresh.open_last(at(t.path()), open_fields(), u);
@@ -330,7 +330,7 @@ fn a_user_dirs_file_that_does_not_answer_leaves_listing_alone() {
         start.elapsed() < reprisebus::testbus::CEILING / 8,
         "the open waited on user-dirs.dirs"
     );
-    assert!(has(&dlg, "sub"), "the folder listed");
+    assert!(has(&dlg, "sub"));
     assert_eq!(shown(&h), own);
 }
 
@@ -763,7 +763,7 @@ fn a_typed_pattern_lists_through_it() {
         Step::Out(E::Accept(n)) => assert_eq!(n, ["nowhere/*.txt"]),
         s => panic!("expected Accept, got {s:?}"),
     }
-    assert_eq!(dlg.file_name(), "nowhere/*.txt", "the field as typed");
+    assert_eq!(dlg.file_name(), "nowhere/*.txt");
     assert_eq!(dlg.wildcard(), Some("*.conf"), "the filter stays");
     assert_eq!(names(&dlg), ["x.conf"], "the listing stays");
     std::fs::remove_dir_all(&t).ok();
@@ -1036,8 +1036,7 @@ fn cold_svg_icons_land_on_the_dialog_and_a_broken_own_icon_gives_way() {
     let want = open_dlg(&mut h);
     assert_eq!(
         dlg.places().iter().map(|p| p.icon.clone()).collect::<Vec<_>>(),
-        want.places().iter().map(|p| p.icon.clone()).collect::<Vec<_>>(),
-        "the places wear their landed icons"
+        want.places().iter().map(|p| p.icon.clone()).collect::<Vec<_>>()
     );
     assert_eq!(h.icons.waiting, 0);
 }
@@ -1096,8 +1095,8 @@ fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
     assert_eq!(sizes(&dlg, "sub"), each(PICTURE));
     assert_eq!(sizes(&dlg, "music"), each(TEXT));
     let names = |e: &[Entry]| e.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
-    assert_eq!(names(dlg.entries()), names(&shown), "the same entries");
-    assert_eq!(dlg.view(), Mode::List, "the view stays");
+    assert_eq!(names(dlg.entries()), names(&shown));
+    assert_eq!(dlg.view(), Mode::List);
 }
 
 #[test]
@@ -1151,7 +1150,7 @@ fn a_relist_in_tiles_keeps_a_pictures_size() {
     t.file("list/new.txt", "");
     let id = h.folder.unwrap();
     h.list(&mut dlg, id, &mut icons, &|_| true);
-    assert!(has(&dlg, "new.txt"), "the folder is listed again");
+    assert!(has(&dlg, "new.txt"));
     assert_eq!(entry(&dlg, "pic.png").detail[0], "40 x 30");
     let path = t.path().join("list/pic.png");
     assert!(!h.thumbs.as_ref().unwrap().asked(&path, 1), "the size is not asked for again");
@@ -1218,7 +1217,7 @@ fn thumbnail_requests_follow_the_dialogs_view() {
         assert!(now <= dlg.near_view().len(), "{now} asked after a scroll");
     }
     let last = &dlg.entries()[PICTURES - 1];
-    assert!(last.thumb.is_some(), "the last picture shows");
+    assert!(last.thumb.is_some());
     assert!(held_most <= shellview::THUMB_BUDGET, "{held_most} bytes of thumbnails held");
     assert!(dlg.entries()[1].thumb.is_none(), "the second picture's went");
 }
@@ -1344,7 +1343,7 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
     assert!(fresh.icons.toolbar[1].is_none(), "the dark theme has no Up");
     let mut want = open_dlg(&mut fresh);
     h.wear_drives(&mut want);
-    assert!(dlg == want, "the open dialog wears the dark theme's icons");
+    assert!(dlg == want);
 }
 
 const OWN: u32 = 0xff80_20a0;
@@ -1399,7 +1398,7 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
         icon_sizes(entry(&dlg, "sub")),
         [Some((2, 32, OWN)), Some((2, 64, OWN)), Some((2, 96, OWN))]
     );
-    assert_eq!(h.pictures.generation, listing, "the folder is not listed again");
+    assert_eq!(h.pictures.generation, listing);
 
     icons.set_scale(1);
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
@@ -1608,7 +1607,7 @@ fn every_programs_file_dialog_shows_thumbnails_without_wiring() {
     thumbs_on(&mut app, crate::MAIN, &crate::waker());
     assert!(app.host.thumbs.is_none(), "a window without a dialog starts nothing");
     thumbs_on(&mut app, DLG, &crate::waker());
-    assert!(app.host.thumbs.is_some(), "the dialog's window starts the worker");
+    assert!(app.host.thumbs.is_some());
     thumbs_without_cache(&mut app.host);
     thumbs_on(&mut app, DLG, &crate::waker());
     let Program { host, dlg, .. } = &mut app;
@@ -1619,7 +1618,7 @@ fn every_programs_file_dialog_shows_thumbnails_without_wiring() {
         redrawn = take_thumbs(&mut app, [crate::MAIN, DLG], &mut icons);
         !redrawn.is_empty()
     });
-    assert_eq!(redrawn, [DLG], "the dialog's window redraws");
+    assert_eq!(redrawn, [DLG]);
     assert!(entry(&app.dlg, "pic.png").thumb.is_some());
     assert!(take_thumbs(&mut app, [DLG], &mut icons).is_empty(), "nothing new to show");
 }
@@ -1951,7 +1950,7 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
         send(&mut h, &mut dlg, &press(ch.chars().next().unwrap() as u32, false, false, Some(ch)));
     }
     send(&mut h, &mut dlg, &press(keysym::RETURN, false, false, None));
-    assert!(dir.join("Papers").is_dir(), "Enter renames it");
+    assert!(dir.join("Papers").is_dir());
     until(&mut h, &mut dlg, &mut icons, |d| {
         d.selected().iter().map(|e| e.name.as_str()).eq(["Papers"])
     });
@@ -2037,8 +2036,7 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
         (
             "Confirm File Delete".to_string(),
             "Are you sure you want to permanently delete 'a.txt'?".to_string()
-        ),
-        "Shift+Delete asks to delete for good"
+        )
     );
     assert_eq!(answer(&mut h, keysym::ESCAPE), Outcome::Closed(None));
     assert!(h.asking().is_none());
@@ -2098,7 +2096,7 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
     asked(&mut h, &mut dlg, &mut icons);
     answer_yes(&mut h);
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
-    assert!(!t.path().join("big.iso").exists(), "Yes deletes it");
+    assert!(!t.path().join("big.iso").exists());
     assert!(!t.path().join("trash/files/big.iso").exists());
 
     t.file("config.toml", "[recycle_bin]\nremove_immediately = true\n");
@@ -2154,7 +2152,7 @@ fn the_box_after_another_takes_the_other_window_over_the_dialog_and_gets_its_eve
 
     let second = filebox::follow(&mut app, DLG, &mut ctx).0.expect("the next box");
     assert_eq!(second.title, "Second");
-    assert_ne!(second.id, first.id, "the next box maps a window of its own");
+    assert_ne!(second.id, first.id);
     let shown = Some((DLG, second.clone()));
     assert_eq!(
         filebox::owner(&shown, second.id),
@@ -2163,13 +2161,10 @@ fn the_box_after_another_takes_the_other_window_over_the_dialog_and_gets_its_eve
     );
     let mut c = Canvas::new(second.size.0 as u32, second.size.1 as u32);
     crate::Host::draw_file_box(&mut app, DLG, &mut c, &ctx);
-    assert!(c.pixels.iter().any(|&p| p != c.pixels[0]), "the box draws");
+    assert!(c.pixels.iter().any(|&p| p != c.pixels[0]));
     let mut tree = reprisekit::access::Tree::window(&second.title, second.size);
     crate::Host::access_file_box(&mut app, DLG, &mut tree, &ctx);
-    assert!(
-        (tree.nodes()).any(|(_, n)| n.label().or(n.value()) == Some("second")),
-        "the reader reads the second box"
-    );
+    assert!((tree.nodes()).any(|(_, n)| n.label().or(n.value()) == Some("second")));
     assert_eq!(
         filebox::event(&mut app, DLG, first.id, &key(keysym::ESCAPE), &ctx),
         Outcome::None,
@@ -2189,14 +2184,10 @@ fn the_boxes_over_a_file_dialog_leave_with_it_and_stay_away_from_the_next() {
     let mut ctx = ctx();
     assert!(crate::filebox::follow(&mut app, DLG, &mut ctx).0.is_some());
     app.closed = true;
-    assert_eq!(
-        crate::filebox::follow(&mut app, DLG, &mut ctx).0,
-        None,
-        "the box leaves with its dialog"
-    );
+    assert_eq!(crate::filebox::follow(&mut app, DLG, &mut ctx).0, None);
     app.dlg = app.host.open(t.path(), open_fields(), ctx.theme.text);
     app.closed = false;
-    assert!(app.host.asking().is_none(), "neither box comes back");
+    assert!(app.host.asking().is_none());
     assert_eq!(crate::filebox::follow(&mut app, DLG, &mut ctx).0, None);
 }
 
@@ -2383,7 +2374,7 @@ fn accept_on_a_typed_folder_lists_it_and_empties_the_name() {
     );
     let names: Vec<&str> = dlg.entries().iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["inner.txt"]);
-    assert_eq!(dlg.file_name(), "", "the name field is emptied");
+    assert_eq!(dlg.file_name(), "");
     assert_eq!(
         h.accept(&mut dlg, "inner.txt", &mut icons, &keep),
         Driven::Picked(t.join("sub/inner.txt"))
@@ -2394,7 +2385,7 @@ fn accept_on_a_typed_folder_lists_it_and_empties_the_name() {
         Driven::Reply(Box::new(crate::Reply::redraw()))
     );
     let msg = h.asking().expect("a box over the dialog");
-    assert_eq!(msg.title, open_fields().title, "titled like the dialog");
+    assert_eq!(msg.title, open_fields().title);
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -2466,7 +2457,7 @@ fn a_folder_that_cannot_be_read_says_why_and_leaves_the_one_shown() {
     let msg = h.asking().expect("a box over the dialog");
     let denied = std::io::Error::from_raw_os_error(libc::EACCES);
     assert_eq!(msg.fields.text, reprisefs::dialogops::unreadable_text(&shut, &denied));
-    assert_eq!(dlg.folder(), Some(id), "the folder shown stays");
+    assert_eq!(dlg.folder(), Some(id));
     assert!(has(&dlg, "a.txt"));
     std::fs::remove_dir_all(&t).ok();
 }
@@ -2484,7 +2475,7 @@ fn a_dialog_opened_in_a_folder_that_cannot_be_read_says_so_once_and_lists_it_emp
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(h.ask.len(), 1, "one box");
+    assert_eq!(h.ask.len(), 1);
     assert_eq!(dlg.folder(), Some(h.folders.id(&shut)));
     assert!(dlg.entries().is_empty());
 }
@@ -2723,7 +2714,7 @@ fn a_drop_on_the_list_is_forgotten_once_another_folder_or_dialog_opens() {
     h.dropped_names = Some((id, vec!["a.txt".into()]));
     h.open(t.path(), open_fields(), TextUnits::ONE);
     assert!(h.went.is_none(), "a new dialog stays where it opened");
-    assert!(h.dropped_names.is_none(), "and names nothing");
+    assert!(h.dropped_names.is_none());
 }
 
 #[test]
@@ -2893,7 +2884,7 @@ fn closing_the_dialog_stops_the_search_under_way() {
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
     enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
-    assert!(dlg.searching().is_some(), "the dialog waits for the search");
+    assert!(dlg.searching().is_some());
     settle(&mut h, &mut dlg, &mut icons, |_| started.load(Ordering::Relaxed));
     let cancel = reprisekit::controls::filedlg::Event::Cancel;
     assert!(matches!(h.handle(&mut dlg, cancel, &mut icons, type_keep), Driven::Cancelled));
@@ -2917,7 +2908,7 @@ fn a_relist_behind_results_keeps_the_results_lossy_names_pickable() {
     let id = h.folder.expect("a folder");
     h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
     settle(&mut h, &mut dlg, &mut icons, |h| h.reading.is_none());
-    assert!(dlg.found_shown(), "the results stay");
+    assert!(dlg.found_shown());
     assert!(
         h.aliases.values().any(|v| *v == *raw.as_os_str()),
         "the result's raw path is still known"
@@ -3044,17 +3035,12 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
         |dlg: &FileDlg| -> Vec<String> { dlg.entries().iter().map(|e| e.name.clone()).collect() };
     assert_eq!(
         (dlg.folder(), names(&dlg)),
-        (Some(h.folders.id(&doc)), vec!["doc.txt".to_string()]),
-        "the new dialog lists the folder it opened on"
+        (Some(h.folders.id(&doc)), vec!["doc.txt".to_string()])
     );
 
     answer.send(read_of(&slow)).ok();
     h.take_thumbs(&mut dlg, &mut icons);
-    assert_eq!(
-        (shown(&h), names(&dlg)),
-        (doc, vec!["doc.txt".to_string()]),
-        "the dialog and File name stay on doc once the cancelled read lands"
-    );
+    assert_eq!((shown(&h), names(&dlg)), (doc, vec!["doc.txt".to_string()]));
 }
 
 #[test]

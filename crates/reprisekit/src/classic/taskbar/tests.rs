@@ -99,13 +99,13 @@ fn a_ghost_mixes_its_picture_under_the_buttons() {
         l.tasks[1].x = 4000;
         st.task_ghosts = vec![ghost(1.0)];
     });
-    assert!(shown.pixels == whole.pixels, "at 1 it shows as it was");
+    assert!(shown.pixels == whole.pixels);
     let (gone, _) = classic_row(&["One", "Two"], |_, l| l.tasks[1].x = 4000);
     let (faded, _) = classic_row(&["One", "Two"], |st, l| {
         l.tasks[1].x = 4000;
         st.task_ghosts = vec![ghost(0.0)];
     });
-    assert!(faded.pixels == gone.pixels, "at 0 it is gone");
+    assert!(faded.pixels == gone.pixels);
 }
 
 #[test]

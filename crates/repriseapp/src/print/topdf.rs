@@ -302,7 +302,7 @@ mod tests {
             assert!(missed.nothing, "no page to save");
         }
         assert_eq!(std::fs::read(&kept).unwrap(), b"old");
-        assert!(!fresh.exists(), "no file where none was");
+        assert!(!fresh.exists());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3, "nothing left beside them");
     }
 
@@ -317,7 +317,7 @@ mod tests {
         std::os::unix::fs::symlink("report.pdf", &link).unwrap();
         let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
         write(&laid, Range::All, &link).expect("the PDF is written");
-        assert!(link.symlink_metadata().unwrap().is_symlink(), "the link stays");
+        assert!(link.symlink_metadata().unwrap().is_symlink());
         let written = std::fs::read(&target).unwrap();
         assert!(written.starts_with(b"%PDF"), "the link's file is replaced");
         let mode = std::fs::metadata(&target).unwrap().permissions().mode();

@@ -342,7 +342,7 @@ mod tests {
         let lines = subtitle_lines(&text, long, first, end, px);
         assert!(lines.len() > 1, "{lines:?}");
         let joined: Vec<&str> = lines.iter().map(|(_, l)| l.as_str()).collect();
-        assert_eq!(joined.join(" "), long, "every word shows");
+        assert_eq!(joined.join(" "), long);
         for (r, line) in &lines {
             assert!(text.measure(line, false, px) <= first.width, "{line:?} fits its line");
             assert!(r.bottom() <= end, "{r:?} ends above the body at {end}");
@@ -428,7 +428,7 @@ mod tests {
         assert!(w.fit.wheel(&mut w.form, 1000));
         let last = w.form.item(CHECKS[7]).unwrap().rect;
         assert_eq!(last.bottom(), w.rule_y() - HANG, "the body scrolls to its last control");
-        assert_eq!(w.form.item(NEXT).unwrap().rect.y, BUTTON_Y - up, "the buttons stay");
+        assert_eq!(w.form.item(NEXT).unwrap().rect.y, BUTTON_Y - up);
         w.form.focus_id(CHECKS[0]);
         assert!(w.fit.reveal_focus(&mut w.form));
         assert_eq!(
@@ -564,7 +564,7 @@ mod tests {
         let mut w = interior();
         w.arrange(&theme.paint());
         let back = w.form.item(BACK).unwrap();
-        assert!(back.nav_back, "Back is the round button");
+        assert!(back.nav_back);
         assert_eq!(back.rect, Rect::new(6, 5, 25, 25), "at the client's top left");
         assert_eq!(back.name.as_deref(), Some("Back"));
         let rect = |id| w.form.item(id).expect(id).rect;

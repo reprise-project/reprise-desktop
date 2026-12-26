@@ -1534,7 +1534,7 @@ mod tests {
         assert_eq!(made.thumb.device_size(), (128, 64));
         assert_eq!((made.dims, made.sized), ((128, 64), false));
         let meta = std::fs::metadata(&doc).unwrap();
-        assert!(cache.get(&doc, &meta, 128).is_some(), "kept in the cache");
+        assert!(cache.get(&doc, &meta, 128).is_some());
         let again = thumbnail(&mut make, 128, Some(&mut cache), &doc, &fs()).expect("cached");
         assert_eq!(again.thumb, made.thumb);
         assert_eq!(runs(dir.path()), 1, "the second ask is a cache hit");
@@ -1693,7 +1693,7 @@ mod tests {
         ask(&mut make, &mut cache);
         assert!(!cache.failed(&doc, &std::fs::metadata(&doc).unwrap(), false));
         ask(&mut make, &mut cache);
-        assert!(runs(dir.path()) >= 2, "asked again, it runs again");
+        assert!(runs(dir.path()) >= 2);
     }
 
     #[test]
@@ -1829,7 +1829,7 @@ mod tests {
         assert_eq!(runs.len(), 1, "the second ask is a cache hit");
         assert!(runs[0].starts_with(DECODE_FLAG), "{runs:?}");
         assert!(runs[0].contains(&want), "{runs:?} runs {want}OUTPUT");
-        assert_eq!(in_process.load(Ordering::SeqCst), 0, "no in-process decode");
+        assert_eq!(in_process.load(Ordering::SeqCst), 0);
     }
 
     #[test]

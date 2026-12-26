@@ -1010,7 +1010,7 @@ mod tests {
         let notes = [("@1 folder".into(), fnv(note)), ("@2 no folder".into(), fnv(n))];
         crate::pins::check("saver/no_photos", &notes);
         s.push_photo(Canvas::new(480, 270));
-        assert!(s.note().is_none(), "a picture takes the line away");
+        assert!(s.note().is_none());
     }
 
     #[test]
@@ -1032,7 +1032,7 @@ mod tests {
         for _ in 0..16 {
             s.step();
         }
-        assert_eq!(s.photo_fade(), None, "the fade has ended");
+        assert_eq!(s.photo_fade(), None);
         assert_eq!(s.photo_wait_ms(), Some(3000));
         assert!(!s.take_photo_request());
         for _ in 0..91 {

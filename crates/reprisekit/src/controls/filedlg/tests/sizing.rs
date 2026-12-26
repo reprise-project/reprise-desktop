@@ -115,18 +115,14 @@ fn a_grown_dialog_stretches_the_view_and_keeps_its_rows_to_the_corner() {
     let lay = d.layout(&t, 11, big, &cm);
     let moved = |r: Rect, x: i32, y: i32| Rect::new(r.x + x, r.y + y, r.width, r.height);
     let grown = |r: Rect, x: i32, y: i32| Rect::new(r.x, r.y, r.width + x, r.height + y);
-    assert_eq!(lay.places, grown(base.places, 0, dh), "places bar");
-    assert_eq!(lay.shell.frame, grown(base.shell.frame, dw, dh), "shell view");
-    assert_eq!(lay.lookin.field, grown(base.lookin.field, dw, 0), "Look in");
-    assert_eq!(lay.toolbar, moved(base.toolbar, dw, 0), "toolbar");
-    assert_eq!(lay.filename, moved(grown(base.filename, dw, 0), 0, dh), "File name");
-    assert_eq!(
-        lay.filetype.field,
-        moved(grown(base.filetype.field, dw, 0), 0, dh),
-        "Files of type"
-    );
-    assert_eq!(lay.accept, moved(base.accept, dw, dh), "accept button");
-    assert_eq!(lay.cancel, moved(base.cancel, dw, dh), "Cancel");
+    assert_eq!(lay.places, grown(base.places, 0, dh));
+    assert_eq!(lay.shell.frame, grown(base.shell.frame, dw, dh));
+    assert_eq!(lay.lookin.field, grown(base.lookin.field, dw, 0));
+    assert_eq!(lay.toolbar, moved(base.toolbar, dw, 0));
+    assert_eq!(lay.filename, moved(grown(base.filename, dw, 0), 0, dh));
+    assert_eq!(lay.filetype.field, moved(grown(base.filetype.field, dw, 0), 0, dh));
+    assert_eq!(lay.accept, moved(base.accept, dw, dh));
+    assert_eq!(lay.cancel, moved(base.cancel, dw, dh));
     let hit = d.hit(&t, 11, big, FIELD_X + 5, EXTRA_Y + dh + 5);
     assert!(matches!(hit, Some(Hit::Extra(_))), "got {hit:?}");
 }
@@ -148,7 +144,7 @@ fn a_grown_text_size_grows_the_dialog() {
     let lay = d.layout(&t, 22, r, &ControlMetrics::CLASSIC.grown(u));
     assert_eq!(lay.lookin.field, Rect::new(198, 16, lay.lookin.field.width, 44));
     assert_eq!(lay.toolbar, Rect::new(lay.toolbar.x, 16, lay.toolbar.width, 44));
-    assert_eq!(lay.toolbar_rects[0].width, 2 * toolbar::BUTTON, "a toolbar button doubles");
+    assert_eq!(lay.toolbar_rects[0].width, 2 * toolbar::BUTTON);
     let pm = ControlMetrics::CLASSIC.grown(u).places;
     assert_eq!((pm.tile, pm.icon), (3 + 2 * 62, 64), "a places tile and its icon");
     assert_eq!(lay.places, Rect::new(12, 74, 2 * placesbar::WIDTH, 2 * PLACES_H));

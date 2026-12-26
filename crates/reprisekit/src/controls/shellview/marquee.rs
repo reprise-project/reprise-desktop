@@ -201,7 +201,7 @@ mod tests {
         assert_eq!(sv.selection.set, BTreeSet::from([0, 1]));
         m.release(&mut sv);
         assert!(sv.marquee.is_none());
-        assert_eq!(sv.selection.set, BTreeSet::from([0, 1]), "the selection stays");
+        assert_eq!(sv.selection.set, BTreeSet::from([0, 1]));
     }
 
     #[test]

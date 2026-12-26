@@ -274,7 +274,7 @@ fn a_preedit_range_draws_only_underlined_with_the_caret_at_its_end() {
     let row = text.line(inner, false, px).unwrap().0;
     assert!((x1 - 1..=x1).any(|x| c.get(x, row) == ink), "the caret bar after hao");
     let spot = c.take_spot().expect("a focused field reports");
-    assert_eq!(spot.caret.x, x1, "the caret ends the range");
+    assert_eq!(spot.caret.x, x1);
 }
 
 #[test]

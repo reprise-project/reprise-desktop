@@ -1105,9 +1105,6 @@ mod tests {
         let names: Vec<_> = names().collect();
         let (rest, reprise) = names.split_at(names.len() - 2);
         assert_eq!(reprise, ["Reprise Classic", "Reprise Standard"]);
-        assert!(
-            rest.windows(2).all(|w| w[0] < w[1]),
-            "the other schemes are in alphabetical order"
-        );
+        assert!(rest.windows(2).all(|w| w[0] < w[1]));
     }
 }

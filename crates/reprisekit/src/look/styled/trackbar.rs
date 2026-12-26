@@ -139,7 +139,7 @@ mod tests {
     fn a_blue_trackbar_draws_short_grey_ticks() {
         let (c, lay) = blue(true);
         let top = lay.bounds.y + TICK_Y;
-        assert_eq!(top, 338, "the ticks start on row 338");
+        assert_eq!(top, 338);
         for (i, &tx) in lay.ticks.iter().enumerate() {
             assert_eq!(c.get(tx, top - 1), SENTINEL.argb(), "tick {i} starts on row 338");
             for dy in 0..TICK_LEN {
@@ -148,7 +148,7 @@ mod tests {
             assert_eq!(c.get(tx, top + TICK_LEN), SENTINEL.argb(), "tick {i} is 3 rows long");
             assert_eq!(c.get(tx + 1, top), SENTINEL.argb(), "tick {i} is 1 px wide");
         }
-        assert!(top + TICK_LEN <= lay.bounds.bottom(), "the ticks stay inside the trackbar");
+        assert!(top + TICK_LEN <= lay.bounds.bottom());
     }
 
     #[test]
@@ -187,10 +187,7 @@ mod tests {
         let draw = |c: &mut Canvas, p: &crate::look::Paint| {
             draw_trackbar(c, p, &lay, true, false, Interaction::Hot);
         };
-        assert!(
-            crate::look::styled::fixture::blue_doubles_at_paint_scale_2(90, 40, draw),
-            "a trackbar with its thumb Hot at s = 2 is its s = 1 pixels doubled"
-        );
+        assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(90, 40, draw));
     }
 
     #[test]

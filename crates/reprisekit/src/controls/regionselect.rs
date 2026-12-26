@@ -780,7 +780,7 @@ mod tests {
             screen.bottom() - MODE_TOP,
             "the tip sits {MODE_TOP} px above the screen bottom"
         );
-        assert!(!mode.intersects(windows[0]), "clear of the marked window");
+        assert!(!mode.intersects(windows[0]));
         assert_eq!(tab(&mut m).y, MODE_TOP, "back at the top over another");
         assert_eq!(tab(&mut m).y, MODE_TOP, "at the top over a whole screen");
         let (sel, readout) = (Rect::new(100, 30, 400, 400), Rect::new(500, 660, 60, 20));
@@ -808,7 +808,7 @@ mod tests {
         assert!(low.0, "still at the bottom once the selection leaves the top: {low:?}");
         let off = (false, MODE_TOP);
         assert_eq!(to(&mut m, (300, 690)), off, "at the top off a selection under the bottom");
-        assert_eq!(to(&mut m, (300, 200)), off, "and it stays at the top");
+        assert_eq!(to(&mut m, (300, 200)), off);
     }
 
     #[test]

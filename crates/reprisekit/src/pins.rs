@@ -528,7 +528,7 @@ mod tests {
         let mut b = a.clone();
         let dw = a.device_size().0 as usize;
         b.pixels[3 * dw + 5] = 0xff00_0000;
-        assert_ne!(fnv(&a), fnv(&b), "device pixel (5, 3) is in the hash");
+        assert_ne!(fnv(&a), fnv(&b));
     }
 
     #[test]

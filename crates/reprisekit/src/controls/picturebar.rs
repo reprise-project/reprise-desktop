@@ -348,12 +348,12 @@ mod tests {
         let l = layout(Rect::new(0, 100, W, 300));
         assert_eq!(l.strip, Rect::new(0, 400 - HEIGHT, W, HEIGHT));
         let order: Vec<Button> = l.buttons.iter().map(|&(b, _)| b).collect();
-        assert_eq!(order, Button::ALL, "every button, left to right");
-        assert_eq!(l.pill.x - l.strip.x, l.strip.right() - l.pill.right(), "the pill is centred");
+        assert_eq!(order, Button::ALL);
+        assert_eq!(l.pill.x - l.strip.x, l.strip.right() - l.pill.right());
         assert_eq!(l.pill.height, PILL_H);
         let orb = l.rect(Button::SlideShow).unwrap();
         assert_eq!(orb.width, ORB);
-        assert_eq!(orb.x + ORB / 2, l.step.x + STEP_W / 2, "centred on the halves");
+        assert_eq!(orb.x + ORB / 2, l.step.x + STEP_W / 2);
         let (prev, next) = (l.rect(Button::Previous).unwrap(), l.rect(Button::Next).unwrap());
         assert_eq!((prev.x, prev.right()), (l.step.x, orb.x));
         assert_eq!((next.x, next.right()), (orb.right(), l.step.right()));

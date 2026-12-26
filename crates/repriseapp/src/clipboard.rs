@@ -754,15 +754,15 @@ mod tests {
         let mut reads = CutReads::new();
         let held = vec![PathBuf::from("/a")];
         let (a, b) = (reads.read("a", held.clone()), reads.read("b", vec![]));
-        assert_eq!(reads.take(a), Some(("a", held)), "an older read names its own offer and files");
+        assert_eq!(reads.take(a), Some(("a", held)));
         assert_eq!(reads.take(a), None, "once");
         reads.clear();
-        assert_eq!(reads.take(b), None, "a copy forgets the cuts read before it");
+        assert_eq!(reads.take(b), None);
         let first = reads.read("c", vec![]);
         for _ in 0..CutReads::<&str>::KEPT {
             reads.read("d", vec![]);
         }
-        assert_eq!(reads.take(first), None, "only the latest reads are kept");
+        assert_eq!(reads.take(first), None);
     }
 
     #[test]
@@ -796,11 +796,7 @@ mod tests {
         let p = |s: &str| PathBuf::from(s);
         let mut reads = CutReads::<&str>::new();
         reads.defer(vec![p("/a"), p("/b")], vec![p("/b")]);
-        assert_eq!(
-            reads.settle(&[p("/a"), p("/b")]),
-            Some(vec![p("/b")]),
-            "the cut still on the clipboard keeps /b"
-        );
+        assert_eq!(reads.settle(&[p("/a"), p("/b")]), Some(vec![p("/b")]));
         assert!(!reads.has_due(), "a trim lands once");
         reads.defer(vec![p("/a")], vec![]);
         assert_eq!(reads.settle(&[p("/c")]), None, "another cut is left alone");

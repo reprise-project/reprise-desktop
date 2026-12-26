@@ -793,8 +793,7 @@ mod tests {
         m.event(In::Done(7));
         assert_eq!(
             m.configure_on_trial(1, smaller_dp1(), 15),
-            vec![Out::BeginTrial { serial: 1, seconds: 15 }],
-            "the trial first"
+            vec![Out::BeginTrial { serial: 1, seconds: 15 }]
         );
         let out = m.event(In::TrialStarted);
         assert!(
@@ -809,11 +808,7 @@ mod tests {
         feed(&mut m, dp1());
         m.event(In::Done(7));
         m.configure_on_trial(1, smaller_dp1(), 15);
-        assert_eq!(
-            m.event(In::TrialRefused),
-            vec![Out::Applied { serial: 1, ok: false }],
-            "no configuration goes out"
-        );
+        assert_eq!(m.event(In::TrialRefused), vec![Out::Applied { serial: 1, ok: false }]);
         assert!(
             matches!(m.configure(2, "DP-1", HeadConfig::default()).as_slice(), [Out::Configure(c)] if c.id == 1),
             "the next request goes on"
@@ -894,11 +889,7 @@ mod tests {
             m.event(In::TrialEnded { serial: 1, end: TrialEnd::Reverted }),
             vec![Out::TrialEnded(TrialEnd::Reverted)]
         );
-        assert_eq!(
-            m.event(In::Cancelled(id)),
-            vec![Out::Applied { serial: 1, ok: false }],
-            "a failed apply and nothing sent"
-        );
+        assert_eq!(m.event(In::Cancelled(id)), vec![Out::Applied { serial: 1, ok: false }]);
     }
 
     #[test]

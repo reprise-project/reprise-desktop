@@ -116,6 +116,6 @@ mod tests {
         c.preedit_string(Some("k".into()), 0, 0);
         assert_eq!(done(&mut c), (vec![], true), "its caret moved");
         c.commit_string(Some("\u{304b}".into()));
-        assert_eq!(done(&mut c), (insert("\u{304b}"), true), "it is committed");
+        assert_eq!(done(&mut c), (insert("\u{304b}"), true));
     }
 }

@@ -1090,8 +1090,8 @@ mod tests {
         assert_eq!(l.rows, [0, 3]);
         let (a, d) = (l.cells[0], l.cells[3]);
         assert_eq!(a.width, d.width);
-        assert_eq!(l.cells[1].x - a.right(), GAP, "cells sit a gap apart");
-        assert_eq!(d.y - a.bottom(), GAP, "rows sit a gap apart");
+        assert_eq!(l.cells[1].x - a.right(), GAP);
+        assert_eq!(d.y - a.bottom(), GAP);
         let mid = |r: Rect| r.x + r.width / 2;
         assert!((mid(l.cells[1]) - 960).abs() <= 1);
         assert!(((l.cells[3].x + l.cells[4].right()) / 2 - 960).abs() <= 1);
@@ -1171,11 +1171,7 @@ mod tests {
         assert_eq!(o.hover(w(9)), Event::Redraw, "past the list is off");
         assert_eq!(o.hot, None);
         o.hover(w(1));
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Left),
-            Event::Redraw,
-            "the hover goes"
-        );
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Left), Event::Redraw);
         assert_eq!(o.hot, None);
         assert_eq!(o.press(w(1), (0, 0)), Event::Redraw);
         assert_eq!(o.release(w(1)), Event::Activate(1));
@@ -1406,7 +1402,7 @@ mod tests {
         let w = |i| Some(Spot::Window(i));
         assert_eq!(o.press(Some(Spot::Desktop(2)), (0, 0)), Event::Switch(2));
         o.press(w(1), (10, 10));
-        assert_eq!(o.selected, 1, "the press selects");
+        assert_eq!(o.selected, 1);
         assert_eq!(o.motion((12, 13), w(1), true), Event::None, "under the drag travel");
         assert_eq!(o.release(w(1)), Event::Activate(1));
         o.press(w(1), (10, 10));
@@ -1482,7 +1478,7 @@ mod tests {
         assert_eq!(o.release(w(1)), Event::None);
         o.press(w(1), (10, 10));
         o.motion((10, 40), Some(Spot::Desktop(2)), true);
-        assert_eq!(o.cancel(), Event::Redraw, "the drag ends");
+        assert_eq!(o.cancel(), Event::Redraw);
         assert_eq!(o.release(Some(Spot::Desktop(2))), Event::None);
     }
 
@@ -1541,7 +1537,7 @@ mod tests {
         let mid = |c: Rect| c.x + c.width / 2;
         let top = g[0].row(0);
         let near = top.min_by_key(|&k| (mid(g[0].cells[k]) - mid(r[0].cells[0])).abs()).unwrap();
-        assert_eq!(o.selected, near, "the top row's window nearest across");
+        assert_eq!(o.selected, near);
         o.desk_focus = Some((0, 2));
         o.selected = 4;
         assert_eq!(o.key(&g, &r, Key::Tab { back: false }), Event::Redraw);

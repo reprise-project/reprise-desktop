@@ -55,7 +55,7 @@ fn listed() -> Form {
 fn a_field_form_types_into_its_editable_combo_and_its_keys_step_the_history() {
     let mut f = run_form(&["notepad", "calc"]);
     assert_eq!(focused(&f), Some(FIELD), "the field opens with the focus");
-    assert_eq!(f.key(Key::Down), Event::Changed(FIELD), "Down steps the history");
+    assert_eq!(f.key(Key::Down), Event::Changed(FIELD));
     assert_eq!(line(&mut f), "calc");
     assert_eq!(f.key(Key::Edit(EditKey::Insert("x".into()))), Event::Changed(FIELD));
     assert_eq!(f.key(Key::Edit(EditKey::Insert(" ".into()))), Event::Changed(FIELD), "Space types");
@@ -74,7 +74,7 @@ fn a_typed_paths_list_lies_under_the_field_and_takes_its_keys_and_presses() {
     let row = (field.x + 10, field.bottom() + 1 + f.controls().combo_row / 2);
     let hit = at(&f, row.0, row.1).expect("the list");
     assert_eq!(hit.part, Part::Completion(Some(0)));
-    assert_eq!(f.key(Key::Down), Event::Redraw, "the list takes Down");
+    assert_eq!(f.key(Key::Down), Event::Redraw);
     assert_eq!(f.key(Key::Enter), Event::Redraw, "Enter takes the row");
     assert_eq!(line(&mut f), "~/Documents/");
 
