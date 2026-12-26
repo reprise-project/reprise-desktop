@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use reprisefs::appimage::OpenIn;
 use reprisefs::apps::AppEntry;
+use reprisefs::itemmenu::Verb;
 use reprisefs::program::{
     Asked, Confirm, LauncherAsk, OPEN_UNASKED, Program, Question, ScriptOpen, Shown,
 };
@@ -18,7 +19,8 @@ use crate::{
     fsjobs::Action,
 };
 
-use super::{DeskCell, DesktopCommand};
+use super::DeskCell;
+use super::DesktopCommand::{self, Item};
 
 /// Whether no entry is at `path`. A link whose target is gone is one.
 pub(crate) fn entry_gone(path: &Path) -> bool {
@@ -904,7 +906,7 @@ impl State {
                 self.desktop_menu_at,
             ),
             Dc::NewFrom(template) => self.new_from_template(template, self.desktop_menu_at),
-            Dc::OpenTerminal => {
+            Item(Verb::OpenTerminal) => {
                 let dir = match target {
                     Some(i) => self.icon_folder(i),
                     None => self.desktop.as_ref().map(|v| v.dir.clone()),
@@ -948,7 +950,7 @@ impl State {
                 self.drop_menu_answered(None);
             }
             // Only ever a submenu opener; picking it does nothing.
-            Dc::ArrangeIcons | Dc::Widgets | Dc::New | Dc::OpenWith | Dc::SendTo => {}
+            Dc::ArrangeIcons | Dc::Widgets | Dc::New | Item(Verb::OpenWith | Verb::SendTo) => {}
             Dc::ToggleWidget(kind) | Dc::RemoveWidget(kind) => self.toggle_widget(kind),
             Dc::ClockFace(_) | Dc::ClockSeconds | Dc::MeterLook(_) => self.widget_option(&cmd),
             Dc::BinProperties => self.open_bin_properties(),
@@ -968,25 +970,25 @@ impl State {
         };
         let path = entry.path.clone();
         match cmd {
-            Dc::Open => self.open_selection(i),
-            Dc::Run(open) => self.run_aimed(i, open),
+            Item(Verb::Open) => self.open_selection(i),
+            Item(Verb::Run(open)) => self.run_aimed(i, open),
             Dc::OpenInProgram => self.open_image_in_program(&path),
-            Dc::Mount => self.mount_image(&path),
-            Dc::DiskUsage => {
+            Item(Verb::Mount) => self.mount_image(&path),
+            Item(Verb::DiskUsage) => {
                 if let Some(dir) = self.icon_folder(i) {
                     self.spawn_disk_usage(dir);
                 }
             }
-            Dc::Compress => self.zip_files(self.aimed_paths(i)),
-            Dc::Rotate(cw) => self.rotate_files(self.aimed_files(i), cw),
-            Dc::Play | Dc::Enqueue => {
+            Item(Verb::Compress) => self.zip_files(self.aimed_paths(i)),
+            Item(Verb::Rotate(cw)) => self.rotate_files(self.aimed_files(i), cw),
+            Item(verb @ (Verb::Play | Verb::Enqueue)) => {
                 if let Some((songs, _)) = self.playable(i) {
-                    self.play_files(&songs, cmd == Dc::Enqueue);
+                    self.play_files(&songs, verb == Verb::Enqueue);
                 }
             }
-            Dc::CopyAsPath => self.copy_paths(&self.aimed_paths(i)),
-            Dc::Explore => self.open_icon(i),
-            Dc::Pin(pin) => {
+            Item(Verb::CopyAsPath) => self.copy_paths(&self.aimed_paths(i)),
+            Item(Verb::Explore) => self.open_icon(i),
+            Item(Verb::Pin(pin)) => {
                 if let Some(dir) = self.icon_folder(i) {
                     let file = (self.dialogs.pins.as_ref())
                         .map_or_else(reprisefs::pins::bookmarks_file, |p| p.file().to_path_buf());
@@ -1006,14 +1008,14 @@ impl State {
                     });
                 }
             }
-            Dc::Trash => self.trash_selection(i),
-            Dc::Rename => self.begin_rename(i),
-            Dc::CreateShortcut => {
+            Item(Verb::Delete) => self.trash_selection(i),
+            Item(Verb::Rename) => self.begin_rename(i),
+            Item(Verb::CreateShortcut) => {
                 let sources = self.drag_sources(i);
                 self.shortcuts_beside(i, &sources);
             }
-            Dc::Cut | Dc::Copy => self.copy_icons(i, cmd == Dc::Cut),
-            Dc::PasteInto => {
+            Item(verb @ (Verb::Cut | Verb::Copy)) => self.copy_icons(i, verb == Verb::Cut),
+            Item(Verb::Paste) => {
                 let into = match entry.zip {
                     Some(_) => DropTarget::Zip(path),
                     None => DropTarget::Folder(path),
@@ -1025,24 +1027,26 @@ impl State {
                     self.paste_open((**app).clone());
                 }
             }
-            Dc::AllowLaunching => {
+            Item(Verb::AllowLaunching) => {
                 if entry.allow_launching {
                     self.ask_allow_launching(path);
                 }
             }
             Dc::OpenWithApp(app) => self.open_files_with(self.aimed_files(i), &app),
-            Dc::EditText => {
+            Item(Verb::EditText) => {
                 for path in self.aimed_launchers(i) {
                     self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path));
                 }
             }
-            Dc::StartMenu(add) => self.put_in_start_menu(path, add),
-            Dc::Print | Dc::Edit => self.print_or_edit(self.aimed_files(i), cmd == Dc::Print),
-            Dc::SetBackground => self.set_background(path),
+            Item(Verb::StartMenu(add)) => self.put_in_start_menu(path, add),
+            Item(verb @ (Verb::Print | Verb::Edit)) => {
+                self.print_or_edit(self.aimed_files(i), verb == Verb::Print)
+            }
+            Item(Verb::Background) => self.set_background(path),
             Dc::SendToDest(dest) => self.send_to(i, dest),
-            Dc::Extract(at) => self.extract_files(at, self.aimed_files(i)),
-            Dc::ZipPassword(rekey) => self.zip_password(rekey, path),
-            Dc::IconProperties => self.open_icon_properties(i),
+            Item(Verb::Extract(at)) => self.extract_files(at, self.aimed_files(i)),
+            Item(Verb::ZipPassword(rekey)) => self.zip_password(rekey, path),
+            Item(Verb::Properties) => self.open_icon_properties(i),
             Dc::ChooseProgram => self.open_icon_chooser(i),
             _ => debug_assert!(false, "{cmd:?} acts on no icon"),
         }

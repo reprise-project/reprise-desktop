@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use super::DesktopCommand::Item;
 use super::drives::{drive_tops, drive_trash_wants, read_drive_bin};
 use super::layout::landing_cell;
 use super::scan::{
@@ -17,7 +18,7 @@ use crate::menuview::{Rows, split};
 use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisefs::dropdata::Mark;
-use reprisefs::itemmenu::{Facts, Kind};
+use reprisefs::itemmenu::{Facts, Kind, Verb};
 use reprisefs::program::ScriptOpen;
 use reprisekit::controls::copyprogress::Rekey;
 
@@ -735,11 +736,11 @@ fn the_recycle_bins_menu_greys_empty_when_the_bin_is_empty() {
     use DesktopCommand::*;
     let rows = |empty_bin| {
         [
-            ("*&Open", Some(Open)),
-            ("E&xplore", Some(Explore)),
+            ("*&Open", Some(Item(Verb::Open))),
+            ("E&xplore", Some(Item(Verb::Explore))),
             empty_bin,
             ("-", None),
-            ("Create &Shortcut", Some(CreateShortcut)),
+            ("Create &Shortcut", Some(Item(Verb::CreateShortcut))),
             ("-", None),
             ("P&roperties", Some(BinProperties)),
         ]
@@ -755,28 +756,28 @@ fn a_folder_place_has_its_items_rows_and_the_computer_has_the_settings() {
         assert_rows(
             place_menu(place, true, None),
             &[
-                ("*&Open", Some(Open)),
-                ("E&xplore", Some(Explore)),
-                ("Open in Termina&l", Some(OpenTerminal)),
+                ("*&Open", Some(Item(Verb::Open))),
+                ("E&xplore", Some(Item(Verb::Explore))),
+                ("Open in Termina&l", Some(Item(Verb::OpenTerminal))),
                 ("-", None),
-                ("&Copy", Some(Copy)),
+                ("&Copy", Some(Item(Verb::Copy))),
                 ("-", None),
-                ("Create &Shortcut", Some(CreateShortcut)),
-                ("&Delete", Some(Trash)),
-                ("Rena&me", Some(Rename)),
+                ("Create &Shortcut", Some(Item(Verb::CreateShortcut))),
+                ("&Delete", Some(Item(Verb::Delete))),
+                ("Rena&me", Some(Item(Verb::Rename))),
                 ("-", None),
-                ("P&roperties", Some(IconProperties)),
+                ("P&roperties", Some(Item(Verb::Properties))),
             ],
         );
     }
     assert_rows(
         place_menu(desktop::Place::Computer, false, None),
         &[
-            ("*&Open", Some(Open)),
+            ("*&Open", Some(Item(Verb::Open))),
             ("-", None),
-            ("Create &Shortcut", Some(CreateShortcut)),
-            ("&Delete", Some(Trash)),
-            ("Rena&me", Some(Rename)),
+            ("Create &Shortcut", Some(Item(Verb::CreateShortcut))),
+            ("&Delete", Some(Item(Verb::Delete))),
+            ("Rena&me", Some(Item(Verb::Rename))),
             ("-", None),
             ("Reprise Se&ttings", Some(RepriseSettings)),
             ("&About Reprise", Some(AboutReprise)),
@@ -805,7 +806,7 @@ fn a_slideshow_adds_next_desktop_background_after_refresh() {
     assert_eq!(items.len(), 16);
     assert_eq!(commands[2], Some(DesktopCommand::Refresh));
     assert_eq!(commands[3], Some(DesktopCommand::NextBackground));
-    assert_eq!(commands[4], Some(DesktopCommand::OpenTerminal));
+    assert_eq!(commands[4], Some(Item(Verb::OpenTerminal)));
     assert!(matches!(
         &items[3],
         MenuItem::Entry { label, mnemonic: Some(13), enabled: true, .. }
@@ -831,7 +832,7 @@ fn with_the_files_off_the_desktop_menu_greys_new_and_paste() {
         assert!(matches!(items[i], MenuItem::Entry { enabled: true, .. }));
     }
     assert_eq!(commands[2], Some(DesktopCommand::Refresh));
-    assert_eq!(commands[3], Some(DesktopCommand::OpenTerminal));
+    assert_eq!(commands[3], Some(Item(Verb::OpenTerminal)));
     assert_eq!(commands[11], Some(DesktopCommand::RepriseSettings));
     assert_eq!(commands[12], Some(DesktopCommand::AboutReprise));
     assert_eq!(commands[14], Some(DesktopCommand::DesktopProperties));
@@ -890,7 +891,7 @@ fn desktop_menu_lists_its_commands_with_separators() {
             ("Arrange &Icons By >", Some(ArrangeIcons)),
             ("Wi&dgets >", Some(Widgets)),
             ("R&efresh", Some(Refresh)),
-            ("Open in Termina&l", Some(OpenTerminal)),
+            ("Open in Termina&l", Some(Item(Verb::OpenTerminal))),
             ("-", None),
             ("(&Paste)", None),
             ("(Paste &Shortcut)", None),
@@ -950,15 +951,16 @@ fn the_arrange_menu_marks_the_sort_in_force_and_what_is_on() {
 
 #[test]
 fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands() {
-    use DesktopCommand::*;
+    use DesktopCommand::{OpenInProgram, PasteOpen};
+    use Verb::*;
     use reprisefs::extract::ExtractAt as At;
     // A greyed row's label is in brackets.
     let rows = |set: fn(&mut Facts)| {
         let mut m = Facts::new(Kind::File);
         set(&mut m);
         let row = |(item, command)| match item {
-            MenuItem::Entry { label, enabled: true, .. } => Some((label, command)),
-            MenuItem::Entry { label, .. } => Some((format!("({label})"), command)),
+            MenuItem::Entry { label, enabled: true, .. } => Some((label, command?)),
+            MenuItem::Entry { label, .. } => Some((format!("({label})"), command?)),
             MenuItem::Separator | MenuItem::Heading(_) => None,
         };
         icon_menu(&m).into_iter().filter_map(row).collect::<Vec<_>>()
@@ -971,105 +973,95 @@ fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands()
         ("Copy", Copy),
         ("Copy as Path", CopyAsPath),
         ("Create Shortcut", CreateShortcut),
-        ("Delete", Trash),
+        ("Delete", Delete),
         ("Rename", Rename),
-        ("Properties", IconProperties),
+        ("Properties", Properties),
     ]
-    .map(|(label, command)| (label.to_string(), Some(command)));
+    .map(|(label, verb)| (label.to_string(), Item(verb)));
     assert_eq!(rows(|_| {}), file);
 
-    type Case<'a> = (fn(&mut Facts), &'a [(&'a str, Option<DesktopCommand>)]);
+    type Case<'a> = (fn(&mut Facts), &'a [(&'a str, Verb)]);
     let beside_a_file: &[Case] = &[
         (
             |m| (m.kind, m.paste) = (Kind::Folder, Some(false)),
             &[
-                ("Explore", Some(Explore)),
-                ("Open in Terminal", Some(OpenTerminal)),
-                ("Disk Usage", Some(DiskUsage)),
-                ("(Sharing and Security...)", None),
-                ("(Paste)", Some(PasteInto)),
+                ("Explore", Explore),
+                ("Open in Terminal", OpenTerminal),
+                ("Disk Usage", DiskUsage),
+                ("(Sharing and Security...)", Sharing),
+                ("(Paste)", Paste),
             ],
         ),
         (
             |m| (m.kind, m.in_set, m.paste) = (Kind::Folder, true, Some(false)),
             &[
-                ("Explore", Some(Explore)),
-                ("Open in Terminal", Some(OpenTerminal)),
-                ("Disk Usage", Some(DiskUsage)),
-                ("(Paste)", Some(PasteInto)),
+                ("Explore", Explore),
+                ("Open in Terminal", OpenTerminal),
+                ("Disk Usage", DiskUsage),
+                ("(Paste)", Paste),
             ],
         ),
-        (
-            |m| (m.kind, m.paste) = (Kind::Launcher, Some(false)),
-            &[
-                ("(Run as...)", None),
-                ("Edit as Text", Some(EditText)),
-                ("(Paste)", Some(PasteOpen)),
-            ],
-        ),
+        (|m| m.kind = Kind::Launcher, &[("(Run as...)", RunAs), ("Edit as Text", EditText)]),
         (
             |m| m.kind = Kind::Script(ScriptOpen::Run),
-            &[
-                ("Run", Some(Run(ScriptOpen::Run))),
-                ("Run in Terminal", Some(Run(ScriptOpen::Terminal))),
-            ],
+            &[("Run", Run(ScriptOpen::Run)), ("Run in Terminal", Run(ScriptOpen::Terminal))],
         ),
-        (|m| m.print = true, &[("Print", Some(Print))]),
-        (|m| m.edit = true, &[("Edit", Some(Edit))]),
+        (|m| m.print = true, &[("Print", Print)]),
+        (|m| m.edit = true, &[("Edit", Edit)]),
         (
             |m| m.rotate = true,
-            &[
-                ("Rotate Clockwise", Some(Rotate(true))),
-                ("Rotate Counterclockwise", Some(Rotate(false))),
-            ],
+            &[("Rotate Clockwise", Rotate(true)), ("Rotate Counterclockwise", Rotate(false))],
         ),
-        (|m| m.play = true, &[("Play", Some(Play))]),
-        (|m| m.enqueue = true, &[("Add to Playlist", Some(Enqueue))]),
-        (|m| m.background = true, &[("Set as Desktop Background", Some(SetBackground))]),
-        (|m| m.allow_launching = true, &[("Allow Launching", Some(AllowLaunching))]),
+        (|m| m.play = true, &[("Play", Play)]),
+        (|m| m.enqueue = true, &[("Add to Playlist", Enqueue)]),
+        (|m| m.background = true, &[("Set as Desktop Background", Background)]),
+        (|m| m.allow_launching = true, &[("Allow Launching", AllowLaunching)]),
         (
             |m| (m.allow_launching, m.in_set) = (true, true),
-            &[("(Allow Launching)", Some(AllowLaunching))],
+            &[("(Allow Launching)", AllowLaunching)],
         ),
-        (|m| m.start_menu = Some(false), &[("Add to Start Menu", Some(StartMenu(true)))]),
-        (|m| m.start_menu = Some(true), &[("Remove from Start Menu", Some(StartMenu(false)))]),
+        (|m| m.start_menu = Some(false), &[("Add to Start Menu", StartMenu(true))]),
+        (|m| m.start_menu = Some(true), &[("Remove from Start Menu", StartMenu(false))]),
         (
             |m| m.extract = Some("a/".into()),
             &[
-                ("Extract All...", Some(Extract(At::All))),
-                ("Extract Here", Some(Extract(At::Here))),
-                ("Extract to a/", Some(Extract(At::Folder))),
+                ("Extract All...", Extract(At::All)),
+                ("Extract Here", Extract(At::Here)),
+                ("Extract to a/", Extract(At::Folder)),
             ],
         ),
         (
             |m| (m.extract, m.cannot_extract) = (Some("a/".into()), true),
             &[
-                ("(Extract All...)", Some(Extract(At::All))),
-                ("(Extract Here)", Some(Extract(At::Here))),
-                ("(Extract to a/)", Some(Extract(At::Folder))),
+                ("(Extract All...)", Extract(At::All)),
+                ("(Extract Here)", Extract(At::Here)),
+                ("(Extract to a/)", Extract(At::Folder)),
             ],
         ),
-        (|m| m.zip_password = Some(false), &[("Add a Password...", Some(ZipPassword(Rekey::Add)))]),
+        (|m| m.zip_password = Some(false), &[("Add a Password...", ZipPassword(Rekey::Add))]),
         (
             |m| m.zip_password = Some(true),
             &[
-                ("Remove Password...", Some(ZipPassword(Rekey::Remove))),
-                ("Change Password...", Some(ZipPassword(Rekey::Change))),
+                ("Remove Password...", ZipPassword(Rekey::Remove)),
+                ("Change Password...", ZipPassword(Rekey::Change)),
             ],
         ),
-        (|m| m.compress = Some("a.zip".into()), &[("Compress to 'a.zip'", Some(Compress))]),
+        (|m| m.compress = Some("a.zip".into()), &[("Compress to 'a.zip'", Compress)]),
         (
             |m| (m.compress, m.no_bsdtar) = (Some("a.zip".into()), true),
-            &[("(Compress to 'a.zip')", Some(Compress))],
+            &[("(Compress to 'a.zip')", Compress)],
         ),
-        (|m| m.disk_image = true, &[("Mount", Some(Mount)), ("Open", Some(OpenInProgram))]),
     ];
     for (set, want) in beside_a_file {
         let mut got = rows(*set);
         got.retain(|row| !file.contains(row));
-        let want: Vec<_> = want.iter().map(|(l, c)| (l.to_string(), c.clone())).collect();
+        let want: Vec<_> = want.iter().map(|(l, c)| (l.to_string(), Item(*c))).collect();
         assert_eq!(got, want);
     }
+    let mounts = rows(|m| m.disk_image = true);
+    assert_eq!(mounts[..2], [("Mount".into(), Item(Mount)), ("Open".into(), OpenInProgram)]);
+    let launcher = rows(|m| (m.kind, m.paste) = (Kind::Launcher, Some(true)));
+    assert!(launcher.contains(&("Paste".into(), PasteOpen)));
 }
 
 #[test]
@@ -1380,10 +1372,9 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     };
-    h.state
-        .desktop_command(DesktopCommand::OpenTerminal, Some(desktop::IconId::File(folder.clone())));
+    h.state.desktop_command(Item(Verb::OpenTerminal), Some(desktop::IconId::File(folder.clone())));
     opened(&folder);
-    h.state.desktop_command(DesktopCommand::OpenTerminal, None);
+    h.state.desktop_command(Item(Verb::OpenTerminal), None);
     opened(&desk);
     std::fs::remove_dir_all(&home).unwrap();
 }
@@ -1391,16 +1382,17 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
 #[test]
 fn a_lone_folder_pins_or_unpins_from_its_menu() {
     use DesktopCommand::*;
-    for (pinned, label, cmd) in
-        [(false, "Pin to Places", Pin(true)), (true, "Unpin from Places", Pin(false))]
-    {
+    for (pinned, label, cmd) in [
+        (false, "Pin to Places", Item(Verb::Pin(true))),
+        (true, "Unpin from Places", Item(Verb::Pin(false))),
+    ] {
         let (items, commands) =
             split(icon_menu(&Facts { pinned: Some(pinned), ..Facts::new(Kind::Folder) }));
         assert_eq!(commands[3], Some(cmd));
         assert!(matches!(&items[3], MenuItem::Entry { label: l, .. } if l == label));
     }
     let (_, commands) = split(icon_menu(&Facts::new(Kind::Folder)));
-    assert!(!commands.iter().any(|c| matches!(c, Some(Pin(_)))));
+    assert!(!commands.iter().any(|c| matches!(c, Some(Item(Verb::Pin(_))))));
 }
 
 #[test]
@@ -1431,7 +1423,7 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
     ];
     let pin_row = |state: &mut crate::compositor::State, i: usize| {
         let (items, commands) = split(state.icon_menu_rows(i).unwrap());
-        let at = commands.iter().position(|c| matches!(c, Some(Pin(_))))?;
+        let at = commands.iter().position(|c| matches!(c, Some(Item(Verb::Pin(_)))))?;
         let MenuItem::Entry { label, .. } = &items[at] else {
             panic!("the Pin row is an entry");
         };
@@ -1451,13 +1443,16 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
         [(0, desktop::Place::Documents, "/home/u/Documents"), (1, desktop::Place::Home, "/home/u")]
     {
         let aim = || Some(desktop::IconId::System(desktop::Kind::Place(id)));
-        assert_eq!(pin_row(&mut h.state, i), Some(("Pin to Places".to_string(), Pin(true))));
-        h.state.desktop_command(Pin(true), aim());
+        assert_eq!(
+            pin_row(&mut h.state, i),
+            Some(("Pin to Places".to_string(), Item(Verb::Pin(true))))
+        );
+        h.state.desktop_command(Item(Verb::Pin(true)), aim());
         crate::state::flush();
         assert_eq!(bookmarks(), format!("file://{dir}\n"));
         wait_for(&mut h.state, i, "Unpin from Places");
-        assert_eq!(pin_row(&mut h.state, i).unwrap().1, Pin(false));
-        h.state.desktop_command(Pin(false), aim());
+        assert_eq!(pin_row(&mut h.state, i).unwrap().1, Item(Verb::Pin(false)));
+        h.state.desktop_command(Item(Verb::Pin(false)), aim());
         crate::state::flush();
         assert_eq!(bookmarks(), "", "{dir} unpinned");
         wait_for(&mut h.state, i, "Pin to Places");
@@ -1465,7 +1460,7 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
     std::fs::remove_file(&marks).unwrap();
     std::fs::create_dir(&marks).unwrap();
     let home = desktop::IconId::System(desktop::Kind::Place(desktop::Place::Home));
-    h.state.desktop_command(Pin(true), Some(home));
+    h.state.desktop_command(Item(Verb::Pin(true)), Some(home));
     let text = h.state.dialogs.views.last().expect("a box").dialog.text.clone();
     assert!(text.starts_with("Cannot save the pinned folders: "), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
@@ -1753,7 +1748,7 @@ fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
         h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
     };
 
-    h.state.file_command(DesktopCommand::AllowLaunching, path.clone(), &facts);
+    h.state.file_command(Item(Verb::AllowLaunching), path.clone(), &facts);
     asked(&mut h);
 
     create(&mut h.state, dir.clone(), Default::default(), None);
@@ -1762,8 +1757,7 @@ fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
     icon.target = Target::Open(path.clone());
     icon.allow_launching = true;
     h.state.desktop.as_mut().unwrap().entries.push(icon);
-    h.state
-        .desktop_command(DesktopCommand::AllowLaunching, Some(desktop::IconId::File(path.clone())));
+    h.state.desktop_command(Item(Verb::AllowLaunching), Some(desktop::IconId::File(path.clone())));
     asked(&mut h);
 }
 
@@ -1785,20 +1779,20 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
         .position(|e| e.name == "notes.txt")
         .unwrap();
     let (items, commands) = split(h.state.icon_menu_rows(txt).unwrap());
-    let at = commands.iter().position(|c| *c == Some(Compress)).expect("Compress to");
+    let at = commands.iter().position(|c| *c == Some(Item(Verb::Compress))).expect("Compress to");
     assert!(
         matches!(&items[at], MenuItem::Entry { label, .. } if label == "Compress to 'notes (2).zip'")
     );
-    assert_eq!(commands[at + 1], Some(SendTo));
-    assert!(commands.contains(&Some(CopyAsPath)));
+    assert_eq!(commands[at + 1], Some(Item(Verb::SendTo)));
+    assert!(commands.contains(&Some(Item(Verb::CopyAsPath))));
     let zip = (h.state.desktop.as_ref().unwrap().entries.iter())
         .position(|e| e.name == "notes.zip")
         .unwrap();
     let (_, commands) = split(h.state.icon_menu_rows(zip).unwrap());
-    assert!(!commands.contains(&Some(Compress)), "a zip is not compressed again");
+    assert!(!commands.contains(&Some(Item(Verb::Compress))));
 
     let path = dir.join("notes.txt");
-    h.state.desktop_command(CopyAsPath, Some(desktop::IconId::File(path.clone())));
+    h.state.desktop_command(Item(Verb::CopyAsPath), Some(desktop::IconId::File(path.clone())));
     h.run_for(20);
     let copied: Vec<String> = (h.state.panels.history.history.labelled(|_| true))
         .into_iter()
@@ -1823,7 +1817,7 @@ fn a_picture_that_turns_in_its_file_has_the_rotate_rows_and_a_text_file_has_none
         let at = entries.len() - 1;
         let (_, commands) = split(h.state.icon_menu_rows(at).unwrap());
         for cw in [true, false] {
-            let row = commands.contains(&Some(DesktopCommand::Rotate(cw)));
+            let row = commands.contains(&Some(Item(Verb::Rotate(cw))));
             assert_eq!(row, rotates, "{name}");
         }
     }
@@ -1864,7 +1858,6 @@ fn a_broken_links_icon_is_drawn_with_the_mark_and_a_live_links_is_not() {
 
 #[test]
 fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
-    use DesktopCommand::{Enqueue, Play};
     crate::spawn::record();
     let names = ["a.mp3", "b.mp3", "c.mkv", "d.txt"];
     let (mut h, desk) = desktop_in("desktop-play", &names);
@@ -1875,7 +1868,7 @@ fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
         let set: Vec<usize> = picked.iter().map(|n| icon(&h, n)).collect();
         h.state.desktop.as_mut().unwrap().selection.set = set.iter().copied().collect();
         let (_, commands) = split(h.state.icon_menu_rows(*set.last().expect("an icon")).unwrap());
-        [Play, Enqueue].map(|c| commands.contains(&Some(c)))
+        [Item(Verb::Play), Item(Verb::Enqueue)].map(|c| commands.contains(&Some(c)))
     };
     assert_eq!(rows(&["a.mp3"]), [true, true]);
     assert_eq!(rows(&["a.mp3", "b.mp3"]), [true, true]);
@@ -1888,7 +1881,7 @@ fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
     let (paths, mime) = h.state.playable(icon(&h, "b.mp3")).expect("songs");
     assert_eq!(paths, [desk.join("a.mp3"), desk.join("b.mp3")]);
     assert_eq!(mime, "audio/mpeg");
-    for cmd in [Play, Enqueue] {
+    for cmd in [Item(Verb::Play), Item(Verb::Enqueue)] {
         h.state.desktop_command(cmd, Some(desktop::IconId::File(desk.join("a.mp3"))));
     }
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer", "reprise-explorer"]);
@@ -1953,7 +1946,7 @@ fn more_than_ten_icons_open_only_after_a_yes() {
     pick(&mut h, &[&folders[..], &[script]].concat());
     let run = |h: &mut crate::harness::Harness| {
         let id = desktop::IconId::File(tool.clone());
-        h.state.desktop_command(DesktopCommand::Run(ScriptOpen::Run), Some(id));
+        h.state.desktop_command(Item(Verb::Run(ScriptOpen::Run)), Some(id));
         assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
         asked(h)
     };
@@ -1981,12 +1974,12 @@ fn edit_as_text_and_add_to_start_menu_are_for_launchers_only() {
 
     let start = |h: &mut crate::harness::Harness, at| {
         let (_, rows) = split(h.state.icon_menu_rows(at).unwrap());
-        let row = |r: &DesktopCommand| matches!(r, DesktopCommand::StartMenu(_));
+        let row = |r: &DesktopCommand| matches!(r, Item(Verb::StartMenu(_)));
         rows.into_iter().flatten().find(row)
     };
     assert_eq!(start(&mut h, at), None, "for one file at a time");
     h.state.desktop.as_mut().unwrap().selection.set = [at].into();
-    assert_eq!(start(&mut h, at), Some(DesktopCommand::StartMenu(true)));
+    assert_eq!(start(&mut h, at), Some(Item(Verb::StartMenu(true))));
     let photo = icon(&h, "photo.jpg");
     h.state.desktop.as_mut().unwrap().selection.set = [photo].into();
     assert_eq!(start(&mut h, photo), None, "it starts nothing");
@@ -3665,7 +3658,7 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
     let paste = |h: &mut crate::harness::Harness, name: &str| {
         let at = icon(h, name);
         let rows = h.state.icon_menu_rows(at).unwrap();
-        let paste = rows.into_iter().find(|(_, c)| *c == Some(DesktopCommand::PasteInto));
+        let paste = rows.into_iter().find(|(_, c)| *c == Some(Item(Verb::Paste)));
         paste.map(|(row, _)| matches!(row, MenuItem::Entry { label, enabled, .. } if label == "Paste" && enabled))
     };
     assert_eq!(paste(&mut h, "box.zip"), Some(false), "greyed with nothing copied");
@@ -3676,7 +3669,7 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
     assert_eq!(paste(&mut h, "shut.zip"), Some(false), "greyed");
     assert_eq!(paste(&mut h, "a.txt"), None);
     let zip = desk.join("box.zip");
-    h.state.desktop_command(DesktopCommand::PasteInto, Some(desktop::IconId::File(zip.clone())));
+    h.state.desktop_command(Item(Verb::Paste), Some(desktop::IconId::File(zip.clone())));
     let a = desk.join("a.txt");
     assert_eq!(
         job_args(&h),
@@ -3704,7 +3697,7 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
         let at = icon(h, name);
         (h.state.icon_menu_rows(at).unwrap().into_iter())
             .filter_map(|row| match row {
-                (MenuItem::Entry { label, .. }, Some(DesktopCommand::ZipPassword(r))) => {
+                (MenuItem::Entry { label, .. }, Some(Item(Verb::ZipPassword(r)))) => {
                     Some((label, r))
                 }
                 _ => None,
@@ -3723,7 +3716,7 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
 
     let zip = desk.join("box.zip");
     h.state.desktop_command(
-        DesktopCommand::ZipPassword(Rekey::Add),
+        Item(Verb::ZipPassword(Rekey::Add)),
         Some(desktop::IconId::File(zip.clone())),
     );
     assert_eq!(
@@ -4618,7 +4611,6 @@ fn a_file_arriving_while_the_area_just_changed_pins_its_cell_once_the_area_settl
 
 #[test]
 fn a_lone_picture_sets_the_background_and_edits_in_paint() {
-    use DesktopCommand::{Edit, Rotate, SetBackground};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-picture-verbs", &["cat.png", "anim.gif", "dog.jpg"]);
     let commands = |h: &mut crate::harness::Harness, name: &str| {
@@ -4626,28 +4618,32 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
         split(h.state.icon_menu_rows(at).unwrap()).1
     };
     let cat = commands(&mut h, "cat.png");
-    let edit = cat.iter().position(|c| *c == Some(Edit)).expect("Edit");
+    let edit = cat.iter().position(|c| *c == Some(Item(Verb::Edit))).expect("Edit");
     assert_eq!(
         cat[edit + 1..edit + 4],
-        [Some(Rotate(true)), Some(Rotate(false)), Some(SetBackground)]
+        [
+            Some(Item(Verb::Rotate(true))),
+            Some(Item(Verb::Rotate(false))),
+            Some(Item(Verb::Background))
+        ]
     );
     let gif = commands(&mut h, "anim.gif");
-    assert!(!gif.contains(&Some(Edit)) && !gif.contains(&Some(SetBackground)));
+    assert!(!gif.contains(&Some(Item(Verb::Edit))) && !gif.contains(&Some(Item(Verb::Background))));
 
     let both = [icon(&h, "cat.png"), icon(&h, "dog.jpg")];
     h.state.desktop.as_mut().unwrap().selection.set = both.into_iter().collect();
     let two = commands(&mut h, "cat.png");
-    assert!(two.contains(&Some(Edit)));
-    assert!(!two.contains(&Some(SetBackground)), "only on a lone picture");
+    assert!(two.contains(&Some(Item(Verb::Edit))));
+    assert!(!two.contains(&Some(Item(Verb::Background))), "only on a lone picture");
 
     let cat = desk.join("cat.png");
-    h.state.desktop_command(Edit, Some(desktop::IconId::File(cat.clone())));
+    h.state.desktop_command(Item(Verb::Edit), Some(desktop::IconId::File(cat.clone())));
     assert_eq!(crate::spawn::recorded(), ["reprise-paint", "reprise-paint"]);
 
     h.state.config_path = desk.join("config.toml");
     std::fs::write(&h.state.config_path, "[wallpaper]\ndesktops = [\"/own.png\"]\n").unwrap();
     h.state.desktop.as_mut().unwrap().selection.clear();
-    h.state.desktop_command(SetBackground, Some(desktop::IconId::File(cat.clone())));
+    h.state.desktop_command(Item(Verb::Background), Some(desktop::IconId::File(cat.clone())));
     let config = std::fs::read_to_string(&h.state.config_path).unwrap();
     assert!(config.contains("desktops = [\"\"]"), "{config}");
     assert!(config.contains(&format!("image = \"{}\"", cat.display())), "{config}");
