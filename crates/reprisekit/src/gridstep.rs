@@ -11,6 +11,8 @@ pub enum Step {
     Down,
     First,
     Last,
+    PageUp,
+    PageDown,
 }
 
 impl Step {
@@ -22,11 +24,17 @@ impl Step {
             keysym::DOWN | keysym::KP_DOWN => Step::Down,
             keysym::HOME | keysym::KP_HOME => Step::First,
             keysym::END | keysym::KP_END => Step::Last,
+            keysym::PAGE_UP | keysym::KP_PAGE_UP => Step::PageUp,
+            keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => Step::PageDown,
             _ => return None,
         })
     }
 
-    /// Left and Right run on across rows, and no step leaves the grid.
+    pub fn pages(self) -> bool {
+        matches!(self, Step::PageUp | Step::PageDown)
+    }
+
+    /// Left and Right run on across rows, no step leaves the grid, and a page is the caller's.
     pub fn from(self, at: usize, n: usize, cols: usize) -> usize {
         let (last, cols) = (n.saturating_sub(1), cols.max(1));
         match self {
@@ -36,6 +44,7 @@ impl Step {
             Step::Down => Some(at + cols).filter(|&i| i < n).unwrap_or(at),
             Step::First => 0,
             Step::Last => last,
+            Step::PageUp | Step::PageDown => at,
         }
         .min(last)
     }

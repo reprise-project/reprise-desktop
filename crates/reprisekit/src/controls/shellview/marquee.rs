@@ -263,8 +263,8 @@ mod tests {
 
     #[test]
     fn after_a_cancelled_band_the_first_arrow_moves_on_from_the_focus() {
-        use crate::controls::iconview::IconMove;
         use crate::controls::shellview::step;
+        use crate::gridstep::Step;
         let mut sv = view(3, Mode::List);
         let l = lay(&sv);
         sv.selection.enter(3);
@@ -275,7 +275,7 @@ mod tests {
         motion(&mut m, &mut sv, &l, (c0.x + 2, c0.y + 2));
         m.cancel(&mut sv);
         assert_eq!((sv.selection.focus, sv.selection.picked()), (Some(0), None));
-        assert!(step(&mut sv, IconMove::Down, &l, selection::Mods::default()));
+        assert!(step(&mut sv, Step::Down, &l, selection::Mods::default()));
         assert_eq!(sv.selection.picked(), Some(1));
     }
 

@@ -1,7 +1,8 @@
 use super::details::with_details;
 use super::scroll::ensure_visible;
 use super::{Layout, Mode, ShellView};
-use crate::controls::iconview::{self, IconMove};
+use crate::controls::iconview;
+use crate::gridstep::Step;
 use crate::pointer::Axis;
 use crate::raster::Rect;
 use crate::selection::Mods;
@@ -10,8 +11,8 @@ use crate::selection::Mods;
 /// the focus or the selection moved. In Thumbnails Left and Right are the previous and next item,
 /// across row ends. With nothing selected, a plain arrow selects a focus not yet drawn or placed by
 /// the list.
-pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
-    let arrow = matches!(dir, IconMove::Up | IconMove::Down | IconMove::Left | IconMove::Right);
+pub fn step(sv: &mut ShellView, dir: Step, lay: &Layout, mods: Mods) -> bool {
+    let arrow = matches!(dir, Step::Up | Step::Down | Step::Left | Step::Right);
     if arrow
         && !mods.shift
         && !mods.ctrl
@@ -29,18 +30,18 @@ pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool
     }
     let focus = sv.selection.focus;
     let next = match dir {
-        IconMove::PageUp | IconMove::PageDown => {
+        Step::PageUp | Step::PageDown => {
             let (page, axis) = match sv.mode {
                 Mode::List => (lay.body.width, Axis::Horizontal),
                 _ => (lay.body.height, Axis::Vertical),
             };
-            iconview::move_page(focus, &lay.cells, dir == IconMove::PageDown, page, axis)
+            iconview::move_page(focus, &lay.cells, dir == Step::PageDown, page, axis)
         }
-        IconMove::Left | IconMove::Right if sv.mode == Mode::List => {
-            list_across(focus, &lay.cells, dir == IconMove::Right)
+        Step::Left | Step::Right if sv.mode == Mode::List => {
+            list_across(focus, &lay.cells, dir == Step::Right)
         }
-        IconMove::Left if sv.mode.frames() && focus.is_some() => focus.map(|i| i.saturating_sub(1)),
-        IconMove::Right if sv.mode.frames() && focus.is_some() => {
+        Step::Left if sv.mode.frames() && focus.is_some() => focus.map(|i| i.saturating_sub(1)),
+        Step::Right if sv.mode.frames() && focus.is_some() => {
             focus.map(|i| (i + 1).min(lay.cells.len().saturating_sub(1)))
         }
         _ => iconview::move_selection(focus, &lay.cells, dir),
@@ -67,20 +68,20 @@ fn list_across(focus: Option<usize>, cells: &[Rect], right: bool) -> Option<usiz
     iconview::move_page(focus, cells, right, 0, Axis::Horizontal)
 }
 
-fn details_step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
-    if matches!(dir, IconMove::Left | IconMove::Right) {
+fn details_step(sv: &mut ShellView, dir: Step, lay: &Layout, mods: Mods) -> bool {
+    if matches!(dir, Step::Left | Step::Right) {
         return false;
     }
     with_details(sv, lay, |lv, lv_lay| {
         let page = lv_lay.rows.max(1) as i64;
         let row_step = match dir {
-            IconMove::Up => -1,
-            IconMove::Down => 1,
-            IconMove::PageUp => -page,
-            IconMove::PageDown => page,
-            IconMove::Home => i64::MIN / 2,
-            IconMove::End => i64::MAX / 2,
-            IconMove::Left | IconMove::Right => return false,
+            Step::Up => -1,
+            Step::Down => 1,
+            Step::PageUp => -page,
+            Step::PageDown => page,
+            Step::First => i64::MIN / 2,
+            Step::Last => i64::MAX / 2,
+            Step::Left | Step::Right => return false,
         };
         lv.step(row_step, lv_lay, mods)
     })

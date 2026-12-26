@@ -196,6 +196,7 @@ impl IconList {
             Step::Right => on(across),
             Step::First => 0,
             Step::Last => n - 1,
+            Step::PageUp | Step::PageDown => cur,
         };
         let at = match self.keyed {
             Some(_) => &mut self.keyed,

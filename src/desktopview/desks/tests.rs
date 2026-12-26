@@ -5,10 +5,10 @@ use reprisekit::selection::Mods;
 use smithay::output::{Output, Scale};
 
 use super::*;
-use crate::desktop::IconMove;
 use crate::desktopview::DesktopCommand;
 use crate::dragview::{DropOp, DropTarget};
 use crate::harness::Harness;
+use reprisekit::gridstep::Step;
 
 const ONE: &str = "Reprise|Test|1";
 const TWO: &str = "Reprise|Test|2";
@@ -549,12 +549,12 @@ fn the_arrow_keys_cross_between_outputs_in_layout_order() {
     let (mut h, ..) = two_screens("desks-keys", &["a.txt", "b.txt"], cells, screens);
     let (a, b) = (index(&h, "a.txt"), index(&h, "b.txt"));
     h.state.select_icon(Some(a));
-    h.state.navigate(IconMove::Right, Mods::default());
+    h.state.navigate(Step::Right, Mods::default());
     let focus = |h: &Harness| h.state.desktop.as_ref().unwrap().selection.focus;
     assert_eq!(focus(&h), Some(b), "Right from the primary reaches TEST-2");
-    h.state.navigate(IconMove::Left, Mods::default());
+    h.state.navigate(Step::Left, Mods::default());
     assert_eq!(focus(&h), Some(a));
-    h.state.navigate(IconMove::End, Mods::default());
+    h.state.navigate(Step::Last, Mods::default());
     assert_eq!(focus(&h), Some(b), "End is the last icon across the layout");
 }
 

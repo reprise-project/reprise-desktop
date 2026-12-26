@@ -8,9 +8,10 @@ use repriseapp::listjob::Job;
 use repriseapp::{App, BTN_LEFT, Ctx, Event, Extended, KeyInput, PointerInput, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::BarHit;
-use reprisekit::controls::charmap::{self, CharMap, Hit, Step};
+use reprisekit::controls::charmap::{self, CharMap, Hit};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::scrollbar::ThumbDrag;
+use reprisekit::gridstep::Step;
 use reprisekit::pointer::{Axis, DoubleClick};
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
@@ -171,19 +172,11 @@ impl CharMapWindow {
 
     fn grid_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let step = match k.sym {
-            keysym::LEFT | keysym::KP_LEFT => Step::Left,
-            keysym::RIGHT | keysym::KP_RIGHT => Step::Right,
-            keysym::UP | keysym::KP_UP => Step::Up,
-            keysym::DOWN | keysym::KP_DOWN => Step::Down,
-            keysym::PAGE_UP | keysym::KP_PAGE_UP => Step::PageUp,
-            keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => Step::PageDown,
-            keysym::HOME | keysym::KP_HOME => Step::Home,
-            keysym::END | keysym::KP_END => Step::End,
             keysym::RETURN | keysym::KP_ENTER | keysym::SPACE => return Some(self.append_picked()),
             _ if k.edit == Some(EditKey::Copy) => {
                 return Some(Reply { copy: self.map.picked().map(String::from), ..Reply::none() });
             }
-            _ => return None,
+            sym => Step::of_key(sym)?,
         };
         let rows = self.rows(ctx);
         self.map.step(step, rows);

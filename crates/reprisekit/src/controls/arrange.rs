@@ -5,6 +5,7 @@ use crate::look::widgets::draw_field_frame;
 use crate::look::{Paint, panel};
 use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
+use crate::selection::step_index;
 use crate::text::{Align, TextRenderer};
 use crate::theme::Theme;
 use accesskit::{NodeId, Role};
@@ -632,29 +633,14 @@ impl Arrange {
         (g.iter().map(|&k| self.tile_rect(lay, k))).reduce(|a, b| a.union(&b)).unwrap_or_default()
     }
 
-    pub fn step(&mut self, key: Step) -> bool {
-        let n = self.tiles.len();
-        if n == 0 {
+    pub fn step(&mut self, delta: i64) -> bool {
+        let Some(to) = step_index(Some(self.selected), delta, self.tiles.len()) else {
             return false;
-        }
-        let to = match key {
-            Step::Back => self.selected.saturating_sub(1),
-            Step::Forward => (self.selected + 1).min(n - 1),
-            Step::First => 0,
-            Step::Last => n - 1,
         };
         let moved = to != self.selected;
         self.selected = to;
         moved
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Back,
-    Forward,
-    First,
-    Last,
 }
 
 pub fn draw(
@@ -1398,10 +1384,10 @@ mod tests {
     #[test]
     fn the_keys_walk_the_pick() {
         let (mut a, _) = well();
-        assert!(a.step(Step::Forward));
-        assert!(!a.step(Step::Forward));
-        assert!(a.step(Step::First));
-        assert!(a.step(Step::Last));
+        assert!(a.step(1));
+        assert!(!a.step(1));
+        assert!(a.step(i64::MIN / 2));
+        assert!(a.step(i64::MAX / 2));
         assert_eq!(a.selected, 1);
     }
 

@@ -446,10 +446,10 @@ impl Form {
                         key @ (Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End),
                     ) => {
                         let step = match key {
-                            Key::Up | Key::Left => arrange::Step::Back,
-                            Key::Down | Key::Right => arrange::Step::Forward,
-                            Key::Home => arrange::Step::First,
-                            _ => arrange::Step::Last,
+                            Key::Up | Key::Left => -1,
+                            Key::Down | Key::Right => 1,
+                            Key::Home => i64::MIN / 2,
+                            _ => i64::MAX / 2,
                         };
                         if a.step(step) { Event::Changed(id) } else { Event::None }
                     }

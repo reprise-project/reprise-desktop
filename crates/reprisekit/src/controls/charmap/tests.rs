@@ -80,10 +80,10 @@ fn arrows_move_the_pick_and_scroll_it_into_view() {
     map.step(Step::PageDown, 5);
     assert_eq!(map.selected, Some(1 + 5 * COLS));
     assert_eq!(map.top, 1, "the pick's row came into view");
-    map.step(Step::End, 5);
+    map.step(Step::Last, 5);
     assert_eq!(map.selected, Some(map.shown.len() - 1));
     assert_eq!(map.top, map.rows() - 5);
-    map.step(Step::Home, 5);
+    map.step(Step::First, 5);
     assert_eq!((map.selected, map.top), (Some(0), 0));
 }
 

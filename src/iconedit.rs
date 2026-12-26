@@ -7,6 +7,7 @@ use reprisefs::dropdata::Mark;
 use reprisefs::itemmenu::Verb;
 use reprisefs::names::Ending;
 use reprisefs::undo::{EntryId, Hold, SharedUndo, Undoable, item_id};
+use reprisekit::gridstep::Step;
 use reprisekit::selection::Mods;
 use reprisekit::textedit::{EditKey, FieldPress};
 use reprisekit::tr;
@@ -15,7 +16,7 @@ use smithay::input::keyboard::Keycode;
 use crate::{
     clipboard::{FileClip, file_offers},
     compositor::State,
-    desktop::{self, DesktopEntry, IconMove, NotRenamed},
+    desktop::{self, DesktopEntry, NotRenamed},
     desktopview::DesktopCommand::{self, Item},
     desktopview::aimed_in,
     dialog::Dialog,
@@ -75,7 +76,7 @@ impl State {
 
     /// By the icons' on-screen positions; a Shift range runs down the columns. The focus ring shows
     /// from now on.
-    pub(crate) fn navigate(&mut self, dir: IconMove, mods: Mods) {
+    pub(crate) fn navigate(&mut self, dir: Step, mods: Mods) {
         let Some(v) = self.desktop.as_mut() else {
             return;
         };
