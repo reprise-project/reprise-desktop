@@ -37,6 +37,9 @@ ignore = true
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+deny = [
+    { crate = "reqwest", reason = "a web client in the process that listens to the network; leave out ironrdp-server's network-client" },
+]
 
 [sources]
 unknown-registry = "deny"
