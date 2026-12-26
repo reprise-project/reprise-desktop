@@ -12,10 +12,33 @@ const IMAGE: Key = key("wallpaper", "image");
 const SLIDESHOW: Key = key("wallpaper", "slideshow");
 const POSITION: Key = key("wallpaper", "position");
 
+/// What the person looks at. A picture set for the desktop shows there, so the one screen and the
+/// virtual desktop named here give up pictures of their own.
+#[derive(Clone, Debug, Default)]
+pub struct Seen {
+    /// The connector name of each connected screen.
+    pub screens: Vec<String>,
+    /// From 0; None when the compositor did not say.
+    pub desktop: Option<usize>,
+}
+
+impl Seen {
+    /// By the answer of `reprisebus::tray::desktop_shown`.
+    pub fn told<E: std::fmt::Display>(answer: Result<(Vec<String>, u32), E>) -> Seen {
+        match answer {
+            Ok((screens, desktop)) => Seen { screens, desktop: Some(desktop as usize) },
+            Err(e) => {
+                log::warn!("set as the background: the desktop shown: {e}");
+                Seen::default()
+            }
+        }
+    }
+}
+
 /// The screens [`set_background`] gives the picture.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screens {
-    /// `[wallpaper] image`: a screen with a picture of its own keeps it.
+    /// `[wallpaper] image`: of two or more, a screen with a picture of its own keeps it.
     Desktop,
     /// `[wallpaper] image`, each output named here (the connected ones) giving up a picture of
     /// its own; a monitor not connected keeps its own.
@@ -32,16 +55,22 @@ pub fn set_background(
     config: &Path,
     picture: &Path,
     on: &Screens,
+    seen: &Seen,
     gate: &Gate,
 ) -> Result<(), String> {
-    change(config, picture, gate, |doc, image| point(doc, image, on))
+    change(config, picture, gate, |doc, image| point(doc, image, on, seen))
 }
 
 /// [`set_background`] on [`Screens::Desktop`] with the picture at its own size in the middle of
 /// the screen, which `[wallpaper] position` says from then on.
-pub fn center_background(config: &Path, picture: &Path, gate: &Gate) -> Result<(), String> {
+pub fn center_background(
+    config: &Path,
+    picture: &Path,
+    seen: &Seen,
+    gate: &Gate,
+) -> Result<(), String> {
     change(config, picture, gate, |doc, image| {
-        point(doc, image, &Screens::Desktop)?;
+        point(doc, image, &Screens::Desktop, seen)?;
         crate::set(doc, &POSITION, "center".into())
     })
 }
@@ -79,17 +108,26 @@ fn change(
     .map(drop)
 }
 
-fn point(doc: &mut DocumentMut, image: &str, on: &Screens) -> Result<(), String> {
-    if let Screens::One(name) = on {
-        check_outputs(doc)?;
-        entry_mut(doc, name)["wallpaper"] = value(image);
-        return Ok(());
-    }
+fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> Result<(), String> {
+    let names = match (on, &*seen.screens) {
+        (Screens::One(name), _) => {
+            check_outputs(doc)?;
+            entry_mut(doc, name)["wallpaper"] = value(image);
+            return Ok(());
+        }
+        (Screens::All(names), _) => names,
+        (Screens::Desktop, one @ [_]) => one,
+        (Screens::Desktop, _) => &[],
+    };
     crate::set(doc, &IMAGE, toml_edit::Value::from(image))?;
     crate::remove(doc, &SLIDESHOW);
-    if let Screens::All(names) = on
-        && doc.get("outputs").is_some()
+    let desktops = (doc.get_mut("wallpaper")).and_then(|w| w.get_mut("desktops"));
+    if let Some(n) = seen.desktop
+        && let Some(own) = desktops.and_then(Item::as_array_mut).and_then(|d| d.get_mut(n))
     {
+        *own = "".into();
+    }
+    if !names.is_empty() && doc.get("outputs").is_some() {
         check_outputs(doc)?;
         let outputs = outputs_mut(doc);
         let mut emptied = Vec::new();
@@ -127,6 +165,7 @@ mod tests {
             &config,
             Path::new("/home/u/Pictures/cat.png"),
             &Screens::Desktop,
+            &Seen::default(),
             &Gate::default(),
         )
         .unwrap();
@@ -150,7 +189,7 @@ mod tests {
             assert!(fills(&config), "{covers}");
         }
         let picture = Path::new("/home/u/Pictures/small.png");
-        center_background(&config, picture, &Gate::default()).unwrap();
+        center_background(&config, picture, &Seen::default(), &Gate::default()).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         let fills = fills(&config);
         std::fs::remove_dir_all(&dir).ok();
@@ -166,8 +205,8 @@ mod tests {
         std::fs::write(&config, "[wallpaper]\nimage = \"/old.png\"\n").unwrap();
         let gate = Gate::default();
         assert_eq!(gate.give_up(), Some(false));
-        set_background(&config, Path::new("/home/u/Pictures/cat.png"), &Screens::Desktop, &gate)
-            .unwrap();
+        let picture = Path::new("/home/u/Pictures/cat.png");
+        set_background(&config, picture, &Screens::Desktop, &Seen::default(), &gate).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(text, "[wallpaper]\nimage = \"/old.png\"\n");
@@ -175,8 +214,28 @@ mod tests {
 
     fn pointed(text: &str, on: &Screens) -> String {
         let mut doc: DocumentMut = text.parse().unwrap();
-        point(&mut doc, "/p/cat.png", on).unwrap();
+        point(&mut doc, "/p/cat.png", on, &Seen::default()).unwrap();
         doc.to_string()
+    }
+
+    #[test]
+    fn the_picture_shows_on_the_virtual_desktop_and_the_one_screen_looked_at() {
+        let before = "[wallpaper]\ndesktops = [\"/1.png\", \"/2.png\"]\n\n\
+                      [[outputs]]\nname = \"eDP-1\"\nwallpaper = \"none\"\n\n\
+                      [[outputs]]\nname = \"DP-1\"\nwallpaper = \"/tv.png\"\n";
+        let after = |screens: &[&str], desktop| {
+            let mut doc: DocumentMut = before.parse().unwrap();
+            let screens = screens.iter().map(|s| s.to_string()).collect();
+            point(&mut doc, "/p/cat.png", &Screens::Desktop, &Seen { screens, desktop }).unwrap();
+            crate::config::Config::parse(&doc.to_string()).unwrap().wallpaper
+        };
+        let cat = Some(Path::new("/p/cat.png"));
+        let alone = after(&["eDP-1"], Some(1));
+        assert_eq!((alone.for_desktop(0), alone.for_desktop(1)), (Some(Path::new("/1.png")), cat));
+        assert_eq!(alone.own_pictures().map(|(name, _)| name).collect::<Vec<_>>(), ["DP-1"]);
+        let both = after(&["eDP-1", "DP-1"], Some(5));
+        assert_eq!(both.for_desktop(1), Some(Path::new("/2.png")));
+        assert_eq!(both.own_pictures().count(), 2, "each keeps its own");
     }
 
     #[test]

@@ -610,8 +610,9 @@ impl Explorer {
         };
         let title = tr!("background-failed-title");
         let work = move |g: &Gate| {
-            let desktop = &repriseconf::wallpaper::Screens::Desktop;
-            let set = repriseconf::wallpaper::set_background(&config, &path, desktop, g);
+            use repriseconf::wallpaper::{Screens, Seen, set_background};
+            let seen = Seen::told(reprisebus::tray::desktop_shown());
+            let set = set_background(&config, &path, &Screens::Desktop, &seen, g);
             if let Err(e) = &set {
                 log::warn!("set {} as the background: {e}", path.display());
             }

@@ -36,7 +36,7 @@ use repriseapp::recent::Recent;
 use repriseapp::{
     App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Poster, Reply, WinId,
 };
-use repriseconf::wallpaper::Screens;
+use repriseconf::wallpaper::{Screens, Seen};
 use reprisekit::access::Tree;
 use reprisekit::controls::cropframe::Aspect;
 use reprisekit::controls::filedlg::{CLIENT, FileDlg};
@@ -770,8 +770,8 @@ impl Viewer {
     }
 
     pub(crate) fn background_on(&mut self, path: &Path, on: &Screens) -> Reply {
-        if let Err(e) =
-            repriseconf::wallpaper::set_background(&self.config, path, on, &Default::default())
+        let (seen, gate) = (Seen::told(reprisebus::tray::desktop_shown()), Default::default());
+        if let Err(e) = repriseconf::wallpaper::set_background(&self.config, path, on, &seen, &gate)
         {
             log::warn!("set {} as the background: {e}", path.display());
             self.fail(&tr!("background-failed", error = e));

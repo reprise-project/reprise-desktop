@@ -4622,9 +4622,11 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
     assert_eq!(crate::spawn::recorded(), ["reprise-paint", "reprise-paint"]);
 
     h.state.config_path = desk.join("config.toml");
+    std::fs::write(&h.state.config_path, "[wallpaper]\ndesktops = [\"/own.png\"]\n").unwrap();
     h.state.desktop.as_mut().unwrap().selection.clear();
     h.state.desktop_command(SetBackground, Some(desktop::IconId::File(cat.clone())));
     let config = std::fs::read_to_string(&h.state.config_path).unwrap();
+    assert!(config.contains("desktops = [\"\"]"), "{config}");
     assert!(config.contains(&format!("image = \"{}\"", cat.display())), "{config}");
 }
 

@@ -475,11 +475,12 @@ impl Paint {
 
     /// `centered` at its own size, else placed as the background is.
     fn background_on(&mut self, path: &Path, centered: bool) -> Reply {
-        use repriseconf::wallpaper::{Screens, center_background, set_background};
+        use repriseconf::wallpaper::{Screens, Seen, center_background, set_background};
+        let seen = Seen::told(reprisebus::tray::desktop_shown());
         let (config, gate) = (&self.config, Default::default());
         let set = match centered {
-            true => center_background(config, path, &gate),
-            false => set_background(config, path, &Screens::Desktop, &gate),
+            true => center_background(config, path, &seen, &gate),
+            false => set_background(config, path, &Screens::Desktop, &seen, &gate),
         };
         if let Err(e) = set {
             log::warn!("background {}: {e}", path.display());
