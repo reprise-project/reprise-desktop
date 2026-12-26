@@ -149,15 +149,11 @@ impl SaverDialog {
 
     /// Empty for Pictures.
     pub fn folder(&self) -> Option<String> {
-        match self.form.item(FOLDER).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => Some(edit.text().trim().to_string()),
-            _ => None,
-        }
+        self.form.edit(FOLDER).map(|edit| edit.text().trim().to_string())
     }
 
     pub fn set_folder(&mut self, path: &str) {
-        if let Some(Control::Edit { edit, .. }) = self.form.item_mut(FOLDER).map(|i| &mut i.control)
-        {
+        if let Some(edit) = self.form.edit_mut(FOLDER) {
             *edit = TextEdit::new(path.to_string(), false);
         }
     }
@@ -175,10 +171,7 @@ impl SaverDialog {
         if let Some(pos) = f.track_pos(SPEED) {
             s.saver_speed = pos as i64 + Options::SPEED.0 as i64;
         }
-        let num = |id| match f.item(id).map(|i| &i.control) {
-            Some(Control::UpDown(u)) => Some(u.value() as i64),
-            _ => None,
-        };
+        let num = |id| f.spin(id).map(|u| u.value() as i64);
         if let Some(n) = num(COUNT) {
             match self.kind {
                 Kind::Starfield => s.saver_stars = n,
@@ -238,7 +231,7 @@ mod tests {
         let s = Settings::default();
         let mut d = SaverDialog::new(Kind::Mystify, &s);
         d.form.set_track(SPEED, 9);
-        if let Some(Control::UpDown(u)) = d.form.item_mut(COUNT).map(|i| &mut i.control) {
+        if let Some(u) = d.form.spin_mut(COUNT) {
             u.set(4);
         }
         d.form.set_check(CYCLE, false);

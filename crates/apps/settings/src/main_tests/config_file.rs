@@ -10,8 +10,7 @@ fn a_config_written_elsewhere_shows_on_the_open_sheet_and_apply_keeps_it() {
     assert!(a.config_changed());
     let pointer = &a.sheet.pages[Page::PointerAlerts.index()];
     assert_eq!(pointer.checked("mouse_keys"), Some(true));
-    let speed = &pointer.item("mouse_keys_speed").unwrap().control;
-    assert!(matches!(speed, form::Control::TrackBar(t) if t.enabled), "its controls ungrey");
+    assert_eq!(pointer.enabled("mouse_keys_speed"), Some(true), "its controls ungrey");
     let ax = &a.sheet.pages[Page::TextKeys.index()];
     assert_eq!(ax.checked("slow_keys"), Some(true), "a pending check stays");
     assert!(!a.config_changed(), "a file read as before changes nothing");
@@ -44,18 +43,12 @@ fn a_config_written_elsewhere_keeps_the_selection_of_an_edit_typed_in() {
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let id = "task_manager";
     let p = (0..a.sheet.pages.len()).find(|&i| a.sheet.pages[i].item(id).is_some()).unwrap();
-    fn edit<'a>(f: &'a mut form::Form, id: &str) -> &'a mut reprisekit::textedit::TextEdit {
-        match &mut f.item_mut(id).unwrap().control {
-            form::Control::Edit { edit, .. } => edit,
-            c => panic!("{id} is an edit, not {c:?}"),
-        }
-    }
     a.sheet.pages[p].show_edit_text(id, "htop --tree");
-    edit(&mut a.sheet.pages[p], id).set_selection(0, 4);
+    a.sheet.pages[p].edit_mut(id).unwrap().set_selection(0, 4);
     a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(id)));
     std::fs::write(&path, "[accessibility]\nmouse_keys = true\n").unwrap();
     assert!(a.config_changed());
-    let e = edit(&mut a.sheet.pages[p], id);
+    let e = a.sheet.pages[p].edit(id).unwrap();
     assert_eq!(e.text(), "htop --tree");
     assert_eq!(e.selection(), 0..4);
 }

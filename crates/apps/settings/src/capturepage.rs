@@ -394,7 +394,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
 }
 
 fn set_row(form: &mut Form, id: &str, row: usize, text: &str) {
-    if let Some(Control::Combo(c)) = form.item_mut(id).map(|i| &mut i.control)
+    if let Some(c) = form.combo_mut(id)
         && let Some(item) = c.items.get_mut(row)
     {
         item.text = text.into();

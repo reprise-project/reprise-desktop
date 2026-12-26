@@ -58,21 +58,13 @@ fn detail(s: &Settings, key: &str) -> String {
     }
 }
 
-fn list(form: &Form) -> Option<&ListBox> {
-    match form.item(PROGRAMS).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => Some(list),
-        _ => None,
-    }
-}
-
 pub fn picked<'a>(form: &Form, programs: &'a [Program]) -> Option<&'a Program> {
-    programs.get(list(form)?.selected?)
+    programs.get(form.list(PROGRAMS)?.selected?)
 }
 
 /// The pick stays on its program.
 pub fn fill(form: &mut Form, programs: &[Program], s: &Settings) {
-    let Some(Control::ListBox { list, icons }) = form.item_mut(PROGRAMS).map(|i| &mut i.control)
-    else {
+    let Some(Control::ListBox { list, icons }) = form.control_mut(PROGRAMS) else {
         return;
     };
     let names: Vec<String> = programs.iter().map(|p| p.name.clone()).collect();
@@ -120,13 +112,8 @@ mod tests {
         vec![("mail".into(), "Mail".into()), ("chat".into(), "Chat".into())]
     }
 
-    fn lit(form: &Form, id: &str) -> bool {
-        matches!(form.item(id).map(|i| &i.control), Some(Control::Check { enabled: true, .. }))
-    }
-
     fn pick(form: &mut Form, i: usize) {
-        if let Some(Control::ListBox { list, .. }) = form.item_mut(PROGRAMS).map(|i| &mut i.control)
-        {
+        if let Some(list) = form.list_mut(PROGRAMS) {
             list.selected = Some(i);
         }
     }
@@ -166,16 +153,15 @@ mod tests {
         let mut f = notifications(Area::MIN);
         let list = programs(&seen(), &s, |_| None);
         fill(&mut f, &list, &s);
-        assert!(!lit(&f, BALLOONS) && !lit(&f, SOUNDS), "greyed with nothing picked");
-        let Some(Control::ListBox { list: lb, .. }) = f.item(PROGRAMS).map(|i| &i.control) else {
-            panic!("the list is on the page");
-        };
+        let lit = |f: &Form| (f.enabled(BALLOONS), f.enabled(SOUNDS));
+        assert_eq!(lit(&f), (Some(false), Some(false)), "greyed with nothing picked");
+        let lb = f.list(PROGRAMS).unwrap();
         assert_eq!(lb.items, ["Mail", "Chat"]);
         assert_eq!(lb.detail, ["", "No sounds"]);
 
         pick(&mut f, 1);
         fill(&mut f, &list, &s);
-        assert!(lit(&f, BALLOONS) && lit(&f, SOUNDS));
+        assert_eq!(lit(&f), (Some(true), Some(true)));
         assert_eq!((f.checked(BALLOONS), f.checked(SOUNDS)), (Some(true), Some(false)));
 
         f.set_check(BALLOONS, false);

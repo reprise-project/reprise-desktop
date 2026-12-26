@@ -3,7 +3,6 @@ use crate::registry::Page;
 use crate::{Chooser, Choosing, SettingsApp, defaultspage, filepick::Pick, pages, registry};
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{Ctx, Event, Reply};
-use reprisekit::controls::form;
 use reprisekit::controls::openwith::{self, OpenWith, Program};
 use reprisekit::tr;
 use std::sync::mpsc::TryRecvError;
@@ -135,7 +134,7 @@ impl SettingsApp {
         }
         let page = &self.sheet.pages[Page::DefaultPrograms.index()];
         if id == defaultspage::TERMINAL_ARGS {
-            if let Some(form::Control::Edit { edit, .. }) = page.item(id).map(|i| &i.control) {
+            if let Some(edit) = page.edit(id) {
                 self.want.terminal = defaultspage::with_args(&self.want.terminal, edit.text());
             }
             self.sync_apply();
@@ -145,7 +144,7 @@ impl SettingsApp {
             return Reply::redraw();
         };
         if id == defaultspage::FILTER {
-            if let Some(form::Control::Edit { edit, .. }) = page.item(id).map(|i| &i.control) {
+            if let Some(edit) = page.edit(id) {
                 d.set_filter(edit.text());
             }
             let keep = defaultspage::picked(&self.types, d).map(|t| t.mime.clone());

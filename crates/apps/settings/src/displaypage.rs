@@ -951,7 +951,7 @@ pub fn page(d: &Display, a: Area) -> Form {
 /// False when `id` is not one of the page's.
 pub fn read(d: &mut Display, form: &Form, id: &str) -> bool {
     match id {
-        ARRANGE => match form.item(ARRANGE).map(|it| &it.control) {
+        ARRANGE => match form.control(ARRANGE) {
             Some(Control::Arrange(a)) => {
                 d.set_arrangement(a);
                 Some(())
@@ -1155,14 +1155,8 @@ mod tests {
         let mut d = Display::with_heads(vec![h]);
         assert!(d.mode_locked());
         let f = page(&d, Area::MIN);
-        assert!(matches!(
-            &f.item(MODE).unwrap().control,
-            Control::TrackBar(t) if !t.enabled
-        ));
-        assert!(matches!(
-            &f.item(REFRESH).unwrap().control,
-            Control::Combo(c) if !c.enabled
-        ));
+        assert_eq!(f.enabled(MODE), Some(false));
+        assert_eq!(f.enabled(REFRESH), Some(false));
         d.pick_resolution(1);
         d.pick_refresh(0);
         d.pick_scale(4);
@@ -1540,7 +1534,7 @@ mod tests {
         assert_eq!(f.combo_selected(ORIENTATION), Some(0));
         assert_eq!(f.combo_selected(REFRESH), Some(0));
         assert_eq!(f.combo_selected(VRR), Some(0));
-        assert!(matches!(&f.item(VRR).unwrap().control, Control::Combo(c) if !c.enabled));
+        assert_eq!(f.enabled(VRR), Some(false));
     }
 
     #[test]
@@ -1569,10 +1563,7 @@ mod tests {
     }
 
     fn scale_rows(f: &Form) -> Vec<String> {
-        match &f.item(SCALE).unwrap().control {
-            Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect(),
-            other => panic!("a combo: {other:?}"),
-        }
+        f.combo(SCALE).unwrap().items.iter().map(|i| i.text.clone()).collect()
     }
 
     fn label(f: &Form, id: &str) -> Option<String> {
@@ -1656,24 +1647,20 @@ mod tests {
         }
     }
 
-    fn enabled(f: &Form, id: &str) -> bool {
-        matches!(f.item(id).map(|it| &it.control), Some(Control::Check { enabled: true, .. }))
-    }
-
     #[test]
     fn a_built_in_panel_offers_rotate_automatically_while_an_accelerometer_is_reported() {
         let mut d = Display::with_heads(vec![test_head("eDP-1"), test_head("DP-1")]);
         let f = page(&d, Area::MIN);
         assert_eq!(at(&f, AUTO_ROTATE), Rect::new(20, 357, 13, 13));
-        assert!(!enabled(&f, AUTO_ROTATE), "greyed until the sensor is read");
+        assert_eq!(f.enabled(AUTO_ROTATE), Some(false), "greyed until the sensor is read");
         assert!(f.item(SENSOR_NOTE).is_none());
         d.sensor = Some(true);
         let f = page(&d, Area::MIN);
-        assert!(enabled(&f, AUTO_ROTATE));
+        assert_eq!(f.enabled(AUTO_ROTATE), Some(true));
         assert!(f.item(SENSOR_NOTE).is_none());
         d.sensor = Some(false);
         let f = page(&d, Area::MIN);
-        assert!(!enabled(&f, AUTO_ROTATE));
+        assert_eq!(f.enabled(AUTO_ROTATE), Some(false));
         assert_eq!(at(&f, SENSOR_NOTE), Rect::new(20, 461, 358, 26));
         let keys: Vec<char> = (f.items.iter())
             .filter_map(|it| match &it.control {
@@ -1803,9 +1790,7 @@ mod tests {
         let (rows, sel) = d.projection_rows().unwrap();
         assert_eq!(rows[sel], "Show only on 2");
         let f = page(&d, Area::MIN);
-        let Some(Control::Label { text, .. }) = f.item(HEAD).map(|it| &it.control) else {
-            panic!("the head's label");
-        };
+        let text = f.label(HEAD).unwrap();
         assert_eq!(text, "2. DELL U2412M (HDMI-A-1)");
         assert_eq!(d.connected_names(), ["DP-1", "HDMI-A-1"], "Identify's count");
     }

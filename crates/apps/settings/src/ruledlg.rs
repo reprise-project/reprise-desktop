@@ -224,8 +224,7 @@ impl RuleDialog {
             form::Event::Changed(WINDOWS) => {
                 let pick = self.form.combo_selected(WINDOWS).unwrap_or(0);
                 if let Some(id) = pick.checked_sub(1).and_then(|i| self.windows.get(i)).cloned()
-                    && let Some(Control::Edit { edit, first, .. }) =
-                        self.form.item_mut(APP_ID).map(|i| &mut i.control)
+                    && let Some(Control::Edit { edit, first, .. }) = self.form.control_mut(APP_ID)
                 {
                     *edit = TextEdit::new(id, false);
                     first.set(0);
@@ -257,10 +256,7 @@ impl RuleDialog {
         let f = &self.form;
         let on = |id| f.checked(id) == Some(true);
         let text = |id| Some(f.edit_text(id).trim().to_string()).filter(|t| !t.is_empty());
-        let num = |id| match f.item(id).map(|i| &i.control) {
-            Some(Control::UpDown(u)) => i64::from(u.value()),
-            _ => 0,
-        };
+        let num = |id| f.spin(id).map_or(0, |u| i64::from(u.value()));
         let flag = |id, was: Option<bool>| match on(id) {
             true => Some(true),
             false => was.filter(|v| !v),
@@ -305,19 +301,14 @@ mod tests {
     use super::*;
 
     fn type_into(d: &mut RuleDialog, id: &str, text: &str) {
-        if let Some(Control::Edit { edit, .. }) = d.form.item_mut(id).map(|i| &mut i.control) {
+        if let Some(edit) = d.form.edit_mut(id) {
             *edit = TextEdit::new(text, false);
         }
         d.event(form::Event::Changed(APP_ID));
     }
 
-    fn lit(d: &RuleDialog, id: &str) -> bool {
-        match &d.form.item(id).unwrap().control {
-            Control::Button { enabled, .. } | Control::Edit { enabled, .. } => *enabled,
-            Control::Combo(c) => c.enabled,
-            Control::UpDown(u) => u.enabled,
-            _ => panic!("{id}"),
-        }
+    fn screen_rows(d: &RuleDialog) -> Vec<String> {
+        d.form.combo(OUTPUT_NAME).unwrap().items.iter().map(|i| i.text.clone()).collect()
     }
 
     pub(crate) fn full() -> Rule {
@@ -341,13 +332,13 @@ mod tests {
     fn an_empty_app_id_is_refused() {
         let mut d = RuleDialog::new(None, Vec::new());
         assert_eq!(d.title, "Add Window Rule");
-        assert!(!lit(&d, OK), "OK greys with no app id");
+        assert_eq!(d.form.enabled(OK), Some(false), "OK greys with no app id");
         assert_eq!(d.event(form::Event::Default), Outcome::None);
         assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::None);
         type_into(&mut d, APP_ID, "   ");
         assert_eq!(d.event(form::Event::Default), Outcome::None, "blanks are empty");
         type_into(&mut d, APP_ID, " foot ");
-        assert!(lit(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(true));
         assert_eq!(
             d.event(form::Event::Default),
             Outcome::Accept(Rule { app_id: "foot".into(), ..Rule::default() })
@@ -388,7 +379,7 @@ mod tests {
         d.form.set_combo(STATE, 0);
         d.event(form::Event::Changed(SIZE));
         for id in [WIDTH, HEIGHT, LEFT, TOP, OUTPUT_NAME, DESKTOP_N] {
-            assert!(!lit(&d, id), "{id} greys");
+            assert_eq!(d.form.enabled(id), Some(false), "{id} greys");
         }
         assert_eq!(
             d.value(),
@@ -417,34 +408,24 @@ mod tests {
 
     #[test]
     fn screen_offers_the_running_outputs_and_the_rules_own() {
-        let screens = |d: &RuleDialog| match d.form.item(OUTPUT_NAME).map(|i| &i.control) {
-            Some(Control::Combo(c)) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
-            _ => panic!("Screen is a combo"),
-        };
         let running = || vec!["DP-1".to_string(), "HDMI-A-1".to_string()];
         let mut d = RuleDialog::new(None, running());
-        assert_eq!(screens(&d), ["DP-1", "HDMI-A-1"]);
-        assert!(!lit(&d, OUTPUT_NAME), "greyed until Screen is ticked");
+        assert_eq!(screen_rows(&d), ["DP-1", "HDMI-A-1"]);
+        assert_eq!(d.form.enabled(OUTPUT_NAME), Some(false), "greyed until Screen is ticked");
         d.form.set_check(OUTPUT, true);
         d.form.set_combo(OUTPUT_NAME, 1);
         type_into(&mut d, APP_ID, "foot");
         assert_eq!(d.value().output.as_deref(), Some("HDMI-A-1"));
 
         let d = RuleDialog::new(Some(&full()), running());
-        assert_eq!(screens(&d), ["DP-1", "HDMI-A-1"]);
+        assert_eq!(screen_rows(&d), ["DP-1", "HDMI-A-1"]);
         assert_eq!(d.value(), full());
         let gone = Rule { output: Some("eDP-1".into()), ..full() };
         let d = RuleDialog::new(Some(&gone), running());
-        assert_eq!(screens(&d), ["DP-1", "HDMI-A-1", "eDP-1"]);
+        assert_eq!(screen_rows(&d), ["DP-1", "HDMI-A-1", "eDP-1"]);
         assert_eq!(d.value(), gone, "an output not running stays picked");
         let d = RuleDialog::new(None, Vec::new());
-        assert!(
-            matches!(
-                d.form.item(OUTPUT).map(|i| &i.control),
-                Some(Control::Check { enabled: false, .. })
-            ),
-            "no outputs, no Screen"
-        );
+        assert_eq!(d.form.enabled(OUTPUT), Some(false), "no outputs, no Screen");
     }
 
     #[test]
@@ -472,11 +453,7 @@ mod tests {
         );
 
         let mut d = RuleDialog::new(None, screens(&heads));
-        let shown = match d.form.item(OUTPUT_NAME).map(|i| &i.control) {
-            Some(Control::Combo(c)) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
-            _ => panic!("Screen is a combo"),
-        };
-        assert_eq!(shown, ["DP-1", "Dell Inc. DELL U2412M (ABC)", "eDP-1", "HDMI-A-1"]);
+        assert_eq!(screen_rows(&d), ["DP-1", "Dell Inc. DELL U2412M (ABC)", "eDP-1", "HDMI-A-1"]);
         d.form.set_check(OUTPUT, true);
         d.form.set_combo(OUTPUT_NAME, 1);
         type_into(&mut d, APP_ID, "foot");
@@ -496,7 +473,7 @@ mod tests {
     #[test]
     fn picking_an_open_window_fills_in_its_app_id() {
         let mut d = RuleDialog::new(None, Vec::new());
-        assert!(!lit(&d, WINDOWS), "greyed until the windows are in");
+        assert_eq!(d.form.enabled(WINDOWS), Some(false), "greyed until the windows are in");
         let w = |id: &str, title: &str| (id.to_string(), title.to_string());
         d.offer_windows(vec![
             w("foot", "~"),
@@ -506,10 +483,8 @@ mod tests {
             w("foot", "~"),
             w("org.example.Bare", " "),
         ]);
-        assert!(lit(&d, WINDOWS));
-        let Some(Control::Combo(c)) = d.form.item(WINDOWS).map(|i| &i.control) else {
-            panic!("the combo is there");
-        };
+        assert_eq!(d.form.enabled(WINDOWS), Some(true));
+        let c = d.form.combo(WINDOWS).unwrap();
         let rows: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
         assert_eq!(
             rows,
@@ -524,6 +499,6 @@ mod tests {
         d.form.set_combo(WINDOWS, 3);
         assert_eq!(d.event(form::Event::Changed(WINDOWS)), Outcome::Redraw);
         assert_eq!(d.form.edit_text(APP_ID), "reprise.notepad");
-        assert!(lit(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(true));
     }
 }

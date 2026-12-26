@@ -4,9 +4,7 @@ use reprisekit::controls::form::Screen;
 
 fn pick_row(a: &mut SettingsApp, i: usize) {
     let page = &mut a.sheet.pages[Page::Background.index()];
-    if let Some(form::Control::ListBox { list, .. }) =
-        page.item_mut(backgroundpage::WALLPAPER).map(|i| &mut i.control)
-    {
+    if let Some(list) = page.list_mut(backgroundpage::WALLPAPER) {
         list.select(i, 11);
     }
     a.pick_wallpaper();
@@ -98,7 +96,7 @@ fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
     );
     assert!(
         matches!(
-            a.sheet.pages[bg].item(backgroundpage::MODE).map(|i| &i.control),
+            a.sheet.pages[bg].control(backgroundpage::MODE),
             Some(form::Control::Combo(c)) if !c.enabled
         ),
         "no slideshow per desktop"
@@ -215,13 +213,8 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
     a.event(MAIN, Event::Heads(heads), &mut ctx);
     let bg = Page::Background.index();
-    let (rows, keeps): (Vec<_>, Vec<_>) = match a.sheet.pages[bg]
-        .item(backgroundpage::USE_FOR)
-        .map(|i| &i.control)
-    {
-        Some(form::Control::Combo(c)) => c.items.iter().map(|i| (i.text.clone(), i.keep)).unzip(),
-        _ => panic!("Use for is a combo"),
-    };
+    let c = a.sheet.pages[bg].combo(backgroundpage::USE_FOR).unwrap();
+    let (rows, keeps): (Vec<_>, Vec<_>) = c.items.iter().map(|i| (i.text.clone(), i.keep)).unzip();
     assert_eq!(rows[rows.len() - 2..], ["1. DELL U2412M (DP-1)", "2. DELL U2412M (HDMI-A-1)"]);
     assert_eq!(
         keeps[keeps.len() - 2..],
@@ -614,16 +607,14 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     a.open_page(Page::Background, None);
     let row = (0..).find(|&i| a.list_rows.row(i) == Some(backgroundpage::Row::Picture(0))).unwrap();
     let list = |a: &mut SettingsApp| match a.sheet.pages[Page::Background.index()]
-        .item_mut(backgroundpage::WALLPAPER)
-        .map(|i| &mut i.control)
+        .control_mut(backgroundpage::WALLPAPER)
     {
         Some(form::Control::ListBox { list, icons }) => (list.clone(), icons[row].clone()),
         _ => panic!("the picture list"),
     };
     let scroll = |a: &mut SettingsApp, top: usize| {
-        if let Some(form::Control::ListBox { list, .. }) = a.sheet.pages[Page::Background.index()]
-            .item_mut(backgroundpage::WALLPAPER)
-            .map(|i| &mut i.control)
+        if let Some(list) =
+            a.sheet.pages[Page::Background.index()].list_mut(backgroundpage::WALLPAPER)
         {
             list.top = top;
         }
@@ -683,7 +674,7 @@ fn a_picture_that_does_not_answer_blanks_the_monitor_and_holds_up_no_other() {
     let mut a = opened(tmp("hung-picture").join("config.toml"));
     let shows_picture = |a: &mut SettingsApp| {
         let page = &mut a.sheet.pages[Page::Background.index()];
-        let monitor = page.item_mut(backgroundpage::MONITOR).map(|i| &i.control);
+        let monitor = page.control_mut(backgroundpage::MONITOR);
         matches!(monitor, Some(form::Control::Monitor(Screen::Picture(_))))
     };
     a.want.wallpaper = "reprise:ridges/dusk".into();

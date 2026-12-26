@@ -202,7 +202,7 @@ pub fn follow(form: &mut Form, s: &Settings) {
     form.set_enabled(SETTINGS, on && kind(s) != Kind::Blank);
     form.set_enabled(PREVIEW, on);
     form.set_enabled(WAIT, on);
-    if let Some(Control::UpDown(u)) = form.item_mut(WAIT).map(|i| &mut i.control) {
+    if let Some(u) = form.spin_mut(WAIT) {
         u.set(((s.blank_after.max(60)) / 60).min(i32::MAX as i64) as i32);
     }
 }
@@ -242,7 +242,7 @@ pub fn pick_away(devices: &[Device], s: &mut Settings, row: usize) {
 pub fn follow_away(form: &mut Form, devices: &[Device], s: &Settings) {
     let rows = away_rows(devices, s);
     let at = away_row(devices, s);
-    if let Some(Control::Combo(c)) = form.item_mut(AWAY).map(|i| &mut i.control) {
+    if let Some(c) = form.combo_mut(AWAY) {
         let same = c.items.iter().map(|i| &i.text).eq(rows.iter());
         if !same {
             let enabled = c.enabled;
@@ -340,7 +340,7 @@ pub fn pick_photo(
 
 /// The monitor's place in the window, or None when it showed `frame` already.
 pub fn show(form: &mut Form, frame: Canvas) -> Option<Rect> {
-    let Control::Monitor(on) = &mut form.item_mut(MONITOR)?.control else {
+    let Control::Monitor(on) = form.control_mut(MONITOR)? else {
         return None;
     };
     let frame = Screen::Picture(frame);
@@ -375,10 +375,7 @@ mod tests {
     fn the_buttons_follow_the_saver() {
         let mut f = page(Area::MIN);
         let mut s = Settings::default();
-        let on = |f: &Form, id| match &f.item(id).unwrap().control {
-            Control::Button { enabled, .. } => *enabled,
-            _ => unreachable!(),
-        };
+        let on = |f: &Form, id| f.enabled(id).unwrap();
         follow(&mut f, &s);
         assert!(!on(&f, SETTINGS) && !on(&f, PREVIEW));
         s.blank_after = 300;
@@ -388,10 +385,7 @@ mod tests {
         s.saver = "logo".into();
         follow(&mut f, &s);
         assert!(on(&f, SETTINGS) && on(&f, PREVIEW));
-        match &f.item(WAIT).unwrap().control {
-            Control::UpDown(u) => assert_eq!(u.value(), 5, "300 s is 5 minutes"),
-            _ => unreachable!(),
-        }
+        assert_eq!(f.spin(WAIT).unwrap().value(), 5, "300 s is 5 minutes");
     }
 
     fn paired() -> Vec<Device> {
@@ -435,11 +429,7 @@ mod tests {
         let mut f = page(Area::MIN);
         let devices = paired();
         let mut s = Settings::default();
-        let on = |f: &Form, id| match &f.item(id).unwrap().control {
-            Control::UpDown(u) => u.enabled,
-            Control::Label { enabled, .. } => *enabled,
-            _ => unreachable!(),
-        };
+        let on = |f: &Form, id| f.enabled(id).unwrap();
         follow_away(&mut f, &devices, &s);
         assert!(!on(&f, AWAY_AFTER) && !on(&f, "away_units"));
         s.away_device = "aa:bb:cc:dd:ee:01".into();

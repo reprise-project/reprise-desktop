@@ -71,9 +71,7 @@ fn the_mode_combo_offers_the_schedules_and_the_hours_grey_unless_picked() {
     assert_eq!(rect(&s, p, "dark_from"), Rect::new(232, 426, 62, 20));
     assert_eq!(rect(&s, p, "dark_to"), Rect::new(316, 426, 62, 20));
     inside_page(&s, p);
-    if let Some(Control::Time(tf)) =
-        s.pages[p.index()].item_mut("dark_from").map(|i| &mut i.control)
-    {
+    if let Some(Control::Time(tf)) = s.pages[p.index()].control_mut("dark_from") {
         tf.set(21, 30, 0);
     }
     read_one(&s, "dark_from", &mut got);
@@ -86,8 +84,7 @@ fn the_dark_hours_row_pins_its_pixels_in_every_look() {
     let mut f = appearancepage::page(&s, Area::MIN);
     write_form(&mut f, &s);
     // The sample's Glass captions take a test font, as their own face is the machine's.
-    if let Some(Control::Sample { theme, .. }) =
-        f.item_mut(appearancepage::SAMPLE).map(|i| &mut i.control)
+    if let Some(Control::Sample { theme, .. }) = f.control_mut(appearancepage::SAMPLE)
         && let reprisekit::look::Look::Styled(style) = &mut theme.look
     {
         std::sync::Arc::make_mut(style).caption_text.family = vec!["Tahoma".into()];
@@ -383,14 +380,11 @@ fn the_blur_trackbar_starts_at_blur_1() {
     let p = Page::Appearance;
     let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
-    let Some(Control::TrackBar(t)) = s.pages[p.index()].item("glass_blur").map(|i| &i.control)
-    else {
+    let Some(Control::TrackBar(t)) = s.pages[p.index()].control("glass_blur") else {
         panic!("a blur trackbar");
     };
     assert_eq!((t.pos, t.count), (1, 5), "the default blur 2 of 1..5");
-    if let Some(Control::TrackBar(t)) =
-        s.pages[p.index()].item_mut("glass_blur").map(|i| &mut i.control)
-    {
+    if let Some(Control::TrackBar(t)) = s.pages[p.index()].control_mut("glass_blur") {
         t.set(0);
     }
     read_one(&s, "glass_blur", &mut got);
@@ -402,15 +396,12 @@ fn the_start_button_glow_trackbar_writes_orb_glow() {
     let p = Page::Taskbar;
     let mut got = Settings { interface: "glass".into(), glass_orb_glow: 70, ..Settings::default() };
     let mut s = with(&got);
-    let Some(Control::TrackBar(t)) = s.pages[p.index()].item("glass_orb_glow").map(|i| &i.control)
-    else {
+    let Some(Control::TrackBar(t)) = s.pages[p.index()].control("glass_orb_glow") else {
         panic!("a Start button glow trackbar");
     };
     assert_eq!((t.pos, t.count), (70, 101), "70 of 0..100");
     for v in [0, 50, 100] {
-        if let Some(Control::TrackBar(t)) =
-            s.pages[p.index()].item_mut("glass_orb_glow").map(|i| &mut i.control)
-        {
+        if let Some(Control::TrackBar(t)) = s.pages[p.index()].control_mut("glass_orb_glow") {
             t.set(v);
         }
         read_one(&s, "glass_orb_glow", &mut got);
@@ -434,10 +425,9 @@ fn the_sample_follows_the_glass_settings() {
         form::draw(&mut c, &text, &Theme::default().paint(), &s.pages[p.index()], false, px);
         c
     };
-    let drawn_in_pending = |s: &PropSheet, got: &Settings| match &s.pages[p.index()]
-        .item(appearancepage::SAMPLE)
+    let drawn_in_pending = |s: &PropSheet, got: &Settings| match s.pages[p.index()]
+        .control(appearancepage::SAMPLE)
         .unwrap()
-        .control
     {
         Control::Sample { theme: Theme { look: Look::Styled(a), .. }, .. } => {
             Arc::ptr_eq(a, &glass::style(&appearancepage::glass(got)))
@@ -451,9 +441,7 @@ fn the_sample_follows_the_glass_settings() {
     assert_eq!(got.glass_color, "leaf");
     assert!(drawn_in_pending(&s, &got), "the colour");
     assert_ne!(draw(&s).pixels, before.pixels, "a redraw shows the leaf glass");
-    if let Some(Control::TrackBar(t)) =
-        s.pages[p.index()].item_mut("glass_intensity").map(|i| &mut i.control)
-    {
+    if let Some(Control::TrackBar(t)) = s.pages[p.index()].control_mut("glass_intensity") {
         t.set(80);
     }
     read_one(&s, "glass_intensity", &mut got);
@@ -593,14 +581,11 @@ fn the_extensions_combo_writes_hide_extensions_and_stays_live_without_the_files(
 
 #[test]
 fn the_colour_button_shows_the_desktop_the_look_gives() {
-    let colour = |s: &PropSheet| match &s.pages[Page::Background.index()]
-        .item("background")
-        .unwrap()
-        .control
-    {
-        Control::Color(b) => b.color,
-        _ => panic!("background is a colour button"),
-    };
+    let colour =
+        |s: &PropSheet| match s.pages[Page::Background.index()].control("background").unwrap() {
+            Control::Color(b) => b.color,
+            _ => panic!("background is a colour button"),
+        };
     let mut got = Settings::default();
     let mut s = with(&got);
     assert_eq!(colour(&s), Theme::default().colors.background);
@@ -665,9 +650,7 @@ fn the_default_family_shows_whole_in_the_family_box() {
         let mut over = Vec::new();
         for (name, a) in [("smallest", Area::MIN), ("cut short", cut)] {
             let mut form = fonts_and_icons(a, &[], &[], true);
-            if let Some(Control::Edit { edit, .. }) =
-                form.item_mut("font_family").map(|it| &mut it.control)
-            {
+            if let Some(edit) = form.edit_mut("font_family") {
                 *edit = reprisekit::textedit::TextEdit::new(family.clone(), false);
             }
             let p = theme.paint();
@@ -675,8 +658,7 @@ fn the_default_family_shows_whole_in_the_family_box() {
             let (w, h) = theme.text.size(s.size);
             let mut c = Canvas::new(w as u32, h as u32);
             form::draw(&mut c, text, &p, &form, false, theme.fonts.size_px);
-            let Some(Control::Edit { first, .. }) = form.item("font_family").map(|it| &it.control)
-            else {
+            let Some(Control::Edit { first, .. }) = form.control("font_family") else {
                 panic!("the Family box is an edit");
             };
             let hidden = text.measure(&family[..first.get()], false, theme.fonts.size_px);
@@ -728,10 +710,8 @@ fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
     assert_eq!((got.gtk_theme.as_str(), got.qt_platform_theme.as_str()), ("reprise", "reprise"));
     let qt_row = |tools| {
         let page = fonts_and_icons(Area::MIN, &[], &[], tools);
-        match &page.item("qt_platform_theme").unwrap().control {
-            Control::Combo(c) => (c.items[1].text.clone(), c.items[1].greyed),
-            _ => unreachable!("the Qt style is a combo"),
-        }
+        let c = page.combo("qt_platform_theme").unwrap();
+        (c.items[1].text.clone(), c.items[1].greyed)
     };
     assert_eq!(qt_row(true), (reprise_toolkit_row(), false));
     assert_eq!(qt_row(false), (reprise_toolkit_row(), true));
@@ -742,9 +722,7 @@ fn the_icon_theme_list_shows_names_and_saves_folder_ids() {
     let want = Settings { icon_theme: "hicolor".into(), ..Settings::default() };
     let mut sheet = with(&want);
     let page = &mut sheet.pages[Page::FontsAndIcons.index()];
-    let Some(Control::Combo(c)) = page.item("icon_theme").map(|i| &i.control) else {
-        panic!("the theme combo")
-    };
+    let c = page.combo("icon_theme").unwrap();
     let rows: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
     assert_eq!(rows, ["Adwaita", "Hicolor"]);
     assert_eq!(c.selected, 1, "the saved id picks its row");
@@ -792,10 +770,7 @@ fn the_water_style_greys_while_water_is_off() {
     write_forms(&mut s, &want);
     let page = &s.pages[Page::Background.index()];
     assert_eq!(page.combo_selected(WATER_STYLE), Some(2), "Rain is the third row");
-    assert!(matches!(
-        page.item(WATER).map(|i| &i.control),
-        Some(Control::Check { checked: true, .. })
-    ));
+    assert!(matches!(page.control(WATER), Some(Control::Check { checked: true, .. })));
     let mut got = Settings::default();
     tick(&mut s, &mut got, Page::Background, WATER, false);
     assert_eq!(got.wallpaper_water, "off");
@@ -852,14 +827,12 @@ fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
     let (plain, long) = (two_monitors(""), two_monitors("Red Hat, Inc. QEMU Monitor"));
     let form = |desktops: i64, pick: usize| form_for(&plain, desktops, pick);
     let cut = form_for(&long, 1, 2);
-    match cut.item(USE_FOR).map(|i| &i.control) {
-        Some(Control::Combo(c)) => assert_eq!(
-            c.items.iter().map(|i| i.keep).collect::<Vec<_>>(),
-            [0, " (Virtual-1)".len(), " (Virtual-2)".len()],
-            "a monitor row keeps its connector"
-        ),
-        _ => panic!("Use for is a combo"),
-    }
+    let c = cut.combo(USE_FOR).unwrap();
+    assert_eq!(
+        c.items.iter().map(|i| i.keep).collect::<Vec<_>>(),
+        [0, " (Virtual-1)".len(), " (Virtual-2)".len()],
+        "a monitor row keeps its connector"
+    );
     let row = Rect::new(219, 270, 159, 25);
     let states = [form(1, 0), form(1, 2), form(4, 0), cut];
     let rows: Vec<[u64; 3]> =
@@ -898,10 +871,7 @@ fn picking_a_glass_swatch_sets_its_intensity_and_custom_keeps_it() {
     pick(&mut s, &mut got, p, appearancepage::GLASS_COLOR, row);
     assert_eq!(got.glass_color, w.name);
     assert_eq!(got.glass_intensity, i64::from(w.intensity));
-    let shown = |s: &PropSheet| match &s.pages[p.index()].item("glass_intensity").unwrap().control {
-        Control::TrackBar(t) => t.pos,
-        _ => panic!("a trackbar"),
-    };
+    let shown = |s: &PropSheet| s.pages[p.index()].track_pos("glass_intensity").unwrap();
     assert_eq!(shown(&s), usize::from(w.intensity), "the slider moved");
 
     got.glass_intensity = 11;

@@ -120,17 +120,14 @@ pub fn sets(r: &Rule) -> String {
 }
 
 pub fn picked(form: &Form) -> Option<usize> {
-    match form.item(LIST).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => list.selected,
-        _ => None,
-    }
+    form.list(LIST)?.selected
 }
 
 /// Picks row `pick`, else the row picked before. A greyed button that had the keyboard hands it to
 /// the list.
 pub fn fill(form: &mut Form, rules: &[Rule], pick: Option<usize>) {
     let n = rules.len();
-    if let Some(Control::ListBox { list, icons }) = form.item_mut(LIST).map(|i| &mut i.control) {
+    if let Some(Control::ListBox { list, icons }) = form.control_mut(LIST) {
         let pick = pick.or(list.selected).map(|i| i.min(n.saturating_sub(1)));
         let top = list.top;
         *list = ListBox::new(rules.iter().map(shown).collect(), pick.filter(|_| n > 0));
@@ -189,14 +186,11 @@ mod tests {
     }
 
     fn lit(f: &Form, id: &str) -> bool {
-        matches!(f.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
+        f.enabled(id).unwrap()
     }
 
     fn rows(f: &Form) -> Vec<String> {
-        match f.item(LIST).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => list.items.clone(),
-            _ => panic!("the list is on the page"),
-        }
+        f.list(LIST).unwrap().items.clone()
     }
 
     #[test]

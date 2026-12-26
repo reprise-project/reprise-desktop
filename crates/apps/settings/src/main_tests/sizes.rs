@@ -498,10 +498,9 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
         "hicolor",
         std::slice::from_ref(&root),
     ));
-    let folder = |a: &SettingsApp| match &a.sheet.pages[Page::Mouse.index()]
-        .item(pages::CLICK_TEST)
+    let folder = |a: &SettingsApp| match a.sheet.pages[Page::Mouse.index()]
+        .control(pages::CLICK_TEST)
         .unwrap()
-        .control
     {
         form::Control::Picture { canvas, .. } => canvas.clone().unwrap(),
         c => panic!("the folder is a picture, not {c:?}"),

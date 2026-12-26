@@ -58,10 +58,7 @@ fn a_later_start_opens_its_page_unless_a_dialog_is_up() {
 }
 
 fn remote_label(a: &SettingsApp, id: &str) -> String {
-    match &a.sheet.pages[Page::RemoteDesktop.index()].item(id).unwrap().control {
-        form::Control::Label { text, .. } => text.clone(),
-        c => panic!("{id} is a label, not {c:?}"),
-    }
+    a.sheet.pages[Page::RemoteDesktop.index()].label(id).unwrap().to_string()
 }
 
 #[test]
@@ -258,14 +255,8 @@ fn remove_greys_on_a_user_file_standing_in_for_a_system_entry() {
     a.entries = reprisefs::autostart::merge(vec![sys], vec![shadow, mine]);
     a.applied_checks = vec![true, false];
     pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true, false]);
-    let remove_lit = |a: &SettingsApp| match &a.sheet.pages[Page::Startup.index()]
-        .item(pages::REMOVE)
-        .unwrap()
-        .control
-    {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("Remove is a button, not {c:?}"),
-    };
+    let remove_lit =
+        |a: &SettingsApp| a.sheet.pages[Page::Startup.index()].enabled(pages::REMOVE).unwrap();
     let row = |a: &SettingsApp, id: &str| a.entries.iter().position(|e| e.id == id);
     a.list.selection.set_only(row(&a, "vol"));
     a.sync_apply();
@@ -316,20 +307,13 @@ fn unchecking_run_as_asks_first_and_only_ok_unchecks_it() {
 fn the_content_search_note_and_check_grey_without_localsearch() {
     let mut a = app("contents");
     let at = Page::Search.index();
-    let note = |a: &SettingsApp| match &a.sheet.pages[at]
-        .item("launcher_contents_note")
-        .unwrap()
-        .control
+    let note = |a: &SettingsApp| match a.sheet.pages[at].control("launcher_contents_note").unwrap()
     {
         form::Control::Lines(l) => (l.join(" "), true),
         form::Control::GreyedLines(l) => (l.join(" "), false),
         _ => panic!("lines"),
     };
-    let check =
-        |a: &SettingsApp| match a.sheet.pages[at].item("launcher_contents").map(|i| &i.control) {
-            Some(form::Control::Check { enabled, .. }) => *enabled,
-            _ => panic!("a check box"),
-        };
+    let check = |a: &SettingsApp| a.sheet.pages[at].enabled("launcher_contents").unwrap();
     assert_eq!(note(&a), (String::new(), true), "blank until read");
     assert!(check(&a), "lit until read");
     let read = |a: &mut SettingsApp, installed| {
@@ -365,9 +349,9 @@ fn the_program_results_list_ticks_and_orders_the_providers() {
     let mut a = app("providers");
     a.open_page(Page::Search, None);
     let at = Page::Search.index();
-    let list = |a: &SettingsApp| match &a.sheet.pages[at].item(LIST).unwrap().control {
-        form::Control::ListBox { list, .. } => (list.items.clone(), list.checks.clone()),
-        _ => panic!("a list"),
+    let list = |a: &SettingsApp| {
+        let list = a.sheet.pages[at].list(LIST).unwrap();
+        (list.items.clone(), list.checks.clone())
     };
     a.ensure_providers();
     assert_eq!(list(&a).0, ["Loading..."]);
@@ -387,25 +371,20 @@ fn the_program_results_list_ticks_and_orders_the_providers() {
     assert_eq!(list(&a), (vec!["Calculator".into(), "Files".into()], vec![true, true]));
     assert!(!a.dirty(), "listing writes nothing");
 
-    if let Some(form::Control::ListBox { list, .. }) =
-        a.sheet.pages[at].item_mut(LIST).map(|i| &mut i.control)
-    {
+    if let Some(list) = a.sheet.pages[at].list_mut(LIST) {
         list.selected = Some(0);
     }
     a.sheet_event(propsheet::Event::Page(at, form::Event::Changed(LIST)));
     assert!(!a.dirty(), "picking a row writes nothing");
     a.sheet_event(propsheet::Event::Page(at, form::Event::Pressed(DOWN)));
     assert_eq!(list(&a).0, ["Files", "Calculator"]);
-    if let Some(form::Control::ListBox { list, .. }) =
-        a.sheet.pages[at].item_mut(LIST).map(|i| &mut i.control)
-    {
+    if let Some(list) = a.sheet.pages[at].list_mut(LIST) {
         assert_eq!(list.selected, Some(1), "the moved row stays picked");
         list.toggle(1);
     }
     a.sheet_event(propsheet::Event::Page(at, form::Event::Changed(LIST)));
     assert_eq!(list(&a).1, [true, false]);
-    let up = &a.sheet.pages[at].item(UP).unwrap().control;
-    assert!(matches!(up, form::Control::Button { enabled: true, .. }));
+    assert_eq!(a.sheet.pages[at].enabled(UP), Some(true));
     assert!(a.apply());
     let text = std::fs::read_to_string(&a.path).unwrap();
     assert!(
@@ -434,11 +413,9 @@ fn the_files_provider_greys_until_content_search_is_on() {
         icon: None,
     }]);
     assert!(a.providers_done());
-    let row = |a: &SettingsApp| match &a.sheet.pages[at].item(LIST).unwrap().control {
-        form::Control::ListBox { list, .. } => {
-            (list.checks.clone(), list.greyed.clone(), list.detail.clone())
-        }
-        _ => panic!("a list"),
+    let row = |a: &SettingsApp| {
+        let list = a.sheet.pages[at].list(LIST).unwrap();
+        (list.checks.clone(), list.greyed.clone(), list.detail.clone())
     };
     assert_eq!(
         row(&a),
@@ -446,7 +423,7 @@ fn the_files_provider_greys_until_content_search_is_on() {
         "ticked, greyed and noted"
     );
     if let Some(form::Control::Check { checked, .. }) =
-        a.sheet.pages[at].item_mut("launcher_contents").map(|i| &mut i.control)
+        a.sheet.pages[at].control_mut("launcher_contents")
     {
         *checked = true;
     }
@@ -501,15 +478,8 @@ fn the_first_read_without_orca_redraws_the_screen_reader_boxes() {
 fn the_screen_reader_boxes_follow_the_reads_and_grey_without_orca() {
     let mut a = app("reader");
     let at = Page::MagnifierFilters.index();
-    let enabled = |a: &SettingsApp, id| match a.sheet.pages[at].item(id).map(|i| &i.control) {
-        Some(form::Control::Check { enabled, .. }) => *enabled,
-        _ => panic!("{id} is a check box"),
-    };
-    let missing = |a: &SettingsApp| match &a.sheet.pages[at].item("reader_missing").unwrap().control
-    {
-        form::Control::Lines(l) => l.clone(),
-        _ => panic!("lines"),
-    };
+    let enabled = |a: &SettingsApp, id| a.sheet.pages[at].enabled(id).unwrap();
+    let missing = |a: &SettingsApp| a.sheet.pages[at].lines("reader_missing").unwrap().to_vec();
 
     reader_read(&mut a, readerhost::Reader::default(), None);
     assert!(!enabled(&a, magnifierpage::READER));
@@ -550,10 +520,7 @@ fn airplane_read(a: &mut SettingsApp, state: Option<Mode>, failed: Option<String
 }
 
 fn lit(a: &SettingsApp) -> bool {
-    match &a.sheet.pages[Page::Network.index()].item(pages::AIRPLANE).unwrap().control {
-        form::Control::Check { enabled, .. } => *enabled,
-        c => panic!("airplane mode is a check box, not {c:?}"),
-    }
+    a.sheet.pages[Page::Network.index()].enabled(pages::AIRPLANE).unwrap()
 }
 
 #[test]
@@ -715,10 +682,7 @@ fn after_apply_writes_locale_conf_the_note_says_changes_and_the_clock_wait_for_t
     let english = reprisefs::region::Choice { language: "en_US.UTF-8".into(), formats: None };
     region_ready(&mut a, english, "en_US.UTF-8");
     let p = Page::RegionLanguage.index();
-    let note = |a: &SettingsApp| match &a.sheet.pages[p].item("region_note").unwrap().control {
-        form::Control::Lines(l) => l.join(" "),
-        c => panic!("the note is lines, not {c:?}"),
-    };
+    let note = |a: &SettingsApp| a.sheet.pages[p].lines("region_note").unwrap().join(" ");
     assert_eq!(note(&a), next_logon());
     a.sheet.pages[p].set_combo(FORMATS, 1);
     a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(FORMATS)));
@@ -744,10 +708,7 @@ fn region_and_language_saves_locale_conf_on_apply_and_sets_the_system_at_once() 
     region_ready(&mut a, english.clone(), "en_US.UTF-8");
     assert_eq!(a.sheet.pages[p].combo_selected(LANGUAGE), Some(1));
     assert!(!a.dirty(), "a read is no change");
-    let lit = |a: &SettingsApp| match &a.sheet.pages[p].item(SYSTEM).unwrap().control {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("Apply to the System is a button, not {c:?}"),
-    };
+    let lit = |a: &SettingsApp| a.sheet.pages[p].enabled(SYSTEM).unwrap();
     assert!(!lit(&a), "the system already has the page's choice");
 
     a.sheet.pages[p].set_combo(LANGUAGE, 0);
@@ -792,10 +753,7 @@ fn thunderbolt_read(a: &mut SettingsApp, found: Option<Found>, failed: Option<St
 }
 
 fn tb_lit(a: &SettingsApp, id: &str) -> bool {
-    match &a.sheet.pages[Page::Thunderbolt.index()].item(id).unwrap().control {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("{id} is a button, not {c:?}"),
-    }
+    a.sheet.pages[Page::Thunderbolt.index()].enabled(id).unwrap()
 }
 
 #[test]
@@ -816,13 +774,6 @@ fn each_change_boltd_signals_shows_the_newest() {
     assert!(a.thunderbolt.follow.is_none());
 }
 
-fn label(f: &form::Form, id: &str) -> String {
-    match &f.item(id).unwrap().control {
-        form::Control::Label { text, .. } => text.clone(),
-        c => panic!("{id} is a label, not {c:?}"),
-    }
-}
-
 #[test]
 fn a_first_read_without_boltd_or_a_radio_reaches_the_page() {
     let mut a = app("no-bolt");
@@ -832,24 +783,19 @@ fn a_first_read_without_boltd_or_a_radio_reaches_the_page() {
     assert!(a.thunderbolt_done(), "the first read shows, whatever it says");
     let page = &a.sheet.pages[Page::Thunderbolt.index()];
     assert_eq!(
-        label(page, "thunderbolt_status"),
-        "The bolt service isn't available, so no device can be listed."
+        page.label("thunderbolt_status"),
+        Some("The bolt service isn't available, so no device can be listed.")
     );
-    match &page.item(pages::TB_LIST).unwrap().control {
-        form::Control::ListBox { list, .. } => assert!(list.items.is_empty(), "no Loading... row"),
-        c => panic!("the devices are a list box, not {c:?}"),
-    }
+    let list = page.list(pages::TB_LIST).unwrap();
+    assert!(list.items.is_empty(), "no Loading... row");
     tx.send(None).unwrap();
     assert!(!a.thunderbolt_done(), "the same read again changes nothing");
 
     airplane_read(&mut a, None, None);
     let page = &a.sheet.pages[Page::Network.index()];
-    assert_eq!(label(page, "airplane_status"), "This computer has no radio to turn off.");
+    assert_eq!(page.label("airplane_status"), Some("This computer has no radio to turn off."));
     assert!(!lit(&a));
-    assert!(matches!(
-        page.item("airplane_note").unwrap().control,
-        form::Control::Label { enabled: false, .. }
-    ));
+    assert_eq!(page.enabled("airplane_note"), Some(false));
 }
 
 #[test]
@@ -892,9 +838,7 @@ fn authorize_acts_at_once_on_the_picked_device_and_says_why_it_failed() {
     let _ = a.thunderbolt_pressed(pages::TB_AUTHORIZE);
     assert!(!a.thunderbolt.acting, "nothing picked, nothing done");
 
-    if let Some(form::Control::ListBox { list, .. }) =
-        a.sheet.pages[p].item_mut(pages::TB_LIST).map(|i| &mut i.control)
-    {
+    if let Some(list) = a.sheet.pages[p].list_mut(pages::TB_LIST) {
         list.select(0, 12);
     }
     a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(pages::TB_LIST)));
@@ -911,17 +855,12 @@ fn authorize_acts_at_once_on_the_picked_device_and_says_why_it_failed() {
 }
 
 fn capture_status(a: &SettingsApp) -> String {
-    match &a.sheet.pages[Page::ScreenCapture.index()].item(capturepage::STATUS).unwrap().control {
-        form::Control::Label { text, .. } => text.clone(),
-        c => panic!("the status is a label, not {c:?}"),
-    }
+    a.sheet.pages[Page::ScreenCapture.index()].label(capturepage::STATUS).unwrap().to_string()
 }
 
 fn codec_rows_greyed(a: &SettingsApp) -> Vec<bool> {
-    match &a.sheet.pages[Page::ScreenCapture.index()].item(capturepage::CODEC).unwrap().control {
-        form::Control::Combo(c) => c.items.iter().map(|i| i.greyed).collect(),
-        c => panic!("the codec is a combo, not {c:?}"),
-    }
+    let c = a.sheet.pages[Page::ScreenCapture.index()].combo(capturepage::CODEC).unwrap();
+    c.items.iter().map(|i| i.greyed).collect()
 }
 
 #[test]
@@ -970,10 +909,8 @@ fn paired_devices_and_notifying_programs_show_once_their_read_answers() {
     a.away_reading = answered(vec![phone]);
     assert!(a.event(MAIN, Event::Wake, &mut ctx).redraw);
     let away = &a.sheet.pages[Page::ScreenSaverLock.index()];
-    let rows = match &away.item(saverpage::AWAY).unwrap().control {
-        form::Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
-        c => panic!("the away device is a combo, not {c:?}"),
-    };
+    let c = away.combo(saverpage::AWAY).unwrap();
+    let rows: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
     assert_eq!(rows[1..], ["Phone"]);
 
     a.sheet.tabs.open = Page::Notifications.index();
@@ -1024,14 +961,8 @@ fn shortcut_edit_and_delete_stay_greyed_until_a_row_is_picked() {
     let mut a = app("shortcuts-unpicked");
     a.open_page(Page::Shortcuts, None);
     a.sync_apply();
-    let lit = |a: &SettingsApp, id: &str| match &a.sheet.pages[Page::Shortcuts.index()]
-        .item(id)
-        .unwrap()
-        .control
-    {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("{id} is a button, not {c:?}"),
-    };
+    let lit =
+        |a: &SettingsApp, id: &str| a.sheet.pages[Page::Shortcuts.index()].enabled(id).unwrap();
     let sel = &a.shortcuts.selection;
     assert_eq!((sel.focus, sel.picked()), (Some(0), None), "entered, nothing picked");
     assert!(!lit(&a, pages::SC_EDIT) && !lit(&a, pages::SC_REMOVE));
@@ -1050,14 +981,8 @@ fn remove_stays_greyed_and_does_nothing_until_a_row_is_picked() {
     a.sheet.tabs.open = Page::Startup.index();
     a.tab_opened();
     a.sync_apply();
-    let remove_lit = |a: &SettingsApp| match &a.sheet.pages[Page::Startup.index()]
-        .item(pages::REMOVE)
-        .unwrap()
-        .control
-    {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("Remove is a button, not {c:?}"),
-    };
+    let remove_lit =
+        |a: &SettingsApp| a.sheet.pages[Page::Startup.index()].enabled(pages::REMOVE).unwrap();
     assert_eq!(a.list.selection.focus, Some(0), "the keyboard is on the row");
     assert!(!a.list.focus_ring, "no rectangle before a key");
     assert!(!remove_lit(&a), "nothing is picked");
@@ -1186,11 +1111,7 @@ fn checks(a: &SettingsApp, but: &[&str]) -> Vec<(&'static str, bool)> {
 fn drop_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str) -> (Rect, i32) {
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     a.draw(MAIN, &mut c, ctx);
-    let toggle = |a: &mut SettingsApp| match a.sheet.open_mut().item_mut(id).map(|i| &mut i.control)
-    {
-        Some(form::Control::Combo(c)) => c.toggle(),
-        _ => panic!("{id} is a combo box"),
-    };
+    let toggle = |a: &mut SettingsApp| a.sheet.open_mut().combo_mut(id).unwrap().toggle();
     toggle(a);
     let field = match a.sheet.spots().first().map(|s| s.anchor) {
         Some(Anchor::Below(field)) => field,
@@ -1206,9 +1127,9 @@ fn drop_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str) -> (Rect, i32) 
     let list = hosted.spots()[0].rect;
     drop(hosted);
     a.draw(MAIN, &mut c, ctx);
-    let rows = match a.sheet.open().item(id).map(|i| &i.control) {
-        Some(form::Control::Combo(c)) => c.rows.min(c.items.len()) as i32,
-        _ => unreachable!(),
+    let rows = {
+        let c = a.sheet.open().combo(id).unwrap();
+        c.rows.min(c.items.len()) as i32
     };
     (list, (list.height - 2) / rows)
 }
@@ -1216,9 +1137,7 @@ fn drop_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str) -> (Rect, i32) 
 /// `slot` rows down its dropped list, else the first live row in view that isn't picked.
 fn pick_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, slot: Option<usize>) {
     let (list, row_h) = drop_by_pointer(a, ctx, id);
-    let Some(form::Control::Combo(c)) = a.sheet.open().item(id).map(|i| &i.control) else {
-        unreachable!()
-    };
+    let c = a.sheet.open().combo(id).unwrap();
     let top = c.top;
     let slot = slot.unwrap_or_else(|| {
         (0..c.rows.min(c.items.len()))
@@ -1226,10 +1145,7 @@ fn pick_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, slot: Option<us
             .expect("a live row to pick")
     });
     let row = top + slot;
-    let combo = |a: &SettingsApp| match a.sheet.open().item(id).map(|i| &i.control) {
-        Some(form::Control::Combo(c)) => c.open,
-        _ => None,
-    };
+    let combo = |a: &SettingsApp| a.sheet.open().combo(id).and_then(|c| c.open);
     // A Mode pick turns the preview radios to its face, and a login Interface pick ticks or
     // unticks Show users.
     let moved: &[&str] = match id {
@@ -1313,10 +1229,7 @@ fn every_page_combo_picks_the_row_under_the_pointer() {
         let ids: Vec<&'static str> = a.sheet.open().items.iter().map(|i| i.id).collect();
         for id in ids {
             // A pick can build the page again (Interface), so each combo is looked up afresh.
-            let live = match a.sheet.open().item(id).map(|i| &i.control) {
-                Some(form::Control::Combo(c)) => c.enabled && c.items.len() > 1,
-                _ => false,
-            };
+            let live = a.sheet.open().combo(id).is_some_and(|c| c.enabled && c.items.len() > 1);
             if !live {
                 continue;
             }
@@ -1518,9 +1431,7 @@ fn a_double_click_selects_a_number_fields_digits_and_a_list_rows_leaves_the_shee
         point_in(&a, &ctx, "desktops", |p| matches!(p, form::Part::UpDown(updown::Hit::Edit(_))));
     click_at(&mut a, &mut ctx, digits, 1000);
     click_at(&mut a, &mut ctx, digits, 1200);
-    let Some(form::Control::UpDown(u)) = a.sheet.open().item("desktops").map(|i| &i.control) else {
-        panic!("the number of desktops is a number field");
-    };
+    let u = a.sheet.open().spin("desktops").unwrap();
     assert_eq!(u.edit().map(|e| e.selection()), Some(0..u.shown().len()));
 
     a.open_page(Page::Search, None);
@@ -1542,10 +1453,9 @@ fn under_a_schedule_the_sample_wears_the_sessions_look_now() {
     want.mode = "hours".into();
     a.want = want.clone();
     crate::pages::follow(&mut a.sheet, &want);
-    let sample_dark = |a: &SettingsApp| match &a.sheet.pages[Page::Appearance.index()]
-        .item(crate::appearancepage::SAMPLE)
+    let sample_dark = |a: &SettingsApp| match a.sheet.pages[Page::Appearance.index()]
+        .control(crate::appearancepage::SAMPLE)
         .unwrap()
-        .control
     {
         form::Control::Sample { theme, .. } => theme.colors.is_dark(),
         _ => panic!("a sample"),
@@ -1562,11 +1472,7 @@ fn under_a_schedule_the_sample_wears_the_sessions_look_now() {
 }
 
 fn sample_colors(a: &SettingsApp) -> reprisekit::theme::ColorScheme {
-    match &a.sheet.pages[Page::Appearance.index()]
-        .item(crate::appearancepage::SAMPLE)
-        .unwrap()
-        .control
-    {
+    match a.sheet.pages[Page::Appearance.index()].control(crate::appearancepage::SAMPLE).unwrap() {
         form::Control::Sample { theme, .. } => theme.colors.clone(),
         _ => panic!("a sample"),
     }
@@ -1709,19 +1615,14 @@ fn record_sound(sound: repriseaudio::sounds::Sound, theme: String) {
 
 fn pick_sound_theme(a: &mut SettingsApp, theme: &str) {
     let p = Page::Sound.index();
-    if let Some(form::Control::Combo(c)) =
-        a.sheet.pages[p].item_mut("sound_theme").map(|i| &mut i.control)
-    {
+    if let Some(c) = a.sheet.pages[p].combo_mut("sound_theme") {
         c.selected = c.items.iter().position(|i| i.text == theme).unwrap();
     }
     a.sheet_event(propsheet::Event::Page(p, form::Event::Changed("sound_theme")));
 }
 
 fn play_lit(a: &SettingsApp) -> bool {
-    match &a.sheet.pages[Page::Sound.index()].item(pages::SOUND_PLAY).unwrap().control {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("Play is a button, not {c:?}"),
-    }
+    a.sheet.pages[Page::Sound.index()].enabled(pages::SOUND_PLAY).unwrap()
 }
 
 #[test]
@@ -1748,9 +1649,7 @@ fn play_asks_for_the_selected_events_sound_from_the_picked_theme() {
     assert!(!a.want.sound_events);
     assert!(!play_lit(&a), "nothing selected");
 
-    if let Some(form::Control::ListBox { list, .. }) =
-        a.sheet.pages[p].item_mut(pages::SOUND_EVENT_LIST).map(|i| &mut i.control)
-    {
+    if let Some(list) = a.sheet.pages[p].list_mut(pages::SOUND_EVENT_LIST) {
         list.selected = Some(Event::Error as usize);
     }
     a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(pages::SOUND_EVENT_LIST)));
@@ -1780,9 +1679,7 @@ fn a_missing_picked_theme_plays_the_fallback_themes_sounds() {
     std::fs::remove_dir_all(&root).unwrap();
     let p = Page::Sound.index();
 
-    if let Some(form::Control::ListBox { list, .. }) =
-        a.sheet.pages[p].item_mut(pages::SOUND_EVENT_LIST).map(|i| &mut i.control)
-    {
+    if let Some(list) = a.sheet.pages[p].list_mut(pages::SOUND_EVENT_LIST) {
         list.selected = Some(Event::Error as usize);
     }
     a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(pages::SOUND_EVENT_LIST)));
@@ -2136,10 +2033,7 @@ fn startup_add_greys_until_a_late_programs_read_lands() {
     a.event(MAIN, Event::Resized, &mut ctx);
     let add_live = |a: &SettingsApp| {
         let page = &a.sheet.pages[Page::Startup.index()];
-        matches!(
-            page.item(pages::ADD).map(|i| &i.control),
-            Some(form::Control::Button { enabled: true, .. })
-        )
+        page.enabled(pages::ADD) == Some(true)
     };
     let add = point_in(&a, &ctx, pages::ADD, |_| true);
     let go = reprisebus::testbus::held(a.home());

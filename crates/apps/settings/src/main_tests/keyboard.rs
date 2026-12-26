@@ -11,10 +11,7 @@ fn a_field_copies_its_selection_and_takes_a_paste() {
     a.event(MAIN, Event::Pasted("1|1 2\nmore".into()), &mut ctx);
     let behavior = Page::WindowBehavior.index();
     let text =
-        |a: &SettingsApp| match &a.sheet.pages[behavior].item("snap_layouts").unwrap().control {
-            form::Control::Edit { edit, .. } => edit.text().to_string(),
-            _ => unreachable!(),
-        };
+        |a: &SettingsApp| a.sheet.pages[behavior].edit("snap_layouts").unwrap().text().to_string();
     assert_eq!(text(&a), "1|1 2", "the paste's first line goes in");
     a.event(MAIN, Event::Key(ctrl(b'a')), &mut ctx);
     let r = a.event(MAIN, Event::Key(ctrl(b'c')), &mut ctx);
@@ -40,10 +37,7 @@ fn a_field_pick_is_the_primary_selection_and_a_middle_click_pastes_at_the_press(
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     a.event(MAIN, Event::PastedPrimary("2|2 ".into()), &mut ctx);
     let behavior = Page::WindowBehavior.index();
-    let text = match &a.sheet.pages[behavior].item("snap_layouts").unwrap().control {
-        form::Control::Edit { edit, .. } => edit.text().to_string(),
-        _ => unreachable!(),
-    };
+    let text = a.sheet.pages[behavior].edit("snap_layouts").unwrap().text().to_string();
     assert_eq!(text, "2|2 1|1 2");
 }
 
@@ -154,10 +148,7 @@ fn the_on_screen_keyboard_note_names_the_next_step() {
     a.show_osk_note();
     let note = |a: &SettingsApp| {
         let page = &a.sheet.pages[Page::Keyboard.index()];
-        match &page.item("osk_note").expect("the note").control {
-            reprisekit::controls::form::Control::Lines(l) => l.concat(),
-            _ => unreachable!("a note"),
-        }
+        page.lines("osk_note").unwrap().concat()
     };
     assert!(note(&a).starts_with("For touch, install squeekboard"), "{}", note(&a));
     let there = crate::homeread::Themes { squeekboard: true, ..Default::default() };
@@ -393,8 +384,7 @@ fn an_error_box_mid_drag_lets_go_of_a_page_trackbar() {
     a.open_page(Page::Mouse, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let r = a.sheet.open().rect("mouse_speed").expect("the speed trackbar");
-    let Some(form::Control::TrackBar(t)) = a.sheet.open().item("mouse_speed").map(|i| &i.control)
-    else {
+    let Some(form::Control::TrackBar(t)) = a.sheet.open().control("mouse_speed") else {
         panic!("the speed is a trackbar");
     };
     let (pos, thumb) = (t.pos, trackbar::layout(t, r.x, r.y, r.width, 1).thumb);
@@ -404,7 +394,7 @@ fn an_error_box_mid_drag_lets_go_of_a_page_trackbar() {
     fail_under_box(&mut a, &ctx, "refused");
     close_box(&mut a, &mut ctx);
     send(&mut a, &mut ctx, PointerInput::Motion { x: r.right(), y });
-    let now = match a.sheet.open().item("mouse_speed").map(|i| &i.control) {
+    let now = match a.sheet.open().control("mouse_speed") {
         Some(form::Control::TrackBar(t)) => t.pos,
         _ => panic!("the speed is a trackbar"),
     };
@@ -593,13 +583,8 @@ fn an_empty_layout_list_names_localeds_layouts_once_read_and_a_picked_one_stays(
             ..Default::default()
         }))
     };
-    let rows = |a: &SettingsApp| match &a.sheet.pages[Page::Keyboard.index()]
-        .item(pages::KB_LAYOUTS)
-        .unwrap()
-        .control
-    {
-        form::Control::ListBox { list, .. } => list.items.clone(),
-        _ => unreachable!(),
+    let rows = |a: &SettingsApp| {
+        a.sheet.pages[Page::Keyboard.index()].list(pages::KB_LAYOUTS).unwrap().items.clone()
     };
     let mut a = app("localed-layout");
     a.xkb.clear();

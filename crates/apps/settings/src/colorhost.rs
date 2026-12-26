@@ -21,7 +21,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn open_color(&mut self, p: usize, id: &'static str) -> Reply {
-        let Some(Control::Color(b)) = self.sheet.pages[p].item(id).map(|i| &i.control) else {
+        let Some(Control::Color(b)) = self.sheet.pages[p].control(id) else {
             return Reply::redraw_all();
         };
         self.color_dlg = Some((ColorDialog::new(b.color, self.custom_colors), p, id));
@@ -36,10 +36,7 @@ impl SettingsApp {
         let chosen = page.take_chosen() == Some(GLASS_COLOR);
         let stepped = *ev == propsheet::Event::Page(p, form::Event::Changed(GLASS_COLOR))
             && self.want.glass_custom.is_empty();
-        let custom = match page.item(GLASS_COLOR).map(|i| &i.control) {
-            Some(Control::Combo(c)) => c.selected + 1 == c.items.len(),
-            _ => false,
-        };
+        let custom = page.combo(GLASS_COLOR).is_some_and(|c| c.selected + 1 == c.items.len());
         if !custom || !(chosen || stepped) {
             return false;
         }
@@ -93,9 +90,7 @@ impl SettingsApp {
                     }
                     self.want.glass_color = hex;
                     crate::pages::write_form(&mut self.sheet.pages[p], &self.want);
-                } else if let Some(Control::Color(b)) =
-                    self.sheet.pages[p].item_mut(id).map(|i| &mut i.control)
-                {
+                } else if let Some(Control::Color(b)) = self.sheet.pages[p].control_mut(id) {
                     b.color = c;
                 }
                 self.sheet_event(propsheet::Event::Page(p, form::Event::Changed(id)));

@@ -2,10 +2,7 @@ use super::*;
 use reprisebus::testsession::TestDir as _;
 
 fn forget_enabled(app: &SettingsApp) -> bool {
-    match &app.sheet.pages[Page::Privacy.index()].item(pages::FORGET).unwrap().control {
-        form::Control::Button { enabled, .. } => *enabled,
-        _ => panic!("Forget is a button"),
-    }
+    app.sheet.pages[Page::Privacy.index()].enabled(pages::FORGET).unwrap()
 }
 
 fn strings(v: &[&str]) -> Vec<String> {
@@ -375,12 +372,8 @@ fn forget_saved_layouts_drops_the_file_and_greys_the_button() {
     app.display.layouts = tmp("forget-layouts").join("displays.toml");
     std::fs::write(&app.display.layouts, "outputs_seen = \"0\"\n").unwrap();
     app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), &mut ctx);
-    let forget = |app: &SettingsApp| match app.sheet.pages[Page::Display.index()]
-        .item(displaypage::FORGET)
-        .map(|it| &it.control)
-    {
-        Some(form::Control::Button { enabled, .. }) => *enabled,
-        other => panic!("Forget is a button: {other:?}"),
+    let forget = |app: &SettingsApp| {
+        app.sheet.pages[Page::Display.index()].enabled(displaypage::FORGET).unwrap()
     };
     assert!(forget(&app), "lit while layouts are saved");
     app.forget_layouts();
@@ -405,12 +398,9 @@ fn the_clipboard_access_list_reads_the_installed_apps_and_ticks_into_trusted_app
     let config = dir.file("config.toml", "[clipboard]\ntrusted_apps = [\"org.example.Gone\"]\n");
     let mut app = SettingsApp::open(config, "us".into());
     app.flatpak_installs = vec![install];
-    let list = |app: &SettingsApp| match app.sheet.pages[Page::Privacy.index()]
-        .item(crate::clipaccess::LIST)
-        .map(|i| &i.control)
-    {
-        Some(form::Control::ListBox { list, .. }) => (list.items.clone(), list.checks.clone()),
-        _ => panic!("the list is on the Privacy page"),
+    let list = |app: &SettingsApp| {
+        let list = app.sheet.pages[Page::Privacy.index()].list(crate::clipaccess::LIST).unwrap();
+        (list.items.clone(), list.checks.clone())
     };
     app.ensure_clip_apps();
     assert!(app.clip_reading.is_none(), "no read while another page shows");
@@ -426,10 +416,7 @@ fn the_clipboard_access_list_reads_the_installed_apps_and_ticks_into_trusted_app
         (vec!["Pass".to_string(), "org.example.Gone".to_string()], vec![false, true])
     );
 
-    if let Some(form::Control::ListBox { list, .. }) = app.sheet.pages[Page::Privacy.index()]
-        .item_mut(crate::clipaccess::LIST)
-        .map(|i| &mut i.control)
-    {
+    if let Some(list) = app.sheet.pages[Page::Privacy.index()].list_mut(crate::clipaccess::LIST) {
         list.toggle(0);
         list.toggle(1);
     }

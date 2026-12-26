@@ -462,7 +462,7 @@ pub(crate) fn combo_of<T>(id: &'static str, x: i32, y: i32, w: i32, rows: &[(T, 
 }
 
 pub(crate) fn grey_choices(page: &mut Form, id: &str, offered: &[&str], always: &[&str]) {
-    if let Some(Control::Combo(c)) = page.item_mut(id).map(|i| &mut i.control) {
+    if let Some(c) = page.combo_mut(id) {
         for item in &mut c.items {
             let value = item.stands_for();
             item.greyed = !offered.contains(&value) && !always.contains(&value);

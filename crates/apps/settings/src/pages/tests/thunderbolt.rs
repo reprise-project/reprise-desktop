@@ -1,7 +1,6 @@
 use super::*;
 use crate::pages::thunderbolt::{detail, no_bolt, no_device, no_port};
 use reprisebus::bolt::{Device, Found, Status};
-use reprisekit::controls::listbox::ListBox;
 
 fn dev(uid: &str, name: &str, status: Status, stored: bool, auto: bool) -> Device {
     Device {
@@ -26,23 +25,9 @@ fn found() -> Found {
     }
 }
 
-fn list(f: &Form) -> &ListBox {
-    match &f.item(TB_LIST).unwrap().control {
-        Control::ListBox { list, .. } => list,
-        c => panic!("the devices are a list box, not {c:?}"),
-    }
-}
-
 fn pick(f: &mut Form, i: usize) {
-    if let Some(Control::ListBox { list, .. }) = f.item_mut(TB_LIST).map(|i| &mut i.control) {
+    if let Some(list) = f.list_mut(TB_LIST) {
         list.select(i, 12);
-    }
-}
-
-fn status(f: &Form) -> &str {
-    match &f.item("thunderbolt_status").unwrap().control {
-        Control::Label { text, .. } => text,
-        c => panic!("the status is a label, not {c:?}"),
     }
 }
 
@@ -58,29 +43,29 @@ fn the_list_grows_with_the_page() {
 #[test]
 fn the_page_greys_until_read_and_says_why_it_is_empty() {
     let mut f = thunderbolt(Area::MIN);
-    assert_eq!(list(&f).items, ["Loading..."]);
-    assert_eq!(list(&f).greyed, [true]);
+    assert_eq!(f.list(TB_LIST).unwrap().items, ["Loading..."]);
+    assert_eq!(f.list(TB_LIST).unwrap().greyed, [true]);
     assert!(!enabled(&f, TB_AUTHORIZE) && !enabled(&f, TB_FORGET));
 
     show_thunderbolt(&mut f, None, None, false);
-    assert!(list(&f).items.is_empty());
-    assert_eq!(status(&f), &no_bolt());
+    assert!(f.list(TB_LIST).unwrap().items.is_empty());
+    assert_eq!(f.label("thunderbolt_status").unwrap(), no_bolt());
     assert!(!enabled(&f, TB_AUTHORIZE) && !enabled(&f, TB_FORGET));
 
     show_thunderbolt(&mut f, Some(&Found::default()), None, false);
-    assert_eq!(status(&f), &no_port());
+    assert_eq!(f.label("thunderbolt_status").unwrap(), no_port());
     let empty = Found { domains: 1, devices: Vec::new() };
     show_thunderbolt(&mut f, Some(&empty), None, false);
-    assert_eq!(status(&f), &no_device());
+    assert_eq!(f.label("thunderbolt_status").unwrap(), no_device());
     show_thunderbolt(&mut f, Some(&found()), None, false);
-    assert_eq!(status(&f), "");
+    assert_eq!(f.label("thunderbolt_status"), Some(""));
 }
 
 #[test]
 fn each_row_says_how_its_device_stands() {
     let mut f = thunderbolt(Area::MIN);
     show_thunderbolt(&mut f, Some(&found()), None, false);
-    let lb = list(&f);
+    let lb = f.list(TB_LIST).unwrap();
     assert_eq!(lb.items, ["Acme Dock", "Acme Graphics Box", "Acme Drive"]);
     assert_eq!(
         lb.detail,
@@ -127,7 +112,7 @@ fn the_picked_device_stays_picked_as_the_list_changes() {
     let mut after = before.clone();
     after.devices.remove(0);
     show_thunderbolt(&mut f, Some(&after), Some(&before), false);
-    assert_eq!(list(&f).selected, Some(1));
+    assert_eq!(f.list(TB_LIST).unwrap().selected, Some(1));
     assert_eq!(selected_device(&f, &after.devices).unwrap().uid, "drive");
     assert_eq!(
         selected_device(&f, &before.devices),
@@ -162,5 +147,5 @@ fn a_device_with_another_ones_label_does_not_take_its_pick() {
     let mut gone = after.clone();
     gone.devices.remove(1);
     show_thunderbolt(&mut f, Some(&gone), Some(&after), false);
-    assert_eq!(list(&f).selected, None);
+    assert_eq!(f.list(TB_LIST).unwrap().selected, None);
 }

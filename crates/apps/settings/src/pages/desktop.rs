@@ -505,8 +505,7 @@ pub fn show_contents(page: &mut Form, installed: bool) {
 }
 
 pub(super) fn follow_contents(page: &mut Form, files: bool) {
-    let missing =
-        matches!(page.item(CONTENTS_NOTE).map(|i| &i.control), Some(Control::GreyedLines(_)));
+    let missing = matches!(page.control(CONTENTS_NOTE), Some(Control::GreyedLines(_)));
     page.set_enabled(CONTENTS, files && !missing);
 }
 
