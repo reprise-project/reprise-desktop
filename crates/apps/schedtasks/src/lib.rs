@@ -129,6 +129,11 @@ enum SortKey {
     Text(NaturalKey),
 }
 
+/// The name of the task with the timer or service `unit`, or `unit` once it is off the list.
+fn task_name<'a>(tasks: &'a [Task], unit: &'a str) -> &'a str {
+    tasks.iter().find(|t| t.timer == unit || t.service == unit).map_or(unit, Task::name)
+}
+
 fn sort_key(t: &Task, col: usize, is_12h: bool) -> SortKey {
     match col {
         2 => SortKey::Time(t.next),
@@ -584,16 +589,23 @@ impl SchedTasks {
                     if let Some(d) = self.new_task.as_mut().filter(|_| typed) {
                         d.waits_for(None);
                     }
-                    let text = match cmd {
-                        Cmd::Run(unit) => tr!("refused-run", unit = unit, why = why),
-                        Cmd::Stop(unit) => tr!("refused-stop", unit = unit, why = why),
+                    let name = |unit| task_name(&self.tasks, unit);
+                    let text = match &cmd {
+                        Cmd::Run(unit) => tr!("refused-run", name = name(unit), why = why),
+                        Cmd::Stop(unit) => tr!("refused-stop", name = name(unit), why = why),
                         Cmd::Turn { timer, on: true, .. } => {
-                            tr!("refused-enable", unit = timer, why = why)
+                            tr!("refused-enable", name = name(timer), why = why)
                         }
-                        Cmd::Turn { timer, .. } => tr!("refused-disable", unit = timer, why = why),
+                        Cmd::Turn { timer, .. } => {
+                            tr!("refused-disable", name = name(timer), why = why)
+                        }
                         Cmd::Create { .. } => tr!("refused-create", why = why),
-                        Cmd::Edit { timer, .. } => tr!("refused-edit", unit = timer, why = why),
-                        Cmd::Delete(timer) => tr!("refused-delete", unit = timer, why = why),
+                        Cmd::Edit { timer, .. } => {
+                            tr!("refused-edit", name = name(timer), why = why)
+                        }
+                        Cmd::Delete(timer) => {
+                            tr!("refused-delete", name = name(timer), why = why)
+                        }
                         Cmd::Refresh | Cmd::Output(_) | Cmd::End => continue,
                     };
                     let (title, icon) =
@@ -604,14 +616,13 @@ impl SchedTasks {
                     }
                 }
                 Update::Returns(timer) => {
-                    let task = self.tasks.iter().find(|t| t.timer == timer);
-                    let name = task.map_or(&*timer, Task::name);
-                    let text = tr!("disable-returns", name = name);
+                    let text = tr!("disable-returns", name = task_name(&self.tasks, &timer));
                     let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
                     self.note.show(&tr!("name"), text, icon);
                 }
                 Update::Unloaded(timer, why) => {
-                    let text = tr!("edit-unloaded", unit = timer, why = why);
+                    let name = task_name(&self.tasks, &timer);
+                    let text = tr!("edit-unloaded", name = name, why = why);
                     let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
                     self.note.show(&tr!("name"), text, icon);
                 }
