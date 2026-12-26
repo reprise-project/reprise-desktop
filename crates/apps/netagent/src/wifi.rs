@@ -5,6 +5,7 @@
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::Item;
 use reprisekit::raster::Rect;
+use reprisekit::text::escape_mnemonic;
 use reprisekit::textedit::{Limit, TextEdit};
 use reprisekit::tr;
 
@@ -157,7 +158,10 @@ pub fn tls_fields(secrets: &[TlsSecret]) -> Vec<Field> {
         .map(|(secret, card, keys)| {
             let label = match card {
                 Some(name) if cards > 1 && !name.is_empty() => {
-                    tr!("netagent-card-pin-named", card = crate::shown(name, CARD_MAX, false))
+                    tr!(
+                        "netagent-card-pin-named",
+                        card = escape_mnemonic(&crate::shown(name, CARD_MAX, false))
+                    )
                 }
                 _ => label(secret),
             };
