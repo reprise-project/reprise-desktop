@@ -3,7 +3,7 @@
 
 use crate::raster::{Canvas, Rect, grown_size};
 use crate::theme::{Color, ColorScheme, Theme, contrast_of};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::Rc;
@@ -353,34 +353,22 @@ fn recoloured(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Option<Canvas
         .then(|| haloed(icon, w, h, ground.toward(ink, HALO_MIX), s.max(1) as usize))
 }
 
-/// Bytes a generation of [`GroundedIcons`] holds, while no icon it dropped is asked for again.
+/// Bytes a generation of [`GroundedIcons`] holds.
 const GROUNDED_BYTES: usize = 16 << 20;
-/// Bytes a generation grows to when dropped icons are asked for again.
-const GROUNDED_MAX_BYTES: usize = 64 << 20;
 
 thread_local! {
-    static GROUNDED: RefCell<GroundedIcons> =
-        RefCell::new(GroundedIcons::new(GROUNDED_BYTES, GROUNDED_MAX_BYTES));
+    static GROUNDED: RefCell<GroundedIcons> = RefCell::default();
 }
 
 type GroundedKey = (usize, Color, Color, i32);
 
-/// [`on_ground`]'s outcomes, keyed by the icon's pixel buffer and checked against a copy of its
-/// pixels, so a buffer that is reused or repainted in place is looked at afresh.
-///
-/// Two generations keep what the last repaint drew: a hit in the old one moves to the young one,
-/// which becomes the old one past `cap`. An icon asked for after a rotation dropped it means a
-/// repaint draws more than a generation holds, so `cap` grows, up to `max`, until a generation asks
-/// for none.
+/// What the last repaint drew: `young` becomes `old` past [`GROUNDED_BYTES`]. An entry holds a copy
+/// of its icon's pixels, as the buffer it is keyed by may be reused or repainted.
+#[derive(Default)]
 struct GroundedIcons {
     young: FxHashMap<GroundedKey, GroundedIcon>,
     old: FxHashMap<GroundedKey, GroundedIcon>,
-    dropped: FxHashSet<GroundedKey>,
     young_bytes: usize,
-    cap: usize,
-    base: usize,
-    max: usize,
-    grew: bool,
 }
 
 struct GroundedIcon {
@@ -404,19 +392,6 @@ impl GroundedIcon {
 }
 
 impl GroundedIcons {
-    fn new(base: usize, max: usize) -> Self {
-        Self {
-            young: FxHashMap::default(),
-            old: FxHashMap::default(),
-            dropped: FxHashSet::default(),
-            young_bytes: 0,
-            cap: base,
-            base,
-            max,
-            grew: false,
-        }
-    }
-
     fn get_or_insert(
         &mut self,
         key: GroundedKey,
@@ -430,31 +405,20 @@ impl GroundedIcons {
         }
         let kept = match self.old.remove(&key) {
             Some(kept) if kept.holds(icon) => kept,
-            _ => {
-                let fresh = GroundedIcon {
-                    size: GroundedIcon::of(icon),
-                    pixels: icon.pixels.as_slice().into(),
-                    drawn: draw().map(Rc::new),
-                };
-                if self.dropped.remove(&key) {
-                    self.cap = (self.cap + 2 * fresh.bytes()).min(self.max);
-                    self.grew = true;
-                }
-                fresh
-            }
+            _ => GroundedIcon {
+                size: GroundedIcon::of(icon),
+                pixels: icon.pixels.as_slice().into(),
+                drawn: draw().map(Rc::new),
+            },
         };
         let drawn = kept.drawn.clone();
         self.young_bytes += kept.bytes();
         if let Some(stale) = self.young.insert(key, kept) {
             self.young_bytes -= stale.bytes();
         }
-        if self.young_bytes > self.cap {
-            let old = std::mem::replace(&mut self.old, std::mem::take(&mut self.young));
-            self.dropped = old.into_keys().collect();
+        if self.young_bytes > GROUNDED_BYTES {
+            self.old = std::mem::take(&mut self.young);
             self.young_bytes = 0;
-            if !std::mem::take(&mut self.grew) {
-                self.cap = self.base;
-            }
         }
         drawn
     }
@@ -693,8 +657,7 @@ mod tests {
         let mut gold = Canvas::new(16, 16);
         gold.fill_rect(Rect::new(4, 4, 8, 8), Color::rgb(0xF0, 0xC0, 0x40));
         let icons = [outlined(), symbolic, gold];
-        GROUNDED
-            .with_borrow_mut(|kept| *kept = GroundedIcons::new(GROUNDED_BYTES, GROUNDED_MAX_BYTES));
+        GROUNDED.take();
         let draw = |s| {
             let before = SCANS.with(|n| n.get());
             let shown: Vec<Vec<u32>> =
@@ -707,24 +670,6 @@ mod tests {
         assert_eq!(second, 0, "the second draw scans no icon");
         assert!(again == shown, "the second draw shows what the first did");
         assert_eq!(draw(1).0, 3, "another scale scans each icon again");
-    }
-
-    #[test]
-    fn a_repaint_larger_than_a_generation_stops_scanning() {
-        let icons: Vec<Canvas> = (0..10).map(|_| outlined()).collect();
-        let entry = 2 * 4 * 16 * 16;
-        GROUNDED.with_borrow_mut(|kept| *kept = GroundedIcons::new(3 * entry, 1 << 20));
-        let draw = || {
-            let before = SCANS.with(|n| n.get());
-            for icon in &icons {
-                on_ground(icon, CHARCOAL, LIGHT_INK, 1);
-            }
-            SCANS.with(|n| n.get()) - before
-        };
-        assert_eq!(draw(), 10, "the first draw scans each icon");
-        assert!(draw() < 10, "the second draw keeps what the first did not drop");
-        assert_eq!(draw(), 0, "the third draw scans no icon");
-        assert_eq!(draw(), 0, "the fourth draw scans no icon");
     }
 
     #[test]
