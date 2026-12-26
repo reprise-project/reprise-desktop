@@ -130,6 +130,7 @@ Mute a program's balloons or sounds in the history's menu or on Settings > Notif
 
 - The screen locks before the computer sleeps (`[power] lock_on_sleep`). It can also lock when your phone goes away ([configuration.md](configuration.md#lock-when-away)).
 - With another monitor connected, a laptop runs on with its lid closed. Else closing the lid puts it to sleep (Power Options can change this), even when one of your programs holds off sleep. A hold by the system or another user counts: the computer then locks and sleeps later.
+- A critical battery hibernates the computer (Power Options can change this), even when one of your programs holds off sleep. If the system or another user holds it off, the computer hibernates once that ends, unless it was plugged in.
 - Hold `Shift` in the Turn Off dialog to change Stand By to Hibernate. Classic has it in the list. It shows only where the computer can hibernate.
 - Restart Into... starts another system or Firmware Setup once (needs `systemd-boot`).
 - Turn Off and Restart offer to install updates that are ready.

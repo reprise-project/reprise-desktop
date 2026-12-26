@@ -163,17 +163,23 @@ impl Shell {
         self.0.tell(conn, &hdr, super::customize).await
     }
 
-    /// Without the session-end prompt.
-    async fn critical_turn_off(
+    /// `action` is one of `[power] critical_action`, but not "nothing".
+    async fn critical_battery(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
+        action: String,
     ) -> zbus::fdo::Result<()> {
-        let order = |s: &mut State| {
-            let cmd = s.config.power.poweroff.clone();
-            crate::sessionend::begin_critical(s, cmd);
+        use crate::config::PowerAction;
+        use crate::sessionend::Act;
+        self.0.host_only.check(conn, &hdr).await?;
+        let act = match PowerAction::named(&action) {
+            Some(PowerAction::Standby) => Act::StandBy,
+            Some(PowerAction::Hibernate) => Act::Hibernate,
+            Some(PowerAction::TurnOff) => Act::TurnOff,
+            _ => return Err(zbus::fdo::Error::InvalidArgs(action)),
         };
-        self.0.tell(conn, &hdr, order).await
+        self.0.tell(conn, &hdr, move |s| crate::sessionend::begin_critical(s, act)).await
     }
 
     /// With programs asked to close first as from Start.

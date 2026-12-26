@@ -666,7 +666,9 @@ pub(crate) fn report(state: &mut State, r: Report) {
             if state.power.on_battery != v {
                 log::info!("power: {}", if v { "on battery" } else { "plugged in" });
                 state.power.on_battery = v;
-                state.powering.critical_waits &= v;
+                if !v {
+                    state.powering.critical_waits = None;
+                }
                 // The battery's shorter times count from here, not from the last input on mains.
                 match v {
                     true => crate::idle::resumed(state),

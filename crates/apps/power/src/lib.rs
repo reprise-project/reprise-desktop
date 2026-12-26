@@ -207,7 +207,7 @@ impl PowerApp {
                     body: tr!("critical-battery-text", pct = pct.to_string(), action = action),
                     alarm: true,
                 });
-                self.commands.critical(action, reprisebus::tray::critical_turn_off)
+                self.commands.critical(action, reprisebus::tray::critical_battery)
             }
         }
     }
