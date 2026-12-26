@@ -3484,17 +3484,6 @@ mod tests {
     }
 
     #[test]
-    fn a_cold_warning_icon_lands_on_the_open_prompt() {
-        let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
-        let mut h = prompted(&root);
-        let blank = picture(&h).expect("a stand-in in the picture's place");
-        assert!(blank.pixels.iter().all(|&p| p == 0), "the stand-in is blank");
-        crate::icon::land(&mut h);
-        assert!(picture(&h).is_some_and(|c| crate::icon::red(&c)), "the prompt took the icon");
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
     fn the_prompts_task_button_wears_the_log_off_icon() {
         let root = crate::icon::svg_theme(&["dialog-warning", "system-log-out"], &[]);
         let mut h = prompted(&root);
@@ -3732,6 +3721,8 @@ mod tests {
     fn a_warning_icon_that_never_decodes_gives_way_to_the_question_mark() {
         let root = crate::icon::svg_theme(&["dialog-question"], &["dialog-warning"]);
         let mut h = prompted(&root);
+        let blank = picture(&h).expect("a stand-in in the picture's place");
+        assert!(blank.pixels.iter().all(|&p| p == 0));
         crate::icon::land(&mut h);
         assert!(
             picture(&h).is_some_and(|c| crate::icon::red(&c)),

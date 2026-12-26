@@ -938,18 +938,6 @@ mod tests {
     }
 
     #[test]
-    fn a_cold_calculator_icon_lands_on_its_row() {
-        let root = crate::icon::svg_theme(&[CALC_ICONS[0]], &[]);
-        let mut h = crate::icon::two_outputs("classic", &root);
-        h.state.toggle_launcher();
-        typed(&mut h, "2+3");
-        assert!(calc_row_icon(&h).pixels.iter().all(|&p| p == 0), "the stand-in is blank");
-        crate::icon::land(&mut h);
-        assert!(crate::icon::red(&calc_row_icon(&h)), "the row took the icon");
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
     fn the_picked_calculator_icon_gives_way_to_the_accessories_icon_and_draws_once_it_lands() {
         let root = crate::icon::svg_theme(&["applications-accessories"], &[CALC_ICONS[0]]);
         let mut h = crate::icon::two_outputs("classic", &root);
@@ -961,6 +949,7 @@ mod tests {
             v.picked_waits
         };
         assert!(picked(&h), "the big icon shows a stand-in");
+        assert!(calc_row_icon(&h).pixels.iter().all(|&p| p == 0));
         crate::icon::land(&mut h);
         assert!(crate::icon::red(&calc_row_icon(&h)), "applications-accessories on its row");
         assert!(!picked(&h), "the last draw had the big icon");

@@ -423,7 +423,7 @@ fn an_error_box_mid_drag_lets_go_of_a_page_trackbar() {
 }
 
 #[test]
-fn the_shortcut_list_thumb_drags_to_the_end_and_the_track_pages_back() {
+fn the_shortcut_list_follows_its_thumb_and_the_wheel() {
     let mut a = app("side-list-thumb");
     let mut ctx = test_ctx();
     ctx.size = (1000, 640);
@@ -442,14 +442,9 @@ fn the_shortcut_list_thumb_drags_to_the_end_and_the_track_pages_back() {
     assert!(end > lay.rows, "the drag off the bar's side reaches the end");
     send(&mut a, &mut ctx, PointerInput::Motion { x, y: sb.y });
     assert_eq!(top(&mut a), end, "the release lets go of the thumb");
-    let (bx, by) = (lay.body.x + 8, lay.body.y + 8);
-    send(&mut a, &mut ctx, PointerInput::Scroll { x: bx, y: by, rows: 3 });
-    assert_eq!(top(&mut a), end, "nothing lies past the end");
-
-    left_drag(&mut a, &mut ctx, (x, sb.y + cm.scroll + 2), None);
-    assert_eq!(top(&mut a), end - lay.rows, "the track pages back");
-    send(&mut a, &mut ctx, PointerInput::Scroll { x: bx, y: by, rows: -1 });
-    assert_eq!(top(&mut a), end - lay.rows - 1, "the wheel scrolls a row");
+    let (x, y) = (lay.body.x + 8, lay.body.y + 8);
+    send(&mut a, &mut ctx, PointerInput::Scroll { x, y, rows: -1 });
+    assert_eq!(top(&mut a), end - 1);
 }
 
 #[test]

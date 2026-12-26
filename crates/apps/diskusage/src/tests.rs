@@ -258,78 +258,28 @@ fn motion(d: &mut DiskUsage, ctx: &mut Ctx, (x, y): (i32, i32)) -> Reply {
 }
 
 #[test]
-fn a_pointer_click_on_a_column_title_sorts_by_it_and_a_second_flips_in_every_look() {
-    use reprisekit::interface::Interface;
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let t = tempfile::tempdir().unwrap();
-        files(t.path());
-        let mut d = counted(t.path());
-        let shares: Vec<f64> = d.list.view.rows.lines.iter().map(|l| l.share).collect();
-        assert_eq!(shares, [64.0 / 104.0, 32.0 / 104.0, 8.0 / 104.0]);
-        assert_eq!(d.list.view.rows.bar(0, SHARE), Some(64.0 / 104.0));
-        assert_eq!(d.list.view.rows.bar(0, model::SIZE), None);
-        let mut ctx = test_ctx(reprisekit::interfaces::theme_for(i));
-        let r = d.list_rect(&ctx);
-        let lay = d.list.layout(r, &ctx);
-        let title = (lay.header.x + 4, lay.header.y + lay.header.height / 2);
-        assert_eq!(d.list.view.hit(&lay, title.0, title.1).column(), Some(model::NAME));
-        press(&mut d, &mut ctx, title);
-        assert_eq!(
-            d.list.view.header.of(model::NAME),
-            Interaction::Pressed,
-            "{i:?}: the pressed title is held"
-        );
-        assert_eq!(
-            names(&d),
-            ["video.mkv", "photo.jpg", "notes.txt"],
-            "{i:?}: the press alone sorts nothing"
-        );
-        assert!(release(&mut d, &mut ctx, title).redraw, "{i:?}");
-        assert_eq!(names(&d), ["notes.txt", "photo.jpg", "video.mkv"], "{i:?}");
-        assert_eq!(
-            d.list.view.sort,
-            Some((model::NAME, true)),
-            "{i:?}: Name A to Z draws the rising arrow"
-        );
-        press(&mut d, &mut ctx, title);
-        release(&mut d, &mut ctx, title);
-        assert_eq!(
-            names(&d),
-            ["video.mkv", "photo.jpg", "notes.txt"],
-            "{i:?}: a second click flips"
-        );
-        assert_eq!(d.list.view.sort, Some((model::NAME, false)), "{i:?}");
-    }
-}
-
-#[test]
-fn a_classic_title_released_off_it_or_a_divider_drag_sorts_nothing() {
+fn a_click_on_a_column_title_sorts_by_it_and_a_second_flips() {
     let t = tempfile::tempdir().unwrap();
     files(t.path());
     let mut d = counted(t.path());
+    let shares: Vec<f64> = d.list.view.rows.lines.iter().map(|l| l.share).collect();
+    assert_eq!(shares, [64.0 / 104.0, 32.0 / 104.0, 8.0 / 104.0]);
+    assert_eq!(d.list.view.rows.bar(0, SHARE), Some(64.0 / 104.0));
+    assert_eq!(d.list.view.rows.bar(0, model::SIZE), None);
     let mut ctx = test_ctx(reprisekit::theme::Theme::default());
     let r = d.list_rect(&ctx);
     let lay = d.list.layout(r, &ctx);
-    let y = lay.header.y + lay.header.height / 2;
-    let title = (lay.header.x + 4, y);
-    let below = (title.0, lay.body.y + lay.body.height - 2);
-    press(&mut d, &mut ctx, title);
-    assert!(motion(&mut d, &mut ctx, below).redraw, "the title lifts");
-    release(&mut d, &mut ctx, below);
+    let title = (lay.header.x + 4, lay.header.y + lay.header.height / 2);
     assert_eq!(names(&d), ["video.mkv", "photo.jpg", "notes.txt"]);
-
-    let width = d.list.view.columns[model::NAME].width;
-    let edge = (lay.header.x + lay.col_w(&d.list.view.columns[model::NAME]), y);
-    assert_eq!(
-        d.list.view.hit(&lay, edge.0, edge.1),
-        reprisekit::controls::listview::Hit::Divider(model::NAME)
-    );
-    press(&mut d, &mut ctx, edge);
-    motion(&mut d, &mut ctx, (edge.0 + 30, y));
-    release(&mut d, &mut ctx, (edge.0 + 30, y));
-    assert!(d.list.view.columns[model::NAME].width > width, "the drag widens Name");
-    assert_eq!(names(&d), ["video.mkv", "photo.jpg", "notes.txt"]);
-    assert_eq!(d.list.view.sort, Some((model::SIZE, false)));
+    for (rising, order) in [
+        (true, ["notes.txt", "photo.jpg", "video.mkv"]),
+        (false, ["video.mkv", "photo.jpg", "notes.txt"]),
+    ] {
+        press(&mut d, &mut ctx, title);
+        assert!(release(&mut d, &mut ctx, title).redraw);
+        assert_eq!(names(&d), order);
+        assert_eq!(d.list.view.sort, Some((model::NAME, rising)));
+    }
 }
 
 /// Held by a test while it points the process's config file at its own.

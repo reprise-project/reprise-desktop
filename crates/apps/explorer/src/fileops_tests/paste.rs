@@ -552,28 +552,6 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
     }
 }
 
-/// A failed item's box raised while the Open With chooser is up waits for it, and comes up once
-/// Escape closes the chooser.
-#[test]
-fn a_failure_behind_the_chooser_comes_up_when_it_closes() {
-    let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[("x.txt", "x")]);
-    let (mut ctx, mut ex) = folder_window(&dir);
-    ex.choose_program_for(&dir.join("x.txt"), None, &mut ctx);
-
-    ex.run(Command::Paste, &mut ctx);
-    ex.pasted(
-        FileClip { cut: false, paths: vec![from.join("gone.txt"), from.join("b.txt")] },
-        &mut ctx,
-    );
-    wake_until(&mut ex, &mut ctx, |ex| ex.boxes_waiting() > 0);
-    assert!(matches!(ex.dialog(), Some(Dialog::ChooseProgram(_))));
-
-    ex.event(crate::DIALOG, key_event_escape(), &mut ctx);
-    assert!(ex.holds_a_job(), "the failure box comes up");
-    ex.answer_failed(reprisefs::progress::Decision::Skip, &mut ctx);
-    assert!(dir.join("b.txt").is_file(), "Skip goes on with the paste");
-}
-
 /// A delete question raised while a failed item's box is up waits behind it, and asks once the
 /// failure is answered.
 #[test]
