@@ -99,17 +99,7 @@ const KEEP_MAX: Duration = Duration::from_secs(60);
 /// One per SSID; `ap` is the strongest access point carrying it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NetRow {
-    pub ap: String,
-    pub ssid: nm::Ssid,
-    pub strength: u8,
-    pub security: nm::Security,
-    pub known: bool,
-    /// Saved, but its key is left to a secret agent ([`nm::AccessPoint::keyless`]).
-    pub keyless: bool,
-    /// Saved, but joins only when picked ([`nm::AccessPoint::manual`]).
-    pub manual: bool,
-    pub profiles: Vec<nm::SavedProfile>,
-    pub active: bool,
+    pub ap: nm::AccessPoint,
     pub tag: String,
 }
 
@@ -118,10 +108,10 @@ impl NetRow {
     /// of its kind, since this applet builds none.
     pub fn joinable(&self) -> bool {
         let saved = |kinds: &[&str]| {
-            (self.profiles.first()).is_some_and(|p| kinds.contains(&p.key_mgmt.as_str()))
+            (self.ap.profiles.first()).is_some_and(|p| kinds.contains(&p.key_mgmt.as_str()))
         };
-        self.active
-            || match self.security {
+        self.ap.active
+            || match self.ap.security {
                 nm::Security::Wep => saved(&["none", "ieee8021x"]),
                 _ => true,
             }
@@ -134,31 +124,20 @@ pub fn rows_for(w: &nm::Wifi, state: nm::State, connecting: &Option<nm::Ssid>) -
     for ap in w.aps.iter().filter(|ap| !ap.ssid.is_empty()) {
         match by_ssid.get(&ap.ssid) {
             Some(&i) => {
-                let row = &mut rows[i];
+                let row = &mut rows[i].ap;
                 row.known |= ap.known;
                 row.keyless |= ap.keyless;
                 row.manual |= ap.manual;
                 row.active |= ap.active;
                 if ap.strength > row.strength {
-                    row.ap = ap.path.clone();
+                    row.path.clone_from(&ap.path);
                     row.strength = ap.strength;
                     row.security = ap.security;
                 }
             }
             None => {
                 by_ssid.insert(&ap.ssid, rows.len());
-                rows.push(NetRow {
-                    ap: ap.path.clone(),
-                    ssid: ap.ssid.clone(),
-                    strength: ap.strength,
-                    security: ap.security,
-                    known: ap.known,
-                    keyless: ap.keyless,
-                    manual: ap.manual,
-                    profiles: ap.profiles.clone(),
-                    active: ap.active,
-                    tag: String::new(),
-                });
+                rows.push(NetRow { ap: ap.clone(), tag: String::new() });
             }
         }
     }
@@ -172,6 +151,7 @@ pub fn rows_for(w: &nm::Wifi, state: nm::State, connecting: &Option<nm::Ssid>) -
 /// By the bars drawn last, so a strength that wavers inside one bar moves no row.
 fn sort_rows(rows: &mut [NetRow]) {
     rows.sort_by(|a, b| {
+        let (a, b) = (&a.ap, &b.ap);
         b.active
             .cmp(&a.active)
             .then(b.known.cmp(&a.known))
@@ -184,19 +164,19 @@ fn sort_rows(rows: &mut [NetRow]) {
 /// is leaving. A connect started elsewhere (`nmcli`) dials the device's own access point.
 fn tag(row: &NetRow, state: nm::State, connecting: &Option<nm::Ssid>) -> String {
     let dialled = match connecting {
-        Some(ssid) => *ssid == row.ssid,
-        None => row.active,
+        Some(ssid) => *ssid == row.ap.ssid,
+        None => row.ap.active,
     };
     if state == nm::State::Connecting && dialled {
         return tr!("folder-connecting");
     }
-    if row.active {
+    if row.ap.active {
         return tr!("folder-connected");
     }
-    if row.known && row.manual {
+    if row.ap.known && row.ap.manual {
         return tr!("chooser-manual");
     }
-    if row.known {
+    if row.ap.known {
         return tr!("chooser-automatic");
     }
     String::new()
@@ -307,14 +287,14 @@ impl Chooser {
             }
             _ => Vec::new(),
         };
-        self.kept_since.retain(|ssid, _| kept.iter().any(|r| r.ssid == *ssid));
+        self.kept_since.retain(|ssid, _| kept.iter().any(|r| r.ap.ssid == *ssid));
         if !kept.is_empty() {
             rows.extend(kept);
             sort_rows(&mut rows);
         }
         self.scan = scan;
         if self.held {
-            let was = |r: &NetRow| self.rows.iter().position(|o| o.ssid == r.ssid);
+            let was = |r: &NetRow| self.rows.iter().position(|o| o.ap.ssid == r.ap.ssid);
             rows.sort_by_key(|r| was(r).unwrap_or(usize::MAX));
         }
         self.set_rows(rows);
@@ -329,18 +309,19 @@ impl Chooser {
         now: Instant,
     ) -> Vec<NetRow> {
         let mut out = Vec::new();
-        for row in self.rows.iter().filter(|o| !rows.iter().any(|r| r.ssid == o.ssid)) {
-            let since = *self.kept_since.entry(row.ssid.clone()).or_insert(now);
-            let saved = w.saved.get(&row.ssid);
-            if now.duration_since(since) > KEEP_MAX || (row.known && saved.is_none()) {
+        for row in self.rows.iter().filter(|o| !rows.iter().any(|r| r.ap.ssid == o.ap.ssid)) {
+            let since = *self.kept_since.entry(row.ap.ssid.clone()).or_insert(now);
+            let saved = w.saved.get(&row.ap.ssid);
+            if now.duration_since(since) > KEEP_MAX || (row.ap.known && saved.is_none()) {
                 continue;
             }
-            let mut row = NetRow { ap: "/".into(), active: false, ..row.clone() };
+            let mut row = row.clone();
+            row.ap = nm::AccessPoint { path: "/".into(), active: false, ..row.ap };
             if let Some(s) = saved {
-                row.known = true;
-                row.keyless = !s.has_key;
-                row.manual = s.manual;
-                row.profiles.clone_from(&s.profiles);
+                row.ap.known = true;
+                row.ap.keyless = !s.has_key;
+                row.ap.manual = s.manual;
+                row.ap.profiles.clone_from(&s.profiles);
             }
             row.tag = tag(&row, state, &self.connecting);
             out.push(row);
@@ -350,13 +331,13 @@ impl Chooser {
 
     /// The picked network stays picked wherever it moved.
     fn set_rows(&mut self, rows: Vec<NetRow>) {
-        let ssid = self.selected().map(|r| r.ssid.clone());
+        let ssid = self.selected().map(|r| r.ap.ssid.clone());
         let hidden = self.hidden_picked();
         self.rows = rows;
         // One entry past the networks: the hidden-network row.
         self.list.entries = (0..=self.rows.len()).map(tilelist::Entry::Row).collect();
         let pick = match ssid {
-            Some(s) => self.rows.iter().position(|r| r.ssid == s),
+            Some(s) => self.rows.iter().position(|r| r.ap.ssid == s),
             None => hidden.then_some(self.rows.len()),
         };
         self.list.select_row(pick);
@@ -457,7 +438,7 @@ impl Chooser {
             Press::Redraw => Outcome::Redraw,
             Press::Row { row, changed, activate } => {
                 self.sync_button();
-                let on = Some(self.rows.get(row).map(|r| r.ssid.clone()));
+                let on = Some(self.rows.get(row).map(|r| r.ap.ssid.clone()));
                 let same = std::mem::replace(&mut self.pressed, on.clone()) == on;
                 if activate && same {
                     self.activate()
@@ -523,11 +504,11 @@ impl Chooser {
                 match act {
                     Some(RowAct::Button) => self.activate(),
                     Some(RowAct::Forget) => match self.selected() {
-                        Some(row) if row.known => Outcome::Forget(row.ssid.clone()),
+                        Some(row) if row.ap.known => Outcome::Forget(row.ap.ssid.clone()),
                         _ => Outcome::Redraw,
                     },
                     Some(RowAct::Properties) => match self.selected() {
-                        Some(row) if row.known => Outcome::Properties(row.ssid.clone()),
+                        Some(row) if row.ap.known => Outcome::Properties(row.ap.ssid.clone()),
                         _ => Outcome::Redraw,
                     },
                     None => Outcome::Redraw,
@@ -633,7 +614,7 @@ impl Chooser {
         let Some(row) = self.selected() else {
             return Outcome::None;
         };
-        if row.active {
+        if row.ap.active {
             return Outcome::Disconnect;
         }
         if !row.joinable() {
@@ -642,19 +623,21 @@ impl Chooser {
         // A profile whose key a secret agent keeps joins as it is: the agent asks. A WEP row joins
         // only as its saved profile is.
         let keyed =
-            !matches!(row.security, nm::Security::Open | nm::Security::Owe | nm::Security::Wep);
+            !matches!(row.ap.security, nm::Security::Open | nm::Security::Owe | nm::Security::Wep);
         Outcome::Connect {
-            ap: row.ap.clone(),
-            ssid: row.ssid.clone(),
-            security: row.security,
-            needs_key: keyed && !row.keyless && (!row.known || self.refused.contains(&row.ssid)),
+            ap: row.ap.path.clone(),
+            ssid: row.ap.ssid.clone(),
+            security: row.ap.security,
+            needs_key: keyed
+                && !row.ap.keyless
+                && (!row.ap.known || self.refused.contains(&row.ap.ssid)),
         }
     }
 
     fn sync_button(&mut self) {
         let row = self.selected();
         let live = self.hidden_picked() || row.is_some_and(NetRow::joinable);
-        let word = if row.is_some_and(|r| r.active) {
+        let word = if row.is_some_and(|r| r.ap.active) {
             tr!("folder-disconnect")
         } else {
             tr!("folder-connect")
@@ -725,11 +708,11 @@ impl Chooser {
                 let Some(r) = self.rows.get(i) else {
                     return (hidden_row(), String::new());
                 };
-                let mut about = caption(r.security, r.joinable());
+                let mut about = caption(r.ap.security, r.joinable());
                 if !r.tag.is_empty() {
                     about = format!("{about}, {}", r.tag);
                 }
-                (r.ssid.to_string(), about)
+                (r.ap.ssid.to_string(), about)
             },
             tree,
             ROOT,
@@ -751,14 +734,17 @@ pub enum RowAct {
 }
 
 fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
-    let word = if row.active { tr!("folder-disconnect") } else { tr!("folder-connect") };
+    let word = if row.ap.active { tr!("folder-disconnect") } else { tr!("folder-connect") };
     vec![
         (ctxmenu::item(&word, live), live.then_some(RowAct::Button)),
         (MenuItem::Separator, None),
-        (ctxmenu::item(&tr!("chooser-forget"), row.known), row.known.then_some(RowAct::Forget)),
         (
-            ctxmenu::item(&tr!("folder-properties"), row.known),
-            row.known.then_some(RowAct::Properties),
+            ctxmenu::item(&tr!("chooser-forget"), row.ap.known),
+            row.ap.known.then_some(RowAct::Forget),
+        ),
+        (
+            ctxmenu::item(&tr!("folder-properties"), row.ap.known),
+            row.ap.known.then_some(RowAct::Properties),
         ),
     ]
 }
@@ -778,7 +764,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         c,
         bars_x,
         r.y + (r.height - k * signalbars::HEIGHT) / 2,
-        signalbars::five(row.strength),
+        signalbars::five(row.ap.strength),
         !greyed,
         k,
     );
@@ -803,17 +789,17 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     }
     let name_x = r.x + TEXT_X;
     let name_w = (name_end - name_x).max(0);
-    let name = row.ssid.to_string();
+    let name = row.ap.ssid.to_string();
     let name = ctx.text.ellipsize(&name, name_w, true, px);
     let name_r = ctx.text.line_box(Rect::new(name_x, name_y, name_w, line_h), true, px);
     (ctx.text).draw_tall(c, name_r, r, &name.text, true, ink, Align::Left, px);
-    let lock = row.security != nm::Security::Open;
+    let lock = row.ap.security != nm::Security::Open;
     if lock {
         sprite(c, r.x + TEXT_X, caption_y + lift + k * 2, &PADLOCK, ink, k);
     }
     let cap_x = r.x + TEXT_X + if lock { k * LOCK_W } else { 0 };
     let cap_w = (text_end - cap_x).max(0);
-    let cap = caption(row.security, row.joinable());
+    let cap = caption(row.ap.security, row.joinable());
     ctx.text.draw_tall(
         c,
         ctx.text.line_box(Rect::new(cap_x, caption_y, cap_w, line_h), false, px),
@@ -962,7 +948,7 @@ mod tests {
     }
 
     fn ssids(c: &Chooser) -> Vec<String> {
-        c.rows.iter().map(|r| r.ssid.to_string()).collect()
+        c.rows.iter().map(|r| r.ap.ssid.to_string()).collect()
     }
 
     fn slot_point(ctx: &Ctx, c: &Chooser, n: usize) -> (i32, i32) {
@@ -980,14 +966,14 @@ mod tests {
     fn rows_dedup_and_sort() {
         let rows = rows_for(&wifi(), nm::State::Connected, &None);
         assert_eq!(
-            rows.iter().map(|r| r.ssid.to_string()).collect::<Vec<_>>(),
+            rows.iter().map(|r| r.ap.ssid.to_string()).collect::<Vec<_>>(),
             ["Home", "Work", "Cafe", "Neighbour"],
             "the live network, then the saved one, then by strength"
         );
         let home = &rows[0];
-        assert_eq!(home.ap, "/ap/3");
-        assert_eq!(home.strength, 70);
-        assert!(home.active && home.known);
+        assert_eq!(home.ap.path, "/ap/3");
+        assert_eq!(home.ap.strength, 70);
+        assert!(home.ap.active && home.ap.known);
         assert_eq!(
             rows.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(),
             ["Connected", "Automatic", "", ""]
@@ -1015,7 +1001,7 @@ mod tests {
         let (x, y) = slot_point(&ctx, &c, 1);
         assert_eq!(c.press(one(x, y), BTN_RIGHT, &ctx), Outcome::Redraw);
         assert_eq!(
-            c.selected().map(|r| r.ssid.to_string()).as_deref(),
+            c.selected().map(|r| r.ap.ssid.to_string()).as_deref(),
             Some("Work"),
             "the right press picks the row"
         );
@@ -1059,7 +1045,7 @@ mod tests {
         let w = nm::Wifi { aps: vec![latin1(0xE9), latin1(0xE8)], ..nm::Wifi::default() };
         let rows = rows_for(&w, nm::State::Disconnected, &None);
         assert_eq!(
-            rows.iter().map(|r| r.ssid.0.clone()).collect::<Vec<_>>(),
+            rows.iter().map(|r| r.ap.ssid.0.clone()).collect::<Vec<_>>(),
             [b"Caf\xe8".to_vec(), b"Caf\xe9".to_vec()],
             "two rows, each with its own bytes"
         );
@@ -1072,8 +1058,8 @@ mod tests {
         c.refresh(&d);
         assert_eq!(ssids(&c), ["Home", "Work", "Cafe", "Neighbour"]);
         let home = &c.rows[0];
-        assert!(!home.active);
-        assert_eq!(home.ap, "/", "a join lets NetworkManager pick the access point");
+        assert!(!home.ap.active);
+        assert_eq!(home.ap.path, "/", "a join lets NetworkManager pick the access point");
         assert_eq!(home.tag, "Automatic");
         d.wifi.as_mut().unwrap().last_scan = 2000;
         c.refresh(&d);
@@ -1239,7 +1225,7 @@ mod tests {
         w.aps[1].active = true;
         let d = nm::Device { wifi: Some(w), ..device() };
         let mut c = Chooser::new(&d, TextUnits::ONE);
-        let attic = c.rows.iter().position(|r| r.ssid == "Attic".into());
+        let attic = c.rows.iter().position(|r| r.ap.ssid == "Attic".into());
         c.list.select_row(attic);
         c.sync_button();
         assert!(button_live(&c), "Disconnect is live");
@@ -1255,7 +1241,7 @@ mod tests {
         let r = Rect::new(0, 0, 392, ROW_H);
         let mut got = Vec::new();
         for (ssid, saved) in [("Work", "saved"), ("Attic", "unsaved")] {
-            let row = rows.iter().find(|r| r.ssid == ssid.into()).unwrap();
+            let row = rows.iter().find(|r| r.ap.ssid == ssid.into()).unwrap();
             for d in [1, 2] {
                 let mut canvas = Canvas::with_scale(r.width as u32, r.height as u32, d);
                 ctx.at_scale(d, |ctx| {
@@ -1278,14 +1264,14 @@ mod tests {
         w.aps.iter_mut().for_each(|a| a.active = false);
         d.state = nm::State::Disconnected;
         let mut c = Chooser::new(&d, TextUnits::ONE);
-        let home = c.rows.iter().position(|r| r.ssid == "Home".into());
+        let home = c.rows.iter().position(|r| r.ap.ssid == "Home".into());
         c.list.select_row(home);
         let connect = |c: &mut Chooser| match c.activate() {
             Outcome::Connect { needs_key, .. } => needs_key,
             other => panic!("Connect gave {other:?}"),
         };
         assert!(!connect(&mut c), "a saved key is used as it is");
-        let ssid = c.selected().unwrap().ssid.clone();
+        let ssid = c.selected().unwrap().ap.ssid.clone();
         c.refused.insert(ssid);
         assert!(connect(&mut c), "a refused key is asked for");
     }
@@ -1295,12 +1281,16 @@ mod tests {
         let dialling = Some("Neighbour".into());
         let rows = rows_for(&wifi(), nm::State::Connecting, &dialling);
         let row = |s: &str| {
-            rows.iter().find(|r| r.ssid == s.into()).unwrap_or_else(|| panic!("no {s}")).tag.clone()
+            rows.iter()
+                .find(|r| r.ap.ssid == s.into())
+                .unwrap_or_else(|| panic!("no {s}"))
+                .tag
+                .clone()
         };
         assert_eq!(row("Neighbour"), "Connecting");
         assert_eq!(row("Home"), "Connected");
         let rows = rows_for(&wifi(), nm::State::Connected, &dialling);
-        assert_eq!(rows.iter().find(|r| r.ssid == "Neighbour".into()).unwrap().tag, "");
+        assert_eq!(rows.iter().find(|r| r.ap.ssid == "Neighbour".into()).unwrap().tag, "");
         let mut c = chooser();
         c.connecting = Some("Neighbour".into());
         c.refresh(&nm::Device { state: nm::State::Connecting, ..device() });
@@ -1316,7 +1306,7 @@ mod tests {
     #[test]
     fn a_network_another_program_dials_reads_connecting() {
         let rows = rows_for(&wifi(), nm::State::Connecting, &None);
-        let home = rows.iter().find(|r| r.ssid == "Home".into()).unwrap();
+        let home = rows.iter().find(|r| r.ap.ssid == "Home".into()).unwrap();
         assert_eq!(home.tag, "Connecting");
     }
 
@@ -1459,7 +1449,10 @@ mod tests {
         reprisekit::pins::fonts();
         let (ctx, _) = themed(reprisekit::interface::Interface::Glass, 200, "Tahoma");
         let base = chooser().rows[0].clone();
-        let row = |security| NetRow { security, tag: String::new(), ..base.clone() };
+        let row = |security| {
+            let ap = nm::AccessPoint { security, ..base.ap.clone() };
+            NetRow { ap, tag: String::new() }
+        };
         let u = ctx.theme.text;
         let k = u.small();
         let r = Rect::new(0, 0, u.len(240), u.len(ROW_H));
@@ -1862,7 +1855,7 @@ mod tests {
         w.aps[0].strength = 81;
         w.aps[4].strength = 99;
         let rows = rows_for(&w, nm::State::Connected, &None);
-        let names: Vec<String> = rows.iter().map(|r| r.ssid.to_string()).collect();
+        let names: Vec<String> = rows.iter().map(|r| r.ap.ssid.to_string()).collect();
         assert_eq!(names[2..], ["Cafe", "Neighbour"], "five bars each: by name");
 
         let mut c = chooser();
@@ -1874,7 +1867,7 @@ mod tests {
         c.menu_key(&key(keysym::ESCAPE), &ctx);
         c.motion(x, y, &ctx);
         c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(c.selected().unwrap().ssid, "Home".into());
+        assert_eq!(c.selected().unwrap().ap.ssid, "Home".into());
         let mut left = wifi();
         for ap in &mut left.aps {
             ap.active = false;
@@ -1891,7 +1884,7 @@ mod tests {
         );
         assert_eq!(c.leave(&ctx), Outcome::Redraw);
         assert_eq!(ssids(&c), ["Work", "Home", "Cafe", "Neighbour"]);
-        assert_eq!(c.selected().unwrap().ssid, "Home".into());
+        assert_eq!(c.selected().unwrap().ap.ssid, "Home".into());
     }
 
     #[test]
@@ -1902,7 +1895,7 @@ mod tests {
         let (x, y) = slot_point(&ctx, &c, 2);
         c.motion(x, y, &ctx);
         c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(c.selected().unwrap().ssid, "Cafe".into());
+        assert_eq!(c.selected().unwrap().ap.ssid, "Cafe".into());
         let mut gone = wifi();
         gone.aps.remove(0);
         gone.last_scan += 1;
@@ -1979,7 +1972,7 @@ mod tests {
         let mut c = chooser();
         c.list.select_row(Some(3));
         c.sync_button();
-        assert_eq!(c.selected().unwrap().ssid, "Neighbour".into());
+        assert_eq!(c.selected().unwrap().ap.ssid, "Neighbour".into());
         let mut w = wifi();
         w.aps[0].strength = 70;
         w.aps[4].strength = 99;

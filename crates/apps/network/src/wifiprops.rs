@@ -77,8 +77,8 @@ pub struct WifiProps {
 impl WifiProps {
     /// None for a network with no saved profile.
     pub fn new(device: &str, row: &NetRow) -> Option<WifiProps> {
-        let profile: &SavedProfile = row.profiles.first()?;
-        let ssid = row.ssid.to_string();
+        let profile: &SavedProfile = row.ap.profiles.first()?;
+        let ssid = row.ap.ssid.to_string();
         let name = rules::network_name(&ssid, &profile.id);
         let keyed = matches!(profile.key_mgmt.as_str(), "wpa-psk" | "sae");
         let label = |id, y, text: &str| Item::label_at(id, MARGIN, y, LABEL_W, text);
@@ -262,7 +262,7 @@ impl Drop for WifiProps {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nm::Security;
+    use crate::nm::{AccessPoint, Security};
 
     fn profile(id: &str, key_mgmt: &str, autoconnect: bool) -> SavedProfile {
         SavedProfile {
@@ -278,18 +278,17 @@ mod tests {
     }
 
     fn row(profiles: Vec<SavedProfile>) -> NetRow {
-        NetRow {
-            ap: "/ap/1".into(),
+        let ap = AccessPoint {
+            path: "/ap/1".into(),
             ssid: "Home".into(),
             strength: 70,
             security: Security::Psk,
             known: true,
-            keyless: false,
             manual: profiles.iter().all(|p| !p.autoconnect),
             profiles,
-            active: false,
-            tag: String::new(),
-        }
+            ..AccessPoint::default()
+        };
+        NetRow { ap, tag: String::new() }
     }
 
     fn keyed(p: &mut WifiProps, text: &str) {
@@ -447,7 +446,7 @@ mod tests {
     #[test]
     fn an_ampersand_in_the_networks_name_shows_and_is_no_access_key() {
         let mut named = row(vec![profile("AT&T Home", "wpa-psk", true)]);
-        named.ssid = "AT&T Home".into();
+        named.ap.ssid = "AT&T Home".into();
         let p = WifiProps::new("/dev/2", &named).unwrap();
         let Control::Label { text: name, .. } = &p.form.item("name").unwrap().control else {
             panic!("the name is a label");
@@ -501,7 +500,7 @@ mod tests {
     #[test]
     fn the_key_follows_the_profile_s_key_management_not_the_access_point_s() {
         let sae = row(vec![profile("Home", "sae", true)]);
-        assert_eq!(sae.security, Security::Psk, "a transition-mode access point");
+        assert_eq!(sae.ap.security, Security::Psk, "a transition-mode access point");
         let mut p = WifiProps::new("/dev/2", &sae).unwrap();
         keyed(&mut p, "x");
         assert_eq!(
