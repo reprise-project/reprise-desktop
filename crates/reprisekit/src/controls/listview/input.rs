@@ -171,6 +171,8 @@ impl<R: Rows> ListView<R> {
             form::Key::End => self.step(n, lay, mods),
             form::Key::PageUp => self.step(-page, lay, mods),
             form::Key::PageDown => self.step(page, lay, mods),
+            form::Key::Left if lay.hscroll.is_some() => self.hscroll(-NUDGE, lay),
+            form::Key::Right if lay.hscroll.is_some() => self.hscroll(NUDGE, lay),
             form::Key::Char(c) if self.typed.takes(c) => self.jump(c, lay),
             form::Key::Space if checks => {
                 let i = self.selection.focus?;
@@ -358,6 +360,23 @@ mod tests {
         let back = hb.x + ControlMetrics::CLASSIC.scroll + 2;
         lv.pointer(Input::Press(back, y), &lay, R, true);
         assert_eq!(lv.left, lay.total_w - 2 * lay.body.width, "the track pages back");
+    }
+
+    #[test]
+    fn left_and_right_scroll_columns_wider_than_the_list_and_pick_nothing() {
+        let mut lv = checked(3);
+        let key = |lv: &mut ListView, key| {
+            let lay = layout(lv, R, &ControlMetrics::CLASSIC);
+            (lv.key(&key, &lay, true), lv.left)
+        };
+        assert_eq!(key(&mut lv, form::Key::Right), (None, 0), "every column shows");
+        lv.columns[0].width = 400;
+        lv.selection.set_only(Some(1));
+        let picked = lv.selection.clone();
+        assert_eq!(key(&mut lv, form::Key::Right), (Some(Took::Moved), NUDGE));
+        assert_eq!(key(&mut lv, form::Key::Left), (Some(Took::Moved), 0));
+        assert_eq!(key(&mut lv, form::Key::Left), (Some(Took::Same), 0));
+        assert_eq!(lv.selection, picked);
     }
 
     #[test]
