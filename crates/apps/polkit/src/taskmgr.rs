@@ -106,6 +106,10 @@ fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// The most read of a file under `/proc`.
+const READ_MOST: usize = 64 * 1024;
+
+/// None for a longer file too: a request cut short can read as one for fewer processes.
 fn read_at(dir: &File, name: &std::ffi::CStr) -> Option<Vec<u8>> {
     // SAFETY: `name` is NUL-terminated and `dir` stays open across the call.
     let fd = unsafe {
@@ -121,8 +125,8 @@ fn read_at(dir: &File, name: &std::ffi::CStr) -> Option<Vec<u8>> {
     // SAFETY: openat just returned `fd`, owned by nothing else.
     let file = unsafe { File::from_raw_fd(fd) };
     let mut bytes = Vec::new();
-    file.take(64 * 1024).read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+    file.take(READ_MOST as u64).read_to_end(&mut bytes).ok()?;
+    (bytes.len() < READ_MOST).then_some(bytes)
 }
 
 /// A name may hold `(` and `)`, so it ends at the last `)`. Flags are the 9th field, the start the
@@ -543,6 +547,10 @@ mod tests {
     fn the_end_box_says_it_could_not_check_when_it_cannot_read_or_parse_the_request() {
         let mut cases = pkexec_forms();
         cases.push(("extra argument", end(&["TERM", "812", "4567", "x"])));
+        // What is read ends after the first of its two processes.
+        let long_name = vec![b'x'; READ_MOST - end(&["TERM", "812", "4567"]).len()];
+        let two = end(&["TERM", "812", "4567", "813", "5000"]);
+        cases.push(("longer than is read", [long_name, two].concat()));
         for (why, line) in cases {
             let shown = end_box("unparsed", ROOT_STATUS, &line, "Generic.");
             assert_eq!(shown, format!("Generic.\n{UNCHECKED}"), "{why}");
