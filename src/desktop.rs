@@ -257,8 +257,8 @@ pub fn arrange_order(entries: &[DesktopEntry], by: ArrangeBy) -> Vec<usize> {
 pub struct Zip {
     /// Files dropped onto it go in ([`reprisefs::zipwrite::takes_writes`]).
     pub writes: bool,
-    /// It takes writes and flags an encrypted entry ([`reprisefs::archive::zip_flags_encryption`]):
-    /// its menu offers Remove Password... and Change Password... in place of Add a Password....
+    /// Its menu offers Remove Password... and Change Password... in place of Add a Password....
+    /// False too for one that the scan had no time left to read.
     pub locked: bool,
 }
 
@@ -590,6 +590,13 @@ pub fn scan(
     // Ties break on the file name: read_dir's order differs from one machine to the next.
     folders.sort_by_cached_key(|e: &DesktopEntry| (e.name.to_lowercase(), e.name.clone()));
     files.sort_by_cached_key(|e| (e.shortcut_base().to_lowercase(), e.name.clone()));
+    let until = std::time::Instant::now() + listing::PROGRAM_WAIT;
+    for e in &mut files {
+        if let Some(zip) = e.zip.as_mut().filter(|z| z.writes && std::time::Instant::now() < until)
+        {
+            zip.locked = reprisefs::archive::zip_flags_encryption(&e.path);
+        }
+    }
     folders.extend(files);
     Some((folders, names))
 }
@@ -649,7 +656,7 @@ fn entry_of(
     // A mount root is read from cached attributes, so it has no date to arrange by.
     let mtime = item.modified.filter(|_| is_link || !item.mount_root);
     let zip = (mime.as_deref() == Some("application/zip") && !is_link)
-        .then_some(Zip { writes: item.takes_writes, locked: item.has_password });
+        .then_some(Zip { writes: item.takes_writes, locked: false });
     DesktopEntry {
         name,
         label,
@@ -1157,28 +1164,35 @@ mod tests {
     }
 
     #[test]
-    fn scan_marks_a_zip_of_the_users_with_its_write_bit_as_taking_drops() {
+    fn scan_marks_the_zips_that_take_drops_and_those_with_a_password() {
         use std::os::unix::fs::PermissionsExt;
         let dir = fixture("zips");
         let _cleanup = Cleanup(dir.clone());
         for name in ["box.zip", "shut.zip", "a.txt"] {
             std::fs::write(dir.join(name), reprisefs::zipwrite::EMPTY_ZIP).unwrap();
         }
+        let locks = std::process::Command::new("bsdtar")
+            .current_dir(&dir)
+            .args(["-c", "--format", "zip", "--options", "zip:encryption=aes256"])
+            .args(["--passphrase", "pw", "-f", "locked.zip", "a.txt"])
+            .status();
+        assert!(locks.expect("bsdtar runs").success());
         let shut = dir.join("shut.zip");
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o444)).unwrap();
         std::os::unix::fs::symlink(dir.join("box.zip"), dir.join("link.zip")).unwrap();
         let globs = apps::MimeDb::parse(["50:application/zip:*.zip\n50:text/plain:*.txt\n"]);
         let mut list = scan(&dir, &globs, names::Extensions::Show, false);
         list.sort_by(|a, b| a.name.cmp(&b.name));
-        let zips: Vec<(&str, Option<bool>)> =
-            (list.iter()).map(|e| (e.name.as_str(), e.zip.map(|z| z.writes))).collect();
+        let zips: Vec<(&str, Option<(bool, bool)>)> =
+            (list.iter()).map(|e| (e.name.as_str(), e.zip.map(|z| (z.writes, z.locked)))).collect();
         assert_eq!(
             zips,
             [
                 ("a.txt", None),
-                ("box.zip", Some(true)),
+                ("box.zip", Some((true, false))),
                 ("link.zip", None),
-                ("shut.zip", Some(false)),
+                ("locked.zip", Some((true, true))),
+                ("shut.zip", Some((false, false))),
             ]
         );
     }

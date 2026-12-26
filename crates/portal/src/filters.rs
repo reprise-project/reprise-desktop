@@ -94,7 +94,6 @@ mod tests {
             drive: None,
             mount_root: false,
             takes_writes: false,
-            has_password: false,
             allow_launching: false,
             changed: None,
             folder_sized: false,

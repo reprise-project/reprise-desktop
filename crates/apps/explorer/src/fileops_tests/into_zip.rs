@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 /// [`unread_zip_beside`] once the window read the mime-apps lists, as a menu or a drag entering
 /// it does.
@@ -88,6 +89,30 @@ fn a_zip_takes_no_drop_until_the_mime_apps_lists_are_read() {
         ex.entry_dir(i).is_some()
     });
     assert_eq!(ex.entry_dir(i), Some(zip), "the zip takes a drop");
+}
+
+#[test]
+fn the_menu_of_a_zip_says_whether_it_has_a_password_as_it_opens() {
+    let mut ctx = test_ctx();
+    let (t, zip, mut ex) = zip_beside(&[("a.txt", "1")], &[], &mut ctx);
+    ex.select_paths(std::slice::from_ref(&zip));
+    let said = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
+        let i = ex.index_of(&zip).expect("the zip is listed");
+        ex.item_menu_state(i, &mut Default::default(), ctx).zip_password
+    };
+    assert_eq!(said(&mut ex, &mut ctx), Some(false));
+    let locks = std::process::Command::new("bsdtar")
+        .args(["-c", "--format", "zip", "--options", "zip:encryption=aes256"])
+        .args(["--passphrase", "pw", "-C"])
+        .arg(t.path().join("src"))
+        .arg("-f")
+        .args([&zip, Path::new("a.txt")])
+        .status();
+    assert!(locks.expect("bsdtar runs").success());
+    assert_eq!(said(&mut ex, &mut ctx), Some(true));
+    std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0o444)).expect("chmod");
+    ex.refresh(&mut ctx);
+    assert_eq!(said(&mut ex, &mut ctx), None, "a read-only zip has no such row");
 }
 
 #[test]
@@ -358,7 +383,6 @@ fn a_zips_item_menu_pastes_into_it() {
 
 #[test]
 fn a_read_only_zip_takes_no_drop_and_its_menu_has_no_paste() {
-    use std::os::unix::fs::PermissionsExt;
     let mut ctx = test_ctx();
     let (_t, zip, _) = zip_beside(&[("a.txt", "a")], &[], &mut ctx);
     std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0o444)).expect("chmod");
@@ -496,7 +520,6 @@ fn news_queued_in_a_compressed_folder_each_put_a_new_name_into_the_zip() {
 
 #[test]
 fn a_compressed_folder_of_a_read_only_zip_or_a_tar_takes_nothing() {
-    use std::os::unix::fs::PermissionsExt;
     let mut ctx = test_ctx();
     let (t, zip, _) = zip_beside(&[("a.txt", "a")], &[], &mut ctx);
     std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0o444)).expect("chmod");

@@ -726,7 +726,6 @@ impl Explorer {
             }
             _ => None,
         });
-        let has_password = item.is_some_and(|it| it.has_password);
         let kind = match (&self.menu_paste, item.and_then(|it| it.program)) {
             (Some(PasteTo::Folder(_)), _) => ItemKind::Folder,
             (Some(PasteTo::App { app, .. }), _) => {
@@ -734,6 +733,15 @@ impl Explorer {
             }
             (_, Some(Program::Script)) => ItemKind::Script(repriseconf::current().script_open),
             _ => ItemKind::File,
+        };
+        let zip_password = match &self.menu_paste {
+            Some(PasteTo::Zip(zip)) if self.sv.selection.set.len() == 1 => {
+                let zip = zip.clone();
+                let flags = move || reprisefs::archive::zip_flags_encryption(&zip);
+                // Late, it reads as none: what the row starts reads the zip again.
+                Some(self.read_job(ctx, flags).unwrap_or(false))
+            }
+            _ => None,
         };
         let open_with =
             if kind.is_file() { self.build_open_with(i, waits, ctx) } else { Vec::new() };
@@ -761,9 +769,7 @@ impl Explorer {
             allow_launching: self.offers_allow_launching(i),
             start_menu: self.lone_startable().map(|p| reprisefs::startentry::present(&p)),
             paste_into_zip: matches!(self.menu_paste, Some(PasteTo::Zip(_))),
-            zip_password: (self.sv.selection.set.len() == 1
-                && matches!(self.menu_paste, Some(PasteTo::Zip(_))))
-            .then_some(has_password),
+            zip_password,
             pinned,
             item: Some(crate::menus::ItemRows { kind, open_with, send_to }),
             ..self.menu_state()
