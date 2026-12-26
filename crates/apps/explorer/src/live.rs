@@ -664,17 +664,17 @@ impl Explorer {
         };
         match h.on {
             HoverOn::Entry(i) => {
-                self.folders.tips || self.points_at(i) || self.cut_name(i, ctx).is_some()
+                self.folders.tips || self.points(&h) || self.cut_name(i, ctx).is_some()
             }
             HoverOn::Pane(..) | HoverOn::Chrome(_) => true,
         }
     }
 
-    /// Single-click mode selects entry `i` once the pointer rests on it, unless it alone is
-    /// selected or a button is held.
-    fn points_at(&self, i: usize) -> bool {
+    /// Single-click mode selects the entry the pointer rests on, once for each rest and not while
+    /// a button is held.
+    fn points(&self, rest: &crate::Hover) -> bool {
         self.folders.single_click
-            && self.sv.selection.single() != Some(i)
+            && self.pointed != Some(rest.since)
             && self.drag.is_none()
             && self.marquee_from.is_none()
     }
@@ -697,13 +697,16 @@ impl Explorer {
         }
         let mut pointed = false;
         if let HoverOn::Entry(i) = h.on
-            && self.points_at(i)
+            && self.points(&h)
             && h.due(now, POINT)
         {
-            self.sv.selection.set_only(Some(i));
+            self.pointed = Some(h.since);
             self.touches += 1;
-            self.refresh_chrome(ctx);
-            pointed = true;
+            if self.sv.selection.single() != Some(i) {
+                self.sv.selection.set_only(Some(i));
+                self.refresh_chrome(ctx);
+                pointed = true;
+            }
         }
         if !h.due(now, HOVER) {
             return Reply { redraw: pointed, tick: self.tip_pending(ctx), ..Reply::none() };
