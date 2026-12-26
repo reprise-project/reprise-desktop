@@ -3,11 +3,11 @@ Upstream-Name: Reprise
 Source: https://github.com/reprise-project/reprise-desktop
 
 Files: *
-Copyright: The Reprise contributors
+Copyright: The Reprise contributors and the authors named in THIRD-PARTY-NOTICES
 License: GPL-3+
  On Debian systems the GNU General Public License version 3 is in
  /usr/share/common-licenses/GPL-3.
  .
- The programs are built with Rust crates under their own licences and carry
- GeoNames data under CC BY 4.0. Their notices and licence texts are in
- /usr/share/licenses/reprise/THIRD-PARTY-NOTICES.
+ Parts of the code and the data come from other projects, and the programs are
+ built with Rust crates under their own licences. Their notices and licence
+ texts are in /usr/share/licenses/reprise/THIRD-PARTY-NOTICES.

@@ -87,6 +87,15 @@ Data and code from elsewhere:
 - Reprise Terminal's key sequences and pointer report encoding are ported from
   alacritty, Copyright The Alacritty Project, under the Apache License 2.0; its text
   is in the alacritty_terminal entry below.
+- Parts of the compositor follow niri (https://github.com/YaLTeR/niri), Copyright Ivan
+  Molodetskikh and the niri contributors, under the GNU General Public License, version 3
+  or later, and are changed for Reprise: src/capture.rs, src/gammacontrol.rs,
+  src/outputmgmt.rs, src/screencopy.rs, src/toplevels.rs, src/virtualpointer.rs,
+  src/workspaces.rs and crates/reprisefx/src/blur.rs.
+- Which secrets of a connection are asked for (crates/apps/netagent/src/need.rs and
+  wireguard.rs) is ported from NetworkManager's libnm (https://networkmanager.dev),
+  Copyright (C) 2007 - 2019 Red Hat, Inc. and Copyright (C) 2007 - 2008 Novell, Inc.,
+  under the GNU Lesser General Public License, version 2.1 or later.
 - The common passwords a Remote Desktop password may not be
   (crates/repriselogin/src/common-passwords.txt) are taken from SecLists
   (https://github.com/danielmiessler/SecLists), under the MIT License:

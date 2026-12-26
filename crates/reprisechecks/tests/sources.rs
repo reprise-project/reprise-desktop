@@ -34,17 +34,18 @@ fn literals(code: &str) -> Vec<(&str, u64)> {
     out
 }
 
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
 /// Each file's path and text. A file deleted but not yet committed is left out.
 fn sources() -> Vec<(String, String)> {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let out = Command::new("git")
-        .args(["-C", root, "ls-files", "-z", "--", "*.rs"])
+        .args(["-C", ROOT, "ls-files", "-z", "--", "*.rs"])
         .output()
         .expect("git runs");
     assert!(out.status.success(), "git ls-files succeeds");
     let paths = String::from_utf8(out.stdout).expect("UTF-8 paths");
     (paths.split_terminator('\0'))
-        .filter_map(|p| Some((p.to_owned(), std::fs::read_to_string(format!("{root}/{p}")).ok()?)))
+        .filter_map(|p| Some((p.to_owned(), std::fs::read_to_string(format!("{ROOT}/{p}")).ok()?)))
         .collect()
 }
 
@@ -328,6 +329,42 @@ fn what_has_a_home_is_written_nowhere_else() {
         hits.extend(unused.iter().map(|r| format!("{}: nothing to except: {}", r.0, r.1)));
     }
     assert!(hits.is_empty(), "\n{}", hits.join("\n"));
+}
+
+/// The projects whose code a file's `header` names as its source.
+fn followed(header: &str) -> Vec<&str> {
+    let words: Vec<&str> = header.split_whitespace().filter(|w| *w != "//!").collect();
+    (words.windows(3))
+        .filter_map(|w| match w {
+            // A backquote starts the name of what is followed; without one it is a service's signals.
+            [verb, by, what] if verb.eq_ignore_ascii_case("follows") && what.starts_with('`') => {
+                by.strip_suffix("'s")
+            }
+            [verb, "from", by] if ["adapted", "ported"].contains(&&*verb.to_lowercase()) => {
+                Some(by.trim_end_matches("'s"))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_notices_name_every_project_whose_code_is_ported() {
+    let read = |path: &str| std::fs::read_to_string(format!("{ROOT}/{path}")).unwrap();
+    // The notices list the crates of the lock file themselves.
+    let (notices, lock) = (read("packaging/third-party-notices"), read("Cargo.lock"));
+    let mut found = Vec::new();
+    for (path, text) in sources() {
+        let header: Vec<&str> = text.lines().take_while(|l| l.starts_with("//!")).collect();
+        for by in followed(&header.join(" ")) {
+            let crate_name = format!("name = \"{}\"", by.to_lowercase());
+            assert!(notices.contains(by) || lock.contains(&crate_name), "{path} follows {by}");
+            found.push(by.to_owned());
+        }
+    }
+    for by in ["niri", "NetworkManager", "alacritty"] {
+        assert!(found.iter().any(|f| f == by), "{by}'s headers are read: {found:?}");
+    }
 }
 
 #[test]
