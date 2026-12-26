@@ -358,15 +358,7 @@ pub fn access_balloon_tip(
     parent: crate::access::accesskit::NodeId,
 ) -> crate::access::accesskit::NodeId {
     use crate::access::{self, accesskit::Live, accesskit::Role};
-    let says = NotifySays {
-        app: "",
-        title,
-        body,
-        actions: &[],
-        opens: false,
-        urgent: false,
-        answer_key: None,
-    };
+    let says = NotifySays { title, body, ..NotifySays::default() };
     let mut alert = access::node(Role::Alert, r);
     alert.set_label(says.spoken());
     alert.set_live(Live::Polite);
@@ -1021,7 +1013,7 @@ pub fn place_notify(usable: Rect, lay: &NotifyLayout, s: i32, edge: Edge) -> (i3
 
 /// In full where the drawing wraps or cuts it. `opens`: a click on the body runs something;
 /// `urgent`: the alert interrupts; `answer_key`: the chord that opens the history on it, said last.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct NotifySays<'a> {
     pub app: &'a str,
     pub title: &'a str,

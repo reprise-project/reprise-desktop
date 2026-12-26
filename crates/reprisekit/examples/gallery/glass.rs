@@ -152,15 +152,7 @@ pub fn render_glass_scale2() -> Canvas {
         let two = theme.scaled(2);
         for (i, active) in [true, false].into_iter().enumerate() {
             let g = FrameGeometry::layout(&theme.metrics, 290, 30, false, Chrome::WINDOW).scaled(2);
-            let st = FrameState {
-                title: "before.txt - Notepad",
-                active,
-                maximized: false,
-                pressed: None,
-                glow: Glow::lit(None),
-                icon: None,
-                tabbed: false,
-            };
+            let st = FrameState::titled("before.txt - Notepad", active);
             let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
             look::draw_frame(&mut f, &two, &text, &caption_text, &g, &st);
             f.fill_rect(g.client, Color::rgb(0xFF, 0xFF, 0xFF));
@@ -183,13 +175,9 @@ fn render_glass_scale2_buttons(rows: &[reprisekit::glass::Settings]) -> Canvas {
         let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
         let two = theme.scaled(2);
         let state = |glow, pressed| FrameState {
-            title: "Notes",
-            active: true,
-            maximized: false,
             pressed,
             glow: Glow::lit(glow),
-            icon: None,
-            tabbed: false,
+            ..FrameState::titled("Notes", true)
         };
         let y = 12 + 120 * row as i32;
         for (i, st) in
@@ -223,13 +211,7 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     let two = theme.scaled(2);
     let glass = reprisekit::glass::Settings::default();
     let face = interfaces::start_panel_text();
-    let prog = |name: &str| ProgramRow {
-        detail: None,
-        name: name.into(),
-        icon: None,
-        jump: false,
-        new_pin: false,
-    };
+    let prog = |name: &str| ProgramRow { name: name.into(), ..ProgramRow::default() };
     let start = |lit: Spot, keyed: bool| {
         let mut p = StartPanel::new();
         p.pinned = vec![prog("Files"), prog("Terminal")];
@@ -475,15 +457,7 @@ fn render_glass_dark_captions(theme: &Theme) -> Canvas {
     let mut c = blurred_stripes(950, 80);
     for (i, active) in [true, false].into_iter().enumerate() {
         let g = FrameGeometry::layout(&theme.metrics, 424, 20, false, Chrome::WINDOW);
-        let st = FrameState {
-            title: "before.txt - Notepad",
-            active,
-            maximized: false,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        };
+        let st = FrameState::titled("before.txt - Notepad", active);
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         look::draw_frame(&mut f, theme, &text, &caption_text, &g, &st);
         f.fill_rect(g.client, theme.colors.button_face);
@@ -515,15 +489,7 @@ fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
         let lay = menubar::Layout::compute(&text, px, client.bounds(), &titles, &cm.menubar.plain);
         let p = themed.paint();
         menubar::draw(&mut client, &text, &p, &lay, &titles, open, hot, false, false, px);
-        let st = FrameState {
-            title: "Notes",
-            active,
-            maximized: false,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        };
+        let st = FrameState::titled("Notes", active);
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         look::draw_frame(&mut f, theme, &text, &caption_text, &g, &st);
         f.blit_over(g.client.x, g.client.y, &client);
@@ -578,12 +544,8 @@ fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
                 enabled: true,
             },
         ],
-        hot: None,
-        pressed: None,
-        latched: None,
         big: true,
-        more_hot: false,
-        more_held: false,
+        ..ToolBar::default()
     };
     let mut c = blurred_stripes(950, 50);
     c.fill_rect(Rect::new(475, 0, 475, 50), Color::rgb(0xF4, 0xF6, 0xF8));
@@ -670,15 +632,7 @@ fn render_glass_peek_sheet(theme: &Theme) -> Canvas {
     let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
     let mut c = blurred_stripes(950, 150);
     let g = FrameGeometry::layout(&theme.metrics, 290, 90, false, Chrome::WINDOW);
-    let st = FrameState {
-        title: "before.txt - Notepad",
-        active: false,
-        maximized: false,
-        pressed: None,
-        glow: Glow::lit(None),
-        icon: None,
-        tabbed: false,
-    };
+    let st = FrameState::titled("before.txt - Notepad", false);
     let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
     look::draw_frame(&mut f, theme, &text, &caption_text, &g, &st);
     f.fill_rect(g.client, Color::rgb(0xFF, 0xFF, 0xFF));
@@ -703,15 +657,7 @@ fn render_glass_materials(mode: reprisekit::glass::Mode) -> Canvas {
         let caption_text = TextRenderer::load(&style.caption_text.font());
         for (i, active) in [true, false].into_iter().enumerate() {
             let g = FrameGeometry::layout(&theme.metrics, 424, 20, false, Chrome::WINDOW);
-            let st = FrameState {
-                title: "before.txt - Notepad",
-                active,
-                maximized: false,
-                pressed: None,
-                glow: Glow::lit(None),
-                icon: None,
-                tabbed: false,
-            };
+            let st = FrameState::titled("before.txt - Notepad", active);
             let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
             look::draw_frame(&mut f, &theme, &text, &caption_text, &g, &st);
             f.fill_rect(g.client, theme.colors.button_face);
@@ -764,13 +710,10 @@ fn render_glass_square_frames() -> Canvas {
               maximized: bool,
               hot: Option<CaptionButton>,
               pressed: Option<CaptionButton>| FrameState {
-        title,
-        active,
         maximized,
         pressed,
         glow: Glow::lit(hot),
-        icon: None,
-        tabbed: false,
+        ..FrameState::titled(title, active)
     };
     let [light, dark] = &themes;
     let win = Chrome::WINDOW;
@@ -848,15 +791,7 @@ fn render_glass_opaque_max() -> Canvas {
     for (i, active) in [true, false].into_iter().enumerate() {
         let geom = FrameGeometry::layout(&theme.metrics, 930, 60, true, Chrome::WINDOW);
         let mut f = Canvas::new(geom.total.0 as u32, geom.total.1 as u32);
-        let st = FrameState {
-            title: "Untitled - Notes",
-            active,
-            maximized: true,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        };
+        let st = FrameState { maximized: true, ..FrameState::titled("Untitled - Notes", active) };
         look::draw_frame(&mut f, &theme, &text, &caption_text, &geom, &st);
         f.fill_rect(geom.client, Color::rgb(0xFF, 0xFF, 0xFF));
         c.blit_over(10, 10 + 90 * i as i32, &f);

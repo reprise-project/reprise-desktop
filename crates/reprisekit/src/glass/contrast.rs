@@ -1222,7 +1222,7 @@ mod tests {
 
     #[test]
     fn a_focused_button_shows_its_dots_in_the_label_ink_inside_each_frame() {
-        use crate::look::{Backdrop, Look, Paint};
+        use crate::look::{Look, Paint};
         use crate::pointer::Interaction;
         use crate::raster::Rect;
         crate::pins::fonts();
@@ -1232,16 +1232,7 @@ mod tests {
                 let cs = c.colors();
                 for d in [1, 2] {
                     let lk = Look::Styled(style(look, c, d));
-                    let p = Paint {
-                        cs: &cs,
-                        look: &lk,
-                        s: d,
-                        back: Backdrop::Face,
-                        active: true,
-                        access_keys: false,
-                        maximized: false,
-                        text: crate::theme::TextUnits::ONE,
-                    };
+                    let p = Paint { s: d, access_keys: false, ..Paint::plain(&cs, &lk) };
                     let r = Rect::new(0, 0, 75 * d, 23 * d);
                     let st = lk.style().unwrap();
                     // The part, default, pointer, the frame drawn, the dots' inset, the ground
@@ -1619,7 +1610,7 @@ mod tests {
 
     #[test]
     fn a_focused_tab_shows_its_dots_in_the_text_colour() {
-        use crate::look::{Backdrop, Look, Paint};
+        use crate::look::{Look, Paint};
         use crate::raster::Rect;
         crate::pins::fonts();
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
@@ -1628,16 +1619,7 @@ mod tests {
                 let cs = c.colors();
                 for d in [1, 2] {
                     let lk = Look::Styled(style(look, c, d));
-                    let p = Paint {
-                        cs: &cs,
-                        look: &lk,
-                        s: d,
-                        back: Backdrop::Face,
-                        active: true,
-                        access_keys: false,
-                        maximized: false,
-                        text: crate::theme::TextUnits::ONE,
-                    };
+                    let p = Paint { s: d, access_keys: false, ..Paint::plain(&cs, &lk) };
                     let (tab, page) = (Rect::new(2, 2, 60, 21), Rect::new(0, 23, 80, 20));
                     let mut plain = Canvas::new(80 * d as u32, 43 * d as u32);
                     crate::look::widgets::draw_tab(
@@ -1718,7 +1700,7 @@ mod tests {
             CalcKey, draw_button, draw_calc_key, draw_glyph_button, draw_media_button, header,
             toolbar,
         };
-        use crate::look::{Backdrop, Look, Paint};
+        use crate::look::{Look, Paint};
         use crate::pointer::Interaction;
         use crate::raster::Rect;
         use crate::textedit::Caret;
@@ -1729,16 +1711,7 @@ mod tests {
             for c in Contrast::ALL {
                 let cs = c.colors();
                 let lk = Look::Styled(style(look, c, 1));
-                let p = Paint {
-                    cs: &cs,
-                    look: &lk,
-                    s: 1,
-                    back: Backdrop::Face,
-                    active: true,
-                    access_keys: false,
-                    maximized: false,
-                    text: crate::theme::TextUnits::ONE,
-                };
+                let p = Paint { access_keys: false, ..Paint::plain(&cs, &lk) };
                 let r = Rect::new(0, 0, 75, 23);
                 let held = Interaction::Pressed;
                 let draw = |what: &dyn Fn(&mut Canvas, &str)| {

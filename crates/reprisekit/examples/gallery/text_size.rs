@@ -2,7 +2,7 @@ use super::layout::{desktop, dialog, form_box};
 use crate::interfaces;
 use crate::taskbar::{paint_bar, task};
 use reprisekit::art::viewsicon;
-use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
+use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState};
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::metrics::ControlMetrics;
@@ -105,15 +105,7 @@ pub fn render_text_size(pct: u32) -> Canvas {
         for (row, chrome) in [Chrome::WINDOW, Chrome::HELP_DIALOG].into_iter().enumerate() {
             let g = FrameGeometry::layout(&theme.metrics, col - 10, 20, false, chrome)
                 .translated(-x, -(top + row as i32 * (fh + 10)));
-            let st = FrameState {
-                title: "Notes",
-                active: true,
-                maximized: false,
-                pressed: None,
-                glow: Glow::lit(None),
-                icon: None,
-                tabbed: false,
-            };
+            let st = FrameState::titled("Notes", true);
             look::draw_frame(&mut c, theme, &text, &caption_text, &g, &st);
             c.fill_rect(g.client, theme.colors.window);
         }
@@ -174,12 +166,9 @@ fn text_size_views(theme: &Theme, text: &TextRenderer) -> Canvas {
                 enabled: true,
             },
         ],
-        hot: None,
-        pressed: None,
         latched: Some(2),
         big: true,
-        more_hot: false,
-        more_held: false,
+        ..toolbar::ToolBar::default()
     };
     let strip = Rect::new(0, 0, w, toolbar::height(true, &cm));
     let rects = toolbar::layout(&tb, text, px, strip, &cm);
@@ -732,12 +721,8 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
                     label: None,
                     enabled: true,
                 }],
-                hot: None,
-                pressed: None,
-                latched: None,
                 big: true,
-                more_hot: false,
-                more_held: false,
+                ..toolbar::ToolBar::default()
             };
             let strip = Rect::new(0, 0, w, toolbar::height(true, &cm));
             let rects = toolbar::layout(&tb, text, px, strip, &cm);

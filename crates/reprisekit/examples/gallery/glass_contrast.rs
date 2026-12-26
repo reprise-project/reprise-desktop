@@ -142,15 +142,7 @@ fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
     let frame = |active: bool, lit: Option<CaptionButton>| {
         let g = FrameGeometry::layout(&theme.metrics, 280, 90, false, Chrome::WINDOW);
         let mut f = Canvas::with_scale(g.total.0 as u32, g.total.1 as u32, n);
-        let state = FrameState {
-            title: c.name(),
-            active,
-            maximized: false,
-            pressed: None,
-            glow: Glow::lit(lit),
-            icon: None,
-            tabbed: false,
-        };
+        let state = FrameState { glow: Glow::lit(lit), ..FrameState::titled(c.name(), active) };
         look::draw_frame(&mut f, &theme, &text, &caption_text, &g, &state);
         f.fill_rect(g.client, theme.colors.window);
         f

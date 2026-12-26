@@ -33,13 +33,10 @@ pub fn render_glass_frames() -> Canvas {
               maximized: bool,
               hot: Option<CaptionButton>,
               pressed: Option<CaptionButton>| FrameState {
-        title: "Notes",
-        active,
         maximized,
         pressed,
         glow: Glow::lit(hot),
-        icon: None,
-        tabbed: false,
+        ..FrameState::titled("Notes", active)
     };
     let win = Chrome::WINDOW;
     glass_frame(15, 15, 424, 162, win, &st(true, false, None, None));
@@ -461,12 +458,10 @@ pub fn render_glass_spots() -> Canvas {
             .map(|i| {
                 let icon = &icons[usize::from(is_small)][i % colours.len()];
                 TaskEntry {
-                    title: if row == labelled { titles[i].into() } else { String::new() },
                     active: Some(i) == active,
-                    attention: reprisekit::taskbar::Attention::None,
                     icon: Some(icon.clone().into()),
                     glow: glow(icon),
-                    keep: 0,
+                    ..TaskEntry::titled(if row == labelled { titles[i] } else { "" })
                 }
             })
             .collect();

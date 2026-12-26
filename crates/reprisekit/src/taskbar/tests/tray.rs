@@ -901,12 +901,8 @@ fn a_drag_offers_its_chevron_or_arrow_held_before_the_row_and_moves_nothing_else
                 let state = TaskbarState {
                     tasks: (0..12)
                         .map(|k| TaskEntry {
-                            title: format!("Window {k}"),
-                            active: false,
                             attention: Default::default(),
-                            icon: None,
-                            glow: None,
-                            keep: 0,
+                            ..TaskEntry::titled(&format!("Window {k}"))
                         })
                         .collect(),
                     ..state

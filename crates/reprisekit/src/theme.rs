@@ -375,15 +375,7 @@ impl FontConfig {
     pub const SIZE_PX_MAX: u32 = 72;
 
     pub fn scaled(&self, n: i32) -> FontConfig {
-        FontConfig {
-            family: self.family.clone(),
-            size_px: self.size_px * n as u32,
-            antialias: self.antialias,
-            italic: self.italic,
-            full_hinting: self.full_hinting,
-            shell_dlg: self.shell_dlg.clone(),
-            face_scale: self.face_scale.clone(),
-        }
+        FontConfig { size_px: self.size_px * n as u32, ..self.clone() }
     }
 }
 

@@ -19,14 +19,7 @@ fn bar_looks() -> [Theme; 4] {
 }
 
 pub fn task(title: &str, active: bool) -> TaskEntry {
-    TaskEntry {
-        title: title.into(),
-        active,
-        attention: Attention::None,
-        icon: None,
-        glow: None,
-        keep: 0,
-    }
+    TaskEntry { active, ..TaskEntry::titled(title) }
 }
 
 /// `state` on a bottom bar `w` logical px long, at scale `n`.
@@ -1075,12 +1068,8 @@ pub fn render_taskbar_rows(n: i32) -> Canvas {
             let st = TaskbarState {
                 tasks: (1..=9)
                     .map(|k| TaskEntry {
-                        title: format!("Document {k}"),
                         active: k == 3,
-                        attention: Attention::None,
-                        icon: None,
-                        glow: None,
-                        keep: 0,
+                        ..TaskEntry::titled(&format!("Document {k}"))
                     })
                     .collect(),
                 tray_icons: [

@@ -360,14 +360,7 @@ fn drawn_rows(theme: &Theme, rows: i32, s: i32) -> crate::raster::Canvas {
     let l = bar_of(theme, rows, c, true).scaled(s);
     let st = TaskbarState {
         tasks: (1..=8)
-            .map(|k| TaskEntry {
-                title: format!("Document {k}"),
-                active: k == 3,
-                attention: Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            })
+            .map(|k| TaskEntry { active: k == 3, ..TaskEntry::titled(&format!("Document {k}")) })
             .collect(),
         clock: clock_for(&l),
         ..TaskbarState::default()

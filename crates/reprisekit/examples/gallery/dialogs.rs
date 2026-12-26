@@ -538,13 +538,9 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
         for (col, &(active, hot, pressed)) in states.iter().enumerate() {
             let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
             let st = FrameState {
-                title: "Copying...",
-                active,
-                maximized: false,
                 pressed,
                 glow: Glow::lit(hot),
-                icon: None,
-                tabbed: false,
+                ..FrameState::titled("Copying...", active)
             };
             look::draw_dialog_frame(
                 &mut f,

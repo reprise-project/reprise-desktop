@@ -81,7 +81,7 @@ fn no_app() -> String {
     tr!("notifyhistory-no-app")
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Entry {
     pub id: u32,
     /// The program, which groups entries; `app` is its name, the newest one's heading the group.
@@ -1183,13 +1183,10 @@ pub fn sample() -> History {
         id,
         key: app.into(),
         app: app.into(),
-        icon: None,
         message: message.into(),
         time: time.into(),
         live,
-        replied: false,
-        body: String::new(),
-        actions: Vec::new(),
+        ..Entry::default()
     };
     let mut h = History::new();
     h.folded.insert("Calendar".into());
@@ -1243,14 +1240,12 @@ mod tests {
                 id: 9,
                 key: "Builds".into(),
                 app: "Builds".into(),
-                icon: None,
                 message: "reprise built".into(),
                 time: "4:20 PM".into(),
                 live: true,
-                replied: false,
                 body: "reprise built in 3m 12s with a failing test\nSee the log for the test's output."
                     .into(),
-                actions: Vec::new(),
+                ..Entry::default()
             },
         );
         h.set_entries(entries);
@@ -1721,13 +1716,10 @@ mod tests {
                     id: i,
                     key: "mail".into(),
                     app: "Mail".into(),
-                    icon: None,
                     message: format!("note {i}"),
                     time: "1:00 PM".into(),
                     live: true,
-                    replied: false,
-                    body: String::new(),
-                    actions: Vec::new(),
+                    ..Entry::default()
                 })
                 .collect(),
         );
@@ -1781,15 +1773,10 @@ mod tests {
         let mut h = History::new();
         h.set_entries(vec![Entry {
             id: 1,
-            key: String::new(),
-            app: String::new(),
-            icon: None,
             message: "Hi".into(),
             time: "1:00 PM".into(),
             live: true,
-            replied: false,
-            body: String::new(),
-            actions: Vec::new(),
+            ..Entry::default()
         }]);
         assert_eq!(labels(&h), ["Other (1)", "Hi"]);
     }
@@ -1860,13 +1847,9 @@ mod tests {
             id,
             key: key.into(),
             app: app.into(),
-            icon: None,
             message: format!("m{id}"),
-            time: String::new(),
             live: true,
-            replied: false,
-            body: String::new(),
-            actions: Vec::new(),
+            ..Entry::default()
         };
         let mut h = History::new();
         h.set_entries(vec![
@@ -1906,13 +1889,10 @@ mod tests {
             id,
             key: app.into(),
             app: app.into(),
-            icon: None,
             message: format!("{app} {id}"),
             time: "1:00 PM".into(),
             live: true,
-            replied: false,
-            body: String::new(),
-            actions: Vec::new(),
+            ..Entry::default()
         }
     }
 
@@ -1986,13 +1966,9 @@ mod tests {
                 id: 100 - i,
                 key: if i < 15 { "Chat" } else { "Mail" }.into(),
                 app: if i < 15 { "Chat" } else { "Mail" }.into(),
-                icon: None,
                 message: format!("m{i}"),
-                time: String::new(),
                 live: true,
-                replied: false,
-                body: String::new(),
-                actions: Vec::new(),
+                ..Entry::default()
             })
             .collect();
         h.set_entries(entries);

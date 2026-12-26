@@ -1,6 +1,6 @@
 use super::blurred_stripes;
 use crate::interfaces;
-use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
+use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState};
 use reprisekit::controls::taskpreview;
 use reprisekit::interface::Interface;
 use reprisekit::look;
@@ -252,15 +252,7 @@ pub fn render_caption_tabs(pct: u32) -> Canvas {
         let mut h = 0;
         for (x, cw, active, tabs) in rows {
             let g = FrameGeometry::layout(&base.metrics, cw, 20, false, Chrome::WINDOW).scaled(*s);
-            let st = FrameState {
-                title: "",
-                active,
-                maximized: false,
-                pressed: None,
-                glow: Glow::lit(None),
-                icon: None,
-                tabbed: true,
-            };
+            let st = FrameState { tabbed: true, ..FrameState::titled("", active) };
             let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
             look::draw_frame(&mut f, &theme, &text, &caption_text, &g, &st);
             captiontabs::draw(&mut f, &theme, &text, &caption_text, &g, tabs, active);

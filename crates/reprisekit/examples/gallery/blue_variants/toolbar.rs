@@ -46,8 +46,7 @@ fn big(hot: usize, pressed: Option<usize>) -> ToolBar {
         pressed,
         latched: Some(4),
         big: true,
-        more_hot: false,
-        more_held: false,
+        ..ToolBar::default()
     }
 }
 
@@ -67,10 +66,7 @@ fn small() -> ToolBar {
         ],
         hot: Some(0),
         pressed: Some(1),
-        latched: None,
-        big: false,
-        more_hot: false,
-        more_held: false,
+        ..ToolBar::default()
     }
 }
 

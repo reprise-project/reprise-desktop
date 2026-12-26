@@ -58,17 +58,7 @@ fn state_with_tasks(titles: &[&str]) -> TaskbarState {
         show_desktop_hot: false,
         more: Default::default(),
         chevron: Default::default(),
-        tasks: titles
-            .iter()
-            .map(|t| TaskEntry {
-                title: (*t).to_string(),
-                active: false,
-                attention: crate::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            })
-            .collect(),
+        tasks: titles.iter().map(|t| TaskEntry::titled(t)).collect(),
         tray_icons: vec![],
         meter: None,
         clock: String::new(),

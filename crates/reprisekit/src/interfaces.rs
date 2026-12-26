@@ -5,7 +5,7 @@ use crate::access::{ROOT, Tree};
 use crate::interface::Interface;
 use crate::look::{self, Look};
 use crate::overview;
-use crate::paint::{Backdrop, Paint};
+use crate::paint::Paint;
 use crate::projector;
 use crate::raster::{Canvas, Rect};
 use crate::snaplayouts;
@@ -706,16 +706,7 @@ pub fn draw_start_panel(
     glass::startpanel::draw(back, canvas, &style, text, p, l, pressed, caret);
     if let Some(bar) = l.tree_bar {
         let look = Look::Styled(style.clone());
-        let paint = Paint {
-            cs: &style.colors,
-            look: &look,
-            s: l.scale,
-            back: Backdrop::Face,
-            active: true,
-            text: p.text,
-            access_keys: true,
-            maximized: false,
-        };
+        let paint = Paint { s: l.scale, text: p.text, ..Paint::plain(&style.colors, &look) };
         let o = l.canvas;
         let sb = Rect::new(bar.x - o.x, bar.y - o.y, bar.width, bar.height);
         let rows = p.tree_rows().len();
@@ -900,13 +891,7 @@ mod tests {
         let mail = [Rect::new(40, 30, 280, 200), Rect::new(260, 120, 340, 220)];
         let desks = [
             Desk { name: "Desktop 1", windows: &[], live: &[], icons: &[], wallpaper: None },
-            Desk {
-                name: "Mail",
-                windows: &mail,
-                live: &[false, true],
-                icons: &[],
-                wallpaper: None,
-            },
+            Desk { name: "Mail", windows: &mail, live: &[false, true], ..Desk::default() },
         ];
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -951,19 +936,12 @@ mod tests {
                 let half = q.width / 2;
                 still.fill_rect(Rect::new(half, 0, q.width - half, q.height), amber);
                 let desks = [
-                    Desk {
-                        name: "Desktop 1",
-                        windows: &[],
-                        live: &[],
-                        icons: &[],
-                        wallpaper: None,
-                    },
+                    Desk { name: "Desktop 1", ..Desk::default() },
                     Desk {
                         name: "Mail",
                         windows: &mail,
-                        live: &[],
-                        icons: &[],
                         wallpaper: Some(&still),
+                        ..Desk::default()
                     },
                 ];
                 let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
@@ -990,20 +968,8 @@ mod tests {
                 icon.fill_rect(icon.bounds(), red);
                 let icons = [Some(&icon), Some(&icon)];
                 let desks = [
-                    Desk {
-                        name: "Desktop 1",
-                        windows: &[],
-                        live: &[],
-                        icons: &[],
-                        wallpaper: None,
-                    },
-                    Desk {
-                        name: "Mail",
-                        windows: &mail,
-                        live: &[],
-                        icons: &icons,
-                        wallpaper: None,
-                    },
+                    Desk { name: "Desktop 1", ..Desk::default() },
+                    Desk { name: "Mail", windows: &mail, icons: &icons, ..Desk::default() },
                 ];
                 let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
                 draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None, None);

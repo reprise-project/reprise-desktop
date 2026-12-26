@@ -452,15 +452,7 @@ mod tests {
     use crate::style::{Part, State};
 
     fn state(active: bool, maximized: bool) -> FrameState<'static> {
-        FrameState {
-            title: "Notes",
-            active,
-            maximized,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        }
+        FrameState { maximized, ..FrameState::titled("Notes", active) }
     }
 
     fn draw(geom: &FrameGeometry, st: &FrameState) -> Canvas {

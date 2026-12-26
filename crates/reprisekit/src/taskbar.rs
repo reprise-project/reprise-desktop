@@ -69,6 +69,19 @@ pub struct TaskEntry {
     pub keep: usize,
 }
 
+impl TaskEntry {
+    pub fn titled(title: &str) -> TaskEntry {
+        TaskEntry {
+            title: title.to_string(),
+            active: false,
+            attention: Attention::None,
+            icon: None,
+            glow: None,
+            keep: 0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PagerButton {
     pub current: bool,

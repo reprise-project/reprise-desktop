@@ -1,6 +1,6 @@
 use super::blurred_stripes;
 use crate::interfaces;
-use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
+use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState};
 use reprisekit::glass::Mode;
 use reprisekit::look;
 use reprisekit::raster::Canvas;
@@ -20,15 +20,8 @@ pub fn render_glass_bare_captions(n: i32) -> Canvas {
             [(10, 290, true, false), (320, 290, false, false), (630, 310, true, true)]
         {
             let geom = FrameGeometry::layout(&theme.metrics, w, 60, maximized, Chrome::WINDOW);
-            let st = FrameState {
-                title: "Documents",
-                active,
-                maximized,
-                pressed: None,
-                glow: Glow::lit(None),
-                icon: None,
-                tabbed: true,
-            };
+            let st =
+                FrameState { maximized, tabbed: true, ..FrameState::titled("Documents", active) };
             let geom = geom.scaled(n);
             let mut f = Canvas::new(geom.total.0 as u32, geom.total.1 as u32);
             look::draw_frame(&mut f, &at, &text, &caption_text, &geom, &st);

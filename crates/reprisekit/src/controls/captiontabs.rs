@@ -178,7 +178,7 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::{Chrome, FrameState, Glow};
+    use crate::frame::{Chrome, FrameState};
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::theme::FontConfig;
@@ -207,15 +207,7 @@ mod tests {
             Some(st) => TextRenderer::load(&st.caption_text.font()),
             None => TextRenderer::load(&FontConfig::default()),
         };
-        let st = FrameState {
-            title: "",
-            active: true,
-            maximized: false,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: true,
-        };
+        let st = FrameState { tabbed: true, ..FrameState::titled("", true) };
         let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         crate::look::draw_frame(&mut c, &scaled, &text, &caption_text, &g, &st);
         if strip {

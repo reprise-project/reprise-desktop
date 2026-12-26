@@ -592,7 +592,7 @@ pub fn client_top_edge(s: &Settings, d: i32) -> PartImage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::{Chrome, FrameGeometry, FrameState, Glow};
+    use crate::frame::{Chrome, FrameGeometry, FrameState};
     use crate::glass::{Material, Mode, SWATCHES};
     use crate::raster::Rect;
     use crate::style::Part;
@@ -1176,15 +1176,7 @@ mod tests {
         let g = FrameGeometry::layout(&theme.metrics, 300, 100, false, Chrome::WINDOW);
         let draw = |icon: Option<&Canvas>| {
             let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState {
-                title: "",
-                active: true,
-                maximized: false,
-                pressed: None,
-                glow: Glow::lit(None),
-                icon,
-                tabbed: false,
-            };
+            let st = FrameState { icon, ..FrameState::titled("", true) };
             crate::style::frame::draw_frame(&mut c, style, &theme, &text, &g, &st);
             c
         };
@@ -1219,13 +1211,10 @@ mod tests {
                         let draw = |title: &str, icon: Option<&Canvas>, bare: bool| {
                             let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
                             let st = FrameState {
-                                title,
-                                active,
                                 maximized,
-                                pressed: None,
-                                glow: Glow::lit(None),
                                 icon,
                                 tabbed: bare,
+                                ..FrameState::titled(title, active)
                             };
                             crate::style::frame::draw_frame(&mut c, style, &at, &text, &g, &st);
                             c
