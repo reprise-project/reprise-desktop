@@ -108,6 +108,7 @@ const RULES: &[Rule] = &[
             ("crates/apps/printers/src/cups/model.rs", "Err(Error::Refused(_))"),
             ("crates/apps/printers/src/cups/setup.rs", "Err(http::Error::Status(404))"),
             ("crates/apps/settings/src/lib.rs", "Err(TryRecvError::Empty)"),
+            ("crates/repriseapp/src/print/cups.rs", "status: NOT_FOUND, .. }) => Ok(None)"),
             ("crates/reprisekit/src/text.rs", "Err(Unread::Failed)"),
             ("src/search/providers.rs", "Err(zbus::fdo::Error::NameHasNoOwner(_))"),
         ],
