@@ -173,7 +173,7 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
             encoders(conn.as_ref(), area, codec, settings.encoder)
         }
     });
-    let cast = portal::Cast::start().map_err(|e| tr!("share-failed", error = e.to_string()))?;
+    let cast = portal::Cast::start().map_err(|e| tr!("share-failed", error = e))?;
     let screen = (cast.screen(&args.output).cloned())
         .ok_or_else(|| tr!("screen-not-shared", name = args.output.as_str()))?;
     let (device, order) = picked.join().map_err(|_| tr!("encoder-search-failed"))?;
