@@ -18,6 +18,7 @@ mod held {
     pub type Flag = bool;
     pub type Names = Vec<String>;
     pub type Strings = Vec<String>;
+    pub type Set = Vec<String>;
 }
 
 /// A row is `name: Kind("table", "key") = default;`, and [`super::save`] writes the keys in the
@@ -108,7 +109,7 @@ settings! {
     startmenu_banner: Text("", "startmenu_banner") = c.startmenu_banner.clone();
     startmenu_style: Text("", "startmenu_style") = c.startmenu_style.name();
     /// The Blue and Glass Start menus' places shown, by name.
-    startmenu_places: Strings("", "startmenu_places") =
+    startmenu_places: Set("", "startmenu_places") =
         (c.startmenu_places.iter()).map(|p| p.name().into()).collect::<Vec<String>>();
     startmenu_power: Text("", "startmenu_power") = c.startmenu_power.name();
     startmenu_programs: Int("", "startmenu_programs") = c.startmenu_programs;
@@ -158,12 +159,12 @@ settings! {
     recording_flac_compression: Int("recording", "flac_compression") = rec.flac_compression;
     clipboard_history: Flag("clipboard", "history") = c.clipboard.history;
     /// The Flatpak app ids given the clipboard in the background.
-    clipboard_trusted: Strings("clipboard", "trusted_apps") = c.clipboard.trusted_apps.clone();
+    clipboard_trusted: Set("clipboard", "trusted_apps") = c.clipboard.trusted_apps.clone();
     /// App ids a history pick pastes into with Ctrl+Shift+V.
-    clipboard_terminal_apps: Strings("clipboard", "terminal_apps") =
+    clipboard_terminal_apps: Set("clipboard", "terminal_apps") =
         c.clipboard.terminal_apps.clone();
     /// Programs whose password boxes take the keyboard after the user's input.
-    focus_prompts: Strings("focus", "prompts") = c.focus.prompts.clone();
+    focus_prompts: Set("focus", "prompts") = c.focus.prompts.clone();
     /// [`Settings::for_look`] leaves it at Classic, the compositor's default, so the key is written
     /// for either of the others.
     interface: Text("appearance", "interface") = Interface::Classic.name();
@@ -222,7 +223,7 @@ settings! {
     /// The desktop's system icons, in order.
     system_icons: Names("", "system_icons") = c.system_icons.clone();
     /// The widgets standing on the desktop, by name.
-    desktop_widgets: Strings("", "desktop_widgets") =
+    desktop_widgets: Set("", "desktop_widgets") =
         c.desktop_widgets.iter().map(|k| k.name().into()).collect::<Vec<String>>();
     taskbar_buttons: Text("taskbar", "buttons") = c.taskbar.buttons.name();
     taskbar_pinned: Flag("taskbar", "pinned") = c.taskbar.pinned;
@@ -237,9 +238,9 @@ settings! {
     taskbar_calendar_events: Flag("taskbar", "calendar_events") = c.taskbar.calendar_events;
     notification_sound: Flag("notifications", "sound") = c.notifications.sound;
     /// Programs, by key, whose balloons or sounds are off.
-    notify_no_balloons: Strings("notifications", "no_balloons") =
+    notify_no_balloons: Set("notifications", "no_balloons") =
         c.notifications.no_balloons.clone();
-    notify_no_sounds: Strings("notifications", "no_sounds") = c.notifications.no_sounds.clone();
+    notify_no_sounds: Set("notifications", "no_sounds") = c.notifications.no_sounds.clone();
     /// From and To as "HH:MM", empty for none.
     quiet_hours: Strings("notifications", "quiet_hours") =
         (c.notifications.quiet_hours).map(|(f, t)| vec![hhmm(f), hhmm(t)]).unwrap_or_default();
@@ -270,7 +271,7 @@ settings! {
     launcher_windows: Flag("launcher", "windows") = c.launcher_windows;
     /// Search providers by desktop id, in order.
     launcher_providers: Strings("launcher", "providers") = c.launcher_providers.clone();
-    launcher_providers_off: Strings("launcher", "providers_off") = c.launcher_providers_off.clone();
+    launcher_providers_off: Set("launcher", "providers_off") = c.launcher_providers_off.clone();
     thumbnail_cache: Flag("thumbnail_cache", "enabled") = thumbs.enabled;
     /// In MiB.
     thumbnail_max_mb: Int("thumbnail_cache", "max_mb") = thumbs.max_mb;
@@ -308,7 +309,7 @@ settings! {
     hidden_frame_rate: Int("windows", "hidden_frame_rate") = c.hidden_frame_rate;
     session_restore: Flag("session", "restore") = c.session.restore;
     /// App ids never started again, globs allowed.
-    session_exclude: Strings("session", "exclude") = c.session.exclude.clone();
+    session_exclude: Set("session", "exclude") = c.session.exclude.clone();
     session_end_processes: Flag("session", "end_processes") = c.session.end_processes;
     restart_notice: Flag("updates", "restart_notice") = c.restart_notice;
     shm_gpu_copy: Flag("display", "shm_gpu_copy") = c.shm_gpu_copy;

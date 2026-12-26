@@ -330,6 +330,34 @@ fn an_edit_of_a_list_leaves_the_other_rows_as_the_file_has_them_by_then() {
 }
 
 #[test]
+fn a_list_of_values_keeps_what_each_side_did_to_it() {
+    type Of = fn(&mut Settings) -> &mut Vec<String>;
+    type List = &'static [&'static str];
+    let (names, pictures): (Of, Of) = (|s| &mut s.desktop_names, |s| &mut s.wallpaper_desktops);
+    let (trusted, widgets): (Of, Of) = (|s| &mut s.clipboard_trusted, |s| &mut s.desktop_widgets);
+    let held = |of: Of, list: &[&str]| {
+        let mut s = Settings::default();
+        *of(&mut s) = list.iter().map(|v| v.to_string()).collect();
+        save("", &s, &Settings::default()).expect("saves")
+    };
+    let rows: [(Of, List, List, List, Option<List>); 7] = [
+        (names, &["Work", "Chat"], &["Mail", "Chat"], &["Work", "Music"], Some(&["Mail", "Music"])),
+        (names, &["Work"], &["Mail"], &["Home"], None),
+        (pictures, &[], &["", "/a.png"], &["/b.png"], Some(&["/b.png", "/a.png"])),
+        (trusted, &["a", "b"], &["a", "b", "c"], &["b"], Some(&["b", "c"])),
+        (trusted, &["a", "b"], &["b"], &["a", "b", "d"], Some(&["b", "d"])),
+        (widgets, &["clock"], &["clock", "meter"], &["calendar"], Some(&["calendar", "meter"])),
+        (trusted, &["a", "b", "c"], &["b", "c", "a"], &["a", "c", "b"], Some(&["a", "c", "b"])),
+    ];
+    for (of, base, mine, file, want) in rows {
+        let list = |s: &mut Settings| *of(s) = mine.iter().map(|v| v.to_string()).collect();
+        let met = met(&held(of, base), list, &held(of, file)).map(|mut s| of(&mut s).clone());
+        let want = want.map(|list| list.iter().map(|v| v.to_string()).collect::<Vec<_>>());
+        assert_eq!(met, want, "{base:?}, {mine:?} here and {file:?} in the file");
+    }
+}
+
+#[test]
 fn rebase_takes_the_colours_the_sheet_only_shows() {
     let base = load("[appearance]\ninterface = \"glass\"\n");
     let mut want = base.clone();
@@ -619,7 +647,7 @@ fn save_round_trips_every_field() {
             }
             Field::Flag(_, at) => *at.get_mut(&mut s) ^= true,
             Field::Names(_, at) => at.get_mut(&mut s).retain(|n| n != "home"),
-            Field::Strings(_, at) => at.get_mut(&mut s).push("more".into()),
+            Field::Strings(_, at) | Field::Set(_, at) => at.get_mut(&mut s).push("more".into()),
         }
     }
     s.glass_custom = s.glass_color.clone();

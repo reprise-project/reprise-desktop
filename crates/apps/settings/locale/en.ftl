@@ -1040,6 +1040,8 @@ model-startmenu-changed = The Start menu was changed elsewhere meanwhile, and bo
 model-list-changed =
     { $list ->
         [window_rules] The list of window rules was changed elsewhere meanwhile, and both changes put it in another order.
+        [names] The list of desktop names was changed elsewhere meanwhile, and both changes name the same desktop.
+        [desktops] The list of desktop pictures was changed elsewhere meanwhile, and both changes are to the same desktop.
        *[other] A list on a page of Settings was changed elsewhere meanwhile, and both changes touch the same place in it.
     } The changes made to it in Settings were dropped, and its page shows it as it is now. Make them again.
 

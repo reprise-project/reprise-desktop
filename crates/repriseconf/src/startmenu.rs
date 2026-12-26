@@ -642,8 +642,41 @@ pub fn mine_first<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> Option
     Some(if mine != base { mine.clone() } else { theirs.clone() })
 }
 
+/// For [`merged`]: None for a row both changed, each in its own way.
+fn one_side<T: PartialEq + Clone>([base, mine, theirs]: [&T; 3]) -> Option<T> {
+    match () {
+        _ if mine == base => Some(theirs.clone()),
+        _ if theirs == base || theirs == mine => Some(mine.clone()),
+        _ => None,
+    }
+}
+
+/// [`merged`] for names that are there or not, in the order of `theirs`. One that either took out
+/// is out.
+pub fn merged_set([base, mine, theirs]: [&[String]; 3]) -> Option<Vec<String>> {
+    // One taken out and put back stands last, which is no other order.
+    let mut mine = mine.to_vec();
+    mine.sort_by_key(|name| base.iter().position(|b| b == name).unwrap_or(base.len()));
+    merged([base, theirs, &mine], |_, a, b| a == b, mine_first)
+}
+
+/// [`merged`] for a list whose places each hold a value of their own, "" past its end. None where
+/// both gave one place another value.
+pub fn merged_places(lists: [&[String]; 3]) -> Option<Vec<String>> {
+    let len = lists.map(<[String]>::len).into_iter().max().unwrap_or(0);
+    let places = lists.map(|l| -> Vec<(usize, String)> {
+        (0..len).map(|i| (i, l.get(i).cloned().unwrap_or_default())).collect()
+    });
+    let met = merged(places.each_ref().map(Vec::as_slice), |_, a, b| a.0 == b.0, one_side)?;
+    let mut out: Vec<String> = met.into_iter().map(|(_, value)| value).collect();
+    while out.last().is_some_and(String::is_empty) {
+        out.pop();
+    }
+    Some(out)
+}
+
 /// [`merged`] for the menu, folder by folder. None too where a row went to another folder and the
-/// other side changed, moved or deleted it, or keeps the folder it left: its place would be a guess.
+/// other side changed, moved or deleted it, or keeps the folder it left: its place is a guess.
 pub fn merge(menus: [&[Entry]; 3]) -> Option<Vec<Entry>> {
     let [base, mine, theirs] = menus;
     let sides = [Edits::of(base, mine), Edits::of(base, theirs)];
