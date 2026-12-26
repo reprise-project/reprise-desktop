@@ -330,11 +330,6 @@ fn watch(state: &mut State) {
     }
 }
 
-/// Xwayland's arguments past Smithay's own: the cookie file.
-fn server_args(auth: &std::path::Path) -> [std::ffi::OsString; 2] {
-    ["-auth".into(), auth.as_os_str().to_owned()]
-}
-
 /// An X11 program connected: spawn Xwayland with the display's sockets,
 /// so it answers the program.
 fn spawn(state: &mut State) {
@@ -354,7 +349,7 @@ fn spawn(state: &mut State) {
             display,
             &sockets.listeners(),
             std::iter::empty::<(&str, &str)>(),
-            server_args(cookie.path()),
+            [std::ffi::OsStr::new("-auth"), cookie.path().as_os_str()],
             Stdio::null(),
             Stdio::inherit(),
             |_| {},

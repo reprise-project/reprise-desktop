@@ -37,7 +37,7 @@ pub enum Verdict {
 
 /// The rule for every X11 client: it takes and reads while an X11 window has the focus, and an
 /// owner letting go empties an X11 client's copy on the seat whatever has the focus.
-pub fn base_verdict(event: Event, focus: &Focus, x11_holds: bool) -> Verdict {
+fn base_verdict(event: Event, focus: &Focus, x11_holds: bool) -> Verdict {
     match event {
         Event::Cleared if x11_holds => Verdict::Clear,
         Event::Targets | Event::Read if *focus == Focus::X11 => Verdict::Allow,
