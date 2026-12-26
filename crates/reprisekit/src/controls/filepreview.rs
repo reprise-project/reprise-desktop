@@ -4,6 +4,7 @@
 use crate::access::{self, Tree, accesskit};
 use crate::controls::multiedit::{self, Metrics, MultiEdit, View};
 use crate::controls::scrollbar::ThumbDrag;
+use crate::look::widgets::item;
 use crate::paint::Paint;
 use crate::pointer::{Axis, Pointer, ScrollHit};
 use crate::raster::{Canvas, Rect, fit_size};
@@ -385,7 +386,7 @@ pub fn picture_rect(picture: &Canvas, r: Rect) -> Rect {
     Rect::new(room.x + (room.width - w) / 2, room.y + (room.height - h) / 2, w, h)
 }
 
-/// On the ground the caller filled `r` with; a [`Body::Note`] is centred in grey.
+/// On the ground the caller filled `r` with; a [`Body::Note`] is centred.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -401,7 +402,8 @@ pub fn draw(
     match &qv.body {
         Body::Note(note) => {
             let shown = text.ellipsize(note, r.inset(PAD).width, false, px);
-            text.draw(c, r, &shown, false, cs.gray_text, Align::Center, px);
+            let ink = item::message_ink(p, cs.window_text);
+            text.draw(c, r, &shown, false, ink, Align::Center, px);
         }
         Body::Picture(pic) => {
             let at = picture_rect(pic, r);

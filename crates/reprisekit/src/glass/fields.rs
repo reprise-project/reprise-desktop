@@ -244,7 +244,7 @@ const SPIN_CHEVRON: Chevron = Chevron {
 const SPIN_GREYED_INK: [Color; 2] = [Color::rgb(0xC1, 0xC1, 0xC3), Color::rgb(0x79, 0x7B, 0x81)];
 
 const LIST_SIZE: (i32, i32) = (23, 21);
-const LIST_RADIUS: f64 = 3.0;
+pub(super) const LIST_RADIUS: f64 = 3.0;
 
 const DROP_SIZE: (i32, i32) = (17, 23);
 const DROP_RADII: [f64; 4] = [0.0, FIELD_RADIUS, FIELD_RADIUS, 0.0];

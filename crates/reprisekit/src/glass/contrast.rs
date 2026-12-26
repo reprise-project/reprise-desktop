@@ -375,6 +375,8 @@ const SHUTDOWN_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::star
 /// Its left line is the divider, the last column of the button beside it.
 const SHUTDOWN_ARROW_OUTLINE: Outline =
     Outline { inset: [-1.0, 0.0, 0.0, 0.0], ..SHUTDOWN_OUTLINE };
+const TODAY_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::flyouts::TODAY.radius };
+const COMBO_LIST_OUTLINE: Outline = Outline { inset: [0.0; 4], radius: super::fields::LIST_RADIUS };
 /// 1 px inside its frame, rounded as a lit left-column row is.
 const RIGHT_ROW_OUTLINE: Outline = Outline { inset: [1.0; 4], radius: 3.0 };
 
@@ -386,8 +388,10 @@ fn outline(part: Part) -> Option<Outline> {
         SpinUp | SpinDown => Some(WHOLE),
         CalcDigit | CalcOperator | CalcMemory => Some(KEY_OUTLINE),
         TabItem => Some(TAB_OUTLINE),
-        StartShutdown | StartShutdownLight => Some(SHUTDOWN_OUTLINE),
-        StartShutdownArrow | StartShutdownArrowLight => Some(SHUTDOWN_ARROW_OUTLINE),
+        StartShutdown => Some(SHUTDOWN_OUTLINE),
+        StartShutdownArrow => Some(SHUTDOWN_ARROW_OUTLINE),
+        ComboList => Some(COMBO_LIST_OUTLINE),
+        CalendarToday => Some(TODAY_OUTLINE),
         _ => None,
     }
 }
@@ -698,7 +702,6 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     }
     let text = cs.window_text;
     st.pane_inks = st.pane_inks.map(|_| text);
-    st.pane_inks.greyed = cs.gray_text;
     let menu = |m: MenuLook| MenuLook {
         frame: cs.menu_text,
         ring: None,
@@ -786,6 +789,7 @@ mod tests {
     use super::*;
     use crate::glass::{Settings, Style};
     use crate::look::{Look, Paint};
+    use crate::raster::Rect;
     use crate::theme::packed;
 
     fn style(look: Style, c: Contrast, d: i32) -> Arc<crate::style::Style> {
@@ -1065,8 +1069,8 @@ mod tests {
         Part::TabItem,
         Part::StartShutdown,
         Part::StartShutdownArrow,
-        Part::StartShutdownLight,
-        Part::StartShutdownArrowLight,
+        Part::ComboList,
+        Part::CalendarToday,
     ];
 
     /// A focused push button is the default's frame under the focus dots.
@@ -1224,7 +1228,6 @@ mod tests {
     #[test]
     fn a_focused_button_shows_its_dots_in_the_label_ink_inside_each_frame() {
         use crate::pointer::Interaction;
-        use crate::raster::Rect;
         crate::pins::fonts();
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
         for look in [Style::Glass, Style::Onyx] {
@@ -1609,8 +1612,96 @@ mod tests {
     }
 
     #[test]
+    fn details_messages_cues_and_an_inactive_windows_menus_are_in_full_ink() {
+        use crate::controls::calendar::{Calendar, PopupHit, agenda::Agenda, draw_popup};
+        use crate::controls::cliphistory::{self, ClipHistory};
+        use crate::controls::emojipicker::{self, EmojiPicker};
+        use crate::controls::filepreview::{self, Body, Facts, FilePreview};
+        use crate::controls::menu::{MenuItem, MenuLayout, MenuStyle, draw_menu};
+        use crate::controls::searchfield::{self, SearchField};
+        use crate::controls::{menubar, multiedit, tilelist};
+        use crate::keys::Key;
+        use crate::textedit::{Caret, EditKey};
+        crate::pins::fonts();
+        let g = Settings { contrast: Some(Contrast::Two), ..Settings::default() };
+        let theme = crate::interfaces::glass(&g);
+        let text = crate::text::TextRenderer::load(&theme.fonts);
+        let (cm, px, p) = (theme.controls(), theme.fonts.size_px, theme.paint());
+        let r = Rect::new(0, 0, 200, 80);
+        let sheet = |draw: &dyn Fn(&mut Canvas)| {
+            let mut c = Canvas::new(200, 80).filled(theme.colors.window);
+            draw(&mut c);
+            c
+        };
+        let detailed = [MenuItem::entry("notes.txt").detail(Some("~/work".into()))];
+        let style = MenuStyle::context_for(&theme, &detailed).fit(&text, &detailed, px, 400);
+        let menu = MenuLayout::compute_styled(&style, &detailed, usize::MAX);
+        let titles = [menubar::Title::new("&File")];
+        let bar = menubar::Layout::compute(&text, px, r, &titles, cm.menubar.titles(false));
+        let mut free = Calendar::new(2026, 11, None, 0);
+        free.agenda =
+            Some(Agenda { events: Some(Vec::new()), ..Agenda::new((2026, 11, 13), true) });
+        let mut unmatched = EmojiPicker::new(Vec::new(), Vec::new());
+        unmatched.key(Key::Edit(EditKey::Insert("zzzz".into())));
+        let mut nothing = ClipHistory::new(Vec::new());
+        nothing.key(Key::Edit(EditKey::Insert("zzzz".into())));
+        let facts =
+            Facts { name: "a".into(), kind: "b".into(), size: None, modified: String::new() };
+        let mut preview = FilePreview::new(facts, None);
+        preview.set_body(Body::Note("Select a file to preview.".into()));
+        let drawn = [
+            ("a menu row's detail", {
+                let mut c = Canvas::new(menu.width as u32, menu.height as u32);
+                draw_menu(&mut c, &theme, &text, &menu, &detailed, None, "", false);
+                c
+            }),
+            (
+                "an inactive window's menus",
+                sheet(&|c| {
+                    let p = Paint { active: false, ..p };
+                    menubar::draw(c, &text, &p, &bar, &titles, None, None, false, false, px)
+                }),
+            ),
+            (
+                "an empty list",
+                sheet(&|c| tilelist::draw_blank(c, &text, &p, r, &cm, "No devices", px)),
+            ),
+            (
+                "a preview's note",
+                sheet(&|c| {
+                    let m = multiedit::Metrics::default();
+                    filepreview::draw(c, &p, &text, px, &text, &m, &preview, r)
+                }),
+            ),
+            ("a day without events", draw_popup(&theme, &text, &free, PopupHit::Panel)),
+            ("an empty clipboard history", cliphistory::draw(&theme, &text, &nothing, false, None)),
+            (
+                "no emoji found",
+                emojipicker::draw(&theme, &text, None, &unmatched, false, None)
+                    .copy_rect(emojipicker::layout(&cm).cells),
+            ),
+            (
+                "a search cue",
+                sheet(&|c| {
+                    let (sf, at) = (SearchField::default(), Rect::new(0, 0, 200, 24));
+                    searchfield::draw_nav(c, &text, &p, &sf, at, false, Caret::Unfocused, px)
+                }),
+            ),
+        ];
+        // High Contrast #2 writes in green, so only greyed text leaves a neutral pixel.
+        let neutral = |px: &u32| {
+            let [r, g, b] = [16, 8, 0].map(|k| (px >> k) & 0xFF);
+            r > 0x20 && r == g && g == b
+        };
+        let greyed: Vec<&str> = (drawn.iter())
+            .filter(|(_, c)| c.pixels.iter().any(neutral))
+            .map(|&(what, _)| what)
+            .collect();
+        assert!(greyed.is_empty(), "greyed: {greyed:?}");
+    }
+
+    #[test]
     fn a_focused_tab_shows_its_dots_in_the_text_colour() {
-        use crate::raster::Rect;
         crate::pins::fonts();
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
         for look in [Style::Glass, Style::Onyx] {
@@ -1700,7 +1791,6 @@ mod tests {
             toolbar,
         };
         use crate::pointer::Interaction;
-        use crate::raster::Rect;
         use crate::textedit::Caret;
         crate::pins::fonts();
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());

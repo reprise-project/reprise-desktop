@@ -453,8 +453,8 @@ pub fn draw(
     }
 }
 
-/// `message` in grey, centred and wrapped inside the margins. Lines past the list's bottom are cut,
-/// the last kept ending in "...".
+/// `message` centred and wrapped inside the margins. Lines past the list's bottom are cut, the last
+/// kept ending in "...".
 pub fn draw_blank(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -477,9 +477,10 @@ pub fn draw_blank(
     );
     let fit = (room.height / line_h).max(0) as usize;
     let lines = crate::text::wrap_capped(text, message, room.width, px, false, fit);
+    let ink = item::message_ink(p, p.cs.window_text);
     for (i, line) in lines.iter().enumerate() {
         let r = Rect::new(room.x, room.y + i as i32 * line_h, room.width, line_h);
-        text.draw(c, r, line, false, p.cs.gray_text, Align::Center, px);
+        text.draw(c, r, line, false, ink, Align::Center, px);
     }
 }
 
