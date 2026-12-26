@@ -297,11 +297,7 @@ impl Snapshot {
 
 pub(crate) fn gio() -> Option<&'static Path> {
     static GIO: OnceLock<Option<PathBuf>> = OnceLock::new();
-    GIO.get_or_init(|| {
-        let path = std::env::var_os("PATH")?;
-        std::env::split_paths(&path).map(|d| d.join("gio")).find(|p| p.is_absolute() && p.is_file())
-    })
-    .as_deref()
+    GIO.get_or_init(|| reprisexdg::program::find("gio")).as_deref()
 }
 
 /// `gio` with untranslated errors, which [`run_gio`] reads.

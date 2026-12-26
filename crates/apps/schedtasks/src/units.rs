@@ -5,6 +5,7 @@
 use crate::newtask::problem;
 use reprisefs::ops::write_atomic;
 use reprisekit::tr;
+use reprisexdg::program::executable;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Write};
@@ -283,22 +284,16 @@ pub fn free_stem(folders: &Folders, slug: &str, taken: &[String]) -> String {
 /// `typed` is a path (`~/` for home) or a bare name found in `path`, a `PATH` value. A link is
 /// kept, so the task follows an update behind it.
 pub fn find_program(typed: &str, path: Option<&OsStr>) -> Option<PathBuf> {
-    let runs = |p: &Path| {
-        std::fs::metadata(p).is_ok_and(|m| {
-            use std::os::unix::fs::PermissionsExt;
-            m.is_file() && m.permissions().mode() & 0o111 != 0
-        })
-    };
     let home = || std::env::var_os("HOME").map(PathBuf::from);
     let found = match typed.strip_prefix("~/") {
         Some(rest) => home()?.join(rest.trim_start_matches('/')),
         None if typed.contains('/') => PathBuf::from(typed),
         None => std::env::split_paths(path?)
             .filter_map(|dir| normal(&dir.join(typed)))
-            .find(|p| runs(p))?,
+            .find(|p| executable(p))?,
     };
     let found = normal(&found)?;
-    runs(&found).then_some(found)
+    executable(&found).then_some(found)
 }
 
 /// As systemd takes an executable; None for a `..`, which would have to follow links to resolve.

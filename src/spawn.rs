@@ -1916,17 +1916,13 @@ impl RunProgram {
     /// Nothing there to start. `path` is the `PATH` the shell gets; None says nothing is missing.
     /// Stats: call it off the loop.
     pub fn missing(&self, path: Option<&std::ffi::OsStr>) -> bool {
-        use std::os::unix::fs::PermissionsExt;
         match self {
             RunProgram::Path(p) => {
                 matches!(std::fs::metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
             }
-            RunProgram::Name(name) => path.is_some_and(|path| {
-                !std::env::split_paths(path)
-                    .filter(|dir| dir.is_absolute())
-                    .filter_map(|dir| std::fs::metadata(dir.join(name)).ok())
-                    .any(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            }),
+            RunProgram::Name(name) => {
+                path.is_some_and(|path| reprisexdg::program::find_on(path, name).is_none())
+            }
         }
     }
 }

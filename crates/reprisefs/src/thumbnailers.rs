@@ -8,7 +8,7 @@ use reprisexdg::worker::{WAIT, Worker};
 use std::ffi::OsString;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -103,17 +103,11 @@ impl Thumbnailer {
 
 /// Looks a relative name up on `path`.
 fn resolve(program: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    let is_exe = |p: &Path| {
-        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
     if program.contains('/') {
         let p = Path::new(program);
-        return (p.is_absolute() && is_exe(p)).then(|| p.to_path_buf());
+        return (p.is_absolute() && reprisexdg::program::executable(p)).then(|| p.to_path_buf());
     }
-    if program.is_empty() {
-        return None;
-    }
-    std::env::split_paths(path?).map(|dir| dir.join(program)).find(|p| p.is_absolute() && is_exe(p))
+    reprisexdg::program::find_on(path?, program)
 }
 
 /// The runnable ones, the user's folder first, then each of `$XDG_DATA_DIRS`.

@@ -67,11 +67,7 @@ impl Dirs {
 
 /// The Qt tools with an executable on `PATH`.
 pub fn qt_tools_installed() -> Vec<&'static str> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    QT_TOOLS
-        .into_iter()
-        .filter(|t| std::env::split_paths(&path).any(|d| d.join(t).is_file()))
-        .collect()
+    QT_TOOLS.into_iter().filter(|t| reprisexdg::program::find(t).is_some()).collect()
 }
 
 /// Write what `state`'s `[toolkits]` keys ask for, and hand the launcher the Qt tool that took the

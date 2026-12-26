@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -162,10 +161,9 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 impl Default for Meters {
     fn default() -> Meters {
-        let path = std::env::var_os("PATH").unwrap_or_default();
         let lacking: Vec<&str> = [RECORDER, UNBUFFER]
             .into_iter()
-            .filter(|p| !std::env::split_paths(&path).any(|d| d.join(p).is_file()))
+            .filter(|p| reprisexdg::program::find(p).is_none())
             .collect();
         if !lacking.is_empty() {
             warn!("{} not installed; no level meters", lacking.join(" and "));
@@ -307,15 +305,7 @@ fn recorder(t: Target, app: &str) -> Command {
 }
 
 fn start(mut cmd: Command, epoch: Instant, wake: Option<Wake>) -> std::io::Result<Meter> {
-    // SAFETY: only calls prctl before exec, which is async-signal-safe.
-    unsafe {
-        cmd.pre_exec(|| {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    reprisefs::subprocess::die_with_thread(&mut cmd);
     let mut child =
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
     let out = child.stdout.take().expect("stdout is piped");

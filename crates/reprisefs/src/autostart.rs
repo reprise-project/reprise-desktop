@@ -75,19 +75,10 @@ pub fn left_to_systemd(
 
 /// Symlinks are resolved, so it compares with a unit's canonical `ExecStart`.
 pub fn find_program(program: &str) -> Option<PathBuf> {
-    let is_executable = |p: &Path| {
-        std::fs::metadata(p).is_ok_and(|m| {
-            use std::os::unix::fs::PermissionsExt;
-            m.is_file() && m.permissions().mode() & 0o111 != 0
-        })
-    };
     let p = Path::new(program);
-    let found = if p.is_absolute() {
-        Some(p.to_path_buf()).filter(|p| is_executable(p))
-    } else {
-        std::env::split_paths(&std::env::var_os("PATH")?)
-            .map(|dir| dir.join(program))
-            .find(|p| is_executable(p))
+    let found = match p.is_absolute() {
+        true => reprisexdg::program::executable(p).then(|| p.to_path_buf()),
+        false => reprisexdg::program::find(program),
     }?;
     Some(std::fs::canonicalize(&found).unwrap_or(found))
 }
