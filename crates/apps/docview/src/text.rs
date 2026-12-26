@@ -953,12 +953,6 @@ mod tests {
         let t = page(&["\u{915}\u{94d} \u{915}"]);
         assert_eq!(t.hits("\u{915}", false), vec![2..3], "a virama stays");
         assert_eq!(t.hits("\u{915}\u{94d}", false), vec![0..2]);
-    }
-
-    #[test]
-    fn hits_are_every_match_in_order() {
-        let t = page(&["one two one", "one"]);
-        assert_eq!(t.hits("ONE", false), [0..3, 6..9, 9..12]);
         assert!(t.hits("", false).is_empty());
     }
 

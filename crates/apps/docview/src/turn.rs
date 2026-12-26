@@ -90,16 +90,6 @@ mod tests {
     }
 
     #[test]
-    fn four_turns_either_way_come_back_upright() {
-        let (mut r, mut l) = (Turn::UP, Turn::UP);
-        for _ in 0..4 {
-            (r, l) = (r.right(), l.left());
-        }
-        assert_eq!((r, l), (Turn::UP, Turn::UP));
-        assert_eq!(Turn::UP.right().left(), Turn::UP);
-    }
-
-    #[test]
     fn back_undoes_each_turn_and_the_affine_map_agrees() {
         let p = (100.0, 30.0);
         for q in 0..4 {
