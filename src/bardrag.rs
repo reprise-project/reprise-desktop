@@ -20,17 +20,9 @@ impl State {
         self.interaction = Interaction::BarMove { bar: tree, p0: (p.x, p.y), target: None };
     }
 
-    pub(crate) fn bar_drag_moved(&mut self) {
-        match self.interaction {
-            Interaction::BarMove { bar, p0, target } => self.bar_move_moved(bar, p0, target),
-            Interaction::BarSize { bar, grab } => self.bar_size_moved(bar, grab),
-            _ => {}
-        }
-    }
-
     /// Past the slop, aims at the edge whose triangle holds the pointer on the output under it, or
     /// on the one bar's output when the others have none.
-    fn bar_move_moved(
+    pub(crate) fn bar_move_moved(
         &mut self,
         bar: TreeId,
         p0: (f64, f64),
@@ -58,7 +50,8 @@ impl State {
         self.show_bar_outline(crate::barplace::place(b, edge, t).shown);
     }
 
-    fn bar_size_moved(&mut self, bar: TreeId, grab: i32) {
+    /// To where the pointer is.
+    pub(crate) fn bar_size_moved(&mut self, bar: TreeId, grab: i32) {
         let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
             return;
         };
@@ -89,7 +82,8 @@ impl State {
         let b = self.layout_box(Some(&output));
         let placed = self.bar_placement(&output);
         let depth = crate::barplace::depth(self.config.taskbar.position, b, p.x as i32, p.y as i32);
-        self.interaction = Interaction::BarSize { bar: tree, grab: placed.thickness - depth };
+        let grab = placed.thickness - depth;
+        self.interaction = Interaction::BarSize { bar: tree, grab, owed: false };
         self.set_cursor(crate::taskbar::size_cursor(self.config.taskbar.position));
     }
 

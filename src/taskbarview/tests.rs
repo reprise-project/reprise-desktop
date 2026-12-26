@@ -1464,6 +1464,22 @@ fn a_sandboxed_window_takes_no_other_programs_name_pin_or_button() {
 }
 
 #[test]
+fn a_bar_sized_by_its_edge_is_drawn_once_per_frame() {
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
+    let o = crate::input::tests::captured_screen(&mut h);
+    let bar = &h.state.bars[0];
+    let (tree, top) = (bar.tree, h.state.bar_drawn(&bar.output).shown.y);
+    h.pointer_to(500.0, f64::from(top));
+    h.state.begin_bar_size(tree);
+    for by in 1..=20 {
+        h.pointer_to(500.0, f64::from(top - 3 * by));
+    }
+    assert_eq!(h.state.bar_shared.size_drag, None, "held for the frame");
+    crate::virtualout::tick_now(&mut h.state, &o);
+    assert!(h.state.bar_shared.size_drag.is_some_and(|(_, rows)| rows > 1));
+}
+
+#[test]
 fn a_labelled_groups_button_dropped_on_a_pager_number_moves_all_its_windows_there() {
     let (mut h, _c, [a, b, o], i, (x, y)) = labelled_group();
     h.pointer_to(x, y);
