@@ -201,7 +201,7 @@ fn redo_follows_undo_in_edit_and_organize_and_joins_the_background_menu_when_the
 
 #[test]
 fn files_item_rows_grey_with_no_selection() {
-    let none = bar_rows(&MenuState::default(), 0);
+    let none = bar_rows(&MenuState { can_connect: true, ..Default::default() }, 0);
     for i in [2, 3, 4] {
         assert!(!enabled(&none, i), "file row {i}");
     }
@@ -234,12 +234,12 @@ fn a_picture_alone_lights_paste_but_not_paste_shortcut() {
 
 #[test]
 fn the_status_bar_row_checks_itself() {
-    let on = bar_rows(&MenuState::default(), 2);
+    let on = bar_rows(&MenuState { status_bar: true, ..Default::default() }, 2);
     let MenuItem::Entry { checked, .. } = &on[1] else {
         panic!("not an entry");
     };
     assert!(checked);
-    let off = bar_rows(&MenuState { status_bar: false, ..Default::default() }, 2);
+    let off = bar_rows(&MenuState::default(), 2);
     let MenuItem::Entry { checked, .. } = &off[1] else {
         panic!("not an entry");
     };
