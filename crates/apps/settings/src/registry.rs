@@ -135,7 +135,7 @@ pub fn shown(sheet: &PropSheet) -> Entry {
 mod tests {
     use super::*;
     use repriseconf::search::all_words;
-    use reprisekit::controls::form::Control;
+    use reprisekit::controls::form::{self, Control, Item};
     use reprisekit::raster::Rect;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::{FontConfig, Theme};
@@ -531,6 +531,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn no_line_of_text_hangs_into_a_button_under_it() {
+        let hangs = reprisekit::interfaces::overflows(|_, theme, text| {
+            let button = |it: &Item| matches!(it.control, Control::Button { .. });
+            let mut hangs = Vec::new();
+            for (p, mut f) in every_page(Area::MIN) {
+                f.drawn_with(&theme.paint());
+                let buttons: Vec<_> = (f.items.iter().filter(|it| button(it)))
+                    .map(|it| (it.id, f.rect(it.id).unwrap()))
+                    .collect();
+                f.items.retain(|it| !button(it));
+                let mut c = reprisekit::raster::Canvas::new(900, 1000);
+                form::draw(&mut c, text, &theme.paint(), &f, false, theme.fonts.size_px);
+                for (id, r) in buttons {
+                    match (r.x..r.right()).filter(|&x| c.get(x, r.y) != 0).count() {
+                        0 => {}
+                        n => hangs.push((p.label().to_string(), id, n as i32)),
+                    }
+                }
+            }
+            hangs
+        });
+        assert!(hangs.is_empty(), "{}", hangs.join("\n"));
     }
 
     /// The pages are laid out at the smallest and the default size and, from 125%, where a 720-line

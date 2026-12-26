@@ -348,9 +348,10 @@ pub fn taskbar(a: Area) -> Form {
                 TRAY_CUSTOMIZE,
                 Rect::new(
                     Area::MIN.right() - CUSTOMIZE_W - a.under_min(),
-                    row_y(i) - 5,
+                    // It fits between the lines of its neighbours, clear of a descender.
+                    row_y(i) - 4,
                     CUSTOMIZE_W,
-                    BUTTON_H,
+                    BUTTON_H - 1,
                 ),
                 &tr!("label-taskbar-taskbar_tray_customize"),
                 true,

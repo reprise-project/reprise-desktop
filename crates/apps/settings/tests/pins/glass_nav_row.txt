@@ -1,12 +1,12 @@
 Light Personalize 8fa40b33e25c565e d8488a8daadd75ca
-Light Taskbar and Windows 6f4c6c33e5c2d42a 6c3e10b31f603759
+Light Taskbar and Windows 4911662ab9e1e21e e684b33743b9b253
 Light Display and Sound e7d19fe410720b13 08c6b879bb044e6f
 Light Devices 1f03f347e1181db2 65b2a4cf7f2c5f5e
 Light Accessibility a8f24b6f380f5501 b23334712a3ecb30
 Light Network 1d98da22ab006502 dee3f3aa2e5b09f0
 Light System ed9f46572c74ae68 8139c1859e5948a3
 Dark Personalize 65e5b57a1999338c 02ae24d624c354f8
-Dark Taskbar and Windows 0afe2f3d6adaa29e b26184e18b208fea
+Dark Taskbar and Windows 4d5584c3cc1a0c67 477893a128b87bab
 Dark Display and Sound c40867cbe78533ec 3c3d5487cdeec6b0
 Dark Devices 746caa7bfe4b5360 c71b798e709c08c9
 Dark Accessibility 9ada6d0a6a4310d1 5b2e89a4855f6e10
