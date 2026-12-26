@@ -127,7 +127,10 @@ impl Replace<'_> {
         over: &mut Over,
     ) -> io::Result<()> {
         if self.gone {
-            if let Err(e) = std::fs::remove_file(now) {
+            // The removal writes every new name to a FAT drive, so their data goes there first.
+            let synced = sync_renamed(now, self.dest);
+            crate::jobs::flush_renames();
+            if let Err(e) = synced.and_then(|()| std::fs::remove_file(now)) {
                 log::warn!(
                     "reprisefs: replaced {}, but the old file stays at {}: {e}",
                     self.dest.display(),
@@ -152,16 +155,16 @@ impl Replace<'_> {
         Ok(())
     }
 
-    /// Flushes what `swap` renamed ([`sync_renamed`]). The files it sent to the bin, in `steps`, go
-    /// first: until the new file is on the disk its name still leads to the old one.
-    fn sync(&self, swap: &Swap, steps: &[Undoable]) -> io::Result<()> {
+    /// Flushes what `swap` renamed from `from` ([`sync_renamed`]). The files it sent to the bin, in
+    /// `steps`, go first: until the new file is on the disk its name still leads to the old one.
+    fn sync(&self, from: &Path, swap: &Swap, steps: &[Undoable]) -> io::Result<()> {
         let put = match swap {
             Swap::Numbered(name) => self.dest.with_file_name(name),
             _ => self.dest.to_path_buf(),
         };
         (steps.iter().filter_map(Undoable::replaced))
             .try_for_each(|old| sync_renamed(old, old))
-            .and_then(|()| sync_renamed(self.dest, &put))
+            .and_then(|()| sync_renamed(from, &put))
             .inspect_err(|e| log::warn!("reprisefs: flushing {}: {e}", put.display()))
     }
 
@@ -1212,6 +1215,7 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
 
 /// Flushes a rename on FAT, which writes the place and size of an item's data with the item, not
 /// its folder. The item is first, the folder it left last: in another order it is nowhere a while.
+/// The first block of a folder made since the drive was mounted goes with the folder above it.
 pub(crate) fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
     let (old, new) = (from.parent(), to.parent());
     if !new.is_some_and(on_fat) {
@@ -1222,9 +1226,14 @@ pub(crate) fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
     if let Some(crate::progress::FlushFault::Eio) = crate::progress::FLUSH_FAULT.get() {
         return Err(io::Error::from_raw_os_error(libc::EIO));
     }
-    for path in [Some(to), new, old.filter(|_| old != new)].into_iter().flatten() {
+    let mut order = vec![to.to_path_buf()];
+    for dir in [new, old.filter(|_| old != new)].into_iter().flatten() {
+        let above = Some(dir.join("..")).filter(|above| on_fat(above));
+        order.extend([Some(dir.to_path_buf()), above].into_iter().flatten());
+    }
+    for path in &order {
         #[cfg(test)]
-        SYNCED.with_borrow_mut(|synced| synced.push(path.to_path_buf()));
+        SYNCED.with_borrow_mut(|synced| synced.push(path.clone()));
         crate::progress::flushing(|| std::fs::File::open(path)?.sync_all())?;
     }
     Ok(())
@@ -2231,7 +2240,7 @@ pub(super) fn replace_file(
             }
             // The flush of the drive at the job's end tells of a failure.
             done => {
-                return done.inspect(|(swap, _)| drop(there.sync(swap, &over.steps[steps..])));
+                return done.inspect(|(swap, _)| drop(there.sync(src, swap, &over.steps[steps..])));
             }
         }
     }
@@ -2284,7 +2293,7 @@ pub(super) fn replace_file(
             return Err(e);
         }
     };
-    let synced = there.sync(&swap, &over.steps[steps..]);
+    let synced = there.sync(dest, &swap, &over.steps[steps..]);
     let Some(held) = held else {
         return Ok((swap, LeftOut::default()));
     };
