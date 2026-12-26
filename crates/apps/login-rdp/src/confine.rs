@@ -184,7 +184,7 @@ mod tests {
             "nothing reached the other service"
         );
         if !landlock {
-            eprintln!("this kernel has no Landlock network rules; connects were not checked");
+            reprisebus::testbus::skipped("the kernel has no Landlock rules against TCP connects");
         }
     }
 }

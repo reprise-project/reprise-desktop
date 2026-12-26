@@ -305,6 +305,21 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_link_is_not_followed_and_the_file_gets_its_whole_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, target) = (dir.path().join("file"), dir.path().join("target"));
+        fs::write(&target, "kept").unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        // Any usual umask cuts 0o666.
+        replace(&path, b"new", 0o666).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "kept");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        let written = fs::symlink_metadata(&path).unwrap();
+        assert!(written.is_file());
+        assert_eq!(written.permissions().mode() & 0o777, 0o666);
+    }
+
+    #[test]
     fn the_certificate_is_created_once_and_kept() {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path().join("rdp");
