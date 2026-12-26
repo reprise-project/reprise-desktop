@@ -1932,7 +1932,7 @@ fn sweep_at(base: &Path, keep_secs: u64, now: std::time::SystemTime) -> std::io:
         let held = name.as_bytes().starts_with(HELD_PREFIX.as_bytes())
             && !meta.as_ref().is_some_and(handed_over);
         // A folder of that name with neither mark is one the person put back: its day counts.
-        let ours = || wrote::unfinished(&path) || wrote::recorded(&path);
+        let ours = || wrote::unfinished(&path).unwrap_or(false) || wrote::recorded(&path);
         let locked = || (mounts.as_deref()).is_some_and(|info| store::drive_went(&path, info));
         let sweep =
             age > keep_secs || ((gone || (held && age > ORPHAN_SECS)) && ours()) || locked();
@@ -1941,7 +1941,7 @@ fn sweep_at(base: &Path, keep_secs: u64, now: std::time::SystemTime) -> std::io:
         }
         // The lock stays until the folder is gone, so no hold is taken on it meanwhile.
         if let Some(d) = open_dir(&path).and_then(|d| Locked::try_new(d, libc::LOCK_EX).ok()) {
-            if wrote::unfinished(&path) {
+            if wrote::unfinished(&path).unwrap_or(false) {
                 let _ = std::fs::remove_dir_all(&path);
             } else {
                 let before = now - std::time::Duration::from_secs(keep_secs);
@@ -2109,7 +2109,7 @@ impl Drop for Held {
         if dir.metadata().is_ok_and(|m| handed_over(&m)) && !store::drive_is_gone(&self.path) {
             return;
         }
-        if !wrote::unfinished(&self.path) {
+        if !wrote::unfinished(&self.path).unwrap_or(false) {
             let path = std::mem::take(&mut self.path);
             erasing(move || {
                 let keep = std::time::Duration::from_secs(SCRATCH_KEEP_SECS);

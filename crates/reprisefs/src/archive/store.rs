@@ -112,7 +112,7 @@ pub(crate) fn sealed_source(file: &File) -> bool {
 }
 
 fn noted(dir: &Path) -> Option<Vec<u8>> {
-    let note = get_xattr(&c_path(dir).ok()?, LOCKABLE)?;
+    let note = get_xattr(&c_path(dir).ok()?, LOCKABLE).ok()?;
     Some(note.into_os_string().into_vec())
 }
 
@@ -241,7 +241,7 @@ fn evict(base: &Path, spared: &Path, enough: impl Fn() -> bool) {
             return;
         }
         let lock = super::open_dir(&dir).and_then(|d| Locked::try_new(d, libc::LOCK_EX).ok());
-        if lock.is_some() && !super::wrote::unfinished(&dir) {
+        if lock.is_some() && !super::wrote::unfinished(&dir).unwrap_or(false) {
             let now = std::time::Instant::now();
             super::wrote::settle(&dir, std::time::SystemTime::UNIX_EPOCH, now);
         }

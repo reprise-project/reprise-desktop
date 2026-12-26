@@ -75,16 +75,18 @@ pub(super) fn begin(dir: &Path) {
 }
 
 /// Whether no program was told of the scratch folder `dir` yet, so all in it is Reprise's.
-pub(super) fn unfinished(dir: &Path) -> bool {
-    let mark = c_path(dir).ok().and_then(|d| get_xattr(&d, UNFINISHED));
-    mark.is_some_and(|m| boot().is_ok_and(|b| m.as_os_str().as_bytes() == b))
+pub(super) fn unfinished(dir: &Path) -> io::Result<bool> {
+    match get_xattr(&c_path(dir)?, UNFINISHED) {
+        Ok(mark) => Ok(mark.as_os_str().as_bytes() == boot()?),
+        Err(e) if matches!(e.raw_os_error(), Some(libc::ENODATA | libc::EOPNOTSUPP)) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
-/// Records all that the unfinished scratch folder `dir` holds and takes its mark off, before any
-/// program is told of it; fails when the mark stays, as the folder must not be handed out then. A
-/// finished folder keeps the record it has.
+/// Records what the unfinished scratch folder `dir` holds and takes its mark off; a finished one
+/// keeps its record. On an error the mark may still be there: the folder must not be handed out.
 pub(super) fn finish(dir: &Path) -> io::Result<()> {
-    if !unfinished(dir) {
+    if !unfinished(dir)? {
         return Ok(());
     }
     // Its age starts now, however long the copies took: a program still has to open them.
@@ -1070,6 +1072,16 @@ mod tests {
         let record = Wrote::of(&dir);
         finish(&dir).unwrap();
         assert_eq!(Wrote::of(&dir), record, "an edit is not taken for a copy");
+    }
+
+    #[test]
+    fn a_folder_whose_mark_cannot_be_read_is_not_told_finished() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = make_scratch(t.path(), "XXXXXX", &Store::Cache).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o300)).unwrap();
+        assert!(finish(&dir).is_err());
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(unfinished(&dir).unwrap(), "a sweep would erase an edit there");
     }
 
     #[test]
