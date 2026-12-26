@@ -20,13 +20,11 @@ fn a_test_without_a_data_home_gets_the_scratch_bin() {
 /// A test that starts the terminal while another holds a [`DataHome`] still starts the test one.
 #[test]
 fn a_data_home_keeps_the_test_terminal() {
-    let _guard = lock(&TRASH_ENV);
     test_ctx();
     let term = crate::tests::scratch().join("term");
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     assert_eq!(Path::new(&repriseconf::current().terminal), term);
-    data_home.recycle_bin("max_percent = 1\n");
+    home.recycle_bin("max_percent = 1\n");
     assert_eq!(Path::new(&repriseconf::current().terminal), term);
 }
 
@@ -34,11 +32,8 @@ fn a_data_home_keeps_the_test_terminal() {
 /// Restore sends it to the bin again, and Undo no longer offers to restore what Restore put back.
 #[test]
 fn restore_puts_the_selection_back_then_everything() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     for n in ["a.txt", "b.txt"] {
         std::fs::write(dir.join(n), n).expect("write");
     }
@@ -86,9 +81,7 @@ fn restore_puts_the_selection_back_then_everything() {
 /// Undo sends it back to the bin.
 #[test]
 fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (dir, letters) = (home.path().join("folder"), home.path().join("Letters"));
     std::fs::create_dir(&dir).expect("mkdir");
     std::fs::create_dir(&letters).expect("mkdir");
@@ -126,9 +119,7 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
 
 #[test]
 fn a_bin_item_another_program_erased_leaves_nothing_selected() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let paths = ["a.txt", "b.txt"].map(|n| home.path().join(n));
     let (mut ctx, mut ex) = folder_window(home.path());
     for path in &paths {
@@ -151,9 +142,7 @@ fn a_bin_item_another_program_erased_leaves_nothing_selected() {
 /// paste restores nothing and the other file stays in the bin.
 #[test]
 fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (dir, other, letters) =
         (home.path().join("folder"), home.path().join("other"), home.path().join("Letters"));
     for d in [&dir, &other, &letters] {
@@ -191,9 +180,7 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
 /// another window's cut of it: the paste restores what the bin holds now.
 #[test]
 fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (dir, other, letters) =
         (home.path().join("folder"), home.path().join("other"), home.path().join("Letters"));
     for d in [&dir, &other, &letters] {
@@ -228,9 +215,7 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
 #[test]
 fn a_failed_restore_keeps_the_bin_item_cut() {
     use std::os::unix::fs::PermissionsExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (dir, shut, letters) =
         (home.path().join("folder"), home.path().join("shut"), home.path().join("Letters"));
     for d in [&dir, &shut, &letters] {
@@ -270,9 +255,7 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
 #[test]
 fn a_put_move_of_a_bin_item_restores_it() {
     use reprisefs::ops::DropOp;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let desk = home.path().join("Desktop");
     std::fs::create_dir(&desk).expect("mkdir");
     let mut ctx = test_ctx();
@@ -305,9 +288,7 @@ fn a_put_move_of_a_bin_item_restores_it() {
 #[test]
 fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
     use reprisefs::ops::DropOp;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let desk = home.path().join("Desktop");
     std::fs::create_dir(&desk).expect("mkdir");
     let mut ctx = test_ctx();
@@ -337,9 +318,7 @@ fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
 #[test]
 fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
     use std::os::unix::fs::MetadataExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
     let bin = home.path().join(format!("drive/.Trash-{uid}"));
     let letters = home.path().join("Letters");
@@ -388,9 +367,7 @@ fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
 #[test]
 fn the_recycle_bin_holds_every_drives_trash() {
     use std::os::unix::fs::MetadataExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (dir, drive) = (home.path().join("folder"), home.path().join("drive"));
     std::fs::create_dir(&dir).expect("mkdir");
     std::fs::create_dir(&drive).expect("mkdir");
@@ -437,9 +414,7 @@ fn the_recycle_bin_holds_every_drives_trash() {
 fn an_open_recycle_bin_lists_a_drives_trash_once_the_drive_is_mounted() {
     use reprisefs::udisks::{Snapshot, Volume};
     use std::os::unix::fs::MetadataExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let drive = home.path().join("stick");
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
     let files = drive.join(format!(".Trash-{uid}/files"));
@@ -484,9 +459,7 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_the_drive_is_mounted() {
 #[test]
 fn properties_greys_for_several_items_of_the_bin() {
     use reprisekit::controls::menu::MenuItem;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let gone = ["a.txt", "b.txt"].map(|n| home.path().join(n));
     for path in &gone {
         std::fs::write(path, "x").expect("write");
@@ -516,9 +489,7 @@ fn properties_greys_for_several_items_of_the_bin() {
 #[test]
 fn a_recycled_folder_shows_and_counts_its_size() {
     use reprisefs::props::{format_size, short_size};
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let dir = home.path().join("folder");
     std::fs::create_dir_all(dir.join("big/inner")).expect("mkdir");
     std::fs::create_dir(dir.join("empty")).expect("mkdir");
@@ -566,11 +537,8 @@ fn a_recycled_folder_shows_and_counts_its_size() {
 #[test]
 fn the_bin_shows_origins_and_deletes_for_good() {
     use reprisekit::controls::{form, propsheet, shellview};
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     for n in ["a.txt", "b.txt"] {
         std::fs::write(dir.join(n), n).expect("write");
     }
@@ -634,9 +602,7 @@ fn the_bin_shows_origins_and_deletes_for_good() {
 /// over the old one refuses, Restore on its sheet refuses, and the sheet closes on the next re-listing.
 #[test]
 fn the_bin_acts_only_on_the_item_it_listed() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     for d in [&one, &two] {
         std::fs::create_dir(d).expect("mkdir");
@@ -673,11 +639,8 @@ fn the_bin_acts_only_on_the_item_it_listed() {
 /// Resizing a column or sorting in the Recycle Bin leaves the folder columns and sort settings alone; a folder still saves both.
 #[test]
 fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     let (mut ctx, mut ex) = folder_window(&dir);
     let (columns, sort) = (ex.settings.columns.clone(), ex.settings.sort.clone());
     let release = |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -720,11 +683,8 @@ fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
 #[test]
 fn emptying_the_bin_drops_only_the_trash_undos() {
     use std::os::unix::fs::PermissionsExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     std::fs::write(dir.join("a.txt"), "1").expect("write");
     std::fs::rename(dir.join("a.txt"), dir.join("moved.txt")).expect("rename");
     std::fs::write(dir.join("b.txt"), "2").expect("write");
@@ -769,9 +729,7 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
 /// An item in the bin that cannot go whole is named in the failure by its path in the bin.
 #[test]
 fn a_failed_empty_names_the_entry_by_its_path_in_the_bin() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let src = home.path().join("src");
     std::fs::create_dir_all(src.join("sub")).expect("mkdir");
     std::fs::write(src.join("sub/locked"), "x").expect("write");
@@ -835,9 +793,7 @@ fn emptied_after(
 
 #[test]
 fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let late = home.path().join("late.txt");
     std::fs::write(&late, "late").expect("write");
@@ -858,9 +814,7 @@ fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
 /// The same file, restored and deleted again, is in the bin for a second time.
 #[test]
 fn an_item_restored_and_deleted_again_while_the_empty_question_stands_stays() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let a = home.path().join("a.txt");
     let entry = home.path().join("Trash/files/a.txt");
@@ -875,9 +829,7 @@ fn an_item_restored_and_deleted_again_while_the_empty_question_stands_stays() {
 
 #[test]
 fn an_item_that_went_while_the_question_stood_is_no_error() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let a = home.path().join("a.txt");
     let entry = home.path().join("Trash/files/a.txt");
@@ -904,9 +856,7 @@ fn an_item_that_went_while_the_question_stood_is_no_error() {
 /// Items that a program moved into the bin without a record: the name is all they share.
 #[test]
 fn a_picked_item_without_a_record_goes_only_while_it_is_the_one_picked() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let files = home.path().join("Trash/files");
     std::fs::create_dir_all(&files).expect("mkdir");
     let mut ctx = test_ctx();
@@ -930,9 +880,7 @@ fn a_picked_item_without_a_record_goes_only_while_it_is_the_one_picked() {
 /// The new file has the path in the bin that the history knows the erased one by.
 #[test]
 fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_undo() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (mut ctx, mut ex) = folder_window(home.path());
     let a = home.path().join("a.txt");
     std::fs::write(&a, "old").expect("write");
@@ -958,9 +906,7 @@ fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_und
 #[test]
 fn an_empty_that_fails_drops_the_undos_of_what_went_and_keeps_that_of_what_stayed() {
     use std::os::unix::fs::PermissionsExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (mut ctx, mut ex) = folder_window(home.path());
     let (stuck, a) = (home.path().join("stuck"), home.path().join("a.txt"));
     std::fs::create_dir_all(stuck.join("sub/f")).expect("mkdir");
@@ -986,9 +932,7 @@ fn an_empty_that_fails_drops_the_undos_of_what_went_and_keeps_that_of_what_staye
 
 #[test]
 fn a_picked_item_of_a_drive_that_went_is_told_and_keeps_its_undo() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let drive = home.path().join("STICK");
     std::fs::create_dir(&drive).expect("mkdir");
     std::fs::write(drive.join("d.txt"), "d").expect("write");
@@ -1018,9 +962,7 @@ fn a_picked_item_of_a_drive_that_went_is_told_and_keeps_its_undo() {
 #[test]
 fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_items() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let drive = home.path().join("STICK");
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
     let own = drive.join(format!(".Trash-{uid}"));
@@ -1059,9 +1001,7 @@ fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_ite
 /// The question counts what goes, also what the view hides, and says so.
 #[test]
 fn the_empty_question_counts_hidden_items_too() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     for name in [".hidden", "seen"] {
         std::fs::write(home.path().join(name), "x").expect("write");
         reprisefs::trash::trash(&home.path().join(name)).expect("trash");
@@ -1088,9 +1028,7 @@ fn the_empty_question_counts_hidden_items_too() {
 fn a_numbered_duplicate_is_shown_under_its_original_name() {
     use reprisefs::progress::Decision;
     use std::os::unix::fs::PermissionsExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     for d in [&one, &two] {
         std::fs::create_dir_all(d.join("d/sub")).expect("mkdir");
@@ -1168,9 +1106,7 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
 #[test]
 fn a_numbered_duplicate_is_typed_by_its_original_name() {
     use reprisekit::controls::form;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     let (mut ctx, mut ex) = folder_window(home.path());
     // `notes.2` has a type no database describes: its sheet still keeps the listing's type.
@@ -1259,9 +1195,7 @@ fn bin_bodies(home: &Path) -> Vec<String> {
 /// replaced file back and both restored ones in the bin.
 #[test]
 fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let files = [("a.txt", "old a"), ("b.txt", "old b"), ("c.txt", "old c")];
     let (dir, mut ex) = bin_under_new_files(home.path(), &files, &mut ctx);
@@ -1344,9 +1278,7 @@ fn quit_after(
 #[test]
 fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
     use repriseapp::{Caption, Extended};
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
     let mut app = restored_from_kept_sheet(&dir, ex, &mut ctx);
@@ -1364,9 +1296,7 @@ fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
 #[test]
 fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
     use std::os::unix::fs::PermissionsExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
     std::fs::remove_file(dir.join("a.txt")).expect("rm");
@@ -1386,9 +1316,7 @@ fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
 
 #[test]
 fn cancel_on_a_restore_s_prompt_restores_nothing() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let files = [("a.txt", "old a"), ("b.txt", "old b")];
     let (dir, mut ex) = bin_under_new_files(home.path(), &files, &mut ctx);
@@ -1407,9 +1335,7 @@ fn cancel_on_a_restore_s_prompt_restores_nothing() {
 /// A folder restored onto a folder merges: Yes on a file inside sends the file there to the bin.
 #[test]
 fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
     let bin_d = ex.items[0].path.clone();
@@ -1440,9 +1366,7 @@ fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
 /// replaced file back, and leaves the folder's own Undo Delete, since part of it stayed in the bin.
 #[test]
 fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_delete() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
     let bin_d = ex.items[0].path.clone();
@@ -1480,9 +1404,7 @@ fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_d
 /// merge lists the folder again under a record of its own.
 #[test]
 fn undoing_a_whole_restore_merge_leaves_no_undo_delete_of_the_folder() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
     let bin_d = ex.items[0].path.clone();
@@ -1505,9 +1427,7 @@ fn undoing_a_whole_restore_merge_leaves_no_undo_delete_of_the_folder() {
 
 #[test]
 fn undoing_a_restore_merge_takes_an_edited_file_back_with_its_change_and_names_one_gone() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
     let bin_d = ex.items[0].path.clone();
@@ -1540,13 +1460,11 @@ fn undoing_a_restore_merge_takes_an_edited_file_back_with_its_change_and_names_o
 
 #[test]
 fn a_restore_over_files_no_bin_takes_says_they_are_deleted_for_good_and_goes_on() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let files = [("D/", "old r"), ("a.txt", "old a")];
     let (dir, mut ex) = bin_under_new_files(home.path(), &files, &mut ctx);
-    data_home.recycle_bin("remove_immediately = true\n");
+    home.recycle_bin("remove_immediately = true\n");
 
     ex.run(Command::Restore, &mut ctx);
     ex.dialog_event(alt('y'), &mut ctx);
@@ -1570,9 +1488,7 @@ fn a_restore_over_files_no_bin_takes_says_they_are_deleted_for_good_and_goes_on(
 /// numbered beside it.
 #[test]
 fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
 
@@ -1594,9 +1510,7 @@ fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
 
 #[test]
 fn undoing_a_restore_over_an_edited_file_says_it_changed_since_it_was_restored() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
     ex.run(Command::Restore, &mut ctx);
@@ -1622,9 +1536,7 @@ fn undoing_a_restore_over_an_edited_file_says_it_changed_since_it_was_restored()
 /// files back, though the second went to the bin under the name the first freed.
 #[test]
 fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let dirs = [home.path().join("a"), home.path().join("b")];
     let (mut ctx, mut ex) = folder_window(home.path());
     for dir in &dirs {
@@ -1659,9 +1571,7 @@ fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
 fn ok_on_a_trashed_items_sheet_keeps_its_mode() {
     use reprisekit::controls::propsheet;
     use std::os::unix::fs::PermissionsExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let dir = home.path().join("folder");
     let live = home.path().join("live");
     std::fs::create_dir(&dir).expect("mkdir");
@@ -1700,9 +1610,7 @@ fn ok_on_a_trashed_items_sheet_keeps_its_mode() {
 
 #[test]
 fn a_bin_with_only_hidden_items_says_how_many() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let env = home.path().join(".env");
     std::fs::write(&env, "").expect("write");
     let mut ctx = test_ctx();

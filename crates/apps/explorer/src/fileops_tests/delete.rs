@@ -36,11 +36,8 @@ fn the_tree_menus_file_rows_take_the_node() {
 fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection() {
     use crate::menus;
     use reprisekit::textedit::keysym;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     std::fs::write(dir.join("a.txt"), "1").expect("write");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.clone());
@@ -137,11 +134,8 @@ fn press_in_the_tree(ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shi
 #[test]
 fn delete_after_select_all_in_the_tree_asks_about_the_files() {
     use reprisekit::textedit::keysym;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     let files = [dir.join("a.txt"), dir.join("b.txt")];
     for f in &files {
         std::fs::write(f, "1").expect("write");
@@ -175,11 +169,9 @@ fn delete_after_select_all_in_the_tree_asks_about_the_files() {
 fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothing() {
     use reprisekit::controls::form;
     use reprisekit::textedit::keysym;
-    let _guard = lock(&TRASH_ENV);
     for shift in [false, true] {
-        let home = tempfile::tempdir().expect("a temp dir");
-        let data_home = DataHome::set(home.path());
-        data_home.recycle_bin("confirm = false\n");
+        let home = OwnBin::new();
+        home.recycle_bin("confirm = false\n");
         let up = home.path().join("up");
         let dir = up.join("folder");
         std::fs::create_dir_all(&dir).expect("mkdir");
@@ -222,9 +214,7 @@ fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothi
 fn deleting_the_folder_of_the_archive_shown_leaves_the_tree() {
     use reprisekit::controls::form;
     use reprisekit::textedit::keysym;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let dir = home.path().join("up").join("folder");
     std::fs::create_dir_all(&dir).expect("mkdir");
     let mut ctx = test_ctx();
@@ -248,9 +238,7 @@ fn deleting_the_folder_of_the_archive_shown_leaves_the_tree() {
 fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
     use reprisekit::controls::form;
     use reprisekit::textedit::keysym;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let shown = home.path().join("shown");
     let other = shown.join("Reports");
     std::fs::create_dir_all(&other).expect("mkdir");
@@ -322,11 +310,8 @@ fn a_delete_prompt_has_the_prompt_caption() {
 fn the_delete_prompt_answers_on_the_release_over_its_button() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
     use reprisekit::raster::Canvas;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     std::fs::write(dir.join("a.txt"), "1").expect("write");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
@@ -472,11 +457,8 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
 
 #[test]
 fn delete_trashes_the_selection_and_undo_restores_it() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     std::fs::write(dir.join("a.txt"), "1").expect("write");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
@@ -504,12 +486,9 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
 
 #[test]
 fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    data_home.recycle_bin("max_percent = 1\n");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    home.recycle_bin("max_percent = 1\n");
+    let dir = home.folder();
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
     let (mut ctx, mut ex) = folder_window(&dir);
     for name in ["a.iso", "b.iso", "c.iso"] {
@@ -538,12 +517,9 @@ fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
 
 #[test]
 fn undoing_a_delete_that_erased_its_own_first_items_puts_back_the_rest() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    data_home.recycle_bin("max_percent = 1\n");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    home.recycle_bin("max_percent = 1\n");
+    let dir = home.folder();
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
     let (mut ctx, mut ex) = folder_window(&dir);
     let paths: Vec<_> = ["z.iso", "a.iso", "m.iso"]
@@ -579,12 +555,9 @@ fn undoing_a_delete_that_erased_its_own_first_items_puts_back_the_rest() {
 #[test]
 fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     use reprisekit::controls::form;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    data_home.recycle_bin("max_percent = 1\n");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    home.recycle_bin("max_percent = 1\n");
+    let dir = home.folder();
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
     let (big, small) = (dir.join("big.iso"), dir.join("small.txt"));
     std::fs::File::create(&big).and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
@@ -626,12 +599,9 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
 #[test]
 fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question() {
     use reprisekit::controls::form;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    data_home.recycle_bin("max_percent = 1\n");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    home.recycle_bin("max_percent = 1\n");
+    let dir = home.folder();
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
     let big = dir.join("big.iso");
     std::fs::File::create(&big).and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
@@ -657,12 +627,9 @@ fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question(
 
 #[test]
 fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    data_home.recycle_bin("remove_immediately = true\n");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    home.recycle_bin("remove_immediately = true\n");
+    let dir = home.folder();
     std::fs::write(dir.join("a.txt"), "1").expect("write");
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.sv.selection.set_only(Some(0));
@@ -673,7 +640,7 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
     assert_eq!(c.text, "Are you sure you want to permanently delete 'a.txt'?");
     ex.take_up();
 
-    data_home.recycle_bin("remove_immediately = true\nconfirm = false\n");
+    home.recycle_bin("remove_immediately = true\nconfirm = false\n");
     ex.run(Command::Delete { erase: false }, &mut ctx);
     assert!(ex.dialog().is_none(), "no prompt");
     ex.finish_puts(&mut ctx);
@@ -685,18 +652,15 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
 fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
     const UNREAD: &str = "The Recycle Bin settings in config.toml cannot be read: line 3";
     type Ask = fn(&mut Explorer, PathBuf, &mut Ctx) -> Reply;
-    let _guard = lock(&TRASH_ENV);
     let asks: [(&str, Ask); 3] = [
         ("the window", |ex, _, ctx| ex.confirm_delete(false, ctx)),
         ("the tree", |ex, path, ctx| ex.confirm_node_delete(path, "a.txt".into(), false, ctx)),
         ("the desktop", |ex, path, ctx| ex.confirm_delete_paths(vec![path], false, ctx)),
     ];
     for (from, ask) in asks {
-        let home = tempfile::tempdir().expect("a temp dir");
-        let data_home = DataHome::set(home.path());
-        data_home.recycle_bin("remove_immediately = tru\n");
-        let dir = home.path().join("folder");
-        std::fs::create_dir(&dir).expect("mkdir");
+        let home = OwnBin::new();
+        home.recycle_bin("remove_immediately = tru\n");
+        let dir = home.folder();
         std::fs::write(dir.join("a.txt"), "1").expect("write");
         let (mut ctx, mut ex) = folder_window(&dir);
         ex.sv.selection.set_only(Some(0));
@@ -713,8 +677,7 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
         assert!(text.starts_with(UNREAD), "{text}");
     }
 
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let _home = OwnBin::new();
     std::fs::write(reprisefs::configfile::path(), "\n").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
@@ -725,11 +688,8 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
 
 #[test]
 fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     let copy = dir.join("big.bin");
     std::fs::write(&copy, "1").expect("write");
     std::fs::write(dir.join("b.txt"), "b").expect("write");
@@ -757,11 +717,8 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
 #[test]
 fn undo_of_create_shortcut_asks_about_the_shortcuts() {
     use reprisefs::undo::Label;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     let bills = ["a.txt", "b.txt"].map(|n| dir.join(n));
     bills.iter().for_each(|b| std::fs::write(b, "1").expect("write"));
     let shortcuts = || {
@@ -800,11 +757,8 @@ fn undo_of_create_shortcut_asks_about_the_shortcuts() {
 #[test]
 fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     use reprisekit::controls::form;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     let copies = ["a.txt", "b.txt", "c.txt"].map(|n| dir.join(n));
     for copy in &copies {
         std::fs::write(copy, "1").expect("write");
@@ -841,7 +795,7 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
         std::fs::write(copy, "1").expect("write");
     }
     ex.undos.push_all(batch());
-    data_home.recycle_bin("confirm = false\n");
+    home.recycle_bin("confirm = false\n");
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -852,12 +806,9 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
 #[test]
 fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     use reprisekit::controls::form;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    data_home.recycle_bin("remove_immediately = true\n");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    home.recycle_bin("remove_immediately = true\n");
+    let dir = home.folder();
     let copy = dir.join("copy.txt");
     std::fs::write(&copy, "1").expect("write");
     let (mut ctx, mut ex) = folder_window(&dir);
@@ -892,12 +843,9 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
 #[test]
 fn undos_erase_answer_erases_only_the_item_it_asked_about() {
     use reprisekit::controls::form;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    data_home.recycle_bin("remove_immediately = true\n");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    home.recycle_bin("remove_immediately = true\n");
+    let dir = home.folder();
     let [asked, during, later] = ["asked.txt", "during.txt", "later.txt"].map(|n| dir.join(n));
     for copy in [&asked, &during, &later] {
         std::fs::write(copy, "1").expect("write");
@@ -936,12 +884,9 @@ fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
 
 #[test]
 fn undos_erase_question_counts_the_entry_it_asks_about() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let data_home = DataHome::set(home.path());
-    data_home.recycle_bin("remove_immediately = true\n");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    home.recycle_bin("remove_immediately = true\n");
+    let dir = home.folder();
     let asked = dir.join("asked.txt");
     std::fs::write(&asked, "1").expect("write");
     let mut ctx = test_ctx();
@@ -969,9 +914,7 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
 #[test]
 fn delete_on_a_drive_with_no_recycle_bin_says_so() {
     use std::os::unix::fs::PermissionsExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let drive = home.path().join("drive");
     std::fs::create_dir(&drive).expect("mkdir");
     std::fs::write(drive.join("d.txt"), "d").expect("write");
@@ -1003,9 +946,7 @@ fn delete_on_a_drive_with_no_recycle_bin_says_so() {
 #[test]
 fn delete_on_a_network_share_asks_once_to_delete_for_good() {
     use reprisekit::controls::form;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let share = home.path().join("gvfs");
     let dir = share.join("sftp:host=localhost/home/u");
     std::fs::create_dir_all(&dir).expect("mkdir");
@@ -1048,9 +989,7 @@ fn delete_on_a_network_share_asks_once_to_delete_for_good() {
 #[test]
 fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
     use reprisekit::controls::form;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let local = home.path().join("folder");
     let share = home.path().join("gvfs");
     let remote = share.join("sftp:host=localhost");

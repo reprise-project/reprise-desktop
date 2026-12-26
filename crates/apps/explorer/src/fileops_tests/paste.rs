@@ -608,9 +608,7 @@ fn a_file_pasted_onto_a_folders_name_lands_numbered() {
 /// window's later rename, which its Edit menu names, then its own copy.
 #[test]
 fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let config = home.path().join("config/reprise/config.toml");
     std::fs::create_dir_all(config.parent().expect("a folder")).expect("mkdir");
     std::fs::write(&config, "").expect("write");
@@ -1226,15 +1224,12 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
 #[test]
 fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
     use std::os::unix::fs::PermissionsExt;
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let menu = home.path().join("applications");
     std::fs::create_dir(&menu).expect("mkdir");
     let entry = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
     std::fs::write(menu.join("calc.desktop"), entry).expect("write");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let dir = home.folder();
     let (mut ctx, mut ex) = folder_window(&dir);
 
     ex.drop_into(&[menu.join("calc.desktop")], &dir, DropOp::Copy, &mut ctx);
@@ -1248,17 +1243,14 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
 
 #[test]
 fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let menu = home.path().join("applications");
     std::fs::create_dir(&menu).expect("mkdir");
     let entry = "[Desktop Entry]\nType=Application\nName=Calculator\nName[de]=Rechner\nExec=calc\n";
     std::fs::write(menu.join("calc.desktop"), entry).expect("write");
     let snap = format!("{entry}X-SnapInstanceName=calc\n");
     std::fs::write(menu.join("calc_calc.desktop"), snap).expect("write");
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let dir = home.folder();
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.app_index = reprisefs::apps::scan(std::slice::from_ref(&menu)).into();
 

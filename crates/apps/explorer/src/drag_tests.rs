@@ -944,9 +944,7 @@ fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
 
 #[test]
 fn undo_after_a_dropped_picture_and_link_takes_them_and_not_the_move_before() {
-    let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = crate::fileops::tests::DataHome::set(home.path());
+    let _home = crate::fileops::tests::OwnBin::new();
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     let moved = dir.path().join("Box/a.txt");
