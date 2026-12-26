@@ -1124,12 +1124,11 @@ impl Explorer {
                 if !batchrename::ready(&rows) {
                     return Reply::none();
                 }
+                let steps = batchrename::steps(&items.items, &rows, &b.others);
                 self.take_up();
-                let paths: Vec<PathBuf> = items.items.into_iter().map(|(p, _)| p).collect();
-                let tag = format!("reprise-rename-{}", std::process::id());
-                let steps = batchrename::steps(&paths, &rows, &tag);
-                let landed: Vec<PathBuf> =
-                    (paths.iter()).zip(&rows).map(|(p, r)| p.with_file_name(&r.new)).collect();
+                let landed = (items.items.iter().zip(&rows))
+                    .map(|((path, _), r)| path.with_file_name(&r.new))
+                    .collect();
                 let from = self.place.title_in(&self.shares.shares);
                 self.remove(PendingRemoval::rename(steps, landed, from), ctx);
                 Reply::redraw_all()
@@ -1863,11 +1862,11 @@ pub(crate) mod tests {
     #[test]
     fn a_clash_with_another_item_blocks_ok() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        for n in ["x1.txt", "x2.txt", "y1.txt"] {
+        for n in ["x1.txt", "x1 (2).txt", "x2.txt", "y1.txt"] {
             std::fs::write(dir.path().join(n), "x").expect("write");
         }
         let (mut ctx, mut ex) = folder_window(dir.path());
-        ex.sv.selection.set.extend([0, 1]);
+        picks(&mut ex, &["x1.txt", "x2.txt"]);
         ex.run(Command::Rename, &mut ctx);
         folders_read(&mut ex, &mut ctx);
         type_into(&mut ex, renamebox::FIND, "x", &mut ctx);
@@ -1879,12 +1878,13 @@ pub(crate) mod tests {
         assert!(!enabled(&mut ex), "y1.txt is kept by the item not picked");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert!(ex.dialog().is_some(), "Enter does nothing while a name clashes");
-        assert_eq!(names(dir.path()), ["x1.txt", "x2.txt", "y1.txt"]);
-        type_into(&mut ex, renamebox::WITH, "z", &mut ctx);
+        assert_eq!(names(dir.path()), ["x1 (2).txt", "x1.txt", "x2.txt", "y1.txt"]);
+        // x1.txt is x1 (3).txt in between.
+        type_into(&mut ex, renamebox::WITH, "X", &mut ctx);
         assert!(enabled(&mut ex));
         ex.dialog_outcome(form::Event::Pressed(form::OK), &mut ctx);
         ex.finish_puts(&mut ctx);
-        assert_eq!(names(dir.path()), ["y1.txt", "z1.txt", "z2.txt"]);
+        assert_eq!(names(dir.path()), ["X1.txt", "X2.txt", "x1 (2).txt", "y1.txt"]);
     }
 
     #[test]

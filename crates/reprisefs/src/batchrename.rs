@@ -4,6 +4,7 @@
 //! [`plan`] gives them its new name.
 
 use crate::bydate::{self, Beside, Date, Part};
+use crate::names::numbered_as;
 use crate::ops::unfit::{Picky, Unfit, unfit};
 use crate::progress::{Meter, Totals};
 use std::borrow::Cow;
@@ -453,21 +454,28 @@ pub fn ready(rows: &[Row]) -> bool {
     rows.iter().all(|r| r.problem.is_none()) && rows.iter().any(Row::changes)
 }
 
-/// The renames that apply `rows` to `paths` (parallel to them), in order: an item waits until the
-/// one that has its new name has given it up. In a ring one of them goes through a temporary name,
-/// which holds `tag` and as much of its old name as fits. So no rename lands on a name still in
-/// use, and one killed halfway leaves no other file under a hidden name.
-pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBuf)> {
-    let moves: Vec<(&PathBuf, &Row)> =
-        paths.iter().zip(rows).filter(|(_, r)| r.changes()).collect();
+/// In an order in which each new name is free. In a ring one item goes through a free number after
+/// its old name, which a window shows if the process is killed there.
+pub fn steps(
+    items: &[(PathBuf, bool)],
+    rows: &[Row],
+    others: &[(PathBuf, bool)],
+) -> Vec<(PathBuf, PathBuf)> {
+    let moves: Vec<(&(PathBuf, bool), &Row)> =
+        items.iter().zip(rows).filter(|(_, r)| r.changes()).collect();
+    let named = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let mut taken: HashSet<(Option<&Path>, String)> = (items.iter().chain(others))
+        .map(|(p, _)| (p.parent(), named(p)))
+        .chain(moves.iter().map(|((p, _), r)| (p.parent(), r.new.to_lowercase())))
+        .collect();
     let mut holders: HashMap<(Option<&Path>, String), Vec<usize>> = HashMap::new();
-    for (i, (p, r)) in moves.iter().enumerate() {
+    for (i, ((p, _), r)) in moves.iter().enumerate() {
         let held = (p.parent(), r.old.to_lowercase());
         holders.entry(held).or_default().push(i);
     }
     let before: Vec<Vec<usize>> = moves
         .iter()
-        .map(|(p, r)| holders.get(&(p.parent(), r.new.to_lowercase())))
+        .map(|((p, _), r)| holders.get(&(p.parent(), r.new.to_lowercase())))
         .map(|before| before.cloned().unwrap_or_default())
         .collect();
     let mut after = vec![Vec::new(); moves.len()];
@@ -476,12 +484,12 @@ pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBu
     }
     let mut waits: Vec<usize> = before.iter().map(Vec::len).collect();
     let mut free: VecDeque<usize> = (0..moves.len()).filter(|i| waits[*i] == 0).collect();
-    let mut from: Vec<PathBuf> = moves.iter().map(|(p, _)| (*p).clone()).collect();
+    let mut from: Vec<PathBuf> = moves.iter().map(|((p, _), _)| p.clone()).collect();
     let mut left = vec![false; moves.len()];
     let mut out = Vec::with_capacity(moves.len());
     for at in 0..=moves.len() {
         while let Some(i) = free.pop_front() {
-            let (p, r) = moves[i];
+            let ((p, _), r) = moves[i];
             out.push((from[i].clone(), p.with_file_name(&r.new)));
             if !std::mem::replace(&mut left[i], true) {
                 release(&after[i], &mut waits, &mut free);
@@ -489,8 +497,11 @@ pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBu
         }
         // One that still has its old name is in a ring.
         if at < moves.len() && !left[at] {
-            let (p, r) = moves[at];
-            let temp = p.with_file_name(temporary(&format!(".{tag}-{at}-"), &r.old));
+            let ((p, is_dir), _) = moves[at];
+            let temp = numbered_as(p.file_name().unwrap_or_default(), *is_dir)
+                .map(|name| p.with_file_name(name))
+                .find(|temp| taken.insert((p.parent(), named(temp))))
+                .expect("an unbounded range yields a free name");
             out.push((std::mem::replace(&mut from[at], temp.clone()), temp));
             left[at] = true;
             release(&after[at], &mut waits, &mut free);
@@ -507,15 +518,6 @@ fn release(after: &[usize], waits: &mut [usize], free: &mut VecDeque<usize>) {
             free.push_back(*i);
         }
     }
-}
-
-/// `mark` and `old` as one name. An `old` too long for it loses the end of its stem.
-fn temporary(mark: &str, old: &str) -> String {
-    let (stem, ext) = split_ext(old);
-    let room = NAME_MOST.saturating_sub(mark.len());
-    let ext = if ext.len() > room { "" } else { ext };
-    let cut = stem.floor_char_boundary(room - ext.len());
-    [mark, &stem[..cut], ext].concat()
 }
 
 /// With the renames before it that could not be reversed, for the undo stack.
@@ -1215,13 +1217,13 @@ mod tests {
     }
 
     #[test]
-    fn names_taken_by_each_other_go_through_temporary_names() {
+    fn names_taken_by_each_other_go_through_a_free_number_after_the_old_one() {
         let dir = PathBuf::from("/home/u/Pictures");
-        let paths = vec![dir.join("a"), dir.join("b"), dir.join("c")];
+        let paths = ["a", "b", "c"].map(|n| (dir.join(n), false));
         let items = [("a", false), ("b", false), ("c", false)];
         let rows = plan(&at(&items), &[], &[], &number("x", true));
         assert_eq!(
-            steps(&paths, &rows, "t"),
+            steps(&paths, &rows, &[]),
             vec![
                 (dir.join("a"), dir.join("x (1)")),
                 (dir.join("b"), dir.join("x (2)")),
@@ -1229,41 +1231,36 @@ mod tests {
             ]
         );
         let rows = plan(&at(&items[..2]), &[], &[], &replace("", "", false, true));
-        assert!(steps(&paths[..2], &rows, "t").is_empty());
+        assert!(steps(&paths[..2], &rows, &[]).is_empty());
         let rows = vec![
             Row { old: "a".into(), new: "b".into(), problem: None },
             Row { old: "b".into(), new: "a".into(), problem: None },
         ];
-        assert_eq!(
-            steps(&paths[..2], &rows, "t"),
-            vec![
-                (dir.join("a"), dir.join(".t-0-a")),
-                (dir.join("b"), dir.join("a")),
-                (dir.join(".t-0-a"), dir.join("b")),
-            ]
-        );
+        for (beside, via) in [(&[][..], "a (2)"), (&["A (2)", "a (3)"], "a (4)")] {
+            let others: Vec<_> = beside.iter().map(|n| (dir.join(n), false)).collect();
+            assert_eq!(
+                steps(&paths[..2], &rows, &others),
+                [("a", via), ("b", "a"), (via, "b")].map(|(a, b)| (dir.join(a), dir.join(b)))
+            );
+        }
         let case = Row { old: "a".into(), new: "A".into(), problem: None };
         assert_eq!(
-            steps(&paths[..1], &[case], "t"),
-            [(dir.join("a"), dir.join(".t-0-a")), (dir.join(".t-0-a"), dir.join("A")),],
+            steps(&paths[..1], &[case], &[]),
+            [("a", "a (2)"), ("a (2)", "A")].map(|(a, b)| (dir.join(a), dir.join(b))),
             "a drive may take both for one name"
         );
-        assert_eq!(temporary(".t-0-", "Bill.pdf"), ".t-0-Bill.pdf");
-        let long = temporary(".t-0-", &format!("{}.jpg", "\u{e9}".repeat(125)));
-        let kept = "\u{e9}".repeat(123);
-        assert_eq!(long, format!(".t-0-{kept}.jpg"), "254 of 255 bytes");
     }
 
     #[test]
-    fn only_names_that_wait_for_each_other_in_a_ring_go_through_a_hidden_one() {
+    fn only_names_that_wait_for_each_other_in_a_ring_go_through_another_one() {
         let dir = PathBuf::from("/home/u/Pictures");
         let run = |names: &[(&str, &str)]| {
-            let paths: Vec<PathBuf> = names.iter().map(|(old, _)| dir.join(old)).collect();
+            let paths: Vec<_> = names.iter().map(|(old, _)| (dir.join(old), false)).collect();
             let rows: Vec<Row> = (names.iter())
                 .map(|(old, new)| Row { old: (*old).into(), new: (*new).into(), problem: None })
                 .collect();
             let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
-            let steps = steps(&paths, &rows, "t");
+            let steps = steps(&paths, &rows, &[]);
             let mut there: HashMap<String, &str> =
                 names.iter().map(|(old, _)| ((*old).into(), *old)).collect();
             for (from, to) in &steps {
@@ -1275,7 +1272,7 @@ mod tests {
             let want: HashMap<String, &str> =
                 names.iter().map(|(old, new)| ((*new).into(), *old)).collect();
             assert_eq!(there, want);
-            steps.iter().filter(|(_, to)| name(to).starts_with(".t-")).count()
+            steps.len() - names.len()
         };
         assert_eq!(run(&[("2", "1"), ("3", "2"), ("4", "3")]), 0, "down by one");
         assert_eq!(run(&[("1", "2"), ("2", "3"), ("3", "4")]), 0, "up by one");
@@ -1290,7 +1287,7 @@ mod tests {
     #[test]
     fn a_long_chain_of_names_takes_one_rename_each() {
         let at = |i: usize| PathBuf::from(format!("/home/u/Pictures/x ({i}).jpg"));
-        let paths: Vec<PathBuf> = (2..=50_001).map(at).collect();
+        let paths: Vec<_> = (2..=50_001).map(|i| (at(i), false)).collect();
         let rows: Vec<Row> = (2..=50_001)
             .map(|i| Row {
                 old: format!("x ({i}).jpg"),
@@ -1298,7 +1295,7 @@ mod tests {
                 problem: None,
             })
             .collect();
-        let steps = steps(&paths, &rows, "t");
+        let steps = steps(&paths, &rows, &[]);
         assert_eq!(steps.len(), 50_000);
         assert_eq!(steps[0], (at(2), at(1)));
     }
@@ -1309,12 +1306,12 @@ mod tests {
         let d = dir.path();
         std::fs::write(d.join("a"), "A").expect("write");
         std::fs::write(d.join("b"), "B").expect("write");
-        let paths = vec![d.join("a"), d.join("b")];
+        let paths = [(d.join("a"), false), (d.join("b"), false)];
         let rows = vec![
             Row { old: "a".into(), new: "b".into(), problem: None },
             Row { old: "b".into(), new: "a".into(), problem: None },
         ];
-        let (meter, swap) = (Meter::default(), steps(&paths, &rows, "t"));
+        let (meter, swap) = (Meter::default(), steps(&paths, &rows, &[]));
         apply(&swap, &meter).expect("the swap applies");
         assert_eq!(meter.snapshot().items, 3);
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "B");
@@ -1440,12 +1437,13 @@ mod tests {
             (0..40_000).map(|i| PathBuf::from(format!("/home/u/Pictures/photo {i}.jpg"))).collect();
         let (picked, rest) = paths.split_at(20_000);
         let items: Vec<(&Path, bool)> = picked.iter().map(|p| (p.as_path(), false)).collect();
+        let renamed: Vec<_> = picked.iter().map(|p| (p.clone(), false)).collect();
         let others: Vec<&Path> = rest.iter().map(PathBuf::as_path).collect();
         let start = std::time::Instant::now();
         for opts in [number("holiday", true), replace("photo", "image", false, true)] {
             let rows = plan(&items, &[], &others, &opts);
             assert!(ready(&rows), "{opts:?}");
-            assert_eq!(steps(picked, &rows, "t").len(), 20_000);
+            assert_eq!(steps(&renamed, &rows, &[]).len(), 20_000);
         }
         let took = start.elapsed();
         assert!(

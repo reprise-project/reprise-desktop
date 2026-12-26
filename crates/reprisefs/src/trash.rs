@@ -2342,14 +2342,11 @@ fn same_file_other_case(from: &Path, to: &Path) -> bool {
     }
 }
 
-/// Renames `from` to `to`, which differs only in case, through a free name beside it: a direct
-/// rename would be one onto itself. The caller flushes the two as one.
+/// Renames `from` to `to`, which differs only in case, through a free number after its name: a
+/// direct rename would be one onto itself. The caller flushes the two as one.
 fn rename_case(from: &Path, to: &Path) -> io::Result<()> {
     let dir = from.parent().unwrap_or(Path::new("."));
-    let via = (0..)
-        .map(|n| dir.join(format!(".reprise-rename-{n}")))
-        .find(|p| std::fs::symlink_metadata(p).is_err())
-        .expect("an unbounded range yields a free name");
+    let via = crate::ops::unique_path(dir, from.file_name().unwrap_or_default());
     rename_free(from, &via)?;
     rename_free(&via, to).inspect_err(|_| {
         let _ = rename_free(&via, from);
@@ -2359,6 +2356,7 @@ fn rename_case(from: &Path, to: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testfs::dead;
     use std::fs;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
@@ -2394,7 +2392,15 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let (from, to) = (t.path().join("notes.txt"), t.path().join("Notes.txt"));
         fs::write(&from, "n").unwrap();
-        rename_case(&from, &to).unwrap();
+        std::thread::scope(|s| {
+            let via = t.path().join("notes (2).txt");
+            dead::hold("rename", &via);
+            let renamed = s.spawn(|| rename_case(&from, &to));
+            let shown = std::panic::catch_unwind(|| dead::reached_soon("rename", &via));
+            dead::let_go("rename", &via);
+            shown.expect("no hidden name in between");
+            renamed.join().unwrap().unwrap();
+        });
         assert!(!from.exists());
         assert_eq!(fs::read_to_string(&to).unwrap(), "n");
         let left: Vec<_> = fs::read_dir(t.path()).unwrap().collect();
@@ -5602,7 +5608,6 @@ mod tests {
 
     #[test]
     fn a_rename_that_its_stop_takes_back_is_flushed_at_its_old_place() {
-        use crate::testfs::dead;
         use std::sync::atomic::Ordering;
         let t = tempfile::tempdir().unwrap();
         let (top, to) = (t.path().to_path_buf(), t.path().join("b.txt"));
