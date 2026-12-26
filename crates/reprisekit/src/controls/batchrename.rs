@@ -143,7 +143,9 @@ pub fn form(f: &Fields) -> Form {
     ));
     for (i, id) in (0..).zip(notes()) {
         let y = STATUS_Y + i * NOTE_ROW;
-        items.push(Item::label_at(id, MARGIN, y, right - MARGIN, ""));
+        let note = Item::label_at(id, MARGIN, y, right - MARGIN, "");
+        // The other lines count anew at each key typed.
+        items.push(if id == STATUS { note.live() } else { note });
     }
     let cancel_x = right - BUTTON_W;
     let ok_x = cancel_x - BUTTON_GAP - BUTTON_W;
@@ -347,6 +349,7 @@ mod tests {
         let along = "2 files go along with the ones they belong to.";
         let left = "1 file named after another one keeps its name.";
         assert_eq!(MORE.map(|id| text(&f, id)), [along, left]);
+        assert_eq!(interfaces::read_out(&f), [text(&f, STATUS)]);
         set_preview(&mut f, &dated_rows()[..1], true);
         assert_eq!(notes().map(|id| text(&f, id)).collect::<String>(), "");
         set_files(&mut f, 0, 1);

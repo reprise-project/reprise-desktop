@@ -362,7 +362,8 @@ impl AddWizard {
                 Rect::new(B.x + 18, y_status + 4, B.width - 18 - 100, 2 * LINE_H),
                 &[&status],
             )
-            .short(self.short_status()),
+            .short(self.short_status())
+            .live(),
             Item::button_at(
                 AGAIN,
                 B.right() - 96,
@@ -520,7 +521,8 @@ impl AddWizard {
                 ERROR,
                 Rect::new(B.x, B.y + 146, B.width, B.bottom() - (B.y + 146)),
                 &[&self.error],
-            ),
+            )
+            .live(),
         ];
         let mut w = self.interior(
             &tr!("wizard-name-title"),
@@ -840,6 +842,7 @@ impl AddWizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::interfaces::read_out;
     use reprisekit::textedit::TextEdit;
 
     fn type_into(w: &mut AddWizard, id: &'static str, s: &str, snap: &Snapshot) -> Outcome {
@@ -982,7 +985,7 @@ mod tests {
         assert_eq!(w.event(form::Event::Pressed(wizard::BACK), &s), Outcome::None);
         w.add_failed("Bad driver.", &s);
         assert!(!w.adding);
-        assert_eq!(w.error, "Bad driver.");
+        assert_eq!(read_out(&w.page.form), ["Bad driver."]);
     }
 
     #[test]
@@ -1267,7 +1270,7 @@ mod tests {
     }
 
     fn status(w: &AddWizard) -> String {
-        w.page.form.lines(STATUS).unwrap().join(" ")
+        read_out(&w.page.form).concat()
     }
 
     #[test]

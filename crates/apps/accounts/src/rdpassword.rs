@@ -85,7 +85,7 @@ impl RdPasswordDialog {
         let btn_y = why_y + LINE_H + MARGIN;
         items.extend([
             Item::label_at(CAPS, FIELD_X, caps_y, FIELD_W, "").live(),
-            Item::label_at(WHY, MARGIN, why_y, W - 2 * MARGIN, ""),
+            Item::label_at(WHY, MARGIN, why_y, W - 2 * MARGIN, "").live(),
             Item::push_button(OK, OK_X, btn_y, &kit_tr!("ok")).enabled(false).default(),
             Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
         ]);
@@ -158,8 +158,8 @@ impl RdPasswordDialog {
     }
 
     #[cfg(test)]
-    pub fn why(&self) -> &str {
-        self.form.label(WHY).unwrap_or_default()
+    pub fn why(&self) -> String {
+        reprisekit::interfaces::read_out(&self.form).concat()
     }
 
     fn follow(&mut self) {
