@@ -136,17 +136,12 @@ fn read_from(path: &Path) -> std::io::Result<Persisted> {
     Ok(p)
 }
 
-/// Where and why a state file is not TOML, with none of its text, which can hold window titles of
-/// an older session.
-fn not_toml(text: &str) -> String {
-    crate::config::parse_error(text, "").to_string()
-}
-
 /// Every key that fails on its own (top-level, or one inside a table) is left at its default and
-/// returned with its error; Err ([`not_toml`]) only when `text` is not TOML.
+/// returned with its error; Err only when `text` is not TOML.
 fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), String> {
     use toml::Table;
-    let mut table: Table = toml::from_str(text).map_err(|_| not_toml(text))?;
+    let not_toml = |e| repriseconf::config::ParseError::of(text, &e).to_string();
+    let mut table: Table = toml::from_str(text).map_err(not_toml)?;
     let parse = |t: Table| -> Result<Persisted, String> {
         t.try_into().map_err(|e: toml::de::Error| e.to_string().trim_end().to_string())
     };

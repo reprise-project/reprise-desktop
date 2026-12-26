@@ -1,5 +1,6 @@
 //! `$XDG_CONFIG_HOME/reprise/notepad.toml`.
 
+use repriseconf::config::ParseError;
 use reprisekit::controls::fontdlg::Style;
 use reprisekit::controls::pagesetup::{PAPERS, PageSetup};
 use serde::{Deserialize, Serialize};
@@ -94,7 +95,7 @@ pub(crate) fn load(path: &Path) -> Settings {
         return Settings::default();
     };
     toml::from_str(&text).unwrap_or_else(|e| {
-        log::warn!("{}: {e}", path.display());
+        log::warn!("{}: {}", path.display(), ParseError::of(&text, &e));
         Settings::default()
     })
 }

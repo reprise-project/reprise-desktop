@@ -648,6 +648,27 @@ fn the_snap_layout_picker_reads_its_switch_and_layouts() {
 }
 
 #[test]
+fn a_parse_error_names_the_line_and_column_toml_names_and_quotes_no_line() {
+    for text in [
+        "terminal = \"foot secret\n",
+        "[taskbar]\nx = 1\n[taskbar]\ny = 2\n",
+        "terminal\n",
+        "a = [",
+        "a = \"é\" b\n",
+        "a = 1\n\n  b c = 2\n",
+    ] {
+        let toml = toml::from_str::<toml::Table>(text).unwrap_err().to_string();
+        let e = Config::parse_lenient(text).unwrap_err();
+        let (line, column) = e.at.unwrap();
+        let header = format!("TOML parse error at line {line}, column {column}\n");
+        assert!(toml.starts_with(&header), "{text:?}: {toml}");
+        let told = e.to_string();
+        assert!(told.starts_with(&format!("line {line}, column {column}: ")), "{told}");
+        assert!(!told.contains("secret"), "{told}");
+    }
+}
+
+#[test]
 fn a_bad_key_in_a_table_drops_that_key_alone() {
     let text = "[taskbar]\nposition = \"botom\"\nauto_hide = true\nside_width = 300\n";
     assert!(Config::parse(text).is_err());

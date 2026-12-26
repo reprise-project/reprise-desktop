@@ -594,34 +594,18 @@ fn small_icons_shrinks_the_glass_bar_and_the_usable_area() {
 }
 
 #[test]
-fn a_parse_error_names_the_line_and_column_toml_names() {
-    for text in [
-        "terminal = \"foot\n",
-        "[taskbar]\nx = 1\n[taskbar]\ny = 2\n",
-        "terminal\n",
-        "a = [",
-        "a = \"é\" b\n",
-        "a = 1\n\n  b c = 2\n",
-    ] {
-        let e = toml::from_str::<toml::Table>(text).unwrap_err();
-        let (line, column) = parse_error(text, &e.to_string()).at.unwrap();
-        let header = format!("TOML parse error at line {line}, column {column}\n");
-        assert!(e.to_string().starts_with(&header), "{text:?}: {e}");
-    }
-}
-
-#[test]
 fn a_broken_file_notice_names_the_file_line_column_and_message() {
     let path = std::path::Path::new("/home/u/.config/reprise/config.toml");
     let text = "[taskbar]\nauto_hide = true\n[taskbar]\n";
-    let e = parse_error(text, "");
+    let e = Config::parse_over(text, &toml::Table::new()).unwrap_err();
     assert_eq!(e.at, Some((3, 2)));
     assert_eq!(
         broken_notice(path, &e, &keeps_settings()).body,
         "config.toml line 3, column 2: duplicate key.\n\
          Reprise keeps the settings from before. Click here to open the file."
     );
-    let built = parse_error("terminal = 1\n", "invalid type: integer `1`, expected a string\nmore");
+    let built = "invalid type: integer `1`, expected a string\nmore".to_string();
+    let built = repriseconf::config::ParseError::from(built);
     assert_eq!(built.at, None, "TOML that builds no config has no place");
     assert_eq!(
         broken_notice(path, &built, &keeps_settings()).body,
