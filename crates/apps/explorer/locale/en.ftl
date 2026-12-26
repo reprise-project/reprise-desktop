@@ -444,6 +444,7 @@ copy-holds-off-emptying-the-recycle-bin = Emptying the Recycle Bin
 copy-holds-off-restoring-files = Restoring files
 copy-holds-off-extracting-files = Extracting files
 copy-holds-off-compressing-files = Compressing files
+copy-holds-off-in-zip = Changing a compressed folder
 copy-holds-off-creating-shortcuts = Creating shortcuts
 copy-holds-off-rotating-pictures = Rotating pictures
 copy-holds-off-changing-permissions = Changing permissions

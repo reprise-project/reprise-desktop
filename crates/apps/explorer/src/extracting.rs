@@ -14,7 +14,7 @@ use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, ForUndo};
 use reprisefs::listing::Item;
 use reprisefs::ops::{DropOp, LeftOut, Reason, Told};
-use reprisekit::controls::copyprogress::Kind;
+use reprisekit::controls::copyprogress::{InZip, Kind};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -475,22 +475,23 @@ impl Explorer {
             }
             Batch::DeleteInZip { zip, roots, for_good } => {
                 use reprisefs::zipwrite::Keep;
-                let (from, to) = (name(zip.parent()), name(Some(&zip)));
+                let of = name(Some(&zip));
                 let keep = match for_good {
                     true => Keep::ForGood,
                     false => Keep::Copy(self.undos.clone()),
                 };
                 let job = ArchiveJob::delete_in_zip(zip, roots, keep, wake);
-                (job, Kind::Compress, from, to)
+                (job, Kind::InZip(InZip::Delete), of.clone(), of)
             }
             Batch::RenameInZip { zip, from: entry, name: to_name } => {
-                let (from, to) = (name(zip.parent()), name(Some(&zip)));
+                let of = name(Some(&zip));
                 let job = ArchiveJob::rename_in_zip(zip, entry, to_name, wake);
-                (job, Kind::Compress, from, to)
+                (job, Kind::InZip(InZip::Rename), of.clone(), of)
             }
             Batch::MakeInZip { zip, under, made } => {
-                let (from, to) = (name(zip.parent()), name(Some(&zip)));
-                (ArchiveJob::make_in_zip(zip, under, made, wake), Kind::Compress, from, to)
+                let of = name(Some(&zip));
+                let job = ArchiveJob::make_in_zip(zip, under, made, wake);
+                (job, Kind::InZip(InZip::New), of.clone(), of)
             }
         };
         let progress = Progress::new(job.meter().clone(), kind, from, to);
@@ -522,7 +523,7 @@ impl Explorer {
     /// selected and starts the next batch.
     pub(crate) fn poll_extract(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let ex = self.extracting.as_mut()?;
-        let zipping = matches!(ex.progress.kind, Kind::Compress | Kind::Password(_));
+        let zipping = ex.progress.kind != Kind::Extract;
         let copying = ex.then.is_some();
         let mut ask = None;
         let mut unread = None;

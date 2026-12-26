@@ -643,6 +643,14 @@ fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
     wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
 
     ex.run(Command::Undo, &mut ctx);
+    reprisebus::testbus::until("the undo started", || {
+        ex.poll_jobs(&mut ctx);
+        ex.removing.is_some()
+    });
+    let progress = &mut ex.removing.as_mut().expect("the undo runs").progress;
+    progress.show_unwatched();
+    let note = progress.end_note("e.zip", 1, None).expect("a balloon");
+    assert_eq!(note, ("Deleted 1 item".into(), "From e.zip".into()), "not the zip itself");
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the undo ran without a box");
     assert_eq!(std::fs::read(&zip).expect("read"), reprisefs::zipwrite::EMPTY_ZIP);
@@ -873,6 +881,10 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
     ex.run(Command::Rename, &mut ctx);
     ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("c.txt", false)));
     ex.commit_rename(&mut ctx);
+    let progress = &mut ex.extracting.as_mut().expect("the rename runs").progress;
+    progress.show_unwatched();
+    let note = progress.end_note("", 1, None).expect("a balloon");
+    assert_eq!(note, ("Renamed 1 item".into(), "In a.zip".into()));
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(zip_holds(&zip), [("b.txt".into(), "b".into()), ("c.txt".into(), "a".into())]);
