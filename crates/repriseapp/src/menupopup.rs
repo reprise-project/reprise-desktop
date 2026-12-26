@@ -476,10 +476,7 @@ impl PopupHandler for Host {
         // A moved level draws again; the window and the reader's tree learn where it went.
         ls.fresh = false;
         let owner = m.owner;
-        if let Some(s) = self.slot_mut(owner) {
-            s.access.state.dirty = true;
-            s.dirty = true;
-        }
+        self.mark_dirty(owner);
     }
 
     fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup) {

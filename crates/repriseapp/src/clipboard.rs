@@ -59,8 +59,8 @@ impl Host {
             Event::Pasted(text) | Event::PastedPrimary(text) => {
                 let pasted = fd.dlg.paste(text);
                 let moved = pasted && fd.host.type_moved(fd.dlg);
-                if pasted && let Some(s) = self.slot_mut(win) {
-                    s.dirty = true;
+                if pasted {
+                    self.mark_dirty(win);
                 }
                 if moved {
                     self.send(win, Event::FieldDropped(Changed(FILE_NAME)));

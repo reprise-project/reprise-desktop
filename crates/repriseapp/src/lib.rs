@@ -325,9 +325,15 @@ impl Slot {
         (self.configured && self.owes_frame()).then(|| self.changed.due(&mut self.dirty))
     }
 
+    /// What the window shows changed: its frame and a reader's tree are due.
+    fn mark_dirty(&mut self) {
+        self.access.state.dirty = true;
+        self.dirty = true;
+    }
+
     /// The look or its fonts changed.
     fn relooked(&mut self) {
-        self.dirty = true;
+        self.mark_dirty();
         if let Some(layer) = &mut self.layer {
             layer.forget();
         }
@@ -571,7 +577,7 @@ impl Host {
 
     fn mark_dirty(&mut self, id: WinId) {
         if let Some(s) = self.slot_mut(id) {
-            s.dirty = true;
+            s.mark_dirty();
         }
     }
 }

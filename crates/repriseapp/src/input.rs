@@ -446,9 +446,7 @@ impl KeyboardHandler for Host {
         _: u32,
     ) {
         if CAPS_LOCK.with(|c| c.replace(modifiers.caps_lock)) != modifiers.caps_lock {
-            for s in self.slots.iter_mut() {
-                s.dirty = true;
-            }
+            self.slots.iter_mut().for_each(crate::Slot::mark_dirty);
         }
         self.mods = modifiers;
         self.ctx.logo_held = modifiers.logo;
