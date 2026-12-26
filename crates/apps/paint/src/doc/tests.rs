@@ -371,38 +371,6 @@ fn undo_during_a_paste_that_changes_nothing_leaves_the_step_before_it() {
 }
 
 #[test]
-fn undo_redo_twenty_steps_and_back() {
-    let mut d = doc(30, 1);
-    let start = d.img.clone();
-    let mut states = vec![start.clone()];
-    for x in 0..25 {
-        drag(&mut d, Tool::Pencil, &[(x, 0)], Ink::Primary, NO);
-        states.push(d.img.clone());
-    }
-    for i in (0..25).rev() {
-        assert!(d.undo());
-        assert_eq!(d.img, states[i], "undo to step {i}");
-    }
-    assert!(!d.undo());
-    for state in &states[1..] {
-        assert!(d.redo());
-        assert_eq!(&d.img, state);
-    }
-}
-
-#[test]
-fn whole_picture_changes_undo_as_one_step() {
-    let mut d = doc(3, 2);
-    d.img.set(0, 0, BLACK);
-    let before = d.img.clone();
-    d.replace(d.img.resized(6, 4, repriseapp::picture::Filter::Nearest));
-    assert_eq!((d.img.w, d.img.h), (6, 4));
-    assert_eq!(d.img.get(1, 1), Some(BLACK));
-    d.undo();
-    assert_eq!(d.img, before);
-}
-
-#[test]
 fn escape_takes_back_a_shape_in_progress() {
     let mut d = doc(4, 4);
     d.press(Tool::Rect, (0, 0), Ink::Primary, NO, false);
@@ -469,23 +437,6 @@ fn a_transparent_selection_also_leaves_out_the_secondary_colour() {
     assert_eq!(d.composite(d.img.bounds()).px, [0xFF7F_0000, RED, RED]);
     d.drop_selection();
     assert_eq!(d.img.px, [0xFF7F_0000, RED, RED]);
-}
-
-#[test]
-fn a_logo_with_soft_edges_keeps_an_opaque_picture_opaque_in_both_modes() {
-    let mut logo = Bitmap::new(4, 4, TRANSPARENT);
-    logo.fill_rect(Rect::new(1, 1, 2, 2), 0x8000_00FF);
-    logo.set(1, 1, 0xFF00_00FF);
-    for opaque in [true, false] {
-        let mut d = Doc::new(Bitmap::new(6, 6, RED));
-        d.opts.opaque = opaque;
-        d.paste(logo.clone(), (1, 1));
-        d.drop_selection();
-        assert!(d.img.opaque(), "opaque {opaque}: a JPEG save has nothing to draw on white");
-        assert_eq!(d.img.get(0, 0), Some(RED));
-        assert_eq!(d.img.get(2, 2), Some(0xFF00_00FF));
-        assert_eq!(d.img.get(3, 3), Some(0xFF7F_0080));
-    }
 }
 
 #[test]

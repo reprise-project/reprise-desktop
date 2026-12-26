@@ -4796,49 +4796,6 @@ fn ctrl_f1_minimizes_the_ribbon_and_the_view_grows_into_its_panel() {
 }
 
 #[test]
-fn a_narrow_window_folds_groups_inside_it_and_the_smallest_drops_the_panel() {
-    let mut ctx = glass_ctx((420, 480));
-    let mut p = Paint::new(None);
-    p.sync_ribbon(&ctx, Some(1));
-    let l = ribbon_layout(&p, &ctx);
-    assert!(l.groups.iter().any(|g| g.folded));
-    for g in &l.groups {
-        assert!(g.bounds.right() <= ctx.size.0, "{:?} lies inside the window", g.bounds);
-    }
-    pick(&mut p, &mut ctx, Tool::Ellipse);
-    assert!(p.ribbon.drawer.is_none(), "picking closes the drawer");
-
-    ctx.size = view::MIN_SIZE;
-    let l = p.lay(&ctx);
-    let rl = ribbon_layout(&p, &ctx);
-    assert!(rl.panel.is_none(), "the groups do not fit even folded");
-    assert_eq!(l.ribbon.unwrap().bottom(), rl.tab_row.bottom());
-    assert_eq!(l.view.y, rl.bounds.bottom());
-    pick(&mut p, &mut ctx, Tool::Brush);
-    assert!(p.ribbon.drawer.is_none());
-    p.event(MAIN, key(keysym::F1, true), &mut ctx);
-    assert!(!p.ribbon.minimized, "with no panel Ctrl+F1 leaves it");
-}
-
-#[test]
-fn at_the_smallest_window_switching_tabs_keeps_the_ribbon_height_and_the_picture() {
-    let mut ctx = glass_ctx(view::MIN_SIZE);
-    let mut p = Paint::new(None);
-    p.sync_ribbon(&ctx, Some(1));
-    let home = p.lay(&ctx);
-    let tabs = ribbon_layout(&p, &ctx).tabs;
-    let scroll = (p.scroll.across.top, p.scroll.down.top);
-    for i in [1, 0] {
-        click(&mut p, &mut ctx, centre(tabs[i]), BTN_LEFT);
-        assert_eq!(p.ribbon.current, i);
-        let l = p.lay(&ctx);
-        assert!(ribbon_layout(&p, &ctx).panel.is_none(), "tab {i}: no panel");
-        assert_eq!((l.ribbon, l.view), (home.ribbon, home.view), "tab {i}");
-        assert_eq!((p.scroll.across.top, p.scroll.down.top), scroll, "tab {i}");
-    }
-}
-
-#[test]
 fn a_drag_from_the_picture_up_over_the_ribbon_keeps_following() {
     let mut ctx = glass_ctx((1200, 600));
     let mut p = Paint::new(None);

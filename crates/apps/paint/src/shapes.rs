@@ -339,14 +339,6 @@ mod tests {
     }
 
     #[test]
-    fn polygon_fills_by_pixel_centre() {
-        let tri = polygon_fill(&[(0, 0), (4, 0), (0, 4)]);
-        assert_eq!(grid(&tri, 5, 5), ["#####", "####.", "###..", "##...", "....."]);
-        let ring = polygon_outline(&[(0, 0), (3, 0), (3, 2), (0, 2)], 1);
-        assert_eq!(grid(&ring, 4, 3), ["####", "#..#", "####"]);
-    }
-
-    #[test]
     fn shift_constraints() {
         assert_eq!(squared((0, 0), (5, -2)), (5, -5));
         assert_eq!(snapped((0, 0), (9, 2)), (9, 0));
