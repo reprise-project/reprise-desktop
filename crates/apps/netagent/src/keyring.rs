@@ -3,7 +3,8 @@
 //! so items stored without it are found too.
 //!
 //! Someone else may repoint a profile not limited to this user, so its items also name what the
-//! secret is for ([`binding`]): a lookup reads only items whose binding still matches.
+//! secret is for ([`binding`]): a lookup reads only items whose binding still matches, also once
+//! the profile is this user's alone.
 //!
 //! A save follows the new profile's flags key by key ([`diff`]), since NetworkManager sends with it
 //! only the agent-owned secrets its update held: a key no longer exactly AGENT_OWNED, or gone from
@@ -58,6 +59,8 @@ pub type Attribute = (&'static str, String);
 
 const SSID: &str = "ssid";
 const KEY_MGMT: &str = "key-mgmt";
+/// The attributes a [`binding`] is made of.
+const BOUND: [&str; 7] = [SSID, KEY_MGMT, DOT1X, MACSEC, PPPOE, ADSL, vpn::SETTING];
 
 /// What the secret is for, as attributes beside its slot's: the SSID and key management, and
 /// digests of the other methods' settings but their secrets and flags. Empty for a profile only
@@ -66,35 +69,35 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     if owned {
         return Vec::new();
     }
-    let mut out = Vec::new();
-    let ssid = s.bytes("802-11-wireless", "ssid");
-    if !ssid.is_empty() {
-        out.push((SSID, reprisefs::checksum::hex(ssid)));
-    }
-    if s.0.contains_key(WIRELESS_SECURITY) {
-        out.push((KEY_MGMT, s.text(WIRELESS_SECURITY, "key-mgmt").to_owned()));
-    }
-    for name in [DOT1X, MACSEC] {
-        out.extend(s.0.get(name).map(|g| (name, group_digest(g, name))));
-    }
-    for name in [PPPOE, ADSL] {
-        out.extend(s.0.get(name).map(|g| (name, dial_digest(s, g, name))));
-    }
-    if s.0.contains_key(vpn::SETTING) {
-        let mut parts: Vec<&[u8]> = Vec::new();
-        for key in ["service-type", "user-name"] {
-            parts.extend([s.text(vpn::SETTING, key).as_bytes(), b"\0"]);
+    BOUND.iter().filter_map(|name| Some((*name, bound_to(s, name)?))).collect()
+}
+
+fn bound_to(s: &Settings, name: &str) -> Option<String> {
+    match name {
+        SSID => {
+            let ssid = s.bytes("802-11-wireless", "ssid");
+            (!ssid.is_empty()).then(|| reprisefs::checksum::hex(ssid))
         }
-        let mut data: Vec<(&String, &Zeroizing<String>)> =
-            (s.map(vpn::SETTING, "data").into_iter())
-                .flatten()
-                .filter(|(k, _)| !k.ends_with("-flags"))
-                .collect();
-        data.sort_by_key(|(k, _)| *k);
-        parts.extend(data.iter().flat_map(|(k, v)| [k.as_bytes(), b"\0", v.as_bytes(), b"\0"]));
-        out.push((vpn::SETTING, digest(parts)));
+        KEY_MGMT => (s.0.contains_key(WIRELESS_SECURITY))
+            .then(|| s.text(WIRELESS_SECURITY, "key-mgmt").to_owned()),
+        PPPOE | ADSL => s.0.get(name).map(|g| dial_digest(s, g, name)),
+        vpn::SETTING => s.0.contains_key(name).then(|| vpn_digest(s)),
+        _ => s.0.get(name).map(|g| group_digest(g, name)),
     }
-    out
+}
+
+fn vpn_digest(s: &Settings) -> String {
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for key in ["service-type", "user-name"] {
+        parts.extend([s.text(vpn::SETTING, key).as_bytes(), b"\0"]);
+    }
+    let mut data: Vec<(&String, &Zeroizing<String>)> = (s.map(vpn::SETTING, "data").into_iter())
+        .flatten()
+        .filter(|(k, _)| !k.ends_with("-flags"))
+        .collect();
+    data.sort_by_key(|(k, _)| *k);
+    parts.extend(data.iter().flat_map(|(k, v)| [k.as_bytes(), b"\0", v.as_bytes(), b"\0"]));
+    digest(parts)
 }
 
 /// With the interface, the card and `match` rules that pick the devices it may use, and the `ppp`
@@ -325,6 +328,14 @@ fn slot_of(item: &secrets::Item) -> Option<Slot> {
     Some(Slot { sim: a.get(SIM).cloned(), ..Slot::new(a.get(SETTING)?, a.get(KEY)?) })
 }
 
+/// Whether the profile, whose whole binding is `now`, still is all that the item names.
+fn still_for(item: &secrets::Item, now: &[Attribute]) -> bool {
+    BOUND.iter().all(|name| {
+        let kept = item.attributes.get(*name);
+        kept.is_none_or(|kept| now.iter().any(|(n, value)| n == name && value == kept))
+    })
+}
+
 pub async fn available(conn: &zbus::Connection) -> bool {
     match open(conn).await {
         Some(s) => {
@@ -373,12 +384,13 @@ pub struct Lookup {
     pub values: Vec<Option<Zeroizing<String>>>,
 }
 
-/// `slots` name one setting. Only unlocked items are read, unless `unlock` is given: then a keyring
+/// `bound` is the profile's [`binding`], `now` the one it has when others may change it. `slots`
+/// name one setting. Only unlocked items are read, unless `unlock` is given: then a keyring
 /// holding only locked ones shows its prompt, which `unlock` ends early. No values once `due`
 /// passes; the session is then closed in the background.
 pub async fn lookup(
     conn: &zbus::Connection,
-    (uuid, bound): (&str, &[Attribute]),
+    (uuid, bound, now): (&str, &[Attribute], &[Attribute]),
     slots: &[Slot],
     unlock: Option<Until<'_>>,
     due: Instant,
@@ -387,13 +399,13 @@ pub async fn lookup(
     let (Some(setting), Some(s)) = (slots.first(), open(conn).await) else {
         return Lookup { service: false, values: none() };
     };
-    let values = read(s, (uuid, bound), &setting.setting, slots, unlock, due).await;
+    let values = read(s, (uuid, bound, now), &setting.setting, slots, unlock, due).await;
     Lookup { service: true, values: values.unwrap_or_else(none) }
 }
 
 async fn read(
     s: Secrets,
-    (uuid, bound): (&str, &[Attribute]),
+    (uuid, bound, now): (&str, &[Attribute], &[Attribute]),
     setting: &str,
     slots: &[Slot],
     unlock: Option<Until<'_>>,
@@ -404,7 +416,8 @@ async fn read(
         let items = s.search(&query, unlock).await?;
         let mut out = Vec::with_capacity(slots.len());
         for slot in slots {
-            let item = items.iter().find(|i| !i.locked && slot_of(i).as_ref() == Some(slot));
+            let item = (items.iter())
+                .find(|i| !i.locked && slot_of(i).as_ref() == Some(slot) && still_for(i, now));
             out.push(match item {
                 Some(item) => Some(s.secret(item).await?),
                 None => None,

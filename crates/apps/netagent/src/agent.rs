@@ -965,7 +965,7 @@ impl Agent {
             .map(|(f, slot)| !uuid.is_empty() && *f == rules::AGENT_OWNED && slot.keepable())
             .collect();
         let owned = !uuid.is_empty() && self.owns(&settings);
-        let bound = keyring::binding(&settings, owned);
+        let (bound, now) = (keyring::binding(&settings, owned), keyring::binding(&settings, false));
         let wired = matches!(
             settings.text("connection", "type"),
             "802-3-ethernet" | "macsec" | "pppoe" | "adsl"
@@ -1034,7 +1034,8 @@ impl Agent {
         let mut service = None;
         if kept.contains(&true) && !refused && !repeated {
             let (lookup, locked) =
-                self.read_keyring(&watch, (&uuid, &bound), &kept_slots, interactive, end).await?;
+                (self.read_keyring(&watch, (&uuid, &bound, &now), &kept_slots, interactive, end))
+                    .await?;
             service = Some(lookup.service);
             let mut read = lookup.values.into_iter();
             for (value, k) in found.iter_mut().zip(&kept) {
@@ -1182,7 +1183,7 @@ impl Agent {
     async fn read_keyring(
         &self,
         watch: &Watch,
-        (uuid, bound): (&str, &[keyring::Attribute]),
+        (uuid, bound, now): (&str, &[keyring::Attribute], &[keyring::Attribute]),
         slots: &[Slot],
         interactive: bool,
         end: Instant,
@@ -1207,7 +1208,7 @@ impl Agent {
             futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost)).await;
         });
         let prompt = unlock.then_some(stop);
-        let lookup = keyring::lookup(&self.session, (uuid, bound), slots, prompt, due).await;
+        let lookup = keyring::lookup(&self.session, (uuid, bound, now), slots, prompt, due).await;
         if !watch.live() {
             return Err(withdrawn());
         }

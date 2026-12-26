@@ -320,7 +320,7 @@ async fn lookup(
     due: Instant,
 ) -> Option<Zeroizing<String>> {
     let mut found =
-        super::lookup(conn, (uuid, &[]), std::slice::from_ref(slot), unlock, due).await.values;
+        super::lookup(conn, (uuid, &[], &[]), std::slice::from_ref(slot), unlock, due).await.values;
     found.pop().flatten()
 }
 
@@ -339,7 +339,7 @@ fn a_lookup_of_several_slots_reads_each_in_order_from_one_search() {
         Slot::new(wireguard::SETTING, "peers.other.preshared-key"),
         Slot::new(wireguard::SETTING, "private-key"),
     ];
-    let found = zbus::block_on(super::lookup(&conn, (UUID_1, &[]), &slots, None, far()));
+    let found = zbus::block_on(super::lookup(&conn, (UUID_1, &[], &[]), &slots, None, far()));
     let found: Vec<Option<&str>> =
         (found.values.iter()).map(|v| v.as_deref().map(String::as_str)).collect();
     assert_eq!(found, [Some("preshared"), None, Some("private")]);
@@ -561,19 +561,31 @@ fn a_vpn_item_is_bound_to_the_plugin_its_user_and_data_but_flags() {
 }
 
 #[test]
-fn a_shared_profile_repointed_to_another_network_reads_no_kept_key() {
-    let (_bus, fake, conn) = keyring(State::default());
-    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), shared_typed(), None)).unwrap();
-    let attrs = fake.state.lock().items.values().next().unwrap().attributes.clone();
-    assert_eq!(attrs["ssid"], "486f6d65");
-    let read = |ssid: &[u8]| {
-        let bound = binding(&wifi_on(ssid, ""), false);
-        let slots = [psk()];
-        let found = zbus::block_on(super::lookup(&conn, (UUID_1, &bound), &slots, None, far()));
-        found.values.into_iter().next().flatten().map(|v| v.to_string())
-    };
-    assert_eq!(read(b"Home").as_deref(), Some("hunter22"));
-    assert_eq!(read(b"Evil"), None);
+fn a_repointed_profile_reads_no_key_kept_while_others_could_change_it() {
+    let owned = (true, None);
+    for (kept, read, at_home, at_evil) in [
+        (shared_typed(), false, true, false),
+        (shared_typed(), true, true, false),
+        (owned, true, true, true),
+        (owned, false, false, false),
+    ] {
+        let (_bus, _fake, conn) = keyring(State::default());
+        zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), kept, None)).unwrap();
+        for (ssid, found) in [(b"Home", at_home), (b"Evil", at_evil)] {
+            let s = wifi_on(ssid, "");
+            let (bound, now) = (binding(&s, read), binding(&s, false));
+            let profile = (UUID_1, bound.as_slice(), now.as_slice());
+            let mut looked = zbus::block_on(super::lookup(&conn, profile, &[psk()], None, far()));
+            let value = looked.values.pop().flatten();
+            assert_eq!(
+                value.as_deref().map(String::as_str),
+                found.then_some("hunter22"),
+                "kept as owned: {}, read as owned: {read}, {}",
+                kept.0,
+                String::from_utf8_lossy(ssid)
+            );
+        }
+    }
 }
 
 fn kept_for(fake: &fakesecrets::Fake, ssid: &[u8]) -> Vec<String> {
