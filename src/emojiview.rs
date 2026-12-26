@@ -3,11 +3,13 @@
 
 use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, Key, RECENT};
 use reprisekit::emoji::{self, EmojiFont};
+use reprisekit::textedit::EditKey;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
 use std::rc::Rc;
 
+use crate::caret::Editor;
 use crate::compositor::{SceneOwner, State};
 use crate::dialogview::DialogKey;
 use crate::glass::{self, Backdrop};
@@ -266,10 +268,32 @@ impl State {
             Event::Pick(emoji) => {
                 self.close_emoji();
                 self.panels.emoji.used(emoji);
-                self.type_text(emoji);
+                if !self.pick_into_own_field(EditKey::Insert(emoji.into())) {
+                    self.type_text(emoji);
+                }
             }
             Event::Close => self.close_emoji(),
         }
+    }
+
+    /// False when no field of ours has the keyboard. One that [`State::dialog_takes_picks`] refuses
+    /// swallows the pick.
+    pub(crate) fn pick_into_own_field(&mut self, pick: EditKey) -> bool {
+        let Some(editor) = crate::imefield::field_editor(&self.field_letter_route()) else {
+            return false;
+        };
+        if editor != Editor::Dialog || self.dialog_takes_picks() {
+            self.field_edits(editor, vec![pick]);
+        }
+        true
+    }
+
+    /// Whether the emoji picker and the clipboard history open over the dialog with the keyboard:
+    /// for a field of a plain dialog that shows its text, never over a consent form.
+    pub(crate) fn dialog_takes_picks(&self) -> bool {
+        let edit = self.dialogs.views.last().and_then(|v| v.dialog.focused_edit());
+        let shows = edit.is_some_and(|e| e.copy_text().is_some());
+        shows && !self.dialog_is_modal() && !self.consent_form_has_keyboard()
     }
 
     /// Through a keymap made for `text`; nothing is sent to a keyring prompt whose arm is shut.

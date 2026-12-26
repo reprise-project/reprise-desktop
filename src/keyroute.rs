@@ -73,6 +73,8 @@ pub struct Modes {
     pub dialog_has_keyboard: bool,
     /// A Welcome panel, which keeps even the switcher's bind.
     pub dialog_modal: bool,
+    /// `State::dialog_takes_picks`.
+    pub dialog_takes_picks: bool,
     pub launcher_open: bool,
     /// `snap_assist_open`: the overview is snap assist, which lets the snap binds and every Super
     /// bind through (`keyboard` closes it ahead of any but a snap or switcher bind).
@@ -546,7 +548,11 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     // As a dialog's field does.
     if modes.notify_reply_focused && k.pressed {
-        return with(switch().unwrap_or(KeyRoute::NotifyReply));
+        let pickers: Vec<Action> = bound(k, binds).into_iter().filter(opens_picker).collect();
+        return with(match pickers.is_empty() {
+            true => switch().unwrap_or(KeyRoute::NotifyReply),
+            false => KeyRoute::Binds(pickers),
+        });
     }
     // It has no field, so binds and global shortcuts keep working over it.
     if modes.notify_center_open && k.pressed {
@@ -566,7 +572,11 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         let actions = bound(k, binds);
         let switches = actions.iter().any(opens_switcher);
         let passing: Vec<Action> = (actions.into_iter())
-            .filter(|a| passes_dialog(a) || matches!(a, Action::Close | Action::Security))
+            .filter(|a| {
+                passes_dialog(a)
+                    || matches!(a, Action::Close | Action::Security)
+                    || modes.dialog_takes_picks && opens_picker(a)
+            })
             .collect();
         if !passing.is_empty() {
             return with(KeyRoute::Binds(passing));
@@ -682,6 +692,11 @@ fn switcher_key(k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
         }
     }
     KeyRoute::Swallow
+}
+
+/// What a pick of which goes into the field with the keyboard.
+fn opens_picker(a: &Action) -> bool {
+    matches!(a, Action::EmojiPicker | Action::ClipboardHistory)
 }
 
 pub fn opens_switcher(a: &Action) -> bool {

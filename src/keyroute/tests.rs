@@ -1057,13 +1057,15 @@ fn the_open_emoji_picker_takes_every_press_except_its_own_bind() {
 }
 
 #[test]
-fn a_clicked_reply_field_takes_every_press_but_the_switchers() {
+fn a_clicked_reply_field_takes_every_press_but_the_switchers_and_the_pickers() {
     let m = Modes { notify_reply_focused: true, desktop_has_keyboard: true, ..Modes::default() };
     for (sym, mods) in [(KEY_a, 0), (KEY_Return, 0), (KEY_Escape, 0), (KEY_r, MOD_LOGO)] {
         assert_eq!(r(&m, &press(sym, mods)), KeyRoute::NotifyReply, "{sym:#x}");
     }
     assert_eq!(r(&m, &press(KEY_Tab, MOD_ALT)), KeyRoute::Binds(vec![Action::Cycle]));
     assert_eq!(r(&m, &press(KEY_Tab, MOD_LOGO)), KeyRoute::Binds(vec![Action::Flip]));
+    assert_eq!(r(&m, &press(KEY_v, MOD_LOGO)), KeyRoute::Binds(vec![Action::ClipboardHistory]));
+    assert_eq!(r(&m, &press(KEY_period, MOD_LOGO)), KeyRoute::Binds(vec![Action::EmojiPicker]));
     let app =
         [Keybind { mods: MOD_ALT, trigger: Trigger::Key(KEY_grave), action: Action::CycleApp }];
     for mods in [MOD_ALT, MOD_ALT | MOD_SHIFT] {

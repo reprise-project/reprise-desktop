@@ -252,7 +252,7 @@ impl State {
 
     /// The selection change records the entry again, which moves it to the top.
     fn pick_clip(&mut self, id: u64) {
-        if self.clip_offer_entry(id) {
+        if self.clip_offer_entry(id) && !self.pick_into_own_field(EditKey::Paste) {
             self.send_paste();
         }
     }

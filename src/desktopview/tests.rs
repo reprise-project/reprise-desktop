@@ -5006,3 +5006,30 @@ fn the_menu_key_opens_an_icons_menu_and_the_desktops_with_the_first_row_lit() {
     assert_eq!(h.state.menus[0].hovered, first, "the desktop menu's first row");
     h.state.close_menu();
 }
+
+#[test]
+fn a_picked_emoji_or_clipboard_entry_goes_into_the_name_being_typed() {
+    const ENTER: u32 = 28;
+    let (mut h, _) = desktop_in("desktop-rename-pick", &["report.pdf"]);
+    h.state.config.clipboard.history = true;
+    let two: std::sync::Arc<[u8]> = std::sync::Arc::from(&b"two"[..]);
+    let (kind, mark) =
+        (crate::cliphistory::Kind::Text("two".into()), reprisefs::dropdata::Mark::Host);
+    let offers = crate::clipboard::text_offers(&two);
+    h.state.panels.history.history.push(kind, two, offers, mark);
+    h.state.begin_rename(icon(&h, "report.pdf"));
+    let name =
+        |s: &State| s.desktop.as_ref().unwrap().rename.as_ref().map(|(_, e)| e.text().to_string());
+    h.state.rename_edit(crate::textedit::EditKey::End { select: false });
+    h.state.toggle_emoji();
+    h.until("the emoji picker", |s| s.panels.emojiview.is_some());
+    h.key(ENTER, true);
+    h.key(ENTER, false);
+    let picked = name(&h.state).expect("the name is still typed");
+    assert!(picked.strip_prefix("report.pdf").is_some_and(|e| !e.is_ascii()), "{picked}");
+    h.state.toggle_clipview();
+    h.until("the clipboard history", |s| s.panels.clipview.is_some());
+    h.key(ENTER, true);
+    h.key(ENTER, false);
+    h.until("the paste", |s| name(s) == Some(format!("{picked}two")));
+}

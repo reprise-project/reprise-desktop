@@ -2856,3 +2856,25 @@ fn a_screenshot_still_leaves_the_balloons_out_and_puts_them_back() {
     assert!(!without_balloons(&mut h.state, |s| shown(s)), "the still has no balloon");
     assert!(shown(&h.state), "the balloon is back on screen after the still");
 }
+
+#[test]
+fn an_emoji_clicked_over_a_reply_goes_into_it() {
+    use reprisekit::controls::emojipicker::Hit;
+    const PERIOD: u32 = 52;
+    const SUPER: u32 = 125;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    show(&mut h.state, reply_note(1, "Chat"));
+    invoke(&mut h.state, 1, INLINE_REPLY);
+    for (code, pressed) in [(SUPER, true), (PERIOD, true), (PERIOD, false), (SUPER, false)] {
+        h.key(code, pressed);
+    }
+    h.until("the picker", |s| s.panels.emojiview.is_some());
+    let (x, y) = (0..768 * 1024 / 8)
+        .map(|i| (f64::from(i * 8 % 1024), f64::from(i * 8 / 1024)))
+        .find(|&(x, y)| matches!(h.state.emoji_hit(x, y), Hit::Cell(_)))
+        .expect("an emoji on the screen");
+    h.click(x, y);
+    let text = reply_edit(&h.state).map(|e| e.text().to_string());
+    assert!(text.as_ref().is_some_and(|t| !t.is_ascii()), "{text:?}");
+}

@@ -742,6 +742,27 @@ mod tests {
     }
 
     #[test]
+    fn the_pickers_open_over_a_box_with_a_field_and_never_over_the_question() {
+        const PERIOD: u32 = 52;
+        const SUPER: u32 = 125;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let super_period = |h: &mut crate::harness::Harness| {
+            for (code, pressed) in [(SUPER, true), (PERIOD, true), (PERIOD, false), (SUPER, false)]
+            {
+                h.key(code, pressed);
+            }
+            let p = &h.state.panels;
+            p.emojiview.is_some() || p.waits_for(crate::panels::Picker::Emoji)
+        };
+        h.state.run_action(&crate::config::Action::Run, 0);
+        assert!(super_period(&mut h), "over Run");
+        h.state.close_emoji();
+        let _rx = ask_about(&mut h, "maps-app");
+        assert!(!super_period(&mut h), "over the question");
+    }
+
+    #[test]
     fn the_tip_shows_an_id_without_an_entry_clean_and_cut() {
         let mut h = crate::harness::Harness::new();
         h.state.location.apps = vec!["Fake\u{202e}\nMaps".into()];
