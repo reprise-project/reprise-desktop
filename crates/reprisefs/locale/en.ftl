@@ -977,6 +977,8 @@ attr-items-unchanged = { $own ->
 }
 # Why "hide" with everything in a folder left the items of one folder as they were.
 hidden-too-many = the folder has too many items to hide them one by one.
+# After "Cannot change NAME: ". .hidden is the file that lists the folder's hidden items.
+hidden-is-a-link = the folder's .hidden is a link
 # Several of them on one line: $line holds the ones before $next.
 attr-changes = { $line }, { $next }
 # $type is the shared type's name.

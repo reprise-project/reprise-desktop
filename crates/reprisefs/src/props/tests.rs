@@ -1247,6 +1247,17 @@ fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_
 }
 
 #[test]
+fn a_tree_write_names_the_folder_whose_list_of_hidden_items_is_a_link() {
+    let base = tempfile::tempdir().unwrap();
+    let tree = base.path().join("tree");
+    std::fs::create_dir_all(tree.join("sub")).unwrap();
+    std::fs::write(tree.join("sub/a.txt"), "x").unwrap();
+    std::os::unix::fs::symlink("elsewhere", tree.join("sub/.hidden")).unwrap();
+    let why = reprisekit::ioerr::why(&set_hidden_tree(&tree, true).unwrap_err());
+    assert_eq!(why, "sub: the folder's .hidden is a link");
+}
+
+#[test]
 fn a_tree_write_goes_on_past_what_it_cannot_change_and_says_how_much_that_is() {
     let lock = AttrMoves { read_only: Some(true), ..Default::default() };
     for (shut, said) in [
