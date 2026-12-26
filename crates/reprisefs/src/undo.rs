@@ -833,10 +833,10 @@ pub struct Step {
     /// The later step that puts a file at the name this one takes one from, with its `before`.
     next: Option<(Undoable, Arc<Before>)>,
     before: Arc<Before>,
-    /// It renames a file on from the hidden name an earlier step gives it, as names that swap go
-    /// through one ([`crate::batchrename::steps`]).
+    /// It renames a file on from the name in between that an earlier step gives it, as names that
+    /// swap go through one ([`crate::batchrename::steps`]).
     carried: bool,
-    /// Stopping before it would leave a name empty or a file under a hidden one ([`Undo::amid`]).
+    /// Stopping before it would leave a name empty or a file under one in between ([`Undo::amid`]).
     pub(crate) amid: bool,
 }
 
@@ -890,11 +890,8 @@ impl Step {
                 }
                 match done {
                     Err(e) => {
-                        let own = self.several && !self.step.stops(&e);
-                        let shown = own.then(|| self.shown_again(out)).flatten();
-                        let step = shown.as_ref().unwrap_or(&self.step);
                         let taken = e.kind() == io::ErrorKind::AlreadyExists;
-                        step.pass_over(e, self.several, self.since, out)?;
+                        self.step.pass_over(e, self.several, self.since, out)?;
                         if let Some((_, before)) = &self.next {
                             let _ = before.set(None);
                         }
@@ -938,30 +935,6 @@ impl Step {
                 again.splice(0..0, back.inverses);
             }
         }
-    }
-}
-
-impl Step {
-    /// Gives the file that a [`Step::carried`] step could not rename on the first free numbering of
-    /// the name it was to have, and returns the step that renames it from there.
-    fn shown_again(&self, out: &mut Reversed) -> Option<Undoable> {
-        let Undoable::Rename { from, to, id } = &self.step else {
-            return None;
-        };
-        if !self.carried || same_item(to, *id).is_err() {
-            return None;
-        }
-        let name = from.file_name()?;
-        let folder = std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir());
-        let dir = from.parent()?;
-        let rename = |shown: &Path| crate::hidden::rename(to, shown);
-        let (_, shown) = crate::ops::try_numbered(dir, name, folder, rename)
-            .inspect_err(|e| log::warn!("reprisefs: {} keeps its hidden name: {e}", to.display()))
-            .ok()?;
-        let id = item_id(&shown);
-        // A Redo goes back through the hidden name.
-        out.inverses.push(Undoable::Rename { from: to.clone(), to: shown.clone(), id });
-        Some(Undoable::Rename { from: from.clone(), to: shown, id })
     }
 }
 
@@ -1027,8 +1000,8 @@ impl Undo {
         self.steps.len() > 1
     }
 
-    /// For each step, the earlier one that leaves its file under the hidden name this one renames it
-    /// on from ([`Step::carried`]).
+    /// For each step, the earlier one that leaves its file under the name in between that this one
+    /// renames it on from ([`Step::carried`]).
     fn carried(&self) -> Vec<Option<usize>> {
         let mut left: HashMap<&PathBuf, usize> = HashMap::new();
         let carried = self.steps.iter().enumerate().map(|(i, step)| match step {
@@ -1043,7 +1016,7 @@ impl Undo {
     }
 
     /// Whether each step comes between two that belong together, or is the second: a name is empty
-    /// or a file has a hidden one until that is done.
+    /// or a file has one in between until that is done.
     fn amid(&self) -> Vec<bool> {
         let mut freed: HashMap<&PathBuf, usize> = HashMap::new();
         // How many more pairs are begun than ended after each step.
@@ -2512,24 +2485,21 @@ mod tests {
         }
     }
 
-    /// a.jpg and b.jpg swapped names, then another program saved a file of its own as b.jpg.
     #[test]
-    fn undo_of_swapped_names_leaves_no_file_under_its_hidden_name() {
+    fn undo_of_a_rename_through_a_name_in_between_goes_on_from_there_once_the_old_one_is_free() {
+        // a.jpg became A.jpg, then another program saved a file of its own as a.jpg.
         for retry in [true, false] {
             let t = tempfile::tempdir().unwrap();
             let p = |n: &str| t.path().join(n);
             fs::write(p("a.jpg"), "A").unwrap();
-            fs::write(p("b.jpg"), "B").unwrap();
-            let steps =
-                [("a.jpg", ".T-0"), ("b.jpg", ".T-1"), (".T-0", "b.jpg"), (".T-1", "a.jpg")];
+            let steps = [("a.jpg", "a (2).jpg"), ("a (2).jpg", "A.jpg")];
             let renamed = steps.map(|(from, to)| {
                 fs::rename(p(from), p(to)).unwrap();
                 Undoable::Rename { from: p(from), to: p(to), id: item_id(&p(to)) }
             });
             let mut u = UndoStack::default();
             u.push_all(renamed.into());
-            fs::rename(p("b.jpg"), p("elsewhere")).unwrap();
-            fs::write(p("b.jpg"), "C").unwrap();
+            fs::write(p("a.jpg"), "C").unwrap();
             let there = || {
                 let names = fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name());
                 let mut all: Vec<_> = names
@@ -2540,14 +2510,14 @@ mod tests {
                 all
             };
             u.undo_in(None, false).unwrap().unwrap();
-            assert_eq!(there(), ["b (2).jpg=B", "b.jpg=C", "elsewhere=A"]);
+            assert_eq!(there(), ["a (2).jpg=A", "a.jpg=C"]);
             if retry {
-                fs::remove_file(p("b.jpg")).unwrap();
+                fs::remove_file(p("a.jpg")).unwrap();
                 u.undo_in(None, false).unwrap().unwrap();
-                assert_eq!(there(), ["b.jpg=B", "elsewhere=A"]);
+                assert_eq!(there(), ["a.jpg=A"]);
             } else {
                 u.redo_in(None).unwrap().unwrap();
-                assert_eq!(there(), ["a.jpg=B", "b.jpg=C", "elsewhere=A"]);
+                assert_eq!(there(), ["A.jpg=A", "a.jpg=C"]);
             }
         }
     }
@@ -2556,7 +2526,7 @@ mod tests {
     fn undo_of_swapped_names_says_which_file_is_gone() {
         let t = tempfile::tempdir().unwrap();
         let p = |n: &str| t.path().join(n);
-        let steps = [("a", ".T-0"), ("b", ".T-1"), (".T-0", "b"), (".T-1", "a")];
+        let steps = [("a", "a (2)"), ("b", "b (2)"), ("a (2)", "b"), ("b (2)", "a")];
         fs::write(p("a"), "A").unwrap();
         fs::write(p("b"), "B").unwrap();
         let renamed = steps.map(|(from, to)| {

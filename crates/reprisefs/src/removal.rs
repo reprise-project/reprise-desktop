@@ -13,6 +13,7 @@ use crate::trash::{self, Arrival, Bins, CountedBin, Emptied, Trashed};
 use crate::undo::{Filled, SharedUndo, Undoable};
 use reprisebus::mutex::lock;
 use reprisekit::tr;
+use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -304,12 +305,17 @@ impl Removal {
                 let failed = batchrename::apply(steps, m).err();
                 m.set_phase(Phase::Finishing);
                 let stand = failed.as_ref().map_or(&steps[..], |f| &f.left);
+                // By old name, from the last step back: a file in a ring has left the name that its
+                // first step gave it.
+                let mut ids = HashMap::new();
                 let step = |(from, to): &(PathBuf, PathBuf)| {
                     m.stir();
-                    let id = crate::undo::item_id(to);
+                    let id = ids.get(to).copied().unwrap_or_else(|| crate::undo::item_id(to));
+                    ids.insert(from.clone(), id);
                     Undoable::Rename { from: from.clone(), to: to.clone(), id }
                 };
-                let stand = stand.iter().map(step).collect();
+                let mut stand: Vec<_> = stand.iter().rev().map(step).collect();
+                stand.reverse();
                 let failed = failed.map(|f| {
                     let error = crate::netshare::met(&f.from, f.error);
                     (f.from, error)
@@ -826,6 +832,29 @@ mod tests {
             assert!(stand.is_empty() && failed.is_some(), "{got:?}");
             assert!(steps.iter().all(|(from, to)| from.exists() && !to.exists()));
         }
+    }
+
+    #[test]
+    fn undo_of_a_rename_through_a_name_in_between_leaves_a_file_saved_there_since() {
+        let t = tempfile::tempdir().unwrap();
+        let at = |n: &str| t.path().join(n);
+        std::fs::write(at("a.jpg"), "mine").unwrap();
+        let steps = [("a.jpg", "a (2).jpg"), ("a (2).jpg", "A.jpg")];
+        let rename = Removal::Rename(steps.map(|(from, to)| (at(from), at(to))).into());
+        let done = rename.run(None, None, &Meter::default());
+        let Ok(Removed::Renamed { stand, failed: None }) = done else {
+            panic!("{done:?}");
+        };
+        std::fs::write(at("a (2).jpg"), "theirs").unwrap();
+        let mut undos = crate::undo::UndoStack::default();
+        undos.push_all(stand);
+        undos.undo_in(None, false).unwrap().unwrap();
+        let read = |n: &str| std::fs::read_to_string(at(n)).ok();
+        assert_eq!(read("a (2).jpg").as_deref(), Some("theirs"));
+        assert_eq!((read("a.jpg"), read("A.jpg").as_deref()), (None, Some("mine")));
+        std::fs::remove_file(at("a (2).jpg")).unwrap();
+        undos.undo_in(None, false).unwrap().unwrap();
+        assert_eq!((read("a.jpg").as_deref(), read("A.jpg")), (Some("mine"), None));
     }
 
     #[test]
