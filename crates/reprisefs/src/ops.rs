@@ -55,7 +55,9 @@ pub(crate) use parts::{Part, collect_left, settle_left};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
 #[cfg(test)]
-pub(crate) use put::{AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, IN_FLUSH, NO_EXCHANGE, NO_LINK};
+pub(crate) use put::{
+    AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, IN_FLUSH, NO_EXCHANGE, NO_LINK, SYNCED,
+};
 pub use put::{
     CopyNote, Over, PutError, copy_newer, into_own_tree, put_in, put_in_with, put_program_in,
     same_device, same_file, same_folder,
@@ -293,7 +295,7 @@ pub fn write_numbered(
     write(&mut file)
         .and_then(|()| file.sync_all())
         .and_then(|()| rename_numbered(&tmp, path))
-        .and_then(|landed| sync_renamed(&landed).map(|()| landed))
+        .and_then(|landed| sync_renamed(&tmp, &landed).map(|()| landed))
         .inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })

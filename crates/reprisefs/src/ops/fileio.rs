@@ -492,7 +492,8 @@ fn save(
         }
     }
     let name = std::ffi::OsStr::from_bytes(spot.name.as_bytes());
-    super::sync_renamed(&super::at::proc_path(spot.dir.as_fd()).join(name))?;
+    let saved = super::at::proc_path(spot.dir.as_fd()).join(name);
+    super::sync_renamed(&saved, &saved)?;
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
     if let Ok(d) = open_at(Some(&spot.dir), c".", libc::O_RDONLY | libc::O_DIRECTORY, 0) {
         let _ = d.sync_all();
