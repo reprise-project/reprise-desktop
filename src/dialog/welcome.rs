@@ -17,7 +17,7 @@ impl DialogLayout {
     /// updates check box as the buttons.
     pub(super) fn compute_welcome(w: &Welcome, u: TextUnits) -> DialogLayout {
         let lay = powerpanel::layout(&w.panel, u);
-        let mut buttons = lay.cells.clone();
+        let mut buttons = lay.cells.to_vec();
         buttons.push(lay.cancel);
         buttons.extend(lay.restart_into);
         buttons.extend(lay.updates);
