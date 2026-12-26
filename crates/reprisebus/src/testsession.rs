@@ -3,8 +3,6 @@
 //! own and drops the buses, the print service and displays, before `main`, so no test reads or
 //! writes the user's session. The system data folder links the machine's [`MIME`].
 
-mod cursors;
-
 use crate::testbus::CEILING;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -70,7 +68,6 @@ fn fixture_theme(theme: &Path) {
     for entry in entries.into_iter().flatten().flatten() {
         let _ = std::os::unix::fs::symlink(entry.path(), theme.join(entry.file_name()));
     }
-    cursors::write(&theme.join("cursors"));
 }
 
 const DROPPED: [&str; 8] = [
