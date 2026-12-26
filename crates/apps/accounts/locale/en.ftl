@@ -178,6 +178,12 @@ accounts-log-off = &Log Off
 accounts-delete-fingerprints-title = Delete All Fingerprints
 accounts-delete-fingerprints-text = Delete all your fingerprints? You unlock with your password until you add one again.
 accounts-delete-all = &Delete All
+addfinger-refused-add = You weren't allowed to add a fingerprint.
+addfinger-refused-delete = You weren't allowed to delete the fingerprint.
+addfinger-failed-add = The fingerprint reader couldn't add a fingerprint.
+addfinger-failed-delete = The fingerprint reader couldn't delete the fingerprint.
+addfinger-in-use = Another program is using the fingerprint reader. Try again once it is done.
+addfinger-timed-out = The password prompt was open too long. Check the fingerprints and try again.
 
 ## Account changes
 account-administrator = Administrator

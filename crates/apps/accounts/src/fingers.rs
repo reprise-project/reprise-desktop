@@ -2,14 +2,15 @@
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use reprisebus::fprint::{self, Adding, Found};
-use reprisekit::controls::addfinger::{Refusal, Scan};
+use reprisebus::fprint::{self, Adding, Found, Refusal};
+use reprisekit::controls::addfinger::Scan;
 use reprisekit::controls::fingerprints::{Facts, Finger, Reader};
+use reprisekit::tr;
 
 #[derive(Clone, Copy)]
 pub struct Sources {
     pub read: fn() -> Found,
-    pub delete: fn(Option<&str>) -> Result<(), fprint::Refusal>,
+    pub delete: fn(Option<&str>) -> Result<(), Refusal>,
     pub add: fn(&str, fprint::StopSignal, &mut dyn FnMut(Adding)) -> Ended,
 }
 
@@ -19,8 +20,8 @@ impl Default for Sources {
         if cfg!(test) {
             Sources {
                 read: || Found::NoService,
-                delete: |_| Err(fprint::Refusal::Failed),
-                add: |_, _, _| Err(fprint::Refusal::Failed),
+                delete: |_| Err(Refusal::Failed),
+                add: |_, _, _| Err(Refusal::Failed),
             }
         } else {
             Sources {
@@ -32,7 +33,7 @@ impl Default for Sources {
     }
 }
 
-pub type Ended = Result<(), fprint::Refusal>;
+pub type Ended = Result<(), Refusal>;
 
 pub enum Msg {
     Step(Adding),
@@ -58,12 +59,15 @@ pub struct Fingers {
     pub opened: u64,
 }
 
-pub fn refusal(r: fprint::Refusal) -> Refusal {
-    match r {
-        fprint::Refusal::NotAuthorized => Refusal::NotAuthorized,
-        fprint::Refusal::InUse => Refusal::InUse,
-        fprint::Refusal::TimedOut => Refusal::TimedOut,
-        fprint::Refusal::Failed => Refusal::Failed,
+/// Why an add, or a delete, was turned down.
+pub fn refusal(r: Refusal, adding: bool) -> String {
+    match (r, adding) {
+        (Refusal::NotAuthorized, true) => tr!("addfinger-refused-add"),
+        (Refusal::NotAuthorized, false) => tr!("addfinger-refused-delete"),
+        (Refusal::InUse, _) => tr!("addfinger-in-use"),
+        (Refusal::TimedOut, _) => tr!("addfinger-timed-out"),
+        (Refusal::Failed, true) => tr!("addfinger-failed-add"),
+        (Refusal::Failed, false) => tr!("addfinger-failed-delete"),
     }
 }
 
@@ -113,7 +117,7 @@ impl Fingers {
         let got = match self.deleting.as_ref()?.try_recv() {
             Ok(got) => got,
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err(fprint::Refusal::Failed),
+            Err(TryRecvError::Disconnected) => Err(Refusal::Failed),
         };
         self.deleting = None;
         Some(got)
@@ -129,7 +133,7 @@ impl Fingers {
                 Ok(Msg::Step(s)) => steps.push(s),
                 Ok(Msg::Ended(r)) => break Some(r),
                 Err(TryRecvError::Empty) => break None,
-                Err(TryRecvError::Disconnected) => break Some(Err(fprint::Refusal::Failed)),
+                Err(TryRecvError::Disconnected) => break Some(Err(Refusal::Failed)),
             }
         };
         if ended.is_some() {
@@ -188,9 +192,9 @@ mod tests {
         assert_eq!(from, 3);
         assert!(matches!(steps[..], [Adding::Started, Adding::Status { .. }]));
         assert!(ended.is_none() && f.add.is_some());
-        tx.send(Msg::Ended(Err(fprint::Refusal::InUse))).unwrap();
+        tx.send(Msg::Ended(Err(Refusal::InUse))).unwrap();
         let (_, _, ended) = f.add_landed().expect("the end");
-        assert_eq!(ended, Some(Err(fprint::Refusal::InUse)));
+        assert_eq!(ended, Some(Err(Refusal::InUse)));
         assert!(!f.facts(true).busy);
     }
 }

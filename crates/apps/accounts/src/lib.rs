@@ -33,7 +33,7 @@ use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Poster,
     Reader, Reply, WinId,
 };
-use reprisebus::fprint::Adding;
+use reprisebus::fprint::{Adding, Refusal};
 use reprisekit::access::Tree;
 use reprisekit::controls::addfinger::{self, AddFinger, Scanned};
 use reprisekit::controls::editmenu;
@@ -283,7 +283,7 @@ impl AccountsApp {
             changed = true;
             reread = true;
             if let Err(r) = done {
-                self.fail_over(PROPS, fingers::refusal(r).text(addfinger::Action::Delete));
+                self.fail_over(PROPS, fingers::refusal(r, false));
             }
         }
         if let Some((from, steps, ended)) = self.fingers.add_landed() {
@@ -301,7 +301,7 @@ impl AccountsApp {
                     }
                 }
                 if let Some(Err(r)) = ended {
-                    d.refused(fingers::refusal(r));
+                    d.refused(fingers::refusal(r, true));
                 }
             }
             reread |= ended.is_some();
@@ -392,7 +392,7 @@ impl AccountsApp {
         };
         if self.fingers.deleting.is_some() {
             if let Some(d) = &mut self.add_finger {
-                d.refused(addfinger::Refusal::InUse);
+                d.refused(fingers::refusal(Refusal::InUse, true));
             }
             return;
         }
