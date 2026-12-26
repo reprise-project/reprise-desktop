@@ -736,8 +736,8 @@ pub struct Explorer {
     /// The most bytes a drag out of a compressed folder copies out ([`drag::DRAG_MOST`]).
     pub(crate) drag_most: u64,
     /// The copies out of compressed folders the puts read, held until no put runs
-    /// ([`Explorer::release_put_holds`]).
-    pub(crate) put_holds: Vec<reprisefs::archive::Scratch>,
+    /// ([`Explorer::release_put_holds`]), and whether each came out unwatched.
+    pub(crate) put_holds: Vec<(reprisefs::archive::Scratch, bool)>,
     /// The copies a compressed folder's Copy put on the clipboard, held while they are on it and
     /// handed over when the window closes, as the clipboard history may paste them later.
     pub(crate) clip_scratch: extracting::ClipCopies,

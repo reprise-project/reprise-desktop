@@ -11,7 +11,7 @@ use smithay_client_toolkit::{
     data_device_manager::{ReadPipe, data_offer::SelectionOffer},
     reexports::calloop::{LoopHandle, PostAction},
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -69,8 +69,14 @@ impl Host {
         }
     }
 
-    pub(crate) fn copy(&mut self, text: String) {
+    /// What the program copies now is newer than every cut read and a copy still awaited.
+    fn copies_anew(&mut self) {
         self.cut_reads.clear();
+        self.copy_later.lose();
+    }
+
+    pub(crate) fn copy(&mut self, text: String) {
+        self.copies_anew();
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
@@ -96,16 +102,36 @@ impl Host {
     }
 
     pub(crate) fn copy_files(&mut self, clip: FileClip) {
-        self.cut_reads.clear();
-        self.offer_files(clip);
+        if let Some(clip) = self.copy_later.land(clip, self.kb_on.is_some()) {
+            self.copies_anew();
+            self.offer_files(clip);
+        }
+    }
+
+    /// Takes the clipboard with nothing in it to paste, so that `cancelled` tells when another
+    /// program copies something before the files are there.
+    pub(crate) fn copy_later(&mut self, taken: CopyLater) {
+        self.copies_anew();
+        self.offer(Vec::new());
+        self.copy_later.wait(taken);
+    }
+
+    /// The keyboard is back, which the compositor requires for a change of the clipboard.
+    pub(crate) fn offer_landed(&mut self) {
+        if let Some(clip) = self.copy_later.take_landed() {
+            self.offer_files(clip);
+        }
     }
 
     /// Keeps the cut reads, for a trim of a cut this program offered.
     fn offer_files(&mut self, clip: FileClip) {
+        if let Some(offers) = reprisefs::fileclip::offers(&clip) {
+            self.offer(offers);
+        }
+    }
+
+    fn offer(&mut self, offers: Vec<(&'static str, Vec<u8>)>) {
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
-            return;
-        };
-        let Some(offers) = reprisefs::fileclip::offers(&clip) else {
             return;
         };
         let types = offers.iter().map(|(m, _)| *m).chain([own_files_mime()]);
@@ -296,7 +322,7 @@ impl Host {
     }
 
     pub(crate) fn copy_image(&mut self, png: Arc<Vec<u8>>) {
-        self.cut_reads.clear();
+        self.copies_anew();
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
@@ -521,6 +547,53 @@ fn sandboxed_files(root: &Path, app: Option<&str>, clip: FileClip) -> FileClip {
     clip
 }
 
+/// A copy whose files are still to come ([`Reply::copy_later`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CopyLater(Rc<Cell<bool>>);
+
+impl CopyLater {
+    /// Something was copied since, in this program or another, so the files are not wanted.
+    pub fn lost(&self) -> bool {
+        self.0.get()
+    }
+
+    /// The host's part.
+    pub fn lose(&self) {
+        self.0.set(true);
+    }
+}
+
+/// The copy the clipboard was taken for, with its files once they landed without the keyboard.
+#[derive(Default)]
+pub(crate) struct Awaited(Option<(CopyLater, Option<FileClip>)>);
+
+impl Awaited {
+    fn wait(&mut self, copy: CopyLater) {
+        self.0 = Some((copy, None));
+    }
+
+    /// The files to offer now; without the `keyboard` a copy waited for keeps them.
+    fn land(&mut self, clip: FileClip, keyboard: bool) -> Option<FileClip> {
+        match &mut self.0 {
+            Some((_, files)) if !keyboard => {
+                *files = Some(clip);
+                None
+            }
+            _ => Some(clip),
+        }
+    }
+
+    fn take_landed(&mut self) -> Option<FileClip> {
+        self.0.take_if(|(_, files)| files.is_some())?.1
+    }
+
+    pub(crate) fn lose(&mut self) {
+        if let Some((copy, _)) = self.0.take() {
+            copy.lose();
+        }
+    }
+}
+
 /// Names one read of a cut off the clipboard ([`Event::PastedFiles`]), which
 /// [`crate::Reply::cut_moved`] then trims.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -657,6 +730,32 @@ mod tests {
             reads.read("d", vec![]);
         }
         assert_eq!(reads.take(first), None, "only the latest reads are kept");
+    }
+
+    #[test]
+    fn files_that_land_without_the_keyboard_wait_for_it_unless_something_was_copied_since() {
+        let clip = || FileClip { paths: vec![PathBuf::from("/a")], cut: false };
+        let mut awaited = Awaited::default();
+        assert_eq!(awaited.land(clip(), false), Some(clip()), "a copy nothing waited for");
+        for (keyboard, now, once_back) in [(true, Some(clip()), None), (false, None, Some(clip()))]
+        {
+            awaited.wait(CopyLater::default());
+            assert_eq!(awaited.take_landed(), None, "nothing landed yet");
+            assert_eq!(awaited.land(clip(), keyboard), now);
+            assert_eq!(awaited.take_landed(), once_back, "with the keyboard: {keyboard}");
+            assert_eq!(awaited.take_landed(), None, "once");
+        }
+        for landed in [false, true] {
+            let copy = CopyLater::default();
+            awaited.wait(copy.clone());
+            if landed {
+                awaited.land(clip(), false);
+            }
+            assert!(!copy.lost());
+            awaited.lose();
+            assert!(copy.lost(), "landed: {landed}");
+            assert_eq!(awaited.take_landed(), None, "landed: {landed}");
+        }
     }
 
     #[test]

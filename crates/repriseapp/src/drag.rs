@@ -782,6 +782,7 @@ impl DataSourceHandler for Host {
             }
         } else if self.copy_source.as_ref().is_some_and(|s| s.inner() == source) {
             self.copy_source = None;
+            self.copy_later.lose();
         }
     }
     fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {

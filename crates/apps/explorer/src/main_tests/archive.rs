@@ -813,8 +813,9 @@ fn copy_in_a_compressed_folder_puts_copies_of_the_picked_entries_on_the_clipboar
     let cut = ex.run(Command::Cut, &mut ctx);
     assert!(cut.copy_files.is_none(), "nothing is cut from a read-only place");
     assert!(ex.extracting.is_none());
-    ex.run(Command::Copy, &mut ctx);
+    let taken = ex.run(Command::Copy, &mut ctx).copy_later.expect("the clipboard is taken at once");
     let clip = finish_copies(&mut ex, &mut ctx).copy_files.expect("the copies go on the clipboard");
+    assert!(!taken.lost());
     assert!(!clip.cut);
     let [docs, top] = &clip.paths[..] else {
         panic!("one copy per picked entry: {:?}", clip.paths);
@@ -951,17 +952,23 @@ fn copying_into(ex: &Explorer) -> PathBuf {
 }
 
 #[test]
-fn a_cancelled_copy_out_of_a_compressed_folder_puts_nothing_on_the_clipboard() {
+fn a_copy_out_of_a_compressed_folder_cancelled_closed_or_followed_by_another_copy_is_dropped() {
     let (_dir, zip) = pack();
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     ex.select_paths(&[zip.join("docs"), zip.join("top.txt")]);
-    ex.run(Command::Copy, &mut ctx);
-    let scratch = copying_into(&ex);
-    ex.extracting.as_ref().unwrap().job.meter().cancel();
-    let got = finish_copies(&mut ex, &mut ctx);
-    assert!(got.copy_files.is_none(), "nothing goes on the clipboard");
-    wake_until(&mut ex, &mut ctx, |_| !scratch.exists());
+    for end in ["cancelled", "another copy", "closed"] {
+        let taken = ex.run(Command::Copy, &mut ctx).copy_later.expect("the clipboard is taken");
+        let scratch = copying_into(&ex);
+        match end {
+            "cancelled" => ex.extracting.as_ref().unwrap().job.meter().cancel(),
+            "closed" => ex.closing = true,
+            _ => taken.lose(),
+        }
+        let got = finish_copies(&mut ex, &mut ctx);
+        assert!(got.copy_files.is_none(), "{end}");
+        wake_until(&mut ex, &mut ctx, |_| !scratch.exists());
+    }
 }
 
 #[test]
@@ -1078,7 +1085,16 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
     assert_eq!(ex.menu_state().extract_entries.as_deref(), name, "the item menu says where to");
     ex.select_paths(&[zip.join("docs/a.txt")]);
     ex.run(Command::ExtractEntries, &mut ctx);
+    ex.extracting.as_mut().expect("the copy runs").progress.show_unwatched();
     finish_copies(&mut ex, &mut ctx);
+    until("the put starts", || {
+        if ex.put.is_none() {
+            ex.poll_jobs(&mut ctx);
+        }
+        ex.put.is_some()
+    });
+    let put = &ex.put.as_ref().expect("the put runs").progress;
+    assert!(put.shown.is_none() && put.unwatched(), "its end tells for the extraction too");
     let out = dir.path().join("a.txt");
     wake_until(&mut ex, &mut ctx, |ex| out.exists() && ex.puts_idle());
     assert_eq!(std::fs::read_to_string(&out).expect("put"), "inside");
@@ -1358,10 +1374,7 @@ fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
     let asked = |ex: &Explorer, status: &str| matches!(password_box(ex), Some((s, Unlocks::Extract(_))) if s == status);
     wake_until_seen(&mut ex, &mut ctx, |ex| asked(ex, ""), up);
     assert_eq!(ex.parent_of(ex.dialog_win()), crate::MAIN);
-    let p = &mut ex.extracting.as_mut().expect("the extraction").progress;
-    let accent = reprisekit::theme::Color::rgb(0, 0, 128);
-    let cp = reprisekit::controls::copyprogress::CopyProgress::new(p.kind, &p.from, &p.to, accent);
-    p.shown = Some(crate::copydlg::Shown { cp, focused: false });
+    ex.extracting.as_mut().expect("the extraction").progress.show_unwatched();
     give_password(&mut ex, "nope", &mut ctx);
     let wrong = |ex: &Explorer| asked(ex, "The password is not correct.");
     wake_until_seen(&mut ex, &mut ctx, wrong, up);

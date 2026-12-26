@@ -141,7 +141,7 @@ pub use app::{
     App, Caption, Child, Extended, Flyout, MAIN, Start, WinId, access_form_of, access_window,
     cover, draw_form_of, draw_window, reader_cancel_pointer, reader_forms, reader_popup, window_id,
 };
-pub use clipboard::{CutId, CutMoved, clipboard, fake_clipboard};
+pub use clipboard::{CopyLater, CutId, CutMoved, clipboard, fake_clipboard};
 pub use ctx::{Ctx, ERROR_ICON, INFO_ICON, Poster, QUESTION_ICON, WARNING_ICON, Waker, waker};
 pub use deliver::{TICK_MS, fake_focus_cues, focus_cues, reaches};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
@@ -410,6 +410,7 @@ struct Host {
     copy_text: Arc<[u8]>,
     /// The copied files, by the type they are offered as.
     copy_clip: Option<Vec<(&'static str, Vec<u8>)>>,
+    copy_later: clipboard::Awaited,
     /// For [`Reply::cut_moved`].
     cut_reads: clipboard::CutReads<SelectionOffer>,
     drag_out: Option<Outgoing>,
