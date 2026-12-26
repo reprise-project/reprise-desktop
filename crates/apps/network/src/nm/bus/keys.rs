@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::pin::pin;
 
 use reprisebus::secrets::{self, Item, Secrets, Until};
+use reprisekit::names::natural_key;
 use zbus::Variant;
 
 use super::act::{once_more, read_versioned, update_at};
@@ -143,10 +144,7 @@ pub(super) fn listed(
         let private = of.iter().any(|(s, k)| s == "wireguard" && k == "private-key");
         out.push(KeptKey { uuid: uuid.to_owned(), name, kind, shared, private });
     }
-    out.sort_by(|a, b| match (&a.name, &b.name) {
-        (Some(a), Some(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
-        (a, b) => b.is_some().cmp(&a.is_some()),
-    });
+    out.sort_by_cached_key(|k| (k.name.is_none(), k.name.as_deref().map(natural_key)));
     out
 }
 

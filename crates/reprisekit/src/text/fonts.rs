@@ -335,7 +335,7 @@ fn listed(keep: impl Fn(&fontdb::FaceInfo) -> bool) -> Vec<String> {
         .filter_map(|f| f.families.first().map(|(name, _)| name.clone()))
         .filter(|n| !n.starts_with('.'))
         .collect();
-    out.sort_by_cached_key(|n| (n.to_lowercase(), n.clone()));
+    out.sort_by_cached_key(|n| crate::names::natural_key(n));
     out.dedup();
     out
 }

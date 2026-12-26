@@ -289,9 +289,7 @@ pub fn fold(objects: &Objects) -> Snapshot {
             ifaces.get(DEVICE_IFACE).map(|d| device_of(p.as_str(), d, ifaces.get(BATTERY_IFACE)))
         })
         .collect();
-    devices.sort_by(|a, b| {
-        a.alias.to_lowercase().cmp(&b.alias.to_lowercase()).then(a.address.cmp(&b.address))
-    });
+    devices.sort_by_cached_key(|d| (reprisekit::names::natural_key(&d.alias), d.address.clone()));
     Snapshot { adapter: Some(adapter), devices, ..Snapshot::default() }
 }
 

@@ -59,7 +59,7 @@ pub fn rows(installed: &[Installed], listed: &[String]) -> Vec<Row> {
             Some(Row { id: a.id.clone(), name, icon, installed: true })
         })
         .collect();
-    out.sort_by_key(|r| r.name.to_lowercase());
+    out.sort_by_cached_key(|r| reprisekit::names::natural_key(&r.name));
     for id in listed {
         if id.is_empty() || out.iter().any(|r| r.id == *id) {
             continue;

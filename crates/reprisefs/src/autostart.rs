@@ -273,7 +273,7 @@ pub fn merge(system: Vec<Entry>, user: Vec<Entry>) -> Vec<Entry> {
     let mut entries: Vec<Entry> = by_id.into_values().collect();
     // Entries sharing a name break on their id: HashMap order changes
     // from run to run.
-    entries.sort_by_cached_key(|e| (e.name.to_lowercase(), e.id.clone()));
+    entries.sort_by_cached_key(|e| (reprisekit::names::natural_key(&e.name), e.id.clone()));
     entries
 }
 

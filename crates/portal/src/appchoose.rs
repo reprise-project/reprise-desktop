@@ -56,8 +56,9 @@ pub fn group(
             || default.as_ref().is_some_and(|d| Some(d) == full.as_ref());
         if recommended { rec.push(p) } else { oth.push(p) }
     }
-    rec.sort_by_key(|p| p.name.to_lowercase());
-    oth.sort_by_key(|p| p.name.to_lowercase());
+    for list in [&mut rec, &mut oth] {
+        list.sort_by_cached_key(|p| reprisekit::names::natural_key(&p.name));
+    }
     (rec, oth)
 }
 

@@ -4,6 +4,7 @@ use crate::mimetree::MimeTree;
 use crate::program::{Held, held};
 use reprisebus::mutex::lock;
 use reprisekit::controls::openwith::Origin;
+use reprisekit::names::{NaturalKey, natural_key};
 use reprisekit::tr;
 use reprisexdg::worker::{WAIT, Worker};
 use std::borrow::Cow;
@@ -1574,14 +1575,14 @@ pub fn open_with_in(
     picks
 }
 
-/// `picks` are indices into `apps`. By name, case-insensitive, then as written; of one name
-/// Reprise's own first and what the user added last, then by id.
+/// `picks` are indices into `apps`. By name ([`natural_key`]); of one name Reprise's own first and
+/// what the user added last, then by id.
 pub fn sort_listed(apps: &[AppEntry], picks: &mut [usize]) {
     picks.sort_by_cached_key(|&i| listing_key(&apps[i]));
 }
 
-fn listing_key(a: &AppEntry) -> (String, String, (bool, bool, DesktopId)) {
-    (a.name.to_lowercase(), a.name.clone(), listing_rank(a))
+fn listing_key(a: &AppEntry) -> (NaturalKey, (bool, bool, DesktopId)) {
+    (natural_key(&a.name), listing_rank(a))
 }
 
 /// Makers whose reverse-DNS ids' second part is not their name capitalised.

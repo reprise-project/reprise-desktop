@@ -154,7 +154,7 @@ fn tidy(found: Vec<Device>) -> Vec<Device> {
         found.into_iter().filter(|d| d.uri.contains(':') && d.uri.contains('/')).collect();
     // A printer both announced over DNS-SD and found another way shows
     // once, as its driverless address when it has one.
-    out.sort_by_cached_key(|d| (!d.driverless(), d.info.to_lowercase()));
+    out.sort_by_cached_key(|d| (!d.driverless(), reprisekit::names::natural_key(&d.info)));
     let mut kept: Vec<Known> = Vec::new();
     for d in out.iter().map(Known::of) {
         if !kept.iter().any(|k| k.same(&d)) {
@@ -281,7 +281,7 @@ pub fn ppds(c: &Client) -> Result<Vec<Ppd>> {
         })
         .filter(|p| !p.name.is_empty())
         .collect();
-    out.sort_by_key(|p| p.make_model.to_lowercase());
+    out.sort_by_cached_key(|p| reprisekit::names::natural_key(&p.make_model));
     out.dedup_by(|b, a| a.make_model == b.make_model);
     Ok(out)
 }

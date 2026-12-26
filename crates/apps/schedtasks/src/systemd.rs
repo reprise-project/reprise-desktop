@@ -310,7 +310,7 @@ pub async fn read(
             Err(e) => log::info!("{name}: {e}"),
         }
     }
-    tasks.sort_by_cached_key(|t| (t.name().to_lowercase(), t.timer.clone()));
+    tasks.sort_by_cached_key(|t| (reprisekit::names::natural_key(t.name()), t.timer.clone()));
     Ok((tasks, paths))
 }
 

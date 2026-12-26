@@ -86,7 +86,7 @@ pub fn list(uri: &str) -> Result<(Vec<Entry>, Option<Missing>), Problem> {
             GIO_WAIT,
         )?)
     };
-    out.sort_by_key(|e| e.name.to_lowercase());
+    out.sort_by_cached_key(|e| reprisekit::names::natural_key(&e.name));
     Ok((out, missing))
 }
 

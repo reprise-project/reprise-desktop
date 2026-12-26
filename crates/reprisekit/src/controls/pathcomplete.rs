@@ -158,7 +158,7 @@ impl PathComplete {
             self.waiting = None;
         }
         entries.retain(|e| e.name != "." && e.name != "..");
-        entries.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase(), e.name.clone()));
+        entries.sort_by_cached_key(|e| (!e.dir, crate::names::natural_key(&e.name)));
         self.listing = Some((want.dir.clone(), entries));
         if self.shut {
             return false;

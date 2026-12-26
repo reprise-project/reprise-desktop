@@ -123,7 +123,7 @@ pub fn arrange<'a>(
     let listed = (order.iter()).filter_map(|id| providers.iter().find(|p| p.desktop_id == *id));
     let mut rest: Vec<&Provider> =
         (providers.iter()).filter(|p| !order.contains(&p.desktop_id)).collect();
-    rest.sort_by_cached_key(|p| name(p).to_lowercase());
+    rest.sort_by_cached_key(|p| reprisekit::names::natural_key(&name(p)));
     let mut out: Vec<&Provider> = Vec::new();
     for p in listed.chain(rest) {
         if !out.iter().any(|o| o.desktop_id == p.desktop_id) {

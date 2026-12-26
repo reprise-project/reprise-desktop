@@ -261,7 +261,7 @@ fn read_permissions(file: &std::path::Path) -> PermissionList {
             (name, icon, a)
         })
         .collect();
-    named.sort_by_cached_key(|(name, ..)| name.to_lowercase());
+    named.sort_by_cached_key(|(name, ..)| reprisekit::names::natural_key(name));
     let mut list = PermissionList::default();
     for (name, icon, a) in named {
         list.rows.push((name, a.label(), a.allow));

@@ -453,7 +453,7 @@ pub fn set_for_all(s: &mut Settings, connected: &[String], picked: String) {
 pub fn folders(pictures: &[PathBuf], extra: Option<PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> =
         pictures.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).chain(extra).collect();
-    out.sort_by_key(|p| (label_folder(p).to_lowercase(), p.clone()));
+    out.sort_by_cached_key(|p| (reprisekit::names::natural_key(&label_folder(p)), p.clone()));
     out.dedup();
     out
 }

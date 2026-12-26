@@ -639,7 +639,7 @@ fn terminals(apps: &[AppEntry]) -> Vec<Terminal> {
             Some(Terminal { name: a.name.clone(), words })
         })
         .collect();
-    out.sort_by_key(|t| t.name.to_lowercase());
+    out.sort_by_cached_key(|t| reprisekit::names::natural_key(&t.name));
     let mut seen = Vec::new();
     out.retain(|t| {
         let fresh = !seen.contains(&t.words);

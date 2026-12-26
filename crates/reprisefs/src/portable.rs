@@ -93,7 +93,7 @@ pub fn with_mounts(devices: &[Device], shares: &[Share]) -> Vec<Device> {
             mount: Some(s.path.clone()),
         })
         .collect();
-    alone.sort_by_key(|d| d.name.to_lowercase());
+    alone.sort_by_cached_key(|d| reprisekit::names::natural_key(&d.name));
     out.extend(alone);
     out
 }

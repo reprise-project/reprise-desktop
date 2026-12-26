@@ -657,7 +657,7 @@ fn shares(mounts: Vec<Mount>) -> Vec<Share> {
             })
         })
         .collect();
-    out.sort_by_key(|s| s.name.to_lowercase());
+    out.sort_by_cached_key(|s| reprisekit::names::natural_key(&s.name));
     out
 }
 
