@@ -290,27 +290,14 @@ impl StillKey {
 /// and how the output places it, composed into `key.size`.
 #[derive(Clone, PartialEq)]
 pub(crate) struct DeskStill {
-    path: PathBuf,
-    /// What a file is reduced for ([`placing`]), to find it among the pictures shown.
-    picture: Option<Position>,
+    pub(crate) picture: PictureKey,
     key: StillKey,
 }
 
-/// The file a [`DeskStill`] is composed from, decoded once for every still placing it alike.
-#[derive(Clone, PartialEq)]
-pub(crate) struct DeskSource {
-    path: PathBuf,
-    picture: Option<Position>,
-}
-
 impl DeskStill {
-    pub(crate) fn source(&self) -> DeskSource {
-        DeskSource { path: self.path.clone(), picture: self.picture }
-    }
-
     /// Whether `other` is the same but for its size.
     pub(crate) fn same_picture(&self, other: &DeskStill) -> bool {
-        self.source() == other.source()
+        self.picture == other.picture
             && self.key.out == other.key.out
             && self.key.position == other.key.position
             && self.key.bg == other.key.bg
@@ -322,7 +309,7 @@ impl DeskStill {
 
     /// What a decode of its file must cover for this still: the box the output places the
     /// picture over, at the still's size (layout pixels for Center and Tile, shown 1:1).
-    pub(crate) fn cut(&self) -> Cut {
+    fn cut(&self) -> Cut {
         let k = &self.key;
         let (w, h) = k.size;
         let shrunk = |v: i32, still: u32, out: i32| {
@@ -343,9 +330,9 @@ impl DeskStill {
     }
 }
 
-/// The smallest cut covering both `a` and `b`, for the same position.
-pub(crate) fn covering(a: Cut, b: Cut) -> Cut {
-    Cut { position: a.position, w: a.w.max(b.w), h: a.h.max(b.h) }
+/// The smallest cut that covers every one of `stills`, all of one file and position.
+pub(crate) fn covering(stills: &[DeskStill]) -> Option<Cut> {
+    (stills.iter().map(DeskStill::cut)).reduce(|a, b| Cut { w: a.w.max(b.w), h: a.h.max(b.h), ..a })
 }
 
 impl Wallpaper {
@@ -446,14 +433,14 @@ impl Wallpaper {
         let Some(out) = &still.key.out else {
             return false;
         };
-        self.paths.of(&out.name()) == Some(still.path.as_path())
-            && (self.pictures.iter()).any(|p| p.is(&still.path, still.picture))
+        let (path, position) = &still.picture;
+        self.paths.of(&out.name()) == Some(path.as_path())
+            && (self.pictures.iter()).any(|p| p.is(path, *position))
     }
 
     fn kept_desk_still(&self, still: &DeskStill) -> Option<Rc<Canvas>> {
-        let picture = (still.path.clone(), still.picture);
         (self.desk_stills.iter())
-            .find(|s| s.key == still.key && s.picture == picture)
+            .find(|s| s.key == still.key && s.picture == still.picture)
             .filter(|_| self.shows(still))
             .map(|s| s.canvas.clone())
     }
@@ -466,7 +453,7 @@ impl Wallpaper {
         self.desk_stills.retain(|s| s.key.out != still.key.out);
         self.desk_stills.push(Still {
             key: still.key.clone(),
-            picture: (still.path.clone(), still.picture),
+            picture: still.picture.clone(),
             canvas,
         });
     }
@@ -525,7 +512,7 @@ impl Wallpaper {
 
     /// The decoded or drawn picture `still` can be composed from, when the outputs show it.
     fn resident(&self, still: &DeskStill) -> Option<Shared> {
-        let p = (self.pictures.iter()).find(|p| p.is(&still.path, still.picture))?;
+        let p = (self.pictures.iter()).find(|p| p.is(&still.picture.0, still.picture.1))?;
         let (w, h) = (still.key.layout.width, still.key.layout.height);
         let size = ((w * still.key.scale) as u32, (h * still.key.scale) as u32);
         match &p.builtin {
@@ -1840,27 +1827,50 @@ impl State {
             bg: self.config.theme.colors.background,
         };
         Some(DeskStill {
-            path: path.to_path_buf(),
-            picture: placing(path, self.config.wallpaper.position_for(&name)),
+            picture: (path.to_path_buf(), placing(path, self.config.wallpaper.position_for(&name))),
             key,
         })
     }
 
+    /// Of one file. Each lands in [`State::overview_wall_made`]; those that need the file share one
+    /// decode, which ends once `stop` is set.
+    pub(crate) fn make_desk_stills(&mut self, mut stills: Vec<DeskStill>, stop: Arc<AtomicBool>) {
+        stills.retain(|s| !self.make_desk_still(s));
+        let Some(cut) = covering(&stills) else {
+            return;
+        };
+        self.spawn_fs_job(move || {
+            let stopped = || stop.load(Ordering::Relaxed);
+            let wanted = crate::wallpaper::Wanted {
+                deadline: reprisekit::wallpaper::DECODE_DEADLINE,
+                stop: &stopped,
+            };
+            let src = (!stopped())
+                .then(|| crate::wallpaper::load(&stills[0].picture.0, cut, wanted))
+                .flatten();
+            let made: Vec<Option<Canvas>> =
+                stills.iter().map(|s| Some(s.key.compose(&src.as_ref()?.image))).collect();
+            Box::new(move |state: &mut State| {
+                if !stop.load(Ordering::Relaxed) {
+                    for (still, made) in stills.into_iter().zip(made) {
+                        state.overview_wall_made(still, made);
+                    }
+                }
+            })
+        });
+    }
+
     /// From the last overview's still, else on a job from the picture the outputs show or a
-    /// built-in drawn at its size. False when its file needs a decode
-    /// ([`State::decode_desk_source`]).
-    pub(crate) fn make_desk_still(
-        &mut self,
-        still: DeskStill,
-        land: fn(&mut State, DeskStill, Option<Canvas>),
-    ) -> bool {
+    /// built-in drawn at its size. False when its file needs a decode.
+    fn make_desk_still(&mut self, still: &DeskStill) -> bool {
+        let still = still.clone();
         if let Some(kept) = self.wallpaper.as_ref().and_then(|w| w.kept_desk_still(&still)) {
             let made = Canvas::clone(&kept);
-            self.handle.insert_idle(move |state| land(state, still, Some(made)));
+            self.handle.insert_idle(move |state| state.overview_wall_made(still, Some(made)));
             return true;
         }
         let resident = self.wallpaper.as_ref().and_then(|w| w.resident(&still));
-        let builtin = crate::wallpaper::builtin(&still.path);
+        let builtin = crate::wallpaper::builtin(&still.picture.0);
         if resident.is_none() && builtin.is_none() {
             return false;
         }
@@ -1873,7 +1883,7 @@ impl State {
                 }
                 (None, None) => unreachable!("checked above"),
             };
-            Box::new(move |state: &mut State| land(state, still, Some(made)))
+            Box::new(move |state: &mut State| state.overview_wall_made(still, Some(made)))
         });
         true
     }
@@ -1890,40 +1900,6 @@ impl State {
         if let Some(w) = self.wallpaper.as_mut() {
             w.keep_desk_still(still, Rc::new(made.clone()));
         }
-    }
-
-    /// On the file pool. `land` gets None when the file does not decode or `stop` was set first.
-    pub(crate) fn decode_desk_source(
-        &mut self,
-        source: DeskSource,
-        cut: Cut,
-        stop: Arc<AtomicBool>,
-        land: fn(&mut State, DeskSource, &Arc<AtomicBool>, Option<Arc<Canvas>>),
-    ) {
-        self.spawn_fs_job(move || {
-            let stopped = || stop.load(Ordering::Relaxed);
-            let wanted = crate::wallpaper::Wanted {
-                deadline: reprisekit::wallpaper::DECODE_DEADLINE,
-                stop: &stopped,
-            };
-            let got = (!stopped())
-                .then(|| crate::wallpaper::load(&source.path, cut, wanted))
-                .flatten()
-                .map(|l| Arc::new(l.image));
-            Box::new(move |state: &mut State| land(state, source, &stop, got))
-        });
-    }
-
-    pub(crate) fn compose_desk_still(
-        &mut self,
-        still: DeskStill,
-        src: Arc<Canvas>,
-        land: fn(&mut State, DeskStill, Option<Canvas>),
-    ) {
-        self.spawn_job(move || {
-            let made = still.key.compose(&src);
-            Box::new(move |state: &mut State| land(state, still, Some(made)))
-        });
     }
 
     /// The still key for `out`'s wallpaper at `w` x `h`, and the output's device size.
