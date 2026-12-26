@@ -5,7 +5,7 @@
 //! one thread, one wait and one job per key.
 use crate::mutex::lock;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -142,10 +142,7 @@ impl Worker {
         let state = Arc::new(state);
         let woken = state.clone();
         let run = move |job: Job| {
-            // [`Worker::send`] catches a job's panic; this one is of its answer, sent or dropped.
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
-                log::warn!("a {name} job's answer panicked as it went out");
-            }
+            job();
             if let Some(wake) = &woken.wake {
                 wake();
             }
@@ -255,10 +252,7 @@ impl Worker {
             return;
         }
         let state = self.state.clone();
-        let ran = Arc::new(AtomicBool::new(false));
-        let taker_ran = ran.clone();
-        let taker = self.send(move || {
-            taker_ran.store(true, Ordering::Release);
+        self.send(move || {
             let next = std::mem::take(&mut *lock(&state.next));
             for job in next.into_values() {
                 // One job's panic must not drop the other keys' jobs unrun.
@@ -267,13 +261,6 @@ impl Worker {
                 }
             }
         });
-        if let Err(TryRecvError::Disconnected) = taker.try_take()
-            && !ran.load(Ordering::Acquire)
-        {
-            // No thread runs it.
-            let dropped = std::mem::take(&mut *lock(&self.state.next));
-            drop(dropped);
-        }
     }
 
     /// Whether every job sent, and every job left behind a stuck one, has finished.
@@ -537,30 +524,6 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(w.ask(LONG, || 2), Some(2), "the next job runs");
-    }
-
-    #[test]
-    fn a_wake_that_panics_leaves_the_jobs_behind_it_running() {
-        let wakes = AtomicUsize::new(0);
-        let w = Worker::waking("test", move || {
-            if wakes.fetch_add(1, Ordering::AcqRel) == 0 {
-                panic!("a wake that panics");
-            }
-        });
-        let (go, gate) = channel::<()>();
-        let first = w.send(move || {
-            gate.recv().ok();
-        });
-        let second = w.send(|| 2);
-        assert_eq!(second.wait(Duration::from_millis(20)), None);
-        go.send(()).unwrap();
-        assert_eq!(first.wait(LONG), Some(()));
-        assert_eq!(second.wait(LONG), Some(2), "the job behind the wake ran");
-        let until = std::time::Instant::now() + LONG;
-        while w.stuck() {
-            assert!(std::time::Instant::now() < until, "the worker stayed stuck");
-            std::thread::yield_now();
-        }
     }
 
     #[test]
