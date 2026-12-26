@@ -1,13 +1,12 @@
 //! The `org.freedesktop.impl.portal.Settings` backend on the compositor's bus connection. Its four
 //! namespaces are all there is, as `reprise-portals.conf` names no other Settings backend:
-//! `org.freedesktop.appearance`, `org.reprise.appearance` (the whole look, for Reprise's programs),
+//! `org.freedesktop.appearance`, `org.reprise.appearance` (the look, for Reprise's programs),
 //! `org.gnome.desktop.interface` for GTK and `button-layout` of `org.gnome.desktop.wm.preferences`
 //! for client-drawn captions.
 
 use crate::config::{Config, FontSmoothing};
 use reprisebus::appearance as look;
 use reprisebus::mutex::lock;
-use reprisekit::blue::Variant;
 use reprisekit::interface::Interface;
 use reprisexdg::worker::{Answer, WAIT};
 use std::collections::HashMap;
@@ -28,25 +27,12 @@ pub struct Appearance {
     pub contrast: u32,
     pub accent: (f64, f64, f64),
     pub interface: Interface,
-    pub blue_variant: Variant,
-    pub colors: String,
-    pub icon_theme: String,
+    /// As [`repriseconf::look::text`] gives it; empty until [`Appearance::live`] takes the
+    /// session's.
+    pub look: String,
     /// The icon theme GTK draws with; `[icons] theme` until [`Appearance::live`] reads the loaded
     /// theme.
     pub toolkit_icon_theme: String,
-    pub shell_dlg: String,
-    /// `[fonts] family`, joined as [`look::FONT_FAMILY`] carries it.
-    pub font_family: String,
-    pub font_antialias: bool,
-    pub font_subpixel: reprisekit::raster::Subpixel,
-    pub font_contrast: reprisekit::text::Contrast,
-    pub mode: reprisekit::glass::Mode,
-    pub glass_material: reprisekit::glass::Material,
-    pub glass_style: reprisekit::glass::Style,
-    pub glass_opaque_max: bool,
-    pub glass_color: reprisekit::theme::Color,
-    pub glass_intensity: u8,
-    pub glass_contrast: Option<reprisekit::glass::contrast::Contrast>,
     /// `[cursor] theme`, else `XCURSOR_THEME`, else "default".
     pub cursor_theme: String,
     /// `[cursor] size` in pixels, else `XCURSOR_SIZE`, else 24.
@@ -85,22 +71,8 @@ impl Appearance {
             contrast: reprisekit::schemes::is_high_contrast(colors).into(),
             accent: (a.r as f64 / 255.0, a.g as f64 / 255.0, a.b as f64 / 255.0),
             interface: cfg.interface,
-            blue_variant: cfg.blue_variant,
-            colors: colors.to_env(),
-            icon_theme: cfg.icons.theme.clone(),
+            look: String::new(),
             toolkit_icon_theme: cfg.icons.theme.clone(),
-            shell_dlg: cfg.theme.fonts.shell_dlg.clone().unwrap_or_default(),
-            font_family: cfg.theme.fonts.family.join(","),
-            font_antialias: cfg.theme.fonts.antialias,
-            font_subpixel: cfg.subpixel,
-            font_contrast: cfg.text_contrast,
-            mode: cfg.look_mode(),
-            glass_material: cfg.glass.material,
-            glass_style: cfg.glass.style,
-            glass_opaque_max: cfg.glass.opaque_when_maximized,
-            glass_color: cfg.glass.color,
-            glass_intensity: cfg.glass.intensity,
-            glass_contrast: cfg.glass.contrast,
             cursor_theme,
             cursor_size: cursor_size as i32,
             font_name: font_name(&cfg.theme.fonts, cfg.accessibility.text_factor(), |_| true),
@@ -125,6 +97,7 @@ impl Appearance {
             font_name: font_name(fonts, factor, family_opens_in_sandbox),
             x11_font_name: font_name(fonts, 1.0, family_opens_in_sandbox),
             gtk_generated: state.toolkits.gtk_theme(),
+            look: state.env.look.clone(),
             toolkit_icon_theme: state.icons.theme().toolkit_theme().to_string(),
             rgba_order: state.toolkit_rgba_order(),
             ..Appearance::of(&state.config)
@@ -147,9 +120,6 @@ impl Appearance {
         fn fdo(key: &'static str, v: impl Into<zbus::Variant<'static>>) -> Row {
             (NAMESPACE, key, v.into())
         }
-        fn ours(key: &'static str, v: impl Into<zbus::Variant<'static>>) -> Row {
-            (look::NAMESPACE, key, v.into())
-        }
         fn gnome(key: &'static str, v: impl Into<zbus::Variant<'static>>) -> Row {
             (GNOME, key, v.into())
         }
@@ -158,25 +128,7 @@ impl Appearance {
             fdo("contrast", self.contrast),
             fdo("reduced-motion", u32::from(self.reduce_motion)),
             fdo("accent-color", self.accent),
-            ours(look::INTERFACE, self.interface.name()),
-            ours(look::BLUE_VARIANT, self.blue_variant.as_str()),
-            ours(look::COLORS, self.colors.clone()),
-            ours(look::ICON_THEME, self.icon_theme.clone()),
-            ours(look::SHELL_DLG, self.shell_dlg.clone()),
-            ours(look::FONT_FAMILY, self.font_family.clone()),
-            ours(look::FONT_ANTIALIAS, self.font_antialias.to_string()),
-            ours(look::FONT_SUBPIXEL, self.font_subpixel.name()),
-            ours(look::FONT_CONTRAST, self.font_contrast.name()),
-            ours(look::MODE, self.mode.name()),
-            ours(look::GLASS_MATERIAL, self.glass_material.name()),
-            ours(look::GLASS_STYLE, self.glass_style.name()),
-            ours(look::GLASS_OPAQUE_MAXIMIZED, self.glass_opaque_max.to_string()),
-            ours(look::GLASS_COLOR, self.glass_color.hex()),
-            ours(look::GLASS_INTENSITY, self.glass_intensity.to_string()),
-            ours(look::GLASS_CONTRAST, self.glass_contrast.map_or("", |c| c.name())),
-            ours(look::TEXT_SIZE, self.text_size.to_string()),
-            ours(look::DOUBLE_CLICK_MS, self.double_click_ms.to_string()),
-            ours(look::REDUCE_MOTION, self.reduce_motion.to_string()),
+            (look::NAMESPACE, look::KEY, self.look.clone().into()),
             gnome("color-scheme", if self.dark() { "prefer-dark" } else { "default" }),
             gnome("gtk-theme", self.gtk_theme().to_string()),
             // Classic's generated theme draws its scroll bars beside the content.
@@ -461,53 +413,7 @@ mod tests {
         assert!(s.lookup(NAMESPACE, "font").is_err());
         assert!(s.lookup("org.gnome.desktop", "color-scheme").is_err());
         assert!(s.lookup(GNOME, "color-scheme").is_ok());
-    }
-
-    #[test]
-    fn the_reprise_namespace_carries_the_look_as_the_environment_does() {
-        let colors = reprisekit::schemes::scheme("Tokyo Night").unwrap();
-        let s = Settings {
-            current: Arc::new(Mutex::new({
-                let mut c = crate::config::Config::default();
-                c.theme.colors = colors.clone();
-                c.interface = Interface::Blue;
-                c.blue_variant = Variant::Silver;
-                c.icons.theme = "Papirus".into();
-                c.theme.fonts.shell_dlg = Some("/usr/share/wine/fonts/sserife.fon".into());
-                c.theme.fonts.family = vec!["DejaVu Sans".into(), "Noto Sans".into()];
-                c.theme.fonts.antialias = true;
-                c.subpixel = reprisekit::raster::Subpixel::Bgr;
-                c.text_contrast = reprisekit::text::Contrast::Mild;
-                Appearance::of(&c)
-            })),
-        };
-        assert_eq!(s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(), 19);
-        let text = |key| String::try_from(s.lookup(look::NAMESPACE, key).unwrap()).unwrap();
-        assert_eq!(text(look::INTERFACE), "blue");
-        assert_eq!(text(look::BLUE_VARIANT), "silver");
-        assert_eq!(text(look::COLORS), colors.to_env());
-        assert_eq!(text(look::ICON_THEME), "Papirus");
-        assert_eq!(text(look::SHELL_DLG), "/usr/share/wine/fonts/sserife.fon");
-        assert_eq!(text(look::FONT_FAMILY), "DejaVu Sans,Noto Sans");
-        assert_eq!(text(look::FONT_ANTIALIAS), "true");
-        assert_eq!(text(look::FONT_SUBPIXEL), "bgr");
-        assert_eq!(text(look::FONT_CONTRAST), "mild");
-        assert_eq!(text(look::MODE), "light", "Blue in light mode");
-        assert_eq!(text(look::GLASS_MATERIAL), "frosted");
-        assert_eq!(text(look::GLASS_STYLE), "glass");
-        assert_eq!(text(look::GLASS_OPAQUE_MAXIMIZED), "false");
-        assert_eq!(text(look::GLASS_COLOR), "#70affc");
-        assert_eq!(text(look::GLASS_INTENSITY), "42");
-        assert_eq!(text(look::GLASS_CONTRAST), "");
-        assert_eq!(text(look::TEXT_SIZE), "100");
-        assert_eq!(text(look::DOUBLE_CLICK_MS), "500");
-        assert_eq!(text(look::REDUCE_MOTION), "false");
-        assert!(s.lookup(look::NAMESPACE, "color-scheme").is_err());
-        let slow = crate::config::Config::parse("[metrics]\ndouble_click_ms = 900\n").unwrap();
-        assert_eq!(
-            Appearance::of(&slow).get(look::NAMESPACE, look::DOUBLE_CLICK_MS),
-            Some(zbus::Variant::from("900"))
-        );
+        assert_eq!(s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(), 1);
     }
 
     #[test]
@@ -526,18 +432,15 @@ mod tests {
     }
 
     #[test]
-    fn glass_in_a_high_contrast_scheme_reads_its_name_lightness_and_highlight() {
+    fn glass_in_a_high_contrast_scheme_reads_its_lightness_and_highlight() {
         let parse = |scheme: &str, mode: &str| {
             let text = format!(
                 "[appearance]\ninterface = \"glass\"\nmode = \"{mode}\"\ncolor_scheme = \"{scheme}\"\n"
             );
             Appearance::of(&crate::config::Config::parse(&text).unwrap())
         };
-        let plain = parse("Brick", "light");
         let black = parse("High Contrast Black", "light");
         let white = parse("High Contrast White", "dark");
-        let key = |a: &Appearance| a.get(look::NAMESPACE, look::GLASS_CONTRAST);
-        assert_eq!(key(&black), Some(zbus::Variant::from("High Contrast Black")));
         assert_eq!(black.color_scheme, 1, "High Contrast Black is dark in light mode");
         assert_eq!(white.color_scheme, 2, "High Contrast White is light in dark mode");
         let h = reprisekit::schemes::scheme("High Contrast Black").unwrap().hilight;
@@ -545,11 +448,6 @@ mod tests {
             (c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0)
         };
         assert_eq!(black.accent, rgb(h), "the accent is the scheme's highlight");
-        let moved = changed(&plain, &black);
-        assert!(
-            moved.iter().any(|(_, k, _)| *k == look::GLASS_CONTRAST),
-            "picking the scheme signals glass-contrast"
-        );
     }
 
     #[test]
@@ -578,11 +476,6 @@ mod tests {
             ..Appearance::of(&crate::config::Config::default())
         };
         assert_eq!(toolkit_icons.get(GNOME, "icon-theme"), Some(zbus::Variant::from("Adwaita")));
-        assert_eq!(
-            toolkit_icons.get(look::NAMESPACE, look::ICON_THEME),
-            Some(zbus::Variant::from("hicolor")),
-            "Reprise's own programs keep the configured theme"
-        );
         let mut c = crate::config::Config::default();
         c.theme.colors = reprisekit::schemes::scheme("Tokyo Night").unwrap();
         c.toolkits.gtk_theme = "Arc".into();
@@ -610,7 +503,6 @@ mod tests {
         let big = Appearance::of(&large);
         assert_eq!(big.font_name, "Tahoma, DejaVu Sans 8.5");
         assert_eq!(big.get(GNOME, "text-scaling-factor"), Some(zbus::Variant::F64(1.5)));
-        assert_eq!(big.get(look::NAMESPACE, look::TEXT_SIZE), Some(zbus::Variant::from("150")));
         assert_eq!((a.cursor_theme.clone(), a.cursor_size as u32), c.cursor.effective());
         assert!(
             light.lookup("org.gnome.desktop.wm.preferences", "theme").is_err(),
@@ -733,21 +625,15 @@ mod tests {
                 "[appearance]\ninterface = \"{interface}\"\n[colors]\nwindow = \"#101010\"\n"
             ))
             .unwrap();
-            let a = Appearance::of(&c);
-            assert_eq!(
-                (a.color_scheme, a.mode),
-                (2, reprisekit::glass::Mode::Light),
-                "{interface}"
-            );
+            assert_eq!(Appearance::of(&c).color_scheme, 2, "{interface}");
         }
     }
 
     #[test]
-    fn a_dark_classic_scheme_in_light_mode_reads_dark_to_the_portal_and_programs_alike() {
+    fn a_dark_classic_scheme_in_light_mode_reads_dark() {
         let c = crate::config::Config::parse("[appearance]\ncolor_scheme = \"Nord\"\n").unwrap();
         assert!(!c.dark);
-        let a = Appearance::of(&c);
-        assert_eq!((a.color_scheme, a.mode), (1, reprisekit::glass::Mode::Dark));
+        assert_eq!(Appearance::of(&c).color_scheme, 1);
     }
 
     #[test]
@@ -760,23 +646,17 @@ mod tests {
             let a = Appearance::of(&c);
             assert_eq!(a.color_scheme, 1, "dark {interface} is dark to the portal");
             assert_eq!(a.gtk_theme(), "Adwaita-dark", "{interface}");
-            let s = Settings { current: Arc::new(Mutex::new(a)) };
-            assert_eq!(
-                String::try_from(s.lookup(look::NAMESPACE, look::MODE).unwrap()).unwrap(),
-                "dark",
-                "{interface}"
-            );
         }
     }
 
     #[test]
     fn a_light_to_dark_glass_switch_signals_the_keys_that_moved() {
-        let glass = |mode| {
+        let glass = |mode: &str| {
             let c = crate::config::Config::parse(&format!(
                 "[appearance]\ninterface = \"glass\"\nmode = \"{mode}\"\n"
             ))
             .unwrap();
-            Appearance::of(&c)
+            Appearance { look: mode.into(), ..Appearance::of(&c) }
         };
         let (light, dark) = (glass("light"), glass("dark"));
         assert!(!light.dark() && dark.dark());
@@ -784,18 +664,17 @@ mod tests {
             changed(&light, &dark),
             [
                 (NAMESPACE, "color-scheme", zbus::Variant::U32(1)),
-                (look::NAMESPACE, look::COLORS, zbus::Variant::from(dark.colors.clone())),
-                (look::NAMESPACE, look::MODE, zbus::Variant::from("dark")),
+                (look::NAMESPACE, look::KEY, zbus::Variant::from("dark")),
                 (GNOME, "color-scheme", zbus::Variant::from("prefer-dark")),
                 (GNOME, "gtk-theme", zbus::Variant::from("Adwaita-dark")),
             ],
-            "the scheme, the colours and the mode move; the accent, icons, cursor and font stay"
+            "the accent, icons, cursor and font stay"
         );
         assert!(changed(&dark, &dark).is_empty(), "nothing moved, nothing signalled");
     }
 
     #[test]
-    fn reduce_motion_reaches_gtk_freedesktop_and_reprise_keys_and_a_change_signals_each() {
+    fn reduce_motion_reaches_gtk_and_freedesktop_and_a_change_signals_each() {
         let still = |on: bool| {
             let c = crate::config::Config::parse(&format!("[effects]\nreduce_motion = {on}\n"));
             Appearance::of(&c.unwrap())
@@ -807,7 +686,6 @@ mod tests {
             changed(&moving, &reduced),
             [
                 (NAMESPACE, "reduced-motion", zbus::Variant::U32(1)),
-                (look::NAMESPACE, look::REDUCE_MOTION, zbus::Variant::from("true".to_string())),
                 (GNOME, "enable-animations", zbus::Variant::Bool(false)),
             ]
         );

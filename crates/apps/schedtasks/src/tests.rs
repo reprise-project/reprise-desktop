@@ -354,6 +354,7 @@ fn properties_opens_a_sheet_that_closes_with_its_timer() {
     w.press(PROPERTIES);
     let titles: Vec<String> = w.app.children(&ctx()).into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Copy the photos Properties"]);
+    repriseapp::check_bar_room_for_tests(&mut w.app, PROPS, &mut ctx());
     w.tell(Update::Tasks(Ok(vec![cleanup()])));
     assert!(w.app.props.is_none(), "the timer is gone");
 }

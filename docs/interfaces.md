@@ -24,7 +24,7 @@ Choose a palette with `[appearance] color_scheme`:
 - High contrast: High Contrast #1, High Contrast #2, High Contrast Black and High Contrast White (signals apps to raise contrast).
 - Dark: Ayu Dark, Catppuccin Mocha, Dracula, GitHub Dark, Gruvbox Dark, Monokai, Night Owl, Nord, One Dark and Tokyo Night (signals GTK, Qt and browsers to use dark mode).
 
-`[colors]` overrides individual colours and `[metrics]` overrides sizes across all interfaces. The lock screen shows the Unlock Reprise dialog (with Switch User under `reprise-login` or SDDM).
+`[colors]` overrides individual colours and `[metrics]` overrides sizes across all interfaces, in Reprise programs too. The lock screen shows the Unlock Reprise dialog (with Switch User under `reprise-login` or SDDM).
 
 ## Reprise Blue
 
@@ -51,7 +51,7 @@ Glass also styles the Start menu, Alt+Tab, window overview, snap layouts, launch
 Glass uses `[glass]` instead of colour schemes (see `config.example.toml`). Configure it on Settings > Appearance (except `blur_rate`), `orb_glow` on Taskbar, and `notification_style` on Notifications.
 
 - Dark mode ([above](#dark-mode)) switches controls, dialogs, menus, titles and the portal to dark.
-- Disabling transparency uses opaque frames and taskbar (black taskbar labels in light mode, white in Smoked or dark mode).
+- Disabling transparency uses opaque frames, taskbar and glass in Reprise programs (black taskbar labels in light mode, white in Smoked or dark mode).
 - Smoked glass reduces transparency and uses white titles.
 - High contrast: `[appearance] color_scheme` set to High Contrast #1, High Contrast #2, High Contrast Black or High Contrast White (Settings > Appearance > High contrast palette) draws Glass and Onyx in that scheme's colours. Frames, the taskbar, Start, menus and controls keep their shapes but turn opaque and flat: faces in the scheme's face, window or caption colour, outlines and glyphs in its text colour, a lit or focused control outlined in the highlight colour, the open window's task button filled with it. A selected item, a hot menu item and a hot or open menu bar title fill with the highlight under the highlight text, as in Classic. The Start menu's lit row is ringed in the text colour. A default button has a second ring inside its outline, a column header a divider in the text colour, and where the highlight is the text colour (as in High Contrast White), a hovered control's outline is 2 px wide. A hovered or focused text field, address or search field keeps its edge in the text colour, 2 px wide. Glass's own wallpaper gives way to the scheme's desktop colour; a picture you set stays on the desktop. The lock and Ctrl+Alt+Delete screens show the desktop colour instead of any wallpaper or login background, and draw their text, tiles and buttons flat in the scheme. Glass colour, material and transparency wait until it is set back to None, and programs and the portal read light or dark from the scheme instead of the mode.
 - Molten glass blurs less, boosts colour and refracts edges.

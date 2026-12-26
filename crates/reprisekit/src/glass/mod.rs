@@ -122,13 +122,6 @@ reprisexdg::names! {
     }
 }
 
-/// Where a compositor hands its clients `[glass] material`.
-pub const MATERIAL_ENV: &str = "REPRISE_GLASS_MATERIAL";
-/// Where a compositor hands its clients `[glass] style`.
-pub const STYLE_ENV: &str = "REPRISE_GLASS_STYLE";
-/// Where a compositor hands its clients `[glass] opaque_when_maximized`: `true` or `false`.
-pub const OPAQUE_MAX_ENV: &str = "REPRISE_GLASS_OPAQUE_MAXIMIZED";
-
 /// `[glass]`. Styles are shared across every field that [`style_key`] resets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Settings {

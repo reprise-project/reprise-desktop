@@ -683,6 +683,7 @@ fn ctrl_shift_comma_opens_options_and_ctrl_shift_space_the_new_tab_menu() {
     t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
     assert!(t.w.chrome.menu.is_none());
     assert_eq!(t.w.tabs.list.len(), 2, "its first row is lit and Enter opens it");
+    repriseapp::check_bar_room_for_tests(&mut t, OPTIONS, &mut ctx);
 }
 
 #[test]

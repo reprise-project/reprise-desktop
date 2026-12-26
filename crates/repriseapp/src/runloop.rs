@@ -3,7 +3,7 @@
 use crate::changed::Due;
 use crate::deliver::blink_target;
 use crate::fielddrop::FILE_NAME;
-use crate::look::{Look, publish_look, publish_theme, sized, text_for};
+use crate::look::{icons_of, publish_look, publish_theme, sized, text_for};
 use crate::reply::BY_REPRISE;
 use crate::sizing::opening_size;
 use crate::tabgroup::reprise_tabs_v1;
@@ -12,6 +12,7 @@ use crate::windows::TAB_GROUPS;
 use crate::{
     App, Ctx, Event, Host, MAIN, OnLoop, WinId, access, filedlg, hangup, outputmgmt, primary,
 };
+use repriseconf::look::Look;
 use smithay_client_toolkit::reexports::calloop::channel as reprise_channel;
 use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1, ext_background_effect_surface_v1,
@@ -169,20 +170,20 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         std::sync::atomic::Ordering::Relaxed,
     );
     let started = reprisebus::instance::Handoff::from_env();
-    let look = Look::from_env();
-    let theme = look.theme();
-    reprisekit::text::set_contrast(look.text_contrast, theme.fonts.antialias);
+    let look = Look::at_start();
+    let theme = look.cfg.theme.clone();
+    reprisekit::text::set_contrast(look.cfg.text_contrast, theme.fonts.antialias);
     publish_theme(&theme);
     publish_look(&look, app.text_sized());
     let fonts_landed = crate::look::LANDED_AT_START;
     let text = text_for(&theme.fonts);
     let theme = sized(theme, &*app, look.text_size);
-    let icons = look.icons();
+    let icons = icons_of(&look);
     let (waker, ping_source) = crate::ctx::loop_ping();
     let (a11y, a11y_source) = channel();
     // True once the accessibility bus answers; false when it came back after a restart.
     let (a11y_ready, a11y_ready_source) = channel::<bool>();
-    let (look_tx, look_source) = channel::<(String, String)>();
+    let (look_tx, look_source) = channel::<String>();
     let (portal_done, portal_source) = channel::<OnLoop>();
     let mut host = Host {
         registry_state: RegistryState::new(&globals),
@@ -361,8 +362,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     });
     loop_handle
         .insert_source(look_source, |msg, _, host: &mut Host| {
-            if let reprise_channel::Event::Msg((key, value)) = msg {
-                host.relook(&key, value);
+            if let reprise_channel::Event::Msg(look) = msg {
+                host.relook(&look);
             }
         })
         .expect("look source");
@@ -373,8 +374,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             }
         })
         .expect("portal source");
-    reprisebus::appearance::watch(move |key, value| {
-        let _ = look_tx.send((key.to_string(), value));
+    reprisebus::appearance::watch(move |look| {
+        let _ = look_tx.send(look);
     });
     if let Some(ping) = crate::look::landing_ping(&loop_handle, Host::fonts_landed) {
         reprisekit::text::wake_on_font_landing(move || ping.ping());

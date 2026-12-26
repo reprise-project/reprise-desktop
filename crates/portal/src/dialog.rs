@@ -19,10 +19,9 @@ use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
-use reprisekit::icontheme::{IconCache, IconTheme};
+use reprisekit::icontheme::IconCache;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{access_key, escape_mnemonic, split_mnemonic};
-use reprisekit::theme::Theme;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::io::{BufRead, Write};
@@ -303,29 +302,18 @@ pub const ICON_AT: (i32, i32) = (12, 12);
 pub const PROMPT_Y: i32 = 12;
 pub const NOTE_Y: i32 = 38;
 
-/// The theme a prompt's form draws with, for building it before `repriseapp::run`: what
-/// `Ctx::forms` gives once it runs.
-pub fn start_forms() -> Theme {
-    repriseapp::start_theme().with_form_text(repriseconf::current().accessibility.text_size)
-}
-
 /// The icon theme repriseapp loads. A prompt resolves its icons before its
 /// window opens, since the first frame is drawn before any event.
 pub fn icons() -> IconCache {
-    IconCache::new(icon_theme())
-}
-
-fn icon_theme() -> IconTheme {
-    IconTheme::load(
-        &std::env::var(reprisekit::icontheme::ENV).unwrap_or_else(|_| "hicolor".into()),
-        &IconTheme::default_roots(),
-    )
+    IconCache::new(repriseapp::start_icon_theme())
 }
 
 /// Whether [`icons`] would find a name; the theme is read at the first one asked for. Blocking.
 pub fn has_icon() -> impl FnMut(&str) -> bool {
     let mut theme = None;
-    move |name| (theme.get_or_insert_with(icon_theme)).lookup(name, ICON_PX, 1).is_some()
+    move |name| {
+        (theme.get_or_insert_with(repriseapp::start_icon_theme)).lookup(name, ICON_PX, 1).is_some()
+    }
 }
 
 /// The two lines beside the header icon in a client `w` wide: `prompt` on
@@ -629,7 +617,7 @@ impl repriseapp::Extended for Prompt {
 /// the interface is drawn for, does not fit its text ([`Form::overflows`]), one line each.
 #[cfg(test)]
 pub fn overflows(
-    mut build: impl FnMut(&Theme, &reprisekit::text::TextRenderer) -> Form,
+    mut build: impl FnMut(&reprisekit::theme::Theme, &reprisekit::text::TextRenderer) -> Form,
 ) -> Vec<String> {
     reprisekit::interfaces::form_overflows(|_, theme, text| {
         vec![("dialog".into(), build(theme, text))]
@@ -640,9 +628,9 @@ pub fn overflows(
 #[cfg(test)]
 pub fn test_ctx(text_size: u32) -> Ctx {
     Ctx::new(
-        Theme::default(),
+        reprisekit::theme::Theme::default(),
         reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-        IconCache::new(IconTheme::load("hicolor", &[])),
+        IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
         repriseapp::waker(),
     )
     .with_size((300, 300))
@@ -654,6 +642,7 @@ pub(crate) mod tests {
     use super::*;
     use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
+    use reprisekit::theme::Theme;
     use std::os::unix::process::ExitStatusExt;
     use std::time::Instant;
 

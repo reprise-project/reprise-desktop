@@ -1105,7 +1105,7 @@ impl App for BtApp {
     }
 
     fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
-        ctx.form_units().size(devices::CLIENT)
+        ctx.form_units().size(self.devices.sheet.size)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -1115,7 +1115,7 @@ impl App for BtApp {
             out.push(Child::sheet(WIZARD, tr!("wizard-title"), u.size(wizard::CLIENT)));
         }
         if let Some(p) = &self.props {
-            out.push(Child::sheet(PROPS, p.window_title(), u.size(props::CLIENT)));
+            out.push(Child::sheet(PROPS, p.window_title(), u.size(p.sheet.size)));
         }
         if self.pair.is_some() {
             out.push(Child::modal(PAIR, tr!("pair-title"), u.size(pairdlg::CLIENT)));
@@ -1707,6 +1707,7 @@ mod tests {
         bus_says(&mut a, [ran(alias)]);
         assert!(sheet_button_enabled(&a, form::OK), "OK is back once BlueZ answers");
         assert!(!sheet_button_enabled(&a, propsheet::APPLY), "nothing left to apply");
+        repriseapp::check_bar_room_for_tests(&mut a, PROPS, &mut ctx);
     }
 
     fn props_title(a: &BtApp) -> Option<String> {
@@ -2064,6 +2065,7 @@ mod tests {
                 .any(|(x, y)| first.get(x, y) != scrolled.get(x, y)),
             "the list draws inside it"
         );
+        repriseapp::check_bar_room_for_tests(&mut a, MAIN, &mut ctx);
     }
 
     #[test]

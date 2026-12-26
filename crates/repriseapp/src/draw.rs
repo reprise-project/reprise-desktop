@@ -86,7 +86,7 @@ impl Host {
         let targets = on.iter().map(|o| {
             let info = self.output_state.info(o)?;
             let order = order(info.subpixel);
-            Some(Target::client(self.look.subpixel, order, turn(info.transform), fractional))
+            Some(Target::client(self.look.cfg.subpixel, order, turn(info.transform), fractional))
         });
         shared(targets, scale)
     }
@@ -398,7 +398,7 @@ impl Host {
         if let Some(p) = self.slots[i].motion.pulse(clock) {
             canvas.set_pulse(p);
         }
-        canvas.set_reduce_motion(self.look.reduce_motion);
+        canvas.set_reduce_motion(self.look.cfg.effects.reduce_motion);
         canvas.set_caret_on(self.ctx.caret_on);
         canvas.set_motion_only(motion_only);
         self.ctx.theme.access_keys = self.slots[i].cues.keys;

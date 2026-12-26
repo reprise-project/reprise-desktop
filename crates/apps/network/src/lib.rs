@@ -1725,7 +1725,7 @@ impl App for NetApp {
                 .find(|d| d.path == s.device_path)
                 .map(status::Status::window_title)
                 .unwrap_or_else(|| tr!("network-status-title"));
-            out.push(Child::sheet(STATUS, title, u.size(status::CLIENT)));
+            out.push(Child::sheet(STATUS, title, u.size(s.sheet.size)));
         }
         if let Some(b) = &self.status_box {
             out.push(Child::modal(STATUS_BOX, b.title(), u.size(b.client())));
@@ -2595,6 +2595,7 @@ mod tests {
         app.open_status("/dev/1");
         app.status_outcome(status::Outcome::ViewWireless);
         assert_eq!(app.event(CHOOSER, Event::CloseRequest, &mut ctx).raise, Some(STATUS));
+        repriseapp::check_bar_room_for_tests(&mut app, STATUS, &mut ctx);
     }
 
     #[test]

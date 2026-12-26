@@ -700,20 +700,7 @@ impl State {
             renderer: "gles2",
             qt_platform_theme: config.toolkits.qt_platform_theme.clone(),
             refuses_programs: host == Host::Greeter,
-            ..SessionEnv::new(
-                socket,
-                &config.theme.colors,
-                config.interface,
-                config.blue_variant,
-                (
-                    config.look_mode(),
-                    config.glass.material,
-                    config.glass.style,
-                    config.glass.opaque_when_maximized,
-                ),
-                &config.icons.theme,
-                config.cursor.effective(),
-            )
+            ..SessionEnv::new(socket, config.cursor.effective())
         };
         let cursors = Cursors::new(&config);
         let mut scene = DeskScene::new();

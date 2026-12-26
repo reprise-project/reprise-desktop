@@ -1014,7 +1014,7 @@ impl App for PrintersApp {
             });
         }
         for (id, p) in self.props.iter() {
-            out.push(Child::sheet(id, p.window_title(), ctx.form_units().size(props::CLIENT)));
+            out.push(Child::sheet(id, p.window_title(), ctx.form_units().size(p.sheet.size)));
         }
         if self.wizard.is_some() {
             out.push(Child::sheet(
@@ -2078,6 +2078,7 @@ mod tests {
             "its queue window, raised from the folder"
         );
         assert_eq!(app.parent(inkjet), Some(MAIN), "the folder, raised from its queue");
+        repriseapp::check_bar_room_for_tests(&mut app, inkjet, &mut ctx);
 
         worker_says(&mut app, [Msg::TestPage("Laser".into())]);
         assert_eq!(notice_over(&app), Some(laser), "the notice covers the sheet");

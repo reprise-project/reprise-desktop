@@ -199,15 +199,8 @@ pub struct SessionEnv {
     /// `XDG_CURRENT_DESKTOP`, which picks `<desktop>-portals.conf` and filters autostart. A TTY
     /// start leaves it unset, so it is filled in at startup.
     pub desktop: String,
-    pub colors: String,
-    pub interface: reprisekit::interface::Interface,
-    pub blue_variant: reprisekit::blue::Variant,
-    pub mode: reprisekit::glass::Mode,
-    pub glass_material: reprisekit::glass::Material,
-    pub glass_style: reprisekit::glass::Style,
-    /// `[glass] opaque_when_maximized`.
-    pub opaque_max: bool,
-    pub icons: String,
+    /// As [`repriseconf::look::text`] gives it.
+    pub look: String,
     /// The `[cursor]` theme and size, so clients draw the same pointer.
     pub cursor: (String, u32),
     /// `[toolkits] qt_platform_theme`.
@@ -268,20 +261,7 @@ const FORWARDED: [&str; 4] =
 
 impl SessionEnv {
     /// The proxy file is read only within its wait ([`crate::proxywatch::at_start`]).
-    pub fn new(
-        wayland_display: String,
-        colors: &reprisekit::theme::ColorScheme,
-        interface: reprisekit::interface::Interface,
-        blue_variant: reprisekit::blue::Variant,
-        (mode, glass_material, glass_style, opaque_max): (
-            reprisekit::glass::Mode,
-            reprisekit::glass::Material,
-            reprisekit::glass::Style,
-            bool,
-        ),
-        icons: &str,
-        cursor: (String, u32),
-    ) -> SessionEnv {
+    pub fn new(wayland_display: String, cursor: (String, u32)) -> SessionEnv {
         let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let proxy = crate::proxywatch::at_start();
         SessionEnv {
@@ -291,14 +271,6 @@ impl SessionEnv {
                 .ok()
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| "reprise".into()),
-            colors: colors.to_env(),
-            interface,
-            blue_variant,
-            mode,
-            glass_material,
-            glass_style,
-            opaque_max,
-            icons: icons.into(),
             cursor,
             qt_platform_theme: crate::config::TOOLKIT_AUTO.into(),
             qt_inherited: get("QT_QPA_PLATFORMTHEME").is_some(),
@@ -351,41 +323,11 @@ impl SessionEnv {
     }
 
     /// True when any changed, so the session bus needs them.
-    pub fn set_look(
-        &mut self,
-        colors: String,
-        interface: reprisekit::interface::Interface,
-        blue_variant: reprisekit::blue::Variant,
-        (mode, glass_material, glass_style, opaque_max): (
-            reprisekit::glass::Mode,
-            reprisekit::glass::Material,
-            reprisekit::glass::Style,
-            bool,
-        ),
-        icons: &str,
-        cursor: (String, u32),
-    ) -> bool {
-        if colors == self.colors
-            && interface == self.interface
-            && blue_variant == self.blue_variant
-            && mode == self.mode
-            && glass_material == self.glass_material
-            && glass_style == self.glass_style
-            && opaque_max == self.opaque_max
-            && icons == self.icons
-            && cursor == self.cursor
-        {
+    pub fn set_look(&mut self, look: String, cursor: (String, u32)) -> bool {
+        if (&look, &cursor) == (&self.look, &self.cursor) {
             return false;
         }
-        self.colors = colors;
-        self.interface = interface;
-        self.blue_variant = blue_variant;
-        self.mode = mode;
-        self.glass_material = glass_material;
-        self.glass_style = glass_style;
-        self.opaque_max = opaque_max;
-        self.icons = icons.into();
-        self.cursor = cursor;
+        (self.look, self.cursor) = (look, cursor);
         true
     }
 
@@ -395,14 +337,7 @@ impl SessionEnv {
             ("XDG_CURRENT_DESKTOP", self.desktop.clone()),
             // pam_systemd sets "tty" for a TTY start.
             ("XDG_SESSION_TYPE", "wayland".into()),
-            (reprisekit::theme::COLORS_ENV, self.colors.clone()),
-            (reprisekit::interface::ENV, self.interface.name().into()),
-            (reprisekit::blue::ENV, self.blue_variant.as_str().into()),
-            (reprisekit::interface::MODE_ENV, self.mode.name().into()),
-            (reprisekit::glass::MATERIAL_ENV, self.glass_material.name().into()),
-            (reprisekit::glass::STYLE_ENV, self.glass_style.name().into()),
-            (reprisekit::glass::OPAQUE_MAX_ENV, self.opaque_max.to_string()),
-            (reprisekit::icontheme::ENV, self.icons.clone()),
+            (repriseconf::look::ENV, self.look.clone()),
             ("XCURSOR_THEME", self.cursor.0.clone()),
             ("XCURSOR_SIZE", self.cursor.1.to_string()),
             (reprisefs::sysinfo::RENDERER_ENV, self.renderer.into()),
@@ -2429,9 +2364,7 @@ mod tests {
                 authority: format!("/run/user/1000/xauth_reprise-{}", &d[1..]),
             }),
             desktop: "reprise".into(),
-            colors: "k=v".into(),
-            interface: reprisekit::interface::Interface::Classic,
-            icons: "retro-icons".into(),
+            look: "{ glass = {} }".into(),
             cursor: ("default".into(), 24),
             qt_platform_theme: "auto".into(),
             text_size: 100,
@@ -2766,14 +2699,7 @@ mod tests {
             "WAYLAND_DISPLAY",
             "XDG_CURRENT_DESKTOP",
             "XDG_SESSION_TYPE",
-            reprisekit::theme::COLORS_ENV,
-            reprisekit::interface::ENV,
-            reprisekit::blue::ENV,
-            reprisekit::interface::MODE_ENV,
-            reprisekit::glass::MATERIAL_ENV,
-            reprisekit::glass::STYLE_ENV,
-            reprisekit::glass::OPAQUE_MAX_ENV,
-            reprisekit::icontheme::ENV,
+            repriseconf::look::ENV,
             "XCURSOR_THEME",
             "XCURSOR_SIZE",
             reprisefs::sysinfo::RENDERER_ENV,
@@ -3259,14 +3185,7 @@ mod tests {
         let unset = [
             "WAYLAND_DISPLAY",
             "XDG_CURRENT_DESKTOP",
-            reprisekit::theme::COLORS_ENV,
-            reprisekit::interface::ENV,
-            reprisekit::blue::ENV,
-            reprisekit::interface::MODE_ENV,
-            reprisekit::glass::MATERIAL_ENV,
-            reprisekit::glass::STYLE_ENV,
-            reprisekit::glass::OPAQUE_MAX_ENV,
-            reprisekit::icontheme::ENV,
+            repriseconf::look::ENV,
             reprisefs::sysinfo::RENDERER_ENV,
             reprisefs::sysinfo::GL_RENDERER_ENV,
             reprisefs::sysinfo::VERSION_ENV,
@@ -3866,37 +3785,15 @@ mod tests {
 
     #[test]
     fn only_a_new_look_is_exported() {
-        use reprisekit::glass::{self, Material, Mode, Style};
-        use reprisekit::interface::{self, Interface};
-        use reprisekit::{blue, icontheme, theme};
-        type Glass = (Mode, Material, Style, bool);
-        type Look =
-            (&'static str, Interface, blue::Variant, Glass, &'static str, (&'static str, u32));
         let mut e = env(None);
-        let light = (Mode::Light, Material::Frosted, Style::Glass, false);
-        let mut look: Look =
-            ("k=v", Interface::Classic, blue::Variant::Blue, light, "retro-icons", ("default", 24));
-        type Change = (fn(&mut Look), &'static str, &'static str);
-        let changes: [Change; 10] = [
-            (|l| l.0 = "k=w", theme::COLORS_ENV, "k=w"),
-            (|l| l.1 = Interface::Blue, interface::ENV, "blue"),
-            (|l| l.2 = blue::Variant::Silver, blue::ENV, "silver"),
-            (|l| l.3.0 = Mode::Dark, interface::MODE_ENV, "dark"),
-            (|l| l.3.1 = Material::Smoked, glass::MATERIAL_ENV, "smoked"),
-            (|l| l.3.2 = Style::Onyx, glass::STYLE_ENV, "onyx"),
-            (|l| l.3.3 = true, glass::OPAQUE_MAX_ENV, "true"),
-            (|l| l.4 = "hicolor", icontheme::ENV, "hicolor"),
-            (|l| l.5.0 = "Adwaita", "XCURSOR_THEME", "Adwaita"),
-            (|l| l.5.1 = 32, "XCURSOR_SIZE", "32"),
-        ];
-        for (change, name, value) in changes {
-            let set = |e: &mut SessionEnv, l: Look| {
-                e.set_look(l.0.into(), l.1, l.2, l.3, l.4, (l.5.0.into(), l.5.1))
-            };
-            assert!(!set(&mut e, look), "unchanged before {name}");
-            change(&mut look);
-            assert!(set(&mut e, look), "a new {name}");
-            assert!(e.pairs().contains(&(name, value.into())), "{name}");
+        let (look, cursor) = (e.look.clone(), e.cursor.clone());
+        assert!(!e.set_look(look.clone(), cursor.clone()));
+        assert!(e.set_look("{}".into(), cursor), "a new look");
+        assert!(e.set_look("{}".into(), ("Adwaita".into(), 32)), "a new pointer");
+        for pair in
+            [(repriseconf::look::ENV, "{}"), ("XCURSOR_THEME", "Adwaita"), ("XCURSOR_SIZE", "32")]
+        {
+            assert!(e.pairs().contains(&(pair.0, pair.1.into())), "{pair:?}");
         }
     }
 
@@ -3971,23 +3868,16 @@ mod tests {
 
     /// Through the command, not the process environment.
     #[test]
-    fn command_carries_the_desktop_and_colours() {
+    fn command_carries_the_desktop_and_its_look() {
         let c = command("true", &env(None), None).unwrap();
         assert_eq!(env_of(&c, "XDG_CURRENT_DESKTOP"), Some(Some("reprise".into())));
         assert_eq!(env_of(&c, "XDG_SESSION_TYPE"), Some(Some("wayland".into())));
         assert_eq!(env_of(&c, "XDG_SEAT"), Some(Some("seat0".into())));
-        assert_eq!(env_of(&c, reprisekit::theme::COLORS_ENV), Some(Some("k=v".into())));
-        assert_eq!(env_of(&c, reprisekit::interface::ENV), Some(Some("classic".into())));
-        assert_eq!(env_of(&c, reprisekit::blue::ENV), Some(Some("blue".into())));
+        assert_eq!(env_of(&c, repriseconf::look::ENV), Some(Some("{ glass = {} }".into())));
         assert_eq!(
             env_of(&c, reprisefs::configfile::ENV),
             Some(Some("/srv/test/config.toml".into())),
             "the compositor's config file"
-        );
-        assert_eq!(
-            env_of(&c, reprisekit::icontheme::ENV),
-            Some(Some("retro-icons".into())),
-            "the child reads the configured icon theme"
         );
     }
 

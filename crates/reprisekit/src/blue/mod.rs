@@ -31,10 +31,6 @@ use crate::taskbar::{ClockBox, TaskbarShape, TrayArrow};
 use crate::theme::{Color, Metrics};
 use reprisexdg::mutex::lock;
 
-/// Env var carrying Blue's colour scheme to clients, spelled as [`Variant::as_str`], beside
-/// [`crate::interface::ENV`].
-pub const ENV: &str = "REPRISE_BLUE_VARIANT";
-
 reprisexdg::names! {
     /// Every variant draws the same parts at the same sizes; only pixels and system colours differ.
     /// `v as usize` indexes `ALL`, the order a scheme list shows.
@@ -68,15 +64,6 @@ impl Variant {
             Variant::Carbon => "carbon",
             Variant::Steel => "steel",
         }
-    }
-
-    pub fn parse(s: &str) -> Option<Variant> {
-        Variant::ALL.into_iter().find(|v| v.as_str() == s)
-    }
-
-    /// The variant an [`ENV`] value names; unset or unknown is navy.
-    pub fn from_env_value(v: Option<&str>) -> Variant {
-        v.and_then(Variant::parse).unwrap_or_default()
     }
 }
 
@@ -539,18 +526,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn every_variant_round_trips_through_its_value() {
-        for v in Variant::ALL {
-            assert_eq!(Variant::parse(v.as_str()), Some(v));
-        }
-        assert_eq!(Variant::parse("olive"), Some(Variant::Olive));
-        assert_eq!(Variant::parse("ember"), Some(Variant::Ember));
-        assert_eq!(Variant::parse("green"), None);
-        assert_eq!(Variant::from_env_value(Some("green")), Variant::Blue);
-        assert_eq!(Variant::from_env_value(None), Variant::Blue);
     }
 
     #[test]

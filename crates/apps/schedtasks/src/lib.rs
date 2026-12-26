@@ -1009,7 +1009,7 @@ impl App for SchedTasks {
         let u = ctx.form_units();
         let mut out = Vec::new();
         if let Some(p) = &self.props {
-            out.push(Child::sheet(PROPS, p.title(), u.size(props::CLIENT)));
+            out.push(Child::sheet(PROPS, p.title(), u.size(p.sheet.size)));
         }
         if let Some(d) = &self.new_task {
             out.push(Child::modal(

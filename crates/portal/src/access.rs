@@ -367,7 +367,7 @@ pub fn run_dialog() {
         return;
     };
     let text = repriseapp::start_text();
-    let forms = dialog::start_forms();
+    let forms = repriseapp::start_forms();
     let mut picture = input.person.as_mut().and_then(|p| {
         let c = p.picture.as_deref().and_then(account_picture);
         if c.is_none() {

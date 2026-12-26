@@ -266,7 +266,6 @@ impl Host {
             flyout: None,
             maximized: false,
             wanted: size,
-            sheet: None,
             declared: None,
             activation: crate::Activation::NEW,
             suspended: false,
@@ -379,7 +378,7 @@ impl Host {
             }
         } else {
             let c = self.children().into_iter().find(|c| c.id == id)?;
-            let size = self.child_size(&c);
+            let size = sane_size(c.size);
             match c.fixed {
                 true => (size, Some(size)),
                 false => (self.app.min_size(id, &self.ctx).map_or(size, sane_size), None),
@@ -389,7 +388,7 @@ impl Host {
     }
 
     /// The size window `id`'s program picks for it now: a fixed main window's last pick, a
-    /// resizable one's opening size, a child's [`Host::child_size`].
+    /// resizable one's opening size, a child's [`Child::size`].
     fn natural(&self, id: WinId) -> Option<(i32, i32)> {
         if id == MAIN {
             if self.app.fixed() {
@@ -398,7 +397,7 @@ impl Host {
             return Some(opening_size(&*self.app, &self.ctx).0);
         }
         let c = self.children().into_iter().find(|c| c.id == id)?;
-        Some(self.child_size(&c))
+        Some(sane_size(c.size))
     }
 
     /// Window `id` heard `bounds`: the fixed children lay out again when the least width or height
@@ -415,12 +414,6 @@ impl Host {
         if least.is_some() && crate::look::set_dialog_room(least) {
             self.sync_children();
         }
-    }
-
-    /// Child `c`'s client size: what a property sheet in it asked for, else its [`Child::size`].
-    fn child_size(&self, c: &Child) -> (i32, i32) {
-        let sheet = self.slot(c.id).and_then(|s| s.sheet);
-        sane_size(sheet.unwrap_or(c.size))
     }
 
     /// Fit window `id` to what its program asks now, after that changed (the text size, a
@@ -608,7 +601,6 @@ impl Host {
                 s.fixed = c.fixed;
                 if s.wanted != sane_size(c.size) {
                     s.wanted = sane_size(c.size);
-                    s.sheet = None;
                     resized.push(c.id);
                 }
                 if s.title != c.title
