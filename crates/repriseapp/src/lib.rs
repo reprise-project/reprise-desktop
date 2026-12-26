@@ -234,6 +234,8 @@ struct Slot {
     pool: Option<SlotPool>,
     title: String,
     fit: sizing::Fit,
+    /// What [`formscroll::bar_room`] gave after the last event.
+    bar_room: i32,
     flyout: Option<FlyoutPoint>,
     maximized: bool,
     /// [`Child::size`], as last asked for.

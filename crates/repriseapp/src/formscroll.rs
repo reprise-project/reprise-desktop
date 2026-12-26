@@ -5,7 +5,9 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::treeview::Path;
 
-use crate::{BTN_LEFT, Ctx, Event, PointerInput, Reader, Reply};
+use crate::{
+    App, BTN_LEFT, Ctx, DropForm, Event, Extended, PointerInput, Reader, ReaderForm, Reply, WinId,
+};
 
 /// The focused control and, in a tree, its selected row. Neither moves when only the scroll does.
 pub type Focus = (Option<usize>, Option<Path>);
@@ -105,11 +107,67 @@ pub fn reader(fit: Option<&mut FormScroll>, form: &mut Form, act: Reader, ctx: &
     }
 }
 
+/// `f` on window `win`'s form with a scroll of its own ([`Form::fits`]), fitted to the client.
+/// None for any other window.
+fn fitted<A: Extended + ?Sized, T>(
+    app: &mut A,
+    win: WinId,
+    ctx: &Ctx,
+    f: impl FnOnce(&mut FormScroll, &mut Form) -> T,
+) -> Option<T> {
+    let Some(ReaderForm::Form(DropForm { form, .. })) = app.reader_form(win) else {
+        return None;
+    };
+    let mut fit = form.fit.take()?;
+    follow(&mut fit, form, ctx);
+    let out = f(&mut fit, form);
+    form.fit = Some(fit);
+    Some(out)
+}
+
+/// Fits window `win`'s form before it is drawn or read.
+pub(crate) fn fit_window<A: Extended + ?Sized>(app: &mut A, win: WinId, ctx: &Ctx) {
+    fitted(app, win, ctx, |_, _| ());
+}
+
+/// How much wider than it asks window `win` has to be for the bar down its form.
+pub(crate) fn bar_room(app: &mut dyn App, win: WinId, ctx: &Ctx) -> i32 {
+    fitted(app, win, ctx, |fit, form| fit.bar_room(form)).unwrap_or(0)
+}
+
+/// [`App::event`] with the scroll of the window's form around it.
+pub(crate) fn event(app: &mut dyn App, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+    let bars =
+        fitted(app, win, ctx, |fit, form| bar_input(fit, form, &ev).ok_or_else(|| focus(form)));
+    let before = match bars {
+        None => return app.event(win, ev, ctx),
+        Some(Ok(reply)) => return reply,
+        Some(Err(before)) => before,
+    };
+    let mut reply = app.event(win, ev.clone(), ctx);
+    fitted(app, win, ctx, |fit, form| {
+        reply = after_input(fit, form, &ev, before, std::mem::take(&mut reply));
+    });
+    reply
+}
+
+/// [`reader`] for window `win`'s form with a scroll of its own.
+pub(crate) fn reader_fitted<A: Extended + ?Sized>(
+    app: &mut A,
+    win: WinId,
+    act: Reader,
+    ctx: &Ctx,
+) -> Option<bool> {
+    fitted(app, win, ctx, |fit, form| reader(Some(fit), form, act, ctx))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{BTN_RIGHT, Mods};
+    use reprisekit::access::{Tree, accesskit};
     use reprisekit::controls::form::Item;
+    use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
     use reprisekit::textedit::keysym;
     use reprisekit::theme::Theme;
@@ -143,6 +201,67 @@ mod tests {
             form.focus_id(id);
         }
         after_input(fit, form, &ev, before, Reply::default()).redraw
+    }
+
+    struct Sheet(Form);
+
+    impl App for Sheet {
+        fn title(&self) -> String {
+            String::new()
+        }
+        fn app_id(&self) -> String {
+            String::new()
+        }
+        fn initial_size(&self, _: &Ctx) -> (i32, i32) {
+            (200, 241)
+        }
+        fn event(&mut self, _: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+            crate::keys::dialog_input(&mut self.0, &ev, ctx);
+            Reply::none()
+        }
+        fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+            crate::draw_form_of(self, win, c, ctx);
+        }
+    }
+
+    impl Extended for Sheet {
+        fn reader_form(&mut self, _: WinId) -> Option<ReaderForm<'_>> {
+            Some(ReaderForm::Form(DropForm { form: &mut self.0, px: None }))
+        }
+        fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+            crate::access_form_of(self, win, tree, ctx);
+        }
+    }
+
+    #[test]
+    fn the_host_scrolls_a_form_that_is_all_of_a_window_cut_short() {
+        let rows = (IDS.into_iter().zip(0..)).map(|(id, i)| Item::check(id, 9, 9 + 22 * i, id));
+        let close = Item::push_button(form::CLOSE, 116, 209, "Close");
+        let form = Form::new(rows.chain([close]).collect());
+        let mut app = Sheet(form.fits(FormScroll::new(&[form::CLOSE], |_, _| (200, 241))));
+        let mut ctx = crate::tests::test_ctx(Theme::default()).with_size((200, 241));
+        assert_eq!(bar_room(&mut app, crate::MAIN, &ctx), 0, "the client holds it whole");
+        ctx.size = (200, 120);
+        let bar = bar_room(&mut app, crate::MAIN, &ctx);
+        ctx.size.0 += bar;
+        let (win, y) = (crate::MAIN, |app: &Sheet, id: &str| app.0.rect(id).unwrap().y);
+        assert!(bar > 0 && app.0.rect(form::CLOSE).unwrap().bottom() <= 120);
+        let wheel = PointerInput::Scroll { x: 50, y: 40, rows: 1 };
+        assert!(event(&mut app, win, Event::Pointer(wheel), &mut ctx).redraw);
+        assert!(y(&app, "a") < 9);
+        let press =
+            |x, y| PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
+        let (at, focused) = (y(&app, "a"), app.0.focus());
+        event(&mut app, win, Event::Pointer(press(200 + bar / 2, 2)), &mut ctx);
+        assert!(y(&app, "a") > at, "the bar's arrow scrolls back");
+        assert_eq!(app.0.focus(), focused, "and the form hears nothing of it");
+        let mut tree = Tree::window("", ctx.size);
+        crate::access_window(&mut app, win, &mut tree, &ctx);
+        assert!(tree.nodes().any(|(_, n)| n.role() == accesskit::Role::ScrollView));
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        crate::draw_window(&mut app, win, &mut c, &ctx);
+        let face = ctx.theme.colors.button_face.argb();
+        assert!((200..200 + bar).any(|x| c.get(x, 40) != face), "the bar is drawn");
     }
 
     #[test]

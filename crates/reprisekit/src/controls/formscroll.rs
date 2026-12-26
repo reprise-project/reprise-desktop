@@ -46,6 +46,13 @@ pub struct FormScroll {
     scroll: ScrollView,
 }
 
+/// The items' rects already tell how far a form is scrolled, and a [`Lay`] does not compare.
+impl PartialEq for FormScroll {
+    fn eq(&self, _: &FormScroll) -> bool {
+        true
+    }
+}
+
 impl FormScroll {
     pub fn new(keep: &'static [&'static str], lay: Lay) -> FormScroll {
         FormScroll {
@@ -248,6 +255,7 @@ impl FormScroll {
         let room = (u.within(self.client.0), u.within(self.client.1));
         let kept = (form.items.iter()).filter(|it| self.pinned_item(it));
         let bottom = (kept.map(|it| it.rect.y).min()).map_or(room.1, |y| y - self.gap);
+        let bottom = form.band.map_or(bottom, |b| b.y);
         let view_top = self.top(form);
         let bottom = bottom.max(view_top);
         let (left, top) = self.scroll.offset();
@@ -273,6 +281,11 @@ impl FormScroll {
         let (top, bottom) = (u.len(f.inside.y), u.len(f.inside.bottom()));
         let inside = Rect::new(0, top, self.client.0, bottom - top);
         scrollview::layout(&f, inside, form.controls().scroll)
+    }
+
+    /// How much wider the window has to be for the bar down the form, in px at its text size.
+    pub fn bar_room(&self, form: &Form) -> i32 {
+        self.bar(form).map_or(0, |r| r.width)
     }
 
     /// In px at the form's text size, while the form scrolls down.
@@ -469,8 +482,15 @@ impl FormScroll {
 
     fn move_kept(&self, form: &mut Form, (dx, dy): (i32, i32)) {
         for it in (form.items.iter_mut()).filter(|it| self.pinned_item(it)) {
-            it.rect.x += dx;
+            match it.control {
+                Control::Button { .. } => it.rect.x += dx,
+                _ => it.rect.width += dx,
+            }
             it.rect.y += dy;
+        }
+        if let Some(b) = &mut form.band {
+            b.width += dx;
+            b.y += dy;
         }
     }
 }

@@ -175,9 +175,8 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
             _ => {}
         }
     }
-    let cut = (CLIENT.1 - room.1).clamp(0, LIST_H - LIST_LEAST);
-    form.cut_height(PREVIEW, LIST_H, cut);
-    (CLIENT.0 - narrow, CLIENT.1 - cut)
+    let size = (CLIENT.0 - narrow, CLIENT.1);
+    form.give_height((PREVIEW, LIST_H, LIST_LEAST), size, room)
 }
 
 fn scheme(form: &Form) -> Scheme {
@@ -536,7 +535,7 @@ mod tests {
             let undated = dated_rows().remove(1);
             set_preview(&mut dated, &vec![undated; 12], true);
             set_files(&mut dated, 12, 12);
-            vec![("Rename".into(), f), ("Rename by date".into(), dated)]
+            vec![("Rename".into(), f.fits(fit())), ("Rename by date".into(), dated.fits(fit()))]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }

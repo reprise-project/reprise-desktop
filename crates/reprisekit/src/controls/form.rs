@@ -10,6 +10,7 @@ use crate::controls::arrange;
 use crate::controls::calendar::{self, Calendar};
 use crate::controls::colorbutton::ColorButton;
 use crate::controls::combo::{self, Combo};
+use crate::controls::formscroll::FormScroll;
 use crate::controls::hotkey::HotKey;
 use crate::controls::iconlist;
 use crate::controls::listbox::{self, ListBox};
@@ -332,6 +333,8 @@ pub struct Form {
     pub origin: (i32, i32),
     /// Set on a form that can scroll.
     pub view: Option<View>,
+    /// Set on a form that is all of a window ([`Form::fits`]): the host fits it to the client.
+    pub fit: Option<Box<FormScroll>>,
     /// A dialog's button band, laid out as an item's rect is. Under a look with a band the content
     /// above it draws in the window colour, and the rule along its top replaces a separator in it.
     pub band: Option<Rect>,
@@ -655,6 +658,7 @@ impl Form {
             file_field: None,
             origin: (0, 0),
             view: None,
+            fit: None,
             band: None,
             sections: false,
             tip: LabelTip::default(),
