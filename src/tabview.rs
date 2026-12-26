@@ -253,10 +253,13 @@ impl State {
         captiontabs::slot_at(&l, x as i32 - win.x)
     }
 
-    /// Light the tab the pointer is on: `over` is the frame the pointer
+    /// Light the tab the pointer is on, no other than a held one: `over` is the frame the pointer
     /// is over, or None. Redraws the captions whose lit tab changed.
     pub fn tab_hover(&mut self, over: Option<WindowId>, x: f64, y: f64) {
-        let hot = over.and_then(|w| self.tab_at(w, x, y).map(|(h, _)| (w, h)));
+        let held = self.tabs.held.map(|(_, h)| h.tab);
+        let hot = over
+            .and_then(|w| self.tab_at(w, x, y).map(|(h, _)| (w, h)))
+            .filter(|(_, h)| held.is_none_or(|tab| tab == h.tab));
         if hot == self.tabs.hot {
             return;
         }
@@ -1131,6 +1134,7 @@ impl State {
         let at = self.pointer_location();
         let on =
             held.is_some() && self.tab_at(window, at.x, at.y).map(|(h, _)| (window, h)) == held;
+        self.tab_hover(Some(window), at.x, at.y);
         self.redraw_caption(window);
         if close && on {
             self.close_from_outside(&[member]);
@@ -1552,6 +1556,46 @@ mod tests {
         assert_eq!(t.take_torn(a), None, "a new move forgets the tear-off");
     }
 
+    /// Two windows sharing tabs, the group's shown one, and a point on the tab `on` finds.
+    fn tab_point(
+        h: &mut crate::harness::Harness,
+        shown: WindowId,
+        on: impl Fn(TabHit) -> bool,
+    ) -> (f64, f64, WindowId) {
+        let r = h.state.win(shown).expect("window").frame_rect();
+        let caption = h.state.win(shown).expect("window").geom.caption;
+        (r.x..r.right())
+            .flat_map(|x| (r.y..r.y + caption.y + caption.height).map(move |y| (x, y)))
+            .find_map(|(x, y)| {
+                let (x, y) = (f64::from(x), f64::from(y));
+                let (hit, m) = h.state.tab_at(shown, x, y)?;
+                on(hit).then_some((x, y, m))
+            })
+            .expect("a tab there")
+    }
+
+    #[test]
+    fn no_other_tab_lights_while_a_close_box_is_held() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let b = h.map_toplevel(&mut c, "test.b", 500, 300);
+        h.state.join_tabs(b.id, a.id, usize::MAX, false);
+        h.roundtrip(&mut c);
+        let shown = h.state.tabs.groups.shown_of(a.id);
+        let (x, y, _) = tab_point(&mut h, shown, |t| t == TabHit { tab: 0, close: true });
+        let (x1, y1, _) = tab_point(&mut h, shown, |t| t == TabHit { tab: 1, close: false });
+        let lit = |h: &crate::harness::Harness| h.state.tabs.hot.map(|(_, t)| t.tab);
+        h.pointer_to(x, y);
+        h.button(crate::input::BTN_LEFT, true);
+        assert_eq!(lit(&h), Some(0));
+        h.pointer_to(x1, y1);
+        assert_eq!(lit(&h), None);
+        h.button(crate::input::BTN_LEFT, false);
+        assert_eq!(lit(&h), Some(1), "let go, the tab under the pointer lights");
+    }
+
     #[test]
     fn a_click_on_a_tabs_close_box_closes_it_without_the_pointer_moving_there() {
         let mut h = crate::harness::Harness::new();
@@ -1562,15 +1606,7 @@ mod tests {
         h.state.join_tabs(b.id, a.id, usize::MAX, false);
         h.roundtrip(&mut c);
         let shown = h.state.tabs.groups.shown_of(a.id);
-        let r = h.state.win(shown).expect("window").frame_rect();
-        let caption = h.state.win(shown).expect("window").geom.caption;
-        let (x, y, member) = (r.x..r.right())
-            .flat_map(|x| (r.y..r.y + caption.y + caption.height).map(move |y| (x, y)))
-            .find_map(|(x, y)| {
-                let (hit, m) = h.state.tab_at(shown, f64::from(x), f64::from(y))?;
-                hit.close.then_some((f64::from(x), f64::from(y), m))
-            })
-            .expect("a tab's close box");
+        let (x, y, member) = tab_point(&mut h, shown, |t| t.close);
         h.pointer_to(512.0, 700.0);
         crate::access::click(&mut h.state, (x, y), crate::input::BTN_LEFT);
         h.roundtrip(&mut c);
