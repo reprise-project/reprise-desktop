@@ -412,6 +412,7 @@ impl Calc {
             }
             Input::Clear => self.reset(),
             Input::ClearEntry => {
+                self.drop_closed_group();
                 self.entry = Some(Entry::Typing(String::new()));
                 self.applied = None;
                 self.entered = true;
@@ -445,9 +446,7 @@ impl Calc {
             Input::E => self.set_value(std::f64::consts::E),
             Input::Open => {
                 // Typed "2(" and ")(" multiply; an answer or a recalled value before ( is replaced.
-                if matches!(self.entry, Some(Entry::Typing(_)))
-                    || matches!(self.expr.last(), Some(Term::Close))
-                {
+                if self.typed_number() || matches!(self.expr.last(), Some(Term::Close)) {
                     self.push_operand();
                     self.expr.push(Term::Op('*'));
                 }
@@ -650,15 +649,21 @@ impl Calc {
         }
     }
 
-    /// A number typed after a closed group multiplies it.
+    /// False once its digits are cleared.
+    fn typed_number(&self) -> bool {
+        matches!(&self.entry, Some(Entry::Typing(s)) if s.contains(|c: char| c.is_ascii_digit()))
+    }
+
+    /// A number typed or recalled after a closed group multiplies it.
     fn number_after_group(&self) -> bool {
-        self.entered && matches!(self.expr.last(), Some(Term::Close))
+        let number = !matches!(self.entry, Some(Entry::Typing(_))) || self.typed_number();
+        self.entered && number && matches!(self.expr.last(), Some(Term::Close))
     }
 
     /// A closed group is the operand, unless a number was typed after it.
     fn push_operand(&mut self) {
         if matches!(self.expr.last(), Some(Term::Close)) {
-            if !self.entered {
+            if !self.number_after_group() {
                 return;
             }
             self.expr.push(Term::Op('*'));

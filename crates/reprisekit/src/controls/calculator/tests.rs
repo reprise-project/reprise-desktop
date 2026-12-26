@@ -5,13 +5,15 @@ use crate::raster::Canvas;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
-/// Each char goes through [`input_for`]; `\n` is Enter, `\x1b` Escape, `\x08` Backspace.
+/// Each char goes through [`input_for`]; `\n` is Enter, `\x1b` Escape, `\x08` Backspace and `\x7f`
+/// Delete.
 fn typed(calc: &mut Calc, keys: &str) {
     for ch in keys.chars() {
         let sym = match ch {
             '\n' => keysym::RETURN,
             '\x1b' => keysym::ESCAPE,
             '\x08' => keysym::BACKSPACE,
+            '\x7f' => keysym::DELETE,
             c => c as u32,
         };
         let input = input_for(sym, Some(ch).filter(|c| !c.is_control()), false)
@@ -53,6 +55,21 @@ fn scientific_works_the_expression_with_precedence() {
     let sci = after(Mode::Scientific, "2^10\n(1+2)*3\n");
     assert_eq!(sci.display(), "9", "an answer before ( is replaced");
     assert_eq!(shows(Mode::Scientific, "0-2^2="), "-4");
+    for (keys, answer) in [
+        ("\x7f(2+3)=", "5"),
+        ("5+3\x7f(2+3)=", "10"),
+        ("5\x08(2+3)=", "5"),
+        ("(2+3)4\x08(1+1)=", "10"),
+        ("(2+3)\x7f4=", "4"),
+        ("1+(2+3)\x7f4=", "5"),
+        ("(2+3)4\x7f=", "5"),
+    ] {
+        assert_eq!(shows(Mode::Scientific, keys), answer, "{keys:?}: a cleared entry is no factor");
+    }
+    let mut calc = after(Mode::Scientific, "\x7f");
+    calc.input(Input::Func(Func::Negate));
+    typed(&mut calc, "(2+3)=");
+    assert_eq!(calc.display(), "5", "nor is a lone minus sign");
 }
 
 #[test]
