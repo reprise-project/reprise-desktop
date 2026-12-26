@@ -63,6 +63,7 @@ fn printer_icon(theme: &Theme) -> &'static str {
 
 /// What a confirm box asks before it is sent.
 enum Ask {
+    CancelAll(String),
     Delete(String),
     Rename { old: String, new: String },
 }
@@ -70,7 +71,15 @@ enum Ask {
 impl Ask {
     fn printer(&self) -> &str {
         match self {
-            Ask::Delete(p) | Ask::Rename { old: p, .. } => p,
+            Ask::CancelAll(p) | Ask::Delete(p) | Ask::Rename { old: p, .. } => p,
+        }
+    }
+
+    /// Whether Yes asks for a password; `prompts` are the printer's.
+    fn asks_admin(&self, prompts: cups::Prompts) -> bool {
+        match self {
+            Ask::CancelAll(_) => prompts.cancel_all,
+            Ask::Delete(_) | Ask::Rename { .. } => prompts.any,
         }
     }
 }
@@ -515,14 +524,8 @@ impl PrintersApp {
         if device_uri.is_some() || !hidden {
             return self.rename(old, new, device_uri);
         }
-        let b = MsgBox::ask(
-            tr!("rename-title"),
-            tr!("rename-text", old = old.as_str(), new = new.as_str()),
-            Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
-        )
-        .yes_no(0)
-        .shielded(self.admin_prompts.any);
-        self.confirm.ask_over(from, b, Ask::Rename { old, new });
+        let text = tr!("rename-text", old = old.as_str(), new = new.as_str());
+        self.ask(from, tr!("rename-title"), text, Ask::Rename { old, new });
     }
 
     fn rename(&self, old: String, new: String, device_uri: Option<String>) {
@@ -563,20 +566,33 @@ impl PrintersApp {
         for q in self.queues.values_mut() {
             q.shield(on, &self.snapshot);
         }
-        for (b, _) in self.confirm.iter_mut() {
-            b.fields.shield = [on.any, false, false];
+        for (b, ask) in self.confirm.iter_mut() {
+            let prompts = self.folder.prompts_for(ask.printer(), &self.snapshot);
+            b.fields.shield = [ask.asks_admin(prompts), false, false];
         }
     }
 
+    fn ask(&mut self, over: WinId, title: String, text: String, ask: Ask) {
+        let prompts = self.folder.prompts_for(ask.printer(), &self.snapshot);
+        let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
+        let b = MsgBox::ask(title, text, icon).yes_no(0).shielded(ask.asks_admin(prompts));
+        self.confirm.ask_over(over, b, ask);
+    }
+
     fn ask_delete(&mut self, printer: String) {
-        let b = MsgBox::ask(
-            tr!("delete-title"),
-            tr!("delete-text", printer = printer.as_str()),
-            Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
-        )
-        .yes_no(0)
-        .shielded(self.admin_prompts.any);
-        self.confirm.ask(b, Ask::Delete(printer));
+        let text = tr!("delete-text", printer = printer.as_str());
+        self.ask(MAIN, tr!("delete-title"), text, Ask::Delete(printer));
+    }
+
+    /// A single document goes at once.
+    fn cancel_all(&mut self, printer: String, from: WinId) -> Reply {
+        let waiting = self.snapshot.documents_of(&printer).count();
+        if waiting < 2 {
+            return self.ordered(Cmd::CancelAll(printer));
+        }
+        let text = tr!("cancel-all-text", count = waiting, printer = printer.as_str());
+        self.ask(from, tr!("cancel-all-title"), text, Ask::CancelAll(printer));
+        Reply::redraw_all()
     }
 
     fn quit(&mut self) -> Reply {
@@ -635,6 +651,7 @@ impl PrintersApp {
                 let raise = self.open_queue(&p).raise();
                 Reply { raise, ..Reply::redraw_all() }
             }
+            O::Do(Cmd::CancelAll(p)) => self.cancel_all(p, MAIN),
             O::Do(cmd) => self.ordered(cmd),
             O::Sharing(p) => self.props_opened(&p, props::SHARING, MAIN),
             O::Properties(p) => self.props_opened(&p, props::GENERAL, MAIN),
@@ -796,7 +813,7 @@ impl PrintersApp {
             O::SetDefault => self.ordered(Cmd::SetDefault(printer)),
             O::Pause => self.ordered(Cmd::Pause(printer)),
             O::Resume => self.ordered(Cmd::Resume(printer)),
-            O::CancelAll => self.ordered(Cmd::CancelAll(printer)),
+            O::CancelAll => self.cancel_all(printer, win),
             O::Sharing => self.props_opened(&printer, props::SHARING, win),
             O::Properties => self.props_opened(&printer, props::GENERAL, win),
         }
@@ -943,6 +960,9 @@ impl PrintersApp {
             Answer::Redraw => Reply::redraw(),
             Answer::Closed(ask, button) => {
                 match ask {
+                    Ask::CancelAll(printer) if button == Some(0) => {
+                        self.send(Cmd::CancelAll(printer))
+                    }
                     Ask::Delete(printer) if button == Some(0) => self.send(Cmd::Delete(printer)),
                     Ask::Rename { old, new } if button == Some(0) => {
                         self.ports_after = Some(new.clone());
@@ -1108,11 +1128,10 @@ impl repriseapp::Extended for PrintersApp {
         if let Some(&queue) = self.sheet_over.get(&win) {
             return Some(queue);
         }
-        // Rename? covers the sheet it was asked from while that sheet is open, else the folder.
-        match self.confirm.parent(win) {
-            Some(sheet) if self.props.get(sheet).is_some() => Some(sheet),
-            _ => Some(MAIN),
-        }
+        // A question covers the sheet or queue it was asked from while that is open, else the
+        // folder.
+        let from = self.confirm.parent(win);
+        from.filter(|&w| self.props.get(w).is_some() || self.queues.get(w).is_some()).or(Some(MAIN))
     }
 
     /// The Browse dialog resizes, down to its opening size; under the shell layout the folder
@@ -1748,6 +1767,51 @@ mod tests {
         let any = cups::Prompts { any: true, ..Default::default() };
         worker_says(&mut app, [Msg::AdminPrompts(any)]);
         assert!(yes(&app));
+    }
+
+    #[test]
+    fn cancelling_two_documents_asks_first_and_one_goes_at_once() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (worker, sent) = worker::Handle::channel();
+        let mut app = PrintersApp { worker: Some(worker), ..two_printers() };
+        let sent = move || sent.try_iter().filter(|c| matches!(c, Cmd::CancelAll(_))).count();
+        let press = |sym: u32, alt: bool| {
+            let utf8 = char::from_u32(sym).filter(char::is_ascii_lowercase).map(String::from);
+            let mods = repriseapp::Mods { alt, ..Default::default() };
+            Event::Key(repriseapp::KeyInput { sym, utf8, mods, edit: None })
+        };
+        let any = cups::Prompts { any: true, ..Default::default() };
+        let q = app.open_queue("Laser").id();
+        for (owners, asks) in [
+            (vec!["root"], None),
+            (vec!["root"; 2], Some(true)),
+            (vec![&*repriseapp::print::login_name(); 2], Some(false)),
+        ] {
+            let job = |(id, owner): (usize, &&str)| cups::Job {
+                id: id as i32,
+                printer: "Laser".into(),
+                owner: owner.to_string(),
+                ..Default::default()
+            };
+            let mut s = app.snapshot.clone();
+            s.jobs = owners.iter().enumerate().map(job).collect();
+            worker_says(&mut app, [Msg::Snapshot(s), Msg::AdminPrompts(any)]);
+            for from in [MAIN, q] {
+                if from == MAIN {
+                    app.folder_outcome(folder::Outcome::Do(Cmd::CancelAll("Laser".into())));
+                } else {
+                    app.event(q, press('p'.into(), true), &mut ctx);
+                    app.event(q, press('n'.into(), false), &mut ctx);
+                }
+                let up = app.confirm.up().map(|(b, _)| b.fields.shield[0]);
+                assert_eq!(up, asks, "{owners:?}");
+                if let Some(win) = app.confirm.win() {
+                    assert_eq!((sent(), app.parent(win)), (0, Some(from)));
+                    app.event(win, press(reprisekit::textedit::keysym::RETURN, false), &mut ctx);
+                }
+                assert_eq!(sent(), 1, "{owners:?}");
+            }
+        }
     }
 
     #[test]
