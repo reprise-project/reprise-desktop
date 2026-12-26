@@ -169,7 +169,7 @@ fn a_remote_password_that_must_be_changed_unlocks_with_a_notice_and_no_back_off(
     assert!(h.state.console_locked(), "the console stays locked");
     assert!(crate::notifyview::balloon_up(&h.state), "a notice says the password has expired");
     assert!(
-        (h.state.lock.remote_backoff.wait(Instant::now())).is_zero(),
+        (h.state.lock.remote_backoff.delay((), Instant::now())).is_zero(),
         "no unlock counts as a failure"
     );
 }
