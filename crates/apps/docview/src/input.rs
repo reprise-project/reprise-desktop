@@ -126,7 +126,7 @@ impl Viewer {
         if next == Focus::Field {
             self.field.enter();
         } else {
-            self.field.leave();
+            self.leave_field();
         }
         self.commands.blur();
         if next == Focus::Commands {
@@ -193,7 +193,7 @@ impl Viewer {
             return r;
         }
         if self.focus == Focus::Field {
-            self.field.leave();
+            self.leave_field();
         }
         self.commands.blur();
         if let Some(r) = self.side_press(x, y, ctx) {

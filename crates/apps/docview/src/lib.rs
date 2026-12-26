@@ -161,8 +161,8 @@ struct Viewer {
     /// The page gone to, or the one filling most of the view after a scroll.
     current: usize,
     cache: Cache,
-    /// Pages the renderer could not draw, until the next open.
-    failed: HashSet<u32>,
+    /// The [`drawing`]s that failed, until a click on their page.
+    failed: HashSet<(u32, u32)>,
     /// The document's.
     worker: Option<Worker>,
     /// The one of the file being opened.
@@ -470,7 +470,6 @@ impl Viewer {
         self.sync_menus();
     }
 
-    /// A page that fails shows a message in its place until the next open.
     fn drawn(&mut self, ask: Ask, pixels: Result<Vec<u32>, PageError>) {
         if self.doc.as_ref().is_some_and(|d| d.turn != ask.turn) {
             return;
@@ -479,7 +478,7 @@ impl Viewer {
             Ok(px) => self.cache.insert(view::Piece::new(ask.page, ask.scale, ask.rect, px)),
             Err(e) => {
                 log::warn!("page {}: {e:?}", ask.page + 1);
-                self.failed.insert(ask.page);
+                self.failed.insert(drawing(ask.page as usize, ask.scale));
             }
         }
     }
@@ -532,6 +531,10 @@ impl Viewer {
     fn page_count(&self) -> usize {
         self.doc.as_ref().map_or(0, |d| d.pages.len())
     }
+}
+
+fn drawing(page: usize, scale: f32) -> (u32, u32) {
+    (page as u32, scale.to_bits())
 }
 
 /// A scroller over content of the size the host sets, at one device px per px.

@@ -174,7 +174,7 @@ impl Viewer {
                 let (w, h) = proto::page_px(sizes[i], scale);
                 let need = [0, 0, w, h];
                 let picture = self.cache.find(i as u32, scale, need);
-                if picture.is_none() && !self.failed.contains(&(i as u32)) {
+                if picture.is_none() && !self.failed.contains(&drawing(i, scale)) {
                     wants.push(Ask { page: i as u32, scale, rect: need, turn });
                 }
                 let picture = picture.map(|p| (&p.canvas, Rect::new(r.x, r.y, w as i32, h as i32)));

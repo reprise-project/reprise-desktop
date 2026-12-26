@@ -236,13 +236,14 @@ fn opened(pdf: &Pdf) -> Opened {
         true => v.clamp(1.0, proto::MAX_POINTS),
         false => 1.0,
     };
-    let pages = (pdf.pages().iter().take(proto::MAX_PAGES as usize))
+    let pages: Vec<_> = (pdf.pages().iter().take(proto::MAX_PAGES as usize))
         .map(|p| {
             let (w, h) = p.render_dimensions();
             (clamp(w), clamp(h))
         })
         .collect();
-    Opened { pages, outline: crate::outline::outline(pdf) }
+    let outline = crate::outline::outline(pdf, pages.len());
+    Opened { pages, outline }
 }
 
 fn draw<'a>(
