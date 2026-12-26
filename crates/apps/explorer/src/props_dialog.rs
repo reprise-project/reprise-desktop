@@ -1,6 +1,7 @@
 //! The Properties sheet's pages and boxes over [`reprisekit::controls::filesheet`]: words
 //! [`reprisefs::props::glance`]'s facts and keeps what Apply compares against.
 
+use crate::props_host::set_caption;
 use repriseapp::WinId;
 use reprisefs::props::{
     AttrMoves, FileInfo, FolderTotals, SetInfo, at_least_size, format_contains, format_size,
@@ -16,7 +17,7 @@ pub use reprisekit::controls::filesheet::{
 };
 use reprisekit::controls::form::{Control, Form};
 use reprisekit::controls::propsheet::PropSheet;
-use reprisekit::text::TextRenderer;
+use reprisekit::text::{TextRenderer, escape_mnemonic};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -272,6 +273,62 @@ impl Props {
 
     pub fn name(&self) -> String {
         filesheet::typed_name(self.general()).trim().to_string()
+    }
+
+    /// Several items' paths, or its one item's.
+    pub(crate) fn paths(&self) -> &[PathBuf] {
+        match &self.set {
+            Some(set) => &set.paths,
+            None => std::slice::from_ref(&self.info.path),
+        }
+    }
+
+    /// Whether [`Props::set_totals`] takes a count: for several items once, as it adds up there.
+    pub(crate) fn counts_folders(&self) -> bool {
+        match &self.set {
+            Some(set) => set.walking,
+            None => self.info.is_dir && self.drive.is_none(),
+        }
+    }
+
+    /// The item is at `path` now. The Name field and the Hidden box keep what a person changed
+    /// there and show the new name otherwise: OK would take the old one for a name typed.
+    pub(crate) fn item_renamed(&mut self, path: PathBuf) {
+        let was = self.info.file_name();
+        self.info.location = reprisefs::netshare::shown_location(&path);
+        self.info.path = path;
+        let now = self.info.file_name();
+        for name in [&mut self.caption, &mut self.info.name] {
+            if *name == was {
+                name.clone_from(&now);
+            }
+        }
+        let location = match &mut self.set {
+            Some(set) => {
+                if self.caption == set_caption(&was) {
+                    self.caption = set_caption(&now);
+                }
+                if let Some(shared) = &mut set.location {
+                    shared.clone_from(&self.info.location);
+                }
+                set.location_text(crate::place::shown)
+            }
+            None => crate::place::shown(Path::new(&self.info.location)),
+        };
+        self.general_mut().set_text("v_loc", &escape_mnemonic(&location));
+        if self.set.is_some() || now == was {
+            return;
+        }
+        let hidden = now.starts_with('.') || self.info.listed;
+        let shown = filesheet::shown_name(&now, &self.info.hidden_ext, hidden);
+        if filesheet::typed_name(self.general()) == self.opened_name {
+            self.general_mut().show_edit_text(filesheet::NAME, &shown);
+        }
+        self.opened_name = shown;
+        if filesheet::hidden(self.general()) == self.info.hidden {
+            self.general_mut().set_check(filesheet::HIDDEN, hidden);
+            self.info.hidden = hidden;
+        }
     }
 
     /// The name OK gives the item ([`reprisefs::props::rename_for`]); the refusal text when the
