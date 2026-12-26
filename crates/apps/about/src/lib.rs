@@ -72,6 +72,8 @@ impl AboutBox {
                     let icons = &mut ctx.icons;
                     self.logo = self
                         .facts
+                        .pc
+                        .os
                         .logo
                         .as_deref()
                         .and_then(|l| icons.get(l, aboutbox::LOGO))
@@ -150,25 +152,18 @@ mod tests {
 
     #[test]
     fn the_system_view_fits_its_text() {
-        let facts = SystemFacts {
+        let mut facts = SystemFacts {
             version: "0.1.0".into(),
             interface: "Classic".into(),
             renderer: Some("OpenGL ES".into()),
             software: Some("llvmpipe".into()),
             os: "Arch Linux".into(),
-            kernel: "6.17.2-arch1-1".into(),
-            arch: "x86_64".into(),
-            hostname: "desk".into(),
             model: Some("ASUS ROG Strix G16 G614JV_G614JV 1.0".into()),
-            cpu: Some("13th Gen Intel(R) Core(TM) i7-13650HX".into()),
             cores: Some(14),
             threads: 20,
-            mhz: Some(4900.0),
             gpus: vec!["NVIDIA GeForce RTX 4060 Max-Q / Mobile (AD107M)".into()],
-            ram: Some(16 << 30),
             ram_free: Some(9 << 30),
             disk: Some((1 << 40, 400 << 30)),
-            user: "Jo Doe".into(),
             login: "jo".into(),
             uptime: Some(11_520),
             displays: vec![
@@ -177,6 +172,13 @@ mod tests {
             ],
             ..SystemFacts::default()
         };
+        facts.pc.kernel = "6.17.2-arch1-1".into();
+        facts.pc.arch = "x86_64".into();
+        facts.pc.hostname = "desk".into();
+        facts.pc.cpu = Some("13th Gen Intel(R) Core(TM) i7-13650HX".into());
+        facts.pc.mhz = Some(4900.0);
+        facts.pc.ram = Some(16 << 30);
+        facts.pc.user = "Jo Doe".into();
         let system = System { logo: None, groups: facts.groups() };
         let over = reprisekit::interfaces::form_overflows(|_, theme, text| {
             let px = theme.text.base_px(theme.fonts.size_px);

@@ -4,7 +4,7 @@
 use crate::heads::Head;
 use crate::oneshot::{self, Shown, Step};
 use crate::{Child, Ctx, Event, Reply, WinId};
-use reprisefs::sysinfo::{cpu_model, mem_total_kb};
+use reprisefs::sysinfo::{Facts, cpu_model, mem_total_kb};
 use reprisekit::access::Tree;
 use reprisekit::controls::aboutbox::{self, Fields, Group};
 use reprisekit::controls::form::{self, Form, OK};
@@ -148,7 +148,6 @@ impl Machine {
         Fields {
             product: product.to_string(),
             version: self.version.clone(),
-            copyright: String::new(),
             facts: self.facts.clone(),
             memory_label: tr!("about-memory-label"),
             memory_value: self.memory.clone(),
@@ -168,21 +167,13 @@ pub struct SystemFacts {
     /// The software rasteriser's name, when the compositor draws on the CPU.
     pub software: Option<String>,
     pub os: String,
-    pub logo: Option<String>,
-    pub kernel: String,
-    pub arch: String,
-    pub hostname: String,
-    pub pretty: String,
+    pub pc: Facts,
     pub model: Option<String>,
-    pub cpu: Option<String>,
     pub cores: Option<usize>,
     pub threads: usize,
-    pub mhz: Option<f64>,
     pub gpus: Vec<String>,
-    pub ram: Option<u64>,
     pub ram_free: Option<u64>,
     pub disk: Option<(u64, u64)>,
-    pub user: String,
     pub login: String,
     pub uptime: Option<u64>,
     pub displays: Vec<String>,
@@ -193,10 +184,10 @@ impl SystemFacts {
     pub fn read() -> SystemFacts {
         use reprisefs::sysinfo as si;
         let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-        let facts = si::read();
+        let pc = si::read();
         let os = si::pretty_name(&si::os_release_text()).unwrap_or_else(|| {
-            let v = facts.os.version.as_deref().unwrap_or("");
-            format!("{} {v}", facts.os.name).trim().to_string()
+            let v = pc.os.version.as_deref().unwrap_or("");
+            format!("{} {v}", pc.os.name).trim().to_string()
         });
         let cpuinfo = read("/proc/cpuinfo");
         let (cores, threads) = si::cpu_topology(&cpuinfo);
@@ -212,21 +203,13 @@ impl SystemFacts {
                 .and_then(|r| software_rasteriser(&r))
                 .map(str::to_string),
             os,
-            logo: facts.os.logo.clone(),
-            kernel: facts.kernel,
-            arch: facts.arch,
-            hostname: facts.hostname,
-            pretty: facts.pretty,
+            pc,
             model: si::read_hardware_model(),
-            cpu: facts.cpu,
             cores,
             threads,
-            mhz: facts.mhz,
             gpus: si::gpus().into_iter().filter_map(|g| g.name.or(g.driver)).collect(),
-            ram: facts.ram,
             ram_free: si::mem_available_kb(&meminfo).map(|kb| kb * 1024),
             disk: reprisefs::places::statvfs_totals(std::path::Path::new("/")),
-            user: facts.user,
             login,
             uptime: si::uptime_secs(&read("/proc/uptime")),
             displays: Vec::new(),
@@ -251,32 +234,33 @@ impl SystemFacts {
                 None => tr!("system-renderer", renderer = r.as_str()),
             }),
         ];
-        let kernel = match (self.kernel.is_empty(), self.arch.is_empty()) {
+        let kernel = match (self.pc.kernel.is_empty(), self.pc.arch.is_empty()) {
             (false, false) => Some(tr!(
                 "system-kernel-arch",
-                kernel = self.kernel.as_str(),
-                arch = self.arch.as_str()
+                kernel = self.pc.kernel.as_str(),
+                arch = self.pc.arch.as_str()
             )),
-            (false, true) => Some(tr!("system-kernel", kernel = self.kernel.as_str())),
-            (true, false) => Some(self.arch.clone()),
+            (false, true) => Some(tr!("system-kernel", kernel = self.pc.kernel.as_str())),
+            (true, false) => Some(self.pc.arch.clone()),
             (true, true) => None,
         };
         let computer = [
-            some(&self.hostname),
-            some(&self.pretty).filter(|p| *p != self.hostname),
+            some(&self.pc.hostname),
+            some(&self.pc.pretty).filter(|p| *p != self.pc.hostname),
             self.model.clone(),
         ];
-        let processor = [self.cpu.as_deref().map(cpu_name), self.cpu_line()];
+        let processor = [self.pc.cpu.as_deref().map(cpu_name), self.cpu_line()];
         let memory = [
-            self.ram.map(format_kb),
-            self.ram
+            self.pc.ram.map(format_kb),
+            self.pc
+                .ram
                 .and(self.ram_free)
                 .map(|f| tr!("system-memory-available", memory = format_kb(f))),
         ];
         let disk = self
             .disk
             .map(|(t, f)| tr!("system-disk-free", total = format_gb(t), free = format_gb(f)));
-        let user = match (self.user.as_str(), self.login.as_str()) {
+        let user = match (self.pc.user.as_str(), self.login.as_str()) {
             ("", l) => some(l),
             (u, l) if l.is_empty() || u == l => Some(u.to_string()),
             (u, l) => Some(tr!("system-user-login", user = u, login = l)),
@@ -310,7 +294,7 @@ impl SystemFacts {
             None if self.threads > 0 => parts.push(threads(self.threads)),
             None => {}
         }
-        if let Some(m) = self.mhz {
+        if let Some(m) = self.pc.mhz {
             parts.push(tr!("cpu-speed", ghz = m / 1000.0));
         }
         (!parts.is_empty()).then(|| parts.join(", "))
@@ -477,21 +461,23 @@ mod tests {
             renderer: renderer_name("vulkan"),
             software: None,
             os: "Arch Linux".into(),
-            logo: Some("archlinux-logo".into()),
-            kernel: "6.9.0-1-cachyos".into(),
-            arch: "x86_64".into(),
-            hostname: "den".into(),
-            pretty: "Kitchen & Den".into(),
+            pc: Facts {
+                kernel: "6.9.0-1-cachyos".into(),
+                arch: "x86_64".into(),
+                hostname: "den".into(),
+                pretty: "Kitchen & Den".into(),
+                cpu: Some("Intel(R) Core(TM)  i5-8250U CPU @ 1.60GHz".into()),
+                mhz: Some(3400.0),
+                ram: Some(16 * 1_073_741_824),
+                user: "Jo Doe".into(),
+                ..Facts::default()
+            },
             model: Some("QEMU Standard PC (Q35 + ICH9, 2009)".into()),
-            cpu: Some("Intel(R) Core(TM)  i5-8250U CPU @ 1.60GHz".into()),
             cores: Some(4),
             threads: 8,
-            mhz: Some(3400.0),
             gpus: vec!["Red Hat Virtio 1.0 GPU".into()],
-            ram: Some(16 * 1_073_741_824),
             ram_free: Some(9 * 1_073_741_824 + 107_374_182),
             disk: Some((500 * 1_073_741_824, 120 * 1_073_741_824)),
-            user: "Jo Doe".into(),
             login: "jo".into(),
             uptime: Some(3 * 3600 + 12 * 60 + 5),
             displays: vec!["1920x1080 at 60 Hz".into()],
@@ -528,10 +514,9 @@ mod tests {
         let bare = SystemFacts { version: "0.1.0".into(), ..SystemFacts::default() };
         assert_eq!(bare.table(), vec![("Reprise:".to_string(), vec!["Version 0.1.0".to_string()])]);
         let f = SystemFacts {
-            pretty: "den".into(),
+            pc: Facts { pretty: "den".into(), mhz: None, ..facts().pc },
             cores: Some(4),
             threads: 4,
-            mhz: None,
             displays: vec!["a".into(), "b".into()],
             ..facts()
         };
