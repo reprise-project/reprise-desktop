@@ -1558,19 +1558,27 @@ fn the_ease_of_access_button_asks_the_same_question() {
 #[test]
 fn blue_switched_to_high_contrast_becomes_classic_and_back() {
     let blue = repriselogin::Interface::Blue;
-    let (mut h, mut d) = login_with(blue, vec![user("anna")], |_| {});
+    let users = vec![user("anna"), user("bob")];
+    let greeting = |high_contrast| {
+        let last_user = Some("anna".into());
+        let greeting = greeting_in(blue, high_contrast);
+        GreeterReply::Greeting(Greeting { users: users.clone(), last_user, ..greeting })
+    };
+    let (mut h, mut d) = login_with(blue, users.clone(), |_| {});
+    click_part(&mut h, Part::Tile(1));
     h.state.set_aid(crate::keyfilter::Aid::StickyKeys, true);
-    d.says(&mut h, GreeterReply::Greeting(greeting_in(blue, Some(true))));
+    d.says(&mut h, greeting(Some(true)));
     assert!(h.state.config.accessibility.sticky_keys, "still on for the password");
     assert_eq!(h.state.config.interface, Interface::Classic);
     assert_eq!(model(&h).interface, Interface::Classic);
+    assert_eq!(model(&h).user().as_deref(), Some("bob"));
     assert!(model(&h).offers_ease_of_access());
     assert!(crate::highcontrast::is_on(&h.state.config));
     let covers = |h: &Harness| h.state.greeter.login.as_ref().unwrap().view.covers.len();
     assert_eq!(covers(&h), 1, "the screen keeps its one cover");
-    d.says(&mut h, GreeterReply::Greeting(greeting_in(blue, None)));
+    d.says(&mut h, greeting(None));
     assert_eq!(h.state.config.interface, Interface::Blue);
-    assert_eq!(model(&h).interface, Interface::Blue);
+    assert_eq!((model(&h).interface, model(&h).focus), (Interface::Blue, Part::Tile(1)));
     assert_eq!(covers(&h), 1);
 }
 
