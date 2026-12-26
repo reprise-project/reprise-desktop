@@ -14,6 +14,7 @@ pub enum Server {
 }
 
 const SOCKET: &str = "/run/cups/cups.sock";
+const LOCAL: &str = "localhost:631";
 
 impl Server {
     /// `CUPS_SERVER` (socket path or `host[:port]`), else cupsd's socket, else localhost.
@@ -39,7 +40,15 @@ impl Server {
             Some(host) if host.contains(':') => Server::Tcp(host.into()),
             Some(host) => Server::Tcp(format!("{host}:631")),
             None if std::path::Path::new(SOCKET).exists() => Server::Socket(SOCKET.into()),
-            None => Server::Tcp("localhost:631".into()),
+            None => Server::Tcp(LOCAL.into()),
+        }
+    }
+
+    /// The cupsd of this computer, which root's own tools change too.
+    pub fn local(&self) -> bool {
+        match self {
+            Server::Socket(_) => true,
+            Server::Tcp(addr) => addr == LOCAL,
         }
     }
 }
@@ -109,7 +118,11 @@ fn connect(server: &Server, timeout: Duration) -> Result<Box<dyn Stream>, Error>
 /// On the local socket cupsd checks `PeerCred` against the peer uid and then treats the request as
 /// authenticated, which admin operations need.
 fn head(method: &str, resource: &str, len: Option<u64>, server: &Server, user: &str) -> String {
-    let mut h = format!("{method} {resource} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
+    let host = match server {
+        Server::Socket(_) => "localhost",
+        Server::Tcp(addr) => addr,
+    };
+    let mut h = format!("{method} {resource} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
     if let Some(len) = len {
         h.push_str(&format!("Content-Type: application/ipp\r\nContent-Length: {len}\r\n"));
     }
@@ -271,15 +284,16 @@ mod tests {
     }
 
     #[test]
-    fn peer_credentials_go_only_over_the_socket() {
+    fn the_head_names_the_server_and_carries_peer_credentials_only_over_the_socket() {
         let sock = Server::Socket("/s".into());
         let h = head("POST", "/admin/", Some(3), &sock, "ann");
-        assert!(h.starts_with("POST /admin/ HTTP/1.1\r\n"));
+        assert!(h.starts_with("POST /admin/ HTTP/1.1\r\nHost: localhost\r\n"));
         assert!(h.contains("Content-Length: 3\r\n"));
         assert!(h.contains("Authorization: PeerCred ann\r\n"));
         assert!(h.ends_with("\r\n\r\n"));
-        let tcp = Server::Tcp("localhost:631".into());
-        assert!(!head("POST", "/", Some(3), &tcp, "ann").contains("Authorization"));
+        let h = head("POST", "/", Some(3), &Server::Tcp("print.lan:631".into()), "ann");
+        assert!(h.contains("\r\nHost: print.lan:631\r\n"), "{h}");
+        assert!(!h.contains("Authorization"));
     }
 
     fn served(

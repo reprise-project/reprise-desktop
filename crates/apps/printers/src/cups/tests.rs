@@ -228,6 +228,10 @@ fn admin_operations_go_to_the_helper_only_when_cupsd_says_no() {
     assert_eq!(client(&h).admin(refused.clone(), delete), refused);
     assert!(h.calls().is_empty());
 
+    let remote = Client { server: Server::Tcp("print.lan:631".into()), ..client(&h) };
+    assert_eq!(remote.admin(Err(Error::Denied), delete), Err(Error::NeedsHelper));
+    assert!(h.calls().is_empty(), "this computer's own Laser stays");
+
     let h = Arc::new(pkhelper::fake::Fake::default());
     assert_eq!(client(&h).admin(Err(Error::Denied), delete), Err(Error::NeedsHelper));
     assert!(h.calls().is_empty());

@@ -131,14 +131,12 @@ pub(super) fn devices_after(
 ) -> Result<Vec<Device>> {
     let found = match peer {
         Ok(found) => found,
-        Err(Error::Denied) if !c.helper.installed() && !c.pkexec => {
+        Err(Error::Denied) if !c.helped() && !c.pkexec => {
             log_needs_helper();
             return Err(Error::NeedsHelper);
         }
         Err(Error::Denied) if !prompt => return Err(Error::Denied),
-        Err(Error::Denied) if !c.helper.installed() => {
-            crate::pkexec::devices(secs, &EXCLUDED_SCHEMES)?
-        }
+        Err(Error::Denied) if !c.helped() => crate::pkexec::devices(secs, &EXCLUDED_SCHEMES)?,
         Err(Error::Denied) => {
             let found = c.helper.devices(secs, &EXCLUDED_SCHEMES)?;
             pkhelper::devices_from(&found)
