@@ -426,10 +426,12 @@ impl State {
 mod tests {
     use crate::harness::{
         Harness, LEFT, TestClient, Toplevel,
+        keys::KEY_ESC,
         x11::{X11Client, await_x, x_answer, x_once},
     };
     use crate::window::WindowId;
-    use x11rb::protocol::Event;
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::{Event, xproto::ConnectionExt as _};
 
     /// The desk's touchscreen, once the server offers its programs touch.
     fn add_x11_touchscreen(h: &mut Harness, window: WindowId) {
@@ -458,8 +460,21 @@ mod tests {
     fn an_x11_drag_starts_only_from_a_press_in_an_x11_window() {
         let (mut h, x, mut c, target, source) = x11_beside_wayland();
         let xid = h.x11_id(source);
+        let (sx, sy) = h.centre(source);
         let (tx, ty) = h.centre(target.id);
         for (from, drags) in [(target.id, false), (source, true)] {
+            if drags {
+                // Escape over an X11 window ends a drag that the program never hears of.
+                h.pointer_to(sx, sy);
+                h.button(LEFT, true);
+                x.drag_text(xid);
+                h.x11_handled(&x, source, "cancelled");
+                h.pointer_to(sx + 20.0, sy);
+                assert!(h.state.x11_drag_running());
+                h.tap_key(KEY_ESC);
+                assert!(!h.state.drag_running());
+                h.button(LEFT, false);
+            }
             let (px, py) = h.centre(from);
             h.pointer_to(px, py);
             h.button(LEFT, true);
@@ -516,7 +531,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_finger_takes_its_x11_drag_off_every_x11_window_before_the_button_comes_up() {
-        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, EventMask};
 
         for locks in [false, true] {
             let mut h = Harness::new();
@@ -578,8 +593,7 @@ mod tests {
     /// Accepts each `XdndPosition` X window `xid` hears until `until` comes, and returns the
     /// names of the messages it heard.
     fn accept_x11_drag(h: &mut Harness, x: &X11Client, xid: u32, until: &[&str]) -> Vec<String> {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask};
+        use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
         x_once(h, x, |c| {
             let (status, copy) = (x.atom("XdndStatus"), x.atom("XdndActionCopy"));
             let mut heard = Vec::new();
@@ -635,12 +649,15 @@ mod tests {
         assert!(!h.state.drag_running());
     }
 
-    /// Answers the reads of `XdndSelection`, one of each type in `types`, the last asked first and
-    /// each with its type's name. Returns the times they were asked with.
-    fn answer_x11_reads(h: &mut Harness, x: &X11Client, types: [&str; 2]) -> [u32; 2] {
-        use x11rb::connection::Connection as _;
+    /// Answers the next reads of `XdndSelection`, one of each type in `types`, the last asked
+    /// first and each with its type's name. Returns the times they were asked with.
+    fn answer_x11_reads<const N: usize>(
+        h: &mut Harness,
+        x: &X11Client,
+        types: [&str; N],
+    ) -> [u32; N] {
         use x11rb::protocol::xproto::{
-            ConnectionExt as _, EventMask, PropMode, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent,
+            EventMask, PropMode, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent,
         };
         use x11rb::wrapper::ConnectionExt as _;
         x_once(h, x, |c| {
@@ -680,8 +697,7 @@ mod tests {
 
     /// Whether the window that takes X11 programs' drags for Wayland ones covers the screen.
     fn drop_window_shown(c: &x11rb::rust_connection::RustConnection) -> bool {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState};
+        use x11rb::protocol::xproto::{AtomEnum, MapState};
         let root = c.setup().roots[0].root;
         let children = c.query_tree(root).unwrap().reply().expect("the windows").children;
         children.into_iter().any(|w| {
@@ -694,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn each_read_of_an_x11_drag_gets_its_own_data_or_ends() {
+    fn each_read_of_an_x11_drag_gets_its_own_data() {
         const TYPES: [&str; 2] = ["TEXT", "text/html"];
         const MOVED: u32 = 5;
         const DROPPED: u32 = 9;
@@ -703,20 +719,17 @@ mod tests {
         let (sx, sy) = h.centre(source);
         let (tx, ty) = h.centre(target.id);
         for (asked, time) in [
-            ("before the first position", Some(MOVED)),
-            ("over the window", Some(MOVED)),
-            ("after the drop", Some(DROPPED)),
-            ("and never answered", None),
+            ("before the first position", MOVED),
+            ("over the window", MOVED),
+            ("after the drop", DROPPED),
         ] {
             let read_both = |h: &mut Harness, c: &mut TestClient, says: &dyn Fn()| {
                 let reads = [c.ask_drag("text/plain"), c.ask_drag("text/html")];
                 h.roundtrip(c);
                 says();
-                if let Some(time) = time {
-                    assert_eq!(answer_x11_reads(h, &x, TYPES), [time; 2], "{asked}");
-                }
+                assert_eq!(answer_x11_reads(h, &x, TYPES), [time; 2], "{asked}");
                 let got = reads.map(|r| String::from_utf8(h.read_asked(r)).expect("text"));
-                assert_eq!(got, if time.is_some() { TYPES } else { [""; 2] }, "{asked}");
+                assert_eq!(got, TYPES, "{asked}");
             };
             h.pointer_to(sx, sy);
             h.button(LEFT, true);
@@ -741,13 +754,104 @@ mod tests {
             // The target never says that it finished.
             assert!(!x_answer(&mut h, &x, &false, drop_window_shown), "{asked}");
         }
-        assert_eq!(c.side.drops, 3, "each drop but the one from before the source's actions");
+        assert_eq!(c.side.drops, 2, "each drop but the one from before the source's actions");
+    }
+
+    /// Drags text from X11 `window` over `at` and lets go there when `drops` is set.
+    fn drag_x11_text(
+        h: &mut Harness,
+        x: &X11Client,
+        c: &mut TestClient,
+        window: WindowId,
+        at: (f64, f64),
+        drops: bool,
+    ) {
+        let xid = h.x11_id(window);
+        let (px, py) = h.centre(window);
+        h.pointer_to(px, py);
+        h.button(LEFT, true);
+        x.drag_text(xid);
+        let mark = format!("{}+", h.state.win(window).expect("the window").title());
+        h.x11_handled(x, window, &mark);
+        h.pointer_to(at.0 - 20.0, at.1);
+        h.pointer_to(at.0, at.1);
+        h.roundtrip(c);
+        if drops {
+            h.button(LEFT, false);
+            x.drop_drag(xid, x11rb::CURRENT_TIME);
+            h.roundtrip(c);
+        }
+    }
+
+    #[test]
+    fn an_x11_drop_that_takes_long_outlives_the_next_x11_drag() {
+        let (mut h, x, mut c, target, source) = x11_beside_wayland();
+        let other = h.map_x11(&x, "other", 300, 200);
+        h.state.move_to(other, 600, 40);
+        let over = h.centre(target.id);
+        drag_x11_text(&mut h, &x, &mut c, source, over, false);
+        h.button(LEFT, false);
+        h.roundtrip(&mut c);
+        let hung = c.ask_drag("text/plain");
+        h.roundtrip(&mut c);
+        drag_x11_text(&mut h, &x, &mut c, source, over, true);
+        assert_eq!(h.read_asked(hung), b"", "the program never said that it dropped");
+        let unpacked = c.ask_drag("text/plain");
+        h.roundtrip(&mut c);
+
+        let xid = h.x11_id(other);
+        drag_x11_text(&mut h, &x, &mut c, other, over, false);
+        let silent = c.ask_drag("text/plain");
+        assert_eq!(h.read_asked(silent), b"", "a read over the window ends after 10 s");
+        h.tap_key(KEY_ESC);
+        h.button(LEFT, false);
+        x.drop_drag(xid, x11rb::CURRENT_TIME);
+
+        drag_x11_text(&mut h, &x, &mut c, other, over, true);
+        assert_eq!(c.side.drops, 3);
+        let orphan = c.ask_drag("text/plain");
+        h.roundtrip(&mut c);
+        x.conn().destroy_window(xid).expect("destroy_window");
+        x.conn().flush().expect("X flush");
+        assert_eq!(h.read_asked(orphan), b"", "a read ends with the program it was asked of");
+
+        answer_x11_reads(&mut h, &x, ["TEXT"]);
+        assert_eq!(h.read_asked(unpacked), b"TEXT", "the first drop's file came late");
+    }
+
+    #[test]
+    fn a_kept_offer_of_an_x11_drop_reads_no_later_drag() {
+        let (mut h, x, mut c, target, source) = x11_beside_wayland();
+        let (mut writer, from) = h.client("writer.app", 300, 200);
+        h.state.move_to(from.id, 40, 400);
+        let xid = h.x11_id(source);
+        takes_x11_drags(&mut h, &x, xid);
+        let over = h.centre(target.id);
+        drag_x11_text(&mut h, &x, &mut c, source, over, true);
+        let read = c.ask_drag("text/plain");
+        h.roundtrip(&mut c);
+        answer_x11_reads(&mut h, &x, ["TEXT"]);
+        assert_eq!(h.read_asked(read), b"TEXT", "until then it reads its own");
+
+        let ((fx, fy), (sx, sy)) = (h.centre(from.id), h.centre(source));
+        h.pointer_to(fx, fy);
+        h.button(LEFT, true);
+        h.roundtrip(&mut writer);
+        writer.start_text_drag(from.shell);
+        h.roundtrip(&mut writer);
+        h.pointer_to(sx, sy);
+        let read = c.ask_drag("text/plain");
+        assert_eq!(h.read_asked(read), b"", "a Wayland program's drag over an X11 window");
+        h.button(LEFT, false);
+        h.roundtrip(&mut writer);
+
+        drag_x11_text(&mut h, &x, &mut c, source, (sx, sy), false);
+        let read = c.ask_drag("text/plain");
+        assert_eq!(h.read_asked(read), b"", "the same X11 program's next drag");
     }
 
     #[test]
     fn a_drag_onto_an_x11_window_that_is_gone_or_hangs_lets_x11_programs_drag_again() {
-        use x11rb::connection::Connection as _;
-        use x11rb::protocol::xproto::ConnectionExt as _;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
