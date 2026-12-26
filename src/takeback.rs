@@ -6,14 +6,16 @@ use reprisebus::units;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use smithay::reexports::calloop::channel::{self, Sender};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, Mode, PostAction};
 
 use crate::compositor::State;
-use crate::spawn::SessionEnv;
+use crate::spawn::{END_WAIT, SessionEnv};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -251,11 +253,22 @@ pub fn setup(state: &mut State) -> Begun {
     Begun(Some(tx))
 }
 
-/// So a worker's target start lands before the session's end stops it.
+/// So a worker's target start lands before the session's end stops it. A user manager that does not
+/// answer holds the end for [`END_WAIT`]; the worker left behind then runs no further command.
 pub fn finish() {
-    let worker = lock(&WORKER).take();
-    if let Some(worker) = worker {
-        let _ = worker.join();
+    let worker = Vec::from_iter(lock(&WORKER).take());
+    if crate::backend::join_until(worker, END_WAIT) > 0 {
+        ENDED.store(true, Ordering::Relaxed);
+        log::warn!("the user manager does not answer; ending without it");
+    }
+}
+
+static ENDED: AtomicBool = AtomicBool::new(false);
+
+fn run_unless_ended(argv: Vec<String>) {
+    const WAIT: Duration = Duration::from_secs(10);
+    if !ENDED.load(Ordering::Relaxed) {
+        crate::spawn::run_waited(vec![argv], WAIT);
     }
 }
 
@@ -289,11 +302,7 @@ impl World for Live {
 
     fn retheme(&mut self, owner: &SessionEnv) {
         if crate::spawn::portal_gtk_drop_in(owner, &self.theme) {
-            crate::spawn::run_to_end(&[
-                "systemctl".into(),
-                "--user".into(),
-                "daemon-reload".into(),
-            ]);
+            run_unless_ended(["systemctl", "--user", "daemon-reload"].map(String::from).to_vec());
         }
     }
 
@@ -302,7 +311,7 @@ impl World for Live {
     }
 
     fn run(&mut self, argv: &[String]) {
-        crate::spawn::run_to_end(argv);
+        run_unless_ended(argv.to_vec());
     }
 }
 
@@ -542,6 +551,22 @@ fn displays_held(open: impl IntoIterator<Item = PathBuf>, runtime: &Path) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sessions_end_leaves_a_worker_behind_that_waits_for_the_user_manager() {
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            let _ = held.recv_timeout(Duration::from_secs(60));
+        });
+        *lock(&WORKER) = Some(worker);
+        let begun = std::time::Instant::now();
+        finish();
+        assert!(begun.elapsed() < Duration::from_secs(30));
+        run_unless_ended(vec!["systemctl".into()]);
+        ENDED.store(false, Ordering::Relaxed);
+        assert!(crate::spawn::user_manager_calls().is_empty());
+        drop(hold);
+    }
 
     fn tty() -> SessionEnv {
         SessionEnv { wayland_display: "wayland-0".into(), ..SessionEnv::default() }

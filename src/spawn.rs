@@ -617,7 +617,7 @@ fn unset_unpublished(env: &SessionEnv) -> Vec<Vec<String>> {
 }
 
 /// Waits for it; a failure is logged.
-pub(crate) fn run_to_end(argv: &[String]) {
+fn run_to_end(argv: &[String]) {
     if held_in_test(argv) {
         return;
     }
@@ -1565,9 +1565,9 @@ pub fn drops_undo_history(after_crash: bool, defers: bool, others: Others) -> bo
 }
 
 /// A wedged user manager holds neither the start nor the exit for longer.
-const END_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+pub(crate) const END_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-fn run_waited(mut cmds: Vec<Vec<String>>, wait: std::time::Duration) {
+pub(crate) fn run_waited(mut cmds: Vec<Vec<String>>, wait: std::time::Duration) {
     cmds.retain(|argv| !held_in_test(argv));
     run_within(&cmds, wait);
 }
