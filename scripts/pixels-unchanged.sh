@@ -71,22 +71,6 @@ trap 'rm -rf "${work:?}"' EXIT
 mkdir -p "$work/preview-dir"
 export REPRISE_PREVIEW_DIR="$work/preview-dir"
 
-# Ignored tests that draw no PNG: session-bus tests claim live bus names, encoders fail on
-# an old BASE without a GPU.
-# Tests ignored with a reason starting "timing" are skipped through timing_tests below.
-skips=(
-    --skip _on_a_session_bus --skip encode::
-    --skip a_jxl_encode_refused_any_one_allocation_fails_without_aborting
-)
-
-# timing_tests TREE: the name of each test in TREE marked #[ignore = "timing..."]. They
-# are meant for --profile vm and run for minutes in a debug build.
-timing_tests() {
-    git -C "$1" grep -h -A3 -E '#\[ignore = "timing' -- '*.rs' |
-        sed -nE 's/^[[:space:]]*(pub )?(async )?fn ([A-Za-z0-9_]+).*/\3/p' |
-        sort -u
-}
-
 "$root/scripts/affected-crates" "$base_sha" >"$work/reach" || die "scripts/affected-crates failed"
 declare -A dir=() affected=()
 while read -r fact name at; do
@@ -169,8 +153,6 @@ render() (
     tree=$1 out=$2 log=$work/render.log stamp=$work/stamp
     shift 2
     mkdir -p target
-    tskips=()
-    while read -r name; do tskips+=(--skip "$name"); done < <(timing_tests .)
     export REPRISE_GALLERY_THREADS=${CARGO_BUILD_JOBS:-$(nproc)}
     # logged WHAT CMD...
     logged() {
@@ -201,8 +183,7 @@ render() (
                     cargo run -q -p reprisekit --example gallery ;;
             *)
                 read -ra flags < <(targets "$part")
-                logged "the previews of $part" cargo test -q -p "$part" "${flags[@]}" -- \
-                    --ignored "${skips[@]}" "${tskips[@]}" ;;
+                logged "the previews of $part" cargo test -q -p "$part" "${flags[@]}" -- --ignored ;;
         esac
         find target -maxdepth 1 -name '*.png' -newer "$stamp" -print0 >"$work/pngs"
         [[ -s $work/pngs ]] || { echo "$part wrote no PNGs into $tree/target"; exit 1; }

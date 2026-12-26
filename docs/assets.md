@@ -45,7 +45,7 @@ Themes with an `icon-theme.cache` start faster. Run `gtk-update-icon-cache ~/.lo
 
 ## Colour schemes
 
-The dark Classic schemes adapt palettes from [Ayu](https://github.com/ayu-theme/ayu-colors), [Catppuccin](https://catppuccin.com) (Mocha), [Dracula](https://draculatheme.com), [GitHub Dark](https://github.com/primer/github-vscode-theme), [Gruvbox](https://github.com/morhetz/gruvbox), Monokai (Wimer Hazenberg), [Night Owl](https://github.com/sdras/night-owl-vscode-theme), [Nord](https://www.nordtheme.com), [One Dark](https://github.com/atom/one-dark-syntax) and [Tokyo Night](https://github.com/enkia/tokyo-night-vscode-theme). `scripts/dark-schemes.py` maps them to Reprise system colours.
+The dark Classic schemes adapt palettes from [Ayu](https://github.com/ayu-theme/ayu-colors), [Catppuccin](https://catppuccin.com) (Mocha), [Dracula](https://draculatheme.com), [GitHub Dark](https://github.com/primer/github-vscode-theme), [Gruvbox](https://github.com/morhetz/gruvbox), Monokai (Wimer Hazenberg), [Night Owl](https://github.com/sdras/night-owl-vscode-theme), [Nord](https://www.nordtheme.com), [One Dark](https://github.com/atom/one-dark-syntax) and [Tokyo Night](https://github.com/enkia/tokyo-night-vscode-theme).
 
 ## Wallpapers and sounds
 

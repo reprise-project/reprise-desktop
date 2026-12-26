@@ -5,6 +5,7 @@ Checks how Reprise's text fits a longer language and what text skips the .ftl fi
 (docs/i18n.md). DIR defaults to tmp/pseudo-locale; --report-only rewrites the report from
 DIR/log/."""
 import collections
+import json
 import os
 import pathlib
 import re
@@ -228,11 +229,15 @@ def generate(locale_dir):
 
 # Rendering
 
-def preview_skips():
-    """The --skip filters scripts/pixels-unchanged.sh passes, read from it so both run alike."""
-    src = (TREE / "scripts" / "pixels-unchanged.sh").read_text()
-    block = re.search(r"^skips=\((.*?)^\)", src, re.S | re.M).group(1)
-    return re.findall(r"--skip\s+(\S+)", block)
+def preview_packages():
+    """The members whose tests write previews. They have no other ignored tests."""
+    out = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=TREE,
+                         check=True, stdout=subprocess.PIPE).stdout
+    for package in json.loads(out)["packages"]:
+        folder = pathlib.Path(package["manifest_path"]).parent
+        if any("write_preview(" in rs.read_text()
+               for part in ("src", "tests") for rs in (folder / part).rglob("*.rs")):
+            yield package["name"]
 
 
 def render(out):
@@ -258,7 +263,7 @@ def render(out):
                              text=True)
     if gallery.returncode:
         sys.exit(f"gallery render failed:\n{gallery.stderr[-4000:]}")
-    skips = [a for s in preview_skips() for a in ("--skip", s)]
+    packages = [a for name in preview_packages() for a in ("-p", name)]
     test_log = out / "tests.log"
     with open(test_log, "w") as f:
         # rustc takes about 6 GB for each of these two test harnesses; one after the other
@@ -266,8 +271,8 @@ def render(out):
         for harness in (["-p", "reprisekit", "--lib"], ["-p", "reprise", "--bins"]):
             subprocess.run(["cargo", "test", "-q", "--no-run", *harness],
                            cwd=TREE, env=env, stdout=f, stderr=subprocess.STDOUT)
-        subprocess.run(["cargo", "test", "-q", "--workspace", "--lib", "--bins", "--tests",
-                        "--no-fail-fast", "--", "--ignored", *skips],
+        subprocess.run(["cargo", "test", "-q", *packages, "--lib", "--bins", "--tests",
+                        "--no-fail-fast", "--", "--ignored"],
                        cwd=TREE, env=env, stdout=f, stderr=subprocess.STDOUT)
     for png in (TREE / "target").glob("*.png"):
         if png.stat().st_mtime >= started:
