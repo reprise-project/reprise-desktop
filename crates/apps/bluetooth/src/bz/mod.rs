@@ -428,16 +428,20 @@ pub enum BzMsg {
     Offer(Offer),
     /// The offer for this transfer was answered without the user or given up on.
     OfferGone(String),
+    /// `sender` is None for a file that waited for this start.
     Received {
         path: std::path::PathBuf,
-        sender: String,
+        sender: Option<String>,
     },
-    /// `name` is the offered one. `why` says what kept a complete file out of Downloads; None for
-    /// one that stopped before it was complete.
+    /// A complete file that did not get into Downloads stays at `path`, until the next start.
+    Kept {
+        path: std::path::PathBuf,
+        why: String,
+    },
+    /// `name` is the offered one.
     NotReceived {
         name: String,
         sender: String,
-        why: Option<String>,
     },
 }
 

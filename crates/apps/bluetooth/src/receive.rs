@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use reprisefs::apps::{AppEntry, MimeDb};
 use reprisefs::names;
@@ -48,6 +49,21 @@ pub fn downloads() -> Option<PathBuf> {
     reprisefs::places::user_dir("DOWNLOAD", "Downloads")
 }
 
+/// Downloads, made if need be. `TimedOut` past `wait`: a mount whose server is gone may not answer.
+pub fn downloads_within(wait: Duration) -> io::Result<PathBuf> {
+    let dir = downloads().ok_or(io::ErrorKind::NotFound)?;
+    let made = dir.clone();
+    let made = reprisexdg::worker::Worker::new("downloads")
+        .ask(wait, move || std::fs::create_dir_all(made));
+    made.unwrap_or(Err(io::ErrorKind::TimedOut.into())).map(|()| dir)
+}
+
+/// Where a complete file waits until it is in Downloads. Anything may empty the cache folder, and
+/// the obexd of another desktop lets trusted devices write into its own folder there.
+pub fn waiting() -> Option<PathBuf> {
+    Some(reprisexdg::data_home()?.join("reprise/received"))
+}
+
 pub const INCOMING: &str = ".reprise-";
 
 /// obexd writes `transfer` under this name until it is complete: hidden, unique while obexd runs.
@@ -57,16 +73,16 @@ pub fn incoming_name(transfer: &str) -> String {
     format!("{INCOMING}{}", safe_name(&format!("{s}-{t}")))
 }
 
-/// Numbered `name (2)`... when taken; it never replaces anything at a name, a symlink included.
-/// The file gets the mode a new file in `dir` would before it moves.
+/// Numbered when the name is taken, by a symlink too. The file gets a new file's mode before
+/// anything can fail: the next start tells it from an unfinished one by that.
 pub fn land(from: &Path, dir: &Path, offered: &str) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
     if let Err(e) = as_new_file(from) {
         if e.kind() == io::ErrorKind::NotFound || e.kind() == io::ErrorKind::InvalidInput {
             return Err(e);
         }
         log::warn!("{}: the mode was not changed: {e}", from.display());
     }
+    std::fs::create_dir_all(dir)?;
     let put = |to: &Path| reprisefs::trash::move_to_free(from, to);
     let name = safe_name(offered);
     reprisefs::ops::try_numbered(dir, OsStr::new(&name), false, put).map(|(_, path)| path)
@@ -98,9 +114,23 @@ pub fn prompt(o: &Offer) -> String {
     lines.join("\n")
 }
 
-pub fn received(path: &Path, sender: &str) -> (String, String) {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    (tr!("received-summary"), tr!("received-body", name = names::said_name(&name), sender = sender))
+fn said(path: &Path) -> String {
+    names::said_name(&path.file_name().unwrap_or_default().to_string_lossy())
+}
+
+/// `sender` is None for a file that waited for this start.
+pub fn received(path: &Path, sender: Option<&str>) -> (String, String) {
+    let name = said(path);
+    let body = match sender {
+        Some(sender) => tr!("received-body", name = name, sender = sender),
+        None => tr!("received-late-body", name = name),
+    };
+    (tr!("received-summary"), body)
+}
+
+pub fn kept(path: &Path, why: &str) -> (String, String) {
+    let folder = path.parent().unwrap_or(path).display().to_string();
+    (tr!("kept-summary"), tr!("kept-body", name = said(path), why = why, folder = folder))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -129,13 +159,8 @@ pub fn open(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str, how:
     }
 }
 
-/// `why` as [`crate::bz::BzMsg::NotReceived`] has it.
-pub fn not_received(name: &str, sender: &str, why: Option<String>) -> (String, String) {
-    let name = shown_offered(name);
-    let body = match why {
-        Some(why) => tr!("not-saved-body", name = name, sender = sender, why = why),
-        None => tr!("not-received-body", name = name, sender = sender),
-    };
+pub fn not_received(name: &str, sender: &str) -> (String, String) {
+    let body = tr!("not-received-body", name = shown_offered(name), sender = sender);
     (tr!("not-received-summary"), body)
 }
 
@@ -200,6 +225,18 @@ mod tests {
         let mode = std::fs::metadata(&to).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o666 & !reprisefs::ops::umask());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn downloads_on_a_stopped_mount_is_given_up_on() {
+        if !reprisebus::testsession::alone_with_mounts() {
+            return;
+        }
+        let dir = downloads().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let _stopped = reprisebus::testsession::StoppedMount::over(&dir);
+        let e = downloads_within(Duration::from_millis(50)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
     }
 
     #[test]
@@ -307,10 +344,10 @@ mod tests {
     #[test]
     fn balloons_name_the_file_and_sender() {
         assert_eq!(
-            received(Path::new("/home/u/Downloads/a (2).jpg"), "Pixel"),
+            received(Path::new("/home/u/Downloads/a (2).jpg"), Some("Pixel")),
             ("File received".to_string(), "a (2).jpg from Pixel is in Downloads.".to_string())
         );
-        let (_, body) = not_received(&"x".repeat(100), "Pixel", None);
+        let (_, body) = not_received(&"x".repeat(100), "Pixel");
         assert!(body.starts_with(&format!("{}...", "x".repeat(57))), "{body}");
     }
 }

@@ -138,12 +138,15 @@ offer-size = Size: { $size }
 offer-destination = Accepted files are saved in your Downloads folder.
 received-summary = File received
 received-body = { $name } from { $sender } is in Downloads.
+# A file received earlier, which could not be moved to Downloads until now.
+received-late-body = { $name } is now in Downloads.
 received-open = Open
 received-show-in-folder = Show in Folder
+kept-summary = File not in Downloads
+# $why ends with a full stop: "The drive is full."
+kept-body = { $name } was received, but could not be moved to Downloads: { $why } It is kept in { $folder } and moves to Downloads when Reprise next starts.
 not-received-summary = File not received
 not-received-body = { $name } from { $sender } was not received.
-# $why ends with a full stop: "The drive is full."
-not-saved-body = { $name } from { $sender } could not be saved in Downloads: { $why } Once that is fixed, send the file again.
 # Reprise ended while these were on their way, though the sender may show them as sent.
 left-behind-body = { $count ->
     [one] A file sent over Bluetooth was not saved when Reprise last ended. Send it again.

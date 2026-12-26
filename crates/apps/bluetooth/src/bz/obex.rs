@@ -4,6 +4,7 @@
 use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashSet};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,6 +32,9 @@ const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 /// obexd stops waiting after 60 s and then takes the file into its own folder, so an unanswered
 /// offer is refused before that.
 const ANSWER_WITHIN: Duration = Duration::from_secs(50);
+
+/// Room for a disk that spins up. Past it a file waits outside Downloads for the next start.
+const DOWNLOADS_WITHIN: Duration = Duration::from_secs(30);
 
 /// The tray follows a transfer no more often.
 const TELL_EVERY: Duration = Duration::from_secs(1);
@@ -350,8 +354,8 @@ fn refusal(e: &zbus::Error) -> String {
     }
 }
 
-/// Removes the files accepted transfers left in obexd's folder `root` when no transfer obexd
-/// still lists writes them: a run that exited mid-transfer leaves its file there.
+/// Removes the unfinished files in obexd's folder `root` that none of its transfers writes, then
+/// moves the complete ones that wait into Downloads, which may outlast this call.
 async fn sweep(conn: &Connection, root: &Path, poster: &Poster) {
     let mut live = HashSet::new();
     if reprisebus::on_bus(conn, NAME).await != Some(false) {
@@ -374,8 +378,24 @@ async fn sweep(conn: &Connection, root: &Path, poster: &Poster) {
     }
     let root = root.to_path_buf();
     let (done, swept) = async_channel::bounded(1);
+    let teller = poster.clone();
     let job = move || {
-        let _ = done.send_blocking(remove_left(&root, &live));
+        let (removed, mut whole) = remove_left(&root, &live);
+        if let Some(waiting) = crate::receive::waiting() {
+            // Made while the drive has room: a rename into it then needs none.
+            let _ = std::fs::create_dir_all(&waiting);
+            // The part of a copy that was cut off is hidden, a complete file never.
+            let part = |e: &std::fs::DirEntry| e.file_name().as_encoded_bytes().starts_with(b".");
+            whole.extend(files(&waiting).filter(|e| !part(e)).map(|e| e.path()));
+        }
+        // The files are listed before a new one can join them.
+        let _ = done.send_blocking(removed);
+        for from in whole {
+            let name = from.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if let Some(told) = into_downloads(from, &name, None) {
+                teller.post(told);
+            }
+        }
     };
     let thread = std::thread::Builder::new().name("obex-sweep".into());
     if let Err(e) = thread.spawn(job) {
@@ -386,26 +406,37 @@ async fn sweep(conn: &Connection, root: &Path, poster: &Poster) {
     }
 }
 
-/// How many went. Blocks as long as the home folder takes to answer.
-fn remove_left(root: &Path, live: &HashSet<String>) -> usize {
-    let mut removed = 0;
-    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+fn files(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+}
+
+/// How many went, and the complete ones that [`land`] left there. Blocks as long as the home folder
+/// takes to answer.
+fn remove_left(root: &Path, live: &HashSet<String>) -> (usize, Vec<PathBuf>) {
+    let (mut removed, mut stuck) = (0, Vec::new());
+    for e in files(root) {
         let name = e.file_name();
         let Some(name) = name.to_str() else {
             continue;
         };
-        let left = name.starts_with(crate::receive::INCOMING) && !live.contains(name);
-        if left && e.file_type().is_ok_and(|t| t.is_file()) {
-            match std::fs::remove_file(e.path()) {
-                Ok(()) => {
-                    log::info!("removed {name}, left by an unfinished transfer");
-                    removed += 1;
-                }
-                Err(err) => log::warn!("cannot remove {}: {err}", e.path().display()),
+        if !name.starts_with(crate::receive::INCOMING) || live.contains(name) {
+            continue;
+        }
+        // obexd makes each file 0600, and only a complete one got another mode since.
+        if !e.metadata().is_ok_and(|m| m.permissions().mode() & 0o077 == 0) {
+            stuck.push(e.path());
+            continue;
+        }
+        match std::fs::remove_file(e.path()) {
+            Ok(()) => {
+                log::info!("removed {name}, left by an unfinished transfer");
+                removed += 1;
             }
+            Err(err) => log::warn!("cannot remove {}: {err}", e.path().display()),
         }
     }
-    removed
+    (removed, stuck)
 }
 
 impl Obex {
@@ -637,11 +668,14 @@ fn finish(a: Accepted, complete: bool, poster: &Poster) -> async_channel::Receiv
     let (open, ended) = async_channel::bounded(1);
     let end = move || {
         let _open = open;
-        if complete {
+        // An obexd that ended may have told no status of a file it wrote to the end.
+        let whole = || std::fs::metadata(&a.incoming).is_ok_and(|m| Some(m.len()) == a.size);
+        if complete || whole() {
             return land(a, &poster);
         }
         log::warn!("{:?} from {} stopped before it was complete", a.name, a.sender);
-        not_received(a, None, &poster);
+        let _ = std::fs::remove_file(&a.incoming);
+        poster.post(BzMsg::NotReceived { name: a.name, sender: a.sender });
     };
     let thread = std::thread::Builder::new().name("obex-land".into());
     if let Err(e) = thread.spawn(end) {
@@ -650,26 +684,36 @@ fn finish(a: Accepted, complete: bool, poster: &Poster) -> async_channel::Receiv
     ended
 }
 
+/// Out of obexd's folder first, where the next start or the next transfer would take the file for
+/// an unfinished one.
 fn land(a: Accepted, poster: &Poster) {
-    let landed = match crate::receive::downloads() {
-        Some(dir) => crate::receive::land(&a.incoming, &dir, &a.name),
-        None => Err(std::io::ErrorKind::NotFound.into()),
-    };
+    let waiting = crate::receive::waiting().ok_or_else(|| std::io::ErrorKind::NotFound.into());
+    let out = waiting.and_then(|dir| crate::receive::land(&a.incoming, &dir, &a.name));
+    let from = out.unwrap_or_else(|e| {
+        log::warn!("cannot move {} out of obexd's folder: {e}", a.incoming.display());
+        a.incoming.clone()
+    });
+    let told = into_downloads(from, &a.name, Some(a.sender.clone()));
+    poster.post(told.unwrap_or(BzMsg::NotReceived { name: a.name, sender: a.sender }));
+}
+
+/// None once `from` is gone: a person may take a file that waits.
+fn into_downloads(from: PathBuf, offered: &str, sender: Option<String>) -> Option<BzMsg> {
+    let landed = crate::receive::downloads_within(DOWNLOADS_WITHIN)
+        .and_then(|dir| crate::receive::land(&from, &dir, offered));
     match landed {
         Ok(path) => {
             log::info!("received {}", path.display());
-            poster.post(BzMsg::Received { path, sender: a.sender });
+            Some(BzMsg::Received { path, sender })
         }
         Err(e) => {
-            log::warn!("cannot move {} into Downloads: {e}", a.incoming.display());
-            not_received(a, Some(reprisekit::ioerr::why_ended(&e)), poster);
+            log::warn!("cannot move {} into Downloads: {e}", from.display());
+            let why = reprisekit::ioerr::why_ended(&e);
+            let there = from.symlink_metadata();
+            let gone = there.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+            (!gone).then_some(BzMsg::Kept { path: from, why })
         }
     }
-}
-
-fn not_received(a: Accepted, why: Option<String>, poster: &Poster) {
-    let _ = std::fs::remove_file(&a.incoming);
-    poster.post(BzMsg::NotReceived { name: a.name, sender: a.sender, why });
 }
 
 #[cfg(test)]
@@ -916,10 +960,16 @@ pub(super) mod tests {
         (out, posted, registered, bus)
     }
 
+    /// A file of obexd's.
+    fn write(path: &Path, bytes: &str) {
+        std::fs::write(path, bytes).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
     /// obexd writing `reply` into its root folder for a transfer of `name`, then ending it
     /// `complete` (a Status change) or not (the transfer object goes without one).
-    async fn obexd_ends(obexd: &Connection, name: &str, reply: &str, complete: bool) {
-        std::fs::write(root_for(name).join(reply), "picture").unwrap();
+    async fn obexd_ends(obexd: &Connection, name: &str, reply: &str, bytes: &str, complete: bool) {
+        write(&root_for(name).join(reply), bytes);
         let server = obexd.object_server();
         if !complete {
             server.remove::<FakeTransfer, _>(TRANSFER).await.unwrap();
@@ -932,11 +982,14 @@ pub(super) mod tests {
 
     #[test]
     fn an_accepted_file_from_a_paired_device_moves_to_downloads_once_complete() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
         let name = ".holiday photo.jpg";
         let (reply, posted, registered, _bus) =
             with_agent(name, PAIRED, true, async |_, obexd, conn, _| {
                 let reply = push(obexd, conn).await.expect("accepted");
-                obexd_ends(obexd, name, &reply, true).await;
+                obexd_ends(obexd, name, &reply, "picture", true).await;
                 reply
             });
         assert_eq!(registered.try_recv().as_deref(), Ok(PATH));
@@ -958,40 +1011,108 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_transfer_gone_without_completing_is_not_received_and_its_file_goes() {
-        let name = "cut short.jpg";
-        let (reply, posted, _, _bus) = with_agent(name, PAIRED, true, async |_, obexd, conn, _| {
-            let reply = push(obexd, conn).await.expect("accepted");
-            obexd_ends(obexd, name, &reply, false).await;
-            reply
-        });
-        let done = next(&posted, LONG, |m| matches!(m, BzMsg::NotReceived { .. }));
-        assert!(
-            matches!(&done, Some(BzMsg::NotReceived { name: n, why: None, .. }) if n == name),
-            "{done:?}"
-        );
-        assert!(!root_for(name).join(&reply).exists());
-        assert!(!crate::receive::downloads().unwrap().join(name).exists());
+    fn a_transfer_gone_without_a_status_lands_only_a_file_of_the_size_told() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        for (name, bytes, whole) in [("cut short.jpg", 1233, false), ("cut off.jpg", 1234, true)] {
+            let bytes = "x".repeat(bytes);
+            let (reply, posted, _, _bus) =
+                with_agent(name, PAIRED, true, async |_, obexd, conn, _| {
+                    let reply = push(obexd, conn).await.expect("accepted");
+                    obexd_ends(obexd, name, &reply, &bytes, false).await;
+                    reply
+                });
+            let ends = |m: &BzMsg| matches!(m, BzMsg::NotReceived { .. } | BzMsg::Received { .. });
+            let end = next(&posted, LONG, ends);
+            assert_eq!(matches!(end, Some(BzMsg::Received { .. })), whole, "{end:?}");
+            assert!(!root_for(name).join(&reply).exists());
+            assert_eq!(crate::receive::downloads().unwrap().join(name).exists(), whole);
+        }
     }
 
     #[test]
-    fn a_complete_file_that_cannot_be_moved_says_why() {
+    fn a_complete_file_stays_where_it_is_told_until_downloads_takes_it() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+        let downloads = crate::receive::downloads().unwrap();
+        let root = reprisexdg::cache_home().unwrap().join("obexd");
+        let waiting = crate::receive::waiting().unwrap();
+        assert!(!waiting.starts_with(root.parent().unwrap()), "a cleaning tool empties the cache");
+        std::fs::create_dir_all(&root).unwrap();
         let (poster, posted) = Poster::channel(repriseapp::waker());
-        let accepted = Accepted {
-            incoming: "/nonexistent/.reprise-session0-transfer0".into(),
-            name: "holiday.jpg".into(),
-            sender: "Pixel".into(),
-            size: None,
-            got: 0,
-            _open: async_channel::bounded(1).0,
+        let arrives = |transfer: &str, name: &str| {
+            land(
+                Accepted {
+                    incoming: root.join(crate::receive::incoming_name(transfer)),
+                    name: name.into(),
+                    sender: "Pixel".into(),
+                    size: None,
+                    got: 0,
+                    _open: async_channel::bounded(1).0,
+                },
+                &poster,
+            );
+            posted.try_recv().unwrap()
         };
-        land(accepted, &poster);
-        let why = |m: &BzMsg| matches!(m, BzMsg::NotReceived { why: Some(_), .. });
-        assert!(next(&posted, LONG, why).is_some());
+        let kept = |m: BzMsg| match m {
+            BzMsg::Kept { path, why } => {
+                assert!(why.ends_with('.'), "{why}");
+                path
+            }
+            other => panic!("{other:?}"),
+        };
+        // A file in the place of a folder refuses what would go into it.
+        let block = |dir: &Path| {
+            std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+            std::fs::write(dir, "").unwrap();
+        };
+        block(&downloads);
+        block(&waiting);
+        let stuck = root.join(crate::receive::incoming_name("s0/t0"));
+        write(&stuck, "stuck");
+        assert_eq!(kept(arrives("s0/t0", "a.jpg")), stuck);
+        std::fs::remove_file(&waiting).unwrap();
+        for (t, file) in [("s0/t1", "b.jpg"), ("s0/t2", "b (2).jpg"), ("s0/t3", "b (3).jpg")] {
+            write(&root.join(crate::receive::incoming_name(t)), file);
+            assert_eq!(kept(arrives(t, "b.jpg")), waiting.join(file));
+        }
+        assert!(matches!(arrives("s0/t4", "gone.jpg"), BzMsg::NotReceived { .. }));
+        write(&root.join(crate::receive::incoming_name("s0/t5")), "part");
+        std::fs::remove_file(waiting.join("b (2).jpg")).unwrap();
+        let part = waiting.join(".reprise-1-2.part");
+        write(&part, "b.j");
+
+        let bus = bus();
+        let start = |messages: usize| -> Vec<BzMsg> {
+            zbus::block_on(async { sweep(&connect(&bus.1).await, &root, &poster).await });
+            (0..messages).map(|_| posted.recv_timeout(LONG).unwrap()).collect()
+        };
+        let (unfinished, told): (Vec<_>, Vec<_>) =
+            start(4).into_iter().partition(|m| matches!(m, BzMsg::LeftBehind(1)));
+        assert_eq!(unfinished.len(), 1);
+        let mut left: Vec<PathBuf> = told.into_iter().map(kept).collect();
+        left.sort();
+        assert_eq!(left, [stuck, waiting.join("b (3).jpg"), waiting.join("b.jpg")]);
+
+        std::fs::remove_file(&downloads).unwrap();
+        for told in start(3) {
+            assert!(matches!(told, BzMsg::Received { sender: None, .. }), "{told:?}");
+        }
+        assert_eq!(read(&downloads.join("b.jpg")), "b.jpg");
+        assert_eq!(read(&downloads.join("b (3).jpg")), "b (3).jpg");
+        assert_eq!(read(&downloads.join("reprise-s0-t0")), "stuck");
+        let rest: Vec<PathBuf> = files(&root).chain(files(&waiting)).map(|e| e.path()).collect();
+        assert_eq!(rest, [part]);
     }
 
     #[test]
     fn a_stop_or_an_exit_ends_the_transfer_and_a_complete_file_still_lands() {
+        if !reprisebus::testsession::alone(|_| ()) {
+            return;
+        }
         let stop = || Cmd::StopReceiving(TRANSFER.into());
         // `off` unticks Receive files while the file is under way.
         for (name, off, cmd, complete) in [
@@ -1019,7 +1140,7 @@ pub(super) mod tests {
                 });
                 called.await.expect("the agent registers");
                 let reply = push(&obexd, &conn).await.expect("accepted");
-                std::fs::write(root_for(name).join(&reply), "pic").unwrap();
+                write(&root_for(name).join(&reply), "pic");
                 let server = obexd.object_server();
                 let transfer = server.interface::<_, FakeTransfer>(TRANSFER).await.unwrap();
                 transfer.get_mut().await.got = 617;
@@ -1027,7 +1148,7 @@ pub(super) mod tests {
                 transfer.get().await.transferred_changed(on).await.unwrap();
                 let agent = transfer.get().await.agent.clone();
                 if complete {
-                    obexd_ends(&obexd, name, &reply, true).await;
+                    obexd_ends(&obexd, name, &reply, "picture", true).await;
                 }
                 if off {
                     cmds.send(receive(false)).await.unwrap();
@@ -1250,7 +1371,7 @@ pub(super) mod tests {
         let live = crate::receive::incoming_name(TRANSFER);
         let names = [live.as_str(), ".reprise-session3-transfer9", "photo.jpg"];
         for n in names {
-            std::fs::write(root.join(n), "part").unwrap();
+            write(&root.join(n), "part");
         }
         let listed = || {
             let mut names: Vec<String> = std::fs::read_dir(&root)
