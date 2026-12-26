@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 
 const FRONTEND: &str = "org.freedesktop.portal.Desktop";
 
+/// The exit status that ends an activation with an error and that the unit does not restart on.
+pub const NOT_SERVING: i32 = 75;
+
 /// The pid of the compositor on `WAYLAND_DISPLAY`, whose binary has to be named `reprise`.
 pub fn compositor() -> Result<u32, String> {
     let display = std::env::var("WAYLAND_DISPLAY").map_err(|_| "no WAYLAND_DISPLAY")?;
