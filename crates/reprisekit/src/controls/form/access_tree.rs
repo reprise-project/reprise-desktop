@@ -287,8 +287,8 @@ impl Form {
                     (id, Some(id))
                 }
                 Control::Color(b) => {
-                    let id = colorbutton::access(b, r, tree, up, key);
-                    (id, Some(id))
+                    let target = colorbutton::access(b, r, self.units(), tree, up, key);
+                    (target, Some(Tree::id_of(up, key)))
                 }
                 Control::Calendar(cal) => {
                     let lay = calendar::layout(r, &self.rendered.controls.get());

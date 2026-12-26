@@ -253,18 +253,20 @@ impl Form {
                         None => {}
                     }
                 }
-                Control::Color(b) => match colorbutton::hit_popup(self.at(it), b, x, y) {
-                    Some(colorbutton::PopupHit::Swatch(k)) => {
-                        return Some(Hit { item: i, part: Part::Swatch(k) });
+                Control::Color(b) => {
+                    match colorbutton::hit_popup(self.at(it), b, self.units(), x, y) {
+                        Some(colorbutton::PopupHit::Swatch(k)) => {
+                            return Some(Hit { item: i, part: Part::Swatch(k) });
+                        }
+                        Some(colorbutton::PopupHit::Other) => {
+                            return Some(Hit { item: i, part: Part::Other });
+                        }
+                        Some(colorbutton::PopupHit::Face) => {
+                            return Some(Hit { item: i, part: Part::Popup });
+                        }
+                        None => {}
                     }
-                    Some(colorbutton::PopupHit::Other) => {
-                        return Some(Hit { item: i, part: Part::Other });
-                    }
-                    Some(colorbutton::PopupHit::Face) => {
-                        return Some(Hit { item: i, part: Part::Popup });
-                    }
-                    None => {}
-                },
+                }
                 _ => {}
             }
         }

@@ -1,10 +1,10 @@
 use crate::controls::arrange;
 use crate::controls::combo::Act;
 use crate::controls::hotkey;
-use crate::controls::iconlist;
 use crate::controls::listbox;
 use crate::controls::multiedit;
 use crate::controls::treeview;
+use crate::gridstep::Step;
 use crate::textedit::EditKey;
 
 use super::item::Item;
@@ -135,6 +135,18 @@ pub fn flat_key(k: &EditKey) -> Option<Key> {
         | EditKey::Undo
         | EditKey::Redo
         | EditKey::DeleteSurrounding { .. } => return None,
+    })
+}
+
+fn grid_step(key: &Key) -> Option<Step> {
+    Some(match key {
+        Key::Up => Step::Up,
+        Key::Down => Step::Down,
+        Key::Left => Step::Left,
+        Key::Right => Step::Right,
+        Key::Home => Step::First,
+        Key::End => Step::Last,
+        _ => return None,
     })
 }
 
@@ -333,6 +345,13 @@ impl Form {
                     Act::None => Event::None,
                 },
                 Control::Color(b) => match key {
+                    Key::Enter | Key::Space if let Some(k) = b.at_swatch => {
+                        Event::changed(id, b.pick(k))
+                    }
+                    key if let Some(step) = grid_step(&key) => {
+                        b.step(step);
+                        Event::Redraw
+                    }
                     Key::Escape | Key::Enter | Key::Space | Key::Tab { .. } => {
                         b.open = false;
                         Event::Redraw
@@ -404,18 +423,7 @@ impl Form {
                         toggle_check(checked, mixed);
                         Event::Changed(id)
                     }
-                    (
-                        Control::IconList(l),
-                        key @ (Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End),
-                    ) => {
-                        let step = match key {
-                            Key::Up => iconlist::Step::Up,
-                            Key::Down => iconlist::Step::Down,
-                            Key::Left => iconlist::Step::Left,
-                            Key::Right => iconlist::Step::Right,
-                            Key::Home => iconlist::Step::Home,
-                            _ => iconlist::Step::End,
-                        };
+                    (Control::IconList(l), key) if let Some(step) = grid_step(&key) => {
                         let lay =
                             icon_list_layout(l.flow, grows, rect, &self.rendered.controls.get());
                         let moved = l.step(step, &lay);
@@ -504,8 +512,7 @@ impl Form {
                         }
                     }
                     (Control::Color(b), Key::Space | Key::Drop) => {
-                        b.open = true;
-                        b.at = None;
+                        b.open_by_key();
                         Event::Redraw
                     }
                     (

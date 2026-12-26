@@ -42,8 +42,8 @@ impl Hosted for Form {
                 anchor: Anchor::Below(field),
             }],
             Control::Color(b) => vec![Spot {
-                rect: colorbutton::popup_rect(field, b),
-                anchor: Anchor::Below(colorbutton::popup_anchor(field)),
+                rect: colorbutton::popup_rect(field, b, self.units()),
+                anchor: Anchor::Below(field),
             }],
             _ => Vec::new(),
         }

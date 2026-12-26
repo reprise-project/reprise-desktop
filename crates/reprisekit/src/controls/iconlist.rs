@@ -5,6 +5,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollHit, ScrollParts, bar_hit, scrollbar_parts};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::ThumbDrag;
+use crate::gridstep::Step;
 use crate::look::Paint;
 use crate::look::widgets::{draw_field_frame, draw_hscrollbar};
 use crate::pointer::{Axis, Lit};
@@ -189,8 +190,8 @@ impl IconList {
             Step::Down => on(down),
             Step::Left => back(across),
             Step::Right => on(across),
-            Step::Home => 0,
-            Step::End => n - 1,
+            Step::First => 0,
+            Step::Last => n - 1,
         };
         let at = match self.keyed {
             Some(_) => &mut self.keyed,
@@ -306,16 +307,6 @@ impl IconList {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Up,
-    Down,
-    Left,
-    Right,
-    Home,
-    End,
-}
-
 /// `lit` is the bar's part under the pointer.
 pub fn draw(
     c: &mut Canvas,
@@ -420,7 +411,7 @@ mod tests {
         assert_eq!(l.selected, Some(1));
         assert!(l.step(Step::Right, &lay));
         assert_eq!(l.selected, Some(5));
-        assert!(l.step(Step::End, &lay));
+        assert!(l.step(Step::Last, &lay));
         l.follow(&lay);
         assert_eq!((l.selected, l.left), (Some(39), 3));
         assert!(l.press(Hit::Bar(BarHit::Back), &lay, &mut ThumbDrag::default()));
