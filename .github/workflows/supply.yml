@@ -19,7 +19,7 @@ jobs:
     # ci.yml's image, built on the same Arch base, comes from ghcr.io: a Docker Hub outage
     # leaves this job runnable.
     container:
-      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-79c797d61eb0
+      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-5eff9fc99354
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
