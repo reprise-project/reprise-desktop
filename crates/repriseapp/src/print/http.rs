@@ -1,6 +1,7 @@
 //! The HTTP under IPP, one request per connection. On its local socket cupsd takes the peer's uid
 //! as credentials.
 
+use reprisefs::printserver;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::ToSocketAddrs;
 use std::os::unix::net::UnixStream;
@@ -17,25 +18,25 @@ const SOCKET: &str = "/run/cups/cups.sock";
 const LOCAL: &str = "localhost:631";
 
 impl Server {
-    /// `CUPS_SERVER` (socket path or `host[:port]`), else cupsd's socket, else localhost.
+    /// The one that is set up ([`printserver::named`]), else cupsd's socket, else localhost.
     pub fn find() -> Server {
-        Server::from_env(std::env::var("CUPS_SERVER").ok().as_deref())
+        Server::of(printserver::named().as_deref())
     }
 
-    /// Where cupsd's socket is or will be made; `None` when `CUPS_SERVER` names a host.
+    /// Where cupsd's socket is or will be made; `None` when the server set up is a host.
     pub fn socket_path() -> Option<PathBuf> {
-        Server::socket_from_env(std::env::var("CUPS_SERVER").ok().as_deref())
+        Server::socket_of(printserver::named().as_deref())
     }
 
-    fn socket_from_env(var: Option<&str>) -> Option<PathBuf> {
-        match var.map(str::trim).filter(|s| !s.is_empty()) {
+    fn socket_of(named: Option<&str>) -> Option<PathBuf> {
+        match named {
             Some(p) => p.starts_with('/').then(|| p.into()),
             None => Some(SOCKET.into()),
         }
     }
 
-    fn from_env(var: Option<&str>) -> Server {
-        match var.map(str::trim).filter(|s| !s.is_empty()) {
+    fn of(named: Option<&str>) -> Server {
+        match named {
             Some(p) if p.starts_with('/') => Server::Socket(p.into()),
             Some(host) if host.contains(':') => Server::Tcp(host.into()),
             Some(host) => Server::Tcp(format!("{host}:631")),
@@ -79,7 +80,7 @@ impl<T: Read + Write> Stream for T {}
 /// Per read or write: cupsd's device discovery takes its own `timeout` first, and a busy cupsd
 /// stalls a print job's upload.
 pub const TIMEOUT: Duration = Duration::from_secs(60);
-/// For a host named in `CUPS_SERVER`.
+/// For a server on another computer.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// A PPD list is a few MB.
 pub const MAX_REPLY: usize = 64 << 20;
@@ -273,11 +274,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_server_comes_from_cups_server_first() {
-        assert_eq!(Server::from_env(Some("/tmp/c.sock")), Server::Socket("/tmp/c.sock".into()));
-        assert_eq!(Server::from_env(Some("print.lan")), Server::Tcp("print.lan:631".into()));
-        assert_eq!(Server::from_env(Some("print.lan:8631")), Server::Tcp("print.lan:8631".into()));
-        let at = |var| Server::socket_from_env(var);
+    fn a_named_server_is_a_socket_or_a_host_with_its_port() {
+        assert_eq!(Server::of(Some("/tmp/c.sock")), Server::Socket("/tmp/c.sock".into()));
+        assert_eq!(Server::of(Some("print.lan")), Server::Tcp("print.lan:631".into()));
+        assert_eq!(Server::of(Some("print.lan:8631")), Server::Tcp("print.lan:8631".into()));
+        let at = |named| Server::socket_of(named);
         assert_eq!(at(None), Some(SOCKET.into()), "made when cupsd starts");
         assert_eq!(at(Some("/tmp/c.sock")), Some("/tmp/c.sock".into()));
         assert_eq!(at(Some("print.lan")), None);
