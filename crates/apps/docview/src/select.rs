@@ -328,6 +328,7 @@ impl Viewer {
             self.select(None);
             return false;
         };
+        self.failed.retain(|(page, _)| *page != spot.page());
         let unit = match clicks {
             2 => Unit::Word,
             3 => Unit::Line,

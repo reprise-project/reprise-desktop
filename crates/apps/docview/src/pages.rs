@@ -386,7 +386,7 @@ impl Viewer {
         for i in f.shown() {
             let page = i as u32;
             let r = f.page(i);
-            (page, self.failed.contains(&page)).hash(&mut h);
+            (page, self.failed.contains(&drawing(i, f.scale as f32))).hash(&mut h);
             (r.x, r.y, r.width, r.height).hash(&mut h);
             (self.picture(f, i))
                 .map(|(p, at)| (p.scale.to_bits(), p.rect, (at.x, at.y, at.width, at.height)))
@@ -425,7 +425,7 @@ impl Viewer {
         // sidebar's thumbnails. Each band gets its part in view and an equal share of the rest,
         // worked out from every page shown so a band keeps its size as another lands.
         let needs: Vec<(usize, [u32; 4])> = (shown.clone())
-            .filter(|i| !self.failed.contains(&(*i as u32)))
+            .filter(|i| !self.failed.contains(&drawing(*i, sc)))
             .filter_map(|i| Some((i, need(f, i, sizes[i])?)))
             .collect();
         let budget = view::CACHE_BYTES as u64 * 3 / 4;
@@ -442,7 +442,7 @@ impl Viewer {
             wants.push(Ask { page: i as u32, scale: sc, rect, turn: f.turn });
         }
         let next = shown.end;
-        if next < sizes.len() && !self.failed.contains(&(next as u32)) {
+        if next < sizes.len() && !self.failed.contains(&drawing(next, sc)) {
             let (pw, ph) = proto::page_px(sizes[next], sc);
             let need = [0, 0, pw, ph.min(b.height.max(1) as u32)];
             let rect = piece(sizes[next], f.scale, need, view, proto::MAX_AREA);
@@ -459,16 +459,14 @@ impl Viewer {
         let back = |r: Rect| Rect::new(r.x - sx, r.y - sy, r.width, r.height);
         let device_px = imageview::device(ctx.theme.fonts.size_px as i32, self.d()) as u32;
         let message = tr!("page-failed");
+        let msg = Some((&*ctx.text, message.as_str(), device_px));
         if let Some(i) = f.only {
             c.in_device_px(|c| c.fill_rect(back(f.lay.device_view()), BLACK));
-            let failed = self.failed.contains(&(i as u32));
-            let msg = failed.then_some((&*ctx.text, message.as_str(), device_px));
-            let picture = match failed {
-                true => None,
-                false => self.picture(f, i).map(|(p, at)| (&p.canvas, back(at))),
-            };
+            let failed = self.failed.contains(&drawing(i, f.scale as f32));
+            let picture = self.picture(f, i).map(|(p, at)| (&p.canvas, back(at)));
+            let msg = msg.filter(|_| failed && picture.is_none());
             // A page still being drawn stays black, so dark slides do not flash white.
-            if failed || picture.is_some() {
+            if picture.is_some() || msg.is_some() {
                 pagecolumn::draw_sheet(c, &paint, back(f.page(i)), picture, msg);
             }
             return;
@@ -477,13 +475,13 @@ impl Viewer {
         c.in_device_px(|c| draw_workspace(c, &paint, back(f.lay.device_view())));
         for i in f.shown() {
             let r = f.page(i);
-            if self.failed.contains(&(i as u32)) {
-                let msg = Some((&*ctx.text, message.as_str(), device_px));
-                pagecolumn::draw_page(c, &paint, back(r), None, msg);
+            let failed = self.failed.contains(&drawing(i, f.scale as f32));
+            let picture = self.picture(f, i).map(|(p, at)| (&p.canvas, back(at)));
+            let msg = msg.filter(|_| failed && picture.is_none());
+            pagecolumn::draw_page(c, &paint, back(r), picture, msg);
+            if msg.is_some() {
                 continue;
             }
-            let picture = self.picture(f, i).map(|(p, at)| (&p.canvas, back(at)));
-            pagecolumn::draw_page(c, &paint, back(r), picture, None);
             let size = self.doc.as_ref().expect("a document").pages[i];
             let hits = self.hit_boxes(i as u32);
             if !hits.is_empty() {

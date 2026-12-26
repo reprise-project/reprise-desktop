@@ -15,7 +15,8 @@ use crate::proto::{Entry, MAX_DEPTH, MAX_OUTLINE, MAX_TITLE, cut};
 
 const MAX_NAMES: usize = 200_000;
 
-pub fn outline(pdf: &Pdf) -> Vec<Entry> {
+/// An entry past the first `count` pages goes to none.
+pub fn outline(pdf: &Pdf, count: usize) -> Vec<Entry> {
     let xref = pdf.xref();
     let Some(root) = xref.get::<Dict>(xref.root_id()) else {
         return Vec::new();
@@ -23,13 +24,13 @@ pub fn outline(pdf: &Pdf) -> Vec<Entry> {
     let Some(first) = root.get::<Dict>(OUTLINES).and_then(|o| o.get::<Dict>(FIRST)) else {
         return Vec::new();
     };
-    let pages: HashMap<ObjectIdentifier, u32> = (pdf.pages().iter().enumerate())
+    let pages: HashMap<ObjectIdentifier, u32> = (pdf.pages().iter().take(count).enumerate())
         .filter_map(|(i, p)| Some((p.raw().obj_id()?, i as u32)))
         .collect();
     let mut walk = Walk {
         root,
         pages,
-        count: pdf.pages().len() as u32,
+        count: count as u32,
         names: None,
         seen: HashSet::new(),
         out: Vec::new(),
@@ -213,7 +214,8 @@ mod tests {
     use crate::fixture;
 
     fn read(b: Vec<u8>) -> Vec<Entry> {
-        outline(&Pdf::new(b).expect("a PDF"))
+        let pdf = Pdf::new(b).expect("a PDF");
+        outline(&pdf, pdf.pages().len())
     }
 
     fn entry(depth: u8, title: &str, page: Option<u32>) -> Entry {
@@ -235,6 +237,13 @@ mod tests {
                 entry(0, "Nowhere", None),
             ]
         );
+    }
+
+    #[test]
+    fn an_entry_past_the_pages_shown_goes_to_none() {
+        let pdf = Pdf::new(fixture::with_outline()).unwrap();
+        let pages: Vec<_> = outline(&pdf, 2).into_iter().map(|e| e.page).collect();
+        assert_eq!(pages, [Some(0), Some(1), None, Some(1), None, None, None]);
     }
 
     #[test]

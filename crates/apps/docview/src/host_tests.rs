@@ -318,7 +318,9 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
                 Entry { depth: 1, title: "Back".into(), page: Some(2) },
             ];
             v.outline = sidebar::outline_tree(&v.doc.as_ref().unwrap().outline);
-            v.failed.insert(1);
+            v.cache.clear();
+            let scale = v.frame(&ctx).unwrap().scale as f32;
+            v.failed.insert(drawing(1, scale));
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s} bookmarks"), fnv(&c)));
             v.last_find.text = "page".into();
@@ -1388,8 +1390,16 @@ fn the_keys_and_the_page_field_go_from_page_to_page() {
         Some("3"),
         "a Shift press selects from the caret"
     );
-    key(&mut v, keysym::RETURN, false, &mut ctx);
-    assert_eq!((v.current, v.focus), (2, Focus::Pages));
+    let page = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    click(&mut v, page, 1, &mut ctx);
+    assert_eq!((v.focus, v.field.value()), (Focus::Pages, 1), "a click on the page");
+    for (leave, at) in [(keysym::TAB, 1), (keysym::RETURN, 3)] {
+        key(&mut v, u32::from(b'g'), true, &mut ctx);
+        typed(&mut v, "3", &mut ctx);
+        key(&mut v, leave, false, &mut ctx);
+        assert_eq!((v.current + 1, v.field.value()), (at as usize, at));
+    }
+    assert_eq!(v.focus, Focus::Pages);
     assert_eq!(status(&mut v, &ctx)[0], "Page 3 of 5");
     let top = v.pages.top;
     key(&mut v, keysym::PAGE_DOWN, false, &mut ctx);
@@ -1650,7 +1660,7 @@ fn a_hidden_window_keeps_the_pictures_it_shows_alone() {
 }
 
 #[test]
-fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
+fn a_document_that_cannot_open_says_why_and_a_failed_page_waits_for_a_zoom_or_a_click() {
     let mut v = Viewer::new(Some("/docs/locked.pdf".into()));
     v.load();
     assert_eq!(v.blank_text(), tr!("opening", name = "locked.pdf"));
@@ -1660,12 +1670,24 @@ fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     let mut v = opened(fixture::pages(&[(612, 792)]));
     let mut ctx = test_ctx();
     v.follow_scale(MAIN, 1, &mut ctx);
+    v.set_zoom(Zoom::Ratio(1.0), None);
     let mut c = Canvas::with_scale(560, 400, 1);
     v.draw(MAIN, &mut c, &ctx);
-    let job = v.wants[0];
-    v.handle(Msg::Drawn { seq: 1, job, got: Err(PageError::Lost("crashed".into())) });
+    let lost = || Err(PageError::Lost("crashed".into()));
+    v.handle(Msg::Drawn { seq: 1, job: v.wants[0], got: lost() });
     v.draw(MAIN, &mut c, &ctx);
     assert!(v.wants.is_empty(), "{:?}", v.wants);
+    let failed = c.pixels.clone();
+    v.set_zoom(Zoom::Ratio(2.0), None);
+    settle(&mut v, &mut ctx, 1);
+    v.set_zoom(Zoom::Ratio(1.0), None);
+    v.draw(MAIN, &mut c, &ctx);
+    assert!(v.wants.is_empty(), "back at the scale it failed at");
+    assert!(c.pixels != failed, "the picture of the other zoom stands in");
+    let at = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    click(&mut v, at, 0, &mut ctx);
+    v.draw(MAIN, &mut c, &ctx);
+    assert_eq!(v.wants.len(), 1, "a click asks once more");
 }
 
 #[test]
@@ -1827,8 +1849,9 @@ fn the_pointer_shows_the_splitter_and_where_text_is_picked() {
     let field = v.page_field(&ctx).unwrap().0.edit;
     let on_text = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     let ground = on_page(&mut v, &ctx, 0, (-2.0, 50.0));
-    let mut shape =
-        |v: &mut Viewer, (x, y)| pointer(v, PointerInput::Motion { x, y }, &mut ctx).pointer;
+    let shape = |v: &mut Viewer, (x, y), ctx: &mut Ctx| {
+        pointer(v, PointerInput::Motion { x, y }, ctx).pointer
+    };
     for (at, want) in [
         (splitter, Shape::ColResize),
         ((bl.body.x + 5, bl.body.y + 5), Shape::Default),
@@ -1836,13 +1859,17 @@ fn the_pointer_shows_the_splitter_and_where_text_is_picked() {
         (on_text, Shape::Text),
         (ground, Shape::Default),
     ] {
-        assert_eq!(shape(&mut v, at), want, "{at:?}");
+        assert_eq!(shape(&mut v, at, &mut ctx), want, "{at:?}");
     }
     v.pages.top = 60;
     let under_toolbar = (on_text.0, v.frame(&ctx).unwrap().lay.view.y - 1);
-    assert_eq!(shape(&mut v, under_toolbar), Shape::Default, "a page scrolled under the toolbar");
+    assert_eq!(
+        shape(&mut v, under_toolbar, &mut ctx),
+        Shape::Default,
+        "a page scrolled under the toolbar"
+    );
     v.side_drag = Some((splitter.0, bl.header.width));
-    assert_eq!(shape(&mut v, on_text), Shape::ColResize, "during the splitter's drag");
+    assert_eq!(shape(&mut v, on_text, &mut ctx), Shape::ColResize, "during the splitter's drag");
 }
 
 #[test]

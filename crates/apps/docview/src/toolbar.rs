@@ -352,9 +352,14 @@ impl Viewer {
     }
 
     fn drop_field(&mut self) {
+        self.leave_field();
+        self.focus = Focus::Pages;
+    }
+
+    /// What was typed gives way to the page in view.
+    pub(crate) fn leave_field(&mut self) {
         self.field.leave();
         self.field.set(i32::try_from(self.current + 1).unwrap_or(i32::MAX));
-        self.focus = Focus::Pages;
     }
 
     pub(crate) fn focus_field(&mut self) {
