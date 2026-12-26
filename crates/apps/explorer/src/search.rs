@@ -505,6 +505,7 @@ impl Explorer {
             Ok(found) => self.show_found(found, ctx),
             Err(job) => {
                 self.search_job = Some(job);
+                self.drop_removed(ctx);
                 if self.note_act == NoteAct::SearchAgain {
                     let text = tr!("search-running");
                     self.show_note(
@@ -515,6 +516,17 @@ impl Explorer {
                 self.refresh_chrome(ctx);
                 Reply::redraw()
             }
+        }
+    }
+
+    /// What this window removed leaves the results now, as the search that looks again may take
+    /// seconds.
+    fn drop_removed(&mut self, ctx: &mut Ctx) {
+        let keep: Vec<bool> = self.items.iter().map(|it| !self.departures.took(&it.path)).collect();
+        if self.search.shown().is_some() && keep.contains(&false) {
+            let shown = self.shown_read(ctx);
+            let (listed, icons) = (shown.listed.keeping(&keep), shown.icons.keeping(&keep));
+            self.put_kept(listed, icons, shown.sizes, ctx);
         }
     }
 
