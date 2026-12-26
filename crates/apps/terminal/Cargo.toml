@@ -23,6 +23,7 @@ log.workspace = true
 polling = "3"
 serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
+toml_edit.workspace = true
 unicode-width = "0.2"
 
 [dev-dependencies]
