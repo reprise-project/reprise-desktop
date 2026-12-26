@@ -5964,6 +5964,8 @@ dependencies = [
  "image",
  "inotify",
  "jpeg-decoder",
+ "jpegxl-rs",
+ "jpegxl-sys",
  "libc",
  "log",
  "md5",

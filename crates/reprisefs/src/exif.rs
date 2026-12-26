@@ -316,10 +316,17 @@ mod tests {
         assert_eq!(decoder.exif_metadata().unwrap().as_deref(), Some(&tiff[..]));
         let mut decoder = image::codecs::png::PngDecoder::new(Cursor::new(&png)).unwrap();
         assert_eq!(decoder.exif_metadata().unwrap().as_deref(), Some(&tiff[..]));
-        let codestream = [0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12];
+        // A lossless 2x2 picture.
+        let codestream = [
+            0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12, 0x08, 0x00, 0x10, 0x00, 0x30, 0x00, 0x4b, 0x18,
+            0x8b, 0x15, 0xc2, 0x49, 0x41, 0x4e, 0x7f, 0x00, 0xf4, 0x07,
+        ];
         let jxl = with_exif(&codestream, &JXL, tiff).unwrap();
         assert!(jxl.starts_with(JXL_CONTAINER));
-        assert!(jxl.ends_with(&[&[0, 0, 0, 14][..], b"jxlc", &codestream].concat()));
+        assert!(jxl.ends_with(&[&[0, 0, 0, 32][..], b"jxlc", &codestream].concat()));
+        let libjxl = jpegxl_rs::decoder_builder().build().unwrap();
+        let (decoded, _) = libjxl.decode(&jxl).expect("another program's decoder opens it");
+        assert_eq!((decoded.width, decoded.height), (2, 2));
         for (file, name) in [(&jpeg, "jpeg"), (&png, "png"), (&jxl, "jxl")] {
             assert_eq!(tiff_of(file).as_deref(), Some(&tiff[..]), "{name}");
         }

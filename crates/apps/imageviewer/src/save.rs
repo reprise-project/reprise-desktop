@@ -761,22 +761,6 @@ mod tests {
     }
 
     #[test]
-    fn a_jpeg_xl_copy_with_its_exif_box_still_decodes() {
-        let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
-        let how = saveas::types(90)[2];
-        // Only where reprise-encode is installed: a build tree's test binary has none beside it.
-        let Ok(coded) = encode(Pixels::Rgb(&[200; 12]), 2, 2, &how, None) else {
-            return;
-        };
-        let tagged = exif::with_exif(&coded.bytes, &how, tiff).expect("a container");
-        let d = (Decoders::default_set())
-            .decode(&tagged, (u32::MAX, u32::MAX), Budget::viewer())
-            .expect("decodes");
-        assert_eq!((d.canvas.width, d.canvas.height), (2, 2));
-        assert_eq!(exif::tiff_of(&tagged).as_deref(), Some(&tiff[..]));
-    }
-
-    #[test]
     fn only_a_png_of_pixel_chunks_alone_is_written_over_whole() {
         let png = encode(Pixels::Rgba(&[9; 16]), 2, 2, &saveas::types(90)[0], None).unwrap().bytes;
         assert_eq!(Over::of(&png), Over::Whole);

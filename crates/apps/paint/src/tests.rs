@@ -937,15 +937,6 @@ fn a_click_on_the_size_with_a_list_open_leaves_the_keyboard_there() {
 }
 
 #[test]
-fn the_fonts_bar_fits_its_text() {
-    let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-        let font = textbox::Font { px: textbox::MAX_SIZE, ..textbox::Font::default() };
-        vec![("fonts".into(), dialogs::fonts_form(std::slice::from_ref(&font.family), &font))]
-    });
-    assert!(over.is_empty(), "{}", over.join("\n"));
-}
-
-#[test]
 fn a_long_font_name_leaves_the_size_whole() {
     use reprisekit::controls::combo;
     let short = reprisekit::interfaces::overflows(|_, theme, text| {
@@ -4482,12 +4473,27 @@ fn the_resize_and_effect_dialogs_are_pinned_in_each_interface() {
 }
 
 #[test]
-fn the_effect_dialogs_fit_their_text() {
+fn every_dialog_fits_its_text() {
     use dialogs::Fx;
+    use repriseapp::resizeform::{self, BY_PIXELS, MAX_SIDE};
     let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-        [Fx::Brightness, Fx::Blur, Fx::Sharpen, Fx::Hue]
-            .map(|fx| (format!("{fx:?}"), dialogs::effect_form(fx)))
-            .into()
+        let font = textbox::Font { px: textbox::MAX_SIZE, ..textbox::Font::default() };
+        let mut by_pixels = dialogs::stretch_form();
+        by_pixels.set_check(BY_PIXELS, true);
+        resizeform::follow(&mut by_pixels, BY_PIXELS, (MAX_SIDE, MAX_SIDE), MAX_SIDE);
+        let mut forms = vec![
+            ("fonts".into(), dialogs::fonts_form(std::slice::from_ref(&font.family), &font)),
+            ("attributes".into(), dialogs::attributes_form(MAX_SIDE, MAX_SIDE)),
+            ("stretch".into(), dialogs::stretch_form()),
+            ("stretch by pixels".into(), by_pixels),
+            ("flip".into(), dialogs::flip_form()),
+        ];
+        for fx in [Fx::Brightness, Fx::Blur, Fx::Sharpen, Fx::Hue] {
+            let mut f = dialogs::effect_form(fx);
+            f.set_text(dialogs::PREVIEW_OFF, &tr!("effect-preview-off"));
+            forms.push((format!("{fx:?}"), f));
+        }
+        forms
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
