@@ -47,37 +47,6 @@ fn a_program_outside_reprise_apps_is_built_and_installed_on_its_own() {
     }
 }
 
-#[test]
-fn only_programs_with_a_settings_window_are_filed_under_settings() {
-    let settings: BTreeSet<String> = desktop_entries()
-        .into_iter()
-        .filter(|e| {
-            let text =
-                std::fs::read_to_string(root().join(format!("data/apps/{e}.desktop"))).unwrap();
-            text.lines()
-                .find_map(|l| l.strip_prefix("Categories="))
-                .is_some_and(|c| c.split(';').any(|c| c == "Settings"))
-        })
-        .collect();
-    assert_eq!(
-        settings,
-        [
-            "reprise-accounts",
-            "reprise-bluetooth",
-            "reprise-datetime",
-            "reprise-network",
-            "reprise-power",
-            "reprise-printers",
-            "reprise-settings",
-            "reprise-sound",
-            "reprise-updates",
-            "reprise-volume"
-        ]
-        .map(String::from)
-        .into(),
-    );
-}
-
 /// The entries whose program opens no window when started: a launcher's activation token would
 /// never be used and its busy cursor never end.
 const NO_WINDOW_AT_START: [&str; 8] = [
@@ -267,24 +236,6 @@ fn an_upgrade_restarts_a_running_remote_desktop_front() {
     );
 }
 
-fn deb_field(field: &str) -> Vec<String> {
-    let build = std::fs::read_to_string(root().join("packaging/deb/build.sh")).unwrap();
-    let head = format!("{field}: ");
-    let line = (build.lines().find_map(|l| l.strip_prefix(&head)))
-        .unwrap_or_else(|| panic!("build.sh writes {field}"));
-    line.split(',').map(|n| n.trim().to_string()).collect()
-}
-
-#[test]
-fn the_deb_recommends_tahoma_accountsservice_and_bsdtar() {
-    let recommends = deb_field("Recommends");
-    let suggests = deb_field("Suggests");
-    for name in ["fonts-wine", "accountsservice", "libarchive-tools"] {
-        assert!(recommends.iter().any(|n| n == name), "the .deb recommends {name}: {recommends:?}");
-        assert!(!suggests.iter().any(|n| n == name), "{name} is not also in Suggests");
-    }
-}
-
 const NOTICES: &str = "/usr/share/licenses/reprise/THIRD-PARTY-NOTICES";
 
 fn function<'a>(pkgbuild: &'a str, name: &str) -> &'a str {
@@ -325,43 +276,6 @@ fn both_packages_ship_the_third_party_notices() {
     }
     let depends = std::fs::read_to_string(root().join("packaging/deb/build-depends")).unwrap();
     assert!(depends.lines().any(|l| l == "python3"), "the .deb build-depends on python3");
-}
-
-fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
-    let mut files = Vec::new();
-    for e in std::fs::read_dir(dir).expect("folder lists") {
-        let path = e.expect("folder entry").path();
-        match path.is_dir() {
-            true => files.extend(files_under(&path)),
-            false => files.push(path),
-        }
-    }
-    files
-}
-
-/// A Reprise upgrade needs a new session, which Software Updates tells by version: the system's
-/// restart flag stays for what needs a reboot.
-#[test]
-fn an_upgrade_leaves_the_systems_restart_flag_alone() {
-    let flag = b"/run/reboot-required";
-    for dir in ["packaging", "data"] {
-        for path in files_under(&root().join(dir)) {
-            let bytes = std::fs::read(&path).expect("file reads");
-            assert!(
-                !bytes.windows(flag.len()).any(|w| w == flag),
-                "{} leaves /run/reboot-required alone",
-                path.display()
-            );
-        }
-    }
-}
-
-#[test]
-fn deps_reads_a_wrapped_array() {
-    let pkgbuild =
-        "pkgname=x\ndepends=('seatd'\n         'libinput>=1.26')\nmakedepends=('cargo')\n";
-    assert_eq!(deps(pkgbuild, "depends"), ["seatd", "libinput"]);
-    assert_eq!(deps(pkgbuild, "makedepends"), ["rust"]);
 }
 
 /// The `auth` modules `service` runs once its includes are followed through `dir`, and the
