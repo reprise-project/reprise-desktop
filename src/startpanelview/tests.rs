@@ -660,7 +660,7 @@ fn a_size_not_read_yet_shows_the_largest_picture_read_resampled() {
     let mut big = Canvas::new(96, 96);
     big.pixels.fill(0xFF20_4060);
     let mut p = UserPictures::default();
-    assert_eq!(p.shown(48), None, "nothing read: avatar-default");
+    assert_eq!(p.shown(48), None, "nothing read");
     let (a, _) = p.start(vec![48, 96], Instant::now()).unwrap();
     assert!(p.land(a, vec![(48, Some(Canvas::new(48, 48))), (96, Some(big))]));
     let shown = p.shown(144).expect("the 96 px picture resampled to 144");
@@ -668,7 +668,7 @@ fn a_size_not_read_yet_shows_the_largest_picture_read_resampled() {
     assert!(shown.pixels.iter().all(|&px| px == 0xFF20_4060));
     let (b, _) = p.start(vec![48], Instant::now()).unwrap();
     assert!(p.land(b, vec![(48, None)]));
-    assert_eq!(p.shown(48), None, "a read that found no picture shows avatar-default");
+    assert_eq!(p.shown(48), None, "a read that found no picture");
 }
 
 #[test]
@@ -1008,22 +1008,24 @@ fn a_reader_hears_the_all_programs_cascade_and_the_classic_start_menu_by_name() 
 }
 
 #[test]
-fn blue_start_shows_the_stock_picture_its_lock_gives_a_user_without_one() {
-    use reprisekit::art::userpic::{ALL, draw};
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
-    h.output("TEST-1", 1024, 768);
-    let bar = h.state.bars[0].tree;
-    h.state.toggle_start(bar);
+fn start_shows_a_user_without_a_picture_the_locks_stock_one_in_blue_and_the_silhouette_in_glass() {
+    use reprisekit::art::userpic::{ALL, draw, silhouette};
     let px = PICTURE as u32;
-    let shown = |h: &crate::harness::Harness| {
-        (h.state.start_panel.as_ref()).and_then(|p| p.model.user_picture.clone())
-    };
     let stock = crate::lock::stock_pictures().of(&crate::lock::current_user());
-    let stock = draw(ALL[stock], px);
-    assert!(shown(&h) == Some(stock.clone()), "the user's stock picture");
-    h.state.refill_start_icons(1, false);
-    assert!(shown(&h) == Some(stock), "a refill of the icons keeps it");
+    for (interface, want) in [("blue", draw(ALL[stock], px)), ("glass", silhouette(px))] {
+        let text = format!("[appearance]\ninterface = \"{interface}\"\n");
+        let config = crate::config::Config::parse(&text).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let bar = h.state.bars[0].tree;
+        h.state.toggle_start(bar);
+        let shown = |h: &crate::harness::Harness| {
+            (h.state.start_panel.as_ref()).and_then(|p| p.model.user_picture.clone())
+        };
+        assert!(shown(&h).as_ref() == Some(&want), "{interface}");
+        h.state.refill_start_icons(1, false);
+        assert!(shown(&h) == Some(want), "{interface}: a refill of the icons keeps it");
+    }
 }
 
 #[test]

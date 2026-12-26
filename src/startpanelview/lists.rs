@@ -80,7 +80,6 @@ fn shows_stand_in(m: &StartPanel) -> bool {
         .chain(m.jump.iter().flat_map(|g| &g.rows).map(|r| &r.icon))
         .chain(tree)
         .chain(results)
-        .chain(std::iter::once(&m.user_picture))
         .any(blank)
 }
 
@@ -395,7 +394,7 @@ impl State {
             let px = v.model.icon_px(SMALL_ICON, scale);
             v.model.jump = jump_sections(icons, a, (files, *pinned), px);
         }
-        let picture = self.start_user_picture(PICTURE * scale);
+        let picture = Some(self.start_user_picture(PICTURE * scale));
         let Some(v) = self.start_panel.as_mut() else {
             return;
         };

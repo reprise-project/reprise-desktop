@@ -86,8 +86,7 @@ impl UserPictures {
         self.read.get(&px).map(Option::as_ref)
     }
 
-    /// While `px` is still unread, the largest picture read at another size, resampled. None shows
-    /// avatar-default.
+    /// While `px` is still unread, the largest picture read at another size, resampled.
     pub(super) fn shown(&self, px: i32) -> Option<Canvas> {
         match self.at(px) {
             Some(found) => found.cloned(),
@@ -170,7 +169,7 @@ impl State {
             return;
         };
         let px = PICTURE * self.draw_scale_at(Some(&p.output));
-        let picture = self.start_user_picture(px);
+        let picture = Some(self.start_user_picture(px));
         if let Some(p) = self.start_panel.as_mut()
             && p.model.user_picture != picture
         {
@@ -180,16 +179,16 @@ impl State {
     }
 
     /// Without one, Blue shows the stock picture its lock and login screen give the user.
-    pub(super) fn start_user_picture(&mut self, px: i32) -> Option<Canvas> {
+    pub(super) fn start_user_picture(&self, px: i32) -> Canvas {
+        use reprisekit::art::userpic::{ALL, draw, silhouette};
         if let Some(p) = self.start_pictures.shown(px) {
-            return Some(p);
+            return p;
         }
         if self.config.interface == reprisekit::interface::Interface::Blue {
-            use reprisekit::art::userpic::{ALL, draw};
             let stock = crate::lock::stock_pictures().of(&crate::lock::current_user());
-            return Some(draw(ALL[stock], px as u32));
+            return draw(ALL[stock], px as u32);
         }
-        super::lists::unread(&mut self.icons, "avatar-default", px)
+        silhouette(px as u32)
     }
 
     /// Reads the user picture ahead at the Start sizes of each of draw `scales`.
