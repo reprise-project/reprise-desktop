@@ -494,11 +494,12 @@ impl TextUnits {
         if self.len(v) <= room || self.px <= self.base {
             return self;
         }
-        (self.base..self.px)
-            .rev()
-            .map(|px| TextUnits::new(px, self.base))
-            .find(|u| u.len(v) <= room)
-            .unwrap_or(TextUnits::ONE)
+        self.smaller().find(|u| u.len(v) <= room).unwrap_or(TextUnits::ONE)
+    }
+
+    /// The text sizes under this one, a px apart, the last 100%.
+    pub fn smaller(self) -> impl Iterator<Item = TextUnits> {
+        (self.base..self.px).rev().map(move |px| TextUnits::new(px, self.base))
     }
 }
 
