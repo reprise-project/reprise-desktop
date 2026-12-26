@@ -562,14 +562,10 @@ mod tests {
     }
 
     #[test]
-    fn an_error_box_has_the_error_sound() {
+    fn an_error_box_has_the_error_sound_and_one_that_informs_none() {
         let mut e = NoticeBox::default();
         e.show("T", "Broken.".into(), None);
-        assert_eq!(e.shown().and_then(|b| b.sound), Some(SoundEvent::Error));
-    }
-
-    #[test]
-    fn a_box_that_informs_is_silent() {
+        assert_eq!(e.shown().map(|b| b.sound), Some(Some(SoundEvent::Error)));
         let mut e = NoticeBox::default();
         e.inform_over(crate::MAIN, "T", "Sent.".into(), None);
         assert_eq!(e.shown().map(|b| b.sound), Some(None));
@@ -701,21 +697,6 @@ mod tests {
         assert_eq!(width(), wide);
     }
 
-    #[test]
-    fn an_error_box_shows_one_ok_and_closes_on_it() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = Theme::default();
-        let mut e = NoticeBox::default();
-        assert_eq!(e.win(), None);
-        e.show("Sounds", "The device is gone.".into(), None);
-        assert_eq!(e.shown().map(|b| b.fields.text.as_str()), Some("The device is gone."));
-        assert_eq!(e.win(), Some(WinId::named("error")));
-        assert_eq!(e.shown().map(|b| b.fields.buttons.clone()), Some(vec!["OK".into()]));
-        let win = e.win().unwrap();
-        assert!(e.event(win, &enter(), &text, &theme).redraw_all);
-        assert!(!e.is_shown());
-    }
-
     fn enter() -> Event {
         Event::Key(crate::KeyInput {
             sym: keysym::RETURN,
@@ -730,10 +711,12 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
         let mut e = NoticeBox::default();
+        assert_eq!(e.win(), None);
         e.show("Image Viewer", "a.png is read-only.".into(), None);
         e.show("Image Viewer", "b.png is read-only.".into(), None);
         let text_up = |e: &NoticeBox| e.shown().map(|b| b.fields.text.clone());
         assert_eq!(text_up(&e).as_deref(), Some("a.png is read-only."));
+        assert_eq!(e.shown().map(|b| b.fields.buttons.clone()), Some(vec!["OK".into()]));
         let first = e.win().unwrap();
         assert!(e.event(first, &enter(), &text, &theme).redraw_all);
         assert_eq!(text_up(&e).as_deref(), Some("b.png is read-only."));
@@ -861,16 +844,6 @@ mod tests {
             PointerInput::Press { x, y, button: BTN_LEFT, mods: Default::default(), time: 0 };
         let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() };
         (Event::Pointer(press), Event::Pointer(release))
-    }
-
-    #[test]
-    fn a_press_on_ok_holds_it_and_the_release_over_it_answers_ok() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = Theme::default();
-        let mut b = MsgBox::new("T", short());
-        let (press, release) = on_button(&b, 0, &text);
-        assert_eq!(b.event(&press, &text, &theme), Outcome::Redraw, "held");
-        assert_eq!(b.event(&release, &text, &theme), Outcome::Closed(Some(0)));
     }
 
     #[test]

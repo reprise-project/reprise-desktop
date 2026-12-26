@@ -36,18 +36,14 @@ fn with_segment(b: &[u8], marker: u8, payload: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn a_colour_jpeg_is_held_byte_for_byte() {
-    let b = jpeg(5, 3, false, None);
-    let j = of(&b).expect("a baseline colour JPEG");
-    assert_eq!(j.data[..], b[..]);
-    assert_eq!((j.width, j.height, j.gray), (5, 3, false));
-    assert_eq!((j.mirror, j.turns, j.size()), (false, 0, (5, 3)));
-}
-
-#[test]
-fn a_grey_jpeg_is_one_component() {
-    let j = of(&jpeg(4, 4, true, None)).unwrap();
-    assert!(j.gray);
+fn a_colour_or_grey_jpeg_is_held_byte_for_byte() {
+    for gray in [false, true] {
+        let b = jpeg(5, 3, gray, None);
+        let j = of(&b).expect("a baseline JPEG");
+        assert_eq!(j.data[..], b[..]);
+        assert_eq!((j.width, j.height, j.gray), (5, 3, gray));
+        assert_eq!((j.mirror, j.turns, j.size()), (false, 0, (5, 3)));
+    }
 }
 
 #[test]
@@ -107,18 +103,17 @@ fn colour_stored_as_rgb_is_left_to_the_decoder() {
 }
 
 #[test]
-fn other_files_and_cut_jpegs_are_none() {
-    let b = jpeg(4, 4, false, None);
-    assert!(of(b"\x89PNG\r\n\x1a\n").is_none());
-    assert!(of(&b[..segment(&b, 0xC0) + 6]).is_none());
-}
-
-#[test]
-fn a_jpeg_cut_short_of_its_end_of_image_is_none() {
+fn a_cut_jpeg_or_another_file_is_none() {
     let b = jpeg(16, 16, false, None);
-    assert!(of(&b[..b.len() - 2]).is_none(), "no end of image");
-    let sos = segment(&b, 0xDA);
-    assert!(of(&b[..(sos + b.len()) / 2]).is_none(), "cut inside its scan");
+    let (sof, sos) = (segment(&b, 0xC0), segment(&b, 0xDA));
+    for (what, file) in [
+        ("a PNG", &b"\x89PNG\r\n\x1a\n"[..]),
+        ("cut inside its frame header", &b[..sof + 6]),
+        ("cut inside its scan", &b[..(sos + b.len()) / 2]),
+        ("no end of image", &b[..b.len() - 2]),
+    ] {
+        assert!(of(file).is_none(), "{what}");
+    }
     let padded = [b.as_slice(), &[0; 7]].concat();
     assert!(of(&padded).is_some(), "zero bytes past the end of image");
 }

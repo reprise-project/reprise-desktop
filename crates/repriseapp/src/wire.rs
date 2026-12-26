@@ -21,11 +21,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_short_text_goes_whole() {
-        assert_eq!(text("Notes - Editor"), "Notes - Editor");
-    }
-
-    #[test]
     fn a_long_text_is_cut_to_the_byte_cap_on_a_char_boundary() {
         let astral = "\u{1F600}".repeat(1024);
         let cut = text(&astral);

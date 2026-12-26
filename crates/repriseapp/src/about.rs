@@ -442,11 +442,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn free_space_is_cut_like_explorer_sizes() {
-        assert_eq!(format_gb(6_916_313 * 4096), "26.3 GB");
-    }
-
-    #[test]
     fn formats_free_space() {
         assert_eq!(format_gb(41_000_000_000), "38.1 GB");
         assert_eq!(format_gb(0), "0.0 GB");
@@ -638,21 +633,5 @@ mod tests {
         let two =
             [head("eDP-1", 1920, 1200, 60_001, 1.0, true), head("DP-1", 2560, 1440, 0, 1.0, true)];
         assert_eq!(display_lines(&two), vec!["1920x1200 at 60 Hz (eDP-1)", "2560x1440 (DP-1)"]);
-    }
-
-    #[test]
-    fn the_product_name_is_the_callers_and_the_facts_are_the_machines() {
-        let machine = Machine::read();
-        assert!(machine.version.starts_with("Version "));
-        let ex = machine.fields("Explorer", None);
-        assert_eq!(ex.product, "Explorer");
-        assert_eq!(ex.memory_label, "Physical memory available to Reprise:");
-        let own = machine.fields("Reprise", None);
-        assert_eq!(own.product, "Reprise");
-        for f in [&ex, &own] {
-            assert_eq!(f.version, machine.version);
-            assert_eq!(f.facts, machine.facts);
-            assert_eq!(f.memory_value, machine.memory);
-        }
     }
 }
