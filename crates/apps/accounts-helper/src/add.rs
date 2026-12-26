@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 
-use crate::plain_login;
+use crate::login_arg;
 use crate::remote::Account;
 
 pub const SWITCH: &str = "--add";
@@ -155,8 +155,7 @@ impl Add {
         let [login, kind, password, full_name] = args else {
             return Err(crate::usage());
         };
-        let login = (login.to_str().filter(|l| plain_login(l)))
-            .ok_or_else(|| format!("login {login:?} is not a plain user name"))?;
+        let login = login_arg(login)?;
         let admin = match kind.to_str() {
             Some("admin") => true,
             Some("standard") => false,
@@ -169,7 +168,7 @@ impl Add {
         };
         let full_name = (full_name.to_str().filter(|n| plain_name(n)))
             .ok_or_else(|| format!("{full_name:?} is not a full name passwd can hold"))?;
-        Ok(Add { login: login.into(), admin, expire, full_name: full_name.into() })
+        Ok(Add { login, admin, expire, full_name: full_name.into() })
     }
 
     /// useradd and adduser accept a home that is already there, whose owner could plant what the

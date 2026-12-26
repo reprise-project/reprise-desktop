@@ -93,6 +93,22 @@ pub async fn props(conn: &Connection, dest: &str, path: &str, iface: &str) -> zb
     reply.body().deserialize()
 }
 
+pub async fn property<T>(
+    conn: &Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+    name: &str,
+) -> zbus::Result<T>
+where
+    T: TryFrom<zbus::OwnedVariant>,
+    T::Error: Into<zbus::Error>,
+{
+    let reply = conn.call_method(Some(dest), path, Some(PROPERTIES), "Get", &(iface, name)).await?;
+    let v: zbus::OwnedVariant = reply.body().deserialize()?;
+    T::try_from(v).map_err(Into::into)
+}
+
 /// The body of a `PropertiesChanged`.
 #[derive(Debug, Default)]
 pub struct Changed {

@@ -3,7 +3,7 @@
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
 
-use crate::{IDS, c_name, plain_login, why};
+use crate::{IDS, c_name, login_arg, plain_login, why};
 
 pub const SWITCH: &str = "--remote-log-on";
 
@@ -55,6 +55,20 @@ pub fn takes(uid: u32, login: &str) -> bool {
     IDS.contains(&uid) && plain_login(login)
 }
 
+/// The account `login`, refused unless it is a person's.
+pub(crate) fn person(
+    account: &dyn Fn(&str) -> io::Result<Option<Account>>,
+    login: &str,
+) -> Result<Account, String> {
+    let who = account(login)
+        .map_err(|e| format!("login {login}: {}", why(&e)))?
+        .ok_or_else(|| format!("there is no account {login}"))?;
+    match who.name == login && takes(who.uid, login) {
+        true => Ok(who),
+        false => Err(format!("{login} is not a person's account")),
+    }
+}
+
 impl LogOn {
     pub fn args(&self) -> [OsString; 3] {
         let on = if self.on { "on" } else { "off" };
@@ -70,23 +84,14 @@ impl LogOn {
             Some("off") => false,
             _ => return Err(format!("{on:?} is not on or off")),
         };
-        match login.to_str() {
-            Some(l) if plain_login(l) => Ok(LogOn { login: l.into(), on }),
-            _ => Err(format!("login {login:?} is not a plain user name")),
-        }
+        Ok(LogOn { login: login_arg(login)?, on })
     }
 
     /// Reads the group again after the change: `gpasswd` cannot take out a member that another
     /// source than `/etc/group` lists.
     pub fn run(&self, sys: &System) -> Result<(), String> {
         let login = self.login.as_str();
-        let found = (sys.account)(login).map_err(|e| format!("login {login}: {}", why(&e)))?;
-        let Some(who) = found else {
-            return Err(format!("there is no account {login}"));
-        };
-        if who.name != login || !takes(who.uid, login) {
-            return Err(format!("{login} is not a person's account"));
-        }
+        let who = person(sys.account, login)?;
         let read = || {
             (sys.group)(REMOTE_GROUP)
                 .map_err(|e| format!("group {REMOTE_GROUP}: {}", why(&e)))?

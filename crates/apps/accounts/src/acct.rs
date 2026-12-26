@@ -33,10 +33,6 @@ const APPLY_TIMEOUT: Duration = reprisebus::polkit::PROMPT_TIMEOUT;
 /// DeleteUser with its files returns once `userdel -r` has removed the home.
 const DELETE_TIMEOUT: Duration = Duration::from_secs(3600);
 
-/// As login.defs hands them out; the maximum is past the end.
-const UID_MIN: u32 = 1000;
-const UID_MAX: u32 = 60000;
-
 const TYPE_STANDARD: i32 = 0;
 const TYPE_ADMIN: i32 = 1;
 
@@ -170,19 +166,6 @@ async fn connect(timeout: Duration) -> zbus::Result<zbus::Connection> {
     zbus::connection::Builder::system().method_timeout(timeout).build().await
 }
 
-pub fn people(passwd: &str) -> Vec<String> {
-    passwd
-        .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split(':').collect();
-            let uid: u32 = f.get(2)?.parse().ok()?;
-            let shell = f.get(6).copied().unwrap_or("");
-            let nologin = shell.ends_with("/nologin") || shell.ends_with("/false");
-            ((UID_MIN..UID_MAX).contains(&uid) && !nologin).then(|| f[0].to_string())
-        })
-        .collect()
-}
-
 fn names_in_use() -> Vec<String> {
     let of =
         |file| first_fields(&String::from_utf8_lossy(&std::fs::read(file).unwrap_or_default()));
@@ -206,7 +189,7 @@ fn user_of(path: &str, m: &HashMap<String, OwnedVariant>, me: u32) -> Option<Use
     let uid = m.get("Uid").and_then(|v| v.downcast_ref::<u64>().ok())? as u32;
     let kind =
         m.get("AccountType").and_then(|v| v.downcast_ref::<i32>().ok()).unwrap_or(TYPE_STANDARD);
-    let password_mode = mode_of(m.get("PasswordMode"));
+    let password_mode = mode_of(reprisebus::prop(m, "PasswordMode"));
     Some(User {
         path: path.into(),
         uid,
@@ -236,8 +219,8 @@ pub fn yours(mode: PasswordMode, has_none: impl FnOnce() -> bool) -> PasswordMod
     }
 }
 
-fn mode_of(v: Option<&OwnedVariant>) -> PasswordMode {
-    match v.and_then(|v| v.downcast_ref::<i32>().ok()) {
+fn mode_of(v: Option<i32>) -> PasswordMode {
+    match v {
         Some(1) => PasswordMode::AtLogin,
         Some(2) => PasswordMode::Empty,
         _ => PasswordMode::Regular,
@@ -252,16 +235,19 @@ pub fn sort(users: &mut [User]) {
     });
 }
 
+async fn find_me(conn: &zbus::Connection, me: u32) -> zbus::Result<OwnedObjectPath> {
+    let found =
+        conn.call_method(Some(DEST), PATH, Some(IFACE), "FindUserById", &(i64::from(me),)).await?;
+    found.body().deserialize()
+}
+
 /// Your own account, without its sessions and password mode.
 pub fn own() -> zbus::Result<User> {
     // SAFETY: getuid cannot fail and touches no memory.
     let me = unsafe { libc::getuid() };
     zbus::block_on(async {
         let conn = connect(READ_TIMEOUT).await?;
-        let found = conn
-            .call_method(Some(DEST), PATH, Some(IFACE), "FindUserById", &(i64::from(me),))
-            .await?;
-        let path: OwnedObjectPath = found.body().deserialize()?;
+        let path = find_me(&conn, me).await?;
         let m = reprisebus::props(&conn, DEST, path.as_str(), USER_IFACE).await?;
         let mut you = user_of(path.as_str(), &m, me)
             .ok_or_else(|| zbus::Error::Failure("a system account has no picture".into()))?;
@@ -282,7 +268,7 @@ pub fn read() -> zbus::Result<Vec<User>> {
         let mut paths: Vec<OwnedObjectPath> = reply.body().deserialize()?;
         let mut extra: Vec<OwnedObjectPath> = Vec::new();
         let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
-        for login in people(&passwd) {
+        for login in reprisefs::opened::people(&passwd).into_iter().map(|p| p.login) {
             match conn
                 .call_method(Some(DEST), PATH, Some(IFACE), "FindUserByName", &(login.as_str(),))
                 .await
@@ -291,11 +277,7 @@ pub fn read() -> zbus::Result<Vec<User>> {
                 Err(e) => log::warn!("FindUserByName {login}: {e}"),
             }
         }
-        if let Ok(r) =
-            conn.call_method(Some(DEST), PATH, Some(IFACE), "FindUserById", &(i64::from(me),)).await
-        {
-            extra.push(r.body().deserialize()?);
-        }
+        extra.extend(find_me(&conn, me).await);
         for p in extra {
             if !paths.contains(&p) {
                 paths.push(p);
@@ -343,17 +325,8 @@ fn in_group<E>(
 pub fn password_mode(path: &str, you: bool) -> zbus::Result<PasswordMode> {
     zbus::block_on(async {
         let conn = connect(READ_TIMEOUT).await?;
-        let reply = conn
-            .call_method(
-                Some(DEST),
-                path,
-                Some("org.freedesktop.DBus.Properties"),
-                "Get",
-                &(USER_IFACE, "PasswordMode"),
-            )
-            .await?;
-        let v: OwnedVariant = reply.body().deserialize()?;
-        let mode = mode_of(Some(&v));
+        let mode = reprisebus::property(&conn, DEST, path, USER_IFACE, "PasswordMode").await?;
+        let mode = mode_of(Some(mode));
         Ok(if you { yours(mode, passwd::own_has_none) } else { mode })
     })
 }
@@ -843,19 +816,8 @@ fn not_switched(login: &str, to: Turn, code: Option<i32>, why: String) -> Failur
 async fn follow_switch(conn: &zbus::Connection, path: &str, on: bool) {
     let until = Instant::now() + Duration::from_secs(3);
     while Instant::now() < until {
-        let locked = conn
-            .call_method(
-                Some(DEST),
-                path,
-                Some("org.freedesktop.DBus.Properties"),
-                "Get",
-                &(USER_IFACE, "Locked"),
-            )
-            .await
-            .and_then(|r| r.body().deserialize::<OwnedVariant>())
-            .map(|v| v.downcast_ref::<bool>());
-        match locked {
-            Ok(Ok(locked)) if locked == on => std::thread::sleep(Duration::from_millis(100)),
+        match reprisebus::property::<bool>(conn, DEST, path, USER_IFACE, "Locked").await {
+            Ok(locked) if locked == on => std::thread::sleep(Duration::from_millis(100)),
             _ => return,
         }
     }
@@ -999,7 +961,7 @@ enum Handable {
 }
 
 fn may_hand(home: Option<&Path>, uid: u32) -> Handable {
-    if !(UID_MIN..UID_MAX).contains(&uid) {
+    if !helper::IDS.contains(&uid) {
         return Handable::Unsafe;
     }
     match repriselogin::users::by_uid(uid) {
@@ -1014,7 +976,7 @@ fn may_hand(home: Option<&Path>, uid: u32) -> Handable {
 
 /// `free`: no group has the gid any more.
 fn own_group(gid: u32, free: impl Fn(u32) -> bool) -> Option<u32> {
-    ((UID_MIN..UID_MAX).contains(&gid) && free(gid)).then_some(gid)
+    (helper::IDS.contains(&gid) && free(gid)).then_some(gid)
 }
 
 /// A deleted account whose files still are its old user ID's.
@@ -1169,11 +1131,7 @@ type Ran = Result<Result<(), (Option<i32>, String)>, Failure>;
 /// Runs the pkexec command `c`. The outer error is pkexec's own (dismissed, not allowed, given
 /// up); the inner one is the stderr of the program it ran, which failed.
 fn pkexec(c: Command) -> Result<Result<(), String>, Failure> {
-    pkexec_within(c, APPLY_TIMEOUT)
-}
-
-fn pkexec_within(c: Command, limit: Duration) -> Result<Result<(), String>, Failure> {
-    Ok(pkexec_with(c, None, limit)?.map_err(|(_, why)| why))
+    Ok(pkexec_with(c, None, APPLY_TIMEOUT)?.map_err(|(_, why)| why))
 }
 
 /// [`pkexec`] with `stdin` as a line of the program's standard input, telling its exit code too.
@@ -1268,20 +1226,12 @@ fn and_why(why: Failure) -> String {
 
 /// The account's user name as it is now, which a rename since the sheet opened changed.
 async fn user_name(conn: &zbus::Connection, path: &str) -> Result<String, Failure> {
-    let reply = conn
-        .call_method(
-            Some(DEST),
-            path,
-            Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &(USER_IFACE, "UserName"),
-        )
+    let name: String = reprisebus::property(conn, DEST, path, USER_IFACE, "UserName")
         .await
         .map_err(|e| describe("UserName", e, polkit::dismissed))?;
-    let v: OwnedVariant = reply.body().deserialize().map_err(|e| e.to_string())?;
-    match v.downcast_ref::<&str>() {
-        Ok(name) if !name.is_empty() => Ok(name.to_string()),
-        _ => Err(Failure::Text(format!("{path} has no user name"))),
+    match name.is_empty() {
+        false => Ok(name),
+        true => Err(Failure::Text(format!("{path} has no user name"))),
     }
 }
 
@@ -1294,28 +1244,13 @@ async fn user_call<B>(
 where
     B: serde::Serialize + zbus::DynamicType,
 {
-    interactive::<_, ()>(conn, path, USER_IFACE, method, body, APPLY_TIMEOUT).await
-}
-
-/// Sets the flag that lets the daemon's polkit check ask for a password; without it, a change that
-/// needs one is refused outright.
-async fn interactive<B, R>(
-    conn: &zbus::Connection,
-    path: &str,
-    iface: &'static str,
-    method: &str,
-    body: &B,
-    limit: Duration,
-) -> Result<R, Failure>
-where
-    B: serde::Serialize + zbus::DynamicType,
-    R: for<'d> zbus::wire::DynamicDeserialize<'d>,
-{
-    ask(conn, path, iface, method, body, limit)
+    ask(conn, path, USER_IFACE, method, body, APPLY_TIMEOUT)
         .await
         .map_err(|e| describe(method, e, polkit::dismissed))
 }
 
+/// Sets the flag that lets the daemon's polkit check ask for a password; without it, a change that
+/// needs one is refused outright.
 async fn ask<B, R>(
     conn: &zbus::Connection,
     path: &str,
@@ -1590,17 +1525,21 @@ mod tests {
     #[test]
     fn what_pkexec_and_the_helper_end_with_is_told_in_words() {
         let not_allowed = || Err(Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")));
+        let refused = || tr!("account-hand-refused");
         for (script, ended) in [
-            ("echo 'uid 5 is outside' >&2; exit 2", Ok(Err(tr!("account-hand-refused")))),
+            ("echo 'uid 5 is outside' >&2; exit 2", Ok(Err((Some(2), refused())))),
             ("echo dismissed >&2; exit 126", Err(Failure::Dismissed)),
             ("exit 127", not_allowed()),
             ("echo 'Error: Not authorized' >&2; exit 127", not_allowed()),
-            ("echo 'Cannot run program' >&2; exit 127", Ok(Err("Cannot run program".into()))),
+            (
+                "echo 'Cannot run program' >&2; exit 127",
+                Ok(Err((Some(127), "Cannot run program".into()))),
+            ),
         ] {
             let mut c = Command::new("/bin/sh");
             c.args(["-c", script, helper::HAND_OVER]).stdout(Stdio::null()).stderr(Stdio::piped());
             let limit = Duration::from_secs(60);
-            assert_eq!(pkexec_within(c, limit), ended, "{script}");
+            assert_eq!(pkexec_with(c, None, limit), ended, "{script}");
         }
     }
 
@@ -2055,18 +1994,6 @@ mod tests {
         let quick = Command::new("true").spawn().unwrap();
         let out = finished(quick, Duration::from_secs(60)).unwrap();
         assert!(out.is_some_and(|o| o.status.success()));
-    }
-
-    #[test]
-    fn people_are_the_login_accounts_in_the_people_range() {
-        let passwd = "root:x:0:0::/root:/bin/bash\n\
-                      user:x:1000:1000:Jo Doe:/home/user:/bin/fish\n\
-                      svc:x:1001:1001::/:/usr/bin/nologin\n\
-                      old:x:1002:1002::/home/old:/bin/false\n\
-                      nobody:x:65534:65534:Kernel Overflow User:/:/usr/bin/nologin\n\
-                      sam:x:1003:1003::/home/sam:/bin/bash\n\
-                      broken line\n";
-        assert_eq!(people(passwd), ["user", "sam"]);
     }
 
     fn props(

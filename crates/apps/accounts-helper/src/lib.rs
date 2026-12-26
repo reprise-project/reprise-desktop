@@ -171,10 +171,9 @@ impl Order {
                     .ok_or_else(|| format!("home {home:?} is not a plain absolute path"))?,
             ),
         };
-        let login = match login.to_str() {
-            Some("-") => None,
-            Some(l) if plain_login(l) => Some(l.to_string()),
-            _ => return Err(format!("login {login:?} is not a plain user name")),
+        let login = match login.as_bytes() {
+            b"-" => None,
+            _ => Some(login_arg(login)?),
         };
         Ok(Order { uid, gid, home, login })
     }
@@ -204,10 +203,7 @@ impl Give {
         if order.home.is_none() {
             return Err("there is no home to give".into());
         }
-        match to.to_str() {
-            Some(to) if plain_login(to) => Ok(Give { order, to: to.into() }),
-            _ => Err(format!("login {to:?} is not a plain user name")),
-        }
+        Ok(Give { order, to: login_arg(to)? })
     }
 }
 
@@ -219,6 +215,11 @@ pub fn plain_login(name: &str) -> bool {
         && name != "."
         && name != ".."
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+fn login_arg(arg: &OsStr) -> Result<String, String> {
+    (arg.to_str().filter(|l| plain_login(l)).map(String::from))
+        .ok_or_else(|| format!("login {arg:?} is not a plain user name"))
 }
 
 pub fn name_free(name: &str) -> io::Result<bool> {

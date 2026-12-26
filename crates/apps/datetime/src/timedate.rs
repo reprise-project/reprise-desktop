@@ -10,7 +10,7 @@ use reprisekit::tr;
 
 use futures_util::StreamExt;
 use reprisebus::polkit::{self, Told};
-use reprisebus::{On, PROPERTIES};
+use reprisebus::{On, property};
 
 use crate::sheet::{Blocked, Change, System};
 
@@ -36,25 +36,15 @@ async fn connect(timeout: Option<Duration>) -> zbus::Result<zbus::Connection> {
     }
 }
 
-async fn property<T>(conn: &zbus::Connection, name: &str) -> zbus::Result<T>
-where
-    T: TryFrom<zbus::OwnedVariant>,
-    T::Error: Into<zbus::Error>,
-{
-    let reply = conn.call_method(Some(DEST), PATH, Some(PROPERTIES), "Get", &(IFACE, name)).await?;
-    let v: zbus::OwnedVariant = reply.body().deserialize()?;
-    T::try_from(v).map_err(Into::into)
-}
-
 async fn read_system(conn: &zbus::Connection) -> zbus::Result<System> {
     let cfg = repriseconf::current();
     let (auto_zone, location) = (cfg.auto_time_zone, cfg.location);
     let geoclue = reprisebus::startable(conn, GEOCLUE).await;
     let allowed = reprisebus::polkit::allowed_without_password(conn, SET_TIMEZONE).await;
     Ok(System {
-        zone: property(conn, TIMEZONE).await?,
-        ntp: property(conn, "NTP").await?,
-        can_ntp: property(conn, "CanNTP").await?,
+        zone: property(conn, DEST, PATH, IFACE, TIMEZONE).await?,
+        ntp: property(conn, DEST, PATH, IFACE, "NTP").await?,
+        can_ntp: property(conn, DEST, PATH, IFACE, "CanNTP").await?,
         auto_zone,
         auto_blocked: Blocked::first(geoclue, location, allowed),
     })
@@ -122,7 +112,7 @@ async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {
     let mut changed = true;
     loop {
         if changed {
-            match property::<String>(&conn, TIMEZONE).await {
+            match property::<String>(&conn, DEST, PATH, IFACE, TIMEZONE).await {
                 Ok(zone) => {
                     if zones.send(zone).is_err() {
                         return;

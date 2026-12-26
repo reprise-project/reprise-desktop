@@ -4,8 +4,8 @@ use std::ffi::OsString;
 use std::io;
 
 use crate::add::{Run, expire};
-use crate::remote::{Account, takes};
-use crate::{plain_login, why};
+use crate::login_arg;
+use crate::remote::{Account, person};
 
 pub const SWITCH: &str = "--expire";
 
@@ -23,10 +23,7 @@ impl Expire {
         let [login] = args else {
             return Err(crate::usage());
         };
-        match login.to_str() {
-            Some(l) if plain_login(l) => Ok(Expire { login: l.into() }),
-            _ => Err(format!("login {login:?} is not a plain user name")),
-        }
+        Ok(Expire { login: login_arg(login)? })
     }
 
     pub fn run(
@@ -34,14 +31,8 @@ impl Expire {
         account: &dyn Fn(&str) -> io::Result<Option<Account>>,
         run: &Run,
     ) -> Result<(), String> {
-        let login = self.login.as_str();
-        match account(login).map_err(|e| format!("login {login}: {}", why(&e)))? {
-            None => Err(format!("there is no account {login}")),
-            Some(a) if a.name != login || !takes(a.uid, login) => {
-                Err(format!("{login} is not a person's account"))
-            }
-            Some(_) => expire(login, run),
-        }
+        person(account, &self.login)?;
+        expire(&self.login, run)
     }
 }
 
