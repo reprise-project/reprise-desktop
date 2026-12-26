@@ -184,7 +184,7 @@ fn near(got: [u8; 3], want: [f64; 3], within: f64) -> bool {
 
 #[test]
 fn the_glass_is_the_backdrop_through_the_cpu_lift() {
-    let mut r = rig(380, 80);
+    let mut r = rig(440, 80);
     let colour = |rgb: [u8; 3], intensity, material| Settings {
         color: reprisekit::theme::Color::rgb(rgb[0], rgb[1], rgb[2]),
         intensity,
@@ -197,6 +197,10 @@ fn the_glass_is_the_backdrop_through_the_cpu_lift() {
         (colour([11, 162, 0], 39, Material::Frosted), Surface::Active),
         (Settings { mode: Mode::Dark, ..plain(Material::Frosted) }, Surface::Active),
         (plain(Material::Smoked), Surface::Inactive),
+        (
+            Settings { transmission: [100; 3], inactive_lift: 0, ..plain(Material::Frosted) },
+            Surface::Inactive,
+        ),
     ];
     let shapes: Vec<[Shape; 1]> =
         (0..cases.len() as i32).map(|i| [Shape::rect(rect(10 + 60 * i, 10, 40, 60))]).collect();
@@ -291,42 +295,6 @@ fn glass_over(r: &mut Rig, s: &Settings, surfaces: &[Surface], b: [u8; 3]) -> Ve
 const SURFACES: [Surface; 3] = [Surface::Active, Surface::Inactive, Surface::Taskbar];
 
 #[test]
-fn full_transmission_and_no_lift_leave_the_lifted_backdrop() {
-    let mut r = rig(200, 80);
-    let s = Settings { transmission: [100; 3], inactive_lift: 0, ..plain(Material::Frosted) };
-    for b in [[255, 255, 255], [0, 0, 0], [128, 128, 128], [40, 90, 170]] {
-        let got = glass_over(&mut r, &s, &SURFACES, b);
-        for (surface, got) in SURFACES.iter().zip(got) {
-            let l = tint::lift(&s, *surface);
-            let b = b.map(|v| f32::from(v) / 255.0);
-            let y = 0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2];
-            let sum: [f32; 3] = std::array::from_fn(|i| {
-                let c = l.colour[i];
-                (b[i] + l.gain * (c * y - l.mean * b[i] - (c - l.mean) * 0.5)).clamp(0.0, 1.0)
-            });
-            let want = l.dim.over(sum).map(|v| f64::from(v) * 255.0);
-            assert!(near(got, want, 1.0), "{surface:?} over {b:?} is {want:?}: {got:?}");
-        }
-    }
-}
-
-#[test]
-fn transmission_lets_blue_through_more_than_red_over_grey() {
-    let mut r = rig(200, 80);
-    let whole = Settings { transmission: [100; 3], ..plain(Material::Frosted) };
-    let cool = Settings { transmission: [80, 90, 100], ..whole };
-    let grey = [128, 128, 128];
-    let before = glass_over(&mut r, &whole, &[Surface::Active], grey)[0];
-    let after = glass_over(&mut r, &cool, &[Surface::Active], grey)[0];
-    let drop: [i32; 3] = std::array::from_fn(|i| i32::from(before[i]) - i32::from(after[i]));
-    assert!(
-        drop[0] > drop[1] && drop[1] > drop[2] && drop[2] == 0,
-        "red falls most, blue not at all: {before:?} to {after:?}"
-    );
-    assert!(near(after, lifted(&cool, Surface::Active, grey), 1.0), "{after:?}");
-}
-
-#[test]
 fn the_inactive_lift_brightens_light_backdrops_only_under_an_unfocused_frame() {
     let mut r = rig(200, 80);
     let flat = Settings { transmission: [100; 3], inactive_lift: 0, ..plain(Material::Frosted) };
@@ -352,19 +320,21 @@ fn the_inactive_lift_brightens_light_backdrops_only_under_an_unfocused_frame() {
 }
 
 #[test]
-fn smoked_glass_takes_the_transmission_and_no_inactive_lift() {
+fn blue_passes_more_than_red_and_smoked_glass_takes_no_inactive_lift() {
     let mut r = rig(200, 80);
     let whole = plain(Material::Smoked);
     let grey = [190, 190, 190];
     let before = glass_over(&mut r, &whole, &SURFACES, grey);
     let lit = Settings { inactive_lift: 50, ..whole };
     assert_eq!(glass_over(&mut r, &lit, &SURFACES, grey), before, "no lift");
-    let cool = Settings { transmission: [80, 90, 100], ..whole };
-    for (surface, got) in SURFACES.iter().zip(glass_over(&mut r, &cool, &SURFACES, grey)) {
-        assert!(
-            got[0] < got[1] && got[1] < got[2] && near(got, lifted(&cool, *surface, grey), 1.0),
-            "{surface:?}: {got:?}"
-        );
+    for material in [Material::Frosted, Material::Smoked] {
+        let cool = Settings { transmission: [80, 90, 100], ..plain(material) };
+        for (surface, got) in SURFACES.iter().zip(glass_over(&mut r, &cool, &SURFACES, grey)) {
+            assert!(
+                got[0] < got[1] && got[1] < got[2] && near(got, lifted(&cool, *surface, grey), 1.0),
+                "{material:?} {surface:?}: {got:?}"
+            );
+        }
     }
 }
 
@@ -517,16 +487,7 @@ fn frame_beside_client(
         true => [0; 3],
         false => [255; 3],
     });
-    let u = Update {
-        backdrop: &back,
-        changed: &[],
-        settings: s,
-        quality: Quality::Full,
-        needed: None,
-        output: r.size,
-        scale,
-        hold: false,
-    };
+    let u = Update { scale, ..update(r, &back, s) };
     let mut picture = Picture::new();
     picture.update(&mut r.renderer, &r.fx, &u).expect("the picture blurs");
     let src = picture.source().expect("a drawn picture");
@@ -582,6 +543,20 @@ fn downscaled_backdrop(r: &mut Rig, d: i32, f: impl Fn(i32, i32) -> [u8; 3]) -> 
     picture(&mut r.renderer, w, h, f)
 }
 
+/// At scale 1 and full quality, with no part of the backdrop named as changed.
+fn update<'a>(r: &Rig, backdrop: &'a GlesTexture, settings: &'a Settings) -> Update<'a> {
+    Update {
+        backdrop,
+        changed: &[],
+        settings,
+        quality: Quality::Full,
+        needed: None,
+        output: r.size,
+        scale: 1.0,
+        hold: false,
+    }
+}
+
 fn blur_into(
     r: &mut Rig,
     picture: &mut Picture,
@@ -591,16 +566,7 @@ fn blur_into(
     quality: Quality,
     hold: bool,
 ) -> Source {
-    let u = Update {
-        backdrop,
-        changed,
-        settings: s,
-        quality,
-        needed: None,
-        output: r.size,
-        scale: 1.0,
-        hold,
-    };
+    let u = Update { changed, quality, hold, ..update(r, backdrop, s) };
     picture.update(&mut r.renderer, &r.fx, &u).expect("the picture blurs");
     picture.source().expect("a drawn picture")
 }
@@ -614,16 +580,7 @@ fn at_scale_2_a_quarter_backdrop_blurs_to_the_spread_of_a_half_one() {
     let mut spread = |scale: f64| {
         let d = blur::backdrop_downscale(scale);
         let back = downscaled_backdrop(&mut r, d, |x, _| [if x < 200 / d { 0 } else { 255 }; 3]);
-        let u = Update {
-            backdrop: &back,
-            changed: &[],
-            settings: &s,
-            quality: Quality::Full,
-            needed: None,
-            output: r.size,
-            scale,
-            hold: false,
-        };
+        let u = Update { scale, ..update(&r, &back, &s) };
         let mut picture = Picture::new();
         picture.update(&mut r.renderer, &r.fx, &u).expect("the picture blurs");
         let src = picture.source().expect("a drawn picture");
@@ -655,16 +612,7 @@ fn a_backdrop_drawn_in_the_blurs_frame_blurs_as_one_drawn_before_it() {
                 true => [255; 3],
                 false => [0; 3],
             });
-            let u = Update {
-                backdrop: &back,
-                changed: &[],
-                settings: &s,
-                quality,
-                needed: None,
-                output: r.size,
-                scale: 1.0,
-                hold: false,
-            };
+            let u = Update { quality, ..update(&r, &back, &s) };
             let mut draw = |frame: &mut GlesFrame<'_, '_>| {
                 frame.clear(Color32F::new(1.0, 1.0, 1.0, 1.0), &[rect(40, 30, 40, 30)])
             };
@@ -849,16 +797,7 @@ fn a_picture_blurs_a_change_once_it_is_needed() {
         r.render(vec![el], &black).0
     };
     let update = |r: &mut Rig, p: &mut Picture, back, changed, needed| {
-        let u = Update {
-            backdrop: back,
-            changed,
-            settings: &s,
-            quality: Quality::Full,
-            output: r.size,
-            scale: 1.0,
-            hold: false,
-            needed,
-        };
+        let u = Update { changed, needed, ..update(r, back, &s) };
         p.update(&mut r.renderer, &r.fx, &u).expect("the picture blurs");
         p.source().expect("a drawn picture")
     };
@@ -1620,16 +1559,7 @@ fn glass_over_a_backdrop_of_part_of_the_output_is_glass_over_the_whole_one() {
                 let back = placed_backdrop(&mut r, d, area, detail);
                 let mut picture = Picture::new();
                 picture.place(Some(area));
-                let u = Update {
-                    backdrop: &back,
-                    changed: &[],
-                    settings: &s,
-                    quality,
-                    needed: None,
-                    output: r.size,
-                    scale,
-                    hold: false,
-                };
+                let u = Update { quality, scale, ..update(&r, &back, &s) };
                 (picture.update(&mut r.renderer, &r.fx, &u)).expect("the picture blurs");
                 let src = picture.source().expect("a drawn picture");
                 let shapes = [Shape::rect(*shape)];

@@ -49,13 +49,6 @@ fn at(h: &[f32], w: i32, x: i32, y: i32) -> f32 {
 }
 
 #[test]
-fn a_new_field_is_flat() {
-    let (mut r, fx) = rig();
-    let p = pool(&mut r, &fx, 32, 16);
-    assert!(p.heights(&mut r).unwrap().iter().all(|&h| h == 0.0));
-}
-
-#[test]
 fn heights_round_trip_through_the_packing() {
     let (mut r, fx) = rig();
     let mut p = pool(&mut r, &fx, 32, 32);
@@ -192,20 +185,6 @@ fn an_obstacle_is_laid_flat_after_the_step_it_holds() {
     }
 }
 
-#[test]
-fn damping_settles_the_field() {
-    let (mut r, fx) = rig();
-    let mut p = pool(&mut r, &fx, 32, 32);
-    step_once(&mut p, &mut r, &fx, &[Splash::disc((16.5, 16.5), 3.0, -0.8)], &[], calm());
-    for _ in 0..240 {
-        step_once(&mut p, &mut r, &fx, &[], &[], calm());
-    }
-    let peak = p.heights(&mut r).unwrap().iter().fold(0.0f32, |a, h| a.max(h.abs()));
-    assert!(peak < 0.02, "4 s of calm leaves {peak}");
-    p.flatten(&mut r, &fx).unwrap();
-    assert!(p.heights(&mut r).unwrap().iter().all(|&h| h == 0.0));
-}
-
 /// The field's RMS height at the end of each second after one click.
 fn rms_each_second(
     r: &mut GlesRenderer,
@@ -240,6 +219,8 @@ fn damping_settles_the_field_alike_at_240_hertz() {
             at240.windows(2).all(|w| w[1] < w[0]),
             "damping {damping}: the field keeps settling at 240 Hz, {at240:?}"
         );
+        let last = at60[at60.len() - 1];
+        assert!(last < 0.01, "damping {damping}: {seconds} s leave {last}");
         for (a, b) in at60.iter().zip(&at240) {
             assert!(
                 (b - a).abs() <= 0.3 * a + 0.0005,
@@ -265,43 +246,21 @@ fn checker(x: i32, y: i32) -> [u8; 3] {
 }
 
 #[test]
-fn a_flat_field_draws_the_wallpaper_texel_for_texel() {
+fn a_flat_field_is_the_wallpaper_on_an_upright_and_a_turned_output() {
     let (mut r, fx) = rig();
-    let wall = picture(&mut r, 64, 48, checker);
     let p = pool(&mut r, &fx, 16, 12);
     let geo = Rectangle::from_size((64, 48).into());
-    let el =
-        p.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 12.0, 0.3, 1.0).unwrap();
-    let got = shoot(&mut r, el, 64, 48, Transform::Normal);
-    for y in 0..48 {
-        for x in 0..64 {
-            assert_eq!(got[(y * 64 + x) as usize], checker(x, y), "at {x},{y}");
-        }
-    }
-}
-
-#[test]
-fn a_flat_field_on_a_turned_output_is_the_wallpaper() {
-    let (mut r, fx) = rig();
-    let wall = picture(&mut r, 64, 48, checker);
-    let p = pool(&mut r, &fx, 16, 12);
-    let geo = Rectangle::from_size((64, 48).into());
-    let el =
-        p.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 12.0, 0.3, 1.0).unwrap();
-    let got = shoot(&mut r, el, 64, 48, Transform::_90);
-    assert_eq!(got[0], checker(0, 0));
-    assert_eq!(got[(47 * 64 + 63) as usize], checker(63, 47));
-    assert_eq!(got[(10 * 64 + 5) as usize], checker(5, 10));
-    // The checker reads the same turned half way round; a picture that
-    // names each pixel does not.
     let name = |x: i32, y: i32| [(x * 4) as u8, (y * 5) as u8, 128];
     let wall = picture(&mut r, 64, 48, name);
-    let el =
-        p.element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 12.0, 0.3, 1.0).unwrap();
-    let got = shoot(&mut r, el, 64, 48, Transform::_90);
-    for y in 0..48 {
-        for x in 0..64 {
-            assert_eq!(got[(y * 64 + x) as usize], name(x, y), "at {x},{y}");
+    for turn in [Transform::Normal, Transform::_90] {
+        let el = p
+            .element(&fx, &Id::new(), &wall, CommitCounter::default(), geo, 12.0, 0.3, 1.0)
+            .unwrap();
+        let got = shoot(&mut r, el, 64, 48, turn);
+        for y in 0..48 {
+            for x in 0..64 {
+                assert_eq!(got[(y * 64 + x) as usize], name(x, y), "{turn:?} at {x},{y}");
+            }
         }
     }
 }
