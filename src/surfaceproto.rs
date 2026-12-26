@@ -399,8 +399,14 @@ fn on_tick(shown: bool, fifo: bool, now: Duration) -> Release {
     Release { fifo, timers_by: Some(now) }
 }
 
-/// Release `pick`'s choice on each waiting surface, given its root's primary output, then let
-/// the commits that waited apply.
+/// None is a virtual screen, which goes on while the session is away.
+fn draws(state: &State, output: &Output) -> bool {
+    let power = crate::backend::output_power(state, output);
+    power.is_none_or(|on| on && crate::backend::session_active(state))
+}
+
+/// Release `pick`'s choice on each waiting surface, given its root's primary output if that one
+/// draws, then let the commits that waited apply.
 fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Output>) -> Release) {
     let surfaces: Vec<WlSurface> =
         (state.surface_protos.waiting.iter()).filter_map(|w| w.surface.upgrade().ok()).collect();
@@ -408,6 +414,7 @@ fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Ou
     let mut clients: HashMap<ClientId, Client> = HashMap::new();
     for surface in surfaces {
         let primary = state.scene.surface_primary_output(&root_of(&surface));
+        let primary = primary.filter(|o| draws(state, o));
         let r = pick(state, &surface, primary);
         let freed = with_states(&surface, |data| {
             let mut freed = false;
@@ -627,6 +634,21 @@ mod tests {
             assert_eq!(buffer_scale(&server), 1, "{what}: the tick leaves it to its output");
             frame_done(&mut h.state, &output);
             assert_eq!(buffer_scale(&server), 2, "{what}: the output's frame passes the barrier");
+        }
+    }
+
+    #[test]
+    fn a_surface_on_an_output_that_draws_nothing_passes_its_fifo_barrier_on_the_tick() {
+        for (on, away) in [(false, false), (true, true)] {
+            let (mut h, output) = harness();
+            let (mut c, t) = h.client("fifo", 200, 150);
+            let surface = c.side.shells[t.shell].surface.clone();
+            let server = h.server_object::<WlSurface>(&c, &surface);
+            h.state.test_power.push((output, on));
+            h.state.lock.seat_away = away;
+            commit_behind_barrier(&mut h, &mut c, &surface);
+            assert!(!tick(&mut h.state), "nothing is left to wait on");
+            assert_eq!(buffer_scale(&server), 2, "on: {on}, the session away: {away}");
         }
     }
 
