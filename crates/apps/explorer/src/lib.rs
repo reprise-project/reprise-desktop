@@ -1139,7 +1139,7 @@ impl std::ops::DerefMut for AppIndex {
 }
 
 impl Explorer {
-    fn new(start: Place, ctx: &mut Ctx) -> Explorer {
+    fn new(start: Place, alone: bool, ctx: &mut Ctx) -> Explorer {
         let settings = Settings::load();
         let udisks = reprisefs::udisks::Udisks::system();
         let apps = AppIndex::installed(&ctx.wake);
@@ -1147,6 +1147,7 @@ impl Explorer {
         ex.follow_volumes(ctx.wake.clone());
         ex.follow_shares(ctx.wake.clone());
         ex.follow_portable(ctx.wake.clone());
+        ex.alone = alone;
         ex.first_show(start, ctx);
         ex
     }
@@ -1196,7 +1197,7 @@ impl Explorer {
             return false;
         }
         self.globs = read;
-        if self.closing || self.search.asked().is_some() {
+        if !self.views() || self.search.asked().is_some() {
             return false;
         }
         match &mut self.reading {
@@ -2120,7 +2121,6 @@ impl Explorer {
         if let Some(tabs) = tabs {
             ex.restore_tabs(tabs, ctx);
         }
-        ex.alone = alone.is_some();
         ex.for_desktop = matches!(alone, Some(Alone::Delete { .. } | Alone::EmptyBin));
         if !select.is_empty() {
             ex.select_once_listed(place.clone(), select, ctx);
@@ -2241,10 +2241,9 @@ impl Explorer {
     }
 
     /// Re-list the current place, keeping the selection by path and leaving the
-    /// history alone. The Folders tree reads the place's node again. A closed window lists
-    /// nothing.
+    /// history alone. The Folders tree reads the place's node again.
     pub fn refresh(&mut self, ctx: &mut Ctx) -> Reply {
-        if self.closing {
+        if !self.views() {
             return Reply::none();
         }
         let here = self.place.clone();
@@ -2338,12 +2337,15 @@ impl Explorer {
         }
     }
 
-    /// Lists `place`. Its folder is read on a thread; one that takes longer than [`LIST_WAIT`]
-    /// lands later through [`Explorer::take_read`], the window showing the listing before
-    /// until then. A search under way or shown ends here, and the Search field empties, as it does
-    /// for another place. A closed window lists nothing.
+    /// False once the window closed, and in a process of one job: nothing is listed or watched.
+    pub(crate) fn views(&self) -> bool {
+        !self.closing && !self.alone
+    }
+
+    /// The listing before stays up until a read that takes longer than [`LIST_WAIT`] lands
+    /// ([`Explorer::take_read`]). A search under way or shown ends here.
     pub fn show(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
-        if self.closing {
+        if !self.views() {
             return Reply::none();
         }
         let ended = self.search.cancel();
@@ -4499,7 +4501,7 @@ impl App for Lazy {
                 let ex = self.inner.insert(Explorer::open(
                     start.clone(),
                     |d| d.is_dir(),
-                    Explorer::new,
+                    |place, ctx| Explorer::new(place, start.alone.is_some(), ctx),
                     ctx,
                 ));
                 opened = ex.open_alone(start.alone.as_ref(), ctx);

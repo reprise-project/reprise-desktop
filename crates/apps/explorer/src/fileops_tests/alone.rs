@@ -105,6 +105,9 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
         "the desktop's box is a prompt, as in a folder window"
     );
     assert!(a.exists(), "nothing goes before the answer");
+    let ex = app.inner.as_ref().expect("the program");
+    assert!(ex.items.is_empty() && ex.reading.is_none(), "the folder is not listed");
+    assert!(ex.watch.as_ref().is_none_or(|w| !w.added()) && ex.tree_watched.is_empty());
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
     assert!(!a.exists());
@@ -116,6 +119,26 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
     run_out(&mut app, &mut ctx);
     assert!(!b.exists());
     assert!(!home.path().join("Trash/files/b.txt").exists(), "erased, not trashed");
+
+    home.recycle_bin("max_percent = 1\n");
+    let big = dir.join("big");
+    std::fs::create_dir(&big).expect("mkdir");
+    let cap = reprisefs::bincap::drive_size(home.path()) / 100;
+    let inside = std::fs::File::create(big.join("big.iso"));
+    inside.and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
+    let mut app = started(&["--delete".as_ref(), big.as_os_str()]);
+    assert!(!run(&mut app, &mut ctx, |ex| ex.dialog().is_some()));
+    yes(&mut app, &mut ctx);
+    let mut title = String::new();
+    until("the question about its size", || {
+        app.event(MAIN, repriseapp::Event::Wake, &mut ctx);
+        let up = app.inner.as_ref().and_then(|ex| ex.dialog());
+        matches!(up, Some(Dialog::Confirm(c)) if c.too_big.is_some() && {
+            title = c.title.clone();
+            true
+        })
+    });
+    assert_eq!(title, "Confirm Folder Delete");
 }
 
 #[test]
@@ -368,7 +391,8 @@ fn undo_of_a_copy_asks_first_and_the_process_ends_when_the_box_closes() {
     let mut ctx = test_ctx();
     let start = |ctx: &mut repriseapp::Ctx| {
         let mut app = started(&["--undo".as_ref(), entry.as_ref()]);
-        let mut ex = Explorer::open(app.start.clone(), |d| d.is_dir(), Explorer::new, ctx);
+        let build = |place, ctx: &mut _| Explorer::new(place, true, ctx);
+        let mut ex = Explorer::open(app.start.clone(), |d| d.is_dir(), build, ctx);
         ex.undos = undos.clone();
         let _ = ex.open_alone(app.start.alone.as_ref(), ctx);
         app.inner = Some(ex);

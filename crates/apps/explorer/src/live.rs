@@ -119,16 +119,10 @@ impl Explorer {
         self.globs.mime_of_name(&name).as_deref() == Some(crate::intozip::ZIP)
     }
 
-    /// In Thumbnails and Tiles, queues the files ([`Item::thumbnailable`]) near the view
-    /// ([`shellview::near_view`]), nearest first, and in Thumbnails the folders with a picture.
-    /// Thumbnails asks for those without a thumbnail at the window's scale (one made at another
-    /// shows until its replacement arrives), Tiles for those without one at its icon size.
-    /// Requests for entries that left the view are forgotten, and in another view all
-    /// but the details pane's and the AppImages' ([`Explorer::bare_appimages`]). In a compressed
-    /// folder only a zip's pictures up to [`HELD_MAX`](repriseapp::thumbs::HELD_MAX) are asked for:
-    /// another archive reads through all that lies before a picture. A closed window asks for none.
+    /// Of a compressed folder only a zip's small pictures are asked for: another archive reads
+    /// through all that lies before a picture.
     pub fn request_thumbs(&mut self, ctx: &Ctx) {
-        if self.closing {
+        if !self.views() {
             return;
         }
         self.fit_thumbs();

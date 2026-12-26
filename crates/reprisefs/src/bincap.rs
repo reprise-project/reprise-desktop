@@ -209,6 +209,7 @@ pub struct Measured {
     /// Bytes counted; past `cap` the count stopped early.
     pub size: u64,
     pub cap: u64,
+    is_dir: bool,
     stamp: Option<ItemStamp>,
 }
 
@@ -216,12 +217,12 @@ impl Measured {
     pub(crate) fn of(path: &Path, cap: u64) -> io::Result<Measured> {
         let stamp = item_stamp(path);
         let size = item_size(path, cap)?;
-        Ok(Measured { size, cap, stamp })
+        Ok(Measured { size, cap, is_dir: crate::props::is_real_dir(path), stamp })
     }
 
     /// A size with nothing to check it against: trashing measures again.
     pub fn unstamped(size: u64, cap: u64) -> Measured {
-        Measured { size, cap, stamp: None }
+        Measured { size, cap, is_dir: false, stamp: None }
     }
 
     pub fn too_big(&self) -> bool {
@@ -546,7 +547,8 @@ pub fn too_big_text(name: &str) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TooBigStep<'a> {
-    Ask(&'a Path),
+    /// `true` for a folder.
+    Ask(&'a Path, bool),
     /// Each item kept in the batch, with what happens to it. An item answered No is left out, and
     /// stays where it is.
     Done(Vec<(PathBuf, Plan)>),
@@ -581,8 +583,15 @@ impl TooBig {
         self.paths.len() > 1
     }
 
+    fn measured(&self, i: usize) -> Option<Measured> {
+        match self.plans[i] {
+            Plan::Trash(m) => m,
+            Plan::Erase => None,
+        }
+    }
+
     fn big(&self, i: usize) -> bool {
-        matches!(self.plans[i], Plan::Trash(Some(m)) if m.too_big())
+        self.measured(i).is_some_and(|m| m.too_big())
     }
 
     fn next(&self) -> Option<usize> {
@@ -594,7 +603,7 @@ impl TooBig {
             return TooBigStep::Cancelled;
         }
         if let Some(i) = self.next() {
-            return TooBigStep::Ask(&self.paths[i]);
+            return TooBigStep::Ask(&self.paths[i], self.measured(i).is_some_and(|m| m.is_dir));
         }
         TooBigStep::Done(
             self.paths
@@ -1202,9 +1211,9 @@ mod tests {
         let measured: Vec<Plan> = [fits, big, None, big, big].map(Plan::Trash).to_vec();
         let mut q = TooBig::new(paths.clone(), measured.clone());
         assert!(q.many());
-        assert_eq!(q.step(), TooBigStep::Ask(Path::new("big1")));
+        assert_eq!(q.step(), TooBigStep::Ask(Path::new("big1"), false));
         q.answer(Answer::No);
-        assert_eq!(q.step(), TooBigStep::Ask(Path::new("big2")));
+        assert_eq!(q.step(), TooBigStep::Ask(Path::new("big2"), false));
         q.answer(Answer::YesToAll);
         assert_eq!(
             q.step(),
@@ -1412,7 +1421,7 @@ mod tests {
         let big = Some(Measured::unstamped(3, 2));
         let plans = vec![Plan::Trash(None), Plan::Erase, Plan::Trash(big)];
         let mut q = TooBig::new(vec![p("a"), p("remote"), p("big")], plans);
-        assert_eq!(q.step(), TooBigStep::Ask(Path::new("big")));
+        assert_eq!(q.step(), TooBigStep::Ask(Path::new("big"), false));
         q.answer(Answer::No);
         assert_eq!(
             q.step(),

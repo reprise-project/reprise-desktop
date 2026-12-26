@@ -381,7 +381,7 @@ impl Explorer {
     /// Watches the folders of the expanded nodes, so a subfolder or compressed folder made or
     /// removed outside the window refills them on a wake.
     pub(crate) fn sync_tree_watch(&mut self, ctx: &Ctx) {
-        if self.closing {
+        if !self.views() {
             return;
         }
         let dirs = foldertree::expanded_dirs(&self.tree, &self.tree_places);
@@ -606,7 +606,7 @@ impl Explorer {
     /// whose children are still empty. A read still in flight may predate the change, so its node
     /// is read again once it lands.
     pub fn refill_tree_node(&mut self, place: &Place, ctx: &mut Ctx) {
-        if self.closing {
+        if !self.views() {
             return;
         }
         for node in foldertree::refilled(&self.tree, &self.tree_places, place) {
