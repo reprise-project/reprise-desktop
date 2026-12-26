@@ -140,8 +140,9 @@ build() {
   # Keeps packaging out of the working tree's target/.
   export CARGO_TARGET_DIR="$srcdir/target"
   # Panic locations carry absolute source paths: map the build tree and the
-  # cargo home (registry and git checkouts) to fixed prefixes.
-  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/debug/$pkgbase --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+  # cargo home (registry and git checkouts) to fixed prefixes. Packed relocations take
+  # a fraction of the 24 bytes that the long form spends on each address.
+  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,pack-relative-relocs --remap-path-prefix=$srcdir=/usr/src/debug/$pkgbase --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
   # Named explicitly: the workspace has a root package, so a bare build
   # would build only that.
   cargo build --profile "$_profile" --locked -p reprise -p reprise-portal -p reprise-apps -p reprise-rdp -p reprise-record -p reprise-login -p reprise-login-rdp -p reprise-encode -p reprise-decode -p reprise-taskmgr-helper -p reprise-printers-helper -p reprise-accounts-helper
