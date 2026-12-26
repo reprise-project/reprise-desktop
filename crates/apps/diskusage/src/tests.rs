@@ -218,6 +218,22 @@ fn a_held_enter_starts_one_program_for_the_picked_file() {
 }
 
 #[test]
+fn explore_opens_a_folder_or_picks_a_file_by_what_the_scan_found() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path().join("r");
+    fs::create_dir(&r).unwrap();
+    fs::write(r.join("g"), b"g").unwrap();
+    let mut d = counted(&r);
+    let ctx = test_ctx(reprisekit::theme::Theme::default());
+    pick(&mut d, "g");
+    // A disk that is asked says that neither is there.
+    fs::remove_dir_all(&r).unwrap();
+    let args = |reply: Reply| reply.spawn[0].iter().skip(1).cloned().collect::<Vec<_>>();
+    assert_eq!(args(d.button("explore", &ctx)), [r.as_os_str()]);
+    assert_eq!(args(d.open_picked(&ctx)), ["--select".as_ref(), r.join("g").as_os_str()]);
+}
+
+#[test]
 fn a_top_button_acts_on_its_release_and_not_when_let_go_off_it() {
     let t = tempfile::tempdir().unwrap();
     let r = t.path();

@@ -3,6 +3,7 @@ use crate::registry::{self, Page};
 use crate::wake::touching;
 use crate::{SettingsApp, appearancepage, backgroundpage, displaypage, pages, wallpapers};
 use repriseapp::Ctx;
+use repriseapp::filedlg::path_text;
 use repriseapp::thumbs::Thumbs;
 use reprisefs::folderwatch;
 use reprisekit::raster::Rect;
@@ -378,7 +379,7 @@ impl SettingsApp {
 
     /// It joins the list if absent, keeping the config's spelling.
     pub(crate) fn browsed(&mut self, path: PathBuf) {
-        let text = match wallpapers::config_text(&path) {
+        let text = match path_text(&path) {
             Ok(text) => text,
             Err(why) => return self.fail(&why),
         };
@@ -396,7 +397,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn slide_folder(&mut self, path: PathBuf) {
-        let text = match wallpapers::config_text(&path) {
+        let text = match path_text(&path) {
             Ok(text) => text,
             Err(why) => return self.fail(&why),
         };

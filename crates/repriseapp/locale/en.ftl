@@ -188,6 +188,8 @@ browse-programs-all-files = All Files
 
 ## The Open and Save dialogs: the title of the box that says why a file kept its name
 file-dialog-rename = Rename
+# A picked file or folder whose path has to be written down as text.
+file-dialog-not-utf8 = '{ $path }' cannot be used here, as its name is not UTF-8. Rename it, then pick it again.
 
 ## A Details list's header menu, under its row per column
 menu-header-size-column-to-fit = Size Column to &Fit

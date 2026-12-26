@@ -31,12 +31,6 @@ pub fn refusal(path: &Path) -> Option<String> {
     })
 }
 
-/// `path` as the config names it. Err is the sentence for a box.
-pub fn config_text(path: &Path) -> Result<String, String> {
-    let shown = || path.display().to_string();
-    (path.to_str().map(str::to_string)).ok_or_else(|| tr!("wallpapers-not-utf8", path = shown()))
-}
-
 /// The folder on a disk whose `user-dirs.dirs` names none.
 const PICTURES: &str = "Pictures";
 
