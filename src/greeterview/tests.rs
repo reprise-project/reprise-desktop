@@ -1496,6 +1496,10 @@ fn a_user_picture_over_256_px_a_side_is_kept_at_256_square_and_a_small_one_as_it
         std::fs::write(&path, reprisekit::raster::to_png(&Canvas::new(w, h))).unwrap();
         users.push(repriselogin::greeter::UserEntry { picture: Some(path), ..user(name) });
     }
+    {
+        let (h, _d) = login_with(repriselogin::Interface::Classic, users.clone(), |_| {});
+        assert!(model(&h).users.iter().all(|u| u.picture.is_none()), "Classic decodes none");
+    }
     let (h, _d) = login_with(repriselogin::Interface::Glass, users, |_| {});
     let _ = std::fs::remove_dir_all(&dir);
     let side = |i: usize| {
