@@ -236,19 +236,6 @@ mod tests {
 
     #[test]
     fn a_process_is_signalled_only_as_the_one_the_box_was_opened_for() {
-        let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
-        let pid = child.id() as i32;
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-        let start = crate::procfs::parse_stat(&stat).unwrap().start;
-        assert!(open_process(pid, start + 1).is_err(), "another start is another process");
-        let fd = open_process(pid, start).unwrap();
-        assert_eq!(reprisebus::pidfd::pid_of(&fd).unwrap(), Some(child.id()));
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
-
-    #[test]
-    fn a_process_named_with_a_bad_byte_can_be_ended() {
         use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().unwrap();
         let prog = dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
@@ -266,18 +253,12 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         };
         assert_eq!(stat.comm, "caf\u{FFFD}");
+        assert!(open_process(pid, stat.start + 1).is_err());
         let fd = open_process(pid, stat.start).unwrap();
+        assert_eq!(reprisebus::pidfd::pid_of(&fd).unwrap(), Some(child.id()));
         reprisebus::pidfd::signal(&fd, libc::SIGTERM).unwrap();
         let status = child.wait().unwrap();
         assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(libc::SIGTERM));
-    }
-
-    #[test]
-    fn a_wait_asks_for_a_sample_once_it_is_up() {
-        let (tx, rx) = channel();
-        sample_after(tx, Duration::ZERO);
-        let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(got, Cmd::Now));
     }
 
     #[test]

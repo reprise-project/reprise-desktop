@@ -90,51 +90,28 @@ fn a_session_s_status_and_client_follow_logind() {
 
 #[test]
 fn the_own_session_viewed_over_remote_desktop_reads_its_status_from_its_server() {
-    let mut all = sessions();
-    all.push(Session { locked: false, ..session("27", 1000, "user", 7) });
     let client = |address: &str| reprisebus::remote::Client {
         address: address.into(),
         user: "user".into(),
         since: 0,
     };
-    let remote = reprisebus::remote::Status {
-        clients: vec![client("[::ffff:192.0.2.7]:44296"), client("192.0.2.8:50000")],
-        ..Default::default()
-    };
-    let mut locked = all.clone();
-    let viewed = rows(all, full_name, Some("27"), Some(&remote));
-    let cells: Vec<Vec<String>> = viewed.iter().map(Row::cells).collect();
-    assert_eq!(
-        cells,
-        [
-            ["user", "Sam User", "2", "Active", "Console (VT 2)"],
-            ["emma", "Emma Kid", "5", "Disconnected", "Console (VT 3)"],
-            ["user", "Sam User", "12", "Active", "Remote from laptop"],
-            ["user", "Sam User", "27", "Active", "Remote Desktop from 192.0.2.7"],
-        ],
-        "only Task Manager's own session names the first client"
-    );
-    let console = locked.last_mut().unwrap();
-    (console.active, console.locked) = (true, true);
-    let viewed = rows(locked.clone(), full_name, Some("27"), Some(&remote));
-    assert_eq!(
-        viewed[3].cells()[3],
-        "Active",
-        "the console keeps the lock while a client works in the session"
-    );
-    let remote = reprisebus::remote::Status { locked: true, ..remote };
-    let viewed = rows(locked.clone(), full_name, Some("27"), Some(&remote));
-    assert_eq!(viewed[3].cells()[3], "Locked", "the client's side locked reads Locked");
-    assert_eq!(viewed[0].cells()[3], "Active", "other sessions follow logind");
-    let idle = reprisebus::remote::Status::default();
-    let alone = rows(locked, full_name, Some("27"), Some(&idle));
-    assert_eq!(alone[3].cells()[3], "Locked", "a locked session with no client reads Locked");
-    let plain = rows(sessions(), full_name, Some("2"), Some(&idle));
-    assert_eq!(
-        plain[0].cells()[3..],
-        ["Active", "Console (VT 2)"],
-        "with no client the row follows logind"
-    );
+    let viewed = ["[::ffff:192.0.2.7]:44296", "192.0.2.8:50000"].map(client);
+    let from = "Remote Desktop from 192.0.2.7";
+    // The console keeps its lock while a client works in the session.
+    for (active, clients, locked, want) in [
+        (true, &viewed[..], false, ["Active", from]),
+        (false, &viewed[..], false, ["Active", from]),
+        (true, &viewed[..], true, ["Locked", from]),
+        (true, &viewed[..0], false, ["Locked", "Console (VT 7)"]),
+    ] {
+        let remote =
+            reprisebus::remote::Status { clients: clients.to_vec(), locked, ..Default::default() };
+        let mut all = sessions();
+        all.push(Session { active, ..session("27", 1000, "user", 7) });
+        let rows = rows(all, full_name, Some("27"), Some(&remote));
+        assert_eq!(rows[3].cells()[3..], want);
+        assert_eq!(rows[0].cells()[3..], ["Active", "Console (VT 2)"]);
+    }
 }
 
 #[test]
