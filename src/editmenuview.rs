@@ -3,6 +3,7 @@
 //! field's shortcut key, so its own clipboard and undo handling does the work.
 
 use reprisekit::controls::editmenu::{self, Command, Live};
+use reprisekit::controls::form::FocusedEdit;
 use reprisekit::textedit::key_for;
 
 use crate::caret::Editor;
@@ -41,31 +42,18 @@ impl State {
     }
 
     fn editor_live(&self, editor: Editor) -> Option<Live> {
-        use reprisekit::controls::form::FocusedEdit;
         let paste = self.clip_has_text();
-        let line = |e: &reprisekit::textedit::TextEdit| Live::of_edit(e, paste);
-        match editor {
-            Editor::Dialog => match self.dialogs.views.last()?.dialog.focused_edit()? {
-                FocusedEdit::Line(e) => Some(line(e)),
-                FocusedEdit::Lines(m) => Some(Live {
-                    undo: m.can_undo(),
-                    redo: m.can_redo(),
-                    selection: m.has_selection(),
-                    paste,
-                    secret: false,
-                    read_only: false,
-                }),
+        Some(match self.focused_edit(editor)? {
+            FocusedEdit::Line(e) => Live::of_edit(e, paste),
+            FocusedEdit::Lines(m) => Live {
+                undo: m.can_undo(),
+                redo: m.can_redo(),
+                selection: m.has_selection(),
+                paste,
+                secret: false,
+                read_only: false,
             },
-            Editor::Rename => self.desktop.as_ref()?.rename.as_ref().map(|(_, e)| line(e)),
-            Editor::StartRename => {
-                self.menus.iter().find_map(|m| m.rename.as_ref()).map(|(_, e)| line(e))
-            }
-            Editor::Launcher => self.launcher.as_ref().map(|v| line(v.model.edit())),
-            Editor::StartPanel => self.start_panel.as_ref().map(|v| line(v.model.edit())),
-            Editor::ClipView => self.panels.clipview.as_ref().map(|v| line(v.model.edit())),
-            Editor::EmojiView => self.panels.emojiview.as_ref().map(|v| line(v.model.edit())),
-            Editor::NotifyReply => crate::notifyview::reply_edit(self).map(line),
-        }
+        })
     }
 
     /// Opens the edit menu over the focused field: at `at` (global) for a right press, else under
