@@ -1068,6 +1068,8 @@ impl TaskMgr {
         if s.helper_lost && self.all_details == AllDetails::On {
             self.all_details = AllDetails::Off;
             self.set_menus();
+            let ended = elevated::Failure::Other("it ended while it was in use".into());
+            self.helper_failed(ended, tr!("all-details-stopped"));
         }
         self.perf.take(&s);
         if let Some(cpu) = s.cpu {
