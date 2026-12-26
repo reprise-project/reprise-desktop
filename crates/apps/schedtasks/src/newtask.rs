@@ -8,6 +8,7 @@ use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::calendar::days_in_month;
 use reprisekit::controls::combo::COMBO_H;
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::timefield::TimeField;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -209,7 +210,7 @@ impl NewTaskBox {
         ];
         debug_assert!(my + CHECK_PITCH + 17 < by - 22 && COMBO_H <= PITCH);
         let mut b = NewTaskBox {
-            form: Form::new(items),
+            form: Form::new(items).fits(FormScroll::new(&[HINT, CREATE, CANCEL], |_, _| CLIENT)),
             clock,
             twelve,
             editing: None,

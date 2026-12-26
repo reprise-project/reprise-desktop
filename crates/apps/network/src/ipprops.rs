@@ -5,6 +5,7 @@ use std::net::Ipv4Addr;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, CANCEL, Form, Item, OK};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
@@ -28,6 +29,7 @@ const AUTO_DNS_Y: i32 = IP_Y + 3 * ROW_STEP + 8;
 const MANUAL_DNS_Y: i32 = AUTO_DNS_Y + 20;
 const DNS_Y: i32 = MANUAL_DNS_Y + 20;
 const BTN_Y: i32 = DNS_Y + 2 * ROW_STEP + 14;
+pub const CLIENT: (i32, i32) = (W, BTN_Y + BUTTON_H + MARGIN);
 const CANCEL_X: i32 = W - MARGIN - BUTTON_W;
 const OK_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
@@ -51,7 +53,6 @@ pub struct IpProps {
     /// OK went out and NetworkManager has not answered yet.
     saving: bool,
     pub form: Form,
-    pub client: (i32, i32),
 }
 
 impl IpProps {
@@ -90,16 +91,15 @@ impl IpProps {
             Item::push_button(OK, OK_X, BTN_Y, &kit_tr!("ok")).default(),
             Item::push_button(CANCEL, CANCEL_X, BTN_Y, &kit_tr!("cancel")),
         ];
-        let mut form = Form::new(items);
+        let mut form = Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |_, _| CLIENT));
         let top = BTN_Y - form::BAND_ABOVE;
-        form.band = Some(Rect::new(0, top, W, BTN_Y + BUTTON_H + MARGIN - top));
+        form.band = Some(Rect::new(0, top, CLIENT.0, CLIENT.1 - top));
         let mut p = IpProps {
             device: device.to_string(),
             uuid: uuid.to_string(),
             opened: ip4.clone(),
             saving: false,
             form,
-            client: (W, BTN_Y + BUTTON_H + MARGIN),
         };
         p.sync();
         p.form.focus_id(if ip4.manual { "manual_ip" } else { "auto_ip" });
