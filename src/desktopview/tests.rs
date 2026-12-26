@@ -3318,7 +3318,9 @@ fn while_pictures_rotate_ctrl_z_says_so_and_the_undo_row_greys() {
     assert_eq!(text, "Pictures are still being rotated.");
     assert!(desk.join("New Folder").is_dir());
     drop(turning);
-    assert!(offers_undo(&mut h));
+    let clearing = std::fs::File::create(runtime.join("reprise-undo.putting")).unwrap();
+    clearing.lock().unwrap();
+    assert!(offers_undo(&mut h), "a menu does not wait for the bin to be cut back");
 }
 
 #[test]

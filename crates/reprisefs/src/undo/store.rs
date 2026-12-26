@@ -520,8 +520,8 @@ impl SharedUndo {
         self.head().map(|(_, label)| label)
     }
 
-    /// What makes an Undo do nothing now, in any process. Waits for a clearing's look as a take
-    /// does.
+    /// What makes an Undo do nothing now, in any process. Off a loop only: it waits for a
+    /// clearing's look.
     pub fn held(&self) -> Option<Hold> {
         let putting = beside(self.file.as_ref()?, ".putting");
         self.held_by_job().or_else(|| {
