@@ -42,6 +42,14 @@ pub fn ensure_visible(sv: &mut ShellView, i: usize, lay: &Layout) {
     }
 }
 
+/// [`ensure_visible`], and Details sideways back to its name column.
+pub fn show_name(sv: &mut ShellView, i: usize, lay: &Layout) {
+    ensure_visible(sv, i, lay);
+    if sv.mode == Mode::Details {
+        sv.left = 0;
+    }
+}
+
 /// Scroll cell `i` into view without picking it, for a reader's ScrollIntoView. True when it moved.
 pub fn reveal(sv: &mut ShellView, i: usize, lay: &Layout) -> bool {
     let was = (top_in(sv, lay), list_left(sv, lay));

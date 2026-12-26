@@ -422,6 +422,8 @@ impl Explorer {
     fn open_rename_box(&mut self, i: usize, text: &str, whole: bool, ctx: &mut Ctx) -> Reply {
         self.put_rename_box(RenameBox::List(i), TextEdit::rename(text, whole));
         self.refresh_chrome(ctx);
+        let sl = self.view_layout(self.layout(ctx).view, ctx);
+        shellview::show_name(&mut self.sv, i, &sl);
         Reply::redraw()
     }
 

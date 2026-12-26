@@ -457,6 +457,7 @@ impl FileDlg {
         self.focus = Focus::Shell;
         self.shell.edit =
             Some((i, TextEdit::rename(e.label(), e.is_dir || !e.hidden_ext.is_empty())));
+        self.scroll_to(i);
         self.renames += 1;
         Event::Redraw
     }

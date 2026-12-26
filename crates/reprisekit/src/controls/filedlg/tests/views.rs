@@ -203,7 +203,7 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
 }
 
 #[test]
-fn a_key_scrolls_the_entry_it_reaches_into_view() {
+fn a_key_and_a_rename_box_scroll_their_entry_into_view() {
     let names = |i: usize| format!("{}{i:04}.png", if i < 1000 { "a" } else { "b" });
     for mode in [Mode::Thumbnails, Mode::Tiles, Mode::Icons, Mode::List, Mode::Details] {
         let mut d = sample();
@@ -226,6 +226,18 @@ fn a_key_scrolls_the_entry_it_reaches_into_view() {
         d.key(R, form::Key::Char('b'), Some('b'), Mods::default());
         assert_eq!(d.shell.selection.focus, Some(1000));
         assert!(shown(&d, 1000), "{mode:?}: the typed letter's entry is shown");
+        for (top, left, refused) in [(0, 0, false), (usize::MAX, i32::MAX, false), (0, 0, true)] {
+            (d.shell.top, d.shell.left) = (top, left);
+            assert!(!shown(&d, 1000), "{mode:?}");
+            match refused {
+                false => _ = d.begin_rename(),
+                true => assert!(d.resume_rename(&names(1000), "c.png")),
+            }
+            assert!(shown(&d, 1000), "{mode:?}: the renamed entry is shown, {refused}");
+            let lay = d.shell_layout(R, &cm);
+            let name = shellview::rename_rect(&d.shell, &lay, 1000, &text(), 11).unwrap();
+            assert!(lay.body.x <= name.x, "{mode:?}: {name:?}");
+        }
     }
 }
 
