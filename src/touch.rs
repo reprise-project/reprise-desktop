@@ -77,21 +77,13 @@ enum Route {
     Ignored,
 }
 
-/// Where a finger goes that no client takes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Landing {
-    Stir,
-    Pointer,
-    Ignored,
-}
-
 /// Where a finger landing on `hit` goes when no client takes it: bare desktop stirs while
 /// `fluid`, else a `first` finger drives the pointer.
-fn desktop_route(fluid: bool, hit: &Hit, first: bool) -> Landing {
+fn desktop_route(fluid: bool, hit: &Hit, first: bool) -> Route {
     match hit {
-        Hit::Desktop { index: None } if fluid => Landing::Stir,
-        _ if first => Landing::Pointer,
-        _ => Landing::Ignored,
+        Hit::Desktop { index: None } if fluid => Route::Stir,
+        _ if first => Route::Pointer,
+        _ => Route::Ignored,
     }
 }
 
@@ -475,18 +467,14 @@ impl State {
             }
             _ => {
                 let fluid = !self.console_locked() && self.stir_takes(pos);
-                match desktop_route(fluid, &hit, first && !self.inputproto.gated()) {
-                    Landing::Stir => {
-                        self.stir_down(finger(slot), pos);
-                        Route::Stir
-                    }
-                    Landing::Pointer => {
-                        self.pointer_to(pos, time);
-                        self.touch_button(true, time);
-                        Route::Pointer
-                    }
-                    Landing::Ignored => Route::Ignored,
+                let route = desktop_route(fluid, &hit, first && !self.inputproto.gated());
+                if route == Route::Stir {
+                    self.stir_down(finger(slot), pos);
+                } else if route == Route::Pointer {
+                    self.pointer_to(pos, time);
+                    self.touch_button(true, time);
                 }
+                route
             }
         };
         self.devices.touch.points.push((slot, r));
@@ -730,17 +718,17 @@ mod tests {
     #[test]
     fn a_finger_on_the_desktop_stirs_the_fluid_or_drives_the_pointer() {
         let (bare, icon) = (Hit::Desktop { index: None }, Hit::Desktop { index: Some(0) });
-        for (fluid, hit, first, landing) in [
-            (true, &bare, true, Landing::Stir),
-            (true, &bare, false, Landing::Stir),
-            (true, &icon, true, Landing::Pointer),
-            (true, &icon, false, Landing::Ignored),
-            (true, &Hit::Nothing, true, Landing::Pointer),
-            (false, &bare, true, Landing::Pointer),
-            (false, &bare, false, Landing::Ignored),
+        for (fluid, hit, first, route) in [
+            (true, &bare, true, Route::Stir),
+            (true, &bare, false, Route::Stir),
+            (true, &icon, true, Route::Pointer),
+            (true, &icon, false, Route::Ignored),
+            (true, &Hit::Nothing, true, Route::Pointer),
+            (false, &bare, true, Route::Pointer),
+            (false, &bare, false, Route::Ignored),
         ] {
             let got = desktop_route(fluid, hit, first);
-            assert_eq!(got, landing, "fluid {fluid}, {hit:?}, first {first}");
+            assert_eq!(got, route, "fluid {fluid}, {hit:?}, first {first}");
         }
     }
 
@@ -755,6 +743,23 @@ mod tests {
         assert_eq!(points[1].1, client(20.0), "a client finger stays");
         assert_eq!(points[2].1, Route::Ignored);
         assert!(moved.is_empty(), "no buffered motion reaches the fluid");
+    }
+
+    #[test]
+    fn a_finger_drives_no_pointer_while_a_program_captures_the_input() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.add_touchscreen();
+        let from = h.state.pointer_location();
+        let capture = h.state.inputproto.capture.next_id();
+        h.state.inputproto.capture.active =
+            Some(crate::inputcapture::Active { capture, activation_id: 1 });
+        h.finger_down(0, 200.0, 200.0);
+        assert_eq!(h.state.pointer_location(), from);
+        h.finger_up(0);
+        h.state.inputproto.capture.active = None;
+        h.finger_down(0, 200.0, 200.0);
+        assert_eq!(h.state.pointer_location(), Point::from((200.0, 200.0)));
     }
 
     #[test]
