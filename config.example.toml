@@ -512,8 +512,8 @@ suspend_after = 1200
 # overlay_in_captures = false # true shows it in screenshots and screen sharing too
 
 # [recycle_bin]              # what Delete does, on the desktop and in Explorer
-# confirm = true             # false deletes without asking; an erase on a drive with no Recycle Bin, a folder in
-#                            # Explorer's Folders tree and Empty Recycle Bin still ask
+# confirm = true             # false moves files to the Recycle Bin without asking; what deletes for good still asks,
+#                            # and so does a folder in Explorer's Folders tree
 # independent = false        # true: each drive follows its [recycle_bin.drives] entry
 # remove_immediately = false # true erases instead of moving files to the Recycle Bin
 # max_percent = 10           # 0 to 100: how much of its drive a Recycle Bin may fill; past it the oldest items go

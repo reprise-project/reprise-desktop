@@ -314,7 +314,7 @@ mod tests {
         let mode = |path: &Path| delete_mode(&[path.to_path_buf()], false);
         let harsh = "[recycle_bin]\nconfirm = false\nremove_immediately = true\n";
         std::fs::write(&config, harsh).unwrap();
-        assert!(!mode(&item).ask && mode(&item).erases());
+        assert!(mode(&item).erases());
         std::fs::write(&config, "[recycle_bin]\nremove_immediately = tru\n").unwrap();
 
         let in_bin = mode(&t.path().join("Trash/files/b.txt"));

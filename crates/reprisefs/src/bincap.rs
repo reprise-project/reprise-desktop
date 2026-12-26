@@ -710,32 +710,23 @@ impl DeleteMode {
     }
 }
 
-/// Shift+Delete (`shift`) erases, asking unless the prompt (`confirm`) is off. Delete recycles each
-/// item that can be and erases the rest; it asks unless the prompt is off, and always when an item
-/// has no Recycle Bin or is already in one.
+/// Shift+Delete (`shift`) erases each item, Delete those with no Recycle Bin to go to. `confirm` is
+/// the settings' prompt: with it off only what Undo can take back goes without a question.
 pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
-    if shift {
-        return DeleteMode {
-            erase: vec![true; fates.len()],
-            ask: confirm,
-            no_bin: BinLack::None,
-            unread: None,
-        };
-    }
-    let erase: Vec<bool> = fates.iter().map(|f| *f != Fate::Recycle).collect();
+    let erase: Vec<bool> = fates.iter().map(|f| shift || *f != Fate::Recycle).collect();
     let kept = erase.iter().filter(|e| !**e).count();
-    let lacking = fates.contains(&Fate::NoBin);
-    let in_bin = fates.contains(&Fate::InBin);
     let no_bin = match kept {
+        _ if shift => BinLack::None,
         k if k == fates.len() => BinLack::None,
-        0 if lacking => BinLack::All,
+        0 if fates.contains(&Fate::NoBin) => BinLack::All,
         0 => BinLack::None,
         kept => {
             let in_bin = fates.iter().filter(|f| **f == Fate::InBin).count();
             BinLack::Some { lacking: fates.len() - kept - in_bin, in_bin, kept }
         }
     };
-    DeleteMode { erase, ask: confirm || lacking || in_bin, no_bin, unread: None }
+    let ask = confirm || erase.contains(&true);
+    DeleteMode { erase, ask, no_bin, unread: None }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1379,7 +1370,7 @@ mod tests {
     }
 
     #[test]
-    fn delete_mode_erases_only_what_cannot_be_recycled_and_asks_as_set() {
+    fn delete_mode_erases_only_what_cannot_be_recycled_and_asks_whatever_is_set() {
         use Fate::*;
         let m = |erase: &[bool], ask, no_bin| DeleteMode {
             erase: erase.to_vec(),
@@ -1391,18 +1382,17 @@ mod tests {
         assert_eq!(delete_mode(false, &[Recycle], false), m(&[false], false, BinLack::None));
         assert_eq!(
             delete_mode(false, &[RemoveImmediately], false),
-            m(&[true], false, BinLack::None),
+            m(&[true], true, BinLack::None),
             "a drive set to remove immediately erases without the lead"
         );
         let some = |lacking, in_bin, kept| BinLack::Some { lacking, in_bin, kept };
         assert_eq!(
             delete_mode(false, &[Recycle, RemoveImmediately], false),
-            m(&[false, true], false, some(1, 0, 1)),
+            m(&[false, true], true, some(1, 0, 1)),
         );
         assert_eq!(
             delete_mode(false, &[Recycle, NoBin, Recycle], false),
             m(&[false, true, false], true, some(1, 0, 2)),
-            "an erase the settings did not choose asks even with the prompt off"
         );
         assert_eq!(
             delete_mode(false, &[Recycle, Recycle, InBin, NoBin], false),
@@ -1420,12 +1410,12 @@ mod tests {
         assert_eq!(
             delete_mode(false, &[InBin], false),
             m(&[true], true, BinLack::None),
-            "an item already in a bin is erased with a plain question, even with the prompt off"
+            "an item already in a bin is erased with a plain question"
         );
         assert_eq!(delete_mode(true, &[Recycle], true), m(&[true], true, BinLack::None));
         assert_eq!(
             delete_mode(false, &[NoBin, Recycle], true),
-            m(&[true, true], false, BinLack::None)
+            m(&[true, true], true, BinLack::None)
         );
     }
 }
