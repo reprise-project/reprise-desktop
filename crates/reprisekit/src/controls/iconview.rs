@@ -120,9 +120,8 @@ fn has_cell(cell: Cell, area: Rect, (c, r): (i32, i32)) -> bool {
         && (0..rows_per_column(cell, area) as i32).contains(&r)
 }
 
-/// The cell a desktop widget saved at `saved`, a cell of the 100% grid, takes in a grid of
-/// `cell`s: the one holding the saved cell's centre, so a widget keeps its place on the screen
-/// when the grid grows with the text size. Icons save their column and row instead.
+/// The cell of a desktop widget saved in the 100% grid: the one that holds its saved centre, so it
+/// keeps its place as the grid grows with the text size. Icons save their column and row instead.
 pub fn from_saved(cell: Cell, (c, r): (i32, i32)) -> (i32, i32) {
     ((c * CELL + CELL / 2).div_euclid(cell.w), (r * CELL + CELL / 2).div_euclid(cell.h))
 }

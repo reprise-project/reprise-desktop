@@ -282,8 +282,8 @@ fn to_next_minute() -> Duration {
     Duration::from_millis(((60 - tm.tm_sec.clamp(0, 60)) * 1000 + 100) as u64)
 }
 
-/// Seeds the folder on a first login, and writes the order file from the seed. Err when the folder or its order file is there and does
-/// not read.
+/// Seeds the folder and its order file on a first login. Err when either is there and does not
+/// read.
 pub fn load_quicklaunch(
     config: &crate::config::Config,
 ) -> std::io::Result<crate::quicklaunch::Scan> {

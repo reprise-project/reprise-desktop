@@ -50,10 +50,8 @@ pub fn cover_size(sw: u32, sh: u32, w: u32, h: u32) -> (u32, u32) {
     (((sw as f32 * k).round() as u32).max(w), ((sh as f32 * k).round() as u32).max(h))
 }
 
-/// Borrows `img` when it already is the result: an opaque picture stretched or filled to its own
-/// size. `scale` is the image's draw size relative to its own for Center and Tile; the others
-/// ignore it. An `img` already known to be opaque or not spares a stretched picture the scan of
-/// its pixels.
+/// Borrows an `img` that already is the result. `scale` is its draw size relative to its own, for
+/// Center and Tile alone. `known_opaque` spares a stretched picture the scan of its pixels.
 pub fn composed_known(
     img: &Canvas,
     w: u32,

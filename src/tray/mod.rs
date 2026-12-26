@@ -68,8 +68,8 @@ pub struct TrayItem {
     pub tooltip: String,
     pub icon: ItemIcon,
     pub icon_theme_path: Option<PathBuf>,
-    /// What a Customize choice keeps as the item's icon: the name of `icon` outside a sandbox, else the
-    /// app's desktop entry icon, so no path a sandbox named is read in a later session.
+    /// The icon a Customize choice keeps: `icon`'s name outside a sandbox, else that of the app's
+    /// desktop entry, so no path a sandbox named is read in a later session.
     pub saved_icon: Option<String>,
     pub menu_path: Option<String>,
     /// `ItemIsMenu`: a click opens its menu, as it has nothing to activate.
