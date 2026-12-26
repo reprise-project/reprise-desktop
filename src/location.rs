@@ -85,10 +85,16 @@ pub struct Location {
     /// By program, while its remembered answer is read; the number tells an answer that comes after
     /// [`READ_WITHIN`] from the next reading's.
     reading: Vec<(u64, String, Vec<async_channel::Sender<bool>>)>,
-    pending: Vec<(String, Vec<async_channel::Sender<bool>>)>,
-    /// When the prompt was asked for, in [`crate::taskbar::next_seq`]'s order.
-    asked_seq: u64,
+    pending: Option<Pending>,
     enabled: Option<async_channel::Sender<bool>>,
+}
+
+/// The program being asked about, with every call that waits for the answer.
+struct Pending {
+    id: String,
+    replies: Vec<async_channel::Sender<bool>>,
+    /// When it was asked for, in [`crate::taskbar::next_seq`]'s order.
+    seq: u64,
 }
 
 impl Location {
@@ -152,25 +158,6 @@ fn known_answer(enabled: bool, remembered: Option<bool>) -> Option<bool> {
     remembered
 }
 
-/// Where a new ask about a program goes among the pending prompts.
-#[derive(Debug, PartialEq)]
-enum Slot {
-    /// That program's prompt is open: wait on it.
-    Join(usize),
-    /// Nothing is asked yet: open a prompt.
-    Open,
-    /// Another program's prompt is open: refuse.
-    Busy,
-}
-
-fn slot<T>(pending: &[(String, T)], desktop_id: &str) -> Slot {
-    match pending.iter().position(|(id, _)| id == desktop_id) {
-        Some(at) => Slot::Join(at),
-        None if pending.is_empty() => Slot::Open,
-        None => Slot::Busy,
-    }
-}
-
 /// A program asked. Its remembered answer is read in order with the answers still being written, so
 /// a new one is never missed; a second ask meanwhile waits on the same reading.
 fn asked(state: &mut State, ask: Ask) {
@@ -210,22 +197,20 @@ fn looked_up(state: &mut State, seq: u64, remembered: Option<bool>) {
     }
     // A prompt that never opened, with no output to show it on, left its callers; they are
     // refused. One waiting under a Welcome panel keeps them.
-    let held = (state.dialogs.held.iter()).filter_map(|d| match &d.form()?.kind {
-        crate::dialog::Kind::Location(id) => Some(id.clone()),
-        _ => None,
-    });
-    let open: Vec<String> = (prompts(state).into_iter().map(|(_, id)| id)).chain(held).collect();
-    state.location.pending.retain(|(id, _)| open.contains(id));
-    match slot(&state.location.pending, &desktop_id) {
-        Slot::Join(at) => {
-            state.location.pending[at].1.extend(replies);
-            return;
-        }
-        Slot::Busy => {
+    let shown = |p: &Pending| {
+        let mut held = state.dialogs.held.iter().filter_map(asker);
+        held.any(|id| id == p.id) || prompts(state).iter().any(|(_, id)| *id == p.id)
+    };
+    if !state.location.pending.as_ref().is_some_and(shown) {
+        state.location.pending = None;
+    }
+    match &mut state.location.pending {
+        Some(p) if p.id == desktop_id => return p.replies.extend(replies),
+        Some(_) => {
             log::info!("location for {desktop_id:?}: refused, another prompt is open");
             return tell(false);
         }
-        Slot::Open => {}
+        None => {}
     }
     log::info!("location: asking about {desktop_id:?}");
     let program = reprisefs::apps::app_name(&state.app_index, &desktop_id);
@@ -235,8 +220,8 @@ fn looked_up(state: &mut State, seq: u64, remembered: Option<bool>) {
     let waited = state.icons.waits() != waits;
     let fields = locationprompt::Fields { program, icon };
     let d = crate::dialog::Dialog::location_prompt(&fields, desktop_id.clone());
-    state.location.pending.push((desktop_id, replies));
-    state.location.asked_seq = crate::taskbar::next_seq();
+    let seq = crate::taskbar::next_seq();
+    state.location.pending = Some(Pending { id: desktop_id, replies, seq });
     state.open_dialog(d);
     if waited {
         state.wait_for_icons(crate::icon::IconWaiter::Location);
@@ -319,9 +304,8 @@ pub fn answer(state: &mut State, desktop_id: &str, a: Answer) {
 
 /// Answer every call waiting on the prompt for `desktop_id`.
 fn reply(state: &mut State, desktop_id: &str, allow: bool) {
-    let pending = &mut state.location.pending;
-    if let Some(at) = pending.iter().position(|(id, _)| id == desktop_id) {
-        for r in pending.remove(at).1 {
+    if let Some(p) = state.location.pending.take_if(|p| p.id == desktop_id) {
+        for r in p.replies {
             let _ = r.try_send(allow);
         }
     }
@@ -330,7 +314,7 @@ fn reply(state: &mut State, desktop_id: &str, allow: bool) {
 /// The prompt for `desktop_id` left the stack: a call still waiting on it is refused, and
 /// nothing is remembered.
 pub fn dismissed(state: &mut State, desktop_id: &str) {
-    if state.location.pending.iter().any(|(id, _)| id == desktop_id) {
+    if waiting(state, desktop_id) {
         log::info!("location for {desktop_id:?}: the prompt went unanswered, refused");
         reply(state, desktop_id, false);
     }
@@ -338,23 +322,25 @@ pub fn dismissed(state: &mut State, desktop_id: &str) {
 
 /// Whether a call waits on the prompt for `desktop_id`.
 pub fn waiting(state: &State, desktop_id: &str) -> bool {
-    (state.location.pending.iter()).any(|(id, replies)| id == desktop_id && !replies.is_empty())
+    state.location.pending.as_ref().is_some_and(|p| p.id == desktop_id)
 }
 
-/// When the prompt held back from the screen was asked for ([`Location::asked_seq`]), while a call
+/// When the prompt held back from the screen was asked for ([`Pending::seq`]), while a call
 /// waits on it.
 pub(crate) fn held_since(state: &State) -> Option<u64> {
-    (state.dialogs.held.iter())
-        .filter_map(asker)
-        .any(|id| waiting(state, id))
-        .then_some(state.location.asked_seq)
+    let held = (state.dialogs.held.iter()).filter_map(asker).any(|id| waiting(state, id));
+    state.location.pending.as_ref().filter(|_| held).map(|p| p.seq)
 }
 
 /// A caller waiting on the prompt for `desktop_id`, as `asked` adds one.
 #[cfg(test)]
 pub(crate) fn wait_on(state: &mut State, desktop_id: &str) -> async_channel::Receiver<bool> {
     let (reply, rx) = async_channel::bounded(1);
-    state.location.pending.push((desktop_id.to_string(), vec![reply]));
+    state.location.pending = Some(Pending {
+        id: desktop_id.into(),
+        replies: vec![reply],
+        seq: crate::taskbar::next_seq(),
+    });
     rx
 }
 
@@ -367,15 +353,10 @@ fn abandoned(replies: &mut Vec<async_channel::Sender<bool>>) -> bool {
 /// An `AuthorizeApp` about `desktop_id` gave up: once no caller waits on
 /// its prompt any more, the prompt closes unanswered.
 pub(crate) fn expired(state: &mut State, desktop_id: &str) {
-    let Some(at) = state
-        .location
-        .pending
-        .iter_mut()
-        .position(|(id, replies)| id == desktop_id && abandoned(replies))
-    else {
+    let gone = |p: &mut Pending| p.id == desktop_id && abandoned(&mut p.replies);
+    if state.location.pending.take_if(gone).is_none() {
         return;
-    };
-    state.location.pending.remove(at);
+    }
     log::info!("location for {desktop_id:?}: no answer in time, refused");
     if let Some((i, _)) = prompts(state).into_iter().find(|(_, id)| id == desktop_id) {
         state.close_dialog_at(i);
@@ -889,12 +870,20 @@ mod tests {
     }
 
     #[test]
-    fn one_prompt_shows_at_a_time() {
-        let none: Vec<(String, ())> = Vec::new();
-        assert_eq!(slot(&none, "org.gnome.Maps"), Slot::Open);
-        let one = vec![("org.gnome.Maps".to_string(), ())];
-        assert_eq!(slot(&one, "org.gnome.Maps"), Slot::Join(0));
-        assert_eq!(slot(&one, "org.mozilla.firefox"), Slot::Busy);
+    fn a_second_program_is_refused_while_a_prompt_is_open_and_gets_none_of_its_answer() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let maps = ask_about(&mut h, "maps-app");
+        let weather = ask(&mut h, "org.example.Weather");
+        h.until("an answer", |_| !weather.is_empty());
+        assert_eq!(weather.try_recv(), Ok(false));
+        assert!(maps.is_empty(), "the open prompt still asks");
+        assert_eq!(prompts(&h.state).len(), 1);
+        answer(&mut h.state, MAPS, Answer { allow: true, remember: false });
+        assert_eq!(maps.try_recv(), Ok(true));
+        let weather = ask(&mut h, "org.example.Weather");
+        h.until("its own prompt", |s| waiting(s, "org.example.Weather"));
+        assert!(weather.is_empty());
     }
 
     #[test]
