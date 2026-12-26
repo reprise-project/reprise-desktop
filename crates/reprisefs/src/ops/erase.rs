@@ -348,7 +348,7 @@ fn under(levels: &[Level<'_>], name: &CStr) -> PathBuf {
     below.iter().map(|l| part(&l.name)).chain([part(name)]).collect()
 }
 
-/// The mount a folder lies on: its device, and the mount's id where statx gives one, which also
+/// The mount an item lies on: its device, and the mount's id where statx gives one, which also
 /// tells apart a bind mount of the same file system.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Mount {
