@@ -825,6 +825,7 @@ launch-refused-why =
         [too-long] what it would show is too long to show whole.
        *[other] it is a link to another file, or the program it names is missing or isn't shown on this desktop.
     }
+launcher-links-on = '{ $program }' is a link to { $target }. Make a shortcut to that path instead.
 link-no-program = Reprise cannot find the program '{ $name }'.
 link-no-target = Reprise cannot find '{ $name }'.
 no-executable-bit = This file system cannot mark files as executable.

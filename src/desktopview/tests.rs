@@ -1739,12 +1739,15 @@ fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
     let dir = crate::harness::scratch().join("launcher-link");
     let bin = dir.folder("bin");
     let real = reprisebus::testbus::script(&bin, "real", "");
-    let link = bin.join("tool");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let link = reprisebus::testbus::script(&bin, "tool", "");
     let path = dir.join("tool.desktop");
     let text = format!("[Desktop Entry]\nType=Application\nName=Tool\nExec={}\n", link.display());
     std::fs::write(&path, text).unwrap();
     crate::harness::trust_launcher(&path);
+    let quick = quick_launcher(&dir.join("quick"), "Tool", &link.to_string_lossy(), "");
+    // An update of the program put a link in its place.
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
     let facts = crate::desktop::file_facts(&path);
     let Target::Launch(entry) = facts.target.clone() else {
         panic!("a launcher: {:?}", facts.target);
@@ -1766,7 +1769,6 @@ fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
 
     h.state.run_action(&crate::config::Action::LaunchFile(entry), 0);
     said(&mut h);
-    let quick = quick_launcher(&dir.join("quick"), "Tool", &link.to_string_lossy(), "");
     h.state.run_action(&quick.action, 0);
     said(&mut h);
 }
