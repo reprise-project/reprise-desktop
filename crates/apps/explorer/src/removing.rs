@@ -19,7 +19,6 @@ use reprisefs::undo::{Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::{InZip, Kind};
 use reprisekit::tr;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -183,8 +182,8 @@ impl Removing {
                 self.turned.left.push((path, why));
             }
             Removed::Renamed { stand, failed } => {
-                // A file in a ring has two steps in `stand`.
-                self.done = self.progress.meter.snapshot().items as usize;
+                let files = reprisefs::batchrename::renamed_after(&names_given(&stand));
+                self.done = files.last().map_or(0, |n| *n as usize);
                 self.batch.extend(stand);
                 // A Cancel that put every name back is no failure.
                 if let Some((from, e)) = failed
@@ -192,12 +191,8 @@ impl Removing {
                 {
                     let name = from.file_name().unwrap_or_default().to_string_lossy();
                     let mut text = reprisefs::names::failed_text(&name, &e);
-                    // Names that swap go through one in between, so a file may have two steps.
-                    let on: HashSet<&Path> =
-                        self.batch.iter().flat_map(Undoable::restores).collect();
-                    let kept = self.batch.iter().filter(|step| !on.contains(step.path())).count();
-                    if kept > 0 {
-                        text = format!("{text}\n\n{}", tr!("rename-names-kept", count = kept));
+                    if self.done > 0 {
+                        text = format!("{text}\n\n{}", tr!("rename-names-kept", count = self.done));
                     }
                     self.failed.get_or_insert((tr!("rename-title"), text));
                 }
@@ -224,6 +219,15 @@ impl Removing {
             }
         }
     }
+}
+
+/// The renames among `steps`: from where, to where.
+fn names_given(steps: &[Undoable]) -> Vec<(PathBuf, PathBuf)> {
+    let renames = steps.iter().filter_map(|step| match step {
+        Undoable::Rename { from, to, .. } => Some((from.clone(), to.clone())),
+        _ => None,
+    });
+    renames.collect()
 }
 
 /// The box of an Empty Recycle Bin that could not erase everything.
@@ -764,12 +768,7 @@ impl Explorer {
             Purpose::Rename if batch.is_empty() => None,
             _ => r.turning.take(),
         };
-        let renamed: Vec<_> = (batch.iter())
-            .filter_map(|step| match step {
-                Undoable::Rename { from, to, .. } => Some((from.clone(), to.clone())),
-                _ => None,
-            })
-            .collect();
+        let renamed = names_given(&batch);
         self.record_undos(ctx, move |undos| {
             undos.forget_erased(&erased);
             // A Restore erases nothing, so what it freed is forgotten before its own steps: a
