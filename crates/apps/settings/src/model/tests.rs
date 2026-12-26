@@ -692,9 +692,9 @@ fn remove_on_a_default_sets_it_to_none_and_an_action_brings_it_back() {
     let q = s.shortcuts.iter().position(|b| b.keys == "Super+q").unwrap();
     s.shortcuts.push(Shortcut::new("Super+F9", "lock", ""));
     let mut removed = s.clone();
-    forget(&mut removed, Row::Bind(q));
+    forget(&mut removed, q);
     let last = removed.shortcuts.len() - 1;
-    forget(&mut removed, Row::Bind(last));
+    forget(&mut removed, last);
     assert_eq!(removed.shortcuts[q], Shortcut::new("Super+q", "none", ""));
     assert_eq!(removed.shortcuts.len(), s.shortcuts.len() - 1);
     assert_eq!(validate(&removed, &s), Ok(()));
@@ -989,18 +989,18 @@ fn rows_run_binds_then_programs_then_denials() {
     assert_eq!(s.programs, [p("t", "talk", "Hold to talk", "Pause"), p("t", "mute", "", "")]);
     assert_eq!(s.denied, ["n"]);
     let n = s.shortcuts.len();
-    assert_eq!(row(&s, 0), Some(Row::Bind(0)));
-    assert_eq!(row(&s, n), Some(Row::Program(0)));
-    assert_eq!(row(&s, n + 2), Some(Row::Denied(0)));
-    assert_eq!(row(&s, n + 3), None);
+    let program = |id: &str| Row::Program { app: "t".into(), id: id.into() };
+    assert_eq!(rows(&s)[0], Row::Bind(s.shortcuts[0].clone()));
+    assert_eq!(rows(&s)[n..], [program("talk"), program("mute"), Row::Denied("n".into())]);
 }
 
 #[test]
 fn forgetting_a_program_drops_all_its_shortcuts_or_its_denial() {
     let mut s = load(PROGRAMS);
-    forget(&mut s, Row::Program(1));
+    let n = s.shortcuts.len();
+    forget(&mut s, n + 1);
     assert!(s.programs.is_empty(), "both of t's go");
-    forget(&mut s, Row::Denied(0));
+    forget(&mut s, n);
     assert!(s.denied.is_empty());
     let out = saved(PROGRAMS, &s);
     assert!(!out.contains("global_shortcuts"), "{out}");
@@ -1230,15 +1230,15 @@ fn a_scheme_picked_while_high_contrast_is_on_drops_the_look_its_off_puts_back() 
 fn delete_on_a_bind_paired_with_a_removed_default_drops_the_bind_and_keeps_the_default_off() {
     let mut s = load("");
     let e = (s.shortcuts.iter()).position(|b| b.keys == "Super+e").unwrap();
-    forget(&mut s, Row::Bind(e));
+    forget(&mut s, e);
     s.shortcuts.push(Shortcut::new("Super+F9", "explorer", ""));
     let mut back = load(&saved("", &s));
     assert_eq!(back.shortcuts[e].keys, "Super+F9");
     assert_eq!(back.shortcuts[e].stands_for, Some("Super+e"));
 
-    forget(&mut back, Row::Bind(e));
+    forget(&mut back, e);
     assert_eq!(back.shortcuts[e], Shortcut::new("Super+e", "none", ""));
     assert!(!back.shortcuts.iter().any(|b| b.keys == "Super+F9"));
-    forget(&mut back, Row::Bind(e));
+    forget(&mut back, e);
     assert_eq!(back.shortcuts, default_shortcuts());
 }

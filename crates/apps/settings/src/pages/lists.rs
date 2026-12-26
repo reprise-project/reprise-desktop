@@ -71,7 +71,7 @@ pub fn new_shortcut_list() -> ListView<IconRows> {
     ListView { columns: columns(&SHORTCUT_COLUMNS), inactive: true, ..ListView::default() }
 }
 
-/// In [`crate::model::row`]'s order. A row on a chord in `held`, which the desktop takes first,
+/// In [`crate::model::rows`]' order. A row on a chord in `held`, which the desktop takes first,
 /// says what takes it. `name` gives a program's name for its app id.
 pub fn fill_shortcuts(
     lv: &mut ListView<IconRows>,

@@ -322,8 +322,8 @@ fn a_question_asked_while_one_is_up_comes_after_it_and_each_answer_runs_its_own_
     a.entries = vec![entry("one"), entry("two")];
     a.applied_checks = vec![true, true];
     pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true, true]);
-    a.ask("Stop one?".into(), crate::backuphost::Then::StopAutostart(0));
-    a.ask("Stop two?".into(), crate::backuphost::Then::StopAutostart(1));
+    a.ask("Stop one?".into(), crate::backuphost::Then::StopAutostart("one.desktop".into()));
+    a.ask("Stop two?".into(), crate::backuphost::Then::StopAutostart("two.desktop".into()));
     let key = |sym| Event::Key(key_input(sym, Mods::default(), None));
     let up = |a: &SettingsApp| {
         let (b, _) = a.asking.up()?;

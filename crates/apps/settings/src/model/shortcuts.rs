@@ -38,11 +38,16 @@ pub struct ProgramShortcut {
     pub keys: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A row of the Shortcuts list by what config.toml has of it, as the file may change under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-    Bind(usize),
-    Program(usize),
-    Denied(usize),
+    /// Without what it stands for, which the entries around it decide.
+    Bind(Shortcut),
+    Program {
+        app: String,
+        id: String,
+    },
+    Denied(String),
 }
 
 /// `spawn`, the one with a command, then [`ACTION_NAMES`](repriseconf::keybind::ACTION_NAMES) in
@@ -319,27 +324,21 @@ pub(super) fn merge_denied(want: &[String], base: &[String], have: &[String]) ->
     have.iter().filter(|h| !base.contains(h) || want.contains(h)).cloned().collect()
 }
 
-pub fn row(s: &Settings, i: usize) -> Option<Row> {
-    let (b, p) = (s.shortcuts.len(), s.programs.len());
-    if i < b {
-        Some(Row::Bind(i))
-    } else if i < b + p {
-        Some(Row::Program(i - b))
-    } else if i < b + p + s.denied.len() {
-        Some(Row::Denied(i - b - p))
-    } else {
-        None
-    }
+pub fn rows(s: &Settings) -> Vec<Row> {
+    let binds =
+        s.shortcuts.iter().map(|b| Row::Bind(Shortcut::new(&b.keys, &b.action, &b.command)));
+    let programs = s.programs.iter().map(|p| Row::Program { app: p.app.clone(), id: p.id.clone() });
+    binds.chain(programs).chain(s.denied.iter().cloned().map(Row::Denied)).collect()
 }
 
 /// A default becomes "none", a moved default leaves its old chord on "none" (the file cannot tell
 /// it from a bind added after a removed default), and another row on a default's chord gives the
 /// default back. Any other bind goes, as do these while another row holds the chord. A program
 /// loses all its shortcuts, or its refusal, so it asks again.
-pub fn forget(s: &mut Settings, r: Row) {
+pub fn forget(s: &mut Settings, i: usize) {
     use repriseconf::keybind::{NONE, same};
-    match r {
-        Row::Bind(i) => {
+    match rows(s).into_iter().nth(i) {
+        Some(Row::Bind(_)) => {
             let b = &s.shortcuts[i];
             let held = |keys: &str| {
                 (s.shortcuts.iter().enumerate()).any(|(j, o)| j != i && same(&o.keys, keys))
@@ -361,12 +360,8 @@ pub fn forget(s: &mut Settings, r: Row) {
                 }
             }
         }
-        Row::Program(i) => {
-            let app = s.programs[i].app.clone();
-            s.programs.retain(|p| p.app != app);
-        }
-        Row::Denied(i) => {
-            s.denied.remove(i);
-        }
+        Some(Row::Program { app, .. }) => s.programs.retain(|p| p.app != app),
+        Some(Row::Denied(app)) => s.denied.retain(|d| *d != app),
+        None => {}
     }
 }

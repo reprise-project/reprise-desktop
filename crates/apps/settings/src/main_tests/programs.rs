@@ -239,15 +239,15 @@ fn the_chooser_closing_takes_its_browse_dialog_with_it() {
 fn a_bind_on_a_none_rows_keys_takes_that_row() {
     let mut a = app("shortcut-none-row");
     let q = (a.want.shortcuts.iter()).position(|b| b.keys == "Super+q").unwrap();
-    model::forget(&mut a.want, model::Row::Bind(q));
+    model::forget(&mut a.want, q);
     let n = a.want.shortcuts.len();
     a.open_shortcut(None);
     assert_eq!(a.accept_shortcut(model::Shortcut::new("Super+q", "lock", "")), q);
     assert_eq!(a.want.shortcuts.len(), n);
     assert_eq!(a.want.shortcuts[q], model::Shortcut::new("Super+q", "lock", ""));
 
-    model::forget(&mut a.want, model::Row::Bind(q));
-    model::forget(&mut a.want, model::Row::Bind(q));
+    model::forget(&mut a.want, q);
+    model::forget(&mut a.want, q);
     a.want.shortcuts.push(model::Shortcut::new("Super+F9", "close", ""));
     a.open_shortcut(Some(n));
     assert_eq!(a.accept_shortcut(model::Shortcut::new("Super+q", "close", "")), n - 1);
