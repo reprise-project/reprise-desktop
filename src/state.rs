@@ -746,7 +746,6 @@ title = "secret page"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Also keys this build does not read, over the file a build of 1 December 2026 wrote.
     #[test]
     fn a_desktop_save_keeps_the_other_keys() {
         let dir = scratch("patch");
@@ -758,6 +757,7 @@ title = "secret page"
              [desktop_positions]\nNotes = [6, 0]\n",
         )
         .unwrap();
+        // As a build of 1 December 2026 wrote it.
         let old = load_from(&path);
         let cells = BTreeMap::from([("Notes".to_string(), (4, 0))]);
         assert_eq!((old.desktop_cells, old.desktop_screens), (cells, BTreeMap::new()));

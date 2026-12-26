@@ -310,8 +310,8 @@ pub fn first_login(config: &Path) -> bool {
     marked == Some(true)
 }
 
-/// Whether Welcome has to show at this login, asked behind [`first_login`]'s mark; also when `state`
-/// does not read or answer within [`WAIT`], as Welcome looks itself.
+/// Whether Welcome has to show at this login, asked behind [`first_login`]'s mark; also when
+/// `state` does not read or answer within [`WAIT`], as Welcome looks itself.
 pub fn welcome_due(state: PathBuf) -> bool {
     let due = READS.ask(WAIT, move || repriseconf::welcome::pending(&state));
     due.is_none_or(|due| due.unwrap_or(true))
