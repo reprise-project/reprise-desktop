@@ -666,8 +666,9 @@ impl Explorer {
             let lost = matches!(&then, Then::Clipboard(copy) if copy.lost());
             // The files are offered by a window with the keyboard.
             let closed = self.closing && matches!(&then, Then::Clipboard(_));
-            let copied = failed.is_none() && !ex.landed.is_empty() && !lost;
-            let out = copied && !ex.job.meter().cancelled() && !closed;
+            let cancelled = ex.job.meter().cancelled();
+            let copied = failed.is_none() && !ex.landed.is_empty() && !lost && !cancelled;
+            let out = copied && !closed;
             match &then {
                 Then::Clipboard(_) if out => {
                     let count = ex.job.meter().snapshot().items as i64;
@@ -676,9 +677,9 @@ impl Explorer {
                     ex.progress.ended("", 0, Some((&copied, &ready)));
                 }
                 Then::Clipboard(_) if copied && closed => {
-                    let (title, why) =
-                        (tr!("extracting-not-copied"), tr!("extracting-not-copied-closed"));
-                    ex.progress.ended("", 0, Some((&title, &why)));
+                    // Told also to who watched the job's window: that said nothing of it.
+                    let why = tr!("extracting-not-copied-closed");
+                    crate::copydlg::balloon(tr!("extracting-not-copied"), why);
                 }
                 // The end of the put tells of both.
                 Then::Into(_) if out => {}
