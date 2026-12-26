@@ -1307,7 +1307,7 @@ mod tests {
         let dir = crate::harness::scratch_dir("sandboxed-link-drop");
         crate::desktopview::create(&mut h.state, dir.clone(), Default::default(), None);
         let mut c = h.connect_sandboxed();
-        let mut drop = |mimes: &[&str], data: &[u8]| {
+        let mut drop = |mimes: &[&str], data: &[u8], locks: bool| {
             let theirs = c.data_source(mimes, data);
             theirs.set_actions(WcAction::Copy);
             h.roundtrip(&mut c);
@@ -1318,6 +1318,9 @@ mod tests {
             h.roundtrip(&mut c);
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Link), "{mimes:?}");
+            if locks {
+                crate::lockview::lock(&mut h.state);
+            }
             h.state.drop_released(source, over, None);
             h.until_heard(&mut c, "the drop ends", |_, c| !c.side.source_ends.is_empty());
             let boxes = close_boxes(&mut h.state);
@@ -1325,16 +1328,18 @@ mod tests {
         };
         let link = &[MOZ_URL][..];
         assert_eq!(
-            drop(link, b"file:///home/u/.ssh/id_ed25519\nkey"),
+            drop(link, b"file:///home/u/.ssh/id_ed25519\nkey", false),
             (false, 1),
             "a link naming a file is refused, and a box says so"
         );
-        assert_eq!(drop(link, b"https://a.test/\nA page"), (true, 0), "a web link is taken");
+        assert_eq!(drop(link, b"https://a.test/\nA page", false), (true, 0), "a web link is taken");
         let gif = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
         let named = "application/octet-stream;name=\"../cat.png\"";
         let picture = &[MOZ_URL, named][..];
-        assert_eq!(drop(picture, gif), (true, 0), "a picture is taken");
-        assert_eq!(drop(picture, b"#!/bin/sh\n"), (false, 1), "a script is none");
+        assert_eq!(drop(picture, gif, false), (true, 0), "a picture is taken");
+        assert_eq!(drop(picture, b"#!/bin/sh\n", false), (false, 1), "a script is none");
+        let locked = drop(link, b"https://b.test/\nA page", true);
+        assert_eq!(locked, (false, 0), "locked between the release and the drop");
         h.until("the picture comes", |_| dir.join("cat.gif").exists());
         assert_eq!(std::fs::read(dir.join("cat.gif")).unwrap(), gif);
         assert!(h.state.filejobs.jobs.is_empty(), "nothing goes to Explorer");
