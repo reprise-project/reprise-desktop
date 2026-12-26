@@ -541,7 +541,7 @@ impl Explorer {
                 // relist resets the field; a box about the address hands it back.
                 self.focus = Focus::View;
                 let reply = self.run(Command::Navigate(text), ctx);
-                let zip_key = |d: &Dialog| matches!(d, Dialog::Unlock(_, Unlocks::Open(_)));
+                let zip_key = |d: &Dialog| matches!(d, Dialog::Unlock(_, Unlocks::Open { .. }));
                 if self.dialog().is_some_and(|d| !zip_key(d)) {
                     self.focus = Focus::Address;
                 }

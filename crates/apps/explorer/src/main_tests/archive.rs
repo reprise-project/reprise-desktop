@@ -1180,7 +1180,9 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
     ex.address_event(reprisekit::controls::addressbar::Event::Navigate(typed), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| password_box(ex).is_some());
     assert!(names(&ex).is_empty());
-    assert!(matches!(password_box(&ex), Some((s, Unlocks::Open(z))) if s.is_empty() && *z == zip));
+    assert!(
+        matches!(password_box(&ex), Some((s, Unlocks::Open { zip: z, .. })) if s.is_empty() && *z == zip)
+    );
     assert_eq!(ex.focus, Focus::View, "the address was read");
     give_password(&mut ex, "nope", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
@@ -1241,14 +1243,17 @@ fn the_password_box_waits_for_the_window_to_first_hold_the_keyboard() {
 }
 
 #[test]
-fn a_cancel_during_the_check_lets_its_answer_go() {
+fn a_cancel_during_the_check_lets_its_answer_go_also_with_the_box_up_again() {
     let (dir, zip) = locked();
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
     ex.go(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     give_password(&mut ex, "pw", &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    assert!(ex.dialog().is_none());
+    ex.ask_zip_key_again(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert!(matches!(password_box(&ex), Some((s, Unlocks::Open { .. })) if s.is_empty()));
     assert!(names(&ex).is_empty());
     assert!(ex.archives.wants_key(&zip), "the window keeps no password");
 }

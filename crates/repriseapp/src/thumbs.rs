@@ -1602,7 +1602,11 @@ mod tests {
         let private = zip_trip(dir.path(), "private.zip", &locked);
         assert!(of(&private, size).is_none(), "no password typed yet");
         let key = Key::new(zeroize::Zeroizing::new("pw".into())).unwrap();
-        listings.keep(listings.check_key(&private, key).unwrap().expect("opens"));
+        listings.keep(
+            reprisefs::archive::check_key(&private, key, &Default::default())
+                .unwrap()
+                .expect("opens"),
+        );
         assert!(of(&private, size).is_some());
     }
 

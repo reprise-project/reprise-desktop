@@ -28,8 +28,8 @@ pub(crate) enum Unlocks {
     Drive(Option<Arc<AtomicBool>>),
     /// An encrypted disk image, which is set up only while OK's job runs, and that job's teller.
     Image(PathBuf, Option<Arc<AtomicBool>>),
-    /// The encrypted zip on view, to list it.
-    Open(PathBuf),
+    /// The encrypted zip on view, to list it; `check` as in `OldKey`.
+    Open { zip: PathBuf, check: Option<Check> },
     /// The encrypted zip an extraction waits on; dropping the question ends the job.
     Extract(Asked),
     /// The zip Remove Password... or Change Password... reads, asking its password; `check` is
@@ -40,9 +40,23 @@ pub(crate) enum Unlocks {
     NewKey { zip: PathBuf, old: Option<Key> },
 }
 
-/// The check of an old password under way: its answer counts only while the box holds it, and
-/// it stops when the box lets it go.
+/// The check of a password under way: its answer counts only while the box holds it, and it stops
+/// when the box lets it go.
 pub(crate) struct Check(Arc<Meter>);
+
+impl Check {
+    /// A new check in `check`, and the ticket its answer comes back with.
+    fn start(check: &mut Option<Check>) -> Arc<Meter> {
+        let ticket = Arc::new(Meter::default());
+        *check = Some(Check(ticket.clone()));
+        ticket
+    }
+
+    /// Whether `ticket`'s answer is the one `check` waits for, which then waits no more.
+    fn landed(check: &mut Option<Check>, ticket: &Arc<Meter>) -> bool {
+        check.take_if(|c| Arc::ptr_eq(&c.0, ticket)).is_some()
+    }
+}
 
 impl Drop for Check {
     fn drop(&mut self) {
@@ -134,12 +148,13 @@ impl Explorer {
             self.key_wait = Some(zip);
             return Reply::none();
         }
-        if matches!(self.dialogs.up(), Some(Dialog::Unlock(_, Unlocks::Open(z))) if *z == zip) {
+        if matches!(self.dialogs.up(), Some(Dialog::Unlock(_, Unlocks::Open { zip: z, .. })) if *z == zip)
+        {
             return Reply::none();
         }
         let id = zip.to_string_lossy().into_owned();
         let u = Unlock::open_with(id, words(&zip, false), ICONS, ctx);
-        self.raise(Dialog::Unlock(Box::new(u), Unlocks::Open(zip)))
+        self.raise(Dialog::Unlock(Box::new(u), Unlocks::Open { zip, check: None }))
     }
 
     pub(crate) fn on_note_button(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
@@ -237,10 +252,9 @@ impl Explorer {
         let Some(Dialog::Unlock(u, Unlocks::OldKey { check, .. })) = self.dialogs.up_mut() else {
             return Reply::none();
         };
-        if !check.as_ref().is_some_and(|c| Arc::ptr_eq(&c.0, &ticket)) {
+        if !Check::landed(check, &ticket) {
             return Reply::none();
         }
-        *check = None;
         if let Ok(false) = opens {
             u.fail(&wrong());
             return Reply::redraw_all();
@@ -287,21 +301,20 @@ impl Explorer {
 
     fn zip_key_given(&mut self, key: Key, ctx: &mut Ctx) -> Reply {
         match self.dialogs.up_mut() {
-            Some(Dialog::Unlock(_, Unlocks::Open(zip))) => {
-                let (zip, archives) = (zip.clone(), self.archives.clone());
+            Some(Dialog::Unlock(_, Unlocks::Open { zip, check })) => {
+                let ticket = Check::start(check);
+                let zip = zip.clone();
                 self.spawn_job(ctx, move || {
-                    let opened = archives.check_key(&zip, key);
+                    let opened = archive::check_key(&zip, key, &ticket);
                     Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                        ex.zip_key_tried(&zip, opened, ctx)
+                        ex.zip_key_tried(&zip, &ticket, opened, ctx)
                     })
                 });
                 Reply::redraw()
             }
             Some(Dialog::Unlock(_, Unlocks::Extract(_))) => self.answer_extract(Some(key)),
             Some(Dialog::Unlock(_, Unlocks::OldKey { zip, rekey, check })) => {
-                let ticket = Arc::new(Meter::default());
-                *check = Some(Check(ticket.clone()));
-                let asked = (zip.clone(), *rekey, ticket);
+                let asked = (zip.clone(), *rekey, Check::start(check));
                 self.spawn_job(ctx, move || {
                     let opens = archive::try_key(&asked.0, &key, &asked.2);
                     Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -325,17 +338,14 @@ impl Explorer {
         }
     }
 
-    /// For a zip being opened this stops a check under way, whose answer is then let go; the view's
-    /// note stays.
+    /// For a zip being opened the view's note stays.
     fn zip_key_cancelled(&mut self) -> Reply {
         match self.dialogs.up() {
-            Some(Dialog::Unlock(_, Unlocks::Open(_))) => {
-                self.take_up();
-                self.archives.cancel();
-                Reply::redraw_all()
-            }
             Some(Dialog::Unlock(_, Unlocks::Extract(_))) => self.answer_extract(None),
-            Some(Dialog::Unlock(_, Unlocks::OldKey { .. } | Unlocks::NewKey { .. })) => {
+            Some(Dialog::Unlock(
+                _,
+                Unlocks::Open { .. } | Unlocks::OldKey { .. } | Unlocks::NewKey { .. },
+            )) => {
                 self.take_up();
                 Reply::redraw_all()
             }
@@ -355,18 +365,22 @@ impl Explorer {
         Reply::redraw_all()
     }
 
-    /// A wrong password keeps the box up to try again. With the box gone the answer is let go.
+    /// A wrong password keeps the box up to try again. An answer the box no longer waits for, by
+    /// `ticket`, is let go.
     fn zip_key_tried(
         &mut self,
         zip: &Path,
+        ticket: &Arc<Meter>,
         opened: Result<Option<Opened>, String>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let up = matches!(self.dialogs.up(), Some(Dialog::Unlock(_, Unlocks::Open(z))) if z == zip);
-        if !up {
+        let Some(Dialog::Unlock(u, Unlocks::Open { check, .. })) = self.dialogs.up_mut() else {
+            return Reply::none();
+        };
+        if !Check::landed(check, ticket) {
             return Reply::none();
         }
-        if let (Ok(None), Some(Dialog::Unlock(u, _))) = (&opened, self.dialogs.up_mut()) {
+        if let Ok(None) = opened {
             u.fail(&wrong());
             return Reply::redraw_all();
         }

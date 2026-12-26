@@ -790,7 +790,8 @@ fn a_password_encrypts_every_file_with_aes_and_keeps_the_entries() {
     assert!(!archive::try_key(&zip, &key("pw 2"), &m).expect("checked"));
     assert_eq!(read_locked(&zip, "sub/b.txt", "pw 1").as_deref(), Some(&b"beta"[..]));
     let window = archive::Listings::default();
-    let opened = window.check_key(&zip, key("pw 1")).expect("checked");
+    let opened =
+        reprisefs::archive::check_key(&zip, key("pw 1"), &Meter::default()).expect("checked");
     window.keep(opened.expect("opened"));
     let after = window.entries(&zip).expect("listed");
     let after: Vec<_> =
@@ -891,7 +892,8 @@ fn children() -> Vec<String> {
 
 fn listing_keyed(zip: &Path, typed: &str) -> Vec<(String, Kind, u64)> {
     let window = archive::Listings::default();
-    let opened = window.check_key(zip, key(typed)).expect("checked");
+    let opened =
+        reprisefs::archive::check_key(zip, key(typed), &Meter::default()).expect("checked");
     window.keep(opened.expect("opened"));
     let entries = window.entries(zip).expect("listed");
     (entries.iter()).map(|e| (e.path.display().to_string(), e.kind, e.size)).collect()
