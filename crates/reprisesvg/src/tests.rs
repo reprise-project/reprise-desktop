@@ -92,6 +92,26 @@ fn an_svg_drawn_at_no_size_or_past_the_largest_side_is_refused() {
 }
 
 #[test]
+fn an_svg_wider_or_higher_than_square_keeps_its_shape_centred() {
+    // Its shape spills over its edges, which the square around it does not show.
+    let filled = |w: u32, h: u32| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"><rect x="-99" y="-99" width="999" height="999"/></svg>"#
+        )
+    };
+    let rows = |svg: String, px: u32| -> Vec<bool> {
+        let image = drawn(svg.as_bytes(), px, true).unwrap();
+        (0..px).map(|y| (0..px).all(|x| image.get(x, y) == 0xFF00_0000)).collect()
+    };
+    let middle =
+        |px: u32, clear: u32| (0..px).map(|y| (clear..px - clear).contains(&y)).collect::<Vec<_>>();
+    assert_eq!(rows(filled(32, 16), 32), middle(32, 8));
+    assert_eq!(rows(filled(16, 16), 32), middle(32, 0));
+    let high = drawn(filled(16, 32).as_bytes(), 32, true).unwrap();
+    assert_eq!([7, 8, 23, 24].map(|x| high.get(x, 0) >> 24), [0, 0xFF, 0xFF, 0]);
+}
+
+#[test]
 fn an_svg_embedding_an_image_past_the_limits_is_refused() {
     let over = |svg: String| {
         let tree =
