@@ -3517,8 +3517,10 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
     assert_eq!(selected(&h), ["c.txt"], "the user's pick since the paste stays");
 }
 
+type IconAct = (&'static str, fn(&mut State, usize));
+
 /// What a person does to an icon that is selected and stays so.
-const ICON_ACTS: [(&str, fn(&mut State, usize)); 2] = [
+const ICON_ACTS: [IconAct; 2] = [
     ("click", |s, i| _ = s.desktop_press(Some(i), (9, 9), 0, Mods::default())),
     ("menu", |s, i| s.open_icon_menu(i, (50, 50))),
 ];

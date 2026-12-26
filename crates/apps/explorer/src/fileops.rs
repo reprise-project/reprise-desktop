@@ -7,7 +7,7 @@ use crate::extracting::Then;
 use crate::icons::IconSlot;
 use crate::pane::Plays;
 use crate::place::Place;
-use crate::{AfterRead, Explorer, Focus};
+use crate::{AfterRead, Explorer, Focus, Since};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{CopyLater, Ctx, CutId, CutMoved, FileClip, Reply};
@@ -92,7 +92,7 @@ pub(crate) struct Put {
     landed: Vec<Option<PathBuf>>,
     /// A folder landed, so the Folders tree refills.
     landed_folder: bool,
-    select_landed: bool,
+    since: Since,
     /// The last failure; `Failed` and `Finished` can arrive in different polls.
     failed: Option<(String, String)>,
     /// What the items that landed left out and the failures Skip All passed over.
@@ -165,7 +165,7 @@ pub struct PendingPut {
     /// Whether each of `items` is a folder, as [`Checked`] read it.
     folders: Vec<bool>,
     pub(crate) dir: PathBuf,
-    select_landed: bool,
+    pub(crate) since: Since,
     /// The cut read the batch pastes: once a move of it lands, the clipboard empties.
     cut: Option<CutId>,
     /// The listing of the zip `dir` names and the folder of it the items go into, when they go
@@ -200,7 +200,7 @@ impl PendingPut {
             items,
             folders,
             dir,
-            select_landed: true,
+            since: None,
             cut: None,
             zip,
             taken: Default::default(),
@@ -216,7 +216,6 @@ impl PendingPut {
     ) -> PendingPut {
         let folders = vec![false; items.len()];
         PendingPut {
-            select_landed: false,
             label: Some(Label::Sort),
             bins,
             ..PendingPut::new(DropOp::Move, items, folders, dir, None)
@@ -978,10 +977,10 @@ impl Explorer {
         if bytes.is_empty() {
             return Reply::none();
         }
-        let how = repriseconf::current().screenshot.still();
+        let (how, since) = (repriseconf::current().screenshot.still(), Some(self.touches));
         self.spawn_job(ctx, move || {
             let file = stillfile::pasted_file(&bytes, None, &how);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.write_pasted(dir, file, ctx))
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.write_pasted(dir, file, since, ctx))
         });
         Reply::none()
     }
@@ -990,6 +989,7 @@ impl Explorer {
         &mut self,
         dir: PathBuf,
         file: std::io::Result<(Vec<u8>, &'static str)>,
+        since: Since,
         ctx: &mut Ctx,
     ) -> Reply {
         let secs = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
@@ -1004,7 +1004,8 @@ impl Explorer {
             })
         };
         self.act_undoably(ctx, Action::changes(tr!("paste-title")), work, move |ex, made, ctx| {
-            ex.item_made(&tr!("fileops-write-pasted-the-pasted-picture"), made, true, ctx)
+            let name = tr!("fileops-write-pasted-the-pasted-picture");
+            ex.item_made(&name, made, (true, since), ctx)
         })
     }
 
@@ -1095,7 +1096,8 @@ impl Explorer {
             true => DropOp::Move,
             false => DropOp::Copy,
         };
-        self.put_batch(&pasteable(op, clip.paths, &dir), &dir, op, true, read, ctx)
+        let paths = pasteable(op, clip.paths, &dir);
+        self.put_batch(&paths, &dir, op, Some(self.touches), read, ctx)
     }
 
     /// Items cut in the Recycle Bin, restored into `dir`. Of this window's cut one restores only
@@ -1123,10 +1125,10 @@ impl Explorer {
         paths: &[PathBuf],
         dir: &Path,
         op: DropOp,
-        select_landed: bool,
+        since: Since,
         ctx: &mut Ctx,
     ) -> Reply {
-        self.put_batch(paths, dir, op, select_landed, None, ctx)
+        self.put_batch(paths, dir, op, since, None, ctx)
     }
 
     /// [`Explorer::put_all`] for a paste of the cut read `cut`, whose moved files the job's end
@@ -1136,7 +1138,7 @@ impl Explorer {
         paths: &[PathBuf],
         dir: &Path,
         op: DropOp,
-        select_landed: bool,
+        since: Since,
         cut: Option<CutId>,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -1192,7 +1194,7 @@ impl Explorer {
             let clashes = replace::Clashes::read(clashes, sources, |_| into.clone());
             Checked { op, into_itself, clashes, puts }
         };
-        let to = (dir.to_path_buf(), select_landed);
+        let to = (dir.to_path_buf(), since);
         let check = move || -> JobDone {
             let checked = read();
             Box::new(move |ex, ctx| ex.checked_put(to, cut, checked, ctx))
@@ -1254,7 +1256,7 @@ impl Explorer {
 
     fn checked_put(
         &mut self,
-        (dir, select_landed): (PathBuf, bool),
+        (dir, since): (PathBuf, Since),
         cut: Option<CutId>,
         c: Checked,
         ctx: &mut Ctx,
@@ -1296,7 +1298,7 @@ impl Explorer {
             })
             .collect();
         let pending = PendingPut {
-            select_landed,
+            since,
             cut,
             bins: c.clashes.bins,
             ..PendingPut::new(op, items, folders, dir, None)
@@ -1543,7 +1545,7 @@ impl Explorer {
             cut_moved: Vec::new(),
             landed: Vec::new(),
             landed_folder: false,
-            select_landed: pending.select_landed,
+            since: pending.since,
             failed: None,
             left_out: Default::default(),
             progress,
@@ -1812,11 +1814,8 @@ impl Explorer {
         }
         let mut reply = self.refresh(ctx);
         let landed: Vec<PathBuf> = put.landed.into_iter().flatten().collect();
-        if put.select_landed
-            && self.place.path().as_deref() == Some(&*put.dir)
-            && !landed.is_empty()
-        {
-            self.select_once_listed(self.place.clone(), landed, ctx);
+        if self.place.path().as_deref() == Some(&*put.dir) && !landed.is_empty() {
+            self.select_once_listed(self.place.clone(), landed, put.since, ctx);
         }
         match (failed, put.left_out.into_box()) {
             (Some((title, text)), Some((_, left))) => {
@@ -2424,7 +2423,7 @@ impl Explorer {
         if op == DropOp::Move && all_bin_entries(sources) {
             return self.paste_from_bin(sources.to_vec(), dir.to_path_buf(), None, ctx);
         }
-        self.put_all(&pasteable(op, sources.to_vec(), dir), dir, op, false, ctx)
+        self.put_all(&pasteable(op, sources.to_vec(), dir), dir, op, None, ctx)
     }
 
     /// Yes on [`Explorer::confirm_empty_bin`]'s question: what it `counted` goes, and with it the
@@ -2664,11 +2663,12 @@ impl Explorer {
             };
             made.map(|()| path).map_err(|e| reprisefs::netshare::met(&dir, e))
         };
+        let since = Some(self.touches);
         self.act_undoably(
             ctx,
             Action::changes(title),
             move |gate| new_undoably(|| make(gate)),
-            move |ex, made, ctx| ex.item_made(&name, made, true, ctx),
+            move |ex, made, ctx| ex.item_made(&name, made, (true, since), ctx),
         )
     }
 
@@ -2689,11 +2689,12 @@ impl Explorer {
             reprisefs::templates::make(&template, &dir)
                 .map_err(|e| reprisefs::netshare::met(&dir, e))
         };
+        let since = Some(self.touches);
         self.act_undoably(
             ctx,
             Action::changes(tr!("fileops-new-from-template-new")),
             move |gate| new_undoably(|| make(gate)),
-            move |ex, made, ctx| ex.item_made(&name, made, true, ctx),
+            move |ex, made, ctx| ex.item_made(&name, made, (true, since), ctx),
         )
     }
 
@@ -2703,7 +2704,7 @@ impl Explorer {
         &mut self,
         name: &str,
         made: std::io::Result<PathBuf>,
-        rename: bool,
+        (rename, since): (bool, Since),
         ctx: &mut Ctx,
     ) -> Reply {
         let path = match made {
@@ -2725,7 +2726,8 @@ impl Explorer {
         if self.late {
             return reply;
         }
-        let picked = self.once_listed(self.place.clone(), AfterRead::Made(path, rename), ctx);
+        let picked =
+            self.once_listed(self.place.clone(), AfterRead::Made(path, rename, since), ctx);
         reply.and(picked)
     }
 
@@ -2749,7 +2751,7 @@ impl Explorer {
         if paths.is_empty() || self.place.read_only() {
             return Reply::none();
         }
-        self.put_all(&paths, &dir, DropOp::Shortcut, false, ctx)
+        self.put_all(&paths, &dir, DropOp::Shortcut, None, ctx)
     }
 
     /// Send To rows as (label, enabled, icon), cached so the menu's row index resolves to a
@@ -2805,7 +2807,7 @@ impl Explorer {
             }
             SendTo::Zip | SendTo::Mail => return Reply::none(),
         };
-        self.put_all(&paths, &dir, op, false, ctx)
+        self.put_all(&paths, &dir, op, None, ctx)
     }
 
     /// Mail Recipient: a new mail with `paths` attached, or a box saying why none can be written.
@@ -3310,6 +3312,7 @@ impl Explorer {
         redo: bool,
         ctx: &mut Ctx,
     ) -> Reply {
+        let since = Some(self.touches);
         self.edit_undos(ctx, move |undos| {
             let taken = match redo {
                 true => undos.take_redo(entry),
@@ -3328,8 +3331,9 @@ impl Explorer {
                 ex.sync_undo();
                 if let Ok(Some(undo)) = taken {
                     let shares = &ex.shares.shares;
-                    let pending = crate::removing::PendingRemoval::undo(undo, erase, bins, shares);
-                    ex.remove(pending, ctx);
+                    let mut p = crate::removing::PendingRemoval::undo(undo, erase, bins, shares);
+                    p.since = since;
+                    ex.remove(p, ctx);
                 }
                 match refused {
                     Some((title, text)) => ex.message_box(&title, text, ctx),

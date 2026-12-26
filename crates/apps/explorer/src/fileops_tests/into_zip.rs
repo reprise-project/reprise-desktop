@@ -446,7 +446,7 @@ fn a_file_onto_a_folder_of_its_name_in_the_zip_or_the_reverse_is_refused_naming_
 }
 
 /// Explorer showing the folder `inner` of the zip `zip`.
-fn zip_view(zip: &Path, inner: &str, ctx: &mut repriseapp::Ctx) -> Explorer {
+pub(super) fn zip_view(zip: &Path, inner: &str, ctx: &mut repriseapp::Ctx) -> Explorer {
     crate::tests::test_explorer(Place::Archive(zip.to_path_buf(), inner.into()), ctx)
 }
 

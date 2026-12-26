@@ -2,11 +2,11 @@
 //! items, and Undo, on a reprisefs [`RemoveJob`], with the progress dialog ([`crate::copydlg`]).
 //! One runs at a time; others wait.
 
-use crate::Explorer;
 use crate::copydlg::Progress;
 use crate::departures::Departures;
 use crate::fileops::{AskedItem, BinItem};
 use crate::place::Place;
+use crate::{Explorer, Since};
 use repriseapp::{Ctx, CutId, CutMoved, Reply};
 use reprisefs::bincap::Plan;
 use reprisefs::netshare::Share;
@@ -77,6 +77,7 @@ pub(crate) struct PendingRemoval {
     after_close: bool,
     /// The cut a paste restores from the bin, which loses each item once restored.
     cut: Option<CutId>,
+    pub(crate) since: Since,
 }
 
 pub(crate) struct Removing {
@@ -117,6 +118,7 @@ pub(crate) struct Removing {
     /// The paste's cut and the bin paths restored so far.
     cut: Option<(CutId, Vec<PathBuf>)>,
     stopped: Option<Stopped>,
+    since: Since,
 }
 
 /// The entry of an Undo, the step it stopped at, which goes back late when it is the stuck one,
@@ -260,6 +262,7 @@ impl PendingRemoval {
             undo: None,
             after_close: false,
             cut: None,
+            since: None,
         }
     }
 
@@ -502,6 +505,7 @@ impl Explorer {
             after_close: p.after_close,
             cut: p.cut.map(|read| (read, Vec::new())),
             stopped: None,
+            since: p.since,
         });
         if holds_undo {
             self.sync_undo();
@@ -651,7 +655,7 @@ impl Explorer {
             Some(u) => {
                 let stopped = u.undo.steps().get(r.done).cloned();
                 r.stopped = stopped.map(|step| (u.undo.entry(), step, u.dirs.clone()));
-                self.undo_ended(u, r.done, ctx)
+                self.undo_ended(u, r.done, r.since, ctx)
             }
             None => self.record_removal(&mut r, ctx),
         };
@@ -753,7 +757,7 @@ impl Explorer {
         };
         // The person has gone on since a job was given up.
         if r.purpose == Purpose::Rename && r.failed.is_none() && !r.progress.meter.cancelled() {
-            self.select_renamed(r.paths.clone(), ctx);
+            self.select_renamed(r.paths.clone(), r.since, ctx);
         }
         if r.purpose == Purpose::Rights {
             reply = reply.and(self.rights_written(&r.paths, ctx));
@@ -804,7 +808,7 @@ impl Explorer {
     }
 
     /// The first `done` steps of `u` ran: what it leaves goes back into the history.
-    fn undo_ended(&mut self, u: Undoing, done: usize, ctx: &mut Ctx) -> Reply {
+    fn undo_ended(&mut self, u: Undoing, done: usize, since: Since, ctx: &mut Ctx) -> Reply {
         let redoing = u.undo.redoing();
         let gives_up = u.undo.gives_up(done, u.error.as_ref(), &u.reversed);
         let unmerged = u.reversed.unmerged_box(u.error.as_ref()).map(|(title, text)| {
@@ -833,7 +837,7 @@ impl Explorer {
         });
         self.make_room(filled, ctx);
         if !restored.is_empty() {
-            self.select_once_listed(self.place.clone(), restored, ctx);
+            self.select_once_listed(self.place.clone(), restored, since, ctx);
         }
         reply
     }

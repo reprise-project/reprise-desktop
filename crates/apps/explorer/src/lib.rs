@@ -320,20 +320,31 @@ struct Opening {
     progress: Option<copydlg::Progress>,
 }
 
+/// [`Explorer::touches`] as something was asked for: its end moves the selection or the keyboard
+/// only while no more came, so that what the person picked since stays. None never does.
+pub(crate) type Since = Option<u64>;
+
+/// The selection and scroll a tab that opened gets back once its folder is listed.
+struct TabView {
+    place: Place,
+    selected: Vec<PathBuf>,
+    scroll: (usize, i32),
+    since: Since,
+}
+
 /// Work that waits on a place's listing ([`Explorer::once_listed`]).
 #[derive(Debug)]
 pub(crate) enum AfterRead {
     /// The `--select` entries, a rename's or a put's result, or the folder Up and Back leave.
-    Select(Vec<PathBuf>),
+    Select(Vec<PathBuf>, Since),
     /// What New made ([`Explorer::pick_made`]).
-    Made(PathBuf, bool),
+    Made(PathBuf, bool, Since),
     /// The no-match note's search in another place ([`Explorer::search_again_in`]).
     Search(String),
     /// A New over search results ([`Explorer::new_out_of_search`]); a listing that failed drops it.
     New(crate::commands::Command),
-    /// The keyboard goes from the Address to the list, for a server's address typed there; a key
-    /// or press in the window meanwhile drops it.
-    LeaveAddress,
+    /// The keyboard goes from the Address to the list, for a server's address typed there.
+    LeaveAddress(Since),
 }
 
 /// Typed address text ([`Explorer::navigate`]) or the command line's place waiting on whether its
@@ -479,9 +490,8 @@ pub struct Explorer {
     looks: ReadIcons,
     /// A search still running after [`LIST_WAIT`] ([`Explorer::take_search`]).
     pub(crate) search_job: Option<Job<search::Found>>,
-    /// The items renamed over search results, to select once they are searched again, and the
-    /// selection until then: one picked meanwhile stays.
-    pub(crate) renamed: Option<(Vec<PathBuf>, Vec<PathBuf>)>,
+    /// The items renamed over search results, to select once they are searched again.
+    pub(crate) renamed: Option<(Vec<PathBuf>, Since)>,
     /// The tool behind a search: [`reprisefs::search::try_run`], or a test's own.
     pub(crate) search_run: search::Runner,
     /// The number of the last search's listing ([`departures::Departures::begin`]).
@@ -691,7 +701,7 @@ pub struct Explorer {
     pub(crate) waiting_undo: Option<bool>,
     pub(crate) extracting: Option<extracting::Extracting>,
     /// Extractions and compressions asked for while one runs, oldest first.
-    pub(crate) extract_queue: std::collections::VecDeque<extracting::Batch>,
+    pub(crate) extract_queue: std::collections::VecDeque<(extracting::Batch, Since)>,
     /// The whole percent and paused state last put on the task button.
     pub(crate) task_progress: Option<(u32, bool)>,
     /// The reason to hold off log off with, `None` until the first job: before it the portal is
@@ -712,6 +722,8 @@ pub struct Explorer {
     pub(crate) acting: Vec<acting::Acting>,
     /// How long an action waits on the file system: [`acting::ACTION_DEADLINE`], shorter in tests.
     pub(crate) action_deadline: std::time::Duration,
+    /// Counts the person's keys and presses in the window and the entries a resting pointer picks.
+    pub(crate) touches: u64,
     /// While what follows an action that gave up runs: it leaves the selection, the keyboard and
     /// an open sheet as they are.
     pub(crate) late: bool,
@@ -854,8 +866,7 @@ pub struct Explorer {
     pub(crate) resting: Option<(drag::Rest, std::time::Instant)>,
     /// The end the drag rests near, and when its next row scrolls ([`Explorer::edge_tick`]).
     pub(crate) drop_edge: Option<(drag::DropEdge, std::time::Instant)>,
-    /// The selection and scroll a tab that opened gets back once its folder is listed.
-    tab_view: Option<(Place, Vec<PathBuf>, (usize, i32))>,
+    tab_view: Option<TabView>,
 }
 
 impl Explorer {
@@ -1158,6 +1169,7 @@ impl Explorer {
             reads: Vec::new(),
             acting: Vec::new(),
             action_deadline: acting::ACTION_DEADLINE,
+            touches: 0,
             late: false,
             closing: false,
             wait_end: None,
@@ -2050,9 +2062,15 @@ impl Explorer {
     /// paste whose turn came asks its clash, and a progress window held still on a box takes a
     /// tick once its job moved.
     pub(crate) fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if win == MAIN && matches!(ev, Event::Key(_) | Event::Pointer(PointerInput::Press { .. })) {
+        let touch = match &ev {
+            Event::Key(k) => !repriseapp::keys::is_modifier(k.sym),
+            Event::Pointer(PointerInput::Press { .. }) => true,
+            _ => false,
+        };
+        if win == MAIN && touch {
             self.dragged.clear();
         }
+        self.touches += u64::from(touch && matches!(win, MAIN | preview::PREVIEW));
         let blink = ev == Event::Blink;
         let typed = matches!(ev, Event::Key(_));
         let passing = matches!(ev, Event::Tick | Event::Pointer(PointerInput::Motion { .. }));
@@ -2146,12 +2164,6 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         }
         Event::Pointer(PointerInput::Press { .. }) => ex.keyed = false,
         _ => {}
-    }
-    if win == MAIN
-        && matches!(ev, Event::Key(_) | Event::Pointer(PointerInput::Press { .. }))
-        && let Some(r) = &mut ex.reading
-    {
-        r.after.retain(|a| !matches!(a, AfterRead::LeaveAddress));
     }
     ex.focus_cue |= win == MAIN && repriseapp::focus_cues();
     if ex.printing.owns(win) {

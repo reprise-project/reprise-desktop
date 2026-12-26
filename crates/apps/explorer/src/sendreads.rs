@@ -123,7 +123,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         match self.send.drives.send_stat(&dir) {
-            None => self.put_all(&paths, &dir, DropOp::Copy, false, ctx),
+            None => self.put_all(&paths, &dir, DropOp::Copy, None, ctx),
             Some(false) => self.send_not_responding(&dir, ctx),
             Some(true) => {
                 self.stat_send_drive(dir.clone(), ctx);
@@ -187,7 +187,7 @@ impl Explorer {
             self.send.sends = wait;
             // To a drive that is gone or read-only too: the copy's box says why it failed.
             for s in go {
-                and(self.put_all(&s.paths, &s.top, DropOp::Copy, false, ctx));
+                and(self.put_all(&s.paths, &s.top, DropOp::Copy, None, ctx));
             }
         }
         let now = Instant::now();

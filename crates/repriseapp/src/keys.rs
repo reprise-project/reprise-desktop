@@ -382,7 +382,7 @@ pub fn armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
 }
 
 /// Shift_L to Hyper_R, and the ISO level and group shifts and locks.
-fn is_modifier(sym: u32) -> bool {
+pub fn is_modifier(sym: u32) -> bool {
     matches!(sym, 0xffe1..=0xffee | 0xfe01..=0xfe0f)
 }
 

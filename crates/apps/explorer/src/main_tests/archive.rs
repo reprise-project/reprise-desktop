@@ -834,7 +834,7 @@ fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder(
         }
     }
     let to = tempfile::tempdir().expect("a temp dir");
-    ex.put_all(&copied, to.path(), DropOp::Copy, false, &mut ctx);
+    ex.put_all(&copied, to.path(), DropOp::Copy, None, &mut ctx);
     ex.finish_puts(&mut ctx);
     let docs = std::fs::metadata(to.path().join("docs")).expect("pasted");
     assert_eq!(docs.permissions().mode() & 0o700, 0o700);
@@ -962,7 +962,7 @@ fn a_copy_onto_the_clipboard_during_a_paste_of_the_last_ones_leaves_the_paste_it
     ex.run(Command::Copy, &mut ctx);
     let first = copying_into(&ex);
     let clip = finish_copies(&mut ex, &mut ctx).copy_files.expect("the copies go on the clipboard");
-    ex.put_all(&clip.paths, &to, DropOp::Copy, true, &mut ctx);
+    ex.put_all(&clip.paths, &to, DropOp::Copy, Some(ex.touches), &mut ctx);
     ex.select_paths(&[zip.join("top.txt")]);
     ex.run(Command::Copy, &mut ctx);
     finish_copies(&mut ex, &mut ctx);

@@ -259,7 +259,7 @@ impl Explorer {
             }
             _ => {
                 let password = Password::Remove(key);
-                self.queue_archive_job(Batch::Password { zip, password }, ctx);
+                self.queue_archive_job(Batch::Password { zip, password }, Some(self.touches), ctx);
                 Reply::none()
             }
         };
@@ -318,7 +318,7 @@ impl Explorer {
                     Some(old) => Password::Change { old, new: key },
                     None => Password::Add(key),
                 };
-                self.queue_archive_job(Batch::Password { zip, password }, ctx);
+                self.queue_archive_job(Batch::Password { zip, password }, Some(self.touches), ctx);
                 Reply::redraw_all()
             }
             _ => Reply::none(),

@@ -183,12 +183,14 @@ impl Explorer {
             }
             newshortcut::write(&dir, &name, &text)
         };
+        let since = Some(self.touches);
         self.act_undoably(
             ctx,
             Action::changes(tr!("new-shortcut-write-shortcut-new-shortcut")),
             move |gate| crate::fileops::new_undoably(|| make(gate)),
             move |ex, made, ctx| {
-                ex.item_made(&tr!("new-shortcut-write-shortcut-the-shortcut"), made, false, ctx)
+                let name = tr!("new-shortcut-write-shortcut-the-shortcut");
+                ex.item_made(&name, made, (false, since), ctx)
             },
         )
     }

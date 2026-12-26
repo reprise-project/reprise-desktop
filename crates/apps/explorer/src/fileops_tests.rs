@@ -16,6 +16,8 @@ use std::ffi::OsString;
 mod alone;
 #[path = "fileops_tests/box_keys.rs"]
 mod box_keys;
+#[path = "fileops_tests/chosen.rs"]
+mod chosen;
 #[path = "fileops_tests/closing.rs"]
 mod closing;
 #[path = "fileops_tests/cold_icons.rs"]

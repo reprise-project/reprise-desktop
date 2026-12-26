@@ -416,7 +416,7 @@ impl Explorer {
                         return Reply::redraw_all();
                     }
                 };
-                self.put_all(&b.items, &dir, op, true, ctx);
+                self.put_all(&b.items, &dir, op, Some(self.touches), ctx);
                 return Reply::redraw_all();
             }
             browsefolder::Event::Cancel => return self.dismiss(Dialog::Browse(b), ctx),

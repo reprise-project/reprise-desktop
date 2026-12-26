@@ -1031,7 +1031,7 @@ fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
     };
     assert!(labels(&ex).is_empty());
 
-    ex.put_all(&[src.path().join("Reports")], dir.path(), DropOp::Copy, false, &mut ctx);
+    ex.put_all(&[src.path().join("Reports")], dir.path(), DropOp::Copy, None, &mut ctx);
     until("the folder lands", || ex.put.as_ref().expect("a put").job.settled());
     std::fs::rename(dir.path().join("Reports"), dir.path().join("Moved")).expect("rename");
     wake_until(&mut ex, &mut ctx, |ex| ex.put.is_none() && ex.filling.is_empty());
@@ -1051,7 +1051,6 @@ fn a_landed_folder_refills_its_destination_and_each_folder_a_move_left_once() {
 fn a_skipped_item_takes_its_folder_flag_with_it() {
     let item = |name: &str| PutItem::new(PathBuf::from("/srv").join(name), name, DropOp::Copy);
     let mut pending = PendingPut {
-        select_landed: false,
         ..PendingPut::new(
             DropOp::Copy,
             vec![item("a"), item("b.txt")],
@@ -1072,7 +1071,6 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
     let (mut ctx, mut ex) = folder_window(t.path());
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let pending = PendingPut {
-        select_landed: false,
         ..PendingPut::new(
             DropOp::Copy,
             vec![PutItem::new(t.path().join("a.txt"), "a.txt", DropOp::Copy)],
@@ -1205,7 +1203,6 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
     t.file("a.txt", "a");
     let (mut ctx, mut ex) = folder_window(t.path());
     let pending = PendingPut {
-        select_landed: false,
         ..PendingPut::new(
             DropOp::Copy,
             vec![PutItem::new(t.path().join("a.txt"), "a.txt", DropOp::Copy)],
@@ -1335,7 +1332,7 @@ fn a_look_for_taken_names_that_steps_past_the_deadline_brings_the_prompt_up() {
             std::thread::sleep(std::time::Duration::from_millis(200));
             assert!(reprisefs::progress::go_on());
         }
-        Box::new(move |ex, ctx| ex.put_all(&[from], &into, DropOp::Copy, false, ctx))
+        Box::new(move |ex, ctx| ex.put_all(&[from], &into, DropOp::Copy, None, ctx))
     };
     ex.check_put(&dest, "Paste", check, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
