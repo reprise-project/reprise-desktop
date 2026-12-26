@@ -1,6 +1,6 @@
 //! One process: the tray icon, the Devices sheet and the boxes raised from them. `--tray`, which
 //! the autostart entry passes, starts with the sheet hidden. While the icon is up, closing the
-//! sheet hides it and only Exit in the tray menu quits.
+//! sheet hides it.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -335,7 +335,6 @@ impl BtApp {
         self.asking.withdraw(|a| !props && matches!(a, Ask::Properties(_)));
     }
 
-    /// Quits only on the tray's Exit.
     fn wake(&mut self) -> Reply {
         let mut latest = None;
         let mut any = false;
@@ -411,7 +410,6 @@ impl BtApp {
             any = true;
             let mut shown = None;
             match msg {
-                tray::TrayMsg::Exit => return self.quit(),
                 tray::TrayMsg::StopReceiving(t) => self.send(bz::Cmd::StopReceiving(t)),
                 tray::TrayMsg::Show => {
                     self.send(bz::Cmd::FindObex);
@@ -477,15 +475,11 @@ impl BtApp {
         }
     }
 
-    fn quit(&mut self) -> Reply {
-        self.leave();
-        Reply::quit()
-    }
-
     /// Hides the sheet if the tray icon can bring it back, else quits.
     fn close_main(&mut self) -> Reply {
         if self.tray.is_none() {
-            return self.quit();
+            self.leave();
+            return Reply::quit();
         }
         self.hidden = true;
         Reply::redraw()

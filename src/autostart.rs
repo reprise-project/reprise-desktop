@@ -2,9 +2,10 @@
 //!
 //! A helper (`reprisefs::autostart::HELPERS`) that ends unasked (killed, crashed or failed) starts
 //! again [`RESTART_DELAY`] later. It is the compositor's own child (the shell it waits in execs it
-//! in place), so its reap is its scope's end. One that exits with status 0 (its Exit item) stays
-//! gone, as does one that ends while the session does, or more than [`RESTARTS`] times within
-//! [`RESTART_WINDOW`]. A restart reads the entries again, so a removed or hidden one stays gone.
+//! in place), so its reap is its scope's end. One that exits with status 0 (another copy runs)
+//! stays gone, as does one that ends while the session does, or more than [`RESTARTS`] times
+//! within [`RESTART_WINDOW`]. A restart reads the entries again, so a removed or hidden one stays
+//! gone.
 //!
 //! Bluetooth, Power and Printers start only once there is something for them ([`needed`]).
 

@@ -1,6 +1,6 @@
 //! Sounds and Audio Devices: the tray speaker, the volume popup and the properties sheet in one
-//! process; Volume Control is reprise-volume. `--tray` starts with the sheet hidden, closing the
-//! sheet hides it again, and only Exit in the tray menu quits.
+//! process; Volume Control is reprise-volume. `--tray` starts with the sheet hidden, and closing
+//! the sheet hides it again.
 //!
 //! The sheet's rows meter their devices only while the sheet shows on its Audio page, as each meter
 //! is a running recorder.
@@ -702,7 +702,6 @@ impl Sound {
         let mut spawn = Vec::new();
         for (msg, handoff) in msgs {
             match msg {
-                tray::TrayMsg::Exit => return Reply::quit(),
                 tray::TrayMsg::ToggleMute => {
                     if let Some(d) = self.default_sink() {
                         pipewire::set_mute(d.id, !d.mute);

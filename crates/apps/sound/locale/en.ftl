@@ -49,7 +49,6 @@ tray-title = Volume
 menu-volume-control = &Open Volume Control
 menu-properties = &Adjust Audio Properties
 menu-mute = &Mute
-menu-exit = E&xit
 tip-muted = Volume: Muted
 tip-no-device = Volume: No audio device
 tip-volume = Volume: { $percent }%

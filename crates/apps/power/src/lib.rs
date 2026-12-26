@@ -1,5 +1,5 @@
 //! Power Options: one process for the tray battery, its alarms and the Properties sheet. `--tray`
-//! starts with the sheet hidden; closing the sheet hides it, and only Exit in the tray menu quits.
+//! starts with the sheet hidden, and closing the sheet hides it.
 //!
 //! The sheet edits `[idle]`, `[idle.battery]` and `[power]` in `config.toml`; the compositor reads
 //! the same file and does the timeouts, lid and buttons.
@@ -568,7 +568,6 @@ impl PowerApp {
         }
     }
 
-    /// Quits only on the tray's Exit.
     fn wake(&mut self) -> Reply {
         self.charged();
         self.take_sleeps();
@@ -627,7 +626,6 @@ impl PowerApp {
         let mut activate = None;
         for (msg, handoff) in msgs {
             match msg {
-                tray::TrayMsg::Exit => return Reply::quit(),
                 tray::TrayMsg::KeepAwake => self.set_awake(self.awake.is_none()),
                 tray::TrayMsg::Profile(name) => self.set_profile(name),
                 tray::TrayMsg::OpenMeter | tray::TrayMsg::OpenProperties => {

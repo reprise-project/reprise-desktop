@@ -21,7 +21,6 @@ pub enum TrayMsg {
     ToggleMute,
     /// Positive is up.
     Scroll(i32),
-    Exit,
 }
 
 const WHEEL_MAX: i32 = 20;
@@ -48,9 +47,7 @@ pub fn menu(muted: bool, device: bool) -> Rows<TrayMsg> {
     .add(TrayMsg::ToggleMute, |id| Node {
         enabled: device,
         ..Node::toggle(id, tr!("menu-mute"), muted).marked()
-    })
-    .separator()
-    .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")).marked());
+    });
     rows
 }
 
@@ -187,9 +184,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menu_has_five_rows() {
+    fn menu_has_three_rows() {
         let nodes = menu_nodes(false, true);
-        assert_eq!(nodes.len(), 5);
+        assert_eq!(nodes.len(), 3);
         assert_eq!(nodes[0].id, Rows::id(&TrayMsg::VolumeControl));
         assert_eq!(nodes[0].label, "Open Volume Control");
         assert!(nodes[0].default, "Open Volume Control is the bold default");
@@ -200,9 +197,6 @@ mod tests {
         assert_eq!(nodes[2].label, "Mute");
         assert_eq!(nodes[2].toggle, Some(false));
         assert!(nodes[2].enabled);
-        assert!(nodes[3].separator);
-        assert_eq!(nodes[4].id, Rows::id(&TrayMsg::Exit));
-        assert_eq!(nodes[4].label, "Exit");
     }
 
     #[test]
@@ -226,8 +220,6 @@ mod tests {
         assert_eq!(translate(Rows::clicked(&TrayMsg::VolumeControl)), Some(TrayMsg::VolumeControl));
         assert_eq!(translate(Msg::SecondaryActivate), Some(TrayMsg::ToggleMute));
         assert_eq!(translate(Rows::clicked(&TrayMsg::ToggleMute)), Some(TrayMsg::ToggleMute));
-        assert_eq!(translate(Rows::clicked(&TrayMsg::Exit)), Some(TrayMsg::Exit));
-        assert_eq!(translate(Msg::Clicked(menu_nodes(false, true)[3].id)), None);
         assert_eq!(translate(Msg::Scroll(-1)), Some(TrayMsg::Scroll(-1)));
         assert_eq!(translate(Msg::Scroll(i32::MAX)), Some(TrayMsg::Scroll(20)));
         assert_eq!(translate(Msg::Scroll(i32::MIN)), Some(TrayMsg::Scroll(-20)));

@@ -237,7 +237,6 @@ tray-enable = Ena&ble
 tray-status = &Status
 tray-repair = Re&pair
 tray-open-folder = &Open Network Connections
-tray-exit = E&xit
 tray-signal-excellent = Excellent
 tray-signal-very-good = Very Good
 tray-signal-good = Good

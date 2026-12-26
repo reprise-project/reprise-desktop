@@ -25,7 +25,6 @@ pub enum TrayMsg {
     Wireless,
     Airplane,
     Folder,
-    Exit,
 }
 
 pub fn translate(msg: Msg, shape: &MenuShape) -> Option<TrayMsg> {
@@ -88,9 +87,7 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
         )
         .separator();
     }
-    rows.add(TrayMsg::Folder, row(tr!("tray-open-folder")))
-        .separator()
-        .add(TrayMsg::Exit, row(tr!("tray-exit")));
+    rows.add(TrayMsg::Folder, row(tr!("tray-open-folder")));
     rows
 }
 
@@ -573,7 +570,6 @@ mod tests {
         assert_eq!(bold, [Rows::id(&TrayMsg::Status)], "the row a double-click runs");
         assert_eq!(translate_full(Rows::clicked(&TrayMsg::Toggle)), Some(TrayMsg::Toggle));
         assert_eq!(translate_full(Rows::clicked(&TrayMsg::Folder)), Some(TrayMsg::Folder));
-        assert_eq!(translate_full(Rows::clicked(&TrayMsg::Exit)), Some(TrayMsg::Exit));
         assert_eq!(translate_full(Msg::Clicked(menu_nodes(&full())[3].id)), None);
         assert_eq!(translate_full(Msg::Scroll(1)), None);
     }
@@ -598,8 +594,6 @@ mod tests {
                 row(TrayMsg::Hotspot, "Create Hotspot..."),
                 sep(),
                 row(TrayMsg::Folder, "Open Network Connections"),
-                sep(),
-                row(TrayMsg::Exit, "Exit"),
             ]
         );
         // The wireless row's separator goes with it, so two separators never meet.
@@ -616,17 +610,11 @@ mod tests {
                 row(TrayMsg::Repair, "Repair"),
                 sep(),
                 row(TrayMsg::Folder, "Open Network Connections"),
-                sep(),
-                row(TrayMsg::Exit, "Exit"),
             ]
         );
         assert_eq!(
             rows(MenuShape::default()),
-            vec![
-                row(TrayMsg::Folder, "Open Network Connections"),
-                sep(),
-                row(TrayMsg::Exit, "Exit"),
-            ]
+            vec![row(TrayMsg::Folder, "Open Network Connections"),]
         );
     }
 
@@ -650,8 +638,6 @@ mod tests {
                 row(TrayMsg::Vpn(2), "Work"),
                 sep(),
                 row(TrayMsg::Folder, "Open Network Connections"),
-                sep(),
-                row(TrayMsg::Exit, "Exit"),
             ]
         );
         let toggles: Vec<Option<bool>> = menu_nodes(&shape)
@@ -682,8 +668,6 @@ mod tests {
                 row(TrayMsg::Airplane, "Airplane Mode"),
                 sep(),
                 row(TrayMsg::Folder, "Open Network Connections"),
-                sep(),
-                row(TrayMsg::Exit, "Exit"),
             ]
         );
         assert_eq!(menu_nodes(&shape)[0].toggle, Some(true));
