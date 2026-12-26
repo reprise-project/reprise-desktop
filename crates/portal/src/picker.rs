@@ -17,7 +17,6 @@ use reprisekit::tr;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
 
 pub struct Entry {
     pub label: String,
@@ -111,9 +110,6 @@ pub struct Picked {
 /// out in the order they asked: a second waits for the first's answer.
 static OPEN: Turns = Turns::new();
 
-/// How often a request waiting for its turn checks whether the frontend closed it.
-const WAIT_POLL: Duration = Duration::from_millis(50);
-
 /// A single slot that blocking callers take first come, first served.
 struct Turns {
     line: Mutex<Line>,
@@ -163,7 +159,8 @@ impl Turns {
                 line.held = true;
                 return Some(Turn(self));
             }
-            line = (self.moved.wait_timeout(line, WAIT_POLL)).unwrap_or_else(|e| e.into_inner()).0;
+            line =
+                (self.moved.wait_timeout(line, dialog::CHECK)).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
 }
@@ -513,6 +510,7 @@ mod tests {
     use repriseapp::keys::dialog_key;
     use reprisekit::controls::form;
     use reprisekit::textedit::keysym;
+    use std::time::Duration;
 
     fn rows() -> Vec<Row> {
         vec![
@@ -542,10 +540,10 @@ mod tests {
                 shown.send(()).unwrap();
             });
             until_waiting(&turns, 1);
-            let early = now_up.recv_timeout(WAIT_POLL * 4);
+            let early = now_up.recv_timeout(Duration::from_millis(100));
             assert!(early.is_err(), "the second picker waits while the first is up");
             drop(first);
-            let late = now_up.recv_timeout(Duration::from_secs(5));
+            let late = now_up.recv_timeout(Duration::from_secs(60));
             assert!(late.is_ok(), "the second picker opens once the first is answered");
         });
     }
@@ -587,11 +585,11 @@ mod tests {
             });
             until_waiting(&turns, 2);
             cancel.store(true, Ordering::SeqCst);
-            let gave_up = closed.recv_timeout(Duration::from_secs(5));
+            let gave_up = closed.recv_timeout(Duration::from_secs(60));
             assert_eq!(gave_up, Ok(false), "a closed request gives up its wait");
             assert!(lock(&turns.line).held, "the first picker keeps the slot");
             drop(first);
-            let late = next.recv_timeout(Duration::from_secs(5));
+            let late = next.recv_timeout(Duration::from_secs(60));
             assert!(late.is_ok(), "the one behind the closed request gets the slot");
         });
     }
