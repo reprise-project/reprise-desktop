@@ -479,6 +479,16 @@ pub fn mount_point_of(points: &[PathBuf], path: &Path) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
+/// Whether `path` lies on a server's mount in `mounts` (a `/proc/mounts` table), as
+/// [`mount_point_of`] tells. gvfs's holds phones too and counts as none.
+pub fn on_server(mounts: &[u8], path: &Path) -> bool {
+    let table = mount_table(mounts);
+    let points: Vec<PathBuf> = table.iter().map(|(point, ..)| point.clone()).collect();
+    let at = mount_point_of(&points, path);
+    let last = table.iter().rfind(|(point, ..)| *point == at);
+    last.is_some_and(|(_, device, fs)| fs != GVFS_FS && is_network(device.as_bytes(), fs))
+}
+
 /// Whether a mount of `device` as `fs` can wait on a server, or is a kernel file system that never
 /// holds the user's files (`proc`, `sysfs`, `autofs`...): a walk of every mount skips these.
 pub fn unlisted_mount(device: &str, fs: &str) -> bool {

@@ -496,9 +496,7 @@ impl RemoveJob {
                     Err(e) => {
                         let error = match &places[index] {
                             Some((path, folder, _)) => crate::places::drive_away(folder)
-                                .unwrap_or_else(|| {
-                                    crate::netshare::met(folder, crate::netshare::met(path, e))
-                                }),
+                                .unwrap_or_else(|| crate::netshare::met_among(&[folder, path], e)),
                             None => e,
                         };
                         RemoveEvent::Failed { index, error }
