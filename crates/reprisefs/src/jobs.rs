@@ -718,7 +718,7 @@ fn met(e: ops::PutError, dir: &Path, src: &Path, from: &Path) -> ops::PutError {
             if let Some(away) = [dir, src].into_iter().find_map(crate::places::drive_away) {
                 return ops::PutError::Io(away);
             }
-            let e = crate::netshare::met(src, crate::netshare::met(dir, e));
+            let e = crate::netshare::met_among(&[src, dir], e);
             let name = from.file_name().unwrap_or_default();
             let e = ops::foreign::met(ops::unfit::met(e, name, dir), dir);
             let e = ops::foreign::unread(e, from);

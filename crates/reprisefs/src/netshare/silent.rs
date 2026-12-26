@@ -33,6 +33,11 @@ impl std::error::Error for Silent {}
 /// `e`, met at `path`, or, when the server of the share holding `path` does not answer, a
 /// `NotConnected` error that says so. Waits on the server, so never call it on a window's loop.
 pub fn met(path: &Path, e: io::Error) -> io::Error {
+    met_among(&[path], e)
+}
+
+/// [`met`] for an error that any of `paths` may have given.
+pub(crate) fn met_among(paths: &[&Path], e: io::Error) -> io::Error {
     let answered = matches!(
         e.kind(),
         ErrorKind::PermissionDenied
@@ -44,7 +49,20 @@ pub fn met(path: &Path, e: io::Error) -> io::Error {
     );
     match answered {
         true => e,
-        false => silent(path).unwrap_or(e),
+        false => paths.iter().find_map(|path| silent(path)).unwrap_or_else(|| {
+            cut_off(paths, e, &std::fs::read("/proc/self/mounts").unwrap_or_default())
+        }),
+    }
+}
+
+/// An `EIO` with all `paths` on servers' mounts in `mounts` as the error of one that does not
+/// answer: sshfs gives it to the call that its connection broke under, but a bad disk does too.
+fn cut_off(paths: &[&Path], e: io::Error, mounts: &[u8]) -> io::Error {
+    match e.raw_os_error() {
+        Some(libc::EIO) if paths.iter().all(|path| crate::places::on_server(mounts, path)) => {
+            io::Error::from_raw_os_error(libc::ENOTCONN)
+        }
+        _ => e,
     }
 }
 
@@ -101,6 +119,29 @@ thread_local! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_cut_off_on_a_servers_mount_says_so_and_a_bad_disk_keeps_its_own_words() {
+        let mounts = b"/dev/sda2 / ext4 rw 0 0\nann@nas:/ /home/ann/nas fuse.sshfs rw 0 0\n\
+            /dev/sdb1 /home/ann/nas/stick vfat rw 0 0\n\
+            gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0\n";
+        let disk = "The drive cannot be read or written";
+        let away = "The location is not responding";
+        for (paths, errno, says) in [
+            (&["/home/ann/nas/a.txt"][..], libc::EIO, away),
+            (&["/home/ann/nas/a.txt"], libc::EINVAL, "Invalid argument"),
+            (&["/home/ann/nas2/a.txt"], libc::EIO, disk),
+            (&["/home/ann/nas/stick/a.txt"], libc::EIO, disk),
+            (&["/run/user/1000/gvfs/mtp:host=Phone/a.txt"], libc::EIO, disk),
+            (&["/home/ann/nas/a.txt", "/home/ann/nas/old"], libc::EIO, away),
+            (&["/home/ann/a.txt", "/home/ann/nas"], libc::EIO, disk),
+            (&["/home/ann/nas/a.txt", "/home/ann"], libc::EIO, disk),
+        ] {
+            let at: Vec<&Path> = paths.iter().map(Path::new).collect();
+            let e = cut_off(&at, io::Error::from_raw_os_error(errno), mounts);
+            assert_eq!(reprisekit::ioerr::why(&e), says, "{paths:?}");
+        }
+    }
 
     #[test]
     fn an_error_on_a_share_that_is_gone_names_its_server() {
