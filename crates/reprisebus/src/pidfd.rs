@@ -1,5 +1,5 @@
-//! Process file descriptors (by pid, or a socket peer's), the pid one names, a socket peer's pid,
-//! and a process's environment.
+//! Process file descriptors (by pid, or a socket peer's), the pid one names, a signal through one,
+//! a socket peer's pid, and a process's environment.
 
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -75,6 +75,15 @@ pub fn pid_of(fd: &impl AsFd) -> io::Result<Option<u32>> {
     Ok(u32::try_from(pid).ok().filter(|&p| p > 0))
 }
 
+/// `sig` to the process `fd` names, 0 only asking for it; ESRCH once it was reaped.
+pub fn signal(fd: &impl AsFd, sig: libc::c_int) -> io::Result<()> {
+    let info = std::ptr::null::<libc::siginfo_t>();
+    // SAFETY: a null siginfo is allowed and sends the signal as kill(2) would.
+    let r =
+        unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd.as_fd().as_raw_fd(), sig, info, 0) };
+    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
 /// `key` in the environment process `pid` started with; None also when that can't be read.
 pub fn started_with(pid: u32, key: &str) -> Option<String> {
     environ_value(&std::fs::read(format!("/proc/{pid}/environ")).ok()?, key)
@@ -108,11 +117,14 @@ mod tests {
     }
 
     #[test]
-    fn a_reaped_process_has_no_pid() {
-        let mut child = std::process::Command::new("true").spawn().unwrap();
+    fn a_reaped_process_has_no_pid_and_takes_no_signal() {
+        use std::os::unix::process::ExitStatusExt;
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let fd = open(child.id()).unwrap();
         assert_eq!(pid_of(&fd).unwrap(), Some(child.id()));
-        child.wait().unwrap();
+        signal(&fd, libc::SIGINT).unwrap();
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGINT));
         assert_eq!(pid_of(&fd).unwrap(), None);
+        assert_eq!(signal(&fd, libc::SIGINT).unwrap_err().raw_os_error(), Some(libc::ESRCH));
     }
 }

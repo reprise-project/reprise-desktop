@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+pub(crate) use reprisebus::pidfd::signal;
 use repriseconf::recording::CLOSING;
 use reprisekit::tr;
 use smithay::output::Output;
@@ -636,24 +637,6 @@ fn finish_cap(written: u64) -> Duration {
     Duration::from_secs(120 + 60 * (written >> 30))
 }
 
-/// Signal `sig` to the process `pidfd` holds; `ESRCH` once it was reaped.
-pub(crate) fn signal(pidfd: &OwnedFd, sig: libc::c_int) -> std::io::Result<()> {
-    // SAFETY: a null siginfo is allowed and sends the signal as kill(2) would.
-    let r = unsafe {
-        libc::syscall(
-            libc::SYS_pidfd_send_signal,
-            pidfd.as_raw_fd(),
-            sig,
-            std::ptr::null::<libc::siginfo_t>(),
-            0,
-        )
-    };
-    match r {
-        0 => Ok(()),
-        _ => Err(std::io::Error::last_os_error()),
-    }
-}
-
 /// Forward the recorder's stderr to the log until it exits, keeping its last line, its reason
 /// when it fails, and setting `closing` at [`CLOSING`]. Blocking.
 fn wait(
@@ -905,20 +888,6 @@ mod tests {
         assert_eq!(failed_why(Some(1), "no output".into()), "no output");
         assert_eq!(failed_why(Some(1), String::new()), "The recorder stopped with status 1.");
         assert_eq!(failed_why(None, String::new()), "The recorder was killed.");
-    }
-
-    #[test]
-    fn a_stop_interrupts_the_recorder_and_after_it_was_reaped_signals_nothing() {
-        use std::os::unix::process::ExitStatusExt;
-        let mut live = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-        signal(&reprisebus::pidfd::open(live.id()).unwrap(), libc::SIGINT).unwrap();
-        assert_eq!(live.wait().unwrap().signal(), Some(libc::SIGINT));
-        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-        let fd = reprisebus::pidfd::open(child.id()).unwrap();
-        child.kill().unwrap();
-        child.wait().unwrap();
-        let e = signal(&fd, libc::SIGINT).unwrap_err();
-        assert_eq!(e.raw_os_error(), Some(libc::ESRCH));
     }
 
     /// Waits until process `pid` ignores SIGINT.

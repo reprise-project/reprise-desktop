@@ -1,6 +1,6 @@
 //! The thread that samples, and the one that sends window closes and signals in order.
 
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::sync::LazyLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
@@ -220,21 +220,6 @@ pub fn exe_of(pid: i32) -> Option<std::path::PathBuf> {
     crate::procfs::program_file(std::fs::read_link(format!("/proc/{pid}/exe")).ok()?)
 }
 
-/// Sends `sig` to the process `fd` names; ESRCH once it has ended.
-pub fn signal(fd: &OwnedFd, sig: i32) -> std::io::Result<()> {
-    // SAFETY: pidfd_send_signal takes an open fd, a signal, a null siginfo and no flags.
-    let r = unsafe {
-        libc::syscall(
-            libc::SYS_pidfd_send_signal,
-            fd.as_raw_fd(),
-            sig,
-            std::ptr::null::<libc::siginfo_t>(),
-            0,
-        )
-    };
-    if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,11 +248,9 @@ mod tests {
         let start = crate::procfs::parse_stat(&stat).unwrap().start;
         assert!(open_process(pid, start + 1).is_err(), "another start is another process");
         let fd = open_process(pid, start).unwrap();
-        signal(&fd, libc::SIGTERM).unwrap();
-        let status = child.wait().unwrap();
-        assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(libc::SIGTERM));
-        let gone = signal(&fd, libc::SIGTERM).unwrap_err();
-        assert_eq!(gone.raw_os_error(), Some(libc::ESRCH), "a reaped process takes no signal");
+        assert_eq!(reprisebus::pidfd::pid_of(&fd).unwrap(), Some(child.id()));
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     #[test]
@@ -290,7 +273,7 @@ mod tests {
         };
         assert_eq!(stat.comm, "caf\u{FFFD}");
         let fd = open_process(pid, stat.start).unwrap();
-        signal(&fd, libc::SIGTERM).unwrap();
+        reprisebus::pidfd::signal(&fd, libc::SIGTERM).unwrap();
         let status = child.wait().unwrap();
         assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(libc::SIGTERM));
     }

@@ -75,7 +75,7 @@ fn end_child(b: &Browsing) {
     };
     log::info!("browse: pid {pid} outlived its dialog; ending it");
     if let Some(fd) = &b.pidfd
-        && let Err(e) = crate::screenrecord::signal(fd, libc::SIGTERM)
+        && let Err(e) = reprisebus::pidfd::signal(fd, libc::SIGTERM)
     {
         log::debug!("browse: pid {pid}: {e}");
     }

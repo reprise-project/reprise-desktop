@@ -6,7 +6,7 @@ use reprisefs::software::Installation;
 use reprisekit::tr;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -851,18 +851,7 @@ impl Pidfd {
 
     /// SIGINT; ESRCH once the process is reaped.
     pub fn interrupt(&self) -> io::Result<()> {
-        // SAFETY: pidfd_send_signal takes a pidfd owned here, a signal, a null info pointer (it
-        // then acts like kill) and no flags.
-        let sent = unsafe {
-            libc::syscall(
-                libc::SYS_pidfd_send_signal,
-                self.0.as_raw_fd(),
-                libc::SIGINT,
-                std::ptr::null::<libc::siginfo_t>(),
-                0,
-            )
-        };
-        if sent == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+        reprisebus::pidfd::signal(&self.0, libc::SIGINT)
     }
 }
 
