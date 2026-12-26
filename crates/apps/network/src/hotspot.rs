@@ -195,7 +195,6 @@ pub fn default_ssid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::controls::form::Control;
     use reprisekit::raster::Canvas;
 
     #[test]
@@ -216,9 +215,7 @@ mod tests {
         assert!(d.form.item("warning").is_none());
         assert_eq!(d.client, CLIENT);
         let d = HotspotDialog::new("/dev/3", "desk", Some("Home"));
-        let Control::Lines(lines) = &d.form.item("warning").unwrap().control else {
-            panic!("the warning is lines");
-        };
+        let lines = d.form.lines("warning").unwrap();
         assert_eq!(
             lines.join(" "),
             "Starting the hotspot disconnects this computer from Home. It stays off that network \
@@ -239,19 +236,15 @@ mod tests {
         }
     }
 
-    fn start_enabled(d: &HotspotDialog) -> bool {
-        matches!(d.form.item("start").unwrap().control, Control::Button { enabled: true, .. })
-    }
-
     #[test]
     fn start_waits_for_a_long_enough_password() {
         let mut d = HotspotDialog::new("/dev/3", "desk", None);
-        assert!(!start_enabled(&d));
+        assert_eq!(d.form.enabled("start"), Some(false));
         assert_eq!(d.event(form::Event::Default), Outcome::None);
         type_into(&mut d, "password", "1234567");
-        assert!(!start_enabled(&d), "seven characters is one short");
+        assert_eq!(d.form.enabled("start"), Some(false), "seven characters is one short");
         type_into(&mut d, "password", "8");
-        assert!(start_enabled(&d));
+        assert_eq!(d.form.enabled("start"), Some(true));
         assert_eq!(
             d.event(form::Event::Pressed("start")),
             Outcome::Start {
@@ -280,10 +273,7 @@ mod tests {
     fn the_password_is_a_secret_field() {
         let mut d = HotspotDialog::new("/dev/3", "desk", None);
         type_into(&mut d, "password", "correct horse");
-        match &d.form.item("password").unwrap().control {
-            Control::Edit { edit, .. } => assert!(edit.is_secret()),
-            other => panic!("password is {other:?}"),
-        }
+        assert!(d.form.edit("password").unwrap().is_secret());
         assert_eq!(d.password(), "correct horse");
     }
 

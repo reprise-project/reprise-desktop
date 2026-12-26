@@ -120,14 +120,11 @@ fn latest(service: &str) -> output::Source {
 }
 
 fn enabled(app: &SchedTasks, id: &str) -> bool {
-    match app.form.item(id).map(|i| &i.control) {
-        Some(Control::Button { enabled, .. }) => *enabled,
-        _ => panic!("no {id}"),
-    }
+    app.form.enabled(id).unwrap()
 }
 
 fn label(app: &SchedTasks, id: &str) -> String {
-    match app.form.item(id).map(|i| &i.control) {
+    match app.form.control(id) {
         Some(Control::Button { label, .. }) => label.clone(),
         Some(Control::Label { text, .. }) => text.clone(),
         _ => panic!("no {id}"),
@@ -380,10 +377,7 @@ fn properties_has_a_task_new_task_made_make_up_missed_runs() {
     w.tell(listed());
     let missed = |w: &Window| {
         let page = &w.app.props.as_ref().unwrap().sheet.pages[0];
-        match page.item(props::MISSED).map(|i| &i.control) {
-            Some(Control::Check { checked, enabled, .. }) => (*checked, *enabled),
-            _ => panic!("no check box"),
-        }
+        (page.checked(props::MISSED).unwrap(), page.enabled(props::MISSED).unwrap())
     };
     for (timer, state) in [
         (at_log_on.timer.as_str(), (false, false)),
@@ -550,7 +544,7 @@ fn while_run_greys_under_the_keyboard_the_reader_stays_off_the_list() {
 
 fn output_text(w: &Window) -> String {
     let form = &w.app.output.as_ref().expect("the output").sheet.form;
-    match form.item("text").map(|i| &i.control) {
+    match form.control("text") {
         Some(Control::Memo(m)) => m.edit.text(),
         _ => panic!("the output's text"),
     }
@@ -925,7 +919,7 @@ fn a_task_sent_keeps_its_box_with_ok_greyed_until_the_answer() {
     let (timer, was) = (made().timer, task("Back up"));
     let ok = |w: &Window| {
         let form = &w.app.new_task.as_ref().expect("the box stays").form;
-        matches!(form.item(newtask::CREATE).unwrap().control, Control::Button { enabled: true, .. })
+        form.enabled(newtask::CREATE).unwrap()
     };
     let why = || "The disk is full.".to_string();
     // The check box of Properties sends an Edit too.
@@ -1093,7 +1087,7 @@ fn the_buttons_wrap_inside_a_narrow_window() {
 fn the_buttons_fit_their_labels() {
     let over = reprisekit::interfaces::form_overflows(|_, _, _| {
         let mut form = Form::new(buttons(false));
-        if let Some(Control::Button { label, .. }) = form.item_mut(TOGGLE).map(|i| &mut i.control) {
+        if let Some(Control::Button { label, .. }) = form.control_mut(TOGGLE) {
             *label = tr!("menu-enable");
         }
         vec![

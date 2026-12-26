@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::combo::ListItem;
-use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, CHECK, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
@@ -172,8 +172,7 @@ impl EapDialog {
             ("pkey_pw", agent.key_password && !self.agent.key_password),
         ];
         for (id, _) in greys.into_iter().filter(|(_, g)| *g) {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
+            if let Some(edit) = self.form.edit_mut(id) {
                 edit.wipe();
             }
         }
@@ -202,10 +201,7 @@ impl EapDialog {
     }
 
     fn notes(&self) -> [Vec<String>; 3] {
-        ["intro", "warning", "status"].map(|id| match self.form.item(id).map(|it| &it.control) {
-            Some(Control::Lines(lines)) => lines.clone(),
-            _ => Vec::new(),
-        })
+        ["intro", "warning", "status"].map(|id| self.form.lines(id).unwrap_or_default().to_vec())
     }
 
     /// `before` is an earlier [`EapDialog::notes`].
@@ -245,8 +241,7 @@ impl EapDialog {
             }
             form::Event::Changed("remember") => {
                 if !self.remembered()
-                    && let Some(Control::Edit { edit, .. }) =
-                        self.form.item_mut("password").map(|i| &mut i.control)
+                    && let Some(edit) = self.form.edit_mut("password")
                 {
                     edit.wipe();
                 }
@@ -288,7 +283,7 @@ impl EapDialog {
 
     pub fn set_path(&mut self, id: &str, path: &Path) {
         let notes = self.notes();
-        if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control) {
+        if let Some(edit) = self.form.edit_mut(id) {
             *edit = TextEdit::new(path.to_string_lossy(), false);
         }
         self.sync();
@@ -297,16 +292,11 @@ impl EapDialog {
 
     /// The inner method picked stays when the new method offers it too.
     fn sync_method(&mut self) {
-        let was = self
-            .form
-            .item("inner")
-            .and_then(|i| match &i.control {
-                Control::Combo(c) => c.items.get(c.selected).map(|it| it.text.clone()),
-                _ => None,
-            })
+        let was = (self.form.combo("inner").and_then(|c| c.items.get(c.selected)))
+            .map(|it| it.text.clone())
             .unwrap_or_default();
         let choices = self.method().inner();
-        if let Some(Control::Combo(c)) = self.form.item_mut("inner").map(|i| &mut i.control) {
+        if let Some(c) = self.form.combo_mut("inner") {
             c.items = choices.iter().map(|m| ListItem::new(m.label())).collect();
             c.selected = choices.iter().position(|m| m.label() == was).unwrap_or(0);
         }
@@ -418,8 +408,7 @@ impl EapDialog {
 
     pub fn wipe(&mut self) {
         for id in SECRETS {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
+            if let Some(edit) = self.form.edit_mut(id) {
                 edit.wipe();
             }
         }
@@ -487,6 +476,7 @@ fn secret(id: &'static str, y: i32) -> Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::form::Control;
     use reprisekit::raster::Canvas;
 
     fn dialog() -> EapDialog {
@@ -516,28 +506,15 @@ mod tests {
     }
 
     fn live(d: &EapDialog, id: &str) -> bool {
-        match &d.form.item(id).unwrap().control {
-            Control::Button { enabled, .. }
-            | Control::Edit { enabled, .. }
-            | Control::Label { enabled, .. }
-            | Control::Check { enabled, .. } => *enabled,
-            Control::Combo(c) => c.enabled,
-            other => panic!("{id} is {other:?}"),
-        }
+        d.form.enabled(id).unwrap()
     }
 
     fn inner_labels(d: &EapDialog) -> Vec<String> {
-        match &d.form.item("inner").unwrap().control {
-            Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect(),
-            other => panic!("{other:?}"),
-        }
+        d.form.combo("inner").unwrap().items.iter().map(|i| i.text.clone()).collect()
     }
 
     fn warning(d: &EapDialog) -> String {
-        let Control::Lines(lines) = &d.form.item("warning").unwrap().control else {
-            panic!("the warning is a note");
-        };
-        lines.join(" ")
+        d.form.lines("warning").unwrap().join(" ")
     }
 
     #[test]
@@ -715,10 +692,7 @@ mod tests {
     fn show_characters_unmasks_both_secrets() {
         let mut d = dialog();
         type_into(&mut d, "password", "hunter22");
-        let shown = |d: &EapDialog, id: &str| match &d.form.item(id).unwrap().control {
-            Control::Edit { edit, .. } => edit.is_shown(),
-            other => panic!("{id} is {other:?}"),
-        };
+        let shown = |d: &EapDialog, id: &str| d.form.edit(id).unwrap().is_shown();
         assert!(!shown(&d, "password") && !shown(&d, "pkey_pw"));
         tick(&mut d, "show");
         assert!(shown(&d, "password") && shown(&d, "pkey_pw"));
@@ -750,10 +724,7 @@ mod tests {
 
     #[test]
     fn a_secret_the_agent_asks_for_greys_its_row_and_the_intro_says_so() {
-        let intro = |d: &EapDialog| match &d.form.item("intro").unwrap().control {
-            Control::Lines(lines) => lines.join(" "),
-            other => panic!("the intro is {other:?}"),
-        };
+        let intro = |d: &EapDialog| d.form.lines("intro").unwrap().join(" ");
         let password = AgentLogin { password: true, key_password: false };
         let mut d = dialog().asked_by_agent(password);
         assert!(!live(&d, "password") && !live(&d, "password_l"));
@@ -800,10 +771,7 @@ mod tests {
         pick(&mut d, "method", 0);
         type_into(&mut d, "password", "hunter22");
         for id in SECRETS {
-            assert!(matches!(
-                &d.form.item(id).unwrap().control,
-                Control::Edit { edit, .. } if edit.is_secret()
-            ));
+            assert!(d.form.edit(id).unwrap().is_secret());
         }
         d.wipe();
         assert_eq!(d.form.edit_text("password"), "");

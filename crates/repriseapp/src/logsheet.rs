@@ -73,7 +73,7 @@ impl LogSheet {
     }
 
     fn put(&mut self, text: &str) {
-        if let Some(Control::Memo(m)) = self.form.item_mut(TEXT).map(|i| &mut i.control) {
+        if let Some(Control::Memo(m)) = self.form.control_mut(TEXT) {
             m.edit = MultiEdit::new(text);
             m.edit.set_read_only(true);
             m.edit.place(Pos { line: usize::MAX, col: 0 }, false);

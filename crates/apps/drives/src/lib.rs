@@ -1467,8 +1467,8 @@ mod tests {
         let fresh = unlock::Unlock::open("sdc".into(), "Removable Disk", &mut ctx);
         let u = app.unlock.as_ref().expect("the box stays up");
         assert_eq!(
-            u.form.item("message").map(|i| &i.control),
-            fresh.form.item("message").map(|i| &i.control),
+            u.form.control("message"),
+            fresh.form.control("message"),
             "the message wraps as a box opened at 200% wraps it"
         );
     }

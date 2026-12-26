@@ -1315,9 +1315,7 @@ mod tests {
         let w = app.wizard.as_mut().unwrap();
         let s = &app.snapshot;
         let edit = |w: &mut addwiz::AddWizard, id, t: &str| {
-            if let Some(form::Control::Edit { edit, .. }) =
-                w.page.form.item_mut(id).map(|i| &mut i.control)
-            {
+            if let Some(edit) = w.page.form.edit_mut(id) {
                 *edit = reprisekit::textedit::TextEdit::new(t, false);
             }
             w.event(form::Event::Changed(id), s);

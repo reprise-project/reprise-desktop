@@ -388,10 +388,7 @@ mod tests {
     }
 
     fn status(app: &NetAgent) -> Vec<String> {
-        match app.shown.as_ref().unwrap().1.form.item("status").map(|i| &i.control) {
-            Some(form::Control::Lines(l)) => l.clone(),
-            _ => panic!("the status is lines"),
-        }
+        app.shown.as_ref().unwrap().1.form.lines("status").unwrap().to_vec()
     }
 
     fn seen(app: &mut NetAgent) {
@@ -554,7 +551,7 @@ mod tests {
         get(&mut app, 1, "u-1", Instant::now());
         app.sync_box(&mut ctx);
         let (_, b) = app.shown.as_ref().expect("the box opened");
-        let width = match b.form.item("icon").map(|i| &i.control) {
+        let width = match b.form.control("icon") {
             Some(form::Control::Picture { canvas: Some(c), .. }) => c.width,
             _ => 0,
         };

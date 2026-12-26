@@ -316,10 +316,7 @@ fn only_your_own_processes_show_until_all_users_is_ticked() {
 }
 
 fn enabled(t: &TaskMgr, id: &str) -> bool {
-    match &t.form.item(id).unwrap().control {
-        form::Control::Button { enabled, .. } => *enabled,
-        c => panic!("{id} is a button, not {c:?}"),
-    }
+    t.form.enabled(id).unwrap()
 }
 
 #[test]
@@ -3552,7 +3549,7 @@ fn log_window(t: &TaskMgr, ctx: &Ctx) -> Option<Child> {
 
 fn log_text(t: &TaskMgr) -> String {
     let form = &t.svc.log.as_ref().expect("the log").sheet.form;
-    match form.item("text").map(|i| &i.control) {
+    match form.control("text") {
         Some(form::Control::Memo(m)) => m.edit.text(),
         _ => panic!("the log's text"),
     }

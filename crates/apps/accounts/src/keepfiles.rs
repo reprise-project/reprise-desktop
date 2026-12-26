@@ -76,12 +76,7 @@ impl KeepFiles {
 
     /// The account picked, None for root.
     fn to(&self) -> Option<String> {
-        match self.form.item(WHO).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => {
-                self.people.get(list.selected?.checked_sub(1)?).cloned()
-            }
-            _ => None,
-        }
+        self.people.get(self.form.list(WHO)?.selected?.checked_sub(1)?).cloned()
     }
 
     /// A double click on a row chooses it.
@@ -129,24 +124,17 @@ mod tests {
         KeepFiles::new(&rows[1], &rows)
     }
 
-    fn list(d: &mut KeepFiles) -> &mut ListBox {
-        match d.form.item_mut(WHO).map(|i| &mut i.control) {
-            Some(Control::ListBox { list, .. }) => list,
-            _ => panic!("no list"),
-        }
-    }
-
     #[test]
     fn the_files_go_to_root_or_to_the_picked_account_but_never_to_the_deleted_one() {
         let mut d = dialog();
         assert_eq!(
-            list(&mut d).items,
+            d.form.list(WHO).unwrap().items,
             ["An administrator, as root", "Jo Doe (jo)", "Mia Long (mia)"]
         );
         for (row, files) in
             [(0, Files::Keep), (1, Files::Give("jo".into())), (2, Files::Give("mia".into()))]
         {
-            list(&mut d).selected = Some(row);
+            d.form.list_mut(WHO).unwrap().selected = Some(row);
             let Outcome::Delete(op) = d.event(form::Event::Default) else { panic!("OK deletes") };
             assert_eq!(op, Op::Delete { uid: 1001, files });
         }
@@ -155,7 +143,7 @@ mod tests {
     #[test]
     fn a_row_too_long_for_the_list_keeps_its_user_name() {
         let mut d = dialog();
-        let list = list(&mut d);
+        let list = d.form.list_mut(WHO).unwrap();
         let kept: Vec<_> = (list.items.iter().zip(&list.keep))
             .map(|(row, keep)| &row[row.len() - keep..])
             .collect();

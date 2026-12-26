@@ -115,10 +115,7 @@ impl SavedKeys {
     }
 
     fn picked(&self) -> Option<usize> {
-        match self.form.item(LIST).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => list.selected.filter(|&i| i < self.keys.len()),
-            _ => None,
-        }
+        self.form.list(LIST).and_then(|list| list.selected.filter(|&i| i < self.keys.len()))
     }
 
     /// `why`: a Remove failed, empty for a dismissed password prompt. The pick stays on its
@@ -141,9 +138,7 @@ impl SavedKeys {
             .or(was.map(|i| i.min(n.saturating_sub(1))))
             .filter(|_| n > 0);
         let rows = self.keys.iter().map(shown);
-        if let Some(Control::ListBox { list, .. }) =
-            self.form.item_mut(LIST).map(|i| &mut i.control)
-        {
+        if let Some(list) = self.form.list_mut(LIST) {
             *list = ListBox::new(rows.collect(), pick);
             list.detail = (self.keys.iter()).map(|k| type_name(k.kind, k.shared)).collect();
             if let Some(i) = pick {
@@ -219,33 +214,25 @@ mod tests {
     }
 
     fn rows(d: &SavedKeys) -> Vec<String> {
-        let Some(Control::ListBox { list, .. }) = d.form.item(LIST).map(|i| &i.control) else {
-            panic!("the list is a list box");
-        };
+        let list = d.form.list(LIST).unwrap();
         (list.items.iter().zip(&list.detail))
             .map(|(name, kind)| format!("{name} | {kind}"))
             .collect()
     }
 
     fn note(d: &SavedKeys) -> String {
-        match &d.form.item(NOTE).unwrap().control {
-            Control::Lines(l) => l.join(" "),
-            _ => panic!("the note is lines"),
-        }
+        d.form.lines(NOTE).unwrap().join(" ")
     }
 
     fn pick(d: &mut SavedKeys, i: usize) {
-        if let Some(Control::ListBox { list, .. }) = d.form.item_mut(LIST).map(|i| &mut i.control) {
+        if let Some(list) = d.form.list_mut(LIST) {
             list.selected = Some(i);
         }
         d.event(form::Event::Changed(LIST));
     }
 
     fn remove_lit(d: &SavedKeys) -> bool {
-        matches!(
-            d.form.item(REMOVE).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        d.form.enabled(REMOVE).unwrap()
     }
 
     #[test]

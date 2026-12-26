@@ -1205,10 +1205,7 @@ mod tests {
     }
 
     fn button_live(c: &Chooser) -> bool {
-        match &c.button.item("connect").unwrap().control {
-            Control::Button { enabled, .. } => *enabled,
-            other => panic!("{other:?}"),
-        }
+        c.button.enabled("connect").unwrap()
     }
 
     #[test]
@@ -1744,10 +1741,7 @@ mod tests {
         let (x, y) = slot_point(&ctx, &c, 4);
         assert_eq!(c.press(one(x, y), BTN_LEFT, &ctx), Outcome::Redraw);
         assert!(c.hidden_picked());
-        assert!(matches!(
-            c.button.item("connect").unwrap().control,
-            Control::Button { enabled: true, .. }
-        ));
+        assert!(button_live(&c));
         assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::Hidden);
         let mut w = wifi();
         w.aps.push(ap("/ap/9", "Annex", 20, nm::Security::Open));
@@ -1897,10 +1891,7 @@ mod tests {
         w.last_scan += 1;
         c.refresh(&nm::Device { wifi: Some(w), ..device() });
         assert_eq!(c.list.selected_row(), None);
-        assert!(matches!(
-            c.button.item("connect").unwrap().control,
-            Control::Button { enabled: false, .. }
-        ));
+        assert!(!button_live(&c));
         c.refresh(&nm::Device { wifi: None, ..device() });
         assert!(c.rows.is_empty());
         assert_eq!(c.device_path, "/dev/2");

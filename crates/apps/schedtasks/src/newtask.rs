@@ -265,9 +265,7 @@ impl NewTaskBox {
             Schedule::AtLogOn => (Kind::AtLogOn, None),
             Schedule::AtStartup => (Kind::AtStartup, None),
         };
-        if let (Some((h, m)), Some(Control::Time(t))) =
-            (at, b.form.item_mut(TIME).map(|i| &mut i.control))
-        {
+        if let (Some((h, m)), Some(Control::Time(t))) = (at, b.form.control_mut(TIME)) {
             (t.h, t.m) = (h, m);
         }
         b.form.set_combo(KIND, kind_row(kind));
@@ -302,7 +300,7 @@ impl NewTaskBox {
     }
 
     fn at(&self) -> (u32, u32) {
-        match self.form.item(TIME).map(|i| &i.control) {
+        match self.form.control(TIME) {
             Some(Control::Time(t)) => (t.h, t.m),
             _ => (9, 0),
         }
@@ -570,9 +568,7 @@ mod tests {
                                 b.form.set_combo(DAY, day);
                             }
                             let open = if days > 1 { DAY } else { KIND };
-                            if let Some(Control::Combo(c)) =
-                                b.form.item_mut(open).map(|it| &mut it.control)
-                            {
+                            if let Some(c) = b.form.combo_mut(open) {
                                 c.open = Some(c.selected);
                             }
                             let (w, h) = (
@@ -603,20 +599,11 @@ mod tests {
     }
 
     fn label(b: &NewTaskBox, id: &str) -> String {
-        match b.form.item(id).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.clone(),
-            _ => panic!("no {id}"),
-        }
+        b.form.label(id).unwrap().to_string()
     }
 
     fn enabled(b: &NewTaskBox, id: &str) -> bool {
-        match b.form.item(id).map(|i| &i.control) {
-            Some(Control::Button { enabled, .. }) | Some(Control::Edit { enabled, .. }) => *enabled,
-            Some(Control::Combo(c)) => c.enabled,
-            Some(Control::Time(t)) => t.enabled,
-            Some(Control::Check { enabled, .. }) => *enabled,
-            _ => panic!("no {id}"),
-        }
+        b.form.enabled(id).unwrap()
     }
 
     const HELPER: &str = "/usr/bin/reprise-schedtasks";

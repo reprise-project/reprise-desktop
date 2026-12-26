@@ -626,7 +626,7 @@ impl Sheet {
         let page = &mut self.sheet.pages[TAB_SCHEMES];
         let labels: Vec<String> =
             self.profiles.available.iter().map(|p| profiles::label(p)).collect();
-        if let Some(Control::Combo(c)) = page.item_mut("profile").map(|i| &mut i.control)
+        if let Some(c) = page.combo_mut("profile")
             && !c.items.iter().map(|i| &i.text).eq(labels.iter())
         {
             c.items = labels.iter().map(combo::ListItem::new).collect();
@@ -721,7 +721,7 @@ fn set_action(page: &mut Form, id: &str, list: &[&str], pending: &str, applied: 
             names.push(extra);
         }
     }
-    if let Some(Control::Combo(c)) = page.item_mut(id).map(|i| &mut i.control)
+    if let Some(c) = page.combo_mut(id)
         && !c.items.iter().map(|i| i.text.as_str()).eq(rows.iter().map(String::as_str))
     {
         c.items = rows.iter().map(|r| combo::ListItem::new(r.as_str())).collect();
@@ -731,9 +731,7 @@ fn set_action(page: &mut Form, id: &str, list: &[&str], pending: &str, applied: 
 
 /// The config name behind action combo `id`'s selected row: `list`'s, or the extra row's own text past its end.
 fn action_name(page: &Form, id: &str, list: &[&str]) -> Option<String> {
-    let Some(Control::Combo(c)) = page.item(id).map(|i| &i.control) else {
-        return None;
-    };
+    let c = page.combo(id)?;
     match list.get(c.selected) {
         Some(name) => Some(name.to_string()),
         None => c.items.get(c.selected).map(|i| i.text.clone()),
@@ -1102,10 +1100,7 @@ mod tests {
     }
 
     fn apply_on(s: &Sheet) -> bool {
-        match &s.sheet.open().item(propsheet::APPLY).unwrap().control {
-            Control::Button { enabled, .. } => *enabled,
-            _ => panic!(),
-        }
+        s.sheet.open().enabled(propsheet::APPLY).unwrap()
     }
 
     #[test]
@@ -1162,17 +1157,11 @@ mod tests {
     }
 
     fn profile_combo(s: &Sheet) -> &combo::Combo {
-        match &s.sheet.pages[TAB_SCHEMES].item("profile").unwrap().control {
-            Control::Combo(c) => c,
-            _ => panic!("the profile row is a combo"),
-        }
+        s.sheet.pages[TAB_SCHEMES].combo("profile").unwrap()
     }
 
     fn schemes_group_enabled(s: &Sheet) -> bool {
-        match &s.sheet.pages[TAB_SCHEMES].item("schemes_g").unwrap().control {
-            Control::Group { enabled, .. } => *enabled,
-            _ => panic!("the schemes group is a group box"),
-        }
+        s.sheet.pages[TAB_SCHEMES].enabled("schemes_g").unwrap()
     }
 
     #[test]
@@ -1195,11 +1184,8 @@ mod tests {
         assert!(!schemes_group_enabled(&s), "and its group's title with it");
     }
 
-    fn profiles_note(s: &Sheet) -> String {
-        match &s.sheet.pages[TAB_SCHEMES].item(PROFILES_NOTE).unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            c => panic!("a label, not {c:?}"),
-        }
+    fn profiles_note(s: &Sheet) -> &str {
+        s.sheet.pages[TAB_SCHEMES].label(PROFILES_NOTE).unwrap()
     }
 
     #[test]
@@ -1393,10 +1379,7 @@ mod tests {
         assert_eq!(page.checked("plan_balanced"), Some(true));
         assert_eq!(page.checked("plan_saver"), Some(false));
         assert_eq!(page.checked(KEEP_AWAKE), Some(true));
-        let live = |id| match &page.item(id).unwrap().control {
-            Control::Radio { enabled, .. } | Control::Label { enabled, .. } => *enabled,
-            _ => unreachable!("{id} is a radio or a label"),
-        };
+        let live = |id| page.enabled(id).unwrap();
         assert!(live("plan_saver") && live("plan_saver_note"));
         assert!(!live("plan_performance"), "not offered, greyed");
         assert!(!live("plan_performance_note"));
@@ -1427,10 +1410,8 @@ mod tests {
         changed(&mut s, "ac_monitor");
         assert_eq!(s.pending.screen_off_after, 120);
         assert_eq!(s.pending.battery_screen_off_after, 300);
-        match &s.sheet.pages[TAB_SCHEMES].item("bat_monitor").unwrap().control {
-            Control::Combo(c) => assert_eq!(MINUTES[c.selected], 5),
-            _ => panic!(),
-        }
+        let c = s.sheet.pages[TAB_SCHEMES].combo("bat_monitor").unwrap();
+        assert_eq!(MINUTES[c.selected], 5);
         s.sheet.pages[TAB_SCHEMES].set_combo("bat_monitor", 0);
         changed(&mut s, "bat_monitor");
         assert!(s.dirty());
@@ -1467,14 +1448,8 @@ mod tests {
     /// The power saver check as (checked, enabled) and the note under the alarms.
     fn saver_row(s: &Sheet) -> (bool, bool, String) {
         let p = &s.sheet.pages[TAB_ALARMS];
-        let enabled = match &p.item(LOW_SAVER).unwrap().control {
-            Control::Check { enabled, .. } => *enabled,
-            c => panic!("a check box, not {c:?}"),
-        };
-        let note = match &p.item("saver_note").unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            c => panic!("a label, not {c:?}"),
-        };
+        let enabled = p.enabled(LOW_SAVER).unwrap();
+        let note = p.label("saver_note").unwrap().to_string();
         (p.checked(LOW_SAVER).unwrap(), enabled, note)
     }
 
@@ -1541,10 +1516,8 @@ mod tests {
             s.sheet.pages[TAB_ALARMS].set_combo("crit_action", i);
             changed(&mut s, "crit_action");
             assert_eq!(s.pending.critical_action, action, "always a choice");
-            match &s.sheet.pages[TAB_ALARMS].item(CRITICAL_NOTE).unwrap().control {
-                Control::Label { text, .. } => assert_eq!(text, says, "{action}"),
-                c => panic!("{c:?}"),
-            }
+            let note = s.sheet.pages[TAB_ALARMS].label(CRITICAL_NOTE);
+            assert_eq!(note, Some(says), "{action}");
         }
     }
 
@@ -1553,9 +1526,9 @@ mod tests {
         let no = Sleeps { no_hibernation: true, ..Sleeps::default() };
         let mut s = sheet();
         s.open_tab(TAB_ADVANCED);
-        let rows = |s: &Sheet| match &s.sheet.pages[TAB_ADVANCED].item("lid").unwrap().control {
-            Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
-            c => panic!("{c:?}"),
+        let rows = |s: &Sheet| {
+            let c = s.sheet.pages[TAB_ADVANCED].combo("lid").unwrap();
+            c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>()
         };
         let all = rows(&s);
         s.set_sleeps(no, true);
@@ -1621,10 +1594,7 @@ mod tests {
             limit: None,
         });
         let p = &s.sheet.pages[TAB_METER];
-        let text = |id| match &p.item(id).unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            _ => panic!(),
-        };
+        let text = |id| p.label(id).unwrap().to_string();
         assert_eq!(text("source_value"), "Batteries");
         assert_eq!(text("status_value"), "Discharging");
         assert_eq!(text("charge_value"), "45%");
@@ -1728,12 +1698,7 @@ mod tests {
         assert!(
             matches!(changed(&mut s, CHARGE_LIMIT), Outcome::Charge { ref devices, on: true } if devices[0].ends_with("BAT0"))
         );
-        let enabled = |s: &Sheet| {
-            matches!(
-                s.sheet.pages[TAB_METER].item(CHARGE_LIMIT).map(|i| &i.control),
-                Some(Control::Check { enabled: true, .. })
-            )
-        };
+        let enabled = |s: &Sheet| s.sheet.pages[TAB_METER].enabled(CHARGE_LIMIT) == Some(true);
         assert!(!enabled(&s));
         s.refresh_power(&with(Some(limit(false))));
         assert!(!enabled(&s), "a snapshot during the toggle keeps it grey");
