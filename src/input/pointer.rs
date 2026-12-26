@@ -652,11 +652,21 @@ impl State {
         // The seat's click grab: a held button keeps its client the pointer's focus, and so its
         // cursor.
         if let Some(held) = self.click_grab_surface() {
-            let focus = match &hit {
-                Hit::Surface { surface, origin, .. } if *surface == held => Some((held, *origin)),
-                _ => None,
-            };
-            self.pointer_motion(focus, pos, time);
+            match &hit {
+                Hit::Surface { surface, origin, .. } if *surface == held => {
+                    self.pointer_motion(Some((held, *origin)), pos, time);
+                }
+                _ => {
+                    // One its program moves is behind the pointer that drags it.
+                    let at = self.window_for_surface(&held).and_then(|w| self.win(w)).map(|w| {
+                        let (x, y) = w.surface_origin();
+                        (held, Point::from((f64::from(x), f64::from(y))))
+                    });
+                    self.pointer_motion(at, pos, time);
+                    // It is on no surface: a confinement there would pull it under what covers it.
+                    self.pointers.focus = None;
+                }
+            }
             return Some(seen);
         }
         self.point_at(&hit, pos, time);

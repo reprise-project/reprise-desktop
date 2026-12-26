@@ -953,6 +953,7 @@ impl State {
             return;
         };
         win.bare_restore = false;
+        win.places_itself = false;
         if win.at_x11_kept() {
             win.x11_kept = None;
         }

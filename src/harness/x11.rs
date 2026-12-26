@@ -547,6 +547,13 @@ pub fn x_prop32(conn: &RustConnection, window: u32, name: &str) -> Vec<u32> {
     reply.value32().map(Iterator::collect).unwrap_or_default()
 }
 
+/// Where X puts window `xid` on its root, and its size, in X pixels.
+pub fn x_rect(conn: &RustConnection, root: u32, xid: u32) -> (i32, i32, i32, i32) {
+    let at = (conn.translate_coordinates(xid, root, 0, 0).unwrap()).reply().unwrap();
+    let geo = conn.get_geometry(xid).unwrap().reply().unwrap();
+    (at.dst_x.into(), at.dst_y.into(), geo.width.into(), geo.height.into())
+}
+
 /// `ask`'s answer from the X server, turning the loop while it waits.
 pub fn x_once<T: Send>(
     h: &mut Harness,

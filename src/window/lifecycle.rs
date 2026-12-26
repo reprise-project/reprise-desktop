@@ -125,6 +125,7 @@ impl State {
             x11_modes: Vec::new(),
             fit_on_hints: false,
             alone_at: None,
+            places_itself: false,
             asked_maximized: false,
             asked_minimized: false,
             carried: None,
@@ -613,6 +614,9 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.x = x;
             win.y = y;
+            win.places_itself = win.x11().is_some()
+                && position.is_none()
+                && want.as_ref().is_none_or(|x| x.output.is_none());
             let alone = owner.is_none() && !win.tool && !placed;
             win.alone_at = (alone && win.parent_handle().is_some()).then_some((x, y));
             win.tab_group = want.as_ref().and_then(|x| x.tab_group.clone());

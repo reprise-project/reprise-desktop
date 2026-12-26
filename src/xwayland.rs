@@ -146,6 +146,9 @@ const EARLY_EXITS_MAX: usize = 3;
 const EARLY_WINDOW: Duration = Duration::from_secs(600);
 /// The most X windows whose startup id waits for the window's surface.
 const STARTUPS_MAX: usize = 16;
+/// How long after it maps an X11 window may still be placed by its program: one that centres it,
+/// or a game that goes to another screen before it goes full screen.
+const OWN_PLACE: Duration = Duration::from_secs(1);
 
 /// Whether the display waits for the next X11 program after a server that ran `ran` (None:
 /// unknown) died at `now`; `early` holds the failed starts before, and gains this one.
@@ -1065,6 +1068,46 @@ impl State {
     fn x11_grab_allowed(&self, w: WindowId) -> bool {
         self.buttons_down > 0 && self.focused == Some(w)
     }
+
+    /// `w`'s program asks for its client at `x`, `y`: done while the person holds a button on it,
+    /// as a program does whose own title bar is dragged, and as it opens
+    /// ([`crate::window::Window::places_itself`]).
+    fn x11_places(&mut self, w: WindowId, x: Option<i32>, y: Option<i32>) {
+        let dragged = self.x11_grab_allowed(w);
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let opening = win.places_itself
+            && win.mapped_at.is_some_and(|t| t.elapsed() < OWN_PLACE)
+            && self.tabs.groups.group_of(w).is_none();
+        let (old, client) = (win.client_origin(), win.geom.client);
+        let to = (x.unwrap_or(old.0), y.unwrap_or(old.1));
+        if to == old || !(dragged || opening) || self.interaction.acts_on(w) {
+            return;
+        }
+        let frame = win.frame_rect();
+        let to = Rect::new(to.0 - client.x, to.1 - client.y, frame.width, frame.height);
+        let (x, y) = self.caption_held(win, to);
+        self.drag_to(w, x, y);
+        // At once: Xwayland works out the pointer it tells the program from the window's X place.
+        self.place_x11(w);
+        if dragged {
+            self.user_placed(w);
+        } else if let Some(win) = self.win_mut(w) {
+            win.way = None;
+        }
+    }
+
+    /// Frame `r` of `win` moved until a grip of its title bar is in the nearest work area.
+    fn caption_held(&self, win: &Window, r: Rect) -> (i32, i32) {
+        let near = self.clamp_to_layout((f64::from(r.x + r.width / 2), f64::from(r.y)).into());
+        let area = win.with_shadow(self.usable_area(self.output_at(near.x, near.y).as_ref()));
+        let grip = self.config.theme.metrics.caption_height.min(r.width);
+        (
+            r.x.min(area.right() - grip).max(area.x + grip - r.width),
+            r.y.min(area.bottom() - grip).max(area.y),
+        )
+    }
 }
 
 impl XWaylandShellHandler for State {
@@ -1347,11 +1390,9 @@ impl XwmHandler for State {
         (self.xwayland.startups).retain(|(x, _)| *x != window.window_id());
     }
 
-    /// We own the position of a mapped window; only its size is
-    /// negotiable, and not while a state or arrangement holds it
-    /// ([`State::layout_holds`]). Before the map the
-    /// client gets what it asks for, within `cap_x11_size`. Smithay answers
-    /// with a configure of the result either way.
+    /// While a state or arrangement holds the window ([`State::layout_holds`]) it gets neither
+    /// size nor place, else the place only by `x11_places`. Before the map the client gets what it
+    /// asks for, within `cap_x11_size`. Smithay answers with a configure of the result either way.
     fn configure_request(
         &mut self,
         _xwm: XwmId,
@@ -1371,8 +1412,10 @@ impl XwmHandler for State {
             self.x11_scale(),
         );
         match self.mapped_x11(&window) {
+            Some(id) if self.layout_holds(id) => {}
             Some(id) => {
-                if !self.layout_holds(id) && (cw, ch) != (last.size.w, last.size.h) {
+                self.x11_places(id, x, y);
+                if (cw, ch) != (last.size.w, last.size.h) {
                     self.x11_asks(id, (cw, ch));
                 }
             }
@@ -1731,6 +1774,134 @@ mod tests {
         x.conn().flush().expect("X flush");
         h.until("the picture moves", |s| s.win(picture).is_some_and(|w| (w.x, w.y) == (300, 200)));
         assert!(on_desktop(&h), "once moved");
+    }
+
+    /// `x`'s program asks for the client of its window `xid` at `to`.
+    fn asks_for_place(x: &crate::harness::x11::X11Client, xid: u32, to: (i32, i32)) {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
+
+        let to = ConfigureWindowAux::new().x(to.0).y(to.1);
+        x.conn().configure_window(xid, &to).expect("configure_window");
+        x.conn().flush().expect("X flush");
+    }
+
+    #[test]
+    fn an_x11_window_follows_the_program_that_moves_it_by_its_own_title_bar() {
+        use crate::harness::{LEFT, x11};
+        use x11rb::protocol::{Event, xproto::*};
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let w = h.map_x11_csd(&x, "test.player", (300, 200), [0; 4]);
+        h.state.win_mut(w).unwrap().places_itself = false;
+        let xid = h.x11_id(w);
+        let heard = EventMask::BUTTON_PRESS | EventMask::BUTTON_MOTION;
+        let heard = ChangeWindowAttributesAux::new().event_mask(heard);
+        x.conn().change_window_attributes(xid, &heard).unwrap();
+        x11::x_once(&mut h, &x, |c| x11::x_rect(c, x.root(), xid));
+        let (px, py) = h.state.win(w).map(|w| (w.x + 40, w.y + 10)).unwrap();
+        h.pointer_to(f64::from(px), f64::from(py));
+        h.button(LEFT, true);
+        let grab = x11::x_once(&mut h, &x, |c| {
+            x11::await_x(c, |e| match e {
+                Event::ButtonPress(e) => Some((i32::from(e.event_x), i32::from(e.event_y))),
+                _ => None,
+            })
+        });
+        // The second jump leaves the window behind, at a place it has only come to.
+        for (px, py) in [(px + 20, py + 15), (px + 500, py + 400), (px + 480, py + 390)] {
+            h.pointer_to(f64::from(px), f64::from(py));
+            let root = x11::x_once(&mut h, &x, |c| {
+                x11::await_x(c, |e| match e {
+                    Event::MotionNotify(e) => Some((i32::from(e.root_x), i32::from(e.root_y))),
+                    _ => None,
+                })
+            });
+            assert_eq!(root, (px, py), "the pointer the program hears");
+            asks_for_place(&x, xid, (root.0 - grab.0, root.1 - grab.1));
+            let want = (px - 40, py - 10, 300, 200);
+            let got = x11::x_answer(&mut h, &x, &want, |c| x11::x_rect(c, x.root(), xid));
+            assert_eq!(got, want, "X's place for it");
+            assert_eq!(h.state.win(w).map(|w| (w.x, w.y)), Some((want.0, want.1)));
+        }
+        let let_go = h.state.win(w).map(|w| (w.x, w.y));
+        h.button(LEFT, false);
+        asks_for_place(&x, xid, (100, 100));
+        h.x11_handled(&x, w, "let go");
+        assert_eq!(h.state.win(w).map(|w| (w.x, w.y)), let_go, "no button is down");
+    }
+
+    #[test]
+    fn a_program_places_the_x11_window_it_opens_unless_something_else_has() {
+        use crate::harness::{Harness, LEFT, x11::X11Client};
+
+        const RULE: &str = "[[window_rules]]\napp_id = \"test.centred\"\nposition = [200, 100]\n";
+        const SCREEN: &str = "[[window_rules]]\napp_id = \"test.centred\"\noutput = \"TEST-1\"\n";
+        type Before = fn(&mut Harness, &X11Client, WindowId) -> WindowId;
+        let nothing: Before = |_, _, w| w;
+        let late: Before = |h, _, w| {
+            h.state.win_mut(w).unwrap().mapped_at = Instant::now().checked_sub(OWN_PLACE);
+            w
+        };
+        let again: Before = |h, x, w| {
+            let xid = h.hide_x11(x, w);
+            h.show_x11(x, xid)
+        };
+        fn held(h: &mut Harness, _: &X11Client, w: WindowId) -> WindowId {
+            let (x, y) = h.state.win(w).map(|w| (w.x + 60, w.y + 10)).unwrap();
+            h.pointer_to(x.into(), y.into());
+            h.button(LEFT, true);
+            h.pointer_to(f64::from(x) + 30.0, f64::from(y) + 30.0);
+            w
+        }
+        let dropped: Before = |h, x, w| {
+            held(h, x, w);
+            h.button(LEFT, false);
+            w
+        };
+        let tabbed: Before = |h, x, w| {
+            let other = h.map_x11(x, "test.other", 300, 200);
+            h.state.join_tabs(w, other, 1, false);
+            w
+        };
+        let maximized: Before = |h, _, w| {
+            h.state.set_maximized(w, true);
+            w
+        };
+        let middle = (400, 300);
+        for (what, config, before, asked, moves) in [
+            ("as it opens", "", nothing, middle, true),
+            ("off every screen", "", nothing, (5000, 5000), true),
+            ("a second later", "", late, middle, false),
+            ("where a rule put it", RULE, nothing, middle, false),
+            ("on the screen a rule names", SCREEN, nothing, middle, false),
+            ("where window memory put it", "", again, middle, false),
+            ("under the person's hand", "", held, middle, false),
+            ("where the person let it go", "", dropped, middle, false),
+            ("in another window's tabs", "", tabbed, middle, false),
+            ("maximized", "", maximized, middle, false),
+        ] {
+            let mut h = Harness::with_toml(config);
+            h.output("TEST-1", 1024, 768);
+            let x = h.connect_x11();
+            let w = h.map_x11(&x, "test.centred", 300, 200);
+            // However long a busy machine takes.
+            h.state.win_mut(w).unwrap().mapped_at = Some(Instant::now() + OWN_PLACE * 60);
+            let w = before(&mut h, &x, w);
+            let was = h.state.win(w).unwrap().client_origin();
+            for to in [(20, 60), asked] {
+                asks_for_place(&x, h.x11_id(w), to);
+            }
+            h.x11_handled(&x, w, "asked");
+            let (win, area) = (h.state.win(w).unwrap(), h.state.usable_area(None));
+            let (frame, grip) = (win.frame_rect(), h.state.config.theme.metrics.caption_height);
+            let (dx, dy) = (win.client_origin().0 - win.x, win.client_origin().1 - win.y);
+            let held = (area.right() - grip + dx, area.bottom() - grip + dy);
+            let want = (asked.0.min(held.0), asked.1.min(held.1));
+            assert_eq!(win.client_origin(), if moves { want } else { was }, "{what}: {frame:?}");
+        }
     }
 
     #[test]

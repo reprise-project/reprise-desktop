@@ -347,6 +347,9 @@ pub struct Window {
     /// Where it opened before the window that it names as its parent: that one takes it over itself
     /// as it maps, unless it moved.
     pub alone_at: Option<(i32, i32)>,
+    /// An X11 window that no rule, window memory or session restore placed as it mapped, and no
+    /// person since.
+    pub places_itself: bool,
     /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
     pub asked_maximized: bool,
     /// Its Wayland client asked to open minimized; an X11 one's request is in its surface.
