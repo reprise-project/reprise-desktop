@@ -1,16 +1,11 @@
-//! ext-idle-notify-v1, idle-inhibit-v1, wlr-output-power-management-v1 and
-//! the compositor's own idle timer: start the screen saver after
-//! `blank_after` seconds of no input (`saverview`), lock after
-//! `lock_after` (dimming the desktop to grey over the `lock_fade` seconds
-//! before that), power every output off after `screen_off_after`, run the
-//! standby command after `suspend_after`, all paused while the session is
-//! unlocked and any client holds an idle inhibitor or an
-//! `org.freedesktop.ScreenSaver` cookie or a screen recording runs (for
-//! [`RECORDING_HOLD`]). A fullscreen window on screen holds off only the saver; the other steps keep their timeouts. A remote-control
-//! session holds off screen-off and suspend, even while locked. A remote client
+//! ext-idle-notify-v1, idle-inhibit-v1, wlr-output-power-management-v1 and the compositor's own
+//! idle timer: with no input it starts the screen saver (`saverview`), dims and locks, powers the
+//! outputs off and runs the standby command, each after its own time of `Config::idle_for`.
+//!
+//! What a program, a recording or a window rule holds off ([`inhibited`]) pauses all of it, but
+//! only while the session is unlocked. Any other fullscreen window holds off the saver alone. A
+//! remote-control session holds off screen-off and suspend, even while locked; a remote client
 //! elsewhere (`power::remote_elsewhere`) or a session off the seat holds off suspend.
-//! The timeouts are `Config::idle_for` the current power source
-//! (`power::PowerState::on_battery`).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -269,28 +264,27 @@ fn recording_hold(state: &State) -> Option<Duration> {
     (running && !left.is_zero()).then_some(left)
 }
 
-/// Whether anything holds the idle timer off: an
-/// `org.freedesktop.ScreenSaver` cookie, a screen recording, or a live
-/// idle-inhibit-v1 inhibitor whose surface shows. Nothing does while the desktop is
-/// locked: the lock covers every surface, and a client cannot hold the
-/// lock or the screen-off step off with something nobody can see.
+/// Whether anything holds the idle timer off. Nothing does under the lock, which covers every
+/// surface: nobody could see what keeps the screen on.
 fn inhibited(state: &State) -> bool {
     if state.desktop_locked() {
         return false;
     }
     state.idle.bus_inhibited
         || recording_hold(state).is_some()
+        || fullscreen_shown(state).any(|w| w.keep_awake)
         || state.idle.inhibitors.keys().any(|s| shows(state, s))
+}
+
+fn fullscreen_shown(state: &State) -> impl Iterator<Item = &crate::window::Window> {
+    (state.windows.iter())
+        .filter(|w| w.fullscreen && w.mapped && !w.hidden() && state.on_current_desktop(w.id))
 }
 
 /// Whether a fullscreen window shows, which holds the saver off. A video
 /// player without an idle inhibitor counts; the desktop's lock covers it.
 fn saver_held(state: &State) -> bool {
-    !state.desktop_locked()
-        && state
-            .windows
-            .iter()
-            .any(|w| w.fullscreen && w.mapped && !w.hidden() && state.on_current_desktop(w.id))
+    !state.desktop_locked() && fullscreen_shown(state).next().is_some()
 }
 
 /// The saver's elapsed ms, `None` while a fullscreen window holds it off.
@@ -1097,30 +1091,43 @@ mod tests {
     }
 
     #[test]
-    fn a_full_screen_windows_inhibitor_rests_while_its_tab_is_hidden_or_it_is_minimized() {
-        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
-        let [t, u] = ["a", "b"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
-        h.state.join_tabs(u.id, t.id, 1, false);
-        h.state.select_tab(t.id);
-        h.state.set_fullscreen(t.id, true);
-        h.roundtrip(&mut c);
-        let surface = h.state.win(t.id).unwrap().wl_surface().clone();
-        h.state.inhibit(surface);
-        inhibition_changed(&mut h.state);
-        let stands = |h: &crate::harness::Harness| {
-            let full = h.state.win(t.id).is_some_and(|w| w.fullscreen);
-            (full, h.state.idle.was_inhibited)
-        };
-        assert_eq!(stands(&h), (true, true));
-        h.state.select_tab(u.id);
-        h.roundtrip(&mut c);
-        assert_eq!(stands(&h), (false, false), "hidden");
-        h.state.select_tab(t.id);
-        h.roundtrip(&mut c);
-        assert_eq!(stands(&h), (true, true), "shown again");
-        h.state.set_minimized(t.id, true);
-        h.roundtrip(&mut c);
-        assert_eq!(stands(&h), (true, false), "minimized");
+    fn a_full_screen_windows_hold_rests_while_its_tab_is_hidden_or_it_is_minimized() {
+        for by_rule in [false, true] {
+            let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
+            h.state.config.window_rules = vec![crate::windowrules::WindowRule {
+                app_id: "a".into(),
+                keep_awake: Some(by_rule),
+                ..Default::default()
+            }];
+            let [t, u] = ["a", "b"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
+            h.state.join_tabs(u.id, t.id, 1, false);
+            h.state.select_tab(t.id);
+            h.state.set_fullscreen(t.id, true);
+            h.roundtrip(&mut c);
+            if !by_rule {
+                let surface = h.state.win(t.id).unwrap().wl_surface().clone();
+                h.state.inhibit(surface);
+                inhibition_changed(&mut h.state);
+            }
+            let stands = |h: &crate::harness::Harness| {
+                let full = h.state.win(t.id).is_some_and(|w| w.fullscreen);
+                (full, h.state.idle.was_inhibited)
+            };
+            assert_eq!(stands(&h), (true, true), "{by_rule}");
+            h.state.select_tab(u.id);
+            h.roundtrip(&mut c);
+            assert_eq!(stands(&h), (false, false), "hidden, {by_rule}");
+            h.state.select_tab(t.id);
+            h.roundtrip(&mut c);
+            assert_eq!(stands(&h), (true, true), "shown again, {by_rule}");
+            h.state.set_minimized(t.id, true);
+            h.roundtrip(&mut c);
+            assert_eq!(stands(&h), (true, false), "minimized, {by_rule}");
+            h.state.set_minimized(t.id, false);
+            h.state.set_fullscreen(t.id, false);
+            h.roundtrip(&mut c);
+            assert_eq!(stands(&h), (false, !by_rule), "a frame again, {by_rule}");
+        }
     }
 
     #[test]

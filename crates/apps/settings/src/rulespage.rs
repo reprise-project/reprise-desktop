@@ -110,6 +110,7 @@ pub fn sets(r: &Rule) -> String {
         r.desktop.map(|d| tr!("rulespage-desktop", d = d.to_string())),
         on(r.always_on_top, &tr!("rulespage-on-top"), &tr!("rulespage-not-on-top")),
         on(r.sticky, &tr!("rulespage-every-desktop"), &tr!("rulespage-one-desktop")),
+        on(r.keep_awake, &tr!("rulespage-keep-awake"), &tr!("rulespage-not-awake")),
         r.tab_group.as_ref().map(|g| tr!("rulespage-tab-group", g = g.as_str())),
     ]
     .into_iter()
@@ -210,6 +211,7 @@ mod tests {
             desktop: Some(2),
             always_on_top: Some(true),
             sticky: Some(false),
+            keep_awake: Some(true),
             tab_group: Some("shells".into()),
             from_menu: false,
         };
@@ -217,7 +219,7 @@ mod tests {
         assert_eq!(
             sets(&full),
             "800 x 600, at 40, -10, on DP-1, Full screen, desktop 2, on top, one desktop, \
-             tab group shells"
+             keeps the screen on, tab group shells"
         );
         assert_eq!(
             (shown(&rule("foot")), sets(&rule("foot"))),

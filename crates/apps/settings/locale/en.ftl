@@ -708,6 +708,8 @@ rulespage-on-top = on top
 rulespage-not-on-top = not on top
 rulespage-every-desktop = every desktop
 rulespage-one-desktop = one desktop
+rulespage-keep-awake = keeps the screen on
+rulespage-not-awake = lets the screen turn off
 rulespage-sets-nothing = sets nothing
 rulespage-titled = { $app }, titled { $title }
 rulespage-serial = ({ $serial })
@@ -956,6 +958,7 @@ ruledlg-state = St&ate:
 ruledlg-desktop = &Desktop:
 ruledlg-always-on-top = Always on t&op
 ruledlg-on-every-desktop = On every des&ktop
+ruledlg-keep-awake = Keep the scree&n on while full screen
 ruledlg-tab-group = Tab &group:
 ruledlg-wildcards = * stands for any text, ? for one character.
 

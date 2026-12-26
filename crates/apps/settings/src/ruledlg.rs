@@ -21,7 +21,7 @@ const FIELD_W: i32 = W - MARGIN - 10 - FIELD_X;
 const SECOND_X: i32 = FIELD_X + 112;
 const MATCH_Y: i32 = 8;
 const SETS_Y: i32 = MATCH_Y + 134 + LINE_H;
-const SETS_H: i32 = 230;
+const SETS_H: i32 = 256;
 const BUTTON_Y: i32 = SETS_Y + SETS_H + 10;
 pub const CLIENT: (i32, i32) = (W, BUTTON_Y + BUTTON_H + MARGIN);
 
@@ -41,6 +41,7 @@ pub const DESKTOP: &str = "wr_desktop";
 const DESKTOP_N: &str = "wr_desktop_n";
 pub const ON_TOP: &str = "wr_on_top";
 pub const STICKY: &str = "wr_sticky";
+pub const KEEP_AWAKE: &str = "wr_keep_awake";
 pub const TAB_GROUP: &str = "wr_tab_group";
 
 fn no_window() -> String {
@@ -172,8 +173,10 @@ impl RuleDialog {
                 .checked(r.always_on_top == Some(true)),
             Item::check(STICKY, GX, row(6) + 3, &tr!("ruledlg-on-every-desktop"))
                 .checked(r.sticky == Some(true)),
-            label("wr_tab_group_label", row(7), &tr!("ruledlg-tab-group")),
-            edit(TAB_GROUP, row(7), &r.tab_group),
+            Item::check(KEEP_AWAKE, GX, row(7) + 3, &tr!("ruledlg-keep-awake"))
+                .checked(r.keep_awake == Some(true)),
+            label("wr_tab_group_label", row(8), &tr!("ruledlg-tab-group")),
+            edit(TAB_GROUP, row(8), &r.tab_group),
         ];
         let cancel_x = W - MARGIN - BUTTON_W;
         items.push(
@@ -248,9 +251,8 @@ impl RuleDialog {
         !self.form.edit_text(APP_ID).trim().is_empty()
     }
 
-    /// An unticked Always on top or On every desktop leaves its key out, unless the rule held it
-    /// false. An Always Open Here rule changed here is no longer the window menu's, so the menu
-    /// neither replaces nor removes it.
+    /// An unticked flag leaves its key out, unless the rule held it false. An Always Open Here
+    /// rule changed here is no longer the window menu's to replace or remove.
     pub fn value(&self) -> Rule {
         let f = &self.form;
         let on = |id| f.checked(id) == Some(true);
@@ -276,6 +278,7 @@ impl RuleDialog {
             desktop: on(DESKTOP).then(|| num(DESKTOP_N)),
             always_on_top: flag(ON_TOP, self.was.always_on_top),
             sticky: flag(STICKY, self.was.sticky),
+            keep_awake: flag(KEEP_AWAKE, self.was.keep_awake),
             tab_group: text(TAB_GROUP),
             from_menu: self.was.from_menu,
         };
@@ -328,6 +331,7 @@ mod tests {
             desktop: Some(3),
             always_on_top: Some(true),
             sticky: Some(true),
+            keep_awake: Some(true),
             tab_group: Some("shells".into()),
             from_menu: true,
         }
@@ -378,7 +382,7 @@ mod tests {
     #[test]
     fn a_row_ticked_off_leaves_its_key_out_and_greys_its_fields() {
         let mut d = RuleDialog::new(Some(&full()), Vec::new());
-        for id in [SIZE, POSITION, OUTPUT, DESKTOP, ON_TOP, STICKY] {
+        for id in [SIZE, POSITION, OUTPUT, DESKTOP, ON_TOP, STICKY, KEEP_AWAKE] {
             d.form.set_check(id, false);
         }
         d.form.set_combo(STATE, 0);

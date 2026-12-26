@@ -32,7 +32,7 @@ The `ink`, `glow`, `sparks` and `neon` styles replace ripples with an interactiv
 
 ## Screen saver
 
-`[screensaver] name` sets what `[idle] blank_after` starts: `blank` (default), `starfield`, `mystify`, `logo` or `photos`. `[idle] lock_after` locks underneath it. Fullscreen windows defer the screen saver, though lock, display off and suspend timers continue unless an app inhibits idle, as Image Viewer's slide show and a page full screen in Document Viewer do. A screen recording inhibits idle too, until it stops or two hours pass without input; a lock you ask for still locks.
+`[screensaver] name` sets what `[idle] blank_after` starts: `blank` (default), `starfield`, `mystify`, `logo` or `photos`. `[idle] lock_after` locks underneath it. Fullscreen windows defer the screen saver, though lock, display off and suspend timers continue unless an app inhibits idle, as Image Viewer's slide show and a page full screen in Document Viewer do, or a window rule sets `keep_awake` for it. A game controller counts as no input, so a game played with one may need such a rule. A screen recording inhibits idle too, until it stops or two hours pass without input; a lock you ask for still locks.
 
 Tune savers with `speed` (1 to 10), `stars`, `shapes`, `cycle_colors`, `folder` (defaults to Pictures; its subfolders count too) and `photo_seconds`. `photos` shows JPEG, PNG, BMP, JPEG XL, AVIF, TIFF, WebP and GIF files (an animation's first picture), and HEIC files where the `libde265` package is installed (a folder of HEIC files alone says so without it); it skips a file it cannot read. It falls back to `blank` while locked.
 
