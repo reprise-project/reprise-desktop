@@ -442,7 +442,8 @@ impl FileDlg {
         }
     }
 
-    /// Selects the name without its extension; does nothing on a search result.
+    /// Selects the name without its extension, a name whose extension is hidden whole; does nothing
+    /// on a search result.
     pub(super) fn begin_rename(&mut self) -> Event {
         if self.found_shown() {
             return Event::None;
@@ -454,7 +455,8 @@ impl FileDlg {
             return Event::None;
         };
         self.focus = Focus::Shell;
-        self.shell.edit = Some((i, TextEdit::rename(&e.name, e.is_dir)));
+        self.shell.edit =
+            Some((i, TextEdit::rename(e.label(), e.is_dir || !e.hidden_ext.is_empty())));
         self.renames += 1;
         Event::Redraw
     }
@@ -465,8 +467,8 @@ impl FileDlg {
         };
         let to = ed.text().trim();
         match self.shell.entries.get(i) {
-            Some(e) if !to.is_empty() && to != e.name && ed.text() != e.name => {
-                Event::Rename { from: e.name.clone(), to: to.to_string() }
+            Some(e) if !to.is_empty() && to != e.label() && ed.text() != e.label() => {
+                Event::Rename { from: e.name.clone(), to: format!("{to}{}", e.hidden_ext) }
             }
             _ => Event::Redraw,
         }

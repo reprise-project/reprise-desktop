@@ -437,6 +437,37 @@ fn type_ahead_jumps_to_the_next_match() {
 }
 
 #[test]
+fn a_hidden_extension_is_drawn_measured_and_read_nowhere() {
+    let (text, px) = rend();
+    let theme = Theme::default();
+    let r = Rect::new(0, 0, 600, 400);
+    for mode in Mode::ALL {
+        // Of every length, so that one just fits.
+        let names = (1..80).map(|n| "n".repeat(n)).chain(["b".to_string()]);
+        let mut plain = ShellView { entries: names.map(|n| entry(&n)).collect(), mode, ..view(0) };
+        let mut hiding = plain.clone();
+        for e in &mut hiding.entries {
+            e.name.push_str(".txt");
+            e.hidden_ext = ".txt".into();
+        }
+        let [of_plain, of_hiding] = [&mut plain, &mut hiding].map(|sv| {
+            let cache = LayoutCache::default();
+            cache.measure(sv, &text, px);
+            let lay = cache.get(sv, r, &theme.controls());
+            let mut tree = crate::access::Tree::window("w", (600, 400));
+            access(sv, &lay, &text, px, &mut tree, crate::access::ROOT, "v", "Folder");
+            let read: Vec<String> =
+                tree.nodes().filter_map(|(_, n)| n.label().map(str::to_string)).collect();
+            let cut: Vec<bool> =
+                (0..sv.entries.len()).map(|i| name_cut(sv, &lay, i, &text, px)).collect();
+            let found = type_ahead(sv, 'b').then_some(sv.selection.focus);
+            (shot(sv, &lay, &theme.paint(), &text, px), read, cut, found)
+        });
+        assert!(of_plain == of_hiding, "{mode:?}");
+    }
+}
+
+#[test]
 fn every_mode_agrees_a_name_with_a_control_character_or_only_spaces_is_not_cut() {
     let (text, px) = rend();
     let long = "a rather long file name for wrapping tests at large text and a few words more.txt";

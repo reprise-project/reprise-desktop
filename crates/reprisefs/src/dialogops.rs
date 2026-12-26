@@ -1,6 +1,7 @@
 //! What an Open or Save As dialog does to the folder it shows besides listing it. Each call blocks
 //! for as long as the file system does, so a host runs it off its loop.
 
+use crate::apps::MimeDb;
 use crate::netshare::{Address, shown_path};
 use crate::{bincap, hidden, names, places, trash};
 use reprisekit::tr;
@@ -23,15 +24,40 @@ pub fn new_folder(dir: &Path, base: &str, taken: &[String]) -> io::Result<String
     }
 }
 
-/// `taken` is the folder's other names as listed; one on disk the listing missed is refused at the
-/// rename, never overwritten. Err is worded for the user.
-pub fn rename(from: &Path, old: &str, typed: &str, taken: &[String]) -> Result<String, String> {
-    match names::verdict(old, typed, taken) {
-        names::Verdict::Cancel => Ok(old.to_string()),
-        names::Verdict::Refuse(why) => Err(why),
-        names::Verdict::Rename(name) => {
-            let to = from.with_file_name(&name);
-            hidden::rename(from, &to).map(|()| name).map_err(|e| names::failed_text(old, &e))
+/// How [`rename`] ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Renamed {
+    To(String),
+    /// Not renamed yet: the question to ask first, as the name changes the file's type
+    /// ([`names::Ending::Changes`]).
+    Asks(String),
+}
+
+/// A name on disk that `taken`, the names listed, misses is refused too, never overwritten. `sure`
+/// once the person said yes to [`Renamed::Asks`]. Err is worded for the user.
+pub fn rename(
+    from: &Path,
+    old: &str,
+    typed: &str,
+    taken: &[String],
+    globs: &MimeDb,
+    sure: bool,
+) -> Result<Renamed, String> {
+    let (typed, loses) = match names::ending(old, typed, globs) {
+        _ if from.is_dir() => (typed.to_string(), None),
+        names::Ending::Stays => (typed.to_string(), None),
+        names::Ending::PutOn(name) => (name, None),
+        names::Ending::Changes(ending) => (typed.to_string(), Some(ending)),
+    };
+    match (names::verdict(old, &typed, taken), loses) {
+        (names::Verdict::Cancel, _) => Ok(Renamed::To(old.to_string())),
+        (names::Verdict::Refuse(why), _) => Err(why),
+        (names::Verdict::Rename(name), Some(ending)) if !sure => {
+            Ok(Renamed::Asks(names::new_ending_text(&name, &ending)))
+        }
+        (names::Verdict::Rename(name), _) => {
+            let done = hidden::rename(from, &from.with_file_name(&name));
+            done.map(|()| Renamed::To(name)).map_err(|e| names::failed_text(old, &e))
         }
     }
 }
@@ -241,10 +267,12 @@ mod tests {
         t.file("a.txt", "a");
         t.file("b.txt", "b");
         let from = t.path().join("a.txt");
-        assert!(rename(&from, "a.txt", "b.txt", &[]).is_err());
+        let globs = MimeDb::parse(["50:text/plain:*.txt\n"]);
+        let rename = |typed: &str| rename(&from, "a.txt", typed, &[], &globs, false);
+        assert!(rename("b.txt").is_err());
         assert_eq!(std::fs::read(t.path().join("b.txt")).unwrap(), b"b");
-        assert!(rename(&from, "a.txt", "/x", &[]).is_err());
-        assert_eq!(rename(&from, "a.txt", " c.txt ", &[]), Ok("c.txt".into()));
+        assert!(rename("/x").is_err());
+        assert_eq!(rename(" c "), Ok(Renamed::To("c.txt".into())));
         assert!(t.path().join("c.txt").is_file());
     }
 

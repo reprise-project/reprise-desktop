@@ -150,7 +150,7 @@ fn flow(
 /// A tile's lines: its name, an empty slot for a drive's usage bar, then its `detail`.
 pub(crate) fn tile_lines(e: &Entry) -> Vec<&str> {
     let bar = e.space.as_ref().map(|_| "");
-    std::iter::once(e.name.as_str()).chain(bar).chain(e.detail.iter().map(String::as_str)).collect()
+    std::iter::once(e.label()).chain(bar).chain(e.detail.iter().map(String::as_str)).collect()
 }
 
 fn tile_bar_w(avail: i32, u: TextUnits) -> i32 {
@@ -332,8 +332,8 @@ pub(crate) fn draw_thumb(
         }
         None => cs.window_text,
     };
-    let text = text.lang_of(&e.name);
-    for (k, line) in thumb_lines(text, &e.name, side, px, u, s).iter().enumerate() {
+    let text = text.lang_of(e.label());
+    for (k, line) in thumb_lines(text, e.label(), side, px, u, s).iter().enumerate() {
         let r = line_rect((label.x, label.y), label.width, k, px, u, s);
         let r = text.ink_box(r, line, false, px, c.scale());
         text.draw(c, r, line, false, fg, Align::Center, px);
@@ -477,7 +477,7 @@ pub(crate) fn draw_grid(
                     icons_cell(at, u),
                     &theme,
                     text,
-                    &e.name,
+                    e.label(),
                     icon.as_deref(),
                     e.link,
                     sel,
@@ -553,7 +553,7 @@ pub(crate) fn label_of(
 ) -> Rect {
     match mode {
         Mode::Icons => {
-            let r = iconview::label_layout(text, &e.name, px, s, icons_cell(cell, u), u).rect;
+            let r = iconview::label_layout(text, e.label(), px, s, icons_cell(cell, u), u).rect;
             Rect::new(cell.x * s + r.x, cell.y * s + r.y, r.width, r.height)
         }
         Mode::Tiles => {
@@ -575,8 +575,8 @@ pub(crate) fn label_of(
         }
         _ => {
             let frame = thumb_frame(cell, mode.frame()).scaled(s);
-            let lines = thumb_lines(text, &e.name, mode.frame(), px, u, s);
-            let lang = text.lang_of(&e.name);
+            let lines = thumb_lines(text, e.label(), mode.frame(), px, u, s);
+            let lang = text.lang_of(e.label());
             let widest = lines.iter().map(|l| lang.measure(l, false, px)).max().unwrap_or(0);
             Rect::new(
                 frame.x + (frame.width - widest) / 2,

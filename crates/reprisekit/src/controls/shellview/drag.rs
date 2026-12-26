@@ -58,7 +58,7 @@ pub fn drag_image(
     let at = |r: Rect| Rect::new(r.x - bounds.x, r.y - bounds.y, r.width, r.height).scaled(s);
     for (r, e, cell) in placed {
         let row = ListRow {
-            name: &e.name,
+            name: e.label(),
             icon: r.icon,
             slot: lay.controls.text.len(ICON_PX),
             mark: Mark::default(),

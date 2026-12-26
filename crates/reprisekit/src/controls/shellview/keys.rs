@@ -89,7 +89,7 @@ fn details_step(sv: &mut ShellView, dir: Step, lay: &Layout, mods: Mods) -> bool
 
 /// True when something matched.
 pub fn type_ahead(sv: &mut ShellView, ch: char) -> bool {
-    let names = sv.entries.iter().map(|e| e.name.as_str());
+    let names = sv.entries.iter().map(|e| e.label());
     match sv.typed.find_in(names, &sv.selection, ch) {
         Some(i) => {
             sv.selection.set_only(Some(i));

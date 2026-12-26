@@ -88,6 +88,8 @@ pub use crate::controls::shellgrid::{
 pub struct Entry {
     pub id: u64,
     pub name: String,
+    /// The end of `name` that the view leaves off ([`Entry::label`]).
+    pub hidden_ext: String,
     pub icon: Option<std::rc::Rc<Canvas>>,
     pub icon32: Option<std::rc::Rc<Canvas>>,
     pub icon48: Option<std::rc::Rc<Canvas>>,
@@ -125,6 +127,13 @@ pub struct Entry {
     pub dimensions: String,
     /// A drive's space: Details' Total Size and Free Space, and a tile's usage bar.
     pub space: Option<Space>,
+}
+
+impl Entry {
+    /// `name` as the view shows it.
+    pub fn label(&self) -> &str {
+        self.name.strip_suffix(self.hidden_ext.as_str()).unwrap_or(&self.name)
+    }
 }
 
 /// A drive's space in bytes, and the texts its Details cells show.

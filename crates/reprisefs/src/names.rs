@@ -150,7 +150,7 @@ pub fn shortcut_name(name: &str, existing: &[String]) -> String {
     unique_name(&format!("Shortcut to {}", label(name)), &taken)
 }
 
-/// `[folders] hide_extensions` in config.toml, for Explorer and the desktop alike.
+/// `[folders] hide_extensions` in config.toml, for Explorer, the desktop and the file dialogs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Extensions {
     Hide,
@@ -170,6 +170,12 @@ impl Extensions {
 /// labelled by its `Name=`, and an untrusted one must not pass for another type. So does
 /// `.AppImage`, a program that wears the icon it brings.
 pub fn label_for(file_name: &str, globs: &MimeDb, shown: Extensions) -> String {
+    let hidden = hidden_ext(file_name, globs, shown).len();
+    file_name[..file_name.len() - hidden].to_string()
+}
+
+/// What [`label_for`] leaves off `file_name`: `.pdf`, or nothing.
+pub fn hidden_ext<'a>(file_name: &'a str, globs: &MimeDb, shown: Extensions) -> &'a str {
     let path = Path::new(file_name);
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
@@ -178,9 +184,9 @@ pub fn label_for(file_name: &str, globs: &MimeDb, shown: Extensions) -> String {
     let rest = Path::new(stem);
     let poses = rest.extension().is_some() && apps::mime_of_in(globs, rest).is_some();
     if ext.is_empty() || stem.is_empty() || !hides || poses {
-        return file_name.to_string();
+        return "";
     }
-    stem.to_string()
+    &file_name[stem.len()..]
 }
 
 /// Outside `text` (a drive's label) as one UI line of at most `max` characters, only what is

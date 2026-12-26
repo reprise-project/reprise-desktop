@@ -950,6 +950,8 @@ impl Explorer {
                 let mut e = Entry {
                     id: i as u64,
                     name: shown[i].clone(),
+                    // `name` is the label already.
+                    hidden_ext: String::new(),
                     icon,
                     icon32,
                     icon48,
