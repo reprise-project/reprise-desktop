@@ -131,17 +131,14 @@ impl Explorer {
         Some(tabstrip::doc_layout(&ctx.text, px, strip, area, ctx.theme.text))
     }
 
-    pub(crate) fn draw_tabs(&self, c: &mut Canvas, on_glass: bool, ctx: &Ctx) {
+    pub(crate) fn draw_tabs(&self, c: &mut Canvas, ctx: &Ctx) {
         let Some(l) = self.tab_layout(ctx) else {
             return;
         };
         let paint = Paint { s: 1, ..ctx.theme.paint() };
-        match on_glass {
-            true => c.clear_rect(l.area),
-            false => c.fill_rect(l.area, paint.cs.button_face),
-        }
+        c.fill_rect(l.area, paint.cs.button_face);
         let px = ctx.theme.fonts.size_px;
-        tabstrip::doc_draw(c, &ctx.text, &paint, &self.tabs.strip, &l, on_glass, px);
+        tabstrip::doc_draw(c, &ctx.text, &paint, &self.tabs.strip, &l, false, px);
     }
 
     /// Each tab wears its place's icon ([`crate::icons::chrome_icon_unread`]).

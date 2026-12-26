@@ -1662,19 +1662,6 @@ impl Explorer {
         )
     }
 
-    /// How many rows of the window's top the frame's glass shows through: the rebar, under a
-    /// look whose frame runs down under the client.
-    pub fn glass_top(&self, ctx: &Ctx) -> i32 {
-        if reprisekit::look::client_glass(&ctx.theme, true).is_none() {
-            return 0;
-        }
-        let lay = self.layout(ctx);
-        match lay.rebar.y == lay.client.y {
-            true => lay.etch_y - lay.client.y,
-            false => 0,
-        }
-    }
-
     /// Rebuilt only when the view's geometry, the look's control sizes or List's names changed.
     pub fn view_layout(&self, frame: Rect, ctx: &Ctx) -> Rc<shellview::Layout> {
         let px = ctx.theme.fonts.size_px;

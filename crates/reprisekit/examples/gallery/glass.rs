@@ -47,7 +47,6 @@ pub fn render_glass() -> Canvas {
         render_glass_toolbars(&theme),
         render_glass_materials(reprisekit::glass::Mode::Light),
         render_glass_square_frames(),
-        render_glass_client_glass(&theme),
         render_glass_menu_bands(&theme, 1),
         render_glass_toolbar_on_glass(&theme),
         render_glass_peek_sheet(&theme),
@@ -72,7 +71,6 @@ pub fn render_glass_dark() -> Canvas {
     }));
     let parts = [
         render_glass_dark_captions(&theme),
-        render_glass_client_glass(&theme),
         render_glass_menu_bands(&theme, 1),
         render_glass_toolbar_on_glass(&theme),
         render_glass_dark_bar(&theme),
@@ -496,52 +494,6 @@ fn render_glass_dark_captions(theme: &Theme) -> Canvas {
     c
 }
 
-/// Explorer's menu bar across the client's top is clear over the frame's glass.
-fn render_glass_client_glass(theme: &Theme) -> Canvas {
-    use reprisekit::controls::menubar::Bar;
-    let text = TextRenderer::load(&FontConfig::default());
-    let style = theme.look.style().unwrap();
-    let caption_text = TextRenderer::load(&style.caption_text.font());
-    let mut c = blurred_stripes(950, 110);
-    for x in [115, 585] {
-        c.fill_rect(Rect::new(x, 0, 220, 110), Color::rgb(0xFF, 0xFF, 0xFF));
-    }
-    let bar = Bar::new(vec![
-        ("&File", vec![]),
-        ("&Edit", vec![]),
-        ("&View", vec![]),
-        ("F&avorites", vec![]),
-    ]);
-    for (i, active) in [true, false].into_iter().enumerate() {
-        let g = FrameGeometry::layout(&theme.metrics, 424, 50, false, Chrome::WINDOW);
-        let themed = Theme { active, access_keys: false, ..theme.clone() };
-        let mut client = Canvas::new(g.client.width as u32, g.client.height as u32)
-            .filled(theme.colors.button_face);
-        let lay = bar.layout(&text, theme.fonts.size_px, client.bounds(), &theme.controls());
-        client.clear_rect(lay.bar);
-        bar.draw_titles_on_glass(&mut client, &text, &themed, &lay);
-        look::glow_under(&mut client, &themed.paint(), lay.bar);
-        client.report_glass_top(lay.bar.bottom());
-        let g = g.with_glass_top(client.take_glass_top());
-        let st = FrameState {
-            title: "Documents",
-            active,
-            maximized: false,
-            pressed: None,
-            glow: Glow::lit(None),
-            icon: None,
-            tabbed: false,
-        };
-        let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-        look::draw_frame(&mut f, theme, &text, &caption_text, &g, &st);
-        let band = Rect::new(g.client.x, g.client.y, g.client.width, g.glass_top);
-        look::draw_client_glass(&mut f, &themed, band, g.client.height, false);
-        f.blit_over(g.client.x, g.client.y, &client);
-        c.blit_over(15 + 470 * i as i32, 10, &f);
-    }
-    c
-}
-
 /// A menu bar as a pale band under the frame's glass: focused at rest, with Edit hot, with View
 /// open, then unfocused.
 fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
@@ -564,7 +516,7 @@ fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
         let px = theme.fonts.size_px;
         let lay = menubar::Layout::compute(&text, px, client.bounds(), &titles, &cm.menubar.plain);
         let p = themed.paint();
-        menubar::draw(&mut client, &text, &p, &lay, &titles, open, hot, false, false, None, px);
+        menubar::draw(&mut client, &text, &p, &lay, &titles, open, hot, false, false, px);
         let st = FrameState {
             title: "Notes",
             active,

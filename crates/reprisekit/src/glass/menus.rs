@@ -559,7 +559,7 @@ mod tests {
         let paint = |open, hot, active| {
             let mut c = Canvas::new(200, 40);
             let p = crate::look::Paint { active, ..theme.paint() };
-            menubar::draw(&mut c, &text, &p, &lay, &titles, open, hot, false, false, None, px);
+            menubar::draw(&mut c, &text, &p, &lay, &titles, open, hot, false, false, px);
             c
         };
         let rest = paint(None, None, true);
@@ -646,7 +646,7 @@ mod tests {
                     let p = crate::look::Paint { active, ..theme.paint() };
                     let px = theme.fonts.size_px;
                     menubar::draw(
-                        &mut c, &text, &p, &lay, &titles, open, hot, underline, banded, None, px,
+                        &mut c, &text, &p, &lay, &titles, open, hot, underline, banded, px,
                     );
                     let at = format!("{look} {s} {name}");
                     assert!(c.pixels.iter().all(|&v| v >> 24 == 0xFF), "{at}: opaque");

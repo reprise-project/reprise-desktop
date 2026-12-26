@@ -16,7 +16,7 @@ use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::{Part, State};
 use crate::text::split_mnemonic;
 use crate::text::{Align, TextRenderer};
-use crate::theme::{Color, Theme};
+use crate::theme::Theme;
 use accesskit::{NodeId, Role};
 use std::time::Instant;
 
@@ -94,7 +94,7 @@ impl Layout {
 }
 
 /// `underline` is whether access keys show. A `banded` bar sits in a rebar band that paints the
-/// strip behind it. With `glass`, over clear glass: no strip, and titles at rest inked in it.
+/// strip behind it.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -106,25 +106,23 @@ pub fn draw(
     hot: Option<usize>,
     underline: bool,
     banded: bool,
-    glass: Option<Color>,
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
     let flat = p.look.style().is_some_and(|st| st.flat_menus);
-    let strip = !banded && glass.is_none();
     let bm = p.look.controls_at_100().menubar;
     let m = bm.titles(banded);
     let (pad, dy) = (m.pad, m.text_dy);
     if let Some(st) = p.look.style()
         && st.has_parts(&[Part::MenuBar, Part::MenuBarItem])
     {
-        return draw_framed(c, text, p, st, lay, titles, open, hot, underline, banded, glass, px);
+        return draw_framed(c, text, p, st, lay, titles, open, hot, underline, banded, px);
     }
-    if strip {
+    if !banded {
         let face = if flat { cs.menu_bar } else { cs.button_face };
         c.fill_rect(lay.bar.scaled(s), face);
     }
-    if strip && bm.line > 0 {
+    if !banded && bm.line > 0 {
         let b = lay.bar;
         let line = Rect::new(b.x, b.bottom() - bm.line, b.width, bm.line);
         c.fill_rect(line.scaled(s), cs.window);
@@ -132,11 +130,7 @@ pub fn draw(
     let lit = open.or(hot);
     for (i, (t, r)) in titles.iter().zip(&lay.frames).enumerate() {
         let r = r.scaled(s);
-        let mut ink = match glass {
-            Some(ink) => ink,
-            None if flat && !p.active => cs.button_shadow,
-            None => cs.menu_text,
-        };
+        let mut ink = if flat && !p.active { cs.button_shadow } else { cs.menu_text };
         let mut o = 0;
         if flat && lit == Some(i) {
             c.fill_rect(r, cs.hilight);
@@ -168,12 +162,11 @@ fn draw_framed(
     hot: Option<usize>,
     underline: bool,
     banded: bool,
-    glass: Option<Color>,
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
     let m = *p.look.controls_at_100().menubar.titles(banded);
-    if !banded && glass.is_none() {
+    if !banded {
         st.draw(c, lay.bar.scaled(s), Part::MenuBar, State::Normal, s);
     }
     let rest = if p.active { cs.menu_text } else { cs.gray_text };
@@ -188,7 +181,7 @@ fn draw_framed(
             st.draw(c, r, Part::MenuBarItem, State::Hot, s);
             lit(State::Hot)
         } else {
-            glass.unwrap_or(rest)
+            rest
         };
         let tr = Rect::new(r.x + m.pad * s, r.y + m.text_dy * s, r.width - 2 * m.pad * s, r.height);
         text.draw(c, tr, &t.label, false, ink, Align::Left, px);
@@ -505,30 +498,6 @@ impl Bar {
 
     /// The bar's titles alone, without the open menu ([`Bar::draw_popup`]).
     pub fn draw_titles(&self, c: &mut Canvas, text: &TextRenderer, theme: &Theme, lay: &Layout) {
-        self.draw_titles_on(c, text, theme, lay, None);
-    }
-
-    /// No strip, and titles at rest in [`crate::look::ink_on_glass`], which reads over the glass
-    /// where the scheme's menu ink may not.
-    pub fn draw_titles_on_glass(
-        &self,
-        c: &mut Canvas,
-        text: &TextRenderer,
-        theme: &Theme,
-        lay: &Layout,
-    ) {
-        let ink = crate::look::ink_on_glass(theme);
-        self.draw_titles_on(c, text, theme, lay, ink);
-    }
-
-    fn draw_titles_on(
-        &self,
-        c: &mut Canvas,
-        text: &TextRenderer,
-        theme: &Theme,
-        lay: &Layout,
-        glass: Option<Color>,
-    ) {
         let px = theme.fonts.size_px;
         let p = &theme.paint();
         let shown = self.open.or(self.active);
@@ -542,7 +511,6 @@ impl Bar {
             self.hot,
             self.underlined(theme),
             self.banded,
-            glass,
             px,
         );
     }
@@ -1263,47 +1231,6 @@ mod bar_tests {
             assert_ne!(glass_title(&b, 1, s), rest, "at {s}: a hovered title lights");
             b.active = Some(0);
             assert_eq!(glass_title(&b, 1, s), rest, "at {s}: not while the keyboard has File lit");
-        }
-    }
-
-    #[test]
-    fn titles_over_glass_take_the_caption_ink_focused_or_not() {
-        use crate::glass::{Material, Mode, Settings, caption_ink};
-        use crate::interface::Interface;
-        let text = TextRenderer::load(&FontConfig::default());
-        let b = bar();
-        for (material, mode) in [
-            (Material::Frosted, Mode::Light),
-            (Material::Smoked, Mode::Light),
-            (Material::Smoked, Mode::Dark),
-        ] {
-            let settings = Settings { material, mode, ..Settings::default() };
-            let base = crate::interfaces::theme_with(
-                Interface::Glass,
-                crate::blue::Variant::default(),
-                false,
-                &settings,
-            );
-            let ([focused, unfocused], _) = caption_ink(material, mode);
-            for s in [1, 2] {
-                for (active, ink) in [(true, focused), (false, unfocused)] {
-                    let theme = Theme { active, look: base.look.at_scale(s), ..base.clone() };
-                    let client = Rect::new(0, 0, 200, 40);
-                    let lay = b.layout(&text, theme.fonts.size_px, client, &theme.controls());
-                    let mut c = Canvas::with_scale(200, 40, s);
-                    b.draw_titles_on_glass(&mut c, &text, &theme, &lay);
-                    let f = lay.frames[0].scaled(s);
-                    let dw = c.device_size().0 as i32;
-                    let px: Vec<u32> = (f.y..f.bottom())
-                        .flat_map(|y| (f.x..f.right()).map(move |x| (y * dw + x) as usize))
-                        .map(|i| c.pixels[i])
-                        .collect();
-                    let what = format!("{material:?} {mode:?} at {s}, active {active}");
-                    assert!(px.contains(&ink.argb()), "{what}: inked {:08X}", ink.argb());
-                    let grey = theme.colors.gray_text.argb();
-                    assert!(!px.contains(&grey), "{what}: no {grey:08X}");
-                }
-            }
         }
     }
 }
