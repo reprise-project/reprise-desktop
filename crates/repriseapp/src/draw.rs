@@ -112,11 +112,21 @@ impl Host {
         self.ctx.screens = infos.into_iter().filter_map(|i| i.name).collect();
     }
 
-    /// The main window's first output.
+    /// The name is of the main window's first output, the size of the one it entered last.
     fn follow_screen(&mut self) {
-        let on = self.slot(MAIN).and_then(|s| s.outputs.first());
-        let name = on.and_then(|o| self.output_state.info(o)?.name);
-        self.ctx.screen = name;
+        let Some(i) = self.slots.iter().position(|s| s.id == MAIN) else {
+            self.ctx.screen = None;
+            return;
+        };
+        let info = |o| self.output_state.info(o);
+        let outputs = &self.slots[i].outputs;
+        self.ctx.screen = outputs.first().and_then(info).and_then(|i| i.name);
+        let sizes = outputs.iter().map(|o| info(o)?.logical_size);
+        if let Some(size) = screen_size(sizes, self.slots[i].screen_told) {
+            self.slots[i].screen_told = Some(size);
+            CAPTION_FIT.with_borrow_mut(|(_, w)| *w = Some(size.0));
+            self.send(MAIN, Event::Output(size));
+        }
     }
 
     /// For the commit that follows, in logical px; none when empty. True when the region changed.
@@ -878,12 +888,6 @@ impl CompositorHandler for Host {
             self.follow_screen();
         }
         let info = self.output_state.info(output);
-        if let Some(size) = info.as_ref().and_then(|i| i.logical_size)
-            && self.slots.iter().any(|s| s.id == MAIN && s.window.wl_surface() == surface)
-        {
-            CAPTION_FIT.with_borrow_mut(|(_, w)| *w = Some(size.0));
-            self.send(MAIN, Event::Output(size));
-        }
         if let Some((origin, size)) =
             info.and_then(|i| Some((i.logical_position?, i.logical_size?)))
             && let Some(s) = self.slots.iter_mut().find(|s| s.window.wl_surface() == surface)
@@ -906,6 +910,14 @@ impl CompositorHandler for Host {
             self.follow_screen();
         }
     }
+}
+
+/// The size to tell of `outputs`, in the order they were entered, when `told` was the last one.
+fn screen_size(
+    outputs: impl DoubleEndedIterator<Item = Option<(i32, i32)>>,
+    told: Option<(i32, i32)>,
+) -> Option<(i32, i32)> {
+    outputs.rev().flatten().next().filter(|size| Some(*size) != told)
 }
 
 impl OutputHandler for Host {
@@ -1007,6 +1019,22 @@ mod tests {
 
     fn on(order: Order) -> Option<Target> {
         Some(Target::client(Subpixel::Auto, order, Turn::Normal, 1.0))
+    }
+
+    #[test]
+    fn the_size_of_the_output_entered_last_is_told_once_until_it_changes() {
+        let (a, b, turned) = (Some((1920, 1080)), Some((2560, 1440)), Some((1080, 1920)));
+        for (what, outputs, told, want) in [
+            ("on none yet", &[][..], None, None),
+            ("enters A", &[a], None, a),
+            ("enters B, not described yet", &[a, None], a, None),
+            ("enters B", &[a, b], a, b),
+            ("leaves B", &[a], b, a),
+            ("moves on A", &[a], a, None),
+            ("A is turned", &[turned], a, turned),
+        ] {
+            assert_eq!(screen_size(outputs.iter().copied(), told), want, "{what}");
+        }
     }
 
     #[test]

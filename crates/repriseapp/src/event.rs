@@ -179,7 +179,8 @@ pub enum Event {
     KeyUp(KeyInput),
     Pointer(PointerInput),
     Resized,
-    /// The logical size of the output the main window entered last.
+    /// The logical size of the output the main window is on, the last it entered; sent when that
+    /// changes.
     Output((i32, i32)),
     /// The caret's blink flipped (`ctx.caret_on`). It goes to the window with the keyboard, else
     /// the one under the pointer, and only while that window's last frame drew a focused field's

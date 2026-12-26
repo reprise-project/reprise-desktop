@@ -247,6 +247,8 @@ struct Slot {
     changed: changed::SlotChanged,
     /// The text takes their subpixel order when they agree.
     outputs: Vec<wayland_client::protocol::wl_output::WlOutput>,
+    /// The size the last [`Event::Output`] gave.
+    screen_told: Option<(i32, i32)>,
     /// `draw` waits for the last buffer's frame callback, so a lagging compositor cannot queue a
     /// pool per configure (EMFILE).
     frame_pending: bool,
