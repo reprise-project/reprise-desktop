@@ -714,8 +714,6 @@ pub struct Host {
     unanswered: Option<PathBuf>,
     /// The icon theme the shown listing's icons came from.
     listed_theme: Option<Arc<IconTheme>>,
-    /// The shown folder read again for a new icon theme's icons ([`Host::restyle`]).
-    restyling: Option<Job<Read>>,
     /// The last [`Host::list`] and how to start it again, once `relist` or `watch` finds the folder
     /// due.
     again: Option<(ReadKey, PathBuf, StartRead)>,
@@ -906,7 +904,6 @@ impl Host {
         self.deleting = None;
         self.searching = None;
         self.reading = None;
-        self.restyling = None;
         self.again = None;
         self.climbing = None;
         self.chevron = None;
@@ -1354,9 +1351,7 @@ impl Host {
             && !Arc::ptr_eq(had, &theme)
         {
             self.listed_theme = Some(theme);
-            if let Some((key, path, start)) = &self.again {
-                self.restyling = Some(start(path, key.hidden));
-            }
+            self.refresh();
         }
         let sizes = shellview::listing_px(dlg.view(), dlg.text());
         self.list_icons.follow(scale, sizes, icons, dlg.entries_mut(), wake);
@@ -1463,11 +1458,8 @@ impl Host {
             self.wear_chrome(dlg);
         }
         let (listed, broken) = self.list_icons.landed(cache, dlg.entries_mut());
-        if broken
-            && self.restyling.is_none()
-            && let Some((key, path, start)) = &self.again
-        {
-            self.restyling = Some(start(path, key.hidden));
+        if broken {
+            self.refresh();
         }
         chrome || listed
     }
@@ -1485,11 +1477,6 @@ impl Host {
         if let Some((id, read)) = self.reading.as_ref().and_then(|(k, j)| Some((k.id, j.take()?))) {
             self.reading = None;
             self.show_read(dlg, id, read, cache);
-            return true;
-        }
-        if let Some(read) = self.restyling.as_ref().and_then(Job::take) {
-            self.restyling = None;
-            self.restyle(dlg, read, cache);
             return true;
         }
         let icons = self.list_icons.take(dlg.entries_mut(), cache);
@@ -2212,7 +2199,6 @@ impl Host {
         }
         self.aliases.extend(l.aliases);
         self.listed_theme = Some(icons.theme());
-        self.restyling = None;
         let p = &mut self.pictures;
         p.generation += 1;
         p.answered.clear();
@@ -2253,39 +2239,6 @@ impl Host {
         if let Some((_, names)) = dropped {
             dlg.set_dropped_names(&names);
         }
-    }
-
-    /// The shown folder's `read` for a new icon theme: each entry still listed wears the icon
-    /// the theme gives it, named again since the theme may lack the old name; the view, its
-    /// selection and scroll stay.
-    fn restyle(&mut self, dlg: &mut FileDlg, read: Read, icons: &mut IconCache) {
-        let Some(id) = dlg.folder() else {
-            return;
-        };
-        if self.folders.path(id) != Some(read.path.as_path()) {
-            return;
-        }
-        let specials = self.user_dirs.special_folders();
-        let l = listing(
-            &mut self.folders,
-            id,
-            read,
-            icons,
-            drawn_sizes(dlg.view()),
-            self.exec_icon,
-            &specials,
-        );
-        let fresh: HashMap<&str, &Entry> =
-            l.folder.entries.iter().map(|e| (e.name.as_str(), e)).collect();
-        for e in dlg.entries_mut() {
-            if let Some(f) = fresh.get(e.name.as_str()) {
-                e.icon = f.icon.clone();
-                e.icon32 = f.icon32.clone();
-                e.icon48 = f.icon48.clone();
-                e.thumb_icon = f.thumb_icon.clone();
-            }
-        }
-        self.list_icons.listed(l.icons, icons.scale());
     }
 
     /// Lists the dialog's folder once, unless it is still being read, and again when

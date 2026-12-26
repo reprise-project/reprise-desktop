@@ -1301,7 +1301,6 @@ fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
     let names = |e: &[Entry]| e.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(dlg.entries()), names(&shown), "the same entries");
     assert_eq!(dlg.view(), Mode::List, "the view stays");
-    assert!(h.reading.is_none(), "no listing to show");
 }
 
 #[test]
@@ -3342,16 +3341,15 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     });
     h.again = Some((key.clone(), slow.clone(), start));
     h.reading = Some((key, job));
-    let held = (Job::pair(), Job::pair(), Job::pair());
-    h.restyling = Some((held.0).1);
-    h.climbing = Some((slow.clone(), (held.1).1));
-    h.chevron = Some((h.folders.id(&slow), (held.2).1));
+    let held = (Job::pair(), Job::pair());
+    h.climbing = Some((slow.clone(), (held.0).1));
+    h.chevron = Some((h.folders.id(&slow), (held.1).1));
     drop(cancelled);
 
     let mut dlg = h.open(&doc, open_fields(), u);
     assert!(
-        h.restyling.is_none() && h.climbing.is_none() && h.chevron.is_none(),
-        "opening a dialog drops the last dialog's restyle, climb and chevron reads"
+        h.climbing.is_none() && h.chevron.is_none(),
+        "opening a dialog drops the last dialog's climb and chevron reads"
     );
     h.ensure_listed(&mut dlg, &mut icons, &keep);
     let names =
