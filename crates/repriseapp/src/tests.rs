@@ -409,7 +409,7 @@ impl crate::Extended for Picker {
     }
 }
 
-fn test_ctx(theme: Theme) -> Ctx {
+pub(crate) fn test_ctx(theme: Theme) -> Ctx {
     let text = Rc::new(TextRenderer::load(&theme.fonts));
     Ctx::new(theme, text, IconCache::new(IconTheme::load("test", &[])), crate::waker())
 }

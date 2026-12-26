@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 use repriseapp::about::{AboutBox, HELP_ABOUT};
 use repriseapp::asks::{Answer, Asks};
-use repriseapp::ctxmenu::{self, Popup};
+use repriseapp::ctxmenu::{self, Menu, Popup};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::headermenu::HeaderAct;
 use repriseapp::keys::{AltArm, dialog_input, form_input};
@@ -716,34 +716,6 @@ impl TaskMgr {
     fn raise_asked(&mut self) -> Option<(WinId, instance::Handoff)> {
         let requests = self.requests.as_ref()?;
         std::iter::from_fn(|| requests.next()).last().map(|r| (repriseapp::MAIN, r.handoff))
-    }
-
-    fn popup_event(&mut self, ev: &Event, ctx: &mut Ctx) -> Option<Reply> {
-        let popup = self.popup.as_mut()?;
-        let step = match ev {
-            Event::Pointer(PointerInput::Press { x, y, .. }) => popup.press(*x, *y, ctx),
-            Event::Pointer(PointerInput::Motion { x, y }) => {
-                return Some(redraw(popup.motion(*x, *y, ctx)));
-            }
-            Event::Key(k) => popup.key(k, ctx),
-            Event::Focus(false) => ctxmenu::Step::Closed,
-            _ => return None,
-        };
-        Some(match step {
-            ctxmenu::Step::Chosen(act) => {
-                self.popup = None;
-                match act {
-                    Some(a) => Reply { redraw: true, ..self.act(a, ctx) },
-                    None => Reply::redraw(),
-                }
-            }
-            ctxmenu::Step::Closed => {
-                self.popup = None;
-                Reply::redraw()
-            }
-            ctxmenu::Step::Redraw => Reply::redraw(),
-            ctxmenu::Step::None => Reply::none(),
-        })
     }
 
     fn menu_act(&self, title: usize, path: &[usize]) -> Option<Act> {
@@ -2074,8 +2046,11 @@ impl TaskMgr {
             Event::Pointer(PointerInput::Release { .. }) => self.pressed = false,
             _ => {}
         }
-        if let Some(r) = self.popup_event(&ev, ctx) {
-            return r;
+        match ctxmenu::event(&mut self.popup, &ev, ctx) {
+            Menu::Passed => {}
+            Menu::Taken(r) => return *r,
+            Menu::Closed => return Reply::redraw(),
+            Menu::Chosen(act) => return Reply { redraw: true, ..self.act(act, ctx) },
         }
         match ev {
             Event::Wake => {
@@ -2205,6 +2180,7 @@ impl TaskMgr {
                 }
             }
             Event::Focus(false) => {
+                self.alt_arm.interrupt();
                 let lit = self.bar.is_active();
                 self.bar.close();
                 redraw(lit)

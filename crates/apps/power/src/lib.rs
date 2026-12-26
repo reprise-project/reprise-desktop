@@ -18,13 +18,13 @@ mod sheet;
 mod tray;
 mod upower;
 
-use repriseapp::ctxmenu::{Popup, Step};
+use repriseapp::ctxmenu::{self, Menu, Popup};
 use repriseapp::keys::sheet_input;
 use repriseapp::listjob::{landed, thread};
 use repriseapp::navrow::PlaceIcon;
 use repriseapp::navrow::panel::{self, Opened};
 use repriseapp::oneshot::NoticeBox;
-use repriseapp::{App, Child, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::charge::{self, ChargeLimit};
 use reprisekit::access::Tree;
 use reprisekit::controls::hosted::Hosted;
@@ -345,27 +345,6 @@ impl PowerApp {
 
     fn nav_go(argv: Option<Vec<OsString>>) -> Reply {
         Reply { spawn: argv.into_iter().collect(), ..Reply::redraw() }
-    }
-
-    fn menu_step(&mut self, step: Step<Pick>) -> Reply {
-        let done = matches!(step, Step::Chosen(_) | Step::Closed);
-        if done {
-            self.menu = None;
-            if let Some(s) = self.sheet.as_mut() {
-                s.sheet.menu_closed();
-            }
-        }
-        match step {
-            Step::Chosen(Some(Pick::Go(t))) => PowerApp::nav_go(Some(t)),
-            Step::Chosen(Some(Pick::Step(n))) => {
-                if let Some(s) = self.sheet.as_mut() {
-                    s.sheet.history_step(n);
-                }
-                Reply::redraw()
-            }
-            Step::Chosen(None) | Step::Closed | Step::Redraw => Reply::redraw(),
-            Step::None => Reply::none(),
-        }
     }
 
     fn reload_settings(&mut self) {
@@ -795,22 +774,23 @@ impl PowerApp {
             return self.error.event(win, &ev, &ctx.text, &ctx.forms());
         }
         self.ensure(ctx);
-        if let Some(menu) = self.menu.as_mut() {
-            let step = match &ev {
-                Event::Key(k) => Some(menu.key(k, ctx)),
-                Event::Pointer(PointerInput::Press { x, y, .. }) => Some(menu.press(*x, *y, ctx)),
-                Event::Pointer(PointerInput::Motion { x, y }) => {
-                    Some(if menu.motion(*x, *y, ctx) { Step::Redraw } else { Step::None })
-                }
-                _ => None,
-            };
-            if let Some(step) = step {
-                return self.menu_step(step);
-            }
-        }
+        let menu = ctxmenu::event(&mut self.menu, &ev, ctx);
         let Some(s) = &mut self.sheet else {
             return Reply::none();
         };
+        if matches!(menu, Menu::Closed | Menu::Chosen(_)) {
+            s.sheet.menu_closed();
+        }
+        match menu {
+            Menu::Passed => {}
+            Menu::Taken(reply) => return *reply,
+            Menu::Closed => return Reply::redraw(),
+            Menu::Chosen(Pick::Go(t)) => return PowerApp::nav_go(Some(t)),
+            Menu::Chosen(Pick::Step(n)) => {
+                s.sheet.history_step(n);
+                return Reply::redraw();
+            }
+        }
         let out = match ev {
             Event::CloseRequest => s.event(propsheet::Event::Cancel),
             ev => match sheet_input(&mut s.sheet, &ev, ctx) {

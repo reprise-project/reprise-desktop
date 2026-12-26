@@ -349,6 +349,7 @@ impl Queue {
     }
 
     pub fn blur(&mut self) -> Outcome {
+        self.alt_arm.interrupt();
         let lit = self.bar.is_active();
         self.bar.close();
         redraw(lit)
@@ -705,6 +706,23 @@ mod tests {
             Outcome::Job(2, JobOp::Resume),
             "the held document's first live row is picked"
         );
+    }
+
+    #[test]
+    fn alt_opens_the_menu_bar_but_not_after_a_switch_of_windows() {
+        let ctx = ctx();
+        let s = snap();
+        let mut q = Queue::new("Laser");
+        q.refresh(&s);
+        for (switches, opens) in [(false, true), (true, false)] {
+            q.key(&key(keysym::ALT_L), &s, &ctx);
+            if switches {
+                q.blur();
+            }
+            q.key_up(&key(keysym::ALT_L), &ctx);
+            assert_eq!(q.bar.is_active(), opens);
+            q.bar.close();
+        }
     }
 
     #[test]
