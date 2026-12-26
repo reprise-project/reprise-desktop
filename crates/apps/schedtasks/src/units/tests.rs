@@ -128,11 +128,22 @@ fn each_schedule_maps_to_one_timer_setting() {
     );
     assert_eq!(Schedule::Hourly.setting(), "OnCalendar=*-*-* *:00:00");
     assert_eq!(Schedule::Minutes { every: 15 }.setting(), "OnCalendar=*-*-* *:00/15:00");
-    assert_eq!(Schedule::AtLogOn.setting(), "OnStartupSec=30s");
-    assert_eq!(Schedule::AtStartup.setting(), "OnStartupSec=30s");
+    assert_eq!(Schedule::AtLogOn.setting(), "OnActiveSec=30s");
+    assert_eq!(Schedule::AtStartup.setting(), "OnActiveSec=30s");
 }
 
 const NOTIFIER: &str = "/usr/bin/reprise-schedtasks";
+
+const LOG_ON_TIMER: &str = "# Written by Reprise Scheduled Tasks, whose Delete removes this file.\n\
+     [Unit]\nDescription=Back up photos\nPartOf=reprise-log-on.target\n\n\
+     [Timer]\nOnActiveSec=30s\n\n\
+     [Install]\nWantedBy=reprise-log-on.target graphical-session.target\n";
+
+/// From a build whose log-on tasks counted from the start of the user manager.
+const EARLIER_TIMER: &str = "# Written by Reprise Scheduled Tasks, whose Delete removes this file.\n\
+     [Unit]\nDescription=Back up photos\n\n\
+     [Timer]\nOnStartupSec=30s\n\n\
+     [Install]\nWantedBy=timers.target\n";
 
 #[test]
 fn an_at_startup_task_is_skipped_by_its_stamp_and_stamped_before_each_run() {
@@ -149,7 +160,7 @@ fn an_at_startup_task_is_skipped_by_its_stamp_and_stamped_before_each_run() {
              ExecStopPost=-:\"{NOTIFIER}\" \"--failed\" \"Back up photos\"\n"
         )
     );
-    assert!(timer.contains("\n[Timer]\nOnStartupSec=30s\n"), "{timer}");
+    assert_eq!(timer, LOG_ON_TIMER);
 }
 
 #[test]
@@ -176,6 +187,30 @@ fn a_task_that_makes_up_missed_runs_has_its_timer_and_not_its_run_wait_for_the_d
             [false, true].map(|run_missed| NewTask { schedule, run_missed, ..task() });
         let texts = |t| texts(t, Some(Path::new(NOTIFIER)));
         assert_eq!(texts(&ticked), texts(&plain), "{schedule:?}");
+    }
+}
+
+#[test]
+fn systemd_takes_the_units_of_a_task_that_waits_for_the_desktop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/systemd/user");
+    for (schedule, run_missed) in
+        [(Schedule::AtLogOn, false), (Schedule::AtStartup, false), (task().schedule, true)]
+    {
+        let t = NewTask { program: "/bin/true".into(), schedule, run_missed, ..task() };
+        let timer = write(&own(dir), &t, &[], Some(Path::new("/bin/true"))).unwrap();
+        // The colon at the end adds systemd's own folders.
+        let search = format!("{}:{}:", dir.display(), shipped.display());
+        let checked = std::process::Command::new("systemd-analyze")
+            .args(["verify", "--user", "--recursive-errors=no"])
+            .arg(dir.join(&timer))
+            .env("SYSTEMD_UNIT_PATH", search)
+            .env("XDG_RUNTIME_DIR", dir)
+            .output()
+            .expect("systemd-analyze, part of systemd");
+        let said = String::from_utf8_lossy(&checked.stderr);
+        assert!(checked.status.success(), "{schedule:?}: {said}");
     }
 }
 
@@ -221,8 +256,10 @@ fn a_log_on_pair_with_a_stamp_step_reads_as_at_startup_and_one_without_as_at_log
     let logon = NewTask { schedule: Schedule::AtLogOn, ..task() };
     let (service, timer) = texts(&logon, notifier).unwrap();
     assert_eq!(parse(&service, &timer), Some(logon.clone()));
-    let startup = NewTask { schedule: Schedule::AtStartup, ..logon };
+    let startup = NewTask { schedule: Schedule::AtStartup, ..logon.clone() };
+    assert_eq!(parse(&service, EARLIER_TIMER), Some(logon.clone()));
     let (service, timer) = texts(&startup, notifier).unwrap();
+    assert_eq!(parse(&service, EARLIER_TIMER), Some(startup.clone()));
     assert_eq!(parse(&service, &timer), Some(startup));
     for changed in [
         service.replace("\"%N\"", "\"reprise-task-x\""),
@@ -423,11 +460,12 @@ fn the_folders_are_the_absolute_ones_of_the_search_path() {
 fn a_dangling_enable_link_takes_its_timers_name() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let wants = dir.join("timers.target.wants");
-    std::fs::create_dir(&wants).unwrap();
-    let link = wants.join("reprise-task-x.timer");
-    std::os::unix::fs::symlink(dir.join("reprise-task-x.timer"), link).unwrap();
-    assert_eq!(free_stem(&own(dir), "x", &[]), "reprise-task-x-2");
+    for (name, wants) in ["x", "y", "z"].into_iter().zip(wants(dir)) {
+        std::fs::create_dir(&wants).unwrap();
+        let timer = format!("reprise-task-{name}.timer");
+        std::os::unix::fs::symlink(dir.join(&timer), wants.join(&timer)).unwrap();
+        assert_eq!(free_stem(&own(dir), name, &[]), format!("reprise-task-{name}-2"));
+    }
 }
 
 #[test]
@@ -435,12 +473,15 @@ fn remove_takes_the_pair_and_its_enable_link_and_skips_what_is_gone() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let timer = write(&own(dir), &task(), &[], None).unwrap();
-    let wants = dir.join("timers.target.wants");
-    std::fs::create_dir(&wants).unwrap();
-    std::os::unix::fs::symlink(dir.join(&timer), wants.join(&timer)).unwrap();
+    for wants in wants(dir) {
+        std::fs::create_dir(&wants).unwrap();
+        std::os::unix::fs::symlink(dir.join(&timer), wants.join(&timer)).unwrap();
+    }
     remove(dir, &timer).unwrap();
-    assert_eq!(names(dir), ["timers.target.wants"]);
-    assert!(names(&wants).is_empty());
+    let folders =
+        ["graphical-session.target.wants", "reprise-log-on.target.wants", "timers.target.wants"];
+    assert_eq!(names(dir), folders);
+    assert!(folders.iter().all(|wants| names(&dir.join(wants)).is_empty()));
     remove(dir, &timer).unwrap();
     assert!(remove(dir, "backup.timer").is_err(), "a name New Task never makes");
 }
@@ -579,7 +620,7 @@ fn a_pair_changed_by_hand_does_not_read_as_a_task() {
         (service.clone(), timer.replace("09:05:00", "09:05:30")),
         (service.clone(), timer.replace("*-*-* 09", "*-*-1 09")),
         (service.clone(), timer.replace("OnCalendar=*-*-* 09:05:00", "OnCalendar=*-*-* *:00/7:00")),
-        (service.clone(), timer.replace("OnCalendar=*-*-* 09:05:00", "OnStartupSec=1min")),
+        (service.clone(), timer.replace("OnCalendar=*-*-* 09:05:00", "OnActiveSec=1min")),
         (service.clone(), timer.replace("\nOnCalendar", "\nPersistent=true\nOnCalendar")),
         (
             service.clone(),

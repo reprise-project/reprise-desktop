@@ -76,8 +76,8 @@ impl Task {
     /// A log-on task that was enabled or edited is not started, as it waits for the next log on.
     pub fn on(&self) -> bool {
         // Also with a delay that the person gave it.
-        let at_log_on =
-            || self.ours && self.monotonic.iter().any(|(base, _)| base == "OnStartupUSec");
+        let waits = |base: &str| matches!(base, "OnStartupUSec" | "OnActiveUSec");
+        let at_log_on = || self.ours && self.monotonic.iter().any(|(base, _)| waits(base));
         is_on(&self.timer_state) || self.file_state == "enabled" && at_log_on()
     }
 
@@ -149,7 +149,9 @@ impl Task {
     pub fn schedule(&self, is_12h: bool) -> String {
         let calendar = self.calendar.iter().map(|(_, spec)| calendar(spec, is_12h));
         let monotonic = self.monotonic.iter().map(|(base, us)| match base.as_str() {
-            "OnStartupUSec" if self.once_per_boot => once_per_startup(*us),
+            "OnStartupUSec" | "OnActiveUSec" if self.once_per_boot => once_per_startup(*us),
+            // Each log on starts such a timer of ours.
+            "OnActiveUSec" if self.ours => after("OnStartupUSec", *us),
             base => after(base, *us),
         });
         calendar.chain(monotonic).collect::<Vec<_>>().join("; ")
@@ -518,6 +520,8 @@ mod tests {
         };
         assert_eq!(t.schedule(false), "Once per startup, 30 s after logging on");
         assert_eq!(t.settings(), ["OnStartupSec=30s"]);
+        let started = Task { monotonic: vec![("OnActiveUSec".into(), 30 * S)], ..t.clone() };
+        assert_eq!(started.schedule(false), t.schedule(false));
         assert_eq!(t.result_text(), "Succeeded", "its conditions were met");
         let skipped = Task { condition_met: false, ..t.clone() };
         assert_eq!(skipped.result_text(), "Skipped, as it already ran since startup");

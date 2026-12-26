@@ -565,7 +565,7 @@ fn run(
     log::info!("running on WAYLAND_DISPLAY={}", state.socket().to_string_lossy());
     let begun = takeback::setup(&mut state);
     let bus_wait = (state.access.bus_wait.take()).map(|w| w.start_by(access::BUS_WAIT_AT_MOST));
-    let session_begun = spawn::begin_session(&state.env, move || {
+    let session_begun = spawn::begin_session(&state.env, after_crash, move || {
         begun.done();
         if let Some(start) = bus_wait {
             start();

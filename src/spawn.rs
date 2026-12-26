@@ -2,7 +2,7 @@
 
 use crate::takeback::GivesWay;
 use reprisebus::mutex::lock;
-use reprisebus::units::SESSION_TARGET;
+use reprisebus::units::{GRAPHICAL_SESSION, LOG_ON_TARGET, SESSION_TARGET};
 use reprisefs::apps::AppId;
 use reprisexdg::worker::Worker;
 use std::collections::{BTreeSet, HashSet};
@@ -456,26 +456,30 @@ const A11Y_REGISTRY: &str = "dbus-*-org.a11y.atspi.Registry@*.service";
 
 /// Stops the target a crashed session left active, whose units hold the old display, before
 /// starting it. With `desktop_beside`, `graphical-session.target` is that desktop's and stays.
-pub fn begin_commands(env: &SessionEnv, desktop_beside: impl FnOnce() -> bool) -> Vec<Vec<String>> {
+pub fn begin_commands(
+    env: &SessionEnv,
+    log_on: bool,
+    desktop_beside: impl FnOnce() -> bool,
+) -> Vec<Vec<String>> {
     if env.defers_user_units {
         return Vec::new();
     }
+    let log_on: &[&str] = if log_on { &[LOG_ON_TARGET] } else { &[] };
     // `graphical-session.target` by name: it stops when unneeded only after the stop job, so the
     // start that follows would keep it and its units running.
-    let stop: &[&str] = match desktop_beside() {
-        true => &["stop", SESSION_TARGET],
-        false => &["stop", SESSION_TARGET, "graphical-session.target", A11Y_REGISTRY],
-    };
-    let start = ["--no-block", "start", SESSION_TARGET];
-    [stop, &start]
-        .map(|args| ["systemctl", "--user"].iter().chain(args).map(|a| a.to_string()).collect())
-        .to_vec()
+    let graphical: &[&str] =
+        if desktop_beside() { &[] } else { &[GRAPHICAL_SESSION, A11Y_REGISTRY] };
+    let user = ["systemctl", "--user"];
+    let stop = [&user, &["stop", SESSION_TARGET], log_on, graphical].concat();
+    let start = [&user, &["--no-block", "start", SESSION_TARGET][..], log_on].concat();
+    [stop, start].map(|c| c.into_iter().map(String::from).collect()).to_vec()
 }
 
 /// Publishes, then runs [`begin_commands`], each after the last, on a thread of its own, so the
 /// target's units start with the variables. `then` runs once the start is queued.
 pub fn begin_session(
     env: &SessionEnv,
+    after_crash: bool,
     then: impl FnOnce() + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
     let env = env.clone();
@@ -489,7 +493,7 @@ pub fn begin_session(
             beside
         };
         // Asks what runs beside before the publish overwrites its variables.
-        let cmds = begin_commands(&env, beside);
+        let cmds = begin_commands(&env, !after_crash, beside);
         if !env.defers_user_units {
             publish_live();
         }
@@ -892,14 +896,13 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, beside: &Beside) -> V
     match beside {
         Beside::Reprise => {}
         Beside::Desktop(d) => {
-            stop.extend([SESSION_TARGET, PORTAL_UNITS[0]].map(String::from));
+            stop.extend([SESSION_TARGET, LOG_ON_TARGET, PORTAL_UNITS[0]].map(String::from));
             if d.frontend_ours {
                 stop.push(PORTAL_UNITS[1].into());
             }
         }
         Beside::Nothing => {
-            stop.push(SESSION_TARGET.into());
-            stop.push(A11Y_REGISTRY.into());
+            stop.extend([SESSION_TARGET, LOG_ON_TARGET, A11Y_REGISTRY].map(String::from));
             // The frontend reads `XDG_CURRENT_DESKTOP` once: a survivor would route the next
             // desktop's dialogs here.
             stop.extend(PORTAL_UNITS.iter().map(|u| u.to_string()));
@@ -2514,34 +2517,25 @@ mod tests {
         assert_eq!(app(""), None);
     }
 
-    /// The stop is for a target a crashed session left.
     #[test]
-    fn a_login_session_begins_by_restarting_the_session_target() {
-        assert_eq!(
-            begin_commands(&env(None), || false),
-            [
-                argv(&[
-                    "systemctl",
-                    "--user",
-                    "stop",
-                    "reprise-session.target",
-                    "graphical-session.target",
-                    "dbus-*-org.a11y.atspi.Registry@*.service",
-                ]),
-                argv(&["systemctl", "--user", "--no-block", "start", "reprise-session.target"])
-            ]
-        );
-    }
-
-    #[test]
-    fn a_session_beside_another_desktop_leaves_graphical_session_target_running() {
-        assert_eq!(
-            begin_commands(&env(None), || true),
-            [
-                argv(&["systemctl", "--user", "stop", "reprise-session.target"]),
-                argv(&["systemctl", "--user", "--no-block", "start", "reprise-session.target"]),
-            ]
-        );
+    fn a_session_restarts_its_target_at_each_start_and_the_log_on_target_only_at_a_log_on() {
+        const GRAPHICAL: &str = "graphical-session.target dbus-*-org.a11y.atspi.Registry@*.service";
+        for (log_on, desktop_beside, stopped, started) in [
+            (true, false, format!("reprise-log-on.target {GRAPHICAL}"), "reprise-log-on.target"),
+            (false, false, GRAPHICAL.into(), ""),
+            (true, true, "reprise-log-on.target".into(), "reprise-log-on.target"),
+            (false, true, String::new(), ""),
+        ] {
+            let session = |verb: &str, more: &str| {
+                let line = format!("systemctl --user {verb} reprise-session.target {more}");
+                line.split_whitespace().map(String::from).collect::<Vec<_>>()
+            };
+            assert_eq!(
+                begin_commands(&env(None), log_on, || desktop_beside),
+                [session("stop", &stopped), session("--no-block start", started)],
+                "log on: {log_on}, beside another desktop: {desktop_beside}"
+            );
+        }
     }
 
     #[test]
@@ -2715,6 +2709,7 @@ mod tests {
                     "--no-block",
                     "stop",
                     "reprise-session.target",
+                    "reprise-log-on.target",
                     "dbus-*-org.a11y.atspi.Registry@*.service",
                     "reprise-portal.service",
                     "xdg-desktop-portal.service",
@@ -2924,6 +2919,7 @@ mod tests {
                 "--no-block",
                 "stop",
                 "reprise-session.target",
+                "reprise-log-on.target",
                 "dbus-*-org.a11y.atspi.Registry@*.service",
                 "reprise-portal.service",
                 "xdg-desktop-portal.service",
@@ -2944,7 +2940,7 @@ mod tests {
     fn a_text_login_beside_another_reprise_session_publishes_and_restarts_nothing() {
         let e = SessionEnv { defers_user_units: true, ..env(None) };
         assert_eq!(
-            begin_commands(&e, || panic!("a deferring session reads no logind")),
+            begin_commands(&e, true, || panic!("a deferring session reads no logind")),
             Vec::<Vec<String>>::new()
         );
     }
@@ -3092,7 +3088,8 @@ mod tests {
             untheme_portal_gtk(true),
         ];
         let stop = ["systemctl", "--user", "--no-block", "stop"];
-        let session_units = ["reprise-session.target", "reprise-portal.service"];
+        let session_units =
+            ["reprise-session.target", "reprise-log-on.target", "reprise-portal.service"];
         let scopes = "app-reprise-*.scope";
         assert_eq!(
             end_commands(&e, true, &desktop(false)),
@@ -3140,6 +3137,7 @@ mod tests {
             "--no-block",
             "stop",
             "reprise-session.target",
+            "reprise-log-on.target",
             "reprise-portal.service",
         ]));
         out

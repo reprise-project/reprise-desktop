@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 /// by that target run with the session; Reprise's own units are part of this one.
 pub const SESSION_TARGET: &str = "reprise-session.target";
 
+/// Active from a log on to the log off (data/systemd), also while [`SESSION_TARGET`] starts anew.
+pub const LOG_ON_TARGET: &str = "reprise-log-on.target";
+
 /// Where the walk starts. `graphical-session.target` is named as well for a nested run, which
 /// does not start [`SESSION_TARGET`].
 const ROOTS: [&str; 2] = [SESSION_TARGET, GRAPHICAL_SESSION];
@@ -127,7 +130,7 @@ pub fn session_running() -> bool {
     })
 }
 
-const GRAPHICAL_SESSION: &str = "graphical-session.target";
+pub const GRAPHICAL_SESSION: &str = "graphical-session.target";
 
 /// Binds `graphical-session.target` (data/systemd), which refuses a manual start, so starting it
 /// brings that target back.

@@ -659,6 +659,15 @@ fn new_task_writes_reloads_and_enables_its_timer() {
             ],
             "a deleted task's stamp has it miss nothing"
         );
+        lock(&calls).clear();
+        let schedule = units::Schedule::AtLogOn;
+        let task = NewTask { name: "Log on".into(), schedule, ..new_task() };
+        create(&conn, Some(&own(&dir)), &task, &[]).await.unwrap();
+        assert_eq!(
+            *lock(&calls),
+            ["EnableUnitFiles reprise-task-log-on.timer false false", "Reload"],
+            "not run before the next log on"
+        );
         let none = create(&conn, None, &new_task(), &[]).await;
         assert_eq!(none.map_err(|e| told(&e)), Err(tr!("no-unit-folder")));
     });
@@ -941,6 +950,15 @@ enum Cut {
     Unwritable,
 }
 
+/// The `TimersMonotonic` name of a log-on timer's line; both kinds run within a start at once.
+fn log_on_base(line: &str) -> Option<&'static str> {
+    match line.split_once('=')?.0 {
+        "OnActiveSec" => Some("OnActiveUSec"),
+        "OnStartupSec" => Some("OnStartupUSec"),
+        _ => None,
+    }
+}
+
 /// One timer as a manager holds it, by systemd's rules for what a reload and a start run.
 struct Held {
     dir: PathBuf,
@@ -983,7 +1001,7 @@ impl Held {
 
     /// Works out the next run: a log-on schedule and a missed time run at once.
     fn wait(&mut self) {
-        let log_on = self.line.starts_with("OnStartupSec=");
+        let log_on = log_on_base(&self.line).is_some();
         let past = self.line.contains("=2020");
         self.elapsed = log_on || past;
         if !past && (log_on || self.old) {
@@ -1158,8 +1176,8 @@ impl HeldTimer {
     }
     #[zbus(property)]
     fn timers_monotonic(&self) -> Vec<(String, u64, u64)> {
-        let log_on = lock(&self.0).line.starts_with("OnStartupSec=");
-        log_on.then(|| ("OnStartupUSec".into(), units::LOGON_DELAY_S * S, 0)).into_iter().collect()
+        let base = log_on_base(&lock(&self.0).line);
+        base.map(|base| (base.into(), units::LOGON_DELAY_S * S, 0)).into_iter().collect()
     }
 }
 
@@ -1189,7 +1207,7 @@ impl Trial {
             dir: dir.clone(),
             linked: true,
             wanted: true,
-            elapsed: line.starts_with("OnStartupSec=") || line.contains("=2020"),
+            elapsed: log_on_base(&line).is_some() || line.contains("=2020"),
             line,
             command: String::new(),
             active: true,
@@ -1339,6 +1357,30 @@ fn a_task_that_is_on_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
                 assert!(stamped || !to.1, "{what}: a time missed from here on counts");
             }
         }
+    });
+}
+
+#[test]
+fn any_edit_of_an_earlier_builds_log_on_task_has_the_next_log_on_start_it() {
+    let bus = testbus::bus_with_no_services();
+    zbus::block_on(async move {
+        let at_log_on = (units::Schedule::AtLogOn, false);
+        let trial = Trial::new(&bus, at_log_on, Cut::None).await;
+        let file = trial.dir.join(TIMER_NAME);
+        let now = std::fs::read_to_string(&file).unwrap();
+        let earlier = now
+            .replace("PartOf=reprise-log-on.target\n", "")
+            .replace("OnActiveSec=", "OnStartupSec=")
+            .replace("reprise-log-on.target graphical-session.target", "timers.target");
+        std::fs::write(&file, earlier).unwrap();
+        lock(&trial.held).load();
+        assert_eq!(trial.shown().await.schedule(false), "30 s after logging on");
+        assert_eq!(trial.edit(at_log_on).await, Some(Ok(Edited::Done)));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), now);
+        assert_eq!(lock(&trial.held).calls, STEPS[..7], "its link moves to the session");
+        assert_eq!(trial.on_with(at_log_on, "edited").await, Some("new"));
+        assert_eq!(lock(&trial.held).runs, 0);
+        assert_eq!(trial.shown().await.schedule(false), "30 s after logging on");
     });
 }
 

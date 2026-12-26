@@ -1,0 +1,4 @@
+[Unit]
+Description=Log on to Reprise
+# Stays up when reprise-session.target starts anew with no log on: after a crash, and when a newer
+# session of the same user ends. What is PartOf this target starts once for each log on.

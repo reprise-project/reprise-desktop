@@ -69,7 +69,7 @@ Reprise also hosts `org.freedesktop.Notifications`, `StatusNotifierWatcher`, `or
 
 ## The session
 
-Reprise exports its environment to the systemd user manager and to D-Bus, starts `reprise-session.target`, which brings up `graphical-session.target`, and stops both when it ends. `loginctl lock-session` locks the screen.
+Reprise exports its environment to the systemd user manager and to D-Bus and starts two targets, which it stops when it ends: `reprise-session.target`, which brings up `graphical-session.target`, and `reprise-log-on.target`. After a crash only the first starts again, so a unit that is to run once for each log on is wanted by and part of the second. `loginctl lock-session` locks the screen.
 
 One user has one user manager, so two desktops of the same user share its variables (`WAYLAND_DISPLAY`, `DISPLAY`, `XDG_CURRENT_DESKTOP` and so on):
 
