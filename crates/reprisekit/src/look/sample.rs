@@ -271,12 +271,12 @@ fn desktop_picture(b: Builtin, w: u32, h: u32) -> Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interfaces::theme_for;
     use crate::theme::FontConfig;
 
     #[test]
     fn the_menu_bars_selected_item_is_lit_as_the_looks_menu_bar_title() {
         use crate::interface::Interface;
-        use crate::interfaces::theme_for;
         let text = TextRenderer::load(&FontConfig::default());
         let onyx_black = crate::glass::Settings {
             style: crate::glass::Style::Onyx,
@@ -394,7 +394,6 @@ mod tests {
     fn under_glass_the_message_boxs_ok_sits_on_a_band() {
         use crate::glass::Mode;
         use crate::interface::Interface;
-        use crate::interfaces::theme_for;
         let dark = crate::pins::glass(Mode::Dark);
         let themes = [
             ("glass", theme_for(Interface::Glass)),
