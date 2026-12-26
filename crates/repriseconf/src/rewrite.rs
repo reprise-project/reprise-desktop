@@ -171,7 +171,7 @@ impl<'a> Patch<'a> {
 
     /// `[t]` lost its last key: its header goes unless a comment is on it or under it.
     fn emptied(&mut self, t: &Table) {
-        let head = self.line(t.span().unwrap_or_default().start);
+        let head = self.line(start(t));
         let under = self.after(head);
         let left = self.text(under..self.old.len());
         let mut below = left.lines().take_while(|l| !l.trim_start().starts_with('['));
@@ -188,8 +188,15 @@ impl<'a> Patch<'a> {
 
     fn rows(&mut self, was: &ArrayOfTables, now: &ArrayOfTables, path: &[String]) {
         let cells: Vec<_> = (was.iter().enumerate())
-            .map(|(i, t)| self.cell(i == 0, t.span().unwrap_or_default().start, reach(t)))
+            .map(|(i, t)| self.cell(i == 0, start(t), headed(t).last().map_or(0, |t| own_end(t))))
             .collect();
+        // Another table can stand between two of a row, and it stays.
+        let gone = |p: &Patch, j: usize| {
+            let own = was.get(j).map(headed).unwrap_or_default();
+            let runs = own.chunk_by(|a, b| a.position().map(|at| at + 1) == b.position());
+            let ends = runs.filter_map(|run| run.first().zip(run.last())).enumerate();
+            ends.map(|(n, (a, b))| p.cell(j + n == 0, start(a), own_end(b))).collect()
+        };
         let place = |t: &Table| was.iter().position(|o| t.position() == o.position());
         let from: Vec<_> = now.iter().map(place).collect();
         let front = cells.first().map_or(self.old.len(), |c| c.start);
@@ -198,7 +205,7 @@ impl<'a> Patch<'a> {
                 row.table(old, new, &mut path.to_vec(), 0, cells[j].end);
             }
         };
-        self.arrange(&cells, &from, front, kept, |i, to| {
+        self.arrange(&cells, &from, front, gone, kept, |i, to| {
             let row = printed(path, Item::ArrayOfTables(now.get(i).into_iter().cloned().collect()));
             if to == front { row + "\n" } else { "\n".to_string() + &row }
         });
@@ -270,26 +277,30 @@ impl<'a> Patch<'a> {
             Some(first) => first,
             None => self.line(close),
         };
-        self.arrange(&cells, &from, front, kept, |i, to| match old[..to].ends_with('\n') {
+        let gone = |_: &Patch, j: usize| vec![cells[j].clone()];
+        self.arrange(&cells, &from, front, gone, kept, |i, to| match old[..to].ends_with('\n') {
             true => format!("{indent}{},\n", bare(now[i])),
             false => format!(" {},", bare(now[i])),
         });
     }
 
-    /// Puts the item `j = from[i]` of `cells`, with what `kept(_, i, j)` edits in it, in place `i`,
-    /// or `made(i, where)`. What is between the cells stays, and `front` is before them.
+    /// Puts item `j = from[i]` of `cells`, as `kept(_, i, j)` edits it, in place `i`, or `made(i,
+    /// where)`; an item that goes is `gone(_, j)`. `front` is before the cells.
     fn arrange(
         &mut self,
         cells: &[Range<usize>],
         from: &[Option<usize>],
         front: usize,
+        gone: impl Fn(&Patch, usize) -> Vec<Range<usize>>,
         kept: impl Fn(&mut Patch, usize, usize),
         made: impl Fn(usize, usize) -> String,
     ) {
         let mut slots: Vec<usize> = from.iter().flatten().copied().collect();
         slots.sort_unstable();
-        let gone = (0..cells.len()).filter(|j| slots.binary_search(j).is_err());
-        self.edits.extend(gone.map(|j| (cells[j].clone(), String::new())));
+        for j in (0..cells.len()).filter(|j| slots.binary_search(j).is_err()) {
+            let pieces = gone(self, j);
+            self.edits.extend(pieces.into_iter().map(|r| (r, String::new())));
+        }
         let (mut slots, mut under) = (slots.into_iter(), front);
         for (i, from) in from.iter().enumerate() {
             let Some((j, slot)) = from.and_then(|j| Some((j, slots.next()?))) else {
@@ -388,13 +399,20 @@ fn own_end(t: &Table) -> usize {
     t.get_values().iter().map(|(_, v)| at(v).end).fold(head, usize::max)
 }
 
-fn reach(t: &Table) -> usize {
-    let tables = t.iter().map(|(_, item)| match item {
-        Item::Table(t) => reach(t),
-        Item::ArrayOfTables(a) => a.iter().map(reach).max().unwrap_or(0),
-        _ => 0,
+fn start(t: &Table) -> usize {
+    t.span().unwrap_or_default().start
+}
+
+/// `t` and the tables in it that have a header, in the order of the file.
+fn headed(t: &Table) -> Vec<&Table> {
+    let inner = t.iter().flat_map(|(_, item)| match item {
+        Item::Table(t) => headed(t),
+        Item::ArrayOfTables(a) => a.iter().flat_map(headed).collect(),
+        _ => Vec::new(),
     });
-    tables.fold(own_end(t), usize::max)
+    let mut all: Vec<_> = t.position().map(|_| t).into_iter().chain(inner).collect();
+    all.sort_by_key(|t| t.position());
+    all
 }
 
 /// `item` as the table or list called `path`.
@@ -620,19 +638,17 @@ system_icons = [ # shown
                 },
                 &[("[[window_rules]]\napp_id = \"a\"\n", "[idle]\nlock_after = 60\n")],
             ),
-            // Lists of a form that has the whole file written anew.
             (
-                "[[window_rules]]\nx = 1\n\n[t]\ny = 1\n\n[[window_rules.items]]\n\n\
+                "[[window_rules]]\nx = 1\n\n[t]\n# y = 1\n\n[[window_rules.items]]\n\n\
                  [[window_rules]]\nx = 2\n\n[[window_rules]]\nx = 3\n",
                 |d| order(d, &[2, 1]),
                 &[
-                    ("x = 1\n\n[t]\ny = 1\n\n[[window_rules.items]]\n\n[[window_rules]]\n", ""),
-                    (
-                        "2\n\n[[window_rules]]\nx = 3\n",
-                        "3\n\n[[window_rules]]\nx = 2\n\n[t]\ny = 1\n",
-                    ),
+                    ("[[window_rules]]\nx = 1\n\n", ""),
+                    ("[[window_rules.items]]\n\n", ""),
+                    ("2\n\n[[window_rules]]\nx = 3\n", "3\n\n[[window_rules]]\nx = 2\n"),
                 ],
             ),
+            // Lists of a form that has the whole file written anew.
             (
                 "[r]\nx = 1\n\n[t]\nx = 2\n",
                 |d| push(d, &key("", "r"), row("new")),
