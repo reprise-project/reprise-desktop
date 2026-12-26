@@ -2,7 +2,7 @@ use crate::blue::scheme::{Face, Grad, Scheme};
 use crate::blue::{Tone, Variant};
 use crate::metrics::TaskMetrics;
 use crate::raster::{Canvas, Insets};
-use crate::shape::{self, Px, Stops};
+use crate::shape::{self, Px, Stops, opaque};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -39,13 +39,9 @@ fn band_h(v: Tone) -> i32 {
     }
 }
 
-fn solid(c: Color) -> Px {
-    shape::premul(c, 255)
-}
-
 /// Positions scaled by `len`, so a stop sits at a pixel's middle plus a half, in design px.
 fn stops(g: Grad, len: f64) -> Vec<(f64, Px)> {
-    g.iter().map(|&(t, c)| (f64::from(t) * len, solid(c))).collect()
+    g.iter().map(|&(t, c)| (f64::from(t) * len, opaque(c))).collect()
 }
 
 /// The middle of device pixel `v` at `d`, in design px from the part's top-left corner.
@@ -104,7 +100,7 @@ impl Band {
         let fill = across.at(f64::from(BAND_W) / 2.0);
         let side = |col: f64| {
             let c = across.at(col + 0.5);
-            if c == solid(f.rim) {
+            if c == opaque(f.rim) {
                 Side::Frame
             } else if c == fill {
                 Side::Fill
@@ -116,7 +112,7 @@ impl Band {
             h: hf,
             radius,
             kind: Kind::Gloss {
-                frame: solid(f.rim),
+                frame: opaque(f.rim),
                 upper,
                 lower,
                 bottom,
@@ -190,8 +186,8 @@ fn disc(
     let face_r = DISC_R - DISC_RIM;
     let inner = shape::ellipse(x, y, cx, cy, face_r * k, face_r * k);
     let u = ((mx - DISC_X) + (my - DISC_Y)) / (std::f64::consts::SQRT_2 * face_r);
-    let face = Stops(&[(0.0, solid(light)), (1.0, solid(f.inner))]).at(u);
-    let top = shape::shares(&[(solid(f.rim), outer - inner), (face, inner)]);
+    let face = Stops(&[(0.0, opaque(light)), (1.0, opaque(f.inner))]).at(u);
+    let top = shape::shares(&[(opaque(f.rim), outer - inner), (face, inner)]);
     shape::over(top, under)
 }
 
@@ -215,7 +211,7 @@ fn button(
     d: i32,
 ) -> Canvas {
     let x0 = BAND_W - BUTTON_W;
-    let ink = solid(f.mark.unwrap_or(f.rim));
+    let ink = opaque(f.mark.unwrap_or(f.rim));
     shape::draw(BUTTON_W, band.h as i32, d, |x, y| {
         let mut p = if backed { band.paint(x, y, x0, d) } else { shape::CLEAR };
         if let Some(halo) = f.halo {
@@ -237,7 +233,7 @@ fn grown_mark(
 ) -> Canvas {
     let k = f64::from(d) * g;
     let size = |n: i32| (f64::from(n) * g).round() as i32;
-    let ink = solid(f.mark.unwrap_or(f.rim));
+    let ink = opaque(f.mark.unwrap_or(f.rim));
     shape::draw(size(BUTTON_W), size(h), d, |x, y| {
         let mut p = shape::CLEAR;
         if let Some(halo) = f.halo {
@@ -275,7 +271,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let header = shape::draw(BAND_W, h, d, |x, y| band.paint(x, y, 0, d));
 
     let b = &s.task_group_body;
-    let (fill, edge) = (Stops(&stops(b.across, 1.0)).at(0.5), solid(b.rim));
+    let (fill, edge) = (Stops(&stops(b.across, 1.0)).at(0.5), opaque(b.rim));
     let body = shape::draw(3, 2, d, |x, y| {
         let (mx, my) = (mid(x, d), mid(y, d));
         if (1.0..2.0).contains(&mx) && my < 1.0 { fill } else { edge }
@@ -364,7 +360,7 @@ mod tests {
                     frame(&part(v, d, Part::TaskCollapseMark), 0),
                 );
                 assert_eq!(mark.get(0, 0) >> 24, 0, "{v:?} at {d}: clear behind");
-                let ink = shape::pack(solid(v.scheme().task_collapse.mark.unwrap()));
+                let ink = shape::pack(opaque(v.scheme().task_collapse.mark.unwrap()));
                 let inked = |c: &Canvas| -> Vec<usize> {
                     (0..c.pixels.len()).filter(|&i| c.pixels[i] == ink).collect()
                 };
@@ -377,7 +373,7 @@ mod tests {
     fn taskpane_disc_edge_has_no_dark_fringe() {
         let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
         for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            let rim = shape::pack(solid(v.scheme().task_collapse.rim));
+            let rim = shape::pack(opaque(v.scheme().task_collapse.rim));
             for d in [1, 2] {
                 let fold = frame(&part(v, d, Part::TaskCollapse), 0);
                 let k = f64::from(d);

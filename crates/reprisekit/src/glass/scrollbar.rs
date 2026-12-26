@@ -6,7 +6,9 @@
 //! included, so a 10 px thumb is its two ends.
 
 use crate::raster::{Canvas, Insets};
-use crate::shape::{Px, Stops, centre, draw, mix, over, polygon, premul, ringed, scale, shares};
+use crate::shape::{
+    Px, Stops, centre, draw, mix, opaque, over, polygon, premul, ringed, scale, shares,
+};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -158,17 +160,13 @@ const RIDGE_LIT: (Color, f64) = (Color::rgb(0x10, 0x43, 0x67), 0.7);
 const RIDGE_FADE: [(f64, f64); 4] = [(0.0, 0.9), (0.25, 0.65), (0.65, 0.6), (1.0, 0.25)];
 const RIDGE_LIGHT: f64 = 0.55;
 
-fn solid(c: Color) -> Px {
-    premul(c, 255)
-}
-
 fn groove(g: &Groove, x: f64) -> Px {
     if x < 0.5 {
-        solid(g.lead)
+        opaque(g.lead)
     } else if x > f64::from(BAR) - 1.5 {
-        solid(g.trail)
+        opaque(g.trail)
     } else {
-        let face = g.face.map(|(t, c)| (t, solid(c)));
+        let face = g.face.map(|(t, c)| (t, opaque(c)));
         Stops(&face).at(x)
     }
 }
@@ -180,10 +178,10 @@ fn face(f: &Face, x: f64, y: f64, w: i32, h: i32) -> Px {
     let mid = f64::from(h - 1) / 2.0;
     let (from, to) = ((top + 2.0).min(mid - 0.5), (bottom - 2.0).max(mid + 0.5));
     let down = |(a, b, c): (Color, Color, Color)| {
-        let (a, b, c) = (solid(a), solid(b), solid(c));
+        let (a, b, c) = (opaque(a), opaque(b), opaque(c));
         Stops(&[(top, a), (from, b), (to, b), (bottom, c)]).at(y)
     };
-    let black = solid(grey(0));
+    let black = opaque(grey(0));
     if x < SPLIT {
         let k = ((x - 2.0) / (SPLIT - 2.0)).clamp(0.0, 1.0);
         mix(down(f.light), black, LIGHT_FALL * k)
@@ -198,10 +196,10 @@ fn face(f: &Face, x: f64, y: f64, w: i32, h: i32) -> Px {
 fn button(f: &Face, w: i32, h: i32, d: i32) -> Vec<Px> {
     let (rw, rh) = (f64::from(w), f64::from(h));
     ringed(w, h, RADIUS, 2, d, |x, y, ring| match ring {
-        0 if x > rw - 1.5 || y > rh - 1.5 => solid(f.trail),
-        0 => solid(f.lead),
-        1 if x > rw - 2.5 || y > rh - 2.5 => solid(f.shade),
-        1 => solid(f.lit),
+        0 if x > rw - 1.5 || y > rh - 1.5 => opaque(f.trail),
+        0 => opaque(f.lead),
+        1 if x > rw - 2.5 || y > rh - 2.5 => opaque(f.shade),
+        1 => opaque(f.lit),
         _ => face(f, x, y, w, h),
     })
 }
@@ -257,7 +255,8 @@ fn arrow(way: Way, state: State, d: i32) -> Canvas {
         ]
     };
     let (glyph, halo) = (tri(0.0), tri(HALO));
-    let stops = [(INK_FROM, solid(ink.dark)), (INK_MID, solid(ink.mid)), (1.0, solid(ink.light))];
+    let stops =
+        [(INK_FROM, opaque(ink.dark)), (INK_MID, opaque(ink.mid)), (1.0, opaque(ink.light))];
     let wash = premul(ink.halo.0, ink.halo.1);
     let top = apex.min(base);
     let end = way == Way::Down;
@@ -265,7 +264,7 @@ fn arrow(way: Way, state: State, d: i32) -> Canvas {
         let (dx, dy) = (x as i32, y as i32);
         let (mx, my) = (centre(dx, d), centre(dy, d));
         let track = if end && my > f64::from(BAR) - 1.5 {
-            solid(GROOVE.trail)
+            opaque(GROOVE.trail)
         } else {
             groove(&GROOVE, mx)
         };
@@ -293,7 +292,7 @@ fn thumb(f: &Face, d: i32) -> Canvas {
 /// The thumb's middle row under three ridges in whole design px.
 fn grip(f: &Face, ridge: (Color, f64), d: i32) -> Canvas {
     let fade = RIDGE_FADE.map(|(t, a)| (t, (a, [0.0; 3])));
-    let ink = solid(ridge.0);
+    let ink = opaque(ridge.0);
     let (w, h) = GRIP;
     let inset = f64::from(BAR - w) / 2.0 - 1.0;
     let mid = f64::from(THUMB - 2 - 1) / 2.0;

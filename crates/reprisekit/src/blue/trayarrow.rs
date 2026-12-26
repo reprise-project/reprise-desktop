@@ -5,7 +5,7 @@
 use crate::blue::Tone;
 use crate::raster::Canvas;
 use crate::shape::{
-    CLEAR, Px, Stops, draw, ellipse, mix, over, premul, radial, scale, shares, stroke,
+    CLEAR, Px, Stops, draw, ellipse, mix, opaque, over, premul, radial, scale, shares, stroke,
 };
 use crate::startpanel::search::ink;
 use crate::style::trayarrow::{SIZE, TrayArrowArt};
@@ -111,7 +111,6 @@ fn paint(recipe: &ArrowRecipe, inks: &ArrowInks, open: bool, side: i32) -> Canva
     let k = f64::from(side) / f64::from(SIZE);
     let c = CENTRE * k;
     let disc = |x: f64, y: f64, r: f64| ellipse(x, y, c, c, r * k, r * k);
-    let solid = |c: Color| premul(c, 255);
     let pts = recipe.chevron.points(open).map(|(x, y)| (x * k, y * k));
     draw(side, side, 1, |x, y| {
         let outer = disc(x, y, recipe.radius);
@@ -126,7 +125,7 @@ fn paint(recipe: &ArrowRecipe, inks: &ArrowInks, open: bool, side: i32) -> Canva
             Shading::Banded { ring: Some(r), .. } => {
                 let band = disc(x, y, r + 1.0) - disc(x, y, r);
                 let w = ((v - (CENTRE - RING_FROM)) / RING_FADE).clamp(0.0, 1.0);
-                (mix(face, solid(inks.ring), w), band)
+                (mix(face, opaque(inks.ring), w), band)
             }
             _ => (CLEAR, 0.0),
         };
@@ -137,7 +136,7 @@ fn paint(recipe: &ArrowRecipe, inks: &ArrowInks, open: bool, side: i32) -> Canva
             0.0
         };
         let glyph = stroke(x, y, &pts, recipe.chevron.width * k);
-        over(scale(solid(inks.glyph), glyph), over(scale(solid(inks.edge), edge), base))
+        over(scale(opaque(inks.glyph), glyph), over(scale(opaque(inks.edge), edge), base))
     })
 }
 
@@ -149,8 +148,7 @@ fn rim_at(recipe: &ArrowRecipe, u: f64, v: f64) -> Px {
 }
 
 fn face_at(recipe: &ArrowRecipe, inks: &ArrowInks, x: f64, y: f64, v: f64, k: f64) -> Px {
-    let solid = |c: Color| premul(c, 255);
-    let [a, b, z] = inks.face.map(solid);
+    let [a, b, z] = inks.face.map(opaque);
     match recipe.shading {
         Shading::Lit => radial(
             x,
@@ -163,7 +161,7 @@ fn face_at(recipe: &ArrowRecipe, inks: &ArrowInks, x: f64, y: f64, v: f64, k: f6
         ),
         Shading::Banded { gloss, glow, .. } => {
             if v >= SPLIT {
-                let stops = [(0.0, solid(inks.glow)), (1.0, z)];
+                let stops = [(0.0, opaque(inks.glow)), (1.0, z)];
                 return radial(
                     x,
                     y,
@@ -177,7 +175,7 @@ fn face_at(recipe: &ArrowRecipe, inks: &ArrowInks, x: f64, y: f64, v: f64, k: f6
             let top = CENTRE - recipe.radius;
             let body = Stops(&[(0.0, a), (1.0, b)]).at((v - top) / (SPLIT - top));
             let cap = ellipse(x, y, CENTRE * k, (CENTRE + gloss.2) * k, gloss.0 * k, gloss.1 * k);
-            mix(body, solid(inks.gloss), cap)
+            mix(body, opaque(inks.gloss), cap)
         }
     }
 }

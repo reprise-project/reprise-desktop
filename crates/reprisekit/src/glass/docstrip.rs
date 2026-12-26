@@ -5,7 +5,7 @@
 
 use super::{Mode, commandbar, dark, doctab};
 use crate::raster::Insets;
-use crate::shape::{Px, Stops, centre, draw, premul};
+use crate::shape::{Stops, centre, draw, opaque};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -107,10 +107,10 @@ impl Inks {
 
     fn solid(self) -> doctab::Inks {
         doctab::Inks {
-            rim: solid(self.outline),
-            inner: solid(self.inner),
-            top: solid(self.top),
-            bottom: solid(self.foot),
+            rim: opaque(self.outline),
+            inner: opaque(self.inner),
+            top: opaque(self.top),
+            bottom: opaque(self.foot),
         }
     }
 }
@@ -130,10 +130,6 @@ fn inks(p: &Palette, mode: Mode, state: State) -> Inks {
     }
 }
 
-fn solid(c: Color) -> Px {
-    premul(c, 0xFF)
-}
-
 pub(super) fn parts(p: &Palette, mode: Mode, d: i32) -> [(Part, PartImage); 2] {
     let strip = mode.art(strip(p, d));
     let tabs = doctab::tab(d, |state| inks(p, mode, state).solid());
@@ -141,11 +137,11 @@ pub(super) fn parts(p: &Palette, mode: Mode, d: i32) -> [(Part, PartImage); 2] {
 }
 
 fn strip(p: &Palette, d: i32) -> PartImage {
-    let band = p.band.map(solid);
+    let band = p.band.map(opaque);
     let stops = [(0.0, band[0]), (f64::from(STRIP_H - LIP - 1), band[1])];
     let atlas = draw(STRIP_W, STRIP_H, d, |_, y| match y as i32 / d {
-        r if r == STRIP_H - LIP => solid(p.lip_line),
-        r if r > STRIP_H - LIP => solid(PAGE),
+        r if r == STRIP_H - LIP => opaque(p.lip_line),
+        r if r > STRIP_H - LIP => opaque(PAGE),
         _ => Stops(&stops).at(centre(y as i32, d)),
     });
     PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(0, 0, 0, LIP))

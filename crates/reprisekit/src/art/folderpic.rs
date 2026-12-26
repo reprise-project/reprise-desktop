@@ -2,7 +2,7 @@
 //! manila folder, the front lip over its foot, so the cell still reads as a folder.
 
 use crate::raster::{Canvas, fit_size};
-use crate::shape::{self, Px, Stops, over, premul, rounded4, unpack};
+use crate::shape::{self, Px, Stops, opaque, over, rounded4, unpack};
 use crate::theme::Color;
 
 const EDGE: Color = Color::rgb(170, 128, 40);
@@ -43,20 +43,19 @@ pub fn draw(
     let px0 = ((OPENING.0 + OPENING.2 / 2.0) * u - f64::from(pw) / 2.0).round() as i32;
     let py0 = ((OPENING.1 + OPENING.3 / 2.0) * u - f64::from(ph) / 2.0).round() as i32;
     let e = f64::from(d);
-    let solid = |c: Color| premul(c, 255);
-    let front = [(0.0, solid(FRONT_TOP)), (1.0, solid(FRONT_FOOT))];
+    let front = [(0.0, opaque(FRONT_TOP)), (1.0, opaque(FRONT_FOOT))];
     // A part filled with its edge colour, then its body inset by one design pixel.
     let part = |x: f64, y: f64, (px, py, w, h): (f64, f64, f64, f64), r: [f64; 4], body: Px| {
         let (x, y) = (x - px * u, y - py * u);
         let (w, h) = (w * u, h * u);
-        let edge = shape::scale(solid(EDGE), rounded4(x, y, w, h, r.map(|r| r * u)));
+        let edge = shape::scale(opaque(EDGE), rounded4(x, y, w, h, r.map(|r| r * u)));
         let inner = r.map(|r| (r * u - e).max(0.0));
         let fill = rounded4(x - e, y - e, w - 2.0 * e, h - 2.0 * e, inner);
         over(shape::scale(body, fill), edge)
     };
     shape::draw(side as i32, side as i32, d, |x, y| {
-        let mut p = part(x, y, TAB, [TAB_R, TAB_R, 0.0, 0.0], solid(BACK));
-        p = over(part(x, y, BACK_PANEL, [0.0, TAB_R, FOOT_R, FOOT_R], solid(BACK)), p);
+        let mut p = part(x, y, TAB, [TAB_R, TAB_R, 0.0, 0.0], opaque(BACK));
+        p = over(part(x, y, BACK_PANEL, [0.0, TAB_R, FOOT_R, FOOT_R], opaque(BACK)), p);
         let (ix, iy) = (x as i32 - px0, y as i32 - py0);
         if (0..pw as i32).contains(&ix) && (0..ph as i32).contains(&iy) {
             p = over(unpack(picture.get(ix, iy)), p);

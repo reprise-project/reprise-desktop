@@ -1,7 +1,9 @@
 //! Glass's check box and radio button, drawn from shapes at the style's scale.
 
 use crate::raster::Canvas;
-use crate::shape::{CLEAR, Px, Stops, centre, draw, ellipse, over, premul, scale, shares, stroke};
+use crate::shape::{
+    CLEAR, Px, Stops, centre, draw, ellipse, over, premul, scale, scaled, shares, stroke,
+};
 use crate::style::{Check, Part, PartImage};
 use crate::theme::{Color, packed as rgb};
 
@@ -156,7 +158,7 @@ fn ramp(c: &[Color; 2], t: f64) -> Px {
 /// The border and ring stay 1 px as the box grows; the tick grows with it.
 fn check_box(ink: &BoxInks, check: Check, side: i32, d: i32) -> Canvas {
     let k = f64::from(side) / f64::from(BOX) * f64::from(d);
-    let tick: Vec<(f64, f64)> = TICK.iter().map(|&(x, y)| (x * k, y * k)).collect();
+    let tick = scaled(&TICK, k);
     let tick_ink = premul(ink.tick, 255);
     let halo = premul(Color::rgb(0xFF, 0xFF, 0xFF), ink.halo);
     draw(side, side, d, |x, y| {

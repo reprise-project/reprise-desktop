@@ -15,7 +15,7 @@ use std::sync::Arc;
 use super::dark::SHADOW_LIGHTNESS;
 use crate::oklab::{channels as rgb, lab as oklab, premultiply, smoothstep, srgb, unpremultiply};
 use crate::raster::Canvas;
-use crate::shape::{Px, over, pack, premul, ring, shares, unpack};
+use crate::shape::{Px, opaque, over, pack, premul, ring, shares, unpack};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
@@ -603,7 +603,6 @@ pub(super) fn flat_orb(
         State::Pressed => (cs.button_text, cs.hilight, 1.0),
         _ => (cs.button_text, cs.button_face, 1.0),
     };
-    let opaque = |c: Color| crate::shape::premul(c, 255);
     let (outer, inner) = (disc(radius), disc(radius - width));
     crate::shape::shares(&[(opaque(ring), outer - inner), (opaque(fill), inner)])
 }

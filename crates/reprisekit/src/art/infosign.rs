@@ -1,7 +1,7 @@
 //! Reprise's information sign, the stand-in for `dialog-information`.
 
 use crate::raster::Canvas;
-use crate::shape::{self, CLEAR, Stops, ellipse, over, premul, radial, rounded, shares};
+use crate::shape::{self, CLEAR, Stops, ellipse, opaque, over, radial, rounded, shares};
 use crate::theme::Color;
 
 const RIM: Color = Color::rgb(18, 52, 128);
@@ -31,8 +31,7 @@ pub fn draw(px: i32) -> Canvas {
     let rim = (f64::from(px) / RIM_PER).round().max(1.0);
     let (cx, cy, r) = (DISC.0 * k, DISC.1 * k, DISC.2 * k);
     let (sx, sy, sw, sh, sr) = STEM;
-    let solid = |c: Color| premul(c, 255);
-    let fill = [(0.0, solid(LIGHT)), (1.0, solid(DEEP))];
+    let fill = [(0.0, opaque(LIGHT)), (1.0, opaque(DEEP))];
     shape::draw(px, px, 1, |x, y| {
         let outer = ellipse(x, y, cx, cy, r, r);
         if outer == 0.0 {
@@ -41,9 +40,9 @@ pub fn draw(px: i32) -> Canvas {
         let inner = ellipse(x, y, cx, cy, r - rim, r - rim);
         let (lx, ly, reach) = (LIGHT_AT.0 * k, LIGHT_AT.1 * k, LIGHT_REACH * k);
         let lit = radial(x, y, lx, ly, reach, reach, &Stops(&fill));
-        let disc = shares(&[(solid(RIM), outer - inner), (lit, inner)]);
+        let disc = shares(&[(opaque(RIM), outer - inner), (lit, inner)]);
         let dot = ellipse(x, y, DOT.0 * k, DOT.1 * k, DOT.2 * k, DOT.2 * k);
         let stem = rounded(x - sx * k, y - sy * k, sw * k, sh * k, sr * k);
-        over(shape::scale(solid(INK), dot.max(stem)), disc)
+        over(shape::scale(opaque(INK), dot.max(stem)), disc)
     })
 }

@@ -1,10 +1,10 @@
 //! Reprise Blue's Start menu, painted over the rects of `crate::startpanel::bluelayout`.
 
 use crate::blue::powerpanel;
-use crate::blue::scheme::{Scheme, StartMenu};
+use crate::blue::scheme::{Scheme, StartMenu, stops};
 use crate::powerpanel::Choice;
 use crate::raster::{Canvas, Rect};
-use crate::shape::{self, CLEAR, Px, Stops};
+use crate::shape::{self, CLEAR, Stops};
 use crate::startpanel::bluelayout::BUTTON_PEN;
 use crate::startpanel::layout::Layout;
 use crate::startpanel::search::Grow;
@@ -277,12 +277,8 @@ fn key_mark(
     canvas.fill_rect(Rect::new(x + dx, base + d, w, d).intersect(&clip), ink);
 }
 
-fn stops(m: &StartMenu) -> Vec<(f64, Px)> {
-    m.band.iter().map(|&(t, c)| (f64::from(t), shape::premul(c, 255))).collect()
-}
-
 fn top_band(m: &StartMenu, w: i32, h: i32, d: i32) -> Canvas {
-    let grad = stops(m);
+    let grad = stops(m.band);
     let grad = Stops(&grad);
     let k = f64::from(d);
     let (fw, fh) = (f64::from(w), f64::from(h));
@@ -311,7 +307,7 @@ fn top_band(m: &StartMenu, w: i32, h: i32, d: i32) -> Canvas {
 }
 
 fn foot_band(m: &StartMenu, w: i32, h: i32, d: i32) -> Canvas {
-    let grad = stops(m);
+    let grad = stops(m.band);
     let grad = Stops(&grad);
     let k = f64::from(d);
     let (fw, fh) = (f64::from(w), f64::from(h));

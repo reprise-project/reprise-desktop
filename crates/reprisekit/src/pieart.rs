@@ -3,7 +3,7 @@
 use std::f64::consts::TAU;
 
 use crate::raster::Canvas;
-use crate::shape::{CLEAR, draw, ellipse, mix, over, polygon, premul, scale};
+use crate::shape::{CLEAR, draw, ellipse, mix, opaque, over, polygon, premul, scale};
 use crate::theme::Color;
 
 /// The pie and the depth of its band, design px.
@@ -89,9 +89,8 @@ pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
     let wedge = wedge(used, (cx, top_y), (rx, ry));
     // The band shows the front half only: turn 0 (three o'clock) to 1/2 (nine).
     let split = cx + rx * (TAU * used.min(0.5)).cos();
-    let solid = |c: Color| premul(c, 255);
     let blend = |c: fn(&Palette, Slice) -> Color, share: f64| {
-        mix(solid(c(pal, Slice::Free)), solid(c(pal, Slice::Used)), share)
+        mix(opaque(c(pal, Slice::Free)), opaque(c(pal, Slice::Used)), share)
     };
     let edge = k;
     draw(PIE_W, PIE_H, d, |x, y| {
@@ -115,7 +114,7 @@ pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
         let mut band = blend(Palette::side, side_used);
         if pal.gloss {
             let u = ((mx - cx) / rx).clamp(-1.0, 1.0);
-            band = mix(band, solid(Color::rgb(0, 0, 0)), BAND_SHADE * u.abs().powi(3));
+            band = mix(band, opaque(Color::rgb(0, 0, 0)), BAND_SHADE * u.abs().powi(3));
         }
         let mut px = scale(band, on);
         let on_top = top(0.0);
@@ -128,7 +127,7 @@ pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
             if pal.gloss {
                 let (sx, sy) = ((mx - cx) / rx + 0.25, (my - top_y) / ry + 0.45);
                 let lit = (1.0 - (sx * sx + sy * sy).sqrt()).max(0.0) * SPOT;
-                face = mix(face, solid(Color::rgb(0xFF, 0xFF, 0xFF)), lit);
+                face = mix(face, opaque(Color::rgb(0xFF, 0xFF, 0xFF)), lit);
             }
             px = over(scale(face, on_top), px);
         }
@@ -137,7 +136,7 @@ pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
             true => (on_top - top(edge)).max(0.0),
             false => 0.0,
         };
-        over(scale(solid(pal.edge), outline.max(rim)), px)
+        over(scale(opaque(pal.edge), outline.max(rim)), px)
     })
 }
 

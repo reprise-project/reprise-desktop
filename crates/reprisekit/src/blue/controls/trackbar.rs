@@ -4,9 +4,9 @@
 //! is drawn anywhere, so its Disabled repeats Normal too.
 
 use crate::blue::Tone;
-use crate::blue::scheme::{Face, Grad, stops};
+use crate::blue::scheme::{Face, Grad, at, stops};
 use crate::raster::{Canvas, Insets};
-use crate::shape::{CLEAR, Px, Stops, centre, draw, mix, polygon, premul, ringed, shares};
+use crate::shape::{CLEAR, Stops, centre, draw, mix, polygon, premul, ringed, scaled, shares};
 use crate::style::{Part, PartImage, State};
 
 /// Two columns of end either side of one column that stretches.
@@ -66,10 +66,6 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     ]
 }
 
-fn at(g: Grad, t: f64) -> Px {
-    Stops(&stops(g)).at(t)
-}
-
 /// Its colours across its width come from `profile`, the face's gradient from the dark edge to the
 /// light one.
 fn channel(profile: Grad, upright: bool, d: i32) -> Canvas {
@@ -119,7 +115,7 @@ fn pointer_path(inset: f64, side: f64, k: f64) -> Vec<(f64, f64)> {
     let mut pts: Vec<(f64, f64)> = arc(r, r, ri, 180.0, 270.0).collect();
     pts.extend(arc(w - r, r, ri, 270.0, 360.0));
     pts.extend([(w - inset, side), (mid, tip), (inset, side)]);
-    pts.into_iter().map(|(x, y)| (x * k, y * k)).collect()
+    scaled(&pts, k)
 }
 
 fn pointer(f: &Face, d: i32) -> Canvas {

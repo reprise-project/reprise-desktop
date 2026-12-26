@@ -1,7 +1,7 @@
 //! Glass's push button, group box, tab strip and page parts, the same in every glass colour.
 
 use crate::raster::{Canvas, Insets};
-use crate::shape::{CLEAR, Px, Stops, centre, draw, over, premul, ringed, scale, stroke};
+use crate::shape::{CLEAR, Px, Stops, centre, draw, opaque, over, ringed, scale, stroke};
 use crate::style::{GroupLabel, Part, PartImage, State};
 use crate::theme::Color;
 
@@ -176,12 +176,8 @@ pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     ]
 }
 
-fn solid(c: Color) -> Px {
-    premul(c, 255)
-}
-
 fn shade(s: Shade, t: f64) -> Px {
-    Stops(&[(0.0, solid(s.0)), (1.0, solid(s.1))]).at(t)
+    Stops(&[(0.0, opaque(s.0)), (1.0, opaque(s.1))]).at(t)
 }
 
 fn halves(upper: Shade, lower: Shade, y: f64, last: f64) -> Px {
@@ -194,9 +190,9 @@ fn halves(upper: Shade, lower: Shade, y: f64, last: f64) -> Px {
 
 fn button(i: &Inks, d: i32) -> Canvas {
     let px = ringed(BOX_W, BOX_H, BUTTON_RADIUS, 2, d, |_, y, ring| match ring {
-        0 => solid(i.border),
-        1 if y < 1.5 => solid(i.line_top),
-        1 if y > BUTTON_LAST + 0.5 => solid(i.line_bottom),
+        0 => opaque(i.border),
+        1 if y < 1.5 => opaque(i.line_top),
+        1 if y > BUTTON_LAST + 0.5 => opaque(i.line_bottom),
         1 => halves(i.line_upper, i.line_lower, y, BUTTON_LAST),
         _ => halves(i.upper, i.lower, y, BUTTON_LAST),
     });
@@ -215,7 +211,7 @@ fn group_box(d: i32) -> Canvas {
         } else {
             GROUP_DARK.cover(x, y, d)
         };
-        over(scale(solid(GROUP_LINE), dark), scale(solid(WHITE), GROUP_LIGHT.cover(x, y, d)))
+        over(scale(opaque(GROUP_LINE), dark), scale(opaque(WHITE), GROUP_LIGHT.cover(x, y, d)))
     })
 }
 
@@ -241,13 +237,13 @@ fn tab(inks: Option<&Inks>, d: i32) -> Canvas {
         let (col, row) = (x as i32 / d, y as i32 / d);
         let edge = row == 0 || col == 0 || col == TAB_W - 1;
         let Some(i) = inks else {
-            return solid(if edge { TAB_LINE } else { WHITE });
+            return opaque(if edge { TAB_LINE } else { WHITE });
         };
         let v = centre(y as i32, d);
         if edge {
-            solid(i.border)
+            opaque(i.border)
         } else if row == 1 {
-            solid(i.line_top)
+            opaque(i.line_top)
         } else if col == 1 || col == TAB_W - 2 {
             halves(i.line_upper, i.line_lower, v, TAB_LAST)
         } else {
@@ -260,7 +256,7 @@ fn page(d: i32) -> Canvas {
     draw(PAGE_W, PAGE_H, d, |x, y| {
         let (col, row) = (x as i32 / d, y as i32 / d);
         let border = col < PAGE_BORDER && row < PAGE_BORDER && (col, row) != (1, 1);
-        solid(if border { TAB_LINE } else { WHITE })
+        opaque(if border { TAB_LINE } else { WHITE })
     })
 }
 

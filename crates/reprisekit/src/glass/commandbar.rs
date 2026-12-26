@@ -2,7 +2,7 @@
 //! from shapes at the style's scale; dark mode remaps them.
 
 use crate::raster::Insets;
-use crate::shape::{Px, Stops, centre, draw, ellipse, premul, rounded, shares, stroke};
+use crate::shape::{Stops, centre, draw, ellipse, opaque, premul, rounded, scaled, shares, stroke};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -88,19 +88,15 @@ pub fn parts(d: i32) -> [(Part, PartImage); 3] {
     [(Part::CommandBar, band(d)), (Part::CommandButton, boxes(d)), (Part::CommandHelp, help(d))]
 }
 
-fn c(v: Color) -> Px {
-    premul(v, 0xFF)
-}
-
 fn band(d: i32) -> PartImage {
-    let top = BAR_TOP_STOPS.map(|(t, v)| (t, c(v)));
-    let flat = BAR_FLAT_STOPS.map(|(t, v)| (t, c(v)));
+    let top = BAR_TOP_STOPS.map(|(t, v)| (t, opaque(v)));
+    let flat = BAR_FLAT_STOPS.map(|(t, v)| (t, opaque(v)));
     let atlas = draw(BAR_W, BAR_H, d, |x, y| {
         let row = centre(y as i32, d);
         let edge_from = BAR_H - BAR_BOTTOM;
         if row > f64::from(edge_from) - 0.5 {
             let i = (row.round() as i32 - edge_from).clamp(0, BAR_BOTTOM - 1);
-            return c(BAR_EDGE_ROWS[i as usize]);
+            return opaque(BAR_EDGE_ROWS[i as usize]);
         }
         let face =
             if row < f64::from(BAR_TOP) - 0.5 { Stops(&top).at(row) } else { Stops(&flat).at(row) };
@@ -135,8 +131,9 @@ fn boxes(d: i32) -> PartImage {
         let y = y - f64::from(i as i32 * fh);
         let row = centre(y as i32, d);
         let t = row / f64::from(BOX_H - 1);
-        let between =
-            |pair: [Color; 2], t: f64| Stops(&[(0.0, c(pair[0])), (1.0, c(pair[1]))]).at(t);
+        let between = |pair: [Color; 2], t: f64| {
+            Stops(&[(0.0, opaque(pair[0])), (1.0, opaque(pair[1]))]).at(t)
+        };
         let outer = rounded(x, y, w, h, BOX_RADIUS * k);
         let inner = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (BOX_RADIUS - 1.0) * k);
         let body = rounded(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, h - 4.0 * k, 0.0);
@@ -147,7 +144,7 @@ fn boxes(d: i32) -> PartImage {
         };
         let shaded = (row.round() as i32 - 1).try_into().ok();
         let face = match shaded.and_then(|i: usize| ink.shade.get(i)) {
-            Some(&shade) => c(shade),
+            Some(&shade) => opaque(shade),
             None => face,
         };
         let inner_ink = ink.inner.map_or(face, |pair| between(pair, t));
@@ -173,9 +170,10 @@ fn hook() -> Vec<(f64, f64)> {
 pub(super) fn help(d: i32) -> PartImage {
     let k = f64::from(d);
     let mid = f64::from(HELP) / 2.0;
-    let hook: Vec<(f64, f64)> = hook().into_iter().map(|(x, y)| (x * k, y * k)).collect();
-    let rim = [(0.0, c(HELP_RIM[0])), (1.0, c(HELP_RIM[1]))];
-    let body = [(0.0, c(HELP_BODY_LIT)), (0.55, c(HELP_BODY)), (1.0, c(HELP_BODY_DEEP))];
+    let hook = scaled(&hook(), k);
+    let rim = [(0.0, opaque(HELP_RIM[0])), (1.0, opaque(HELP_RIM[1]))];
+    let body =
+        [(0.0, opaque(HELP_BODY_LIT)), (0.55, opaque(HELP_BODY)), (1.0, opaque(HELP_BODY_DEEP))];
     let atlas = draw(HELP, HELP, d, |x, y| {
         let disc = |r: f64| ellipse(x, y, mid * k, mid * k, r * k, r * k);
         let (outer, ring, inside) = (disc(mid), disc(mid - 1.0), disc(mid - 2.0));
@@ -187,10 +185,10 @@ pub(super) fn help(d: i32) -> PartImage {
         let mark = stroke(x, y, &hook, HOOK_WIDTH * k)
             .max(ellipse(x, y, mid * k, DOT_Y * k, DOT_RADIUS * k, DOT_RADIUS * k))
             .min(1.0);
-        let face = crate::shape::mix(face, c(HELP_MARK), mark);
+        let face = crate::shape::mix(face, opaque(HELP_MARK), mark);
         shares(&[
             (Stops(&rim).at(cy / f64::from(HELP - 1)), outer - ring),
-            (c(HELP_RING), ring - inside),
+            (opaque(HELP_RING), ring - inside),
             (face, inside),
         ])
     });

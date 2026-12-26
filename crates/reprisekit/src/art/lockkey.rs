@@ -44,12 +44,13 @@ const ONE_BASE: [(f64, f64); 4] = [(12.0, 19.5), (21.0, 19.5), (21.0, 22.0), (12
 /// The icon for `key`, lamp lit while `on`, at `d` device pixels per design pixel.
 pub fn draw(key: LockKey, on: bool, d: i32) -> Canvas {
     let k = f64::from(d);
-    let scaled = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> {
-        pts.iter().map(|&(x, y)| (x * k, y * k)).collect()
-    };
     let glyph: Vec<Vec<(f64, f64)>> = match key {
-        LockKey::Caps => vec![scaled(&CAPS_ARROW), scaled(&CAPS_BAR)],
-        LockKey::Num => vec![scaled(&ONE_STEM), scaled(&ONE_FLAG), scaled(&ONE_BASE)],
+        LockKey::Caps => vec![shape::scaled(&CAPS_ARROW, k), shape::scaled(&CAPS_BAR, k)],
+        LockKey::Num => vec![
+            shape::scaled(&ONE_STEM, k),
+            shape::scaled(&ONE_FLAG, k),
+            shape::scaled(&ONE_BASE, k),
+        ],
     };
     let face = Stops(&[(FACE.1, premul(FACE_TOP, 255)), (FACE.1 + FACE.3, premul(FACE_LOW, 255))]);
     let lamp = if on {

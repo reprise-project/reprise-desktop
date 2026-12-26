@@ -2,7 +2,9 @@
 //! foot running off the bar's lower edge. The icon's own glow is Glass's ([`super::orb::bloom`]).
 
 use crate::raster::Canvas;
-use crate::shape::{CLEAR, Px, Stops, draw, ellipse, over, premul, radial, scale, shares, smooth};
+use crate::shape::{
+    CLEAR, Px, Stops, draw, ellipse, opaque, over, premul, radial, scale, shares, smooth,
+};
 use crate::style::{PartImage, State};
 use crate::taskbar::OrbRise;
 use crate::theme::{Color, ColorScheme};
@@ -86,10 +88,6 @@ const LOOKS: [(State, Look); 3] = [
         },
     ),
 ];
-
-fn opaque(c: Color) -> Px {
-    premul(c, 255)
-}
 
 /// Device pixel (`x`, `y`) of a buffer whose top row lies `top` design px below the bar's top edge.
 fn px(look: Look, top: i32, x: f64, y: f64, d: i32) -> Px {

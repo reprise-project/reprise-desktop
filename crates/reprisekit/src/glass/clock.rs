@@ -8,7 +8,7 @@ use super::Mode;
 use crate::clock::turns;
 use crate::raster::Canvas;
 use crate::shape::{
-    Px, Stops, ellipse, over, pack, polygon, premul, radial, scale, smooth, stroke,
+    Px, Stops, ellipse, opaque, over, pack, polygon, premul, radial, scale, smooth, stroke,
 };
 use crate::style::ClockPainter;
 use crate::theme::Color;
@@ -110,10 +110,6 @@ struct Round {
     face: f64,
     bezel: [(f64, Px); 2],
     fill: [(f64, Px); 3],
-}
-
-fn opaque(col: Color) -> Px {
-    premul(col, 255)
 }
 
 impl Round {

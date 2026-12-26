@@ -7,7 +7,9 @@
 use super::navrow::{self, ClearInks, FieldInks, Orb, Painter, RecentInks};
 use super::{Mode, Settings, commandbar, crumbs, dark, docstrip, picturebar, streak};
 use crate::raster::{Canvas, Insets, Rect};
-use crate::shape::{CLEAR, Px, Stops, centre, draw, mix, over, pack, premul, rounded, shares};
+use crate::shape::{
+    CLEAR, Px, Stops, centre, draw, mix, opaque, over, pack, premul, rounded, shares,
+};
 use crate::style::{PaneLook, Part, PartImage, State};
 use crate::theme::Color;
 
@@ -194,12 +196,8 @@ fn orb_inks(state: State) -> Orb {
     }
 }
 
-fn solid(c: Color) -> Px {
-    premul(c, 0xFF)
-}
-
 fn shaded(c: Color, k: f64) -> Px {
-    mix(solid(c), solid(Color::rgb(0, 0, 0)), k)
+    mix(opaque(c), opaque(Color::rgb(0, 0, 0)), k)
 }
 
 fn band(mode: Mode, d: i32) -> PartImage {
@@ -220,10 +218,10 @@ fn band(mode: Mode, d: i32) -> PartImage {
     let atlas = draw(w, h, d, |x, y| {
         let row = (y as i32) / d;
         let face = match row {
-            0 => solid(BAND_TOP_LINE),
-            1 => solid(BAND_LIGHT_LINE),
-            r if r == h - 1 => solid(BAND_FOOT_LINE),
-            r if r == h - 2 => solid(BAND_FOOT_LIGHT),
+            0 => opaque(BAND_TOP_LINE),
+            1 => opaque(BAND_LIGHT_LINE),
+            r if r == h - 1 => opaque(BAND_FOOT_LINE),
+            r if r == h - 2 => opaque(BAND_FOOT_LIGHT),
             r if r < top => Stops(&gloss).at(centre(y as i32, d)),
             _ => Stops(&body).at(centre(y as i32, d)),
         };
@@ -351,8 +349,8 @@ fn details_dark(c: &mut Canvas, r: Rect, d: i32) {
 fn details(c: &mut Canvas, r: Rect, d: i32, ink: fn(Color) -> Color, flourish: f64) {
     let dev = r.scaled(c.scale());
     let k = f64::from(d);
-    let line = solid(ink(DETAILS_LINE));
-    let face = DETAILS_FACE.map(|v| solid(ink(v)));
+    let line = opaque(ink(DETAILS_LINE));
+    let face = DETAILS_FACE.map(|v| opaque(ink(v)));
     let width = f64::from(dev.width) / k;
     c.compose_device(dev, |x, y| {
         let (u, v) = (centre(x - dev.x, d), centre(y - dev.y, d));
@@ -393,7 +391,7 @@ fn rule_dark(c: &mut Canvas, r: Rect, d: i32) {
 fn rule(c: &mut Canvas, r: Rect, d: i32, ink: Color) {
     let dev = r.scaled(c.scale());
     let row = Rect::new(dev.x, dev.y + (dev.height - d) / 2, dev.width, d);
-    let ink = pack(solid(ink));
+    let ink = pack(opaque(ink));
     c.compose_device(row, |_, _| ink);
 }
 

@@ -3,7 +3,7 @@
 
 use super::{Mode, commandbar, doctab};
 use crate::raster::Insets;
-use crate::shape::{CLEAR, Px, Stops, centre, draw, premul, rounded, rounded4, shares};
+use crate::shape::{CLEAR, Px, Stops, centre, draw, opaque, premul, rounded, rounded4, shares};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -138,12 +138,8 @@ const INK: Color = commandbar::INK;
 const GROUP_INK: Color = Color::rgb(0x3E, 0x5F, 0x8C);
 const GREYED_INK: Color = commandbar::GREYED_INK;
 
-fn c(v: Color) -> Px {
-    premul(v, 0xFF)
-}
-
 fn between(pair: [Color; 2], t: f64) -> Px {
-    Stops(&[(0.0, c(pair[0])), (1.0, c(pair[1]))]).at(t)
+    Stops(&[(0.0, opaque(pair[0])), (1.0, opaque(pair[1]))]).at(t)
 }
 
 pub(super) fn parts(mode: Mode, d: i32) -> Vec<(Part, PartImage)> {
@@ -177,11 +173,11 @@ fn bar(d: i32) -> PartImage {
 }
 
 fn panel(d: i32) -> PartImage {
-    let stops = PANEL_STOPS.map(|(t, v)| (t, c(v)));
+    let stops = PANEL_STOPS.map(|(t, v)| (t, opaque(v)));
     let atlas = draw(1, PANEL_H, d, |_, y| match y as i32 / d {
-        0 => c(PANEL_LINE),
-        r if r == PANEL_H - 1 => c(PANEL_LINE),
-        r if r == PANEL_H - 2 => c(PANEL_FOOT),
+        0 => opaque(PANEL_LINE),
+        r if r == PANEL_H - 1 => opaque(PANEL_LINE),
+        r if r == PANEL_H - 2 => opaque(PANEL_FOOT),
         _ => Stops(&stops).at(centre(y as i32, d)),
     });
     PartImage::new(atlas, &[State::Normal], d).sizing(Insets::new(0, PANEL_H - 3, 0, 2))
@@ -197,10 +193,10 @@ fn tab_inks(state: State) -> doctab::Inks {
             bottom: a(Color::rgb(0xE6, 0xEE, 0xF9), 0x80),
         },
         State::Checked => doctab::Inks {
-            rim: c(PANEL_LINE),
-            inner: c(Color::rgb(0xFF, 0xFF, 0xFF)),
-            top: c(Color::rgb(0xFD, 0xFE, 0xFF)),
-            bottom: c(PANEL_TOP),
+            rim: opaque(PANEL_LINE),
+            inner: opaque(Color::rgb(0xFF, 0xFF, 0xFF)),
+            top: opaque(Color::rgb(0xFD, 0xFE, 0xFF)),
+            bottom: opaque(PANEL_TOP),
         },
         _ => doctab::Inks { rim: CLEAR, inner: CLEAR, top: CLEAR, bottom: CLEAR },
     }
@@ -274,7 +270,7 @@ fn boxes(d: i32) -> PartImage {
         };
         let shaded = (row.round() as i32 - 1).try_into().ok();
         let face = match shaded.and_then(|i: usize| ink.shade.get(i)) {
-            Some(&shade) => c(shade),
+            Some(&shade) => opaque(shade),
             None => face,
         };
         let inner_ink = ink.inner.map_or(face, |pair| between(pair, t));
@@ -301,7 +297,7 @@ fn app(d: i32) -> PartImage {
         } else {
             between([face[2], face[3]], (row - APP_STEP) / (f64::from(APP_H) - 1.0 - APP_STEP))
         };
-        shares(&[(c(APP_OUTLINE), outer - body), (fill, body)])
+        shares(&[(opaque(APP_OUTLINE), outer - body), (fill, body)])
     });
     PartImage::new(atlas, &APP_STATES, d).sizing(Insets::new(APP_END, APP_TOP, APP_END, APP_BOTTOM))
 }
@@ -317,7 +313,7 @@ fn tip(d: i32) -> PartImage {
         let t = centre(y as i32, d) / f64::from(TIP_H - 1);
         let outer = rounded(x, y, w, h, TIP_RADIUS * k);
         let body = rounded(x - k, y - k, w - 2.0 * k, h - 2.0 * k, (TIP_RADIUS - 1.0) * k);
-        let px = shares(&[(c(TIP_OUTLINE), outer - body), (between(TIP_FACE, t), body)]);
+        let px = shares(&[(opaque(TIP_OUTLINE), outer - body), (between(TIP_FACE, t), body)]);
         match greyed {
             true => crate::shape::scale(px, f64::from(TIP_GREYED_ALPHA) / 255.0),
             false => px,

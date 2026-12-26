@@ -5,9 +5,8 @@
 
 use crate::blue::Tone;
 use crate::blue::scheme::{CheckBoxFaces, Face, Grad};
-use crate::shape::{CLEAR, Px, Stops, centre, draw, over, polygon, premul, scale};
+use crate::shape::{CLEAR, Px, Stops, centre, draw, opaque, over, polygon, scale};
 use crate::style::{CHECK_STATES, Check, Part, PartImage, State};
-use crate::theme::Color;
 
 const BOX: i32 = 13;
 
@@ -80,12 +79,12 @@ impl Frame {
         };
         Frame {
             side,
-            rim: solid(face.rim),
+            rim: opaque(face.rim),
             well: Well::of(face.down, 1),
             hot: state == State::Hot,
             mark: match check {
                 Check::Unchecked => None,
-                _ => ink.map(|c| (check, solid(c))),
+                _ => ink.map(|c| (check, opaque(c))),
             },
         }
     }
@@ -147,10 +146,6 @@ fn face(f: &CheckBoxFaces, check: Check, state: State) -> &Face {
     }
 }
 
-pub(super) fn solid(c: Color) -> Px {
-    premul(c, 255)
-}
-
 /// A check part's well `inset` px inside its edge: colours at top-left, middle and bottom-right
 /// from a face's `down` gradient.
 #[derive(Clone, Copy, Debug)]
@@ -171,8 +166,12 @@ impl Well {
         let mut inside = down.iter().filter(|(t, _)| span.contains(t));
         let tl = inside.next()?.1;
         let br = inside.next_back().map_or(tl, |s| s.1);
-        let stops: Vec<(f64, Px)> = down.iter().map(|&(t, c)| (f64::from(t), solid(c))).collect();
-        Some(Well { tl: solid(tl), mid: Stops(&stops).at(0.5), br: solid(br), inset })
+        Some(Well {
+            tl: opaque(tl),
+            mid: crate::blue::scheme::at(down, 0.5),
+            br: opaque(br),
+            inset,
+        })
     }
 
     pub(super) fn diagonal(&self, cx: f64, cy: f64, side: i32) -> Px {

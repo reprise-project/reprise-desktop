@@ -18,8 +18,8 @@ use crate::paint::{self, Paint, draw_edit};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::shape::{
-    self, CLEAR, Px, Stops, centre, ellipse, over, premul, radial, rounded, rounded4, shares,
-    stroke, unpack,
+    self, CLEAR, Px, Stops, centre, ellipse, opaque, over, premul, radial, rounded, rounded4,
+    shares, stroke, unpack,
 };
 use crate::style::State;
 use crate::text::{Align, Cut, TextRenderer, split_mnemonic};
@@ -292,10 +292,6 @@ fn switch_label() -> String {
     split_mnemonic(&tr!("powerpanel-switch-user")).0
 }
 
-fn solid(c: Color) -> Px {
-    premul(c, 255)
-}
-
 /// `c` at each `(position, alpha)`.
 fn faded<const N: usize>(c: Color, stops: [(f64, u8); N]) -> [(f64, Px); N] {
     stops.map(|(t, a)| (t, premul(c, a)))
@@ -304,10 +300,10 @@ fn faded<const N: usize>(c: Color, stops: [(f64, u8); N]) -> [(f64, Px); N] {
 /// [`backdrop`], with the field a [`PICTURE_DIM`] black over a picture when `field` is false.
 fn drawn_backdrop(sc: &Scheme, w: i32, h: i32, d: i32, field: bool) -> Canvas {
     let f = frame(Rect::new(0, 0, w, h));
-    let band = solid(sc.welcome_band);
+    let band = opaque(sc.welcome_band);
     let top_rule = faded(sc.welcome_rule, TOP_RULE);
     let bottom_rule = faded(sc.start_menu.accent, TOP_RULE);
-    let glow = [(0.0, solid(sc.welcome_glow)), (1.0, solid(sc.welcome_field))];
+    let glow = [(0.0, opaque(sc.welcome_glow)), (1.0, opaque(sc.welcome_field))];
     let split = faded(sc.welcome_rule, [(0.0, 0), (0.5, SPLIT_PEAK), (1.0, 0)]);
     let dim = premul(Color::rgb(0, 0, 0), PICTURE_DIM);
     let (split_y0, split_y1) = (f.middle.y + SPLIT_INSET, f.middle.bottom() - SPLIT_INSET);
@@ -412,7 +408,7 @@ pub fn framed(picture: &Canvas, frame: Color, d: i32) -> Canvas {
     let k = f64::from(d);
     let size = f64::from(FRAMED) * k;
     let inset = f64::from(FRAME) * k;
-    let rim = solid(frame);
+    let rim = opaque(frame);
     shape::draw(FRAMED, FRAMED, d, |x, y| {
         let outer = rounded(x, y, size, size, FRAME_R * k);
         if outer == 0.0 {
@@ -441,8 +437,7 @@ pub fn go(state: State, d: i32) -> Canvas {
     let k = f64::from(d);
     let r = f64::from(GO) * k / 2.0;
     let pen = (2.0 * k).max(1.0);
-    let at = |pts: &[(f64, f64)]| pts.iter().map(|&(a, b)| (a * k, b * k)).collect::<Vec<_>>();
-    let (shaft, head) = (at(&GO_SHAFT), at(&GO_HEAD));
+    let (shaft, head) = (shape::scaled(&GO_SHAFT, k), shape::scaled(&GO_HEAD, k));
     let ((gx, gy), (grx, gry)) = GO_GLOSS;
     let rim = shape::scale(premul(RIM.0, RIM.1), mark_k);
     shape::draw(GO, GO, d, |x, y| {
@@ -455,7 +450,7 @@ pub fn go(state: State, d: i32) -> Canvas {
         let shine = radial(x, y, gx * k, gy * k, grx * k, gry * k, &Stops(&gloss));
         let fill = shape::scale(over(shine, Stops(&down).at(t)), face_k);
         let mark = stroke(x, y, &shaft, pen).max(stroke(x, y, &head, pen));
-        let fill = over(shape::scale(solid(RIM.0), mark * mark_k), fill);
+        let fill = over(shape::scale(opaque(RIM.0), mark * mark_k), fill);
         shares(&[(rim, outer - inner), (fill, inner)])
     })
 }
@@ -600,7 +595,7 @@ fn draw_titled(
         if let (Some(np), Some(frame)) = (&m.media, l.media) {
             let at = pen.at(frame);
             if c.reaches(at) {
-                let rim = solid(sc.welcome_tile_frame);
+                let rim = opaque(sc.welcome_tile_frame);
                 let rim = ringed_box(CLEAR, rim, (frame.width, frame.height), FIELD_R, s);
                 c.blit_over(at.x, at.y, &rim);
             }
@@ -873,7 +868,7 @@ fn draw_password_row(
     if let (Some(short), Some(b)) = (&m.layout, l.rect(Part::Layout)) {
         let at = pen.at(b);
         let ring = (m.focus == Part::Layout).then_some(pen.ink);
-        let (band, ring) = (solid(sc.welcome_band), solid(ring.unwrap_or(sc.welcome_band)));
+        let (band, ring) = (opaque(sc.welcome_band), opaque(ring.unwrap_or(sc.welcome_band)));
         c.blit_over(at.x, at.y, &ringed_box(band, ring, (BADGE, BADGE), BADGE_R, s));
         let px = pen.u.base_px(pen.px);
         pen.text.draw(c, at, short, false, pen.ink, Align::Center, px);
@@ -927,8 +922,8 @@ fn draw_field(
         _ => m.password.clone(),
     };
     let fill = if edit.is_read_only() { cs.button_face } else { cs.window };
-    let rim = solid(sc.edit_border.normal.rim);
-    c.blit_over(at.x, at.y, &ringed_box(solid(fill), rim, (r.width, r.height), FIELD_R, s));
+    let rim = opaque(sc.edit_border.normal.rim);
+    c.blit_over(at.x, at.y, &ringed_box(opaque(fill), rim, (r.width, r.height), FIELD_R, s));
     let inner =
         Rect::new(at.x + FIELD_PAD * s, at.y + s, at.width - 2 * FIELD_PAD * s, at.height - 2 * s);
     let p = Paint { s, ..theme.paint() };
