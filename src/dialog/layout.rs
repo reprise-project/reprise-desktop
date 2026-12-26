@@ -37,13 +37,6 @@ pub enum DialogHit {
     Tray(traycustomize::Hit),
 }
 
-pub fn caption_button(over: Option<DialogHit>) -> Option<CaptionButton> {
-    match over? {
-        DialogHit::Close => Some(CaptionButton::Close),
-        _ => None,
-    }
-}
-
 /// The frame every dialog is built for, a pixel thinner than a sizable window's. A look whose frame
 /// differs moves the body by `client_shift`.
 pub(super) const DIALOG_FRAME: i32 = dlgtemplate::FRAME;

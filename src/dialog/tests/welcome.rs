@@ -72,7 +72,7 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
         let cancel = l.buttons[icons];
         assert_eq!((cancel.width, cancel.height), (BUTTON_W, BUTTON_H));
         assert_eq!(client.right() - cancel.right(), GLASS_WELCOME_MARGIN);
-        let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
+        let c = draw_at(&theme, &text, &l, None, None, &d, Cues::NONE, true, None, None);
         for (i, r) in row.iter().enumerate() {
             let choice = d.buttons[i].choice.expect("a big button");
             let tile = icon(choice, State::Normal, reprisekit::powerpanel::ICON, 1);
@@ -124,7 +124,7 @@ fn under_classic_high_contrast_the_panels_are_framed_in_the_schemes_colours() {
         for d in [log_off(), turn_off()] {
             let l = DialogLayout::compute(&theme, &d);
             assert!(l.power.is_none() && l.frame.is_some(), "{name} {}: framed", d.title);
-            let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, true, None, None);
+            let c = draw_at(&theme, &text, &l, None, None, &d, Cues::ALL, true, None, None);
             let tiles: Vec<Rect> = (l.buttons.iter().zip(&d.buttons))
                 .filter(|(_, b)| b.choice.is_some())
                 .map(|(r, _)| {
@@ -185,7 +185,13 @@ fn assert_draws_as_the_power_panel(theme: &Theme, d: &Dialog, cancel: Option<&Th
     };
     let paint = cancel.map(Theme::paint);
     for lit in [None, Some((2, Interaction::Hot)), Some((3, Interaction::Pressed))] {
-        let c = draw_at(theme, &text, &l, None, None, d, lit, Cues::ALL, true, None, None);
+        let mut d = d.clone();
+        let over = lit.map(|(i, _)| DialogHit::Button(i));
+        match lit {
+            Some((_, Interaction::Pressed)) => d.pointer.press(over, false),
+            _ => d.pointer.motion(over),
+        };
+        let c = draw_at(theme, &text, &l, None, None, &d, Cues::ALL, true, None, None);
         let mut want = Canvas::new(lay.size.0 as u32, lay.size.1 as u32);
         let part = lit.map(|(i, how)| (if i < 3 { Part::Big(i) } else { Part::Cancel }, how));
         draw_power_panel(
@@ -435,7 +441,6 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
                     None,
                     None,
                     &d,
-                    None,
                     dots,
                     true,
                     None,

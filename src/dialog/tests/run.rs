@@ -49,7 +49,7 @@ fn press(d: &mut Dialog, i: usize) -> Outcome {
 }
 
 fn draw(theme: &Theme, text: &TextRenderer, l: &Laid, d: &Dialog, active: bool) -> Canvas {
-    draw_at(theme, text, l, None, None, d, Lit::default(), Cues::ALL, active, None, None)
+    draw_at(theme, text, l, None, None, d, Cues::ALL, active, None, None)
 }
 
 /// The completion's listing of the folder `d` asked for: `names`, folders when `dir`.
@@ -371,7 +371,6 @@ fn run_s_field_with_a_button_focused_is_pinned_in_every_interface_at_1_and_2() {
                     None,
                     None,
                     &d,
-                    Lit::default(),
                     Cues::NONE,
                     true,
                     None,

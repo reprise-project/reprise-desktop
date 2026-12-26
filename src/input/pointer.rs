@@ -257,7 +257,6 @@ impl State {
             Hit::Dialog { index, button } => Some((index, button)),
             _ => None,
         };
-        self.dialog_hover_caption(over.map(|(i, b)| (i, crate::dialog::caption_button(b))));
         self.dialog_light(over);
     }
 
@@ -623,7 +622,6 @@ impl State {
             self.taskbar_hover(None, TaskbarHit::Nothing);
         }
         if !matches!(hit, Hit::Dialog { .. }) {
-            self.dialog_hover_caption(None);
             self.dialog_hover(None);
         }
         for p in Popup::ALL {
@@ -703,8 +701,6 @@ impl State {
                     _ => None,
                 };
                 crate::tooltip::hover_dialog(self, index, b);
-                let caption = crate::dialog::caption_button(button);
-                self.dialog_hover_caption(Some((index, caption)));
                 self.dialog_hover(Some((index, button)));
             }
             Hit::Switcher { cell } => {

@@ -416,13 +416,16 @@ pub(super) fn draw_welcome(
     text: &TextRenderer,
     lay: &powerpanel::Layout,
     w: &Welcome,
-    lit: Lit<usize>,
+    lit: Lit<DialogHit>,
     cues: Cues,
 ) -> Canvas {
     let s = theme.scale;
     let (cw, ch) = (lay.size.0 * s, lay.size.1 * s);
     let mut c = Canvas::new(cw.max(1) as u32, ch.max(1) as u32);
-    let lit = lit.map(|(i, how)| (part_of(w, i), how));
+    let lit = match lit {
+        Some((DialogHit::Button(i), how)) => Some((part_of(w, i), how)),
+        _ => None,
+    };
     let cancel = (!w.always_blue).then(|| theme.paint());
     reprisekit::interfaces::draw_power_panel(
         &mut c,

@@ -12,7 +12,6 @@ use reprisekit::controls::dlgtemplate::Template;
 use reprisekit::controls::endsession::Goal;
 use reprisekit::controls::pathcomplete::PathComplete;
 use reprisekit::controls::traycustomize::{self, TrayCustomize};
-use reprisekit::frame::CaptionButton;
 use reprisekit::pointer::Pointer;
 use reprisekit::powerpanel::{Choice, First, Leave, Panel};
 
@@ -31,7 +30,7 @@ pub use self::form::{FormDialog, Kind, Measured, TemplateBox, TemplateField};
 pub(crate) use self::input::tray_part;
 pub(crate) use self::layout::FORM_CLIENT;
 use self::layout::{CAPTION_H, DIALOG_FRAME, client_shift};
-pub use self::layout::{DialogHit, DialogLayout, ICON_PX, caption_button};
+pub use self::layout::{DialogHit, DialogLayout, ICON_PX};
 use self::welcome::{IconButton, draw_icon_button, draw_welcome};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -195,16 +194,9 @@ pub struct Dialog {
     pub buttons: Vec<DialogButton>,
     /// ? button in the caption (Run).
     pub help: bool,
-    /// The Welcome panel's button the pointer rests on or holds; a held one draws pushed while
-    /// the pointer is on it and acts on release there.
-    pub pointer: Pointer<usize>,
-    /// The caption button a styled look lights under the pointer.
-    pub caption_hot: Option<CaptionButton>,
-    /// The caption button (close, or a windowed dialog's minimize) held by the pointer; it draws
-    /// pushed while the pointer is on it and acts on release there.
-    pub caption_box: Pointer<CaptionButton>,
-    /// Pointer on the ? box; it does nothing when clicked.
-    pub help_box: Pointer<()>,
+    /// The caption's close or ? box or the Welcome panel's button that the pointer is on or holds;
+    /// a held one draws pushed while the pointer is on it and acts on release there.
+    pub pointer: Pointer<DialogHit>,
 }
 
 impl Dialog {
@@ -219,9 +211,6 @@ impl Dialog {
             buttons: Vec::new(),
             help: false,
             pointer: Pointer::new(),
-            caption_hot: None,
-            caption_box: Pointer::new(),
-            help_box: Pointer::new(),
         }
     }
 

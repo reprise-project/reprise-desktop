@@ -277,13 +277,6 @@ fn glass_pane(
     }
 }
 
-fn pressed_button(hit: Option<DialogHit>) -> Option<usize> {
-    match hit {
-        Some(DialogHit::Button(i)) => Some(i),
-        _ => None,
-    }
-}
-
 #[derive(Clone, PartialEq, Eq)]
 struct IconKey {
     scale: i32,

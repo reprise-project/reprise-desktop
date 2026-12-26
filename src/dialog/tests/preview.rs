@@ -12,7 +12,7 @@ fn render_key_aid_preview() {
             let mut d = Dialog::key_aid_prompt(aid, true);
             d.fit(&theme, &text, 1);
             let l = DialogLayout::compute(&theme, &d);
-            let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, true, None, None);
+            let c = draw_at(&theme, &text, &l, None, None, &d, Cues::ALL, true, None, None);
             (l.size, c)
         })
         .collect();
@@ -72,7 +72,6 @@ fn dialogs_preview(theme: &Theme, file: &str) {
                 icon.as_ref(),
                 caption.as_ref(),
                 d,
-                None,
                 Cues::ALL,
                 true,
                 None,

@@ -1,7 +1,6 @@
 //! Pointer and key routing into dialogs: hover, tips, wheel, moving, presses, keys.
 
 use reprisekit::controls::form::Key;
-use reprisekit::frame::CaptionButton;
 use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
@@ -12,22 +11,6 @@ use crate::textedit::EditKey;
 use super::*;
 
 impl State {
-    /// The pointer moved onto dialog `index`'s caption button `b` when `over` is
-    /// `Some((index, Some(b)))`; a styled look redraws on hot changes, Classic does not.
-    pub fn dialog_hover_caption(&mut self, over: Option<(usize, Option<CaptionButton>)>) {
-        let styled = self.config.theme.look.style().is_some();
-        for i in 0..self.dialogs.views.len() {
-            let hot = (over.filter(|o| styled && o.0 == i)).and_then(|o| o.1);
-            let v = &mut self.dialogs.views[i];
-            if v.dialog.caption_hot != hot {
-                v.dialog.caption_hot = hot;
-                if styled {
-                    self.redraw_dialog(i);
-                }
-            }
-        }
-    }
-
     /// The pointer moved with nothing held: `at` is `Some((index, over))` or off every dialog. A styled
     /// look lights the control under it; Classic redraws nothing.
     pub fn dialog_hover(&mut self, at: Option<(usize, Option<DialogHit>)>) {
@@ -202,24 +185,9 @@ impl State {
             };
             return;
         }
-        let lights = self.config.theme.look.lights_pointer();
-        let v = &mut self.dialogs.views[top];
         let outcome = match hit {
-            Some(h @ DialogHit::Close) => {
-                if let Some(b) = dialog::caption_button(Some(h)) {
-                    v.dialog.press_caption(b);
-                }
-                self.interaction = Interaction::DialogPress;
-                Outcome::Redraw
-            }
-            // The ? box does nothing but shows the press.
-            Some(DialogHit::Help) => {
-                v.dialog.press_help();
-                self.interaction = Interaction::DialogPress;
-                if lights { Outcome::Redraw } else { Outcome::Nothing }
-            }
-            Some(DialogHit::Button(i)) => {
-                if v.dialog.press_button(i) {
+            Some(DialogHit::Close | DialogHit::Help | DialogHit::Button(_)) => {
+                if self.dialogs.views[top].dialog.hold(hit) {
                     self.interaction = Interaction::DialogPress;
                     Outcome::Redraw
                 } else {
@@ -370,24 +338,11 @@ impl State {
             return;
         };
         let over = self.dialog_hit(i, pos.x, pos.y);
-        let styled = self.config.theme.look.lights_pointer();
         let px = self.top_dialog_px();
         let State { dialogs, text, .. } = self;
         let v = &mut dialogs.views[i];
         if v.dialog.pointer.holding() {
-            if v.dialog.drag_button(pressed_button(over)) {
-                self.redraw_dialog(i);
-            }
-            return;
-        }
-        if v.dialog.caption_box.holding() {
-            if v.dialog.drag_caption(over) {
-                self.redraw_dialog(i);
-            }
-            return;
-        }
-        if v.dialog.help_box.holding() {
-            if v.dialog.drag_help(matches!(over, Some(DialogHit::Help))) && styled {
+            if v.dialog.pointer.motion(over) {
                 self.redraw_dialog(i);
             }
             return;
@@ -420,28 +375,7 @@ impl State {
             return;
         };
         let over = self.dialog_hit(i, pos.x, pos.y);
-        let styled = self.config.theme.look.lights_pointer();
-        let v = &mut self.dialogs.views[i];
-        if v.dialog.caption_box.holding() {
-            v.dialog.drag_caption(over);
-            let outcome = match v.dialog.caption_box.release() {
-                Some(CaptionButton::Close) => v.dialog.dismiss(),
-                _ => Outcome::Redraw,
-            };
-            self.apply_dialog(outcome);
-            return;
-        }
-        if v.dialog.help_box.holding() {
-            v.dialog.drag_help(matches!(over, Some(DialogHit::Help)));
-            if v.dialog.release_help() && styled {
-                self.redraw_dialog(i);
-            }
-            return;
-        }
-        let outcome = match v.dialog.release_button(pressed_button(over)) {
-            Some(out) => out,
-            None => v.dialog.release(over),
-        };
+        let outcome = self.dialogs.views[i].dialog.release(over);
         self.apply_dialog(outcome);
     }
 

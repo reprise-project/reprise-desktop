@@ -820,8 +820,7 @@ fn a_press_on_runs_caption_or_its_boxes_while_its_folder_reads_keeps_the_late_li
         let d = &mut h.state.dialogs.views[0].dialog;
         let held = match hit {
             DialogHit::Caption => matches!(h.state.interaction, Interaction::DialogMove { .. }),
-            DialogHit::Close => d.caption_box.holding(),
-            _ => d.help_box.holding(),
+            _ => d.pointer.held() == Some(hit),
         };
         assert!(held, "a press on {hit:?} drags Run or holds its box");
         let entries =
@@ -880,7 +879,6 @@ fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps
             None,
             None,
             &v.dialog,
-            v.dialog.lit(),
             v.cues,
             s.dialog_has_keyboard(),
             None,
