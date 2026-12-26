@@ -3,14 +3,11 @@
 
 use crate::polkit::{self, PROMPT_TIMEOUT};
 use crate::{Props, prop};
-use std::time::Duration;
 use zbus::{Connection, OwnedObjectPath, Proxy};
 
 pub const NAME: &str = "org.freedesktop.UPower";
 const PATH: &str = "/org/freedesktop/UPower";
 pub const DEVICE: &str = "org.freedesktop.UPower.Device";
-
-const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// UPower's `Type`.
 const BATTERY: u32 = 2;
@@ -20,10 +17,11 @@ const END_SETTING: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChargeLimit {
-    /// The battery's object path.
-    pub device: String,
+    /// The object path of each battery with a limit: two in some laptops.
+    pub devices: Vec<String>,
+    /// On for all of them.
     pub enabled: bool,
-    /// Percent where charging stops; `None` when the firmware picks.
+    /// Percent where charging stops; `None` when the firmware picks or they differ.
     pub end: Option<u8>,
 }
 
@@ -42,7 +40,7 @@ impl ChargeLimit {
             .filter(|e| end_applies && (1..=100).contains(e))
             .map(|e| e as u8);
         Some(ChargeLimit {
-            device: device.to_string(),
+            devices: vec![device.to_string()],
             enabled: flag("ChargeThresholdEnabled"),
             end,
         })
@@ -54,7 +52,7 @@ pub fn touches_limit<'a>(mut keys: impl Iterator<Item = &'a str>) -> bool {
     keys.any(|k| k.starts_with("ChargeThreshold") || k.ends_with("Threshold"))
 }
 
-/// The first battery with a charge limit.
+/// Of every battery that has one.
 pub async fn find(conn: &Connection) -> Option<ChargeLimit> {
     let upower = Proxy::new(conn, NAME, PATH, NAME).await.ok()?;
     let devices: Vec<OwnedObjectPath> = match upower.call("EnumerateDevices", &()).await {
@@ -64,43 +62,46 @@ pub async fn find(conn: &Connection) -> Option<ChargeLimit> {
             return None;
         }
     };
+    let mut all: Option<ChargeLimit> = None;
     for path in devices {
         if let Ok(props) = crate::props(conn, NAME, path.as_str(), DEVICE).await
             && let Some(limit) = ChargeLimit::from_props(path.as_str(), &props)
         {
-            return Some(limit);
+            match &mut all {
+                None => all = Some(limit),
+                Some(all) => {
+                    all.devices.extend(limit.devices);
+                    all.enabled &= limit.enabled;
+                    all.end = all.end.filter(|_| all.end == limit.end);
+                }
+            }
         }
     }
-    None
+    all
 }
 
 /// polkit may ask for a password through the session's agent.
-pub async fn enable(conn: &Connection, device: &str, on: bool) -> zbus::Result<()> {
-    let battery = Proxy::new(conn, NAME, device.to_string(), DEVICE).await?;
-    polkit::call(&battery, "EnableChargeThreshold", &(on,), PROMPT_TIMEOUT).await
+pub async fn enable(conn: &Connection, devices: &[String], on: bool) -> zbus::Result<()> {
+    for device in devices {
+        let battery = Proxy::new(conn, NAME, device.as_str(), DEVICE).await?;
+        polkit::call::<_, ()>(&battery, "EnableChargeThreshold", &(on,), PROMPT_TIMEOUT).await?;
+    }
+    Ok(())
 }
 
 /// [`find`], blocking, each call cut off after 5 s.
 pub fn read() -> Option<ChargeLimit> {
-    zbus::block_on(async {
-        let conn =
-            zbus::connection::Builder::system().method_timeout(TIMEOUT).build().await.ok()?;
-        find(&conn).await
-    })
+    crate::wait(find(&crate::system().ok()?))
 }
 
 /// [`enable`], blocking until polkit and UPower answer or [`crate::polkit::PROMPT_TIMEOUT`] passes.
 /// The error is what to tell the user; `None` when they dismissed the password prompt.
-pub fn set(device: &str, on: bool) -> Result<(), Option<crate::polkit::Told>> {
-    let e = match zbus::block_on(async {
-        let conn = Connection::system().await?;
-        enable(&conn, device, on).await
-    }) {
-        Ok(()) => return Ok(()),
-        Err(e) => e,
-    };
-    log::warn!("charge limit {}: {e}", if on { "on" } else { "off" });
-    Err(crate::error::to_tell(e, crate::polkit::dismissed))
+pub fn set(devices: &[String], on: bool) -> Result<(), Option<crate::polkit::Told>> {
+    let set = crate::system().and_then(|conn| crate::wait(enable(&conn, devices, on)));
+    set.map_err(|e| {
+        log::warn!("charge limit {}: {e}", if on { "on" } else { "off" });
+        crate::error::to_tell(e, crate::polkit::dismissed)
+    })
 }
 
 #[cfg(test)]
@@ -137,7 +138,7 @@ mod tests {
     fn a_supported_battery_reports_its_end_threshold() {
         assert_eq!(
             ChargeLimit::from_props(BAT0, &battery(vec![])),
-            Some(ChargeLimit { device: BAT0.into(), enabled: true, end: Some(80) })
+            Some(ChargeLimit { devices: vec![BAT0.into()], enabled: true, end: Some(80) })
         );
         let off = battery(vec![("ChargeThresholdEnabled", Variant::from(false))]);
         assert_eq!(ChargeLimit::from_props(BAT0, &off).map(|l| l.enabled), Some(false));
@@ -182,6 +183,7 @@ mod tests {
 
     use crate::testbus::connect;
 
+    const BAT1: &str = "/org/freedesktop/UPower/devices/battery_BAT1";
     const LINE: &str = "/org/freedesktop/UPower/devices/line_power_AC";
 
     struct FakeUPower;
@@ -189,13 +191,14 @@ mod tests {
     #[zbus::interface(name = "org.freedesktop.UPower")]
     impl FakeUPower {
         fn enumerate_devices(&self) -> Vec<OwnedObjectPath> {
-            [LINE, BAT0].into_iter().map(|p| OwnedObjectPath::try_from(p).unwrap()).collect()
+            [LINE, BAT0, BAT1].into_iter().map(|p| OwnedObjectPath::try_from(p).unwrap()).collect()
         }
     }
 
     struct FakeDevice {
         battery: bool,
         enabled: Arc<Mutex<bool>>,
+        end: u32,
     }
 
     #[zbus::interface(name = "org.freedesktop.UPower.Device")]
@@ -225,32 +228,33 @@ mod tests {
         }
         #[zbus(property)]
         fn charge_end_threshold(&self) -> u32 {
-            80
+            self.end
         }
     }
 
     #[test]
-    fn the_battery_s_limit_is_found_and_turned_on() {
+    fn the_limit_of_both_batteries_is_found_and_turned_on() {
         let bus = bus();
         zbus::block_on(async move {
-            let enabled = Arc::new(Mutex::new(false));
+            let on = [Arc::new(Mutex::new(true)), Arc::new(Mutex::new(false))];
             let upower = connect(&bus.1).await;
             crate::testbus::serve(&upower, PATH, FakeUPower).await;
-            let line = FakeDevice { battery: false, enabled: Arc::default() };
+            let line = FakeDevice { battery: false, enabled: Arc::default(), end: 0 };
             crate::testbus::serve(&upower, LINE, line).await;
-            let bat = FakeDevice { battery: true, enabled: enabled.clone() };
-            crate::testbus::serve(&upower, BAT0, bat).await;
+            for (path, enabled, end) in [(BAT0, &on[0], 80), (BAT1, &on[1], 90)] {
+                let bat = FakeDevice { battery: true, enabled: enabled.clone(), end };
+                crate::testbus::serve(&upower, path, bat).await;
+            }
             upower.request_name(NAME).await.unwrap();
 
             let conn = connect(&bus.1).await;
-            let found = find(&conn).await;
-            assert_eq!(
-                found,
-                Some(ChargeLimit { device: BAT0.into(), enabled: false, end: Some(80) })
-            );
-            enable(&conn, BAT0, true).await.unwrap();
-            assert!(*enabled.lock().unwrap());
-            assert_eq!(find(&conn).await.map(|l| l.enabled), Some(true));
+            let both = vec![BAT0.to_string(), BAT1.to_string()];
+            let limit = |enabled| ChargeLimit { devices: both.clone(), enabled, end: None };
+            assert_eq!(find(&conn).await, Some(limit(false)), "one of them is off");
+            enable(&conn, &both, true).await.unwrap();
+            assert_eq!(find(&conn).await, Some(limit(true)));
+            enable(&conn, &both, false).await.unwrap();
+            assert_eq!(on.map(|on| *on.lock().unwrap()), [false; 2]);
         });
     }
 

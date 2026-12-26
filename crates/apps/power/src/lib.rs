@@ -115,9 +115,9 @@ struct Charged {
     failed: Option<Option<String>>,
 }
 
-fn toggle(device: &str, on: bool) -> Charged {
+fn toggle(devices: &[String], on: bool) -> Charged {
     Charged {
-        failed: charge::set(device, on).err().map(|e| e.map(|told| reprisebus::told_text!(told))),
+        failed: charge::set(devices, on).err().map(|e| e.map(|told| reprisebus::told_text!(told))),
         // Tests leave the system bus alone.
         limit: if cfg!(test) { None } else { charge::read() },
     }
@@ -459,14 +459,14 @@ impl PowerApp {
     }
 
     /// On a thread; a change while one runs shows the known limit again.
-    fn charge(&mut self, device: String, on: bool) -> Reply {
+    fn charge(&mut self, devices: Vec<String>, on: bool) -> Reply {
         if self.charging.is_some() {
             if let Some(s) = &mut self.sheet {
                 s.charge_done(self.power.limit.clone());
             }
             return Reply::redraw();
         }
-        let work = move || toggle(&device, on);
+        let work = move || toggle(&devices, on);
         self.charging = Some(thread("power-charge", self.waker.as_ref(), work));
         Reply::redraw()
     }
@@ -539,7 +539,7 @@ impl PowerApp {
                 self.hidden = true;
                 Reply::redraw()
             }
-            sheet::Outcome::Charge { device, on } => self.charge(device, on),
+            sheet::Outcome::Charge { devices, on } => self.charge(devices, on),
             sheet::Outcome::KeepAwake(on) => {
                 self.set_awake(on);
                 Reply::redraw()
@@ -1231,7 +1231,7 @@ mod tests {
 
     fn bat(enabled: bool) -> reprisebus::charge::ChargeLimit {
         reprisebus::charge::ChargeLimit {
-            device: "/org/freedesktop/UPower/devices/battery_BAT0".into(),
+            devices: vec!["/org/freedesktop/UPower/devices/battery_BAT0".into()],
             enabled,
             end: Some(80),
         }

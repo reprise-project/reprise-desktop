@@ -97,7 +97,7 @@ fn fold(on_battery: bool, props: &Props, limit: Option<&ChargeLimit>) -> Power {
 
 enum Wake {
     Device(Option<Changed>),
-    /// The battery whose charge limit is shown.
+    /// One whose charge limit is shown.
     Battery(Option<Changed>),
     Daemon(Option<Changed>),
     Owner,
@@ -178,24 +178,22 @@ async fn run(feed: &mut Feed<Power>) -> Run {
         }
     };
     let limit = charge::find(&conn).await;
-    let battery = limit.as_ref().map(|l| l.device.clone());
+    let batteries = limit.as_ref().map_or_else(Vec::new, |l| l.devices.clone());
     // Only UPower's own broadcasts get through (see `reprisebus::signals`).
-    let paths = [Some(device.as_str()), Some(PATH), battery.as_deref()];
-    let rules: Vec<On> = (paths.into_iter().flatten())
-        .map(|path| On::signal(path, PROPERTIES, "PropertiesChanged"))
-        .collect();
-    let from = |m: &zbus::Message, path: Option<&str>| {
-        path.is_some_and(|path| m.header().path().is_some_and(|p| p.as_str() == path))
-    };
-    let battery = &battery;
+    let paths = batteries.iter().map(String::as_str).chain([device.as_str(), PATH]);
+    let rules: Vec<On> =
+        paths.map(|path| On::signal(path, PROPERTIES, "PropertiesChanged")).collect();
+    let from =
+        |m: &zbus::Message, path: &str| m.header().path().is_some_and(|p| p.as_str() == path);
+    let (from, batteries) = (&from, &batteries);
     let mut streams = reprisebus::signals(&conn, NAME, &rules)
         .await
         .filter_map(|s| async move {
             match s {
-                reprisebus::Signal::Message(m) if from(&m, Some(PATH)) => {
+                reprisebus::Signal::Message(m) if from(&m, PATH) => {
                     Some(Wake::Daemon(Changed::of(&m)))
                 }
-                reprisebus::Signal::Message(m) if from(&m, battery.as_deref()) => {
+                reprisebus::Signal::Message(m) if batteries.iter().any(|b| from(&m, b)) => {
                     Some(Wake::Battery(Changed::of(&m)))
                 }
                 reprisebus::Signal::Message(m) => Some(Wake::Device(Changed::of(&m))),
@@ -373,7 +371,7 @@ mod tests {
             ])
         };
         let limit = |enabled| ChargeLimit {
-            device: "/org/freedesktop/UPower/devices/battery_BAT0".into(),
+            devices: vec!["/org/freedesktop/UPower/devices/battery_BAT0".into()],
             enabled,
             end: Some(80),
         };
