@@ -152,7 +152,6 @@ pub(crate) fn forget() {
     for style in &STYLES {
         lock(style).take();
     }
-    trayart::SET.forget();
 }
 
 const CAPTION_BUTTONS: [(Part, capbutton::Glyph); 4] = [

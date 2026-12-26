@@ -29,7 +29,7 @@ pub use powerpanel::{draw_power_panel, draw_updates_box};
 /// Drops the art and fonts kept from drawing in `old`; a host calls it once the new look has drawn.
 pub fn forget(old: Interface) {
     match old {
-        Interface::Classic => classic::trayart::SET.forget(),
+        Interface::Classic => {}
         Interface::Blue => blue::forget(),
         Interface::Glass => glass::forget(),
     }
@@ -733,19 +733,12 @@ mod tests {
     }
 
     #[test]
-    fn leaving_a_look_drops_its_pictures_and_this_threads_fonts() {
+    fn leaving_a_look_drops_this_threads_fonts() {
         let theme = theme_for(Interface::Glass);
         let style = theme.look.style().unwrap();
         let caption = std::rc::Rc::downgrade(&look::caption_text(style));
         let italic = std::rc::Rc::downgrade(&startpanel::search::italic(&theme.fonts));
-        let bell = TrayArt::Bell { unseen: 0, dnd: false };
-        tray_art(Interface::Classic, bell, 16);
-        // Another test may decode the shared picture again between the two.
-        let dropped = (0..100).any(|_| {
-            forget(Interface::Classic);
-            classic::trayart::SET.bell.decoded_sizes().is_empty()
-        });
-        assert!(dropped, "the notification area's pictures");
+        forget(Interface::Glass);
         assert!(caption.upgrade().is_none(), "the caption renderer");
         assert!(italic.upgrade().is_none(), "the search field's italic");
     }
