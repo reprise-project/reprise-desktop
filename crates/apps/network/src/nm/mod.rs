@@ -865,7 +865,11 @@ pub enum Cmd {
     Disable(String),
     Enable(String),
     Repair(String),
-    VpnUp(String),
+    /// `token` is the click's activation token, for the login window of a VPN plugin.
+    VpnUp {
+        connection: String,
+        token: Option<String>,
+    },
     VpnDown(String),
     LoadVpn(String),
     /// `sheet` numbers the window that asked, and comes back in [`NmMsg::VpnSaved`].

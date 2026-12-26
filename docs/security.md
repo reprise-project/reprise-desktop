@@ -809,7 +809,7 @@ Each session runs `reprise-netagent`, a secret agent for NetworkManager. When a 
 - A box for a join started elsewhere, by `nmcli` or a reconnect, opens behind the focused window, and only in the session in front of its seat.
 - The keyring's unlock prompt shows only for a connect started in this session or for Saved Network Keys. It takes the keyboard only while a window of Network Connections or the agent has it. A connection that starts by itself reads an unlocked keyring or gets nothing.
 
-**VPN plugins.** The plugin's own login dialog gets the profile, the secrets found for it and a cleared environment without the session bus, so it cannot read or write the keyring. A dialog with its own window gets the accessibility bus too. A secret the dialog brings from elsewhere is dropped when the agent keeps that secret, and the box asks for it. When the VPN asks again while it connects, the stored secret goes to nobody and the box asks.
+**VPN plugins.** The plugin's own login dialog gets the profile, the secrets found for it and a cleared environment without the session bus, so it cannot read or write the keyring. A dialog with its own window gets the accessibility bus too, and [the token](#tokens-and-starts) of your click on Connect in Network Connections or its tray menu, so it opens in front. For a connect started elsewhere it opens behind. A secret the dialog brings from elsewhere is dropped when the agent keeps that secret, and the box asks for it. When the VPN asks again while it connects, the stored secret goes to nobody and the box asks.
 
 **Accepted:**
 

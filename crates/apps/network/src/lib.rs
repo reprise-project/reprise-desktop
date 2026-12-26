@@ -31,7 +31,7 @@ mod vpnsheet;
 mod wg;
 mod wifiprops;
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
@@ -254,6 +254,8 @@ struct NetApp {
     snapshot: nm::Snapshot,
     edges: tray::Edges,
     folder: folder::Folder,
+    /// VPNs to connect once their click's token is here ([`Event::Handoff`]), in the order clicked.
+    starting: VecDeque<String>,
     enter: EnterHeld,
     chooser: Option<chooser::Chooser>,
     /// Saved networks whose last join failed on the key, which the chooser asks for again.
@@ -546,7 +548,7 @@ impl NetApp {
         Reply::redraw_all()
     }
 
-    fn toggle_vpn(&mut self, key: u64) {
+    fn toggle_vpn(&mut self, key: u64, token: Option<String>) {
         let vpns = &self.snapshot.vpns;
         let Some(v) = vpns.iter().find(|v| tray::vpn_key(&v.conn_path) == key) else {
             return;
@@ -554,7 +556,7 @@ impl NetApp {
         let cmd = if v.live() {
             nm::Cmd::VpnDown(v.conn_path.clone())
         } else {
-            nm::Cmd::VpnUp(v.conn_path.clone())
+            nm::Cmd::VpnUp { connection: v.conn_path.clone(), token }
         };
         self.send(cmd);
     }
@@ -884,7 +886,9 @@ impl NetApp {
                         self.send(nm::Cmd::Repair(p));
                     }
                 }
-                tray::TrayMsg::Vpn(i) => self.toggle_vpn(i),
+                tray::TrayMsg::Vpn(i) => {
+                    self.toggle_vpn(i, handoff.clone().and_then(|h| h.token));
+                }
                 tray::TrayMsg::Airplane => {
                     if let Some(on) = self.snapshot.airplane.and_then(Mode::flipped) {
                         self.send(nm::Cmd::Airplane(on));
@@ -1011,8 +1015,8 @@ impl NetApp {
                 Reply::redraw()
             }
             folder::Outcome::VpnUp(p) => {
-                self.send(nm::Cmd::VpnUp(p));
-                Reply::redraw()
+                self.starting.push_back(p);
+                Reply { handoffs: 1, ..Reply::redraw() }
             }
             folder::Outcome::VpnDown(p) => {
                 self.send(nm::Cmd::VpnDown(p));
@@ -1762,6 +1766,12 @@ impl App for NetApp {
             self.withdraw_orphans();
             return reply;
         }
+        if let Event::Handoff(handoff) = ev {
+            if let Some(connection) = self.starting.pop_front() {
+                self.send(nm::Cmd::VpnUp { connection, token: handoff.token });
+            }
+            return Reply::none();
+        }
         self.read_icons(ctx);
         let reply = match win {
             CHOOSER => self.chooser_event(ev, ctx),
@@ -2119,8 +2129,11 @@ mod tests {
         app.snapshot.nm_running = true;
         app.folder.refresh(&app.snapshot, None);
         app.folder.list.view.selection.set_only(Some(0));
-        app.event(repriseapp::MAIN, enter(), &mut ctx);
-        assert_eq!(next_cmd(&sent), Ok(nm::Cmd::VpnUp("/conn/a".into())));
+        assert_eq!(app.event(repriseapp::MAIN, enter(), &mut ctx).handoffs, 1);
+        let handoff = Handoff { token: Some("t".into()), by_key: true };
+        app.event(repriseapp::MAIN, Event::Handoff(handoff), &mut ctx);
+        let up = nm::Cmd::VpnUp { connection: "/conn/a".into(), token: Some("t".into()) };
+        assert_eq!(next_cmd(&sent), Ok(up));
         app.snapshot.vpns[0].state = nm::VpnState::Connecting;
         app.event(repriseapp::MAIN, enter(), &mut ctx);
         assert!(next_cmd(&sent).is_err(), "the repeat sends nothing");

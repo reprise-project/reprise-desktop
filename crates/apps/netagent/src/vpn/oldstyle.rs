@@ -2,7 +2,8 @@
 //! mode. It starts and reads its input as in [`super::dialog`], with the display's variables kept.
 //! It answers with a line per key and per value, ended by two empty lines, which the agent answers
 //! with [`QUIT`]; the answer counts once the dialog exits with 0. Its window is no prompt of the
-//! agent's, so it maps behind the focused one.
+//! agent's, so without the token of the click that started the connect it maps behind the focused
+//! one.
 
 use std::ffi::OsString;
 use std::io;
@@ -33,10 +34,16 @@ pub fn argv(r: &Request<'_>, takes_hints: bool) -> Vec<OsString> {
 pub fn env(
     vars: impl Iterator<Item = (OsString, OsString)>,
     a11y: Option<&str>,
+    token: Option<&str>,
 ) -> Vec<(OsString, OsString)> {
-    let a11y = a11y.map(|a| (OsString::from("AT_SPI_BUS_ADDRESS"), OsString::from(a)));
+    let added = [
+        ("AT_SPI_BUS_ADDRESS", a11y),
+        ("XDG_ACTIVATION_TOKEN", token),
+        ("DESKTOP_STARTUP_ID", token),
+    ];
+    let added = added.into_iter().filter_map(|(k, v)| Some((k.into(), v?.into())));
     dialog::with_no_bus(
-        (vars.filter(|(k, _)| dialog::kept(k) || DISPLAY_ENV.iter().any(|d| k == d))).chain(a11y),
+        (vars.filter(|(k, _)| dialog::kept(k) || DISPLAY_ENV.iter().any(|d| k == d))).chain(added),
     )
 }
 
@@ -214,21 +221,25 @@ mod tests {
             ("WAYLAND_DISPLAY", "wayland-1"),
             ("DISPLAY", ":0"),
             ("HOME", "/home/user"),
+            ("XDG_ACTIVATION_TOKEN", "the agent's own"),
             ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus"),
         ]
         .map(|(k, v)| (OsString::from(k), OsString::from(v)));
         let a11y = "unix:path=/run/user/1000/at-spi/bus";
-        let kept: Vec<_> = env(vars.clone().into_iter(), Some(a11y)).into_iter().collect();
+        let kept = env(vars.clone().into_iter(), Some(a11y), Some("t-1"));
         let want = [
             ("LANG", "C"),
             ("WAYLAND_DISPLAY", "wayland-1"),
             ("DISPLAY", ":0"),
             ("AT_SPI_BUS_ADDRESS", a11y),
+            ("XDG_ACTIVATION_TOKEN", "t-1"),
+            ("DESKTOP_STARTUP_ID", "t-1"),
             ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent"),
         ]
         .map(|(k, v)| (OsString::from(k), OsString::from(v)));
         assert_eq!(kept, want);
-        let without: Vec<_> = env(vars.into_iter(), None).into_iter().map(|(k, _)| k).collect();
+        let without: Vec<_> =
+            env(vars.into_iter(), None, None).into_iter().map(|(k, _)| k).collect();
         assert_eq!(without, ["LANG", "WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"]);
     }
 
@@ -279,7 +290,7 @@ mod tests {
     fn run_script(d: &TestDir, body: &str) -> Result<Zeroizing<Vec<u8>>, Failed> {
         let script = d.script("auth-dialog", body);
         let program = crate::vpn::testdir::trusting(&[], d.path()).open(&script).unwrap();
-        let env = env(std::env::vars_os(), None);
+        let env = env(std::env::vars_os(), None, None);
         let a = argv(&req(), false);
         zbus::block_on(run(&program, &a, &env, b"DATA_KEY=a\nDATA_VAL=b\n\nDONE\n\n"))
     }

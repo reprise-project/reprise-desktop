@@ -35,9 +35,9 @@ pub fn served_session(cgroup: &str, xdg: &str) -> String {
     }
 }
 
-/// Tells `session`'s agent that the user is about to activate `uuid`, for at most a second. Returns
-/// whether it can open a box for it here: the session is known, unlocked and seen by someone.
-pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
+/// Tells `session`'s agent, for at most a second, that the user is about to activate `uuid` by the
+/// click with activation `token`. True when a box can open here: known, unlocked and seen.
+pub async fn expect(session: &str, uuid: &str, token: Option<&str>) -> Result<bool, String> {
     let agent = name(session).ok_or("no logind session")?;
     let conn = crate::session().map_err(|e| e.to_string())?;
     let call = async {
@@ -45,7 +45,7 @@ pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
         let Some(owner) = HostOnly::default().owner_of(&conn, &agent).await? else {
             return Err(zbus::Error::Failure(format!("{agent} has no owner outside a sandbox")));
         };
-        let body = (uuid,);
+        let body = (uuid, token.unwrap_or_default());
         let to = Some(owner.as_str());
         let reply = conn.call_method(to, PATH, Some(INTERFACE), "Expect", &body);
         reply.await?.body().deserialize::<bool>()

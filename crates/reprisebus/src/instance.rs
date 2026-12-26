@@ -88,7 +88,7 @@ impl Handoff {
 /// Must fit one 4096-byte Wayland request.
 const TOKEN_MAX: usize = 1024;
 
-pub(crate) fn usable_token(token: String) -> Option<String> {
+pub fn usable_token(token: String) -> Option<String> {
     Some(token).filter(|t| !t.is_empty() && t.len() <= TOKEN_MAX)
 }
 

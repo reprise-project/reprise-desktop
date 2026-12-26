@@ -256,11 +256,13 @@ pub const TYPED_FOR: Duration = Duration::from_secs(150);
 /// The most values one `Typed` call names.
 pub const TYPED_KEYS_MAX: usize = 64;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 struct Expectation {
     until: Instant,
     /// NetworkManager has shown the connection activating since the `Expect`.
     activating: bool,
+    /// Its click's activation token, until a VPN plugin's window takes it.
+    token: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -300,8 +302,20 @@ impl Expected {
 
     pub fn expect(&mut self, uuid: &str, now: Instant) {
         self.prune(now);
-        let e = Expectation { until: now + EXPECT_FOR, activating: false };
+        let e = Expectation { until: now + EXPECT_FOR, activating: false, token: None };
         self.set.insert(uuid.to_owned(), e);
+    }
+
+    /// Does nothing for a `uuid` that is not expected.
+    pub fn set_token(&mut self, uuid: &str, token: String) {
+        if let Some(e) = self.set.get_mut(uuid) {
+            e.token = Some(token);
+        }
+    }
+
+    /// Once, as a token is for one window.
+    pub fn take_token(&mut self, uuid: &str) -> Option<String> {
+        self.set.get_mut(uuid)?.token.take()
     }
 
     pub fn forget(&mut self, uuid: &str) {
