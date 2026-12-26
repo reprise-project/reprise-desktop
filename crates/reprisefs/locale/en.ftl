@@ -355,7 +355,7 @@ undo-restore-held-gone = the file it replaced is no longer in the Recycle Bin
 undo-restore-drive-away = the drive the restored folder is on is not connected
 undo-restore-bin-taken = another item has the restored folder's name in the Recycle Bin now
 # An Undo, or a Redo when $what is redo, that could not take back everything. $items is one line per
-# item, from left-out-failed or undo-binned-stays.
+# item, from left-out-failed, undo-in-between or undo-binned-stays.
 undo-part = { $what ->
     [redo] Redo did everything but these again:
    *[undo] Undo put everything back but these:
@@ -369,6 +369,9 @@ undo-gives-up = { $what ->
 }
 # A deleted or replaced file whose name another one holds.
 undo-binned-stays = { $path } stays in the Recycle Bin: an item of that name is there now
+# A file that an Undo of a rename could not give its old name back. $path is its folder and the name
+# it had before the Undo; $why says what kept it, with no full stop.
+undo-in-between = { $path } is now { $name }: { $why }
 # Why an Undo failed, each ending a sentence after "Cannot undo: ".
 undo-folder-not-empty = the folder is not empty
 undo-item-gone = '{ $name }' was moved or deleted since

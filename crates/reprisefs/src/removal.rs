@@ -164,7 +164,7 @@ impl Removal {
                 };
                 if back.is_some_and(|dir| crate::ops::same_device(path, dir)) {
                     // The step before counted its file.
-                    return Some(Totals { bytes: 0, items: (!undo.carried).into() });
+                    return Some(Totals { bytes: 0, items: undo.carried.is_none().into() });
                 }
                 path.clone()
             }
