@@ -1292,6 +1292,20 @@ impl repriseapp::Extended for BtApp {
     }
 
     fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        if let Reader::Reveal { at: (x, y), row, view: false, .. } = act {
+            let cm = ctx.theme.controls();
+            match (win, self.wizard.as_mut()) {
+                (WIZARD, Some(w)) if w.step == addwiz::Step::Search && w.on_list(x, y) => {
+                    let rect = w.list_rect();
+                    return w.list.reveal(row, rect, &cm);
+                }
+                (repriseapp::MAIN, _) if self.devices.sheet.tabs.open == devices::TAB_DEVICES => {
+                    let rect = self.devices.list_rect();
+                    return rect.contains(x, y) && self.devices.list.reveal(row, rect, &cm);
+                }
+                _ => {}
+            }
+        }
         match (win, self.wizard.as_mut()) {
             (WIZARD, Some(w)) => {
                 formscroll::reader(Some(&mut w.page.fit), &mut w.page.form, act, ctx)
@@ -1959,6 +1973,8 @@ mod tests {
         let down = (x, sb.bottom() - 3);
         let main = repriseapp::MAIN;
         repriseapp::hold_arrow_for_tests(&mut a, main, down, &mut ctx, |a| a.devices.list.top);
+        let last = Reader::Reveal { at: (ox, oy), row: 19, node: Default::default(), view: false };
+        assert!(a.reader(main, last, &ctx));
     }
 
     #[test]
@@ -1992,6 +2008,9 @@ mod tests {
         assert_eq!(lit(&a), None);
         let (down, top) = ((x, sb.bottom() - 3), |a: &BtApp| a.wizard.as_ref().unwrap().list.top);
         repriseapp::hold_arrow_for_tests(&mut a, WIZARD, down, &mut ctx, top);
+        let at = (addwiz::LIST.x + 20, addwiz::LIST.y + 20);
+        let last = Reader::Reveal { at, row: 29, node: Default::default(), view: false };
+        assert!(a.reader(WIZARD, last, &ctx));
     }
 
     #[test]
