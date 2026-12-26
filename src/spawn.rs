@@ -1379,7 +1379,7 @@ fn beside_at_end(env: &SessionEnv) -> Beside {
     const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
     let display = env.wayland_display.clone();
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    reprisebus::thread::start("other-desktop", move || {
         let frontend = crate::takeback::frontend_display();
         let _ = tx.send((manager_environment(), frontend.as_deref() == Some(display.as_str())));
     });

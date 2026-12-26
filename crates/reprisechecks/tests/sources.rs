@@ -48,47 +48,192 @@ fn sources() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Fails on every line outside the file `owner` that holds one of `banned`.
-fn refuse(banned: &[&str], owner: &str, why: &str) {
+/// The part of the tree that a rule reads.
+enum Part {
+    /// Comments too.
+    Text,
+    /// Tests and programs, without comments.
+    Code,
+    /// What is installed.
+    Product,
+}
+
+struct Rule {
+    /// A `*` stands for anything on the same line but a match guard, which names its error.
+    banned: &'static [&'static str],
+    part: Part,
+    /// The paths that count start with it.
+    under: &'static str,
+    /// The file that may hold it.
+    home: &'static str,
+    /// A path and what a line there holds that is right as it stands.
+    right: &'static [(&'static str, &'static str)],
+    instead: &'static str,
+}
+
+const RULES: &[Rule] = &[
+    Rule {
+        banned: &[
+            "trim_end_matches(\".desktop\")",
+            "strip_suffix(\".desktop\")",
+            "ends_with(\".desktop\")",
+        ],
+        part: Part::Code,
+        under: "",
+        home: "crates/reprisefs/src/apps/desktopid.rs",
+        right: &[],
+        instead: "DesktopId::from_file_name or AppId::desktop_ids",
+    },
+    // A bare GPL-3.0 in parentheses leaves "or later" open; the named compositor is GPL-3.0 only.
+    Rule {
+        banned: &["GPL-3.0-only", "GPL-2.0", "(GPL-3.0)", "cosmic-comp"],
+        part: Part::Text,
+        under: "",
+        home: "",
+        right: &[],
+        instead: "a source that is GPL-3.0-or-later compatible",
+    },
+    Rule {
+        banned: &[
+            "Err(*) => *Ok(None)",
+            "Err(*) => *Ok(Vec::new())",
+            "Err(*) => *Ok(String::new())",
+        ],
+        part: Part::Product,
+        under: "",
+        home: "",
+        right: &[
+            ("crates/apps/phone/src/pick.rs", "Err(portal::Error::Cancelled)"),
+            ("crates/apps/printers/src/cups/model.rs", "Err(Error::Refused(_))"),
+            ("crates/apps/printers/src/cups/setup.rs", "Err(http::Error::Status(404))"),
+            ("crates/apps/settings/src/lib.rs", "Err(TryRecvError::Empty)"),
+            ("crates/reprisekit/src/text.rs", "Err(Unread::Failed)"),
+            ("src/search/providers.rs", "Err(zbus::fdo::Error::NameHasNoOwner(_))"),
+        ],
+        instead: "return the error, as a failed read is not an empty answer; or list the one error \
+                  that means there is none",
+    },
+    Rule {
+        banned: &["thread::spawn("],
+        part: Part::Product,
+        under: "src/",
+        home: "",
+        // Without its first commands there is no session to keep.
+        right: &[("src/spawn.rs", "    std::thread::spawn(move || {")],
+        instead: "reprisebus::thread::start, as a refused thread would end the desktop",
+    },
+    Rule {
+        banned: &["\"/usr/bin/pkexec\""],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisefs/src/pkexec.rs",
+        right: &[
+            ("crates/apps/accounts/src/acct.rs", "const PKEXEC"),
+            ("crates/apps/printers/src/pkexec.rs", "const PKEXEC"),
+        ],
+        instead: "reprisefs::pkexec::command, as pkexec refuses a SHELL that is not in /etc/shells",
+    },
+    Rule {
+        banned: &["libc::getpw"],
+        part: Part::Product,
+        under: "",
+        home: "crates/repriselogin/src/users.rs",
+        right: &[
+            // Root's helper links little, and repriselogin links reprisefs.
+            ("crates/apps/accounts-helper/src/lib.rs", "libc::getpwuid_r("),
+            ("crates/apps/accounts-helper/src/remote.rs", "libc::getpwnam_r("),
+            ("crates/reprisefs/src/sysinfo.rs", "libc::getpwuid_r("),
+        ],
+        instead: "repriselogin::users::by_uid or lookup",
+    },
+    Rule {
+        banned: &["'\\u{202a}'..=", "'\\u{202A}'..=", "'\\u{2066}'..=", "'\\u{2028}'..="],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisekit/src/text.rs",
+        right: &[
+            // What turns the text round, not what is invisible.
+            ("crates/reprisekit/src/text/bidi.rs", "matches!(c,"),
+            ("crates/reprisefs/src/locale.rs", "let bidi ="),
+            ("crates/reprisefs/src/ops/left.rs", "matches!(c,"),
+            // The joiners stay in a page's text and a web page's title.
+            ("crates/apps/docview/src/proto.rs", "'\\u{20"),
+            ("crates/reprisefs/src/newshortcut.rs", "matches!(c,"),
+            // A name on its own may not hold what draws blank either.
+            ("crates/reprisekit/src/person.rs", "'\\u{20"),
+            // A confined process links no toolkit.
+            ("crates/repriseconfine/src/helper.rs", "'\\u{20"),
+        ],
+        instead: "reprisefs::names::shown_line or reprisekit::text::invisible",
+    },
+    Rule {
+        banned: &["while *.is_char_boundary("],
+        part: Part::Code,
+        under: "",
+        home: "",
+        right: &[],
+        instead: "str::floor_char_boundary or ceil_char_boundary",
+    },
+];
+
+/// The lines of `text` that `part` holds, with their numbers.
+fn lines<'a>(path: &str, text: &'a str, part: &Part) -> Vec<(usize, &'a str)> {
+    let tests = path.split('/').any(|name| {
+        let name = name.strip_suffix(".rs").unwrap_or(name);
+        name.ends_with("tests") || ["examples", "harness", "testbus", "testsession"].contains(&name)
+    });
+    if matches!(part, Part::Product) && tests {
+        return Vec::new();
+    }
+    let mut last = "";
+    (text.lines().enumerate())
+        .take_while(|(_, l)| {
+            let unit_tests = last == "#[cfg(test)]" && l.starts_with("mod ") && l.ends_with('{');
+            last = l;
+            !(matches!(part, Part::Product) && unit_tests)
+        })
+        .filter(|(_, l)| matches!(part, Part::Text) || !l.trim_start().starts_with("//"))
+        .map(|(n, l)| (n + 1, l))
+        .collect()
+}
+
+fn holds(line: &str, banned: &str) -> bool {
+    let mut parts = banned.split('*');
+    let mut rest = parts.next().and_then(|first| line.split_once(first)).map(|(_, after)| after);
+    for part in parts {
+        rest = rest
+            .and_then(|r| r.split_once(part))
+            .filter(|(between, _)| !between.contains(" if "))
+            .map(|(_, after)| after);
+    }
+    rest.is_some()
+}
+
+#[test]
+fn what_has_a_home_is_written_nowhere_else() {
+    let sources = sources();
     let mut hits = Vec::new();
-    for (path, text) in sources().iter().filter(|(path, _)| path != owner) {
-        for (n, line) in text.lines().enumerate() {
-            if banned.iter().any(|b| line.contains(b)) {
-                hits.push(format!("{path}:{}: {}", n + 1, line.trim()));
+    for rule in RULES {
+        let mut unused = rule.right.to_vec();
+        for (path, text) in &sources {
+            if !path.starts_with(rule.under) || path == rule.home || path == file!() {
+                continue;
+            }
+            for (n, line) in lines(path, text, &rule.part) {
+                if !rule.banned.iter().any(|b| holds(line, b)) {
+                    continue;
+                }
+                let right = |r: &&(&str, &str)| r.0 == path && line.contains(r.1);
+                if rule.right.iter().any(|r| right(&r)) {
+                    unused.retain(|r| !right(&r));
+                } else {
+                    hits.push(format!("{path}:{n}: {}\n    use {}", line.trim(), rule.instead));
+                }
             }
         }
+        hits.extend(unused.iter().map(|r| format!("{}: nothing to except: {}", r.0, r.1)));
     }
-    assert!(hits.is_empty(), "{why}:\n{}", hits.join("\n"));
-}
-
-// The banned words are split so that this file does not match itself.
-
-#[test]
-fn only_desktop_id_takes_the_desktop_suffix_apart() {
-    refuse(
-        &[
-            concat!("trim_end_matches", "(\".desktop\")"),
-            concat!("strip_suffix", "(\".desktop\")"),
-            concat!("ends_with", "(\".desktop\")"),
-        ],
-        "crates/reprisefs/src/apps/desktopid.rs",
-        "every .desktop name goes through DesktopId::from_file_name or AppId::desktop_ids",
-    );
-}
-
-#[test]
-fn no_source_cites_an_incompatible_licence() {
-    // A bare GPL-3.0 in parentheses leaves "or later" open; the named compositor is GPL-3.0 only.
-    refuse(
-        &[
-            concat!("GPL-3.0", "-only"),
-            concat!("GPL-2", ".0"),
-            concat!("(GPL-3.0", ")"),
-            concat!("cosmic", "-comp"),
-        ],
-        "",
-        "every source is GPL-3.0-or-later compatible",
-    );
+    assert!(hits.is_empty(), "\n{}", hits.join("\n"));
 }
 
 #[test]

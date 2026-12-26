@@ -333,7 +333,7 @@ pub(crate) fn output_within(
         .map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().ok_or("no stdout")?;
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    reprisebus::thread::start("autostart-read", move || {
         let mut out = Vec::new();
         let _ = tx.send(stdout.take(most).read_to_end(&mut out).map(|_| out));
     });

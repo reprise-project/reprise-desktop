@@ -44,11 +44,7 @@ pub fn safe_name(offered: &str) -> String {
         return clean.to_string();
     }
     let ext = clean.rfind('.').map(|i| &clean[i..]).filter(|e| e.len() <= 16).unwrap_or("");
-    let mut cut = NAME_MAX - ext.len();
-    while !clean.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    format!("{}{ext}", &clean[..cut])
+    format!("{}{ext}", &clean[..clean.floor_char_boundary(NAME_MAX - ext.len())])
 }
 
 pub fn downloads() -> Option<PathBuf> {

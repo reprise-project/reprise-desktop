@@ -254,9 +254,5 @@ fn tell(left: &[String]) {
 }
 
 fn capped(line: &str) -> &str {
-    let mut end = line.len().min(MAX_LINE);
-    while !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    &line[..end]
+    &line[..line.floor_char_boundary(MAX_LINE)]
 }

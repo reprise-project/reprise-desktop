@@ -181,39 +181,7 @@ pub enum Msg {
 }
 
 pub fn user_name(uid: u32) -> Option<String> {
-    passwd_name(uid, 1024)
-}
-
-/// `user_name` with a first buffer of `len` bytes, doubled on ERANGE up to 64 KiB.
-fn passwd_name(uid: u32, len: usize) -> Option<String> {
-    let mut buf = vec![0u8; len.max(1)];
-    loop {
-        // SAFETY: `libc::passwd` is a plain C struct; all-zeroes is valid.
-        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut result: *mut libc::passwd = std::ptr::null_mut();
-        // SAFETY: getpwuid_r writes only through the three pointers, each
-        // to a live local; `buf` outlives the `pw_name` read below.
-        let rc = unsafe {
-            libc::getpwuid_r(
-                uid,
-                &mut pwd,
-                buf.as_mut_ptr() as *mut libc::c_char,
-                buf.len(),
-                &mut result,
-            )
-        };
-        if rc == libc::ERANGE && buf.len() < 64 * 1024 {
-            buf.resize(buf.len() * 2, 0);
-            continue;
-        }
-        if rc != 0 || result.is_null() || pwd.pw_name.is_null() {
-            return None;
-        }
-        // SAFETY: success, so `pw_name` is NUL-terminated inside `buf`.
-        return Some(
-            unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }.to_string_lossy().into_owned(),
-        );
-    }
+    Some(repriselogin::users::by_uid(uid).ok()??.name)
 }
 
 pub(crate) fn current_user() -> Option<String> {
@@ -949,11 +917,6 @@ mod tests {
         assert_eq!(foreign_session(&app(""), "3"), None, "an app scope with no session");
         let unit = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.service\n";
         assert_eq!(foreign_session(unit, "3"), None, "a user service");
-    }
-
-    #[test]
-    fn a_buffer_too_small_for_the_entry_grows_until_it_fits() {
-        assert_eq!(passwd_name(0, 1).as_deref(), Some("root"));
     }
 
     mod bus {

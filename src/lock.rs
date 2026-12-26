@@ -271,37 +271,12 @@ fn pick_user(passwd: Option<String>, user: Option<String>, logname: Option<Strin
     [passwd, user, logname].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or_default()
 }
 
-/// From the passwd database. The buffer grows on ERANGE (a long LDAP entry) up to 64 KiB.
 fn passwd_name() -> Option<String> {
-    let mut buf = vec![0u8; 1024];
-    loop {
-        // SAFETY: `libc::passwd` is a plain C struct, all-zeroes is a valid value.
-        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut result: *mut libc::passwd = std::ptr::null_mut();
-        // SAFETY: getpwuid_r only writes through the three pointers, each to a live local. `buf`
-        // outlives the `pwd.pw_name` read below, which points into it.
-        let rc = unsafe {
-            libc::getpwuid_r(
-                libc::getuid(),
-                &mut pwd,
-                buf.as_mut_ptr() as *mut libc::c_char,
-                buf.len(),
-                &mut result,
-            )
-        };
-        if rc == libc::ERANGE && buf.len() < 64 * 1024 {
-            buf.resize(buf.len() * 2, 0);
-            continue;
-        }
-        if rc != 0 || result.is_null() || pwd.pw_name.is_null() {
-            return None;
-        }
-        // SAFETY: getpwuid_r succeeded, so `pw_name` is a NUL-terminated
-        // string in `buf`, which is still in scope.
-        let name = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }.to_string_lossy().into_owned();
-        return Some(name);
-    }
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    Some(repriselogin::users::by_uid(uid).ok()??.name)
 }
+
 #[cfg(test)]
 mod tests {
     #[test]
