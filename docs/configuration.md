@@ -1,101 +1,98 @@
 # Configuration
 
-Reprise reads `~/.config/reprise/config.toml` and reloads whenever you save. Every key, valid value and default is documented in [`config.example.toml`](../config.example.toml) (installed at `/usr/share/doc/reprise/config.example.toml`). Omitted keys use their defaults.
+Reprise reads `~/.config/reprise/config.toml` and reads it again on every save. [`config.example.toml`](../config.example.toml) (installed at `/usr/share/doc/reprise/config.example.toml`) lists every key with its values and its default. A key that you leave out keeps its default.
 
-Run `reprise --config FILE` to use another file. Child programs receive that path in `REPRISE_CONFIG`.
+[Reprise Settings](programs.md#reprise-settings) edits most keys in the same file and keeps your comments and their order. Some defaults depend on the interface ([interfaces.md](interfaces.md#defaults-by-interface)).
 
-[Reprise Settings](programs.md#reprise-settings) edits most keys in the same file while keeping your comments and key order. Some defaults depend on the active interface ([interfaces.md](interfaces.md#defaults-by-interface)).
+Run `reprise --config FILE` to use another file. Programs get its path in `REPRISE_CONFIG`.
 
 ## If the file has an error
 
-If a value is invalid, Reprise keeps the previous value for that key and shows a notice naming it. A Start menu row with a mistake is left out until you correct it.
-
-If the file isn't valid TOML, Reprise ignores the whole save and keeps your previous settings. The notice gives the line and column. Click it to open the file.
-
-If the file is broken when you log in, Reprise starts with the defaults.
+- A value that is not valid keeps the one in force, and a notice names the key. A Start menu row with a mistake is left out.
+- A file that is not valid TOML changes nothing. The notice gives the line and column; click it to open the file.
+- If the file is broken when you log in, Reprise starts with the defaults.
 
 ## Wallpaper
 
-`[wallpaper]` accepts an image file or a built-in wallpaper name (listed in `config.example.toml`). Built-ins render at screen resolution and cache in `$XDG_CACHE_HOME/reprise/wallpapers`. Glass-tinted built-ins redraw when the Glass colour or mode changes.
+`[wallpaper] image` takes a picture file or a built-in name from `config.example.toml`. Reprise keeps a copy of your picture (up to 512 MB) in `$XDG_STATE_HOME/reprise/backgrounds` and shows it when the file is moved or deleted.
 
-Reprise copies each picture `[wallpaper]` and `[[outputs]]` name to `$XDG_STATE_HOME/reprise/backgrounds` (up to 512 MB each) and shows the copy once the file is renamed, moved or deleted. A picture's copy goes when you change the config to name it no more.
+- **A picture for each desktop:** `desktops`.
+- **A picture for one monitor:** `wallpaper` and `wallpaper_position` in its `[[outputs]]` entry, which win over the rest. `wallpaper = "none"` shows the desktop colour alone. Both are under Settings > Background > Use for.
+- **A slideshow:** `slideshow` names a folder. Next Desktop Background in the desktop menu skips ahead.
 
-Set `desktops` for per-desktop wallpapers (fading over `[workspaces] animation_ms`, or 250 ms without animation). Set `wallpaper` and `wallpaper_position` in an `[[outputs]]` entry to assign a monitor its own wallpaper, which overrides `image`, `desktops` and slideshows. `wallpaper = "none"` leaves that monitor on the desktop colour alone. Use Settings > Background > Use for to configure per-monitor or per-desktop images, and desktop menu > Next Desktop Background to advance a slideshow.
+`water` ripples the wallpaper after the pointer, clicks, icons and windows. The `ink`, `glow`, `sparks` and `neon` styles make it a fluid, which needs OpenGL ES 3 with half-float render targets:
 
-Desktop water ripples the wallpaper on pointer movement, clicks, icon drops and window actions, and pauses under fullscreen windows and under a maximized window that hides the whole desktop. `water_rate` controls the simulation frame rate.
-
-The `ink`, `glow`, `sparks` and `neon` styles replace ripples with an interactive fluid simulation (requiring OpenGL ES 3 with half-float render targets):
-
-- Drag with the left mouse button or fingers on empty desktop to stir (replaces desktop drag selection).
-- Tap for a burst, hold to pour, flick for a jet, twist two fingers for a whirlpool, or double-click/double-tap to clear.
-- Fluid drifts for about a minute after the last input, then fades back to the wallpaper. A full-screen window, the lock screen or a screen saver ends it at once. The lock screen keeps Calm ripples.
+- Drag on the empty desktop with the left button or fingers to stir. This takes the place of selecting icons by dragging.
+- Tap for a burst, hold to pour, flick for a jet, twist two fingers for a whirlpool, and double-click or double-tap to clear.
 
 ## Screen saver
 
-`[screensaver] name` sets what `[idle] blank_after` starts: `blank` (default), `starfield`, `mystify`, `logo` or `photos`. `[idle] lock_after` locks underneath it. Fullscreen windows defer the screen saver, though lock, display off and suspend timers continue unless an app inhibits idle, as Image Viewer's slide show and a page full screen in Document Viewer do, or a window rule sets `keep_awake` for it. A game controller counts as no input, so a game played with one may need such a rule. A screen recording inhibits idle too, until it stops or two hours pass without input; a lock you ask for still locks.
+`[screensaver] name` sets what `[idle] blank_after` starts: `blank` (default), `starfield`, `mystify`, `logo` or `photos`. `photos` shows the pictures in `folder` (default Pictures) and its subfolders.
 
-Tune savers with `speed` (1 to 10), `stars`, `shapes`, `cycle_colors`, `folder` (defaults to Pictures; its subfolders count too) and `photo_seconds`. `photos` shows JPEG, PNG, BMP, JPEG XL, AVIF, TIFF, WebP and GIF files (an animation's first picture), and HEIC files where the `libde265` package is installed (a folder of HEIC files alone says so without it); it skips a file it cannot read. It falls back to `blank` while locked.
+A full-screen window holds the screen saver off, but lock, screen off and suspend go on unless the program inhibits idle. A game controller counts as no input: give such a game a window rule with `keep_awake = true`. A screen recording inhibits idle until it stops, or until two hours pass without input.
 
 ## Recording
 
-`[recording]` sets screen recording codecs, encoder, rate control, frame rate and keyframe interval (read at the start of each recording). Run `reprise-record --probe` to see supported encoders ([programs.md](programs.md)). Configure `[recording]` and `[screenshot]` together in Settings > Screen Capture. A recording cut short by a full disk or a crash is kept. It lacks up to its last 5 s (AV1 on the CPU 8 s, at an average bitrate 12 s), 2 s more of the picture while no sound comes to a recording with sound, and more with `frame_rate` under 16. Without sound it also lacks the time a still screen showed since about 2 s after its last change. After a power cut it plays up to what had reached the disk.
+`[recording]` sets codec, encoder, rate control and frame rate, `[screenshot]` the rest. Both are on Settings > Screen Capture. `reprise-record --probe` lists the encoders that work here.
+
+A recording cut short by a full disk or a crash is kept, up to its last seconds.
 
 ## Remote Desktop
 
-`[remote_desktop]` configures the RDP server (enabled or disabled via Settings > Remote Desktop, see [remote-desktop.md](remote-desktop.md)). The server reloads on save, keeping previous values if the save is invalid. Under `reprise-login`, the login manager handles listening, so your user `port` is ignored ([Remote logins](#remote-logins)).
+`[remote_desktop]` sets up the RDP server, which Settings > Remote Desktop turns on and off ([remote-desktop.md](remote-desktop.md)). Under `reprise-login`, `port` comes from the [login manager](#remote-logins).
 
 ## Login manager
 
-`/etc/reprise/login.toml` configures `reprise-login` ([install.md](install.md#use-the-login-manager)) with a `[login]` table and a system `[remote_desktop]` table. Reload changes with `sudo systemctl reload reprise-login` or apply everything with `sudo systemctl restart reprise-login` (running sessions stay alive). Check errors with `journalctl -b -u reprise-login`.
+`/etc/reprise/login.toml` configures `reprise-login` ([install.md](install.md#use-the-login-manager)). Settings > Login Manager edits it with an administrator's password and drops its comments. By hand, reload it with `sudo systemctl reload reprise-login`, or apply all of it with `sudo systemctl restart reprise-login`; open sessions stay. `journalctl -b -u reprise-login` shows its errors.
 
-Settings > Login Manager edits this file via `pkexec reprise-login-settings` (rewrites without comments and refuses to overwrite concurrent changes). While `display-manager.service` links to another display manager, such as SDDM, a note at the top of the page names it: the settings take effect once you switch to `reprise-login` ([install.md](install.md#use-the-login-manager)), and you can set them up before you switch.
+The `[login]` table:
 
 | Key | Purpose | Default |
 | --- | --- | --- |
 | `interface` | `"classic"`, `"blue"` or `"glass"` ([features.md](features.md#login-screen)) | Last session's interface (`"classic"` first) |
-| `show_users` | Show user tiles on Blue and Glass (`false` prompts for username), and take a full name for the user name on Classic | `true` |
-| `autologin_user` | Log this user in automatically when no session is running | unset |
-| `greeter_socket` | Expose a Wayland socket for testing (unsafe on real machines) | `false` |
+| `show_users` | User tiles on Blue and Glass, and full names accepted on Classic. `false` asks for the user name | `true` |
+| `autologin_user` | Log this user in when `reprise-login` starts and no session runs | unset |
+| `greeter_socket` | A Wayland socket for tests. It lets any process of `reprise-greeter` capture and control the login screen | `false` |
 | `animation` | Animate login and lock screen transitions | `true` |
-| `color_scheme` | A colour scheme of the login screen's interface, as `[appearance] color_scheme` names it: any Classic scheme, a Blue scheme on Blue, a High Contrast scheme on Glass. A High Contrast scheme leaves out `background`. A name the interface lacks is logged and shows its default. The login screen's own High Contrast switch outranks it | Interface default |
-| `background` | `"reprise:design/variant"` or `"/var/lib/reprise-login/background"`; the lock leaves it out where the login screen does: while the login screen's High Contrast switch is on, or under a High Contrast scheme unless that switch is off | Interface default |
+| `color_scheme` | A colour scheme of that interface, as in `[appearance]`. A High Contrast one leaves out `background` | Interface default |
+| `background` | `"reprise:design/variant"` or `"/var/lib/reprise-login/background"` | Interface default |
 
-`autologin_user` logs in only when `reprise-login` starts with no running session. Logging out returns to the login screen. `greeter_socket = true` lets any process owned by `reprise-greeter` capture or control the login screen.
+`Super+Alt+H` or the Ease of Access button on the login screen turns High Contrast on or off there. The choice stays until you switch it back or change `interface` or `color_scheme`, and changes no user's settings.
 
-You can add up to 16 `[[outputs]]` tables in `/etc/reprise/login.toml` using `name`, `mode`, `scale` (1 to 4 in steps of 0.25), `transform`, `position` (within 65536 of origin) and `primary`. Settings > Login Manager > Use My Display Settings copies your current layout. Without `[[outputs]]`, the login screen starts at the mode and scale each connector ran in the last session on the console, so logging off switches no mode. Each session reports them to `reprise-login`, which keeps the console session's in `state.toml`. Any `[[outputs]]` table turns this off; connectors it does not name run their preferred mode at their starting scale (200% on a [dense screen](features.md#displays), else 100%), and a table without `scale` means 100%. A connector missing from the remembered session runs its preferred mode at its starting scale too, and a connector that lacks its `[[outputs]]` or remembered mode runs its preferred mode at scale 1. A scale that would leave the login screen under 800x600 on an output is remembered, and run, as scale 1; a session mode under 800x600 is not remembered. An `[[outputs]]` scale that leaves the login screen under 800x600 runs as scale 1 too, and Settings > Login Manager names that output before you save.
+### Displays
 
-A new account's first session starts with the login screen's layout. `reprise-login` writes the outputs the login screen runs, each with the monitor the last console session had on that connector, to `/run/reprise-login/displays.toml` (`0644`, root). An account's first session (no `config.toml` and an empty state file, the start that shows Welcome) started by `reprise-login`, with no `displays.toml` and no `[[outputs]]` of its own, saves that layout as its first one when it names exactly the connected monitors on their connectors. Every other session, and a first session whose monitors differ, starts each monitor at its preferred mode and starting scale.
+The login screen uses the mode and scale of the last local session. To set them yourself, press Use My Display Settings on Settings > Login Manager, or add up to 16 `[[outputs]]` tables with `name`, `mode`, `scale` (1 to 4 in steps of 0.25), `transform`, `position` and `primary`. A table without `scale` means 1. With any such table, the outputs you do not name use their preferred mode. A scale that leaves the screen under 800x600 runs as 1.
 
-Login accounts are users with a UID between `UID_MIN` and `UID_MAX` in `/etc/login.defs` (default 1000 to 60000) and a valid shell in `/etc/shells` (not `nologin` or `false`), up to 100 listed by full name with case ignored (the user name for an account without one), then by user name. `reprise-login` stores the last user, interface and outputs in `/var/lib/reprise-login/state.toml` (`0600`, root).
+A new account's first session starts with the login screen's layout.
 
-`Super+Alt+H` or the Ease of Access button on the login screen asks whether to switch the login screen to High Contrast: High Contrast Black on Classic and Glass, Classic in High Contrast Black on Blue. The switch shows at once and is kept as `high_contrast` in `state.toml`, outranking `color_scheme` until it is switched back or `interface` or `color_scheme` changes; switching back follows `color_scheme` again. It changes no user's own settings.
+### Who can log in
+
+Accounts with a UID between `UID_MIN` and `UID_MAX` of `/etc/login.defs` (1000 to 60000) and a shell from `/etc/shells` other than `nologin` and `false`. The login screen lists up to 100 of them.
 
 ### Remote logins
 
-`[remote_desktop]` in `/etc/reprise/login.toml` enables system-wide RDP logins ([remote-desktop.md](remote-desktop.md#remote-logins), [security.md](security.md#remote-logins)). Each user's `config.toml` `[remote_desktop]` keys (except `port`) still apply.
+`[remote_desktop]` in `/etc/reprise/login.toml` turns on RDP logins for the whole computer ([remote-desktop.md](remote-desktop.md#remote-logins), [security.md](security.md#remote-logins)). Each user's own `[remote_desktop]` keys still apply, but for `port`.
 
 | Key | Purpose | Default |
 | --- | --- | --- |
-| `enabled` | Listen via `reprise-login-rdp.socket` and start `reprise-login-rdp` | `false` |
+| `enabled` | Take remote logins | `false` |
 | `port` | TCP port on all interfaces (1 to 65535) | `3389` |
-| `group` | Group allowed to log in remotely (root is never allowed) | `"reprise-remote"` |
-| `max_sessions` | Maximum total sessions including local ones (1 to 50) | `8` |
-| `end_disconnected_after` | Minutes before idle background sessions end (0 to 10080, 0 = never) | unset |
-| `allow_256_bit_key_exchange` | Also offer X25519 and P-256 TLS key exchange, for old clients ([remote-desktop.md](remote-desktop.md#key-exchange)) | `false` |
+| `group` | Group allowed to log in remotely (root never is) | `"reprise-remote"` |
+| `max_sessions` | Most sessions at once, local ones included (1 to 50) | `8` |
+| `end_disconnected_after` | Minutes until an idle background session ends (0 to 10080, 0 = never) | unset |
+| `allow_256_bit_key_exchange` | Also offer X25519 and P-256, for old clients ([remote-desktop.md](remote-desktop.md#key-exchange)) | `false` |
 
-Reloading applies `enabled`, `port` and `end_disconnected_after` immediately, and other keys on the next login. `allow_256_bit_key_exchange` applies after `sudo systemctl restart reprise-login-rdp`. Turning `enabled` off leaves existing connections active. Active console sessions are never ended by `end_disconnected_after`.
+A reload applies `enabled`, `port` and `end_disconnected_after` at once and the rest at the next login. `allow_256_bit_key_exchange` needs `sudo systemctl restart reprise-login-rdp`. Turning `enabled` off leaves open connections alone.
 
 ## Lock when away
 
-Set `[lock] away_device` to a paired Bluetooth MAC address (`"AA:BB:CC:DD:EE:FF"`) or BlueZ object path, or pick one in Settings > Screen Saver and Lock. Once BlueZ sees it connected, disconnecting for `away_after_s` seconds (default 30, 0 locks immediately) locks the session.
+`[lock] away_device` names a paired Bluetooth device by its address (`"AA:BB:CC:DD:EE:FF"`) or BlueZ object path; Settings > Screen Saver and Lock lists them. Once the device was connected, the session locks when it has been gone for `away_after_s` seconds (default 30, 0 at once).
 
-The device must hold an active connection while nearby (such as a phone connected for audio or KDE Connect). Pairing alone drops the link when idle. Turning Bluetooth off, removing the adapter, stopping BlueZ or unpairing also triggers the lock. Away lock never unlocks and ignores idle inhibitors.
+The device must hold a connection while it is near, as a phone does for audio or KDE Connect: pairing alone does not. Turning Bluetooth off or unpairing locks too. Nothing here unlocks.
 
 ## Reduce motion
 
-`[effects] reduce_motion = true` disables desktop animations, fades, slides, wallpaper crossfades, 3D switcher flight, smooth magnifier panning and the default button's pulse, in Reprise programs too. Direct manipulation (window drags, trackpad swipes), progress dialogs, screen savers, slideshows, water/fluid wallpapers and `[idle] lock_fade` stay active.
-
-Reprise also sets `org.freedesktop.appearance` `reduced-motion` to `1` and `org.gnome.desktop.interface` `enable-animations` to `false` in the settings portal. Reprise programs follow the `look` of `org.reprise.appearance` ([protocols.md](protocols.md)). The login screen uses `[login] animation` separately.
+`[effects] reduce_motion = true` stops the animations of the desktop and of Reprise's programs, and tells other programs to stop theirs through the settings portal. What you move yourself, progress bars, screen savers, slideshows, water and `[idle] lock_fade` go on. The login screen has its own switch, `[login] animation`.
 
 ## Things to try
 
@@ -116,4 +113,4 @@ auto_hide = true
 water = "rain"
 ```
 
-Save and the changes apply immediately.
+Save, and the changes apply at once.
