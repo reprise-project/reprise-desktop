@@ -53,7 +53,7 @@ pub struct InputProto {
     pub session: Option<AppSession>,
     prompts: Vec<ReprisePromptV1>,
     /// Buttons whose press a consent prompt refused (`State::consent_refuses_button`).
-    pub consent_held: Vec<u32>,
+    pub consent_held: Vec<(InputSource, u32)>,
     /// Of version 11 or later, which hear `recorder_granted`.
     pub inputs: Vec<RepriseInputV1>,
     /// Apps stopped while no portal heard it, told to the next one as it binds.

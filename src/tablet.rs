@@ -726,7 +726,8 @@ pub(crate) mod tests {
         h.state.tool_mut(&desc).expect("the pen").focused = Some(surface);
         h.state.tip(&desc, &handle, true, now);
         h.state.stylus_button(&desc, BTN_STYLUS2, true, now);
-        assert_eq!(h.state.inputproto.consent_held, [BTN_TOUCH, BTN_STYLUS2]);
+        let by = crate::inputproto::InputSource::Other;
+        assert_eq!(h.state.inputproto.consent_held, [(by, BTN_TOUCH), (by, BTN_STYLUS2)]);
         h.state.tool_mut(&desc).expect("the pen").focused = None;
         h.pointer_to(5.0, 5.0);
         h.state.tip(&desc, &handle, false, now);
