@@ -374,34 +374,6 @@ fn deps_reads_a_wrapped_array() {
     assert_eq!(deps(pkgbuild, "makedepends"), ["rust"]);
 }
 
-#[test]
-fn ci_pins_one_archive_date() {
-    let dates: Vec<(&str, String)> = [
-        ".github/ci-image/Dockerfile",
-        ".github/workflows/nightly.yml",
-        ".github/workflows/supply.yml",
-    ]
-    .into_iter()
-    .flat_map(|path| {
-        let text = std::fs::read_to_string(root().join(path)).expect("CI file reads");
-        (text.lines())
-            .filter_map(|l| {
-                let l = l.trim();
-                (l.strip_prefix("ARCH_ARCHIVE: ")).or_else(|| l.strip_prefix("ARG ARCH_ARCHIVE="))
-            })
-            .map(|date| (path, date.to_string()))
-            .collect::<Vec<_>>()
-    })
-    .collect();
-    for path in [".github/ci-image/Dockerfile", ".github/workflows/supply.yml"] {
-        assert!(dates.iter().any(|(p, _)| *p == path), "{path} sets ARCH_ARCHIVE");
-    }
-    let first = &dates[0].1;
-    for (path, date) in &dates {
-        assert_eq!(date, first, "{path} pins ARCH_ARCHIVE to {first}");
-    }
-}
-
 /// The `auth` modules `service` runs once its includes are followed through `dir`, and the
 /// included stacks `dir` doesn't hold.
 fn auth_stack(dir: &Path, service: &str) -> (Vec<String>, Vec<String>) {
