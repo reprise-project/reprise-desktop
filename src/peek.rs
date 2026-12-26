@@ -193,7 +193,7 @@ pub struct Peek {
     running: Option<PeekTarget>,
     hidden: Vec<(WindowId, bool)>,
     shown: Option<WindowId>,
-    /// The trees `hoist` drew above every window.
+    /// The nodes `hoist` drew above every window.
     hoisted: Vec<NodeId>,
     /// The `peek-desktop` bind started the running peek.
     held: bool,
@@ -221,7 +221,7 @@ impl Peek {
         self.running.is_some()
     }
 
-    /// Bottom first: the target and what goes with it.
+    /// Bottom first: the target and what goes with it, or with no peek [`State::family_menus`].
     pub fn hoisted(&self) -> &[NodeId] {
         &self.hoisted
     }
@@ -453,12 +453,16 @@ fn hide_all(state: &mut State) {
     hoist(state);
 }
 
-/// Puts the target, and the menus and tooltips that go with it, above every other window
-/// (`Scene::set_hoist` into the top of `layers.on_top`). A fullscreen target stays in its own
-/// layer.
-fn hoist(state: &mut State) {
+/// Draws the target and what goes with it above every other window, a fullscreen one in its own
+/// layer, or with no peek [`State::family_menus`] above their family.
+pub fn hoist(state: &mut State) {
+    let mut into = state.layers.on_top;
     let mut nodes = Vec::new();
-    if let Some(PeekTarget::Window(t)) = state.peek.running {
+    if !state.peek.active() {
+        if let Some(menus) = state.family_menus() {
+            (into, nodes) = menus;
+        }
+    } else if let Some(PeekTarget::Window(t)) = state.peek.running {
         let wanted: Vec<_> = (state.windows.iter())
             .filter(|x| x.id == t || goes_with(state, x.id, t))
             .map(|x| NodeId::from(x.tree))
@@ -471,8 +475,7 @@ fn hoist(state: &mut State) {
         return;
     }
     let was = state.outputs_of_nodes(&state.peek.hoisted);
-    let on_top = state.layers.on_top;
-    state.scene.set_hoist(on_top, nodes.clone());
+    state.scene.set_hoist(into, nodes.clone());
     state.redraw_nodes(was, &nodes);
     state.peek.hoisted = nodes;
 }

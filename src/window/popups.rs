@@ -5,6 +5,8 @@ use smithay::{
     wayland::shell::xdg::PopupSurface,
 };
 
+use reprisescene::{NodeId, TreeId};
+
 use crate::compositor::State;
 use crate::raster::Rect;
 
@@ -42,6 +44,24 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.popups = kept;
         }
+        crate::peek::hoist(self);
+    }
+
+    /// The focused window's layer, and the menus and tooltips there that another window of its
+    /// family may cover.
+    pub(crate) fn family_menus(&self) -> Option<(TreeId, Vec<NodeId>)> {
+        let focused = self.focused?;
+        let layer = self.scene.parent(self.win(focused)?.tree)?;
+        let menus = (self.windows.iter())
+            .filter(|x| !x.popups.is_empty() && self.home(x.id) == self.home(focused))
+            .filter(|x| self.owner(x.id).is_some() || !self.owned_by(x.id).is_empty())
+            .flat_map(|x| x.popups.iter().map(|&(_, node)| node.into()));
+        Some((layer, menus.collect()))
+    }
+
+    /// Whether the menus [`crate::peek::hoist`] lifted draw above `w`.
+    pub(crate) fn menus_cover(&self, w: WindowId) -> bool {
+        !self.peek.active() && self.focused.is_some_and(|f| self.home(f) == self.home(w))
     }
 
     pub fn window_for_popup(&self, surface: &WlSurface) -> Option<WindowId> {

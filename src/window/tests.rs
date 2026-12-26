@@ -2284,6 +2284,42 @@ fn a_closed_menu_asks_for_frames_only_on_its_output() {
 }
 
 #[test]
+fn a_menu_draws_and_takes_the_pointer_over_a_window_its_own_window_owns() {
+    use crate::input::Hit;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let main = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let find = h.map_dialog(&mut c, "test.app", Some(main), "", (200, 100));
+    let (x, y) = h.state.win(main.id).unwrap().client_origin();
+    h.state.move_to(find.id, x, y);
+    h.click(f64::from(x + 390), f64::from(y + 290));
+    assert_eq!(h.state.focused, Some(main.id));
+    let top = |h: &crate::harness::Harness| {
+        let at = (x + 60, y + 60);
+        let point = smithay::utils::Rectangle::new(at.into(), (1, 1).into());
+        let drawn = h.state.scene.leaves_in(point)[0];
+        let Hit::Surface { surface, .. } =
+            h.state.scene_hit((f64::from(at.0), f64::from(at.1)).into())
+        else {
+            panic!("a client's surface");
+        };
+        (drawn, surface)
+    };
+    let of = |h: &crate::harness::Harness, w| {
+        let w = h.state.win(w).unwrap();
+        (w.surface.into(), w.wl_surface().clone())
+    };
+    assert_eq!(top(&h), of(&h, find.id));
+    let menu = h.map_popup_with(&mut c, main, 100, 80, |p| p.set_anchor_rect(50, 40, 1, 1));
+    let (surface, node) = h.state.win(main.id).unwrap().popups[0].clone();
+    assert_eq!(top(&h), (node.into(), surface));
+    c.hide_popup(&menu);
+    h.roundtrip(&mut c);
+    assert_eq!(top(&h), of(&h, find.id));
+}
+
+#[test]
 fn a_client_destroying_its_decoration_takes_its_own_frame_at_the_next_commit() {
     use wayland_protocols::xdg::decoration::zv1::client::{
         zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, zxdg_toplevel_decoration_v1::Mode,

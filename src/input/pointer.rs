@@ -292,15 +292,14 @@ impl State {
         let Some(mut h) = self.scene.node_at(self.scene.root(), pos) else {
             return Hit::Desktop { index: None };
         };
-        if let Some(SceneOwner::Window(w)) = self.scene.find_data(h.node).map(|(_, o)| *o)
-            && self.is_sheet(w)
-        {
+        if let Some(SceneOwner::Window(w)) = self.scene.find_data(h.node).map(|(_, o)| *o) {
             // The peek's target and its menus draw above every sheet.
-            let target =
-                (self.peek.hoisted().iter().rev()).find_map(|&n| self.scene.node_at(n, pos));
-            match target {
-                Some(t) => h = t,
-                None => return Hit::Nothing,
+            let over = (self.peek.hoisted().iter().rev()).find_map(|&n| self.scene.node_at(n, pos));
+            let sheet = self.is_sheet(w);
+            match over {
+                Some(t) if sheet || self.menus_cover(w) => h = t,
+                _ if sheet => return Hit::Nothing,
+                _ => {}
             }
         }
         let pos = h.at;
