@@ -561,6 +561,7 @@ struct World {
     owner: Owner,
     keyring: Option<fakesecrets::Fake>,
     offers: async_channel::Receiver<balloon::Offer>,
+    answered: Answered,
 }
 
 async fn expectations(address: &str, session: &str) -> (zbus::Connection, Shared) {
@@ -614,6 +615,7 @@ fn world_judged(
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::waker());
     let owner = Owner::default();
     let (balloons, offers) = balloon::Offers::channel();
+    let answered = Answered::default();
     let (agent, nm, expected) = zbus::block_on(async {
         let nm = connect(&bus.1).await;
         // Started, so a call to a path nothing serves fails at once.
@@ -634,7 +636,7 @@ fn world_judged(
             turns: keyring::Turns::default(),
             flips: Flips::default(),
             user: Some("ann".into()),
-            answered: Answered::default(),
+            answered: answered.clone(),
             plugins,
             balloons,
             unproven: Arc::new(notes.map(OnceLock::from).unwrap_or_default()),
@@ -644,7 +646,15 @@ fn world_judged(
         (agent, nm, expected)
     });
     let to = agent.unique_name().unwrap().to_string();
-    World { _bus: bus, _agent: agent, msgs, nm, to, expected, owner, keyring, offers }
+    World { _bus: bus, _agent: agent, msgs, nm, to, expected, owner, keyring, offers, answered }
+}
+
+/// Returns once the activation of the profile has taken the answer for its `key`.
+fn until_taken(w: &World, profile: &Dict, setting: &str, key: &str) {
+    let slot = Slot::of(&settings(profile), setting, key);
+    reprisebus::testbus::until("the activation takes the answer", || {
+        !w.answered.repeated("u-1", &slot, Instant::now())
+    });
 }
 
 type Dict = HashMap<String, HashMap<String, OwnedVariant>>;
@@ -1361,12 +1371,15 @@ fn tls_kept() -> Dict {
     d
 }
 
-fn bound(d: &Dict) -> Vec<(String, String)> {
+fn settings(d: &Dict) -> dict::Settings {
     let ctxt = zbus::wire::serialized::Context::new(zbus::wire::LE, 0);
     let bytes = zbus::wire::to_bytes(ctxt, d).unwrap();
     let (decoded, _): (Decoded, _) = bytes.deserialize().unwrap();
-    let settings = decoded.0.unwrap();
-    (keyring::binding(&settings, false).into_iter()).map(|(k, v)| (k.to_owned(), v)).collect()
+    decoded.0.unwrap()
+}
+
+fn bound(d: &Dict) -> Vec<(String, String)> {
+    (keyring::binding(&settings(d), false).into_iter()).map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
 fn stored_key_password(value: &str) -> Stored {
@@ -1918,8 +1931,7 @@ fn a_reconnect_after_the_activation_took_the_answer_is_no_repeat() {
     let ask = || get_setting(&w, &w.nm, tls_kept(), EAP, &[], USER_ASKS);
     assert_eq!(key_password_of(reply(&ask())), "pw");
     nm.set(ACTIVATED);
-    // Past a few of the agent's settle checks.
-    std::thread::sleep(Duration::from_secs(1));
+    until_taken(&w, &tls_kept(), EAP, "private-key-password");
     assert_eq!(key_password_of(reply(&ask())), "pw", "answered from the keyring again");
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
