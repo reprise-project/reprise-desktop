@@ -145,12 +145,8 @@ pub enum Change {
 }
 
 fn change(old: &TrayItem, new: &TrayItem) -> Change {
-    let icon_alike = old.pixmaps == new.pixmaps
-        && old.named == new.named
-        && old.icon_name == new.icon_name
+    let icon_alike = old.icons() == new.icons()
         && old.icon_theme_path == new.icon_theme_path
-        && old.attention == new.attention
-        && old.overlay == new.overlay
         && old.art == new.art;
     if !icon_alike {
         Change::Icon

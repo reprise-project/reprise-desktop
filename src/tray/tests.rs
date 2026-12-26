@@ -148,14 +148,17 @@ fn a_live_row_shows_the_interfaces_own_picture_over_its_named_icon() {
     let stand_in: Arc<[IconSource]> = vec![IconSource::from(Canvas::new(16, 16))].into();
     let restart = TrayItem {
         art: Some(TrayArt::Updates(reprisekit::trayart::Updates::Restart)),
-        named: vec![IconSource::from(Canvas::new(20, 20))].into(),
+        icon: ItemIcon {
+            named: vec![IconSource::from(Canvas::new(20, 20))].into(),
+            ..Default::default()
+        },
         ..item("updates", false)
     };
     let mut seen = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let shown = live_icon(i, &restart, 16, &stand_in);
         assert_ne!(shown, stand_in, "{i:?}");
-        assert_ne!(shown, restart.named, "{i:?}");
+        assert_ne!(shown, restart.icon.named, "{i:?}");
         assert!(!seen.contains(&shown), "{i:?} draws its own");
         seen.push(shown);
     }
@@ -403,10 +406,6 @@ fn item(id: &str, passive: bool) -> TrayItem {
         path: "/StatusNotifierItem".into(),
         title: String::new(),
         tooltip: String::new(),
-        icon_name: None,
-        icon_theme_path: None,
-        pixmaps: Arc::from([]),
-        named: Arc::from([]),
         menu_path: None,
         passive,
         pid: None,
@@ -703,7 +702,7 @@ fn ok_keeps_only_choices_away_from_auto_and_names_them() {
     let mut net = item(":1.4/StatusNotifierItem", false);
     net.key = "nm-applet".into();
     net.tooltip = "Network\nConnected".into();
-    net.icon_name = Some("/app/share/icons/network.png".into());
+    net.icon.name = Some("/app/share/icons/network.png".into());
     net.saved_icon = Some("network-wired".into());
     net.app_id = Some("nm-applet".into());
     net.art = Some(TrayArt::Net { icon: NetIcon::Wired, vpn: false, limited: false });
@@ -1000,15 +999,15 @@ fn only_a_change_to_what_the_cell_draws_redraws_the_tray() {
     assert!(!merge(&mut bar, &mut hidden, a.clone()), "tooltip, title, menu and pid are not drawn");
     assert_eq!(bar[0].tooltip, "Battery 80%", "the model still takes them");
     let red = IconSource { width: 1, height: 1, pixels: vec![0xFFFF_0000] };
-    a.pixmaps = Arc::from([red.clone()]);
+    a.icon.pixmaps = Arc::from([red.clone()]);
     assert!(merge(&mut bar, &mut hidden, a.clone()), "a new pixmap");
-    a.pixmaps = Arc::from([red]);
+    a.icon.pixmaps = Arc::from([red]);
     assert!(!merge(&mut bar, &mut hidden, a.clone()), "the same pixels in a new Arc");
-    a.icon_name = Some("battery-low".into());
+    a.icon.name = Some("battery-low".into());
     assert!(merge(&mut bar, &mut hidden, a.clone()), "an icon name");
     a.icon_theme_path = Some("/opt/icons".into());
     assert!(merge(&mut bar, &mut hidden, a.clone()), "a theme path");
-    a.named = Arc::from([IconSource { width: 1, height: 1, pixels: vec![0xFF00_FF00] }]);
+    a.icon.named = Arc::from([IconSource { width: 1, height: 1, pixels: vec![0xFF00_FF00] }]);
     assert!(merge(&mut bar, &mut hidden, a.clone()), "a decoded name");
     a.passive = true;
     assert!(merge(&mut bar, &mut hidden, a), "Passive: off the bar");

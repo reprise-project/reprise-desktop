@@ -382,8 +382,8 @@ pub(super) fn live_icon(
 ) -> Arc<[IconSource]> {
     match (item.art).map(|a| art_sources(i, a, &list_sizes(list))) {
         Some(art) => art.into(),
-        None if !item.pixmaps.is_empty() => item.pixmaps.clone(),
-        None if !item.named.is_empty() => item.named.clone(),
+        None if !item.icon.pixmaps.is_empty() => item.icon.pixmaps.clone(),
+        None if !item.icon.named.is_empty() => item.icon.named.clone(),
         None => stand_in.clone(),
     }
 }
