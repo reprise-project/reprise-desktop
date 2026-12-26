@@ -21,8 +21,7 @@ use crate::http::{Address, Server};
 use crate::pkhelper::Call;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
-/// The password prompt's own limit, then the helper's run: an IPP Everywhere add asks the
-/// printer.
+/// The password prompt's own limit, then the helper's run: an IPP Everywhere add asks the printer.
 const LIMIT: Duration = Duration::from_secs(reprisebus::polkit::PROMPT_TIMEOUT.as_secs() + 60);
 /// The tools the helper runs, whose name starts a line they print.
 const TOOLS: [&str; 9] = [
@@ -46,7 +45,6 @@ pub fn available(server: &Server) -> bool {
         && helper::tool("lpadmin").is_some()
 }
 
-/// The helper's verb making `c`, when it makes one.
 fn verb(c: &Call) -> Option<Verb> {
     let one = |v: &[String]| match v {
         [v] => Some(v.clone()),

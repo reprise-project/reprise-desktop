@@ -167,9 +167,9 @@ fn every_control_writes_its_key_and_shows_it_again() {
     assert_eq!(quiet, [""; 0], "no control writes these");
 }
 
-/// Buttons do not widen, so each button's label must also leave room for the focus rect.
 #[test]
 fn every_page_fits_its_text_under_every_interface() {
+    // Buttons do not widen, so each button's label must also leave room for the focus rect.
     let pages = |i: reprisekit::interface::Interface| {
         let sheet = under(i.name());
         let mut forms: Vec<(String, Form)> =
@@ -580,10 +580,9 @@ fn first_ink(c: &Canvas, r: Rect) -> Option<i32> {
     (r.x..r.right()).find(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) & 0xFF < 0xA0))
 }
 
-/// A radio's label sits a pixel left of a check box's under Classic and Blue, so the Night Light
-/// times, on the check box's column, start a pixel right of the radio's.
 #[test]
 fn lines_under_a_choice_start_at_its_label_in_every_look() {
+    // Classic and Blue set a radio's label a pixel left of a check box's, as `past` says.
     reprisekit::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -769,9 +768,9 @@ fn tab_order(s: &mut PropSheet, page: Page) -> Vec<&'static str> {
     order
 }
 
-/// A control past the page's end is cut: the page doesn't scroll to it.
 #[test]
 fn every_pages_controls_end_inside_the_page_in_every_interface() {
+    // A control past the page's end is cut: the page doesn't scroll to it.
     let end = CLIENT.1 - 38;
     let mut past = Vec::new();
     for i in ["classic", "blue", "glass"] {
@@ -788,7 +787,6 @@ fn every_pages_controls_end_inside_the_page_in_every_interface() {
     assert!(past.is_empty(), "{past:#?}");
 }
 
-/// Left to right in a row, else down the page. Background's two columns have their own test.
 #[test]
 fn every_page_tabs_in_reading_order_in_every_interface() {
     let mut pairs = 0;
@@ -852,7 +850,6 @@ fn lines(s: &PropSheet, page: Page, id: &str) -> Vec<String> {
     }
 }
 
-/// The `_units` label starts within 8 px right of the up-down, on its text row.
 #[test]
 fn every_spin_shows_its_unit() {
     const COUNTS: [&str; 7] = [
@@ -1148,10 +1145,10 @@ fn lock_after_is_in_minutes_and_rounds_a_part_of_one_up() {
     }
 }
 
-/// Writes target/reprise-settings-<page>.png for each page.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_the_pages() {
+    // Writes target/reprise-settings-<page>.png for each page.
     let theme = Theme { access_keys: true, ..Theme::default() };
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;

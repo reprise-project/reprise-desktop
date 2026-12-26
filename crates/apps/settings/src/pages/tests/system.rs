@@ -235,9 +235,9 @@ fn the_program_switches_pin_their_pixels_in_every_look() {
     check_rows("notify_programs", &["nothing picked", "Chat picked"], &[none, chat]);
 }
 
-/// Notifications play from the theme too, so it stays lit with the bell off.
 #[test]
 fn the_bell_and_the_sound_theme_write_their_keys() {
+    // Notifications play from the theme too, so it stays lit with the bell off.
     let root = std::env::temp_dir().join(format!("reprise-settings-sounds-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for f in ["ocean/index.theme", "deep/stereo/bell.oga"] {

@@ -85,9 +85,9 @@ fn enter_on_a_found_page_row_goes_into_the_page_and_presses_no_ok() {
     assert_eq!(holders(&a), SIDE_LIST, "the page's first stop is its list");
 }
 
-/// Shortcuts holds "mouse" and Appearance "taskbar".
 #[test]
 fn enter_opens_the_page_the_query_names_over_earlier_rows() {
+    // Shortcuts holds "mouse" and Appearance "taskbar".
     for (query, page) in [("mouse", Page::Mouse), ("taskbar", Page::Taskbar)] {
         let (mut a, mut ctx) = (app("search-enter-named"), test_ctx());
         find(&mut a, &mut ctx, query);
@@ -128,9 +128,9 @@ fn a_found_page_clicked_in_the_list_focuses_the_control_it_found() {
     }
 }
 
-/// The brightness and volume keys work unbound, so their rows show once a key is set for them.
 #[test]
 fn enter_on_a_found_shortcut_picks_its_row_in_the_shortcut_list() {
+    // The brightness and volume keys work unbound, so their rows show once a key is set for them.
     let picked = |a: &SettingsApp| {
         let i = a.shortcuts.selection.picked()?;
         Some(listview::Rows::cell(&a.shortcuts.rows, i, 1).into_owned())
@@ -200,9 +200,9 @@ fn a_page_handed_over_clears_a_query_that_hides_it() {
     assert!(a.sheet.list_mut().unwrap().filter().is_some());
 }
 
-/// The keys that step the list keep the keyboard on it, so the next row is a key away.
 #[test]
 fn down_and_tab_from_the_field_open_a_found_page_without_focusing_its_control() {
+    // The keys that step the list keep the keyboard on it, so the next row is a key away.
     let (mut a, mut ctx) = (app("search-down"), test_ctx());
     find(&mut a, &mut ctx, "debug overlay");
     plain_key(&mut a, &ctx, keysym::DOWN);
@@ -260,10 +260,9 @@ fn enter_on_a_greyed_found_control_leaves_the_keyboard_on_the_list() {
     assert_eq!(holders(&a), [false, false, true, false]);
 }
 
-/// Tab runs between the field and the open page, whose side list comes first where it is the page's
-/// first stop.
 #[test]
 fn tab_passes_over_a_page_list_that_matches_nothing() {
+    // The open page's side list comes first where it is the page's first stop.
     let pages = [(Page::Mouse, PAGE), (Page::DefaultPrograms, PAGE), (Page::Startup, SIDE_LIST)];
     for (page, first) in pages {
         let (mut a, mut ctx) = (app("search-tab-none"), test_ctx());

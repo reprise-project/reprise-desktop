@@ -792,9 +792,9 @@ fn an_enterprise_login_rewrites_a_saved_profile_as_wpa_eap() {
     );
 }
 
-/// The uuid goes into the new profile, so the agent is told of it before NetworkManager has it.
 #[test]
 fn a_new_profile_carries_a_fresh_random_uuid() {
+    // The uuid goes into the new profile, so the agent is told of it before NetworkManager has it.
     let (a, b) = (new_uuid().unwrap(), new_uuid().unwrap());
     assert_ne!(a, b);
     let dashes: Vec<usize> = a.match_indices('-').map(|(i, _)| i).collect();
@@ -1788,9 +1788,9 @@ fn remember_off_forgets_a_secret_only_on_the_users_own_profile() {
     assert_eq!(forgets(true, false, false), Some(false), "nothing to forget");
 }
 
-/// polkit refuses a call that needs a password unless it may ask for one.
 #[test]
 fn every_call_of_a_wifi_join_may_raise_the_password_prompt() {
+    // polkit refuses a call that needs a password unless it may ask for one.
     let key = || Some(Key::Psk(Psk::new("new key")));
     let (results, calls) = joins(home, vec![("Home", key()), ("Cafe", key())]);
     assert!(results.iter().all(Result::is_ok), "{results:?}");

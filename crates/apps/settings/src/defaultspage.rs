@@ -550,9 +550,8 @@ impl Defaults {
         }
     }
 
-    /// The terminal the `terminal` key names: the same program, by path
-    /// or by name, and through a launcher the entry's arguments first, the
-    /// entry with the most of them where several fit.
+    /// The terminal the `terminal` key names: the same program, by path or by name, and through a
+    /// launcher the entry's arguments first, the entry with the most of them where several fit.
     fn terminal_at(&self, current: &str) -> Option<usize> {
         let current = reprisefs::apps::exec_argv(current);
         let (program, args) = current.split_first()?;

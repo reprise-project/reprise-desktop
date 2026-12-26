@@ -515,8 +515,7 @@ impl AccountsApp {
     fn wake(&mut self) -> Reply {
         let remote = self.remote_done();
         let fingers = self.fingers_done();
-        // The job's read may be older than a mode read that lands with it: the mode read goes
-        // last.
+        // The job's read may be older than a mode read that lands with it: the mode read goes last.
         let accounts = self.accounts_done();
         let moved = self.told();
         let mode = self.mode_done();

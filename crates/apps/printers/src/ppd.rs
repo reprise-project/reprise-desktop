@@ -18,8 +18,7 @@ const QUALITY_OPTIONS: [&str; 2] = ["OutputMode", "cupsPrintQuality"];
 const QUALITY_NAMES: [(i32, &[&str]); 3] =
     [(3, &["draft", "fast"]), (4, &["normal"]), (5, &["best", "high"])];
 
-/// The options that switch a driver to grey and the choice that does, in
-/// cupsd's order.
+/// The options that switch a driver to grey and the choice that does, in cupsd's order.
 const GRAY: [(&str, &str); 5] = [
     ("ColorModel", "Gray"),
     ("HPColorMode", "grayscale"),
@@ -240,8 +239,7 @@ impl Parsed {
         }
     }
 
-    /// The preset cupsMarkOptions applies for a print-color-mode and
-    /// print-quality.
+    /// The preset cupsMarkOptions applies for a print-color-mode and print-quality.
     fn preset(&self, color: Option<&str>, quality: Option<&str>) -> &[(String, String)] {
         let (c, q) = self.slot(color, quality);
         &self.presets[c][q]
@@ -401,9 +399,8 @@ fn pwg_dims(size: &str) -> Option<(f64, f64)> {
     Some((w.parse::<f64>().ok()? * per_unit, h.parse::<f64>().ok()? * per_unit))
 }
 
-/// A PPD choice name as cupsd spells it in a PWG keyword: lowercase, with
-/// dashes between words and before digits ("A4.Fullbleed" is
-/// "a-4.fullbleed").
+/// A PPD choice name as cupsd spells it in a PWG keyword: lowercase, with dashes between words and
+/// before digits ("A4.Fullbleed" is "a-4.fullbleed").
 fn unppdize(ppd: &str) -> String {
     let b = ppd.as_bytes();
     let dashed = |c: u8| c == b'-' || c == b'_' || c == b'.';
@@ -623,8 +620,7 @@ two\"\r
         assert_eq!(out, plain);
     }
 
-    /// The colour and quality part of the PPD cupsd writes for an IPP
-    /// Everywhere queue.
+    /// The colour and quality part of the PPD cupsd writes for an IPP Everywhere queue.
     const EVERYWHERE: &str = "*PPD-Adobe: \"4.3\"
 *ColorDevice: True
 *OpenUI *cupsPrintQuality: PickOne

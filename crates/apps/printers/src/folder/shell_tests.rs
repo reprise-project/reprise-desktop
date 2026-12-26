@@ -610,10 +610,10 @@ fn the_crumbs_and_the_commands_fit_at_every_text_size() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// Writes `target/printers-glass-*.png` for eyeballing; run with `--ignored`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_glass_folder_preview() {
+    // Writes `target/printers-glass-*.png` for eyeballing; run with `--ignored`.
     for (name, c) in states() {
         let name = name.to_lowercase().replace(' ', "-");
         reprisekit::raster::write_preview(&c, &format!("printers-glass-{name}.png"));

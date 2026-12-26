@@ -1365,10 +1365,9 @@ mod tests {
         assert_eq!(c.page(), 6);
     }
 
-    /// Such a profile keeps its key in another desktop's wallet, and a key typed here would go into
-    /// the profile.
     #[test]
     fn a_saved_network_whose_key_an_agent_keeps_joins_and_asks_for_none() {
+        // The key is in another desktop's wallet; one typed here would go into the profile.
         let ctx = ctx();
         let mut d = device();
         d.wifi = Some(nm::Wifi {

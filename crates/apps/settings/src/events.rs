@@ -362,8 +362,7 @@ impl SettingsApp {
                 return self.side_tab(back);
             }
             if self.side_held.is_some() {
-                // On the Startup and permissions lists Enter stays the
-                // sheet's OK.
+                // On the Startup and permissions lists Enter stays the sheet's OK.
                 if key == form::Key::Enter
                     && let Some(r) = self.list_activate()
                 {

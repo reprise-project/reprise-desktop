@@ -93,9 +93,9 @@ fn an_end_from_outside_keeps_the_size_and_page_like_a_close() {
     assert_eq!(winstate::read_all(&state).page, Some(Page::Startup));
 }
 
-/// At 200% on a 1080-line screen the window opens at its pick held to the work area.
 #[test]
 fn a_held_opening_size_is_not_kept() {
+    // At 200% on a 1080-line screen the window opens at its pick held to the work area.
     let ctx = test_ctx();
     let mut app = app("held");
     let min = app.min_size(MAIN, &ctx).unwrap();
@@ -146,9 +146,9 @@ fn at_150_percent_the_window_holds_the_grown_sheet() {
     assert_eq!(rename.map(|c| c.size), Some(u.size(renamedlg::CLIENT)));
 }
 
-/// A window that opens at the sheet's own size lays nothing out again.
 #[test]
 fn a_page_opened_at_start_is_in_view_at_150_percent() {
+    // A window that opens at the sheet's own size lays nothing out again.
     let mut app = app("reveal-150");
     app.open_page(Page::Privacy, None);
     let mut ctx = test_ctx();
@@ -181,10 +181,9 @@ fn client_at_200(i: Interface) -> (i32, i32) {
     FrameGeometry::client_size_for_total(&m, 1920, 1080 - m.taskbar_height, false, Chrome::WINDOW)
 }
 
-/// Shorter than the smallest sheet under every interface: under Classic and Blue the page ends
-/// above the window's bottom, under Glass a tall page scrolls under the nav row.
 #[test]
 fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
+    // Classic and Blue end the page above the window's bottom, under Glass a tall page scrolls.
     let all = [Interface::Classic, Interface::Blue, Interface::Glass];
     assert_eq!(all.map(|i| client_at_200(i).1), [1000, 990, 974], "Classic, Blue, Glass");
     for i in all {
@@ -267,10 +266,9 @@ fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
     }
 }
 
-/// A page that scrolls down, Glass's Appearance page among them, leaves its scrollbar room, so none
-/// scrolls sideways.
 #[test]
 fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
+    // Without that room the page would scroll sideways, too.
     let screens = [(1440, 900), (1280, 720)];
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     for (((sw, sh), i), maximized) in (screens.into_iter())
@@ -315,9 +313,9 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
     }
 }
 
-/// On a 960x540 work area, a 1920x1080 screen at scale 2.
 #[test]
 fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_of_ok() {
+    // On a 960x540 work area, a 1920x1080 screen at scale 2.
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let m = reprisekit::interfaces::theme_for(i).with_text_size(200).metrics;
         let (w, h) = FrameGeometry::client_size_for_total(
@@ -375,10 +373,9 @@ fn a_named_control_shows_once_a_short_window_cuts_its_page() {
     assert!(r.y >= l.page.y && r.bottom() <= l.page.bottom(), "{r:?} shows inside {:?}", l.page);
 }
 
-/// The window first holds the whole sheet and is then maximized shorter. A turn of the wheel after
-/// that is the user's.
 #[test]
 fn a_named_control_shows_when_the_window_turns_shorter_than_its_page() {
+    // A turn of the wheel after the window is maximized is the user's.
     const ID: &str = "high_contrast_shortcut";
     let mut app = app("focus-maximized");
     app.open_page(Page::TextKeys, Some(ID));
@@ -406,7 +403,6 @@ fn a_named_control_shows_when_the_window_turns_shorter_than_its_page() {
     assert_eq!(app.sheet.page_offset(), top, "the page stays where the wheel left it");
 }
 
-/// On a screen 1000 px wide.
 #[test]
 fn at_200_percent_a_window_narrower_than_the_sheet_scrolls_its_page_sideways() {
     let mut app = app("narrow-200");
@@ -430,7 +426,6 @@ fn at_200_percent_a_window_narrower_than_the_sheet_scrolls_its_page_sideways() {
     assert!(browse.right() <= bar, "{browse:?} shows");
 }
 
-/// On a page cut narrow and short the list runs on under the page's scrollbar.
 #[test]
 fn the_page_scrollbar_over_the_side_list_scrolls_the_page() {
     let mut app = app("bar-over-list");
@@ -830,9 +825,9 @@ fn at_200_percent_a_long_program_name_keeps_its_combo_in_the_column() {
     }
 }
 
-/// 8 px stay between the Compose key combo and "Caps Lock:".
 #[test]
 fn at_200_percent_the_keyboard_columns_keep_their_gap() {
+    // 8 px stay between the Compose key combo and "Caps Lock:".
     let (app, _) = narrowest_at_200("keyboard-200", Page::Keyboard);
     let page = &app.sheet.pages[Page::Keyboard.index()];
     let r = |id: &str| page.rect(id).unwrap();

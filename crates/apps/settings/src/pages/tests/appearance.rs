@@ -837,10 +837,9 @@ fn two_monitors(model: &str) -> Vec<backgroundpage::Monitor> {
         .collect()
 }
 
-/// All monitors picked, the second, everywhere with four desktops, and a long make and model cut
-/// before its connector.
 #[test]
 fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
+    // All monitors, the second, four desktops, a long make and model cut before its connector.
     use crate::backgroundpage::{USE_FOR, follow, follow_use_for, page};
     let form_for = |monitors: &[backgroundpage::Monitor], desktops: i64, pick: usize| {
         let mut f = page(crate::pages::Area::MIN);

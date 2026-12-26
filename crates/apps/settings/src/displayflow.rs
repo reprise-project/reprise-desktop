@@ -439,10 +439,9 @@ mod tests {
         }
     }
 
-    /// Settings stalled before its configure went out, so it comes too late for the trial and
-    /// fails.
     #[test]
     fn a_trial_that_ended_before_its_mode_was_applied_shows_the_failure() {
+        // Settings stalled before its configure went out, which then comes too late for the trial.
         let (mut d, mut req) = smaller();
         let mut flow = Flow::default();
         flow.apply(&d, &mut req, false, Instant::now());

@@ -238,8 +238,6 @@ fn find(a: &mut SettingsApp, ctx: &mut Ctx, query: &str) {
     typed(a, ctx, query);
 }
 
-/// A folder without an index and a cursor theme's stay out, a theme in an earlier root hides the
-/// later copy, and two of one name show their folders.
 #[test]
 fn icon_themes_list_by_name_only_those_holding_icons() {
     let user = tmp("icon-themes-user");

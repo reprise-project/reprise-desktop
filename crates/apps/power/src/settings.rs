@@ -194,9 +194,8 @@ fn settings(doc: &DocumentMut) -> Settings {
     s
 }
 
-/// A key `want` leaves at `base` stays as the file has it: another writer may
-/// have changed it. `Err` when `text` does not parse, rather than replace a
-/// file the user is editing.
+/// A key `want` leaves at `base` stays as the file has it: another writer may have changed it.
+/// `Err` when `text` does not parse, rather than replace a file the user is editing.
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
     repriseconf::change(text, |doc| {
         let (fields, have) = (fields(), settings(doc));

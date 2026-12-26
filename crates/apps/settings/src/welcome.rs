@@ -328,7 +328,6 @@ mod tests {
         model::save(text, &want, &base).unwrap()
     }
 
-    /// A pick that differs from what the session is now replaces the schedule.
     #[test]
     fn a_schedule_reads_as_the_session_is_now() {
         let text = "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n";

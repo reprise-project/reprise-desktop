@@ -464,9 +464,9 @@ mod tests {
         assert!(!d.valid());
     }
 
-    /// The compositor would leave either unassigned.
     #[test]
     fn a_program_shortcut_refuses_modifiers_alone_and_kept_keys() {
+        // The compositor would leave either unassigned.
         const CTRL_L: u32 = 0xffe3;
         const ALT_L: u32 = 0xffe9;
         let mut d = ShortcutDialog::for_program("", Vec::new());
