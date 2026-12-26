@@ -167,6 +167,7 @@ impl TaskMgr {
         pages::follow_form(self, ctx);
         let lay = pages::layout(self, ctx);
         let sensors = lay.perf.as_ref().and_then(|perf| perf.sensors);
+        let devices = lay.perf.as_ref().map(|perf| perf.list);
         match act {
             Reader::Reveal { row, view: false, .. } if let Some(r) = lay.list => {
                 on_list!(self, |l| l.reveal(row, r, ctx)).unwrap_or(false)
@@ -175,6 +176,11 @@ impl TaskMgr {
                 if let Some(r) = sensors.filter(|r| r.contains(x, y)) =>
             {
                 self.perf.sensors.reveal(row, r, ctx)
+            }
+            Reader::Reveal { at: (x, y), row, view: false, .. }
+                if let Some(r) = devices.filter(|r| r.contains(x, y)) =>
+            {
+                self.perf.list.reveal(row, r, &ctx.theme.controls())
             }
             _ => {
                 let changed = formscroll::reader(None, &mut self.form, act, ctx);

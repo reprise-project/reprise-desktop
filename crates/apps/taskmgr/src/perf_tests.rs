@@ -341,6 +341,11 @@ fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_bac
             false => t.perf.list.top,
         });
     }
+    t.perf.list.top = 0;
+    let row = t.perf.devices.len() - 1;
+    let at = centre(lay.list);
+    let last = repriseapp::Reader::Reveal { at, row, node: Default::default(), view: false };
+    assert!(t.reader(MAIN, last, &ctx));
     t.focus(Stop::Pane);
     assert_eq!(t.perf.selected(), &Key::Sensors, "and not in the sidebar");
     t.event(MAIN, key(keysym::TAB), &mut ctx);

@@ -73,6 +73,8 @@ pub struct Layout {
     /// `page` whole entries from the top, then the one the list's bottom cuts.
     pub slots: Vec<Slot>,
     pub scrollbar: Option<Rect>,
+    /// Up to the scroll bar.
+    pub row_w: i32,
     pub page: usize,
     pub thumb_min: i32,
     pub text: TextUnits,
@@ -172,15 +174,21 @@ impl TileList {
         true
     }
 
-    fn reveal(&mut self, i: usize, rect: Rect, cm: &ControlMetrics) {
+    /// Scrolls entry `i` into view, with a header right above it. Whether the list moved. A reader
+    /// may name an entry that is gone since.
+    pub fn reveal(&mut self, i: usize, rect: Rect, cm: &ControlMetrics) -> bool {
+        if i >= self.entries.len() {
+            return false;
+        }
+        let was = self.top;
         let want = if i > 0 && matches!(self.entries[i - 1], Entry::Header(_)) { i - 1 } else { i };
         if want < self.top {
             self.top = want;
-            return;
         }
         while self.top < i && !layout(self, rect, cm).whole().iter().any(|s| s.entry == i) {
             self.top += 1;
         }
+        self.top != was
     }
 
     /// A typed character jumps ([`TileList::jump`]), a Space only after a first letter. False
@@ -373,7 +381,7 @@ pub fn layout(list: &TileList, rect: Rect, cm: &ControlMetrics) -> Layout {
         }
         page += 1;
     }
-    Layout { inner, slots, scrollbar, page, thumb_min: cm.thumb_min, text: u }
+    Layout { inner, slots, scrollbar, row_w, page, thumb_min: cm.thumb_min, text: u }
 }
 
 pub fn hit(list: &TileList, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
@@ -603,29 +611,45 @@ pub fn access(
     let mut n = access::node(Role::ListBox, lay.inner);
     n.set_label(name);
     access::focusable(&mut n, true);
+    let rows = || list.entries.iter().filter(|e| matches!(e, Entry::Row(_)));
+    n.set_size_of_set(rows().count());
     let id = tree.push(parent, key, n);
     let mut focus = id;
-    for slot in &lay.slots {
-        let shown = slot.rect.intersect(&lay.inner);
-        match list.entries.get(slot.entry) {
-            Some(Entry::Header(h)) => {
-                tree.push(id, slot.entry, access::static_text(shown, h, true));
+    let heights = || list.entries.iter().map(|e| list.entry_h(e, lay.text));
+    let mut y = lay.inner.y - heights().take(list.top).sum::<i32>();
+    let mut place = 0;
+    for ((i, entry), h) in list.entries.iter().enumerate().zip(heights()) {
+        let r = Rect::new(lay.inner.x, y, lay.row_w, h);
+        y += h;
+        let shown = r.intersect(&lay.inner);
+        let at = match shown.is_empty() {
+            true => access::row_bounds(lay.inner, r),
+            false => access::bounds(shown),
+        };
+        match entry {
+            Entry::Header(h) => {
+                let mut n = access::static_text(shown, h, true);
+                n.set_bounds(at);
+                tree.push(id, i, n);
             }
-            Some(Entry::Row(row)) => {
+            Entry::Row(row) => {
                 let (title, caption) = tile(*row);
-                let mut o = access::node(Role::ListBoxOption, shown);
-                o.set_label(title);
+                let mut o = access::titled(Role::ListBoxOption, shown, &title);
+                o.set_bounds(at);
                 if !caption.is_empty() {
                     o.set_description(caption);
                 }
-                let selected = list.selected == Some(slot.entry);
+                o.set_position_in_set(place);
+                // What a host reveals ([`TileList::reveal`]).
+                o.set_row_index(i);
+                place += 1;
+                let selected = list.selected == Some(i);
                 o.set_selected(selected);
-                let oid = tree.push(id, slot.entry, o);
+                let oid = tree.push(id, i, o);
                 if selected {
                     focus = oid;
                 }
             }
-            None => {}
         }
     }
     focus
@@ -669,6 +693,40 @@ mod tests {
         );
         assert!(tree.find(Role::ListBox, "Devices").is_some(), "the list's name");
         assert!(tree.find(Role::ListBoxOption, "tile 0").is_some());
+    }
+
+    #[test]
+    fn a_reader_finds_every_row_and_scrolls_to_one_out_of_view() {
+        use crate::access::{Act, Published, ROOT, Request, Route, Tree};
+        let cm = ControlMetrics::CLASSIC;
+        let mut list = TileList::rows(9, TILE_H);
+        list.entries.insert(0, Entry::Header("Audio".into()));
+        let click = |list: &TileList, row: usize| {
+            let lay = layout(list, BOX, &cm);
+            let mut tree = Tree::window("", (BOX.width, BOX.height));
+            access(list, &lay, |i| (format!("tile {i}"), String::new()), &mut tree, ROOT, "t", "L");
+            let ids: Vec<NodeId> = (0..9)
+                .map(|i| tree.find(Role::ListBoxOption, &format!("tile {i}")).expect("a row"))
+                .collect();
+            let n = tree.get(ids[row]).unwrap();
+            assert_eq!(n.position_in_set(), Some(row));
+            let mut p = Published::default();
+            p.update(tree);
+            (lay, p.route(Request { node: ids[row], act: Act::Click }))
+        };
+        for (row, top) in [(8, 5), (0, 0)] {
+            let (_, Route::Reveal { reveal, then: true }) = click(&list, row) else {
+                panic!("row {row} is out of view");
+            };
+            assert!(list.reveal(reveal.row, BOX, &cm));
+            assert_eq!(list.top, top, "row {row}, a header above it too");
+            let (lay, Route::Act(t)) = click(&list, row) else {
+                panic!("row {row} is in view");
+            };
+            let at = (t.at.0 as i32, t.at.1 as i32);
+            assert_eq!(hit(&list, &lay, at.0, at.1), Some(Hit::Row(row + 1)), "after the header");
+        }
+        assert!(!list.reveal(10, BOX, &cm), "gone since");
     }
 
     #[test]
