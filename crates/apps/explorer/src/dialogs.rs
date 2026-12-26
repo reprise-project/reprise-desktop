@@ -1451,7 +1451,12 @@ impl Explorer {
 
     pub(crate) fn dialog_input(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if matches!(ev, Event::CloseRequest) {
-            return self.dismiss_up(ctx);
+            return match self.dialogs.up() {
+                Some(Dialog::Unlock(_, crate::zipkey::Unlocks::Extract(_))) => {
+                    self.answer_extract(None)
+                }
+                _ => self.dismiss_up(ctx),
+            };
         }
         if let Some(Dialog::Confirm(Confirm { consent: Some(arm), .. })) = self.dialogs.up_mut()
             && (!repriseapp::keys::armed(arm, &ev, std::time::Instant::now())

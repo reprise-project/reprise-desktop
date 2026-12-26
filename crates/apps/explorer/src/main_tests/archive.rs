@@ -1283,6 +1283,26 @@ fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
     assert_eq!(std::fs::read_to_string(to.join("locked/a.txt")).expect("extracted"), "secret");
 }
 
+#[test]
+fn the_close_box_of_a_password_box_leaves_out_that_zip_alone() {
+    let (dir, zip) = locked();
+    let (to, plain) = (dir.path().join("to"), dir.path().join("plain.zip"));
+    std::fs::create_dir(&to).expect("mkdir");
+    std::fs::write(dir.path().join("b.txt"), "open").expect("write");
+    let mut pack = std::process::Command::new("bsdtar");
+    pack.current_dir(dir.path()).args(["-a", "-cf", "plain.zip", "b.txt"]);
+    assert!(pack.status().expect("bsdtar runs").success());
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.extract_into(vec![zip, plain], to.clone(), &ctx);
+    wake_until_seen(&mut ex, &mut ctx, |ex| password_box(ex).is_some(), up);
+    ex.dialog_event(Event::CloseRequest, &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert!(message(&ex).is_none(), "{:?}", message(&ex));
+    assert!(!to.join("locked").exists());
+    assert_eq!(std::fs::read_to_string(to.join("plain/b.txt")).expect("extracted"), "open");
+}
+
 /// Types `first` and `again` into Add a Password's two fields and presses Enter.
 fn give_twice(ex: &mut Explorer, first: &str, again: &str, ctx: &mut Ctx) {
     type_in(ex, first, ctx);
