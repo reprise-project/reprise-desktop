@@ -768,7 +768,6 @@ impl State {
         let tabs_global = config.window_tabs.then(|| crate::tabsproto::advertise(&dh));
         crate::windowproto::advertise(&dh);
         crate::focusproto::advertise(&dh);
-        crate::framedproto::advertise(&dh);
         crate::outputtrial::advertise(&dh);
         crate::toplevelsdrag::advertise(&dh);
         let clip = crate::clipboard::Clip::new(&dh);

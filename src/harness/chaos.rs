@@ -29,7 +29,7 @@ use wayland_protocols_misc as misc;
 use wayland_protocols_wlr as wlr;
 
 use super::{
-    Harness, Shell, TestClient, capture::framed_client, clock, focus_client, input_client,
+    Harness, Shell, TestClient, clock, focus_client, input_client,
     outputs::trial_client::reprise_output_trial_manager_v1::RepriseOutputTrialManagerV1,
     tabs_client, window_client,
 };
@@ -533,7 +533,7 @@ groups! {
         ext::image_capture_source::v1::client::ext_foreign_toplevel_image_capture_source_manager_v1::ExtForeignToplevelImageCaptureSourceManagerV1,
         ext::image_copy_capture::v1::client::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
         ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1,
-        framed_client::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1,
+        input_client::reprise_input_v1::RepriseInputV1,
         core::wl_shm::WlShm,
     ],
     gl_reprises_own: [

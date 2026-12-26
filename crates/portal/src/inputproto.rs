@@ -8,9 +8,13 @@ const _: &[u8] = include_bytes!("../../../protocols/reprise-input-v1.xml");
 
 pub mod __interfaces {
     use wayland_client::protocol::__interfaces::*;
+    use wayland_protocols::ext::foreign_toplevel_list::v1::client::__interfaces::*;
+    use wayland_protocols::ext::image_capture_source::v1::client::__interfaces::*;
     wayland_scanner::generate_interfaces!("../../protocols/reprise-input-v1.xml");
 }
 use self::__interfaces::*;
 use wayland_client;
 use wayland_client::protocol::*;
+use wayland_protocols::ext::foreign_toplevel_list::v1::client::*;
+use wayland_protocols::ext::image_capture_source::v1::client::*;
 wayland_scanner::generate_client_code!("../../protocols/reprise-input-v1.xml");

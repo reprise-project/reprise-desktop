@@ -48,12 +48,16 @@ use smithay::{
     output::{Output, WeakOutput},
     reexports::{
         calloop::timer::TimeoutAction,
+        wayland_protocols::ext::{
+            foreign_toplevel_list::v1::server::ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1,
+            image_capture_source::v1::server::ext_image_capture_source_v1::ExtImageCaptureSourceV1,
+        },
         wayland_protocols_wlr::screencopy::v1::server::{
             zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1,
             zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
         },
         wayland_server::{
-            Client, Resource,
+            Client, DataInit, New, Resource,
             backend::{ClientData, ClientId},
             protocol::{wl_buffer::WlBuffer, wl_pointer::WlPointer, wl_shm},
         },
@@ -63,8 +67,9 @@ use smithay::{
         dmabuf::get_dmabuf,
         foreign_toplevel_list::ForeignToplevelHandle,
         image_capture_source::{
-            ImageCaptureSource, ImageCaptureSourceHandler, OutputCaptureSourceHandler,
-            OutputCaptureSourceState, ToplevelCaptureSourceHandler, ToplevelCaptureSourceState,
+            ImageCaptureSource, ImageCaptureSourceData, ImageCaptureSourceHandler,
+            OutputCaptureSourceHandler, OutputCaptureSourceState, ToplevelCaptureSourceHandler,
+            ToplevelCaptureSourceState,
         },
         image_copy_capture::{
             BufferConstraints, CaptureFailureReason, CursorSession, CursorSessionRef,
@@ -182,8 +187,26 @@ enum Shown {
     Window(WindowId),
 }
 
+/// Marks a window's capture source as showing its frame too.
+struct Framed;
+
 fn framed(source: &ImageCaptureSource) -> bool {
-    source.user_data().get::<crate::framedproto::Framed>().is_some()
+    source.user_data().get::<Framed>().is_some()
+}
+
+pub fn framed_source(
+    state: &mut State,
+    source: New<ExtImageCaptureSourceV1>,
+    toplevel: &ExtForeignToplevelHandleV1,
+    data_init: &mut DataInit<'_, State>,
+) {
+    let capture = ImageCaptureSource::new();
+    let resource = data_init.init(source, ImageCaptureSourceData { source: capture.clone() });
+    capture.add_instance(&resource);
+    capture.user_data().insert_if_missing(|| Framed);
+    if let Some(toplevel) = ForeignToplevelHandle::from_resource(toplevel) {
+        state.toplevel_source_created(capture, toplevel);
+    }
 }
 
 fn shown(source: &ImageCaptureSource) -> Option<Shown> {

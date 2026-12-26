@@ -31,9 +31,13 @@ use proto::reprise_sandboxed_v1::RepriseSandboxedV1;
 use proto::reprise_shortcuts_v1::RepriseShortcutsV1;
 use proto::reprise_x11_export_v1::RepriseX11ExportV1;
 
-crate::protocol::server_protocol!("protocols/reprise-input-v1.xml");
+crate::protocol::server_protocol!(
+    "protocols/reprise-input-v1.xml",
+    wayland_protocols::ext::foreign_toplevel_list::v1::server,
+    wayland_protocols::ext::image_capture_source::v1::server
+);
 
-const VERSION: u32 = 18;
+const VERSION: u32 = 19;
 const APP_STOPPED_SINCE: u32 = 17;
 
 pub const DEVICE_KEYBOARD: u32 = 1;
@@ -339,6 +343,9 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
                 };
                 let r = data_init.init(id, data);
                 state.inputproto.prompts.push(r);
+            }
+            Request::CreateFramedSource { source, toplevel_handle } => {
+                crate::capture::framed_source(state, source, &toplevel_handle, data_init)
             }
             Request::Destroy => {}
         }

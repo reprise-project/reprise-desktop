@@ -2892,7 +2892,12 @@ impl wc::Dispatch<ZwlrForeignToplevelManagerV1, ()> for ClientSide {
     ]);
 }
 
-client_protocol!(input_client, "protocols/reprise-input-v1.xml");
+client_protocol!(
+    input_client,
+    "protocols/reprise-input-v1.xml",
+    wayland_protocols::ext::foreign_toplevel_list::v1::client,
+    wayland_protocols::ext::image_capture_source::v1::client
+);
 
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_input_v1::RepriseInputV1);
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_prompt_v1::ReprisePromptV1);
