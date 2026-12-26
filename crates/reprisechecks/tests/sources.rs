@@ -189,6 +189,26 @@ const RULES: &[Rule] = &[
         instead: "reprisefs::dropdata::file_uri_path",
     },
     Rule {
+        banned: &["repriseconf::parse("],
+        part: Part::Product,
+        under: "",
+        home: "crates/repriseconf/src/rewrite.rs",
+        right: &[
+            // They only read.
+            ("crates/apps/settings/src/lib.rs", "parse(&text).err()"),
+            ("src/configwrite.rs", "let doc"),
+        ],
+        instead: "repriseconf::change, which keeps what the edit leaves alone",
+    },
+    Rule {
+        banned: &["or_insert_with(toml_edit::table)", "or_insert(toml_edit::table())"],
+        part: Part::Product,
+        under: "",
+        home: "crates/reprisefs/src/configfile.rs",
+        right: &[],
+        instead: "reprisefs::configfile::table_in, which an inline table takes too",
+    },
+    Rule {
         banned: &["split_paths("],
         part: Part::Product,
         under: "",

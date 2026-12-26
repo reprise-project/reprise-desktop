@@ -9,7 +9,7 @@ use super::{
 };
 use repriseconf::config::parse_hhmm;
 use repriseconf::fields::words;
-use repriseconf::{Key, get, key as k, remove, remove_table_if_empty, set};
+use repriseconf::{Key, get, key as k, remove, set};
 use reprisekit::interface::Interface;
 use reprisekit::tr;
 use std::path::PathBuf;
@@ -100,18 +100,25 @@ pub fn load(text: &str) -> Settings {
 /// Writes what differs between `want` and `base` into `text`; a key back at its default goes. Err
 /// when `text` does not parse or holds something else where a list goes.
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
-    let mut doc = repriseconf::parse(text)?;
-    let have = load(text);
+    repriseconf::change(text, |doc| save_in(doc, &load(text), want, base))
+}
+
+fn save_in(
+    doc: &mut DocumentMut,
+    have: &Settings,
+    want: &Settings,
+    base: &Settings,
+) -> Result<(), String> {
     // The look the file names once this save lands.
-    let moved = |of: fn(&Settings) -> &String| of(want) != of(base) && of(want) != of(&have);
-    let pick = |of: fn(&Settings) -> &String| if moved(of) { of(want) } else { of(&have) };
+    let moved = |of: fn(&Settings) -> &String| of(want) != of(base) && of(want) != of(have);
+    let pick = |of: fn(&Settings) -> &String| if moved(of) { of(want) } else { of(have) };
     let mut def = Settings::for_look(pick(|s| &s.interface), pick(|s| &s.glass_style));
     // A picture picked where the look shows none by itself is written, its own built-in too. With
     // the key unset, a new interface's built-in came with it and is no pick.
     if want.wallpaper != base.wallpaper
         && !want.wallpaper.is_empty()
         && lies_on_scheme(pick(|s| &s.interface), pick(|s| &s.color_scheme))
-        && (want.interface == base.interface || get(&doc, &WALLPAPER).is_some())
+        && (want.interface == base.interface || get(doc, &WALLPAPER).is_some())
     {
         def.wallpaper.clear();
     }
@@ -120,47 +127,35 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
     // pick. A key the file sets depends on no default, so it goes when the pick is the new one.
     let old = Settings::for_look(&have.interface, &have.glass_style);
     let (shifted, kept): (Vec<_>, Vec<_>) =
-        FIELDS.iter().partition(|f| !f.same(&old, &def) && get(&doc, f.key()).is_none());
-    repriseconf::fields::save(&mut doc, kept, want, base, &have, &def)?;
-    repriseconf::fields::save(&mut doc, shifted, want, &def, &def, &def)?;
+        FIELDS.iter().partition(|f| !f.same(&old, &def) && get(doc, f.key()).is_none());
+    repriseconf::fields::save(doc, kept, want, base, have, &def)?;
+    repriseconf::fields::save(doc, shifted, want, &def, &def, &def)?;
     // A look picked here stays when the High Contrast shortcut turns off.
     if want.color_scheme != base.color_scheme || want.interface != base.interface {
-        remove(&mut doc, &HIGH_CONTRAST_RESTORE);
-        remove(&mut doc, &HIGH_CONTRAST_RESTORE_SCHEME);
-        remove_table_if_empty(&mut doc, HIGH_CONTRAST_RESTORE.table);
+        remove(doc, &HIGH_CONTRAST_RESTORE);
+        remove(doc, &HIGH_CONTRAST_RESTORE_SCHEME);
     }
     if want.shortcuts != base.shortcuts && want.shortcuts != have.shortcuts {
-        write_shortcuts(&mut doc, &want.shortcuts, &have.shortcuts)?;
+        write_shortcuts(doc, &want.shortcuts, &have.shortcuts)?;
     }
     // Merged per entry: the portal writes these too.
     if want.programs != base.programs {
         let list = merge_programs(&want.programs, &base.programs, &have.programs);
-        write_programs(&mut doc, &list)?;
+        write_programs(doc, &list)?;
     }
     if want.denied != base.denied {
         let list = merge_denied(&want.denied, &base.denied, &have.denied);
         if list.is_empty() {
-            remove(&mut doc, &DENIED);
-            remove_table_if_empty(&mut doc, DENIED.table);
+            remove(doc, &DENIED);
         } else {
             let arr: Array = list.iter().map(String::as_str).collect();
-            set(&mut doc, &DENIED, Value::Array(arr))?;
+            set(doc, &DENIED, Value::Array(arr))?;
         }
     }
-    crate::startmenu::write(&mut doc, &want.startmenu, &base.startmenu, &have.startmenu)?;
-    crate::tabletpage::write(&mut doc, &want.tablet_pads, &base.tablet_pads)?;
-    crate::windowrules::write(
-        &mut doc,
-        &want.window_rules,
-        &base.window_rules,
-        &have.window_rules,
-    )?;
-    crate::outputwrite::write_wallpapers(
-        &mut doc,
-        &want.output_wallpapers,
-        &base.output_wallpapers,
-    )?;
-    Ok(doc.to_string())
+    crate::startmenu::write(doc, &want.startmenu, &base.startmenu, &have.startmenu)?;
+    crate::tabletpage::write(doc, &want.tablet_pads, &base.tablet_pads)?;
+    crate::windowrules::write(doc, &want.window_rules, &base.window_rules, &have.window_rules)?;
+    crate::outputwrite::write_wallpapers(doc, &want.output_wallpapers, &base.output_wallpapers)
 }
 
 /// Takes `fresh`, the file as it reads now, for every value `want` still holds as in `base`; a
@@ -203,15 +198,10 @@ pub fn keys_in(text: &str) -> Vec<Key> {
 
 /// Tables left empty go too.
 pub fn without_keys(text: &str, keys: &[Key]) -> Result<String, String> {
-    let mut doc = repriseconf::parse(text)?;
-    for k in keys {
-        if get(&doc, k).is_none() {
-            continue;
-        }
-        remove(&mut doc, k);
-        remove_table_if_empty(&mut doc, k.table);
-    }
-    Ok(doc.to_string())
+    repriseconf::change(text, |doc| {
+        keys.iter().for_each(|k| remove(doc, k));
+        Ok(())
+    })
 }
 
 #[cfg(test)]

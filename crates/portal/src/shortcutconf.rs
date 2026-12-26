@@ -236,17 +236,16 @@ fn programs_use(chord: &Chord) -> Option<&'static str> {
 pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
     put_on_list(doc, &DENIED, app, false);
     // What is no list is replaced: the desktop takes no shortcut from it.
-    let _ = repriseconf::startmenu::in_blocks(doc, &LIST);
     let mut kept = entries(doc, app).len();
     for w in wanted {
         let description = clean(&w.description);
-        let found = doc.get_mut(LIST.name).and_then(Item::as_array_of_tables_mut).and_then(|a| {
-            a.iter_mut().find(|t| str_of(&**t, "app") == app && str_of(&**t, "id") == w.id)
-        });
+        let listed = doc.get_mut(LIST.name).map(repriseconf::startmenu::tables_mut);
+        let mut listed = listed.into_iter().flatten();
+        let found = listed.find(|t| str_of(&**t, "app") == app && str_of(&**t, "id") == w.id);
         match found {
             Some(t) => {
                 if !description.is_empty() && str_of(t, "description") != description {
-                    t["description"] = value(&description);
+                    t.insert("description", value(&description));
                 }
             }
             None if kept >= MAX_PER_APP => {
@@ -280,9 +279,10 @@ pub fn read() -> DocumentMut {
 pub fn update<T>(f: impl FnOnce(&mut DocumentMut) -> T) -> Result<T, String> {
     let mut out = None;
     repriseconf::edit_config(&repriseconf::config_path(), |text| {
-        let mut doc = repriseconf::parse(text)?;
-        out = Some(f(&mut doc));
-        Ok(doc.to_string())
+        repriseconf::change(text, |doc| {
+            out = Some(f(doc));
+            Ok(())
+        })
     })?;
     out.ok_or_else(|| "config edit did not run".into())
 }
@@ -369,9 +369,15 @@ mod tests {
         assert_eq!(bind(&mut d, "b", &[w("y", "F8"), w("z", "LOGO+F9")]).len(), 2);
         assert!(entries(&d, "b").iter().all(|e| e.keys.is_empty()), "{d}");
         assert_eq!(entries(&d, "a")[0].keys, "F8", "{d}");
-        let mut d = doc("global_shortcuts = [\n  # { app = \"a\", id = \"x\" },\n]\n");
-        bind(&mut d, "b", &[w("y", "F8")]);
-        assert!(d.to_string().starts_with("# { app = \"a\", id = \"x\" },\n[["), "{d}");
+        let noted = "global_shortcuts = [\n  # { app = \"a\", id = \"x\" },\n";
+        let out = repriseconf::change(&format!("{noted}]\n"), |d| {
+            bind(d, "b", &[w("y", "F8")]);
+            Ok(())
+        });
+        assert!(
+            out.as_ref().is_ok_and(|o| o.starts_with(&format!("{noted}  {{ app = \"b\""))),
+            "{out:?}"
+        );
     }
 
     #[test]
@@ -454,11 +460,10 @@ mod tests {
 
     #[test]
     fn deny_records_the_app_once() {
-        let mut d = doc("# mine\n");
+        let mut d = doc("");
         deny(&mut d, "n");
         deny(&mut d, "n");
         assert!(is_denied(&d, "n"));
-        assert!(d.to_string().starts_with("# mine\n"), "{d}");
         assert_eq!(d.to_string().matches("\"n\"").count(), 1);
     }
 

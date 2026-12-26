@@ -8,13 +8,13 @@ use repriseapp::heads::{Head, Transform};
 use repriseconf::config::{Config, OutputConfig, VrrPolicy};
 use repriseconf::displays::{Layouts, Monitor, monitor_ids, outputs_fingerprint};
 use repriseconf::hz_string;
-use repriseconf::outputs::{OUTPUTS, check_outputs, entries, entry_mut, outputs_mut};
+use repriseconf::outputs::{OUTPUTS, bare, check_outputs, entries, entries_mut, entry_mut};
 use repriseconf::projection::Home;
 use repriseconf::startmenu::remove_entries;
 
 use crate::model::OutputWallpaper;
 use reprisekit::tr;
-use toml_edit::{Array, DocumentMut, Item, TableLike, value};
+use toml_edit::{Array, DocumentMut, Item, TableLike, Value, value};
 
 /// A None leaves that key as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -97,23 +97,19 @@ pub fn write_wallpapers(
                 .position(|t| named(*t))
                 .expect("entry_mut found or added the entry")
         });
-        let outputs = outputs_mut(doc).expect("an entry of outputs");
-        let table = outputs.get_mut(at).expect("found above");
-        let goes = |k: &str| keys.iter().any(|(n, v, was)| *n == k && v != was && v.is_empty());
-        let sets = keys.iter().any(|(_, v, was)| v != was && !v.is_empty());
-        if !sets && table.iter().all(|(k, _)| k == "name" || goes(k)) {
-            remove_entries(doc, &OUTPUTS, |i, _| i == at);
+        let moved = || keys.iter().filter(|(_, v, was)| v != was);
+        let gone: Vec<&str> = moved().filter(|(_, v, _)| v.is_empty()).map(|k| k.0).collect();
+        if gone.len() == moved().count() && bare(entries(doc)[at], &gone) {
+            let mut places = 0..;
+            remove_entries(doc, &OUTPUTS, |_| places.next() == Some(at));
             continue;
         }
-        for (k, v, was) in keys {
-            if v == was {
-                continue;
-            }
-            if v.is_empty() {
-                table.remove(k);
-            } else {
-                table[k] = value(v.as_str());
-            }
+        let table = entries_mut(doc).swap_remove(at);
+        for (k, v, _) in moved() {
+            match v.is_empty() {
+                true => table.remove(k),
+                false => table.insert(k, value(v.as_str())),
+            };
         }
     }
     Ok(())
@@ -130,37 +126,33 @@ pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Re
     };
     check_outputs(doc)?;
     let table = entry_mut(doc, name);
+    let mut set = |key: &str, v: Value| drop(table.insert(key, value(v)));
     if let Some(m) = keys.mode {
-        table["mode"] = value(mode_text(m));
-    }
-    if let Some(t) = keys.transform {
-        table["transform"] = value(t.name());
+        set("mode", mode_text(m).into());
     }
     if let Some(s) = keys.scale {
-        if s.fract() == 0.0 {
-            table["scale"] = value(s as i64);
-        } else {
-            table["scale"] = value(s);
-        }
+        set("scale", if s.fract() == 0.0 { (s as i64).into() } else { s.into() });
     }
     match keys.adaptive_sync {
-        Some(VrrPolicy::Off) => table["adaptive_sync"] = value(false),
-        Some(VrrPolicy::On) => table["adaptive_sync"] = value(true),
-        Some(VrrPolicy::Fullscreen) => table["adaptive_sync"] = value("fullscreen"),
-        None => {}
-    }
-    match profile {
-        Some(Some(p)) => table["icc_profile"] = value(p),
-        Some(None) => {
-            table.remove("icc_profile");
-        }
+        Some(VrrPolicy::Off) => set("adaptive_sync", false.into()),
+        Some(VrrPolicy::On) => set("adaptive_sync", true.into()),
+        Some(VrrPolicy::Fullscreen) => set("adaptive_sync", "fullscreen".into()),
         None => {}
     }
     if let Some((x, y)) = keys.position {
-        let mut at = Array::new();
-        at.push(i64::from(x));
-        at.push(i64::from(y));
-        table["position"] = value(at);
+        set("position", Array::from_iter([x, y].map(i64::from)).into());
+    }
+    if let Some(Some(p)) = profile {
+        set("icc_profile", p.into());
+    }
+    // No key says the same, and the other keys of a changed screen come with it.
+    if let Some(t) =
+        keys.transform.filter(|t| *t != Transform::Normal || table.contains_key("transform"))
+    {
+        table.insert("transform", value(t.name()));
+    }
+    if profile == Some(None) {
+        table.remove("icc_profile");
     }
     Ok(())
 }
@@ -256,9 +248,7 @@ pub fn layouts_behind(layouts: &str, config: &str) -> bool {
 }
 
 pub fn set_output(text: &str, name: &str, keys: &OutputKeys) -> Result<String, String> {
-    let mut doc = repriseconf::parse(text)?;
-    set_output_in(&mut doc, name, keys)?;
-    Ok(doc.to_string())
+    repriseconf::change(text, |doc| set_output_in(doc, name, keys))
 }
 
 /// All in one write, or none of them. Err is the error box's text.
@@ -280,22 +270,22 @@ mod tests {
 
     #[test]
     fn an_emptied_entry_goes_and_a_second_with_its_name_stays() {
-        let mut doc: DocumentMut = "[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n".parse().unwrap();
-        let base = read_wallpapers(&doc);
-        write_wallpapers(&mut doc, &[], &base).unwrap();
-        assert_eq!(doc.to_string().trim_start(), "[[outputs]]\nname = \"DP-1\"\nscale = 2\n");
+        let text = "[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n";
+        let base = read_wallpapers(&text.parse().unwrap());
+        let out = repriseconf::change(text, |doc| write_wallpapers(doc, &[], &base)).unwrap();
+        assert_eq!(out, "[[outputs]]\nname = \"DP-1\"\nscale = 2\n");
     }
 
     #[test]
     fn a_picture_on_a_second_entry_of_a_name_is_shown_and_emptied_there() {
-        let mut doc: DocumentMut = "[[outputs]]\nname = \"DP-1\"\nscale = 2\n\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n".parse().unwrap();
-        let base = read_wallpapers(&doc);
+        let text = "[[outputs]]\nname = \"DP-1\"\nscale = 2\n\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n";
+        let base = read_wallpapers(&text.parse().unwrap());
         assert_eq!(
             (base.iter()).map(|o| (o.name.as_str(), o.wallpaper.as_str())).collect::<Vec<_>>(),
             [("DP-1", "/a.png")]
         );
-        write_wallpapers(&mut doc, &[], &base).unwrap();
-        assert_eq!(doc.to_string(), "[[outputs]]\nname = \"DP-1\"\nscale = 2\n");
+        let out = repriseconf::change(text, |doc| write_wallpapers(doc, &[], &base)).unwrap();
+        assert_eq!(out, "[[outputs]]\nname = \"DP-1\"\nscale = 2\n");
     }
 
     #[test]
@@ -333,20 +323,18 @@ mod tests {
     #[test]
     fn an_inline_outputs_array_is_edited_not_refused() {
         let mode = OutputKeys { mode: Some((1920, 1080, 60_000)), ..keys() };
-        for (list, blocks) in [
+        for (list, after) in [
             (
                 "# the desk\n  { name = \"DP-1\", scale = 2 }, { name = \"DP-2\" }",
-                "\n# the desk\n[[outputs]]\nname = \"DP-1\"\nscale = 2\nmode = \"1920x1080@60\"\n\n\
-                 [[outputs]]\nname = \"DP-2\"\n",
+                "# the desk\n  { name = \"DP-1\", scale = 2, mode = \"1920x1080@60\" }, { name = \"DP-2\" }",
             ),
             (
                 "# { name = \"DP-2\" },",
-                "# { name = \"DP-2\" },\n[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\n",
+                "# { name = \"DP-2\" },\n  { name = \"DP-1\", mode = \"1920x1080@60\" },",
             ),
         ] {
             let text = format!("# screens\noutputs = [\n  {list}\n] # mine\n");
-            let out = set_output(&text, "DP-1", &mode).unwrap();
-            assert_eq!(out, format!("# screens\n# mine\n{blocks}"));
+            assert_eq!(set_output(&text, "DP-1", &mode).unwrap(), text.replace(list, after));
         }
         assert_eq!(
             set_output("outputs = [1]\n", "DP-1", &keys()).unwrap_err(),
@@ -402,6 +390,13 @@ mod tests {
         assert!(out.contains("scale = 2\n"), "{out}");
         let out = set_output(&out, "Virtual-1", &at(1.0)).unwrap();
         assert_eq!(out, format!("{text}scale = 1\n"), "100% is written like any other");
+        let text = format!("{} # the TV's own\n", text.trim_end());
+        let all = OutputKeys {
+            mode: Some((1920, 1080, 60_000)),
+            transform: Some(Transform::Normal),
+            ..at(1.0)
+        };
+        assert_eq!(set_output(&text, "Virtual-1", &all).unwrap(), format!("{text}scale = 1\n"));
     }
 
     #[test]

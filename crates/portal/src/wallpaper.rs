@@ -338,11 +338,12 @@ fn install(
         .map_err(|e| e.to_string())
         .and_then(|()| {
             repriseconf::edit_config(config, |text| {
-                let mut doc = repriseconf::parse(text)?;
-                before = repriseconf::get(&doc, &IMAGE).and_then(|i| i.as_str()).map(PathBuf::from);
-                let image = to.to_str().ok_or("the picture's path is not UTF-8")?;
-                point(&mut doc, image, &Screens::Desktop, seen)?;
-                Ok(doc.to_string())
+                repriseconf::change(text, |doc| {
+                    before =
+                        repriseconf::get(doc, &IMAGE).and_then(|i| i.as_str()).map(PathBuf::from);
+                    let image = to.to_str().ok_or("the picture's path is not UTF-8")?;
+                    point(doc, image, &Screens::Desktop, seen)
+                })
             })
             .map(drop)
         });

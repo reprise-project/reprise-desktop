@@ -1,7 +1,7 @@
 //! A program's settings struct against `config.toml`: a table of [`Field`]s, each one key and how
 //! its value moves in and out of the struct, so [`load`] and [`save`] read the same list.
 
-use crate::{Key, Lens, get, remove, remove_table_if_empty, set};
+use crate::{Key, Lens, get, remove, set};
 use toml_edit::{Array, DocumentMut, Item, Value};
 
 pub enum Field<S> {
@@ -156,8 +156,7 @@ pub fn load<S>(doc: &DocumentMut, fields: &[Field<S>], s: &mut S) {
 }
 
 /// Writes into `doc` each of `fields` that `want` moved from `base`, unless the file (`have`)
-/// already holds it. A value back at its default `def`, or left out, is removed, and so is a table
-/// that leaves empty, unless a comment sits on or under its header.
+/// already holds it. A value back at its default `def`, or left out, is removed.
 pub fn save<'a, S: 'a>(
     doc: &mut DocumentMut,
     fields: impl IntoIterator<Item = &'a Field<S>>,
@@ -166,22 +165,14 @@ pub fn save<'a, S: 'a>(
     have: &S,
     def: &S,
 ) -> Result<(), String> {
-    let mut shrunk = Vec::new();
     for f in fields {
         if f.same(want, base) || f.same(want, have) {
             continue;
         }
         match f.value(want) {
             Some(v) if !f.same(want, def) => set(doc, f.key(), v)?,
-            _ if get(doc, f.key()).is_some() => {
-                remove(doc, f.key());
-                shrunk.push(f.key().table);
-            }
-            _ => {}
+            _ => remove(doc, f.key()),
         }
-    }
-    for table in shrunk {
-        remove_table_if_empty(doc, table);
     }
     Ok(())
 }
@@ -195,11 +186,11 @@ pub fn save_text<S: Clone>(
     base: &S,
     def: &S,
 ) -> Result<String, String> {
-    let mut doc = crate::parse(text)?;
-    let mut have = def.clone();
-    load(&doc, fields, &mut have);
-    save(&mut doc, fields, want, base, &have, def)?;
-    Ok(doc.to_string())
+    crate::change(text, |doc| {
+        let mut have = def.clone();
+        load(doc, fields, &mut have);
+        save(doc, fields, want, base, &have, def)
+    })
 }
 
 pub fn list_to_text(item: &Item) -> Option<String> {

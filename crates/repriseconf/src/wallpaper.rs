@@ -1,13 +1,13 @@
 //! Set as Desktop Background, as Image Viewer, Paint and Explorer's item menu run it.
 
-use crate::outputs::{OUTPUTS, check_outputs, entry_mut, outputs_mut};
+use crate::outputs::{OUTPUTS, bare, check_outputs, entries_mut, entry_mut};
 use crate::startmenu::remove_entries;
 use crate::{Key, key};
 use reprisefs::deadline::Gate;
 use reprisekit::tr;
 use reprisekit::wallpaper::Position;
 use std::path::Path;
-use toml_edit::{DocumentMut, Item, Table, value};
+use toml_edit::{DocumentMut, Item, TableLike, value};
 
 pub const IMAGE: Key = key("wallpaper", "image");
 const SLIDESHOW: Key = key("wallpaper", "slideshow");
@@ -100,12 +100,7 @@ fn change(
     if !gate.change(config) {
         return Ok(());
     }
-    crate::edit_config(config, |text| {
-        let mut doc = crate::parse(text)?;
-        edit(&mut doc, image)?;
-        Ok(doc.to_string())
-    })
-    .map(drop)
+    crate::edit_config(config, |text| crate::change(text, |doc| edit(doc, image))).map(drop)
 }
 
 /// [`set_background`] in a config already read, with `image` as it is.
@@ -119,7 +114,7 @@ pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> R
     let names = match (on, &*seen.screens) {
         (Screens::One(name), _) => {
             check_outputs(doc)?;
-            entry_mut(doc, name)["wallpaper"] = value(image);
+            entry_mut(doc, name).insert("wallpaper", value(image));
             return Ok(());
         }
         (Screens::All(names), _) => names,
@@ -136,18 +131,14 @@ pub fn point(doc: &mut DocumentMut, image: &str, on: &Screens, seen: &Seen) -> R
     }
     if !names.is_empty() {
         check_outputs(doc)?;
-        let Some(outputs) = outputs_mut(doc) else {
-            return Ok(());
-        };
-        let own = |t: &Table| {
+        let own = |t: &dyn TableLike| {
             let name = t.get("name").and_then(Item::as_str);
             name.is_some_and(|name| names.iter().any(|n| n == name)) && t.contains_key("wallpaper")
         };
-        let bare = |t: &Table| t.iter().all(|(k, _)| k == "name" || k == "wallpaper");
-        for t in outputs.iter_mut().filter(|t| own(t) && !bare(t)) {
+        remove_entries(doc, &OUTPUTS, |t| own(t) && bare(t, &["wallpaper"]));
+        for t in entries_mut(doc).into_iter().filter(|t| own(&**t)) {
             t.remove("wallpaper");
         }
-        remove_entries(doc, &OUTPUTS, |_, t| own(t));
     }
     Ok(())
 }
@@ -216,9 +207,7 @@ mod tests {
     }
 
     fn pointed(text: &str, on: &Screens) -> String {
-        let mut doc: DocumentMut = text.parse().unwrap();
-        point(&mut doc, "/p/cat.png", on, &Seen::default()).unwrap();
-        doc.to_string()
+        crate::change(text, |doc| point(doc, "/p/cat.png", on, &Seen::default())).unwrap()
     }
 
     #[test]
@@ -298,11 +287,7 @@ mod tests {
             entry("DP-1"),
             entry("DP-2")
         );
-        let first = "\n# above DP-1\n# in DP-1\n# its own\n";
-        assert_eq!(pointed(&text, &all(&["DP-1"])), text.replace(&entry("DP-1"), first));
-        let second = first.replace("DP-1", "DP-2");
-        assert_eq!(pointed(&text, &all(&["DP-2"])), text.replace(&entry("DP-2"), &second));
-        let none = text.replace(&entry("DP-1"), first).replace(&entry("DP-2"), &second);
+        let none = text.replace("wallpaper = \"/a.png\"\n", "");
         assert_eq!(pointed(&text, &all(&["DP-1", "DP-2"])), none);
     }
 

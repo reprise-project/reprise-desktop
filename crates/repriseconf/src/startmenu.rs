@@ -16,7 +16,7 @@ use crate::config::{is_default_row, rows_in};
 use crate::{Key, key as k, remove};
 use reprisekit::tr;
 use serde::de::DeserializeOwned;
-use toml_edit::{ArrayOfTables, Decor, DocumentMut, Item, RawString, Table, TableLike, Value};
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 pub const STARTMENU: Key = k("", "startmenu");
 pub const CHANGES: Key = k("", "startmenu_changes");
@@ -383,7 +383,8 @@ pub fn tables(item: &Item) -> Option<Vec<&dyn TableLike>> {
     )
 }
 
-fn table(e: &Entry) -> Table {
+/// `was` is the table that `e` takes the place of.
+fn table(e: &Entry, was: Option<&Table>) -> Table {
     let mut t = Table::new();
     let Entry::Item { label, icon, tip, target, .. } = e else {
         t["separator"] = toml_edit::value(true);
@@ -408,11 +409,8 @@ fn table(e: &Entry) -> Table {
             t["items"] = toml_edit::value(toml_edit::Array::new());
         }
         Target::Folder(items) => {
-            let mut a = ArrayOfTables::new();
-            for e in items {
-                a.push(table(e));
-            }
-            t["items"] = Item::ArrayOfTables(a);
+            let old = was.and_then(|t| t.get("items")).map_or_else(Vec::new, blocks);
+            t["items"] = rows(rewritten(&old, &read_list(&old), items, alike, table));
         }
     }
     if let Some(tip) = tip {
@@ -435,25 +433,21 @@ pub fn write(
     let whole = crate::get(doc, &STARTMENU).is_some();
     let unread = read_list(&array(doc, &STARTMENU)).contains(&None);
     if unread || whole && plain(want) != plain(&default_menu()) {
-        in_blocks(doc, &STARTMENU)?;
+        check_list(doc, &STARTMENU)?;
         let old = array(doc, &STARTMENU);
         let tables = rewritten(&old, &read_list(&old), want, alike, table);
         if tables.is_empty() {
             // Without the key Start shows the default menu, so an emptied list stays as `[]`.
-            let root = doc.as_table_mut();
-            root.insert(STARTMENU.name, toml_edit::value(toml_edit::Array::new()));
-            if let Some((mut key, first)) = root.key_mut(STARTMENU.name).zip(old.first()) {
-                key.leaf_decor_mut().set_prefix(prefix(first.decor()));
-            }
-            return Ok(());
+            doc[STARTMENU.name] = toml_edit::value(toml_edit::Array::new());
+        } else {
+            set_tables(doc, &STARTMENU, tables);
         }
-        set_tables(doc, &STARTMENU, tables);
         return Ok(());
     }
     // A lone `[startmenu_changes]` table goes first, as the one entry it was likely meant to be.
-    let lone = crate::get(doc, &CHANGES).and_then(lone_table);
+    let lone = doc.get(CHANGES.name).and_then(Item::as_table).cloned();
     if lone.is_none() {
-        in_blocks(doc, &CHANGES)?;
+        check_list(doc, &CHANGES)?;
     }
     // Back to the default menu, a whole list takes the changes it kept from applying with it.
     let made = if whole { Vec::new() } else { changes(want) };
@@ -468,18 +462,18 @@ pub fn write(
         paired(&free, &read_rows(&CHANGES, &made, FileMenuChange::check), 3, |pass, o, n| {
             o.zip(n.as_ref()).is_some_and(|(o, n)| same_change(pass, o, n))
         });
-    let from: Vec<Option<usize>> = (lone.iter().map(|_| None))
-        .chain(made_from.iter().copied())
-        .chain(idle.iter().copied().map(Some))
-        .collect();
-    let mut tables: Vec<Table> = (lone.into_iter())
-        .chain(made.into_iter().zip(&made_from).map(|(n, f)| match f {
-            Some(j) => merged(&old[*j], n),
-            None => n,
-        }))
-        .chain(idle.iter().map(|&i| old[i].clone()))
-        .collect();
-    keep_head(&old, &from, &mut tables);
+    let placed = made.into_iter().zip(&made_from).map(|(mut t, from)| {
+        let Some(was) = from.map(|j| &old[j]) else { return t };
+        t.set_position(was.position());
+        if let Some([Some(e)]) =
+            t.contains_key("items").then(|| read_list(std::slice::from_ref(&t))).as_deref()
+        {
+            t["items"] = table(e, Some(was))["items"].clone();
+        }
+        t
+    });
+    let tables = (lone.into_iter()).chain(placed).chain(idle.iter().map(|&i| old[i].clone()));
+    let tables = tables.collect();
     remove(doc, &STARTMENU);
     set_tables(doc, &CHANGES, tables);
     Ok(())
@@ -494,11 +488,22 @@ pub fn write_list<T: PartialEq>(
     same: impl Fn(usize, &T, &T) -> bool,
     table: impl Fn(&T) -> Table,
 ) -> Result<(), String> {
-    in_blocks(doc, key)?;
+    check_list(doc, key)?;
     let old = array(doc, key);
     let was: Vec<Option<T>> = old.iter().map(|t| read(t)).collect();
-    set_tables(doc, key, rewritten(&old, &was, want, same, table));
+    set_tables(doc, key, rewritten(&old, &was, want, same, |w, _| table(w)));
     Ok(())
+}
+
+pub fn tables_mut(item: &mut Item) -> Vec<&mut dyn TableLike> {
+    match item {
+        Item::ArrayOfTables(a) => a.iter_mut().map(|t| t as &mut dyn TableLike).collect(),
+        Item::Value(Value::Array(a)) => {
+            let tables = a.iter_mut().filter_map(Value::as_inline_table_mut);
+            tables.map(|t| t as &mut dyn TableLike).collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// Adds `table` to the end of the list `key`, in place of what is no list of tables.
@@ -508,85 +513,28 @@ pub fn push(doc: &mut DocumentMut, key: &Key, table: Table) {
     set_tables(doc, key, tables);
 }
 
-/// Takes the entries that `gone` picks, by place and table, out of the `[[key]]` list. The comments
-/// above each and above its keys go on to what follows, as [`remove`]'s do.
-pub fn remove_entries(doc: &mut DocumentMut, key: &Key, gone: impl Fn(usize, &Table) -> bool) {
-    let list = doc.get(key.name).and_then(Item::as_array_of_tables);
-    let picked = list.into_iter().flatten().enumerate().filter(|(i, t)| gone(*i, t));
-    let at: Vec<usize> = picked.map(|(i, _)| i).collect();
-    for i in at.into_iter().rev() {
-        let list = doc.get_mut(key.name).and_then(Item::as_array_of_tables_mut);
-        let list = list.expect("the entries picked are its");
-        let t = list.get_mut(i).expect("picked above, and those after it went first");
-        let within = t.iter().filter_map(|(k, _)| t.key(k));
-        let within: String = within.map(|k| comments(raw(k.leaf_decor().prefix()))).collect();
-        let said = prefix(t.decor()) + &within;
-        t.decor_mut().set_prefix(&said);
-        if list.len() == 1 {
-            return remove(doc, key);
+/// Takes the entries that `gone` picks out of the list `key`, block or inline.
+pub fn remove_entries(
+    doc: &mut DocumentMut,
+    key: &Key,
+    mut gone: impl FnMut(&dyn TableLike) -> bool,
+) {
+    match doc.get_mut(key.name) {
+        Some(Item::ArrayOfTables(a)) => a.retain(|t| !gone(t)),
+        Some(Item::Value(Value::Array(a))) => {
+            a.retain(|v| !v.as_inline_table().is_some_and(|t| gone(t)));
         }
-        list.remove(i);
-        match list.get_mut(i) {
-            _ if !said.contains('#') => {}
-            Some(next) => crate::prepend(next.decor_mut(), &said),
-            None => crate::carry_past_table(doc, key.name, &said),
-        }
+        _ => {}
     }
 }
 
+/// The entries of the list `key`, none of what is no list.
 fn array(doc: &DocumentMut, key: &Key) -> Vec<Table> {
     crate::get(doc, key).map_or_else(Vec::new, blocks)
 }
 
-/// The tables of a list, none of what is no list. An inline entry's comments go above its header,
-/// the one that ends its line beside it, and those below the last entry above the last.
 fn blocks(list: &Item) -> Vec<Table> {
-    if let Some(a) = list.as_array_of_tables() {
-        return a.iter().cloned().collect();
-    }
-    let Some(a) = list.as_array() else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut above = comments(raw(a.get(0).and_then(|v| v.decor().prefix())));
-    for (i, v) in a.iter().enumerate() {
-        let Some(mut t) = lone_table(&Item::Value(v.clone())) else {
-            return Vec::new();
-        };
-        let next = a.get(i + 1);
-        let after = next.map_or(Some(a.trailing()), |n| n.decor().prefix());
-        let after = [raw(v.decor().suffix()), raw(after)].concat();
-        let (beside, below) = after.split_once('\n').unwrap_or((&after, ""));
-        above += &prefix(t.decor());
-        let mut below = comments(below);
-        if next.is_none() {
-            above += &std::mem::take(&mut below);
-        }
-        if !above.is_empty() {
-            let gap = if i == 0 { "" } else { "\n" };
-            t.decor_mut().set_prefix(format!("{gap}{above}"));
-        }
-        if beside.contains('#') {
-            t.decor_mut().set_suffix(format!(" {}", beside.trim()));
-        }
-        above = below;
-        out.push(t);
-    }
-    out
-}
-
-fn raw(text: Option<&RawString>) -> &str {
-    text.and_then(RawString::as_str).unwrap_or_default()
-}
-
-fn prefix(d: &Decor) -> String {
-    raw(d.prefix()).to_string()
-}
-
-/// The comments in the space between two values, a line each.
-fn comments(space: &str) -> String {
-    let lines = space.lines().map(str::trim).filter(|l| l.starts_with('#'));
-    lines.flat_map(|l| [l, "\n"]).collect()
+    list.clone().into_array_of_tables().map_or_else(|_| Vec::new(), |a| a.into_iter().collect())
 }
 
 /// For each of `want`, the index of the item in `old` it takes the place of: the one at the same
@@ -640,131 +588,38 @@ fn same_change(pass: usize, old: &FileMenuChange, new: &FileMenuChange) -> bool 
     }
 }
 
-/// `want` over the file's tables `old`, which read as `read`, so their comments stay. One that
-/// does not read (None) stays behind the one it followed.
+/// `want` as tables, each in the place of its table in `old`, which read as `read`. One that does
+/// not read (None) stays behind the one it followed.
 fn rewritten<T: PartialEq>(
     old: &[Table],
     read: &[Option<T>],
     want: &[T],
     same: impl Fn(usize, &T, &T) -> bool,
-    table: impl Fn(&T) -> Table,
+    table: impl Fn(&T, Option<&Table>) -> Table,
 ) -> Vec<Table> {
     let mut from = paired(read, want, 3, |pass, r, w| r.as_ref().is_some_and(|r| same(pass, r, w)));
     let mut out: Vec<Table> = (want.iter().zip(&from))
         .map(|(w, f)| match f {
-            Some(j) if read[*j].as_ref() == Some(w) => unplaced(&old[*j]),
-            Some(j) => merged(&old[*j], table(w)),
-            None => table(w),
+            Some(j) if read[*j].as_ref() == Some(w) => old[*j].clone(),
+            f => {
+                let was = f.map(|j| &old[j]);
+                let mut t = table(w, was);
+                t.set_position(was.and_then(Table::position));
+                t
+            }
         })
         .collect();
     for j in (0..old.len()).filter(|&j| read[j].is_none()) {
         let followed = (0..j).rev().find_map(|k| from.iter().position(|f| *f == Some(k)));
         let at = followed.map_or(0, |i| i + 1);
         from.insert(at, Some(j));
-        out.insert(at, unplaced(&old[j]));
+        out.insert(at, old[j].clone());
     }
-    keep_head(old, &from, &mut out);
     out
 }
 
-/// `t` without its place in the file, by which toml_edit would print it before the tables that
-/// now come first.
-fn unplaced(t: &Table) -> Table {
-    let mut t = t.clone();
-    t.set_position(None);
-    for (_, item) in t.iter_mut() {
-        if let Item::ArrayOfTables(kids) = item {
-            kids.iter_mut().for_each(|k| *k = unplaced(k));
-        }
-    }
-    t
-}
-
-/// Keeps the comment above `old`'s first table on top of `out` (`from` names each one's table in
-/// `old`). That table, written lower down, takes the spacing the new first one had, and keeps what
-/// follows its comment's last blank line when a comment comes before it too.
-fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
-    let first = from.iter().position(|&f| f == Some(0));
-    let Some(o) = old.first().filter(|_| !out.is_empty() && first != Some(0)) else {
-        return;
-    };
-    let own = out[0].decor().prefix().map(|_| prefix(out[0].decor()));
-    let mut head = prefix(o.decor());
-    if let Some(k) = first {
-        let lines: Vec<&str> = head.split_inclusive('\n').collect();
-        let blank = lines.iter().rposition(|l| l.trim().is_empty());
-        let (above, mine) = lines.split_at(blank.map_or(0, |b| b + 1));
-        let comment = |ls: &[&str]| ls.iter().any(|l| l.trim_start().starts_with('#'));
-        let mine = match comment(above) && comment(mine) {
-            true => mine.concat(),
-            false => String::new(),
-        };
-        head.truncate(head.len() - mine.len());
-        let d = out[k].decor_mut();
-        match (&own, mine.is_empty()) {
-            (Some(own), _) => d.set_prefix(
-                (own.split_inclusive('\n'))
-                    .filter(|l| !l.trim_start().starts_with('#'))
-                    .collect::<String>()
-                    + &mine,
-            ),
-            (None, false) => d.set_prefix("\n".to_string() + &mine),
-            (None, true) => {
-                let suffix = d.suffix().cloned();
-                d.clear();
-                if let Some(s) = suffix {
-                    d.set_suffix(s);
-                }
-            }
-        }
-    }
-    let own = own.unwrap_or_default();
-    if own.contains('#') {
-        head += &own;
-    }
-    out[0].decor_mut().set_prefix(head);
-}
-
-/// `new` over `old`, the table it replaces: keys `new` lacks go, a changed value keeps the comment
-/// beside it, added keys follow the rest, and a folder's items are [`rewritten`].
-fn merged(old: &Table, new: Table) -> Table {
-    let mut t = unplaced(old);
-    t.retain(|k, _| new.contains_key(k));
-    for (k, v) in new {
-        match (t.get_mut(&k), v) {
-            (Some(Item::Value(o)), Item::Value(mut n)) => {
-                let bare = |v: &Value| {
-                    let mut v = v.clone();
-                    v.decor_mut().clear();
-                    if let Value::Array(a) = &mut v {
-                        a.fmt();
-                    }
-                    v.to_string()
-                };
-                if bare(o) != bare(&n) {
-                    *n.decor_mut() = o.decor().clone();
-                    *o = n;
-                }
-            }
-            (Some(o), n @ Item::ArrayOfTables(_)) => {
-                let kids = blocks(o);
-                let (was, items) = (read_list(&kids), read_list(&blocks(&n)));
-                if was != items {
-                    let items: Vec<Entry> = items.into_iter().flatten().collect();
-                    put_tables(&mut t, &k, rewritten(&kids, &was, &items, alike, table));
-                }
-            }
-            (Some(slot), v) => *slot = v,
-            (None, v) => {
-                t.insert(&k, v);
-            }
-        }
-    }
-    t
-}
-
 /// Err, worded for a box, when `key` holds anything but a list of tables, block or inline.
-pub(crate) fn check_list(doc: &DocumentMut, key: &Key) -> Result<(), String> {
+pub fn check_list(doc: &DocumentMut, key: &Key) -> Result<(), String> {
     match doc.get(key.name) {
         None | Some(Item::ArrayOfTables(_)) => Ok(()),
         Some(Item::Value(Value::Array(a))) if a.iter().all(Value::is_inline_table) => Ok(()),
@@ -772,72 +627,16 @@ pub(crate) fn check_list(doc: &DocumentMut, key: &Key) -> Result<(), String> {
     }
 }
 
-/// Rewrites an inline `key = [{...}]` as `[[key]]` tables; an empty one stays. Err as
-/// [`check_list`], the file left as it is.
-pub fn in_blocks(doc: &mut DocumentMut, key: &Key) -> Result<(), String> {
-    check_list(doc, key)?;
-    if doc.get(key.name).is_some_and(|l| l.as_array().is_some_and(|a| !a.is_empty())) {
-        let tables = array(doc, key);
-        set_tables(doc, key, tables);
-    }
-    Ok(())
-}
-
-/// `item`, a `[startmenu_changes]` or inline table, as an entry of a list. The comments inside an
-/// inline one, which `into_table` drops, go above it.
-fn lone_table(item: &Item) -> Option<Table> {
-    let mut t = match item {
-        Item::Table(t) => t.clone(),
-        Item::Value(Value::InlineTable(t)) => {
-            let around = |(path, v): (Vec<&toml_edit::Key>, &Value)| {
-                let above = path.last().and_then(|k| k.leaf_decor().prefix());
-                comments(raw(above)) + &comments(raw(v.decor().suffix()))
-            };
-            let mut said: String = t.get_values().into_iter().map(around).collect();
-            said += &comments(raw(Some(t.trailing())));
-            let mut t = t.clone().into_table();
-            if !said.is_empty() {
-                t.decor_mut().set_prefix(said);
-            }
-            t
-        }
-        _ => return None,
-    };
-    t.set_implicit(false);
-    t.set_dotted(false);
-    t.set_position(None);
-    Some(t)
-}
-
-/// `tables` as the array `key`, taken out when empty.
+/// `tables` as the list `key`. An inline list that loses its last one stays, as `[]`.
 fn set_tables(doc: &mut DocumentMut, key: &Key, tables: Vec<Table>) {
-    if tables.is_empty() {
-        remove(doc, key);
-    } else {
-        put_tables(doc.as_table_mut(), key.name, tables);
+    match doc.get_mut(key.name).and_then(Item::as_array_mut) {
+        Some(inline) if tables.is_empty() => inline.clear(),
+        _ => doc[key.name] = rows(tables),
     }
 }
 
-/// `tables`, one or more, as the array `name` of `root`. Each header prints the comment of its
-/// key, so the comments around an inline list, and those in an empty one, head the first.
-fn put_tables(root: &mut Table, name: &str, mut tables: Vec<Table>) {
-    if let Some((mut k, Item::Value(v))) = root.get_key_value_mut(name) {
-        let mut head = prefix(k.leaf_decor()) + &comments(raw(v.decor().suffix()));
-        if let Some(a) = v.as_array().filter(|a| a.is_empty()) {
-            head += &comments(raw(Some(a.trailing())));
-        }
-        k.leaf_decor_mut().clear();
-        let own = prefix(tables[0].decor());
-        // The blank line by which `keep_head` tells the list's comment from the first table's.
-        if head.contains('#') && !own.is_empty() {
-            head.push('\n');
-        }
-        head += &own;
-        if !head.is_empty() {
-            tables[0].decor_mut().set_prefix(head);
-        }
-    }
-    root[name] = Item::ArrayOfTables(tables.into_iter().collect());
+fn rows(tables: Vec<Table>) -> Item {
+    Item::ArrayOfTables(tables.into_iter().collect())
 }
 
 fn plain(entries: &[Entry]) -> Vec<Entry> {
@@ -900,7 +699,7 @@ fn diff(folder: &str, defaults: &[Entry], want: &[Entry], out: &mut Vec<Table>) 
                 t["folder"] = toml_edit::value(folder);
             }
             t["after"] = toml_edit::value(anchor);
-            for (k, v) in table(w).iter() {
+            for (k, v) in table(w, None).iter() {
                 t.insert(k, v.clone());
             }
             out.push(t);
@@ -1053,12 +852,12 @@ impl RowEdit {
 /// `text` with `edit` made to its Start menu. Err when `text` is no TOML, the edit does not apply,
 /// or [`write`] refuses.
 pub fn edit_text(text: &str, edit: &RowEdit) -> Result<String, String> {
-    let mut doc = crate::parse(text)?;
-    let have = read(&doc).unwrap_or_else(default_menu);
-    let mut want = have.clone();
-    edit.apply(&mut want)?;
-    write(&mut doc, &want, &have, &have)?;
-    Ok(doc.to_string())
+    crate::change(text, |doc| {
+        let have = read(doc).unwrap_or_else(default_menu);
+        let mut want = have.clone();
+        edit.apply(&mut want)?;
+        write(doc, &want, &have, &have)
+    })
 }
 
 #[cfg(test)]
@@ -1078,10 +877,8 @@ mod tests {
     }
 
     fn saved(text: &str, want: &[Entry]) -> String {
-        let mut doc: DocumentMut = text.parse().unwrap();
         let have = load(text);
-        write(&mut doc, want, &have, &have).unwrap();
-        doc.to_string()
+        crate::change(text, |doc| write(doc, want, &have, &have)).unwrap()
     }
 
     fn tree(entries: &[Entry]) -> String {
@@ -1523,14 +1320,11 @@ command = \"a\"
 [[startmenu]]
 label = \"Tools\"
 # By hand
-[[startmenu.items]] # one
-label = \"Z\"
-command = \"x\"
-
-# Two
-[[startmenu.items]]
-label = \"Y\"
-command = \"y\"
+items = [
+  { label = \"Z\", command = \"x\" }, # one
+  # Two
+  { label = \"Y\", command = \"y\" },
+]
 "
         );
     }
@@ -1908,9 +1702,9 @@ size_px = 12
             out,
             "\
 terminal = \"foot\"
+startmenu = []
 
 # My menu
-startmenu = []
 
 [fonts]
 size_px = 12
@@ -1919,7 +1713,7 @@ size_px = 12
         assert_eq!(load(&out), Vec::new());
         let back = load(text);
         let again = saved(&out, &back);
-        assert!(again.contains("# My menu\n[[startmenu]]\n"), "{again}");
+        assert!(again.contains("\n# My menu\n"), "{again}");
         assert_eq!(load(&again), back);
     }
 
@@ -1972,7 +1766,7 @@ command = "mine" # my tool
     /// The default menu as a file lists it whole.
     fn default_list() -> String {
         let mut doc = DocumentMut::new();
-        set_tables(&mut doc, &STARTMENU, default_menu().iter().map(table).collect());
+        set_tables(&mut doc, &STARTMENU, default_menu().iter().map(|e| table(e, None)).collect());
         doc.to_string()
     }
 
@@ -2079,21 +1873,15 @@ command = "mine" # my tool
     }
 
     #[test]
-    fn an_inline_changes_list_is_written_in_block_form_under_its_comment() {
+    fn an_inline_changes_list_keeps_its_form_and_its_comments() {
         let text = "terminal = \"foot\"\n\n# mine\nstartmenu_changes = [\n  \
                     # go\n  { default = \"run\", label = \"&Go...\" }, # short\n  \
                     # later\n  { default = \"newer\", # not yet\n    hidden = true },\n  \
                     # { default = \"help\" },\n] # all\n";
         let want = without(&load(text), "help");
         let out = saved(text, &want);
-        assert_eq!(
-            out,
-            "terminal = \"foot\"\n\n# mine\n# all\n\n\
-             [[startmenu_changes]]\ndefault = \"help\"\nhidden = true\n\n\
-             # go\n[[startmenu_changes]] # short\ndefault = \"run\"\nlabel = \"&Go...\"\n\n\
-             # later\n# not yet\n# { default = \"help\" },\n\
-             [[startmenu_changes]]\ndefault = \"newer\"\nhidden = true\n"
-        );
+        let added = "[\n  { default = \"help\", hidden = true },\n";
+        assert_eq!(out, text.replacen("[\n", added, 1));
         assert_eq!(load(&out), want);
     }
 

@@ -8,11 +8,11 @@
 use std::collections::BTreeMap;
 
 use reprisebus::tray::Pad;
-use repriseconf::startmenu::{in_blocks, push, tables};
+use repriseconf::startmenu::{check_list, push, tables, tables_mut};
 use repriseconf::{Key, key};
 use reprisekit::controls::form::{Form, Item};
 use reprisekit::raster::Rect;
-use toml_edit::{DocumentMut, InlineTable, Item as TomlItem, Table, TableLike, Value};
+use toml_edit::{DocumentMut, InlineTable, Item as TomlItem, Table, TableLike, value};
 
 use crate::model::Label;
 use crate::pages::{Area, GX, X};
@@ -216,26 +216,14 @@ fn steps(e: &PadEntry) -> [Option<f64>; 2] {
     [e.ring_step, e.strip_step]
 }
 
-/// Keeps the comment after the old value.
-fn set(t: &mut Table, key: &str, v: impl Into<Value>) {
-    let mut v = v.into();
-    if let Some(old) = t.get(key).and_then(TomlItem::as_value) {
-        *v.decor_mut() = old.decor().clone();
-    }
-    t[key] = TomlItem::Value(v);
-}
-
 /// Removes the key when `map` is empty.
-fn write_map<K: ToString>(t: &mut Table, key: &str, map: &BTreeMap<K, String>) {
+fn write_map<K: ToString>(t: &mut dyn TableLike, key: &str, map: &BTreeMap<K, String>) {
     if map.is_empty() {
         t.remove(key);
         return;
     }
-    let mut b = InlineTable::new();
-    for (k, v) in map {
-        b.insert(k.to_string(), v.as_str().into());
-    }
-    set(t, key, b);
+    let map = map.iter().map(|(k, v)| (k.to_string(), v.as_str()));
+    t.insert(key, value(InlineTable::from_iter(map)));
 }
 
 /// Anything but an array of tables reads as none.
@@ -279,7 +267,7 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) -> Res
     if want == base {
         return Ok(());
     }
-    in_blocks(doc, &KEY)?;
+    check_list(doc, &KEY)?;
     for (i, e) in want.iter().enumerate() {
         if base.get(i) == Some(e) {
             continue;
@@ -287,11 +275,10 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) -> Res
         if repriseconf::get(doc, &KEY).and_then(tables).is_none_or(|l| i >= l.len()) {
             push(doc, &KEY, Table::new());
         }
-        let list = doc[KEY.name].as_array_of_tables_mut();
-        let t = list.and_then(|l| l.get_mut(i)).expect("pushed above");
+        let t = tables_mut(&mut doc[KEY.name]).swap_remove(i);
         let old = base.get(i).cloned().unwrap_or_default();
         if e.name != old.name && !e.name.is_empty() {
-            set(t, "name", &e.name);
+            t.insert("name", value(&e.name));
         }
         if e.buttons != old.buttons {
             write_map(t, "buttons", &e.buttons);
@@ -302,7 +289,7 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) -> Res
         for (k, _) in TURNS {
             match e.turns.get(k) {
                 v if v == old.turns.get(k) => {}
-                Some(v) => set(t, k, v.as_str()),
+                Some(v) => drop(t.insert(k, value(v))),
                 None => drop(t.remove(k)),
             }
         }
@@ -311,12 +298,10 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) -> Res
                 continue;
             }
             match v {
-                None => {
-                    t.remove(k);
-                }
-                Some(v) if v.fract() == 0.0 => set(t, k, v as i64),
-                Some(v) => set(t, k, v),
-            }
+                None => t.remove(k),
+                Some(v) if v.fract() == 0.0 => t.insert(k, value(v as i64)),
+                Some(v) => t.insert(k, value(v)),
+            };
         }
     }
     Ok(())
@@ -545,16 +530,14 @@ mod tests {
     #[test]
     fn entries_write_in_place_and_keep_their_modes() {
         let text = "# pads\n[[tablet_pads]]\nname = \"Wacom*\" # mine\nbuttons = { 1 = \"run\" }\nring_up = \"zoom-in\"\n\n[[tablet_pads.modes]]\nring_up = \"volume-up\"\n";
-        let mut doc: DocumentMut = text.parse().unwrap();
-        let base = read(&doc);
+        let base = read(&text.parse().unwrap());
         assert_eq!(base.len(), 1);
         assert_eq!(base[0].buttons.get(&1).map(String::as_str), Some("run"));
         let mut want = base.clone();
         bind(&mut want, "Wacom Intuos Pad", Slot::Button(2), "ctrl+z");
         bind(&mut want, "Wacom Intuos Pad", Slot::Turn("ring_up"), "");
         bind(&mut want, "HUION Pad", Slot::Turn("strip_down"), "mode");
-        write(&mut doc, &want, &base).unwrap();
-        let out = doc.to_string();
+        let out = saved(text, &want, &base);
         assert!(out.contains("name = \"Wacom*\" # mine"), "{out}");
         assert!(out.contains("buttons = { 1 = \"run\", 2 = \"ctrl+z\" }"), "{out}");
         assert!(!out.contains("ring_up = \"zoom-in\""), "{out}");
@@ -569,8 +552,7 @@ mod tests {
     #[test]
     fn keys_dials_and_steps_round_trip_and_only_moved_ones_are_written() {
         let text = "[[tablet_pads]]\nname = \"Reprise*\"\nkeys = { controlpanel = \"run\" } # k\ndial_up = \"plus\" # d\nring_step = 7.5 # r\nstrip_step = 0.125 # s\n";
-        let mut doc: DocumentMut = text.parse().unwrap();
-        let base = read(&doc);
+        let base = read(&text.parse().unwrap());
         assert_eq!(
             base,
             [PadEntry {
@@ -582,15 +564,13 @@ mod tests {
                 ..PadEntry::default()
             }]
         );
-        write(&mut doc, &base.clone(), &base).unwrap();
-        assert_eq!(doc.to_string(), text, "nothing moved, nothing written");
+        assert_eq!(saved(text, &base, &base), text, "nothing moved, nothing written");
 
         let mut want = base.clone();
         let name = "Reprise Test Pad";
         bind(&mut want, name, Slot::Turn("dial_down"), "minus");
         set_step(&mut want, name, Step::Ring, 30);
-        write(&mut doc, &want, &base).unwrap();
-        let out = doc.to_string();
+        let out = saved(text, &want, &base);
         assert_eq!(
             out,
             "[[tablet_pads]]\nname = \"Reprise*\"\nkeys = { controlpanel = \"run\" } # k\ndial_up = \"plus\" # d\nring_step = 30 # r\nstrip_step = 0.125 # s\ndial_down = \"minus\"\n"
@@ -601,8 +581,7 @@ mod tests {
         bind(&mut want, name, Slot::Key("onscreen_keyboard"), "mode");
         bind(&mut want, name, Slot::Turn("dial_up"), "");
         set_step(&mut want, name, Step::Strip, 20);
-        write(&mut doc, &want, &base).unwrap();
-        let out = doc.to_string();
+        let out = saved(&out, &want, &base);
         assert!(
             out.contains("keys = { controlpanel = \"run\", onscreen_keyboard = \"mode\" }"),
             "{out}"
@@ -612,11 +591,13 @@ mod tests {
         assert_eq!(read(&out.parse().unwrap()), want);
     }
 
+    fn saved(text: &str, want: &[PadEntry], base: &[PadEntry]) -> String {
+        repriseconf::change(text, |doc| write(doc, want, base)).unwrap()
+    }
+
     #[test]
     fn nothing_changed_writes_nothing() {
-        let mut doc: DocumentMut = "a = 1\n".parse().unwrap();
-        write(&mut doc, &[], &[]).unwrap();
-        assert_eq!(doc.to_string(), "a = 1\n");
+        assert_eq!(saved("a = 1\n", &[], &[]), "a = 1\n");
     }
 
     #[test]
