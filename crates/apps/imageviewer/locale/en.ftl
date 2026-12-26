@@ -200,7 +200,6 @@ changed-unreadable = { $name } changed after it was opened and can no longer be 
 over-changed = { $name } changed after it was opened, so it was not replaced. Save under another name.
 # Save As's error when the picture would go over its own file, which cannot be read any more.
 over-unreadable = { $name } can no longer be read, so it was not replaced. Save under another name.
-no-recycle-bin = Cannot find the Recycle Bin.
 # Delete or Shift+Delete found another file under the picture's name, so nothing was deleted. "turned"
 # is a picture turned on screen only; at "left" another picture is open by now.
 delete-changed =

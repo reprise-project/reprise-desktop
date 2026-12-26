@@ -300,7 +300,7 @@ fn a_clearing_takes_nothing_while_an_undo_holds_the_run_file_alone() {
 }
 
 #[test]
-fn a_delete_of_many_files_outside_explorer_makes_their_room_once() {
+fn a_delete_outside_explorer_makes_its_room_once_and_is_the_next_undo() {
     let t = tempfile::tempdir().unwrap();
     let (seen, _) = Seen::full(t.path());
     let mut trashing = trash::Trashing::into(Some(seen.bins.clone()));
@@ -308,6 +308,8 @@ fn a_delete_of_many_files_outside_explorer_makes_their_room_once() {
     assert!(seen.bins.home.join("files/old").exists());
     drop(trashing);
     assert!(!seen.bins.home.join("files/old").exists());
+    assert!(seen.undo().is_none());
+    assert!(t.path().join("last").exists());
 }
 
 #[test]

@@ -558,11 +558,9 @@ impl DiskUsage {
         };
         let poster = poster.clone();
         std::thread::spawn(move || {
-            let done = match reprisefs::trash::Bins::system() {
-                Some(bins) => bins.trash(&path, None).map(drop),
-                None => Err(std::io::Error::other(tr!("no-recycle-bin"))),
-            };
-            let done = done.map_err(|e| reprisefs::dialogops::delete_failed_text(&path, &e));
+            let done = reprisefs::trash::trash(&path)
+                .map(drop)
+                .map_err(|e| reprisefs::dialogops::delete_failed_text(&path, &e));
             poster.post(Trashed::Done(path, done));
         });
     }
