@@ -1,7 +1,7 @@
 //! `org.reprise.RemoteDesktop` on the session bus, on a thread of its own.
 
 use reprisebus::peer::HostOnly;
-use reprisebus::remote;
+use reprisebus::remote::{self, Client};
 use std::os::fd::OwnedFd;
 use tokio::sync::{mpsc, oneshot, watch};
 use zbus::connection::Builder;
@@ -26,14 +26,6 @@ pub struct Status {
     /// Whether the desktop the viewers are shown is locked, as [`crate::desklock`] follows it.
     pub locked: bool,
     pub last_refused: Option<remote::Refused>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Client {
-    pub address: String,
-    pub user: String,
-    /// Unix seconds.
-    pub since: u64,
 }
 
 /// Which viewers a disconnect ends, and what each is told.
