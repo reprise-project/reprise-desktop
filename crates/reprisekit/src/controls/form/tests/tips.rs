@@ -11,16 +11,8 @@ fn long_label_form() -> Form {
 
 #[test]
 fn a_label_wider_than_its_rect_tips_its_whole_text_after_a_blink() {
-    let text = tr();
     let mut form = long_label_form();
-    draw(
-        &mut Canvas::new(200, 60),
-        &text,
-        &classic_paint(&Theme::default().colors, 1),
-        &form,
-        false,
-        PX,
-    );
+    shot(&form, &classic_paint(&Theme::default().colors, 1), (200, 60), false);
     assert_eq!(*form.rendered.ellipsized.borrow(), vec![(1, None)], "only the long label is cut");
 
     assert_eq!(form.motion(20, 15, None), Event::None);
@@ -73,19 +65,17 @@ fn a_cut_button_label_fits_its_button_and_keeps_its_access_key() {
 
 #[test]
 fn a_label_running_past_its_window_ends_in_an_ellipsis_at_the_edge() {
-    let text = tr();
     let form = Form::new(vec![Item::label_at("wide", 10, 10, 400, LONG)]);
     let theme = Theme::default();
     let p = classic_paint(&theme.colors, 1);
-    draw(&mut Canvas::new(500, 40), &text, &p, &form, false, PX);
+    shot(&form, &p, (500, 40), false);
     assert!(form.rendered.ellipsized.borrow().is_empty(), "fits in a wide window");
-    draw(&mut Canvas::new(120, 40), &text, &p, &form, false, PX);
+    shot(&form, &p, (120, 40), false);
     assert_eq!(*form.rendered.ellipsized.borrow(), vec![(0, None)], "cut at the window's edge");
 }
 
 #[test]
 fn a_check_or_radio_label_cut_by_the_next_control_tips_its_whole_text() {
-    let text = tr();
     let mut form = Form::new(vec![
         Item::check("fits", 10, 10, "Model"),
         Item::check("long", 10, 30, LONG),
@@ -95,7 +85,7 @@ fn a_check_or_radio_label_cut_by_the_next_control_tips_its_whole_text() {
     ]);
     let theme = Theme::default();
     let p = classic_paint(&theme.colors, 1);
-    draw(&mut Canvas::new(300, 100), &text, &p, &form, false, PX);
+    shot(&form, &p, (300, 100), false);
     assert_eq!(
         *form.rendered.ellipsized.borrow(),
         vec![(1, None), (2, None)],
@@ -120,7 +110,7 @@ fn a_greyed_check_box_or_button_tips_why_and_a_reader_hears_it() {
         form.set_enabled("late", false);
         let theme = Theme::default();
         let p = classic_paint(&theme.colors, 1);
-        draw(&mut Canvas::new(200, 40), &tr(), &p, &form, false, PX);
+        shot(&form, &p, (200, 40), false);
         form.motion(40, 15, None);
         assert!(form.tip_tick());
         assert_eq!(form.label_tip().as_deref(), Some(why));
@@ -139,7 +129,7 @@ fn the_audit_reports_a_check_box_label_cut_at_its_own_edge() {
     let form = Form::new(vec![narrow, wide]);
     let theme = Theme::default();
     let p = classic_paint(&theme.colors, 1);
-    draw(&mut Canvas::new(500, 100), &text, &p, &form, false, 11);
+    shot(&form, &p, (500, 100), false);
     assert_eq!(*form.rendered.ellipsized.borrow(), vec![(0, None)], "the label draws cut");
     assert!(
         matches!(form.overflows(&text, 11)[..], [("narrow", by)] if by > 0),
@@ -150,7 +140,6 @@ fn the_audit_reports_a_check_box_label_cut_at_its_own_edge() {
 
 #[test]
 fn a_grown_box_sized_check_or_radio_keeps_its_whole_label() {
-    let text = TextRenderer::load(&FontConfig::default());
     let mut wide = Item::check("wide", 10, 50, LONG);
     wide.rect.width = 60;
     let form = Form::new(vec![
@@ -160,7 +149,7 @@ fn a_grown_box_sized_check_or_radio_keeps_its_whole_label() {
     ]);
     let theme = Theme::default();
     let p = Paint { text: TextUnits::new(22, 11), ..classic_paint(&theme.colors, 1) };
-    draw(&mut Canvas::new(800, 200), &text, &p, &form, false, 22);
+    shot(&form, &p, (800, 200), false);
     assert_eq!(
         *form.rendered.ellipsized.borrow(),
         vec![(2, None)],
@@ -213,12 +202,10 @@ fn a_tip_wider_than_the_window_wraps_inside_it() {
     let text = tr();
     let theme = Theme::default();
     let mut form = long_label_form();
-    let mut c = Canvas::new(150, 120);
-    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &form, false, PX);
+    let mut c = shot(&form, &classic_paint(&theme.colors, 1), (150, 120), false);
     form.motion(125, 35, None);
     form.tip_tick();
-    let mut blank = Canvas::new(150, 120);
-    blank.pixels.copy_from_slice(&c.pixels);
+    let blank = c.clone();
     report_tip(&mut c, &text, &form);
     draw_tip(&mut c, &text, &theme);
     let inked = |y: i32| (0..150).any(|x| c.get(x, y) != blank.get(x, y));
@@ -243,11 +230,7 @@ fn a_form_reports_its_label_tip_only_once_a_blink_shows_it() {
     let text = tr();
     let theme = Theme::default();
     let mut form = long_label_form();
-    let drawn = |form: &Form| {
-        let mut c = Canvas::new(150, 120);
-        draw(&mut c, &text, &theme.paint(), form, false, PX);
-        c
-    };
+    let drawn = |form: &Form| shot(form, &theme.paint(), (150, 120), false);
     assert_eq!(drawn(&form).take_tip(), None, "nothing at rest");
     form.motion(125, 35, None);
     let mut c = drawn(&form);
@@ -300,19 +283,17 @@ fn list_form() -> Form {
     )])
 }
 
+/// Draws `form`; the tip it hands its host.
+fn tip(form: &Form) -> Option<String> {
+    shot(form, &Theme::default().paint(), (200, 100), false).take_tip().map(|t| t.text)
+}
+
 #[test]
 fn a_list_rows_own_tip_shows_whether_or_not_the_row_is_cut() {
-    let text = tr();
-    let theme = Theme::default();
     let mut form = list_form();
     if let Some(list) = form.list_mut("apps") {
         list.tips = vec!["/usr/bin/firefox".into(), "/opt/firefox/firefox".into()];
     }
-    let tip = |form: &Form| {
-        let mut c = Canvas::new(200, 100);
-        draw(&mut c, &text, &theme.paint(), form, false, PX);
-        c.take_tip().map(|t| t.text)
-    };
     tip(&form);
     form.motion(40, 18, None);
     assert_eq!(tip(&form), None, "nothing before a blink");
@@ -326,14 +307,13 @@ fn a_list_rows_own_tip_shows_whether_or_not_the_row_is_cut() {
 #[test]
 fn a_list_scrolled_under_the_pointer_tips_the_row_there_now() {
     let text = tr();
-    let theme = Theme::default();
     let rows: Vec<String> = (0..12).map(|n| format!("{n}")).collect();
     let mut form = list_form();
     if let Some(list) = form.list_mut("apps") {
         list.tips = rows.iter().map(|n| format!("row {n}")).collect();
         list.items = rows;
     }
-    draw(&mut Canvas::new(200, 100), &text, &theme.paint(), &form, false, PX);
+    tip(&form);
     form.motion(40, 36, None);
     form.tip_tick();
     assert_eq!(form.label_tip().as_deref(), Some("row 1"));
@@ -350,14 +330,7 @@ fn a_list_scrolled_under_the_pointer_tips_the_row_there_now() {
 
 #[test]
 fn a_list_row_cut_short_tips_its_whole_text_after_a_blink() {
-    let text = tr();
-    let theme = Theme::default();
     let mut form = list_form();
-    let tip = |form: &Form| {
-        let mut c = Canvas::new(200, 100);
-        draw(&mut c, &text, &theme.paint(), form, false, PX);
-        c.take_tip().map(|t| t.text)
-    };
     tip(&form);
     form.motion(40, 18, None);
     form.tip_tick();
@@ -370,19 +343,14 @@ fn a_list_row_cut_short_tips_its_whole_text_after_a_blink() {
 
 #[test]
 fn a_greyed_list_shows_no_tip_for_its_cut_row() {
-    let text = tr();
-    let theme = Theme::default();
     let mut form = list_form();
     if let Some(list) = form.list_mut("apps") {
         list.enabled = false;
     }
-    let mut c = Canvas::new(200, 100);
-    draw(&mut c, &text, &theme.paint(), &form, false, PX);
+    tip(&form);
     form.motion(40, 36, None);
     form.tip_tick();
-    let mut c = Canvas::new(200, 100);
-    draw(&mut c, &text, &theme.paint(), &form, false, PX);
-    assert_eq!(c.take_tip().map(|t| t.text), None);
+    assert_eq!(tip(&form), None);
 }
 
 #[test]
@@ -416,7 +384,7 @@ fn a_tip_that_is_up_stays_on_its_label_when_the_label_moves_in_tab_order() {
     let mut form = long_label_form();
     let theme = Theme::default();
     let paint = classic_paint(&theme.colors, 1);
-    draw(&mut Canvas::new(200, 60), &tr(), &paint, &form, false, PX);
+    shot(&form, &paint, (200, 60), false);
     form.motion(20, 35, None);
     form.tip_tick();
     assert_eq!(form.label_tip().as_deref(), Some(LONG));
@@ -426,14 +394,12 @@ fn a_tip_that_is_up_stays_on_its_label_when_the_label_moves_in_tab_order() {
 
 #[test]
 fn an_empty_label_over_a_cut_one_leaves_it_its_tip() {
-    let text = tr();
     let mut form = Form::new(vec![
         Item::label_at("empty", 10, 20, 120, ""),
         Item::label_at("long", 10, 26, 120, LONG),
     ]);
     let theme = Theme::default();
-    let mut c = Canvas::new(200, 60);
-    draw(&mut c, &text, &theme.paint(), &form, false, PX);
+    shot(&form, &theme.paint(), (200, 60), false);
     let empty = form.rect("empty").unwrap();
     assert!(empty.contains(20, 28), "both labels lie under the pointer");
     form.motion(20, 28, None);
@@ -444,8 +410,6 @@ fn an_empty_label_over_a_cut_one_leaves_it_its_tip() {
 #[test]
 fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens_and_a_blink_after_it_closes()
  {
-    let text = tr();
-    let theme = Theme::default();
     let mut form = Form::new(vec![
         Item::combo("short", 10, 10, 120, &["Generic PC", LONG], 4),
         Item::combo("long", 10, 40, 120, &["Generic PC", LONG], 4),
@@ -453,11 +417,6 @@ fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens_and_a_
     if let Some(c) = form.combo_mut("long") {
         c.selected = 1;
     }
-    let tip = |form: &Form| {
-        let mut c = Canvas::new(200, 100);
-        draw(&mut c, &text, &theme.paint(), form, false, PX);
-        c.take_tip().map(|t| t.text)
-    };
     tip(&form);
     form.motion(40, 15, None);
     form.tip_tick();
@@ -483,18 +442,11 @@ fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens_and_a_
 
 #[test]
 fn a_drop_down_list_opened_and_closed_between_two_blinks_still_waits_a_blink_to_tip() {
-    let text = tr();
-    let theme = Theme::default();
     let mut form = Form::new(vec![Item::combo("long", 10, 40, 120, &["Generic PC", LONG], 4)]);
     if let Some(c) = form.combo_mut("long") {
         c.selected = 1;
     }
     form.focus_id("long");
-    let tip = |form: &Form| {
-        let mut c = Canvas::new(200, 100);
-        draw(&mut c, &text, &theme.paint(), form, false, PX);
-        c.take_tip().map(|t| t.text)
-    };
     tip(&form);
     form.motion(40, 45, None);
     form.tip_tick();

@@ -865,6 +865,7 @@ mod tests {
     use super::*;
     use crate::controls::scrollbar::REPEAT_AFTER;
     use crate::look::classic_paint;
+    use crate::pins::text;
     use crate::pointer::Interaction;
     use crate::theme::ColorScheme;
     use form::Key;
@@ -1405,11 +1406,7 @@ mod tests {
         assert_eq!(o.focus, Focus::List, "the focus leaves a greyed OK");
     }
 
-    use crate::theme::{FontConfig, Theme};
-
-    fn text() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
-    }
+    use crate::theme::Theme;
 
     #[test]
     fn a_blue_always_label_starts_16_px_in_and_the_gap_takes_clicks() {

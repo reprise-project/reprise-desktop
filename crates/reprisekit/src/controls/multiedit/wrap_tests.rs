@@ -1,11 +1,8 @@
 use super::*;
 use crate::look::classic_paint;
-use crate::theme::{FontConfig, Theme};
+use crate::pins::text as font;
+use crate::theme::Theme;
 use unicode_segmentation::UnicodeSegmentation;
-
-fn font() -> TextRenderer {
-    TextRenderer::load(&FontConfig::default())
-}
 
 fn wrapping() -> Metrics {
     Metrics { wrap: true, bars_always: false, flat: true, ..Default::default() }

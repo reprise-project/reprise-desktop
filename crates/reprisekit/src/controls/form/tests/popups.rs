@@ -81,8 +81,7 @@ fn a_hosted_combo_list_draws_alone_as_in_the_form_and_is_hit_where_it_was_put() 
     assert!(f.spots().is_empty(), "nothing to show while closed");
     f.click(at(&f, 20, 15));
     let p = classic_paint(&theme.colors, 1);
-    let mut whole = Canvas::new(200, 120);
-    draw(&mut whole, &t, &p, &f, false, PX);
+    let whole = shot(&f, &p, (200, 120), false);
     let spots = f.spots();
     assert_eq!(spots.len(), 1);
     assert_eq!(spots[0].anchor, Anchor::Below(f.rect("c").unwrap()));
@@ -95,9 +94,8 @@ fn a_hosted_combo_list_draws_alone_as_in_the_form_and_is_hit_where_it_was_put() 
         }
     }
     f.host();
-    let mut bare = Canvas::new(200, 120);
-    draw(&mut bare, &t, &p, &f, false, PX);
-    assert_eq!(bare.get(r.x + 5, r.y + 5), 0, "the form leaves the list out");
+    let bare = shot(&f, &p, (200, 120), false).get(r.x + 5, r.y + 5);
+    assert_eq!(bare, theme.colors.button_face.argb(), "the form leaves the list out");
     f.place(0, (300, 400));
     let row = (r.height - 2) / 3;
     f.click(at(&f, 310, 401 + row + row / 2));
@@ -374,10 +372,9 @@ fn an_open_form_combo_list_takes_its_longest_row_inside_the_canvas() {
             }
             let mut f = Form::new(vec![item]);
             let p = classic_paint(&theme.colors, s);
-            let mut c = Canvas::new(400 * s as u32, 200 * s as u32);
-            draw(&mut c, &t, &p, &f, false, PX * s as u32);
+            shot(&f, &p, (400, 200), false);
             f.click(at(&f, x + 10, 15));
-            draw(&mut c, &t, &p, &f, false, PX * s as u32);
+            let c = shot(&f, &p, (400, 200), false);
             let field = f.rect("c").unwrap();
             let need = 1 + 2 + (t.measure(LONG, false, PX * s as u32) + s - 1) / s + 3;
             let list = f.spots()[0].rect;
@@ -409,13 +406,12 @@ fn an_open_form_combo_list_takes_its_longest_row_inside_the_canvas() {
     }
     let mut f = Form::new(vec![Item::combo("c", 20, 10, 80, &["a", LONG], 2)]);
     let p = classic_paint(&theme.colors, 1);
-    let mut c = Canvas::new(400, 200);
-    draw(&mut c, &t, &p, &f, false, PX);
+    shot(&f, &p, (400, 200), false);
     if let Some(cb) = f.combo_mut("c") {
         cb.items[1].text = "Speakers".into();
         cb.toggle();
     }
-    draw(&mut c, &t, &p, &f, false, PX);
+    shot(&f, &p, (400, 200), false);
     assert_eq!(
         f.spots()[0].rect.width,
         f.rect("c").unwrap().width,

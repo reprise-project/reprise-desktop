@@ -1,7 +1,8 @@
 use super::*;
 use crate::interface::Interface;
 use crate::interfaces::theme_for;
-use crate::theme::{Color, FontConfig, Theme};
+use crate::pins::text;
+use crate::theme::{Color, Theme};
 
 const PANE: Rect = Rect::new(0, 0, 640, HEIGHT);
 
@@ -21,10 +22,6 @@ fn file() -> Facts {
 
 fn pane(facts: Facts) -> DetailsPane {
     DetailsPane { facts }
-}
-
-fn text() -> TextRenderer {
-    TextRenderer::load(&FontConfig::default())
 }
 
 fn glass_cm() -> ControlMetrics {

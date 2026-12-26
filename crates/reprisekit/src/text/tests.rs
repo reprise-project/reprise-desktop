@@ -217,12 +217,9 @@ fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
         r.ellipsize(label, w(label) - 40, false, 11)
     );
 }
+use crate::pins::text as renderer;
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, FontConfig};
-
-fn renderer() -> TextRenderer {
-    TextRenderer::load(&FontConfig::default())
-}
 
 #[test]
 fn line_metrics_are_memoised_per_size() {

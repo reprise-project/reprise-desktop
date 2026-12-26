@@ -340,13 +340,8 @@ fn a_read_only_field_takes_the_focus_and_copies_but_no_typing_paste_or_drop() {
 #[test]
 fn a_read_only_field_pixels() {
     crate::pins::fonts();
-    let t = tr();
     let cs = &Theme::default().colors;
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 40).filled(cs.button_face);
-        draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
-        c
-    };
+    let shot = |f: &Form| shot(f, &classic_paint(cs, 1), (200, 40), true);
     let mut writable = edit_form();
     writable.items[1] = Item::edit("find", writable.items[1].rect, "3F:9A", true);
     let shown = shot(&read_only_form("3F:9A"));
@@ -399,11 +394,7 @@ fn the_drop_caret_is_a_bar_where_the_text_would_land() {
     f.set_focus(None);
     let inner_x = 80 + crate::classic::widgets::FIELD_PAD;
     let x = inner_x + t.measure("hello", false, PX);
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 40).filled(cs.button_face);
-        draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
-        c
-    };
+    let shot = |f: &Form| shot(f, &classic_paint(cs, 1), (200, 40), true);
     let before = shot(&f);
     f.drag_over(x, 15, &t, PX);
     let after = shot(&f);
@@ -448,17 +439,14 @@ fn typing_past_the_right_edge_scrolls_the_value_into_view() {
 
 #[test]
 fn a_field_without_the_focus_shows_the_start_of_a_long_value() {
-    let t = tr();
     let theme = Theme::default();
-    let cs = &theme.colors;
     let mut f = edit_form();
     let Control::Edit { edit, .. } = &mut f.items[1].control else {
         panic!("the fixture's second item is the edit")
     };
     *edit = TextEdit::new("abcdefghijklmnopqrstuvwxyz0123456789", false);
     let first = |f: &Form| field(f).1;
-    let mut c = Canvas::new(200, 80);
-    let mut frame = |f: &Form| draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
+    let frame = |f: &Form| shot(f, &classic_paint(&theme.colors, 1), (200, 80), true);
 
     f.set_focus(Some(2));
     frame(&f);
@@ -514,11 +502,7 @@ fn a_shown_secret_draws_its_value_and_stays_secret() {
         f.caret = false;
         f
     };
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 80).filled(cs.button_face);
-        draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
-        c
-    };
+    let shot = |f: &Form| shot(f, &classic_paint(cs, 1), (200, 80), true);
     let shown = form(true, true);
     let drawn = shot(&shown);
     assert_eq!(drawn.pixels, shot(&form(false, false)).pixels);
@@ -637,17 +621,13 @@ fn show_edit_text_shows_a_read_only_field_from_its_start_with_nothing_selected()
 #[test]
 fn a_focused_field_hides_its_selection_and_caret_while_its_window_is_inactive() {
     crate::pins::fonts();
-    let t = tr();
     let cs = &Theme::default().colors;
     let mut f = edit_form();
     f.key(Key::Edit(EditKey::Paste));
     f.paste("found");
     f.key(Key::Edit(EditKey::SelectAll));
     let shot = |f: &Form, active: bool| {
-        let mut c = Canvas::new(200, 40).filled(cs.button_face);
-        let p = Paint { active, ..classic_paint(cs, 1) };
-        draw(&mut c, &t, &p, f, false, PX);
-        c
+        shot(f, &Paint { active, ..classic_paint(cs, 1) }, (200, 40), false)
     };
     let hl = cs.hilight.argb();
     assert!(shot(&f, true).pixels.contains(&hl), "active, the selection shows");

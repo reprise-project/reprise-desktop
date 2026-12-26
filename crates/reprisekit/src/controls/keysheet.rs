@@ -228,7 +228,7 @@ mod tests {
     use super::*;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
-    use crate::theme::FontConfig;
+    use crate::pins::text as fonts;
 
     fn group(title: &str, n: usize) -> Group {
         Group {
@@ -255,10 +255,6 @@ mod tests {
                 },
             ],
         }
-    }
-
-    fn fonts() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
     }
 
     #[test]

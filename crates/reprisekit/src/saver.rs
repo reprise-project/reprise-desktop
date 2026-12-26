@@ -702,13 +702,10 @@ pub fn fit_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pins::text;
     use crate::theme::FontConfig;
 
     const PREVIEW: (u32, u32) = (152, 112);
-
-    fn text() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
-    }
 
     fn run(kind: Kind, opts: &Options, steps: usize) -> (Saver, Canvas) {
         let mut s = Saver::new(kind, opts, PREVIEW.0, PREVIEW.1, 7, &text());

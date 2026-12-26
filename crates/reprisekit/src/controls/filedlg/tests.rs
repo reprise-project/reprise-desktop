@@ -4,6 +4,7 @@ use crate::controls::hosted::{Anchor, Hosted, Spot};
 use crate::controls::menu::Level;
 use crate::controls::shellview::Field;
 use crate::look::{Paint, classic_paint};
+use crate::pins::text;
 use crate::pointer::{Click, Shape, WHEEL_ROWS};
 use crate::text::TextRenderer;
 use crate::textedit::EditKey;
@@ -29,10 +30,6 @@ mod sizing;
 mod views;
 
 const R: Rect = Rect::new(0, 0, CLIENT.0, CLIENT.1);
-
-fn text() -> TextRenderer {
-    TextRenderer::load(&crate::theme::FontConfig::default())
-}
 
 fn drop_line(d: &mut FileDlg, t: &TextRenderer, px: u32, line: &str) -> bool {
     match d.land_drop(t, px, R) {

@@ -33,8 +33,7 @@ fn a_greyed_blue_edit_shows_the_page_or_the_face_behind_it() {
             "{r:?}: the field's line"
         );
     }
-    let mut dialog = Canvas::new(400, 560).filled(face);
-    draw(&mut dialog, &text, &p, &form, false, px);
+    let dialog = shot(&form, &p, (400, 560), false);
     let inside = high.inset(1);
     for y in inside.y..inside.bottom() {
         for x in inside.x..inside.right() {
@@ -73,7 +72,6 @@ fn a_check_box_and_radio_share_a_column_in_blue_and_glass() {
 #[test]
 fn greyed_labels_are_etched_and_those_of_blue_and_glass_choices_flat() {
     use crate::interface::Interface::{Blue, Classic, Glass};
-    let text = TextRenderer::load(&FontConfig::default());
     crate::pins::fonts();
     let check = Item::check("check", 10, 10, "&Read-only").enabled(false);
     let radio = Item::radio("radio", 10, 10, "&Up", "dir").enabled(false);
@@ -89,8 +87,7 @@ fn greyed_labels_are_etched_and_those_of_blue_and_glass_choices_flat() {
         (Glass, &radio, 26, glass),
     ] {
         let theme = crate::interfaces::theme_for(look);
-        let mut c = Canvas::new(100, 40).filled(theme.colors.button_face);
-        draw(&mut c, &text, &theme.paint(), &Form::new(vec![item.clone()]), false, PX);
+        let c = shot(&Form::new(vec![item.clone()]), &theme.paint(), (100, 40), false);
         let inked = |ink: Color| (8..26).any(|y| (x..x + 70).any(|x| c.get(x, y) == ink.argb()));
         let grey = flat.unwrap_or(theme.colors.button_shadow);
         assert!(inked(grey), "{look:?} {}: the grey ink", item.id);
@@ -106,8 +103,7 @@ fn a_greyed_mixed_blue_check_box_shows_its_square() {
     if let Some(Control::Check { mixed, .. }) = form.control_mut("ro") {
         *mixed = Some(true);
     }
-    let mut c = Canvas::new(100, 40);
-    draw(&mut c, &tr(), &blue.paint(), &form, false, PX);
+    let c = shot(&form, &blue.paint(), (100, 40), false);
     let faces = &crate::blue::Variant::Blue.scheme().check_box;
     let grey = 0xFF00_0000 | faces.disabled_checked.rim.argb();
     let mark = 0xFF00_0000 | faces.disabled_checked.mark.unwrap().argb();
@@ -118,14 +114,12 @@ fn a_greyed_mixed_blue_check_box_shows_its_square() {
 
 #[test]
 fn a_blue_radio_label_sits_on_the_check_box_labels_row() {
-    let text = tr();
     crate::pins::fonts();
     let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
     let cs = &blue.colors;
     let form =
         Form::new(vec![Item::check("c", 10, 10, "&Up"), Item::radio("r", 10, 40, "&Up", "g")]);
-    let mut c = Canvas::new(100, 70).filled(cs.button_face);
-    draw(&mut c, &text, &blue.paint(), &form, false, PX);
+    let c = shot(&form, &blue.paint(), (100, 70), false);
     let last_ink = |top: i32| {
         (top..top + 20)
             .filter(|&y| (26..60).any(|x| c.get(x, y) == cs.button_text.argb()))
@@ -144,7 +138,6 @@ fn a_blue_radio_label_sits_on_the_check_box_labels_row() {
 fn a_sample_in_other_glass_art_renders_afresh() {
     // The two looks share a name; their keys tell them apart.
     use crate::glass;
-    let t = tr();
     let sky = crate::interfaces::theme_for(Interface::Glass);
     let ruby = Theme {
         look: Look::Styled(glass::style(&glass::Settings {
@@ -156,11 +149,8 @@ fn a_sample_in_other_glass_art_renders_afresh() {
     let sample = |theme: Theme| Control::Sample { theme, desktop: None };
     assert_ne!(sample(sky.clone()), sample(ruby.clone()));
     let mut f = Form::new(vec![Item::new("sample", Rect::new(0, 0, 350, 188), sample(sky))]);
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(360, 190);
-        draw(&mut c, &t, &classic_paint(&Theme::default().colors, 1), f, false, PX);
-        c
-    };
+    let classic = Theme::default();
+    let shot = |f: &Form| shot(f, &classic.paint(), (360, 190), false);
     let first = shot(&f);
     f.items[0].control = sample(ruby);
     let second = shot(&f);
@@ -170,7 +160,6 @@ fn a_sample_in_other_glass_art_renders_afresh() {
 
 #[test]
 fn monitor_and_sample_render_once_per_input() {
-    let t = tr();
     let theme = Theme::default();
     let cs = &theme.colors;
     let pic = Canvas::new(40, 30).filled(Color::rgb(0, 128, 0));
@@ -182,11 +171,7 @@ fn monitor_and_sample_render_once_per_input() {
             Control::Sample { theme: Theme::default(), desktop: None },
         ),
     ]);
-    let shot = |f: &Form, s: i32| {
-        let mut c = Canvas::new(560 * s as u32, 190 * s as u32).filled(cs.button_face);
-        draw(&mut c, &t, &classic_paint(cs, s), f, false, PX);
-        c
-    };
+    let shot = |f: &Form, s| shot(f, &classic_paint(cs, s), (560, 190), false);
     let first = shot(&f, 1);
     assert_eq!(f.rendered.renders.get(), 2, "one render per control");
     f.caret = !f.caret;
@@ -243,7 +228,6 @@ fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
     theme.colors.window = Color::rgb(0x20, 0x20, 0x20);
     theme.colors.window_text = Color::rgb(0xEF, 0xEE, 0xEF);
     let cs = &theme.colors;
-    let text = TextRenderer::load(&theme.fonts);
     let well = Rect::new(10, 10, 120, 40);
     let well_item = Control::Picture { canvas: None, frame: 2, sharp: None };
     let form = Form::new(vec![
@@ -251,8 +235,7 @@ fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
         Item::aligned("on", Rect::new(10, 20, 120, 13), "Budapest", Align::Center).on_window(),
         Item::aligned("off", Rect::new(10, 60, 120, 13), "Budapest", Align::Center),
     ]);
-    let mut c = Canvas::new(140, 80).filled(cs.button_face);
-    draw(&mut c, &text, &theme.paint(), &form, false, theme.fonts.size_px);
+    let c = shot(&form, &theme.paint(), (140, 80), false);
     assert_eq!(c.get(13, 13), cs.window.argb(), "the well's inside");
     let inked = |r: Rect, ink: Color| {
         (r.x..r.right())

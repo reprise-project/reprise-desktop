@@ -1277,6 +1277,7 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pins::text;
     use crate::textedit::EditKey;
     use crate::theme::FontConfig;
     use std::collections::HashSet;
@@ -1626,8 +1627,9 @@ mod tests {
         assert_eq!(off[1], Rect::new(100 + CELL, 50, CELL, CELL));
     }
 
-    fn text() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
+    fn renaming(theme: &Theme, t: &TextRenderer, edit: &TextEdit, caret: Caret) -> Canvas {
+        let rename = Some((edit, caret));
+        draw_cell(theme, t, edit.text(), None, false, CellMark::default(), rename, None)
     }
 
     fn label_pixels(c: &Canvas, s: i32) -> Vec<(i32, i32, u32)> {
@@ -1904,9 +1906,7 @@ mod tests {
                 let lay = edit_layout(&theme, &t, edit, cell);
                 let r = lay.rect;
                 let extra = (-r.x).max(r.right() - cell.w * s).max(0);
-                let rename = Some((edit, Caret::Hidden));
-                let c = draw_cell(&theme, &t, name, None, false, CellMark::default(), rename, None);
-                (lay, extra, c)
+                (lay, extra, renaming(&theme, &t, edit, Caret::Hidden))
             };
             let all = TextEdit::new(name, true);
             let (lay, extra, c) = draw(&all);
@@ -1996,10 +1996,7 @@ mod tests {
         let t = text();
         let mut edit = TextEdit::new("AVA", false);
         edit.key(EditKey::Home { select: false });
-        let draw = |caret| {
-            let rename = Some((&edit, caret));
-            draw_cell(&theme, &t, "AVA", None, false, CellMark::default(), rename, None)
-        };
+        let draw = |caret| renaming(&theme, &t, &edit, caret);
         let (off, on) = (draw(Caret::Hidden), draw(Caret::Shown));
         let lay = edit_layout(&theme, &t, &edit, Cell::grown(theme.text));
         let pen = &lay.lines[0];
@@ -2086,16 +2083,7 @@ mod tests {
         let hl = theme.colors.hilight.argb();
         let mut edit = TextEdit::new(name, false);
         edit.set_selection(1, 7);
-        let c = draw_cell(
-            &theme,
-            &t,
-            name,
-            None,
-            false,
-            CellMark::default(),
-            Some((&edit, Caret::Hidden)),
-            None,
-        );
+        let c = renaming(&theme, &t, &edit, Caret::Hidden);
         let lay = edit_layout(&theme, &t, &edit, Cell::grown(theme.text));
         let l = &lay.lines[0];
         let boxes = t.selection_boxes(name, 1..7, false, font);
@@ -2119,16 +2107,7 @@ mod tests {
         let mut edit = TextEdit::new(name, false);
         // From م, drawn right after "ab ", across the break into the next line.
         edit.set_selection(9, 13);
-        let c = draw_cell(
-            &theme,
-            &t,
-            name,
-            None,
-            false,
-            CellMark::default(),
-            Some((&edit, Caret::Hidden)),
-            None,
-        );
+        let c = renaming(&theme, &t, &edit, Caret::Hidden);
         let lay = edit_layout(&theme, &t, &edit, Cell::grown(theme.text));
         let l = &lay.lines[0];
         assert_eq!(l.text, "ab سلام");
@@ -2173,16 +2152,7 @@ mod tests {
             for (i, _) in name.char_indices().chain([(name.len(), ' ')]) {
                 let mut edit = TextEdit::new(name, false);
                 edit.place(i, false);
-                draw_cell(
-                    &theme,
-                    &t,
-                    name,
-                    None,
-                    false,
-                    CellMark::default(),
-                    Some((&edit, Caret::Shown)),
-                    None,
-                );
+                renaming(&theme, &t, &edit, Caret::Shown);
             }
         }
     }
@@ -2195,41 +2165,14 @@ mod tests {
         let edit = TextEdit::new(long, false);
         let lay = edit_layout(&theme, &t, &edit, Cell::square(CELL));
         assert!(lay.rect.right() > CELL);
-        let c = draw_cell(
-            &theme,
-            &t,
-            long,
-            None,
-            false,
-            CellMark::default(),
-            Some((&edit, Caret::Shown)),
-            None,
-        );
+        let c = renaming(&theme, &t, &edit, Caret::Shown);
         let extra = (-lay.rect.x).max(lay.rect.right() - CELL);
         assert_eq!(c.width as i32, CELL + 2 * extra);
         let by = ICON_TOP + ICON_PX + 3;
         assert_eq!(c.get(lay.rect.x + extra, by), 0xFF000000);
         assert_eq!(c.get(lay.rect.right() - 1 + extra, by), 0xFF000000);
-        let on = draw_cell(
-            &theme,
-            &t,
-            "Re",
-            None,
-            false,
-            CellMark::default(),
-            Some((&TextEdit::new("Re", false), Caret::Shown)),
-            None,
-        );
-        let off = draw_cell(
-            &theme,
-            &t,
-            "Re",
-            None,
-            false,
-            CellMark::default(),
-            Some((&TextEdit::new("Re", false), Caret::Hidden)),
-            None,
-        );
+        let on = renaming(&theme, &t, &TextEdit::new("Re", false), Caret::Shown);
+        let off = renaming(&theme, &t, &TextEdit::new("Re", false), Caret::Hidden);
         let blacks = |c: &Canvas| (0..CELL).filter(|&x| c.get(x, by + 8) == 0xFF000000).count();
         assert_eq!(blacks(&on), blacks(&off) + 1);
     }
@@ -2247,16 +2190,7 @@ mod tests {
             let size = cell.w * s;
             let free = edit_layout(&theme, &t, &edit, cell).rect;
             assert!(free.x < 0 && free.right() > size, "@{s}: the box overflows both sides");
-            let centred = draw_cell(
-                &theme,
-                &t,
-                name,
-                None,
-                false,
-                CellMark::default(),
-                Some((&edit, Caret::Shown)),
-                None,
-            );
+            let centred = renaming(&theme, &t, &edit, Caret::Shown);
             let extra = -free.x.min(size - free.right());
             let rooms = [
                 ("left", Rect::new(0, 0, 400 * s, 300 * s)),
@@ -2414,9 +2348,7 @@ mod tests {
                 got.push((format!("{state} {s}"), fnv(&c)));
             }
             for (state, edit, caret) in &renames {
-                let rename = Some((edit, *caret));
-                let mark = CellMark::default();
-                let c = draw_cell(&theme, &t, edit.text(), None, false, mark, rename, None);
+                let c = renaming(&theme, &t, edit, *caret);
                 got.push((format!("{state} {s}"), fnv(&c)));
             }
             if s == 1 {
@@ -2821,10 +2753,7 @@ mod tests {
         let t = text();
         let mut edit = TextEdit::new("Notes", false);
         edit.set_selection(0, 5);
-        let draw = |edit: &TextEdit, caret| {
-            let rename = Some((edit, caret));
-            draw_cell(&theme, &t, "Notes", None, false, CellMark::default(), rename, None)
-        };
+        let draw = |edit: &TextEdit, caret| renaming(&theme, &t, edit, caret);
         let away = draw(&edit, Caret::Unfocused);
         assert!(away.pixels != draw(&edit, Caret::Hidden).pixels, "focused, the selection shows");
         let mut collapsed = edit.clone();
