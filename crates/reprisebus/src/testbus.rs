@@ -32,6 +32,24 @@ pub async fn until_async(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// An 8x4 JPEG, red left and blue right, of Orientation 6: shown 4x8 with red on top.
+pub const TURNED: &[u8] = include_bytes!("../tests/fixtures/turned.jpg");
+
+/// Exif's TIFF header, big-endian, with one entry: the Orientation `v`.
+pub fn oriented(v: u8) -> Vec<u8> {
+    [&b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0"[..], &[v, 0, 0, 0, 0, 0, 0]].concat()
+}
+
+/// Holds `home` on a job it gave up on, as a drive that stopped answering does, until the returned
+/// sender sends or drops.
+#[track_caller]
+pub fn held(home: &reprisexdg::worker::Worker) -> std::sync::mpsc::Sender<()> {
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let held = home.send(move || gate.recv().ok());
+    assert_eq!(held.wait(Duration::ZERO), None);
+    go
+}
+
 /// Gets a message each time the bus at `address` tells a peer that a name it asked about has no
 /// owner (`NameHasNoOwner`): a peer's lookup started after this call has then been answered so.
 pub fn told_no_owner(address: &str) -> std::sync::mpsc::Receiver<()> {

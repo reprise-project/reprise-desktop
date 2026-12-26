@@ -5,7 +5,7 @@ use reprisefs::undo::{Undoable, item_id, landed};
 #[test]
 fn the_tree_menus_file_rows_take_the_node() {
     let _guard = lock(&TRASH_ENV);
-    let home = tempfile::Builder::new().prefix("treemenu").tempdir().expect("a temp dir");
+    let home = crate::tests::shown_dir();
     let dir = home.path().join("folder");
     let sub = dir.join("Reports");
     std::fs::create_dir_all(&sub).expect("mkdir");
@@ -381,7 +381,7 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
 
 #[test]
 fn the_tree_menus_file_rows_skip_a_drive() {
-    let home = tempfile::Builder::new().prefix("treedrive").tempdir().expect("a temp dir");
+    let home = crate::tests::shown_dir();
     let dir = home.path().join("folder");
     let stick = dir.join("Stick");
     std::fs::create_dir_all(&stick).expect("mkdir");
@@ -407,7 +407,7 @@ fn the_tree_menus_file_rows_skip_a_drive() {
 #[test]
 fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_it() {
     use reprisefs::udisks::{Disk, Snapshot, Volume};
-    let home = tempfile::Builder::new().prefix("treestick").tempdir().expect("a temp dir");
+    let home = crate::tests::shown_dir();
     let dir = home.path().join("folder");
     let stick = dir.join("Stick");
     std::fs::create_dir_all(&stick).expect("mkdir");

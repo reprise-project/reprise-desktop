@@ -1,16 +1,12 @@
 use super::*;
 use image::ImageEncoder as _;
+use reprisebus::testbus::oriented;
 
 fn jpeg(w: u32, h: u32, gray: bool, exif: Option<u8>) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90);
     if let Some(v) = exif {
-        // A big-endian TIFF header and one IFD entry: Orientation (0x0112), SHORT, count 1.
-        let tiff = [
-            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, v, 0, 0, 0, 0, 0,
-            0,
-        ];
-        enc.set_exif_metadata(tiff.to_vec()).unwrap();
+        enc.set_exif_metadata(oriented(v)).unwrap();
     }
     let (px, colour) = match gray {
         true => (vec![90; (w * h) as usize], image::ExtendedColorType::L8),
@@ -130,14 +126,7 @@ fn a_jpeg_cut_short_of_its_end_of_image_is_none() {
 #[test]
 fn the_last_exif_segment_gives_the_facing() {
     let b = jpeg(6, 2, false, Some(6));
-    let tiff = [
-        b"Exif\0\0".as_slice(),
-        &[
-            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 8, 0, 0, 0, 0, 0,
-            0,
-        ],
-    ]
-    .concat();
+    let tiff = [b"Exif\0\0".as_slice(), &oriented(8)].concat();
     let app1 = segment(&b, 0xE1);
     let len = u16::from_be_bytes([b[app1 + 2], b[app1 + 3]]) as usize;
     let mut twice = b[..app1 + 2 + len].to_vec();

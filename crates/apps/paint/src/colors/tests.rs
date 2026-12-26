@@ -121,7 +121,7 @@ fn a_home_that_does_not_answer_opens_the_dialog_on_white_and_keeps_the_file() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.state_path = Some(path.clone());
-    let go = state::tests::stop_home(&mut p);
+    let go = reprisebus::testbus::held(p.home());
     p.command(menu::title::COLORS, menu::row::EDIT_COLORS, &ctx);
     shown(&mut p, &ctx);
     let at = button(&p, colordlg::DEFINE);

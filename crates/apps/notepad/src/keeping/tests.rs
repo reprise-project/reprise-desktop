@@ -1,6 +1,7 @@
 use super::*;
 use crate::document::recovered_in;
-use crate::tests::{stop_home, test_ctx};
+use crate::tests::test_ctx;
+use reprisebus::testbus::held;
 
 fn keeper(dir: &Path) -> Notepad {
     let mut np = Notepad::new(None);
@@ -120,7 +121,7 @@ fn the_recovery_file_goes_once_the_text_is_saved_undone_emptied_or_discarded() {
             at(&mut np, start + REST * 2);
             assert_eq!(kept(&dir).len(), 1, "{how}");
             let held = out.then(|| {
-                let held = stop_home(&mut np);
+                let held = held(np.home());
                 paste(&mut np, "newer ");
                 np.keep_text(start + REST * 4);
                 assert!(np.keeping.writing.is_some(), "{how}: a write is out");
@@ -198,7 +199,7 @@ fn a_rescue_past_a_write_that_does_not_end_keeps_the_newest_text_in_a_file_of_it
     let start = Instant::now();
     paste(&mut np, "one");
     at(&mut np, start + REST * 2);
-    let held = stop_home(&mut np);
+    let held = held(np.home());
     paste(&mut np, " two");
     np.keep_text(start + REST * 4);
     paste(&mut np, " three");

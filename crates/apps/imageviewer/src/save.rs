@@ -746,8 +746,8 @@ mod tests {
             enc.write_image(&[0; 12], 2, 2, image::ExtendedColorType::Rgb8).unwrap();
             b
         };
-        let tagged = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
-        assert_eq!(Rewrite::of(&jpeg(Some(tagged))), Rewrite::Exif);
+        let tagged = reprisebus::testbus::oriented(1);
+        assert_eq!(Rewrite::of(&jpeg(Some(&tagged))), Rewrite::Exif);
         assert_eq!(Rewrite::of(&jpeg(None)), Rewrite::Exif, "a new segment");
         assert_eq!(
             Rewrite::of(&jpeg(Some(b"MM\0*\0\0\x10\0"))),
@@ -794,8 +794,8 @@ mod tests {
             Over::Loses(Losses { profile: true, ..Losses::default() })
         );
         assert_eq!(lost(&[b"sRGB", b"gAMA", b"cHRM", b"pHYs"]), Over::Whole);
-        let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
-        let exif = chunk(*b"eXIf", tiff).unwrap();
+        let tiff = reprisebus::testbus::oriented(6);
+        let exif = chunk(*b"eXIf", &tiff).unwrap();
         assert_eq!(Over::of(&with_chunks(&png, std::slice::from_ref(&exif)).unwrap()), Over::Whole);
         let exif_lost = Over::Loses(Losses { exif: true, ..Losses::default() });
         let mut bad_crc = exif.clone();

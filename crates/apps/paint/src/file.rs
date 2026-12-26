@@ -140,7 +140,6 @@ pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::bitmap::{BLACK, TRANSPARENT, WHITE, over};
-    use image::ImageEncoder;
     use reprisefs::stillfile::PngLevel;
 
     fn sample() -> Bitmap {
@@ -199,22 +198,9 @@ mod tests {
         assert_eq!((back.w, back.h), (32, 32));
     }
 
-    /// 8x4, left half red and right half blue, orientation 6: shown 4x8 with red on top.
     #[test]
     fn a_jpeg_tagged_to_turn_opens_upright() {
-        let img = image::RgbImage::from_fn(8, 4, |x, _| {
-            image::Rgb(if x < 4 { [255, 0, 0] } else { [0, 0, 255] })
-        });
-        // A big-endian TIFF header and one IFD entry: Orientation (0x0112), SHORT, count 1, value 6.
-        let exif = [
-            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
-            0,
-        ];
-        let mut bytes = Vec::new();
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
-        enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8).unwrap();
-        let b = decode(&bytes).unwrap();
+        let b = decode(reprisebus::testbus::TURNED).unwrap();
         assert_eq!((b.w, b.h), (4, 8));
         let [_, r, _, bl] = b.get(1, 1).unwrap().to_be_bytes();
         assert!(r > 200 && bl < 60, "top is red");

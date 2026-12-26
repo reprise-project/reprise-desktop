@@ -491,7 +491,7 @@ mod tests {
     /// The window on `i16` in a temp folder under Glass, its navigation pane standing on it and
     /// no folder watch, so only what the window does itself reads the tree again.
     fn on_i16(ctx: &mut repriseapp::Ctx) -> (tempfile::TempDir, PathBuf, crate::Explorer) {
-        let dir = (tempfile::Builder::new().prefix("nav")).tempdir().expect("a temp dir");
+        let dir = crate::tests::shown_dir();
         let i16 = dir.path().join("i16");
         std::fs::create_dir(&i16).expect("mkdir");
         let mut ex = test_explorer(Place::Folder(i16.clone()), ctx);

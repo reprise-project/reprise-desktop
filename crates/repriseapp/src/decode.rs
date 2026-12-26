@@ -1004,26 +1004,13 @@ mod tests {
         assert_eq!((at(0, 1), at(1, 1)), (0, 0xffff_ffff));
     }
 
-    /// Orientation 6: turn 90 degrees clockwise to view.
     #[test]
     fn an_exif_orientation_is_applied() {
-        use image::ImageEncoder as _;
-        let img = image::RgbImage::from_fn(8, 4, |x, _| {
-            image::Rgb(if x < 4 { [255, 0, 0] } else { [0, 0, 255] })
-        });
-        // A big-endian TIFF header and one IFD entry: Orientation (0x0112), SHORT, 6.
-        let exif = [
-            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
-            0,
-        ];
-        let mut bytes = Vec::new();
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
-        enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8).unwrap();
-        let decoded = ImageCrateDecoder.decode(&bytes, (96, 96), Budget::THUMBNAIL).unwrap();
+        let bytes = reprisebus::testbus::TURNED;
+        let decoded = ImageCrateDecoder.decode(bytes, (96, 96), Budget::THUMBNAIL).unwrap();
         assert_eq!((decoded.width, decoded.height), (4, 8));
         assert_eq!(
-            reprisefs::imagesize::dimensions(&bytes),
+            reprisefs::imagesize::dimensions(bytes),
             Some((4, 8)),
             "the header read states the size shown"
         );
@@ -1174,11 +1161,8 @@ mod tests {
             "a row decode of 16 bits gives other pixels"
         );
 
-        // Orientation (0x0112) 6: the picture is shown a quarter turn clockwise.
-        let exif = [
-            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
-            0,
-        ];
+        // Shown a quarter turn clockwise.
+        let exif = reprisebus::testbus::oriented(6);
         let mut turned = Vec::new();
         {
             let data = vec![0x40u8; 300 * 200 * 4];

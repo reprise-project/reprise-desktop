@@ -628,11 +628,7 @@ mod tests {
         .unwrap();
         let like = IconCache::new(IconTheme::load("hicolor", &[]));
         let mut r = resolver(&d, Arc::new(|_: &[u32], _: &str| None));
-        let (go, gate) = std::sync::mpsc::channel::<()>();
-        let held = r.entries.send(move || {
-            let _ = gate.recv();
-        });
-        assert_eq!(held.wait(Duration::ZERO), None);
+        let go = reprisebus::testbus::held(&r.entries);
         let list = [app(&["late-app"], None)];
         let start = Instant::now();
         assert_eq!(centre(&r.icons(&list, &like, (16, 32))["k"].small), None);

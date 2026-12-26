@@ -1,8 +1,9 @@
 use super::*;
 use crate::document::write_recovery;
 use crate::pending::PendingAction;
-use crate::tests::{stop_home, test_ctx};
+use crate::tests::test_ctx;
 use repriseapp::{App, Event, Extended, KeyInput, MAIN};
+use reprisebus::testbus::held;
 use reprisefs::recovery::Claim;
 use reprisekit::controls::multiedit::MultiEdit;
 use std::time::Instant;
@@ -118,7 +119,7 @@ fn a_recovered_text_landing_while_an_open_is_out_opens_in_a_notepad_of_its_own()
     std::fs::write(&path, "new").expect("write");
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir);
-    let home = stop_home(&mut np);
+    let home = held(np.home());
     np.open_recovered(kept.clone(), None);
     let (go, gate) = std::sync::mpsc::channel();
     np.open_gate = Some(gate);

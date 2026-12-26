@@ -2,9 +2,9 @@
 //! files are FIFOs, which block their reader as such a mount does.
 
 use super::*;
-use reprisebus::testbus::CEILING;
+use reprisebus::testbus::{CEILING, held};
 use reprisebus::testsession::alone;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Its `mimeapps.list`, made a FIFO, for the test that runs alone; None in the process that ran it
 /// so.
@@ -23,16 +23,6 @@ fn fifo(path: &Path) {
     let _ = std::fs::remove_file(path);
     let made = std::process::Command::new("mkfifo").arg(path).status();
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
-}
-
-/// On a job it gave up on; the returned sender lets it go.
-pub(super) fn stop_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
-    let (go, gate) = std::sync::mpsc::channel::<()>();
-    let held = a.home().send(move || {
-        let _ = gate.recv();
-    });
-    assert_eq!(held.wait(Duration::ZERO), None);
-    go
 }
 
 fn answer_with(file: &Path, text: &str) {
@@ -56,7 +46,7 @@ fn the_default_programs_page_opens_while_the_lists_do_not_answer() {
     };
     let mut a = app("dead-home-page");
     a.open_page(Page::DefaultPrograms, None);
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.ensure_defaults();
     assert!(start.elapsed() < CEILING / 8, "the page waited on the lists");
@@ -79,7 +69,7 @@ fn apply_on_default_programs_while_the_list_does_not_answer_lands_before_the_clo
     if let Some(d) = a.defaults.as_mut() {
         d.set("text/plain", Some("zed.desktop"));
     }
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     assert!(a.apply(), "the write is out");
     assert!(start.elapsed() < CEILING / 8, "Apply waited on the list");
@@ -105,7 +95,7 @@ fn apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice() {
     a.open_page(Page::DefaultPrograms, None);
     a.defaults = Some(defaultspage::tests::defaults());
     a.refill_defaults();
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     for id in ["zed.desktop", "vim.desktop", "zed.desktop"] {
         if let Some(d) = a.defaults.as_mut() {
             d.set("text/plain", Some(id));
@@ -133,7 +123,7 @@ fn a_close_held_for_a_write_quits_once_its_wait_passed() {
     if let Some(d) = a.defaults.as_mut() {
         d.set("text/plain", Some("zed.desktop"));
     }
-    let _held = stop_home(&mut a);
+    let _held = held(a.home());
     assert!(a.apply(), "the write is out");
     assert!(a.hold_quit(), "the close waits for the write");
     close_wait_passed(&mut a);
@@ -166,7 +156,7 @@ fn the_pictures_folder_is_never_read_on_the_loop() {
 fn a_config_change_read_while_home_is_stuck_lands_on_a_wake() {
     let mut a = app("dead-home-config");
     std::fs::write(&a.path, "[taskbar]\nauto_hide = true\n").expect("write");
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     assert!(!a.config_changed(), "nothing changes before the read lands");
     assert!(start.elapsed() < CEILING / 8, "the loop waited on config.toml");
@@ -186,7 +176,7 @@ fn read_landed(a: &SettingsApp, key: &str) {
 fn a_config_read_that_lands_after_an_apply_leaves_the_applied_values() {
     let mut a = app("dead-home-config-apply");
     std::fs::write(&a.path, "").expect("write");
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     assert!(!a.config_changed());
     go.send(()).expect("release");
     read_landed(&a, "config");
@@ -209,7 +199,7 @@ fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
         "[Desktop Entry]\nType=Application\nName=Late\nExec=true\n",
     )
     .expect("write");
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.rescan();
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the scan");
@@ -232,7 +222,7 @@ fn a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_
         "[Desktop Entry]\nType=Application\nName=Old\nExec=/opt/no-such-program\n",
     )
     .expect("write");
-    let go = hold(a.programs());
+    let go = held(a.programs());
     a.rescan();
     let row = |a: &SettingsApp| {
         let at = a.entries.iter().position(|e| e.id == "old");
@@ -256,7 +246,7 @@ fn a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_
 fn reader_logon_ticked_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::mpsc::Sender<()>) {
     let mut a = app("dead-home-reader-logon");
     a.autostart_home = home.to_path_buf();
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let at = Page::MagnifierFilters.index();
     a.sheet.pages[at].set_check(magnifierpage::READER_LOGON, true);
     let start = Instant::now();
@@ -359,9 +349,9 @@ fn start_the_reader_at_logon_keeps_the_last_choice_while_a_later_write_is_out() 
     a.autostart_home = home.path().to_path_buf();
     set_reader_logon(&mut a, true);
     assert!(autostart::reader_at_logon(&a.entries, &a.desktops));
-    let first = stop_home(&mut a);
+    let first = held(a.home());
     set_reader_logon(&mut a, false);
-    let rest = stop_home(&mut a);
+    let rest = held(a.home());
     set_reader_logon(&mut a, true);
     set_reader_logon(&mut a, false);
 
@@ -411,7 +401,7 @@ fn start_the_reader_at_logon_unticked_writes_no_override_for_an_entry_a_session_
 fn the_cursor_preview_is_blank_until_its_pointers_land() {
     let mut a = app("dead-home-cursor");
     let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.refresh_preview(ground, 1);
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the theme");
@@ -429,7 +419,7 @@ fn a_config_reread_and_the_pointer_load_left_while_home_is_stuck_both_land() {
     let mut a = app("dead-home-two-reads");
     std::fs::write(&a.path, "[taskbar]\nauto_hide = true\n").expect("write");
     let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     assert!(!a.config_changed());
     a.refresh_preview(ground, 1);
     go.send(()).expect("release");
@@ -444,7 +434,7 @@ fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_a
     a.display.layouts = tmp("dead-home-forget").join("displays.toml");
     std::fs::write(&a.display.layouts, "[[layouts]]\n").expect("write");
     a.display.model.layouts_saved = true;
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.forget_layouts();
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the removal");
@@ -453,16 +443,6 @@ fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_a
 
     go.send(()).expect("release");
     until("the layouts were never removed", || !a.display.layouts.exists());
-}
-
-/// On a job it gave up on; the returned sender lets it go.
-fn hold(home: &reprisexdg::worker::Worker) -> std::sync::mpsc::Sender<()> {
-    let (go, gate) = std::sync::mpsc::channel::<()>();
-    let held = home.send(move || {
-        let _ = gate.recv();
-    });
-    assert_eq!(held.wait(Duration::ZERO), None);
-    go
 }
 
 fn cursor_rows(a: &SettingsApp) -> usize {
@@ -502,7 +482,7 @@ fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_th
     let path = tmp("dead-home-start").join("config.toml");
     std::fs::write(&path, "[taskbar]\nauto_hide = true\n").expect("write");
     let home = homeread::worker();
-    let go = hold(&home);
+    let go = held(&home);
     let start = Instant::now();
     let mut a = SettingsApp::open_on(home, path, "us".into());
     assert!(start.elapsed() < CEILING / 8, "the start waited on home");
@@ -522,7 +502,7 @@ fn the_saved_layouts_read_at_an_output_change_while_home_is_stuck_land_on_a_wake
     let mut a = app("dead-home-layouts");
     a.display.layouts = tmp("dead-home-layouts-file").join("displays.toml");
     std::fs::write(&a.display.layouts, "[[layouts]]\n").expect("write");
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     let dp = repriseapp::heads::Head { name: "DP-1".into(), enabled: true, ..Default::default() };
     a.heads_changed(vec![dp], &mut Default::default());
@@ -537,7 +517,7 @@ fn the_saved_layouts_read_at_an_output_change_while_home_is_stuck_land_on_a_wake
 fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
     let mut a = app("dead-home-layouts-mark");
     a.display.layouts = tmp("dead-home-layouts-mark-file").join("displays.toml");
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     a.reread_layouts();
     a.mark_layouts(true);
     go.send(()).expect("release");
@@ -550,7 +530,7 @@ fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
 fn use_my_display_settings_waiting_on_a_layouts_read_the_sheet_made_stale_is_dropped() {
     let mut a = app("dead-home-login-due");
     a.display.layouts = tmp("dead-home-login-due-file").join("displays.toml");
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     a.login_use_displays();
     assert_eq!(a.display.login_due, Some(0), "it waits for the layouts");
     a.mark_layouts(true);
@@ -565,7 +545,7 @@ fn use_my_display_settings_waiting_on_a_layouts_read_the_sheet_made_stale_is_dro
 fn use_my_display_settings_outlasts_a_layouts_read_asked_before_it() {
     let mut a = app("dead-home-login-older");
     a.display.layouts = tmp("dead-home-login-older-file").join("displays.toml");
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     a.mark_layouts(true);
     a.login_use_displays();
     assert_eq!(a.display.login_due, Some(1));
@@ -590,7 +570,7 @@ fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
     crate::winstate::put(&state, |e| e.custom_colors(&kept)).unwrap();
     let mut a = app("dead-home-colours");
     a.state_path = Some(state.clone());
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let (saved, _) = a.read_state(state.clone(), dir.join("compositor.toml"));
     a.custom_colors = saved.custom_colors;
     assert!(a.state_unread.is_some());
@@ -625,7 +605,7 @@ fn the_proxy_rows_stay_greyed_until_the_proxy_file_lands() {
     let mut a = app("dead-home-proxy");
     a.proxy.file = tmp("dead-home-proxy-file").join(reprisefs::proxy::FILE);
     std::fs::write(&a.proxy.file, "http_proxy=http://proxy.lan:3128\n").expect("write");
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.read_proxy();
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the proxy file");
@@ -664,7 +644,7 @@ fn quick_launch_add_stays_greyed_until_the_folder_lands() {
     )
     .expect("write");
     a.quick_dir = Some(dir);
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.quick_reload(None);
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the folder");
@@ -687,7 +667,7 @@ fn a_program_button_stays_greyed_until_its_entry_lands() {
     )
     .expect("write");
     a.app_dirs = vec![dir];
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.find_links();
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the entries");
@@ -707,7 +687,7 @@ fn a_program_button_starts_the_entry_read_off_the_loop_and_nothing_before_it_lan
     std::fs::write(&entry, "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n")
         .expect("write");
     a.app_dirs = vec![dir];
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     a.find_links();
     let r = a.open_program("reprise-sound.desktop", &[]);
     assert!(r.spawn.is_empty(), "nothing starts before the entry lands");
@@ -745,7 +725,7 @@ fn a_programs_name_shows_once_its_entry_lands() {
     .expect("write");
     let mut a = SettingsApp::open(dir.join("config.toml"), "us".into());
     a.app_names.clear();
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.read_app_names();
     assert!(start.elapsed() < CEILING / 8, "the loop waited on the entries");
@@ -765,7 +745,7 @@ fn the_page_kept_at_a_focus_out_while_home_is_stuck_lands_once_it_answers() {
     let state = tmp("dead-home-page-state").join("settings.toml");
     a.state_path = Some(state.clone());
     let mut ctx = test_ctx();
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     let start = Instant::now();
     a.open_page(Page::TextKeys, None);
     a.event(MAIN, Event::Focus(false), &mut ctx);
@@ -784,7 +764,7 @@ fn a_close_waits_for_the_state_write_out_and_quits_once_it_lands() {
     let mut a = app("dead-home-close-state");
     let state = tmp("dead-home-close-state-file").join("settings.toml");
     a.state_path = Some(state.clone());
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     a.open_page(Page::Mouse, None);
     assert!(!a.quit_now(true), "the close waits for the write");
     assert!(!a.closed());
@@ -800,7 +780,7 @@ fn a_close_held_for_a_state_write_quits_without_it_once_its_wait_passed() {
     let mut a = app("dead-home-close-state-late");
     let state = tmp("dead-home-close-state-late-file").join("settings.toml");
     a.state_path = Some(state.clone());
-    let _held = stop_home(&mut a);
+    let _held = held(a.home());
     a.open_page(Page::Mouse, None);
     assert!(!a.quit_now(true), "the close waits for the write");
     close_wait_passed(&mut a);
@@ -1006,7 +986,7 @@ fn an_import_made_while_an_apply_is_landing_reaches_the_sheet() {
 
     // The Import lands after the job's write and before its answer is taken in.
     std::fs::write(&path, "[accessibility]\nmouse_keys = true\n").expect("import");
-    let held = stop_home(&mut a);
+    let held = held(a.home());
     assert!(!a.config_changed(), "the reread is left behind");
     held.send(()).expect("release");
     wake_until(&mut a, "the reread never landed", |a| !a.writes_late() && home_idle(a));
@@ -1046,7 +1026,7 @@ fn says_still_saving_at_close(a: &SettingsApp) -> bool {
 fn startup_add_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::mpsc::Sender<()>) {
     let mut a = app("dead-home-startup-add");
     a.autostart_home = home.to_path_buf();
-    let go = stop_home(&mut a);
+    let go = held(a.home());
     a.add_startup(&home.join("zed.desktop"), None);
     assert!(a.writes.asked_out(), "the add is out");
     (a, go)

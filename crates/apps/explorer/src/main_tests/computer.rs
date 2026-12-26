@@ -295,7 +295,7 @@ fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
 
 #[test]
 fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
-    let gvfs = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let gvfs = shown_dir();
     let at = gvfs.path().join("mtp:host=Google_Pixel_7_2A0F");
     std::fs::create_dir_all(at.join("Internal shared storage")).expect("mkdir");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
@@ -343,7 +343,7 @@ fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
 
 #[test]
 fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
-    let gvfs = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let gvfs = shown_dir();
     let at = gvfs.path().join("mtp:host=Google_Pixel_7_2A0F");
     std::fs::create_dir_all(at.join("Internal shared storage")).expect("mkdir");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
@@ -413,8 +413,7 @@ fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_doe
 /// The walk to the folder would reach its other node first.
 #[test]
 fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
-    // A temp dir's default name is hidden, and the tree leaves it out.
-    let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
+    let dir = shown_dir();
     let mut ctx = test_ctx();
     let (mut ex, sub, first, twin) = super::listing::twin_nodes(dir.path(), &mut ctx);
     ex.tree.selected = Some(twin.clone());
@@ -428,7 +427,7 @@ fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
 #[test]
 fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     use reprisekit::textedit::keysym;
-    let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
+    let dir = shown_dir();
     let a = dir.path().join("a.txt");
     std::fs::write(&a, "x").expect("write");
     let mut ctx = test_ctx();
@@ -514,7 +513,7 @@ fn a_drive_not_mounted_among_several_picked_is_named_as_left_out() {
 #[test]
 fn enter_in_the_tree_opens_the_selected_node() {
     use reprisekit::textedit::keysym;
-    let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
+    let dir = shown_dir();
     std::fs::create_dir(dir.path().join("a")).expect("mkdir a");
     let (mut ctx, mut ex) = folder_window(dir.path());
     let a = Place::Folder(dir.path().join("a"));
@@ -526,7 +525,7 @@ fn enter_in_the_tree_opens_the_selected_node() {
 
 #[test]
 fn a_name_typed_in_the_tree_opens_the_folder_it_starts() {
-    let dir = (tempfile::Builder::new().prefix("tree")).tempdir().expect("a temp dir");
+    let dir = shown_dir();
     for name in ["Archive", "Forr\u{e1}s 2", "Forr\u{e1}s MIX"] {
         std::fs::create_dir(dir.path().join(name)).expect("mkdir");
     }

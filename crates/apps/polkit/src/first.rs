@@ -122,11 +122,7 @@ mod tests {
         first.learn("alice", &code());
         first.wait();
         let reads = Worker::new("test");
-        let (go, gate) = std::sync::mpsc::channel::<()>();
-        let held = reads.send(move || {
-            let _ = gate.recv();
-        });
-        assert_eq!(held.wait(std::time::Duration::ZERO), None);
+        let go = reprisebus::testbus::held(&reads);
         let mut late = FirstPrompts::load_on(path.clone(), &reads);
         assert_eq!(late.get("alice"), Prompt::password());
         late.learn("bob", &code());

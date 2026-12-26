@@ -224,8 +224,7 @@ fn a_refresh_keeps_the_selection_apart_when_two_names_show_alike() {
 /// second time while it waits, and fills on the wake after the read lands.
 #[test]
 fn a_folders_node_read_late_fills_on_a_later_wake() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    let dir = shown_dir();
     let sub = dir.path().join("sub");
     std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -255,8 +254,7 @@ fn a_folders_node_read_late_fills_on_a_later_wake() {
 
 #[test]
 fn a_walk_down_the_tree_waits_once_for_all_the_nodes_on_the_way() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    let dir = shown_dir();
     let deep = dir.path().join("a/b/c/d");
     std::fs::create_dir_all(&deep).expect("mkdir");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -286,8 +284,7 @@ fn building_the_tree_reads_the_desktop_off_the_loop() {
 /// once its own read lands.
 #[test]
 fn a_listing_lands_while_a_folders_node_on_its_way_does_not_answer() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    let dir = shown_dir();
     let sub = dir.path().join("sub");
     std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -332,8 +329,7 @@ fn a_window_heads_for_a_folder_whose_listing_is_still_read() {
 /// thread: one that does not answer (a dead mount) leaves the node as it was and fills on a wake.
 #[test]
 fn a_folders_refill_that_does_not_answer_fills_on_a_later_wake() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    let dir = shown_dir();
     std::fs::create_dir(dir.path().join("old")).expect("mkdir");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
@@ -360,8 +356,7 @@ fn a_folders_refill_that_does_not_answer_fills_on_a_later_wake() {
 /// again once that read lands.
 #[test]
 fn a_folders_refill_during_an_older_read_reads_the_node_again() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    let dir = shown_dir();
     std::fs::create_dir(dir.path().join("old")).expect("mkdir");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
@@ -420,7 +415,7 @@ pub(super) fn kids(ex: &Explorer, path: &[usize]) -> Vec<String> {
 
 #[test]
 fn a_late_read_of_one_of_two_nodes_for_a_folder_fills_the_node_opened() {
-    let dir = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let dir = shown_dir();
     let mut ctx = test_ctx();
     let (mut ex, _, first, twin) = twin_nodes(dir.path(), &mut ctx);
     let closed = Held::reads(&mut ex);
@@ -445,7 +440,7 @@ fn a_late_read_of_one_of_two_nodes_for_a_folder_fills_the_node_opened() {
 
 #[test]
 fn a_new_folder_refills_every_opened_node_of_its_parent() {
-    let dir = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let dir = shown_dir();
     let mut ctx = test_ctx();
     let (mut ex, sub, first, twin) = twin_nodes(dir.path(), &mut ctx);
     ex.fill_node(first.clone(), &mut ctx);
@@ -609,8 +604,7 @@ fn watched(ex: &Explorer) -> bool {
 
 #[test]
 fn a_change_from_outside_waits_for_no_read_and_keeps_the_view_until_it_lands() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    let dir = shown_dir();
     for i in 0..200 {
         std::fs::write(dir.path().join(format!("f{i:03}.txt")), "x").expect("write");
     }
@@ -735,7 +729,7 @@ fn ctrl_h_lists_hidden_entries_faded_and_a_second_press_drops_them() {
 
 #[test]
 fn hidden_items_keeps_the_open_folders_open_and_adds_or_drops_hidden_ones() {
-    let top = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let top = shown_dir();
     let (a, b) = (top.path().join("a"), top.path().join("a/b"));
     std::fs::create_dir_all(&b).expect("mkdir");
     std::fs::create_dir_all(a.join(".h/inner")).expect("mkdir");
@@ -781,7 +775,7 @@ fn hidden_items_keeps_the_open_folders_open_and_adds_or_drops_hidden_ones() {
 
 #[test]
 fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() {
-    let top = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let top = shown_dir();
     for i in 0..60 {
         std::fs::create_dir(top.path().join(format!(".h{i:02}"))).expect("mkdir");
     }
@@ -833,7 +827,7 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
 
 #[test]
 fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
-    let dir = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let dir = shown_dir();
     for i in 0..60 {
         std::fs::create_dir(dir.path().join(format!("d{i:02}"))).expect("mkdir");
     }
@@ -861,7 +855,7 @@ fn turning_the_folders_pane_on_scrolls_the_tree_to_the_folder_shown() {
 
 #[test]
 fn a_folder_made_in_the_shown_folder_gives_its_tree_node_a_plus() {
-    let top = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let top = shown_dir();
     let sub = top.path().join("sub");
     std::fs::create_dir(&sub).expect("mkdir");
     let mut ctx = test_ctx();
@@ -885,7 +879,7 @@ fn a_folder_made_in_the_shown_folder_gives_its_tree_node_a_plus() {
 
 #[test]
 fn refresh_gives_an_unopened_subfolder_its_plus_when_it_gains_a_folder_and_takes_it_back() {
-    let top = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let top = shown_dir();
     let many = top.path().join("many");
     std::fs::create_dir(&many).expect("mkdir");
     let mut ctx = test_ctx();
@@ -922,7 +916,7 @@ fn refresh_gives_an_unopened_subfolder_its_plus_when_it_gains_a_folder_and_takes
 /// or removed outside the window; collapsing it stops its watch.
 #[test]
 fn a_subfolder_or_compressed_folder_made_outside_shows_under_its_expanded_tree_node() {
-    let top = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let top = shown_dir();
     let a = top.path().join("a");
     std::fs::create_dir_all(a.join("old")).expect("mkdir");
     let mut ctx = test_ctx();
@@ -966,7 +960,7 @@ fn a_subfolder_or_compressed_folder_made_outside_shows_under_its_expanded_tree_n
 
 #[test]
 fn an_expanded_folder_swapped_in_place_is_still_watched() {
-    let top = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let top = shown_dir();
     let (a, b) = (top.path().join("a"), top.path().join("a/b"));
     std::fs::create_dir_all(b.join("x")).expect("mkdir");
     std::fs::create_dir_all(top.path().join("a/b.new/y")).expect("mkdir");
