@@ -31,6 +31,12 @@ pub fn refusal(path: &Path) -> Option<String> {
     })
 }
 
+/// `path` as the config names it. Err is the sentence for a box.
+pub fn config_text(path: &Path) -> Result<String, String> {
+    let shown = || path.display().to_string();
+    (path.to_str().map(str::to_string)).ok_or_else(|| tr!("wallpapers-not-utf8", path = shown()))
+}
+
 /// The folder on a disk whose `user-dirs.dirs` names none.
 const PICTURES: &str = "Pictures";
 
@@ -81,7 +87,7 @@ fn scan_up_to(dirs: &[PathBuf], skip: &[PathBuf], most: usize, whole: &[PathBuf]
                 if depth < DEPTH && !skip.contains(&p) {
                     walk(&p, skip, out, depth + 1);
                 }
-            } else if is_picture(&p) {
+            } else if is_picture(&p) && p.to_str().is_some() {
                 out.push(p);
             }
         }
@@ -211,6 +217,8 @@ mod tests {
         ] {
             touch(root, f);
         }
+        let bytes = std::os::unix::ffi::OsStrExt::from_bytes(b"caf\xe9.png");
+        std::fs::write(root.join::<&std::ffi::OsStr>(bytes), b"").expect("write");
         let found = scan_up_to(std::slice::from_ref(root), &[root.join("Screenshots")], MOST, &[]);
         let names: Vec<String> =
             found.iter().map(|p| p.strip_prefix(root).unwrap().display().to_string()).collect();

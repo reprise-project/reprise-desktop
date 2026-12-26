@@ -377,11 +377,15 @@ impl SettingsApp {
 
     /// It joins the list if absent, keeping the config's spelling.
     pub(crate) fn browsed(&mut self, path: PathBuf) {
+        let text = match wallpapers::config_text(&path) {
+            Ok(text) => text,
+            Err(why) => return self.fail(&why),
+        };
         // The dialog has just listed `path`, and the rows it is held to
         // are local folders the scan read, so the disk answers at once.
         wallpapers::place(&mut self.wallpapers, &path);
         if wallpapers::expand(&self.bg().wallpaper).as_ref() != Some(&path) {
-            self.set_wallpaper(path.to_string_lossy().into_owned());
+            self.set_wallpaper(text);
         } else {
             self.pick_shown();
         }
@@ -391,8 +395,12 @@ impl SettingsApp {
     }
 
     pub(crate) fn slide_folder(&mut self, path: PathBuf) {
+        let text = match wallpapers::config_text(&path) {
+            Ok(text) => text,
+            Err(why) => return self.fail(&why),
+        };
         if wallpapers::expand(&self.want.slideshow).as_ref() != Some(&path) {
-            self.want.slideshow = path.to_string_lossy().into_owned();
+            self.want.slideshow = text;
         }
         self.for_all_monitors(OwnKey::Wallpaper);
         self.fill_wallpapers();

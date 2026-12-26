@@ -750,11 +750,15 @@ impl WelcomeApp {
             self.failed(why);
             return;
         }
+        let text = match settings::config_text(&path) {
+            Ok(text) => text,
+            Err(why) => return self.failed(why),
+        };
         if !self.wallpaper_paths.contains(&path) {
             self.wallpaper_paths.push(path.clone());
             self.listed = false;
         }
-        self.welcome(ctx).picks.wallpaper = Some(path.to_string_lossy().into_owned());
+        self.welcome(ctx).picks.wallpaper = Some(text);
         self.picked(ctx);
     }
 
