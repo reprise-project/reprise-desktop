@@ -37,55 +37,12 @@ pub trait Line: Clone {
     fn same(&self, other: &Self) -> bool {
         self.id() == other.id()
     }
-    fn cells(&self, words: &Words) -> Vec<String>;
+    fn cells(&self) -> Vec<String>;
     /// The caller breaks ties by [`Self::id`].
     fn order(&self, other: &Self, col: usize) -> Ordering;
     /// Whether the first click on `col` sorts the largest first.
     fn figure(_col: usize) -> bool {
         false
-    }
-}
-
-/// Looked up once per sheet rather than once per row and reading.
-pub struct Words {
-    /// "0%" to "100%".
-    percents: Vec<String>,
-    states: Vec<(char, String)>,
-    kinds: Vec<(FdKind, String)>,
-}
-
-impl Words {
-    fn new() -> Words {
-        let kinds = [
-            (FdKind::File, "file"),
-            (FdKind::Folder, "folder"),
-            (FdKind::Device, "device"),
-            (FdKind::Pipe, "pipe"),
-            (FdKind::Socket, "socket"),
-            (FdKind::Other, "other"),
-        ];
-        Words {
-            percents: (0..=100).map(|p| percent(f64::from(p))).collect(),
-            states: ("RSDTtZIPX?".chars()).map(|c| (c, state_text(c))).collect(),
-            kinds: (kinds.into_iter())
-                .map(|(k, w)| (k, tr!("details-fd-kind", kind = w)))
-                .collect(),
-        }
-    }
-
-    fn percent(&self, v: f64) -> String {
-        let i = (v.round() as usize).min(self.percents.len() - 1);
-        self.percents[i].clone()
-    }
-
-    fn state(&self, c: char) -> String {
-        let found = self.states.iter().find(|(s, _)| *s == c);
-        found.or(self.states.last()).map_or_else(String::new, |(_, w)| w.clone())
-    }
-
-    fn kind(&self, k: FdKind) -> String {
-        let found = self.kinds.iter().find(|(s, _)| *s == k);
-        found.map_or_else(String::new, |(_, w)| w.clone())
     }
 }
 
@@ -109,13 +66,8 @@ impl Line for ThreadLine {
         self.tid
     }
 
-    fn cells(&self, words: &Words) -> Vec<String> {
-        vec![
-            self.name.clone(),
-            self.tid.to_string(),
-            words.percent(self.cpu),
-            words.state(self.state),
-        ]
+    fn cells(&self) -> Vec<String> {
+        vec![self.name.clone(), self.tid.to_string(), percent(self.cpu), state_text(self.state)]
     }
 
     fn order(&self, other: &Self, col: usize) -> Ordering {
@@ -132,6 +84,18 @@ impl Line for ThreadLine {
 pub struct FileLine {
     pub file: OpenFile,
     pub text: String,
+}
+
+fn kind_text(kind: FdKind) -> String {
+    let k = match kind {
+        FdKind::File => "file",
+        FdKind::Folder => "folder",
+        FdKind::Device => "device",
+        FdKind::Pipe => "pipe",
+        FdKind::Socket => "socket",
+        FdKind::Other => "other",
+    };
+    tr!("details-fd-kind", kind = k)
 }
 
 /// A TCP or UDP socket's protocol, addresses and state, another socket's inode, else its link.
@@ -166,8 +130,8 @@ impl Line for FileLine {
         self.file.fd == other.file.fd && self.file.target == other.file.target
     }
 
-    fn cells(&self, words: &Words) -> Vec<String> {
-        vec![self.file.fd.to_string(), words.kind(self.file.kind), self.text.clone()]
+    fn cells(&self) -> Vec<String> {
+        vec![self.file.fd.to_string(), kind_text(self.file.kind), self.text.clone()]
     }
 
     fn order(&self, other: &Self, col: usize) -> Ordering {
@@ -202,7 +166,7 @@ impl<T: Line> Table<T> {
 
     /// Shows the rows [`Self::put`] left, keeping the selected row and the caret's; where `/proc`
     /// refused them the empty list says Access denied.
-    fn show(&mut self, words: &Words) {
+    fn show(&mut self) {
         let Some(rows) = self.pending.take() else {
             return;
         };
@@ -212,7 +176,7 @@ impl<T: Line> Table<T> {
             Got::Value(rows) => rows,
             Got::Denied | Got::Absent => Vec::new(),
         };
-        self.refill(keep, words);
+        self.refill(keep);
     }
 
     /// Shown by the next [`Self::show`].
@@ -227,13 +191,13 @@ impl<T: Line> Table<T> {
         (picked, caret)
     }
 
-    fn refill(&mut self, (picked, caret): (Option<T>, Option<(usize, T)>), words: &Words) {
+    fn refill(&mut self, (picked, caret): (Option<T>, Option<(usize, T)>)) {
         let (col, ascending) = self.sort;
         self.rows.sort_by(|a, b| {
             let o = a.order(b, col).then(a.id().cmp(&b.id()));
             if ascending { o } else { o.reverse() }
         });
-        self.list.view.rows = (self.rows.iter()).map(|r| Row::new(None, r.cells(words))).collect();
+        self.list.view.rows = (self.rows.iter()).map(|r| Row::new(None, r.cells())).collect();
         let find = |row: &T| self.rows.iter().position(|r| r.same(row));
         let at = picked.as_ref().and_then(find);
         // A caret whose row went stays on the row that took its place.
@@ -246,11 +210,11 @@ impl<T: Line> Table<T> {
         view.top = view.top.min(self.rows.len().saturating_sub(1));
     }
 
-    pub(super) fn sort_by(&mut self, col: usize, words: &Words) {
+    pub(super) fn sort_by(&mut self, col: usize) {
         self.sort = turned(self.sort, col, !T::figure(col));
         self.list.view.sort = Some(self.sort);
         let keep = self.kept();
-        self.refill(keep, words);
+        self.refill(keep);
     }
 }
 
@@ -261,7 +225,6 @@ pub struct Lists {
     /// At the last reading, for each thread's CPU share.
     ticks: HashMap<i32, u64>,
     cpu_total: Option<u64>,
-    words: Words,
 }
 
 impl Lists {
@@ -287,7 +250,6 @@ impl Lists {
             focused: false,
             ticks: HashMap::new(),
             cpu_total: None,
-            words: Words::new(),
         }
     }
 
@@ -353,8 +315,8 @@ impl Lists {
 
     pub fn show(&mut self, open: Option<Tab>) {
         match open {
-            Some(Tab::Threads) => self.threads.show(&self.words),
-            Some(Tab::Files) => self.files.show(&self.words),
+            Some(Tab::Threads) => self.threads.show(),
+            Some(Tab::Files) => self.files.show(),
             _ => {}
         }
     }
@@ -375,8 +337,8 @@ impl Lists {
 
     pub(super) fn sort_by(&mut self, tab: Tab, col: usize) {
         match tab {
-            Tab::Files => self.files.sort_by(col, &self.words),
-            _ => self.threads.sort_by(col, &self.words),
+            Tab::Files => self.files.sort_by(col),
+            _ => self.threads.sort_by(col),
         }
     }
 }
