@@ -1,6 +1,7 @@
 const LINE_GRAY: Color = Color::rgb(128, 128, 128);
 
 use super::*;
+use crate::access::{Published, ROOT, Tree};
 use crate::classic::widgets::scrollbar_parts;
 use crate::look::classic_paint;
 use crate::theme::{FontConfig, Theme};
@@ -226,14 +227,14 @@ fn a_dropped_on_an_inactive_and_a_hot_row_pin() {
 
 #[test]
 fn layout_reuses_the_measured_width_until_a_label_changes() {
-    let text = TextRenderer::load(&FontConfig::default());
+    let mut text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     let mut tv = tree();
     let r = Rect::new(0, 0, 200, 300);
     let w = layout(&tv, &text, px, r, &ControlMetrics::CLASSIC).content_w;
     assert!(w > 0);
-    let (key, _) = tv.content_w.get().expect("the width is cached");
-    tv.content_w.set(Some((key, 999)));
+    let hold = |tv: &TreeView| tv.content_w.borrow_mut().as_mut().expect("measured").2 = 999;
+    hold(&tv);
     assert_eq!(
         layout(&tv, &text, px, r, &ControlMetrics::CLASSIC).content_w,
         999,
@@ -244,9 +245,44 @@ fn layout_reuses_the_measured_width_until_a_label_changes() {
         999,
         "a new size"
     );
-    tv.content_w.set(Some((key, 999)));
+    hold(&tv);
     tv.roots[0].children[0].label = "Docs".into();
     assert_ne!(layout(&tv, &text, px, r, &ControlMetrics::CLASSIC).content_w, 999, "a rename");
+    hold(&tv);
+    text = TextRenderer::load(&FontConfig::default());
+    assert_ne!(layout(&tv, &text, px, r, &ControlMetrics::CLASSIC).content_w, 999, "a new font");
+}
+
+#[test]
+fn the_strip_under_the_last_whole_row_is_empty_space() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let roots = (0..10).map(|i| Node::new(&format!("Folder {i}"), false)).collect();
+    let mut tv = TreeView { roots, ..Default::default() };
+    // The sideways bar keeps the strip inside the frame.
+    tv.roots[0].label = "a folder with a very, very long name".into();
+    let cm = ControlMetrics::CLASSIC;
+    let r = Rect::new(0, 0, 150, 3 * ROW_H + 9 + 4 + cm.scroll);
+    for top in [0, 1] {
+        let lay = layout(&tv, &text, px, r, &cm);
+        tv.scroll(top, &lay);
+        let lay = layout(&tv, &text, px, r, &cm);
+        assert_eq!((lay.rows, lay.hscroll.is_some()), (3, true));
+        let last = lay.body.y + 3 * ROW_H;
+        let (x, i) = (lay.body.x + 40, tv.top + 2);
+        assert_eq!(tv.hit(&lay, x, last - 1), Hit::Row(i));
+        for y in [last, lay.body.bottom() - 1] {
+            assert_eq!(tv.hit(&lay, x, y), Hit::Nothing, "{y} from {top}");
+            tv.track(&lay, x, y);
+            assert_eq!(tv.over.row, None, "{y} from {top}");
+        }
+        let mut t = Tree::window("", (150, 100));
+        access(&tv, &lay, &text, px, &mut t, ROOT, "tree", "Tree");
+        let next = t.find(Role::TreeItem, &format!("Folder {}", i + 1)).expect("one row on");
+        let mut p = Published::default();
+        p.update(t);
+        assert_eq!(p.target(next), None, "a reader scrolls it in first");
+    }
 }
 
 #[test]
@@ -614,7 +650,6 @@ fn a_lifted_tree_stays_past_its_end_until_it_scrolls_up() {
 
 #[test]
 fn a_long_tree_publishes_the_rows_in_view_under_their_ancestors() {
-    use crate::access::{Published, ROOT, Tree};
     let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
@@ -653,7 +688,6 @@ fn a_long_tree_publishes_the_rows_in_view_under_their_ancestors() {
 
 #[test]
 fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
-    use crate::access::{Published, ROOT, Tree};
     let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
@@ -887,7 +921,7 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
 
 #[test]
 fn a_row_with_a_box_offers_the_toggle_a_reader_clicks_on_the_box() {
-    use crate::access::{Act, Published, ROOT, Request, Route, Tree};
+    use crate::access::{Act, Request, Route};
     let mut tv = tree();
     let text = TextRenderer::load(&FontConfig::default());
     let px = FontConfig::default().size_px;
