@@ -1269,9 +1269,15 @@ fn extract_all_of_an_encrypted_zip_asks_its_password_until_one_opens_it() {
     ex.extract_into(vec![zip], to.clone(), &ctx);
     let asked = |ex: &Explorer, status: &str| matches!(password_box(ex), Some((s, Unlocks::Extract(_))) if s == status);
     wake_until_seen(&mut ex, &mut ctx, |ex| asked(ex, ""), up);
+    assert_eq!(ex.parent_of(ex.dialog_win()), crate::MAIN);
+    let p = &mut ex.extracting.as_mut().expect("the extraction").progress;
+    let accent = reprisekit::theme::Color::rgb(0, 0, 128);
+    let cp = reprisekit::controls::copyprogress::CopyProgress::new(p.kind, &p.from, &p.to, accent);
+    p.shown = Some(crate::copydlg::Shown { cp, focused: false });
     give_password(&mut ex, "nope", &mut ctx);
     let wrong = |ex: &Explorer| asked(ex, "The password is not correct.");
     wake_until_seen(&mut ex, &mut ctx, wrong, up);
+    assert_eq!(ex.parent_of(ex.dialog_win()), crate::copydlg::EXTRACT, "over its job's window");
     give_password(&mut ex, "pw", &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(std::fs::read_to_string(to.join("locked/a.txt")).expect("extracted"), "secret");

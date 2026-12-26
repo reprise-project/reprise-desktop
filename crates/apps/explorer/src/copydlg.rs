@@ -132,6 +132,13 @@ impl Explorer {
         }
     }
 
+    /// The progress window up for the job `asked` holds.
+    pub(crate) fn progress_of(&self, asked: &reprisefs::progress::Asked) -> Option<WinId> {
+        [COPY, REMOVE, EXTRACT].into_iter().find(|&win| {
+            self.progress(win).is_some_and(|p| p.shown.is_some() && asked.is_for(&p.meter))
+        })
+    }
+
     fn waiting(&self, win: WinId) -> usize {
         match win {
             COPY => self.put_queue.len(),
