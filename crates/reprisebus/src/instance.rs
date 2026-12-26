@@ -270,7 +270,7 @@ fn hand_over(
     live: Option<Duration>,
     proc: &Path,
 ) -> Claim {
-    let Some(owner) = crate::wait(crate::peer::owner(conn, name)) else {
+    let Some(owner) = crate::wait(crate::name_owner(conn, name)) else {
         log::info!("{name} lost its owner; running alone");
         return Claim::Alone;
     };
@@ -1040,7 +1040,7 @@ mod tests {
         };
         let (heard_checked, heard_later) = (serve(&checked), serve(&later));
         zbus::block_on(checked.request_name(name)).unwrap();
-        let owner = crate::wait(crate::peer::owner(&caller, name)).unwrap();
+        let owner = crate::wait(crate::name_owner(&caller, name)).unwrap();
         zbus::block_on(checked.release_name(name)).unwrap();
         zbus::block_on(later.request_name(name)).unwrap();
         hand(&caller, &owner, name, None, None).unwrap();

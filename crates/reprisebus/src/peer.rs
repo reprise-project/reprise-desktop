@@ -437,7 +437,7 @@ impl Identities {
         }
         let unique = match peer.starts_with(':') {
             true => peer.to_string(),
-            false => match owner(conn, peer).await {
+            false => match crate::name_owner(conn, peer).await {
                 Some(owner) => owner,
                 None => return AppIdentity::Unknown,
             },
@@ -539,10 +539,21 @@ impl Identities {
     }
 }
 
-pub(crate) async fn owner(conn: &Connection, name: &str) -> Option<String> {
-    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
-    let name = zbus::names::BusName::try_from(name).ok()?;
-    Some(dbus.get_name_owner(name).await.ok()?.to_string())
+/// The first peer in `name`'s queue, its owner first, that is not `sandboxed`; an error when nobody
+/// owns the name.
+pub(crate) async fn host_owner_by<F: Future<Output = bool>>(
+    conn: &Connection,
+    name: &str,
+    sandboxed: impl Fn(String) -> F,
+) -> zbus::Result<Option<String>> {
+    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
+    let name = zbus::names::WellKnownName::try_from(name)?;
+    for peer in dbus.list_queued_owners(name).await? {
+        if !sandboxed(peer.to_string()).await {
+            return Ok(Some(peer.to_string()));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether `peer` runs in a sandbox, as [`placement`] tells it. A peer the bus gives no process fd
@@ -599,6 +610,12 @@ impl HostOnly {
 
     pub async fn sandboxed(&self, conn: &Connection, peer: &str) -> bool {
         sandboxed_under(conn, peer, &self.proc).await
+    }
+
+    /// Whose calls to `name` to trust: Flatpak lets an app with that id own the name while
+    /// Reprise's service waits in its queue. An error also when nobody owns it.
+    pub async fn owner_of(&self, conn: &Connection, name: &str) -> zbus::Result<Option<String>> {
+        host_owner_by(conn, name, |peer| async move { self.sandboxed(conn, &peer).await }).await
     }
 
     pub async fn check(&self, conn: &Connection, header: &Header<'_>) -> zbus::fdo::Result<()> {

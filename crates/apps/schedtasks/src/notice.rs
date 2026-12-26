@@ -26,7 +26,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use zbus::fdo::{self, RequestNameFlags, RequestNameReply};
 use zbus::message::Header;
-use zbus::names::BusName;
 use zbus::{Connection, OwnedObjectPath};
 
 pub const FOLLOW: &str = "--follow-failures";
@@ -202,11 +201,8 @@ fn hand(
 /// False when there is no follower or it left the bus without an answer. A sandboxed program
 /// holding its name gets nothing.
 async fn ask(conn: &Connection, failure: &Failure) -> zbus::Result<bool> {
-    let name = BusName::try_from(NAME)?;
-    let owner = match fdo::DBusProxy::new(conn).await?.get_name_owner(name).await {
-        Ok(owner) => owner,
-        Err(fdo::Error::NameHasNoOwner(_)) => return Ok(false),
-        Err(e) => return Err(e.into()),
+    let Some(owner) = reprisebus::owner_of(conn, NAME).await? else {
+        return Ok(false);
     };
     if peer::sandboxed(conn, &owner).await {
         return Err(zbus::Error::Failure(format!("{NAME} is a sandboxed program's")));

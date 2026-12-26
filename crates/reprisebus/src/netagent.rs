@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use crate::peer::HostOnly;
+
 pub const PATH: &str = "/reprise/netagent/Expectations";
 pub const INTERFACE: &str = "reprise.netagent.Expectations";
 pub const PREFIX: &str = "reprise.netagent.session";
@@ -40,7 +42,7 @@ pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
     let conn = crate::session().map_err(|e| e.to_string())?;
     let call = async {
         // A sandboxed program may own the name ahead of the agent, which then waits in its queue.
-        let Some(owner) = host_owner(&conn, &agent).await? else {
+        let Some(owner) = HostOnly::default().owner_of(&conn, &agent).await? else {
             return Err(zbus::Error::Failure(format!("{agent} has no owner outside a sandbox")));
         };
         let body = (uuid,);
@@ -81,7 +83,7 @@ pub async fn typed(uuid: &str, digests: &[String]) -> Result<(), String> {
             .filter(|n| n.strip_prefix(PREFIX).and_then(name).as_deref() == Some(*n))
             .take(AGENTS_MAX);
         for agent in agents {
-            let Some(owner) = host_owner(&conn, agent).await? else {
+            let Some(owner) = HostOnly::default().owner_of(&conn, agent).await? else {
                 continue;
             };
             let body = (uuid, digests);
@@ -104,7 +106,9 @@ pub async fn running(session: &str) -> bool {
     let Ok(conn) = crate::session() else {
         return false;
     };
-    crate::within(EXPECT_LIMIT, host_owner(&conn, &agent)).await.is_ok_and(|owner| owner.is_some())
+    crate::within(EXPECT_LIMIT, HostOnly::default().owner_of(&conn, &agent))
+        .await
+        .is_ok_and(|owner| owner.is_some())
 }
 
 /// Asks session `session`'s agent to unlock the keyring through its prompt when every network item
@@ -114,7 +118,7 @@ pub async fn unlock_keyring(session: &str) -> Result<Option<bool>, String> {
     let agent = name(session).ok_or("no logind session")?;
     let conn = crate::session().map_err(|e| e.to_string())?;
     let call = async {
-        let owner = match host_owner(&conn, &agent).await {
+        let owner = match HostOnly::default().owner_of(&conn, &agent).await {
             Ok(Some(owner)) => owner,
             Ok(None) => return Ok(None),
             Err(e) if crate::error::name(&e).is_some_and(|n| n.ends_with(".NameHasNoOwner")) => {
@@ -129,26 +133,6 @@ pub async fn unlock_keyring(session: &str) -> Result<Option<bool>, String> {
     };
     let limit = crate::secrets::PROMPT_WAIT + Duration::from_secs(5);
     crate::within(limit, call).await.map_err(|e| e.to_string())
-}
-
-/// The first peer in `name`'s queue, its owner first, that runs outside a sandbox.
-pub async fn host_owner(conn: &zbus::Connection, name: &str) -> zbus::Result<Option<String>> {
-    host_owner_judged(conn, name, &crate::peer::HostOnly::default()).await
-}
-
-pub async fn host_owner_judged(
-    conn: &zbus::Connection,
-    name: &str,
-    judge: &crate::peer::HostOnly,
-) -> zbus::Result<Option<String>> {
-    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
-    let name = zbus::names::WellKnownName::try_from(name)?;
-    for peer in dbus.list_queued_owners(name).await? {
-        if !judge.sandboxed(conn, peer.as_str()).await {
-            return Ok(Some(peer.to_string()));
-        }
-    }
-    Ok(None)
 }
 
 #[cfg(test)]

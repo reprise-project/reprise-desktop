@@ -34,8 +34,9 @@ pub fn name(session: &str) -> Option<String> {
 /// The unique name holding view name `name`, when that connection is process `pid`'s, the
 /// compositor's. Calls to the view name itself would reach whoever holds it.
 pub async fn owner(conn: &zbus::Connection, name: &str, pid: u32) -> Result<String, String> {
-    let owner =
-        (crate::name_owner(conn, name).await).ok_or_else(|| format!("{name} has no owner"))?;
+    let owner = (crate::owner_of(conn, name).await)
+        .map_err(|e| format!("{name}'s owner: {e}"))?
+        .ok_or_else(|| format!("{name} has no owner"))?;
     match crate::peer::is_process(conn, &owner, pid).await {
         Ok(true) => Ok(owner),
         Ok(false) => Err(format!("{name}'s owner {owner} is not the compositor")),

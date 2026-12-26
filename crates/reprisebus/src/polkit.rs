@@ -12,6 +12,7 @@ use std::time::Duration;
 use zbus::Variant;
 use zbus::proxy::MethodFlags;
 
+use crate::peer::HostOnly;
 use crate::within;
 
 pub const PATH: &str = "/reprise/polkit/Dismissals";
@@ -45,27 +46,6 @@ fn agent_name(cgroup: &str, record: &str) -> Option<String> {
     judged_session(cgroup, record).and_then(name)
 }
 
-/// The first unique name in agent name `name`'s queue, its owner first, that runs outside a
-/// sandbox: Flatpak lets an app with that id own the name ahead of reprise-polkit.
-pub async fn host_owner(conn: &zbus::Connection, name: &str) -> Option<String> {
-    host_owner_by(conn, name, async |peer| crate::peer::sandboxed(conn, peer).await).await
-}
-
-async fn host_owner_by(
-    conn: &zbus::Connection,
-    name: &str,
-    sandboxed: impl AsyncFn(&str) -> bool,
-) -> Option<String> {
-    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
-    let name = zbus::names::WellKnownName::try_from(name).ok()?;
-    for peer in dbus.list_queued_owners(name).await.ok()? {
-        if !sandboxed(peer.as_str()).await {
-            return Some(peer.to_string());
-        }
-    }
-    None
-}
-
 /// Calls `method`, which takes nothing, on the reprise-polkit that shows this process's prompts.
 /// Blocks for at most [`crate::METHOD_TIMEOUT`].
 fn ask_agent(method: &str) -> Result<zbus::Message, String> {
@@ -73,7 +53,8 @@ fn ask_agent(method: &str) -> Result<zbus::Message, String> {
     let agent = agent_name(&cgroup, &record)
         .ok_or("no logind session whose reprise-polkit shows this process's prompts")?;
     let conn = crate::session().map_err(|e| format!("{agent}: {e}"))?;
-    let owner = crate::wait(host_owner(&conn, &agent))
+    let owner = crate::wait(HostOnly::default().owner_of(&conn, &agent))
+        .map_err(|e| format!("{agent}: {e}"))?
         .ok_or_else(|| format!("{agent} has no owner outside a sandbox"))?;
     call_agent(&conn, &owner, method).map_err(|e| format!("{agent}: {e}"))
 }
@@ -585,6 +566,7 @@ async fn checked(conn: &zbus::Connection, action: &str, flags: u32) -> zbus::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::peer::host_owner_by;
 
     struct Agent(bool);
 
@@ -602,22 +584,22 @@ mod tests {
         let (squatter, agent, caller) = (connect(), connect(), connect());
         let name = "reprise.polkit.session7";
         let squatting = squatter.unique_name().unwrap().to_string();
-        let judge = async |peer: &str| peer == squatting;
+        let judge = |peer: String| std::future::ready(peer == squatting);
         let owner = zbus::block_on(async {
             crate::testbus::serve(&squatter, PATH, Agent(false)).await;
             crate::testbus::serve(&agent, PATH, Agent(true)).await;
             squatter.request_name(name).await.unwrap();
             let queue = zbus::fdo::RequestNameFlags::empty();
             agent.request_name_with_flags(name, queue).await.unwrap();
-            host_owner_by(&caller, name, &judge).await
+            host_owner_by(&caller, name, &judge).await.unwrap()
         });
         assert_eq!(owner.as_deref(), Some(agent.unique_name().unwrap().as_str()));
         let reply = call_agent(&caller, &owner.unwrap(), "Take").unwrap();
         assert!(reply.body().deserialize::<bool>().unwrap(), "the queued agent");
-        let all_sandboxed = async |_: &str| true;
-        assert_eq!(zbus::block_on(host_owner_by(&caller, name, all_sandboxed)), None);
+        let all_sandboxed = |_: String| std::future::ready(true);
+        assert_eq!(zbus::block_on(host_owner_by(&caller, name, all_sandboxed)).unwrap(), None);
         let unowned = "reprise.polkit.session8";
-        assert_eq!(zbus::block_on(host_owner_by(&caller, unowned, &judge)), None);
+        zbus::block_on(host_owner_by(&caller, unowned, &judge)).unwrap_err();
     }
 
     fn error(name: &str) -> zbus::Error {
