@@ -640,8 +640,7 @@ fn thumbnail(
             image = fs.run(path, fit).inspect_err(unread).ok().flatten();
         } else if make.decoders.claim(&head) {
             match fs.run(path, move || crate::decode::read_capped_from(file, budget.file)) {
-                // A decoder that panics counts as one that failed, so the file is marked failed.
-                Ok(b) => image = decoded(make.decoders, &b, edge, path),
+                Ok(b) => image = make.decoders.decode(&b, (edge, edge), budget).ok(),
                 Err(e) => {
                     unread(&e);
                     return None;
@@ -704,21 +703,6 @@ fn keep(
     cache.put(path, meta, edge, thumb, m.sized.then_some(m.dims));
 }
 
-/// None when it does not decode or the decoder panics.
-fn decoded(
-    decoders: &Decoders,
-    bytes: &[u8],
-    edge: u32,
-    path: &std::path::Path,
-) -> Option<crate::decode::Decoded> {
-    let budget = crate::decode::Budget::THUMBNAIL;
-    let decode = || decoders.decode(bytes, (edge, edge), budget).ok();
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(|_| {
-        log::error!("thumbnail {}: the decoder panicked", path.display());
-        None
-    })
-}
-
 /// Reads the picture out of the archive with bsdtar. None past [`HELD_MAX`] or when the size is not
 /// the one the archive lists. Nothing goes into the cache.
 fn held_thumbnail(
@@ -748,7 +732,8 @@ fn held_thumbnail(
         return None;
     }
     if crate::decode::helper_format(&bytes).is_none() {
-        let img = decoded(make.decoders, &bytes, edge, &held.entry)?;
+        let budget = crate::decode::Budget::THUMBNAIL;
+        let img = make.decoders.decode(&bytes, (edge, edge), budget).ok()?;
         return Some(Made { dims: (img.width, img.height), thumb: img.canvas, sized: true });
     }
     let (runner, decoder) = (make.runner.as_ref()?, make.decoder()?);

@@ -54,6 +54,11 @@ pub struct Decoders {
     list: Vec<Box<dyn ImageDecoder>>,
 }
 
+/// None when a decoder panics, which the panic hook logs: a damaged file is no more than unreadable.
+fn guarded<T>(decode: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).ok()
+}
+
 impl Decoders {
     pub fn default_set() -> Decoders {
         let mut d = Decoders { list: Vec::new() };
@@ -101,7 +106,7 @@ impl Decoders {
     pub fn decode(&self, bytes: &[u8], max: (u32, u32), budget: Budget) -> Result<Decoded, Unread> {
         let mut why = Unread::Unreadable;
         for d in self.list.iter().filter(|d| d.probe(bytes)) {
-            match d.decode(bytes, max, budget) {
+            match guarded(|| d.decode(bytes, max, budget)).unwrap_or(Err(Unread::Unreadable)) {
                 Ok(p) => return Ok(p),
                 Err(Unread::Unreadable) => {}
                 Err(e) => why = e,
@@ -230,10 +235,10 @@ pub fn profile(bytes: &[u8]) -> Embedded {
     use image::ImageDecoder as _;
     let bytes = reprisefs::ico::picture(bytes);
     if pngturn::is_png(bytes) {
-        return pngturn::profile(bytes);
+        return guarded(|| pngturn::profile(bytes)).unwrap_or(Embedded::Unfit);
     }
-    let icc = open(bytes, u64::MAX).map(|mut d| d.icc_profile().ok().flatten());
-    match icc.ok().flatten() {
+    let icc = guarded(|| open(bytes, u64::MAX).ok()?.icc_profile().ok().flatten());
+    match icc.flatten() {
         None if reprisefs::icc::stated(bytes) => Embedded::Unfit,
         icc => Embedded::of(icc),
     }
@@ -387,6 +392,10 @@ const LEAST_FRAMES: u64 = 4;
 /// The frames of an animated GIF, PNG or WebP. `None` for a still picture, another format, or
 /// frames too large for `budget`'s pixels to hold as many as playing them takes.
 pub fn frames(bytes: &[u8], budget: Budget) -> Option<Animation> {
+    guarded(|| read_frames(bytes, budget)).flatten()
+}
+
+fn read_frames(bytes: &[u8], budget: Budget) -> Option<Animation> {
     let mut frames = Vec::new();
     let mut spent = 0u64;
     for f in composed(bytes, budget.pixels)? {
