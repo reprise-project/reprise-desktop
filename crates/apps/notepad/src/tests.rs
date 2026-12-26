@@ -1415,7 +1415,6 @@ fn sample_dlg(title: &str, accept_label: &str, mode: DlgMode) -> FileDlg {
             title: title.into(),
             accept_label: accept_label.into(),
             mode,
-            multiple: false,
             filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
         },
         places(),

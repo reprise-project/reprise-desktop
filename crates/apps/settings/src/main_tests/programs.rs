@@ -192,7 +192,6 @@ fn a_refused_export_says_why_over_its_dialog_and_keeps_the_name() {
         accept_label: "Save".into(),
         filters: vec!["All Files".into()],
         mode: filedlg::DlgMode::Save,
-        multiple: false,
     };
     a.add = Some(a.add_host.open(&dir, fields, reprisekit::theme::TextUnits::ONE));
     a.add.as_mut().unwrap().set_file_name("old.toml");

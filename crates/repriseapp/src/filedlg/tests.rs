@@ -59,7 +59,6 @@ fn the_next_dialog_opens_in_the_view_and_sort_the_last_one_left() {
         accept_label: "Open".into(),
         filters: vec![],
         mode: DlgMode::Open,
-        multiple: false,
     };
     let host = || Host {
         memory: Some(Memory { file: file.clone(), app: "test.app".into() }),
@@ -133,7 +132,6 @@ fn open_fields() -> Fields {
         accept_label: "Open".into(),
         filters: vec![],
         mode: DlgMode::Open,
-        multiple: false,
     }
 }
 
@@ -365,7 +363,6 @@ fn a_text_size_change_lays_the_dialog_out_for_the_new_size() {
         accept_label: String::new(),
         filters: vec![],
         mode: DlgMode::Open,
-        multiple: false,
     });
     dlg.set_text(base.text);
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
@@ -407,7 +404,6 @@ fn thumb_buttons_step_back_and_forward() {
         accept_label: String::new(),
         filters: vec![],
         mode: DlgMode::Open,
-        multiple: false,
     });
     dlg.set_listing(listing(1));
     dlg.set_listing(listing(2));
@@ -440,10 +436,10 @@ fn ctrl_space_toggles_a_file_into_a_multiple_pick() {
             accept_label: "Open".into(),
             filters: vec!["All Files".into()],
             mode: DlgMode::Open,
-            multiple: true,
         },
         vec![],
     );
+    dlg.multiple = true;
     let file = |name: &str| Entry { name: name.into(), ..Default::default() };
     dlg.set_listing(Folder {
         id: 1,
@@ -574,7 +570,6 @@ fn a_listed_name_that_is_not_utf8_resolves_to_its_real_bytes() {
         accept_label: String::new(),
         filters: vec![],
         mode: DlgMode::Open,
-        multiple: false,
     });
     h.list(&mut dlg, id, &mut icons, &|_| true);
     let shown =
@@ -625,7 +620,6 @@ fn the_picked_type_filters_the_listing() {
         accept_label: "Open".into(),
         filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
         mode: DlgMode::Open,
-        multiple: false,
     });
     let names = |d: &FileDlg| {
         let mut n: Vec<String> = d.entries().iter().map(|e| e.name.clone()).collect();
@@ -656,7 +650,6 @@ fn a_paste_that_moves_files_of_type_lists_its_rows_before_the_next_event() {
         accept_label: "Save".into(),
         filters: vec!["PNG (*.png)".into(), "JPEG (*.jpg;*.jpeg)".into()],
         mode: DlgMode::Save,
-        multiple: false,
     });
     let names = |d: &FileDlg| d.entries().iter().map(|e| e.name.clone()).collect::<Vec<_>>();
     let keep = type_keep(&dlg);
@@ -692,7 +685,6 @@ fn only_the_folder_shown_is_read_again() {
         accept_label: "Open".into(),
         filters: vec![],
         mode: DlgMode::Open,
-        multiple: false,
     });
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     h.read_again(&BTreeSet::from([PathBuf::from("/srv/elsewhere")]));
@@ -716,7 +708,6 @@ fn a_typed_pattern_lists_through_it() {
         accept_label: "Open".into(),
         filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
         mode: DlgMode::Open,
-        multiple: false,
     });
     let keep = type_keep(&dlg);
     h.ensure_listed(&mut dlg, &mut icons, &keep);
@@ -880,7 +871,6 @@ fn open_dlg(h: &mut Host) -> FileDlg {
         accept_label: "Open".into(),
         filters: vec!["All Files".into()],
         mode: DlgMode::Open,
-        multiple: false,
     })
 }
 
@@ -2924,7 +2914,6 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
         accept_label: "Save".into(),
         filters: vec![],
         mode: DlgMode::Save,
-        multiple: false,
     });
     dlg.set_file_name("report.pdf");
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());

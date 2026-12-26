@@ -404,7 +404,6 @@ fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
         accept_label: "Open".into(),
         filters: vec!["All Files (*.*)".into()],
         mode: DlgMode::Open,
-        multiple: false,
     };
     let mut app = Picker { dlg: FileDlg::new(fields, vec![]), host: filedlg::Host::default() };
     let spots = |app: &mut Picker| app.popup(MAIN, &ctx).expect("its popup").spots();
@@ -428,9 +427,9 @@ fn a_covered_file_dialog_lets_go_of_its_marquee() {
         accept_label: "Open".into(),
         filters: vec!["All Files (*.*)".into()],
         mode: DlgMode::Open,
-        multiple: true,
     };
     let mut app = Picker { dlg: FileDlg::new(fields, vec![]), host: filedlg::Host::default() };
+    app.dlg.multiple = true;
     let (w, h) = app.dlg.client();
     let r = Rect::new(0, 0, w, h);
     let background = Some(Hit::Shell(shellview::Hit::Background));

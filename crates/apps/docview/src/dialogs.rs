@@ -22,7 +22,6 @@ impl Viewer {
             title: tr!("title-open"),
             accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
-            multiple: false,
             filters: vec![tr!("filter-pdf"), reprisekit::kit_tr!("filter-all-files")],
         };
         let units = repriseapp::start_forms().text;

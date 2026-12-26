@@ -334,7 +334,6 @@ impl Viewer {
             title: kit_tr!("save-as"),
             accept_label: reprisekit::kit_tr!("save"),
             mode: DlgMode::Save,
-            multiple: false,
             filters: saveas::filters(),
         };
         let units = repriseapp::start_forms().text;
