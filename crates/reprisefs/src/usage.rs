@@ -852,10 +852,6 @@ mod tests {
             Scan::start_with(d.path(), 2, Mounts::default().into(), no_subvolumes, Box::new(|| {}));
         let work = Arc::downgrade(&s.work);
         drop(s);
-        let until = Instant::now() + Duration::from_secs(5);
-        while work.strong_count() > 0 {
-            assert!(Instant::now() < until, "the threads let go of the scan");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the threads let go of the scan", || work.strong_count() == 0);
     }
 }

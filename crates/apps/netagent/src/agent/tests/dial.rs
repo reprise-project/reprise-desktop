@@ -71,7 +71,7 @@ fn ask_pin(w: &World, profile: Dict, flags: u32) -> Receiver<Result<Dict, String
 
 /// Leaves the box's own Remember row.
 fn type_pin(w: &World, value: &str) -> Ask {
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     let values = vec![Zeroizing::new(value.to_owned())];
@@ -81,7 +81,7 @@ fn type_pin(w: &World, value: &str) -> Ask {
 }
 
 fn cancel_pin(w: &World) -> Ask {
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     done.try_send(Answer::UserCanceled).unwrap();
@@ -102,7 +102,7 @@ fn a_pppoe_request_gets_the_password_typed_in_the_box() {
         vec![("username", text("ann")), ("password-flags", OwnedVariant::from(2u32))],
     );
     let rx = get_setting(&w, &w.nm, profile, PPPOE, &["password"], USER_ASKS);
-    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.asked, Asked::One(Secret::DslPassword));

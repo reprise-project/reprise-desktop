@@ -630,11 +630,12 @@ fn outcome(
 pub(crate) mod tests {
     use super::*;
     use crate::details::read::FdKind;
+    use reprisebus::testbus::until;
     use std::os::unix::fs::symlink;
 
     fn asleep() -> Command {
         let mut cmd = Command::new("sleep");
-        cmd.arg("60");
+        cmd.arg("600");
         cmd
     }
 
@@ -936,9 +937,7 @@ pub(crate) mod tests {
                 got.io
             })
         };
-        while link.hold(false).is_some() {
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        until("the sheet asks", || link.hold(false).is_none());
         let t = Instant::now();
         r.set_helper(None);
         assert_eq!(sheet.join().unwrap(), Got::Denied);
@@ -1096,11 +1095,7 @@ pub(crate) mod tests {
         assert!(t.elapsed() < STOP_WAIT, "{:?}", t.elapsed());
         assert!(r.take_lost(), "a silent helper counts as lost");
         assert!(link.hold(false).unwrap().is_none());
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while proc.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(!proc.exists(), "it was killed and reaped");
+        until("it is killed and reaped", || !proc.exists());
     }
 
     #[test]
@@ -1142,10 +1137,6 @@ pub(crate) mod tests {
         h.stop(Duration::from_millis(100));
         assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
         drop(h);
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while proc.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(!proc.exists(), "it was killed and reaped");
+        until("it is killed and reaped", || !proc.exists());
     }
 }

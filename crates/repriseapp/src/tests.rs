@@ -190,11 +190,9 @@ fn a_spawn_runs_in_its_folder_and_one_whose_folder_is_gone_fails() {
     spawn_then(&argv, Some(&game), None, &Default::default(), move |_| tx.send(()).unwrap())
         .unwrap();
     rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !std::fs::read_to_string(&out).is_ok_and(|s| s.ends_with('\n')) {
-        assert!(std::time::Instant::now() < end, "the program ran");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    reprisebus::testbus::until("the program ran", || {
+        std::fs::read_to_string(&out).is_ok_and(|s| s.ends_with('\n'))
+    });
     let real = format!("{}\n", game.canonicalize().unwrap().display());
     assert_eq!(std::fs::read_to_string(&out).unwrap(), real);
 

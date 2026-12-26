@@ -402,11 +402,7 @@ mod tests {
         assert!(claim(&file).is_none(), "the holder's process still runs");
         drop(holder);
         // A test forked meanwhile can share the holder's file for a few milliseconds.
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while claim(&file).is_none() {
-            assert!(std::time::Instant::now() < until, "the claim was never free");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        reprisebus::testbus::until("the claim is free", || claim(&file).is_some());
     }
 
     #[test]

@@ -496,10 +496,7 @@ mod tests {
         let up = Link::Up(FileTransfer { conn: conn.clone() });
         assert!(!due(&up, Instant::now()), "kept while open");
         crate::wait(peer.close()).unwrap();
-        let until = Instant::now() + Duration::from_secs(5);
-        while !conn.is_closed() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        crate::testbus::until("the connection closes", || conn.is_closed());
         assert!(due(&up, Instant::now()));
     }
 

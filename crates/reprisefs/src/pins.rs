@@ -1345,11 +1345,7 @@ smb://nas/My%20Files\n";
         let dir = tempfile::tempdir().unwrap();
         let (mut pins, woke) = reading(&dir.path().join("bookmarks"));
         pins.alive = None;
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while pins.poke.send(Job::Read).is_ok() {
-            assert!(std::time::Instant::now() < end, "the thread ends");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        reprisebus::testbus::until("the thread ends", || pins.poke.send(Job::Read).is_err());
         while woke.try_recv().is_ok() {}
         pins.edit(|b| b.pin(Path::new("/srv/a")));
         assert!(woke.try_recv().is_ok(), "a wake brings the failure");

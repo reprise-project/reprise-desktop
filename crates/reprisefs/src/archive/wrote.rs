@@ -515,6 +515,7 @@ mod tests {
         HELD_PREFIX, Locked, Scratch, Store, make_base, make_scratch, open_dir, sweep_at,
     };
     use crate::trash::{TempBin, restore, trashed};
+    use reprisebus::testbus::until;
     use std::fs;
 
     const HOUR: u64 = 3600;
@@ -707,14 +708,10 @@ mod tests {
 
     /// Waits until the last holder's thread is through with `dir`.
     fn let_go(dir: &Path) {
-        let end = std::time::Instant::now() + Duration::from_secs(10);
         let gone = PathBuf::from(format!("{}.gone", dir.display()));
         let held =
             |d: &Path| open_dir(d).is_some_and(|d| Locked::try_new(d, libc::LOCK_EX).is_err());
-        while held(dir) || gone.exists() {
-            assert!(std::time::Instant::now() < end, "{} is let go", dir.display());
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        until(&format!("{} is let go", dir.display()), || !held(dir) && !gone.exists());
     }
 
     /// The rule as a table: the folder's mark, what it holds, then what becomes of that once
@@ -848,11 +845,9 @@ mod tests {
             OPENER.set(Some(std::thread::spawn(move || {
                 fs::write(copy, "mine").unwrap();
             })));
-            let end = Instant::now() + Duration::from_secs(10);
-            while fcntl(leased, libc::F_SETLEASE, libc::F_WRLCK).is_ok() {
-                assert!(Instant::now() < end, "the open waits for the lease");
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            until("the open waits for the lease", || {
+                fcntl(leased, libc::F_SETLEASE, libc::F_WRLCK).is_err()
+            });
         });
         OPENER.take().unwrap().join().unwrap();
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "mine");

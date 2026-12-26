@@ -10,6 +10,7 @@ use zbus::ObjectPath;
 use zbus::names::OwnedUniqueName;
 use zbus::object_server::Interface;
 
+/// A test that sees a child killed starts one that would live longer than this.
 pub const CEILING: Duration = Duration::from_secs(60);
 
 /// Polls `done` every 5 ms until it holds; fails the test naming `what` after [`CEILING`].

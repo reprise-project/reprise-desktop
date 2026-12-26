@@ -6,6 +6,7 @@ use crate::bindir::{CLEARING, ClearingStep};
 use crate::removal::{Removal, RemoveEvent, RemoveJob};
 use crate::trash;
 use crate::trash::Trashed;
+use reprisebus::testbus::until;
 use std::process::{Child, Command, Stdio};
 
 const STEPS: [ClearingStep; 5] = [
@@ -123,13 +124,12 @@ impl Other {
     }
 
     fn wait_for(&mut self, mark: &str) {
-        let start = Instant::now();
-        while !self.dir.join(mark).exists() {
+        until(&format!("the other process says {mark}"), || {
+            let there = self.dir.join(mark).exists();
             let ended = self.child.try_wait().unwrap();
-            assert!(ended.is_none(), "the other process ended: {ended:?}");
-            assert!(start.elapsed() < Duration::from_secs(30), "no {mark}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            assert!(there || ended.is_none(), "the other process ended: {ended:?}");
+            there
+        });
     }
 
     fn goes_on(mut self) {
@@ -164,9 +164,7 @@ fn the_other_process() {
             }
         }
         std::fs::write(at.join("stands"), "").unwrap();
-        while !at.join("go").exists() {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        until("go", || at.join("go").exists());
     })));
     seen.delete(name.to_str().unwrap());
 }

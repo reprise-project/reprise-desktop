@@ -362,11 +362,7 @@ fn fence(watches: &Watches, shared: &Mutex<Shared>) {
     let wd = (watches.add(dir.path(), WatchMask::CREATE)).expect("fence watch");
     lock(shared).fence = Fence { wd: Some(wd.clone()), ..Fence::default() };
     std::fs::write(dir.path().join("fence"), "").expect("fence");
-    let until = Instant::now() + Duration::from_secs(30);
-    while !lock(shared).fence.passed {
-        assert!(Instant::now() < until, "the watch thread never passed the fence");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    reprisebus::testbus::until("the watch thread passes the fence", || lock(shared).fence.passed);
     lock(shared).fence = Fence::default();
     let _ = watches.remove(wd);
 }
@@ -532,6 +528,7 @@ impl Drop for Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::until;
 
     /// The thread's half of the coalescing: however many events it sees, it sets one flag, and the
     /// view takes it exactly once.
@@ -589,23 +586,16 @@ mod tests {
         watch.sync();
         assert!(!watch.take_changed(), "its writes are not");
         drop(f);
-        assert!(changes_soon(&mut watch), "its close is");
+        changes_soon(&mut watch);
     }
 
     /// Whether the folder changes within a deadline past `scope::hold`'s limit: on a kernel without
     /// `close_range` a child forked meanwhile shares an open file till its exec.
-    fn changes_soon(watch: &mut Watch) -> bool {
-        let until = Instant::now() + Duration::from_secs(10);
-        loop {
+    fn changes_soon(watch: &mut Watch) {
+        until("a change", || {
             watch.sync();
-            if watch.take_changed() {
-                return true;
-            }
-            if Instant::now() >= until {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+            watch.take_changed()
+        });
     }
 
     /// A folder watched for one entry wakes for that entry only.
@@ -636,7 +626,7 @@ mod tests {
 
         std::fs::write(&new, "new").expect("write");
         std::fs::rename(&new, &zip).expect("rename");
-        assert!(changes_soon(&mut watch), "another took its name");
+        changes_soon(&mut watch);
     }
 
     #[test]
@@ -692,11 +682,7 @@ mod tests {
         watch.watch(dir.path()).run();
         assert!(watched(dir.path()), "the watch holds an instance");
         drop(watch);
-        let until = Instant::now() + Duration::from_secs(30);
-        while watched(dir.path()) {
-            assert!(Instant::now() < until, "the dropped watch's instance is still open");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        until("the dropped watch's instance closes", || !watched(dir.path()));
     }
 
     /// The view moved on before the add ran, as when the folder sits on a mount that stopped
@@ -825,11 +811,7 @@ mod tests {
             let to = dir.join(name.trim_end_matches(".part"));
             std::fs::rename(dir.join(name), to).expect("mv");
         }
-        let until = Instant::now() + Duration::from_secs(30);
-        while !watch.take_changed() {
-            assert!(Instant::now() < until, "the watch wakes");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        until("the watch wakes", || watch.take_changed());
         watch.sync();
         assert!(!watch.take_changed(), "one wake for all of it");
     }

@@ -4243,14 +4243,14 @@ fn cancel_on_saving_a_copy_out_of_a_zip_drops_the_quit_and_writes_nothing() {
 }
 
 fn finish_zip_save(np: &mut Notepad) -> Reply {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    loop {
+    let mut woke = None;
+    reprisebus::testbus::until("the save ends", || {
         if let Woke::Ended(ended) = np.zip_save.wake() {
-            return np.zip_saved(ended);
+            woke = Some(ended);
         }
-        assert!(std::time::Instant::now() < until, "the save ends");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+        woke.is_some()
+    });
+    np.zip_saved(woke.unwrap())
 }
 
 /// A zip holding `notes.txt`, the file beside it.

@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::mutex::lock;
+use reprisebus::testbus::until;
 use reprisekit::access::accesskit::Role;
 use reprisekit::controls::form;
 use reprisekit::pointer::Interaction;
@@ -117,20 +118,12 @@ fn held_count(root: &Path) -> (Scan, std::sync::mpsc::Sender<()>) {
     let t = scan.tree();
     std::thread::sleep(Duration::from_millis(200));
     drop(t);
-    let until = Instant::now() + Duration::from_secs(10);
-    while scan.tree().node(ROOT).children.is_empty() {
-        assert!(Instant::now() < until, "the count starts");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    until("the count starts", || !scan.tree().node(ROOT).children.is_empty());
     (scan, release)
 }
 
 fn wait_counted(d: &DiskUsage) {
-    let until = Instant::now() + Duration::from_secs(10);
-    while !d.scan.as_ref().unwrap().done() {
-        assert!(Instant::now() < until, "the count ends");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    until("the count ends", || d.scan.as_ref().unwrap().done());
 }
 
 #[test]

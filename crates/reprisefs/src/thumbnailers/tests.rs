@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testbus::until;
 use std::os::unix::fs::PermissionsExt;
 
 fn entry(exec: &str, mimes: &str) -> String {
@@ -199,7 +200,7 @@ fn past_the_deadline_the_whole_process_group_is_killed() {
     let fake = script(
         dir.path(),
         "hang.sh",
-        &format!("sleep 60 &\necho $! > '{}'\nwait", pid_file.display()),
+        &format!("sleep 600 &\necho $! > '{}'\nwait", pid_file.display()),
     );
     let t =
         Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "hang").unwrap();
@@ -218,19 +219,11 @@ fn past_the_deadline_the_whole_process_group_is_killed() {
         }
         deadline *= 2;
     };
-    let end = Instant::now() + Duration::from_secs(5);
-    let gone = loop {
+    until("the backgrounded sleep is killed with its group", || {
         let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok();
         // Killed and waiting to be reaped counts as gone.
-        if state.is_none_or(|s| s.rsplit(") ").next().is_some_and(|r| r.starts_with('Z'))) {
-            break true;
-        }
-        if Instant::now() > end {
-            break false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    assert!(gone, "the backgrounded sleep {pid} is killed with its group");
+        state.is_none_or(|s| s.rsplit(") ").next().is_some_and(|r| r.starts_with('Z')))
+    });
 }
 
 #[test]
@@ -476,11 +469,9 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
     assert!(read.ended());
     assert!(home_read().is_none());
     std::fs::write(mine.join("mine.thumbnailer"), entry("/bin/sh", "image/x-mine")).unwrap();
-    let until = Instant::now() + Duration::from_secs(10);
-    while installed().for_mime("image/x-mine").is_none() {
-        assert!(Instant::now() < until, "the user's thumbnailer once home answers");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    until("the user's thumbnailer once home answers", || {
+        installed().for_mime("image/x-mine").is_some()
+    });
 }
 
 fn each(r: &Runner, argv: &[&Path], inputs: &[&str]) -> Vec<Option<Result<String, RunError>>> {
@@ -634,9 +625,7 @@ fn a_stopped_batch_ends_at_once_with_the_answers_so_far() {
     let set = stop.clone();
     let started = Instant::now();
     std::thread::spawn(move || {
-        while !hangs.exists() && started.elapsed() < PLENTY {
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        until("the second input hangs", || hangs.exists());
         set.store(true, Ordering::Relaxed);
     });
     let inputs = ["a", "hang", "b"].map(Path::new);
@@ -905,11 +894,7 @@ fn the_first_run_of_a_process_sweeps_and_a_later_one_does_not() {
     let [first, later] = [(); 2].map(|()| tempfile::tempdir().unwrap());
     let [swept, stays] = [&first, &later].map(|d| dead_scratch(d.path(), 0));
     let _one = Scratch::new(first.path()).unwrap();
-    let until = Instant::now() + PLENTY;
-    while swept.exists() {
-        assert!(Instant::now() < until, "the first run sweeps");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    until("the first run sweeps", || !swept.exists());
     let _two = Scratch::new(later.path()).unwrap();
     std::thread::sleep(Duration::from_millis(200));
     assert!(stays.exists());

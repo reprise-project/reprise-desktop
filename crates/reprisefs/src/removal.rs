@@ -976,9 +976,7 @@ mod tests {
                 Clock::Real,
                 wake,
             );
-        while m.phase() != Phase::Copying {
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        until("the walk starts", || m.phase() == Phase::Copying);
         std::thread::sleep(Duration::from_millis(50));
         m.cancel();
         let got = run(job, woke);

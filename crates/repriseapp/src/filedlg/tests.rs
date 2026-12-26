@@ -1992,17 +1992,15 @@ fn settle(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache, done: impl Fn(
 
 /// The box's title and text, once it is up.
 fn asked(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache) -> (String, String) {
-    for _ in 0..1000 {
+    testbus::until("a box", || {
         if h.asking().is_some() {
-            break;
+            return true;
         }
         let woke = h.take_thumbs(dlg, icons);
-        if h.asking().is_some() {
-            assert!(woke, "the step that put the box up asks for the window again");
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        let up = h.asking().is_some();
+        assert!(woke || !up, "the step that put the box up asks for the window again");
+        up
+    });
     let m = h.asking().expect("a box");
     (m.title.clone(), m.fields.text.clone())
 }
@@ -2424,11 +2422,7 @@ fn a_host_given_its_owners_pins_reads_and_edits_through_them() {
     let built_in = places().len();
     assert_eq!(dlg.places().get(built_in).map(|p| p.label.as_str()), Some("sub"));
     h.outcome(&mut dlg, reprisekit::controls::filedlg::Event::UnpinPlace(built_in));
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while owner.busy() {
-        assert!(std::time::Instant::now() < end, "the owner's thread writes it");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    testbus::until("the owner's thread writes it", || !owner.busy());
     assert!(!reprisefs::pins::load(&file).has(&work));
 }
 
@@ -2514,11 +2508,9 @@ fn pinned_folders_tile_after_the_built_in_places() {
 
     let read = || reprisefs::pins::load(&file);
     let written = |h: &Host| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while h.pins.as_ref().is_some_and(|p| p.busy()) {
-            assert!(std::time::Instant::now() < end, "the pins thread writes the edit");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        testbus::until("the pins thread writes the edit", || {
+            !h.pins.as_ref().is_some_and(|p| p.busy())
+        });
     };
     h.outcome(&mut dlg, E::ShiftPlace { tile: built_in, up: false });
     written(&h);
@@ -2791,12 +2783,10 @@ fn a_chevrons_folders_land_off_the_loop_and_a_held_read_holds_nothing_up() {
     let mut dlg = h.icons.dialog(open_fields());
     let id = h.folders.id(&t);
     h.list_chevron(id, false);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while h.chevron.is_some() {
+    testbus::until("the read answers", || {
         assert!(!h.land_chevron(&mut dlg), "no chevron is open on the folder");
-        assert!(std::time::Instant::now() < end, "the read answers");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+        h.chevron.is_none()
+    });
 
     let (gate, held) = std::sync::mpsc::channel::<()>();
     h.chevron = Some((

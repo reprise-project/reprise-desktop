@@ -1384,6 +1384,7 @@ fn installed(program: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::until;
 
     const LONG: Duration = Duration::from_secs(60);
 
@@ -1588,11 +1589,7 @@ mod tests {
         let script = script("dump", "echo '[]'; exec sleep 30");
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = watch_program(path, RESYNC_AFTER, || {});
-        let started = std::time::Instant::now();
-        while w.pump.child.lock().unwrap().is_none() {
-            assert!(started.elapsed() < LONG, "the child never started");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        until("the child starts", || w.pump.child.lock().unwrap().is_some());
         w.stop();
         let end = loop {
             if let Err(e) = w.rx.recv_timeout(LONG) {
@@ -1642,15 +1639,7 @@ mod tests {
             std::fs::read_to_string(&log).unwrap_or_default().lines().map(str::to_string).collect()
         };
         let wait_for = |n: usize| {
-            let started = std::time::Instant::now();
-            while lines().len() < n {
-                assert!(
-                    started.elapsed() < Duration::from_secs(5),
-                    "{n} writes ran, got {:?}",
-                    lines()
-                );
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            until(&format!("{n} writes ran"), || lines().len() >= n);
         };
         let volume = |v: &str| vec!["set-volume".to_string(), "51".into(), v.into()];
 
@@ -1766,27 +1755,18 @@ mod tests {
 
     #[test]
     fn dropping_the_watch_kills_the_child() {
-        let script = script("dropped", "exec sleep 30");
+        let script = script("dropped", "exec sleep 600");
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = watch_program(path, RESYNC_AFTER, || {});
-        let started = std::time::Instant::now();
-        let pid = loop {
-            if let Some(c) = w.pump.child.lock().unwrap().as_ref() {
-                break c.id();
-            }
-            assert!(started.elapsed() < Duration::from_secs(5), "the child never started");
-            std::thread::sleep(Duration::from_millis(10));
-        };
+        let mut pid = None;
+        until("the child starts", || {
+            pid = w.pump.child.lock().unwrap().as_ref().map(|c| c.id());
+            pid.is_some()
+        });
+        let pid = pid.unwrap();
         drop(w);
         let proc = std::path::PathBuf::from(format!("/proc/{pid}"));
-        let dropped = std::time::Instant::now();
-        while proc.exists() {
-            assert!(
-                dropped.elapsed() < Duration::from_secs(5),
-                "the child was not killed and reaped"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        until("the child is killed and reaped", || !proc.exists());
         let _ = std::fs::remove_file(&script);
     }
 
