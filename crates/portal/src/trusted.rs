@@ -1,8 +1,9 @@
 //! RemoteDesktop sessions skip the dialog when the request comes from Reprise's installed remote
 //! desktop server: its enabled user unit (enabling it is the consent) or reprise-login's hand-over.
 
+use reprisefs::multicall::{is_installed_exe, runs_installed};
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub const APP_ID: &str = "org.reprise.RemoteDesktop";
@@ -19,9 +20,6 @@ pub struct UnitFacts {
     /// The main process's executable; None without one.
     pub exe: Option<PathBuf>,
 }
-
-/// Where root installs the server; " (deleted)" follows once an upgrade replaced the running file.
-const INSTALLED: [&str; 2] = ["/usr/bin/reprise-rdp", "/usr/local/bin/reprise-rdp"];
 
 /// Whether RemoteDesktop.Start skips the dialog: `app_id` is [`APP_ID`] and `caller` (the request's
 /// bus peer) is the main process of `unit`, enabled and active with the installed server.
@@ -57,16 +55,10 @@ fn serves(caller: Option<u32>, unit: &UnitFacts) -> bool {
     if unit.main_pid == 0 || caller != Some(unit.main_pid) {
         return false;
     }
-    let installed = unit.exe.as_deref().is_some_and(|exe| {
-        let exe = exe.as_os_str().as_bytes();
-        let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
-        INSTALLED.iter().any(|p| exe == p.as_bytes())
-    });
+    let installed = (unit.exe.as_deref())
+        .is_some_and(|exe| is_installed_exe(exe.as_os_str().as_bytes(), "reprise-rdp"));
     unit.active_state == "active" && installed
 }
-
-/// Where root installs the screen recorder.
-const RECORDER: [&str; 2] = ["/usr/bin/reprise-record", "/usr/local/bin/reprise-record"];
 
 /// How long the compositor's grant for a recorder waits for that recorder's ScreenCast Start.
 const GRANT_LIFE: Duration = Duration::from_secs(10);
@@ -98,16 +90,7 @@ impl Grants {
 /// Whether process `caller` runs the installed screen recorder, whose ScreenCast Start skips the
 /// dialog when the compositor granted it.
 pub fn runs_recorder(caller: u32) -> bool {
-    let exe = std::fs::read_link(format!("/proc/{caller}/exe")).ok();
-    is_recorder(exe.as_deref())
-}
-
-fn is_recorder(exe: Option<&Path>) -> bool {
-    exe.is_some_and(|exe| {
-        let exe = exe.as_os_str().as_bytes();
-        let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
-        RECORDER.iter().any(|p| exe == p.as_bytes())
-    })
+    i32::try_from(caller).is_ok_and(|pid| runs_installed(pid, "reprise-record"))
 }
 
 /// The unique bus name that made the session at `session_handle`, named by the frontend as
@@ -218,15 +201,6 @@ async fn proxy<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_the_installed_recorder_counts() {
-        assert!(is_recorder(Some(Path::new("/usr/bin/reprise-record"))));
-        let upgraded = Path::new("/usr/local/bin/reprise-record (deleted)");
-        assert!(is_recorder(Some(upgraded)));
-        assert!(!is_recorder(Some(Path::new("/home/user/reprise-record"))));
-        assert!(!is_recorder(None));
-    }
 
     #[test]
     fn a_recorder_grant_is_used_once_and_only_while_fresh() {

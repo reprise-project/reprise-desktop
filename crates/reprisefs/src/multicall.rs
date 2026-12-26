@@ -140,6 +140,18 @@ mod tests {
     }
 
     #[test]
+    fn only_a_file_in_an_install_directory_is_the_program() {
+        for (exe, installed) in [
+            ("/usr/bin/reprise-record", true),
+            ("/usr/local/bin/reprise-record (deleted)", true),
+            ("/home/user/reprise-record", false),
+            ("/usr/bin/reprise-recorder", false),
+        ] {
+            assert_eq!(is_installed_exe(exe.as_bytes(), "reprise-record"), installed, "{exe}");
+        }
+    }
+
+    #[test]
     fn a_process_of_another_binary_runs_no_program() {
         assert_eq!(program_of(std::process::id() as i32), None);
     }
