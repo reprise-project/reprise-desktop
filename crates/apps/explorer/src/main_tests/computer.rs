@@ -399,9 +399,9 @@ fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_doe
     assert_eq!(ex.place, Place::Computer, "the device is mounted, never listed");
 }
 
-/// The walk to the folder would reach its other node first.
 #[test]
 fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
+    // The walk to the folder would reach its other node first.
     let dir = shown_dir();
     let mut ctx = test_ctx();
     let (mut ex, sub, first, twin) = super::listing::twin_nodes(dir.path(), &mut ctx);
@@ -529,9 +529,9 @@ fn a_name_typed_in_the_tree_opens_the_folder_it_starts() {
     assert_eq!(ex.place, mix, "Ctrl+A is no letter");
 }
 
-/// The tree walks to Home through the Desktop.
 #[test]
 fn home_picked_under_computer_in_the_tree_stays_picked_there() {
+    // The tree walks to Home through the Desktop.
     let home = std::env::var_os("HOME").expect("the test session's HOME");
     let sub = tempfile::Builder::new().prefix("tree").tempdir_in(home).expect("a folder in HOME");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
@@ -809,10 +809,9 @@ fn a_renamed_phone_keeps_its_node_under_computer_with_the_new_name() {
     );
 }
 
-/// gvfs's folder is its own FUSE mount, which no folder watch sees change; nothing wakes here, so
-/// only the relisting can show it.
 #[test]
 fn the_folder_shown_lists_a_share_in_it_as_it_mounts_and_unmounts() {
+    // gvfs's folder is its own FUSE mount, which no folder watch sees change.
     let dir = tempfile::tempdir().expect("a temp dir");
     let at = dir.path().join("sftp:host=nas,user=u");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -1683,9 +1682,9 @@ fn a_special_folder_and_a_drive_wear_their_own_icons_before_the_plain_folder() {
     assert_eq!(icons("/home/u/Pictures/2026"), ["folder"]);
 }
 
-/// The volume and phone monitors' first answers often come in the same wake as the first icons.
 #[test]
 fn icons_landing_with_an_unchanged_volume_or_device_list_redraw_the_window() {
+    // The volume and phone monitors' first answers often come in the same wake as the first icons.
     for portable in [false, true] {
         let dir = tempfile::tempdir().expect("a temp dir");
         let (mut ctx, mut ex) = folder_window(dir.path());

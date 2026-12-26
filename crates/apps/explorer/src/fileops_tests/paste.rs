@@ -156,8 +156,6 @@ fn moving_out_the_only_subfolder_of_an_unopened_folder_takes_its_plus_away() {
     );
 }
 
-/// A cut of a.txt and b.txt pasted where a.txt is taken: Cancel at the replace box keeps the cut,
-/// and Skip moves b.txt alone, which alone leaves the clipboard.
 #[test]
 fn a_cut_cancelled_at_the_replace_box_stays_and_a_skip_takes_only_the_moved_item_off() {
     let mut ctx = test_ctx();
@@ -261,7 +259,6 @@ fn a_put_selects_no_landing_another_client_overtook() {
     );
 }
 
-/// Cut puts the selection on the clipboard as a cut and fades its entries; Copy does neither.
 #[test]
 fn cut_marks_its_entries_and_copy_does_not() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -294,10 +291,9 @@ fn cut_marks_its_entries_and_copy_does_not() {
     assert_eq!(cuts(&ex), [false, false]);
 }
 
-/// The clipboard answers after Paste asked, so the window may have walked off in between. The Recycle
-/// Bin has a real path, so "has a path" is not enough: the paste drops rather than writing files into the trash.
 #[test]
 fn a_paste_that_arrives_after_navigating_away_is_dropped() {
+    // The Recycle Bin has a real path, so "has a path" is not enough.
     let dir = tempfile::tempdir().expect("a temp dir");
     dir.file("a.txt", "1");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -334,8 +330,6 @@ fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
     assert_eq!(std::fs::read_dir(&reports).expect("read").count(), 1, "nothing was created");
 }
 
-/// A cut of two files pasted where the second is gone: the first moves, the second fails with the
-/// Skip / Retry / Cancel box, and the one undo holds only the move that happened.
 #[test]
 fn a_paste_whose_second_file_fails_keeps_the_first_and_names_the_second() {
     let (_home, from, dir) = two_folders(&[("a.txt", "a")], &[]);
@@ -361,7 +355,6 @@ fn a_paste_whose_second_file_fails_keeps_the_first_and_names_the_second() {
     assert_eq!(ex.undo, None, "and that was the whole batch");
 }
 
-/// A paste whose first file is gone holds on the failure box: Skip goes on and the second lands.
 #[test]
 fn skipping_a_failed_file_pastes_the_rest() {
     let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[]);
@@ -383,8 +376,6 @@ fn skipping_a_failed_file_pastes_the_rest() {
     assert!(ex.dialog().is_none());
 }
 
-/// Skip All goes on past every later failure of its paste, an unreadable file inside a folder too,
-/// and one box at the end names them; the next paste asks again.
 #[test]
 fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
     let home = tempfile::tempdir().expect("a temp dir");
@@ -464,8 +455,6 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
     assert_eq!((lines.len(), lines[14]), (15, gone), "{text}");
 }
 
-/// Skip All at a file inside a folder names it with the reason of those after it; one skipped by a
-/// plain Skip before it says so.
 #[test]
 fn skip_all_at_a_file_in_a_folder_names_it_with_its_reason() {
     let (_home, from, dir) = two_folders(&[], &[]);
@@ -497,9 +486,9 @@ fn skip_all_at_a_file_in_a_folder_names_it_with_its_reason() {
     assert!(dir.join("Turn/ok").is_file());
 }
 
-/// The failure box's close box is its Cancel: the held paste ends at the failed file.
 #[test]
 fn closing_the_failure_box_ends_its_paste() {
+    // The failure box's close box is its Cancel.
     let (_home, from, dir) = two_folders(&[("b.txt", "b")], &[]);
     let (mut ctx, mut ex) = folder_window(&dir);
 
@@ -517,8 +506,6 @@ fn closing_the_failure_box_ends_its_paste() {
     assert!(!dir.join("b.txt").exists());
 }
 
-/// A paste cancelled from its progress window, by its X or its Cancel, while it holds on a failed
-/// item ends, and its failure box goes with it, whether up or waiting behind another box.
 #[test]
 fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
     let cancels = [("X", repriseapp::Event::CloseRequest), ("Cancel", key_event_escape())];
@@ -550,8 +537,6 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
     }
 }
 
-/// A delete question raised while a failed item's box is up waits behind it, and asks once the
-/// failure is answered.
 #[test]
 fn a_delete_question_waits_behind_a_failed_items_box() {
     let _guard = lock(&TRASH_ENV);
@@ -590,8 +575,6 @@ fn a_file_pasted_onto_a_folders_name_lands_numbered() {
     assert_eq!(std::fs::read_to_string(dir.join("b (2).txt")).expect("read"), "b");
 }
 
-/// Two windows share one undo history: Undo in the window that copied first reverses the other
-/// window's later rename, which its Edit menu names, then its own copy.
 #[test]
 fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
     let home = OwnBin::new();
@@ -639,7 +622,6 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
     assert_eq!(renamer.undo, None);
 }
 
-/// An open menu's Undo row takes the entry it named, not one another window pushed since.
 #[test]
 fn the_undo_row_takes_only_the_entry_it_named() {
     use reprisefs::undo::item_id;
@@ -668,7 +650,6 @@ fn the_undo_row_takes_only_the_entry_it_named() {
     assert!(named.exists() && !later.exists());
 }
 
-/// While another window's undo runs, the Undo rows grey and Ctrl+Z says why it does nothing.
 #[test]
 fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
     let home = tempfile::tempdir().expect("a temp dir");
@@ -693,8 +674,6 @@ fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
-/// Ctrl+Z right after a rename, before the window's edit of the history lands, undoes the rename
-/// once it does.
 #[test]
 fn ctrl_z_before_the_windows_own_edit_lands_undoes_it_once_it_does() {
     let home = tempfile::tempdir().expect("a temp dir");
@@ -715,7 +694,6 @@ fn ctrl_z_before_the_windows_own_edit_lands_undoes_it_once_it_does() {
     assert!(ex.dialog().is_none());
 }
 
-/// Ctrl+Y while one of the window's edits of the history is on its way redoes once it lands.
 #[test]
 fn ctrl_y_before_the_windows_own_edit_lands_redoes_once_it_does() {
     let home = tempfile::tempdir().expect("a temp dir");
@@ -744,8 +722,6 @@ fn ctrl_y_before_the_windows_own_edit_lands_redoes_once_it_does() {
     assert!(ex.dialog().is_none());
 }
 
-/// An edit of the undo history that panics still comes off the window's count, so Undo and a
-/// close go on, and the edits queued behind it run.
 #[test]
 fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() {
     let home = tempfile::tempdir().expect("a temp dir");
@@ -769,8 +745,6 @@ fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() 
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New), "the edit behind the panic ran");
 }
 
-/// Undo of a move whose source folder vanished names what stays and keeps the batch, so Undo again
-/// once the folder is back finishes the job.
 #[test]
 fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
     let (_home, from, dir) = two_folders(&[("a.txt", "a"), ("b.txt", "b")], &[]);
@@ -805,10 +779,9 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
     assert_eq!(ex.undo, None);
 }
 
-/// A move takes an item off its old folder's `.hidden` and Undo Move puts it back, so it is hidden
-/// again where it came from. One the list never named stays off it.
 #[test]
 fn undo_of_a_move_lists_a_hidden_item_again() {
+    // A move takes an item off its old folder's `.hidden`, and Undo Move puts it back.
     let (_home, from, dir) =
         two_folders(&[("a.txt", "a"), ("b.txt", "b"), (".hidden", "a.txt\n")], &[]);
     let (mut ctx, mut ex) = folder_window(&dir);
@@ -920,8 +893,6 @@ fn cancel_drops_the_pastes_waiting_behind_the_running_one() {
     assert!(!dir.path().join("Copy of b.txt").exists());
 }
 
-/// Paste on a folder entry copies the clipboard's files into that folder, even after the window
-/// has moved on, and a cut moves them.
 #[test]
 fn paste_on_a_folder_lands_the_clipboards_files_inside_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -948,8 +919,6 @@ fn paste_on_a_folder_lands_the_clipboards_files_inside_it() {
     assert!(!dir.path().join("b.txt").exists(), "a cut moves");
 }
 
-/// Paste on a launcher opens each clipboard file in its program, in its app scope, and copies
-/// nothing into the folder.
 #[test]
 fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1034,9 +1003,9 @@ fn paste_on_a_launcher_with_a_file_list_code_starts_it_once_with_every_file() {
     }
 }
 
-/// A mount's job asking for the whole window drawn and a quick one landing with it in one wake.
 #[test]
 fn jobs_landing_in_one_wake_keep_every_reply() {
+    // A mount's job asks for the whole window drawn, and a quick one lands with it.
     let t = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(t.path());
     let replies: [fn() -> Reply; 2] = [Reply::redraw_all, Reply::redraw];
@@ -1050,10 +1019,9 @@ fn jobs_landing_in_one_wake_keep_every_reply() {
     assert_eq!(ex.jobs_pending, 0);
 }
 
-/// A finished paste decides on refilling the Folders tree from its own items: the landed copy is
-/// not read again on the window's thread, where a drive that stopped answering would freeze it.
 #[test]
 fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
+    // A read on the window's thread would freeze it on a drive that stopped answering.
     let dir = crate::tests::shown_dir();
     let src = tempfile::tempdir().expect("a temp dir");
     src.file("Reports/r.txt", "x");
@@ -1109,8 +1077,6 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
     assert_eq!(pending.items(), [(PathBuf::from("/srv/b.txt"), "b.txt".to_string(), false)]);
 }
 
-/// A failed item and the end of its job read in one wake: the put ends and says why, and no box
-/// asks Skip, Retry or Cancel of a job that is over.
 #[test]
 fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
     let t = tempfile::tempdir().expect("a temp dir");
@@ -1155,8 +1121,6 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
     }
 }
 
-/// Ctrl+V onto a taken name, then Enter, typed while the clipboard is slow: the paste lands and
-/// asks to replace, and the Enter, typed before the question was up, does not answer Yes.
 #[test]
 fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
     let (_t, src, dest) = two_folders(&[("a.txt", "new")], &[("a.txt", "old")]);

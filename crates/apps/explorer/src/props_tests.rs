@@ -97,8 +97,6 @@ fn labels(info: &FileInfo) -> Vec<String> {
     page.items.iter().filter_map(caption).collect()
 }
 
-/// A file: icon and name, Type of file, Opens with, Location / Size / Size
-/// on disk, the three times, Attributes, with separators between groups.
 #[test]
 fn a_files_rows_run_from_header_to_attributes() {
     assert_eq!(
@@ -130,8 +128,6 @@ fn a_file_without_times_leaves_modified_and_accessed_blank() {
     assert!(!facts(&info(false), true).modified.is_empty());
 }
 
-/// A folder: no Opens with, no separator between Type and Location, Contains
-/// after the sizes, Created alone, the two attribute boxes stacked.
 #[test]
 fn a_folders_rows_drop_the_program_and_the_two_other_times() {
     assert_eq!(
@@ -161,9 +157,9 @@ fn a_folder_that_may_not_be_opened_has_no_size_and_says_access_is_denied() {
     assert_eq!(f.contains.as_deref(), Some("Access is denied"));
 }
 
-/// Size on disk is the blocks the file takes, formatted like Size: a 4,096 byte file reads "4.00 KB (4,096 bytes)".
 #[test]
 fn size_on_disk_reads_like_size() {
+    // Size on disk is the blocks the file takes.
     let f = facts(&info(false), true);
     assert_eq!((f.size.as_str(), f.on_disk.as_str()), ("140 bytes", "4.00 KB (4,096 bytes)"));
 }
@@ -178,7 +174,6 @@ fn a_folder_counted_part_way_reads_at_least() {
     assert_eq!(f.size, "At least 140 bytes");
 }
 
-/// A file system with no birth time drops the Created row rather than showing the modification time twice.
 #[test]
 fn no_birth_time_drops_the_created_row() {
     let mut f = info(false);
@@ -193,12 +188,9 @@ fn props(info: FileInfo) -> Props {
     Props { caption: name.clone(), opened_name: name, ..Props::of(info, sheet) }
 }
 
-/// Which place gets a sheet with nothing selected, and its name field and
-/// caption. Documents, Home and the Desktop wear their shell names while the
-/// field keeps the real directory's, so OK can't rename `$HOME` to a label;
-/// Computer and the Recycle Bin have no sheet.
 #[test]
 fn a_places_own_sheet_is_titled_by_its_shell_name_or_refused() {
+    // The field keeps the real directory's name, so OK can't rename `$HOME` to a label.
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = crate::tests::test_ctx();
     let here = Place::Folder(dir.path().join("Reports"));
@@ -290,8 +282,6 @@ fn a_sheet_goes_up_with_numbers_and_the_names_take_their_places() {
     assert_eq!(row_value(&ex, "v_right1"), line(&group));
 }
 
-/// A folder's sheet opens before its walk: Size, Size on disk and Contains
-/// read "Calculating..." until the totals land, and the page keeps its height.
 #[test]
 fn a_folders_totals_arrive_after_the_sheet_opens() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -315,7 +305,6 @@ fn a_folders_totals_arrive_after_the_sheet_opens() {
     assert_eq!(ex.props.as_ref().and_then(|p| p.info.contains), Some((1, 1)));
 }
 
-/// OK on Confirm Attribute Changes with the tree radio picked writes the tree; the sheet closes when it is done.
 #[test]
 fn the_tree_attribute_write_reaches_the_subfolders_and_closes_the_sheet() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -339,10 +328,6 @@ fn the_tree_attribute_write_reaches_the_subfolders_and_closes_the_sheet() {
     }
 }
 
-/// A folder's Hidden asks how far it reaches before anything is written.
-/// Its close box writes nothing and clears the box; OK with the tree picked puts the
-/// folder's dot on and lists its contents in `.hidden` files, leaving a `.git`
-/// alone. Unhiding the tree takes the lists off and renames no dotfile.
 #[test]
 fn a_folders_hidden_asks_first_and_lists_its_tree() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -399,12 +384,9 @@ fn a_folders_hidden_asks_first_and_lists_its_tree() {
     assert!(full.join(".git").join("HEAD").exists(), "the dotfile keeps its name");
 }
 
-/// Read-only and Hidden together on a folder applied down its tree both
-/// land: the `.hidden` lists go in before the folders lose their write bits.
-/// Unhiding that read-only tree can't take its lists off: the error box says
-/// so over the sheet, read again under the name the folder took.
 #[test]
 fn read_only_and_hidden_land_together_down_a_tree() {
+    // The `.hidden` lists go in before the folders lose their write bits.
     let dir = tempfile::tempdir().expect("a temp dir");
     let full = dir.path().join("Reports");
     std::fs::create_dir_all(full.join("sub")).expect("mkdir");
@@ -460,7 +442,6 @@ fn read_only_and_hidden_land_together_down_a_tree() {
     assert_eq!(sheet.info.path, full, "the sheet reads the folder again");
 }
 
-/// A name the folder already holds is refused with the taken wording; neither file moves.
 #[test]
 fn the_sheets_rename_refuses_a_taken_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -584,8 +565,6 @@ fn a_file_renamed_through_its_sheet_stays_selected() {
     assert_eq!(ex.selection_paths(), [dir.path().join("z.txt")]);
 }
 
-/// Renaming the shown folder through its own sheet puts the new path in its history slot, so Back
-/// then Forward lands on it.
 #[test]
 fn the_shown_folder_renamed_through_its_sheet_keeps_its_place_in_the_history() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -608,8 +587,6 @@ fn the_shown_folder_renamed_through_its_sheet_keeps_its_place_in_the_history() {
     assert_eq!(ex.place, done);
 }
 
-/// A folder renamed through the sheet's OK relabels its row in the Folders
-/// tree, as the in-place rename does (both use `Explorer::follow_rename`).
 #[test]
 fn the_sheets_rename_relabels_a_folders_row_in_the_tree() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -654,8 +631,6 @@ fn the_sheets_rename_relabels_a_folders_row_in_the_tree() {
     assert_eq!(ex.place_of(&child), Some(Place::Folder(dir.path().join("renamed"))));
 }
 
-/// Apply lights when the name or Read-only box differs from the file, and
-/// goes out when undone. An emptied name is not a change.
 #[test]
 fn apply_follows_the_name_and_the_read_only_box() {
     let mut p = props(info(false));
@@ -686,7 +661,6 @@ fn apply_follows_the_name_and_the_read_only_box() {
     assert_eq!(p.caption, "New Text Document");
 }
 
-/// The Executable box writes the execute bit when it moves off the file's; a folder's is greyed.
 #[test]
 fn executable_writes_only_when_it_moves() {
     use reprisekit::controls::filesheet::EXECUTABLE;
@@ -705,7 +679,6 @@ fn executable_writes_only_when_it_moves() {
     ));
 }
 
-/// Ticking Hidden asks for the dotted name; a folder's Read-only writes nothing until it leaves the indeterminate state.
 #[test]
 fn hidden_renames_and_an_indeterminate_box_writes_nothing() {
     let mut p = props(info(false));
@@ -731,7 +704,6 @@ fn hidden_renames_and_an_indeterminate_box_writes_nothing() {
     assert_eq!(p.read_only(), Some(false), "off is a change from indeterminate");
 }
 
-/// The confirm box a folder's attributes raise: verb, question and the radio pair with "subfolders and files" picked.
 #[test]
 fn the_attribute_question_names_the_change_and_the_scope() {
     let f = attr_form(&RO_TRUE, None, FOLDER, &text(), px(), TextUnits::ONE);
@@ -758,10 +730,10 @@ fn the_attribute_question_names_the_change_and_the_scope() {
     assert_eq!(f.default_button().map(|i| f.items[i].id), Some(ATTR_OK));
 }
 
-/// Writes `target/props-file.png` and `target/props-folder.png` for a visual check.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_the_sheets() {
+    // Writes `target/props-file.png` and `target/props-folder.png` for a visual check.
     let theme = Theme { access_keys: true, ..Theme::default() };
     let t = text();
     for (dir, out) in [(false, "props-file.png"), (true, "props-folder.png")] {
@@ -793,9 +765,9 @@ fn read_only_on_an_empty_folder_is_written_without_a_question() {
     assert!(std::fs::metadata(&empty).expect("stat").permissions().readonly());
 }
 
-/// Change... opens the chooser with "always" checked and greyed, so it only writes the file type's default.
 #[test]
 fn change_opens_the_chooser_with_always_checked_and_greyed() {
+    // Change... only writes the file type's default.
     use reprisekit::controls::openwith;
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.file("notes.txt", "notes");
@@ -818,8 +790,6 @@ fn change_opens_the_chooser_with_always_checked_and_greyed() {
     }
 }
 
-/// The Confirm Attribute Changes box's hit test reads the look it was drawn
-/// in: in Blue, a click 16 px right of a radio's left edge picks it.
 #[test]
 fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -847,9 +817,6 @@ fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     assert!(!attr_tree_picked(&a.form), "the click picks the this-folder radio");
 }
 
-/// The attribute box gets the pointer's motion and leave: a radio lights
-/// under the pointer, and nothing stays lit after press, release and leave. A
-/// push button pressed and dragged off does not act on the release.
 #[test]
 fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     use reprisekit::controls::form::Light;
@@ -911,9 +878,6 @@ fn a_several_item_caption_cuts_a_long_first_name() {
     );
 }
 
-/// Properties over several entries opens the combined sheet, named after the
-/// focused one: its count arrives with the folder walk, and Read-only over a
-/// non-empty folder asks how far it reaches first.
 #[test]
 fn properties_over_a_multi_selection_opens_the_combined_sheet() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -958,7 +922,6 @@ fn properties_over_a_multi_selection_opens_the_combined_sheet() {
     }
 }
 
-/// Hidden over a set of files hides each by its leading dot; OK closes the sheet once they are renamed.
 #[test]
 fn hidden_over_a_set_renames_each_item() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -981,9 +944,6 @@ fn hidden_over_a_set_renames_each_item() {
     assert_eq!(ex.sv.selection.len(), n);
 }
 
-/// A folder's sheet has Sharing after General; a file and a shortcut together
-/// get Compatibility and a Summary with nothing in common. General's writes
-/// still go through with another page open.
 #[test]
 fn folder_and_shortcut_set_sheets_get_their_tabs() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1009,8 +969,6 @@ fn folder_and_shortcut_set_sheets_get_their_tabs() {
     assert_eq!(labels(&ex), ["General", "Compatibility", "Summary"]);
 }
 
-/// Advanced Attributes opens on the flags the file carries; its OK hands the
-/// archive box to the sheet, which lights Apply, and Apply writes the flag.
 #[test]
 fn advanced_attributes_hands_the_archive_box_to_apply() {
     use reprisekit::controls::filesheet::{ADV_ARCHIVE, ADVANCED, robots_chosen};
@@ -1041,8 +999,6 @@ fn advanced_attributes_hands_the_archive_box_to_apply() {
     assert!(!ex.props.as_ref().is_some_and(|p| p.dirty()));
 }
 
-/// A file's Summary tab opens on what the file says about itself; a typed
-/// field lights Apply, and Apply writes it where desktop search tools read it.
 #[test]
 fn a_files_summary_writes_its_fields() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1093,8 +1049,6 @@ fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
     assert!(ex.props.is_some());
 }
 
-/// Ctrl+V asks for the clipboard and lands in the focused Comments memo;
-/// Ctrl+C and Ctrl+X hand its selection back, Ctrl+X removing it.
 #[test]
 fn the_sheets_fields_take_the_clipboard() {
     use reprisekit::textedit::EditKey;
@@ -1167,9 +1121,6 @@ fn a_late_paste_lands_in_the_name_field_its_ctrl_v_was_pressed_in_after_a_tab() 
     assert_eq!(sheet(&ex).open().focus(), tabbed);
 }
 
-/// Change Icon... opens on the folder's icon; its OK hands the pick to the
-/// sheet, which lights Apply, and Apply writes the folder's .directory.
-/// Restore Defaults and OK then take the icon off again.
 #[test]
 fn change_icon_gives_a_folder_its_own_icon() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1281,9 +1232,6 @@ fn apply_keeps_the_sheet_on_its_tab_and_the_focus_out_of_the_name() {
     assert_eq!(open_tab(&ex), "Shortcut", "a sheet opened afresh");
 }
 
-/// A launcher's sheet opens on Shortcut. A typed Start in lights Apply, and
-/// Apply writes Path= keeping the file's other lines; Find Target opens the
-/// program's folder; Change Icon's pick is written as Icon=.
 #[test]
 fn a_launchers_shortcut_tab_writes_its_keys() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1352,9 +1300,9 @@ fn the_name_field_of_a_launchers_sheet_holds_its_label_and_leaves_the_files_name
     assert_eq!((p.name().as_str(), p.dirty()), ("Sums", false));
 }
 
-/// The Start menu's entries carry neither the execute bit nor Allow Launching's marker.
 #[test]
 fn a_start_menu_entry_of_ones_own_has_change_icon() {
+    // The Start menu's entries carry neither the execute bit nor Allow Launching's marker.
     let _guard = lock(&crate::tests::TRASH_ENV);
     // Sets the tests' data home.
     let mut ctx = crate::tests::test_ctx();
@@ -1447,9 +1395,6 @@ fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     assert!(icon.exists(), "a copy of the shortcut may wear it");
 }
 
-/// A symlink's sheet: General (Type "Shortcut", Description its target's
-/// name) and Shortcut, open on Shortcut with the target. Find Target selects
-/// the target; Apply with a new Target points the link there.
 #[test]
 fn a_symlinks_shortcut_tab_points_it_elsewhere() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1496,8 +1441,6 @@ fn a_symlinks_shortcut_tab_points_it_elsewhere() {
     assert_eq!(std::fs::read_link(&link).expect("still a link"), std::path::PathBuf::from("Music"));
 }
 
-/// A web link's sheet: General (Type "Internet Shortcut") and Web Document,
-/// open on it with the URL; OK with a new URL writes URL= back.
 #[test]
 fn a_web_links_web_document_tab_writes_its_url() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1586,8 +1529,6 @@ fn find_target_answering_late_selects_it_on_a_later_wake() {
     );
 }
 
-/// Closing the sheet under Confirm Attribute Changes gives the question its Cancel: nothing is
-/// written and no box is left to answer for a sheet that is gone.
 #[test]
 fn closing_the_sheet_under_its_attribute_question_writes_nothing_and_leaves_no_box() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1633,10 +1574,9 @@ fn closing_the_sheet_takes_its_boxes_and_leaves_the_folder_windows() {
     }
 }
 
-/// OK's write landing closes the sheet and takes the sheet's attribute question with it: a set's
-/// question, which carries its own paths, writes nothing once its sheet is gone.
 #[test]
 fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
+    // A set's question carries its own paths.
     let dir = tempfile::tempdir().expect("a temp dir");
     let paths: Vec<PathBuf> = ["a.txt", "b.txt"].iter().map(|n| dir.path().join(n)).collect();
     for p in &paths {
@@ -1681,8 +1621,6 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
     assert!(paths.iter().all(|p| p.exists()), "nothing is hidden");
 }
 
-/// A box the sheet raised covers the sheet and a plain box the folder window; the error box
-/// and the program picker cover the box they stack on.
 #[test]
 fn a_sheets_box_covers_the_sheet_and_a_plain_box_the_folder_window() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1708,9 +1646,6 @@ fn type_sheet_name(ex: &mut crate::Explorer, name: &str) {
     }
 }
 
-/// The sheet's rename refusal covers the sheet, while a box the folder window raises behind it
-/// covers the folder window; a sheet opened from the folder window in its place takes the
-/// refusal and leaves the folder window's box.
 #[test]
 fn a_refusal_the_sheet_raises_covers_the_sheet_and_leaves_with_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1739,8 +1674,6 @@ fn a_refusal_the_sheet_raises_covers_the_sheet_and_leaves_with_it() {
     assert_eq!(ex.parent_of(ex.dialog_win()), MAIN);
 }
 
-/// An attribute write that fails says so over the sheet, and the box stays up over the sheet
-/// read again after the write.
 #[test]
 fn a_failed_attribute_write_covers_the_sheet_read_again_after_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1759,7 +1692,6 @@ fn a_failed_attribute_write_covers_the_sheet_read_again_after_it() {
     assert_eq!(ex.parent_of(ex.dialog_win()), PROPS);
 }
 
-/// The sheet's Apply that outlives its deadline gives up in a box over the sheet.
 #[test]
 fn a_sheets_apply_past_its_deadline_gives_up_over_the_sheet() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1946,8 +1878,6 @@ fn confirm_read_only_held(
     ex.held = None;
 }
 
-/// A write that fails after another file's sheet replaced the sheet that asked for it says
-/// so over the folder window, and stays up when the new sheet closes.
 #[test]
 fn a_failure_landing_after_its_sheet_was_replaced_covers_the_folder_window() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1971,8 +1901,6 @@ fn a_failure_landing_after_its_sheet_was_replaced_covers_the_folder_window() {
     assert!(ex.dialog().is_some());
 }
 
-/// An error a sheet raised while another file's sheet was being read stays up to be read once
-/// that sheet replaces it, over the folder window, while the sheet's other boxes leave with it.
 #[test]
 fn an_error_raised_just_before_another_files_sheet_goes_up_stays_over_the_folder_window() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2004,8 +1932,6 @@ fn an_error_raised_just_before_another_files_sheet_goes_up_stays_over_the_folder
     assert!(ex.dialog().is_some(), "b's sheet closing leaves a's error");
 }
 
-/// The read of a sheet after its Apply, landing after another file's sheet replaced it, leaves
-/// the new sheet showing its own file.
 #[test]
 fn a_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2031,8 +1957,6 @@ fn a_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet(
     }
 }
 
-/// The read of a set's sheet after its Apply, landing after another file's sheet replaced it,
-/// leaves the new sheet showing its own file.
 #[test]
 fn a_sets_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2059,8 +1983,6 @@ fn a_sets_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_s
     assert_eq!(ex.props_child().expect("the sheet").title, "c.txt Properties");
 }
 
-/// Apply's look into a folder, landing after another file's sheet replaced the folder's,
-/// asks nothing over the new sheet and writes nothing.
 #[test]
 fn a_question_due_after_its_sheet_was_replaced_is_not_asked() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2081,8 +2003,6 @@ fn a_question_due_after_its_sheet_was_replaced_is_not_asked() {
     assert_ne!(mode(&b) & 0o200, 0, "b.txt is left writable");
 }
 
-/// Apply on a file whose sheet another file's replaced before the write began writes the file
-/// it was pressed for.
 #[test]
 fn an_apply_landing_after_its_sheet_was_replaced_writes_the_file_it_was_for() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2118,8 +2038,6 @@ fn press_held(
     ex.held = None;
 }
 
-/// A rename landing after its sheet closed and the same file's sheet opened again moves the
-/// new sheet to the renamed file, so its next Apply finds the file.
 #[test]
 fn a_rename_landing_after_the_same_files_sheet_was_opened_again_moves_the_new_sheet() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2145,8 +2063,6 @@ fn a_rename_landing_after_the_same_files_sheet_was_opened_again_moves_the_new_sh
     assert_eq!(ex.props_child().expect("the sheet").title, "b.txt Properties");
 }
 
-/// OK whose write lands after another file's sheet replaced its sheet writes its own file and
-/// leaves the new sheet up.
 #[test]
 fn an_ok_landing_after_its_sheet_was_replaced_leaves_the_new_sheet_up() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2171,8 +2087,6 @@ fn an_ok_landing_after_its_sheet_was_replaced_leaves_the_new_sheet_up() {
     assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), Some(b));
 }
 
-/// Apply on a folder whose sheet closed before its question was due asks nothing, and leaves
-/// the folder's name and attributes as they were.
 #[test]
 fn a_question_due_after_its_sheet_closed_is_not_asked_and_nothing_it_held_is_written() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2196,8 +2110,6 @@ fn a_question_due_after_its_sheet_closed_is_not_asked_and_nothing_it_held_is_wri
     assert_ne!(mode(&full) & 0o200, 0, "Reports is left writable");
 }
 
-/// A rename landing after another file's sheet replaced its sheet renames the file it was
-/// pressed for and leaves the new sheet showing its own file.
 #[test]
 fn a_rename_landing_after_its_sheet_was_replaced_renames_its_own_file() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2222,8 +2134,6 @@ fn a_rename_landing_after_its_sheet_was_replaced_renames_its_own_file() {
     assert_eq!(ex.props_child().expect("the sheet").title, "b.txt Properties");
 }
 
-/// Change... whose look at the file's type lands after another file's sheet replaced its sheet
-/// raises no chooser, as the sheet that asked for it is gone.
 #[test]
 fn a_change_landing_after_its_sheet_was_replaced_raises_no_chooser() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -2241,11 +2151,9 @@ fn a_change_landing_after_its_sheet_was_replaced_raises_no_chooser() {
     assert!(ex.dialog().is_none(), "no chooser over b.txt's sheet");
 }
 
-/// Choose Picture... opens the file dialog over the sheet; the picture picked lights Apply and
-/// Restore Default, and Apply keeps it in the folder's .directory, relative inside the folder.
-/// Restore Default and OK take it off again.
 #[test]
 fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
+    // The kept path is relative inside the folder.
     use reprisekit::controls::filesheet::{CHOOSE_PICTURE, RESTORE_PICTURE};
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.folder("sub");
@@ -2308,10 +2216,9 @@ fn a_folder_without_write_access_says_so_and_keeps_its_picture() {
     assert_eq!(std::fs::read_to_string(sub.join(".directory")).expect("kept"), entry);
 }
 
-/// A folder whose picture is a named pipe opens its sheet without reading the picture, and
-/// Restore Default takes the picture off.
 #[test]
 fn a_folder_whose_picture_never_answers_opens_its_sheet_at_once() {
+    // The picture is a named pipe.
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.folder("sub");
     let fifo = dir.path().join("pipe.png");
@@ -2349,10 +2256,9 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
     assert_eq!([f.used, f.free, f.capacity], ["", "", ""], "no size, no space rows");
 }
 
-/// An unmounted volume's row opens a drive sheet from UDisks2's facts alone, its device unread:
-/// size, file system and device, no space and no pie, and Eject on a removable drive.
 #[test]
 fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
+    // Only UDisks2's facts: the device is not read.
     let device = "/dev/sdz1".to_string();
     let (mut ctx, mut ex) = crate::tests::window_at(crate::tests::test_ctx(), Place::Computer);
     let stick = Volume {
@@ -2443,8 +2349,6 @@ fn a_locked_volumes_sheet_says_its_file_system_is_encrypted() {
     assert_eq!(row_value(&ex, "v_fs"), "Encrypted (locked)");
 }
 
-/// A mounted disk image without a label is named by its file on its sheet, as its row in
-/// Computer names it, with the space read at its mount; a cleared label names it so again.
 #[test]
 fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
     use reprisefs::udisks::Image;
@@ -2474,8 +2378,6 @@ fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
     assert_eq!(row_value(&ex, "v_free"), format_size(60 << 20));
 }
 
-/// The root's sheet is the drive's: its space without a walk of the files on it, and nothing to
-/// rename.
 #[test]
 fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
     let (mut ctx, mut ex) = crate::tests::window_at(crate::tests::test_ctx(), Place::Computer);

@@ -270,7 +270,6 @@ mod tests {
         }
     }
 
-    /// An operation that records its replies.
     fn recorded() -> (gio::MountOperation, Rc<RefCell<Vec<R>>>) {
         let op = gio::MountOperation::new();
         let replies = Rc::new(RefCell::new(Vec::new()));

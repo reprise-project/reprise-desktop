@@ -1358,9 +1358,9 @@ pub(crate) mod tests {
         assert_eq!((ex.undo, ex.redo), (Some(reprisefs::undo::Label::Rename), None));
     }
 
-    /// The label a shortcut's rename writes has no undo, so nothing older may be undone past it.
     #[test]
     fn a_renamed_shortcut_leaves_nothing_to_undo() {
+        // The label a shortcut's rename writes has no undo, so nothing older may be undone past it.
         let dir = tempfile::tempdir().expect("a temp dir");
         let link = dir.path().join("calc.desktop");
         let text = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";

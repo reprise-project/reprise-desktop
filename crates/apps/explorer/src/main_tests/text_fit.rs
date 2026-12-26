@@ -17,11 +17,9 @@ fn sample_folder() -> tempfile::TempDir {
     dir
 }
 
-/// The window on a sample folder in each view mode and interface, at scale 1 and 2, drawn with
-/// Tahoma and as on a machine without it, lists each line DejaVu Sans cuts or ellipsizes more
-/// often than Tahoma against `tests/pins/text_fit_without_tahoma.txt`.
 #[test]
 fn the_window_without_tahoma_fits_the_text_it_fits_with_tahoma() {
+    // The pin lists each line that DejaVu Sans cuts or ellipsizes more often than Tahoma.
     let sample = sample_folder();
     let dir = sample.path().to_path_buf();
     let found = reprisekit::pins::unfit_without_tahoma(|| {

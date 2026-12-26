@@ -1,5 +1,4 @@
-//! Off-loop arrivals (thumbnail worker answers, folder watch flag) and the
-//! timer-driven infotip.
+//! Off-loop arrivals (thumbnail worker answers, folder watch flag) and the timer-driven infotip.
 //!
 //! `Event::Wake` drains the arrivals ([`Explorer::wake`]); `Event::Tick`,
 //! requested while a hover waits, shows the tip ([`Explorer::tip_tick`]).
@@ -300,9 +299,8 @@ impl Explorer {
 
     /// Theme icons decoded off the loop landed in `ctx.icons`: the list, the details pane, the
     /// Folders pane, the chrome, the menu, the dialog, the sheet's picks and the preview swap their
-    /// stand-ins. Gives
-    /// whether the window and the other windows changed, and whether a listed name decodes at no
-    /// size, for a listing read again to pick the next.
+    /// stand-ins. Gives whether the window and the other windows changed, and whether a listed name
+    /// decodes at no size, for a listing read again to pick the next.
     fn land_icons(&mut self, ctx: &mut Ctx) -> (bool, bool, bool) {
         let (listed, broken) = self.list_icons.landed(&mut ctx.icons, &mut self.sv.entries);
         if listed {
@@ -1149,9 +1147,9 @@ pub(crate) mod tests {
         assert_eq!(lines, &["Size: 4 bytes", "Files: inner.txt"]);
     }
 
-    /// Past the name in Details (the Size column) arms nothing.
     #[test]
     fn the_tip_shows_in_icons_list_and_details() {
+        // Past the name in Details (the Size column) arms nothing.
         let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let i = index_of(&ex, "b.txt");
         for mode in [Mode::Icons, Mode::List, Mode::Details] {
@@ -1242,8 +1240,6 @@ pub(crate) mod tests {
         Some(tip.lines.join("\n"))
     }
 
-    /// The nav row's and command bar's picture-only buttons name themselves in a tip, Back the
-    /// folder it returns to.
     #[test]
     fn the_shell_layout_s_picture_buttons_show_their_tips() {
         use reprisekit::interface::Interface;
@@ -1275,8 +1271,6 @@ pub(crate) mod tests {
         assert_eq!(chrome_tip_on(&mut ex, &mut ctx, organize), None, "a labelled command");
     }
 
-    /// The Standard Buttons toolbar's buttons name themselves in a tip, the picture-only and
-    /// greyed ones included.
     #[test]
     fn the_standard_buttons_show_their_tips() {
         let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -1314,9 +1308,9 @@ pub(crate) mod tests {
         assert!(ex.hover.is_none() && ex.tip.is_none(), "a task has no tip");
     }
 
-    /// One walk at a time, only after the rest; a walk still out never holds the window open on close.
     #[test]
     fn a_folder_tip_walk_waits_for_the_rest_and_stops_when_left() {
+        // A walk still out never holds the window open on close.
         let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let (sub, txt) = (index_of(&ex, "sub"), index_of(&ex, "b.txt"));
 
@@ -1368,7 +1362,6 @@ pub(crate) mod tests {
         assert!(ex.sv.entries[i].thumb.is_some());
     }
 
-    /// Outside Thumbnails and Tiles the size comes from the file header.
     #[test]
     fn list_view_reads_an_images_size_from_its_header() {
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -1600,10 +1593,9 @@ pub(crate) mod tests {
         assert!(!ex.thumbs.asked(&path, 2));
     }
 
-    /// Tiles fetch a theme icon at 48 px only; each view switch wears the icons at the new size
-    /// before the next frame, with nothing to wait for.
     #[test]
     fn a_view_switch_wears_the_icons_at_the_new_size_at_once() {
+        // Tiles fetch a theme icon at 48 px only.
         let root = tempfile::tempdir().expect("a temp dir");
         let mut ctx = test_ctx();
         ctx.icons = chrome_theme(root.path());
@@ -1750,7 +1742,6 @@ pub(crate) mod tests {
         assert!(ex.sv.entries[a].thumb.is_none());
     }
 
-    /// A new text size fetches the breadcrumb's place icon again at the size the field grew to.
     #[test]
     fn a_text_size_switch_grows_the_crumbs_place_icon() {
         let root = tempfile::tempdir().expect("a temp dir");
@@ -1865,9 +1856,6 @@ pub(crate) mod tests {
         crate::tests::wake_until(&mut ex, &mut ctx, installed);
     }
 
-    /// A folder of cold SVG icons lists before any decode: the list and the Folders pane wear
-    /// blank stand-ins, then their icons once they land. A folder whose own icon decodes at no
-    /// size wears the plain folder in both, the list read again for it.
     #[test]
     fn cold_svg_icons_land_on_the_list_and_tree_and_a_broken_own_icon_gives_way() {
         const FOLDER: u32 = 0xff20_40c0;
@@ -1958,9 +1946,6 @@ pub(crate) mod tests {
         });
     }
 
-    /// A window on a theme of cold SVGs opens with blank stand-ins on its toolbar, address bar and
-    /// status bar, and wears its icons once they land. The go button's first name decodes at no
-    /// size and gives way to its second.
     #[test]
     fn cold_svg_chrome_icons_land_and_a_broken_name_gives_way() {
         use reprisekit::controls::toolbar;
@@ -1990,9 +1975,6 @@ pub(crate) mod tests {
         assert_eq!(worn(&ex), want);
     }
 
-    /// A folder's sheet waits for its cold SVG icons and goes up once they land. Its own icon
-    /// decodes at no size and gives way to the standard folder on General and Customize; a
-    /// broken name leaves Change Icon's list once it lands.
     #[test]
     fn a_sheet_goes_up_once_its_cold_icons_land_and_a_broken_own_icon_gives_way() {
         use reprisekit::controls::form;
@@ -2040,9 +2022,9 @@ pub(crate) mod tests {
         assert_eq!(names(&ex), ["folder-music", "folder"], "the pick stays");
     }
 
-    /// A read left behind would keep a closed window's process up till its icons land.
     #[test]
     fn closing_a_sheet_drops_its_read_after_apply_still_waiting_for_icons() {
+        // A read left behind would keep a closed window's process up till its icons land.
         use reprisekit::controls::form::Item;
         const FOLDER: u32 = 0xff20_40c0;
         let [art, cold, dir] = [(); 3].map(|_| tempfile::tempdir().expect("a temp dir"));
@@ -2091,8 +2073,6 @@ pub(crate) mod tests {
         assert_eq!(chrome_scales(&ex), at_1);
     }
 
-    /// A place still being read leaves the window on the listing before, refreshes included,
-    /// and shows once the read answers.
     #[test]
     fn a_late_listing_lands_and_the_one_before_stays_until_then() {
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -2300,10 +2280,9 @@ pub(crate) mod tests {
         assert!(!ex.image_dims.contains_key(&dir.path().join("c.png")));
     }
 
-    /// A picture turned, taken back and turned the other way within a second has its size and date
-    /// again, and asks for its thumbnail anew.
     #[test]
     fn a_picture_written_over_with_its_size_and_date_loses_its_thumbnail() {
+        // A picture turned and turned back within a second has its size and date again.
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let path = dir.path().join("a.png");
         ex.thumbs.deliver(picture_done(&ex, &path));

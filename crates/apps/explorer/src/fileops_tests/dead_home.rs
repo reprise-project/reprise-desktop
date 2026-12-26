@@ -116,11 +116,9 @@ fn opened(path: &Path) -> usize {
     (entries.flatten()).filter(|e| std::fs::read_link(e.path()).is_ok_and(|p| p == path)).count()
 }
 
-/// The first write waits on the list's lock, which the test holds; the lock file then moves
-/// away, so a second write that does not queue behind the first takes a fresh lock and lands
-/// before it.
 #[test]
 fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
+    // A second write that does not queue behind the first takes a fresh lock and lands before it.
     let Some(_) = dead_home() else {
         return;
     };
@@ -184,10 +182,9 @@ fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
     wake_until(&mut ex, &mut ctx, |ex| ex.specials.iter().any(|(p, _)| p.ends_with("Musik")));
 }
 
-/// A FIFO cannot stand for a folder, as listing one fails at once, so the test holds the
-/// Templates folder's read instead.
 #[test]
 fn a_folder_lists_while_the_templates_folder_does_not_answer() {
+    // Listing a FIFO fails at once, so the test holds the Templates folder's read instead.
     let Some(home) = dead_home() else {
         return;
     };

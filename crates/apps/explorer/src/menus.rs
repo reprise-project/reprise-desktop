@@ -170,9 +170,8 @@ impl FileRows {
             },
             erase: state.bin.is_some(),
             rename: changes || state.relabel,
-            // With nothing selected, Properties is the place's own sheet, which
-            // Computer does not have (`props_host::place_sheet`); the Recycle Bin's
-            // is Recycle Bin Properties.
+            // With nothing selected, Properties is the place's own sheet, which Computer does not
+            // have (`props_host::place_sheet`); the Recycle Bin's is Recycle Bin Properties.
             properties: !state.sheetless && (sel || !state.read_only || state.bin.is_some()),
             shortcut: writable,
             copy_to: copy,
@@ -427,8 +426,7 @@ fn layout_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     layout
 }
 
-/// View > Explorer Bar: Folders. Favorites, History and the Tip of the
-/// Day have no counterpart.
+/// View > Explorer Bar: Folders. Favorites, History and the Tip of the Day have no counterpart.
 fn explorer_bar_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     m.row(spelled(tr!("menu-explorer-bar-favorites"), false, "Ctrl+I"), Command::Nothing);

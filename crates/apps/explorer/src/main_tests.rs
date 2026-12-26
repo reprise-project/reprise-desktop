@@ -118,7 +118,6 @@ fn replace_file(path: &Path, text: &str) {
     std::fs::rename(&new, path).expect("rename");
 }
 
-/// A PNG of `w` x `h`.
 pub(crate) fn png(w: u32, h: u32) -> Vec<u8> {
     let mut c = reprisekit::raster::Canvas::new(w, h);
     c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(0x20, 0x80, 0x40));

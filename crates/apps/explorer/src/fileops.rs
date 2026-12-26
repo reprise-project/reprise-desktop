@@ -3527,8 +3527,7 @@ fn question_icon(ctx: &mut Ctx, is_dir: bool) -> IconSlot {
     IconSlot::chrome(&mut ctx.icons, names, 32)
 }
 
-/// Edit's program for `it` ([`reprisefs::props::editor`]); none for a folder, shortcut or
-/// program.
+/// Edit's program for `it` ([`reprisefs::props::editor`]); none for a folder, shortcut or program.
 pub(crate) fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
     if it.is_dir || it.shortcut.is_some() || it.program.is_some() {
         return None;

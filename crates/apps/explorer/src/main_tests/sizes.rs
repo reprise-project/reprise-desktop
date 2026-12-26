@@ -76,10 +76,9 @@ fn a_settings_change_is_written_a_moment_later_once_for_a_burst() {
     assert_eq!(ex.settings_due, None);
 }
 
-/// The host tells a text size change as a resize at the old size, then regrows a window still
-/// at its opening size.
 #[test]
 fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
+    // The host tells a text size change as a resize at the old size, then regrows the window.
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, ex) = folder_window(dir.path());
     let mut app = window(ex);

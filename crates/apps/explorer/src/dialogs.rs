@@ -68,9 +68,8 @@ pub struct Confirm {
     /// The question is about an item too big for its Recycle Bin: Yes erases it, No leaves it,
     /// and a batch adds Yes to All and Cancel.
     pub too_big: Option<reprisefs::bincap::TooBig>,
-    /// Asked before an Undo, or after one stopped at an item its Recycle Bin refuses: Yes undoes
-    /// this entry, erasing what a Recycle Bin refuses when set, while it is still the one Undo
-    /// reverses next ([`crate::Explorer::undo_with`]).
+    /// Yes undoes this entry while it is the one Undo reverses next, erasing what its Recycle Bin
+    /// refuses when the bool is set. Asked before an Undo, or once one stopped at such an item.
     pub undo: Option<(reprisefs::undo::EntryId, bool)>,
     /// The question before running `paths[0]`: Run runs a script as the `ScriptOpen` says, Allow
     /// and Run sets its execute bit first, Open in Notepad opens it there.
@@ -1606,8 +1605,7 @@ impl Explorer {
                 form::Event::Pressed(id) if id == form::OK => Answer::Close,
                 _ => Answer::Stay,
             },
-            // OK hands the pick to the sheet, Restore Defaults picks the
-            // standard folder again.
+            // OK hands the pick to the sheet, Restore Defaults picks the standard folder again.
             Dialog::ChangeIcon { .. } => {
                 use reprisekit::controls::filesheet::{CHANGE_ICON_CANCEL, CHANGE_ICON_OK};
                 match out {
@@ -1692,8 +1690,7 @@ impl Explorer {
                     use reprisekit::controls::filesheet::{
                         CHANGE_ICON_RESTORE, STANDARD_FOLDER_ICON, change_icon_picked,
                     };
-                    // A folder's box stands the standard folder for no
-                    // icon of its own.
+                    // A folder's box stands the standard folder for no icon of its own.
                     let folder = form.item(CHANGE_ICON_RESTORE).is_some();
                     let picked = change_icon_picked(&form)
                         .filter(|n| !(folder && n == STANDARD_FOLDER_ICON));

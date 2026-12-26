@@ -106,8 +106,6 @@ fn drag_onto(ex: &mut Explorer, ctx: &mut Ctx, from: &str, onto: &str, action: D
     ex.drag_ended();
 }
 
-/// The press arms; past the threshold the drag goes to the compositor with
-/// the selection's paths and an image held where the press landed.
 #[test]
 fn the_threshold_hands_the_drag_to_the_compositor() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -136,9 +134,9 @@ fn the_threshold_hands_the_drag_to_the_compositor() {
     assert!(ex.drag.is_none());
 }
 
-/// The compositor taking the pointer as the drag starts doesn't end it; before the threshold it disarms.
 #[test]
 fn only_an_unstarted_drag_ends_when_the_pointer_leaves() {
+    // The compositor takes the pointer as the drag starts.
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
     ex.pointer(PointerInput::Leave, &mut ctx);
@@ -162,8 +160,6 @@ fn a_covered_window_ends_an_armed_drag_with_no_drop() {
     assert!(ex.drag.is_none());
 }
 
-/// Over the window, only a folder not being dragged lights up; a file is no
-/// target, and the background takes the drag for the folder shown.
 #[test]
 fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -196,9 +192,9 @@ fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
     assert!(ex.incoming.is_none() && ex.sv.drop_target.is_none());
 }
 
-/// Another program's drag is a copy until its files are known, then by where they live; plain text is refused.
 #[test]
 fn another_programs_drag_is_answered_once_its_files_arrive() {
+    // A copy until its files are known, then by where they live.
     let (ctx, dir, mut ex) = explorer(test_ctx());
     let at = background(&ex, &ctx);
     let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
@@ -293,7 +289,6 @@ fn a_copy_onto_a_folder_leaves_the_original() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
-/// Dropped on its own folder, a move does nothing and a copy lands beside the original.
 #[test]
 fn only_a_move_into_the_folder_it_came_from_does_nothing() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -355,8 +350,6 @@ fn launchers(ctx: &mut Ctx) -> (tempfile::TempDir, tempfile::TempDir, PathBuf, E
     (dir, bin, editor, ex)
 }
 
-/// A launcher whose command takes files lights under a drag, takes it as a copy and opens the
-/// files in its program; one that takes none, or is not allowed to launch yet, refuses them.
 #[test]
 fn files_dropped_on_a_launcher_open_in_its_program() {
     let mut ctx = test_ctx();
@@ -387,8 +380,6 @@ fn files_dropped_on_a_launcher_open_in_its_program() {
     }
 }
 
-/// A launcher dragged from another program onto itself opens nothing, and a list of web
-/// addresses is refused once read.
 #[test]
 fn a_launcher_takes_neither_itself_nor_web_addresses() {
     let mut ctx = test_ctx();
@@ -457,7 +448,6 @@ fn a_launcher_dropped_on_itself_through_a_link_opens_only_the_other_files() {
     assert_eq!(reply.spawn, [argv]);
 }
 
-/// A drop goes through Paste's path: a taken name asks with the replace prompt first.
 #[test]
 fn a_drop_onto_a_name_already_taken_asks_to_replace() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -470,9 +460,9 @@ fn a_drop_onto_a_name_already_taken_asks_to_replace() {
     assert_eq!(kept, "older");
 }
 
-/// The replace prompt a drop raises asks for the keyboard, which is on the drag's source window.
 #[test]
 fn the_replace_prompt_of_a_drop_asks_to_come_up() {
+    // The keyboard is on the drag's source window.
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
     let src = other.file("a.txt", "newer");
@@ -518,7 +508,6 @@ fn dropping_a_folder_into_its_own_subtree_is_refused_with_an_ok_box() {
     assert!(box_.is_dir() && !inner.join("Box").exists());
 }
 
-/// Escape disarms a drag not yet started, and the following release is no click.
 #[test]
 fn escape_disarms_a_drag_before_it_starts() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -532,7 +521,6 @@ fn escape_disarms_a_drag_before_it_starts() {
     assert_eq!(selected(&ex).len(), 2, "the held-back click is dropped");
 }
 
-/// Our own right drag asks with the plain drop's op as default; the picked row settles the drop at the source.
 #[test]
 fn our_right_drag_asks_with_the_plain_op_first() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -563,8 +551,6 @@ fn our_right_drag_asks_with_the_plain_op_first() {
     assert!(ex.pending_drop.is_none());
 }
 
-/// Nothing takes the place of a file a drag moved out, by either button or into another window; a
-/// file deleted after a drag that copied it hands its place on.
 #[test]
 fn nothing_is_selected_once_a_drag_took_the_selection_away() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -610,8 +596,6 @@ fn nothing_is_selected_once_a_drag_took_the_selection_away() {
     assert_eq!(selected(&ex), ["e.txt"], "a delete hands its place on");
 }
 
-/// Another program's Ask looks the same from the right button and a shortcut
-/// drag, leading with the plain op; Create Shortcuts Here answers as a copy.
 #[test]
 fn another_programs_ask_leads_with_the_plain_op() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -632,7 +616,6 @@ fn another_programs_ask_leads_with_the_plain_op() {
     assert_eq!(ask_default(true, true), DropOp::Shortcut);
 }
 
-/// Enter with no row highlighted runs the bold row: Move Here for a same-device drop.
 #[test]
 fn enter_on_the_drop_menu_runs_the_bold_row() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -651,8 +634,6 @@ fn enter_on_the_drop_menu_runs_the_bold_row() {
     assert!(!dir.path().join("a.txt").exists(), "Move Here moves");
 }
 
-/// The drop menu brings the window forward to take the keyboard, stays up as the pointer leaves
-/// the window for the menu, and closes, cancelling at the source, once the keyboard goes elsewhere.
 #[test]
 fn the_drop_menu_takes_the_keyboard_and_outlives_the_pointer_leaving() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -670,10 +651,9 @@ fn the_drop_menu_takes_the_keyboard_and_outlives_the_pointer_leaving() {
     assert_eq!(r.answer_drop, Some(None));
 }
 
-/// With the raise refused and no grab, the menu never gets the keyboard: the pointer staying off
-/// the window and the menu past the grace closes it and cancels the drop at the source.
 #[test]
 fn a_drop_menu_without_the_keyboard_closes_when_the_pointer_stays_off() {
+    // With the raise refused and no grab, the menu never gets the keyboard.
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     let paths = vec![dir.path().join("a.txt")];
@@ -696,8 +676,6 @@ fn a_drop_menu_without_the_keyboard_closes_when_the_pointer_stays_off() {
     assert_eq!(ex.settle_drop(Reply::none()).answer_drop, Some(None));
 }
 
-/// The pointer reaching the menu before the raise lands leaves the window first: the menu
-/// stays up and takes the keyboard when it comes.
 #[test]
 fn a_drop_menu_outlives_the_pointer_leaving_before_the_raise_lands() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -715,7 +693,6 @@ fn a_drop_menu_outlives_the_pointer_leaving_before_the_raise_lands() {
     assert!(ex.settle_drop(Reply::none()).answer_drop.is_none());
 }
 
-/// Cancel, or the menu closing without a row, cancels the drop at the source.
 #[test]
 fn a_drop_menu_closed_without_a_row_cancels_the_drop() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -736,7 +713,6 @@ fn a_drop_menu_closed_without_a_row_cancels_the_drop() {
     assert!(!dir.path().join("Box/a.txt").exists());
 }
 
-/// A row answers with an action the source allows; a shortcut falls back to a move for a move-only source.
 #[test]
 fn a_menu_row_answers_with_what_the_source_allows() {
     let copy_only = Actions { copy: true, move_: false, ask: false };
@@ -747,7 +723,6 @@ fn a_menu_row_answers_with_what_the_source_allows() {
     assert_eq!(answer_for(DropOp::Shortcut, Actions::default()), None);
 }
 
-/// Rows in order, the default bold and a row the source cannot settle greyed.
 #[test]
 fn the_drop_menus_rows() {
     let labels = |default, source| {
@@ -787,8 +762,6 @@ fn the_drop_menus_rows() {
     assert_eq!(m.command(&[4]), Command::DropCancel);
 }
 
-/// A browser's link dropped on a folder becomes a link file named after its
-/// title, numbered past an existing one; the files of a mixed drop land too.
 #[test]
 fn a_dropped_link_becomes_a_link_file() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -824,7 +797,6 @@ fn a_dropped_link_becomes_a_link_file() {
     assert!(ex.items.iter().any(|it| it.name == "Example Page.desktop"));
 }
 
-/// A local file a browser's link names is copied, never moved; the drop menu greys Move Here for it.
 #[test]
 fn a_browsers_link_to_a_file_is_only_copied() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -861,9 +833,9 @@ fn a_browsers_link_to_a_file_is_only_copied() {
     assert!(p.source.copy && !p.source.move_);
 }
 
-/// A drag dropped elsewhere and still awaiting its finish lends its files to no other drag.
 #[test]
 fn another_drag_does_not_take_our_dropped_drags_files() {
+    // The dropped drag still awaits its finish.
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     start(&mut ex, &mut ctx, "Box", BTN_LEFT);
     let at = background(&ex, &ctx);
@@ -873,8 +845,6 @@ fn another_drag_does_not_take_our_dropped_drags_files() {
     assert!(!a.actions.move_, "its files are not known yet");
 }
 
-/// The picture beside a dropped link arrives under its own name, next to a file that has it; a
-/// link that is no web address makes no file, and a box says so.
 #[test]
 fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -1014,7 +984,6 @@ fn write_links_keeps_going_past_a_failure() {
     assert!(err.starts_with("Cannot create hidden.desktop"), "{err}");
 }
 
-/// The image stacks every dragged icon where it sits in the view, held where the press landed.
 #[test]
 fn the_drag_image_stacks_every_dragged_icon() {
     for mode in [Mode::Icons, Mode::Tiles] {
@@ -1080,11 +1049,9 @@ fn the_drag_image_stacks_every_dragged_icon() {
     }
 }
 
-/// Drawn again at another scale the image is that scale's and the pointer holds the same point
-/// of it. Its theme icons wear the listing's resampled until they decode at that scale off the
-/// loop; the image is asked for again then.
 #[test]
 fn the_drag_image_draws_again_at_another_scale() {
+    // Icons decode at the new scale off the loop, and the image is asked for again then.
     const SMALL: u32 = 0xffc0_2020;
     const BIG: u32 = 0xff20_40c0;
     let themes = tempfile::tempdir().expect("a temp dir");
@@ -1137,11 +1104,9 @@ fn the_drag_image_draws_again_at_another_scale() {
     assert_eq!(ctx.icons.scale(), 1, "the window's cache keeps its scale");
 }
 
-/// A folder's own icon file is decoded at an output's scale once the drag reaches it: the
-/// first image there is the listing's resampled, the next, asked for when the decode lands, is
-/// the file drawn again at that scale.
 #[test]
 fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
+    // The first image there is the listing's resampled; the next is asked for as the decode lands.
     let pics = tempfile::tempdir().expect("a temp dir");
     let pic = pics.path().join("checks.png");
     let mut checks = Canvas::new(64, 64);
@@ -1193,7 +1158,6 @@ fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
     assert!(!ex.wake(&mut ctx).redraw_drag, "nothing more to decode");
 }
 
-/// A Thumbnails drag carries each thumbnail's own picture in its frame, the frame centred in the cell.
 #[test]
 fn a_thumbnails_drag_image_carries_the_picture() {
     const PICTURE: u32 = 0xFF20_8040;
@@ -1215,7 +1179,6 @@ fn a_thumbnails_drag_image_carries_the_picture() {
     assert_ne!(img.get(17 + 2, 3 + 2) >> 24, 0, "the frame's white");
 }
 
-/// At a larger text size an icon mode's image is made of the dragged whole grown icon cells inside the grown square.
 #[test]
 fn the_drag_image_grows_with_the_text_size() {
     const EXPECTED_CELL: [(u32, (i32, i32)); 2] = [(150, (116, 112)), (200, (150, 144))];
@@ -1254,8 +1217,6 @@ fn the_drag_image_grows_with_the_text_size() {
     }
 }
 
-/// A List or Details drag of several rows carries every dragged row where it sits, at 100% and grown,
-/// held where the press landed: two of three rows dragged make an image three rows tall.
 #[test]
 fn a_rows_drag_image_carries_every_dragged_row() {
     for pct in [100, 150] {
@@ -1288,7 +1249,6 @@ fn a_rows_drag_image_carries_every_dragged_row() {
     }
 }
 
-/// The press's selection change is held back over an already selected entry, so dragging one of several carries all.
 #[test]
 fn a_press_on_a_selected_entry_drags_the_whole_selection() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -1300,7 +1260,6 @@ fn a_press_on_a_selected_entry_drags_the_whole_selection() {
     assert_eq!(selected(&ex).len(), 2);
 }
 
-/// The same press released without a drag is a plain click collapsing the selection to the entry.
 #[test]
 fn a_release_without_a_drag_applies_the_click_the_press_held_back() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -1314,7 +1273,6 @@ fn a_release_without_a_drag_applies_the_click_the_press_held_back() {
     assert_eq!(selected(&ex), ["a.txt"]);
 }
 
-/// A Ctrl-press on a selected entry doesn't deselect it under the drag; the toggle waits for a release without drag.
 #[test]
 fn ctrl_on_a_selected_entry_drags_it_and_only_toggles_on_a_click() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -1338,7 +1296,6 @@ fn ctrl_on_a_selected_entry_drags_it_and_only_toggles_on_a_click() {
     assert!(ex.drag.is_none());
 }
 
-/// A Ctrl-press outside the selection adds it at once and drags the larger selection.
 #[test]
 fn ctrl_on_an_unselected_entry_adds_it_and_drags_both() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -1353,7 +1310,6 @@ fn ctrl_on_an_unselected_entry_adds_it_and_drags_both() {
     assert_eq!(selected(&ex).len(), 2);
 }
 
-/// A right press that never travels is a plain right click: the release opens the context menu.
 #[test]
 fn a_right_press_without_a_drag_still_opens_the_item_menu() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -1368,9 +1324,9 @@ fn a_right_press_without_a_drag_still_opens_the_item_menu() {
     assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [file]);
 }
 
-/// A read-only place arms no drag, so its entries' menu opens on the press.
 #[test]
 fn a_right_click_in_a_read_only_place_opens_the_item_menu() {
+    // A read-only place arms no drag, so its entries' menu opens on the press.
     let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.sv.mode = Mode::Icons;
     assert!(!ex.items.is_empty());
@@ -1383,9 +1339,9 @@ fn a_right_click_in_a_read_only_place_opens_the_item_menu() {
     assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [0]);
 }
 
-/// A drag left armed by a press whose release never came holds no menu back.
 #[test]
 fn a_right_click_in_a_read_only_place_opens_the_menu_past_a_stale_drag() {
+    // The release of the press that armed the drag never came.
     let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.sv.mode = Mode::Icons;
     ex.drag = Some(Drag {
@@ -1407,9 +1363,6 @@ fn a_right_click_in_a_read_only_place_opens_the_menu_past_a_stale_drag() {
     assert!(ex.drag.is_none());
 }
 
-/// In a place that arms no drag, a press on an entry of a multi-selection applies its click at
-/// once, leaving what a click and release leave in a folder: a plain click collapses the
-/// selection to it, Ctrl toggles it out, Shift picks the range from the anchor.
 #[test]
 fn a_press_that_arms_no_drag_applies_its_click_at_once() {
     let places = [
@@ -1456,10 +1409,9 @@ fn a_press_that_arms_no_drag_applies_its_click_at_once() {
     }
 }
 
-/// A drive under Computer is a directory with a mount path, so `is_dir`
-/// alone would light it as a drop target; its place is read-only, so neither it nor its background is one.
 #[test]
 fn a_read_only_place_is_no_drop_target() {
+    // A drive under Computer has a mount path, so `is_dir` alone would light it.
     let (ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.sv.mode = Mode::Icons;
     assert!(!ex.items.is_empty());
@@ -1695,7 +1647,6 @@ fn reddest(img: &Canvas) -> u32 {
         .unwrap_or(0)
 }
 
-/// A cut row's icon drags faded as the view draws it: half the strength of an uncut one.
 #[test]
 fn a_cut_rows_drag_image_fades_its_icon_as_the_view_does() {
     for mode in [Mode::List, Mode::Details, Mode::Icons] {
@@ -1727,8 +1678,6 @@ fn a_cut_rows_drag_image_fades_its_icon_as_the_view_does() {
     }
 }
 
-/// A Details drag pressed with the Name column scrolled out of view carries the rows' names,
-/// drawn at the body's left edge, instead of an empty image.
 #[test]
 fn a_details_drag_with_the_name_column_scrolled_out_still_carries_its_rows() {
     let (mut ctx, _dir, mut ex) = explorer(test_ctx());
@@ -2190,7 +2139,6 @@ fn a_folder_on_the_files_disk_moves_while_another_folders_facts_are_out() {
     });
 }
 
-/// A List or Details drag carries the icon its row shows: 16 px at 100%, 32 px at 200%.
 #[test]
 fn a_rows_drag_image_wears_the_grown_icon_at_200_percent() {
     const RED: u32 = 0xffff_0000;
@@ -2240,10 +2188,9 @@ fn a_rows_drag_image_wears_the_grown_icon_at_200_percent() {
     }
 }
 
-/// At 125% to 175% a List or Details drag at scale 2 decodes an icon file at the grown icon
-/// column (20, 25 and 28 px), the size its row wears.
 #[test]
 fn a_rows_dragged_icon_file_is_decoded_at_the_grown_column() {
+    // The icon column is 20, 25 and 28 px at 125%, 150% and 175%.
     const BLUE: u32 = 0xff00_00ff;
     let pics = tempfile::tempdir().expect("a temp dir");
     let pic = pics.path().join("blue.png");
@@ -2473,8 +2420,6 @@ fn a_folder_opens_in_a_window_of_its_own_under_new_window() {
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
 }
 
-/// The data of a drop that comes after the window opened another folder goes where the drop
-/// landed.
 #[test]
 fn a_slow_drop_lands_in_the_folder_under_the_drop() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -2500,7 +2445,6 @@ fn a_slow_drop_lands_in_the_folder_under_the_drop() {
     assert!(!dir.path().join("Box/far.txt").exists(), "Box, opened since, has none");
 }
 
-/// A drop on a folder's icon goes into that folder when the listing moved before its data came.
 #[test]
 fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -2529,8 +2473,6 @@ fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
     assert!(!dir.path().join("Aardvark/far.txt").exists());
 }
 
-/// Drops whose data is still on its way each go where they landed, whatever other drags pass
-/// over the window or land in the meantime.
 #[test]
 fn overlapping_slow_drops_each_land_where_they_were_dropped() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -2573,7 +2515,6 @@ fn overlapping_slow_drops_each_land_where_they_were_dropped() {
     assert!(ex.landed.is_empty(), "both drops are done");
 }
 
-/// A drop whose data does not come is forgotten, and a late copy of it is refused.
 #[test]
 fn a_drop_whose_data_failed_is_forgotten() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -2811,8 +2752,6 @@ fn tree_point(ex: &mut Explorer, ctx: &Ctx, place: &Place) -> ((i32, i32), usize
     ((x + 2, y), i)
 }
 
-/// A drag resting on a collapsed Folders node expands it once it has rested as long as a closed
-/// tab waits to open; a drag moving on before then expands nothing.
 #[test]
 fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
     let (mut ctx, dir, mut ex) = explorer(test_ctx());
@@ -2854,8 +2793,6 @@ fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
     assert!(ex.resting.is_none(), "an expanded node waits for nothing");
 }
 
-/// The tree's Recycle Bin node lights under a drag of files and takes them as a move; the drop
-/// asks Delete's question about them. A browser's link it refuses.
 #[test]
 fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
     use crate::dialogs::Dialog;
@@ -2886,8 +2823,6 @@ fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
     assert!(file.exists(), "nothing goes before the answer");
 }
 
-/// The bin's own items dragged back onto its node in the tree are refused: the node stays dark
-/// and the drop asks nothing.
 #[test]
 fn bin_items_dropped_on_the_trees_recycle_bin_are_refused() {
     let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
