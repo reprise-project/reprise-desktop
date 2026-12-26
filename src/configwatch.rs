@@ -529,6 +529,8 @@ pub fn reload(state: &mut State, cfg: Config) {
         reprisekit::interfaces::forget(old.interface);
     }
     drop(old);
+    // The look, the text size and `[switcher]` each move the size Alt+Tab shows the desktop at.
+    state.warm_switcher_still();
     state.rehover_bars();
     if let Some(open) = start.filter(|_| !state.menus.is_empty()) {
         state.reopen_start_menu(open);
