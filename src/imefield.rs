@@ -5,7 +5,7 @@
 //!
 //! - Hosts hand each draw the preedit (`ime_field_preedit`) and the focused
 //!   edit's spot (`ime_field_drawn`); `ime_field_sync` runs once per loop turn.
-//! - Input method requests pass through [`ImTap`]; its commit serial is put
+//! - Input method requests pass through [`im_request`]; its commit serial is put
 //!   back by the `done`s Reprise sent.
 //! - The field's keys go to the input method's grab first
 //!   (`ime_takes_field_keys`); keys it sends back come via `ime_field_key`.
@@ -27,10 +27,7 @@ use smithay::{
         },
         wayland_server::{
             Client, DataInit, Dispatch, DisplayHandle, New, Resource,
-            backend::{
-                ClientId, Handle, ObjectData, ObjectId,
-                protocol::{Argument, Message},
-            },
+            backend::{ObjectId, protocol::Argument},
             protocol::wl_surface::WlSurface,
         },
     },
@@ -40,8 +37,13 @@ use smithay::{
 };
 
 use crate::{
-    caret::Editor, compose::Compose, compositor::State, dialogview::DialogKey, keyroute::KeyRoute,
+    caret::Editor,
+    compose::Compose,
+    compositor::State,
+    dialogview::DialogKey,
+    keyroute::KeyRoute,
     raster::Rect,
+    textinput::{Call, Data, Tap},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,12 +154,10 @@ pub struct OwnField {
     drawn: Option<Rect>,
 }
 
-type Data = Arc<dyn ObjectData<State>>;
-
-/// Smithay's global `I` with each object it makes wrapped by `tap`.
+/// Smithay's global `I` with the manager it makes in a [`Tap`] of `on`.
 pub struct TapGlobal {
     pub filter: Box<dyn Fn(&Client) -> bool + Send + Sync>,
-    pub tap: fn(Data) -> Data,
+    pub on: fn(&mut State, Call) -> Option<Data>,
 }
 
 impl<I> GlobalDispatch2<I, State> for TapGlobal
@@ -183,7 +183,7 @@ where
         let inner = handle.get_object_data::<State>(stand_in.id());
         let _ = handle.destroy_object::<State>(&stand_in.id());
         match inner {
-            Ok(inner) => data_init.custom_init(resource, (self.tap)(inner)),
+            Ok(inner) => data_init.custom_init(resource, Arc::new(Tap { inner, on: self.on })),
             Err(_) => data_init.init(resource, GlobalData),
         };
     }
@@ -193,162 +193,105 @@ where
     }
 }
 
-/// A manager's data, wrapped to tap the input method Smithay makes the
-/// seat's own: Smithay keeps a second one inert, and only the request that
-/// made the seat's one tells them apart.
-pub struct ImMaker {
-    pub inner: Arc<dyn ObjectData<State>>,
-}
-
-impl ObjectData<State> for ImMaker {
-    fn request(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        msg: Message<ObjectId, std::os::fd::OwnedFd>,
-    ) -> Option<Arc<dyn ObjectData<State>>> {
-        let made = match (msg.opcode, msg.args.get(1)) {
-            (
-                zwp_input_method_manager_v2::REQ_GET_INPUT_METHOD_OPCODE,
-                Some(Argument::NewId(id)),
-            ) => Some(id.clone()),
-            _ => None,
-        };
-        let had = data.seat.input_method().has_instance();
-        if made.is_some() && !had {
-            // Smithay enters the focused client's text inputs for it, and they are entered already.
-            data.seat.text_input().leave();
+/// A manager's requests. Smithay keeps a second input method inert, and only the request that made
+/// the seat's one tells them apart.
+pub fn im_maker(data: &mut State, call: Call) -> Option<Data> {
+    let made = match (call.msg.opcode, call.msg.args.get(1)) {
+        (zwp_input_method_manager_v2::REQ_GET_INPUT_METHOD_OPCODE, Some(Argument::NewId(id))) => {
+            Some(id.clone())
         }
-        let inner = self.inner.clone();
-        let ret = crate::textinput::forward(self, inner, handle, data, client_id, msg)?;
-        let Some(id) = made.filter(|_| !had && data.seat.input_method().has_instance()) else {
-            return Some(ret);
-        };
-        if let Ok(im) = ZwpInputMethodV2::from_id(&data.dh, id) {
-            data.ime.im = Some(im);
-            data.ime.field.new_input_method();
-        }
-        Some(Arc::new(ImTap { inner: ret }))
+        _ => None,
+    };
+    let had = data.seat.input_method().has_instance();
+    if made.is_some() && !had {
+        // Smithay enters the focused client's text inputs for it, and they are entered already.
+        data.seat.text_input().leave();
     }
-
-    fn destroyed(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        object_id: ObjectId,
-    ) {
-        self.inner.clone().destroyed(handle, data, client_id, object_id);
+    let inner = call.pass(data)?;
+    let Some(id) = made.filter(|_| !had && data.seat.input_method().has_instance()) else {
+        return Some(inner);
+    };
+    if let Ok(im) = ZwpInputMethodV2::from_id(&data.dh, id) {
+        data.ime.im = Some(im);
+        data.ime.field.new_input_method();
     }
+    Some(Arc::new(Tap { inner, on: im_request }))
 }
 
-/// The seat's input method object's data: its sends for Reprise's field go
-/// here, and its commit serial reaches Smithay without Reprise's own `done`s.
-struct ImTap {
-    inner: Arc<dyn ObjectData<State>>,
-}
-
-impl ObjectData<State> for ImTap {
-    fn request(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        mut msg: Message<ObjectId, std::os::fd::OwnedFd>,
-    ) -> Option<Arc<dyn ObjectData<State>>> {
-        let opcode = msg.opcode;
-        let serving = data.ime.field.active();
-        // Text for a client: the keyring prompt's arm holds it off as it holds off a key.
-        let edits = matches!(
-            opcode,
-            zwp_input_method_v2::REQ_COMMIT_STRING_OPCODE
-                | zwp_input_method_v2::REQ_DELETE_SURROUNDING_TEXT_OPCODE
-        );
-        if edits && !serving && data.keyring_refuses_text() {
+/// The seat's input method's requests: its sends for Reprise's field go here, and its commit serial
+/// reaches Smithay without Reprise's own `done`s.
+fn im_request(data: &mut State, mut call: Call) -> Option<Data> {
+    let msg = &mut call.msg;
+    let opcode = msg.opcode;
+    let serving = data.ime.field.active();
+    // Text for a client: the keyring prompt's arm holds it off as it holds off a key.
+    let edits = matches!(
+        opcode,
+        zwp_input_method_v2::REQ_COMMIT_STRING_OPCODE
+            | zwp_input_method_v2::REQ_DELETE_SURROUNDING_TEXT_OPCODE
+    );
+    if edits && !serving && data.keyring_refuses_text() {
+        return None;
+    }
+    if edits && data.ime.vk.text_answers_app(&call.client) {
+        let session = data.ime.vk.turn_session();
+        let route = if serving { KeyRoute::Field(Editor::Dialog) } else { KeyRoute::Client };
+        let refused = data.with_session(crate::inputproto::InputSource::App, session, |s| {
+            s.consent_refuses_text(&route)
+        });
+        if refused {
             return None;
         }
-        if edits && data.ime.vk.text_answers_app(&client_id) {
-            let session = data.ime.vk.turn_session();
-            let route = if serving { KeyRoute::Field(Editor::Dialog) } else { KeyRoute::Client };
-            let refused = data.with_session(crate::inputproto::InputSource::App, session, |s| {
-                s.consent_refuses_text(&route)
-            });
-            if refused {
-                return None;
-            }
-        }
-        let text = |a: Option<&Argument<ObjectId, std::os::fd::OwnedFd>>| match a {
-            Some(Argument::Str(Some(s))) => Some(s.to_string_lossy().into_owned()),
-            _ => None,
-        };
-        let int = |a: Option<&Argument<ObjectId, std::os::fd::OwnedFd>>| match a {
-            Some(Argument::Int(i)) => *i,
-            Some(Argument::Uint(u)) => *u as i32,
-            _ => 0,
-        };
-        let mut committed = false;
-        let mut popup = None;
-        match opcode {
-            zwp_input_method_v2::REQ_COMMIT_STRING_OPCODE if serving => {
-                data.ime.field.client.commit_string(text(msg.args.first()));
-            }
-            zwp_input_method_v2::REQ_SET_PREEDIT_STRING_OPCODE if serving => {
-                data.ime.field.client.preedit_string(
-                    text(msg.args.first()),
-                    int(msg.args.get(1)),
-                    int(msg.args.get(2)),
-                );
-            }
-            zwp_input_method_v2::REQ_DELETE_SURROUNDING_TEXT_OPCODE if serving => {
-                let (before, after) = (int(msg.args.first()), int(msg.args.get(1)));
-                data.ime.field.client.delete_surrounding(before as u32, after as u32);
-            }
-            zwp_input_method_v2::REQ_COMMIT_OPCODE => {
-                committed = serving;
-                if let Some(Argument::Uint(serial)) = msg.args.first_mut() {
-                    *serial = data.ime.field.smithay_serial(*serial);
-                }
-            }
-            zwp_input_method_v2::REQ_GET_INPUT_POPUP_SURFACE_OPCODE => {
-                if let (Some(Argument::NewId(id)), Some(Argument::Object(surface))) =
-                    (msg.args.first(), msg.args.get(1))
-                {
-                    popup = Some((id.clone(), surface.clone()));
-                }
-            }
-            _ => {}
-        }
-        let inner = self.inner.clone();
-        let ret = crate::textinput::forward(self, inner, handle, data, client_id, msg);
-        if let Some((id, surface)) = popup {
-            data.ime_field_popup(id, surface);
-        }
-        if committed {
-            data.ime_field_commit();
-        }
-        ret
     }
-
-    fn destroyed(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        object_id: ObjectId,
-    ) {
-        if data.ime.im.as_ref().is_some_and(|im| im.id() == object_id) {
-            data.ime.im = None;
-            if data.ime.field.new_input_method()
-                && let Some(e) = data.editor()
+    let text = |a: Option<&Argument<ObjectId, std::os::fd::OwnedFd>>| match a {
+        Some(Argument::Str(Some(s))) => Some(s.to_string_lossy().into_owned()),
+        _ => None,
+    };
+    let int = |a: Option<&Argument<ObjectId, std::os::fd::OwnedFd>>| match a {
+        Some(Argument::Int(i)) => *i,
+        Some(Argument::Uint(u)) => *u as i32,
+        _ => 0,
+    };
+    let mut committed = false;
+    let mut popup = None;
+    match opcode {
+        zwp_input_method_v2::REQ_COMMIT_STRING_OPCODE if serving => {
+            data.ime.field.client.commit_string(text(msg.args.first()));
+        }
+        zwp_input_method_v2::REQ_SET_PREEDIT_STRING_OPCODE if serving => {
+            data.ime.field.client.preedit_string(
+                text(msg.args.first()),
+                int(msg.args.get(1)),
+                int(msg.args.get(2)),
+            );
+        }
+        zwp_input_method_v2::REQ_DELETE_SURROUNDING_TEXT_OPCODE if serving => {
+            let (before, after) = (int(msg.args.first()), int(msg.args.get(1)));
+            data.ime.field.client.delete_surrounding(before as u32, after as u32);
+        }
+        zwp_input_method_v2::REQ_COMMIT_OPCODE => {
+            committed = serving;
+            if let Some(Argument::Uint(serial)) = msg.args.first_mut() {
+                *serial = data.ime.field.smithay_serial(*serial);
+            }
+        }
+        zwp_input_method_v2::REQ_GET_INPUT_POPUP_SURFACE_OPCODE => {
+            if let (Some(Argument::NewId(id)), Some(Argument::Object(surface))) =
+                (msg.args.first(), msg.args.get(1))
             {
-                data.redraw_editor(e);
+                popup = Some((id.clone(), surface.clone()));
             }
         }
-        self.inner.clone().destroyed(handle, data, client_id, object_id);
-        // Smithay took the client's text inputs away with it; Reprise serves them again.
-        data.seat.text_input().enter();
+        _ => {}
     }
+    let ret = call.pass(data);
+    if let Some((id, surface)) = popup {
+        data.ime_field_popup(id, surface);
+    }
+    if committed {
+        data.ime_field_commit();
+    }
+    ret
 }
 
 impl State {

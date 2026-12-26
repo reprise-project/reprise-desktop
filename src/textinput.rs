@@ -70,6 +70,7 @@ use smithay::reexports::wayland_server::protocol::wl_keyboard;
 use crate::{
     compose::Compose,
     compositor::State,
+    imefield::TapGlobal,
     inputproto::{AppSession, InputSource},
     raster::Rect,
 };
@@ -108,27 +109,24 @@ impl Ime {
         let bound = seat.input_method().clone();
         dh.create_global::<State, ZwpInputMethodManagerV2, _>(
             1,
-            crate::imefield::TapGlobal {
+            TapGlobal {
                 filter: Box::new(move |client| {
                     !bound.has_instance()
                         && crate::sandbox::client_may_see(client, "zwp_input_method_manager_v2")
                 }),
-                tap: |inner| Arc::new(crate::imefield::ImMaker { inner }),
+                on: crate::imefield::im_maker,
             },
         );
         dh.create_global::<State, ZwpTextInputManagerV3, _>(
             1,
-            crate::imefield::TapGlobal {
-                filter: Box::new(|_| true),
-                tap: |inner| Arc::new(TiMaker { inner }),
-            },
+            TapGlobal { filter: Box::new(|_| true), on: ti_maker },
         );
         seat.text_input().set_compositor_input_method(true);
         dh.create_global::<State, ZwpVirtualKeyboardManagerV1, _>(
             1,
-            crate::imefield::TapGlobal {
+            TapGlobal {
                 filter: Box::new(crate::sandbox::filter("zwp_virtual_keyboard_manager_v1")),
-                tap: |inner| Arc::new(VkMaker { inner }),
+                on: vk_maker,
             },
         );
         Ime {
@@ -516,88 +514,33 @@ impl ObjectData<State> for VkRefused {
     fn destroyed(self: Arc<Self>, _: &Handle, _: &mut State, _: ClientId, _: ObjectId) {}
 }
 
-struct VkMaker {
-    inner: Arc<dyn ObjectData<State>>,
-}
-
-impl ObjectData<State> for VkMaker {
-    fn request(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        msg: Message<ObjectId, std::os::fd::OwnedFd>,
-    ) -> Option<Arc<dyn ObjectData<State>>> {
-        if msg.opcode == zwp_virtual_keyboard_manager_v1::REQ_CREATE_VIRTUAL_KEYBOARD_OPCODE
-            && keys_shut(data)
-        {
-            log::debug!("virtual keyboard refused under the lock or a capture");
-            return Some(Arc::new(VkRefused));
-        }
-        let inner = self.inner.clone();
-        let inner = forward(self, inner, handle, data, client_id, msg)?;
-        Some(Arc::new(VkGuard { inner }))
+fn vk_maker(data: &mut State, call: Call) -> Option<Data> {
+    if call.msg.opcode == zwp_virtual_keyboard_manager_v1::REQ_CREATE_VIRTUAL_KEYBOARD_OPCODE
+        && keys_shut(data)
+    {
+        log::debug!("virtual keyboard refused under the lock or a capture");
+        return Some(Arc::new(VkRefused));
     }
+    let inner = call.pass(data)?;
+    Some(Arc::new(Tap { inner, on: vk_guard }))
+}
 
-    fn destroyed(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        object_id: ObjectId,
-    ) {
-        self.inner.clone().destroyed(handle, data, client_id, object_id);
+/// A virtual keyboard's requests: its keys are dropped while the keys are shut, before anything
+/// else reads them.
+fn vk_guard(data: &mut State, mut call: Call) -> Option<Data> {
+    if !vk_request_passes(call.msg.opcode, keys_shut(data)) || vk_divert(data, &call.msg) {
+        return None;
     }
-}
-
-/// A virtual keyboard Smithay made, wrapped so its keys are dropped while the keys are shut.
-/// Smithay's dispatch reads the object's data back as its own
-/// `ResourceData`, so a request that passes goes on with that data put
-/// back on the object, and the guard returns after it.
-struct VkGuard {
-    inner: Arc<dyn ObjectData<State>>,
-}
-
-impl ObjectData<State> for VkGuard {
-    fn request(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        msg: Message<ObjectId, std::os::fd::OwnedFd>,
-    ) -> Option<Arc<dyn ObjectData<State>>> {
-        if !vk_request_passes(msg.opcode, keys_shut(data)) || vk_divert(data, &msg) {
+    if call.msg.opcode == zwp_virtual_keyboard_v1::REQ_KEYMAP_OPCODE {
+        let id = call.msg.sender_id.clone();
+        let Some(copy) = copy_keymap(call.msg) else {
+            let no_keymap = zwp_virtual_keyboard_v1::Error::NoKeymap as u32;
+            call.handle.post_error(id, no_keymap, c"the keymap cannot be read".into());
             return None;
-        }
-        let msg = if msg.opcode == zwp_virtual_keyboard_v1::REQ_KEYMAP_OPCODE {
-            let id = msg.sender_id.clone();
-            match copy_keymap(msg) {
-                Some(msg) => msg,
-                None => {
-                    handle.post_error(
-                        id,
-                        zwp_virtual_keyboard_v1::Error::NoKeymap as u32,
-                        c"the keymap cannot be read".into(),
-                    );
-                    return None;
-                }
-            }
-        } else {
-            msg
         };
-        let inner = self.inner.clone();
-        forward(self, inner, handle, data, client_id, msg)
+        call.msg = copy;
     }
-
-    fn destroyed(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        object_id: ObjectId,
-    ) {
-        self.inner.clone().destroyed(handle, data, client_id, object_id);
-    }
+    call.pass(data)
 }
 
 const MAX_VK_KEYMAP: u32 = 4 << 20;
@@ -608,9 +551,7 @@ const MAX_VK_KEYMAP: u32 = 4 << 20;
 /// file's end, or a file shrunk meanwhile, faulted the compositor. None
 /// for a file that cannot be read without blocking or a size past
 /// [`MAX_VK_KEYMAP`].
-fn copy_keymap(
-    mut msg: Message<ObjectId, std::os::fd::OwnedFd>,
-) -> Option<Message<ObjectId, std::os::fd::OwnedFd>> {
+fn copy_keymap(mut msg: Msg) -> Option<Msg> {
     let [Argument::Uint(_), Argument::Fd(fd), Argument::Uint(size)] = &mut msg.args[..] else {
         return None;
     };
@@ -643,19 +584,68 @@ fn read_head(fd: &std::os::fd::OwnedFd, len: usize) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-pub(crate) fn forward<D: 'static>(
-    wrapper: Arc<dyn ObjectData<D>>,
-    inner: Arc<dyn ObjectData<D>>,
-    handle: &Handle,
-    data: &mut D,
-    client_id: ClientId,
-    msg: Message<ObjectId, std::os::fd::OwnedFd>,
-) -> Option<Arc<dyn ObjectData<D>>> {
-    let id = msg.sender_id.clone();
-    let _ = handle.set_object_data::<D>(id.clone(), inner.clone());
-    let ret = inner.request(handle, data, client_id, msg);
-    let _ = handle.set_object_data::<D>(id, wrapper);
-    ret
+pub type Data = Arc<dyn ObjectData<State>>;
+pub type Msg = Message<ObjectId, std::os::fd::OwnedFd>;
+
+/// The data Smithay gave an object, with each of its requests handed to `on` first.
+pub struct Tap {
+    pub inner: Data,
+    pub on: fn(&mut State, Call) -> Option<Data>,
+}
+
+/// One request on a [`Tap`]'s object. Dropped without [`Call::pass`], Smithay never sees it.
+pub struct Call<'a> {
+    pub msg: Msg,
+    pub client: ClientId,
+    pub handle: &'a Handle,
+    tap: Arc<Tap>,
+}
+
+impl Call<'_> {
+    /// Smithay's answer. Its dispatch reads the object's data back as its own `ResourceData`, so
+    /// that data is on the object meanwhile, and the tap returns after it.
+    pub fn pass(self, data: &mut State) -> Option<Data> {
+        let id = self.msg.sender_id.clone();
+        let inner = self.tap.inner.clone();
+        let _ = self.handle.set_object_data::<State>(id.clone(), inner.clone());
+        let ret = inner.request(self.handle, data, self.client, self.msg);
+        let _ = self.handle.set_object_data::<State>(id, self.tap);
+        ret
+    }
+}
+
+impl ObjectData<State> for Tap {
+    fn request(
+        self: Arc<Self>,
+        handle: &Handle,
+        data: &mut State,
+        client: ClientId,
+        msg: Msg,
+    ) -> Option<Data> {
+        (self.on)(data, Call { msg, client, handle, tap: self })
+    }
+
+    fn destroyed(
+        self: Arc<Self>,
+        handle: &Handle,
+        data: &mut State,
+        client: ClientId,
+        id: ObjectId,
+    ) {
+        let input_method = data.ime.im.take_if(|im| im.id() == id).is_some();
+        if input_method
+            && data.ime.field.new_input_method()
+            && let Some(e) = data.editor()
+        {
+            data.redraw_editor(e);
+        }
+        data.ime.cursors.remove(&id);
+        self.inner.clone().destroyed(handle, data, client, id);
+        if input_method {
+            // Smithay took the client's text inputs away with it; Reprise serves them again.
+            data.seat.text_input().enter();
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -720,107 +710,54 @@ fn hides_text(hint: u32, purpose: u32) -> bool {
         )
 }
 
-/// A text input Smithay made, wrapped so Reprise sees its enable state, whether it takes a
-/// password, and its cursor rectangle: Smithay keeps them to itself and hands the rectangle
-/// on only to an input method's popup, which an input method makes only
-/// when it has candidates to show. The pickers open at that caret, and a
-/// zoom follows it.
-struct TiPeek {
-    inner: Arc<dyn ObjectData<State>>,
-}
-
-impl ObjectData<State> for TiPeek {
-    fn request(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        msg: Message<ObjectId, std::os::fd::OwnedFd>,
-    ) -> Option<Arc<dyn ObjectData<State>>> {
-        let ints: Vec<i32> = msg
-            .args
-            .iter()
-            .filter_map(|a| match a {
-                Argument::Int(i) => Some(*i),
-                Argument::Uint(u) => Some(*u as i32),
-                _ => None,
-            })
-            .collect();
-        let sender = msg.sender_id.clone();
-        let turned = data.ime.cursors.entry(sender.clone()).or_default().take(msg.opcode, &ints);
-        if turned {
-            // A sequence begun in one field ends with it. A window that lost the keyboard turns
-            // its field off late.
-            let mut focused = false;
-            (data.seat.text_input()).with_focused_text_input(|ti, _| focused |= ti.id() == sender);
-            if focused {
-                data.end_client_compose();
-            }
-        }
-        let commit = msg.opcode == zwp_text_input_v3::REQ_COMMIT_OPCODE;
-        let inner = self.inner.clone();
-        let ret = forward(self, inner, handle, data, client_id, msg);
-        if commit {
-            data.picker_caret_heard();
-        }
-        ret
-    }
-
-    fn destroyed(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        object_id: ObjectId,
-    ) {
-        data.ime.cursors.remove(&object_id);
-        self.inner.clone().destroyed(handle, data, client_id, object_id);
-    }
-}
-
-/// A text input manager's data, wrapped to enter a text input made while its client has the
-/// keyboard: Smithay enters one only for an input method.
-struct TiMaker {
-    inner: Arc<dyn ObjectData<State>>,
-}
-
-impl ObjectData<State> for TiMaker {
-    fn request(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        msg: Message<ObjectId, std::os::fd::OwnedFd>,
-    ) -> Option<Arc<dyn ObjectData<State>>> {
-        let made = match (msg.opcode, msg.args.first()) {
-            (zwp_text_input_manager_v3::REQ_GET_TEXT_INPUT_OPCODE, Some(Argument::NewId(id))) => {
-                Some(id.clone())
-            }
+/// Smithay keeps a text input's state to itself and shows its cursor rectangle only to an input
+/// method's popup. The pickers open at that caret, and a zoom follows it.
+fn ti_peek(data: &mut State, call: Call) -> Option<Data> {
+    let ints: Vec<i32> = (call.msg.args.iter())
+        .filter_map(|a| match a {
+            Argument::Int(i) => Some(*i),
+            Argument::Uint(u) => Some(*u as i32),
             _ => None,
-        };
-        let inner = self.inner.clone();
-        let ret = forward(self, inner, handle, data, client_id, msg)?;
-        if let Some(id) = made
-            && !data.seat.input_method().has_instance()
-        {
-            (data.seat.text_input()).with_focused_text_input(|ti, surface| {
-                if ti.id() == id {
-                    ti.enter(surface);
-                }
-            });
+        })
+        .collect();
+    let (opcode, sender) = (call.msg.opcode, call.msg.sender_id.clone());
+    let turned = data.ime.cursors.entry(sender.clone()).or_default().take(opcode, &ints);
+    if turned {
+        // A sequence begun in one field ends with it. A window that lost the keyboard turns
+        // its field off late.
+        let mut focused = false;
+        (data.seat.text_input()).with_focused_text_input(|ti, _| focused |= ti.id() == sender);
+        if focused {
+            data.end_client_compose();
         }
-        Some(Arc::new(TiPeek { inner: ret }))
     }
+    let ret = call.pass(data);
+    if opcode == zwp_text_input_v3::REQ_COMMIT_OPCODE {
+        data.picker_caret_heard();
+    }
+    ret
+}
 
-    fn destroyed(
-        self: Arc<Self>,
-        handle: &Handle,
-        data: &mut State,
-        client_id: ClientId,
-        object_id: ObjectId,
-    ) {
-        self.inner.clone().destroyed(handle, data, client_id, object_id);
+/// A text input manager's requests. A text input made while its client has the keyboard is entered
+/// here: Smithay enters one only for an input method.
+fn ti_maker(data: &mut State, call: Call) -> Option<Data> {
+    let made = match (call.msg.opcode, call.msg.args.first()) {
+        (zwp_text_input_manager_v3::REQ_GET_TEXT_INPUT_OPCODE, Some(Argument::NewId(id))) => {
+            Some(id.clone())
+        }
+        _ => None,
+    };
+    let inner = call.pass(data)?;
+    if let Some(id) = made
+        && !data.seat.input_method().has_instance()
+    {
+        (data.seat.text_input()).with_focused_text_input(|ti, surface| {
+            if ti.id() == id {
+                ti.enter(surface);
+            }
+        });
     }
+    Some(Arc::new(Tap { inner, on: ti_peek }))
 }
 
 /// Whether `surface`'s client made a text input, so entering it can bring a caret report.
@@ -836,7 +773,7 @@ pub fn has_text_input(state: &State, surface: &WlSurface) -> bool {
 }
 
 /// Only the input method's keys: another client's are typed by its own keymap.
-fn vk_divert(state: &mut State, msg: &Message<ObjectId, std::os::fd::OwnedFd>) -> bool {
+fn vk_divert(state: &mut State, msg: &Msg) -> bool {
     let im = state.ime.im.as_ref();
     match (msg.opcode, &msg.args[..]) {
         (zwp_virtual_keyboard_v1::REQ_KEY_OPCODE, [_, Argument::Uint(key), Argument::Uint(st)])
@@ -1546,7 +1483,7 @@ mod tests {
         }
     }
 
-    fn keymap_msg(fd: std::os::fd::OwnedFd, size: u32) -> Message<ObjectId, std::os::fd::OwnedFd> {
+    fn keymap_msg(fd: std::os::fd::OwnedFd, size: u32) -> Msg {
         Message {
             sender_id: ObjectId::null(),
             opcode: zwp_virtual_keyboard_v1::REQ_KEYMAP_OPCODE,
@@ -1615,7 +1552,8 @@ mod harness_tests {
         compositor::State,
         harness::{Harness, Popup, TestClient, Toplevel},
     };
-    use smithay::desktop::PopupKeyboardGrab;
+    use smithay::{desktop::PopupKeyboardGrab, input::keyboard::xkb};
+    use std::os::fd::AsFd;
 
     fn focused_client() -> (Harness, TestClient, Toplevel) {
         let (h, c, t) = Harness::new().screen_and_window("test.app", 300, 200);
@@ -2157,6 +2095,25 @@ mod harness_tests {
         h.roundtrip(&mut v);
         h.roundtrip(&mut c);
         assert_eq!(c.side.keys, [(KEY_A, true)], "one made before it does");
+    }
+
+    #[test]
+    fn a_virtual_keyboards_keymap_said_to_outsize_its_file_types_on() {
+        let (mut h, mut c, _) = focused_client();
+        let mut v = h.connect();
+        let vk = v.virtual_keyboard();
+        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let text = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", "us", "", None, 0)
+            .expect("the layout")
+            .get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
+        let fd = crate::eis::sealed_memfd(text.as_bytes()).expect("memfd");
+        v.side.vks[vk].keymap(1, fd.as_fd(), text.len() as u32 + (1 << 20));
+        h.roundtrip(&mut v);
+        c.side.keys.clear();
+        v.vk_key(vk, KEY_A, true);
+        h.roundtrip(&mut v);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keys, [(KEY_A, true)]);
     }
 }
 
