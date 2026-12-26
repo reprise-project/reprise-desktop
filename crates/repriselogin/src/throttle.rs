@@ -266,7 +266,7 @@ mod tests {
         spread_failures(&mut t, t0 + secs(9), 1);
         let last = t0 + secs(9);
         assert_eq!(t.paused(last), Pause::Started);
-        assert_eq!(t.paused(last), Pause::Running, "a pause starts once");
+        assert_eq!(t.paused(last), Pause::Running);
         assert_eq!(t.paused(last + PAUSE - secs(1)), Pause::Running);
         assert_eq!(t.paused(last + PAUSE), Pause::Off);
     }

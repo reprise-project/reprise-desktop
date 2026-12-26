@@ -340,7 +340,7 @@ mod tests {
             talk(fake_passwd(), "wrong", "new pw"),
             Err("The current password is not correct.".into())
         );
-        assert!(start.elapsed() < QUIET, "no wait for the quiet timeout");
+        assert!(start.elapsed() < QUIET);
     }
 
     #[test]
@@ -374,7 +374,7 @@ mod tests {
     fn each_answer_waits_until_passwd_has_turned_echo_off() {
         let start = Instant::now();
         assert_eq!(talk(slow_echo_passwd(), "old", "new pw"), Ok(()));
-        assert!(start.elapsed() < QUIET, "no wait for the quiet timeout");
+        assert!(start.elapsed() < QUIET);
     }
 
     #[test]

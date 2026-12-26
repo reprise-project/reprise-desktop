@@ -282,7 +282,7 @@ fn a_hand_over_forwarded_before_the_console_shows_the_session_does_not_end_it() 
     assert_eq!(background(&run, "c2"), Some(false));
     let disconnected = Timer::Disconnected { id: "c2".into(), generation: 1 };
     let effects = run.after(Duration::from_secs(31 * 60)).fire(disconnected);
-    assert_eq!(effects, [], "the session on the monitor is not ended");
+    assert_eq!(effects, []);
 }
 
 #[test]

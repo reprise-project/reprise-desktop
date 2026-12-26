@@ -136,8 +136,8 @@ fn inspecting_reads_another_processs_facts() {
     let FactsReply::Found(f) = FactsReply::decode(&reply).unwrap() else {
         panic!("the sleeper is running");
     };
-    assert!(f.io.is_some(), "its io");
-    assert!(f.exe.unwrap().ends_with(b"/sleep"), "its exe");
+    assert!(f.io.is_some());
+    assert!(f.exe.unwrap().ends_with(b"/sleep"));
 }
 
 #[test]

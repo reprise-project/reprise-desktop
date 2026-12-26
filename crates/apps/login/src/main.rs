@@ -1594,13 +1594,13 @@ mod tests {
                         high_contrast: None,
                     });
                 }
-                assert!(!path.exists(), "nothing is written at once");
+                assert!(!path.exists());
                 let due = tokio::time::timeout(REMEMBER_DELAY * 4, rx.recv()).await;
                 assert!(matches!(due, Ok(Some(Event::Save))));
                 saver.save();
                 assert_eq!(Remembered::load(&path).last_interface, Some(Interface::Glass));
                 let again = tokio::time::timeout(REMEMBER_DELAY * 2, rx.recv()).await;
-                assert!(again.is_err(), "one write for the burst");
+                assert!(again.is_err());
             })
             .await;
     }

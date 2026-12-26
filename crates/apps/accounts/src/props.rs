@@ -846,7 +846,7 @@ mod tests {
         p.sheet.pages[TAB_GENERAL].set_check(OFF, true);
         assert!(p.dirty());
         p.set_last_admin(true);
-        assert!(!p.dirty(), "it became the only administrator");
+        assert!(!p.dirty());
         let mut p = sheet_of(User { off: true, ..user(false, false) }, false);
         p.sheet.pages[TAB_GENERAL].set_check(OFF, false);
         assert_eq!(p.ops(no_file), Ok(vec![switch(true)]));
@@ -1089,7 +1089,7 @@ mod tests {
         assert_eq!(preview, Rect::new(2 * 268, 160, 196, 196));
         assert_eq!(page.rect(BROWSE).unwrap().y - preview.bottom(), 28);
         let stock = page.rect(STOCK).unwrap();
-        assert!(stock.right() + 40 <= preview.x, "the list clears the preview");
+        assert!(stock.right() + 40 <= preview.x);
         let Some(Control::IconList(l)) = page.item(STOCK).map(|i| &i.control) else {
             unreachable!()
         };
@@ -1264,7 +1264,7 @@ mod tests {
         assert!(p.dirty(), "Standard picked while another administrator was there");
         p.set_last_admin(true);
         assert_eq!(p.sheet.pages[TAB_GENERAL].checked(ADMIN), Some(true));
-        assert!(!p.dirty(), "nothing is left to apply");
+        assert!(!p.dirty());
         assert_eq!(p.event(propsheet::Event::Ok, no_file), Outcome::Close);
     }
 
@@ -1415,7 +1415,7 @@ mod tests {
         assert_eq!(intro(&p), NO_PASSWORD_INTRO);
         assert!(!lit(&p, "current_l") && !lit(&p, CURRENT));
         assert!(lit(&p, NEW) && lit(&p, CONFIRM));
-        assert_eq!(rects(&p), rects(&with), "nothing moves");
+        assert_eq!(rects(&p), rects(&with));
         let page = &mut p.sheet.pages[TAB_PASSWORD];
         assert!(!page.can_focus(CURRENT));
         page.focus_id(NEW);
@@ -1558,7 +1558,7 @@ mod tests {
             Some(Control::Picture { canvas: Some(c), .. }) => (c.width, c.height),
             _ => (0, 0),
         };
-        assert_eq!(shown, (FACE_PX, FACE_PX), "General shows it too");
+        assert_eq!(shown, (FACE_PX, FACE_PX));
         assert_eq!(
             p.event(propsheet::Event::Apply, no_file),
             Outcome::Apply(vec![Op::Picture {

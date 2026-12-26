@@ -424,7 +424,7 @@ mod tests {
             ]
         );
         assert_eq!(ran[1].2.as_deref(), Some("mia:$y$j9T$aBc./1$dEf\n"));
-        assert!(!lines.concat().contains(HASH), "no command line has it");
+        assert!(!lines.concat().contains(HASH));
     }
 
     #[test]

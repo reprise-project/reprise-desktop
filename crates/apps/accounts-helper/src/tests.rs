@@ -186,7 +186,7 @@ fn the_walk_stops_once_the_uid_is_given_out() {
         w.folder(&d.path().join("a"), Rule::Hand, FOLDER_LIMIT),
         Err(Taken("uid 1001 is in use".into()))
     );
-    assert_eq!(w.handed, 0, "nothing changed once taken");
+    assert_eq!(w.handed, 0);
 }
 
 #[test]
@@ -507,7 +507,7 @@ fn the_fingerprints_stored_under_a_name_go_and_no_link_is_followed() {
     std::os::unix::fs::symlink(prints.join("ann"), prints.join("sam/synaptics/link")).unwrap();
     assert_eq!(remove_prints(prints, "sam"), Ok(()));
     assert!(!prints.join("sam").exists());
-    assert!(print("ann").exists(), "another account's stay");
+    assert!(print("ann").exists());
     assert_eq!(remove_prints(prints, "sam"), Ok(()), "none left is fine");
     assert_eq!(remove_prints(&prints.join("none"), "sam"), Ok(()));
     std::os::unix::fs::symlink(prints.join("ann"), prints.join("sam")).unwrap();

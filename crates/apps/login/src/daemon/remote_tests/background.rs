@@ -348,7 +348,7 @@ fn the_login_screen_hears_each_change_of_its_notes() {
         })
     };
     assert_eq!(greeted(run.viewers(ANNA, 1)), Some(Some(Note::Remote)));
-    assert_eq!(greeted(run.viewers(ANNA, 2)), None, "the notes stay the same");
+    assert_eq!(greeted(run.viewers(ANNA, 2)), None);
     assert_eq!(greeted(run.viewers(ANNA, 0)), Some(Some(Note::LoggedOn)));
 }
 

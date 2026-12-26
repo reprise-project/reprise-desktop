@@ -213,7 +213,7 @@ mod tests {
                 assert_eq!((uid, user, got), (own_uid(), me, request));
                 replies.send(link, AccountReply::Done);
                 assert_eq!(reply_of(&mut stream).await, AccountReply::Done);
-                assert!(closed(&mut stream).await, "the link closes after its reply");
+                assert!(closed(&mut stream).await);
             })
             .await;
     }
@@ -233,7 +233,7 @@ mod tests {
                 }
                 tokio::task::yield_now().await;
                 let mut fifth = UnixStream::connect(&path).await.unwrap();
-                assert!(closed(&mut fifth).await, "the fifth connection is closed");
+                assert!(closed(&mut fifth).await);
                 let mut first = open.remove(0);
                 first.write_all(&frame::encode(&AccountRequest::Status).unwrap()).await.unwrap();
                 let got = tokio::time::timeout(TEST_WAIT, rx.recv()).await;

@@ -639,7 +639,7 @@ mod tests {
         app.handle(Msg::Begin(b));
         open(&mut app);
         app.handle(Msg::CancelAll);
-        assert!(app.active.is_none(), "the open box closes");
+        assert!(app.active.is_none());
         assert!(app.queue.is_empty());
         assert_eq!(a_rx.try_recv(), Ok(Outcome::Withdrawn));
         assert_eq!(b_rx.try_recv(), Ok(Outcome::Withdrawn));
@@ -889,7 +889,7 @@ mod tests {
         app.handle(Msg::Begin(a));
         open(&mut app);
         attach(&mut app, "root");
-        assert!(secret(&app), "the box opens hidden");
+        assert!(secret(&app));
         assert_eq!(label(&app), "Password:");
         let d = &mut app.active.as_mut().unwrap().dialog;
         d.form.ask_paste();
@@ -1415,7 +1415,7 @@ mod tests {
         };
         let before = field(&s);
         s.send(primary);
-        assert_eq!(field(&s), before, "a primary paste in the wait is dropped");
+        assert_eq!(field(&s), before);
         let a = s.app.active.as_mut().unwrap();
         let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
         a.dialog.form.consent_focused(armed);
@@ -1571,7 +1571,7 @@ mod tests {
         s.send(Event::Resized);
         let twice = (2 * dialog::CLIENT.0, 2 * dialog::CLIENT.1);
         assert_eq!(s.app.children(&s.ctx)[0].size, twice);
-        assert_eq!(password(&s), "x", "what was typed stays");
+        assert_eq!(password(&s), "x");
         s.ctx.text_size = 100;
         s.send(Event::Resized);
         assert_eq!(s.app.children(&s.ctx)[0].size, dialog::CLIENT);

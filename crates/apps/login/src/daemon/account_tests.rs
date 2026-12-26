@@ -329,11 +329,7 @@ fn stores_go_one_at_a_time_and_each_builds_on_the_last() {
         run.on(Input::Worker(WorkerId(2), authed("anna", ANNA))),
         vec![Effect::StorePasswords(vec![bert_old.clone(), anna.clone()])]
     );
-    assert_eq!(
-        run.on(Input::Worker(WorkerId(3), authed("bert", BERT))),
-        vec![],
-        "a second store waits for the first"
-    );
+    assert_eq!(run.on(Input::Worker(WorkerId(3), authed("bert", BERT))), vec![]);
     let ok = run.on(Input::Stored { ok: true });
     assert_eq!(ok[0], Effect::AccountReply { link: 1, reply: AccountReply::Done });
     assert_eq!(ok.last(), Some(&Effect::StorePasswords(vec![anna.clone()])), "{ok:?}");

@@ -55,7 +55,7 @@ mod tests {
             Some("refused more connections: 1 TLS, 2 backed off")
         );
         assert!(refusals.log_in_full("TLS"), "the first after each report is in full");
-        assert!(!refusals.log_in_full("TLS"), "the rest are counted");
+        assert!(!refusals.log_in_full("TLS"));
         assert_eq!(refusals.report().as_deref(), Some("refused more connections: 1 TLS"));
         assert_eq!(refusals.report(), None, "a quiet minute has no line");
         assert!(refusals.log_in_full("TLS"), "the first after a quiet minute is in full");

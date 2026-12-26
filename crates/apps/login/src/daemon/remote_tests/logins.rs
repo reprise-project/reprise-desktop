@@ -150,7 +150,7 @@ fn a_remote_login_takes_in_a_live_session_the_table_lacks_and_stops_a_closing_on
     run.world.login_sessions = vec![closing(c9.clone())];
     let effects = run.verify(7, 2, "anna", ANNA);
     assert_eq!(effects[1], Effect::StopSession("c9".into()));
-    assert_eq!(effects[2..], background_start(2, 7), "a new one starts");
+    assert_eq!(effects[2..], background_start(2, 7));
 
     let mut run = remote_run(enabled());
     run.world.login_sessions = vec![c9];
@@ -225,7 +225,7 @@ fn every_refusal_waits_the_refuse_delay() {
     run.worker(2, secret("Password: "));
     run.after(Duration::from_secs(1));
     let refused = run.worker(2, failed(ErrorKind::Auth, AUTH_FAILED));
-    assert_eq!(refused, [], "no Denied before REFUSE_DELAY");
+    assert_eq!(refused, []);
     assert_eq!(
         run.after(REFUSE_DELAY - Duration::from_secs(1)).fire(Timer::Refuse(7)),
         denied(7, 0)
@@ -352,7 +352,7 @@ fn a_hand_over_not_taken_by_the_deadline_is_denied_and_the_session_kept() {
         effects,
         [front(FrontEvent::Denied { conn: 7, backoff_s: 0 }), Effect::DropConn { conn: 7 },]
     );
-    assert!(run.d.sessions.by_id("c2").is_some(), "the session stays");
+    assert!(run.d.sessions.by_id("c2").is_some());
     assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), []);
     assert_eq!(run.on(ready(7, "anna")).last(), Some(&Effect::DropConn { conn: 7 }));
 }
@@ -449,11 +449,7 @@ fn a_front_holding_max_logins_is_not_heard_until_one_ends() {
     for conn in 0..MAX_LOGINS as u64 {
         run.on(tls_from(conn, conn as u8, "Not A Name", "pw"));
     }
-    assert_eq!(
-        run.on(tls_from(900, 1, "anna", "pw")),
-        vec![],
-        "a login past the cap is dropped unanswered"
-    );
+    assert_eq!(run.on(tls_from(900, 1, "anna", "pw")), vec![]);
     run.after(REFUSE_DELAY).fire(Timer::Refuse(0));
     assert_eq!(run.on(tls_from(901, 1, "anna", "pw")), armed(901));
 }
@@ -756,7 +752,7 @@ fn a_ready_whose_socket_is_connected_elsewhere_is_dropped() {
     run.on(Input::IntakeOpen { uid: ANNA });
     assert_eq!(run.on(ready_from(7, 9, "anna")), [Effect::DropConn { conn: 7 }]);
     let effects = run.on(ready(7, "anna"));
-    assert_eq!(effects, [Effect::DropConn { conn: 7 }], "the login is given up");
+    assert_eq!(effects, [Effect::DropConn { conn: 7 }]);
 }
 
 #[test]

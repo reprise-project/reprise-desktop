@@ -324,7 +324,7 @@ mod tests {
         d.form.drawn_with(&theme.paint());
         let (w, full) = u.size(CLIENT);
         d.fit.fit(&mut d.form, (w, full), &text, px);
-        assert!(!d.fit.scrolls(&d.form), "the full client holds the form");
+        assert!(!d.fit.scrolls(&d.form));
         type_into(&mut d, FULL, "Jo Doe");
         assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         d.fit.fit(&mut d.form, (w, full), &text, px);
@@ -333,7 +333,7 @@ mod tests {
             "the full client holds the form with the hint's descenders"
         );
         d.fit.fit(&mut d.form, (w, 464), &text, px);
-        assert!(d.fit.scrolls(&d.form), "a short one scrolls it");
+        assert!(d.fit.scrolls(&d.form));
         let bar = d.fit.bar(&d.form).expect("a bar down the fields");
         for id in [CREATE, CANCEL] {
             let r = u.rect(d.form.item(id).unwrap().rect);
@@ -440,7 +440,7 @@ mod tests {
         let mut d = AddUser::new(vec!["jo".into()]);
         assert!(!create_live(&d));
         type_into(&mut d, FULL, "Sam Lee");
-        assert_eq!(d.text(LOGIN), "sam", "filled in from the full name");
+        assert_eq!(d.text(LOGIN), "sam");
         assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         type_into(&mut d, PASSWORD, "pw12345!");
         type_into(&mut d, CONFIRM, "pw12345?");
@@ -490,7 +490,7 @@ mod tests {
         d.set_busy(true);
         let ev = d.form.key(form::Key::Enter);
         assert_eq!(d.event(ev), Outcome::None);
-        assert_eq!(d.form.focus(), None, "no other button holds the focus");
+        assert_eq!(d.form.focus(), None);
         d.set_busy(false);
         assert_eq!(d.form.focus(), d.form.index_of(CREATE));
         d.set_busy(true);
@@ -512,7 +512,7 @@ mod tests {
         let mut d = AddUser::new(Vec::new());
         type_into(&mut d, LOGIN, "lee");
         type_into(&mut d, FULL, "Sam");
-        assert_eq!(d.text(LOGIN), "lee", "a typed user name stays");
+        assert_eq!(d.text(LOGIN), "lee");
         tick(&mut d, AT_LOGIN);
         tick(&mut d, ADMIN);
         assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
