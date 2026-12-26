@@ -201,7 +201,7 @@ impl State {
             return;
         };
         view.point_timer = None;
-        if on_it && !busy && view.rename.is_none() && view.selection.single() != Some(i) {
+        if on_it && !busy && view.rename.is_none() {
             self.select_icon(Some(i));
         }
     }
@@ -407,6 +407,7 @@ impl State {
     }
 
     pub(crate) fn select_icon(&mut self, index: Option<usize>) {
+        self.filejobs.keep_selection();
         let Some(view) = self.desktop.as_mut() else {
             return;
         };

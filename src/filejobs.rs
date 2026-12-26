@@ -88,8 +88,8 @@ impl FileJobs {
         (self.jobs.iter()).filter(|j| crate::spawn::running(j.pid))
     }
 
-    /// The person clicked an icon or opened its menu: what lands from here on leaves the selection
-    /// alone, also when they acted on the one that stood.
+    /// The person picked an icon or opened its menu: what lands from here on leaves the selection
+    /// alone, also when they picked the one that stood.
     pub(crate) fn keep_selection(&mut self) {
         self.landed = None;
         self.jobs.iter_mut().for_each(|j| j.picked = None);

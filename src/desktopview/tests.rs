@@ -3517,16 +3517,25 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
     assert_eq!(selected(&h), ["c.txt"], "the user's pick since the paste stays");
 }
 
-type IconAct = (&'static str, fn(&mut State, usize));
+type IconAct = (&'static str, fn(&mut crate::harness::Harness, usize));
 
 /// What a person does to an icon that is selected and stays so.
-const ICON_ACTS: [IconAct; 2] = [
-    ("click", |s, i| _ = s.desktop_press(Some(i), (9, 9), 0, Mods::default())),
-    ("menu", |s, i| s.open_icon_menu(i, (50, 50))),
+const ICON_ACTS: [IconAct; 6] = [
+    ("click", |h, i| _ = h.state.desktop_press(Some(i), (9, 9), 0, Mods::default())),
+    ("menu", |h, i| h.state.open_icon_menu(i, (50, 50))),
+    ("rest", |h, i| {
+        h.state.config.folders.single_click = true;
+        let c = h.state.desktop.as_ref().unwrap().cells[i];
+        h.pointer_to(f64::from(c.x + c.width / 2), f64::from(c.y + c.height / 2));
+        h.run_for(reprisekit::pointer::POINT_MS + 200);
+    }),
+    ("letter", |h, _| h.state.type_ahead_icon('a')),
+    ("arrow", |h, _| h.state.navigate(reprisekit::gridstep::Step::Up, Mods::default())),
+    ("rename", |h, i| h.state.begin_rename(i)),
 ];
 
 #[test]
-fn delete_on_an_icon_clicked_or_in_its_menu_leaves_the_file_that_landed_after_it() {
+fn delete_on_an_icon_picked_again_leaves_the_file_that_landed_after_it() {
     for (row, act) in ICON_ACTS {
         crate::spawn::record();
         let (mut h, desk) = desktop_in(&format!("desktop-land-then-{row}"), &[]);
@@ -3537,7 +3546,7 @@ fn delete_on_an_icon_clicked_or_in_its_menu_leaves_the_file_that_landed_after_it
         h.state.rescan_desktop();
         assert_eq!(picked_names(&h), ["a.txt"], "{row}");
         let i = icon(&h, "a.txt");
-        act(&mut h.state, i);
+        act(&mut h, i);
         desk.file("b.txt", "");
         h.state.rescan_desktop();
         h.state.trash_selection(icon(&h, "a.txt"));
@@ -3907,7 +3916,7 @@ fn a_pasted_picture_lands_in_its_rename_unless_an_icon_was_picked_since() {
         &Still::Png(PngLevel::Fast),
     );
     let png: std::sync::Arc<[u8]> = png.unwrap().into();
-    let [click, menu] = ICON_ACTS.map(|(name, act)| (name, Some(act)));
+    let [click, menu, ..] = ICON_ACTS.map(|(name, act)| (name, Some(act)));
     for (row, act) in [("nothing", None), click, menu] {
         let (mut h, desk) = desktop_in(&format!("desktop-paste-picture-{row}"), &["keep.txt"]);
         h.state.config.screenshot.format = repriseconf::config::ShotFormat::Jpg;
@@ -3919,7 +3928,7 @@ fn a_pasted_picture_lands_in_its_rename_unless_an_icon_was_picked_since() {
         h.state.desktop_command(DesktopCommand::Paste, None);
         let keep = icon(&h, "keep.txt");
         if let Some(act) = act {
-            act(&mut h.state, keep);
+            act(&mut h, keep);
         }
         h.state.fsjobs.hold(Queue::Files, false);
         let made = |s: &State| {

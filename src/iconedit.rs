@@ -77,6 +77,7 @@ impl State {
     /// By the icons' on-screen positions; a Shift range runs down the columns. The focus ring shows
     /// from now on.
     pub(crate) fn navigate(&mut self, dir: Step, mods: Mods) {
+        self.filejobs.keep_selection();
         let Some(v) = self.desktop.as_mut() else {
             return;
         };
@@ -116,6 +117,7 @@ impl State {
         let Some(k) = v.typed.find_in(labels, &shown, ch) else {
             return;
         };
+        self.filejobs.keep_selection();
         v.focus_ring = true;
         v.selection.set_only(Some(order[k]));
         self.relayout_desktop();
@@ -333,6 +335,7 @@ impl State {
         view.rename_press = FieldPress::default();
         view.rename_drop = None;
         view.selection.set_only(Some(index));
+        self.filejobs.keep_selection();
         self.restart_caret();
         self.relayout_desktop();
     }
