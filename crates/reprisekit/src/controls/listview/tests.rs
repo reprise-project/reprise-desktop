@@ -166,6 +166,7 @@ fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
     let list = tree.get(ROOT).unwrap().children()[1];
     assert_eq!(tree.get(list).unwrap().role(), Role::ListBox, "after the header");
     assert_eq!(tree.find(Role::ListBox, "List"), Some(list));
+    assert!(!tree.get(list).unwrap().is_multiselectable(), "a click picks one row");
     let node = tree.get(list).unwrap();
     let rows = node.children();
     assert_eq!(rows.len(), n + 2, "the rows in view, the one cut by the edge and the focused row");

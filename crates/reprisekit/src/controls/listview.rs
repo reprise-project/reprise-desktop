@@ -2160,7 +2160,6 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         self.access_header(lay, tree, parent, (&key, "header"));
         let mut n = access::node(Role::ListBox, lay.body);
         n.set_label(name);
-        n.set_multiselectable();
         access::focusable(&mut n, true);
         let row_h = f64::from(lay.row_h());
         let top = self.top_in(lay);

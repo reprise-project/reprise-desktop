@@ -260,6 +260,19 @@ fn new_folder_from_the_keyboard_hands_the_keyboard_to_the_list() {
 }
 
 #[test]
+fn a_reader_hears_whether_several_files_can_be_picked() {
+    let text = text();
+    for (mode, multiple) in [(DlgMode::Open, true), (DlgMode::Open, false), (DlgMode::Save, true)] {
+        let d = multi(mode, multiple);
+        let mut tree = crate::access::Tree::window("Open", (R.width, R.height));
+        d.access(&mut tree, R, &text, 11);
+        let files = crate::access::Tree::id_of(crate::access::ROOT, "shell");
+        let list = tree.get(files).expect("the file list");
+        assert_eq!(list.is_multiselectable(), mode == DlgMode::Open && multiple, "{mode:?}");
+    }
+}
+
+#[test]
 fn the_reader_follows_tab_onto_the_toolbars_button() {
     let mut d = sample();
     d.key(R, form::Key::Tab { back: true }, None, Mods::default());
