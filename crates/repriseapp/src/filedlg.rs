@@ -1268,9 +1268,6 @@ impl Host {
         let (pc, edit) = dlg.completion();
         let landed = self.completing.land(pc, edit, base.as_deref(), &wake);
         self.completing.start(pc, base.as_deref(), &wake);
-        if landed {
-            dlg.name_edited();
-        }
         landed
     }
 
@@ -2149,9 +2146,8 @@ impl Host {
         }
     }
 
-    /// Files of type moved off the type the open folder was listed for without an event saying
-    /// so: a pasted, dropped or completed File name. The App host then sends the program
-    /// `Event::FieldDropped` for File name, whose drive lists the folder again before it draws.
+    /// A pasted or dropped File name moved Files of type off the one the folder was listed for. The
+    /// App host then sends `Event::FieldDropped`, whose drive lists the folder again.
     pub(crate) fn type_moved(&self, dlg: &FileDlg) -> bool {
         (self.folder.zip(self.again.as_ref()))
             .is_some_and(|(id, (k, ..))| k.id == id && k.filter != dlg.filter())
@@ -2208,7 +2204,7 @@ impl Host {
         self.ensure_listed(dlg, &mut ctx.icons, &keep(dlg));
         let step = self.event(dlg, ev, text, forms, ctx.size, &ctx.theme.metrics);
         self.follow_view(dlg, &mut ctx.icons);
-        let driven = match step {
+        Routed::Done(match step {
             Step::Closed => Driven::Cancelled,
             Step::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
@@ -2217,15 +2213,7 @@ impl Host {
                 return Routed::Names(names);
             }
             Step::Out(out) => self.handle(dlg, out, &mut ctx.icons, &keep),
-        };
-        // A completion that landed during the event moved Files of type: the reply draws the
-        // rows the next event is hit-tested against.
-        if let Driven::Reply(_) = driven
-            && self.type_moved(dlg)
-        {
-            self.ensure_listed(dlg, &mut ctx.icons, &keep(dlg));
-        }
-        Routed::Done(driven)
+        })
     }
 
     /// The part of [`Host::drive`] after the dialog gave out `out`.

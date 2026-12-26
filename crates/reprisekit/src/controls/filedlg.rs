@@ -1711,7 +1711,7 @@ impl FileDlg {
         self.typed = name.to_string();
         self.left_exts.clear();
         if self.fields.mode == DlgMode::Save {
-            self.type_follows_name();
+            self.type_follows_name(name);
         }
         self.name_seen = self.filename.text().to_string();
         if self.fields.mode == DlgMode::Folder || self.shell.entries.is_empty() {
@@ -1723,23 +1723,24 @@ impl FileDlg {
     }
 
     /// Save, after an event: Files of type moved, and File name follows it; or File name changed,
-    /// and Files of type follows that.
-    pub(super) fn match_name_and_type(&mut self, before: usize) {
+    /// to `name`, and Files of type follows that.
+    pub(super) fn match_name_and_type(&mut self, before: usize, name: String) {
         if self.fields.mode != DlgMode::Save {
             return;
         }
         if self.filetype.selected != before {
             self.name_follows_type();
-        } else if self.filename.text() != self.name_seen {
-            self.type_follows_name();
+            self.name_seen = self.filename.text().to_string();
+        } else if name != self.name_seen {
+            self.type_follows_name(&name);
+            self.name_seen = name;
         }
-        self.name_seen = self.filename.text().to_string();
     }
 
-    /// A host changed File name's text in place (its completion landed): in a Save dialog, Files
-    /// of type follows the new name as it does a typed one.
-    pub fn name_edited(&mut self) {
-        self.match_name_and_type(self.filetype.selected);
+    /// File name took a paste or a drop: in a Save dialog, Files of type follows the new name as it
+    /// does a typed one.
+    fn name_edited(&mut self) {
+        self.match_name_and_type(self.filetype.selected, self.filename.text().to_string());
     }
 
     /// The first Files of type row naming `name`'s extension: one of its `*.ext` globs keeps
@@ -1755,15 +1756,15 @@ impl FileDlg {
     /// Save: a File name with an extension that a Files of type row names moves the pick there,
     /// unless the picked row keeps the name already, or is a host's without globs: whether it
     /// keeps the name is not known here. A pattern (`*.png`) moves nothing.
-    pub(super) fn type_follows_name(&mut self) {
-        let name = self.filename.text().trim().to_string();
+    pub(super) fn type_follows_name(&mut self, name: &str) {
+        let name = name.trim();
         let no_globs =
             (self.type_patterns.get(self.filetype.selected)).is_some_and(|p| p.is_empty());
-        if no_globs || self.name_quoted() || self.is_pattern(&name) {
+        if no_globs || self.name_quoted() || self.is_pattern(name) {
             return;
         }
-        let kept = (self.picked_pattern()).is_some_and(|p| pattern_keeps(&p, &name));
-        if let Some(row) = self.row_naming(&name).filter(|_| !kept) {
+        let kept = (self.picked_pattern()).is_some_and(|p| pattern_keeps(&p, name));
+        if let Some(row) = self.row_naming(name).filter(|_| !kept) {
             self.filetype.selected = row;
             self.grey_extra();
         }

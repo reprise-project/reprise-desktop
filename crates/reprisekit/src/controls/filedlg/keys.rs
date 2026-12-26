@@ -252,7 +252,12 @@ impl FileDlg {
     /// `ev`, or `FilterChanged` when Files of type moved, which also drops a typed pattern.
     pub(super) fn filter_event(&mut self, before: usize, ev: Event) -> Event {
         let ev = self.left_address(ev);
-        self.match_name_and_type(before);
+        // Accept takes the tail of a completion with it.
+        let name = match ev {
+            Event::Accept(_) => self.filename.text(),
+            _ => self.complete.typed(&self.filename),
+        };
+        self.match_name_and_type(before, name.to_string());
         if self.filetype.selected != before && matches!(ev, Event::Redraw | Event::None) {
             self.wildcard = None;
             self.end_found_for_relist();
@@ -288,6 +293,7 @@ impl FileDlg {
             return ev;
         }
         if self.focus == Focus::FileName && self.complete.nav(&mut self.filename, &key) {
+            self.typed = self.complete.typed(&self.filename).to_string();
             return Event::Redraw;
         }
         // A dropped list owns the keyboard.
@@ -345,7 +351,7 @@ impl FileDlg {
             Focus::FileName => match key {
                 form::Key::Edit(ek) => {
                     if self.complete.edit(&mut self.filename, ek) {
-                        self.typed = self.filename.text().to_string();
+                        self.typed = self.complete.typed(&self.filename).to_string();
                         Event::Redraw
                     } else {
                         Event::None
