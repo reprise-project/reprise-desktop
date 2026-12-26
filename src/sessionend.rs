@@ -228,10 +228,8 @@ fn check(
         return;
     }
     let spawned = state.spawn_job(move || {
-        let answer = zbus::block_on(async {
-            let conn = connect(true).await.inspect_err(|e| log::warn!("bus: {e}"));
-            allowed(conn.as_ref().ok(), verb, into, installs).await
-        });
+        let conn = reprisebus::system().inspect_err(|e| log::warn!("bus: {e}"));
+        let answer = zbus::block_on(allowed(conn.as_ref().ok(), verb, into, installs));
         Box::new(move |state: &mut State| match answer {
             Ok(_) if joins && state.ending.is_none() => {
                 log::info!("session end: {goal:?} came after the end it joined went on");
@@ -429,9 +427,7 @@ fn start(
 fn unless_held(state: &mut State, act: Act, verb: Verb, go: OnLoop) {
     let id = state.powering.begin();
     let spawned = state.spawn_job(move || {
-        let read = zbus::block_on(async {
-            logind_holders(&connect(true).await?, verb.inhibited_by(), false).await
-        });
+        let read = zbus::block_on(holds_on(verb));
         Box::new(move |state: &mut State| go_unless(state, id, act, held_first(read), go))
     });
     if !spawned {
@@ -2461,14 +2457,10 @@ fn spawn_poll(
     }
 }
 
-/// A bus connection whose calls, and its handshake, give up after [`CALL_TIMEOUT`]: zbus times
-/// out only method calls, and a stalled handshake would hold the poll.
-async fn connect(system: bool) -> zbus::Result<zbus::Connection> {
-    let b = if system {
-        zbus::connection::Builder::system()
-    } else {
-        zbus::connection::Builder::session()
-    };
+/// A session bus connection of the poll's own, by whose name the portal knows the end. Its calls
+/// and its handshake give up after [`CALL_TIMEOUT`]: zbus times out only the calls.
+async fn connect() -> zbus::Result<zbus::Connection> {
+    let b = zbus::connection::Builder::session();
     reprisebus::within(CALL_TIMEOUT, b.method_timeout(CALL_TIMEOUT).build()).await
 }
 
@@ -2477,8 +2469,7 @@ async fn poll(
     end: async_channel::Receiver<ClosingStarted>,
     ask_portal: bool,
 ) {
-    let mut system = None;
-    let mut asker = ask_portal.then(|| PortalAsker::new(async || connect(false).await));
+    let mut asker = ask_portal.then(|| PortalAsker::new(connect));
     let mut failing = false;
     loop {
         // An end that does not ask the portal heeds no hold made through it.
@@ -2486,7 +2477,7 @@ async fn poll(
             Some(a) => a.holders().await,
             None => Ok(Vec::new()),
         };
-        let logind = turn_off_holders(&mut system).await;
+        let logind = holds_on(Verb::PowerOff).await;
         let level = if failing { log::Level::Debug } else { log::Level::Warn };
         let portal = portal.inspect_err(|e| log::log!(level, "portal: {e}"));
         let logind = logind.inspect_err(|e| log::log!(level, "logind: {e}"));
@@ -2508,13 +2499,9 @@ async fn poll(
     }
 }
 
-/// logind's holds on a Turn Off, read over `conn`, which is made again once it dropped.
-async fn turn_off_holders(conn: &mut Option<zbus::Connection>) -> zbus::Result<Vec<Holder>> {
-    let c = match conn.take().filter(|c| !c.is_closed()) {
-        Some(c) => c,
-        None => connect(true).await?,
-    };
-    logind_holders(conn.insert(c), Verb::PowerOff.inhibited_by(), false).await
+/// logind's holds on `verb`.
+async fn holds_on(verb: Verb) -> zbus::Result<Vec<Holder>> {
+    logind_holders(&reprisebus::system()?, verb.inhibited_by(), false).await
 }
 
 /// Waits up to [`POLL`] for word from the end; false once the end dropped its sender, even with
@@ -2622,9 +2609,9 @@ async fn logind_holders(
     blocked: &str,
     lid: bool,
 ) -> zbus::Result<Vec<Holder>> {
-    let reply = conn
-        .call_method(Some(LOGIN1_NAME), LOGIN1_PATH, Some(LOGIN1_MANAGER), "ListInhibitors", &())
-        .await?;
+    let to = Some(LOGIN1_NAME);
+    let call = conn.call_method(to, LOGIN1_PATH, Some(LOGIN1_MANAGER), "ListInhibitors", &());
+    let reply = reprisebus::within(CALL_TIMEOUT, call).await?;
     Ok(blocks(&reply.body().deserialize::<Vec<Inhibitor>>()?, blocked, lid))
 }
 
