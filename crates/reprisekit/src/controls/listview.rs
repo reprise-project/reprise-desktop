@@ -737,45 +737,32 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         top + self.groups.as_ref().iter().filter(|g| g.first < top).count()
     }
 
-    /// Where `row` sits in the body (px, negative above its top). A group starting at `top` heads
-    /// the body, so rows above it don't count its header.
-    fn slot_y(&self, row: usize, lay: &Layout) -> i32 {
+    /// Where each row sits in the body (px, negative above its top). A group starting at `top`
+    /// heads the body, so rows above it don't count its header.
+    fn slot_ys(&self, lay: &Layout) -> impl Fn(usize) -> i32 {
         let (row_h, group_h, groups) = (lay.row_h(), lay.group_h(), self.groups.as_ref());
-        let row_at =
-            |r: usize| r as i32 * row_h + groups.partition_point(|g| g.first <= r) as i32 * group_h;
+        let row_at = move |r: usize| {
+            r as i32 * row_h + groups.partition_point(|g| g.first <= r) as i32 * group_h
+        };
         let top = self.top_in(lay);
         let top_at =
             top as i32 * row_h + groups.partition_point(|g| g.first < top) as i32 * group_h;
-        row_at(row) - top_at
+        move |r| row_at(r) - top_at
     }
 
-    /// Every row's [`row_rect`](Self::row_rect) and every group header's rect across the body, in
-    /// one pass.
+    fn slot_y(&self, row: usize, lay: &Layout) -> i32 {
+        self.slot_ys(lay)(row)
+    }
+
+    /// Every row's [`row_rect`](Self::row_rect) and every group header's rect across the body.
     pub fn slot_rects(&self, lay: &Layout) -> (Vec<Rect>, Vec<Rect>) {
-        let top = self.top_in(lay);
-        let (mut rows, mut heads) = (Vec::with_capacity(self.rows.len()), Vec::new());
-        let (mut base, mut head) = (0, None);
-        for (slot, y) in self.slots_at(0, lay.text) {
-            match slot {
-                Slot::Header(_) => {
-                    heads.push(y);
-                    head = Some(y);
-                }
-                Slot::Row(i) => {
-                    if i == top {
-                        base = head.unwrap_or(y);
-                    }
-                    head = None;
-                    rows.push(y);
-                }
-            }
-        }
-        let place = |ys: Vec<i32>, h: i32| -> Vec<Rect> {
-            (ys.into_iter())
-                .map(|y| Rect::new(lay.body.x, lay.body.y + y - base, lay.body.width, h))
-                .collect()
-        };
-        (place(rows, lay.row_h()), place(heads, lay.group_h()))
+        let at = self.slot_ys(lay);
+        let rect = |y, h| Rect::new(lay.body.x, lay.body.y + y, lay.body.width, h);
+        let len = self.rows.len();
+        let rows = (0..len).map(|r| rect(at(r), lay.row_h())).collect();
+        let heads = (self.groups.as_ref().iter().filter(|g| g.first < len))
+            .map(|g| rect(at(g.first) - lay.group_h(), lay.group_h()));
+        (rows, heads.collect())
     }
 
     /// The largest `top` that still fills the body.
