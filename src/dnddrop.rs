@@ -903,6 +903,7 @@ impl State {
 mod tests {
     use super::*;
     use dropdata::{BIN_FILES, MOZ_URL, URI_LIST};
+    use reprisebus::testsession::TestDir as _;
     use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
     use wayland_client::protocol::wl_data_device_manager::DndAction as WcAction;
 
@@ -968,9 +969,7 @@ mod tests {
     fn a_zip_or_a_folder_holding_it_is_left_out_of_a_drop_on_the_zip() {
         let t = crate::harness::scratch_dir("drop-zip-itself");
         let (sub, other) = (t.join("sub"), t.join("b.txt"));
-        std::fs::create_dir_all(&sub).unwrap();
-        let zip = sub.join("a.zip");
-        std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).unwrap();
+        let zip = sub.file("a.zip", reprisefs::zipwrite::EMPTY_ZIP);
         std::fs::write(&other, "b").unwrap();
         let items = [&zip, &sub, &other].map(|p| Dropped::File(p.clone())).to_vec();
         let (files, _) = split(items, &DropTarget::Zip(zip));
@@ -1126,7 +1125,7 @@ mod tests {
         std::fs::create_dir_all(t.join("other")).unwrap();
         std::os::unix::fs::symlink(t.join("real"), t.join("link")).unwrap();
         let (inside, outside) = (t.join("link/a.txt"), t.join("other/b.txt"));
-        std::fs::write(t.join("real/a.txt"), "").unwrap();
+        t.file("real/a.txt", "");
         std::fs::write(&outside, "").unwrap();
         let target = DropTarget::Desktop((0, 0).into());
         let dir = t.join("real");
@@ -1405,8 +1404,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
         let root = crate::harness::scratch().join("browser-drop");
-        let desk = root.join("Desktop");
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = root.folder("Desktop");
         crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
         // The put a plain drop of `file` starts, by its first two arguments.
         let mut dropped = |types, file: std::path::PathBuf| {
@@ -1449,12 +1447,10 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
         let root = crate::harness::scratch().join("sandboxed-x11-drop");
-        let desk = root.join("Desktop");
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = root.folder("Desktop");
         crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
         for sandboxed in [true, false] {
-            let key = root.join("id_ed25519");
-            std::fs::write(&key, "key").unwrap();
+            let key = root.file("id_ed25519", "key");
             let list = std::sync::Arc::new(X11List {
                 types: &[dropdata::URI_LIST],
                 uris: format!("file://{}\r\n", key.display()),

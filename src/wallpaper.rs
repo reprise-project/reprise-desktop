@@ -480,6 +480,7 @@ mod tests {
     use super::*;
     use crate::theme::Color;
     use reprisebus::testbus::TURNED;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn an_oversized_header_is_refused_before_decoding() {
@@ -665,10 +666,8 @@ mod tests {
             std::fs::write(&path, jpeg).unwrap();
             path
         };
-        let path = dir.join("small.jpg");
-        std::fs::write(&path, small).unwrap();
-        let cut = dir.join("cut.jpg");
-        std::fs::write(&cut, &small[..small.len() * 2 / 3]).unwrap();
+        let path = dir.file("small.jpg", small);
+        let cut = dir.file("cut.jpg", &small[..small.len() * 2 / 3]);
         for position in [Position::Fill, Position::Center] {
             for path in [&path, &cut] {
                 let shown = Cut { position, ..ROOMY };
@@ -778,8 +777,7 @@ mod tests {
 
     #[test]
     fn a_jpeg_shows_upright_by_its_exif_orientation_under_every_position() {
-        let path = std::env::temp_dir().join("wallpaper-turned.jpg");
-        std::fs::write(&path, TURNED).unwrap();
+        let path = std::env::temp_dir().file("wallpaper-turned.jpg", TURNED);
         let cut = |position| Cut { position, w: 4, h: 8 };
         let mut shown = Vec::new();
         for position in [Position::Stretch, Position::Fill, Position::Center] {
@@ -902,8 +900,7 @@ mod tests {
     #[test]
     fn a_failed_helper_decode_leaves_no_wallpaper_and_says_why() {
         let dir = folder("failed");
-        let path = dir.join("a.jxl");
-        std::fs::write(&path, JXL).unwrap();
+        let path = dir.file("a.jxl", JXL);
         let missing = Helper { program: Some(dir.join("none")), budget: 1 << 20 };
         assert!(load_with(&path, ROOMY, &missing, Wanted::WHOLE).is_none());
         let why = missing.picture(&path, Format::Jxl, Wanted::WHOLE).err().unwrap();
@@ -925,8 +922,7 @@ mod tests {
     #[test]
     fn a_helper_decode_stops_once_its_picture_is_no_longer_wanted() {
         let dir = folder("stopped");
-        let path = dir.join("a.jxl");
-        std::fs::write(&path, JXL).unwrap();
+        let path = dir.file("a.jxl", JXL);
         let helper = fake_helper(&dir, "exec sleep 30", 1 << 20);
         let start = std::time::Instant::now();
         let stop = || start.elapsed() > Duration::from_millis(200);
@@ -959,14 +955,12 @@ mod tests {
         let dir = folder("budget");
         let ran = dir.join("ran");
         // A codestream whose SizeHeader states 20000x20000.
-        let huge = dir.join("huge.jxl");
-        std::fs::write(&huge, [0xff, 0x0a, 0xfc, 0x70, 0x22, 0x01]).unwrap();
+        let huge = dir.file("huge.jxl", [0xff, 0x0a, 0xfc, 0x70, 0x22, 0x01]);
         let helper = fake_helper(&dir, PICTURE_REPLY, u64::MAX);
         let why = helper.picture(&huge, Format::Jxl, Wanted::WHOLE).err().unwrap();
         assert_eq!(why.why(), "20000x20000 passes 16384 a side");
         assert!(!ran.exists(), "a stated size past the limits is refused unsent");
-        let small = dir.join("a.jxl");
-        std::fs::write(&small, JXL).unwrap();
+        let small = dir.file("a.jxl", JXL);
         let tight = fake_helper(&dir, PICTURE_REPLY, 7);
         assert!(
             load_with(&small, ROOMY, &tight, Wanted::WHOLE).is_none(),

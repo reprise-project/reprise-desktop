@@ -471,6 +471,7 @@ fn run(job: Job) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn a_flush_gives_up_on_a_writer_that_finishes_nothing_for_its_wait() {
@@ -524,8 +525,7 @@ mod tests {
     /// What loads after `save` ran over a file of `text`.
     fn saved(name: &str, text: &str, save: impl FnOnce()) -> Persisted {
         let dir = scratch(name);
-        let path = dir.join("state.toml");
-        std::fs::write(&path, text).unwrap();
+        let path = dir.file("state.toml", text);
         OWN_PATH.set(Some(path.clone()));
         save();
         flush();
@@ -587,8 +587,7 @@ mod tests {
     fn the_tray_choices_round_trip_and_keep_the_desktop() {
         use reprisekit::controls::traycustomize::Behaviour;
         let dir = scratch("tray");
-        let path = dir.join("state.toml");
-        std::fs::write(&path, "auto_arrange = true\n").unwrap();
+        let path = dir.file("state.toml", "auto_arrange = true\n");
         let choices = BTreeMap::from([
             (
                 "nm-applet".to_string(),
@@ -628,8 +627,7 @@ mod tests {
     #[test]
     fn the_tray_order_round_trips_and_a_file_without_it_reads() {
         let dir = scratch("tray-order");
-        let path = dir.join("state.toml");
-        std::fs::write(&path, "[tray_icons.nm-applet]\nbehaviour = \"hide\"\n").unwrap();
+        let path = dir.file("state.toml", "[tray_icons.nm-applet]\nbehaviour = \"hide\"\n");
         assert!(load_from(&path).tray_row.is_empty());
         let mut order = crate::tray::Order::new(vec!["nm-applet".into(), "reprise-sound".into()]);
         order.move_key("reprise-sound", Some("nm-applet"), None);
@@ -745,14 +743,12 @@ title = "secret page"
     #[test]
     fn a_desktop_save_keeps_the_other_keys() {
         let dir = scratch("patch");
-        let path = dir.join("state.toml");
-        std::fs::write(
-            &path,
+        let path = dir.file(
+            "state.toml",
             "desktop_cells_from = \"1059e4e9340c49f8\"\nrun_history = [\"calc\"]\n\
              taskbar_locked = false\n\n[desktop_cells]\nNotes = [4, 0]\n\n\
              [desktop_positions]\nNotes = [6, 0]\n",
-        )
-        .unwrap();
+        );
         // As a build of 1 December 2026 wrote it.
         let old = load_from(&path);
         let cells = BTreeMap::from([("Notes".to_string(), (4, 0))]);

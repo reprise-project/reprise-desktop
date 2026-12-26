@@ -439,6 +439,7 @@ mod tests {
     use super::*;
     use crate::menuview::RowIcons;
     use crate::startmenu::MenuStyle;
+    use reprisebus::testsession::TestDir as _;
     use std::time::{Duration, Instant};
 
     fn xbel(paths: &[&Path]) -> String {
@@ -529,14 +530,12 @@ mod tests {
     fn a_check_stuck_on_a_dead_mount_lets_a_newer_check_drop_a_deleted_file() {
         use std::os::unix::fs::OpenOptionsExt;
         let dir = crate::harness::scratch_dir("recentdead");
-        let mount = dir.join("mnt");
-        std::fs::create_dir_all(&mount).unwrap();
+        let mount = dir.folder("mnt");
         let (hang, remote, local) = (mount.join("hang"), mount.join("b.txt"), dir.join("a.txt"));
         std::fs::write(&remote, "").unwrap();
         std::fs::write(&local, "").unwrap();
         reprisebus::testbus::mkfifo(&hang);
-        let xbel_path = dir.join("recently-used.xbel");
-        std::fs::write(&xbel_path, xbel(&[&*hang, &*remote, &*local])).unwrap();
+        let xbel_path = dir.file("recently-used.xbel", xbel(&[&*hang, &*remote, &*local]));
         let mut docs = RecentDocs::at(Some(xbel_path));
         read(&mut docs);
         let mounts = vec![PathBuf::from("/"), mount.clone()];
@@ -699,8 +698,7 @@ mod tests {
         for f in [&a, &b, &c, &d] {
             std::fs::write(f, "").unwrap();
         }
-        let xbel_path = dir.join("recently-used.xbel");
-        std::fs::write(&xbel_path, xbel(&[&a, &b])).unwrap();
+        let xbel_path = dir.file("recently-used.xbel", xbel(&[&a, &b]));
         let mut docs = RecentDocs::at(Some(xbel_path.clone()));
         read(&mut docs);
 

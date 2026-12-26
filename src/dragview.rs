@@ -1293,6 +1293,7 @@ fn quick_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option
 mod tests {
     use super::*;
     use crate::harness::keys::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn a_bin_item_is_found_with_the_name_its_record_restores() {
@@ -1304,12 +1305,11 @@ mod tests {
         }
         let mut put = Vec::new();
         for _ in 0..2 {
-            std::fs::write(desk.join("a.txt"), "a").unwrap();
+            desk.file("a.txt", "a");
             put.push(reprisefs::trash::trash_in(&bin, &desk.join("a.txt")).unwrap().files);
         }
         std::fs::remove_file(bin.join("info/a.txt.trashinfo")).unwrap();
-        let plain = desk.join("b.txt");
-        std::fs::write(&plain, "b").unwrap();
+        let plain = desk.file("b.txt", "b");
         let found = in_folder(vec![put[0].clone(), put[1].clone(), plain.clone()], &desk);
         assert_ne!(put[1].file_name(), Some("a.txt".as_ref()));
         assert_eq!(
@@ -1649,14 +1649,11 @@ mod tests {
     #[test]
     fn a_program_is_copied_and_allowed_to_launch_whatever_the_op() {
         let base = fixture("putin");
-        let desk = base.join("Desktop");
-        std::fs::create_dir_all(&desk).unwrap();
-        let app_file = base.join("firefox.desktop");
-        std::fs::write(
-            &app_file,
+        let desk = base.folder("Desktop");
+        let app_file = base.file(
+            "firefox.desktop",
             "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox\n",
-        )
-        .unwrap();
+        );
         let app = DragSource::App {
             entry: reprisefs::apps::parse_desktop(
                 &std::fs::read_to_string(&app_file).unwrap(),
@@ -1685,8 +1682,7 @@ mod tests {
         let desk = base.join("Desktop");
         let bin = base.join("Trash").join("files");
         std::fs::create_dir_all(&desk).unwrap();
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("old.txt"), "x").unwrap();
+        bin.file("old.txt", "x");
         let source = DragSource::Icon {
             id: desktop::IconId::System(desktop::Kind::RecycleBin),
             path: bin.clone(),
@@ -1710,14 +1706,11 @@ mod tests {
     fn shortcuts_and_copied_programs_scan_as_launchers() {
         use std::os::unix::fs::PermissionsExt;
         let base = fixture("launchers");
-        let desk = base.join("Desktop");
-        std::fs::create_dir_all(&desk).unwrap();
-        let app_file = base.join("firefox.desktop");
-        std::fs::write(
-            &app_file,
+        let desk = base.folder("Desktop");
+        let app_file = base.file(
+            "firefox.desktop",
             "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox\n",
-        )
-        .unwrap();
+        );
         std::fs::set_permissions(&app_file, std::fs::Permissions::from_mode(0o644)).unwrap();
         let app = DragSource::App {
             entry: reprisefs::apps::parse_desktop(

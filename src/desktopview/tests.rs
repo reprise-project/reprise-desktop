@@ -18,6 +18,7 @@ use crate::fsjobs::Queue;
 use crate::menuview::{Rows, split};
 use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
+use reprisebus::testsession::TestDir as _;
 use reprisefs::dropdata::Mark;
 use reprisefs::itemmenu::{Facts, Kind, Verb};
 use reprisefs::program::ScriptOpen;
@@ -30,12 +31,12 @@ fn the_home_trash_watch_follows_its_folder() {
     let mut w = DirWatch::new().unwrap();
     w.sync(&home_trash_wants(&root));
 
-    std::fs::write(data.join("recently-used.xbel"), "").unwrap();
+    data.file("recently-used.xbel", "");
     assert!(!w.drain(), "a file in the data folder: no rescan");
     std::fs::create_dir_all(root.join("files")).unwrap();
     assert!(w.drain(), "the trash made: rescan");
     w.sync(&home_trash_wants(&root));
-    std::fs::write(root.join("files/a.txt"), "").unwrap();
+    root.file("files/a.txt", "");
     assert!(w.drain(), "a file trashed: rescan");
 
     let aside = data.join("Trash.bak");
@@ -160,7 +161,7 @@ fn file(name: &str) -> DesktopEntry {
 fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
     let dir = crate::harness::scratch_dir("desk-read");
     std::fs::create_dir_all(dir.join("Art")).unwrap();
-    std::fs::write(dir.join("notes.txt"), "").unwrap();
+    dir.file("notes.txt", "");
     std::os::unix::fs::symlink(dir.join("Art"), dir.join("Art link")).unwrap();
     let pic = dir.join(".cover.png");
     image::RgbaImage::from_pixel(64, 64, image::Rgba([0x20, 0xa0, 0x40, 0xff])).save(&pic).unwrap();
@@ -232,8 +233,7 @@ fn a_drive_bin_read_watches_the_bins_there_and_says_whether_one_holds_something(
     std::fs::create_dir_all(&card).unwrap();
     let bins = reprisefs::trash::Bins::new(t.join("home"), vec![stick.clone(), card.clone()]);
     let bin = stick.join(format!(".Trash-{}", bins.uid));
-    std::fs::create_dir_all(bin.join("files")).unwrap();
-    std::fs::write(bin.join("files/a.txt"), "").unwrap();
+    bin.file("files/a.txt", "");
     assert_eq!(drive_tops(&bins), [stick.clone(), card.clone()]);
     let (wants, full) = read_drive_bin(&bins, &stick);
     let dirs: Vec<PathBuf> = wants.into_iter().map(|w| w.dir).collect();
@@ -264,7 +264,7 @@ fn a_file_trashed_between_the_drive_bin_read_and_its_watch_reads_the_bins_again(
     let mut w = DirWatch::new().unwrap();
     let adds = w.plan(&wants);
     let sent = w.send(adds.each());
-    std::fs::write(bin.join("files/a.txt"), "").unwrap();
+    bin.file("files/a.txt", "");
     let landed: Vec<_> = (sent.into_iter()).map(|(dir, add)| w.land(&dir, add.run())).collect();
     assert!(
         landed.iter().all(|l| l.grew && !l.hit),
@@ -1195,10 +1195,8 @@ fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
 fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
     let home = std::env::temp_dir().join(format!("reprise-desk-terminal-{}", std::process::id()));
     let desk = home.join("Desktop");
-    let folder = desk.join("Projects");
-    std::fs::create_dir_all(&folder).unwrap();
-    let term = home.join("term");
-    std::fs::write(&term, "[ $# -eq 0 ] && touch opened-here\n").unwrap();
+    let folder = desk.folder("Projects");
+    let term = home.file("term", "[ $# -eq 0 ] && touch opened-here\n");
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     // Another test's fork may hold a script written here, which cannot be started itself then.
@@ -1313,8 +1311,7 @@ fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch_dir("open-image");
-    let img = dir.join("stick.img");
-    std::fs::write(&img, [0u8; 4096]).unwrap();
+    let img = dir.file("stick.img", [0u8; 4096]);
     h.state.open_document(&img, None, Confirm::Ask, true);
     assert_eq!(asked(&h), [Outcome::MountImage(img.clone()), Outcome::Close]);
     let d = &h.state.dialogs.views.last().unwrap().dialog;
@@ -1330,8 +1327,7 @@ fn opening_a_file_no_program_takes_starts_explorers_open_with() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch_dir("open-unknown");
-    let data = dir.join("data.qqz");
-    std::fs::write(&data, [0u8, 0xff, 7, 0x80]).unwrap();
+    let data = dir.file("data.qqz", [0u8, 0xff, 7, 0x80]);
     h.state.open_document(&data, None, Confirm::Ask, true);
     assert!(h.state.dialogs.views.is_empty(), "no dialog of the desktop's own");
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
@@ -1358,8 +1354,7 @@ fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch_dir("open-unmarked");
-    let tool = dir.join("tool");
-    std::fs::write(&tool, std::fs::read("/usr/bin/true").unwrap()).unwrap();
+    let tool = dir.file("tool", std::fs::read("/usr/bin/true").unwrap());
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).unwrap();
     h.state.open_document(&tool, None, Confirm::Skip, true);
     let allow = Outcome::AllowRun {
@@ -1415,8 +1410,7 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     assert!(last_box(&h).contains("changed"), "{}", last_box(&h));
     h.state.close_dialog_at(0);
 
-    let exe = dir.join("setup.exe");
-    std::fs::write(&exe, b"MZ").unwrap();
+    let exe = dir.file("setup.exe", b"MZ");
     let mime = reprisefs::apps::mime_globs().mime_of_name("setup.exe");
     let runs = mime.as_deref().is_some_and(reprisefs::program::runs_in_its_program);
     assert!(runs, "shared-mime-info gives .exe {mime:?}");
@@ -1740,8 +1734,7 @@ fn more_than_ten_icons_open_only_after_a_yes() {
     use reprisefs::program::{OPEN_UNASKED, ScriptOpen};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("open-many", &[]);
-    let tool = desk.join("tool.sh");
-    std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+    let tool = desk.file("tool.sh", "#!/bin/sh\n");
     std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     for i in 0..OPEN_UNASKED {
         std::fs::create_dir(desk.join(format!("d{i:02}"))).unwrap();
@@ -1804,16 +1797,12 @@ fn edit_as_text_and_add_to_start_menu_are_for_launchers_only() {
 
 #[test]
 fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
-    use std::os::unix::fs::PermissionsExt;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch().join("launcher-link");
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let real = bin.join("real");
-    std::fs::write(&real, "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let bin = dir.folder("bin");
+    let real = reprisebus::testbus::script(&bin, "real", "");
     let link = bin.join("tool");
     std::os::unix::fs::symlink(&real, &link).unwrap();
     let path = dir.join("tool.desktop");
@@ -2032,16 +2021,14 @@ fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
         format!("[Desktop Entry]\nType=Application\nName={name}\nExec=sh C:x.lnk\nPath={folder}\n")
     };
     let apps = reprisexdg::data_home().expect("a data home").join("applications");
-    std::fs::create_dir_all(apps.join("wine/Programs")).unwrap();
-    let file = apps.join("wine/Programs/Npp.desktop");
-    std::fs::write(&file, text("Npp")).unwrap();
-    std::fs::write(apps.join("own-npp.desktop"), text("Own")).unwrap();
+    let file = apps.file("wine/Programs/Npp.desktop", text("Npp"));
+    apps.file("own-npp.desktop", text("Own"));
     let shared = crate::harness::scratch_dir("srv-apps");
-    std::fs::write(shared.join("all.desktop"), text("Shared")).unwrap();
+    shared.file("all.desktop", text("Shared"));
     std::os::unix::fs::symlink(&shared, apps.join("wine/shared")).unwrap();
     let packaged = crate::harness::scratch_dir("usr-apps");
-    std::fs::write(packaged.join("tool.desktop"), text("Tool")).unwrap();
-    std::fs::write(apps.join("tool.desktop"), text("My Tool")).unwrap();
+    packaged.file("tool.desktop", text("Tool"));
+    apps.file("tool.desktop", text("My Tool"));
     let (index, files) = reprisefs::apps::scan_files(&[apps.clone(), packaged]);
     let named = |name: &str| index.iter().find(|a| a.name == name).unwrap().clone();
     let (npp, own, shared) = (named("Npp"), named("Own"), named("Shared"));
@@ -2081,15 +2068,13 @@ fn the_entries_a_wine_program_left_go_in_one_step_and_no_other_does() {
     h.output("TEST-1", 1024, 768);
     let prefix = crate::harness::scratch().join("wine-left");
     let _bin = reprisefs::trash::TempBin::at(&prefix);
-    let menu = prefix.join("drive_c/Menu/PuTTY");
-    std::fs::create_dir_all(&menu).unwrap();
+    let menu = prefix.folder("drive_c/Menu/PuTTY");
     std::fs::create_dir_all(prefix.join("dosdevices")).unwrap();
     std::os::unix::fs::symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
-    std::fs::write(menu.join("Kept.lnk"), "").unwrap();
-    std::fs::write(menu.join("Pageant.lnk"), "").unwrap();
+    menu.file("Kept.lnk", "");
+    menu.file("Pageant.lnk", "");
     let apps = reprisexdg::data_home().expect("a data home").join("applications");
-    let folder = apps.join("wine/Programs/PuTTY");
-    std::fs::create_dir_all(&folder).unwrap();
+    apps.folder("wine/Programs/PuTTY");
     std::fs::create_dir_all(apps.join("wine/Programs/Other")).unwrap();
     let write = |file: &str, name: &str| {
         let (prefix, menu) = (prefix.display(), menu.display());
@@ -2141,7 +2126,7 @@ fn the_entries_a_wine_program_left_go_in_one_step_and_no_other_does() {
         panic!("{:?}", asked(&h));
     };
     // Pageant is installed again while the box is up.
-    std::fs::write(menu.join("Pageant.lnk"), "").unwrap();
+    menu.file("Pageant.lnk", "");
     h.state.close_all_dialogs();
     h.state.recycle_leftovers(left);
     for gone in [&psftp, &puttygen] {
@@ -2158,16 +2143,15 @@ fn a_button_whose_program_is_gone_offers_to_go_and_stays_once_it_is_back() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch().join("gone-pins");
-    let quick = dir.join("quick");
-    std::fs::create_dir_all(&quick).unwrap();
+    let quick = dir.folder("quick");
     let (program, file) = (dir.join("zilla"), dir.join("Tool.AppImage"));
     let text = |name: &str, exec: &str| {
         format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n")
     };
     let zilla = text("Zilla", &format!("{} --go", program.display()));
-    std::fs::write(quick.join("a.desktop"), zilla).unwrap();
+    quick.file("a.desktop", zilla);
     let tool = text("Tool", &format!("xdg-open {}", file.display()));
-    std::fs::write(quick.join("b.desktop"), tool).unwrap();
+    quick.file("b.desktop", tool);
     h.state.quicklaunch = crate::quicklaunch::scan(&quick, "foot").items;
 
     for (button, name, says) in [(0, "a", "the program is not there"), (1, "b", "Tool.AppImage")] {
@@ -2214,8 +2198,8 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch_dir("open-launcher-link");
-    let target = dir.join("target.txt");
-    std::fs::write(&target, "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n").unwrap();
+    let target =
+        dir.file("target.txt", "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n");
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
     let link = dir.join("calc.desktop");
     std::os::unix::fs::symlink(&target, &link).unwrap();
@@ -2273,9 +2257,8 @@ fn a_file_whose_icon_name_never_decodes_wears_the_next_name() {
         &["image-x-generic"],
         &["image-png", "gnome-mime-image-png", "text-x-generic"],
     );
-    let desk = root.join("Desktop");
-    std::fs::create_dir_all(&desk).unwrap();
-    std::fs::write(desk.join("photo.png"), "").unwrap();
+    let desk = root.folder("Desktop");
+    desk.file("photo.png", "");
     let mut h = crate::harness::Harness::new();
     crate::fsjobs::setup(&mut h.state);
     h.output("TEST-1", 1024, 768);
@@ -2510,8 +2493,8 @@ fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
         h.state.desktop.as_ref().unwrap().cells[icon(h, name)]
     };
     let (later, todo) = (cell(&h, "later.txt"), cell(&h, "todo.txt"));
-    std::fs::write(desk.join("fresh.txt"), "").unwrap();
-    std::fs::write(desk.join("Shortcut to plans.txt"), "").unwrap();
+    desk.file("fresh.txt", "");
+    desk.file("Shortcut to plans.txt", "");
     h.state.rescan_desktop();
     assert_eq!(cell(&h, "later.txt"), later);
     assert_eq!(cell(&h, "todo.txt"), todo);
@@ -2587,7 +2570,7 @@ fn arrange_by_size_type_and_modified_lays_the_files_out_in_that_order_and_saves_
 
     h.state.desktop_command(DesktopCommand::AutoArrange, None);
     h.state.arrange_by(ArrangeBy::Size);
-    std::fs::write(desk.join("f.txt"), "fifteen bytes..").unwrap();
+    desk.file("f.txt", "fifteen bytes..");
     h.state.rescan_desktop();
     assert_eq!(
         shown_order(&h),
@@ -2680,7 +2663,7 @@ fn a_file_named_like_a_system_icon_deleted_with_none_shown_parks_its_cell() {
     let view = h.state.desktop.as_ref().unwrap();
     assert!(!view.positions.keys().any(|k| k.starts_with('/')), "no system key takes the cell");
     assert_eq!(view.parked.get("Documents"), Some(&(3, 3)));
-    std::fs::write(desk.join("Documents"), "").unwrap();
+    desk.file("Documents", "");
     h.state.rescan_desktop();
     h.until("Documents back", |s| listed_on(s, "Documents"));
     assert_eq!(cell_of(&h, "Documents"), placed, "Undo puts it back");
@@ -2715,7 +2698,7 @@ fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
     let view = h.state.desktop.as_ref().unwrap();
     assert!(!view.positions.contains_key("b.txt"), "not saved while gone");
     assert!(view.parked.contains_key("b.txt"));
-    std::fs::write(desk.join("b.txt"), "").unwrap();
+    desk.file("b.txt", "");
     h.state.rescan_desktop();
     h.until("b.txt back", |s| listed_on(s, "b.txt"));
     assert_eq!(cell_of(&h, "b.txt"), placed, "Undo puts it back where it was");
@@ -2763,7 +2746,7 @@ fn a_file_saved_by_rename_and_replace_keeps_its_cell() {
     std::fs::rename(desk.join("b.txt"), desk.join("b.txt.bak")).unwrap();
     h.state.rescan_desktop();
     h.until("b.txt gone", |s| !listed_on(s, "b.txt"));
-    std::fs::write(desk.join("b.txt"), "saved").unwrap();
+    desk.file("b.txt", "saved");
     h.state.rescan_desktop();
     h.until("b.txt back", |s| listed_on(s, "b.txt"));
     assert_eq!(cell_of(&h, "b.txt"), placed);
@@ -2783,7 +2766,7 @@ fn a_file_missing_at_the_first_scan_parks_its_cell_and_the_next_session_drops_it
     assert_eq!(view.positions.get("a.txt"), Some(&(2, 2)));
     assert_eq!(view.positions.get("/computer"), Some(&(4, 4)), "system keys stay");
     let gone = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 3, 3);
-    std::fs::write(desk.join("gone.txt"), "").unwrap();
+    desk.file("gone.txt", "");
     h.state.rescan_desktop();
     h.until("gone.txt listed", |s| listed_on(s, "gone.txt"));
     assert_eq!(cell_of(&h, "gone.txt"), gone, "back within the session");
@@ -2794,7 +2777,7 @@ fn a_file_missing_at_the_first_scan_parks_its_cell_and_the_next_session_drops_it
     let saved = h.state.desktop.as_ref().unwrap().positions.clone();
     drop(h);
     let (mut h, desk) = desktop_saved("desktop-gone-session", &["a.txt"], saved);
-    std::fs::write(desk.join("gone.txt"), "").unwrap();
+    desk.file("gone.txt", "");
     h.state.rescan_desktop();
     h.until("gone.txt listed", |s| listed_on(s, "gone.txt"));
     assert_ne!(cell_of(&h, "gone.txt"), gone, "the next session gives it the next free cell");
@@ -2807,7 +2790,7 @@ fn a_listing_holding_none_of_the_saved_files_keeps_their_cells() {
     let view = h.state.desktop.as_ref().unwrap();
     assert_eq!(view.positions.get("a.txt"), Some(&(2, 2)), "an empty mountpoint");
     let placed = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 2, 2);
-    std::fs::write(desk.join("a.txt"), "").unwrap();
+    desk.file("a.txt", "");
     h.state.rescan_desktop();
     h.until("a.txt listed", |s| listed_on(s, "a.txt"));
     assert_eq!(cell_of(&h, "a.txt"), placed, "the drive mounted");
@@ -2836,8 +2819,7 @@ fn a_listing_that_fails_drops_no_saved_cell_and_no_icon() {
         (h.state.desktop.as_ref().unwrap().positions).contains_key(n)
     };
     assert!(saved(&h, "gone.txt"), "an unreadable folder drops nothing");
-    std::fs::create_dir(&desk).unwrap();
-    std::fs::write(desk.join("a.txt"), "").unwrap();
+    desk.file("a.txt", "");
     h.state.rescan_desktop();
     assert!(!saved(&h, "gone.txt"), "a whole listing drops it");
     assert!(saved(&h, "a.txt"));
@@ -3106,9 +3088,8 @@ fn new_lists_the_templates_under_text_document_above_the_zip_and_one_makes_a_cop
     let root = crate::harness::scratch().join("desktop-templates");
     let (desk, folder) = (root.join("Desktop"), root.join("Templates"));
     std::fs::create_dir_all(&desk).unwrap();
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("Report.odt"), "body").unwrap();
-    std::fs::write(folder.join("Notes & Plans.txt"), "").unwrap();
+    folder.file("Report.odt", "body");
+    folder.file("Notes & Plans.txt", "");
     create(&mut h.state, desk.clone(), Default::default(), None);
 
     let templates = reprisefs::templates::list(&folder);
@@ -3243,13 +3224,10 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
 #[test]
 fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
     use reprisefs::dropdata::{MOZ_URL, URI_LIST};
-    use std::os::unix::fs::PermissionsExt;
     crate::spawn::record();
     // A program that is there, so the drop launches it and no box covers the next case.
     let bin = crate::harness::scratch_dir("launcher-web-drop");
-    let editor = bin.join("editor");
-    std::fs::write(&editor, "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let editor = reprisebus::testbus::script(&bin, "editor", "");
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     crate::fsjobs::setup(&mut h.state);
@@ -3311,12 +3289,9 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
 #[test]
 fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     use crate::dragview::{DragSource, DropOp, DropTarget};
-    use std::os::unix::fs::PermissionsExt;
     crate::spawn::record();
     let bin = crate::harness::scratch_dir("launcher-drop");
-    let editor = bin.join("editor");
-    std::fs::write(&editor, "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let editor = reprisebus::testbus::script(&bin, "editor", "");
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     create(&mut h.state, "/d".into(), Default::default(), None);
@@ -3460,9 +3435,8 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let desk = crate::harness::scratch_dir("desktop-paste-selects");
-    let a = desk.join("a.txt");
-    std::fs::write(&a, "").unwrap();
-    std::fs::write(desk.join("Copy of a.txt"), "").unwrap();
+    let a = desk.file("a.txt", "");
+    desk.file("Copy of a.txt", "");
     create(&mut h.state, desk.clone(), Default::default(), None);
     h.state.rescan_desktop();
     let index = |h: &crate::harness::Harness, name: &str| {
@@ -3476,7 +3450,7 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&a));
     let here = crate::dragview::Found { here: HashSet::from([a.clone()]), ..Default::default() };
     h.state.put_all(&sources, &DropTarget::Desktop((0, 3).into()), DropOp::Copy, &here);
-    std::fs::write(desk.join("Copy of a (2).txt"), "").unwrap();
+    desk.file("Copy of a (2).txt", "");
     h.state.rescan_desktop();
 
     let copy = index(&h, "Copy of a (2).txt");
@@ -3564,14 +3538,14 @@ fn a_new_file_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
     let (grid, area) = (h.state.desktop_grid(), h.state.desks()[0].area);
     let cells = (area.width / grid.w + 1) * (area.height / grid.h + 1);
     for i in 0..cells {
-        std::fs::write(desk.join(format!("f{i:04}.txt")), "").unwrap();
+        desk.file(format!("f{i:04}.txt"), "");
     }
     h.state.rescan_desktop();
     let old = cell_of(&h, "a.txt");
     let file = DragSource::file(desk.join("../elsewhere/a.txt"));
     let target = DropTarget::Desktop((3, 1).into());
     h.state.put_all(&[file], &target, DropOp::Copy, &Default::default());
-    std::fs::write(desk.join("a (2).txt"), "").unwrap();
+    desk.file("a (2).txt", "");
     h.state.rescan_desktop();
     assert_eq!(cell_of(&h, "a.txt"), old, "Keep Both");
     assert_ne!(cell_of(&h, "a (2).txt"), old);
@@ -3604,15 +3578,15 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
     };
     paste(&mut h, "a.txt");
     paste(&mut h, "b.txt");
-    std::fs::write(desk.join("Copy of a.txt"), "").unwrap();
-    std::fs::write(desk.join("Copy of b.txt"), "").unwrap();
+    desk.file("Copy of a.txt", "");
+    desk.file("Copy of b.txt", "");
     h.state.rescan_desktop();
     assert_eq!(selected(&h), ["Copy of a.txt", "Copy of b.txt"]);
 
     paste(&mut h, "c.txt");
     let c = icon(&h, "c.txt");
     h.state.desktop.as_mut().unwrap().selection.set_only(Some(c));
-    std::fs::write(desk.join("Copy of c.txt"), "").unwrap();
+    desk.file("Copy of c.txt", "");
     h.state.rescan_desktop();
     assert_eq!(selected(&h), ["c.txt"], "the user's pick since the paste stays");
 }
@@ -3622,9 +3596,8 @@ fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
     use crate::dragview::{DropOp, DropTarget};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-launcher", &[]);
-    let src = desk.join("editor.desktop");
-    std::fs::write(&src, "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=true\n")
-        .unwrap();
+    let src = desk
+        .file("editor.desktop", "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=true\n");
     h.state.rescan_desktop();
     let i = icon(&h, "editor.desktop");
     h.state.desktop.as_mut().unwrap().selection.set_only(Some(i));
@@ -3682,8 +3655,7 @@ fn a_start_menu_program_dropped_on_the_desktop_is_copied_there_without_explorer(
     h.output("TEST-1", 1024, 768);
     crate::fsjobs::setup(&mut h.state);
     let root = crate::harness::scratch().join("desktop-drop-program");
-    let desk = root.join("Desktop");
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = root.folder("Desktop");
     let file = root.join("vim.desktop");
     let text = "[Desktop Entry]\nType=Application\nName=Vim\nExec=vim\n";
     std::fs::write(&file, text).unwrap();
@@ -4024,12 +3996,8 @@ fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_selected_out_
     let d = desk.display().to_string();
     assert_eq!(h.job_args(), [vec!["--new-shortcut", &d]]);
 
-    std::fs::write(desk.join("notes.txt"), "").unwrap();
-    std::fs::write(
-        desk.join("htop.desktop"),
-        "[Desktop Entry]\nType=Application\nName=htop\nExec=htop\n",
-    )
-    .unwrap();
+    desk.file("notes.txt", "");
+    desk.file("htop.desktop", "[Desktop Entry]\nType=Application\nName=htop\nExec=htop\n");
     h.state.rescan_desktop();
     let view = h.state.desktop.as_ref().unwrap();
     assert!(view.rename.is_none(), "the wizard named it, so no rename begins");
@@ -4105,8 +4073,8 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     h.output("TEST-1", 1024, 768);
     h.state.config.confirm_scripts = false;
     let dir = crate::harness::scratch_dir("doc-shortcut");
-    let notes = dir.join("Notes.desktop");
-    std::fs::write(&notes, "[Desktop Entry]\nType=Application\nName=Notes\nExec=true\n").unwrap();
+    let notes =
+        dir.file("Notes.desktop", "[Desktop Entry]\nType=Application\nName=Notes\nExec=true\n");
     let quick = dir.join("quick");
     let open_notes = quick_launcher(&quick, "Open", &format!("xdg-open {}", notes.display()), "");
     let crate::config::Action::LaunchFile(app) = &open_notes.action else {
@@ -4127,16 +4095,13 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     h.state.close_dialog_at(0);
 
     h.state.config.confirm_scripts = true;
-    let tool = dir.join("tool");
-    std::fs::write(&tool, b"\x7fELF\x02\x01\x01").unwrap();
+    let tool = dir.file("tool", b"\x7fELF\x02\x01\x01");
     // As every file on a FAT or exFAT drive is.
-    let picture = dir.join("Holiday.jpg");
-    std::fs::write(&picture, "#!/bin/sh\n").unwrap();
+    let picture = dir.file("Holiday.jpg", "#!/bin/sh\n");
     for program in [&tool, &picture] {
         std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let folder = dir.join("Backup.zip");
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = dir.folder("Backup.zip");
     let link = dir.join("link");
     let _ = std::fs::remove_file(&link);
     std::os::unix::fs::symlink(&tool, &link).unwrap();
@@ -4158,12 +4123,10 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
         }
         assert!(recorded.is_empty(), "nothing ran: {recorded:?}");
     }
-    let allowed = dir.join("Allowed.desktop");
-    std::fs::write(
-        &allowed,
+    let allowed = dir.file(
+        "Allowed.desktop",
         "[Desktop Entry]\nType=Application\nName=Allowed\nExec=true --allowed\n",
-    )
-    .unwrap();
+    );
     crate::harness::trust_launcher(&allowed);
     let (asks, recorded) = open(4, &allowed);
     assert!(
@@ -4185,8 +4148,7 @@ fn a_menu_entry_or_action_that_opens_a_program_asks_as_the_files_icon_does() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch_dir("menu-doc");
-    let tool = dir.join("tool");
-    std::fs::write(&tool, b"\x7fELF\x02\x01\x01").unwrap();
+    let tool = dir.file("tool", b"\x7fELF\x02\x01\x01");
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     let exec = format!("xdg-open {}", tool.display());
     let action = format!("Actions=go;\n\n[Desktop Action go]\nName=Go\nExec={exec}\n");
@@ -4221,8 +4183,7 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch_dir("folder-doc");
     // What xdg-open reads `file://x/usr` as in this folder.
-    std::fs::create_dir_all(dir.join("x")).unwrap();
-    std::fs::write(dir.join("x/usr"), "MZ").unwrap();
+    dir.file("x/usr", "MZ");
     type Start = fn(&mut crate::compositor::State, reprisefs::apps::AppEntry);
     let starts: [(&str, Start); 4] = [
         ("menu entry", |s, e| s.launch_app(&e)),
@@ -4269,19 +4230,15 @@ fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
     let mut f = std::fs::OpenOptions::new().append(true).open(&edited).unwrap();
     f.write_all(b"# changed\n").unwrap();
     drop(f);
-    let restored = quick.join("Restored.desktop");
-    std::fs::write(&restored, "[Desktop Entry]\nType=Application\nName=Restored\nExec=true\n")
-        .unwrap();
+    let restored = quick
+        .file("Restored.desktop", "[Desktop Entry]\nType=Application\nName=Restored\nExec=true\n");
     std::fs::set_permissions(&restored, std::fs::Permissions::from_mode(0o744)).unwrap();
-    let action = quick.join("Action.desktop");
-    std::fs::write(
-        &action,
+    let action = quick.file(
+        "Action.desktop",
         "[Desktop Entry]\nType=Application\nName=Action\nExec=true\nX-Reprise-Action=showdesktop\n",
-    )
-    .unwrap();
+    );
     std::fs::set_permissions(&action, std::fs::Permissions::from_mode(0o744)).unwrap();
-    let plain = quick.join("Plain.desktop");
-    std::fs::write(&plain, "[Desktop Entry]\nType=Application\nName=Plain\nExec=true\n").unwrap();
+    quick.file("Plain.desktop", "[Desktop Entry]\nType=Application\nName=Plain\nExec=true\n");
 
     let items = crate::quicklaunch::scan(&quick, "foot").items;
     let item = |file: &str| items.iter().find(|i| i.file == file).unwrap();
@@ -4315,7 +4272,7 @@ fn a_file_arriving_while_the_area_just_changed_pins_its_cell_once_the_area_settl
     assert!(view.positions.contains_key("old.txt"));
     let now = std::time::Instant::now();
     assert!(view.area_settling(&[Rect::new(0, 0, 300, 200)], now).is_some());
-    std::fs::write(desk.join("new.txt"), "").unwrap();
+    desk.file("new.txt", "");
     h.state.rescan_desktop();
     let view = h.state.desktop.as_mut().unwrap();
     assert!(!view.positions.contains_key("new.txt"), "the area changed this instant");
@@ -4416,10 +4373,10 @@ fn changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does() {
     });
 
     h.state.fsjobs.refuse_threads = true;
-    std::fs::write(desk.join("b.txt"), "").unwrap();
+    desk.file("b.txt", "");
     h.state.rescan_desktop();
     let entry = "[Desktop Entry]\nType=Application\nName=Fresh\nExec=true\n";
-    std::fs::write(apps.join("fresh.desktop"), entry).unwrap();
+    apps.file("fresh.desktop", entry);
     std::fs::write(&config, "[window_snapping]\ndistance = 15\n").unwrap();
     h.until("the changes ask for threads", |s| s.config_watch.syncing() && !s.apps_watch.idle());
     let fresh = "fresh.desktop".parse().unwrap();
@@ -4478,7 +4435,7 @@ fn a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the
         "XDG_DOCUMENTS_DIR=\"{0}/Documents\"\nXDG_TEMPLATES_DIR=\"{0}/Templates\"\n",
         drive.display()
     );
-    std::fs::write(config.join("user-dirs.dirs"), dirs).unwrap();
+    config.file("user-dirs.dirs", dirs);
     let stopped = reprisebus::testsession::StoppedMount::over(&drive);
     let mut h = crate::harness::Harness::new();
     crate::fsjobs::setup(&mut h.state);
@@ -4577,7 +4534,7 @@ fn a_file_shows_while_others_keep_arriving() {
     let shown = |s: &crate::compositor::State| {
         s.desktop.as_ref().unwrap().entries.iter().any(|e| e.name == "early.txt")
     };
-    std::fs::write(desk.join("early.txt"), "").unwrap();
+    desk.file("early.txt", "");
     let began = std::time::Instant::now();
     while !shown(&h.state) {
         assert!(began.elapsed() < crate::harness::CEILING / 2, "held back by the later changes");

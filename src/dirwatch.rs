@@ -547,6 +547,7 @@ fn merged(want: &[Want]) -> Vec<Want> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::os::unix::fs::PermissionsExt;
 
     fn wants(home: &std::path::Path) -> Vec<Want> {
@@ -572,15 +573,14 @@ mod tests {
         w.sync(&wants(&home));
         assert!(!w.drain(), "no events yet: no rescan");
 
-        std::fs::write(home.join("notes.txt"), "x").unwrap();
+        home.file("notes.txt", "x");
         assert!(!w.drain(), "a file in the parent: no rescan");
 
         std::fs::create_dir(&desk).unwrap();
         assert!(w.drain(), "the desktop directory appearing: rescan");
         w.sync(&wants(&home));
 
-        let file = desk.join("app.desktop");
-        std::fs::write(&file, "").unwrap();
+        let file = desk.file("app.desktop", "");
         assert!(w.drain(), "a new file on the desktop: rescan");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(w.drain(), "chmod +x on a desktop file: rescan");
@@ -590,28 +590,27 @@ mod tests {
         std::fs::create_dir(&desk).unwrap();
         assert!(w.drain(), "the desktop directory made again: rescan");
         w.sync(&wants(&home));
-        std::fs::write(desk.join("b.txt"), "").unwrap();
+        desk.file("b.txt", "");
         assert!(w.drain(), "a file in the new desktop directory: rescan");
     }
 
     #[test]
     fn a_moved_desktop_directory_is_no_longer_watched() {
         let home = crate::harness::scratch_dir("dirwatch-mv");
-        let desk = home.join("Desktop");
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = home.folder("Desktop");
         let mut w = DirWatch::new().unwrap();
         w.sync(&wants(&home));
 
         let old = home.join("Old");
         std::fs::rename(&desk, &old).unwrap();
         assert!(w.drain(), "the desktop directory moved away: rescan");
-        std::fs::write(old.join("a.txt"), "").unwrap();
+        old.file("a.txt", "");
         assert!(!w.drain(), "a file in the moved directory: no rescan");
 
         std::fs::create_dir(&desk).unwrap();
         assert!(w.drain(), "a new desktop directory: rescan");
         w.sync(&wants(&home));
-        std::fs::write(desk.join("b.txt"), "").unwrap();
+        desk.file("b.txt", "");
         assert!(w.drain(), "a file in the new desktop directory: rescan");
     }
 
@@ -638,7 +637,7 @@ mod tests {
         };
         let mut w = DirWatch::new().unwrap();
         w.sync(&[only("Desktop"), only(".local")]);
-        std::fs::write(home.join("notes.txt"), "").unwrap();
+        home.file("notes.txt", "");
         assert!(!w.drain(), "neither name: no rescan");
         std::fs::create_dir(home.join(".local")).unwrap();
         assert!(w.drain(), "the second want's name: rescan");
@@ -675,7 +674,7 @@ mod tests {
             only: vec!["config.toml".into()],
         }]);
         assert!(!w.drain(), "the watch added again: no rescan");
-        std::fs::write(dir.join("config.toml"), "").unwrap();
+        dir.file("config.toml", "");
         assert!(w.drain(), "a write after the overflow: rescan");
     }
 
@@ -689,16 +688,16 @@ mod tests {
         let mut w = DirWatch::new().unwrap();
         let adds = w.plan(&[want("Music"), want("Videos"), want("Gone")]);
         assert_eq!(adds.dirs.len(), 3, "every unwatched folder, found or not");
-        std::fs::write(home.join("Music/a.ogg"), "").unwrap();
+        home.file("Music/a.ogg", "");
         assert!(!w.drain(), "nothing watched before the adds land");
 
         let added = adds.run();
         let again = w.plan(&[want("Music")]);
         assert_eq!(again.dirs.len(), 1, "Music is not watched yet");
         w.adopt(added);
-        std::fs::write(home.join("Videos/b.mkv"), "").unwrap();
+        home.file("Videos/b.mkv", "");
         assert!(!w.drain(), "Videos left the want before its add landed");
-        std::fs::write(home.join("Music/c.ogg"), "").unwrap();
+        home.file("Music/c.ogg", "");
         assert!(w.drain(), "Music is watched once its add landed");
 
         w.adopt(again.run());
@@ -717,7 +716,7 @@ mod tests {
         assert!(j.start().is_none(), "one sync out at a time");
         let added = first.adder.run(&want);
         assert!(j.landed(&want, added), "the one asked meanwhile follows");
-        std::fs::write(dir.join("a"), "").unwrap();
+        dir.file("a", "");
         assert!(j.drain(), "the directory is watched");
         let next = j.start().expect("the next sync starts");
         assert!(next.hit, "it reports the event");
@@ -739,8 +738,8 @@ mod tests {
         let mut j = JobWatch { watch: Some(DirWatch::new().unwrap()), ..JobWatch::default() };
         let first = j.start().expect("a sync starts");
         let added = first.adder.run(&want);
-        std::fs::write(home.join("conf/notes.txt"), "").unwrap();
-        std::fs::write(home.join("conf/config.toml"), "").unwrap();
+        home.file("conf/notes.txt", "");
+        home.file("conf/config.toml", "");
         std::fs::remove_dir(home.join("gone")).unwrap();
         assert!(!j.drain(), "neither watch is taken yet");
         assert!(j.landed(&want, added), "the write before the sync landed asks for another");
@@ -771,8 +770,7 @@ mod tests {
             (job.hit, j.landed(want, added))
         };
         assert_eq!(sync(&[want("a")]), (false, false), "the start reads it anyway");
-        std::fs::create_dir(home.join("b")).unwrap();
-        std::fs::write(home.join("b/file"), "").unwrap();
+        home.file("b/file", "");
         let both = [want("a"), want("b")];
         assert_eq!(sync(&both), (false, true), "b may hold files");
         assert_eq!(sync(&both), (true, false), "the next sync has them read");
@@ -793,12 +791,12 @@ mod tests {
         w.hold();
         w.hold();
         let (c, d) = (c.run(), d.run());
-        std::fs::write(home.join("C/a"), "").unwrap();
-        std::fs::write(home.join("D/b"), "").unwrap();
+        home.file("C/a", "");
+        home.file("D/b", "");
         assert!(!w.drain(), "neither add is taken yet");
         w.adopt(c);
         assert!(w.replay(), "the write in C counts once C's add lands");
-        std::fs::write(home.join("D/c"), "").unwrap();
+        home.file("D/c", "");
         assert!(!w.drain(), "D's add is still out");
         w.adopt(d);
         assert!(w.replay(), "the writes in D count once D's add lands");
@@ -856,7 +854,7 @@ mod tests {
         let again = w.plan(&want).run();
         assert!(!w.adopt(again), "nothing more to add");
 
-        std::fs::write(home.join("var/u/a.txt"), "").unwrap();
+        home.file("var/u/a.txt", "");
         assert!(w.drain(), "the second path's add kept the first one's CREATE");
     }
 }

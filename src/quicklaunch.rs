@@ -275,6 +275,7 @@ pub fn parse(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     use std::path::PathBuf;
 
@@ -335,7 +336,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for f in ["a", "b", "x"] {
             let text = apps::launcher_text(f, None, apps::Launch::Exec(f)).unwrap();
-            std::fs::write(dir.join(format!("{f}.desktop")), text).unwrap();
+            dir.file(format!("{f}.desktop"), text);
         }
         let order = |v: &[&str]| v.iter().map(|f| format!("{f}.desktop")).collect::<Vec<_>>();
         let files = |items: &[QuickItem]| items.iter().map(|q| q.file.clone()).collect::<Vec<_>>();
@@ -413,8 +414,7 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].file, "show-desktop.desktop");
         assert_eq!(items[0].entry.action, Action::ShowDesktop);
-        let doc = dir.join("Notes.txt");
-        std::fs::write(&doc, "hi").unwrap();
+        let doc = dir.file("Notes.txt", "hi");
         let added = add(&dir, &doc).unwrap();
         assert_eq!(added, "notes-txt.desktop");
         let again = add(&dir, &doc).unwrap();
@@ -424,8 +424,7 @@ mod tests {
         assert_eq!(notes.entry.label, "Notes.txt");
         assert_eq!(notes.entry.icon.as_deref(), Some("text-x-generic"));
         assert_eq!(notes.entry.action, exec(&["xdg-open", &doc.to_string_lossy()], &added));
-        let sub = dir.join("Reports");
-        std::fs::create_dir(&sub).unwrap();
+        let sub = dir.folder("Reports");
         let added_dir = add(&dir, &sub).unwrap();
         assert_eq!(added_dir, "reports.desktop");
         let items = scan(&dir, "foot").items;
@@ -448,14 +447,11 @@ mod tests {
     #[test]
     fn pin_copies_the_desktop_file_and_unpin_removes_it() {
         let src = fixture("pin-src");
-        let folder = src.join("wine/Programs/Test");
-        std::fs::create_dir_all(&folder).unwrap();
-        let app = folder.join("vscode.desktop");
-        std::fs::write(
-            &app,
+        let folder = src.folder("wine/Programs/Test");
+        let app = folder.file(
+            "vscode.desktop",
             "[Desktop Entry]\nType=Application\nName=Code\nExec=code %F\nStartupWMClass=Code\n",
-        )
-        .unwrap();
+        );
         let dir = fixture("pin-dst");
         let file = add_from(&dir, &app, std::slice::from_ref(&src)).unwrap();
         assert_eq!(file, "vscode.desktop");
@@ -472,13 +468,10 @@ mod tests {
     #[test]
     fn a_launcher_from_elsewhere_opens_it_until_launching_it_is_allowed() {
         let src = fixture("loose-src");
-        std::fs::create_dir_all(&src).unwrap();
-        let invoice = src.join("Invoice.desktop");
-        std::fs::write(
-            &invoice,
+        let invoice = src.file(
+            "Invoice.desktop",
             "[Desktop Entry]\nType=Application\nName=Invoice\nExec=sh -c true\n",
-        )
-        .unwrap();
+        );
         let dir = fixture("loose-dst");
         let apps_dir = fixture("loose-apps");
         let file = add_from(&dir, &invoice, std::slice::from_ref(&apps_dir)).unwrap();
@@ -510,9 +503,8 @@ mod tests {
     #[test]
     fn a_menu_entry_copy_runs_as_the_menu_runs_it() {
         let apps_dir = fixture("menu-apps");
-        let bin = apps_dir.join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("real-tool"), "#!/bin/sh\n").unwrap();
+        let bin = apps_dir.folder("bin");
+        bin.file("real-tool", "#!/bin/sh\n");
         std::os::unix::fs::symlink(bin.join("real-tool"), bin.join("tool")).unwrap();
         let tool = bin.join("tool").to_string_lossy().into_owned();
         let top = apps_dir.join("htop.desktop");
@@ -565,10 +557,10 @@ mod tests {
     #[test]
     fn add_refuses_a_desktop_file_that_is_not_a_button() {
         let src = fixture("link-src");
-        std::fs::create_dir_all(&src).unwrap();
-        let link = src.join("site.desktop");
-        std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org\n")
-            .unwrap();
+        let link = src.file(
+            "site.desktop",
+            "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org\n",
+        );
         let dir = fixture("link-dst");
         assert!(add_from(&dir, &link, std::slice::from_ref(&src)).is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);

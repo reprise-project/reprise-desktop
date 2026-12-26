@@ -189,6 +189,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use reprisefs::program::Program;
 
     fn labels(items: &[MenuItem]) -> Vec<(String, bool)> {
@@ -294,9 +295,8 @@ mod tests {
     #[test]
     fn a_found_file_compresses_and_a_found_disk_image_mounts() {
         let dir = crate::harness::scratch_dir("filemenu-compress");
-        let iso = dir.join("disk.iso");
-        std::fs::write(&iso, "x").unwrap();
-        std::fs::write(dir.join("disk.zip"), "x").unwrap();
+        let iso = dir.file("disk.iso", "x");
+        dir.file("disk.zip", "x");
         let facts = desktop::file_facts(&iso);
         let zip = facts.compress.clone().expect("a zip to make");
         assert_ne!(zip, "disk.zip", "named past the zip already there");
@@ -319,8 +319,8 @@ mod tests {
     #[test]
     fn a_found_untrusted_desktop_file_gets_allow_launching_until_it_is_a_launcher() {
         let dir = crate::harness::scratch_dir("filemenu");
-        let path = dir.join("tool.desktop");
-        std::fs::write(&path, "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n").unwrap();
+        let path =
+            dir.file("tool.desktop", "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n");
         let rows = |path: &Path| {
             let (items, commands) = split(file_menu(&found_menu(
                 path,
@@ -344,12 +344,10 @@ mod tests {
         assert!(!commands.contains(&Some(Item(Verb::AllowLaunching))));
         assert!(items.contains(&("Run as...".to_string(), false)), "a greyed Run as...");
 
-        let text = dir.join("notes.txt");
-        std::fs::write(&text, "x").unwrap();
+        let text = dir.file("notes.txt", "x");
         assert!(!rows(&text).1.contains(&Some(Item(Verb::AllowLaunching))));
-        let link = dir.join("link.desktop");
-        std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=L\nURL=https://example.org\n")
-            .unwrap();
+        let link = dir
+            .file("link.desktop", "[Desktop Entry]\nType=Link\nName=L\nURL=https://example.org\n");
         assert!(!rows(&link).1.contains(&Some(Item(Verb::AllowLaunching))));
     }
 }
