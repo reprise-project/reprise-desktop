@@ -98,12 +98,9 @@ appimage-gone-text =
 appimage-gone-remove = &Remove
 extract-failed-title = Error Extracting File
 extract-failed = Cannot extract { $name }: { $why }
-# The line over the names of the $count archives that failed for one reason.
-extract-failed-many =
-    { $count ->
-        [one] Cannot extract 1 item: { $why }
-       *[other] Cannot extract { $count } items: { $why }
-    }
+# The line over the names of the $count archives that failed for one reason. $count is two or more in
+# every -many line over names, so one form is enough in English; other languages select on it.
+extract-failed-many = Cannot extract { $count } items: { $why }
 extract-cancelled = the operation was canceled.
 extract-too-many = it holds { $entries } entries, more than the { $most } one extraction here takes.
 extract-no-room = it takes { $size } once extracted, and there is room for { $room } here.
@@ -238,26 +235,10 @@ shortcut-failed = Cannot create a shortcut to '{ $name }': { $why }.
 move-failed-whole = Cannot move '{ $name }'. The whole folder stays where it is, because of '{ $item }' in it: { $why }.
 copy-failed-whole = Cannot copy '{ $name }'. The whole folder has to be left out, because of '{ $item }' in it: { $why }.
 # Each is the line over the names of the $count items that failed for one reason.
-move-failed-many =
-    { $count ->
-        [one] Cannot move 1 item: { $why }
-       *[other] Cannot move { $count } items: { $why }
-    }
-copy-failed-many =
-    { $count ->
-        [one] Cannot copy 1 item: { $why }
-       *[other] Cannot copy { $count } items: { $why }
-    }
-shortcut-failed-many =
-    { $count ->
-        [one] Cannot create a shortcut to 1 item: { $why }
-       *[other] Cannot create shortcuts to { $count } items: { $why }
-    }
-restore-failed-many =
-    { $count ->
-        [one] Cannot restore 1 item: { $why }
-       *[other] Cannot restore { $count } items: { $why }
-    }
+move-failed-many = Cannot move { $count } items: { $why }
+copy-failed-many = Cannot copy { $count } items: { $why }
+shortcut-failed-many = Cannot create shortcuts to { $count } items: { $why }
+restore-failed-many = Cannot restore { $count } items: { $why }
 # A flush of the written data failed after the items landed; $why is the error.
 put-unflushed = Some of the items may not have been written completely: { $why }
 copy-cancelled = The copy was canceled.
@@ -391,21 +372,13 @@ undo-item-replaced = a different item has the name '{ $name }' now
 not-replaced-title = Some Items Were Not Replaced
 not-replaced = { $path } has changed since you were asked, so it was not replaced. The new item is beside it as { $name }.
 # Over the paths of the items.
-not-replaced-many =
-    { $count ->
-        [one] 1 item has changed since you were asked, so it was not replaced. The new item is beside it under another name
-       *[other] { $count } items have changed since you were asked, so they were not replaced. The new items are beside them under other names
-    }
+not-replaced-many = { $count } items have changed since you were asked, so they were not replaced. The new items are beside them under other names
 # The file at $path was to be replaced, but the Recycle Bin did not take it or the operation was
 # cancelled, and another file took its name meanwhile. $name is the name it has now.
 old-beside-title = Existing File Kept Under Another Name
 old-beside = The existing file { $path } is still there, but another file holds its name now. It is beside that one as { $name }.
 # Over the paths of the files.
-old-beside-many =
-    { $count ->
-        [one] 1 existing file is still there, but another file holds its name now. It is beside that one under another name
-       *[other] { $count } existing files are still there, but other files hold their names now. They are beside those under other names
-    }
+old-beside-many = { $count } existing files are still there, but other files hold their names now. They are beside those under other names
 # A photo or film with files that go with it (a raw file, edits, subtitles). $folder is the folder of
 # the year or month it sorts into.
 photo-stays = { $path } and the files that go with it stay where they are, because the folder { $folder } already has a file with the same name as one of them.
@@ -470,66 +443,22 @@ left-out-linked = { $path } (it was moved, but it also stays where it was)
 # $why is why the drive did not let it go.
 left-out-unfinished = { $path } (an unfinished copy is left there: { $why })
 # The same for $count items. Their names follow, a line each, where the box has room for them.
-left-out-skipped-many =
-    { $count ->
-        [one] 1 item was skipped
-       *[other] { $count } items were skipped
-    }
-left-out-special-many =
-    { $count ->
-        [one] 1 item (it is not a file or a folder)
-       *[other] { $count } items (they are not files or folders)
-    }
-left-out-changed-many =
-    { $count ->
-        [one] 1 item (it changed while it was moved; the copy holds it as it was before)
-       *[other] { $count } items (they changed while they were moved; the copies hold them as they were before)
-    }
-left-out-stuck-many =
-    { $count ->
-        [one] 1 item (it was copied but cannot be removed: { $why })
-       *[other] { $count } items (they were copied but cannot be removed: { $why })
-    }
-left-out-stopped-many =
-    { $count ->
-        [one] 1 item (the operation stopped before it)
-       *[other] { $count } items (the operation stopped before them)
-    }
-left-out-taken-many =
-    { $count ->
-        [one] 1 item (an item of that name is there already)
-       *[other] { $count } items (items of those names are there already)
-    }
-left-out-kept-many =
-    { $count ->
-        [one] 1 item (the one there has changed since you were asked, so it was not replaced)
-       *[other] { $count } items (the ones there have changed since you were asked, so they were not replaced)
-    }
-left-out-failed-many =
-    { $count ->
-        [one] 1 item: { $why }
-       *[other] { $count } items: { $why }
-    }
-left-out-linked-many =
-    { $count ->
-        [one] 1 item (it was moved, but it also stays where it was)
-       *[other] { $count } items (they were moved, but they also stay where they were)
-    }
-left-out-unfinished-many =
-    { $count ->
-        [one] 1 item (an unfinished copy is left there: { $why })
-       *[other] { $count } items (unfinished copies are left there: { $why })
-    }
+left-out-skipped-many = { $count } items were skipped
+left-out-special-many = { $count } items (they are not files or folders)
+left-out-changed-many = { $count } items (they changed while they were moved; the copies hold them as they were before)
+left-out-stuck-many = { $count } items (they were copied but cannot be removed: { $why })
+left-out-stopped-many = { $count } items (the operation stopped before them)
+left-out-taken-many = { $count } items (items of those names are there already)
+left-out-kept-many = { $count } items (the ones there have changed since you were asked, so they were not replaced)
+left-out-failed-many = { $count } items: { $why }
+left-out-linked-many = { $count } items (they were moved, but they also stay where they were)
+left-out-unfinished-many = { $count } items (unfinished copies are left there: { $why })
 # A copy whose drive or server went away before what it had written could be removed. $path is the
 # hidden item left there.
 unfinished-copy-title = Unfinished Copy Left Behind
 unfinished-copy = { $path } is an unfinished copy that could not be removed. It is hidden. Delete it once the drive or server answers again.
 # The same for $count copies. Their paths follow, a line each, where the box has room for them.
-unfinished-copy-many =
-    { $count ->
-        [one] 1 unfinished copy could not be removed. It is hidden. Delete it once the drive or server answers again.
-       *[other] { $count } unfinished copies could not be removed. They are hidden. Delete them once the drive or server answers again.
-    }
+unfinished-copy-many = { $count } unfinished copies could not be removed. They are hidden. Delete them once the drive or server answers again.
 # Copies on a drive or server that takes files but no change of their dates, as some shares do for a
 # guest. A move to another drive copies too.
 undated-title = Some Dates Were Not Kept
@@ -646,11 +575,7 @@ undo-unread = { $since ->
 }
 delete-failed = Cannot delete '{ $name }': { $why }.
 # The line over the names of the $count items that failed for one reason.
-delete-failed-many =
-    { $count ->
-        [one] Cannot delete 1 item: { $why }
-       *[other] Cannot delete { $count } items: { $why }
-    }
+delete-failed-many = Cannot delete { $count } items: { $why }
 
 ## Rotate on pictures
 not-turned-title = Error Rotating Pictures
@@ -664,17 +589,9 @@ not-turned =
 
     { $items }
 # The line over the names of the $count pictures that share a reason, $why.
-not-turned-many =
-    { $count ->
-        [one] 1 picture: { $why }
-       *[other] { $count } pictures: { $why }
-    }
+not-turned-many = { $count } pictures: { $why }
 # The same when no picture has another reason.
-not-turned-all =
-    { $count ->
-        [one] 1 picture was not rotated: { $why }
-       *[other] { $count } pictures were not rotated: { $why }
-    }
+not-turned-all = { $count } pictures were not rotated: { $why }
 # After a file's name and a colon, or after "Cannot undo: ", so with no full stop.
 not-turned-why =
     { $why ->
