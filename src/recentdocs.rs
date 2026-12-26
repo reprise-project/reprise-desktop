@@ -381,17 +381,13 @@ impl State {
                             self.menus[depth - 1].kind,
                             MenuKind::Window { .. } | MenuKind::WindowList { .. }
                         );
-                    let built = if depth == 0 {
-                        Some(self.jump_menu(&target, &output))
+                    if depth == 0 {
+                        Some(self.jump_menu(target, button, &output))
                     } else if under_window {
-                        Some(self.recent_menu(&target, &output))
+                        Some(self.recent_menu(target, button, &output))
                     } else {
                         None
-                    };
-                    built.map(|(items, rows, icons)| {
-                        let kind = MenuKind::JumpList { rows, target, button };
-                        (items, kind, icons)
-                    })
+                    }
                 }
                 _ => None,
             };

@@ -320,12 +320,12 @@ fn restart_into_lists_the_targets_and_a_pick_restarts_into_one() {
 
 #[test]
 fn the_shut_down_options_open_restart_into_as_a_submenu() {
-    let (items, rows) = crate::startmenu::shutdown_menu(
+    let (items, rows) = crate::menuview::split(crate::startmenu::shutdown_menu(
         false,
         reprisekit::powerpanel::Leave::SwitchUser { live: true },
         true,
         false,
-    );
+    ));
     let at = (rows.iter())
         .position(|r| *r == Some(crate::startmenu::StartRow::RestartInto))
         .expect("Restart into");

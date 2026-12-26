@@ -6,7 +6,7 @@ use reprisekit::tr;
 use smithay::output::Output;
 
 use crate::compositor::State;
-use crate::menuview::{MenuFrom, MenuKind};
+use crate::menuview::{MenuFrom, MenuKind, Rows, split};
 use crate::nightlight::Local;
 use crate::nightlight::schedule::LocalClock;
 use crate::raster::Rect;
@@ -56,30 +56,28 @@ pub enum Row {
 }
 
 /// No row is bold: a click on the bell opens the history, which is not a row here.
-fn menu(on: bool, until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<Row>>) {
+fn menu(on: bool, until: Option<i64>) -> Rows<Row> {
     let label = match until.filter(|_| on) {
         Some(t) => tr!("dnd-menu-until", time = crate::taskbar::time_text(t)),
         None => tr!("dnd-menu-on"),
     };
     let toggle = if on { Row::Off } else { Row::On };
-    let items = vec![
-        MenuItem::item(&label).checked(on),
-        MenuItem::Separator,
-        MenuItem::item(&tr!("dnd-menu-hour")),
-        MenuItem::item(&tr!("dnd-menu-tomorrow")),
-    ];
-    let rows = vec![Some(toggle), None, Some(Row::For(Span::Hour)), Some(Row::For(Span::Tomorrow))];
-    (items, rows)
+    vec![
+        (MenuItem::item(&label).checked(on), Some(toggle)),
+        (MenuItem::Separator, None),
+        (MenuItem::item(&tr!("dnd-menu-hour")), Some(Row::For(Span::Hour))),
+        (MenuItem::item(&tr!("dnd-menu-tomorrow")), Some(Row::For(Span::Tomorrow))),
+    ]
 }
 
-fn rows_now(state: &State) -> (Vec<MenuItem>, Vec<Option<Row>>) {
+fn rows_now(state: &State) -> Rows<Row> {
     let log = &state.notify.log;
     menu(log.dnd, log.dnd_until)
 }
 
 /// `cell` is in layout coordinates; the menu opens on the screen side of the bar.
 pub fn open_from_bell(state: &mut State, output: &Output, cell: Rect) {
-    let (items, rows) = rows_now(state);
+    let (items, rows) = split(rows_now(state));
     let usable = state.usable_area(Some(output));
     let layout = MenuStyle::context_for(&state.config.theme, &items)
         .at_scale(state.draw_scale_at(Some(output)))
@@ -98,7 +96,7 @@ pub fn open_from_bell(state: &mut State, output: &Output, cell: Rect) {
 /// `at` in layout coordinates.
 pub fn open_at(state: &mut State, at: (i32, i32)) {
     state.close_menu();
-    let (items, rows) = rows_now(state);
+    let (items, rows) = split(rows_now(state));
     state.push_context_menu(at, items, MenuKind::Dnd(rows), MenuFrom::Elsewhere);
 }
 
@@ -173,7 +171,7 @@ mod tests {
 
     #[test]
     fn the_menu_checks_do_not_disturb_and_says_until_when() {
-        let (items, rows) = menu(false, None);
+        let (items, rows) = split(menu(false, None));
         assert_eq!(
             labels(&items),
             [
@@ -187,13 +185,13 @@ mod tests {
             rows,
             [Some(Row::On), None, Some(Row::For(Span::Hour)), Some(Row::For(Span::Tomorrow))]
         );
-        let (items, rows) = menu(true, Some(0));
+        let (items, rows) = split(menu(true, Some(0)));
         assert_eq!(
             labels(&items)[0],
             (format!("Do not disturb until {}", crate::taskbar::time_text(0)), true, false)
         );
         assert_eq!(rows[0], Some(Row::Off), "the checked row turns it off");
-        let (items, rows) = menu(true, None);
+        let (items, rows) = split(menu(true, None));
         assert_eq!(labels(&items)[0], ("Do not disturb".into(), true, false));
         assert_eq!(rows[0], Some(Row::Off));
     }

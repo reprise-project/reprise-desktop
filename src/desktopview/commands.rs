@@ -5,6 +5,7 @@ use reprisefs::apps::AppEntry;
 use reprisefs::program::{
     Asked, Confirm, LauncherAsk, OPEN_UNASKED, Program, Question, ScriptOpen, Shown,
 };
+use reprisefs::sendto::SendTo;
 use reprisefs::undo::{SharedUndo, Undoable, item_id};
 use reprisefs::{apps, ops, udisks};
 use reprisekit::tr;
@@ -25,14 +26,14 @@ pub(crate) fn entry_gone(path: &Path) -> bool {
 }
 
 impl State {
-    fn send_to(&mut self, index: usize, row: usize) {
+    fn send_to(&mut self, index: usize, dest: SendTo) {
         let Some(view) = self.desktop.as_ref() else {
             return;
         };
         let sources = self.aimed_sources(index, true);
         let beside = view.cells.get(index).map(|c| (c.x, c.y));
         let folder = self.sends_folder(index);
-        self.send_sources_to(row, &sources, beside, folder);
+        self.send_sources_to(dest, &sources, beside, folder);
     }
 
     /// Whether the icons a Send To aimed at icon `index` sends hold a folder, which greys Mail
@@ -46,21 +47,15 @@ impl State {
         aimed.into_iter().any(|i| view.entries[i].is_dir)
     }
 
-    /// `row` is one the submenu last listed. A desktop shortcut goes on the cell nearest `beside`,
+    /// A desktop shortcut goes on the cell nearest `beside`,
     /// else the first free one; no mail for a `folder` among `sources`.
     pub(crate) fn send_sources_to(
         &mut self,
-        row: usize,
+        dest: SendTo,
         sources: &[crate::dragview::DragSource],
         beside: Option<(i32, i32)>,
         folder: bool,
     ) {
-        use reprisefs::sendto::SendTo;
-        let Some(dest) =
-            (self.desktop.as_ref()).and_then(|v| v.send_to.get(row)).map(|r| r.dest.clone())
-        else {
-            return;
-        };
         let paths: Vec<PathBuf> = sources.iter().map(|s| s.path().to_path_buf()).collect();
         match dest {
             SendTo::Zip => self.zip_files(paths),
@@ -1044,7 +1039,7 @@ impl State {
             Dc::StartMenu(add) => self.put_in_start_menu(path, add),
             Dc::Print | Dc::Edit => self.print_or_edit(self.aimed_files(i), cmd == Dc::Print),
             Dc::SetBackground => self.set_background(path),
-            Dc::SendToDest(row) => self.send_to(i, row),
+            Dc::SendToDest(dest) => self.send_to(i, dest),
             Dc::Extract(at) => self.extract_files(at, self.aimed_files(i)),
             Dc::ZipPassword(rekey) => self.zip_password(rekey, path),
             Dc::IconProperties => self.open_icon_properties(i),

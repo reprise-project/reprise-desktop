@@ -219,6 +219,13 @@ impl MenuKind {
     }
 }
 
+/// A menu's rows, each with what it does; None for a separator, a heading and a row that does nothing.
+pub type Rows<T> = Vec<(MenuItem, Option<T>)>;
+
+pub fn split<T>(rows: Rows<T>) -> (Vec<MenuItem>, Vec<Option<T>>) {
+    rows.into_iter().unzip()
+}
+
 /// `State::menu_activate` is a match over this.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuPick {

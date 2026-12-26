@@ -1,7 +1,7 @@
 use super::pointer::Clicked;
 use super::{ClickKind, TrayCommand, send};
 use crate::compositor::State;
-use crate::menuview::{MenuFrom, MenuKind};
+use crate::menuview::{MenuFrom, MenuKind, Rows, split};
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle, place_submenu};
 
@@ -42,14 +42,12 @@ pub fn split_mnemonic(label: &str) -> (String, Option<usize>) {
 /// With each row's node id to send back on a click (None for separators). An unmarked row (a VPN or
 /// device name) whose first letter a marked row holds takes no access key, so the key runs the
 /// marked row.
-pub fn menu_items(nodes: &[MenuNode]) -> (Vec<MenuItem>, Vec<Option<i32>>) {
-    let mut items = Vec::with_capacity(nodes.len());
-    let mut ids = Vec::with_capacity(nodes.len());
+pub fn menu_items(nodes: &[MenuNode]) -> Rows<i32> {
+    let mut rows: Rows<i32> = Vec::with_capacity(nodes.len());
     for n in nodes.iter().filter(|n| n.visible) {
         if n.separator {
-            if !matches!(items.last(), None | Some(MenuItem::Separator)) {
-                items.push(MenuItem::Separator);
-                ids.push(None);
+            if !matches!(rows.last(), None | Some((MenuItem::Separator, _))) {
+                rows.push((MenuItem::Separator, None));
             }
         } else {
             let (label, mnemonic) = split_mnemonic(&n.label);
@@ -62,25 +60,21 @@ pub fn menu_items(nodes: &[MenuNode]) -> (Vec<MenuItem>, Vec<Option<i32>>) {
             if let Some(on) = n.checked {
                 row.set_checked(on);
             }
-            items.push(row);
-            ids.push(Some(n.id));
+            rows.push((row, Some(n.id)));
         }
     }
-    if items.last() == Some(&MenuItem::Separator) {
-        items.pop();
-        ids.pop();
-    }
-    let marked: Vec<char> = (items.iter())
+    rows.pop_if(|(row, _)| *row == MenuItem::Separator);
+    let marked: Vec<char> = (rows.iter().map(|(row, _)| row))
         .filter(|it| matches!(it, MenuItem::Entry { mnemonic: Some(_), .. }))
         .filter_map(MenuItem::access_key)
         .collect();
-    for it in &mut items {
+    for (it, _) in &mut rows {
         let unmarked = matches!(it, MenuItem::Entry { mnemonic: None, .. });
         if unmarked && it.access_key().is_some_and(|k| marked.contains(&k)) {
             *it = std::mem::replace(it, MenuItem::Separator).keyless(true);
         }
     }
-    (items, ids)
+    rows
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,7 +143,7 @@ impl Submenus {
 }
 
 pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec<MenuNode>) {
-    let (items, node_ids) = menu_items(&nodes);
+    let (items, node_ids) = split(menu_items(&nodes));
     let pending_root =
         state.tray.as_mut().and_then(|t| t.pending_menu.take_if(|c| c.id == id && parent == 0));
     if let Some(clicked) = pending_root {

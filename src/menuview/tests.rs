@@ -443,12 +443,12 @@ fn show_desktop_and_back_without_the_focused_window_focuses_the_last_one_on_the_
 fn restart_into_opens_no_submenu_once_there_is_nowhere_to_restart_into() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (items, rows) = crate::startmenu::shutdown_menu(
+    let (items, rows) = split(crate::startmenu::shutdown_menu(
         false,
         reprisekit::powerpanel::Leave::SwitchUser { live: true },
         true,
         false,
-    );
+    ));
     let at =
         (rows.iter()).position(|r| *r == Some(crate::startmenu::StartRow::RestartInto)).unwrap();
     let kind = MenuKind::StartPanel { rows };
@@ -697,12 +697,12 @@ fn escape_in_a_start_panel_popup_closes_the_popup_only() {
         latin: None,
     };
     assert_eq!(route(&modes, &escape, &[], &[]).route, KeyRoute::Menu(keys::KEY_Escape));
-    let (items, rows) = crate::startmenu::shutdown_menu(
+    let (items, rows) = split(crate::startmenu::shutdown_menu(
         false,
         reprisekit::powerpanel::Leave::SwitchUser { live: false },
         false,
         false,
-    );
+    ));
     assert_eq!(key_act(&items, Some(0), MenuKey::Escape, KeyStops::Enabled), KeyAct::CloseTopmost);
     let kind = MenuKind::StartPanel { rows };
     assert!(!pick_closes_start_panel(&kind.pick(0).expect("Log off")), "Log off is the panel's");
@@ -1087,7 +1087,7 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
         tabs: Some(TabRows { targets: true, grouped: false }),
         shade: Some(false),
     };
-    let (items, rows) = crate::winmenu::with_recent(crate::winmenu::window_menu(st, None));
+    let (items, rows) = split(crate::winmenu::with_recent(crate::winmenu::window_menu(st, None)));
     let window = WindowId::next();
     let kind = MenuKind::Window { window, rows };
     (h.state).push_context_menu((10, 10), items.clone(), kind, MenuFrom::Elsewhere);
@@ -1100,7 +1100,7 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
     h.state.close_menu();
 
     let titles = ["a".to_string(), "b".to_string()];
-    let (items, rows) = crate::taskbar::window_list(&titles, 2, true);
+    let (items, rows) = split(crate::taskbar::window_list(&titles, 2, true));
     let button = (h.state.bars[0].tree, 0);
     let kind = MenuKind::WindowList { windows: vec![window, WindowId::next()], rows, button };
     (h.state).push_context_menu((10, 10), items.clone(), kind, MenuFrom::Elsewhere);

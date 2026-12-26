@@ -20,6 +20,7 @@ use crate::{
     dragview::{DragSource, DropOp, DropTarget},
     fsjobs::Action,
     keys,
+    menuview::Rows,
 };
 
 /// A path with an icon on the desktop pastes as that icon (Documents is a place, not a file), any
@@ -49,9 +50,9 @@ fn after_move(mut clip: FileClip, moved: &[PathBuf]) -> Option<FileClip> {
     (!clip.paths.is_empty()).then_some(clip)
 }
 
-pub fn properties_row(commands: &[Option<DesktopCommand>]) -> Option<DesktopCommand> {
+fn properties_row(menu: Rows<DesktopCommand>) -> Option<DesktopCommand> {
     use DesktopCommand::*;
-    commands.iter().flatten().find(|c| matches!(c, IconProperties | BinProperties)).cloned()
+    menu.into_iter().filter_map(|(_, c)| c).find(|c| matches!(c, IconProperties | BinProperties))
 }
 
 /// For `DesktopView::rename_serial`.
@@ -137,10 +138,7 @@ impl State {
         else {
             return;
         };
-        let Some((_, commands)) = self.icon_menu_rows(index) else {
-            return;
-        };
-        if let Some(cmd) = properties_row(&commands) {
+        if let Some(cmd) = self.icon_menu_rows(index).and_then(properties_row) {
             self.desktop_command(cmd, Some(id));
         }
     }
@@ -740,14 +738,17 @@ mod tests {
     #[test]
     fn alt_enter_takes_the_properties_row_of_each_icon_menu() {
         use DesktopCommand::*;
-        let row = |(_, c): (Vec<crate::startmenu::MenuItem>, Vec<Option<DesktopCommand>>)| {
-            properties_row(&c)
-        };
-        assert_eq!(row(icon_menu(IconMenu::default())), Some(IconProperties));
-        assert_eq!(row(bin_menu(false)), Some(BinProperties));
-        assert_eq!(row(place_menu(desktop::Place::Computer, false, None)), None);
-        assert_eq!(row(place_menu(desktop::Place::Documents, true, None)), Some(IconProperties));
-        assert_eq!(row(place_menu(desktop::Place::Home, true, None)), Some(IconProperties));
+        assert_eq!(properties_row(icon_menu(IconMenu::default())), Some(IconProperties));
+        assert_eq!(properties_row(bin_menu(false)), Some(BinProperties));
+        assert_eq!(properties_row(place_menu(desktop::Place::Computer, false, None)), None);
+        assert_eq!(
+            properties_row(place_menu(desktop::Place::Documents, true, None)),
+            Some(IconProperties)
+        );
+        assert_eq!(
+            properties_row(place_menu(desktop::Place::Home, true, None)),
+            Some(IconProperties)
+        );
     }
 
     #[test]

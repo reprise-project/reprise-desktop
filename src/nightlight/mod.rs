@@ -18,7 +18,7 @@ use smithay::{
 use crate::compositor::State;
 use crate::config::{NightLightConfig, NightSchedule};
 use crate::gammacontrol::{GammaControlHandler, GammaControlState};
-use crate::menuview::{MenuFrom, MenuKind};
+use crate::menuview::{MenuFrom, MenuKind, Rows, split};
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle};
 use schedule::{LocalClock, Plan};
@@ -487,38 +487,34 @@ pub enum Row {
     Settings,
 }
 
-fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<Row>>) {
+fn menu(enabled: bool, paused_until: Option<i64>) -> Rows<Row> {
+    let settings = (MenuItem::item(&tr!("layout-menu-settings")), Some(Row::Settings));
     if !enabled {
-        return (vec![MenuItem::item(&tr!("layout-menu-settings"))], vec![Some(Row::Settings)]);
+        return vec![settings];
     }
-    let (mut items, mut rows) = match paused_until {
-        Some(t) => (
+    let mut rows = match paused_until {
+        Some(t) => {
+            let at = tr!("night-light-menu-resumes-at", time = crate::taskbar::time_text(t));
             vec![
-                MenuItem::item(&tr!("night-light-menu-resume")),
-                MenuItem::entry(tr!(
-                    "night-light-menu-resumes-at",
-                    time = crate::taskbar::time_text(t)
-                ))
-                .enabled(false),
-            ],
-            vec![Some(Row::Resume), None],
-        ),
-        None => (
-            vec![
-                MenuItem::item(&tr!("night-light-menu-disable-hour")),
+                (MenuItem::item(&tr!("night-light-menu-resume")), Some(Row::Resume)),
+                (MenuItem::entry(at).enabled(false), None),
+            ]
+        }
+        None => vec![
+            (MenuItem::item(&tr!("night-light-menu-disable-hour")), Some(Row::Pause(Pause::Hour))),
+            (
                 MenuItem::item(&tr!("night-light-menu-disable-tomorrow")),
-            ],
-            vec![Some(Row::Pause(Pause::Hour)), Some(Row::Pause(Pause::Tomorrow))],
-        ),
+                Some(Row::Pause(Pause::Tomorrow)),
+            ),
+        ],
     };
-    items.extend([MenuItem::Separator, MenuItem::item(&tr!("layout-menu-settings"))]);
-    rows.extend([None, Some(Row::Settings)]);
-    (items, rows)
+    rows.extend([(MenuItem::Separator, None), settings]);
+    rows
 }
 
 /// `cell` is in layout coordinates; the menu opens on the screen side of the bar.
 pub fn open_menu(state: &mut State, output: &Output, cell: Rect) {
-    let (items, rows) = menu(state.night.cfg.enabled, state.night.paused_until);
+    let (items, rows) = split(menu(state.night.cfg.enabled, state.night.paused_until));
     let usable = state.usable_area(Some(output));
     let layout = MenuStyle::context_for(&state.config.theme, &items)
         .at_scale(state.draw_scale_at(Some(output)))
@@ -617,7 +613,7 @@ mod tests {
 
     #[test]
     fn the_menu_offers_two_pauses_then_resume_and_its_time_while_paused() {
-        let (items, rows) = menu(true, None);
+        let (items, rows) = split(menu(true, None));
         assert_eq!(
             labels(&items),
             [
@@ -636,7 +632,7 @@ mod tests {
                 Some(Row::Settings)
             ]
         );
-        let (items, rows) = menu(true, Some(0));
+        let (items, rows) = split(menu(true, Some(0)));
         let shown = labels(&items);
         assert_eq!(shown[0], ("Resume Night Light".into(), true));
         assert_eq!(
@@ -645,12 +641,10 @@ mod tests {
             "the resume time is a greyed row"
         );
         assert_eq!(rows[..2], [Some(Row::Resume), None]);
-        assert_eq!(menu(false, None).1, [Some(Row::Settings)]);
-        let bold = |(items, _): (Vec<MenuItem>, _)| {
-            (items.iter()).any(|i| matches!(i, MenuItem::Entry { bold: true, .. }))
-        };
+        assert!(matches!(menu(false, None)[..], [(_, Some(Row::Settings))]));
+        let shown = [menu(true, None), menu(true, Some(0)), menu(false, None)].into_iter();
         assert!(
-            ![menu(true, None), menu(true, Some(0)), menu(false, None)].into_iter().any(bold),
+            !shown.flatten().any(|(i, _)| matches!(i, MenuItem::Entry { bold: true, .. })),
             "a click on the cell opens the displays box, which is not a row, so no row is bold"
         );
     }

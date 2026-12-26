@@ -13,6 +13,7 @@ use super::*;
 use crate::desktop::Target;
 use crate::dirwatch::Want;
 use crate::fsjobs::Queue;
+use crate::menuview::{Rows, split};
 use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisefs::dropdata::Mark;
@@ -67,13 +68,13 @@ fn render_desktop_menu() {
         c
     };
     write_preview(
-        &draw(&desktop_menu(Pastable::Nothing, true, None, false).0, false),
+        &draw(&split(desktop_menu(Pastable::Nothing, true, None, false)).0, false),
         "desktopmenu-preview.png",
     );
     let places = [
-        place_menu(desktop::Place::Documents, true, Some(false)).0,
-        place_menu(desktop::Place::Computer, false, None).0,
-        place_menu(desktop::Place::Home, true, Some(true)).0,
+        split(place_menu(desktop::Place::Documents, true, Some(false))).0,
+        split(place_menu(desktop::Place::Computer, false, None)).0,
+        split(place_menu(desktop::Place::Home, true, Some(true))).0,
     ];
     let canvases: Vec<Canvas> = places.iter().map(|items| draw(items, true)).collect();
     let w: u32 = canvases.iter().map(|c| c.width + 8).sum();
@@ -86,8 +87,11 @@ fn render_desktop_menu() {
     }
     write_preview(&all, "placemenus-preview.png");
     for (name, items) in [
-        ("folder-icon-menu", icon_menu(IconMenu { is_dir: true, ..Default::default() }).0),
-        ("file-icon-menu", icon_menu(IconMenu { print: true, edit: true, ..Default::default() }).0),
+        ("folder-icon-menu", split(icon_menu(IconMenu { is_dir: true, ..Default::default() })).0),
+        (
+            "file-icon-menu",
+            split(icon_menu(IconMenu { print: true, edit: true, ..Default::default() })).0,
+        ),
     ] {
         write_preview(&draw(&items, false), &format!("{name}-preview.png"));
     }
@@ -100,10 +104,10 @@ fn send_to_menu_greys_a_disabled_row() {
         Some(PathBuf::from("/home/u/Documents")),
         &[PathBuf::from("/run/media/u/STICK")],
     );
-    let (items, commands) = send_to_menu(&rows);
+    let (items, commands) = split(send_to_menu(&rows));
     assert_eq!(items.len(), 5);
     assert_eq!(commands[1], None, "no desktop folder, no Desktop row");
-    assert_eq!(commands[3], Some(DesktopCommand::SendToDest(3)));
+    assert_eq!(commands[3], Some(DesktopCommand::SendToDest(rows[3].dest.clone())));
 }
 
 #[test]
@@ -705,10 +709,7 @@ fn a_launchers_name_key_moves_to_its_file_name_once() {
 /// A row is its label with `&` before the access key, ` >` behind a submenu's, `*` before a bold
 /// one and brackets around a greyed one; `-` is a separator.
 #[track_caller]
-fn assert_rows(
-    menu: (Vec<MenuItem>, Vec<Option<DesktopCommand>>),
-    want: &[(&str, Option<DesktopCommand>)],
-) {
+fn assert_rows(menu: Rows<DesktopCommand>, want: &[(&str, Option<DesktopCommand>)]) {
     let text = |item: &MenuItem| {
         let MenuItem::Entry { label, mnemonic, enabled, submenu, bold, .. } = item else {
             return "-".to_string();
@@ -720,7 +721,7 @@ fn assert_rows(
         let row = format!("{}{row}{}", ["", "*"][*bold as usize], ["", " >"][*submenu as usize]);
         if *enabled { row } else { format!("({row})") }
     };
-    let got: Vec<_> = menu.0.iter().map(text).zip(menu.1).collect();
+    let got: Vec<_> = menu.iter().map(|(item, c)| (text(item), c.clone())).collect();
     let want: Vec<_> = want.iter().map(|(row, c)| (row.to_string(), c.clone())).collect();
     assert_eq!(got, want);
 }
@@ -796,7 +797,7 @@ fn the_computer_and_the_bin_open_in_explorer() {
 
 #[test]
 fn a_slideshow_adds_next_desktop_background_after_refresh() {
-    let (items, commands) = desktop_menu(Pastable::Nothing, true, None, true);
+    let (items, commands) = split(desktop_menu(Pastable::Nothing, true, None, true));
     assert_eq!(items.len(), 16);
     assert_eq!(commands[2], Some(DesktopCommand::Refresh));
     assert_eq!(commands[3], Some(DesktopCommand::NextBackground));
@@ -807,12 +808,12 @@ fn a_slideshow_adds_next_desktop_background_after_refresh() {
             if label == "Next Desktop Background"
     ));
     assert!(matches!(items[5], MenuItem::Separator));
-    assert_eq!(desktop_menu(Pastable::Nothing, true, None, false).0.len(), 15);
+    assert_eq!(desktop_menu(Pastable::Nothing, true, None, false).len(), 15);
 }
 
 #[test]
 fn with_the_files_off_the_desktop_menu_greys_new_and_paste() {
-    let (items, commands) = desktop_menu(Pastable::Files, false, None, false);
+    let (items, commands) = split(desktop_menu(Pastable::Files, false, None, false));
     for i in [5, 6, 7, 9] {
         assert!(
             matches!(items[i], MenuItem::Entry { enabled: false, .. }),
@@ -849,7 +850,8 @@ fn the_desktop_menu_s_undo_row_names_each_kind_of_action() {
         "Sort",
     ];
     for (kind, name) in reprisefs::undo::Label::ALL.into_iter().zip(names) {
-        let (items, _) = desktop_menu(Pastable::Nothing, true, Some((entry, kind, true)), false);
+        let (items, _) =
+            split(desktop_menu(Pastable::Nothing, true, Some((entry, kind, true)), false));
         let MenuItem::Entry { label, .. } = &items[7] else {
             panic!("the Undo row is an entry");
         };
@@ -861,12 +863,11 @@ fn the_desktop_menu_s_undo_row_names_each_kind_of_action() {
 fn the_desktop_and_computer_menus_give_each_live_row_its_own_access_key() {
     let entry = "1:1".parse().unwrap();
     let menus = [
-        desktop_menu(Pastable::Files, true, Some((entry, reprisefs::undo::Label::New, true)), true)
-            .0,
-        place_menu(desktop::Place::Computer, true, None).0,
+        desktop_menu(Pastable::Files, true, Some((entry, reprisefs::undo::Label::New, true)), true),
+        place_menu(desktop::Place::Computer, true, None),
     ];
     for items in menus {
-        let mut keys: Vec<char> = items.iter().filter_map(MenuItem::access_key).collect();
+        let mut keys: Vec<char> = items.iter().filter_map(|(i, _)| i.access_key()).collect();
         let all = keys.len();
         keys.sort_unstable();
         keys.dedup();
@@ -877,10 +878,10 @@ fn the_desktop_and_computer_menus_give_each_live_row_its_own_access_key() {
 #[test]
 fn desktop_menu_lists_its_commands_with_separators() {
     use DesktopCommand::*;
-    let (items, commands) = desktop_menu(Pastable::Nothing, true, None, false);
-    assert!(matches!(&items[7], MenuItem::Entry { shortcut: Some(k), .. } if k == "Ctrl+Z"));
+    let rows = desktop_menu(Pastable::Nothing, true, None, false);
+    assert!(matches!(&rows[7].0, MenuItem::Entry { shortcut: Some(k), .. } if k == "Ctrl+Z"));
     assert_rows(
-        (items, commands),
+        rows,
         &[
             ("Arrange &Icons By >", Some(ArrangeIcons)),
             ("Wi&dgets >", Some(Widgets)),
@@ -899,7 +900,7 @@ fn desktop_menu_lists_its_commands_with_separators() {
             ("P&roperties", Some(DesktopProperties)),
         ],
     );
-    let (_, commands) = desktop_menu(Pastable::Files, true, None, false);
+    let (_, commands) = split(desktop_menu(Pastable::Files, true, None, false));
     assert_eq!(commands[5..7], [Some(Paste), Some(PasteShortcut)], "files to paste");
 }
 
@@ -922,14 +923,14 @@ fn the_new_menu_makes_a_folder_a_shortcut_and_files() {
 fn the_arrange_menu_marks_the_sort_in_force_and_what_is_on() {
     use desktop::ArrangeBy::{Modified, Name, Size, Type};
     let by = |b| Some(DesktopCommand::ArrangeBy(b));
-    let (items, commands) = arrange_menu(true, Type);
-    let marked = |i: &MenuItem| matches!(i, MenuItem::Entry { checked: true, .. });
-    let radio = |i: &MenuItem| matches!(i, MenuItem::Entry { radio: true, .. });
-    let marks: Vec<bool> = items.iter().map(marked).collect();
+    let rows = arrange_menu(true, Type);
+    let marked = |(i, _): &(MenuItem, _)| matches!(i, MenuItem::Entry { checked: true, .. });
+    let radio = |(i, _): &(MenuItem, _)| matches!(i, MenuItem::Entry { radio: true, .. });
+    let marks: Vec<bool> = rows.iter().map(marked).collect();
     assert_eq!(marks, [false, false, true, false, false, true, true]);
-    assert!(items[..4].iter().all(radio) && !items[4..].iter().any(radio));
+    assert!(rows[..4].iter().all(radio) && !rows[4..].iter().any(radio));
     assert_rows(
-        (items, commands),
+        rows,
         &[
             ("&Name", by(Name)),
             ("Si&ze", by(Size)),
@@ -940,7 +941,7 @@ fn the_arrange_menu_marks_the_sort_in_force_and_what_is_on() {
             ("(Align to Gri&d)", None),
         ],
     );
-    assert!(!marked(&arrange_menu(false, Name).0[5]));
+    assert!(!marked(&arrange_menu(false, Name)[5]));
 }
 
 #[test]
@@ -951,13 +952,12 @@ fn an_icons_menu_follows_each_fact_of_the_icon_and_its_rows_run_their_commands()
     let rows = |set: fn(&mut IconMenu)| {
         let mut m = IconMenu::default();
         set(&mut m);
-        let (items, commands) = icon_menu(m);
         let row = |(item, command)| match item {
             MenuItem::Entry { label, enabled: true, .. } => Some((label, command)),
             MenuItem::Entry { label, .. } => Some((format!("({label})"), command)),
             MenuItem::Separator | MenuItem::Heading(_) => None,
         };
-        items.into_iter().zip(commands).filter_map(row).collect::<Vec<_>>()
+        icon_menu(m).into_iter().filter_map(row).collect::<Vec<_>>()
     };
     let file = [
         ("Open", Open),
@@ -1073,15 +1073,17 @@ fn open_with_lists_the_programs_and_ends_in_choose_program() {
     use DesktopCommand::*;
     let [vim, jerry]: [apps::DesktopId; 2] =
         ["vim.desktop", "tj.desktop"].map(|id| id.parse().unwrap());
-    let (items, commands) =
-        open_with_menu(&[(vim.clone(), "Vim".into()), (jerry.clone(), "Tom & Jerry".into())]);
+    let (items, commands) = split(open_with_menu(&[
+        (vim.clone(), "Vim".into()),
+        (jerry.clone(), "Tom & Jerry".into()),
+    ]));
     let want = [Some(OpenWithApp(vim)), Some(OpenWithApp(jerry)), None, Some(ChooseProgram)];
     assert_eq!(commands, want);
     assert!(
         matches!(&items[1], MenuItem::Entry { label, mnemonic: None, .. } if label == "Tom & Jerry")
     );
     assert!(matches!(items[2], MenuItem::Separator));
-    let (items, commands) = open_with_menu(&[]);
+    let (items, commands) = split(open_with_menu(&[]));
     assert_eq!(commands, [Some(ChooseProgram)]);
     assert!(matches!(&items[0], MenuItem::Entry { label, .. } if label == "Choose Program..."));
 }
@@ -1089,12 +1091,11 @@ fn open_with_lists_the_programs_and_ends_in_choose_program() {
 #[test]
 fn paste_on_an_icon_greys_when_the_clipboard_holds_nothing_it_takes() {
     let paste = |m: IconMenu| {
-        let (items, commands) = icon_menu(m);
-        let at = commands
-            .iter()
-            .position(|c| matches!(c, Some(DesktopCommand::PasteInto | DesktopCommand::PasteOpen)))
-            .expect("a Paste row");
-        matches!(&items[at], MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled)
+        use DesktopCommand::{PasteInto, PasteOpen};
+        let rows = icon_menu(m);
+        let paste = rows.iter().find(|(_, c)| matches!(c, Some(PasteInto | PasteOpen)));
+        let (row, _) = paste.expect("a Paste row");
+        matches!(row, MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled)
     };
     let folder = |paste| IconMenu { is_dir: true, paste, ..Default::default() };
     let zip = |paste| IconMenu { zip: Some(true), paste, ..Default::default() };
@@ -1157,29 +1158,28 @@ fn the_drop_menu_bolds_the_natural_row_and_greys_what_the_drag_disallows() {
     let bold = |items: &[MenuItem]| -> Vec<bool> {
         items.iter().map(|i| matches!(i, MenuItem::Entry { bold: true, .. })).collect()
     };
-    let (drop, drop_cmds) = drop_menu(false, DropOp::Move, Allowed::ALL);
+    let (drop, drop_cmds) = split(drop_menu(false, DropOp::Move, Allowed::ALL));
     assert_eq!(drop_cmds[1], Some(DesktopCommand::DropMove));
     assert_eq!(bold(&drop), [false, true, false, false, false]);
     assert_eq!(drop_cmds[4], Some(DesktopCommand::DropCancel));
     let enabled = |allowed| -> Vec<bool> {
         drop_menu(false, DropOp::Copy, allowed)
-            .0
             .iter()
-            .map(|i| matches!(i, MenuItem::Entry { enabled: true, .. }))
+            .map(|(i, _)| matches!(i, MenuItem::Entry { enabled: true, .. }))
             .collect()
     };
     let only = |copy, moves| Allowed { copy, moves };
     assert_eq!(enabled(only(true, false)), [true, false, true, false, true]);
     assert_eq!(enabled(only(false, true)), [false, true, false, false, true]);
     assert_eq!(
-        bold(&drop_menu(false, DropOp::Copy, Allowed::ALL).0),
+        bold(&split(drop_menu(false, DropOp::Copy, Allowed::ALL)).0),
         [true, false, false, false, false]
     );
     assert_eq!(
-        bold(&drop_menu(false, DropOp::Shortcut, Allowed::ALL).0),
+        bold(&split(drop_menu(false, DropOp::Shortcut, Allowed::ALL)).0),
         [false, false, true, false, false]
     );
-    let (drop, drop_cmds) = drop_menu(true, DropOp::Copy, Allowed::ALL);
+    let (drop, drop_cmds) = split(drop_menu(true, DropOp::Copy, Allowed::ALL));
     assert_eq!(
         drop_cmds,
         [
@@ -1396,11 +1396,11 @@ fn a_lone_folder_pins_or_unpins_from_its_menu() {
         [(false, "Pin to Places", Pin(true)), (true, "Unpin from Places", Pin(false))]
     {
         let (items, commands) =
-            icon_menu(IconMenu { is_dir: true, pinned: Some(pinned), ..Default::default() });
+            split(icon_menu(IconMenu { is_dir: true, pinned: Some(pinned), ..Default::default() }));
         assert_eq!(commands[3], Some(cmd));
         assert!(matches!(&items[3], MenuItem::Entry { label: l, .. } if l == label));
     }
-    let (_, commands) = icon_menu(IconMenu { is_dir: true, ..Default::default() });
+    let (_, commands) = split(icon_menu(IconMenu { is_dir: true, ..Default::default() }));
     assert!(!commands.iter().any(|c| matches!(c, Some(Pin(_)))));
 }
 
@@ -1431,7 +1431,7 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
         desktop::recycle_bin(PathBuf::from("/home/u/.local/share/Trash/files"), true),
     ];
     let pin_row = |state: &mut crate::compositor::State, i: usize| {
-        let (items, commands) = state.icon_menu_rows(i).unwrap();
+        let (items, commands) = split(state.icon_menu_rows(i).unwrap());
         let at = commands.iter().position(|c| matches!(c, Some(Pin(_))))?;
         let MenuItem::Entry { label, .. } = &items[at] else {
             panic!("the Pin row is an entry");
@@ -1785,7 +1785,7 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
     let txt = (h.state.desktop.as_ref().unwrap().entries.iter())
         .position(|e| e.name == "notes.txt")
         .unwrap();
-    let (items, commands) = h.state.icon_menu_rows(txt).unwrap();
+    let (items, commands) = split(h.state.icon_menu_rows(txt).unwrap());
     let at = commands.iter().position(|c| *c == Some(Compress)).expect("Compress to");
     assert!(
         matches!(&items[at], MenuItem::Entry { label, .. } if label == "Compress to 'notes (2).zip'")
@@ -1795,7 +1795,7 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
     let zip = (h.state.desktop.as_ref().unwrap().entries.iter())
         .position(|e| e.name == "notes.zip")
         .unwrap();
-    let (_, commands) = h.state.icon_menu_rows(zip).unwrap();
+    let (_, commands) = split(h.state.icon_menu_rows(zip).unwrap());
     assert!(!commands.contains(&Some(Compress)), "a zip is not compressed again");
 
     let path = dir.join("notes.txt");
@@ -1822,7 +1822,7 @@ fn a_picture_that_turns_in_its_file_has_the_rotate_rows_and_a_text_file_has_none
         let entries = &mut h.state.desktop.as_mut().unwrap().entries;
         entries.push(icon);
         let at = entries.len() - 1;
-        let (_, commands) = h.state.icon_menu_rows(at).unwrap();
+        let (_, commands) = split(h.state.icon_menu_rows(at).unwrap());
         for cw in [true, false] {
             let row = commands.contains(&Some(DesktopCommand::Rotate(cw)));
             assert_eq!(row, rotates, "{name}");
@@ -1875,7 +1875,7 @@ fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
     let mut rows = |picked: &[&str]| {
         let set: Vec<usize> = picked.iter().map(|n| icon(&h, n)).collect();
         h.state.desktop.as_mut().unwrap().selection.set = set.iter().copied().collect();
-        let (_, commands) = h.state.icon_menu_rows(*set.last().expect("an icon")).unwrap();
+        let (_, commands) = split(h.state.icon_menu_rows(*set.last().expect("an icon")).unwrap());
         [Play, Enqueue].map(|c| commands.contains(&Some(c)))
     };
     assert_eq!(rows(&["a.mp3"]), [true, true]);
@@ -1981,7 +1981,7 @@ fn edit_as_text_and_add_to_start_menu_are_for_launchers_only() {
     assert_eq!(h.state.aimed_launchers(at), [desk.join("tool.desktop")]);
 
     let start = |h: &mut crate::harness::Harness, at| {
-        let (_, rows) = h.state.icon_menu_rows(at).unwrap();
+        let (_, rows) = split(h.state.icon_menu_rows(at).unwrap());
         let row = |r: &DesktopCommand| matches!(r, DesktopCommand::StartMenu(_));
         rows.into_iter().flatten().find(row)
     };
@@ -2565,9 +2565,9 @@ fn a_new_folder_is_selected_in_rename_and_the_menu_then_offers_undo_rename() {
     assert!(desk.join("Plans").is_dir());
     let head = h.state.desktop.as_ref().unwrap().undos.head();
     let menu = desktop_menu(Pastable::Nothing, true, head.map(|(id, l)| (id, l, true)), false);
-    assert_eq!(menu.1[7], head.map(|(id, _)| DesktopCommand::Undo(id)));
+    assert_eq!(menu[7].1, head.map(|(id, _)| DesktopCommand::Undo(id)));
     assert!(matches!(
-        &menu.0[7],
+        &menu[7].0,
         MenuItem::Entry { label, shortcut: Some(keys), .. } if label == "Undo Rename" && keys == "Ctrl+Z"
     ));
 }
@@ -2815,7 +2815,7 @@ fn arrange_by_size_type_and_modified_lays_the_files_out_in_that_order_and_saves_
 
 #[test]
 fn the_arrange_menu_pins_in_every_look_at_scale_1_and_2() {
-    let (items, _) = arrange_menu(true, desktop::ArrangeBy::Modified);
+    let (items, _) = split(arrange_menu(true, desktop::ArrangeBy::Modified));
     pin_menus(&[("arrange", items)], "tests/pins/arrange_menu.txt");
 }
 
@@ -3201,7 +3201,9 @@ fn the_desktop_menu_pins_in_every_look_at_scale_1_and_2() {
     let entry = "1:1".parse().unwrap();
     let menus =
         [("nothing to undo", None), ("undo new", Some((entry, reprisefs::undo::Label::New, true)))]
-            .map(|(name, undo)| (name, desktop_menu(Pastable::Nothing, true, undo, false).0));
+            .map(|(name, undo)| {
+                (name, split(desktop_menu(Pastable::Nothing, true, undo, false)).0)
+            });
     pin_menus(&menus, "tests/pins/desktop_menu.txt");
 }
 
@@ -3210,7 +3212,7 @@ fn undo_is_greyed_and_ctrl_z_inert_while_the_files_are_off_or_an_undo_runs() {
     for (show_files, live) in [(false, true), (true, false)] {
         let entry = "1:1".parse().unwrap();
         let undo = Some((entry, reprisefs::undo::Label::New, live));
-        let (items, commands) = desktop_menu(Pastable::Nothing, show_files, undo, false);
+        let (items, commands) = split(desktop_menu(Pastable::Nothing, show_files, undo, false));
         assert!(matches!(items[7], MenuItem::Entry { enabled: false, .. }));
         assert_eq!(commands[7], None);
     }
@@ -3374,7 +3376,7 @@ fn new_lists_the_templates_under_text_document_above_the_zip_and_one_makes_a_cop
     create(&mut h.state, desk.clone(), Default::default(), None);
 
     let templates = reprisefs::templates::list(&folder);
-    let (items, commands) = new_menu(&templates);
+    let (items, commands) = split(new_menu(&templates));
     let labels: Vec<&str> = (items.iter())
         .filter_map(|i| match i {
             MenuItem::Entry { label, .. } => Some(label.as_str()),
@@ -3663,9 +3665,9 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
     }
     let paste = |h: &mut crate::harness::Harness, name: &str| {
         let at = icon(h, name);
-        let (items, commands) = h.state.icon_menu_rows(at).unwrap();
-        let at = commands.iter().position(|c| *c == Some(DesktopCommand::PasteInto));
-        at.map(|at| matches!(&items[at], MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled))
+        let rows = h.state.icon_menu_rows(at).unwrap();
+        let paste = rows.into_iter().find(|(_, c)| *c == Some(DesktopCommand::PasteInto));
+        paste.map(|(row, _)| matches!(row, MenuItem::Entry { label, enabled, .. } if label == "Paste" && enabled))
     };
     assert_eq!(paste(&mut h, "box.zip"), Some(false), "greyed with nothing copied");
 
@@ -3701,11 +3703,10 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
     }
     let rows = |h: &mut crate::harness::Harness, name: &str| {
         let at = icon(h, name);
-        let (items, commands) = h.state.icon_menu_rows(at).unwrap();
-        (items.iter().zip(&commands))
-            .filter_map(|(item, c)| match (item, c) {
+        (h.state.icon_menu_rows(at).unwrap().into_iter())
+            .filter_map(|row| match row {
                 (MenuItem::Entry { label, .. }, Some(DesktopCommand::ZipPassword(r))) => {
-                    Some((label.clone(), *r))
+                    Some((label, r))
                 }
                 _ => None,
             })
@@ -4255,7 +4256,7 @@ fn an_undone_rename_gives_the_icon_its_cell_back() {
 
 #[test]
 fn a_picture_alone_lights_paste_but_not_paste_shortcut() {
-    let (items, _) = desktop_menu(Pastable::Picture, true, None, false);
+    let (items, _) = split(desktop_menu(Pastable::Picture, true, None, false));
     let live = |label: &str| {
         items
             .iter()
@@ -4623,7 +4624,7 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
     let (mut h, desk) = desktop_in("desktop-picture-verbs", &["cat.png", "anim.gif", "dog.jpg"]);
     let commands = |h: &mut crate::harness::Harness, name: &str| {
         let at = icon(h, name);
-        h.state.icon_menu_rows(at).unwrap().1
+        split(h.state.icon_menu_rows(at).unwrap()).1
     };
     let cat = commands(&mut h, "cat.png");
     let edit = cat.iter().position(|c| *c == Some(Edit)).expect("Edit");
@@ -4904,7 +4905,7 @@ fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_o
     assert!(h.state.icon_menu_rows(icon(&h, "a.txt")).is_some());
     let file = desk.join("a.txt");
     let facts = crate::desktop::FileFacts::plain(&file);
-    assert!(!h.state.file_menu_rows(&file, &facts).0.is_empty());
+    assert!(!h.state.file_menu_rows(&file, &facts).is_empty());
     crate::securityview::open(&mut h.state);
     assert!(h.state.security.is_open());
     drop(stopped);

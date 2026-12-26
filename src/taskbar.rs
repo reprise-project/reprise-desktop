@@ -7,9 +7,9 @@ pub use reprisekit::taskbar::{
 };
 
 use crate::config::TaskbarButtons;
+use crate::menuview::Rows;
 use crate::quicklaunch::QuickItem;
 use crate::startmenu::MenuItem;
-use crate::text::split_mnemonic;
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -36,92 +36,60 @@ pub enum TaskbarCommand {
     StartProperties,
 }
 
-/// The rows and, parallel to them, what each does (None at a separator). `pager` is the pager's
-/// desktop under the pointer.
+/// `pager` is the pager's desktop under the pointer.
 pub fn taskbar_menu(
     locked: bool,
     has_windows: bool,
     pager: Option<usize>,
     undo: Option<crate::arrange::Undo>,
-) -> (Vec<MenuItem>, Vec<Option<TaskbarCommand>>) {
+) -> Rows<TaskbarCommand> {
     use TaskbarCommand::*;
-    let rename =
-        pager.map(|n| (tr!("bar-menu-rename-desktop"), None, true, false, RenameDesktop(n)));
-    let undo = undo.map(|u| {
-        let arrange = match u {
+    let row = |label: &str, cmd| (MenuItem::item(label), Some(cmd));
+    let arrange = |label: &str, cmd| (MenuItem::item(label).enabled(has_windows), Some(cmd));
+    let mut rows = Vec::new();
+    if let Some(n) = pager {
+        rows.push(row(&tr!("bar-menu-rename-desktop"), RenameDesktop(n)));
+        rows.push((MenuItem::Separator, None));
+    }
+    rows.extend([
+        (MenuItem::item(&tr!("bar-menu-toolbars")).submenu(true), Some(Toolbars)),
+        (MenuItem::Separator, None),
+        arrange(&tr!("bar-menu-cascade"), Cascade),
+        arrange(&tr!("bar-menu-tile-horizontally"), TileHorizontal),
+        arrange(&tr!("bar-menu-tile-vertically"), TileVertical),
+    ]);
+    if let Some(undo) = undo {
+        let arrange = match undo {
             crate::arrange::Undo::Cascade => "cascade",
             crate::arrange::Undo::Tile => "tile",
         };
-        (tr!("bar-menu-undo", arrange = arrange), None, true, false, UndoArrange)
-    });
-    let rows = [
-        rename,
-        None,
-        Some((tr!("bar-menu-toolbars"), None, true, true, Toolbars)),
-        None,
-        Some((tr!("bar-menu-cascade"), None, has_windows, false, Cascade)),
-        Some((tr!("bar-menu-tile-horizontally"), None, has_windows, false, TileHorizontal)),
-        Some((tr!("bar-menu-tile-vertically"), None, has_windows, false, TileVertical)),
-        Some((tr!("bar-menu-show-desktop"), None, true, false, ShowDesktop)),
-        None,
-        Some((tr!("bar-menu-task-manager"), None, true, false, TaskManager)),
-        None,
-        Some((tr!("bar-menu-lock-taskbar"), Some(locked), true, false, LockTaskbar)),
-        Some((tr!("desk-menu-properties"), None, true, false, Properties)),
-    ];
-    let mut rows = rows.to_vec();
-    if let Some(u) = undo {
-        let i = (rows.iter()).position(|r| matches!(r, Some((.., ShowDesktop))));
-        rows.insert(i.unwrap_or(rows.len()), Some(u));
+        rows.push(row(&tr!("bar-menu-undo", arrange = arrange), UndoArrange));
     }
-    let rows = &rows[if pager.is_some() { 0 } else { 2 }..];
-    let items = rows
-        .iter()
-        .map(|r| match r {
-            Some((label, check, enabled, submenu, _)) => {
-                menu_row(label, *check, *enabled, *submenu)
-            }
-            None => MenuItem::Separator,
-        })
-        .collect();
-    let commands = rows.iter().map(|r| r.as_ref().map(|(.., cmd)| *cmd)).collect();
-    (items, commands)
+    rows.extend([
+        row(&tr!("bar-menu-show-desktop"), ShowDesktop),
+        (MenuItem::Separator, None),
+        row(&tr!("bar-menu-task-manager"), TaskManager),
+        (MenuItem::Separator, None),
+        (MenuItem::item(&tr!("bar-menu-lock-taskbar")).checked(locked), Some(LockTaskbar)),
+        row(&tr!("desk-menu-properties"), Properties),
+    ]);
+    rows
 }
 
-/// The rows and, parallel to them, what each does.
-pub fn start_button_menu() -> (Vec<MenuItem>, Vec<Option<TaskbarCommand>>) {
+pub fn start_button_menu() -> Rows<TaskbarCommand> {
     use TaskbarCommand::*;
-    let row = |label: &str, bold: bool| menu_row(label, None, true, false).bold(bold);
-    (
-        vec![
-            row(&tr!("desk-menu-open"), true),
-            row(&tr!("desk-menu-explore"), false),
-            MenuItem::Separator,
-            row(&tr!("desk-menu-properties"), false),
-        ],
-        vec![Some(OpenPrograms), Some(ExplorePrograms), None, Some(StartProperties)],
-    )
+    vec![
+        (MenuItem::item(&tr!("desk-menu-open")).bold(true), Some(OpenPrograms)),
+        (MenuItem::item(&tr!("desk-menu-explore")), Some(ExplorePrograms)),
+        (MenuItem::Separator, None),
+        (MenuItem::item(&tr!("desk-menu-properties")), Some(StartProperties)),
+    ]
 }
 
 /// Quick Launch is greyed while `pinned` puts its programs on the task row.
-pub fn toolbars_menu(
-    quick_shown: bool,
-    pinned: bool,
-) -> (Vec<MenuItem>, Vec<Option<TaskbarCommand>>) {
-    (
-        vec![menu_row(&tr!("bar-menu-quick-launch"), Some(quick_shown), !pinned, false)],
-        vec![Some(TaskbarCommand::QuickLaunch)],
-    )
-}
-
-/// `check` holds a check row's state.
-fn menu_row(label: &str, check: Option<bool>, enabled: bool, submenu: bool) -> MenuItem {
-    let (label, mnemonic) = split_mnemonic(label);
-    let mut row = MenuItem::entry(label).enabled(enabled).submenu(submenu).mnemonic(mnemonic);
-    if let Some(on) = check {
-        row.set_checked(on);
-    }
-    row
+pub fn toolbars_menu(quick_shown: bool, pinned: bool) -> Rows<TaskbarCommand> {
+    let row = MenuItem::item(&tr!("bar-menu-quick-launch")).checked(quick_shown).enabled(!pinned);
+    vec![(row, Some(TaskbarCommand::QuickLaunch))]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,19 +98,12 @@ pub enum QuickCommand {
     Delete,
 }
 
-pub fn quick_menu() -> (Vec<MenuItem>, Vec<Option<QuickCommand>>) {
-    let entry = |label: &str, bold: bool| {
-        let (label, mnemonic) = split_mnemonic(label);
-        MenuItem::entry(label).mnemonic(mnemonic).bold(bold)
-    };
-    (
-        vec![
-            entry(&tr!("desk-menu-open"), true),
-            MenuItem::Separator,
-            entry(&tr!("bar-quick-delete"), false),
-        ],
-        vec![Some(QuickCommand::Open), None, Some(QuickCommand::Delete)],
-    )
+pub fn quick_menu() -> Rows<QuickCommand> {
+    vec![
+        (MenuItem::item(&tr!("desk-menu-open")).bold(true), Some(QuickCommand::Open)),
+        (MenuItem::Separator, None),
+        (MenuItem::item(&tr!("bar-quick-delete")), Some(QuickCommand::Delete)),
+    ]
 }
 
 /// `slot` is a gap index 0..=len, as `TaskbarLayout::drop_slot` counts. Returns whether the order
@@ -933,8 +894,8 @@ pub fn jump_icon<'a>(app: Option<&'a reprisefs::apps::AppEntry>, row: &JumpRow) 
     }
 }
 
-/// The rows and, parallel to them, what each does (None at a heading or separator). `titles` are a
-/// group's windows, empty for a single one; `can_pin` is false without a `.desktop` file.
+/// `titles` are a group's windows, empty for a single one; `can_pin` is false without a `.desktop`
+/// file.
 pub fn jump_list(
     sections: &[JumpSection],
     name: &str,
@@ -942,42 +903,32 @@ pub fn jump_list(
     can_pin: bool,
     titles: &[String],
     desktops: usize,
-) -> (Vec<MenuItem>, Vec<Option<JumpRow>>) {
-    let mut items = Vec::new();
+) -> Rows<JumpRow> {
     let mut rows = Vec::new();
-    let listed = sections.iter().filter(|s| !s.rows.is_empty());
-    for section in listed.clone() {
-        items.push(MenuItem::heading(section.title.clone()));
-        rows.push(None);
+    for section in sections.iter().filter(|s| !s.rows.is_empty()) {
+        rows.push((MenuItem::heading(section.title.clone()), None));
         for (label, row) in &section.rows {
-            items.push(MenuItem::entry(label.clone()));
-            rows.push(Some(row.clone()));
+            rows.push((MenuItem::entry(label.clone()), Some(row.clone())));
         }
     }
-    if listed.count() > 0 {
-        items.push(MenuItem::Separator);
-        rows.push(None);
+    if !rows.is_empty() {
+        rows.push((MenuItem::Separator, None));
     }
     if titles.len() > 1 {
         for (k, t) in titles.iter().enumerate() {
-            items.push(MenuItem::entry(t.clone()));
-            rows.push(Some(JumpRow::Window(k)));
+            rows.push((MenuItem::entry(t.clone()), Some(JumpRow::Window(k))));
         }
-        items.push(MenuItem::Separator);
-        rows.push(None);
+        rows.push((MenuItem::Separator, None));
     }
-    items.push(MenuItem::entry(name.to_string()));
-    rows.push(Some(JumpRow::Launch));
-    if pinned {
-        items.push(MenuItem::entry(tr!("bar-jump-unpin")));
-        rows.push(Some(JumpRow::Unpin));
+    rows.push((MenuItem::entry(name.to_string()), Some(JumpRow::Launch)));
+    rows.push(if pinned {
+        (MenuItem::entry(tr!("bar-jump-unpin")), Some(JumpRow::Unpin))
     } else {
-        items.push(MenuItem::entry(tr!("bar-jump-pin")).enabled(can_pin));
-        rows.push(Some(JumpRow::Pin));
-    }
+        (MenuItem::entry(tr!("bar-jump-pin")).enabled(can_pin), Some(JumpRow::Pin))
+    });
     if !titles.is_empty() && desktops > 1 {
-        items.push(MenuItem::entry(tr!("bar-move-to-desktop")).submenu(true));
-        rows.push(Some(JumpRow::MoveToMenu));
+        let row = MenuItem::entry(tr!("bar-move-to-desktop")).submenu(true);
+        rows.push((row, Some(JumpRow::MoveToMenu)));
     }
     if !titles.is_empty() {
         let label = if titles.len() == 1 {
@@ -985,10 +936,9 @@ pub fn jump_list(
         } else {
             tr!("bar-jump-close-all-windows")
         };
-        items.push(MenuItem::entry(label));
-        rows.push(Some(JumpRow::Close));
+        rows.push((MenuItem::entry(label), Some(JumpRow::Close)));
     }
-    (items, rows)
+    rows
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1010,30 +960,23 @@ impl WindowListRow {
     }
 }
 
-/// A grouped button's rows and, parallel to them, what each does (None at the separator).
-pub fn window_list(
-    titles: &[String],
-    desktops: usize,
-    recent: bool,
-) -> (Vec<MenuItem>, Vec<Option<WindowListRow>>) {
-    let mut items: Vec<MenuItem> = titles.iter().map(|t| MenuItem::entry(t.clone())).collect();
-    let mut rows: Vec<_> = (0..titles.len()).map(|k| Some(WindowListRow::Window(k))).collect();
-    items.push(MenuItem::Separator);
-    rows.push(None);
+/// A grouped button's.
+pub fn window_list(titles: &[String], desktops: usize, recent: bool) -> Rows<WindowListRow> {
+    let window =
+        |(k, t): (usize, &String)| (MenuItem::entry(t.clone()), Some(WindowListRow::Window(k)));
+    let mut rows: Rows<_> = titles.iter().enumerate().map(window).collect();
+    rows.push((MenuItem::Separator, None));
     if recent {
-        items.push(MenuItem::item(&crate::winmenu::recent_files()).submenu(true));
-        rows.push(Some(WindowListRow::RecentMenu));
+        let row = MenuItem::item(&crate::winmenu::recent_files()).submenu(true);
+        rows.push((row, Some(WindowListRow::RecentMenu)));
     }
-    items.push(MenuItem::entry(tr!("bar-group-minimize")));
-    rows.push(Some(WindowListRow::Minimize));
+    rows.push((MenuItem::entry(tr!("bar-group-minimize")), Some(WindowListRow::Minimize)));
     if desktops > 1 {
-        let label = tr!("start-win-move-to-desktop");
-        items.push(MenuItem::item(&label).submenu(true));
-        rows.push(Some(WindowListRow::MoveToMenu));
+        let row = MenuItem::item(&tr!("start-win-move-to-desktop")).submenu(true);
+        rows.push((row, Some(WindowListRow::MoveToMenu)));
     }
-    items.push(MenuItem::entry(tr!("bar-group-close")));
-    rows.push(Some(WindowListRow::Close));
-    (items, rows)
+    rows.push((MenuItem::entry(tr!("bar-group-close")), Some(WindowListRow::Close)));
+    rows
 }
 
 /// For a left click on a grouped button with `[taskbar] pinned` on: the most recently focused

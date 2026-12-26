@@ -1134,7 +1134,8 @@ fn pinned_programs_of_a_shared_name_show_their_makers_together_and_alone() {
 fn a_program_menu_acts_on_its_program_after_a_rescan_moves_it() {
     let mut h = crate::harness::Harness::new();
     h.state.app_index = vec![app("Zoom", "Network")];
-    let (_, rows) = h.state.program_menu_of(0, false).expect("a program menu");
+    let rows = h.state.program_menu_of(0, false).expect("a program menu");
+    let (_, rows) = crate::menuview::split(rows);
     h.state.app_index = vec![app("Audacity", "Audio"), app("Zoom", "Network")];
     h.state.launcher_index_changed();
     h.state.start_panel_index_changed();

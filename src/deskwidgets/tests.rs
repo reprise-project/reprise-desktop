@@ -95,18 +95,18 @@ fn a_dropped_widget_lands_on_the_cell_its_cells_corner_is_nearest() {
 
 #[test]
 fn the_widgets_menu_ticks_what_stands_and_a_widget_menu_ends_in_remove() {
-    let (items, commands) = widgets_menu(&[Kind::Meter]);
+    let (items, commands) = split(widgets_menu(&[Kind::Meter]));
     let ticks: Vec<bool> =
         (items.iter()).map(|i| matches!(i, MenuItem::Entry { checked: true, .. })).collect();
     assert_eq!(ticks, [false, false, true]);
     assert_eq!(commands[0], Some(DesktopCommand::ToggleWidget(Kind::Clock)));
     let store = Store::parse("[clock]\nface = \"digital\"\n");
-    let (items, commands) = widget_menu(Kind::Clock, &store);
+    let (items, commands) = split(widget_menu(Kind::Clock, &store));
     assert!(
         matches!(&items[1], MenuItem::Entry { label, checked: true, radio: true, .. } if label == "Digital")
     );
     assert_eq!(commands.last(), Some(&Some(DesktopCommand::RemoveWidget(Kind::Clock))));
-    let (items, _) = widget_menu(Kind::Calendar, &store);
+    let (items, _) = split(widget_menu(Kind::Calendar, &store));
     assert_eq!(items.len(), 1, "the calendar has only Remove");
 }
 
