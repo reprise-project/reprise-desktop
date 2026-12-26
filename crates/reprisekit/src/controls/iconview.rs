@@ -122,8 +122,7 @@ fn has_cell(cell: Cell, area: Rect, (c, r): (i32, i32)) -> bool {
 
 /// The cell a desktop widget saved at `saved`, a cell of the 100% grid, takes in a grid of
 /// `cell`s: the one holding the saved cell's centre, so a widget keeps its place on the screen
-/// when the grid grows with the text size. Icons save their column and row instead
-/// ([`convert_saved`] reads the 100% cells older builds saved for them).
+/// when the grid grows with the text size. Icons save their column and row instead.
 pub fn from_saved(cell: Cell, (c, r): (i32, i32)) -> (i32, i32) {
     ((c * CELL + CELL / 2).div_euclid(cell.w), (r * CELL + CELL / 2).div_euclid(cell.h))
 }
@@ -181,35 +180,6 @@ pub fn layout_free(
             cell_rect(cell, area, col, row)
         })
         .collect()
-}
-
-/// Turn `positions`, an older build's saved 100% cells, into the cells the icons `names` showed in
-/// at a grid of `cell`s over `area` round `blocked`: each through [`from_saved`], or the free cell
-/// nearest that when an earlier icon, itself moved or not, has it. A cell the grid lacks or
-/// `blocked` covers, and that of an icon a full grid leaves over, stays as mapped, to come back
-/// when it is free.
-pub fn convert_saved(
-    cell: Cell,
-    area: Rect,
-    names: &[&str],
-    positions: &mut std::collections::BTreeMap<String, (i32, i32)>,
-    blocked: &std::collections::HashSet<(i32, i32)>,
-) {
-    for c in positions.values_mut() {
-        *c = from_saved(cell, *c);
-    }
-    let mut taken = blocked.clone();
-    for name in names {
-        if let Some(c) = positions.get_mut(*name)
-            && has_cell(cell, area, *c)
-            && !blocked.contains(c)
-        {
-            let near = free_cell_near(cell, area, &taken, *c);
-            if taken.insert(near) {
-                *c = near;
-            }
-        }
-    }
 }
 
 /// Save in `positions` the cell each of `names` without one took in `cells` (laid out by
@@ -1427,22 +1397,6 @@ mod tests {
         assert!(!in_grid(grid, area, b), "a widget has the last cell");
     }
 
-    /// The older build showed each icon after the doubled one a cell further on.
-    #[test]
-    fn a_full_grid_converts_to_the_cells_its_icons_showed_in_and_the_last_keeps_its_own() {
-        use std::collections::BTreeMap;
-        let area = Rect::new(0, 0, 4 * CELL, 3 * CELL);
-        let names: Vec<String> = (0..13).map(|i| format!("f{i:02}")).collect();
-        let at = |i: i32| (i / 3, i % 3);
-        let mut saved: BTreeMap<String, (i32, i32)> =
-            (names.iter().zip(0..)).map(|(n, i)| (n.clone(), at((i - 1).max(0)))).collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        convert_saved(Cell::square(CELL), area, &names, &mut saved, &HashSet::new());
-        let cells: Vec<(i32, i32)> = names.iter().map(|n| saved[*n]).collect();
-        let showed: Vec<(i32, i32)> = (0..12).chain([11]).map(at).collect();
-        assert_eq!(cells, showed);
-    }
-
     #[test]
     fn a_file_arriving_while_the_icons_flow_keeps_flowing_and_joins_them_after() {
         use std::collections::BTreeMap;
@@ -2538,34 +2492,6 @@ mod tests {
             "a cell past the twelve columns flows into the first free one"
         );
         assert_eq!(pos["far"], (20, 3), "and comes back when the grid has it again");
-    }
-
-    /// At 150% text the cells are 116x95. Six icons an older build saved down the 100% column map
-    /// to rows 0, 1, 1, 2, 3, 4 and showed packed in rows 0 to 5; one past the 16 columns and
-    /// one under a widget keep their mapped cells.
-    #[test]
-    fn old_100_percent_cells_convert_to_the_cells_their_icons_showed_in() {
-        use std::collections::BTreeMap;
-        let mid = Cell::grown(TextUnits::new(17, 11));
-        assert_eq!((mid.w, mid.h), (116, 95));
-        let area = Rect::new(0, 0, 1920, 1040);
-        let names = ["a", "b", "c", "d", "e", "f", "far", "under", "x"];
-        let mut pos: BTreeMap<String, (i32, i32)> =
-            (0..6).map(|r| (names[r].to_string(), (0, r as i32))).collect();
-        pos.insert("far".into(), (30, 2));
-        pos.insert("under".into(), (8, 6));
-        pos.insert("x".into(), (3, 0));
-        let blocked = HashSet::from([(5, 5)]);
-        convert_saved(mid, area, &names, &mut pos, &blocked);
-        let column: Vec<(i32, i32)> = (0..6).map(|r| (0, r)).collect();
-        assert_eq!(names[..6].iter().map(|n| pos[*n]).collect::<Vec<_>>(), column);
-        assert_eq!(pos["x"], (2, 0));
-        assert_eq!(pos["far"], (19, 1), "past the grid's end it comes back with a larger grid");
-        assert_eq!(pos["under"], (5, 5), "under a widget it comes back when the widget goes");
-        let laid = layout_free(mid, area, &names, &pos, &blocked);
-        let at = |i: usize| cell_at(mid, area, laid[i].x, laid[i].y);
-        assert_eq!((0..6).map(at).collect::<Vec<_>>(), column);
-        assert_eq!((at(6), at(7)), ((0, 6), (0, 7)), "both flow meanwhile");
     }
 
     /// A label's lines keep their ink in every interface at every text size, at scale 2 drawn by

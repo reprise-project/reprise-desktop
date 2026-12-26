@@ -96,49 +96,6 @@ fn know_places(entries: &mut [DesktopEntry], dirs: &HashMap<PathBuf, bool>) -> b
     changed
 }
 
-pub(super) fn migrate_launcher_keys(
-    entries: &[DesktopEntry],
-    positions: &mut BTreeMap<String, (i32, i32)>,
-) -> bool {
-    let mut moved = false;
-    for e in entries {
-        if !matches!(e.target, Target::Launch(_))
-            || positions.contains_key(&e.name)
-            || entries.iter().any(|o| o.name == e.label)
-        {
-            continue;
-        }
-        if let Some(cell) = positions.remove(&e.label) {
-            positions.insert(e.name.clone(), cell);
-            moved = true;
-        }
-    }
-    moved
-}
-
-/// Moves each system icon's saved cell from its name key ("Documents"), which a file of that name
-/// shared, to its own ([`desktop::old_system_keys`]). Only on cells saved before system keys (none
-/// `/`-led yet), leaving a name key a file holds (`held`). True when any moved.
-pub(super) fn migrate_system_keys(
-    held: impl Fn(&str) -> bool,
-    positions: &mut BTreeMap<String, (i32, i32)>,
-) -> bool {
-    if positions.keys().any(|k| k.starts_with('/')) {
-        return false;
-    }
-    let mut moved = false;
-    for (name, key) in desktop::old_system_keys() {
-        if held(&name) {
-            continue;
-        }
-        if let Some(cell) = positions.remove(&name) {
-            positions.insert(key, cell);
-            moved = true;
-        }
-    }
-    moved
-}
-
 /// Brings the saved cells and outputs in line with `present`, one whole listing of the folder, by
 /// the module header's rule. `primary` stands for an icon with no output on record; `same` tells
 /// whether two saved ids name one output. True when either changed.
@@ -566,16 +523,8 @@ impl State {
         // The rename follows its file; it ends only when the file is gone.
         view.rename = view.rename.take().and_then(|(i, edit)| Some((remap(&i)?, edit)));
         view.last_click.reset();
-        let mut save = migrate_launcher_keys(&view.entries, &mut view.positions);
-        // Before the relayout, which saves system keys, and on a whole listing only: a name the
-        // read missed would lose its file's cell for good.
         if let Some(present) = &present
-            && !std::mem::replace(&mut view.system_keys_checked, true)
-        {
-            save |= migrate_system_keys(|name| present.contains(name), &mut view.positions);
-        }
-        if let Some(present) = &present {
-            save |= keep_cells(
+            && keep_cells(
                 present,
                 primary.as_ref(),
                 |a, b| super::desks::same_screen(&desks, a, b),
@@ -583,9 +532,8 @@ impl State {
                 &mut view.screens,
                 &mut view.parked,
                 &mut view.parked_screens,
-            );
-        }
-        if save {
+            )
+        {
             view.save();
         }
         // A scan that began before New made its item leaves it to the next one.

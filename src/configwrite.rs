@@ -125,19 +125,6 @@ pub fn save_start_edit(path: &Path, edit: repriseconf::startmenu::RowEdit) {
     });
 }
 
-/// Only when `text` has no `[recycle_bin]` yet.
-pub fn set_recycle_bin(text: &str, policy: &reprisefs::bincap::Policy) -> Result<String, String> {
-    repriseconf::change(text, |doc| match doc.contains_key("recycle_bin") {
-        true => Ok(()),
-        false => reprisefs::bincap::write(policy, doc),
-    })
-}
-
-/// An older session's setting moves out of the state file.
-pub fn save_recycle_bin(path: &Path, policy: reprisefs::bincap::Policy) {
-    save(path, "recycle_bin".into(), move |text| set_recycle_bin(text, &policy));
-}
-
 /// Drops Always Open Here's rule for `app_id` and appends `rule`; hand-written rules stay. Err when
 /// `text` is not TOML or `window_rules` is no list of tables.
 pub fn set_open_here(
@@ -218,20 +205,6 @@ mod tests {
         let again = set_value(&out, position, Value::from("top")).unwrap();
         assert_eq!(again.matches("position").count(), 1, "{again}");
         assert_eq!(Config::parse(&again).unwrap().taskbar.position, reprisekit::taskbar::Edge::Top);
-    }
-
-    #[test]
-    fn the_recycle_bin_table_is_written_once_and_parses() {
-        use reprisefs::bincap::Policy;
-        let text = "# mine\nterminal = \"foot\"\n";
-        let mut p = Policy::default();
-        p.global.max_percent = 1;
-        let out = set_recycle_bin(text, &p).unwrap();
-        assert!(out.starts_with(text), "{out}");
-        assert_eq!(reprisefs::bincap::parse(&out), Ok(p));
-        Config::parse(&out).unwrap();
-        let other = Policy { confirm: false, ..Policy::default() };
-        assert_eq!(set_recycle_bin(&out, &other).unwrap(), out);
     }
 
     #[test]

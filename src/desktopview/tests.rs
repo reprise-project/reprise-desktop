@@ -7,8 +7,7 @@ use super::DesktopCommand::Item;
 use super::drives::{drive_tops, drive_trash_wants, read_drive_bin};
 use super::layout::landing_cell;
 use super::scan::{
-    TRASH_MASK, home_trash_wants, keep_cells, listed, migrate_launcher_keys, migrate_system_keys,
-    picture_wants, read_icons, remap, watch_wants,
+    TRASH_MASK, home_trash_wants, keep_cells, listed, picture_wants, read_icons, remap, watch_wants,
 };
 use super::select::{band_crop, band_strip, source_of};
 use super::*;
@@ -508,48 +507,6 @@ fn an_answer_lands_in_the_column_and_row_it_was_asked_for_after_the_grid_grew() 
     );
 }
 
-/// Six icons saved as 100% cells down column 0 convert to 116x95 cells, the column packed; the new
-/// key is written next to the old one.
-#[test]
-fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
-    let dir = crate::harness::scratch_dir("desktop-old-cells");
-    std::fs::create_dir_all(dir.join("Desktop")).unwrap();
-    let state = dir.join("state.toml");
-    crate::state::OWN_PATH.set(Some(state.clone()));
-    let names = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"];
-    let mut old = String::from("[desktop_positions]\n");
-    for (r, n) in names.iter().enumerate() {
-        std::fs::write(dir.join("Desktop").join(n), "").unwrap();
-        old += &format!("\"{n}\" = [0, {r}]\n");
-    }
-    std::fs::write(&state, &old).unwrap();
-    let mut h = crate::harness::Harness::with_toml("[accessibility]\ntext_size = 150\n");
-    h.output("TEST-1", 1024, 768);
-    let grid = h.state.desktop_grid();
-    assert_eq!((grid.w, grid.h), (116, 95));
-    create(&mut h.state, dir.join("Desktop"), crate::state::load(), None);
-    h.state.rescan_desktop();
-    let column: Vec<(i32, i32)> = (0..6).map(|r| (0, r)).collect();
-    let view = h.state.desktop.as_ref().unwrap();
-    let area = h.state.desktop_area();
-    let laid: Vec<(i32, i32)> = (names.iter())
-        .map(|n| view.cells[icon(&h, n)])
-        .map(|r| desktop::cell_at(grid, area, r.x, r.y))
-        .collect();
-    assert_eq!(laid, column, "the icons stay where the older build drew them");
-    crate::state::flush();
-    let back = crate::state::load_from(&state);
-    let saved: Vec<(i32, i32)> =
-        names.iter().map(|n| back.desktop_cells.as_ref().unwrap()[*n]).collect();
-    assert_eq!(saved, column, "saved as the cells they stand in");
-    assert_eq!(back.desktop_positions["f.txt"], (0, 5), "the old key is left for an older build");
-    assert_eq!(
-        back.desktop_cells_from,
-        Some(crate::state::positions_stamp(&back.desktop_positions))
-    );
-    crate::state::OWN_PATH.set(None);
-}
-
 #[test]
 fn icons_past_the_edge_are_told_once_until_all_fit() {
     let dir = crate::harness::scratch_dir("desktop-full");
@@ -600,97 +557,6 @@ fn icons_past_the_edge_are_told_once_until_all_fit() {
     assert!(told(&h).is_some(), "it filled up again");
     assert_eq!(crate::notifyview::last_own(&h.state), first);
     crate::state::OWN_PATH.set(None);
-}
-
-/// It goes ahead of an older icon saved in another 100% cell that converts into the same one.
-#[test]
-fn an_answer_before_the_first_read_keeps_its_cell_through_the_conversion() {
-    let desk = crate::harness::scratch_dir("desktop-early-answer");
-    std::fs::write(desk.join("x.txt"), "").unwrap();
-    std::fs::write(desk.join("old.txt"), "").unwrap();
-    let mut h = crate::harness::Harness::with_toml("[accessibility]\ntext_size = 200\n");
-    h.output("TEST-1", 1024, 768);
-    let grid = h.state.desktop_grid();
-    let asked = desktop::to_saved(grid, (3, 2));
-    let sibling = (0..20)
-        .flat_map(|c| (0..20).map(move |r| (c, r)))
-        .find(|&c| c != asked && desktop::from_saved(grid, c) == (3, 2))
-        .expect("a second 100% cell in the grown one");
-    let persisted = crate::state::Persisted {
-        desktop_positions: [("old.txt".to_string(), sibling)].into(),
-        ..Default::default()
-    };
-    create(&mut h.state, desk.clone(), persisted, None);
-    assert!(h.state.desktop.as_ref().unwrap().unconverted);
-    h.state.land_icon("x.txt", (3, 2).into());
-    h.state.rescan_desktop();
-    let view = h.state.desktop.as_ref().unwrap();
-    assert_eq!(view.positions["x.txt"], (3, 2));
-    let at = |n: &str| {
-        let r = view.cells[icon(&h, n)];
-        desktop::cell_at(grid, h.state.desktop_area(), r.x, r.y)
-    };
-    assert_eq!(at("x.txt"), (3, 2));
-    assert_ne!(at("old.txt"), (3, 2), "the older icon gives the cell up");
-}
-
-#[test]
-fn a_launchers_name_key_moves_to_its_file_name_once() {
-    let launcher = |file: &str, name: &str| DesktopEntry {
-        name: file.into(),
-        label: name.into(),
-        icon: "firefox".into(),
-        target: Target::Launch(
-            apps::parse_desktop(
-                &format!("[Desktop Entry]\nType=Application\nName={name}\nExec=x\n"),
-                &file.parse().unwrap(),
-            )
-            .unwrap()
-            .into(),
-        ),
-        path: PathBuf::from(file),
-        shortcut: true,
-        broken: false,
-        kind: desktop::Kind::File,
-        is_dir: false,
-        allow_launching: false,
-        picture: None,
-        zip: None,
-        facts: Default::default(),
-    };
-    let plain = |name: &str| DesktopEntry {
-        name: name.into(),
-        label: name.into(),
-        icon: "text-x-generic".into(),
-        target: Target::Open(PathBuf::from(name)),
-        path: PathBuf::from(name),
-        shortcut: false,
-        broken: false,
-        kind: desktop::Kind::File,
-        is_dir: false,
-        allow_launching: false,
-        picture: None,
-        zip: None,
-        facts: Default::default(),
-    };
-    let entries = [
-        launcher("firefox.desktop", "Firefox"),
-        launcher("firefox (2).desktop", "Firefox"),
-        launcher("notes.desktop", "notes.txt"),
-        plain("notes.txt"),
-    ];
-    let mut positions =
-        BTreeMap::from([("Firefox".to_string(), (3, 1)), ("notes.txt".to_string(), (0, 5))]);
-    assert!(migrate_launcher_keys(&entries, &mut positions));
-    assert_eq!(
-        positions,
-        BTreeMap::from([
-            ("firefox.desktop".to_string(), (3, 1)),
-            ("notes.txt".to_string(), (0, 5)),
-        ]),
-        "the first Firefox takes the cell; notes.txt keeps its own"
-    );
-    assert!(!migrate_launcher_keys(&entries, &mut positions));
 }
 
 /// A row is its label with `&` before the access key, ` >` behind a submenu's, `*` before a bold
@@ -2613,11 +2479,7 @@ fn desktop_on(
     positions: BTreeMap<String, (i32, i32)>,
     prep: impl FnOnce(&mut crate::harness::Harness),
 ) -> (crate::harness::Harness, std::path::PathBuf) {
-    let persisted = crate::state::Persisted {
-        desktop_cells: Some(positions),
-        desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
-        ..Default::default()
-    };
+    let persisted = crate::state::Persisted { desktop_cells: positions, ..Default::default() };
     h.output("TEST-1", 1024, 768);
     prep(&mut h);
     let desk = crate::harness::scratch_dir(name);
@@ -2779,41 +2641,11 @@ fn a_place_and_a_file_of_its_name_each_keep_a_saved_cell_of_their_own() {
     let bin = desktop::recycle_bin(PathBuf::from("/t/files"), true);
     assert_eq!(documents.name, folder.name, "the place's name is the folder's");
     let entries = [documents.clone(), bin, folder.clone(), file("Recycle Bin")];
-    let old =
-        || BTreeMap::from([("Documents".to_string(), (2, 2)), ("Recycle Bin".to_string(), (3, 3))]);
-    let none = |_: &str| false;
-    let mut positions = old();
-    assert!(migrate_system_keys(none, &mut positions));
-    assert_eq!(
-        positions,
-        BTreeMap::from([("/documents".to_string(), (2, 2)), ("/recycle-bin".to_string(), (3, 3)),]),
-        "the places keep the cells they held"
-    );
-    positions.insert("Documents".into(), (1, 1));
-    let mut overflowed = positions.clone();
-    overflowed.remove("/documents");
-    assert!(
-        !migrate_system_keys(none, &mut overflowed),
-        "once: a place without a saved cell takes no file's"
-    );
-    assert_eq!(overflowed.get("Documents"), Some(&(1, 1)));
-    let mut held = old();
-    assert!(migrate_system_keys(|n| n == "Documents", &mut held));
-    assert_eq!(
-        held,
-        BTreeMap::from([("Documents".to_string(), (2, 2)), ("/recycle-bin".to_string(), (3, 3)),]),
-        "a file in the folder keeps the cell of its name"
-    );
-    let mut unlisted = BTreeMap::from([
-        ("Computer".to_string(), (1, 1)),
-        (reprisefs::places::home_label(), (2, 2)),
+    let positions = BTreeMap::from([
+        ("/documents".to_string(), (2, 2)),
+        ("/recycle-bin".to_string(), (3, 3)),
+        ("Documents".to_string(), (1, 1)),
     ]);
-    assert!(migrate_system_keys(none, &mut unlisted));
-    assert_eq!(
-        unlisted,
-        BTreeMap::from([("/computer".to_string(), (1, 1)), ("/home".to_string(), (2, 2))]),
-        "system icons turned off move too"
-    );
 
     let area = Rect::new(0, 0, 800, 600);
     let grid = desktop::Cell::square(desktop::CELL);
@@ -2990,11 +2822,7 @@ fn desktop_unread(
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let desk = crate::harness::scratch_dir(name).join("desk");
-    let persisted = crate::state::Persisted {
-        desktop_cells: Some(positions),
-        desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
-        ..Default::default()
-    };
+    let persisted = crate::state::Persisted { desktop_cells: positions, ..Default::default() };
     create(&mut h.state, desk.clone(), persisted, None);
     h.state.rescan_desktop();
     (h, desk)
@@ -3021,16 +2849,6 @@ fn a_listing_that_fails_drops_no_saved_cell_and_no_icon() {
     std::fs::remove_file(&desk).unwrap();
     h.state.rescan_desktop();
     assert!(!listed_on(&h.state, "a.txt"), "the folder is gone");
-}
-
-#[test]
-fn a_first_scan_without_the_folder_moves_an_old_system_key() {
-    let positions = BTreeMap::from([("Recycle Bin".to_string(), (3, 3))]);
-    let (h, _) = desktop_unread("desktop-unlisted-bin", positions);
-    let view = h.state.desktop.as_ref().unwrap();
-    assert_eq!(view.positions.get("/recycle-bin"), Some(&(3, 3)));
-    let at = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 3, 3);
-    assert_eq!(cell_of(&h, "Recycle Bin"), at);
 }
 
 #[test]

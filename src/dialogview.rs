@@ -170,8 +170,7 @@ pub fn setup(state: &mut State) {
     state.dialogs.pins = Some(reprisefs::pins::Pins::start(|| {}));
 }
 
-/// The Run history is written back when an older build left a password in it. Recycle Bin settings
-/// of an older state file move into `config.toml`'s `[recycle_bin]` unless already set there.
+/// The Run history is written back when an older build left a password in it.
 pub fn take_saved(state: &mut State, p: &crate::state::Persisted) {
     let mut history = Vec::new();
     for cmd in p.run_history.iter().rev() {
@@ -183,10 +182,6 @@ pub fn take_saved(state: &mut State, p: &crate::state::Persisted) {
         crate::state::save_dialogs(read, &history);
     }
     state.dialogs.run_history = history;
-    if let Some(old) = p.bin {
-        crate::configwrite::save_recycle_bin(&state.config_path, old.policy());
-        crate::state::drop_key("bin");
-    }
 }
 
 /// Hides the underlines of every dialog but the one at stack index `keyboard`; whether any were
