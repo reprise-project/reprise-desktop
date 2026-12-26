@@ -125,7 +125,7 @@ pub fn clock_press(state: &mut State, bar: TreeId, at: (i32, i32), time: u32, wa
     let click = state.config.theme.metrics.click(at.0, at.1, time);
     if state.calendar.clicks.press(bar, click) {
         close(state);
-        state.spawn_activated(PROPERTIES);
+        state.spawn_command_activated(PROPERTIES);
         return;
     }
     if was_open {
@@ -488,7 +488,7 @@ pub fn clicked(state: &mut State, hit: PopupHit) {
         }
         PopupHit::Settings => {
             close(state);
-            state.spawn_activated(PROPERTIES);
+            state.spawn_command_activated(PROPERTIES);
             return;
         }
         PopupHit::Event(_) => {
