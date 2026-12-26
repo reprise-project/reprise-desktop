@@ -170,11 +170,12 @@ impl Entry {
 /// A group covers `first` up to the next one's; `groups` must be sorted and within `entries`.
 pub use crate::controls::listview::Group;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     /// Thumbnails with pictures twice as large.
     LargeThumbnails,
     Thumbnails,
+    #[default]
     Tiles,
     Icons,
     List,

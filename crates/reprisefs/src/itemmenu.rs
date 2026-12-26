@@ -168,6 +168,12 @@ impl Facts {
     }
 }
 
+impl Default for Facts {
+    fn default() -> Facts {
+        Facts::new(Kind::File)
+    }
+}
+
 /// The menu's rows in order, each with its verb; a separator has none.
 pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     let row = |label: String, verb: Verb| (MenuItem::item(&label), Some(verb));
