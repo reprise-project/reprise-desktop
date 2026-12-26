@@ -205,19 +205,18 @@ fn assert_draws_as_the_power_panel(theme: &Theme, d: &Dialog, cancel: Option<&Th
 }
 
 #[test]
-fn under_classic_the_panel_draws_classics_cancel_unless_always_blue() {
-    let classic = Theme::default();
+fn the_panel_draws_classics_cancel_under_classic_unless_always_blue() {
+    let (classic, blue) = (Theme::default(), theme_for(Interface::Blue));
     let d = turn_off();
-    assert_draws_as_the_power_panel(&classic, &d, Some(&classic));
-    assert_draws_as_the_power_panel(&classic, &d.always_blue(), None);
-}
-
-#[test]
-fn under_blue_the_panel_draws_blues_cancel() {
-    let blue = theme_for(Interface::Blue);
-    let d = turn_off();
-    assert_draws_as_the_power_panel(&blue, &d, None);
-    assert_draws_as_the_power_panel(&blue, &d.always_blue(), None);
+    let always_blue = d.clone().always_blue();
+    for (theme, d, cancel) in [
+        (&classic, &d, Some(&classic)),
+        (&classic, &always_blue, None),
+        (&blue, &d, None),
+        (&blue, &always_blue, None),
+    ] {
+        assert_draws_as_the_power_panel(theme, d, cancel);
+    }
 }
 
 fn focused(d: &Dialog) -> Option<usize> {

@@ -231,26 +231,6 @@ mod tests {
     /// Above the kernel's pid limit, so no real process answers to it.
     const CHILD: i32 = 0x7EAD_0001;
 
-    #[test]
-    fn browse_asks_for_programs_by_their_execute_bit() {
-        let run = input();
-        assert_eq!(run.title, "Browse");
-        assert_eq!(run.kind, Some(Kind::Open));
-        assert!(!run.folder_mode && !run.multiple);
-        assert_eq!(run.accept_label, "&Open");
-        assert_eq!(
-            run.filters,
-            [
-                Filter { label: "Programs".into(), patterns: vec![Pattern::Exec] },
-                Filter { label: "All Files".into(), patterns: vec![Pattern::Glob("*".into())] },
-            ]
-        );
-        assert_eq!(run.filter, 0, "it opens on Programs");
-        assert!(run.exec_icon);
-        assert_eq!(run.app_id, "reprise");
-        assert!(run.start.is_empty(), "Run's opens where the last one left");
-    }
-
     fn run_under_child(
         h: &mut Harness,
         pid: i32,

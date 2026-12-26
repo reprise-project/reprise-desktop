@@ -286,25 +286,6 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
 }
 
 #[test]
-fn a_blue_dialogs_close_box_draws_hot() {
-    use reprisekit::style::{Part, State};
-    let blue = blue();
-    let text = TextRenderer::load(&FontConfig::default());
-    let mut d = yes_no("x");
-    d.caption_hot = Some(CaptionButton::Close);
-    let l = laid(&blue, &text, &mut d);
-    let c = draw_at(&blue, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
-    let r = l.close.unwrap();
-    let mut want = Canvas::new(l.size.0 as u32, l.size.1 as u32);
-    let style = blue.look.style().unwrap();
-    style.draw(&mut want, r, Part::CloseButton, State::Hot, 1);
-    assert_eq!(c.get(r.x + 2, r.y + 3), want.get(r.x + 2, r.y + 3));
-    let mut normal = Canvas::new(l.size.0 as u32, l.size.1 as u32);
-    style.draw(&mut normal, r, Part::CloseButton, State::Normal, 1);
-    assert_ne!(want.get(r.x + 2, r.y + 3), normal.get(r.x + 2, r.y + 3));
-}
-
-#[test]
 fn the_close_box_closes_only_on_a_release_over_it() {
     let mut d = log_off();
     d.press_caption(CaptionButton::Close);
@@ -346,6 +327,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
             pixels(&shot(&cold))
         };
         let hot = pixels(&shot(&d));
+        assert_eq!(hot == plain, theme.look == classic.look, "{:?}: hot", theme.look);
         d.press_caption(CaptionButton::Close);
         let held = pixels(&shot(&d));
         assert_ne!(held, hot, "{:?}: the held close box draws pushed", theme.look);

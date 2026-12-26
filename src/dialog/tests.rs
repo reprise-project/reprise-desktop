@@ -119,21 +119,6 @@ fn field_combo(d: &Dialog) -> Option<&combo::Combo> {
     }
 }
 
-fn field_combo_mut(d: &mut Dialog) -> &mut combo::Combo {
-    use reprisekit::controls::form::Control;
-    let f = d.form_mut().expect("a form");
-    if f.form.item(form::FIELD).is_some() {
-        return match f.form.item_mut(form::FIELD).map(|i| &mut i.control) {
-            Some(Control::Combo(c)) => c,
-            _ => unreachable!("the field is a combo"),
-        };
-    }
-    match &mut f.measured {
-        Some(Measured::Template(TemplateBox { field: Some(t), .. })) => &mut t.field.combo,
-        _ => panic!("a box with a field"),
-    }
-}
-
 /// A click on button `i` of `d` laid out as `l`: what its release answers.
 fn click_button(d: &mut Dialog, l: &Laid, i: usize, text: &TextRenderer) -> Outcome {
     let r = l.buttons[i];
@@ -188,14 +173,6 @@ fn tree_of(d: &Dialog) -> (reprisekit::access::Tree, reprisekit::access::accessk
 
 fn history() -> Vec<String> {
     ["notepad", "mspaint", "calc", "cmd", "regedit"].iter().map(|s| s.to_string()).collect()
-}
-
-/// Run over `history()` with its list cut to three rows, as `Combo::drop_within` leaves it
-/// with little room, so its five commands scroll.
-fn run_squeezed() -> Dialog {
-    let mut d = Dialog::run(&history());
-    field_combo_mut(&mut d).rows = 3;
-    d
 }
 
 fn blue() -> Theme {

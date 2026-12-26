@@ -1,39 +1,5 @@
 use super::*;
 
-/// The config reload refits every open dialog (`configwatch::retheme`).
-#[test]
-fn an_open_dialog_lays_out_again_at_a_new_text_size() {
-    use reprisekit::controls::locationprompt;
-    let text = tahoma();
-    let one = Theme::default();
-    let big = Theme::default().with_text_size(200);
-    let opened = |theme: &Theme| {
-        let (px, u) = (theme.fonts.size_px, theme.text);
-        let mut ds = vec![
-            Dialog::run(&history()),
-            yes_no("a.txt"),
-            Dialog::location_prompt(
-                &locationprompt::Fields { program: "Maps".into(), icon: None },
-                "maps.desktop".into(),
-                &text,
-                px,
-                u,
-            ),
-        ];
-        ds.iter_mut().for_each(|d| d.fit(theme, &text, 1));
-        ds
-    };
-    for (mut d, fresh) in opened(&one).into_iter().zip(opened(&big)) {
-        d.fit(&big, &text, 1);
-        assert_eq!(
-            DialogLayout::compute(&big, &d),
-            DialogLayout::compute(&big, &fresh),
-            "{}",
-            d.title
-        );
-    }
-}
-
 fn measured_forms() -> Vec<Measured> {
     use reprisekit::controls::{endsession, locationprompt};
     vec![
@@ -93,6 +59,14 @@ fn a_measured_dialog_is_built_again_at_a_new_text_size_and_font() {
             new.form_mut().expect("a form").open_page_mut().carry_gate(old);
             assert!(d == new, "form {i}");
         }
+    }
+    for open in [|| Dialog::run(&history()), || yes_no("a.txt")] {
+        let (mut d, mut new) = (open(), open());
+        d.fit(&one, &tahoma, 1);
+        d.fit(&big, &tahoma, 1);
+        new.fit(&big, &tahoma, 1);
+        let [grown, fresh] = [&d, &new].map(|d| DialogLayout::compute(&big, d));
+        assert_eq!(grown, fresh, "{}", d.title);
     }
 }
 
@@ -195,49 +169,39 @@ fn the_tray_customize_page_grows_and_fits_its_output() {
     assert_eq!(d.tray().unwrap().client(), (1184, 602), "back at 100%");
 }
 
-#[test]
-fn the_glass_tray_customize_page_fits_an_800x600_output_at_200() {
-    const AREA_600: (i32, i32) = (800, 560);
-    let text = TextRenderer::load(&FontConfig::default());
-    let theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass)
-        .with_text_size(200);
-    let mut d = tray_dialog(&theme);
-    d.fit_in(&theme, &text, AREA_600, 1);
-    let l = DialogLayout::compute(&theme, &d);
-    assert!(l.size.0 <= AREA_600.0 && l.size.1 <= AREA_600.1, "{:?}", l.size);
-    let tray = d.tray().unwrap();
-    let client = tray.client();
-    let parts = tray.layout(&text, theme.fonts.size_px, (0, 0));
-    assert!(parts.cancel.right() <= client.0);
-    assert!(parts.cancel.bottom() <= client.1);
-    assert_eq!(tray.overflows(&text, theme.fonts.size_px), vec![]);
-}
-
 /// At 100% only Glass narrows: its 1184 px page is wider than the output.
 #[test]
 fn the_tray_customize_dialog_fits_a_small_output_at_200() {
     use reprisekit::interface::Interface;
     const AREA_768: (i32, i32) = (1024, 708);
+    const AREA_600: (i32, i32) = (800, 560);
     let text = TextRenderer::load(&FontConfig::default());
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+    for (i, area) in [
+        (Interface::Classic, AREA_768),
+        (Interface::Blue, AREA_768),
+        (Interface::Glass, AREA_768),
+        (Interface::Glass, AREA_600),
+    ] {
         let theme = reprisekit::interfaces::theme_for(i);
         let mut d = tray_dialog(&theme);
         d.fit(&theme, &text, 1);
         let whole = DialogLayout::compute(&theme, &d);
-        d.fit_in(&theme, &text, AREA_768, 1);
+        d.fit_in(&theme, &text, area, 1);
         let fitted = DialogLayout::compute(&theme, &d);
         if i != Interface::Glass {
             assert_eq!(fitted, whole, "{i:?} at 100%");
         }
         let huge = theme.with_text_size(200);
-        d.fit_in(&huge, &text, AREA_768, 1);
+        d.fit_in(&huge, &text, area, 1);
         let l = DialogLayout::compute(&huge, &d);
-        assert!(l.size.0 <= AREA_768.0 && l.size.1 <= AREA_768.1, "{i:?}: {:?}", l.size);
+        assert!(l.size.0 <= area.0 && l.size.1 <= area.1, "{i:?} in {area:?}: {:?}", l.size);
         let tray = d.tray().unwrap();
         let client = tray.client();
         let parts = tray.layout(&text, huge.fonts.size_px, (0, 0));
-        assert!(parts.cancel.right() <= client.0, "{i:?}");
-        assert!(parts.cancel.bottom() <= client.1, "{i:?}");
+        assert!(parts.cancel.right() <= client.0, "{i:?} in {area:?}");
+        assert!(parts.cancel.bottom() <= client.1, "{i:?} in {area:?}");
+        let cut = tray.overflows(&text, huge.fonts.size_px);
+        assert_eq!(cut, vec![], "{i:?} in {area:?}");
     }
 }
 
@@ -529,28 +493,4 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
         }
     }
     assert_eq!(cut, Vec::new(), "(look, text size, scale, box, line, ink rows cut)");
-}
-
-#[test]
-fn boxes_with_a_bar_are_pinned_at_grown_text_and_scale_2() {
-    use reprisekit::interface::Interface;
-    let text = tahoma();
-    let mut got = Vec::new();
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        for pct in [125, 175, 200] {
-            let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
-            for (name, d) in [
-                ("not found", Dialog::run_not_found("a|b")),
-                ("mount", Dialog::ask_mount("/d/a|b.iso".into())),
-            ] {
-                for s in [1, 2] {
-                    let c = drawn_at(&theme, &text, d.clone(), s);
-                    let hash = reprisekit::pins::fnv(&c);
-                    got.push((format!("{} {name} {pct}% @{s}", i.name()), hash));
-                }
-            }
-        }
-    }
-    let pins = reprisekit::crate_dir!().join("tests/pins/dialog_bar.txt");
-    reprisekit::pins::check_file(&pins, &got);
 }

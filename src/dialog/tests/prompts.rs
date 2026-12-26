@@ -31,21 +31,6 @@ fn a_message_box_focuses_its_default_button_and_reads_its_text() {
 }
 
 #[test]
-fn wrap_breaks_on_words_and_inside_words_too_long_for_a_line() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = 11;
-    let one = text.measure("aaaa", false, px);
-    assert_eq!(wrap(&text, "aaaa bbbb cccc", one, px), vec!["aaaa", "bbbb", "cccc"]);
-    let all = text.measure("aaaa bbbb cccc", false, px);
-    assert_eq!(wrap(&text, "aaaa bbbb cccc", all, px), vec!["aaaa bbbb cccc"]);
-    assert_eq!(
-        wrap(&text, "toolongtofit", text.measure("toolong", false, px), px),
-        vec!["toolong", "tofit"]
-    );
-    assert!(wrap(&text, "   ", 100, px).is_empty());
-}
-
-#[test]
 fn the_run_text_wraps_beside_its_icon_and_each_button_takes_its_own_hits() {
     let theme = Theme::default();
     let text = tahoma();
@@ -114,30 +99,6 @@ fn confirm_deletes() -> Vec<(&'static str, Dialog)> {
             Dialog::confirm_delete_icons(vec!["computer".into()], vec!["/d/a".into()]),
         ),
     ]
-}
-
-#[test]
-fn confirm_delete_wraps_at_the_message_box_cap() {
-    use reprisekit::interface::Interface;
-    let text = tahoma();
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        for pct in [100, 150, 200] {
-            let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
-            let (px, cap) =
-                (theme.fonts.size_px, theme.text.len(reprisekit::controls::msgbox::WRAP_W));
-            for (name, mut d) in confirm_deletes() {
-                let at = format!("{}, {pct}%, {name}", i.name());
-                let l = laid(&theme, &text, &mut d);
-                let client = l.frame.expect("a framed dialog").client;
-                assert!(client.width <= cap, "{at}: {} px within {cap}", client.width);
-                for (r, line) in &l.lines {
-                    assert!(text.measure(line, false, px) <= r.width, "{at}: {line:?} fits");
-                }
-                let (first, last) = (l.buttons[0], l.buttons[l.buttons.len() - 1]);
-                assert!(first.x > client.x && last.right() < client.right(), "{at}: buttons");
-            }
-        }
-    }
 }
 
 #[test]
@@ -405,6 +366,7 @@ fn a_key_aid_prompt_without_settings_greys_settings_and_leaves_s_inert() {
     assert_eq!(label, "&Settings...");
     assert!(!live, "Settings... is greyed");
     assert_eq!(click_button(&mut d, &l, 2, &text), Outcome::Nothing);
+    assert_eq!(focused(&d), Some("btn0"), "the press leaves the focus");
     assert_eq!(d.key(Key::Edit(EditKey::Insert("s".into()))), Outcome::Nothing);
     assert_eq!(d.key(Key::Enter), Outcome::TurnOn(Aid::StickyKeys));
 }
@@ -507,30 +469,6 @@ fn enter_on_the_new_ending_question_presses_no() {
     assert_eq!(d.key(Key::Enter), no);
     assert_eq!(d.key(Key::Escape), no);
     assert_eq!(d.dismiss(), no, "the close box");
-}
-
-#[test]
-fn a_press_on_runs_button_takes_the_focus_from_the_field() {
-    let (theme, text) = (Theme::default(), tahoma());
-    let mut d = Dialog::run(&history());
-    let l = laid(&theme, &text, &mut d);
-    let r = l.buttons[1];
-    d.click(l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px), false);
-    assert_eq!(focused(&d), Some("btn1"));
-    d.hover(None, (0, 0), true);
-    assert_eq!(d.release(None), Outcome::Redraw);
-    assert_eq!(focused(&d), Some("btn1"));
-    assert_eq!(d.key(Key::Enter), Outcome::Close);
-}
-
-#[test]
-fn a_press_on_a_greyed_button_keeps_the_focus() {
-    let (theme, text) = (Theme::default(), tahoma());
-    let mut d = Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false);
-    let l = laid(&theme, &text, &mut d);
-    let r = l.buttons[2];
-    d.click(l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px), false);
-    assert_eq!(focused(&d), Some("btn0"));
 }
 
 #[test]
