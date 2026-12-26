@@ -1,4 +1,5 @@
 use super::*;
+use reprisefs::itemmenu::Verb;
 use reprisefs::undo::{Undoable, item_id, landed};
 
 #[test]
@@ -20,7 +21,7 @@ fn the_tree_menus_file_rows_take_the_node() {
     );
     ex.node_menu(&mut ctx);
 
-    let reply = ex.run(Command::NodeCopy, &mut ctx);
+    let reply = ex.run(Command::Node(Verb::Copy), &mut ctx);
     assert_eq!(reply.copy_files.map(|c| c.paths), Some(vec![sub.clone()]));
 
     ex.run(Command::NodeDelete { erase: false }, &mut ctx);
@@ -398,7 +399,7 @@ fn the_tree_menus_file_rows_skip_a_drive() {
     ex.drive_mounts = vec![stick.clone()];
     assert_eq!(ex.folder_at(ex.tree.selected.as_ref().expect("a node")), None);
     ex.node_menu(&mut ctx);
-    assert!(ex.run(Command::NodeCut, &mut ctx).copy_files.is_none());
+    assert!(ex.run(Command::Node(Verb::Cut), &mut ctx).copy_files.is_none());
     ex.run(Command::NodeDelete { erase: false }, &mut ctx);
     assert!(ex.dialog().is_none(), "Delete opens no confirm box");
     assert!(stick.join("a.txt").exists());
@@ -406,7 +407,6 @@ fn the_tree_menus_file_rows_skip_a_drive() {
 
 #[test]
 fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_it() {
-    use reprisefs::itemmenu::Verb;
     use reprisefs::udisks::{Disk, Snapshot, Volume};
     let home = tempfile::Builder::new().prefix("treestick").tempdir().expect("a temp dir");
     let dir = home.path().join("folder");
@@ -441,8 +441,11 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
                 )
         })
     };
-    for cmd in [Command::Node(Verb::DiskUsage), Command::Node(Verb::Eject), Command::NodeProperties]
-    {
+    for cmd in [
+        Command::Node(Verb::DiskUsage),
+        Command::Node(Verb::Eject),
+        Command::Node(Verb::Properties),
+    ] {
         assert!(live(cmd.clone()), "{cmd:?}");
     }
     let usage = ex.run(Command::Node(Verb::DiskUsage), &mut ctx);
@@ -451,7 +454,7 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
         Some(stick.clone()),
         "Disk Usage on the drive"
     );
-    ex.run(Command::NodeProperties, &mut ctx);
+    ex.run(Command::Node(Verb::Properties), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
 }
 

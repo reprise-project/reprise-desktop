@@ -446,7 +446,7 @@ fn the_tree_menu_of_a_place_greys_its_file_rows() {
         [("Expand".to_string(), Command::ToggleNode), ("Open".to_string(), Command::OpenNode)];
     assert_eq!(live(&tree_menu(false, true, false, None, DriveRows::default())), open);
     let bin = tree_menu(false, true, true, None, DriveRows::default());
-    let props = ("Properties".to_string(), Command::NodeProperties);
+    let props = ("Properties".to_string(), Command::Node(Verb::Properties));
     assert_eq!(live(&bin), [open[0].clone(), open[1].clone(), props]);
 }
 
@@ -462,7 +462,7 @@ fn a_drives_tree_menu_offers_disk_usage_eject_and_its_sheet() {
             named("Open", Command::OpenNode),
             named("Disk Usage", Command::Node(Verb::DiskUsage)),
             named("Eject", Command::Node(Verb::Eject)),
-            named("Properties", Command::NodeProperties),
+            named("Properties", Command::Node(Verb::Properties)),
         ]
     );
     let share = DriveRows { eject: Some(true), ..drive };
@@ -662,20 +662,20 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         ("Open in New Tab", Command::Node(Verb::OpenInNewTab)),
         ("Open in New Window", Command::Node(Verb::OpenInNewWindow)),
         ("Open in Terminal", Command::Node(Verb::OpenTerminal)),
-        ("Pin to Places", Command::NodePin(true)),
+        ("Pin to Places", Command::Node(Verb::Pin(true))),
         ("Disk Usage", Command::Node(Verb::DiskUsage)),
         ("Sort into Folders by Date...", Command::Node(Verb::SortPhotos)),
-        ("(Sharing and Security...)", Command::Nothing),
+        ("(Sharing and Security...)", Command::Node(Verb::Sharing)),
         ("Compress to 'src.zip'", Command::Node(Verb::Compress)),
         ("Send To", Command::Nothing),
-        ("Cut", Command::NodeCut),
-        ("Copy", Command::NodeCopy),
+        ("Cut", Command::Node(Verb::Cut)),
+        ("Copy", Command::Node(Verb::Copy)),
         ("Paste", Command::Node(Verb::Paste)),
         ("Copy as Path", Command::Node(Verb::CopyAsPath)),
         ("Create Shortcut", Command::Node(Verb::CreateShortcut)),
         ("Delete", Command::NodeDelete { erase: false }),
-        ("Rename", Command::NodeRename),
-        ("Properties", Command::NodeProperties),
+        ("Rename", Command::Node(Verb::Rename)),
+        ("Properties", Command::Node(Verb::Properties)),
     ]
     .map(|(l, c)| (l.to_string(), c));
     assert_eq!(named(&m), want);
@@ -979,12 +979,12 @@ fn open_in_terminal_shows_on_a_folder_and_the_background_of_a_place_on_disk() {
 fn a_tree_node_with_a_folder_pins_or_unpins_it() {
     let m = tree_menu(false, true, false, Some(false), DriveRows::default());
     assert_eq!(label(m.items(), 2), "Pin to Places");
-    assert_eq!(m.command(&[2]), Command::NodePin(true));
+    assert_eq!(m.command(&[2]), Command::Node(Verb::Pin(true)));
     let m = tree_menu(false, true, false, Some(true), DriveRows::default());
     assert_eq!(label(m.items(), 2), "Unpin from Places");
-    assert_eq!(m.command(&[2]), Command::NodePin(false));
+    assert_eq!(m.command(&[2]), Command::Node(Verb::Pin(false)));
     let m = tree_menu(false, true, false, None, DriveRows::default());
-    assert!(!(0..m.items().len()).any(|i| matches!(m.command(&[i]), Command::NodePin(_))));
+    assert!(!(0..m.items().len()).any(|i| matches!(m.command(&[i]), Command::Node(Verb::Pin(_)))));
 }
 
 #[test]

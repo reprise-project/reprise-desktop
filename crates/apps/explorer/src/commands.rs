@@ -116,19 +116,12 @@ pub enum Command {
     ToggleNode,
     /// Acts on the tree's selected node, not the view's selection.
     OpenNode,
-    /// These act on the node's own folder, never the view's selection.
-    NodeCut,
-    NodeCopy,
+    /// On the node's own folder, never the view's selection.
+    Node(Verb),
     /// `erase`: Shift+Delete, which deletes the folder for good.
     NodeDelete {
         erase: bool,
     },
-    NodeProperties,
-    /// True pins, false unpins.
-    NodePin(bool),
-    NodeRename,
-    /// A row of a plain folder's tree menu, on the node's folder.
-    Node(Verb),
     /// The tree menu's Send To row `i` on the node's folder.
     NodeSendTo(usize),
     Refresh,
@@ -332,11 +325,11 @@ pub fn command_for_key_in(
 /// is the view's folder (`on_view`).
 pub fn on_node(cmd: Command, on_view: bool) -> Command {
     match cmd {
-        Command::Cut => Command::NodeCut,
-        Command::Copy => Command::NodeCopy,
+        Command::Cut => Command::Node(Verb::Cut),
+        Command::Copy => Command::Node(Verb::Copy),
         Command::Delete { erase } => Command::NodeDelete { erase },
-        Command::Properties => Command::NodeProperties,
-        Command::Rename => Command::NodeRename,
+        Command::Properties => Command::Node(Verb::Properties),
+        Command::Rename => Command::Node(Verb::Rename),
         Command::CopyAsPath => Command::Node(Verb::CopyAsPath),
         Command::CreateShortcut => Command::Node(Verb::CreateShortcut),
         Command::CopyTo | Command::MoveTo => Command::Nothing,
@@ -489,7 +482,7 @@ impl Explorer {
                 }
                 Reply::none()
             }
-            Command::NodePin(pin) => {
+            Command::Node(Verb::Pin(pin)) => {
                 if let Some(dir) = self.subject_pin_dir() {
                     self.set_pinned(&dir, pin);
                 }
@@ -592,18 +585,17 @@ impl Explorer {
                 Some(place) if place != self.place => self.go(place, ctx),
                 _ => Reply::none(),
             },
-            Command::Node(verb) => self.node_verb(verb, ctx),
-            Command::NodeRename => self.begin_node_rename(ctx),
+            Command::Node(Verb::Rename) => self.begin_node_rename(ctx),
             Command::NodeSendTo(i) => self.node_send_to(i, ctx),
-            Command::NodeCut | Command::NodeCopy => match self.subject_folder() {
-                Some((path, _)) => self.clipboard_paths(cmd == Command::NodeCut, vec![path], ctx),
+            Command::Node(verb @ (Verb::Cut | Verb::Copy)) => match self.subject_folder() {
+                Some((path, _)) => self.clipboard_paths(verb == Verb::Cut, vec![path], ctx),
                 None => Reply::none(),
             },
             Command::NodeDelete { erase } => match self.subject_folder() {
                 Some((path, name)) => self.confirm_node_delete(path, name, erase, ctx),
                 None => Reply::none(),
             },
-            Command::NodeProperties => match self.subject_folder() {
+            Command::Node(Verb::Properties) => match self.subject_folder() {
                 Some((path, name)) => self.open_properties(&path, &name, &name, ctx),
                 None if self
                     .node_subject
@@ -618,6 +610,7 @@ impl Explorer {
                     (None, None) => Reply::none(),
                 },
             },
+            Command::Node(verb) => self.node_verb(verb, ctx),
             // The keyboard goes where the selection is, so a Delete from the Folders tree next
             // takes the files and not the node.
             cmd @ (Command::SelectAll | Command::InvertSelection) => {
