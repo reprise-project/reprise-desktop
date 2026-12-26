@@ -182,6 +182,7 @@ cups-add-skipped =
     }
 # The print server is another computer.
 cups-password-elsewhere = This address holds a user name or a password, and it would travel to the print server unencrypted. Leave them out, or set the address on that computer.
+cups-server-moved = Another print server is set up now, so nothing was done. The printers shown are its own.
 cups-refused-status = CUPS refused the request (status 0x{ $code }).
 cups-test-page-unreadable = The test page could not be read ({ $path }: { $why }).
 # The test page's name in the print queue.

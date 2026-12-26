@@ -232,10 +232,13 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
             let _ = bus.send(Cmd::Services);
         },
     );
-    let socket = lp.clone();
-    // Neither file's change comes as a cupsd event: lpoptions names the default printer, and the
-    // socket is made when cupsd or its socket unit starts.
+    let (socket, conf) = (lp.clone(), lp.clone());
+    // No file's change comes as a cupsd event: lpoptions names the default printer, client.conf the
+    // server, and the socket is made when cupsd or its socket unit starts.
     watch("lpoptions".as_ref(), &cups::lpoptions_folders(), move || lp.send(Cmd::Changed).is_ok());
+    watch("client.conf".as_ref(), &cups::lpoptions_folders(), move || {
+        conf.send(Cmd::Changed).is_ok()
+    });
     let socket_watched = http::socket_path().is_some_and(|path| {
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
             return false;
@@ -271,8 +274,12 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
     loop {
         let wait = next.saturating_duration_since(Instant::now());
         let came = rx.recv_timeout(wait);
-        // client.conf may have changed since: a server that wants encryption now gets no more.
-        st.client.find_server();
+        if st.client.find_server() {
+            st.server_moved(came.ok());
+            stale = false;
+            next = Instant::now() + st.interval();
+            continue;
+        }
         match came {
             Ok(Cmd::Changed) => {
                 stale = true;
@@ -556,6 +563,17 @@ impl State {
             }
         }
         self.post_prompts();
+    }
+
+    /// `came` was meant for the old server's printers, which may have names of the new one's.
+    fn server_moved(&mut self, came: Option<Cmd>) {
+        self.lease = None;
+        if let Some(cmd) = came {
+            self.client.moved = true;
+            self.handle(cmd);
+            self.client.moved = false;
+        }
+        self.refresh();
     }
 
     /// True when it may have changed what a read shows.
@@ -1279,6 +1297,33 @@ mod tests {
             st.refresh();
             assert_eq!(st.interval(), if own { LEASE_CHECK } else { SLOW });
         }
+    }
+
+    #[test]
+    fn a_command_for_another_servers_printers_touches_none_of_this_one() {
+        use crate::cups::tests::{FakeCupsd, ok};
+        let cupsd = FakeCupsd::start(|_| ok());
+        let changes = || {
+            (cupsd.requests().iter())
+                .filter(|r| ["delete", "print"].iter().any(|op| r.starts_with(op)))
+                .count()
+        };
+        let (mut st, rx) = state(cupsd.client());
+        st.server_moved(Some(Cmd::Delete("Office".into())));
+        assert_eq!(changes(), 0);
+        assert!(!cupsd.requests().is_empty(), "its own printers are read");
+        let told = rx
+            .try_iter()
+            .any(|m| matches!(m, Msg::Failed { body, .. } if body == tr!("cups-server-moved")));
+        assert!(told);
+        let file = tempfile::NamedTempFile::new().unwrap();
+        st.client.moved = true;
+        cups::print_document(&st.client, "Office", file.path(), file.reopen().unwrap())
+            .unwrap_err();
+        assert_eq!(changes(), 0);
+        st.client.moved = false;
+        st.handle(Cmd::Delete("Office".into()));
+        assert_eq!(changes(), 1);
     }
 
     #[test]
