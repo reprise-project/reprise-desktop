@@ -540,7 +540,7 @@ const CLIENTS: &str = "clients";
 pub const REMOTE_DISCONNECT: &str = "disconnect";
 /// Opens User Accounts on your Remote Desktop password, on a [`managed`] page.
 pub const RD_PASSWORD_ACCOUNTS: &str = "rd_password_accounts";
-const RD_PASSWORD_Y: i32 = 70;
+const RD_PASSWORD_Y: i32 = 81;
 const ACCOUNTS_W: i32 = 110;
 
 /// What greys with the switch off. New Certificate and Disconnect, set apart from these, also need
@@ -565,8 +565,8 @@ const REMOTE_CONTROLS: [&str; 17] = [
     REMOTE_SECOND_REPLACE,
 ];
 
-/// The rows over the fingerprint's are shorter on a [`managed`] page.
-const MANAGED_DY: i32 = -3;
+/// The rows over the fingerprint's are taller on a [`managed`] page.
+const MANAGED_DY: i32 = 12;
 const SECOND_CLIENT_X: i32 = X + 182;
 const LOCK_GRACE_W: i32 = 96;
 const ENCODER_X: i32 = X + 224;
@@ -597,7 +597,7 @@ pub fn remote_desktop(
         items.push(Item::link_at(
             MANAGED_NOTE,
             X,
-            56,
+            61,
             a.w,
             &tr!(
                 "pages-system-remote-logins-are-set-on-the",

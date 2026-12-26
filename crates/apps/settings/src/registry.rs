@@ -428,7 +428,8 @@ mod tests {
         [jpg, jxl].into_iter().map(move |s| (Page::ScreenCapture, crate::capturepage::page(&s, a)))
     }
 
-    /// The placed rect, widened for a check box's or radio's label.
+    /// The placed rect, widened for a check box's or radio's label, and for the focus frame that
+    /// stands around a link's text.
     fn extent(
         it: &reprisekit::controls::form::Item,
         cm: &reprisekit::controls::metrics::ControlMetrics,
@@ -442,6 +443,7 @@ mod tests {
                 let w = cm.check_label + text.measure(&shown, false, px);
                 Rect::new(r.x, r.y, w, r.height)
             }
+            Control::Link { .. } => Rect::new(r.x, r.y - 2, r.width, r.height + 4),
             _ => r,
         }
     }
