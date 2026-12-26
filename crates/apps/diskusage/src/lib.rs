@@ -1115,7 +1115,8 @@ impl repriseapp::Extended for DiskUsage {
                 let list = self.list.view.access(&lay, tree, ACCESS_ROOT, "usage", &tr!("list"));
                 // The list takes no key while the focus is parked: the reader stays on the window.
                 let rest = if self.form.parked() { ACCESS_ROOT } else { list };
-                tree.set_focus(bar.or(focus).unwrap_or(rest));
+                let popup = self.popup.as_ref().map(|p| p.access(tree, ACCESS_ROOT));
+                tree.set_focus(popup.or(bar).or(focus).unwrap_or(rest));
             }
         }
     }

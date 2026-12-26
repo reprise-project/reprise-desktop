@@ -1,5 +1,6 @@
 use super::*;
 use repriseapp::BTN_LEFT;
+use reprisekit::access::accesskit::Role;
 use reprisekit::controls::form::Control;
 use reprisekit::pointer::Interaction;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -639,6 +640,11 @@ fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
         let Event::Key(mut k) = key(sym, None) else { unreachable!() };
         k.mods.shift = shift;
         w.app.event(MAIN, Event::Key(k), &mut ctx());
+        let mut tree = Tree::window("T", CLIENT);
+        repriseapp::Extended::access(&mut w.app, MAIN, &mut tree, &ctx());
+        let read =
+            tree.get(tree.focus()).is_some_and(|n| matches!(n.role(), Role::Menu | Role::MenuItem));
+        assert_eq!(read, w.app.popup.is_some());
         w.app.popup.take().is_some()
     };
     assert!(opens(keysym::MENU, false));
@@ -1318,7 +1324,6 @@ fn tab_and_shift_tab_past_the_buttons_come_back_to_the_list() {
 
 #[test]
 fn the_status_line_ends_inside_the_window_at_every_text_size() {
-    use reprisekit::access::accesskit::Role;
     for size in [100, 150] {
         let mut w = window();
         let mut ctx = test_ctx(reprisekit::theme::Theme::default().with_text_size(size), CLIENT);
