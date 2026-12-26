@@ -13,7 +13,6 @@ workspace = true
 [dependencies]
 reprisexdg = { path = "../reprisexdg" }
 zbus.workspace = true
-zruntime.workspace = true
 futures-lite.workspace = true
 futures-util.workspace = true
 # The Query deadline's timer.
