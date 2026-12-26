@@ -210,7 +210,7 @@ fn total(p: &Paged, task: &Task) -> u64 {
 }
 
 fn lost() -> Outcome {
-    Outcome::Failed(io::Error::other("the walk stopped"))
+    Outcome::Failed(io::Error::other(reprisekit::tr!("read-stopped")))
 }
 
 /// Cancelled even when the work read on past the Cancel, but for a copy that finished: its target

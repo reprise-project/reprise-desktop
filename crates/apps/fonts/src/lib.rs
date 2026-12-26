@@ -127,7 +127,7 @@ impl Viewer {
             return Reply::none();
         }
         let Some(dir) = user_dir() else {
-            self.install = Install::Failed("no home folder".into());
+            self.install = Install::Failed(tr!("no-home"));
             self.rebuild();
             return Reply::redraw();
         };

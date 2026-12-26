@@ -189,6 +189,8 @@ draw-failed =
 open-failed =
     Cannot open { $path }.
     { $error }
+# The $error of open-failed and paged-read-failed when the job that read the file ended early.
+read-stopped = Notepad could not finish reading it
 # A file shown a page at a time grew, or changed, shrank, or was replaced or removed, after it opened.
 paged-changed =
     { $how ->

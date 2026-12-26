@@ -123,11 +123,13 @@ pub fn target(file: &Path, dir: &Path) -> std::io::Result<(PathBuf, Vec<u8>)> {
             1 => dir.join(&name),
             n => dir.join(format!("{stem} ({n}){ext}")),
         };
-        match std::fs::read(&at) {
-            Ok(there) if there == bytes => return Ok((at, bytes)),
+        match at.symlink_metadata() {
+            Ok(_) if std::fs::read(&at).is_ok_and(|there| there == bytes) => {
+                return Ok((at, bytes));
+            }
             Ok(_) => continue,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((at, bytes)),
-            Err(_) => continue,
+            Err(e) => return Err(e),
         }
     }
     unreachable!()
@@ -147,7 +149,7 @@ pub fn remove(files: &[PathBuf]) -> Result<(), String> {
         match trashing.trash(f, None) {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && !f.exists() => {}
-            Err(e) => drop(first.get_or_insert(e.to_string())),
+            Err(e) => drop(first.get_or_insert(reprisekit::ioerr::why(&e))),
         }
     }
     drop(trashing);
@@ -240,6 +242,24 @@ mod tests {
         let own = home.join("fonts/more/own.ttf");
         assert_eq!(mine(std::slice::from_ref(&own), &folders), [own]);
         assert!(Folder::at(&home.join("none"), Some(&home)).is_none());
+    }
+
+    #[test]
+    fn a_shut_folder_and_a_taken_name_too_long_to_number_fail() {
+        use reprisebus::testsession::TestDir as _;
+        use std::io::ErrorKind;
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.file(format!("{}.ttf", "a".repeat(250)), "one");
+        let dir = tmp.path().join("fonts");
+        copy_in(&src, &dir).unwrap();
+        std::fs::write(&src, "two").unwrap();
+        assert_eq!(copy_in(&src, &dir).unwrap_err().kind(), ErrorKind::InvalidFilename);
+        let mode = |mode| std::fs::set_permissions(&dir, PermissionsExt::from_mode(mode)).unwrap();
+        mode(0);
+        let shut = copy_in(&src, &dir);
+        mode(0o700);
+        assert_eq!(shut.unwrap_err().kind(), ErrorKind::PermissionDenied);
     }
 
     #[test]
