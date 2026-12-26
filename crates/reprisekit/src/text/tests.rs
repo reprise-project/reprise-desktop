@@ -620,20 +620,22 @@ fn mono_text_draws_a_fallback_char_from_a_bitmap_face_at_scale_1_only() {
     assert!(!is_mono(&two), "smoothed outline at scale 2");
 }
 
-/// Its only glyph, 中, is a solid `px` x `px` block.
-pub(super) fn block_strike_face(px: u32) -> (PathBuf, Face) {
+/// Its only glyph, `ch`, is a solid `px` x `px` block.
+pub(super) fn block_strike_face(px: u32, ch: char) -> (PathBuf, Face) {
     let row = format!("{:06X}", ((1u32 << px) - 1) << (24 - px));
     let rows = vec![row; px as usize].join("\n");
     let bdf = format!(
         "STARTFONT 2.1\nFONT -reprise-block-medium-r-normal--{px}-{d}-75-75-c-{d}-iso10646-1\n\
          SIZE {px} 75 75\nFONTBOUNDINGBOX {px} {px} 0 -2\nSTARTPROPERTIES 5\nPIXEL_SIZE {px}\n\
          FONT_ASCENT {a}\nFONT_DESCENT 2\nCHARSET_REGISTRY \"ISO10646\"\nCHARSET_ENCODING \"1\"\n\
-         ENDPROPERTIES\nCHARS 1\nSTARTCHAR U+4E2D\nENCODING 20013\nSWIDTH 1000 0\n\
+         ENDPROPERTIES\nCHARS 1\nSTARTCHAR only\nENCODING {code}\nSWIDTH 1000 0\n\
          DWIDTH {px} 0\nBBX {px} {px} 0 -2\nBITMAP\n{rows}\nENDCHAR\nENDFONT\n",
         d = px * 10,
         a = px - 2,
+        code = ch as u32,
     );
-    let path = std::env::temp_dir().join(format!("reprise-block-{px}-{}.bdf", std::process::id()));
+    let name = format!("reprise-block-{px}-{}-{}.bdf", ch as u32, std::process::id());
+    let path = std::env::temp_dir().join(name);
     std::fs::write(&path, bdf).expect("write the BDF");
     let lib = Library::init().expect("FreeType");
     let face = super::fonts::open_face(&lib, &path, 0).expect("FreeType opens the BDF");
@@ -646,7 +648,7 @@ fn a_bitmap_strike_at_the_device_size_draws_only_for_an_output_at_scale_1() {
     if r.face(false).is_none_or(|f| f.get_char_index('中' as usize).is_some()) {
         crate::pins::skip!("no UI font without U+4E2D is installed");
     }
-    let (path, face) = block_strike_face(22);
+    let (path, face) = block_strike_face(22, '中');
     let at_2 = r.for_output(2);
     for t in [&r, at_2] {
         t.fallback_mono.borrow_mut().pick(
@@ -676,6 +678,35 @@ fn a_bitmap_strike_at_the_device_size_draws_only_for_an_output_at_scale_1() {
         );
     }
     assert!(std::ptr::eq(r.for_output(1), &r), "itself at scale 1");
+}
+
+#[test]
+fn a_script_whose_marks_stand_on_its_letters_takes_no_bitmap_face() {
+    let r = TextRenderer::load(&FontConfig { antialias: false, ..FontConfig::default() });
+    let rows = [
+        ('中', true),
+        ('の', true),
+        ('한', true),
+        ('Ж', true),
+        ('\u{283f}', true),
+        ('ก', false),
+        ('ກ', false),
+        ('ह', false),
+        ('ש', false),
+        ('\u{301}', false),
+    ];
+    for (ch, takes) in rows {
+        let (path, face) = block_strike_face(12, ch);
+        r.fallback_mono.borrow_mut().pick(
+            ch,
+            false,
+            |f: &Face, c| f.get_char_index(c as usize).is_some(),
+            |_, _| Some((path.clone(), 0)),
+            |_| Some(face.clone()),
+        );
+        std::fs::remove_file(&path).ok();
+        assert_eq!(r.fallback_face(ch, false, true, None).is_some(), takes, "{ch}");
+    }
 }
 
 #[test]

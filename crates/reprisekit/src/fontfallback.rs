@@ -87,6 +87,15 @@ pub(crate) fn no_fallback(ch: char) -> bool {
     matches!(ch.general_category(), GeneralCategory::Control | GeneralCategory::Unassigned)
 }
 
+/// Whether the block of `ch` has marks of its script, which a bitmap face cannot place on a letter.
+pub(crate) fn takes_marks(ch: char) -> bool {
+    let script = |c: char| harfrust::unicode::script(c as u32);
+    let first = (ch as u32 >> BLOCK_BITS) << BLOCK_BITS;
+    (first..first + (1 << BLOCK_BITS))
+        .filter_map(char::from_u32)
+        .any(|c| c.general_category() == GeneralCategory::NonspacingMark && script(c) == script(ch))
+}
+
 /// The faces found so far, each with the `K` it was opened from, and which of them each block has
 /// used, tried in the order found. fontconfig is asked only for a char none of them has, and a miss
 /// ([`BLOCK_MISSES`] of them for a whole block) is not asked about again until `expiry` passes.

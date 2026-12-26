@@ -9,7 +9,7 @@ pub use crate::fontcache::{
 pub use crate::fontfallback::{FaceFile, FaceQuery, system_face, with_family_file};
 use crate::fontfallback::{
     FallbackCache, FallbackDraw, NoAnswer, cjk, fallback_draw, fallback_strike,
-    fontconfig_face_for, no_fallback,
+    fontconfig_face_for, no_fallback, takes_marks,
 };
 use crate::raster::{Canvas, Lcd, Rect, Target};
 use crate::textedit::words::{cluster_ceil, cluster_floor};
@@ -1710,7 +1710,7 @@ impl TextRenderer {
         bitmap: bool,
         lang: Option<Lang>,
     ) -> Option<(FaceFile, Face)> {
-        if bitmap && (self.antialias || self.prescaled) {
+        if bitmap && (self.antialias || self.prescaled || takes_marks(ch)) {
             return None;
         }
         self.face(bold)?;
