@@ -130,30 +130,14 @@ impl State {
         match cmd {
             Dc::Open | Dc::Explore => self.open_found(facts),
             Dc::Run(open) => self.open_found_as(facts, open, Confirm::Skip),
-            Dc::AllowLaunching => {
-                if facts.allow_launching {
-                    self.ask_allow_launching(path);
-                }
-            }
+            Dc::AllowLaunching => self.ask_allow_launching(path),
             Dc::OpenFileLocation => self.open_file_location(&path),
-            Dc::DiskUsage => {
-                if facts.is_dir {
-                    self.spawn_disk_usage(path);
-                }
-            }
+            Dc::DiskUsage => self.spawn_disk_usage(path),
             Dc::CopyAsPath => self.copy_paths(&[path]),
-            Dc::Compress => {
-                if facts.compress.is_some() {
-                    self.zip_files(vec![path]);
-                }
-            }
+            Dc::Compress => self.zip_files(vec![path]),
             Dc::Mount => self.mount_image(&path),
             Dc::OpenInProgram => self.open_image_in_program(&path),
-            Dc::OpenTerminal => {
-                if facts.is_dir {
-                    self.spawn_terminal_in(&path);
-                }
-            }
+            Dc::OpenTerminal => self.spawn_terminal_in(&path),
             Dc::EditText => {
                 self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path));
             }
