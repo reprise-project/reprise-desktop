@@ -90,14 +90,16 @@ fn user_picture(path: &std::path::Path) -> Option<reprisekit::raster::Canvas> {
     .ok()
 }
 
-fn logon_users(users: &[UserEntry]) -> Vec<LogonUser> {
+/// Classic draws no picture, so none is decoded for it.
+fn logon_users(users: &[UserEntry], interface: Interface) -> Vec<LogonUser> {
     let stock = crate::lock::stock_pictures();
     users
         .iter()
         .map(|u| LogonUser {
             name: u.name.clone(),
             real_name: u.real_name.clone(),
-            picture: (u.picture.as_deref()).and_then(user_picture),
+            picture: (u.picture.as_deref().filter(|_| interface != Interface::Classic))
+                .and_then(user_picture),
             note: u.note.map(user_note),
             stock: stock.of(&u.name),
         })
@@ -122,7 +124,7 @@ pub fn setup(state: &mut State, g: Greeting) {
 /// session is one click away; the ended-early notice keeps the last user's tile, the only screen
 /// that shows it.
 fn screen(g: &Greeting, interface: Interface) -> Logon {
-    let users = logon_users(&g.users);
+    let users = logon_users(&g.users, interface);
     let mut model = Logon::new(interface, users, g.show_users, g.last_user.as_deref());
     model.over_picture = crate::greeter::background(g).is_some();
     model.ease_of_access = true;
@@ -185,7 +187,8 @@ fn follow_users(g: &mut Greeter) -> Option<LogonAction> {
     if !g.view.model.takes_users(&names) {
         return None;
     }
-    g.view.model.set_users(logon_users(&g.users))
+    let users = logon_users(&g.users, g.view.model.interface);
+    g.view.model.set_users(users)
 }
 
 /// Puts on what the High Contrast switch chose. True when the interface changed with it (Blue's
