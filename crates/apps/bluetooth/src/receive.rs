@@ -17,7 +17,13 @@ pub const ACCEPT: usize = 0;
 pub fn buttons() -> Vec<String> {
     vec![tr!("offer-accept"), tr!("offer-decline")]
 }
-/// The received balloon's buttons, in [`reprisetray::Msg::BalloonButton`] order.
+/// The buttons of the balloon for the file at `path`, in [`reprisetray::Msg::BalloonButton`] order.
+/// Explorer hides one that still has obexd's name, so its balloon offers no folder.
+pub fn balloon_buttons(path: &Path) -> Vec<String> {
+    let hidden = path.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
+    let folder = (!hidden).then(|| tr!("received-show-in-folder"));
+    std::iter::once(tr!("received-open")).chain(folder).collect()
+}
 /// Of the received file's balloon; its other button shows the file in its folder.
 pub const OPEN: usize = 0;
 /// Longest saved name in bytes, under the usual 255-byte limit with room for " (99)".
@@ -198,6 +204,16 @@ mod tests {
         assert_eq!(safe_name("a\nb\0c"), "a_b_c");
         for empty in ["", ".", "..", "...", "   ", " ..", ". ."] {
             assert_eq!(safe_name(empty), "file", "{empty:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_its_folder_hides_has_no_button_for_the_folder() {
+        for (name, buttons) in [
+            ("a.jpg".to_owned(), &["Open", "Show in Folder"][..]),
+            (incoming_name("/session0/transfer0", "a.jpg"), &["Open"]),
+        ] {
+            assert_eq!(balloon_buttons(&Path::new("/nowhere").join(&name)), buttons, "{name}");
         }
     }
 
