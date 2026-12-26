@@ -16,7 +16,6 @@ use smithay::{
     utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform},
 };
 
-use crate::capture::{Drew, Ended};
 use crate::compositor::State;
 use crate::offscreen::{Target, physical_size};
 use crate::render::{OutputElement, Parts};
@@ -59,16 +58,6 @@ struct CopyFrame {
 
 const DAMAGE_KEPT: usize = 8;
 
-/// An animation asks frames only of the output it runs on, so each new frame there asks its copies.
-pub fn rendered(state: &mut State, output: &Output, ended: Ended) {
-    if ended != Ended::Shown(Drew::Scene) {
-        return;
-    }
-    let copies: Vec<Output> =
-        (state.copies.iter()).filter(|(_, s)| s == output).map(|(c, _)| c.clone()).collect();
-    crate::backend::schedule_on(state, &copies, crate::backend::Ask::Content);
-}
-
 impl State {
     /// After the outputs are placed. Remote screens never copy.
     pub(crate) fn sync_copies(&mut self) {
@@ -107,6 +96,10 @@ impl State {
             .filter(|o| reprisescene::copied(o).is_none())
             .cloned()
             .collect()
+    }
+
+    pub fn copies_of(&self, output: &Output) -> Vec<Output> {
+        (self.copies.iter()).filter(|(_, s)| s == output).map(|(c, _)| c.clone()).collect()
     }
 
     pub fn copy_source(&self, output: &Output) -> Option<&Output> {
@@ -270,17 +263,18 @@ mod tests {
     }
 
     #[test]
-    fn a_new_frame_of_the_scene_asks_the_copies_for_one() {
+    fn what_asks_an_output_for_a_scene_frame_asks_its_copies() {
+        use crate::backend::Ask;
         let (mut h, a, b) = copied((1280, 1024));
-        let mut asked = |o: &Output, ended: Ended| {
+        let mut asked = |o: &Output, ask: Ask| {
             crate::backend::take_asks();
-            rendered(&mut h.state, o, ended);
+            crate::backend::schedule_on(&mut h.state, std::slice::from_ref(o), ask);
             crate::backend::take_asked_outputs()
         };
-        assert_eq!(asked(&a, Ended::Shown(Drew::Scene)), ["DP-2"]);
-        assert!(asked(&a, Ended::Shown(Drew::Pointer)).is_empty(), "the pointer asks them itself");
-        assert!(asked(&a, Ended::Empty(Drew::Scene)).is_empty());
-        assert!(asked(&b, Ended::Shown(Drew::Scene)).is_empty());
+        assert_eq!(asked(&a, Ask::Scene), ["DP-1", "DP-2"]);
+        assert_eq!(asked(&a, Ask::Content), ["DP-1", "DP-2"]);
+        assert_eq!(asked(&a, Ask::Glass), ["DP-1"], "each output has its own glass");
+        assert_eq!(asked(&b, Ask::Scene), ["DP-2"]);
     }
 
     #[test]

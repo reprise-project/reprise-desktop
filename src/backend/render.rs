@@ -36,7 +36,7 @@ use super::gamma::{Gamma, flush_gamma};
 use super::inherit::First;
 use super::links::retrain_link;
 use super::outputs::power_off;
-use super::schedule::{Ask, queue_render, request};
+use super::schedule::{Ask, queue_render, request, schedule_on};
 use super::session::first_frame;
 use super::steps::{on_quiet, watch};
 use super::{
@@ -461,6 +461,7 @@ fn render_copy(
 }
 
 pub(crate) fn advance(state: &mut State, output: &Output) {
+    let seen = state.scene.changes();
     state.window_anims_frame(output);
     state.switch_anim_frame(output);
     state.overview_fade_frame();
@@ -475,6 +476,11 @@ pub(crate) fn advance(state: &mut State, output: &Output) {
     crate::snapbarview::frame(state, output);
     crate::greeterview::frame(state, output);
     crate::lockview::frame(state, output);
+    // The last step of an animation asks for no frame after it.
+    if state.scene.changes() != seen {
+        let copies = state.copies_of(output);
+        schedule_on(state, &copies, Ask::Content);
+    }
 }
 
 /// Applies the commits timed for the refresh this frame lands on.
@@ -766,7 +772,6 @@ fn finish(
     crate::wake::rendered(state, output, drawn, empty);
     crate::sessionfade::rendered(state, output, empty);
     crate::power::rendered(state, output, drawn, empty);
-    crate::mirror::rendered(state, output, ended);
     if drawn {
         crate::shaders::rendered(state);
     }
