@@ -117,6 +117,7 @@ impl RegionSelect {
         Event::Redraw
     }
 
+    /// None before a drag: only the screen of the tips hangs on the pointer then.
     pub fn motion(&mut self, p: (i32, i32)) -> Event {
         self.pointer = p;
         if let Some((ax, ay)) = self.anchor
@@ -124,7 +125,7 @@ impl RegionSelect {
         {
             self.dragging = true;
         }
-        Event::Redraw
+        if self.dragging { Event::Redraw } else { Event::None }
     }
 
     /// A drag that ends where it began is Cancel; a click for an app picks nothing.
@@ -435,7 +436,7 @@ mod tests {
     fn a_press_that_stays_within_drag_px_is_a_click_on_its_point() {
         let mut m = RegionSelect::new((0, 0), false);
         m.press((50, 60));
-        m.motion((53, 57));
+        assert_eq!(m.motion((53, 57)), Event::None);
         assert_eq!(m.selection(), None);
         assert_eq!(m.release((53, 57)), Event::Point(50, 60));
     }
