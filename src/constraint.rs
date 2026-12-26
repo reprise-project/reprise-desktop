@@ -128,25 +128,14 @@ impl State {
 
     /// With the surface's origin.
     fn wanted_constraint(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
-        // Menus, the switcher, the launcher and panels take the keys an idle before the window's
-        // keyboard is withheld; a dialog with the keyboard leaves no client one.
-        if self.desktop_locked()
-            || self.interaction != Interaction::Idle
-            || !self.menus.is_empty()
-            || self.switcher.is_open()
-            || self.launcher.is_some()
-            || self.start_panel.is_some()
-            || self.panels.clipview.is_some()
-            || self.panels.emojiview.is_some()
-            || self.panels.takes_pointer()
-            || crate::notifyview::reply_focused(self)
-            || self.dialog_has_keyboard()
-        {
+        if self.desktop_locked() || self.interaction != Interaction::Idle {
             return None;
         }
         let pointer = self.pointer();
         let surface = pointer.current_focus()?.surface()?.clone();
-        if !with_pointer_constraint(&surface, &pointer, |c| c.is_some()) {
+        // A menu, panel or dialog takes the keys an idle before the window's keyboard is withheld.
+        if !with_pointer_constraint(&surface, &pointer, |c| c.is_some()) || self.withholds_client()
+        {
             return None;
         }
         let origin = self.focus_origin(&surface)?;
