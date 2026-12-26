@@ -5,7 +5,8 @@ use fontconfig_sys::{FcConfig, FcFontSet, FcPattern};
 use reprisexdg::mutex::lock;
 use reprisexdg::worker::{Answer, WAIT, Worker};
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, OsStr};
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::{LazyLock, Mutex};
@@ -432,8 +433,8 @@ unsafe fn first_with(fonts: &[*mut FcPattern], ch: char, bitmap: bool) -> Option
             }
             let mut index = 0;
             FcPatternGetInteger(font, FC_INDEX.as_ptr(), 0, &mut index);
-            let path = CStr::from_ptr(file.cast()).to_string_lossy().into_owned();
-            return Some((PathBuf::from(path), index.max(0) as u32));
+            let path = OsStr::from_bytes(CStr::from_ptr(file.cast()).to_bytes());
+            return Some((path.into(), index.max(0) as u32));
         }
     }
     None
@@ -703,9 +704,23 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_sorted_set_names_no_face() {
-        // SAFETY: no patterns to read.
-        assert_eq!(unsafe { first_with(&[], '中', false) }, None);
+    fn a_sorted_set_names_the_file_by_its_own_bytes_and_an_empty_one_none() {
+        use fontconfig_sys::constants::{FC_CHARSET, FC_FILE, FC_SCALABLE};
+        use fontconfig_sys::*;
+        let file = c"/srv/\xFF.ttf";
+        // SAFETY: the pattern and charset live until they are destroyed at the end.
+        let named = unsafe {
+            let (font, chars) = (FcPatternCreate(), FcCharSetCreate());
+            FcCharSetAddChar(chars, '中' as u32);
+            FcPatternAddCharSet(font, FC_CHARSET.as_ptr(), chars);
+            FcPatternAddBool(font, FC_SCALABLE.as_ptr(), 1);
+            FcPatternAddString(font, FC_FILE.as_ptr(), file.as_ptr().cast());
+            let named = [&[][..], &[font]].map(|fonts| first_with(fonts, '中', false));
+            FcCharSetDestroy(chars);
+            FcPatternDestroy(font);
+            named
+        };
+        assert_eq!(named, [None, Some((OsStr::from_bytes(file.to_bytes()).into(), 0))]);
     }
 
     #[test]

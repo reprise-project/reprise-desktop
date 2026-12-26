@@ -13,13 +13,15 @@ use reprisexdg::mutex::lock;
 use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-const MAGIC: &[u8; 4] = b"RPF1";
+const MAGIC: &[u8; 4] = b"RPF2";
 
 /// fontdb's font folders outside home, for a system config that names none.
 const SYSTEM_DIRS: [&str; 2] = ["/usr/share/fonts", "/usr/local/share/fonts"];
@@ -774,7 +776,7 @@ fn load(path: &Path, env: &str) -> Option<(Database, Stamp)> {
     let env_was = r.str()?;
     let mut paths = Vec::new();
     for _ in 0..r.u32()? {
-        let p = PathBuf::from(r.str()?);
+        let p = r.path()?;
         let t = match r.u8()? {
             0 => None,
             _ => Some((r.u64()? as i64, r.u64()? as i64)),
@@ -793,7 +795,7 @@ fn load(path: &Path, env: &str) -> Option<(Database, Stamp)> {
     db.set_fantasy_family(&generic[3]);
     db.set_monospace_family(&generic[4]);
     for _ in 0..r.u32()? {
-        let source = Source::File(PathBuf::from(r.str()?));
+        let source = Source::File(r.path()?);
         let index = r.u32()?;
         let families = (0..r.u32()?)
             .map(|_| Some((r.str()?, Language::English_UnitedStates)))
@@ -851,7 +853,7 @@ fn encode(stamp: &Stamp, db: &Database) -> Vec<u8> {
     put_str(&mut w, &stamp.env);
     put_u32(&mut w, stamp.paths.len());
     for (p, t) in &stamp.paths {
-        put_str(&mut w, &p.to_string_lossy());
+        put_str(&mut w, p);
         match t {
             None => w.push(0),
             Some((s, ns)) => {
@@ -873,7 +875,7 @@ fn encode(stamp: &Stamp, db: &Database) -> Vec<u8> {
         .collect();
     put_u32(&mut w, faces.len());
     for (f, p) in faces {
-        put_str(&mut w, &p.to_string_lossy());
+        put_str(&mut w, p);
         put_u32(&mut w, f.index as usize);
         put_u32(&mut w, f.families.len());
         for (name, _) in &f.families {
@@ -906,9 +908,11 @@ fn put_u32(w: &mut Vec<u8>, n: usize) {
     w.extend_from_slice(&(n as u32).to_le_bytes());
 }
 
-fn put_str(w: &mut Vec<u8>, s: &str) {
-    put_u32(w, s.len());
-    w.extend_from_slice(s.as_bytes());
+/// A path goes in with its own bytes, UTF-8 or not.
+fn put_str(w: &mut Vec<u8>, s: impl AsRef<OsStr>) {
+    let bytes = s.as_ref().as_bytes();
+    put_u32(w, bytes.len());
+    w.extend_from_slice(bytes);
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -931,9 +935,15 @@ impl Reader<'_> {
     fn u64(&mut self) -> Option<u64> {
         Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
     }
-    fn str(&mut self) -> Option<String> {
+    fn bytes(&mut self) -> Option<Vec<u8>> {
         let n = self.u32()? as usize;
-        String::from_utf8(self.take(n)?.to_vec()).ok()
+        Some(self.take(n)?.to_vec())
+    }
+    fn str(&mut self) -> Option<String> {
+        String::from_utf8(self.bytes()?).ok()
+    }
+    fn path(&mut self) -> Option<PathBuf> {
+        Some(OsString::from_vec(self.bytes()?).into())
     }
 }
 
@@ -953,10 +963,16 @@ mod tests {
         dir
     }
 
-    fn face(path: &str, index: u32, families: &[&str], style: Style, weight: u16) -> FaceInfo {
+    fn face(
+        path: impl AsRef<OsStr>,
+        index: u32,
+        families: &[&str],
+        style: Style,
+        weight: u16,
+    ) -> FaceInfo {
         FaceInfo {
             id: fontdb::ID::dummy(),
-            source: Source::File(path.into()),
+            source: Source::File(path.as_ref().into()),
             index,
             families: (families.iter())
                 .map(|f| (f.to_string(), Language::English_UnitedStates))
@@ -991,8 +1007,10 @@ mod tests {
             Style::Normal,
             400,
         ));
-        db.push_face_info(face("/srv/fonts/b.ttc", 1, &["Beta"], Style::Oblique, 700));
+        let b = OsStr::from_bytes(b"/srv/fonts/b\xFF.ttc");
+        db.push_face_info(face(b, 1, &["Beta"], Style::Oblique, 700));
         db.set_sans_serif_family("Alpha");
+        std::fs::create_dir_all(dir.join(OsStr::from_bytes(b"fonts/\xFF"))).unwrap();
         let watched = Watched {
             roots: vec![dir.join("fonts"), dir.join("missing")],
             others: vec![dir.join("fonts.conf")],
