@@ -55,6 +55,8 @@ pub struct InputProto {
     pub inputs: Vec<RepriseInputV1>,
     /// Apps stopped while no portal heard it, told to the next one as it binds.
     unheard_stops: BTreeSet<String>,
+    /// A recorder started while no portal ran, granted to the next one that binds if it runs then.
+    unheard_recorder: Option<u32>,
 }
 
 /// In lock mode the computer's own input goes to the console's lock (`console::physical`); the rest
@@ -95,6 +97,7 @@ impl InputProto {
             consent_held: Vec::new(),
             inputs: Vec::new(),
             unheard_stops: BTreeSet::new(),
+            unheard_recorder: None,
         }
     }
 
@@ -155,12 +158,10 @@ impl State {
     pub fn grant_recorder(&mut self, pid: u32) {
         let inputs = &mut self.inputproto.inputs;
         inputs.retain(|i| i.is_alive());
-        if inputs.is_empty() {
-            log::warn!("no portal heard the recorder's grant; it asks to share the screen");
-        }
         for i in inputs.iter() {
             i.recorder_granted(pid);
         }
+        self.inputproto.unheard_recorder = inputs.is_empty().then_some(pid);
     }
 
     /// The user stopped sharing with app `app_id`; the portal lets it go on with none of its
@@ -220,6 +221,10 @@ impl GlobalDispatch2<RepriseInputV1, State> for InputGlobal {
         if r.version() >= APP_STOPPED_SINCE {
             for app_id in std::mem::take(&mut proto.unheard_stops) {
                 r.app_stopped(app_id);
+            }
+            let recorder = state.recording.as_ref().and_then(|r| r.pid);
+            if let Some(pid) = proto.unheard_recorder.take().filter(|&p| recorder == Some(p)) {
+                r.recorder_granted(pid);
             }
         }
         if r.version() >= 11 {

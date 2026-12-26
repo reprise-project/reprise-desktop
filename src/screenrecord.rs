@@ -61,7 +61,7 @@ pub struct Recording {
     shape: Shape,
     started: Instant,
     /// The recorder, once its file is made and it runs.
-    pid: Option<u32>,
+    pub pid: Option<u32>,
     /// The recorder's pidfd, which Stop signals: its `wait` job may reap it before the loop
     /// hears, and a reaped pid can name another process.
     pidfd: Option<OwnedFd>,
@@ -836,6 +836,23 @@ mod tests {
             let pointer = h.state.pointer();
             pointer.set_location(at.into());
             assert_eq!(named(&h), remote, "{at:?}");
+        }
+    }
+
+    #[test]
+    fn a_recorder_started_with_no_portal_is_granted_to_the_next_one_once_while_it_records() {
+        let pid = i32::MAX as u32;
+        for (records, granted) in [(true, vec![pid]), (false, vec![])] {
+            let mut h = crate::harness::Harness::new();
+            let output = h.output("TEST-1", 1024, 768);
+            h.state.recording = records.then(|| Recording::running(Target { output, area: None }));
+            h.state.grant_recorder(pid);
+            let mut portal = h.connect_portal_capture((1024, 768));
+            portal.bind_link(&mut h);
+            assert_eq!(portal.recorder_grants(), granted);
+            let mut next = h.connect_portal_capture((1024, 768));
+            next.bind_link(&mut h);
+            assert!(next.recorder_grants().is_empty());
         }
     }
 

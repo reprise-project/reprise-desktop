@@ -73,6 +73,8 @@ struct Side {
     stopped: Vec<ExtImageCopyCaptureSessionV1>,
     /// App ids of `reprise_input_v1.app_stopped`.
     app_stops: Vec<String>,
+    /// Pids of `reprise_input_v1.recorder_granted`.
+    recorder_grants: Vec<u32>,
 }
 
 pub struct CaptureClient {
@@ -210,7 +212,7 @@ impl CaptureClient {
     }
 
     /// Binds `reprise_input_v1` for good, as the portal's own link does.
-    pub fn hear_app_stops(&mut self, h: &mut Harness) {
+    pub fn bind_link(&mut self, h: &mut Harness) {
         let &(name, _, v) = (self.side.globals.iter())
             .find(|g| g.1 == "reprise_input_v1")
             .expect("offered to the portal");
@@ -222,6 +224,11 @@ impl CaptureClient {
     /// The apps the user stopped sharing with, oldest first.
     pub fn app_stops(&self) -> &[String] {
         &self.side.app_stops
+    }
+
+    /// The recorders granted, oldest first.
+    pub fn recorder_grants(&self) -> &[u32] {
+        &self.side.recorder_grants
     }
 
     /// Xrgb8888, the output's size.
@@ -462,10 +469,9 @@ heard!(Side, wl_registry::WlRegistry, |st, _, ev| {
     }
 });
 
-heard!(Side, RepriseInputV1, |st, _, ev| {
-    if let reprise_input_v1::Event::AppStopped { app_id } = ev {
-        st.app_stops.push(app_id);
-    }
+heard!(Side, RepriseInputV1, |st, _, ev| match ev {
+    reprise_input_v1::Event::AppStopped { app_id } => st.app_stops.push(app_id),
+    reprise_input_v1::Event::RecorderGranted { pid } => st.recorder_grants.push(pid),
 });
 
 wc::delegate_noop!(Side: ignore wl_shm::WlShm);
