@@ -47,6 +47,7 @@ use reprisetls::cert::Identity;
 use reprisetls::cork::Cork;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::Instant;
 use tokio_rustls::LazyConfigAcceptor;
@@ -69,7 +70,7 @@ const SERVER_CHANNEL_ID: u16 = 0x03EA;
 const STATUS_LOGON_FAILURE: u32 = 0xC000_006D;
 const CLIENT_TRAFFIC: &str = "CLIENT_TRAFFIC_SECRET_0";
 const SERVER_TRAFFIC: &str = "SERVER_TRAFFIC_SECRET_0";
-const NLA_OR_RDP: &str = "the client requires NLA or RDP security; choose TLS security in the client, or set a Remote Desktop password in Settings";
+const NLA_OR_RDP: &str = "the client requires NLA or RDP security; choose TLS security in the client, or set a Remote Desktop password in User Accounts";
 /// sspi's NTLM takes a password in this form as its NT hash.
 const NT_HASH_PREFIX: &str = "$NTLM$:";
 
@@ -84,10 +85,14 @@ pub struct Ctx {
     pub nla_users: Rc<RefCell<Vec<NlaUser>>>,
     /// `None` while reprise-login is out of reach.
     pub link: RefCell<Option<LinkSender>>,
+    /// Told each time reprise-login sends `nla_users`.
+    pub users_known: Notify,
     /// ProtectHostname= hides later changes, so a new name applies when the front restarts.
     pub host: String,
     pub nla_throttle: RefCell<NlaThrottle>,
     pub refusals: RefCell<Refusals>,
+    /// Told of each refusal logged in full, which a report follows.
+    pub report_due: Notify,
 }
 
 /// A connection that sent its credentials, waiting for reprise-login's verdict.
@@ -190,7 +195,7 @@ impl Refused {
         }
     }
 
-    /// Warn for a cause the owner can fix in Settings.
+    /// Warn for a cause the owner can fix in User Accounts.
     pub fn level(&self) -> log::Level {
         match self {
             Refused::NlaRequired(_) => log::Level::Warn,
@@ -225,7 +230,7 @@ impl fmt::Display for Refused {
                     None => f.write_str("which needs a Remote Desktop password for its user")?,
                 }
                 f.write_str(
-                    "; choose TLS security in the client, or set a Remote Desktop password in Settings",
+                    "; choose TLS security in the client, or set a Remote Desktop password in User Accounts",
                 )
             }
             Refused::Tls(e) => write!(f, "TLS handshake failed: {e}"),

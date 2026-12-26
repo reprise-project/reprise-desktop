@@ -32,7 +32,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::os::fd::AsFd;
 use tokio::io::{AsyncReadExt, Interest};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_rustls::rustls::client::danger::{
     HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
 };
@@ -50,9 +50,11 @@ pub(crate) fn ctx() -> Ctx {
         allow_256_bit_key_exchange: false,
         nla_users: Rc::default(),
         link: RefCell::new(None),
+        users_known: Notify::new(),
         host: HOST.to_owned(),
         nla_throttle: RefCell::default(),
         refusals: RefCell::default(),
+        report_due: Notify::new(),
     }
 }
 
@@ -613,7 +615,7 @@ async fn a_client_that_leaves_when_offered_tls_after_offering_nla_is_refused_as_
         refused.to_string(),
         "the client left when offered TLS security, so it requires NLA, and its user bert has no \
          Remote Desktop password; choose TLS security in the client, or set a Remote Desktop \
-         password in Settings"
+         password in User Accounts"
     );
     assert_eq!(refused.level(), log::Level::Warn);
     assert_eq!(refused.kind(), "NLA required");
@@ -1874,11 +1876,11 @@ async fn failed_nla_proofs_are_logged_in_full_and_other_nla_refusals_counted() {
     let ctx = ctx_with_anna();
     let peer: SocketAddr = "127.0.0.1:3390".parse().unwrap();
     assert!(
-        crate::refused(&ctx, peer, log::Level::Info, Some("TLS"), "TLS"),
+        crate::refused(&ctx, peer, log::Level::Info, Some("NLA"), "NLA"),
         "the first is in full"
     );
     assert!(
-        !crate::refused(&ctx, peer, log::Level::Info, Some("TLS"), "TLS"),
+        !crate::refused(&ctx, peer, log::Level::Info, Some("NLA"), "NLA"),
         "the next is counted"
     );
     let (_tell, mut heard) = mpsc::unbounded_channel();
@@ -1923,7 +1925,7 @@ async fn a_connection_logs_failed_and_stalled_nla_proofs_in_full_and_counts_the_
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let peer: SocketAddr = "127.0.0.1:3390".parse().unwrap();
     assert!(
-        crate::refused(&ctx, peer, log::Level::Info, Some("TLS"), "TLS"),
+        crate::refused(&ctx, peer, log::Level::Info, Some("NLA"), "NLA"),
         "the first is in full"
     );
     let from = |i| IpAddr::from(Ipv4Addr::new(127, 0, 0, i));
@@ -1943,7 +1945,7 @@ async fn a_connection_logs_failed_and_stalled_nla_proofs_in_full_and_counts_the_
         credssp: Credssp::Quits { after_negotiate: true },
         ..hybrid("anna", "anna-rd-pass")
     };
-    assert!(crate::refused(&ctx, peer, log::Level::Info, Some("TLS"), "TLS"));
+    assert!(crate::refused(&ctx, peer, log::Level::Info, Some("NLA"), "NLA"));
     through_connection(&ctx, &limits, &listener, quits).await;
     assert_eq!(
         ctx.refusals.borrow_mut().report().as_deref(),

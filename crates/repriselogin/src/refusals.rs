@@ -1,33 +1,32 @@
 //! Refusals before a logon, logged so a storm of connections stays under journald's rate limit.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 pub const REPORT_EVERY: Duration = Duration::from_secs(60);
 
-/// The first refusal after each report is logged in full, the rest are counted by kind.
+/// The first refusal of each kind after a report is logged in full, the rest are counted.
 #[derive(Default)]
 pub struct Refusals {
-    held_back: bool,
+    logged: BTreeSet<&'static str>,
     counts: BTreeMap<&'static str, u32>,
 }
 
 impl Refusals {
     pub const fn new() -> Refusals {
-        Refusals { held_back: false, counts: BTreeMap::new() }
+        Refusals { logged: BTreeSet::new(), counts: BTreeMap::new() }
     }
 
     pub fn log_in_full(&mut self, kind: &'static str) -> bool {
-        if !self.held_back {
-            self.held_back = true;
-            return true;
+        let first = self.logged.insert(kind);
+        if !first {
+            *self.counts.entry(kind).or_default() += 1;
         }
-        *self.counts.entry(kind).or_default() += 1;
-        false
+        first
     }
 
     pub fn report(&mut self) -> Option<String> {
-        self.held_back = false;
+        self.logged.clear();
         if self.counts.is_empty() {
             return None;
         }
@@ -43,15 +42,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refusals_log_the_first_of_each_minute_in_full_and_count_the_rest() {
+    fn refusals_log_the_first_of_each_kind_and_minute_in_full_and_count_the_rest() {
         let mut refusals = Refusals::default();
-        assert!(refusals.log_in_full("backed off"), "the first is in full");
-        for kind in ["backed off", "TLS", "backed off", "full"] {
+        for kind in ["backed off", "TLS"] {
+            assert!(refusals.log_in_full(kind), "the first {kind} is in full");
+        }
+        for kind in ["backed off", "TLS", "backed off"] {
             assert!(!refusals.log_in_full(kind), "{kind} is counted");
         }
         assert_eq!(
             refusals.report().as_deref(),
-            Some("refused more connections: 1 TLS, 2 backed off, 1 full")
+            Some("refused more connections: 1 TLS, 2 backed off")
         );
         assert!(refusals.log_in_full("TLS"), "the first after each report is in full");
         assert!(!refusals.log_in_full("TLS"), "the rest are counted");

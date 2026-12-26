@@ -49,12 +49,12 @@ fn the_front_gets_only_remote_group_members_passwords() {
     assert_eq!(run.on(Input::FrontLinked), []);
     assert_eq!(
         run.on(Input::Front(FrontRequest::Hello)),
-        [nla_users(&[]), listed_look_up(&anna, 1), listed_look_up(&bert, 1)],
+        [listed_look_up(&anna, 1), listed_look_up(&bert, 1)],
         "root is never looked up"
     );
-    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), true)), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), true)), [], "bert is not known yet");
     assert_eq!(run.on(listed(&root, 1, Some(0), true)), [], "root never");
-    assert_eq!(run.on(listed(&bert, 1, Some(BERT), false)), []);
+    assert_eq!(run.on(listed(&bert, 1, Some(BERT), false)), [nla_users(&[&anna])]);
     assert_eq!(
         run.d.set_remote_passwords(all),
         [nla_users(&[&anna])],
@@ -75,7 +75,7 @@ fn a_password_whose_name_has_another_uid_is_dropped_from_the_store_at_once() {
     run.on(listed(&anna, 1, Some(ANNA), true));
     assert_eq!(
         run.on(listed(&bert, 1, Some(CARL), true)),
-        [Effect::StorePasswords(vec![anna.clone()])],
+        [Effect::StorePasswords(vec![anna.clone()]), nla_users(&[&anna])],
         "the name is another uid's now"
     );
     assert_eq!(run.on(Input::Stored { ok: true }), []);
@@ -93,7 +93,7 @@ fn bert_missing_once() -> (Run, StoredPassword, StoredPassword) {
     run.on(listed(&anna, 1, Some(ANNA), true));
     assert_eq!(
         run.on(listed(&bert, 1, None, false)),
-        [Effect::Arm { timer: Timer::GoneCheck, after: GONE_CHECK }],
+        [Effect::Arm { timer: Timer::GoneCheck, after: GONE_CHECK }, nla_users(&[&anna])],
         "one round that misses the account writes nothing"
     );
     assert_eq!(run.d.remote.passwords, [anna.clone(), bert.clone()]);
@@ -239,7 +239,7 @@ fn a_user_put_back_in_the_remote_group_reaches_the_front_when_the_group_file_is_
     run.d.set_remote_passwords(vec![anna.clone()]);
     run.on(Input::FrontLinked);
     run.on(Input::Front(FrontRequest::Hello));
-    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), false)), []);
+    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), false)), [nla_users(&[])]);
     assert_eq!(
         run.on(Input::AccountsChanged),
         [listed_look_up(&anna, 2)],
@@ -296,18 +296,18 @@ fn a_thousand_hellos_on_one_link_start_one_round_of_look_ups() {
     let look_ups = (effects.iter()).filter(|e| matches!(e, Effect::LookUp { .. }));
     assert_eq!(look_ups.count(), 2, "one look-up per stored user");
     let answers = (effects.iter()).filter(|e| **e == nla_users(&[]));
-    assert_eq!(answers.count(), 1000, "every Hello hears the list");
+    assert_eq!(answers.count(), 999, "every further Hello hears the list");
 
     run.on(Input::FrontLinked);
     assert_eq!(
         run.on(Input::Front(FrontRequest::Hello)),
-        [nla_users(&[])],
+        [],
         "a new link's Hello waits for the round in flight"
     );
     run.on(listed(&anna, 1, Some(ANNA), false));
     assert_eq!(
         run.on(listed(&bert, 1, Some(BERT), false)),
-        [listed_look_up(&anna, 2), listed_look_up(&bert, 2)]
+        [nla_users(&[]), listed_look_up(&anna, 2), listed_look_up(&bert, 2)]
     );
 }
 
@@ -325,10 +325,10 @@ fn requests_during_a_round_run_one_more_round_after_it() {
             [Effect::Front(FrontUnit::Start { port: 3389 })]
         );
     }
-    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), true)), [nla_users(&[&anna])]);
+    assert_eq!(run.on(listed(&anna, 1, Some(ANNA), true)), []);
     assert_eq!(
         run.on(listed(&bert, 1, Some(BERT), false)),
-        [listed_look_up(&anna, 2), listed_look_up(&bert, 2)]
+        [nla_users(&[&anna]), listed_look_up(&anna, 2), listed_look_up(&bert, 2)]
     );
     run.on(listed(&anna, 2, Some(ANNA), true));
     assert_eq!(run.on(listed(&bert, 2, Some(BERT), false)), [], "no third round");

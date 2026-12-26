@@ -107,6 +107,9 @@ struct Listing {
     retrying: bool,
     /// The front has said Hello on its link.
     greeted: bool,
+    /// The front waits for its first list, which goes once a round is over: until then it holds
+    /// its clients back, and a list that lacks a user would offer that one the wrong login.
+    owed: bool,
     /// Stored uids whose account NSS did not find, with when it first missed it.
     missing: HashMap<u32, Instant>,
     /// Those the current round missed.
@@ -252,7 +255,21 @@ impl Daemon {
     pub fn set_remote_passwords(&mut self, passwords: Vec<StoredPassword>) -> Vec<Effect> {
         self.remote.listed.retain(|&uid| passwords.iter().any(|p| p.uid == uid));
         self.remote.passwords = passwords;
-        if self.remote.front { vec![self.passwords_event()] } else { Vec::new() }
+        let mut out = Vec::new();
+        self.tell_passwords(&mut out);
+        out
+    }
+
+    fn tell_passwords(&self, out: &mut Vec<Effect>) {
+        if self.remote.front && !self.remote.listing.owed {
+            out.push(self.passwords_event());
+        }
+    }
+
+    fn settle_first_list(&mut self, out: &mut Vec<Effect>) {
+        if std::mem::take(&mut self.remote.listing.owed) {
+            self.tell_passwords(out);
+        }
     }
 
     /// The stored passwords of the users in the group, never root's.
@@ -286,6 +303,9 @@ impl Daemon {
                 user: p.user.clone(),
                 groups: vec![self.config.remote.group.clone()],
             });
+        }
+        if l.awaiting.is_empty() {
+            self.settle_first_list(out);
         }
     }
 
@@ -326,8 +346,8 @@ impl Daemon {
                 let text = format!("{why}; the front {what} their Remote Desktop password");
                 log::log!(level, "{text}");
             }
-            if changed && self.remote.front {
-                out.push(self.passwords_event());
+            if changed {
+                self.tell_passwords(out);
             }
             let l = &mut self.remote.listing;
             match found {
@@ -371,6 +391,7 @@ impl Daemon {
     }
 
     fn listing_answered(&mut self, out: &mut Vec<Effect>) {
+        self.settle_first_list(out);
         let l = &mut self.remote.listing;
         if std::mem::take(&mut l.again) {
             return self.look_up_listed(out);
@@ -473,9 +494,7 @@ impl Daemon {
             l.again = false;
             if !self.remote.listed.is_empty() {
                 self.remote.listed.clear();
-                if self.remote.front {
-                    out.push(self.passwords_event());
-                }
+                self.tell_passwords(out);
             }
         }
         self.look_up_listed(out);
@@ -542,12 +561,13 @@ impl Daemon {
                 out.push(Effect::Front(FrontUnit::Stop));
             }
             FrontRequest::Hello => {
-                out.push(self.passwords_event());
                 if std::mem::replace(&mut self.remote.listing.greeted, true) {
                     log::warn!(
                         "the front said Hello again on its link; reading the group once a link"
                     );
+                    out.push(self.passwords_event());
                 } else {
+                    self.remote.listing.owed = true;
                     self.look_up_listed(out);
                 }
             }
@@ -1040,6 +1060,7 @@ impl Daemon {
     pub(super) fn front_lost(&mut self, out: &mut Vec<Effect>) {
         self.remote.front = false;
         self.remote.listing.greeted = false;
+        self.remote.listing.owed = false;
         let conns: Vec<_> = self.remote.logins.keys().copied().collect();
         for conn in conns {
             self.forget(conn, out);

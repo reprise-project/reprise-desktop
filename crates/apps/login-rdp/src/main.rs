@@ -25,12 +25,12 @@ use repriselogin::machine::{MACHINE_CONFIG, MachineConfig};
 use repriselogin::refusals::REPORT_EVERY;
 use reprisetls::{cert, tcp};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use accept::{Ctx, Pending, Refused};
-use limits::{Limits, MAX_PREAUTH, PREAUTH_PER_IP, Permit, VERDICT_WAIT};
+use limits::{HELLO, Limits, MAX_PREAUTH, PREAUTH_PER_IP, Permit, VERDICT_WAIT};
 use log::Level;
 
 const RECONNECT: Duration = Duration::from_secs(1);
@@ -125,11 +125,13 @@ fn main() -> ExitCode {
         allow_256_bit_key_exchange: machine.remote.allow_256_bit_key_exchange,
         nla_users: Rc::default(),
         link: RefCell::new(None),
+        users_known: Notify::new(),
         host: cert::hostname(),
         nla_throttle: RefCell::default(),
         refusals: RefCell::default(),
+        report_due: Notify::new(),
     });
-    tokio::task::LocalSet::new().block_on(&rt, serve(listener, ctx))
+    tokio::task::LocalSet::new().block_on(&rt, serve(listener, ctx, FRONT_SOCKET.into()))
 }
 
 fn machine_config() -> MachineConfig {
@@ -163,7 +165,7 @@ fn first_conn() -> u64 {
     RandomState::new().hash_one(std::process::id())
 }
 
-async fn serve(listener: std::net::TcpListener, ctx: Rc<Ctx>) -> ExitCode {
+async fn serve(listener: std::net::TcpListener, ctx: Rc<Ctx>, front: PathBuf) -> ExitCode {
     let listener = match TcpListener::from_std(listener) {
         Ok(listener) => listener,
         Err(e) => {
@@ -177,10 +179,11 @@ async fn serve(listener: std::net::TcpListener, ctx: Rc<Ctx>) -> ExitCode {
     }
     let conns = Conns::default();
     let limits = Rc::new(RefCell::new(Limits::new(MAX_PREAUTH, PREAUTH_PER_IP)));
-    let front = PathBuf::from(FRONT_SOCKET);
     tokio::task::spawn_local(follow_link(ctx.clone(), conns.clone(), front));
     tokio::task::spawn_local(report_refusals(ctx.clone()));
     let mut next_conn = first_conn();
+    // systemd's socket holds the clients that came before this front.
+    let _ = tokio::time::timeout(HELLO, ctx.users_known.notified()).await;
     loop {
         let (tcp, peer) = match listener.accept().await {
             Ok((tcp, peer)) => (tcp, accept::canonical(peer)),
@@ -344,16 +347,15 @@ fn refused(
     let in_full = kind.is_none_or(|kind| ctx.refusals.borrow_mut().log_in_full(kind));
     if in_full {
         log::log!(level, "{peer}: refused: {why}");
+        ctx.report_due.notify_one();
     }
     in_full
 }
 
 async fn report_refusals(ctx: Rc<Ctx>) {
-    let mut every =
-        tokio::time::interval_at(tokio::time::Instant::now() + REPORT_EVERY, REPORT_EVERY);
-    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        every.tick().await;
+        ctx.report_due.notified().await;
+        tokio::time::sleep(REPORT_EVERY).await;
         let report = ctx.refusals.borrow_mut().report();
         if let Some(line) = report {
             log::info!("{line}");
@@ -374,6 +376,7 @@ async fn follow_link(ctx: Rc<Ctx>, conns: Conns, path: PathBuf) {
                 while let Some(event) = events.next().await {
                     if let FrontEvent::Passwords { users } = event {
                         *ctx.nla_users.borrow_mut() = users;
+                        ctx.users_known.notify_one();
                     } else if let Some(conn) = accept::event_conn(&event)
                         && let Some(c) = conns.borrow().get(&conn)
                     {
@@ -403,9 +406,14 @@ async fn follow_link(ctx: Rc<Ctx>, conns: Conns, path: PathBuf) {
 mod tests {
     use super::*;
     use accept::tests::request;
+    use ironrdp_pdu::nego::SecurityProtocol;
     use limits::Refusal;
+    use negotiate::tests::SSL;
     use repriselogin::fdpass::FdFrameReader;
+    use repriselogin::frame;
+    use repriselogin::front::NlaUser;
     use std::os::unix::fs::PermissionsExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixListener;
 
     #[test]
@@ -466,6 +474,37 @@ mod tests {
                 let mut reader = FdFrameReader::new();
                 assert_eq!(request(&daemon, &mut reader).await, FrontRequest::Hello);
                 assert!(ctx.link.borrow().is_some(), "the front holds the new link");
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_came_before_the_users_are_known_is_answered_once_they_are() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let rdp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                rdp.set_nonblocking(true).unwrap();
+                let mut client = TcpStream::connect(rdp.local_addr().unwrap()).await.unwrap();
+                let either = SSL | SecurityProtocol::HYBRID;
+                client.write_all(&negotiate::tests::request(either, Some("anna"))).await.unwrap();
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("front.sock");
+                let listener = UnixListener::bind(&path).unwrap();
+                let ctx = Rc::new(accept::tests::ctx());
+                tokio::task::spawn_local(serve(rdp, ctx, path));
+                let (mut daemon, _) = listener.accept().await.unwrap();
+                let hello = request(&daemon, &mut FdFrameReader::new()).await;
+                assert_eq!(hello, FrontRequest::Hello);
+                let mut confirm = [0; 19];
+                let early = tokio::time::timeout(HELLO / 2, client.peek(&mut confirm)).await;
+                assert!(early.is_err(), "the client is held back while no user is known");
+
+                let users = vec![NlaUser { user: "anna".into(), nt_hash: String::new().into() }];
+                let list = frame::encode(&FrontEvent::Passwords { users }).unwrap();
+                daemon.write_all(&list).await.unwrap();
+                client.read_exact(&mut confirm).await.expect("the front answers");
+                assert_eq!(confirm[15..], SecurityProtocol::HYBRID.bits().to_le_bytes());
             })
             .await;
     }

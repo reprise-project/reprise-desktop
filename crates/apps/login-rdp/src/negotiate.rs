@@ -54,11 +54,11 @@ fn names_a_user(cookie: &str, users: &[String]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ironrdp_pdu::nego::{Cookie, RequestFlags};
 
-    const SSL: SecurityProtocol = SecurityProtocol::SSL;
+    pub(crate) const SSL: SecurityProtocol = SecurityProtocol::SSL;
     const HYBRID: SecurityProtocol = SecurityProtocol::HYBRID;
     const HYBRID_EX: SecurityProtocol = SecurityProtocol::HYBRID_EX;
 
@@ -92,7 +92,7 @@ mod tests {
         }
     }
 
-    fn request(protocol: SecurityProtocol, cookie: Option<&str>) -> Vec<u8> {
+    pub(crate) fn request(protocol: SecurityProtocol, cookie: Option<&str>) -> Vec<u8> {
         ironrdp_core::encode_vec(&X224(ConnectionRequest {
             nego_data: cookie.map(|c| NegoRequestData::Cookie(Cookie(c.into()))),
             flags: RequestFlags::empty(),
