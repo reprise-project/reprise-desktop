@@ -5155,11 +5155,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_line_below_an_archive_opens_in_explorer_unlisted() {
-        let dir = std::env::temp_dir().join(format!("reprise-run-zip-{}", std::process::id()));
-        let d = dir.as_path();
-        std::fs::create_dir_all(d).unwrap();
+        let dir = crate::harness::scratch_dir("run-zip");
         // Not a zip at all: nothing reads it, Explorer's check does.
-        let zip = d.file("pack.zip", "not read");
+        let zip = dir.file("pack.zip", "not read");
         let archives = [(zip.clone(), "application/zip".to_string())];
         let names = |rest: &str| names_a_compressed_folder(&zip.join(rest), &archives, &[]);
         assert!(names("docs"));
@@ -5170,10 +5168,9 @@ pub(crate) mod tests {
             "a file whose name gives no archive type"
         );
         assert!(
-            !names_a_compressed_folder(&d.join("nope/docs"), &archives, &[]),
+            !names_a_compressed_folder(&dir.join("nope/docs"), &archives, &[]),
             "the nearest step there is a folder"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `b` mints a token on no input from `t`'s surface.

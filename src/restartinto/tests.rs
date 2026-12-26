@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::testbus::{bus, connect, may_ask, mkfifo, service};
+use reprisebus::testsession::TestDir as _;
 use std::sync::{Arc, Mutex};
 
 /// Answers logind's restart-into calls, keeps every target it is asked to set, and holds the
@@ -134,16 +135,14 @@ fn an_entry_id_shows_as_words_without_its_extension() {
 
 #[test]
 fn titles_come_from_the_entry_files_and_shared_ones_carry_the_id() {
-    let root = std::env::temp_dir().join(format!("reprise-restartinto-{}", std::process::id()));
-    let dir = root.join("loader/entries");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("a.conf"), "# a\ntitle   Arch Linux \nlinux /vmlinuz\n").unwrap();
-    std::fs::write(dir.join("b.conf"), "title Arch Linux\n").unwrap();
-    std::fs::write(dir.join("c.conf"), "linux /vmlinuz\n").unwrap();
+    let root = crate::harness::scratch_dir("restartinto");
+    root.file("loader/entries/a.conf", "# a\ntitle   Arch Linux \nlinux /vmlinuz\n");
+    root.file("loader/entries/b.conf", "title Arch Linux\n");
+    root.file("loader/entries/c.conf", "linux /vmlinuz\n");
     let ids: Vec<String> = ["a.conf", "b.conf", "c.conf", "auto-reboot-to-firmware-setup", "x.efi"]
         .map(String::from)
         .to_vec();
-    let got = entries(&ids, true, &[PathBuf::from("/nonexistent"), root.clone()]);
+    let got = entries(&ids, true, &[PathBuf::from("/nonexistent"), root]);
     let titles: Vec<&str> = got.iter().map(|t| t.title.as_str()).collect();
     assert_eq!(
         titles,
@@ -151,24 +150,20 @@ fn titles_come_from_the_entry_files_and_shared_ones_carry_the_id() {
         "firmware setup's own entry is left out"
     );
     assert!(got.iter().all(|t| t.password));
-    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
 fn a_title_is_read_from_a_regular_file_and_its_first_64_kib_only() {
-    let root =
-        std::env::temp_dir().join(format!("reprise-restartinto-read-{}", std::process::id()));
+    let root = crate::harness::scratch_dir("restartinto-read");
     let roots = std::slice::from_ref(&root);
-    let dir = root.join("loader/entries");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = root.folder("loader/entries");
     mkfifo(&dir.join("pipe.conf"));
     assert_eq!(title_under(roots, "pipe.conf"), None, "no reader blocks on it");
     let late = format!("{}\ntitle Late\n", "#".repeat(64 * 1024));
-    std::fs::write(dir.join("late.conf"), late).unwrap();
+    dir.file("late.conf", late);
     assert_eq!(title_under(roots, "late.conf"), None);
-    std::fs::write(dir.join("early.conf"), "title Early\n").unwrap();
+    dir.file("early.conf", "title Early\n");
     assert_eq!(title_under(roots, "early.conf"), Some("Early".into()));
-    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]

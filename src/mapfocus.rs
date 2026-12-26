@@ -999,7 +999,6 @@ mod tests {
     /// Spawns `sleep 30` from a private copy named `name` in `dir`, so no other test's child
     /// runs the same program. Returns once the child's `/proc/<pid>/exe` names the copy.
     fn sleep_as(dir: &std::path::Path, name: &str) -> impl Fn() -> std::process::Child + use<> {
-        std::fs::create_dir_all(dir).unwrap();
         let exe = dir.join(name);
         std::fs::copy("/bin/sleep", &exe).unwrap();
         let exe = exe.canonicalize().unwrap();
@@ -1030,8 +1029,7 @@ mod tests {
 
     #[test]
     fn a_server_whose_client_runs_below_the_focused_process_serves_it() {
-        let dir = std::env::temp_dir().join(format!("reprise-serves-{}", std::process::id()));
-        let sleep = sleep_as(&dir, "server");
+        let sleep = sleep_as(&crate::harness::scratch_dir("serves"), "server");
         let (server, client) = (sleep(), sleep());
         let me = std::process::id() as i32;
         let lineage = [12345, server.id() as i32];
@@ -1039,27 +1037,25 @@ mod tests {
         reap(client);
         assert!(!serves(&lineage, me), "expected no tie without a client");
         reap(server);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn only_a_multiplexer_server_serves_a_hand_off() {
-        let dir = std::env::temp_dir().join(format!("reprise-mux-{}", std::process::id()));
+        let dir = crate::harness::scratch_dir("mux");
         let me = std::process::id() as i32;
-        let shell = sleep_as(&dir.join("a"), "bash");
+        let shell = sleep_as(&dir, "bash");
         let (server, client) = (shell(), shell());
         let lineage = [12345, server.id() as i32];
         assert!(serves(&lineage, me), "expected the map-time rule to tie them");
         assert!(!serves_multiplexer(&lineage, me), "expected no hand-off for a detached shell");
         reap(client);
         reap(server);
-        let tmux = sleep_as(&dir.join("b"), "tmux");
+        let tmux = sleep_as(&dir, "tmux");
         let (server, client) = (tmux(), tmux());
         let lineage = [12345, server.id() as i32];
         assert!(serves_multiplexer(&lineage, me), "expected a hand-off for a tmux pane");
         reap(client);
         reap(server);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

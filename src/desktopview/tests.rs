@@ -319,25 +319,17 @@ fn a_drive_mounted_again_where_a_stuck_one_left_is_read_afresh() {
 
 #[test]
 fn a_drive_top_the_user_cannot_read_is_not_watched() {
-    let top = std::env::temp_dir().join(format!("reprise-drive-tops-{}", std::process::id()));
-    let (open, shut) = (top.join("open"), top.join("shut"));
-    std::fs::create_dir_all(&open).unwrap();
-    std::fs::create_dir_all(&shut).unwrap();
-    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o300)).unwrap();
-    struct Cleanup(PathBuf, PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = std::fs::set_permissions(&self.1, std::fs::Permissions::from_mode(0o700));
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let _cleanup = Cleanup(top.clone(), shut.clone());
-    let bins = reprisefs::trash::Bins::new(top.join("home"), vec![open.clone(), shut]);
+    let top = crate::harness::scratch_dir("drive-tops");
+    let (open, shut) = (top.folder("open"), top.folder("shut"));
+    let mode = |mode| std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode));
+    mode(0o300).unwrap();
+    let bins = reprisefs::trash::Bins::new(top.join("home"), vec![open.clone(), shut.clone()]);
     let dirs: Vec<PathBuf> = drive_tops(&bins)
         .iter()
         .flat_map(|top| drive_trash_wants(&bins, top))
         .map(|w| w.dir)
         .collect();
+    mode(0o700).unwrap();
     assert_eq!(dirs, [open]);
 }
 
@@ -1145,7 +1137,7 @@ fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
 
 #[test]
 fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
-    let home = std::env::temp_dir().join(format!("reprise-desk-terminal-{}", std::process::id()));
+    let home = crate::harness::scratch_dir("desk-terminal");
     let desk = home.join("Desktop");
     let folder = desk.folder("Projects");
     let term = home.file("term", "[ $# -eq 0 ] && touch opened-here\n");
@@ -1167,7 +1159,6 @@ fn open_in_terminal_starts_the_terminal_in_the_folder_icon_or_the_desktop() {
     opened(&folder);
     h.state.desktop_command(Item(Verb::OpenTerminal), None);
     opened(&desk);
-    std::fs::remove_dir_all(&home).unwrap();
 }
 
 #[test]
