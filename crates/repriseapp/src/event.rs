@@ -33,6 +33,24 @@ impl KeyInput {
     }
 }
 
+/// Whether Enter is down, for a window where a held one acts once.
+#[derive(Default)]
+pub struct EnterHeld(bool);
+
+impl EnterHeld {
+    /// Whether `ev` repeats the Enter still held. Takes every event of the window.
+    pub fn repeats(&mut self, ev: &Event) -> bool {
+        let was = self.0;
+        match ev {
+            Event::Key(k) => self.0 = k.is_enter(),
+            Event::KeyUp(k) if k.is_enter() => self.0 = false,
+            Event::Focus(false) => self.0 = false,
+            _ => return false,
+        }
+        was && self.0
+    }
+}
+
 /// The text may be a password's character.
 impl Drop for KeyInput {
     fn drop(&mut self) {

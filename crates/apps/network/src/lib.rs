@@ -42,7 +42,7 @@ use repriseapp::keys::{dialog_input, has_password_field, sheet_dialog_input};
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{
-    App, Child, Ctx, DropForm, Event, FileDrop, PointerInput, ReaderForm, Reply, WinId,
+    App, Child, Ctx, DropForm, EnterHeld, Event, FileDrop, PointerInput, ReaderForm, Reply, WinId,
 };
 use reprisebus::airplane::Mode;
 use reprisekit::access::Tree;
@@ -254,6 +254,7 @@ struct NetApp {
     snapshot: nm::Snapshot,
     edges: tray::Edges,
     folder: folder::Folder,
+    enter: EnterHeld,
     chooser: Option<chooser::Chooser>,
     /// Saved networks whose last join failed on the key, which the chooser asks for again.
     refused: HashSet<nm::Ssid>,
@@ -912,6 +913,10 @@ impl NetApp {
     }
 
     fn folder_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        // A repeat would disconnect the VPN that the first press is connecting.
+        if self.enter.repeats(&ev) {
+            return Reply::none();
+        }
         if self.folder.follow_look(&self.snapshot, ctx) {
             self.refit = true;
         }
@@ -2114,6 +2119,24 @@ mod tests {
             });
         }
         (app, sent)
+    }
+
+    #[test]
+    fn a_held_enter_connects_a_vpn_and_leaves_it_connecting() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, sent) = with_vpns(&["/conn/a"]);
+        app.snapshot.nm_running = true;
+        app.folder.refresh(&app.snapshot, None);
+        app.folder.list.view.selection.set_only(Some(0));
+        app.event(repriseapp::MAIN, enter(), &mut ctx);
+        assert_eq!(next_cmd(&sent), Ok(nm::Cmd::VpnUp("/conn/a".into())));
+        app.snapshot.vpns[0].state = nm::VpnState::Connecting;
+        app.event(repriseapp::MAIN, enter(), &mut ctx);
+        assert!(next_cmd(&sent).is_err(), "the repeat sends nothing");
+        let Event::Key(k) = enter() else { unreachable!() };
+        app.event(repriseapp::MAIN, Event::KeyUp(k), &mut ctx);
+        app.event(repriseapp::MAIN, enter(), &mut ctx);
+        assert_eq!(next_cmd(&sent), Ok(nm::Cmd::VpnDown("/conn/a".into())));
     }
 
     #[test]

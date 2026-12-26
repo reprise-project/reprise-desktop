@@ -80,8 +80,8 @@ use repriseapp::oneshot;
 use repriseapp::print::Printing;
 use repriseapp::thumbs::{self, Thumbs};
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reply,
-    WinId,
+    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, EnterHeld, Event, FileDrop, MAIN, PointerInput,
+    Reply, WinId,
 };
 use reprisebus::instance::Handoff;
 use reprisefs::folderwatch::Watch;
@@ -606,8 +606,7 @@ pub struct Explorer {
     /// For the double click on a Details column divider that fits the column.
     divider_clicks: DoubleClick<usize>,
     alt_arm: AltArm,
-    /// The Enter that opened several items is still down: its repeats open nothing.
-    enter_held: bool,
+    enter: EnterHeld,
     /// The main window holds the keyboard, so a focused field's caret shows and blinks.
     keyboard: bool,
     /// The main window has held the keyboard once ([`Explorer::keyboard_entered`]).
@@ -1400,7 +1399,7 @@ impl Explorer {
             dialog_clicks: DoubleClick::default(),
             divider_clicks: DoubleClick::default(),
             alt_arm: AltArm::default(),
-            enter_held: false,
+            enter: EnterHeld::default(),
             keyboard: false,
             entered: false,
             drop_asked: None,
@@ -4316,16 +4315,12 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     if [copydlg::COPY, copydlg::REMOVE, copydlg::EXTRACT].contains(&win) {
         return ex.progress_event(win, ev, ctx);
     }
+    // A repeat would open what the first press gave the keyboard to.
+    let repeats = ex.enter.repeats(&ev);
     let reply = match ev {
-        // A held Enter acts once: a repeat would open what the first press gave the keyboard to.
-        Event::Key(k) if std::mem::replace(&mut ex.enter_held, k.is_enter()) && k.is_enter() => {
-            Reply::none()
-        }
+        Event::Key(_) if repeats => Reply::none(),
         Event::Key(k) => ex.key(k, ctx),
         Event::KeyUp(k) => {
-            if k.is_enter() {
-                ex.enter_held = false;
-            }
             // A release whose press never arrived is a key the compositor grabbed
             // (Alt+space opens its window menu): this Alt means nothing here.
             if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
@@ -4382,7 +4377,6 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         }
         Event::Focus(false) => {
             ex.keyboard = false;
-            ex.enter_held = false;
             ex.alt_arm.interrupt();
             let lit = ex.bar.is_active();
             ex.bar.close();

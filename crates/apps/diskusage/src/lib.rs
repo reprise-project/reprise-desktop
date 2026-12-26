@@ -18,7 +18,8 @@ use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, MAIN, PointerInput, Poster, Reply, WinId,
+    App, BTN_LEFT, BTN_RIGHT, Ctx, EnterHeld, Event, KeyInput, MAIN, PointerInput, Poster, Reply,
+    WinId,
 };
 use reprisefs::apps::MimeDb;
 use reprisefs::bincap::{self, BinLack, ConfirmKind, DeleteMode};
@@ -182,7 +183,7 @@ struct DiskUsage {
     form: Form,
     cmdbar: Bar,
     glass: bool,
-    enter_held: bool,
+    enter: EnterHeld,
     popup: Option<Popup<Act>>,
     confirm: Asks<PathBuf>,
     note: NoticeBox,
@@ -245,7 +246,7 @@ impl DiskUsage {
             form,
             cmdbar: Bar::default(),
             glass: false,
-            enter_held: false,
+            enter: EnterHeld::default(),
             popup: None,
             confirm: Asks::new(CONFIRM),
             note: NoticeBox::default(),
@@ -873,6 +874,10 @@ impl DiskUsage {
         if let Some(reply) = self.popup_event(&ev, ctx) {
             return reply;
         }
+        // Each repeat would start one more program for the file.
+        if self.enter.repeats(&ev) {
+            return Reply::none();
+        }
         let mut bar_lit = false;
         match &ev {
             Event::Wake => return self.wake(),
@@ -885,14 +890,6 @@ impl DiskUsage {
                 self.list.follow(r, ctx);
                 return Reply::redraw();
             }
-            // A held Enter acts once: each repeat would start one more program for the file.
-            Event::Key(k)
-                if std::mem::replace(&mut self.enter_held, k.is_enter()) && k.is_enter() =>
-            {
-                return Reply::none();
-            }
-            Event::KeyUp(k) if k.is_enter() => self.enter_held = false,
-            Event::Focus(false) => self.enter_held = false,
             Event::Key(k) => {
                 if self.glass
                     && let Some(out) = self.cmdbar.window_key(k, &self.bar_layout(ctx))
