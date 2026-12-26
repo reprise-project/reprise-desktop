@@ -680,40 +680,8 @@ impl State {
     }
 
     fn selected_text(&self) -> String {
-        use crate::caret::Editor;
-        match self.editor() {
-            Some(Editor::Dialog) => self
-                .dialogs
-                .views
-                .last()
-                .and_then(|v| v.dialog.focused_edit())
-                .and_then(|e| e.copy_text()),
-            Some(Editor::Rename) => self
-                .desktop
-                .as_ref()
-                .and_then(|d| d.rename.as_ref())
-                .map(|(_, edit)| edit.selected_text().to_string()),
-            Some(Editor::StartRename) => (self.menus.iter())
-                .find_map(|m| m.rename.as_ref())
-                .map(|(_, edit)| edit.selected_text().to_string()),
-            Some(Editor::Launcher) => {
-                self.launcher.as_ref().map(|v| v.model.edit().selected_text().to_string())
-            }
-            Some(Editor::StartPanel) => {
-                self.start_panel.as_ref().map(|v| v.model.edit().selected_text().to_string())
-            }
-            Some(Editor::ClipView) => {
-                self.panels.clipview.as_ref().map(|v| v.model.edit().selected_text().to_string())
-            }
-            Some(Editor::EmojiView) => {
-                self.panels.emojiview.as_ref().map(|v| v.model.edit().selected_text().to_string())
-            }
-            Some(Editor::NotifyReply) => {
-                crate::notifyview::reply_edit(self).map(|e| e.selected_text().to_string())
-            }
-            None => None,
-        }
-        .unwrap_or_default()
+        let edit = self.editor().and_then(|e| self.focused_edit(e));
+        edit.and_then(|e| e.copy_text()).unwrap_or_default()
     }
 
     pub fn clip_edit_key(&mut self, key: &reprisekit::textedit::EditKey) {

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use reprisekit::controls::launcher;
+use reprisekit::controls::{form::FocusedEdit, launcher};
 use reprisekit::textedit::{FieldPress, TextEdit};
 use smithay::reexports::calloop::{RegistrationToken, timer::TimeoutAction};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -78,6 +78,20 @@ impl State {
             return Some(Editor::Dialog);
         }
         self.desktop.as_ref().is_some_and(|d| d.rename.is_some()).then_some(Editor::Rename)
+    }
+
+    pub(crate) fn focused_edit(&self, editor: Editor) -> Option<FocusedEdit<'_>> {
+        let edit = match editor {
+            Editor::Dialog => return self.dialogs.views.last()?.dialog.focused_edit(),
+            Editor::Rename => &self.desktop.as_ref()?.rename.as_ref()?.1,
+            Editor::StartRename => &self.menus.iter().find_map(|m| m.rename.as_ref())?.1,
+            Editor::Launcher => self.launcher.as_ref()?.model.edit(),
+            Editor::StartPanel => self.start_panel.as_ref()?.model.edit(),
+            Editor::ClipView => self.panels.clipview.as_ref()?.model.edit(),
+            Editor::EmojiView => self.panels.emojiview.as_ref()?.model.edit(),
+            Editor::NotifyReply => crate::notifyview::reply_edit(self)?,
+        };
+        Some(FocusedEdit::Line(edit))
     }
 
     /// Where a plain letter would go, as an edit field reads it to light: its own edit menu and
@@ -320,14 +334,8 @@ impl State {
         };
         self.caret.on = self.caret.blink.turn(self.caret.on);
         match editor {
-            Editor::Launcher => self.redraw_launcher(),
             Editor::Dialog => self.blink_dialog(),
-            Editor::Rename => self.relayout_desktop(),
-            Editor::StartRename => self.redraw_start_rename(),
-            Editor::StartPanel => self.redraw_start_panel(),
-            Editor::ClipView => self.redraw_clipview(),
-            Editor::EmojiView => self.redraw_emoji(),
-            Editor::NotifyReply => crate::notifyview::blink(self),
+            _ => self.redraw_editor(editor),
         }
         if self.caret.blink.rests() {
             self.caret.timer = None;
