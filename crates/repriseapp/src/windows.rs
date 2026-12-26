@@ -276,6 +276,7 @@ impl Host {
             dirty: true,
             changed: Default::default(),
             outputs: Vec::new(),
+            screen_told: None,
             frame_pending: false,
             motion: Default::default(),
             mapped: false,
