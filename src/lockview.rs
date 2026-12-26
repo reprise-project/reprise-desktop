@@ -1143,12 +1143,9 @@ fn paint_wall(state: &mut State, output: &Output, tree: TreeId, wall: BufferId) 
     let water = state.water_on() && !matches!(shown, LockWall::None);
     let picture = match shown {
         LockWall::Shown(t) => Some(Picture::Texture(t)),
-        LockWall::Shared(_) if water => {
-            (state.water_texture(output, Pane::Desktop)).map(Picture::Texture).or_else(|| {
-                let scale = state.draw_scale_at(Some(output));
-                state.wallpaper_canvas(output, scale).map(Picture::Canvas)
-            })
-        }
+        LockWall::Shared(_) if water => (state.water_texture(output, Pane::Desktop))
+            .map(Picture::Texture)
+            .or_else(|| state.wallpaper_canvas(output).map(Picture::Canvas)),
         LockWall::Composed(c) => Some(Picture::Canvas(c)),
         LockWall::Shared(_) | LockWall::Composing | LockWall::None => None,
     };

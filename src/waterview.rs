@@ -839,8 +839,7 @@ impl State {
                 changed = true;
                 continue;
             } else {
-                let scale = self.draw_scale_at(Some(&out));
-                self.wallpaper_canvas(&out, scale)
+                self.wallpaper_canvas(&out)
             };
             match canvas {
                 Some(c) => self.water_picture(&out, Pane::Desktop, Picture::Canvas(c), false),
