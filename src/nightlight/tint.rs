@@ -56,7 +56,7 @@ pub struct TintElement {
     id: Id,
     commit: CommitCounter,
     geo: Rectangle<i32, Physical>,
-    gains: [f32; 3],
+    pub(super) gains: [f32; 3],
 }
 
 impl Element for TintElement {

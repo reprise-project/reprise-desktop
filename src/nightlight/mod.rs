@@ -820,4 +820,53 @@ mod tests {
         let later = tip_text(None, None, Some(0));
         assert!(later.starts_with("Night light starts at "), "{later}");
     }
+
+    #[test]
+    fn one_gamma_client_holds_a_monitor_and_night_light_is_back_after_it() {
+        let mut h = crate::harness::Harness::new();
+        let monitor = h.output("TEST-1", 800, 600);
+        h.state.test_power.push((monitor.clone(), true));
+        h.state.night.kelvin = Some(3000);
+        outputs_changed(&mut h.state);
+        let gains = || tint::element(&monitor, (0, 0).into()).map(|e| e.gains);
+        let warm = gains();
+        assert!(warm.is_some());
+        let ramp = [0x4000; TINT_RAMP_SIZE as usize * 3];
+        for end in ["a short ramp", "a hang-up", "the kernel's refusal", "an unplug"] {
+            let (mut first, mut second) = (h.connect(), h.connect());
+            let holds = h.take_gamma(&mut first, "TEST-1");
+            assert_eq!(holds.heard(), (Some(TINT_RAMP_SIZE), false), "before {end}");
+            let refused = h.take_gamma(&mut second, "TEST-1");
+            assert_eq!(refused.heard(), (None, true), "before {end}");
+            holds.set(&ramp);
+            h.roundtrip(&mut first);
+            outputs_changed(&mut h.state);
+            assert_eq!(gains(), tint::gains_of(&ramp), "before {end}");
+            match end {
+                "a short ramp" => {
+                    holds.set(&ramp[1..]);
+                    h.roundtrip(&mut first);
+                }
+                "a hang-up" => {
+                    first.hang_up();
+                    h.dispatch();
+                    assert_eq!(gains(), warm, "{end}");
+                    continue;
+                }
+                "the kernel's refusal" => {
+                    gamma_failed(&mut h.state, &monitor);
+                    apply_all(&mut h.state);
+                }
+                _ => {
+                    h.state.scene.remove_output(&monitor);
+                    outputs_changed(&mut h.state);
+                }
+            }
+            h.roundtrip(&mut first);
+            assert_eq!(holds.heard(), (Some(TINT_RAMP_SIZE), true), "{end}");
+            if end != "an unplug" {
+                assert_eq!(gains(), warm, "{end}");
+            }
+        }
+    }
 }
