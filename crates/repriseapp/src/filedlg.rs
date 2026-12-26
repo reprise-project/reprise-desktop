@@ -716,9 +716,6 @@ pub struct Host {
     wake: Option<crate::Waker>,
     /// A folder still being read after [`LIST_WAIT`]; the dialog shows the one before.
     reading: Option<(ReadKey, Job<Read>)>,
-    /// The folder [`Host::open_at`] opened on when its check did not answer: its first listing
-    /// does not wait.
-    unanswered: Option<PathBuf>,
     /// The icon theme the shown listing's icons came from.
     listed_theme: Option<Arc<IconTheme>>,
     /// The last [`Host::list`] and how to start it again, once `relist` or `watch` finds the folder
@@ -734,9 +731,6 @@ pub struct Host {
     /// A typed path whose folders did not answer within [`RESOLVE_WAIT`]; the next resolve of the
     /// same path takes its answer instead of starting another probe.
     probing: Option<(PathBuf, Job<Probed>)>,
-    /// The check of a last folder (None without one) and the fallback's lookup that did not
-    /// answer within [`LIST_WAIT`]; the next open on the same last folder takes the answer.
-    last_probe: Option<(Option<PathBuf>, Job<PathBuf>)>,
     /// Delete's work under way off the loop; [`Host::take_thumbs`] takes each step.
     deleting: Option<Job<Deleting>>,
     /// The boxes the dialog shows over itself, the one up first ([`Host::asking`]).
@@ -846,9 +840,8 @@ impl Host {
         self.open_in(None, fallback, fields, u)
     }
 
-    /// [`Host::open`] on `start`, a document's folder, while it is still a folder, else
-    /// [`Host::open_last`]. The check runs on a listing thread; past [`LIST_WAIT`] the dialog opens
-    /// on `start`, and its first [`Host::list`] goes on without waiting for the read.
+    /// [`Host::open`] on `start`, a document's folder, or [`Host::open_last`] once a check within
+    /// [`LIST_WAIT`] says that it is no folder.
     pub fn open_at(
         &mut self,
         start: Option<&Path>,
@@ -860,28 +853,9 @@ impl Host {
             return self.open_last(fallback, fields, u);
         };
         let dir = start.to_path_buf();
-        let check = Job::spawn(None, move || dir.is_dir());
-        self.open_checked(start, check, LIST_WAIT, fallback, fields, u)
-    }
-
-    /// [`Host::open_at`] on `start`, `check` answering whether it is still a folder within `wait`.
-    fn open_checked(
-        &mut self,
-        start: &Path,
-        check: Job<bool>,
-        wait: std::time::Duration,
-        fallback: impl FnOnce() -> PathBuf + Send + 'static,
-        fields: Fields,
-        u: TextUnits,
-    ) -> FileDlg {
-        match check.wait(wait) {
-            Some(true) => self.open(start, fields, u),
+        match Job::spawn(None, move || dir.is_dir()).wait(LIST_WAIT) {
             Some(false) => self.open_last(fallback, fields, u),
-            None => {
-                let dlg = self.open(start, fields, u);
-                self.unanswered = Some(start.to_path_buf());
-                dlg
-            }
+            _ => self.open(start, fields, u),
         }
     }
 
@@ -901,11 +875,10 @@ impl Host {
         let kept = self.read_home();
         let dir = match dir {
             Some(dir) => dir.to_path_buf(),
-            None => self.last_folder(kept.folder.as_ref().map(PathBuf::from), fallback),
+            None => last_folder(kept.folder.as_ref().map(PathBuf::from), fallback, LIST_WAIT),
         };
         self.folder = Some(self.folders.id(&dir));
         self.watched = None;
-        self.unanswered = None;
         (self.went, self.dropped_names) = (None, None);
         self.ask.drain();
         self.deleting = None;
@@ -939,35 +912,6 @@ impl Host {
         }
         dlg.restore(self.remembered);
         dlg
-    }
-
-    /// `last` while it is still a folder, else `fallback`'s folder, both looked up on a listing
-    /// thread for [`LIST_WAIT`]; past it, home unchecked. A lookup that does not answer is kept,
-    /// and the next open on the same `last` takes its answer without waiting again. With no `last`
-    /// the answer is the caller's own fallback, so each open looks up its own.
-    fn last_folder(
-        &mut self,
-        last: Option<PathBuf>,
-        fallback: impl FnOnce() -> PathBuf + Send + 'static,
-    ) -> PathBuf {
-        let found = match self.last_probe.take() {
-            Some((p, job)) if p.is_some() && p == last => job.take().ok_or(job),
-            _ => {
-                let job = folder_or(last.clone(), fallback);
-                job.wait(LIST_WAIT).ok_or(job)
-            }
-        };
-        match found {
-            Ok(found) => found,
-            Err(job) => {
-                log::warn!(
-                    "file dialog: the last folder ({last:?}) or the fallback is not responding; \
-                     opening home"
-                );
-                self.last_probe = Some((last, job));
-                std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
-            }
-        }
     }
 
     /// Reads and edits the pinned folders through `pins`, its owner's, so a program writes the
@@ -2056,12 +2000,8 @@ impl Host {
             Some((k, job)) if k == key => job,
             _ => start(&path, key.hidden),
         };
-        let wait = match self.unanswered.take() {
-            Some(dead) if dead == path => std::time::Duration::ZERO,
-            _ => LIST_WAIT,
-        };
         self.again = Some((key.clone(), path, Box::new(start)));
-        match job.wait(wait) {
+        match job.wait(LIST_WAIT) {
             Some(r) => self.show_read(dlg, id, r, icons),
             None => self.reading = Some((key, job)),
         }
@@ -2655,6 +2595,18 @@ fn folder_or(
     fallback: impl FnOnce() -> PathBuf + Send + 'static,
 ) -> Job<PathBuf> {
     Job::spawn(None, move || last.filter(|p| p.is_dir()).unwrap_or_else(fallback))
+}
+
+/// [`folder_or`]'s answer, or home, unchecked, past `wait`.
+fn last_folder(
+    last: Option<PathBuf>,
+    fallback: impl FnOnce() -> PathBuf + Send + 'static,
+    wait: std::time::Duration,
+) -> PathBuf {
+    folder_or(last, fallback).wait(wait).unwrap_or_else(|| {
+        log::warn!("file dialog: the last folder or the fallback is not responding; opening home");
+        std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+    })
 }
 
 /// The file a Save dialog writes for `path`, the file a typed name resolved to: with the picked
