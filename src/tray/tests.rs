@@ -1148,7 +1148,7 @@ fn a_tray_menu_draws_no_separator_twice_or_at_an_end() {
 }
 
 #[test]
-fn twenty_touchpad_frames_of_one_and_a_half_px_scroll_an_item_twice() {
+fn twenty_slanted_touchpad_frames_of_one_and_a_half_px_scroll_an_item_twice() {
     use reprisekit::taskbar::TaskbarHit;
     use smithay::backend::input::{Axis, AxisSource, InputTime};
     use smithay::input::pointer::AxisFrame;
@@ -1166,8 +1166,10 @@ fn twenty_touchpad_frames_of_one_and_a_half_px_scroll_an_item_twice() {
     h.pointer_to(x + 2.0, y);
     while heard.try_recv().is_ok() {}
     for _ in 0..20 {
-        let frame =
-            AxisFrame::new(InputTime::now()).source(AxisSource::Finger).value(Axis::Vertical, -1.5);
+        let frame = AxisFrame::new(InputTime::now())
+            .source(AxisSource::Finger)
+            .value(Axis::Vertical, -1.5)
+            .value(Axis::Horizontal, 0.5);
         h.state.handle_axis(frame);
     }
     let scrolls: Vec<i32> = std::iter::from_fn(|| heard.try_recv().ok())

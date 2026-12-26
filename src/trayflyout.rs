@@ -27,7 +27,8 @@ pub struct FlyoutView {
     layout: FlyoutLayout,
     at: (i32, i32),
     ids: Vec<String>,
-    wheel: Option<(usize, bool, reprisekit::pointer::WheelCarry)>,
+    /// [`crate::tray::Tray`]'s, over the flyout's cells.
+    wheel: Option<(usize, [reprisekit::pointer::WheelCarry; 2])>,
     link_hot: bool,
     /// The stop with the keyboard (`FlyoutLayout::key`) while the flyout holds it.
     keys: Option<usize>,
@@ -367,15 +368,15 @@ pub fn cell_middle(state: &State, i: usize) -> Option<(f64, f64)> {
     Some((f64::from(x), f64::from(y)))
 }
 
-/// Whole notches go to the item; the rest waits for the next event over the same cell and axis.
+/// Whole notches go to the item; the rest waits for the next event over the same cell.
 pub fn scroll(state: &mut State, cell: usize, horizontal: bool, discrete: i32, continuous: f64) {
     let Some(v) = view(state) else { return };
     let mut carry = match v.wheel {
-        Some((c, h, carry)) if c == cell && h == horizontal => carry,
+        Some((c, carry)) if c == cell => carry,
         _ => Default::default(),
     };
-    let steps = -carry.notches(discrete, continuous);
-    v.wheel = Some((cell, horizontal, carry));
+    let steps = -carry[usize::from(horizontal)].notches(discrete, continuous);
+    v.wheel = Some((cell, carry));
     let Some(id) = v.ids.get(cell).cloned() else {
         return;
     };
