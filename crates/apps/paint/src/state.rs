@@ -4,7 +4,7 @@
 use crate::Paint;
 use repriseapp::Reply;
 use repriseconf::statefile;
-use reprisekit::controls::colordlg::{self, CUSTOM};
+use reprisekit::controls::colordlg::CUSTOM;
 use reprisekit::theme::Color;
 use reprisexdg::worker::{WAIT, Worker};
 use serde::{Deserialize, Serialize};
@@ -58,7 +58,7 @@ pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
         .unwrap_or_default();
     let mut a = Array::new();
     for &c in colors {
-        a.push(colordlg::hex(c));
+        a.push(c.hex());
     }
     doc["custom_colors"] = value(a);
     if let Err(e) = repriseconf::write_atomic(path, &doc.to_string()) {

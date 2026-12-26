@@ -270,7 +270,7 @@ pub fn access(
 ) -> NodeId {
     let mut n = access::node(Role::ColorWell, button);
     let c = b.color;
-    n.set_value(format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b));
+    n.set_value(c.hex());
     n.set_expanded(b.open);
     access::focusable(&mut n, b.enabled);
     tree.push(parent, key, n)

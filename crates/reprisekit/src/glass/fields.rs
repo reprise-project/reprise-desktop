@@ -476,7 +476,7 @@ mod tests {
     use crate::pointer::Interaction;
     use crate::raster::{Canvas, Rect};
     use crate::style::{Part, State};
-    use crate::theme::Color;
+    use crate::theme::{Color, packed};
 
     #[test]
     fn the_list_shadow_fades_out_and_in_and_spares_the_list() {
@@ -751,7 +751,7 @@ mod tests {
                         ("bottom", (w / 2, h - 1)),
                     ] {
                         let p = c.pixels[(y * w + x) as usize];
-                        let edge = Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
+                        let edge = packed(p);
                         let k = edge.contrast(window);
                         assert!(
                             k >= 3.0,

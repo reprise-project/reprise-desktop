@@ -164,7 +164,7 @@ fn classic_wears_a_high_contrast_scheme_in_either_mode() {
 #[test]
 fn a_dark_classic_caption_reads_over_its_bar_with_or_without_pinned_bars() {
     let schemes = reprisekit::schemes::SCHEMES;
-    let rgb = |c: Color| format!("\"#{:02x}{:02x}{:02x}\"", c.r, c.g, c.b);
+    let rgb = |c: Color| format!("\"{}\"", c.hex());
     for (dark, _) in schemes.iter().filter(|(_, cs)| cs.is_dark()) {
         for (light, cs) in schemes.iter().filter(|(_, cs)| !cs.is_dark()) {
             let head = format!(

@@ -75,7 +75,7 @@ use crate::style::{
     TrackMarks,
 };
 use crate::taskbar::{LabelledButton, OrbRise, StartMenuDock, TaskbarShape};
-use crate::theme::{CaptionGroup, Color, ColorScheme, FontConfig, GroupPlace, Metrics};
+use crate::theme::{CaptionGroup, Color, ColorScheme, FontConfig, GroupPlace, Metrics, packed};
 
 reprisexdg::names! {
     /// `[glass] mode`: the faces of the controls, dialogs and text. The glass keeps its colour, but
@@ -778,7 +778,7 @@ const ACCENT_APART: f32 = 0.16;
 fn accent(s: &Settings, tint: navrow::Tint) -> Color {
     use crate::oklab::{color_of, lab_of};
     let v = tint.at_least(ACCENT_GAIN).ink(SELECTION.argb() & 0xFF_FFFF);
-    let turned = Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let turned = packed(v);
     let free = lab_of(snappicker::free_tile(s));
     let apart = |c: Color| {
         let l = lab_of(c);
@@ -950,7 +950,7 @@ pub fn bar_ink(s: &Settings) -> Color {
     }
     let bar = tint::Surface::Taskbar;
     let px = tint::Recolour::new(s, bar).px(bar.plain_px());
-    let face = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+    let face = packed(px);
     match black.contrast(face) > white.contrast(face) {
         true => black,
         false => white,
@@ -1063,7 +1063,7 @@ mod tests {
                     };
                     let bar = tint::Surface::Taskbar;
                     let px = tint::Recolour::new(&s, bar).px(bar.plain_px());
-                    let face = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+                    let face = packed(px);
                     let ratio = bar_ink(&s).contrast(face);
                     assert!(
                         ratio >= 4.5,
@@ -1100,7 +1100,7 @@ mod tests {
                     let s = Settings { color: w.color, intensity, material, ..Settings::default() };
                     let what = format!("{} at {intensity} {material:?}", w.name);
                     let px = tint::Recolour::new(&s, bar).px(bar.plain_px());
-                    let over_black = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+                    let over_black = packed(px);
                     let ratio = bar_ink(&s).contrast(over_black);
                     assert!(ratio >= 4.5, "{what}: {ratio:.2} over {over_black:?}");
                 }

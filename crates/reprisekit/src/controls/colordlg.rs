@@ -3,7 +3,7 @@
 
 use crate::controls::form::{self, CANCEL, Form, OK};
 use crate::textedit::EditKey;
-use crate::theme::Color;
+use crate::theme::{Color, packed as from_hex};
 
 pub mod view;
 pub use view::*;
@@ -21,10 +21,6 @@ pub const COLS: usize = 8;
 pub const BASIC_ROWS: usize = 6;
 pub const CUSTOM_ROWS: usize = 2;
 pub const CUSTOM: usize = COLS * CUSTOM_ROWS;
-
-const fn from_hex(v: u32) -> Color {
-    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
-}
 
 /// Row by row: tints, full colours, two darker rows, then greys.
 pub const BASIC: [Color; COLS * BASIC_ROWS] = [

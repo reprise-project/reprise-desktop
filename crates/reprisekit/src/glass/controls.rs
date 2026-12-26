@@ -3,7 +3,7 @@
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, centre, draw, ellipse, over, premul, scale, shares, stroke};
 use crate::style::{Check, Part, PartImage};
-use crate::theme::Color;
+use crate::theme::{Color, packed as rgb};
 
 const BOX: i32 = 13;
 const DISC: i32 = 12;
@@ -19,10 +19,6 @@ struct Bevel {
 enum Fill {
     Ramp([Color; 2]),
     Inset(&'static Bevel),
-}
-
-const fn rgb(v: u32) -> Color {
-    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
 /// Without `ring` the well reaches the border; `halo` is the alpha round the tick.

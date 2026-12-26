@@ -8,20 +8,10 @@ use super::panel::{self, Fade, LightBox};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{centre, draw, over, premul, scale, smooth};
 use crate::style::{Part, PartImage, State};
-use crate::theme::Color;
-
-const fn ink(v: u32, a: u8) -> (Color, u8) {
-    (Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8), a)
-}
+use crate::theme::{Color, packed};
 
 pub(super) const fn opaque(outline: u32, line: (u32, u32), fill: (u32, u32)) -> LightBox {
-    LightBox {
-        outline: ink(outline, 255),
-        line: Some((ink(line.0, 255), ink(line.1, 255))),
-        fill: (ink(fill.0, 255), ink(fill.1, 255)),
-        radius: 3.0,
-        fade: Fade::Ring,
-    }
+    glassy((outline, 255), (line.0, line.1, 255), (fill.0, fill.1, 255))
 }
 
 const HOT: LightBox = opaque(0xB6D1FB, (0xFCFDFE, 0xF1F6FE), (0xFAFBFD, 0xEAF2FD));
@@ -40,24 +30,20 @@ const DARK_ROW_HOT: LightBox = opaque(0x56708F, (0x4A5058, 0x434951), (0x434850,
 /// leaves the list.
 pub(super) const DARK_SELECTED_DIM: LightBox =
     opaque(0x7C8188, (0x60656C, 0x585D64), (0x5A5F66, 0x51565D));
-const FOCUS: LightBox = LightBox {
-    outline: ink(0x7A9BCD, 255),
-    line: Some((ink(0xFFFFFF, 128), ink(0xFFFFFF, 128))),
-    fill: (ink(0xFFFFFF, 0), ink(0xFFFFFF, 0)),
-    radius: 3.0,
-    fade: Fade::Ring,
-};
-const DARK_FOCUS: LightBox = LightBox {
-    outline: ink(0x5E9DE8, 255),
-    line: Some((ink(0xFFFFFF, 24), ink(0xFFFFFF, 24))),
-    ..FOCUS
-};
+const FOCUS: LightBox = glassy((0x7A9BCD, 255), (0xFFFFFF, 0xFFFFFF, 128), (0xFFFFFF, 0xFFFFFF, 0));
+const DARK_FOCUS: LightBox =
+    glassy((0x5E9DE8, 255), (0xFFFFFF, 0xFFFFFF, 24), (0xFFFFFF, 0xFFFFFF, 0));
 
-const fn glassy(outline: (u32, u8), line: (u32, u32, u8), fill: (u32, u32, u8)) -> LightBox {
+/// Each with its alpha.
+pub(super) const fn glassy(
+    outline: (u32, u8),
+    line: (u32, u32, u8),
+    fill: (u32, u32, u8),
+) -> LightBox {
     LightBox {
-        outline: ink(outline.0, outline.1),
-        line: Some((ink(line.0, line.2), ink(line.1, line.2))),
-        fill: (ink(fill.0, fill.2), ink(fill.1, fill.2)),
+        outline: (packed(outline.0), outline.1),
+        line: Some(((packed(line.0), line.2), (packed(line.1), line.2))),
+        fill: ((packed(fill.0), fill.2), (packed(fill.1), fill.2)),
         radius: 3.0,
         fade: Fade::Ring,
     }
@@ -289,7 +275,7 @@ mod tests {
     use crate::look::widgets::item::Mark;
     use crate::raster::{Canvas, Rect};
     use crate::text::TextRenderer;
-    use crate::theme::{Color, FontConfig, Theme};
+    use crate::theme::{Color, FontConfig, Theme, packed};
 
     fn rgb(v: u32) -> u32 {
         0xFF00_0000 | v
@@ -427,11 +413,7 @@ mod tests {
     fn desk_cell(theme: &Theme, bg: u32, mark: Mark, d: i32) -> Canvas {
         thread_local!(static TEXT: TextRenderer = text());
         let theme = theme.scaled(d);
-        let mut c = Canvas::new(80 * d as u32, 80 * d as u32).filled(Color::rgb(
-            (bg >> 16) as u8,
-            (bg >> 8) as u8,
-            bg as u8,
-        ));
+        let mut c = Canvas::new(80 * d as u32, 80 * d as u32).filled(packed(bg));
         TEXT.with(|text| {
             iconview::draw_cell_at(
                 &mut c,
@@ -846,11 +828,7 @@ mod tests {
         });
         out.blit_over(0, 175, &t);
         for (i, bg) in [0x000000u32, 0xFFFFFF].iter().enumerate() {
-            let mut d = Canvas::new(90, 90).filled(Color::rgb(
-                (bg >> 16) as u8,
-                (bg >> 8) as u8,
-                *bg as u8,
-            ));
+            let mut d = Canvas::new(90, 90).filled(packed(*bg));
             let pick = CellMark::selected(false, (0, 0));
             iconview::draw_cell_at(
                 &mut d,

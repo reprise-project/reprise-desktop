@@ -8,7 +8,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
-use crate::theme::Color;
+use crate::theme::{Color, packed};
 use accesskit::{NodeId, Role};
 
 /// The strip's height; its art does not grow with text.
@@ -228,7 +228,7 @@ fn glyph_of(bar: &PictureBar, b: Button) -> Option<usize> {
 /// The colour behind a picture in a look that draws the strip.
 pub fn ground(p: &Paint) -> Option<Color> {
     let px = p.look.style()?.part(Part::PictureGround)?.atlas.get(0, 0);
-    Some(Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8))
+    Some(packed(px))
 }
 
 /// Whether `p`'s look draws the strip.

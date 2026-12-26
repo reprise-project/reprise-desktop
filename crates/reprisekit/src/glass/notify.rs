@@ -7,7 +7,7 @@ use crate::shape::{
     rounded_distance, scale, shares, smooth, stroke, unpack,
 };
 use crate::style::{NotifyInks, NotifyLook, SQUIRCLE_ROUND, SheetShape, SheetSpec, State, Well};
-use crate::theme::Color;
+use crate::theme::{Color, packed};
 
 pub static LOZENGE_CORNER: [i32; 25] = crate::backdrop::round_corner();
 pub static HALO_CORNER: [i32; 29] = crate::backdrop::round_corner();
@@ -159,7 +159,7 @@ fn veiled(glass: Px, (veil, least): Ink, inks: &NotifyInks) -> Px {
 
 fn seen(p: Px) -> Color {
     let v = pack(over(p, premul(READ_OVER, 255)));
-    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    packed(v)
 }
 
 fn corner(shape: SheetShape) -> &'static [i32] {

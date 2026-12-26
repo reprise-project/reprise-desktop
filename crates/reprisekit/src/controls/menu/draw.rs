@@ -615,7 +615,7 @@ fn draw_gutter_menu(
                         g,
                         *glyph,
                         fg,
-                        crate::theme::Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8),
+                        crate::theme::packed(bg),
                     );
                 }
             }

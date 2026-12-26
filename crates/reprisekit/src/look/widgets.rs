@@ -15,7 +15,7 @@ use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::shape;
 use crate::style::{Part, State};
 use crate::text::{Align, TextRenderer};
-use crate::theme::Color;
+use crate::theme::{Color, packed};
 pub use crate::trackbar;
 
 pub use crate::pointer::{Interaction, Lit};
@@ -1153,7 +1153,7 @@ pub fn draw_workspace(c: &mut Canvas, p: &Paint, r: Rect) {
     let h = f64::from(r.height.max(1));
     for y in 0..r.height {
         let v = shape::pack(shape::Stops(&stops).at((f64::from(y) + 0.5) / h));
-        let ink = Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let ink = packed(v);
         c.fill_rect(Rect::new(r.x, r.y + y, r.width, 1), ink);
     }
 }

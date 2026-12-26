@@ -512,7 +512,7 @@ mod tests {
                 got.push((format!("{n}-cell panel of {name}"), crate::pins::fnv(&c)));
             }
         }
-        let red = { &*Box::leak(Box::new(Canvas::new(32, 32).filled(Color::rgb(255, 0, 0)))) };
+        let red = &*Box::leak(Box::new(Canvas::new(32, 32).filled(Color::rgb(255, 0, 0))));
         for (name, icon, picture) in [
             ("empty well", None, None),
             ("icon in the well", Some(red), None),

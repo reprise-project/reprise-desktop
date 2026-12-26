@@ -3,7 +3,7 @@ use super::panel::{self, Corners, Panel};
 use crate::raster::{Canvas, Insets, Rect, rounded_border, rounded_fill};
 use crate::snaplayouts::{PANEL_CORNER, PickerLayout, TILE_RADIUS, Zone};
 use crate::style::{Part, PartImage, State, Style};
-use crate::theme::Color;
+use crate::theme::{Color, packed};
 
 pub const PANEL: Panel = Panel {
     corners: Corners::Cut { rows: PANEL_CORNER, bottom: true },
@@ -33,7 +33,7 @@ pub(super) fn free_tile(s: &Settings) -> Color {
     use crate::shape::{over, pack, premul, unpack};
     let glass = over(unpack(PANEL.glass(s, 0.0)), premul(READ_OVER, 255));
     let v = pack(over(premul(TILE.0, TILE.1 as u8), glass));
-    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    packed(v)
 }
 const FILLED: (Color, u32) = (Color::rgb(0x00, 0x00, 0x00), 110);
 

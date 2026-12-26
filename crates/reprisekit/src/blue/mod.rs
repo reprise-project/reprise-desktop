@@ -603,10 +603,7 @@ mod tests {
                 let got = c.get(4, 4);
                 let cs = &theme.colors;
                 if dark {
-                    let lum = |argb: u32| {
-                        crate::theme::Color::rgb((argb >> 16) as u8, (argb >> 8) as u8, argb as u8)
-                            .luminance()
-                    };
+                    let lum = |argb: u32| crate::theme::packed(argb).luminance();
                     assert!(
                         lum(got) <= cs.window.luminance(),
                         "{v:?} dark: the work area {got:08X} lies at or below the window {:?}",

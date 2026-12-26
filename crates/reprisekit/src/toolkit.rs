@@ -13,10 +13,6 @@ const GTK4_RULES: &str = include_str!("toolkit/gtk4.css");
 /// user's own and stays.
 pub const QT_CONF_MARKER: &str = "; Written by Reprise for [toolkits] qt_platform_theme = \"reprise\"; Reprise rewrites it when the look changes.";
 
-fn hex(c: Color) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
-}
-
 /// GTK scales its text by `text_size / 100` and leaves its widgets' sizes to the theme.
 fn gtk_units(text_size: u32) -> crate::theme::TextUnits {
     crate::theme::TextUnits::new(text_size, 100)
@@ -87,10 +83,10 @@ fn recoloured(cs: &ColorScheme, interface: Interface, sheet: &str, rules: &[&str
              background-image: linear-gradient({dir}, {}, {});\n}}\n\
              .titlebar:backdrop:not(headerbar), headerbar:backdrop {{\n  \
              background-image: linear-gradient({dir}, {}, {});\n}}\n",
-            hex(cs.active_title),
-            hex(cs.gradient_active_title),
-            hex(cs.inactive_title),
-            hex(cs.gradient_inactive_title),
+            cs.active_title.hex(),
+            cs.gradient_active_title.hex(),
+            cs.inactive_title.hex(),
+            cs.gradient_inactive_title.hex(),
         );
     }
     out
@@ -144,7 +140,7 @@ fn named_colors(cs: &ColorScheme, interface: Interface) -> String {
         ("reprise_inactive_caption", inactive),
         ("reprise_inactive_caption_text", inactive_text),
     ];
-    named.iter().map(|(name, c)| format!("@define-color {name} {};\n", hex(*c))).collect()
+    named.iter().map(|(name, c)| format!("@define-color {name} {};\n", c.hex())).collect()
 }
 
 fn qt_roles(cs: &ColorScheme, disabled: bool) -> [Color; 21] {
@@ -257,13 +253,13 @@ mod tests {
         assert!(css.contains("Adwaita/gtk-contained-dark.css"));
         assert_eq!(
             line(&css, "@define-color theme_base_color"),
-            format!("@define-color theme_base_color {};", hex(cs.window))
+            format!("@define-color theme_base_color {};", cs.window.hex())
         );
         let glass = gtk3_css(&cs, Interface::Glass, 100);
         assert!(!glass.contains("linear-gradient(to right"));
         assert_eq!(
             line(&glass, "@define-color reprise_caption "),
-            format!("@define-color reprise_caption {};", hex(cs.button_face))
+            format!("@define-color reprise_caption {};", cs.button_face.hex())
         );
     }
 
@@ -320,7 +316,7 @@ mod tests {
         let hcb = crate::schemes::scheme("High Contrast Black").unwrap();
         assert_eq!(
             line(&gtk3_css(&hcb, Interface::Classic, 100), "@define-color borders "),
-            format!("@define-color borders {};", hex(hcb.button_hilight))
+            format!("@define-color borders {};", hcb.button_hilight.hex())
         );
     }
 

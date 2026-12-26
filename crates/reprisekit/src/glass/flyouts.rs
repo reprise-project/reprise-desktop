@@ -6,7 +6,8 @@
 //! the arrows that step the month.
 
 use super::Mode;
-use super::panel::{self, Fade, LightBox};
+use super::items::opaque;
+use super::panel::{self, LightBox};
 use super::shadow;
 use super::tint::Surface;
 use crate::raster::{Canvas, Insets, Rect};
@@ -53,30 +54,14 @@ pub fn shadow_part(d: i32) -> PartImage {
     img
 }
 
-const fn ink(v: u32, a: u8) -> (Color, u8) {
-    (Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8), a)
-}
+const TODAY: LightBox =
+    LightBox { radius: 2.0, ..opaque(0x0066CC, (0xF2F8FF, 0xDFEEFF), (0xECF5FF, 0xD0E5FF)) };
 
-const TODAY: LightBox = LightBox {
-    outline: ink(0x0066CC, 255),
-    line: Some((ink(0xF2F8FF, 255), ink(0xDFEEFF, 255))),
-    fill: (ink(0xECF5FF, 255), ink(0xD0E5FF, 255)),
-    radius: 2.0,
-    fade: Fade::Ring,
-};
+const TODAY_HOT: LightBox =
+    LightBox { radius: 2.0, ..opaque(0x0066CC, (0xE6F2FF, 0xCCE3FF), (0xDCEDFF, 0xB8D7FF)) };
 
-const TODAY_HOT: LightBox = LightBox {
-    line: Some((ink(0xE6F2FF, 255), ink(0xCCE3FF, 255))),
-    fill: (ink(0xDCEDFF, 255), ink(0xB8D7FF, 255)),
-    ..TODAY
-};
-
-const HOT_DAY: LightBox = LightBox {
-    outline: ink(0xA8CBF7, 255),
-    line: Some((ink(0xFBFDFF, 255), ink(0xEFF6FF, 255))),
-    fill: (ink(0xF5F9FF, 255), ink(0xE2EEFD, 255)),
-    ..TODAY
-};
+const HOT_DAY: LightBox =
+    LightBox { radius: 2.0, ..opaque(0xA8CBF7, (0xFBFDFF, 0xEFF6FF), (0xF5F9FF, 0xE2EEFD)) };
 
 pub const TODAY_SIZE: (i32, i32) = (24, 15);
 

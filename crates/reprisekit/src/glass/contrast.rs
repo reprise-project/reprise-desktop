@@ -780,6 +780,7 @@ pub(super) fn base(s: &super::Settings) -> super::Settings {
 mod tests {
     use super::*;
     use crate::glass::{Settings, Style};
+    use crate::theme::packed;
 
     fn style(look: Style, c: Contrast, d: i32) -> Arc<crate::style::Style> {
         framed(look, crate::glass::Frame::Rounded, c, d)
@@ -2301,7 +2302,7 @@ mod tests {
             c
         };
         let (on, off) = (box_at(Check::Checked), box_at(Check::Unchecked));
-        let solid = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
+        let solid = |p: u32| packed(p);
         (on.pixels.iter().zip(&off.pixels))
             .filter(|(a, b)| a != b && *a >> 24 == 0xFF && *b >> 24 == 0xFF)
             .map(|(&a, &b)| solid(a).contrast(solid(b)))
@@ -2539,8 +2540,7 @@ mod tests {
                         let (n, mid) = (13 * d as usize, 13 * d as usize / 2);
                         let at = |x: usize, y: usize| {
                             let p = cv.pixels[y * n + x];
-                            Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8)
-                                .contrast(cs.button_face)
+                            packed(p).contrast(cs.button_face)
                         };
                         let band = 2 * d as usize;
                         let sides = [

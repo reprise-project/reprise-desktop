@@ -5,11 +5,7 @@ use super::sheet::{Inks, Shade};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, draw, mix, premul, ringed};
 use crate::style::{Part, PartImage, State};
-use crate::theme::Color;
-
-const fn rgb(v: u32) -> Color {
-    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
-}
+use crate::theme::{Color, packed as rgb};
 
 const FACE_TOP: Color = rgb(0xEDF4FC);
 const FACE: Color = rgb(0xD9E4F1);

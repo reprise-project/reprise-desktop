@@ -85,11 +85,12 @@ pub(crate) fn premultiply(c: [f32; 3], a: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::packed;
 
     #[test]
     fn oklab_round_trips_srgb() {
         for c in [0x000000, 0xFFFFFF, 0x3399FF, 0xF0F0F0, 0x707070, 0xC42B1C] {
-            let c = Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
+            let c = packed(c);
             assert_eq!(color_of(lab_of(c)), c, "{c:?} survives OKLab and back");
         }
     }

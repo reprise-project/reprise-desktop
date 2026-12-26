@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use crate::glass::Mode;
 use crate::oklab::{curve, lab as oklab, premultiply, smoothstep, srgb, unpremultiply};
 use crate::style::PartImage;
-use crate::theme::Color;
+use crate::theme::{Color, packed};
 
 /// Lightness map for grey pixels, linear between points. Ink (0) goes
 /// near-white, outlines (up to 0.72) stay lighter than faces, and a face's
@@ -70,7 +70,7 @@ pub fn remap_px(px: u32) -> u32 {
 
 pub fn remap_color(c: Color) -> Color {
     let px = remap_px(0xFF00_0000 | u32::from(c.r) << 16 | u32::from(c.g) << 8 | u32::from(c.b));
-    Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8)
+    packed(px)
 }
 
 /// The art repeats its colours, so each is worked out once.

@@ -2,7 +2,7 @@ use super::*;
 use crate::look::classic_paint;
 use crate::paint::{draw_edit, draw_edit_dropping};
 use crate::textedit::Caret;
-use crate::theme::{FontConfig, Theme};
+use crate::theme::{FontConfig, Theme, packed};
 
 fn setup() -> (Theme, TextRenderer) {
     (Theme::default(), TextRenderer::load(&FontConfig::default()))
@@ -1536,7 +1536,7 @@ fn calendar_weekday_letters_read_at_4_5_to_1_on_the_band_in_every_scheme() {
             true,
         );
         let band = c.get(5, 5);
-        let ratio = ink.contrast(Color::rgb((band >> 16) as u8, (band >> 8) as u8, band as u8));
+        let ratio = ink.contrast(packed(band));
         if ratio < 4.5 {
             faint.push(format!("{name}: {ratio:.2}"));
         }

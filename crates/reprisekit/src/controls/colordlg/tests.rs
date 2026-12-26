@@ -4,7 +4,7 @@ use crate::interface::Interface;
 use crate::interfaces;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
-use crate::theme::Theme;
+use crate::theme::{Theme, packed};
 
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
@@ -341,7 +341,7 @@ fn the_parts_draw_where_they_hit_at_scale_1() {
     let inside = lay.field.unwrap().inset(2);
     let red = Color::rgb(0xFF, 0, 0);
     let corner = c.get(inside.x, inside.y);
-    let corner = Color::rgb((corner >> 16) as u8, (corner >> 8) as u8, corner as u8);
+    let corner = packed(corner);
     assert!(off(corner, red) <= 5, "full red top left: {corner:?}");
     let grey = c.get(inside.right() - 1, inside.bottom() - 1);
     assert_eq!(grey, 0xFF80_8080, "grey along the bottom");

@@ -20,7 +20,7 @@ pub fn draw_marquee(st: &Style, c: &mut Canvas, r: Rect, s: i32) -> bool {
             for y in q.y..q.bottom() {
                 for x in q.x..q.right() {
                     let v = c.get(x, y);
-                    let under = crate::theme::Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+                    let under = crate::theme::packed(v);
                     c.put(x, y, under.toward(color, alpha));
                 }
             }

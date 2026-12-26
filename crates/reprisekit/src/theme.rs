@@ -28,7 +28,7 @@ impl Color {
                 return None;
             }
             let v = u32::from_str_radix(hex, 16).ok()?;
-            return Some(Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8));
+            return Some(packed(v));
         }
         let parts: Vec<u8> =
             s.split_whitespace().map(|p| p.parse().ok()).collect::<Option<Vec<_>>>()?;
@@ -79,6 +79,11 @@ impl Color {
     pub fn contrast(self, other: Color) -> f64 {
         contrast_of(self.luminance(), other.luminance())
     }
+}
+
+/// Of 0xRRGGBB or a pixel, whose alpha is not read.
+pub const fn packed(v: u32) -> Color {
+    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
 /// WCAG 2, 1 to 21, of two relative luminances.
@@ -192,11 +197,7 @@ pub const COLORS_ENV: &str = "REPRISE_COLORS";
 
 impl ColorScheme {
     pub fn to_env(&self) -> String {
-        self.pairs()
-            .iter()
-            .map(|(n, c)| format!("{n}=#{:02x}{:02x}{:02x}", c.r, c.g, c.b))
-            .collect::<Vec<_>>()
-            .join(";")
+        self.pairs().iter().map(|(n, c)| format!("{n}={}", c.hex())).collect::<Vec<_>>().join(";")
     }
 
     pub fn is_dark(&self) -> bool {

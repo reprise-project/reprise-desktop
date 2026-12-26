@@ -36,10 +36,11 @@ pub fn draw_grown(c: &mut Canvas, x: i32, y: i32, bars: u8, enabled: bool, k: i3
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::packed;
 
     fn px(c: &Canvas, x: i32, y: i32) -> Option<Color> {
         let v = c.get(x, y);
-        (v >> 24 != 0).then(|| Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
+        (v >> 24 != 0).then(|| packed(v))
     }
 
     #[test]

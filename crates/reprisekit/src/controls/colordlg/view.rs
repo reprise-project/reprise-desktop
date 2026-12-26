@@ -338,11 +338,6 @@ impl ColorDlg {
     }
 }
 
-/// `#rrggbb`.
-pub fn hex(c: Color) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
-}
-
 /// The field, bar and preview are drawn on device pixels, at the canvas's scale times `p.s`.
 pub fn draw_window(
     c: &mut Canvas,
@@ -487,7 +482,7 @@ pub fn access_window(
         for i in 0..COLS * grid.rows() {
             let w = Well { grid, i };
             // The place tells wells of one colour apart.
-            let name = tr!("colordlg-well", n = i + 1, color = hex(dlg.well_color(w)));
+            let name = tr!("colordlg-well", n = i + 1, color = dlg.well_color(w).hex());
             let mut n = access::button(lay.well(grid, i), &name, true, false);
             n.set_selected(dlg.picked() == Some(w));
             let id = tree.push(g, i, n);
@@ -498,7 +493,7 @@ pub fn access_window(
     }
     if let Some(r) = lay.field {
         let mut n = access::named(Role::ColorWell, r, &tr!("colordlg-field"));
-        n.set_value(hex(dlg.color()));
+        n.set_value(dlg.color().hex());
         tree.push(parent, "field", n);
     }
     if let Some(r) = lay.bar {
