@@ -1181,11 +1181,15 @@ fn settle(h: &mut Harness) {
 
 /// As its model draws it whole.
 fn at_rest(h: &mut Harness) -> Canvas {
+    let m = model(h).clone();
+    whole(h, m)
+}
+
+fn whole(h: &Harness, mut m: Logon) -> Canvas {
     let o = h.state.scene.outputs()[0].clone();
     let b = h.state.layout_box(Some(&o));
     let s = h.state.draw_scale_at(Some(&o));
     let theme = h.state.config.theme.scaled(s);
-    let mut m = model(h).clone();
     crate::logonview::screen(&mut m, &theme, &h.state.text, b, s).1
 }
 
@@ -1583,4 +1587,20 @@ fn switching_glass_to_high_contrast_keeps_the_typed_password() {
     d.says(&mut h, GreeterReply::Greeting(greeting_in(glass, Some(true))));
     assert_eq!(h.state.config.glass.contrast, Some(reprisekit::glass::contrast::Contrast::Black));
     assert_eq!(model(&h).password.text(), "pw");
+}
+
+#[test]
+fn a_scale_change_as_a_pick_begins_starts_it_from_the_tiles_at_the_new_scale() {
+    let blue = repriselogin::Interface::Blue;
+    let (mut h, _d) = login_with(blue, vec![user("anna"), user("bob")], |_| {});
+    tap(&mut h, &[KEY_DOWN]);
+    settle(&mut h);
+    let tiles = model(&h).clone();
+    tap(&mut h, &[KEY_ENTER]);
+    next_frame(&mut h, Some(0));
+    let o = h.state.scene.outputs()[0].clone();
+    o.change_current_state(None, None, Some(smithay::output::Scale::Fractional(2.0)), None);
+    h.state.update_layout();
+    assert_ne!(model(&h).screen, tiles.screen);
+    assert!(shown(&mut h).pixels == whole(&h, tiles).pixels, "nothing of the pick shows at 0 ms");
 }

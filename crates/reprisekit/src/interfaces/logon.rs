@@ -652,12 +652,18 @@ mod tests {
         }
     }
 
-    fn same_frames(
-        at: &str,
-        (whole, a): (&Transition, &Canvas),
-        (within, b): (&Transition, &Canvas),
-        m: &Logon,
-    ) {
+    /// What plays, or nothing, and the canvas it draws into.
+    type Side = (Option<Transition>, Canvas);
+
+    /// Both play the same frames over the same canvas, or neither plays.
+    fn same_frames(at: &str, [(whole, a), (within, b)]: &[Side; 2], m: &Logon) {
+        let changed = a.differing_rect(b);
+        assert!(changed.is_empty(), "{at}: the canvases differ in {changed:?}");
+        let (whole, within) = match (whole, within) {
+            (Some(whole), Some(within)) => (whole, within),
+            (None, None) => return,
+            _ => panic!("{at}: both play or neither"),
+        };
         assert_eq!(within.rect(), whole.rect(), "{at}: the same rect");
         for ms in [0, 40, 100, 160, 240, 400] {
             let (mut a, mut b) = (a.clone(), b.clone());
@@ -668,7 +674,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_begun_within_its_region_plays_as_one_begun_from_whole_draws() {
+    fn a_change_begun_within_its_region_plays_as_one_begun_over_the_whole_screen() {
         let (mut played, mut flown) = (0, 0);
         for s in [1, 2] {
             for (what, mut m) in lived_from() {
@@ -688,40 +694,26 @@ mod tests {
                     let rects = logon_region(&m, &now, &was, &l, &screen.theme).unwrap();
                     let d = screen.drawn(&m, &now);
                     let at = format!("{what} at {s}: {step}");
-                    let whole = Transition::begin_over(&motion, &d, Some(c.clone()));
-                    let mut b = c.clone();
-                    let (within, r) = Transition::begin_within(&motion, &d, &rects, &mut b);
-                    let first = match &whole {
-                        Some(t) => {
-                            let mut first = c.clone();
-                            let drawn = t.frame(&mut first, &m, 0);
-                            assert_eq!(r, [drawn], "{at}: the rect drawn");
-                            first
-                        }
-                        None => screen.whole(&m, &now),
-                    };
-                    assert!(first.pixels == b.pixels, "{at}: the first frame drawn");
-                    let (whole, within) = match (whole, within) {
-                        (Some(whole), Some(within)) => (whole, within),
-                        (None, None) => {
-                            l = now;
-                            c = screen.whole(&m, &l);
-                            continue;
-                        }
-                        _ => panic!("{at}: both play or neither"),
-                    };
-                    played += 1;
-                    if within.carried_at(0).is_some() {
-                        flown += 1;
-                        assert!(
-                            within.held().intersect(&b.bounds()) != b.bounds(),
-                            "{at}: the flight holds less than the screen"
-                        );
+                    let mut sides = [(None, c.clone()), (None, c)];
+                    for ((t, c), rects) in sides.iter_mut().zip([&[now.output][..], &rects]) {
+                        let r;
+                        (*t, r) = Transition::begin_within(&motion, &d, rects, c);
+                        assert!(t.as_ref().is_none_or(|t| r == [t.rect()]), "{at}: the rect drawn");
                     }
-                    same_frames(&at, (&whole, &c), (&within, &b), &m);
-                    within.settle(&mut b, &m);
-                    l = now;
-                    c = b;
+                    same_frames(&at, &sides, &m);
+                    let [_, (within, mut b)] = sides;
+                    if let Some(within) = within {
+                        played += 1;
+                        if within.carried_at(0).is_some() {
+                            flown += 1;
+                            assert!(
+                                within.held().intersect(&b.bounds()) != b.bounds(),
+                                "{at}: the flight holds less than the screen"
+                            );
+                        }
+                        within.settle(&mut b, &m);
+                    }
+                    (l, c) = (now, b);
                     let full = screen.whole(&m, &l);
                     assert!(
                         c.pixels == full.pixels,
@@ -736,7 +728,8 @@ mod tests {
     }
 
     #[test]
-    fn a_change_landing_while_another_plays_carries_on_within_its_region_as_from_whole_draws() {
+    fn a_change_landing_while_another_plays_carries_on_within_its_region_as_over_the_whole_screen()
+    {
         const LANDS_AT: u32 = 120;
         const TYPED_AT: u32 = 60;
         let (mut carried, mut refreshed, mut flown_on) = (0, 0, 0);
@@ -745,34 +738,25 @@ mod tests {
                 m.moves = crate::logon::Moves::Full;
                 let screen = Bench::at(m.interface, s);
                 let mut l = screen.laid(&mut m);
-                let (mut a, mut b) = (screen.whole(&m, &l), screen.whole(&m, &l));
-                let mut playing: Option<(Transition, Transition)> = None;
+                let still = |m: &Logon, l: &LogonLayout| {
+                    [(None, screen.whole(m, l)), (None, screen.whole(m, l))]
+                };
+                let mut sides: [Side; 2] = still(&m, &l);
                 for &(step, change) in MOVING.iter().chain(&FLIGHTS) {
                     let at = format!("{what} at {s}: {step}");
-                    if let Some((whole, within)) = &mut playing {
+                    if sides[0].0.is_some() {
                         let was = m.drawn();
                         m.caps_lock = !m.caps_lock;
                         let now = screen.laid(&mut m);
                         let rects = logon_changed(&m, &now, &was, &l, &screen.theme).unwrap();
                         let d = screen.drawn(&m, &now);
-                        whole.frame(&mut a, &m, TYPED_AT);
-                        whole.refresh_now(&d, &a);
-                        within.frame(&mut b, &m, TYPED_AT);
-                        within.refresh_within(&mut b, &d, &rects);
-                        within.frame(&mut b, &m, TYPED_AT);
-                        a = whole.rest(&m);
-                        whole.frame(&mut a, &m, TYPED_AT);
-                        let changed = a.differing_rect(&b);
-                        assert!(
-                            changed.is_empty(),
-                            "{at}: Caps Lock typed, the frames differ in {changed:?}"
-                        );
-                        same_frames(
-                            &format!("{at}, Caps Lock typed"),
-                            (whole, &a),
-                            (within, &b),
-                            &m,
-                        );
+                        for ((t, c), rects) in sides.iter_mut().zip([&[now.output][..], &rects]) {
+                            let t = t.as_mut().unwrap();
+                            t.frame(c, &m, TYPED_AT);
+                            t.refresh_within(c, &d, rects);
+                            t.frame(c, &m, TYPED_AT);
+                        }
+                        same_frames(&format!("{at}, Caps Lock typed"), &sides, &m);
                         l = now;
                         refreshed += 1;
                     }
@@ -780,59 +764,30 @@ mod tests {
                     change(&mut m);
                     let now = screen.laid(&mut m);
                     let Some(motion) = m.take_motion() else {
-                        if let Some((_, within)) = playing.take() {
-                            within.settle(&mut b, &m);
-                        }
                         l = now;
-                        (a, b) = (screen.whole(&m, &l), screen.whole(&m, &l));
+                        sides = still(&m, &l);
                         continue;
                     };
                     let rects = logon_region(&m, &now, &was, &l, &screen.theme).unwrap();
                     let d = screen.drawn(&m, &now);
-                    let (whole, within) = match playing.take() {
-                        Some((pw, pv)) => {
-                            pw.frame(&mut a, &m, LANDS_AT - 16);
-                            pv.frame(&mut b, &m, LANDS_AT - 16);
-                            let whole = Transition::then(&pw, LANDS_AT, &motion, &d, a.clone());
-                            let (within, _) =
-                                Transition::then_within(&pv, LANDS_AT, &motion, &d, &rects, &mut b);
-                            match &whole {
-                                Some(t) => {
-                                    t.frame(&mut a, &m, 0);
-                                }
-                                None => a = screen.whole(&m, &now),
+                    if let Some(p) = &sides[0].0 {
+                        carried += 1;
+                        flown_on += u32::from(p.carried_at(0).is_some());
+                    }
+                    for ((t, c), rects) in sides.iter_mut().zip([&[now.output][..], &rects]) {
+                        (*t, _) = match t.take() {
+                            Some(p) => {
+                                p.frame(c, &m, LANDS_AT - 16);
+                                Transition::then_within(&p, LANDS_AT, &motion, &d, rects, c)
                             }
-                            carried += 1;
-                            if pv.carried_at(0).is_some() {
-                                flown_on += 1;
-                            }
-                            (whole, within)
-                        }
-                        None => {
-                            let whole = Transition::begin_over(&motion, &d, Some(a.clone()));
-                            let (within, _) = Transition::begin_within(&motion, &d, &rects, &mut b);
-                            match &whole {
-                                Some(t) => {
-                                    t.frame(&mut a, &m, 0);
-                                }
-                                None => a = screen.whole(&m, &now),
-                            }
-                            (whole, within)
-                        }
-                    };
+                            None => Transition::begin_within(&motion, &d, rects, c),
+                        };
+                    }
                     l = now;
-                    let changed = a.differing_rect(&b);
-                    assert!(changed.is_empty(), "{at}: the first frames differ in {changed:?}");
-                    playing = match (whole, within) {
-                        (Some(whole), Some(within)) => {
-                            same_frames(&at, (&whole, &a), (&within, &b), &m);
-                            Some((whole, within))
-                        }
-                        (None, None) => None,
-                        _ => panic!("{at}: both play or neither"),
-                    };
+                    same_frames(&at, &sides, &m);
                 }
-                if let Some((_, within)) = playing {
+                let [_, (within, mut b)] = sides;
+                if let Some(within) = within {
                     within.settle(&mut b, &m);
                 }
                 let full = screen.whole(&m, &l);

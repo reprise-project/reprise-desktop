@@ -6,8 +6,8 @@ use std::time::Instant;
 use reprisekit::compose::Press;
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::logon::{
-    Drawn, Transition, draw_logon, draw_spinner, logon_changed, logon_column, logon_fit_media,
-    logon_region, redraw_logon_within, spin_elapsed, spin_step, spinner_rect,
+    Drawn, Transition, draw_spinner, logon_changed, logon_column, logon_fit_media, logon_region,
+    redraw_logon_within, spin_elapsed, spin_step, spinner_rect,
 };
 use reprisekit::logon::{self, Logon, LogonAction, LogonKey, LogonLayout, Motion, Moves, Part};
 use reprisekit::pointer::Interaction;
@@ -77,8 +77,6 @@ pub struct LogonView {
 pub struct Play {
     pub t: Transition,
     pub since: Option<Instant>,
-    /// Of the canvas it plays on, in device px.
-    size: (u32, u32),
     /// Builds the change again over a new layout.
     motion: Motion,
     /// After a refit: the next draw builds it again at the same point.
@@ -631,11 +629,11 @@ fn draw_touched(state: &mut State, host: &Host) -> bool {
     }
     let size = ((b.width * scale) as u32, (b.height * scale) as u32);
     let now = crate::animclock::now();
-    // What plays carries on here unless a refit or a resize rebuilds it, or a frame that flew
-    // has yet to settle.
+    // What plays carries on here unless a refit rebuilds it, or a frame that flew has yet to
+    // settle.
     let playing = v.play.as_ref().map(|p| {
         let done = p.at(now) >= p.t.ms() && p.t.carried_at(0).is_some();
-        !hidden && !p.relaid && p.size == size && !done
+        !hidden && !p.relaid && !done
     });
     if playing == Some(false) {
         return false;
@@ -647,7 +645,7 @@ fn draw_touched(state: &mut State, host: &Host) -> bool {
     let Some(rects) = rects else {
         return false;
     };
-    let Some(mut c) = v.shown.take() else {
+    let Some(mut c) = v.shown.take().filter(|c| (c.width, c.height) == size) else {
         return false;
     };
     let motion = v.model.take_motion();
@@ -660,26 +658,7 @@ fn draw_touched(state: &mut State, host: &Host) -> bool {
         p => p,
     };
     let d = Drawn { m: &v.model, l: &l, theme: &theme, text, s: scale };
-    let fresh = |t, motion| Play { t, since: None, size, motion, relaid: false };
-    let (play, mut drawn) = match (motion, prev) {
-        (None, None) => {
-            let drawn = (&theme, text.for_output(scale), scale);
-            (None, redraw_logon_within(&mut c, &v.model, &l, drawn, &rects))
-        }
-        (Some(m), None) => {
-            let (t, drawn) = Transition::begin_within(&m, &d, &rects, &mut c);
-            (t.map(|t| fresh(t, m)), drawn)
-        }
-        (None, Some(mut p)) => {
-            let drawn = p.t.refresh_within(&mut c, &d, &rects);
-            let r = p.t.frame(&mut c, &v.model, p.at(now));
-            (Some(p), vec![drawn.join(&r)])
-        }
-        (Some(m), Some(p)) => {
-            let (t, drawn) = Transition::then_within(&p.t, p.at(now), &m, &d, &rects, &mut c);
-            (t.map(|t| fresh(t, m)), drawn)
-        }
-    };
+    let (play, mut drawn) = carry(&mut c, &d, &rects, (prev, motion), now);
     drawn.push(settled);
     drawn.retain(|r| !r.is_empty());
     if play.is_some() || !v.model.busy {
@@ -703,50 +682,63 @@ fn draw_touched(state: &mut State, host: &Host) -> bool {
     true
 }
 
-/// Returns the screen at rest with the frame for `now` over it. A screen no longer busy has its
-/// ring back at step 0.
+/// Brings `c`, which shows the screen before, to what `d` draws; only `rects` (design px) differ.
+/// `prev` plays there. Returns what plays on and the device rects drawn.
+fn carry(
+    c: &mut Canvas,
+    d: &Drawn,
+    rects: &[Rect],
+    (prev, motion): (Option<Play>, Option<Motion>),
+    now: Instant,
+) -> (Option<Play>, Vec<Rect>) {
+    let fresh = |(t, drawn): (Option<Transition>, _), motion| {
+        (t.map(|t| Play { t, since: None, motion, relaid: false }), drawn)
+    };
+    match (motion, prev) {
+        (None, None) => {
+            let drawn = (d.theme, d.text.for_output(d.s), d.s);
+            (None, redraw_logon_within(c, d.m, d.l, drawn, rects))
+        }
+        (Some(m), None) => fresh(Transition::begin_within(&m, d, rects, c), m),
+        (Some(m), Some(p)) => fresh(Transition::then_within(&p.t, p.at(now), &m, d, rects, c), m),
+        (None, Some(mut p)) => {
+            let drawn = p.t.refresh_within(c, d, rects);
+            let r = p.t.frame(c, d.m, p.at(now));
+            (Some(p), vec![drawn.join(&r)])
+        }
+    }
+}
+
+/// Returns the whole screen as it stands at `now`. A screen no longer busy has its ring back at
+/// step 0.
 fn play(
     v: &mut LogonView,
     l: &LogonLayout,
     (theme, text, s): (&Theme, &TextRenderer, i32),
     now: Instant,
 ) -> Canvas {
-    let motion = v.model.take_motion();
     let size = ((l.output.width * s) as u32, (l.output.height * s) as u32);
-    let prev = (v.play.take()).filter(|p| p.at(now) < p.t.ms());
-    let (prev, relaid) = match prev {
-        Some(p) if p.relaid || p.size != size => (None, Some(p)),
-        p => (p, None),
-    };
-    let shown = v.shown.take();
-    if !v.hidden && v.model.moves == Moves::Full {
-        let d = Drawn { m: &v.model, l, theme, text, s };
-        let fresh = |t, motion| Play { t, since: None, size, motion, relaid: false };
-        // The frames of what plays drew into the canvas shown: a change carries on over it.
-        let shown = shown.filter(|c| (c.width, c.height) == size);
-        v.play = match (motion, prev) {
-            (Some(m), None) => Transition::begin_over(&m, &d, shown).map(|t| fresh(t, m)),
-            (Some(m), Some(p)) => match shown {
-                Some(c) => Transition::then(&p.t, p.at(now), &m, &d, c),
-                None => Transition::begin(&m, &d),
-            }
-            .map(|t| fresh(t, m)),
-            (None, Some(mut p)) => shown.map(|c| {
-                p.t.refresh_now(&d, &c);
-                p
-            }),
-            (None, None) => relaid.and_then(|p| {
-                let t = Transition::begin(&p.motion, &d)?;
-                Some(Play { t, size, relaid: false, ..p })
-            }),
-        };
+    let moves = !v.hidden && v.model.moves == Moves::Full;
+    let mut motion = v.model.take_motion().filter(|_| moves);
+    let mut prev = v.play.take().filter(|p| moves && p.at(now) < p.t.ms());
+    let mut shown = v.shown.take().filter(|c| (c.width, c.height) == size);
+    // After a refit or a resize a change begins again over the new layout, at the same point.
+    let mut since = None;
+    if let Some(p) = prev.take_if(|p| p.relaid || shown.is_none())
+        && motion.is_none()
+    {
+        (motion, since, shown) = (Some(p.motion), p.since, None);
     }
-    let mut canvas = match &v.play {
-        Some(p) => p.t.rest(&v.model),
-        None => paint(&v.model, l, theme, text, s),
+    let d = Drawn { m: &v.model, l, theme, text, s };
+    let mut c = match (shown, &motion) {
+        (Some(c), _) => c,
+        (None, Some(m)) => d.old_screen(m),
+        (None, None) => Canvas::new(size.0, size.1),
     };
-    if let Some(p) = &v.play {
-        p.t.frame(&mut canvas, &v.model, p.at(now));
+    (v.play, _) = carry(&mut c, &d, &[l.output], (prev, motion), now);
+    if let Some(p) = v.play.as_mut().filter(|_| since.is_some()) {
+        p.since = since;
+        p.t.frame(&mut c, &v.model, p.at(now));
     }
     if v.play.is_some() || !v.model.busy {
         v.ring = None;
@@ -754,7 +746,7 @@ fn play(
     if !v.model.busy {
         v.model.spin = 0;
     }
-    canvas
+    c
 }
 
 /// Before `output` renders. The change playing waits for the session fade to show the output;
@@ -851,14 +843,7 @@ pub fn screen(
 ) -> (LogonLayout, Canvas) {
     m.column = logon_column(m, theme, output);
     let l = logon_fit_media(m, theme, text, output);
-    let c = paint(m, &l, theme, text, scale);
+    let mut c = Canvas::new((output.width * scale) as u32, (output.height * scale) as u32);
+    reprisekit::interfaces::logon::draw_logon(&mut c, m, &l, theme, text.for_output(scale), scale);
     (l, c)
-}
-
-/// At rest, the canvas covering `l`'s output.
-fn paint(m: &Logon, l: &LogonLayout, theme: &Theme, text: &TextRenderer, scale: i32) -> Canvas {
-    let o = l.output;
-    let mut c = Canvas::new((o.width * scale) as u32, (o.height * scale) as u32);
-    draw_logon(&mut c, m, l, theme, text.for_output(scale), scale);
-    c
 }
