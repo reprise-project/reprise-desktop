@@ -42,8 +42,6 @@ toolbar.inline-toolbar toolbutton:last-child > button.flat,
   -gtk-outline-radius: 0;
 }
 button.image-button:not(.circular) { padding: 3px 4px; }
-button.text-button { padding-left: 12px; padding-right: 12px; }
-button.default { box-shadow: %default%; }
 button:active {
   color: @theme_fg_color;
   background-color: @theme_bg_color;
@@ -73,7 +71,6 @@ button:disabled {
   -gtk-icon-shadow: %greyed_etch%;
   -gtk-icon-effect: none;
 }
-button:disabled label { color: %greyed%; }
 button.flat, notebook > header > tabs > arrow {
   color: @theme_fg_color;
   background-color: transparent;
@@ -141,10 +138,6 @@ button.link, button.link:hover, button.link:active, button:link, button:visited 
   padding: 0;
 }
 
-label:disabled {
-  color: %greyed%;
-  text-shadow: %greyed_etch%;
-}
 .view label:disabled, row label:disabled, tooltip label:disabled,
 headerbar label:disabled, .titlebar label:disabled { text-shadow: none; }
 
@@ -409,13 +402,6 @@ modelbutton radio:checked { background-image: %radio_on%; }
 modelbutton radio:disabled { background-image: %radio_off_greyed%; }
 modelbutton radio:checked:disabled { background-image: %radio_on_greyed%; }
 
-notebook > header {
-  padding: 0;
-  border: none;
-  background-color: transparent;
-}
-notebook > header.top { box-shadow: inset 0 -1px @reprise_hilight; }
-notebook > header.top > tabs { margin: 0; padding: 0 2px; }
 notebook > header.top tabs:not(:only-child) { margin: 0; }
 /* GTK paints a later inset shadow over an earlier one: an unpicked tab lists the page's edge
  * last, so the edge runs unbroken past it. */
@@ -431,26 +417,9 @@ notebook > header.top > tabs > tab {
   box-shadow: inset -2px 0 @reprise_shadow, inset 1px 1px @reprise_hilight, inset -1px 0 @reprise_dk_shadow,
     inset 0 -1px @reprise_hilight;
 }
-notebook > header.top > tabs > tab:checked {
-  margin: 0 -2px;
-  padding: 2px 8px 3px 8px;
-  box-shadow: inset -2px 0 @reprise_shadow, inset 1px 1px @reprise_hilight, inset -1px 0 @reprise_dk_shadow;
-}
-notebook.frame { padding: 0; box-shadow: none; }
-notebook > header.left { box-shadow: inset -1px 0 @reprise_hilight; }
-notebook > header.bottom { margin-top: -2px; }
-notebook > header.right { margin-left: -2px; }
-notebook > header.bottom > tabs { margin: 0; padding: 0 2px; }
-notebook > header.left > tabs, notebook > header.right > tabs { margin: 0; padding: 2px 0; }
 notebook > stack:not(:only-child) {
   box-shadow: inset -2px -2px @reprise_shadow, inset 1px 1px @reprise_hilight,
     inset -1px -1px @reprise_dk_shadow;
-}
-notebook > header.top + stack:not(:only-child) {
-  box-shadow: inset -2px -2px @reprise_shadow, inset 1px 0 @reprise_hilight, inset -1px -1px @reprise_dk_shadow;
-}
-notebook > header.left + stack:not(:only-child) {
-  box-shadow: inset -2px -2px @reprise_shadow, inset 0 1px @reprise_hilight, inset -1px -1px @reprise_dk_shadow;
 }
 notebook > header.bottom > tabs > tab, notebook > header.left > tabs > tab,
 notebook > header.right > tabs > tab {
@@ -467,31 +436,6 @@ notebook > header.bottom > tabs > tab {
   padding: 2px 6px 1px 6px;
   box-shadow: inset 1px 0 @reprise_hilight, inset -2px -2px @reprise_shadow,
     inset -1px -1px @reprise_dk_shadow, inset 0 2px @reprise_dk_shadow, inset 0 1px @reprise_shadow;
-}
-notebook > header.left > tabs > tab {
-  margin: 0 0 0 2px;
-  box-shadow: inset 1px 1px @reprise_hilight, inset 0 -2px @reprise_shadow, inset 0 -1px @reprise_dk_shadow,
-    inset -1px 0 @reprise_hilight;
-}
-notebook > header.right > tabs > tab {
-  margin: 0 2px 0 0;
-  box-shadow: inset 0 1px @reprise_hilight, inset -2px -2px @reprise_shadow,
-    inset -1px -1px @reprise_dk_shadow, inset 2px 0 @reprise_dk_shadow, inset 1px 0 @reprise_shadow;
-}
-notebook > header.bottom > tabs > tab:checked {
-  margin: 0 -2px;
-  padding: 3px 8px 2px 8px;
-  box-shadow: inset 1px 0 @reprise_hilight, inset -2px -2px @reprise_shadow, inset -1px -1px @reprise_dk_shadow;
-}
-notebook > header.left > tabs > tab:checked {
-  margin: -2px 0;
-  padding: 3px 7px 4px 7px;
-  box-shadow: inset 1px 1px @reprise_hilight, inset 0 -2px @reprise_shadow, inset 0 -1px @reprise_dk_shadow;
-}
-notebook > header.right > tabs > tab:checked {
-  margin: -2px 0;
-  padding: 3px 7px 4px 7px;
-  box-shadow: inset 0 1px @reprise_hilight, inset -2px -2px @reprise_shadow, inset -1px -1px @reprise_dk_shadow;
 }
 
 /* A border image, not a shadow, so the frame's label breaks the line. */
@@ -517,11 +461,6 @@ frame > border.flat ~ label:dir(rtl) { margin-left: 0; margin-right: -6px; }
   box-shadow: %sunken%;
 }
 .frame.flat, scrolledwindow viewport.frame { padding: 0; box-shadow: none; }
-separator.horizontal {
-  min-height: 2px;
-  background: none;
-  box-shadow: inset 0 1px @reprise_shadow, inset 0 -1px @reprise_hilight;
-}
 separator.vertical {
   min-width: 2px;
   background: none;
@@ -558,8 +497,6 @@ progressbar trough {
   box-shadow: %thin_sunken%;
 }
 progressbar.osd trough { background-color: transparent; box-shadow: none; }
-progressbar.horizontal > trough { min-height: 9px; }
-progressbar.vertical > trough { min-width: 9px; }
 progressbar progress {
   min-height: 9px;
   min-width: 6px;
@@ -568,17 +505,6 @@ progressbar progress {
   border-radius: 0;
   background-color: transparent;
   background-image: repeating-linear-gradient(to right, @theme_selected_bg_color 0, @theme_selected_bg_color 6px, transparent 6px, transparent 8px);
-}
-progressbar.vertical > trough > progress {
-  min-width: 9px;
-  min-height: 6px;
-  background-image: repeating-linear-gradient(to bottom, @theme_selected_bg_color 0, @theme_selected_bg_color 6px, transparent 6px, transparent 8px);
-}
-progressbar.horizontal > trough > progress:disabled {
-  background-image: repeating-linear-gradient(to right, @insensitive_fg_color 0, @insensitive_fg_color 6px, transparent 6px, transparent 8px);
-}
-progressbar.vertical > trough > progress:disabled {
-  background-image: repeating-linear-gradient(to bottom, @insensitive_fg_color 0, @insensitive_fg_color 6px, transparent 6px, transparent 8px);
 }
 
 combobox button.combo {
@@ -622,9 +548,6 @@ scale trough {
 }
 scale.horizontal trough { min-height: 4px; }
 scale.vertical trough { min-width: 4px; }
-/* The padding holds the thumb, which grows with the text. */
-scale.horizontal { padding-top: %scale_pad_above%; padding-bottom: %scale_pad_below%; }
-scale.vertical { padding-left: %scale_pad_across%; padding-right: %scale_pad_across%; }
 scale fill, scale highlight {
   border: none;
   background: none;
@@ -660,17 +583,6 @@ scale.vertical slider {
   margin: %vsquare_margin%;
 }
 
-/* A switch is a sunken well, the selection colour while on, with a raised thumb. */
-switch {
-  border: none;
-  border-radius: 0;
-  color: @theme_fg_color;
-  background-color: @theme_base_color;
-  box-shadow: %sunken%;
-  transition: none;
-}
-switch:checked { background-color: @theme_selected_bg_color; }
-switch:disabled { background-color: @theme_bg_color; }
 switch slider {
   min-width: 20px;
   min-height: 16px;

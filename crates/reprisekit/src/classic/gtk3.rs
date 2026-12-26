@@ -1,7 +1,7 @@
-//! Classic's 3D edges for the generated GTK theme ([`crate::toolkit`]): `gtk3.css` and `gtk4.css`
-//! filled in for a colour scheme, and the pictures they read (files, as GTK3 reads no `data:`
-//! URLs). GTK grows only its text with the text size, so check boxes, radio buttons and menu marks
-//! are drawn for it.
+//! Classic's 3D edges for the generated GTK theme ([`crate::toolkit`]): `gtk.css` with `gtk3.css` or
+//! `gtk4.css`, filled in for a colour scheme, and the pictures they read (files, as GTK3 reads no
+//! `data:` URLs). GTK grows only its text with the text size, so check boxes, radio buttons and
+//! menu marks are drawn for it.
 
 use crate::art::glyph::Glyph;
 use crate::classic::trackbar::draw_thumb;
@@ -15,8 +15,8 @@ use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::theme::{Color, ColorScheme, TextUnits, packed};
 use crate::trackbar::{CHANNEL_Y, THUMB_H, THUMB_W};
 
-const RULES: &str = include_str!("gtk3.css");
-const GTK4_RULES: &str = include_str!("gtk4.css");
+const RULES: &str = concat!(include_str!("gtk.css"), include_str!("gtk3.css"));
+const GTK4_RULES: &str = concat!(include_str!("gtk.css"), include_str!("gtk4.css"));
 
 /// GTK4 reads the pictures of the GTK3 half of the theme.
 const GTK4_ASSETS: &str = "../gtk-3.0/assets";
@@ -539,17 +539,12 @@ mod tests {
             ("button {", "button {"),
             ("button:active {", "button:active, button.keyboard-activating {"),
             ("button:checked {", "button:checked {"),
-            ("button.default", "button.default"),
             ("button.flat:hover", "button.flat:hover"),
             ("entry, spinbutton", "entry, spinbutton"),
             ("scrollbar slider", "scrollbar > range > trough > slider"),
             (".frame {", ".frame, frame > scrolledwindow:only-child {"),
             ("menu, .menu", "popover.background > contents"),
             ("menubar > menuitem:hover", "menubar > item:hover"),
-            (
-                "notebook > header.top > tabs > tab:checked",
-                "notebook > header.top > tabs > tab:checked",
-            ),
             ("treeview.view header button", "columnview.view > header > button"),
             ("progressbar trough", "progressbar > trough"),
             ("combobox button.combo", "dropdown > button, dropdown > button:active"),
