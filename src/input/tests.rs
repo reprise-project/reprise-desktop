@@ -438,7 +438,7 @@ fn the_window_menu_spells_a_rebound_close_as_the_key_sheet_does() {
         _ => None,
     });
     assert_eq!(close.as_deref(), Some("Super+Shift+Page Up"));
-    let sheet = crate::keysheetview::sheet(&h.state.config.keybinds, &[]);
+    let sheet = crate::keysheetview::sheet(&h.state.config.keybinds, &[], &[]);
     assert!((sheet.groups.iter().flat_map(|g| &g.rows)).any(|r| r.keys == "Super+Shift+Page Up"));
 }
 

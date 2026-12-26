@@ -238,7 +238,7 @@ fn app_names(ids: &[String]) -> HashMap<String, String> {
     let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
     ids.iter()
         .filter_map(|id| {
-            let e = reprisefs::apps::entry_named(&entries, id)?;
+            let e = reprisefs::apps::entry_of_app_id(&entries, id)?;
             Some((id.clone(), e.name.clone()))
         })
         .collect()

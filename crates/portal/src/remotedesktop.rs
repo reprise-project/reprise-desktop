@@ -770,8 +770,7 @@ pub(crate) fn display_name(app_id: &str) -> String {
 
 pub(crate) fn app_entry(app_id: &str) -> Option<reprisefs::apps::AppEntry> {
     let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-    let app_id = reprisefs::apps::AppId::new(app_id)?;
-    reprisefs::apps::entry_of_app_id(&apps, &app_id, |_| true).cloned()
+    reprisefs::apps::entry_of_app_id(&apps, app_id).cloned()
 }
 
 #[cfg(test)]

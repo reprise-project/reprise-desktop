@@ -684,7 +684,8 @@ fn a_programs_name_shows_once_its_entry_lands() {
     dir.file(
         "config.toml",
         "[[global_shortcuts]]\napp = \"org.example.Talk\"\nid = \"talk\"\n\
-         description = \"Hold to talk\"\nkeys = \"Pause\"\n",
+         description = \"Hold to talk\"\nkeys = \"Pause\"\n\n\
+         [[global_shortcuts]]\napp = \"org.example.talk\"\nid = \"x\"\nkeys = \"\"\n",
     );
     let mut a = SettingsApp::open(dir.join("config.toml"), "us".into());
     a.app_names.clear();
@@ -698,6 +699,7 @@ fn a_programs_name_shows_once_its_entry_lands() {
     wake_until(&mut a, "the names never landed", |a| {
         a.app_names.get("org.example.Talk").map(String::as_str) == Some("Talk")
     });
+    assert_eq!(a.app_names.len(), 1, "an id like another program's gets no name");
     let n = a.want.shortcuts.len();
     assert_eq!(a.shortcuts.rows[n].cells[1], "Talk: Hold to talk");
 }

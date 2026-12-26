@@ -43,7 +43,7 @@ pub fn read_installed(installs: &[PathBuf], app_dirs: &[PathBuf]) -> Vec<Install
     };
     ids.into_iter()
         .map(|id| {
-            let entry = reprisefs::apps::entry_named(&entries, &id)
+            let entry = reprisefs::apps::entry_of_app_id(&entries, &id)
                 .map(|e| (e.name.clone(), e.icon.clone()));
             Installed { id, entry }
         })
@@ -190,6 +190,7 @@ impl SettingsApp {
 mod tests {
     use super::*;
     use crate::pages::{Area, privacy};
+    use reprisebus::testsession::TestDir as _;
 
     fn installed() -> Vec<Installed> {
         let named = |id: &str, name: &str| Installed {
@@ -201,6 +202,18 @@ mod tests {
             Installed { id: "org.example.Tool".into(), entry: None },
             named("org.example.Notes", "Notes"),
         ]
+    }
+
+    #[test]
+    fn an_installed_app_without_a_file_takes_no_name_from_one_like_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = "org.example.pass";
+        let app = format!("[Application]\nname={id}\n\n[Context]\nsockets=wayland;\n");
+        dir.file(format!("app/{id}/current/active/metadata"), app);
+        let pass = "[Desktop Entry]\nType=Application\nName=Pass\nExec=pass\n";
+        dir.file("apps/org.example.Pass.desktop", pass);
+        let got = read_installed(&[dir.path().into()], &[dir.path().join("apps")]);
+        assert_eq!(got, [Installed { id: id.into(), entry: None }]);
     }
 
     #[test]

@@ -135,10 +135,16 @@ fn a_token_table_lists_each_program_once_with_every_token_that_holds_it() {
 
 #[test]
 fn a_row_names_its_program_by_desktop_entry_then_app_id() {
-    use crate::permissions::program_name;
-    assert_eq!(program_name("org.gnome.Maps", Some("Maps")), "Maps");
-    assert_eq!(program_name("org.example.Gone", None), "org.example.Gone");
-    assert_eq!(program_name("", None), "Unidentified programs");
+    let text = "[Desktop Entry]\nType=Application\nName=Maps\nExec=maps\n";
+    let file = "org.gnome.Maps.desktop".parse().unwrap();
+    let entries = [reprisefs::apps::parse_desktop(text, &file).unwrap()];
+    for (app, name) in [
+        ("org.gnome.Maps", "Maps"),
+        ("org.gnome.maps", "org.gnome.maps"),
+        ("", "Unidentified programs"),
+    ] {
+        assert_eq!(crate::permissions::program(app, &entries).0, name);
+    }
 }
 
 fn read_permissions_on_privacy(app: &mut SettingsApp) {
