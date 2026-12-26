@@ -423,14 +423,15 @@ fn check_uri(u: &str) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Whether `uri`'s authority, up to the first `/`, `?` or `#`, holds an `@`.
+/// Whether `uri` names a user. An `@` behind the first `/`, `?` or `#` belongs to a path, unless a
+/// `:` before it may have begun a password with that sign in it.
 pub fn holds_userinfo(uri: &str) -> bool {
     let rest = match uri.split_once("://") {
         Some((_, rest)) => rest,
         None => uri.split_once(':').map_or("", |(_, rest)| rest),
     };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    rest[..end].contains('@')
+    rest[..end].contains(['@', ':']) && rest.contains('@')
 }
 
 /// A driver's ppd-name as cupsd lists it: never a path of its own, nor an escape that could

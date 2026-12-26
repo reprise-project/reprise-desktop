@@ -14,7 +14,7 @@ use crate::ipp::{self, JOB, OPERATION, PRINTER, Request, Response, Value};
 use crate::pkexec;
 use crate::pkhelper::{self, Call, Helper};
 use crate::ppd;
-use reprise_printers_helper::{Driver as HelperDriver, Verb};
+use reprise_printers_helper::{Driver as HelperDriver, Verb, holds_userinfo};
 pub use repriseapp::print::cups::printer_uri;
 use repriseapp::print::cups::{self as print, escape};
 use repriseapp::print::login_name;
@@ -146,7 +146,7 @@ impl Client {
         }
     }
 
-    /// cupsd's socket may have come up after this client.
+    /// client.conf may have changed, or cupsd's socket come up, since the last look.
     pub fn find_server(&mut self) {
         self.server = Server::find();
         self.pkexec = pkexec::available(&self.server);
@@ -185,6 +185,10 @@ impl Client {
 
     /// Returns the answer whatever its IPP status.
     fn send(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
+        let mut uris = req.groups.iter().filter_map(|g| g.str("device-uri"));
+        if !self.server.own && uris.any(holds_userinfo) {
+            return Err(Error::Refused(tr!("cups-password-elsewhere")));
+        }
         let req = req.op_attr("requesting-user-name", Value::name(&self.user));
         let head = req.encode_head();
         let (data, len) = (&mut req.data.as_slice(), req.data.len() as u64);
@@ -218,12 +222,11 @@ pub fn without_userinfo(s: &str) -> String {
     while let Some(i) = rest.find("://") {
         let (head, tail) = rest.split_at(i + 3);
         out.push_str(head);
-        let end = tail
-            .find(|c: char| {
-                matches!(c, '/' | '?' | '#' | '"' | '\'' | '>' | ')') || c.is_whitespace()
-            })
-            .unwrap_or(tail.len());
-        let host = tail[..end].rfind('@').map_or(0, |at| at + 1);
+        let url = &tail[..tail.find(char::is_whitespace).unwrap_or(tail.len())];
+        let host = match holds_userinfo(&format!("://{url}")) {
+            true => url.rfind('@').map_or(0, |at| at + 1),
+            false => 0,
+        };
         rest = &tail[host..];
     }
     out.push_str(rest);

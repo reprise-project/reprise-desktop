@@ -131,7 +131,14 @@ fn names_cupsd_or_a_tool_would_misread_are_refused() {
 
 #[test]
 fn an_address_with_a_user_name_or_no_scheme_is_refused() {
-    for uri in ["smb://ann:secret@server/lab", "smb://dom;u:p@h", "ipp://u:p@h/q", "socket:u:p@h"] {
+    for uri in [
+        "smb://ann:secret@server/lab",
+        "smb://ann:se/cret@server/lab",
+        "smb://ann:1#2?3@server/lab",
+        "smb://dom;u:p@h",
+        "ipp://u:p@h/q",
+        "socket:u:p@h",
+    ] {
         assert_eq!(parse(&line(&format!("device|Lab|{uri}"))), Err(Refused::Userinfo), "{uri}");
     }
     for uri in [

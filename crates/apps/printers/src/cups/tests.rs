@@ -173,7 +173,10 @@ fn messages_read_as_sentences() {
 
 #[test]
 fn a_printer_address_loses_its_user_and_password_in_logs_and_messages() {
-    assert_eq!(without_userinfo("smb://alice:hunter2@srv/queue"), "smb://srv/queue");
+    for password in ["hunter2", "hunt/er2", "2#hunter", "hun'ter"] {
+        let url = format!("smb://alice:{password}@srv/queue");
+        assert_eq!(without_userinfo(&url), "smb://srv/queue");
+    }
     assert_eq!(
         without_userinfo("Bad device-uri \"ipp://bob@[::1]:631/ipp\" and ipp://h/p@x"),
         "Bad device-uri \"ipp://[::1]:631/ipp\" and ipp://h/p@x"
@@ -370,6 +373,36 @@ fn a_network_printer_cupsd_lists_too_shows_once_as_cupsds_unless_only_avahi_has_
         ["dnssd://Office%20Jet._ipp._tcp.local/?uuid=1", "dnssd://Office%20Jet._ipps._tcp.local/",],
         "another computer that takes the name does not stand in for cupsd's printer"
     );
+}
+
+#[test]
+fn an_address_with_a_password_goes_to_this_computers_cupsd_alone() {
+    let cupsd = FakeCupsd::start(|_| ok());
+    let secret = "smb://alice:secret@srv/q";
+    let added = NewPrinter {
+        name: "Office".into(),
+        device_uri: secret.into(),
+        driver: Driver::Everywhere,
+        info: String::new(),
+        location: String::new(),
+    };
+    let lpoptions = std::env::temp_dir().join("reprise-no-such-lpoptions");
+    let laser = laser_with_jobs(PrinterState::Idle, true);
+    let typed = DeviceUri(secret.into());
+    let change = || Change { device_uri: Some(secret.into()), ..Change::default() };
+    let own = cupsd.client();
+    let elsewhere = Client { server: Server { own: false, ..own.server.clone() }, ..own.clone() };
+    let refused = Error::Refused(tr!("cups-password-elsewhere"));
+    let (changes, adds) = (|r: &String| r.starts_with("add "), ["add Laser", "add Office"]);
+    assert_eq!(modify(&elsewhere, "Laser", change()), Err(refused.clone()));
+    assert_eq!(add(&elsewhere, &added), Err(refused.clone()));
+    let renamed = rename_in(&elsewhere, "Laser", "Office", Some(&typed), &laser, &lpoptions);
+    assert_eq!(renamed, Err(refused));
+    assert_eq!(cupsd.requests().iter().filter(|r| changes(r)).count(), 0);
+    assert_eq!(modify(&own, "Laser", change()), Ok(()));
+    assert_eq!(add(&own, &added), Ok(Added::Done));
+    let sent: Vec<String> = cupsd.requests().into_iter().filter(changes).collect();
+    assert_eq!(sent, adds);
 }
 
 /// The device avahi-daemon's announcement of `name` as `kind` from `host` gives.

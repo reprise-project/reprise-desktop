@@ -180,6 +180,8 @@ cups-add-skipped =
         [test] { $unfinished } Its test page was not printed.
        *[both] { $unfinished } It was not set as the default printer, and its test page was not printed.
     }
+# The print server is another computer.
+cups-password-elsewhere = This address holds a user name or a password, and it would travel to the print server unencrypted. Leave them out, or set the address on that computer.
 cups-refused-status = CUPS refused the request (status 0x{ $code }).
 cups-test-page-unreadable = The test page could not be read ({ $path }: { $why }).
 # The test page's name in the print queue.

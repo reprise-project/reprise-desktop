@@ -283,12 +283,14 @@ impl Printing {
         let poster = self.poster(ctx);
         std::thread::spawn(move || {
             let server = http::Server::find();
-            let browsing = std::thread::spawn(|| browse(&IPP_TYPES, UNSPEC, BROWSE_BUDGET));
+            // A cupsd elsewhere makes no queue for a printer announced here.
+            let look = || browse(&IPP_TYPES, UNSPEC, BROWSE_BUDGET);
+            let browsing = server.own.then(|| std::thread::spawn(look));
             let mut queues = cups::queues(&server, &login_name());
             let laid = lay();
             // Else an early Enter would pick Save as PDF before the only printers are found.
             let alone = queues.as_mut().ok().filter(|q| q.list.is_empty());
-            let found = || browsing.join().unwrap_or_default();
+            let found = || browsing.map(|b| b.join().unwrap_or_default()).unwrap_or_default();
             if let Some(q) = alone {
                 q.add_driverless(&found());
                 poster.post(Msg::Listed(ask, Box::new(Listed { server, queues, laid })));
@@ -803,7 +805,7 @@ impl Printing {
         let (listing, at) = Rows::of(&l.queues, l.laid.protected());
         *form = printdlg::form(Some(&listing.dests), at, l.laid.pages());
         // The listing holds what the search found only when it had to wait for it.
-        let looking = l.queues.as_ref().is_ok_and(|q| q.driverless.is_empty());
+        let looking = l.server.own && l.queues.as_ref().is_ok_and(|q| q.driverless.is_empty());
         if looking && matches!(listing.targets.get(at), Some(Target::Queue(_))) {
             form.set_text(printdlg::COMMENT, &tr!("print-looking"));
         }
@@ -1362,6 +1364,11 @@ mod tests {
         let mut p = looking(&ctx);
         let ((), got) = http::tests::served("", |server| {
             list_of(&mut p, server.clone(), queues(&["Laser"], Some("Laser")));
+            assert_eq!(
+                comment_of(p.dialog(PRINT).unwrap()),
+                "",
+                "no search for a server elsewhere"
+            );
             let Step::Reply(reply) = p.event(PRINT, &key(RETURN), &mut ctx) else {
                 panic!("a reply");
             };

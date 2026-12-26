@@ -270,13 +270,15 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
     let mut stale = false;
     loop {
         let wait = next.saturating_duration_since(Instant::now());
-        match rx.recv_timeout(wait) {
+        let came = rx.recv_timeout(wait);
+        // client.conf may have changed since: a server that wants encryption now gets no more.
+        st.client.find_server();
+        match came {
             Ok(Cmd::Changed) => {
                 stale = true;
                 next = next.min(Instant::now() + SETTLE);
             }
             Ok(Cmd::Socket) => {
-                st.client.find_server();
                 stale = true;
                 next = next.min(Instant::now() + SETTLE);
             }
@@ -431,9 +433,10 @@ impl State {
         self.schedule().1
     }
 
-    /// True when a new subscription was made: none while the bus is not there to hear it.
+    /// True when a new subscription was made: none while the bus is not there to hear it, or for
+    /// a cupsd elsewhere, whose signals go to its own bus.
     fn keep_subscribed(&mut self) -> bool {
-        if !self.listening {
+        if !self.listening || !self.client.server.own {
             return false;
         }
         let now = SystemTime::now();
@@ -951,6 +954,7 @@ fn ended(was: &Job, read: Option<Job>, last: Option<&Snapshot>, snap: &Snapshot)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cups::tests::{FakeCupsd, fifo, ok, refused};
 
     #[test]
     fn a_job_purged_with_its_printer_ended_cancelled_and_one_purged_alone_printed() {
@@ -1054,7 +1058,6 @@ mod tests {
 
     #[test]
     fn a_read_cupsd_does_not_answer_keeps_the_list_and_the_end_of_each_job_for_the_next() {
-        use crate::cups::tests::{FakeCupsd, ok};
         use crate::ipp::{JOB, PRINTER, Request, Value};
         use std::sync::atomic::{AtomicU16, Ordering};
         const GET_PRINTERS: u16 = 0x4002;
@@ -1114,7 +1117,6 @@ mod tests {
 
     #[test]
     fn a_rename_copies_the_queue_as_cupsd_has_it_now_and_makes_nothing_when_that_does_not_read() {
-        use crate::cups::tests::{FakeCupsd, ok, refused};
         use crate::ipp::{PRINTER, Value};
         const ADD: u16 = 0x4003;
         const GET_PRINTERS: u16 = 0x4002;
@@ -1262,6 +1264,24 @@ mod tests {
     }
 
     #[test]
+    fn a_cupsd_elsewhere_is_asked_for_no_events_and_read_on_the_timer() {
+        for own in [true, false] {
+            let cupsd = FakeCupsd::start(|_| {
+                let id = vec![crate::ipp::Value::Int(3)];
+                ok().add(crate::ipp::SUBSCRIPTION, "notify-subscription-id", id)
+            });
+            let mut client = cupsd.client();
+            client.server.own = own;
+            let (mut st, _rx) = state(client);
+            st.listening = true;
+            assert_eq!(st.keep_subscribed(), own);
+            assert_eq!(cupsd.requests().is_empty(), !own);
+            st.refresh();
+            assert_eq!(st.interval(), if own { LEASE_CHECK } else { SLOW });
+        }
+    }
+
+    #[test]
     fn a_server_that_wants_encryption_is_told_to_the_folder() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let host = listener.local_addr().unwrap().to_string();
@@ -1326,7 +1346,6 @@ mod tests {
 
     #[test]
     fn a_refused_or_dismissed_change_posts_modified_before_any_message_box() {
-        use crate::cups::tests::{FakeCupsd, refused};
         use crate::pkhelper::fake::Fake;
         let cases = [
             ("refused", 0x0400, Fake::default(), true),
@@ -1371,7 +1390,6 @@ mod tests {
 
     #[test]
     fn an_add_under_a_name_taken_since_the_last_read_leaves_that_queue_alone() {
-        use crate::cups::tests::{FakeCupsd, ok};
         use crate::ipp::{PRINTER, Value};
         for (listed, adds) in [("LAB", false), ("Attic", true)] {
             let cupsd = FakeCupsd::start(move |_| {
@@ -1390,7 +1408,6 @@ mod tests {
 
     #[test]
     fn changed_defaults_are_read_back_and_a_failed_read_leaves_the_sheet_as_it_is() {
-        use crate::cups::tests::{FakeCupsd, ok, refused};
         use crate::ipp::Value;
         const GET_PRINTER_ATTRIBUTES: u16 = 0x000b;
         const MODIFY: u16 = 0x4003;
@@ -1421,7 +1438,6 @@ mod tests {
 
     #[test]
     fn an_add_left_unfinished_closes_the_wizard_and_says_what_may_be_left_and_what_was_skipped() {
-        use crate::cups::tests::{FakeCupsd, ok, refused};
         use crate::pkhelper::fake::Fake;
         let left = "Lab was added, but the password prompt was closed before it was set up, so it \
                     may be shared, paused or not accepting documents.";
@@ -1542,7 +1558,6 @@ mod tests {
 
     #[test]
     fn the_prompts_are_posted_when_they_change_and_cupsd_is_asked_once_a_start() {
-        use crate::cups::tests::{FakeCupsd, ok, refused};
         use crate::pkhelper::fake::Fake;
         use std::sync::Arc;
         const GET_DEVICES: u16 = 0x400b;
@@ -1594,7 +1609,6 @@ mod tests {
 
     #[test]
     fn a_stalled_rights_check_holds_neither_the_list_nor_the_next_read() {
-        use crate::cups::tests::{FakeCupsd, ok};
         const GET_DEVICES: u16 = 0x400b;
         let (release, held) = channel::<()>();
         let cupsd = FakeCupsd::start(move |r| {
@@ -1638,7 +1652,6 @@ mod tests {
 
     #[test]
     fn a_fifo_among_dropped_files_is_named_in_one_box_and_the_rest_print() {
-        use crate::cups::tests::{FakeCupsd, fifo, ok};
         let cupsd = FakeCupsd::start(|_| ok());
         let (dir, pipe) = fifo("drop");
         let file = dir.join("a.pdf");
@@ -1655,7 +1668,6 @@ mod tests {
 
     #[test]
     fn a_folder_a_device_or_a_missing_file_alone_posts_one_box_and_sends_nothing() {
-        use crate::cups::tests::{FakeCupsd, ok};
         let cupsd = FakeCupsd::start(|_| ok());
         let dir = std::env::temp_dir();
         let missing = std::path::Path::new("/nonexistent/Report.txt");
@@ -1669,7 +1681,6 @@ mod tests {
 
     #[test]
     fn every_dropped_file_cupsd_refuses_is_a_line_of_one_box() {
-        use crate::cups::tests::{FakeCupsd, refused};
         let dir = tempfile::tempdir().unwrap();
         let paths = ["a.txt", "b.txt", "c.txt"].map(|n| dir.path().join(n));
         for p in &paths {
@@ -1687,7 +1698,6 @@ mod tests {
 
     #[test]
     fn a_drop_that_takes_long_holds_up_no_other_command_and_a_read_follows_it() {
-        use crate::cups::tests::{FakeCupsd, ok};
         const PRINT_JOB: u16 = 0x0002;
         const LONG: Duration = Duration::from_secs(60);
         let (release, held) = channel::<()>();
@@ -1717,7 +1727,6 @@ mod tests {
 
     #[test]
     fn drops_on_a_printer_print_in_their_order_until_cancel_all_ends_them() {
-        use crate::cups::tests::{FakeCupsd, ok, refused};
         use crate::ipp::{JOB, Value};
         const PRINT_JOB: u16 = 0x0002;
         const LONG: Duration = Duration::from_secs(60);
