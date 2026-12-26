@@ -2344,10 +2344,8 @@ impl App for TaskMgr {
             r.wake_with(waker.waking());
             waker.wake();
         }
-        self.svc.reader = Some(services::spawn(self.svc.post.clone()));
         self.svc.follow = Some(services::follow);
         self.users.own = own_session();
-        self.users.reader = Some(users::spawn(self.users.post.clone(), self.users.own.clone()));
         self.users.follow = Some(users::follow);
         self.services_shown();
         self.users_shown();
