@@ -7,7 +7,7 @@ use reprisebus::avahi::unpercent;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
-use reprisekit::controls::listbox::ListBox;
+use reprisekit::controls::listbox::{ListBox, ROW_H};
 use reprisekit::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
@@ -477,12 +477,12 @@ impl AddWizard {
             Item::edit(SEARCH, Rect::new(B.x + 52, B.y, B.width - 52, 21), &self.search, true),
             Item::new(
                 DRIVERS,
-                Rect::new(B.x, B.y + 28, B.width, 150),
+                Rect::new(B.x, B.y + 28, B.width, 9 * ROW_H + 4),
                 Control::ListBox { list, icons: Vec::new() },
             )
             .named(tr!("wizard-driver-list")),
-            Item::label_at(STATUS, B.x, B.y + 188, B.width - 106, &file).live(),
-            Item::button_at(DISK, B.right() - 96, B.y + 184, 96, &tr!("wizard-have-disk"), true),
+            Item::label_at(STATUS, B.x, B.y + 195, B.width - 106, &file).live(),
+            Item::button_at(DISK, B.right() - 96, B.y + 191, 96, &tr!("wizard-have-disk"), true),
         ];
         let mut w = self.interior(
             &tr!("wizard-driver-title"),
