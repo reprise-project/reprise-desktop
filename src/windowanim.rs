@@ -1056,6 +1056,31 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_opens_minimized_never_shows() {
+        const RULE: &str = "[[window_rules]]\napp_id = \"ruled\"\nstate = \"minimized\"\n";
+        let mut h = crate::harness::Harness::with_config(minimize_config(RULE));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let front = h.map_toplevel(&mut c, "front", 300, 200);
+        for app in ["asking", "ruled"] {
+            let t = h.open_toplevel(&mut c, app, |t| {
+                if app == "asking" {
+                    t.set_minimized();
+                }
+            });
+            h.resize_self(&mut c, t, 300, 200);
+            let win = h.state.win(t.id).unwrap();
+            assert!(win.mapped && win.minimized, "{app}");
+            assert!(h.state.window_anims.minimize_stills.is_empty(), "{app}");
+            assert_eq!(h.state.focused, Some(front.id), "{app}");
+            h.state.set_minimized(t.id, false);
+            h.state.finish_window_anims();
+            h.state.set_minimized(t.id, true);
+            assert_eq!(std::mem::take(&mut h.state.window_anims.minimize_stills), [t.id]);
+        }
+    }
+
+    #[test]
     fn show_desktop_animates_only_the_topmost_windows_each_way() {
         let mut h = crate::harness::Harness::with_config(minimize_config(""));
         h.output("TEST-1", 1920, 1080);

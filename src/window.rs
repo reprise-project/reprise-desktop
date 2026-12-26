@@ -346,6 +346,8 @@ pub struct Window {
     pub fit_on_hints: bool,
     /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
     pub asked_maximized: bool,
+    /// Its Wayland client asked to open minimized; an X11 one's request is in its surface.
+    pub asked_minimized: bool,
     /// Where its last carry to another output took it from ([`place::Carried`]).
     pub carried: Option<place::Carried>,
     /// Where it was on the computer's own screens while lock mode keeps it on a remote one.
