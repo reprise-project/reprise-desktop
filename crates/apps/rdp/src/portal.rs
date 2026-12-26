@@ -335,48 +335,33 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn start_results_keep_the_portal_order() {
-        let stream = |x: i32, width: i32, name: &str| {
+    fn start_results_keep_the_portal_order_and_mark_virtual_outputs() {
+        let stream = |x: i32, width: i32, source_type: u32, name: &str| {
             HashMap::from([
                 ("position", Variant::from((x, 0))),
                 ("size", Variant::from((width, 1080))),
-                ("source_type", Variant::from(MONITOR)),
+                ("source_type", Variant::from(source_type)),
                 ("mapping_id", Variant::from(name.to_string())),
             ])
         };
-        let streams =
-            vec![(52u32, stream(1920, 1280, "DP-2")), (47u32, stream(0, 1920, "HDMI-A-1"))];
+        let streams = vec![
+            (52u32, stream(1920, 1280, VIRTUAL, "Virtual-1")),
+            (47u32, stream(0, 1920, MONITOR, "HDMI-A-1")),
+        ];
         let results = HashMap::from([("streams", Variant::from(streams))]);
         let bytes = to_bytes(Context::new(LE, 0), &results).unwrap();
         let (started, _): (StartResults, _) = bytes.deserialize().unwrap();
-        let screen = |node, x, width, name: &str| Screen {
+        let screen = |node, x, width, virtual_output, name: &str| Screen {
             node,
             position: (x, 0),
             size: (width, 1080),
             mapping_id: Some(name.into()),
-            virtual_output: false,
+            virtual_output,
         };
         assert_eq!(
             screens(started.streams).unwrap(),
-            vec![screen(52, 1920, 1280, "DP-2"), screen(47, 0, 1920, "HDMI-A-1")]
+            vec![screen(52, 1920, 1280, true, "Virtual-1"), screen(47, 0, 1920, false, "HDMI-A-1")]
         );
-    }
-
-    #[test]
-    fn start_results_mark_the_streams_cast_from_virtual_outputs() {
-        let stream = |source_type: u32| {
-            HashMap::from([
-                ("size", Variant::from((1920, 1080))),
-                ("source_type", Variant::from(source_type)),
-            ])
-        };
-        let streams = vec![(52u32, stream(VIRTUAL)), (47u32, stream(MONITOR))];
-        let results = HashMap::from([("streams", Variant::from(streams))]);
-        let bytes = to_bytes(Context::new(LE, 0), &results).unwrap();
-        let (started, _): (StartResults, _) = bytes.deserialize().unwrap();
-        let virtual_outputs: Vec<bool> =
-            (screens(started.streams).unwrap().iter()).map(|s| s.virtual_output).collect();
-        assert_eq!(virtual_outputs, [true, false]);
     }
 
     /// The frontend's RemoteDesktop and ScreenCast calls, answering each request at once with

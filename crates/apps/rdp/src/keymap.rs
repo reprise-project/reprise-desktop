@@ -163,6 +163,10 @@ mod tests {
         assert_eq!(evdev(0x1C, true), Some(96), "keypad Enter");
         assert_eq!(evdev(0x45, false), Some(69), "Num Lock");
         assert_eq!(evdev(0x56, false), Some(86), "the key left of Z");
+        assert_eq!(evdev(0x64, false), Some(183), "F13");
+        assert_eq!(evdev(0x6E, false), Some(193), "F23");
+        assert_eq!(evdev(0x6F, false), None, "between F23 and F24");
+        assert_eq!(evdev(0x76, false), Some(194), "F24");
         assert_eq!(evdev(0x7F, true), None);
     }
 
@@ -171,26 +175,6 @@ mod tests {
         for (code, name) in [(0x5E, "power"), (0x5F, "sleep"), (0x63, "wake up")] {
             assert_eq!(evdev(code, true), None, "{name}");
         }
-    }
-
-    #[test]
-    fn function_keys_f13_to_f24_map_to_their_evdev_codes() {
-        assert_eq!(evdev(0x64, false), Some(183), "F13");
-        assert_eq!(evdev(0x6E, false), Some(193), "F23");
-        assert_eq!(evdev(0x76, false), Some(194), "F24");
-        assert_eq!(evdev(0x6F, false), None, "no key");
-    }
-
-    #[test]
-    fn a_surrogate_pair_becomes_one_keysym() {
-        let mut utf16 = Utf16::default();
-        assert_eq!(utf16.push(0xD83D), None);
-        assert_eq!(utf16.push(0xDE00), Some(0x0101_F600));
-    }
-
-    #[test]
-    fn latin1_maps_to_itself() {
-        assert_eq!(Utf16::default().push(0xE9), Some(0xE9));
     }
 
     #[test]

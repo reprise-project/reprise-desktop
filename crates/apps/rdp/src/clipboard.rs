@@ -864,6 +864,18 @@ mod tests {
         assert_eq!(utf8_text(&trailing), b"x", "text ends at the NUL");
     }
 
+    /// A BITMAPINFOHEADER; a negative `height` puts the top row first.
+    fn dib_header(width: i32, height: i32, bpp: u16) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend(40u32.to_le_bytes());
+        d.extend(width.to_le_bytes());
+        d.extend(height.to_le_bytes());
+        d.extend(1u16.to_le_bytes());
+        d.extend(bpp.to_le_bytes());
+        d.extend([0u8; 24]);
+        d
+    }
+
     /// A 3x2 DIB: top row red, green, blue; bottom row white, black, grey. A 32 bpp row's
     /// reserved bytes are 0x40.
     fn dib(bpp: u16, top_down: bool) -> Vec<u8> {
@@ -872,13 +884,7 @@ mod tests {
             [[255, 255, 255], [0, 0, 0], [128, 128, 128]],
         ];
         let stride = (3 * usize::from(bpp) / 8).next_multiple_of(4);
-        let mut d = Vec::new();
-        d.extend(40u32.to_le_bytes());
-        d.extend(3i32.to_le_bytes());
-        d.extend((if top_down { -2i32 } else { 2 }).to_le_bytes());
-        d.extend(1u16.to_le_bytes());
-        d.extend(bpp.to_le_bytes());
-        d.extend([0u8; 24]);
+        let mut d = dib_header(3, if top_down { -2 } else { 2 }, bpp);
         let order: Vec<usize> = if top_down { vec![0, 1] } else { vec![1, 0] };
         for r in order {
             let start = d.len();
@@ -937,13 +943,7 @@ mod tests {
     #[test]
     fn a_dib_too_big_for_its_body_is_refused_before_decoding() {
         for bpp in [32u16, 48, 64] {
-            let mut d = Vec::new();
-            d.extend(40u32.to_le_bytes());
-            d.extend(5000i32.to_le_bytes());
-            d.extend(5000i32.to_le_bytes());
-            d.extend(1u16.to_le_bytes());
-            d.extend(bpp.to_le_bytes());
-            d.extend([0u8; 24]);
+            let mut d = dib_header(5000, 5000, bpp);
             d.extend([0u8; 16]);
             let e = Kind::Dib.to_desktop(&d).unwrap_err();
             assert_eq!(
@@ -964,13 +964,7 @@ mod tests {
             .collect();
         for bpp in [48u16, 64] {
             for top_down in [false, true] {
-                let mut d = Vec::new();
-                d.extend(40u32.to_le_bytes());
-                d.extend(3i32.to_le_bytes());
-                d.extend((if top_down { -2i32 } else { 2 }).to_le_bytes());
-                d.extend(1u16.to_le_bytes());
-                d.extend(bpp.to_le_bytes());
-                d.extend([0u8; 24]);
+                let mut d = dib_header(3, if top_down { -2 } else { 2 }, bpp);
                 let rows = if top_down { [top, bottom] } else { [bottom, top] };
                 for row in rows {
                     let start = d.len();
@@ -1018,14 +1012,8 @@ mod tests {
         c.desktop_copied(mimes(&["text/html", "UTF8_STRING", "image/png"]));
         c.desktop_copied(mimes(&["STRING"]));
         c.desktop_copied(mimes(&["image/jpeg", "text/uri-list"]));
-        let lists: Vec<_> = (sent(&mut rx).into_iter())
-            .map(|m| match m {
-                ClipboardMessage::SendInitiateCopy(f) => ids(&f),
-                other => panic!("a format list, got {other:?}"),
-            })
-            .collect();
         assert_eq!(
-            lists,
+            lists(&mut rx),
             [
                 vec![(13, None), (8, None), (0xC0A0, Some("PNG".to_string()))],
                 vec![(13, None)],
@@ -1115,13 +1103,7 @@ mod tests {
         c.desktop_read(Some(b"t".to_vec()), &mut d);
         assert_eq!(d.reads[1], ("image/png".into(), Kind::Dib));
         c.desktop_read(None, &mut d);
-        let answers: Vec<_> = (sent(&mut rx).into_iter())
-            .map(|m| match m {
-                ClipboardMessage::SendFormatData(r) => (r.is_error(), r.data().to_vec()),
-                other => panic!("an answer, got {other:?}"),
-            })
-            .collect();
-        assert_eq!(answers, [(false, b"t".to_vec()), (true, vec![])]);
+        assert_eq!(answers(&mut rx), [(false, b"t".to_vec()), (true, vec![])]);
 
         let (mut c, mut d, mut rx) = session();
         let mut formats = client_text();
@@ -1132,14 +1114,6 @@ mod tests {
         assert!(sent(&mut rx).is_empty(), "a client copy asks the client for nothing");
         c.desktop_pastes("image/png", 7, &mut d);
         c.desktop_pastes("text/plain;charset=utf-8", 8, &mut d);
-        let asked = |rx: &mut _| -> Vec<u32> {
-            (sent(rx).into_iter())
-                .map(|m| match m {
-                    ClipboardMessage::SendInitiatePaste(f) => f.0,
-                    other => panic!("a paste request, got {other:?}"),
-                })
-                .collect()
-        };
         assert_eq!(asked(&mut rx), [8], "one request at a time");
         c.client_sent(Some(vec![1]), &mut d);
         assert_eq!(asked(&mut rx), [13]);

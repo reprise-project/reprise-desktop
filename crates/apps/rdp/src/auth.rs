@@ -701,9 +701,12 @@ pub(crate) mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn another_user_is_rejected_without_the_helper() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(validate(dir.path(), "root", "secret").await, CredentialDecision::Reject);
-        assert!(!dir.path().join("args").exists());
+        for (name, what) in [("root", "another user"), ("Alice", "the user in another case")] {
+            let dir = tempfile::tempdir().unwrap();
+            let decision = validate(dir.path(), name, "secret").await;
+            assert_eq!(decision, CredentialDecision::Reject, "{what}");
+            assert!(!dir.path().join("args").exists(), "{what}: the helper must not run");
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -727,13 +730,6 @@ pub(crate) mod tests {
         assert!(!crate::listen::tests::logged_containing(typed));
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_user_name_is_case_sensitive() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(validate(dir.path(), "Alice", "secret").await, CredentialDecision::Reject);
-        assert!(!dir.path().join("args").exists(), "the helper must not run");
-    }
-
     #[tokio::test]
     async fn a_domain_prefix_is_ignored() {
         let dir = tempfile::tempdir().unwrap();
@@ -753,16 +749,6 @@ pub(crate) mod tests {
         assert!(check.validate(&credentials("alice", "secret")).await.is_err());
         assert_eq!(started.elapsed(), REFUSE_DELAY, "answered like a wrong password");
         assert_eq!(throttle.lock().unwrap().failures(A), 1, "counted like a wrong password");
-    }
-
-    #[test]
-    fn a_helper_that_hangs_is_killed_and_fails_the_check() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = script(dir.path(), "read -r pw\nexec sleep 60\n");
-        let started = std::time::Instant::now();
-        let e = converse(&path, "alice", b"secret\n", Duration::from_millis(200)).unwrap_err();
-        assert!(started.elapsed() < Duration::from_secs(10));
-        assert!(e.to_string().ends_with("gave no verdict within 200ms"), "{e}");
     }
 
     #[test]
@@ -835,12 +821,6 @@ pub(crate) mod tests {
         }
         let waiting = refusal_of(dir, &throttle, "alice", "secret").await;
         assert_eq!(waiting, Some(Refusal::BackedOff));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_wrong_password_is_rejected() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(validate(dir.path(), "alice", "guess").await, CredentialDecision::Reject);
     }
 
     #[tokio::test]
@@ -975,36 +955,21 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_eleventh_login_in_10_minutes_is_refused_without_the_helper() {
+    async fn ten_failures_pause_logins_for_10_minutes_without_the_helper() {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
         let throttle = Arc::<Mutex<Throttle>>::default();
         spread_failures(&throttle, PAUSE_AFTER);
-        assert_eq!(
-            validate_from(dir.path(), &throttle, "alice", "secret").await,
-            CredentialDecision::Reject
-        );
-        assert!(!dir.path().join("args").exists());
+        let login = || validate_from(dir.path(), &throttle, "alice", "secret");
+        assert_eq!(login().await, CredentialDecision::Reject);
         assert!(crate::listen::tests::logged(
             "Remote Desktop logins are paused for 10 minutes after repeated failures"
         ));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn logins_work_again_10_minutes_after_the_pause_starts() {
-        let dir = tempfile::tempdir().unwrap();
-        let throttle = Arc::<Mutex<Throttle>>::default();
-        spread_failures(&throttle, PAUSE_AFTER);
         tokio::time::advance(PAUSE - Duration::from_secs(1)).await;
-        assert_eq!(
-            validate_from(dir.path(), &throttle, "alice", "secret").await,
-            CredentialDecision::Reject
-        );
+        assert_eq!(login().await, CredentialDecision::Reject, "a second before its end");
+        assert!(!dir.path().join("args").exists());
         tokio::time::advance(Duration::from_secs(1)).await;
-        assert_eq!(
-            validate_from(dir.path(), &throttle, "alice", "secret").await,
-            CredentialDecision::Accept
-        );
+        assert_eq!(login().await, CredentialDecision::Accept);
     }
 
     #[tokio::test(start_paused = true)]

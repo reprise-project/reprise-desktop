@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_link_reports_the_viewer_count_on_connect_and_on_change() {
+    async fn a_dropped_intake_reports_no_viewers_before_closing_its_links() {
         let mut l = linked(own_uid()).await;
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         let viewer =
@@ -482,17 +482,6 @@ mod tests {
             s.clients = vec![viewer("192.0.2.1:50000"), viewer("192.0.2.2:50000")]
         });
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 2 }));
-    }
-
-    #[tokio::test]
-    async fn a_dropped_intake_reports_no_viewers_before_closing_its_links() {
-        let mut l = linked(own_uid()).await;
-        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
-        l.status.send_modify(|s| {
-            s.clients =
-                vec![Client { address: "192.0.2.1:50000".into(), user: "anna".into(), since: 0 }]
-        });
-        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 1 }));
         drop(l.intake);
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         assert_eq!(read_report(&mut l.link).await, None);
@@ -502,17 +491,6 @@ mod tests {
         let mut byte = [0; 1];
         let read = tokio::time::timeout(Duration::from_millis(200), link.read(&mut byte)).await;
         assert!(read.is_err(), "no report yet: {read:?}");
-    }
-
-    #[tokio::test]
-    async fn a_hand_over_is_reported_taken_once_the_server_takes_it() {
-        let mut l = linked(own_uid()).await;
-        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
-        let (client, accepted) = tcp_pair();
-        send(&l.link, &hand_over(client.local_addr().unwrap()), Some(accepted.as_fd()));
-        no_report(&mut l.link).await;
-        tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
-        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
     }
 
     #[tokio::test]

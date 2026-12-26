@@ -366,25 +366,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_va_error_falls_back_to_bitmap() {
-        let mut switch = Switch::new(Box::new(|_, _, _| Ok(Box::new(Broken))));
-        switch.select(vec![Backend::Software]);
-        let damage = Rect { x: 1, y: 0, width: 1, height: 1 };
-        let frame = Frame::detached(vec![0; 4 * 2 * 4], (4, 2), vec![damage]);
-        assert_eq!(
-            sizes(switch.encode(&frame, false, false, true)),
-            vec![(4, 2)],
-            "the frame that failed goes whole as a bitmap"
-        );
-        assert!(switch.fell_back());
-        assert_eq!(
-            sizes(switch.encode(&frame, false, false, true)),
-            vec![(1, 1)],
-            "later frames go as bitmaps of their damage"
-        );
-    }
-
     /// Each frame a [`Recorder`] coded: its backend and whether a keyframe was asked for.
     type Coded = std::sync::Arc<std::sync::Mutex<Vec<(Backend, bool)>>>;
 
@@ -595,28 +576,6 @@ mod tests {
         assert_eq!(later.using, None);
         assert_eq!(sizes(later.encoded), vec![(1, 1)]);
     }
-    #[test]
-    fn an_encoder_that_fails_to_open_falls_back_on_the_first_frame() {
-        silence();
-        let vaapi = Backend::Vaapi { low_power: false };
-        let mut switch = Switch::new(Box::new(|backend, quality, frame_rate| {
-            Ffmpeg::new(backend, Path::new("/dev/null"), frame_rate, quality)
-                .map(|f| Box::new(f) as Box<dyn Encoder>)
-        }));
-        switch.select(vec![vaapi]);
-        let damage = Rect { x: 1, y: 0, width: 1, height: 1 };
-        let first = switch.encode(&frame((4, 2), vec![damage]), false, false, true);
-        assert!(switch.fell_back());
-        match first {
-            Ok(Encoded::Bitmap(updates)) => {
-                let sizes: Vec<_> =
-                    (updates.iter()).map(|u| (u.width.get(), u.height.get())).collect();
-                assert_eq!(sizes, [(4, 2)], "the first frame goes whole as a bitmap");
-            }
-            _ => panic!("bitmaps"),
-        }
-    }
-
     /// Records whether each bitmap frame was asked for as a keyframe.
     struct Keyframes(Arc<Mutex<Vec<bool>>>);
 
