@@ -387,10 +387,13 @@ fn pick_groups(
 }
 
 /// The program an `Exec` line runs, without its directory; None for one of
-/// [`reprisefs::apps::LAUNCHERS`].
+/// [`reprisefs::apps::LAUNCHERS`] and for a variable, whose value may be a password with a slash.
 pub(crate) fn program(exec: &str) -> Option<String> {
     let argv = reprisefs::apps::exec_argv(exec);
     let first = argv.first()?;
+    if first.split('/').next()?.contains('=') {
+        return None;
+    }
     let name = first.rsplit('/').next().unwrap_or(first);
     (!reprisefs::apps::LAUNCHERS.contains(&name)).then(|| name.to_string())
 }

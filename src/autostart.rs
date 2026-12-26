@@ -340,7 +340,8 @@ fn start_line(e: &Entry, terminal: &str) -> Option<(Vec<OsString>, Option<PathBu
     match e.argv(terminal) {
         Ok(argv) => Some((argv, e.path.clone())),
         Err(why) => {
-            log::warn!("autostart: {}: {why:?} (terminal {terminal:?}); not run", e.id);
+            let terminal = reprisefs::apps::terminal_argv(terminal);
+            log::warn!("{}: {why:?} (terminal {:?}); not run", e.id, terminal.first());
             None
         }
     }

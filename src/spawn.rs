@@ -1556,7 +1556,7 @@ pub fn command(
     env: &SessionEnv,
     launch: Option<&Launch>,
 ) -> Option<std::process::Command> {
-    let name = crate::session::program(cmd).unwrap_or_else(|| "sh".into());
+    let name = line_program(cmd).unwrap_or_else(|| "sh".into());
     command_argv(&log_name(None, &name), &"sh", &["-c", cmd], env, launch)
 }
 
@@ -1612,7 +1612,7 @@ pub fn spawn(cmd: &str, env: &SessionEnv, launch: Option<&Launch>) -> bool {
 
 /// In an app scope, as [`spawn_argv_in`].
 pub fn spawn_in(cmd: &str, app: Option<&AppId>, env: &SessionEnv, launch: Option<&Launch>) -> bool {
-    let name = log_name(app, &crate::session::program(cmd).unwrap_or_else(|| "sh".into()));
+    let name = log_name(app, &line_program(cmd).unwrap_or_else(|| "sh".into()));
     match start_in_scope(
         &["/bin/sh", "-c", cmd],
         &name,
@@ -1808,8 +1808,7 @@ pub fn line_program(cmd: &str) -> Option<String> {
     let whole = reprisefs::apps::unquoted(cmd.trim());
     let whole = whole.map(|word| reprisefs::apps::exec_quote(&word));
     let program = crate::session::program(whole.as_deref().unwrap_or(cmd))?;
-    let program = program.trim_matches('\'');
-    (!program.contains('=')).then(|| program.to_string())
+    Some(program.trim_matches('\'').to_string())
 }
 
 /// The path when the whole Run line is one: absolute or under `~`, in quotes as Browse... writes
@@ -4252,6 +4251,18 @@ mod tests {
         assert_eq!(recorded(), Vec::<String>::new());
         assert!(spawn("true", &env(None), None));
         assert_eq!(recorded(), ["true"], "a session's launch starts");
+    }
+
+    #[test]
+    fn a_start_by_a_line_is_named_by_its_program_and_never_by_a_variable() {
+        let refusing = SessionEnv { refuses_programs: true, ..env(None) };
+        record();
+        for line in ["PGPASSWORD=hunter/2 psql", "'/srv/my tools/foot'"] {
+            assert!(spawn(line, &env(None), None));
+            assert!(command(line, &refusing, None).is_none());
+        }
+        assert_eq!(recorded(), ["sh", "foot"]);
+        assert!(!refused("2") && !refused("PGPASSWORD=hunter/2") && refused("foot"));
     }
 
     #[test]

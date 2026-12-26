@@ -2036,11 +2036,13 @@ fn run(cmd: &str, env: &crate::spawn::SessionEnv, after_exit: Duration) -> Optio
     let Some(mut c) = crate::spawn::command(cmd, env, None) else {
         return Some(Refused::NotAllowed);
     };
+    // The refusal is logged, and the whole line may hold a password.
+    let program = crate::spawn::line_program(cmd).unwrap_or_else(|| "sh".into());
     crate::spawn::detach(&mut c);
     c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
     let mut child = match c.spawn() {
         Ok(child) => child,
-        Err(e) => return Some(Refused::Failed(not_started(cmd, &e))),
+        Err(e) => return Some(Refused::Failed(not_started(&program, &e))),
     };
     let said = Arc::new(Mutex::new(Vec::new()));
     let (closed, on_close) = std::sync::mpsc::channel();
@@ -2056,13 +2058,13 @@ fn run(cmd: &str, env: &crate::spawn::SessionEnv, after_exit: Duration) -> Optio
     let said = lock(&said).clone();
     match status {
         Ok(s) if s.success() => None,
-        Ok(s) => Some(Refused::Failed(command_failure(cmd, &s, &said))),
-        Err(e) => Some(Refused::Failed(not_started(cmd, &e))),
+        Ok(s) => Some(Refused::Failed(command_failure(&program, &s, &said))),
+        Err(e) => Some(Refused::Failed(not_started(&program, &e))),
     }
 }
 
-fn not_started(cmd: &str, e: &std::io::Error) -> String {
-    tr!("pow-command-not-started", cmd = cmd, error = e.to_string())
+fn not_started(program: &str, e: &std::io::Error) -> String {
+    tr!("pow-command-not-started", cmd = program, error = e.to_string())
 }
 
 /// How long a command's last stderr lines may trail its exit.
@@ -2087,12 +2089,12 @@ fn read_tail(mut from: impl std::io::Read, into: &Mutex<Vec<u8>>) {
     }
 }
 
-/// The last line `cmd` wrote to stderr, else its exit status.
-fn command_failure(cmd: &str, status: &std::process::ExitStatus, stderr: &[u8]) -> String {
+/// The last line `program` wrote to stderr, else its exit status.
+fn command_failure(program: &str, status: &std::process::ExitStatus, stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     match text.lines().map(str::trim).rfind(|l| !l.is_empty()) {
         Some(line) => line.to_string(),
-        None => tr!("pow-command-failed", cmd = cmd, status = status.to_string()),
+        None => tr!("pow-command-failed", cmd = program, status = status.to_string()),
     }
 }
 
@@ -6322,7 +6324,11 @@ mod tests {
             command_failure("off", &st, b"warning\nCall to PowerOff failed: Access denied\n\n"),
             "Call to PowerOff failed: Access denied"
         );
-        assert_eq!(command_failure("off", &st, b""), "\"off\" failed (exit status: 1).");
+        assert_eq!(
+            run("false hunter2", &crate::spawn::SessionEnv::default(), STDERR_AFTER_EXIT),
+            Some(Refused::Failed("\"false\" failed (exit status: 1).".into())),
+            "no argument, which may be a password"
+        );
     }
 
     #[test]
