@@ -80,10 +80,6 @@ mod tests {
     #[test]
     fn the_header_names_the_identifier_with_info_default_and_level_prefixes_on() {
         assert_eq!(header("reprise-sound"), "reprise-sound\n\n6\n1\n0\n0\n0\n");
-    }
-
-    #[test]
-    fn a_newline_in_the_identifier_cannot_shift_the_header() {
-        assert_eq!(header("a\nb"), "ab\n\n6\n1\n0\n0\n0\n");
+        assert_eq!(header("a\nb"), "ab\n\n6\n1\n0\n0\n0\n", "a newline cannot shift it");
     }
 }

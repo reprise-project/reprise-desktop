@@ -642,7 +642,6 @@ mod tests {
 
     #[test]
     fn hung_jobs_hold_at_most_max_threads_and_later_ones_wait() {
-        use std::os::unix::fs::OpenOptionsExt;
         let hang = fifo("cap");
         let (tx, _rx) = channel::channel::<OnLoop>();
         let mut jobs = FsJobs { tx: Some(tx.clone()), ..Default::default() };
@@ -662,27 +661,11 @@ mod tests {
         jobs.start_waiting(Instant::now());
         assert_eq!(jobs.pools[FILES].waiting.len(), 3, "no thread came back");
 
-        // Opening and closing the pipe answers each blocked read with an empty file.
-        let stop = Arc::new(AtomicBool::new(false));
-        let (feed, halt) = (hang.clone(), Arc::clone(&stop));
-        let writer = std::thread::spawn(move || {
-            while !halt.load(Ordering::Acquire) {
-                let _ = std::fs::OpenOptions::new()
-                    .write(true)
-                    .custom_flags(libc::O_NONBLOCK)
-                    .open(&feed);
-                std::thread::sleep(Duration::from_millis(2));
-            }
-        });
-        let end = Instant::now() + Duration::from_secs(5);
-        while !(jobs.pools[FILES].waiting.is_empty() && running.load(Ordering::Acquire) == 0) {
-            assert!(Instant::now() < end, "timed out waiting for the jobs");
+        answer(&hang, || {
             jobs.start_waiting(Instant::now());
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            jobs.pools[FILES].waiting.is_empty() && running.load(Ordering::Acquire) == 0
+        });
         assert!(!jobs.pools[FILES].warned, "the wait is over");
-        stop.store(true, Ordering::Release);
-        writer.join().unwrap();
         let _ = std::fs::remove_dir_all(hang.parent().unwrap());
     }
 
@@ -731,40 +714,6 @@ mod tests {
         assert_eq!(jobs.pools[FILES].check(t0 + STALLED * 9, "file jobs"), None);
         until("the last job to end", || running.load(Ordering::Acquire) == MAX_THREADS - 1);
         assert!(!jobs.pools[FILES].warned);
-    }
-
-    #[test]
-    fn work_that_opens_no_file_starts_while_file_jobs_are_stuck() {
-        use std::os::unix::fs::OpenOptionsExt;
-        let hang = fifo("now");
-        let (tx, _rx) = channel::channel::<OnLoop>();
-        let mut jobs = FsJobs { tx: Some(tx.clone()), ..Default::default() };
-        for _ in 0..MAX_THREADS + 1 {
-            let path = hang.clone();
-            let work: Work = Box::new(move || {
-                let _ = std::fs::read(&path);
-                Box::new(|_| {})
-            });
-            assert!(jobs.pools[FILES].spawn(tx.clone(), work, Instant::now()));
-        }
-        let running = Arc::clone(&jobs.pools[FILES].running);
-        until("the threads to start", || running.load(Ordering::Acquire) == MAX_THREADS);
-        let painted = Arc::new(AtomicBool::new(false));
-        let done = Arc::clone(&painted);
-        let paint: Work = Box::new(move || {
-            done.store(true, Ordering::Release);
-            Box::new(|_| {})
-        });
-        assert!(jobs.spawn_now(tx.clone(), paint));
-        until("the work to run", || painted.load(Ordering::Acquire));
-        assert_eq!(jobs.pools[FILES].waiting.len(), 1, "only the file job waits");
-        // Answers the blocked reads, so their threads end.
-        while running.load(Ordering::Acquire) > 0 {
-            let _ =
-                std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&hang);
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        let _ = std::fs::remove_dir_all(hang.parent().unwrap());
     }
 
     #[test]
@@ -836,6 +785,16 @@ mod tests {
         }
         let files = Arc::clone(&jobs.pools[FILES].running);
         until("the file jobs to start", || files.load(Ordering::Acquire) == MAX_THREADS);
+
+        let painted = Arc::new(AtomicBool::new(false));
+        let done = Arc::clone(&painted);
+        let paint: Work = Box::new(move || {
+            done.store(true, Ordering::Release);
+            Box::new(|_| {})
+        });
+        assert!(jobs.spawn_now(tx.clone(), paint));
+        until("work that opens no file to run", || painted.load(Ordering::Acquire));
+
         let ran = Arc::new(AtomicBool::new(false));
         let done = Arc::clone(&ran);
         let action = gated(Gate::default(), None, move |_: &Gate| -> OnLoop {

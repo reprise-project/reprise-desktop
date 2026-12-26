@@ -772,18 +772,6 @@ mod tests {
     }
 
     #[test]
-    fn a_cold_program_icon_lands_on_the_open_prompt() {
-        let root = crate::icon::svg_theme(&["maps-app"], &[]);
-        let mut h = two_outputs("classic", &root);
-        let _rx = ask_about(&mut h, "maps-app");
-        let blank = picture(&h).expect("a stand-in in the picture's place");
-        assert!(blank.pixels.iter().all(|&p| p == 0), "the stand-in is blank");
-        land(&mut h);
-        assert!(picture(&h).is_some_and(|c| red(&c)), "the prompt took the icon");
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
     fn the_program_icon_is_drawn_at_the_scale_of_the_prompts_output() {
         use smithay::output::Scale;
         let root = crate::icon::svg_theme(&["maps-app"], &[]);
@@ -798,6 +786,8 @@ mod tests {
         h.pointer_to(100.0, 100.0);
         rescale(&mut h, Scale::Fractional(1.5));
         let _rx = ask_about(&mut h, "maps-app");
+        let blank = picture(&h).expect("a stand-in in the picture's place");
+        assert!(blank.pixels.iter().all(|&p| p == 0));
         land(&mut h);
         assert_eq!(width(&h), Some(64), "drawn at 2 for 150%");
         assert!(picture(&h).is_some_and(|c| red(&c)), "the program's icon");

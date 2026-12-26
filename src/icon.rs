@@ -560,10 +560,16 @@ pub(crate) mod tests {
         }];
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         let app = "org.example.Viewer";
+        let waiting = |icons: &mut IconCache, app| {
+            crate::taskbarview::app_icon_waiting(icons, &index, app, 16).1
+        };
         assert!(crate::taskbarview::app_icon(&mut icons, &index, app, 16).is_none());
         assert_eq!(icons.take_wanted(), [(file.to_string(), 16)]);
         assert!(app_wears(&index, app, file));
+        assert_eq!(waiting(&mut icons, app).as_deref(), Some(file));
+        assert_eq!(waiting(&mut icons, "org.example.Unknown"), None);
         icons.put_file(file, 16, Some(Canvas::new(16, 16)));
+        assert_eq!(waiting(&mut icons, app), None, "a landed file is not waited on");
         let icon = crate::taskbarview::app_icon(&mut icons, &index, app, 16);
         assert_eq!(icon.map(|c| c.width), Some(16));
     }
@@ -579,38 +585,6 @@ pub(crate) mod tests {
         assert!(named(&mut icons, "document-edit", 16).flatten().is_some());
         assert_eq!(named(&mut icons, "/srv/icons/viewer.png", 16), Some(None));
         assert_eq!(named(&mut icons, "unknown-name", 16), Some(None));
-    }
-
-    #[test]
-    fn an_app_icon_names_the_file_it_waits_on_until_it_lands() {
-        use reprisekit::icontheme::IconTheme;
-        let file = "/srv/icons/viewer.png";
-        let index = [reprisefs::apps::AppEntry {
-            plain_name: None,
-            name: "Viewer".into(),
-            exec_line: "viewer".into(),
-            terminal: false,
-            id: "org.example.Viewer.desktop".parse().unwrap(),
-            icon: Some(file.into()),
-            startup_wm_class: None,
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
-        }];
-        let mut icons = IconCache::new(IconTheme::load("none", &[]));
-        let app = "org.example.Viewer";
-        let waiting = |icons: &mut IconCache, app| {
-            crate::taskbarview::app_icon_waiting(icons, &index, app, 16).1
-        };
-        assert_eq!(waiting(&mut icons, app).as_deref(), Some(file));
-        assert_eq!(waiting(&mut icons, "org.example.Unknown"), None);
-        icons.put_file(file, 16, Some(Canvas::new(16, 16)));
-        assert_eq!(waiting(&mut icons, app), None, "a landed file is not waited on");
     }
 
     #[test]

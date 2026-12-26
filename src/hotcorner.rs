@@ -96,14 +96,6 @@ mod tests {
     }
 
     #[test]
-    fn the_corner_is_the_layout_s_outer_one() {
-        let both = &[Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1920, 1080)];
-        let mut c = Corner::default();
-        assert!(!c.motion(HotCorner::TopRight, (1919.0, 0.0), both));
-        assert!(c.motion(HotCorner::TopRight, (3839.0, 0.0), both));
-    }
-
-    #[test]
     fn beside_a_shorter_output_the_corner_is_on_the_outermost_output() {
         let outputs = &[Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 1024)];
         let at = |corner| point(corner, outputs).unwrap();

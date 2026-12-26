@@ -909,25 +909,6 @@ mod tests {
     fn a_pointer_drags_the_lists_thumb_and_lets_go_on_release() {
         use crate::input::Interaction;
         use smithay::output::Scale;
-        let apps: Vec<_> = (1..=8)
-            .map(|i| reprisefs::apps::AppEntry {
-                plain_name: None,
-                name: format!("Notes {i}"),
-                exec_line: "notes".into(),
-                terminal: false,
-                id: format!("Notes{i}.desktop").parse().unwrap(),
-                icon: None,
-                startup_wm_class: None,
-                categories: Vec::new(),
-                mime_types: Vec::new(),
-                shown: true,
-                path: None,
-                actions: Vec::new(),
-                dbus_activatable: false,
-                origin: None,
-                added_from: None,
-            })
-            .collect();
         for interface in ["classic", "blue", "glass"] {
             for scale in [1, 2] {
                 let at = format!("{interface} @{scale}");
@@ -939,7 +920,7 @@ mod tests {
                 let out = h.output("TEST-1", 720 * scale, 450 * scale);
                 out.change_current_state(None, None, Some(Scale::Integer(scale)), None);
                 h.state.update_layout();
-                h.state.app_index = apps.clone();
+                h.state.app_index = notes_apps();
                 // The file search's late answer would replace the rows set below.
                 h.state.config.launcher_files = false;
                 h.state.toggle_launcher();
@@ -1014,20 +995,6 @@ mod tests {
     }
 
     #[test]
-    fn a_calculator_icon_that_never_decodes_gives_way_to_the_accessories_icon() {
-        let root = crate::icon::svg_theme(&["applications-accessories"], &[CALC_ICONS[0]]);
-        let mut h = crate::icon::two_outputs("classic", &root);
-        h.state.toggle_launcher();
-        typed(&mut h, "2+3");
-        crate::icon::land(&mut h);
-        assert!(
-            crate::icon::red(&calc_row_icon(&h)),
-            "applications-accessories shows once accessories-calculator fails"
-        );
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
     fn the_picked_calculator_icon_gives_way_to_the_accessories_icon_and_draws_once_it_lands() {
         let root = crate::icon::svg_theme(&["applications-accessories"], &[CALC_ICONS[0]]);
         let mut h = crate::icon::two_outputs("classic", &root);
@@ -1040,6 +1007,7 @@ mod tests {
         };
         assert!(picked(&h), "the big icon shows a stand-in");
         crate::icon::land(&mut h);
+        assert!(crate::icon::red(&calc_row_icon(&h)), "applications-accessories on its row");
         assert!(!picked(&h), "the last draw had the big icon");
         let waits = h.state.icons.waits();
         let big = calc_icon(&mut h.state.icons, launcher::ICON).expect("the big icon");

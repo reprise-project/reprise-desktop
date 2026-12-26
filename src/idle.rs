@@ -965,18 +965,16 @@ mod tests {
 
     #[test]
     fn activity_reaches_the_clients_at_most_every_notify_interval() {
-        assert_eq!(notify_step(None, false), Notify::Now, "first activity");
-        assert_eq!(
-            notify_step(Some(Duration::from_millis(20)), false),
-            Notify::After(Duration::from_millis(30))
-        );
-        assert_eq!(notify_step(Some(Duration::from_millis(80)), false), Notify::Now);
-    }
-
-    #[test]
-    fn activity_with_a_timer_armed_leaves_it_to_the_timer_even_once_due() {
-        assert_eq!(notify_step(Some(Duration::from_millis(20)), true), Notify::Armed);
-        assert_eq!(notify_step(Some(Duration::from_millis(80)), true), Notify::Armed);
+        let ms = Duration::from_millis;
+        for (what, since, armed, want) in [
+            ("the first activity", None, false, Notify::Now),
+            ("too soon", Some(ms(20)), false, Notify::After(ms(30))),
+            ("the interval is over", Some(ms(80)), false, Notify::Now),
+            ("a timer is armed", Some(ms(20)), true, Notify::Armed),
+            ("an armed timer is due", Some(ms(80)), true, Notify::Armed),
+        ] {
+            assert_eq!(notify_step(since, armed), want, "{what}");
+        }
     }
 
     fn cfg(lock: u32, off: u32) -> IdleConfig {
@@ -1025,58 +1023,39 @@ mod tests {
     }
 
     #[test]
-    fn earliest_pending_deadline_wins() {
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(600, 900), 0, Some(0), false),
-            Some(600_000)
-        );
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(600, 900), 100_000, Some(100_000), false),
-            Some(500_000)
-        );
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(600, 30), 0, Some(0), false),
-            Some(30_000)
-        );
-    }
-
-    #[test]
-    fn fired_deadlines_drop_out() {
-        assert_eq!(
-            Steps { locked_fired: true, ..Steps::default() }.next_deadline_ms(
-                &cfg(600, 900),
-                600_000,
-                Some(600_000),
-                false
+    fn the_earliest_pending_deadline_wins() {
+        let none = Steps::default();
+        let locked = Steps { locked_fired: true, ..Steps::default() };
+        let off = Steps { screen_off: true, ..Steps::default() };
+        let both = Steps { locked_fired: true, screen_off: true, ..Steps::default() };
+        let blank = IdleConfig { blank_after: 60, ..cfg(600, 900) };
+        for (what, steps, c, elapsed, saver, inhibited, want) in [
+            ("the lock", none, cfg(600, 900), 0, Some(0), false, Some(600_000)),
+            (
+                "the rest of the lock",
+                none,
+                cfg(600, 900),
+                100_000,
+                Some(100_000),
+                false,
+                Some(500_000),
             ),
-            Some(300_000)
-        );
-        assert_eq!(
-            Steps { locked_fired: true, screen_off: true, ..Steps::default() }.next_deadline_ms(
-                &cfg(600, 900),
-                900_000,
-                Some(900_000),
-                false
-            ),
-            None
-        );
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(600, 900), 700_000, Some(700_000), false),
-            Some(0)
-        );
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(600, 900), 1_000_000, Some(1_000_000), false),
-            Some(0)
-        );
-        assert_eq!(
-            Steps { screen_off: true, ..Steps::default() }.next_deadline_ms(
-                &cfg(600, 30),
-                30_000,
-                Some(30_000),
-                false
-            ),
-            Some(570_000)
-        );
+            ("the screen first", none, cfg(600, 30), 0, Some(0), false, Some(30_000)),
+            ("locked", locked, cfg(600, 900), 600_000, Some(600_000), false, Some(300_000)),
+            ("locked and off", both, cfg(600, 900), 900_000, Some(900_000), false, None),
+            ("the lock is overdue", none, cfg(600, 900), 700_000, Some(700_000), false, Some(0)),
+            ("both are overdue", none, cfg(600, 900), 1_000_000, Some(1_000_000), false, Some(0)),
+            ("off before the lock", off, cfg(600, 30), 30_000, Some(30_000), false, Some(570_000)),
+            ("a held saver", none, blank.clone(), 100_000, None, false, Some(500_000)),
+            ("the saver", none, blank.clone(), 100_000, Some(100_000), false, Some(0)),
+            ("a saver held until now", none, blank, 300_000, Some(10_000), false, Some(50_000)),
+            ("no lock", none, cfg(0, 900), 0, Some(0), false, Some(900_000)),
+            ("no screen off", none, cfg(600, 0), 0, Some(0), false, Some(600_000)),
+            ("neither", none, cfg(0, 0), 0, Some(0), false, None),
+            ("inhibited", none, cfg(600, 900), 0, Some(0), true, None),
+        ] {
+            assert_eq!(steps.next_deadline_ms(&c, elapsed, saver, inhibited), want, "{what}");
+        }
     }
 
     #[test]
@@ -1100,36 +1079,6 @@ mod tests {
         s.screen_off = false;
         s.blanked = true;
         assert!(s.is_idle());
-    }
-
-    #[test]
-    fn a_held_saver_leaves_the_lock_and_screen_off_on_their_timeouts() {
-        let c = IdleConfig { blank_after: 60, ..cfg(600, 900) };
-        assert_eq!(Steps::default().next_deadline_ms(&c, 100_000, None, false), Some(500_000));
-        assert_eq!(Steps::default().next_deadline_ms(&c, 100_000, Some(100_000), false), Some(0));
-    }
-
-    #[test]
-    fn the_saver_counts_from_the_end_of_its_hold() {
-        let c = IdleConfig { blank_after: 60, ..cfg(600, 900) };
-        assert_eq!(
-            Steps::default().next_deadline_ms(&c, 300_000, Some(10_000), false),
-            Some(50_000)
-        );
-    }
-
-    #[test]
-    fn zero_disables_and_inhibit_pauses() {
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(0, 900), 0, Some(0), false),
-            Some(900_000)
-        );
-        assert_eq!(
-            Steps::default().next_deadline_ms(&cfg(600, 0), 0, Some(0), false),
-            Some(600_000)
-        );
-        assert_eq!(Steps::default().next_deadline_ms(&cfg(0, 0), 0, Some(0), false), None);
-        assert_eq!(Steps::default().next_deadline_ms(&cfg(600, 900), 0, Some(0), true), None);
     }
 
     #[test]

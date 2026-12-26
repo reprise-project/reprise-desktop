@@ -110,27 +110,19 @@ mod tests {
     }
 
     #[test]
-    fn a_shown_frame_sends_callbacks_at_once() {
-        assert_eq!(done(true, false, Some(ms(2)), HZ60), Done::Now);
-        assert_eq!(done(true, true, Some(ms(0)), HZ60), Done::Now);
-    }
-
-    #[test]
-    fn the_frame_after_a_flip_sends_callbacks_at_once() {
-        assert_eq!(done(false, true, Some(ms(9)), HZ60), Done::Now);
-    }
-
-    #[test]
-    fn an_empty_frame_waits_out_the_refresh_interval() {
-        assert_eq!(done(false, false, Some(ms(2)), HZ60), Done::After(HZ60 - ms(2)));
-        assert_eq!(done(false, false, Some(ms(0)), HZ60), Done::After(HZ60));
-    }
-
-    #[test]
-    fn an_empty_frame_after_a_full_interval_sends_at_once() {
-        assert_eq!(done(false, false, Some(ms(17)), HZ60), Done::Now);
-        assert_eq!(done(false, false, Some(ms(16)), HZ60), Done::Now, "within the slack");
-        assert_eq!(done(false, false, None, HZ60), Done::Now);
+    fn only_an_empty_frame_waits_out_the_refresh_interval() {
+        for (what, shown, after_flip, since, want) in [
+            ("a shown frame", true, false, Some(ms(2)), Done::Now),
+            ("a shown frame after a flip", true, true, Some(ms(0)), Done::Now),
+            ("the frame after a flip", false, true, Some(ms(9)), Done::Now),
+            ("an empty frame", false, false, Some(ms(2)), Done::After(HZ60 - ms(2))),
+            ("an empty frame at once", false, false, Some(ms(0)), Done::After(HZ60)),
+            ("a full interval later", false, false, Some(ms(17)), Done::Now),
+            ("within the slack", false, false, Some(ms(16)), Done::Now),
+            ("the first frame", false, false, None, Done::Now),
+        ] {
+            assert_eq!(done(shown, after_flip, since, HZ60), want, "{what}");
+        }
     }
 
     #[test]

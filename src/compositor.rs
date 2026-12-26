@@ -1500,6 +1500,7 @@ mod tests {
     };
     use std::io::{Read, Write};
     use std::sync::Arc;
+    use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1::WpAlphaModifierV1;
 
     struct Flood;
     impl GlobalDispatch<WlOutput, ()> for Flood {
@@ -1688,7 +1689,6 @@ mod tests {
     #[test]
     fn a_commit_from_a_window_under_an_opaque_fullscreen_one_asks_for_no_frame() {
         use crate::harness::{Harness, TestClient, Toplevel};
-        use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1::WpAlphaModifierV1;
         fn asks(h: &mut Harness, c: &mut TestClient, t: Toplevel) -> bool {
             crate::backend::take_asks();
             h.draw_self(c, t, 0xff40_4040);
@@ -1763,7 +1763,6 @@ mod tests {
     #[test]
     fn a_commit_that_only_changes_the_alpha_multiplier_asks_a_frame() {
         use crate::harness::Harness;
-        use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1::WpAlphaModifierV1;
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
