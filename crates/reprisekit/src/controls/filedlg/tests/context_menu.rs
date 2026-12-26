@@ -1,4 +1,6 @@
+use super::super::context::{Cmd, Menu, Row};
 use super::*;
+use crate::controls::menu::MenuItem;
 use crate::textedit::keysym;
 
 fn labels(d: &FileDlg, level: usize) -> Vec<String> {
@@ -440,6 +442,42 @@ fn a_relist_keeps_the_menu_open_while_its_rows_do_the_same() {
     assert!(open.is_some());
     pin(&mut d, &[Some(20), Some(21), Some(22)]);
     assert_eq!(d.context, open, "a folder pinned below");
+}
+
+#[test]
+fn recent_items_grey_new_folder_rename_and_delete() {
+    fn greyed(rows: Vec<Row>, out: &mut Vec<Cmd>) {
+        for row in rows {
+            match row {
+                Row::Cmd(MenuItem::Entry { enabled: false, .. }, cmd) => out.push(cmd),
+                Row::Sub(_, rows) => greyed(rows, out),
+                _ => {}
+            }
+        }
+    }
+    let mut d = multi(DlgMode::Open, false);
+    for recent in [true, false] {
+        match recent {
+            true => d.set_listing_by_use(folder(2, None, vec![file("a.txt")])),
+            false => d.set_listing(folder(3, None, vec![file("a.txt")])),
+        }
+        d.focus = Focus::Shell;
+        for (sym, held) in [(keysym::F2, false), (keysym::DELETE, false), ('N' as u32, true)] {
+            assert!(d.select_named("a.txt"));
+            let ev = d.shortcut(R, sym, held, held, false);
+            assert_eq!(matches!(ev, Some(Event::None)), recent, "{sym:#x}");
+            assert_eq!(d.shell.edit.take().is_some(), !recent && sym == keysym::F2);
+        }
+        let mut got = Vec::new();
+        for of in [Menu::Entries, Menu::Background, Menu::Organize] {
+            greyed(d.menu_rows(of), &mut got);
+        }
+        got.retain(|c| *c != Cmd::SelectAll);
+        let (del, ren, new) = (Cmd::Delete, Cmd::Rename, Cmd::NewFolder);
+        assert_eq!(got, if recent { vec![del, ren, new, new, del, ren] } else { vec![] });
+        assert_eq!(d.toolbar.live(TOOLBAR_NEW_FOLDER), !recent);
+        assert_eq!(d.chrome.bar.left.iter().all(|i| i.enabled), !recent);
+    }
 }
 
 type Pins<'a> = &'a [Option<FolderId>];

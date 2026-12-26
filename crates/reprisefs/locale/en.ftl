@@ -624,6 +624,8 @@ file-not-found = { $path } was not found. Check the file name and try again.
 file-name-too-long = The file name is too long. Type a shorter name.
 path-not-responding = { $path } is not responding.
 folder-unreadable = { $path } can't be read: { $why }
+not-a-folder = { $path } is not a folder. Type the name of a folder.
+new-folder-failed = Cannot create New Folder: { $why }
 shortcut-no-program = Cannot find '{ $program }'. Check the spelling, then try again.
 shortcut-no-location = Type the location of an item or a command.
 

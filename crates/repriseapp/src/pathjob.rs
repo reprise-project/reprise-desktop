@@ -8,7 +8,7 @@ use crate::Waker;
 use crate::listjob::Job;
 
 #[derive(Default)]
-pub struct PathJob(Option<(Want, Job<Vec<Entry>>)>);
+pub struct PathJob(pub(crate) Option<(Want, Job<Vec<Entry>>)>);
 
 impl PathJob {
     /// `base` is the folder a relative folder part names from.

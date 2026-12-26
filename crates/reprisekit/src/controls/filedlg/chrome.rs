@@ -153,6 +153,12 @@ impl Chrome {
             list_drop: false,
         }
     }
+
+    pub(super) fn can_make_folders(&mut self, makes: bool) {
+        for item in self.bar.left.iter_mut().filter(|i| i.command == NEW_FOLDER) {
+            item.enabled = makes;
+        }
+    }
 }
 
 fn command_items() -> Vec<commandbar::Item> {
@@ -483,7 +489,8 @@ impl FileDlg {
             Menu::Organize => {
                 let mut rows = vec![
                     Row::Cmd(
-                        MenuItem::item(&tr!("filedlg-menu-organize-new-folder")),
+                        MenuItem::item(&tr!("filedlg-menu-organize-new-folder"))
+                            .enabled(self.runs(Cmd::NewFolder)),
                         Cmd::NewFolder,
                     ),
                     Row::Separator,
@@ -533,7 +540,7 @@ impl FileDlg {
                             ORGANIZE => Cmd::Organize,
                             _ => Cmd::NewFolder,
                         };
-                        Row::Cmd(MenuItem::entry(item.label.as_str()), cmd)
+                        Row::Cmd(MenuItem::entry(item.label.as_str()).enabled(item.enabled), cmd)
                     })
                     .collect()
             }
@@ -907,6 +914,9 @@ impl FileDlg {
 
     /// Ends the search first, so that the new folder shows.
     pub(super) fn new_folder(&mut self) -> Event {
+        if !self.runs(Cmd::NewFolder) {
+            return Event::None;
+        }
         if !self.chrome.nav.search.text().is_empty() {
             self.chrome.nav.search.clear();
             self.searched();

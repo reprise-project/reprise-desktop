@@ -753,6 +753,10 @@ fn not_responding() -> String {
     reprisefs::deadline::not_responding(false, false)
 }
 
+fn may_change() -> String {
+    reprisefs::deadline::not_responding(true, true)
+}
+
 /// How long the dialog waits for a listing before it goes on. Tests wait as long as it takes.
 const LIST_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(60) } else { crate::listjob::WAIT };
@@ -853,6 +857,7 @@ impl Host {
         self.again = None;
         self.climbing = None;
         self.chevron = None;
+        self.completing = Default::default();
         if let Some(w) = &mut self.watch {
             w.clear();
             w.take_changed();
@@ -1679,10 +1684,8 @@ impl Host {
         }
     }
 
-    /// New Folder or a rename in the folder shown, waited on for [`RESOLVE_WAIT`]: a folder that
-    /// does not answer by then is left to its watch. The folder is read again, and a new folder
-    /// opens in the rename box once listed; a refused name opens the box again under a box
-    /// saying why. Delete runs off the loop ([`Host::delete`]).
+    /// New Folder and a rename are waited on for [`RESOLVE_WAIT`]; Delete runs off the loop
+    /// ([`Host::delete`]).
     fn change(&mut self, dlg: &mut FileDlg, ev: reprisekit::controls::filedlg::Event) {
         use reprisekit::controls::filedlg::Event as E;
         let Some(dir) = self.folder.and_then(|id| self.folders.path(id)).map(Path::to_path_buf)
@@ -1703,10 +1706,8 @@ impl Host {
                 let job = Job::spawn(None, move || dialogops::new_folder(&at, &base, &taken));
                 match waited(&dir, job) {
                     Some(Ok(name)) => dlg.expect(&name, true),
-                    Some(Err(e)) => {
-                        log::warn!("file dialog: no new folder in {}: {e}", dir.display())
-                    }
-                    None => {}
+                    Some(Err(e)) => self.tell(dlg.title(), dialogops::no_new_folder_text(&e)),
+                    None => self.tell(dlg.title(), may_change()),
                 }
             }
             E::Rename { from, to } => return self.rename(dlg, path_of(&from), from, to, false),
@@ -1746,7 +1747,7 @@ impl Host {
                 dlg.resume_rename(&from, &to);
                 self.tell(&tr!("file-dialog-rename"), why);
             }
-            None => {}
+            None => self.tell(&tr!("file-dialog-rename"), may_change()),
         }
         self.refresh();
     }
@@ -2402,11 +2403,8 @@ impl Host {
         dlg.stop_search();
     }
 
-    /// Accept on `name`: a file is picked (in Save, as [`save_file`] has it), a folder opens in
-    /// `dlg` with the name field emptied,
-    /// and a name that leads nowhere (in Open, a file that is not there) says why in a box over
-    /// the dialog, titled like it. In folder mode a folder is picked and a typed file's name
-    /// closes the dialog as Cancel does.
+    /// A folder opens in `dlg` with the name field emptied, but is the pick in folder mode; a name
+    /// that is no pick says why in a box over the dialog, titled like it.
     fn accept<K>(
         &mut self,
         dlg: &mut FileDlg,
@@ -2426,7 +2424,10 @@ impl Host {
                 dlg.clear_file_name();
                 Driven::Reply(Box::new(crate::Reply::redraw()))
             }
-            Ok((Resolved::File(_), _)) if dlg.mode() == DlgMode::Folder => Driven::Cancelled,
+            Ok((Resolved::File(path), there)) if dlg.mode() == DlgMode::Folder => {
+                self.tell(dlg.title(), dialogops::not_a_folder_text(&path, there == Some(true)));
+                Driven::Reply(Box::new(crate::Reply::redraw()))
+            }
             Ok((Resolved::File(path), Some(false))) if dlg.mode() == DlgMode::Open => {
                 self.tell(dlg.title(), reprisefs::dialogops::not_found_text(&path));
                 Driven::Reply(Box::new(crate::Reply::redraw()))

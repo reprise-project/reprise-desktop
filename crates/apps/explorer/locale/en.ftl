@@ -353,7 +353,6 @@ browse-prompt-many = { $how ->
 }
 new-folder-name = New Folder
 browse-items-extract = Extract
-browse-event-cannot-create-new-folder-e = Cannot create New Folder: { $e }
 
 paste-title = Paste
 # Ctrl+V in a folder window, when the program that copied files did not let Explorer have them.

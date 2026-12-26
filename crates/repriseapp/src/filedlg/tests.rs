@@ -3,6 +3,7 @@ use reprisebus::mutex::lock;
 use reprisebus::testbus;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filedlg::CLIENT;
+use reprisekit::controls::pathcomplete::Entry as CompleteEntry;
 use std::os::unix::fs::PermissionsExt;
 
 /// Folder `id` as [`Host::list`] lists it, read on the test's thread.
@@ -1974,6 +1975,15 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
     assert_eq!(title, "Rename");
     assert!(text.starts_with("A file name cannot contain"), "{text}");
     assert!(dir.join("a.txt").is_file());
+    answer(&mut h, &mut dlg, keysym::RETURN);
+    send(&mut h, &mut dlg, &press(keysym::ESCAPE, false, false, None));
+
+    let moved = t.path().join("moved");
+    std::fs::rename(&dir, &moved).unwrap();
+    send(&mut h, &mut dlg, &press('N' as u32, true, true, Some("N")));
+    let gone = std::io::Error::from_raw_os_error(libc::ENOENT);
+    let said = ("Open".to_string(), reprisefs::dialogops::no_new_folder_text(&gone));
+    assert_eq!(asked(&mut h, &mut dlg, &mut icons), said);
 }
 
 #[test]
@@ -2592,7 +2602,7 @@ fn open_hands_a_file_it_may_not_look_at_to_the_program() {
 }
 
 #[test]
-fn accept_in_folder_mode_picks_a_folder_and_closes_on_a_file() {
+fn accept_in_folder_mode_picks_a_folder_and_says_why_it_takes_no_other_name() {
     let t = tmp("accept-folder-mode");
     std::fs::create_dir_all(t.join("sub")).unwrap();
     t.file("a.txt", "");
@@ -2601,7 +2611,18 @@ fn accept_in_folder_mode_picks_a_folder_and_closes_on_a_file() {
     let mut dlg = h.icons.dialog(Fields { mode: DlgMode::Folder, ..open_fields() });
     let keep = type_keep(&dlg);
     assert_eq!(h.accept(&mut dlg, "sub", &mut icons, &keep), Driven::Picked(t.join("sub")));
-    assert_eq!(h.accept(&mut dlg, "a.txt", &mut icons, &keep), Driven::Cancelled);
+    for (name, why) in [
+        ("a.txt", "is not a folder. Type the name of a folder."),
+        ("sbu", "was not found. Check the file name and try again."),
+    ] {
+        assert_eq!(
+            h.accept(&mut dlg, name, &mut icons, &keep),
+            Driven::Reply(Box::new(crate::Reply::redraw()))
+        );
+        let text = h.asking().map(|m| m.fields.text.clone());
+        assert_eq!(text, Some(format!("{} {why}", t.join(name).display())));
+        h.ask.drain();
+    }
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -3109,6 +3130,12 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     let held = (Job::pair(), Job::pair());
     h.climbing = Some((slow.clone(), (held.0).1));
     h.chevron = Some((h.folders.id(&slow), (held.1).1));
+    let s = press('s' as u32, false, false, Some("s"));
+    send(&mut h, &mut cancelled, &s);
+    let want = cancelled.completion().0.take_want().expect("File name completes from the folder");
+    let (names_of_first, job) = Job::pair();
+    names_of_first.send(vec![CompleteEntry { name: "stale.txt".into(), dir: false }]).unwrap();
+    h.completing.0 = Some((want, job));
     drop(cancelled);
 
     let mut dlg = h.open(&doc, open_fields(), u);
@@ -3127,6 +3154,11 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     answer.send(read_of(&slow)).ok();
     h.take_thumbs(&mut dlg, &mut icons);
     assert_eq!((shown(&h), names(&dlg)), (doc, vec!["doc.txt".to_string()]));
+
+    h.thumbs_on(&crate::waker());
+    send(&mut h, &mut dlg, &Event::Focus(true));
+    send(&mut h, &mut dlg, &s);
+    assert_eq!(dlg.file_name(), "s", "no name of the last dialog's folder completes it");
 }
 
 #[test]
