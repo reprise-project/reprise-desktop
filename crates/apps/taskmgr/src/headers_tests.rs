@@ -77,8 +77,7 @@ fn drag_title(t: &mut TaskMgr, ctx: &mut Ctx, from: usize, edge: usize, drop: bo
 fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.restore(path.clone());
     for page in LISTS {
         open(&mut t, &mut ctx, page);
@@ -100,7 +99,7 @@ fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
         assert!(rows[..shown.len()].iter().all(|r| r.shown));
         assert!(rows[shown.len()..].iter().all(|r| !r.shown && r.toggles.is_some()));
     }
-    let mut again = services_mgr(&mut ctx);
+    let (mut ctx, mut again) = services_mgr(ctx);
     again.restore(path);
     for page in LISTS {
         open(&mut t, &mut ctx, page);
@@ -111,8 +110,7 @@ fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
 
 #[test]
 fn a_hidden_column_shown_again_from_the_header_menu_goes_last() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.header_act(HeaderAct::Toggle(at(SvcCol::Description)), &mut ctx);
     t.header_act(HeaderAct::Toggle(at(SvcCol::Description)), &mut ctx);
     assert_eq!(
@@ -125,8 +123,7 @@ fn a_hidden_column_shown_again_from_the_header_menu_goes_last() {
 
 #[test]
 fn more_opens_select_columns_for_the_list_it_was_opened_on() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.header_act(HeaderAct::More, &mut ctx);
     let (page, pick) = t.pick.as_mut().expect("Select Columns opens");
     assert_eq!(*page, Page::Services);
@@ -140,8 +137,7 @@ fn a_title_dragged_on_applications_services_or_networking_moves_its_column_and_e
 {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.restore(path.clone());
     for page in [Page::Applications, Page::Services, Page::Networking] {
         open(&mut t, &mut ctx, page);
@@ -158,7 +154,7 @@ fn a_title_dragged_on_applications_services_or_networking_moves_its_column_and_e
         pointer(&mut t, &mut ctx, PointerInput::Release { x, y, button, mods });
         assert_eq!(titles(&t), want, "{page:?}: Esc moved nothing");
     }
-    let mut again = services_mgr(&mut ctx);
+    let (mut ctx, mut again) = services_mgr(ctx);
     again.restore(path);
     for page in [Page::Applications, Page::Services, Page::Networking] {
         open(&mut t, &mut ctx, page);
@@ -169,8 +165,7 @@ fn a_title_dragged_on_applications_services_or_networking_moves_its_column_and_e
 
 #[test]
 fn select_columns_names_its_list_and_greys_on_pages_without_one() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let want = [
         (Page::Applications, Some("Select Columns: Applications")),
         (Page::Processes, Some("Select Columns: Processes")),
@@ -193,8 +188,7 @@ fn select_columns_names_its_list_and_greys_on_pages_without_one() {
 
 #[test]
 fn a_column_keeps_its_width_through_a_move_and_a_toggle() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     pages::follow_form(&mut t, &ctx);
     let width = |t: &TaskMgr, c: SvcCol| {
         let i = t.svc.cols.order.iter().position(|&k| k == c).unwrap();
@@ -218,8 +212,7 @@ fn a_column_keeps_its_width_through_a_move_and_a_toggle() {
 
 #[test]
 fn description_fills_again_when_shown_and_a_dragged_last_column_keeps_its_width() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     pages::follow_form(&mut t, &ctx);
     let width = |t: &TaskMgr, c: SvcCol| {
         let i = t.svc.cols.order.iter().position(|&k| k == c).unwrap();
@@ -250,8 +243,7 @@ fn description_fills_again_when_shown_and_a_dragged_last_column_keeps_its_width(
 fn size_column_to_fit_on_processes_keeps_the_width_across_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(path.clone());
     open(&mut t, &mut ctx, Page::Processes);
     t.procs.view.resize_column(1, 140);
@@ -260,7 +252,7 @@ fn size_column_to_fit_on_processes_keeps_the_width_across_a_restart() {
     let fitted = t.procs.view.columns[1].width;
     assert!(fitted < 140, "PID narrows to its title and cells: {fitted}");
     assert_eq!(t.columns.widths.get(&columns::Column::Pid), Some(&fitted));
-    let mut again = loaded(&mut ctx);
+    let (mut ctx, mut again) = loaded(ctx);
     again.restore(path);
     open(&mut again, &mut ctx, Page::Processes);
     pages::follow_form(&mut again, &ctx);
@@ -271,8 +263,7 @@ fn size_column_to_fit_on_processes_keeps_the_width_across_a_restart() {
 fn services_widths_and_show_system_services_are_kept_across_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.restore(path.clone());
     open(&mut t, &mut ctx, Page::Services);
     pages::follow_form(&mut t, &ctx);
@@ -287,7 +278,7 @@ fn services_widths_and_show_system_services_are_kept_across_a_restart() {
     t.svc.list.view.resize_column(2, 130);
     t.let_go_lists(false);
     pages::follow_form(&mut t, &ctx);
-    let mut again = services_mgr(&mut ctx);
+    let (mut ctx, mut again) = services_mgr(ctx);
     again.restore(path.clone());
     open(&mut again, &mut ctx, Page::Services);
     pages::follow_form(&mut again, &ctx);
@@ -311,8 +302,7 @@ fn a_damaged_kept_width_is_held_to_what_a_list_can_show() {
     let kept = "[widths]\npid = 2000000000\ncpu = -5\n\
                 [svc_widths]\nstatus = 2000000000\nstartup = 2000000000\n";
     std::fs::write(&path, kept).unwrap();
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.restore(path);
     assert_eq!(t.columns.widths[&columns::Column::Pid], 10_000);
     assert_eq!(t.columns.widths[&columns::Column::Cpu], listview::MIN_COL_W);
@@ -328,8 +318,7 @@ fn a_kept_services_column_list_drops_unknown_keys_and_puts_name_first() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
     std::fs::write(&path, "svc_columns = [\"status\", \"bogus\"]\n").unwrap();
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.restore(path);
     open(&mut t, &mut ctx, Page::Services);
     assert_eq!(t.svc.cols.order, [SvcCol::Name, SvcCol::Status]);
@@ -341,8 +330,7 @@ fn a_kept_services_column_list_drops_unknown_keys_and_puts_name_first() {
 fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_the_defaults() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(path.clone());
     t.take(crate::netpage::tests::with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
@@ -353,13 +341,13 @@ fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_
     assert_eq!(t.net.list.view.rows[0].cells[10], "24.0 ms", "the cells follow");
     t.event(MAIN, crate::tests::alt('l'), &mut ctx);
     t.event(MAIN, crate::tests::alt('g'), &mut ctx);
-    let mut again = loaded(&mut ctx);
+    let (ctx, mut again) = loaded(ctx);
     again.restore(path.clone());
     assert_eq!(again.net.cols.order, t.net.cols.order, "a restart keeps the columns");
     assert_eq!(again.net.options, t.net.options, "and the check boxes");
     assert!(again.net.options.hide_listening && again.net.options.group);
     std::fs::write(&path, "speed = \"low\"\n").unwrap();
-    let mut old = loaded(&mut ctx);
+    let (_, mut old) = loaded(ctx);
     old.restore(path);
     assert_eq!(old.net.cols.order, Shown::new().order);
     assert_eq!(old.net.options, crate::netpage::Options::default());
@@ -369,8 +357,7 @@ fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_
 fn the_open_tab_and_each_list_s_sort_come_back_at_the_next_start() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.restore(path.clone());
     t.sort_apps(1, &mut ctx);
     t.sort_by(4);
@@ -383,7 +370,7 @@ fn the_open_tab_and_each_list_s_sort_come_back_at_the_next_start() {
     let sorts = |t: &TaskMgr| {
         (t.app_cols.sort, t.columns.sort, t.net.cols.sort, t.svc.cols.sort, t.users.sort)
     };
-    let (now, fresh) = (sorts(&t), sorts(&loaded(&mut ctx)));
+    let (now, fresh) = (sorts(&t), sorts(&loaded(crate::tests::ctx()).1));
     assert!(
         now.0 != fresh.0
             && now.1 != fresh.1
@@ -392,7 +379,7 @@ fn the_open_tab_and_each_list_s_sort_come_back_at_the_next_start() {
             && now.4 != fresh.4,
         "every list sorts otherwise than at a first start: {now:?}"
     );
-    let mut again = loaded(&mut ctx);
+    let (_, mut again) = loaded(ctx);
     again.restore(path);
     assert_eq!(again.page(), Page::Users, "the tab comes back");
     assert_eq!(sorts(&again), sorts(&t), "and each list's sort");

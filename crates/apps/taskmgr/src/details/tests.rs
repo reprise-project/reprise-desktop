@@ -401,8 +401,7 @@ fn a_list_on_a_page_cut_short_draws_and_takes_the_pointer_on_the_page_only() {
 
 #[test]
 fn details_opens_once_per_process_and_reads_it_until_it_ends() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let (tx, cmds) = std::sync::mpsc::channel();
     let (_out, rx) = std::sync::mpsc::channel();
     t.worker = Some(worker::Handle { tx, rx });
@@ -485,8 +484,7 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
 
 #[test]
 fn a_sheet_with_no_reading_follows_its_list_row_and_ends_when_it_leaves_the_list() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 0);
     let p = t.selected_proc().unwrap().clone();
@@ -510,8 +508,7 @@ fn a_sheet_with_no_reading_follows_its_list_row_and_ends_when_it_leaves_the_list
 
 #[test]
 fn alt_enter_on_a_program_opens_its_process() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Applications);
     click_row(&mut t, &mut ctx, 0);
     let first = t.selected_app().expect("a program row").procs[0].at;
@@ -526,8 +523,7 @@ fn the_details_sheet_is_pinned_in_every_interface_at_1_and_2() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(i)));
         let mut s = notepad();
         s.show(Instant::now(), &reading());
         s.page(Tab::General).set_text("started", "12/5/2026 9:00:00 AM");
@@ -800,8 +796,7 @@ fn a_hidden_list_is_filled_when_its_tab_opens() {
 
 #[test]
 fn every_control_on_every_tab_of_the_sheet_has_a_name() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (ctx, mut t) = loaded(ctx());
     let mut s = notepad();
     s.show(Instant::now(), &reading());
     let win = s.win;
@@ -830,8 +825,7 @@ fn a_program_menu_opens_details_on_its_process_and_greys_without_one() {
         };
         (label, act)
     };
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Applications);
     click_row(&mut t, &mut ctx, 0);
     let pid = {

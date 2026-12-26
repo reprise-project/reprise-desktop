@@ -213,16 +213,16 @@ fn with_devices(k: f64) -> Snapshot {
     Snapshot { devices: readings(k), ..snapshot() }
 }
 
-fn perf_mgr(ctx: &mut Ctx) -> TaskMgr {
-    let mut t = loaded(ctx);
+fn perf_mgr(ctx: Ctx) -> (Ctx, TaskMgr) {
+    let (mut ctx, mut t) = loaded(ctx);
     for i in 0..30 {
         let k = 0.5 + (f64::from(i) * 0.4).sin() * 0.5;
         let mut s = with_devices(k);
         s.cpu = Some(0.4 + (f64::from(i) * 0.3).sin() * 0.3);
-        t.take(s, ctx);
+        t.take(s, &mut ctx);
     }
-    open(&mut t, ctx, Page::Performance);
-    t
+    open(&mut t, &mut ctx, Page::Performance);
+    (ctx, t)
 }
 
 fn text(t: &TaskMgr, id: &str) -> String {
@@ -265,8 +265,7 @@ fn the_device_list_holds_each_device_with_its_figure() {
 
 #[test]
 fn the_picked_device_stays_picked_across_samples_and_falls_back_to_the_cpu() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     assert_eq!(t.perf.selected(), &Key::Cpu);
     let net = Key::Net("enp4s0".into());
     pick(&mut t, &net);
@@ -281,8 +280,7 @@ fn the_picked_device_stays_picked_across_samples_and_falls_back_to_the_cpu() {
 
 #[test]
 fn the_graphs_of_a_card_asleep_and_an_adapter_down_fall_to_zero() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     let mut idle = with_devices(0.3);
     let net = &mut idle.devices.nets[0];
     (net.up, net.rate) = (false, None);
@@ -301,8 +299,7 @@ fn the_graphs_of_a_card_asleep_and_an_adapter_down_fall_to_zero() {
 
 #[test]
 fn a_click_on_a_row_picks_its_device_and_the_arrows_move_down_the_list() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     let lay = pages::layout(&t, &ctx).perf.unwrap();
     let tl = tilelist::layout(&t.perf.list, lay.list, &ctx.theme.controls());
     t.take(with_devices(1.0), &mut ctx);
@@ -324,8 +321,7 @@ fn a_click_on_a_row_picks_its_device_and_the_arrows_move_down_the_list() {
 
 #[test]
 fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_back() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     pick(&mut t, &Key::Sensors);
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_eq!(t.perf.selected(), &Key::Sensors, "Sensors is the last row");
@@ -366,8 +362,7 @@ fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_bac
 
 #[test]
 fn the_figures_take_the_keyboard_while_they_scroll_and_the_keys_scroll_them() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     let disk = Key::Disk("nvme0n1".into());
     pick(&mut t, &disk);
     pages::follow_form(&mut t, &ctx);
@@ -399,8 +394,7 @@ fn the_figures_take_the_keyboard_while_they_scroll_and_the_keys_scroll_them() {
 
 #[test]
 fn figures_that_stop_scrolling_hand_the_keyboard_to_the_sidebar_for_good() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     pick(&mut t, &Key::Disk("nvme0n1".into()));
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert_eq!(t.keys, Stop::Pane);
@@ -420,8 +414,7 @@ fn figures_that_stop_scrolling_hand_the_keyboard_to_the_sidebar_for_good() {
 
 #[test]
 fn letters_typed_on_the_device_list_pick_a_device_by_its_title() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     for c in "gg".chars() {
         t.event(MAIN, typed(c), &mut ctx);
     }
@@ -446,8 +439,7 @@ fn rate_graphs_scale_to_a_round_figure_over_their_peak() {
 
 #[test]
 fn the_gpu_pane_says_where_its_usage_comes_from() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     pick(&mut t, &Key::Gpu("card2".into()));
     pages::follow_form(&mut t, &ctx);
     assert_eq!(text(&t, "note"), "No usage data.");
@@ -473,8 +465,7 @@ fn the_gpu_pane_says_where_its_usage_comes_from() {
 
 #[test]
 fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     ctx.size = (1000, 680);
     let want: [(Key, &[(&str, &str)]); 5] = [
         (
@@ -550,8 +541,7 @@ fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
 
 #[test]
 fn a_disk_without_a_known_link_leaves_the_link_figure_and_its_warning_out() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     pick(&mut t, &Key::Disk("nvme0n1".into()));
     pages::follow_form(&mut t, &ctx);
     let ids = ["disk_link_label", "disk_link", "disk_link_warn_icon", "disk_link_warn"];
@@ -575,11 +565,11 @@ fn each_layout(sizes: &[(i32, i32)], f: impl FnMut((i32, i32), &Key, &Layout, &T
 }
 
 fn each_layout_in(
-    mut ctx: Ctx,
+    ctx: Ctx,
     sizes: &[(i32, i32)],
     mut f: impl FnMut((i32, i32), &Key, &Layout, &TaskMgr, &Ctx),
 ) {
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx);
     let keys: Vec<Key> = t.perf.devices.iter().map(|d| d.key.clone()).collect();
     for &size in sizes {
         ctx.size = size;
@@ -746,8 +736,7 @@ fn no_figure_cut_in(ctx: Ctx) {
 
 #[test]
 fn a_figure_that_wrapped_stays_wrapped_until_the_device_or_the_size_changes() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     let governor = |g: &str| {
         let mut s = with_devices(0.5);
         s.devices.cpu_live.governor = Some(g.into());
@@ -782,8 +771,7 @@ fn a_figure_that_wrapped_stays_wrapped_until_the_device_or_the_size_changes() {
 
 #[test]
 fn another_interface_at_the_same_text_size_lays_the_page_out_anew_without_a_sample() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     pick(&mut t, &Key::Disk("nvme0n1".into()));
     let classic = pages::layout(&t, &ctx).perf.unwrap();
     let blue = reprisekit::interfaces::theme_for(Interface::Blue);
@@ -799,8 +787,7 @@ fn another_interface_at_the_same_text_size_lays_the_page_out_anew_without_a_samp
 
 #[test]
 fn the_figures_column_scrolls_under_the_wheel_and_starts_at_the_top_for_another_device() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     let disk = Key::Disk("nvme0n1".into());
     pick(&mut t, &disk);
     pages::follow_form(&mut t, &ctx);
@@ -829,8 +816,7 @@ fn the_figures_column_scrolls_under_the_wheel_and_starts_at_the_top_for_another_
 
 #[test]
 fn dragging_the_figures_thumb_scrolls_the_column_and_the_release_lets_go() {
-    let mut ctx = ctx();
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(ctx());
     pick(&mut t, &Key::Disk("nvme0n1".into()));
     pages::follow_form(&mut t, &ctx);
     let col = pages::layout(&t, &ctx).perf.unwrap().column.unwrap();
@@ -877,8 +863,7 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
     ];
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        let mut t = perf_mgr(&mut ctx);
+        let (mut ctx, mut t) = perf_mgr(themed_ctx(reprisekit::interfaces::theme_for(i)));
         for k in &keys {
             pick(&mut t, k);
             for d in [1, 2] {
@@ -896,8 +881,7 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
         t.draw(MAIN, &mut c, &ctx);
         got.push((format!("{i:?} per core @1"), fnv(&c)));
     }
-    let mut ctx = themed_ctx(Theme::default().with_text_size(125));
-    let mut t = perf_mgr(&mut ctx);
+    let (mut ctx, mut t) = perf_mgr(themed_ctx(Theme::default().with_text_size(125)));
     for size in [pages::CLIENT, (720, 500)] {
         ctx.size = size;
         for k in [Key::Cpu, Key::Memory] {
@@ -918,8 +902,7 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_panes() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        let mut t = perf_mgr(&mut ctx);
+        let (mut ctx, mut t) = perf_mgr(themed_ctx(reprisekit::interfaces::theme_for(i)));
         for k in t.perf.devices.iter().map(|d| d.key.clone()).collect::<Vec<_>>() {
             pick(&mut t, &k);
             for (size, wide) in [(pages::CLIENT, ""), ((1000, 680), "-wide")] {
