@@ -182,6 +182,7 @@ struct DiskUsage {
     form: Form,
     cmdbar: Bar,
     glass: bool,
+    enter_held: bool,
     popup: Option<Popup<Act>>,
     confirm: Asks<PathBuf>,
     note: NoticeBox,
@@ -244,6 +245,7 @@ impl DiskUsage {
             form,
             cmdbar: Bar::default(),
             glass: false,
+            enter_held: false,
             popup: None,
             confirm: Asks::new(CONFIRM),
             note: NoticeBox::default(),
@@ -788,7 +790,7 @@ impl DiskUsage {
                 (self.form).tab_beside_list(k.sym == keysym::ISO_LEFT_TAB || k.mods.shift);
                 Reply::redraw()
             }
-            keysym::RETURN | keysym::KP_ENTER if on_list => self.open_picked(ctx),
+            _ if on_list && k.is_enter() => self.open_picked(ctx),
             _ if k.is_delete() => match self.picked_path() {
                 Some(p) if self.picked().is_some_and(|l| l.kind != Kind::Mount) => {
                     self.ask_trash(p)
@@ -883,6 +885,14 @@ impl DiskUsage {
                 self.list.follow(r, ctx);
                 return Reply::redraw();
             }
+            // A held Enter acts once: each repeat would start one more program for the file.
+            Event::Key(k)
+                if std::mem::replace(&mut self.enter_held, k.is_enter()) && k.is_enter() =>
+            {
+                return Reply::none();
+            }
+            Event::KeyUp(k) if k.is_enter() => self.enter_held = false,
+            Event::Focus(false) => self.enter_held = false,
             Event::Key(k) => {
                 if self.glass
                     && let Some(out) = self.cmdbar.window_key(k, &self.bar_layout(ctx))

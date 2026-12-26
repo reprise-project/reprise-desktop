@@ -749,8 +749,8 @@ pub struct Explorer {
     drawn_theme: Option<std::sync::Weak<reprisekit::icontheme::IconTheme>>,
     /// The listing's icons, fetched again when the main window draws at a new scale.
     list_icons: ListIcons,
-    /// Nothing the window reads is waited for ([`Explorer::unasked`]).
-    waits_none: bool,
+    /// When the wait for the window's reads ends ([`Explorer::waiting_until`]).
+    wait_end: Option<std::time::Instant>,
     /// A place still being read after [`LIST_WAIT`]; the listing before stays until it lands
     /// ([`Explorer::take_read`]).
     reading: Option<Reading>,
@@ -1446,7 +1446,7 @@ impl Explorer {
             action_deadline: acting::ACTION_DEADLINE,
             late: false,
             closing: false,
-            waits_none: false,
+            wait_end: None,
             alone: false,
             for_desktop: false,
             thumbs: Thumbs::with_setting(thumb_setting, ctx.wake.clone()),
@@ -3851,15 +3851,7 @@ impl Explorer {
         }
         let mut reply = Reply::redraw();
         for (path, opened) in done {
-            let r = self.opened(&path, opened, ctx);
-            reply.redraw_all |= r.redraw_all;
-            reply = reply.and(Reply {
-                spawn: r.spawn,
-                spawn_app: r.spawn_app,
-                spawn_dir: r.spawn_dir,
-                handoffs: r.handoffs,
-                ..Reply::none()
-            });
+            reply = reply.and(self.opened(&path, opened, ctx));
         }
         Some(reply)
     }
@@ -3935,7 +3927,6 @@ impl Explorer {
     ) -> Reply {
         self.hand_order(path, &mut open);
         let name = (open.app.as_ref())
-            .filter(|_| open.dir.is_some())
             .and_then(|id| self.app_index.iter().find(|e| e.id == *id))
             .map_or_else(
                 || path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -4325,9 +4316,13 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         return ex.progress_event(win, ev, ctx);
     }
     let reply = match ev {
+        // A held Enter acts once: a repeat would open what the first press gave the keyboard to.
+        Event::Key(k) if std::mem::replace(&mut ex.enter_held, k.is_enter()) && k.is_enter() => {
+            Reply::none()
+        }
         Event::Key(k) => ex.key(k, ctx),
         Event::KeyUp(k) => {
-            if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
+            if k.is_enter() {
                 ex.enter_held = false;
             }
             // A release whose press never arrived is a key the compositor grabbed

@@ -464,7 +464,7 @@ impl Explorer {
             }
             return Reply::redraw();
         }
-        if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
+        if k.is_enter() {
             if self.sv.note.as_ref().is_some_and(|n| n.labels.len() == 1) {
                 return self.note_pressed(0, ctx);
             }
@@ -477,10 +477,6 @@ impl Explorer {
             {
                 self.sv.selection.click(i, Mods::default());
                 self.refresh_chrome(ctx);
-            }
-            let several = self.sv.selection.len() > 1;
-            if several && std::mem::replace(&mut self.enter_held, true) {
-                return Reply::none();
             }
             return self.open_selected(ctx);
         }
