@@ -12,7 +12,8 @@ use smithay::{
             zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
         },
         wayland_server::{
-            Client, DataInit, DisplayHandle, New, Resource, backend::ClientId,
+            Client, DataInit, DisplayHandle, New, Resource,
+            backend::{ClientId, ObjectId},
             protocol::wl_output::WlOutput,
         },
     },
@@ -189,11 +190,18 @@ struct Wlr {
     windows: HashMap<WindowId, WlrWindow>,
 }
 
-/// What clients last heard about a window, and its handle in each manager with the wl_outputs it
-/// entered.
+/// What clients last heard about a window, and its handle in each manager.
 struct WlrWindow {
     shown: Shown,
-    handles: Vec<(ZwlrForeignToplevelHandleV1, Vec<WlOutput>)>,
+    handles: Vec<WlrHandle>,
+}
+
+struct WlrHandle {
+    handle: ZwlrForeignToplevelHandleV1,
+    manager: ObjectId,
+    entered: Vec<WlOutput>,
+    /// Its owner's handle in the same manager, as last sent.
+    parent: Option<ZwlrForeignToplevelHandleV1>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -219,6 +227,26 @@ impl Wlr {
     fn new(dh: &DisplayHandle) -> Wlr {
         dh.create_global::<State, ZwlrForeignToplevelManagerV1, _>(WLR_VERSION, WlrGlobal);
         Wlr { dh: dh.clone(), managers: Vec::new(), windows: HashMap::new() }
+    }
+
+    /// Once every window has its handles, as an owner may be listed after its dialog.
+    fn tell_parents(&mut self, owners: &[(WindowId, Option<WindowId>)]) {
+        for &(w, owner) in owners {
+            let of_owner: Vec<_> = (owner.and_then(|o| self.windows.get(&o)).into_iter())
+                .flat_map(|o| &o.handles)
+                .map(|h| (h.manager.clone(), h.handle.clone()))
+                .collect();
+            for h in self.windows.get_mut(&w).into_iter().flat_map(|d| &mut d.handles) {
+                let parent = of_owner.iter().find(|(m, _)| *m == h.manager).map(|(_, p)| p);
+                if h.parent.as_ref() != parent
+                    && h.handle.version() >= zwlr_foreign_toplevel_handle_v1::EVT_PARENT_SINCE
+                {
+                    h.handle.parent(parent);
+                    h.handle.done();
+                    h.parent = parent.cloned();
+                }
+            }
+        }
     }
 }
 
@@ -260,13 +288,13 @@ impl WlrWindow {
         let mut entered = Vec::new();
         enter_outputs(&handle, &client, self.shown.output.as_ref(), &mut entered);
         handle.done();
-        self.handles.push((handle, entered));
+        self.handles.push(WlrHandle { handle, manager: manager.id(), entered, parent: None });
     }
 
     fn update(&mut self, now: Shown) {
         let old = std::mem::replace(&mut self.shown, now);
         let new = &self.shown;
-        for (handle, entered) in &mut self.handles {
+        for WlrHandle { handle, entered, .. } in &mut self.handles {
             let mut changed = false;
             if old.title != new.title {
                 handle.title(new.title.clone());
@@ -359,12 +387,13 @@ impl State {
             })
             .collect();
         now.sort_by_key(|(w, _)| self.focused == Some(*w));
+        let owners: Vec<_> = (now.iter()).map(|&(w, _)| (w, self.owner(w))).collect();
         let wlr = &mut self.toplevels.wlr;
         wlr.windows.retain(|w, data| {
             let keep = now.iter().any(|(n, _)| n == w);
             if !keep {
-                for (h, _) in &data.handles {
-                    h.closed();
+                for h in &data.handles {
+                    h.handle.closed();
                 }
             }
             keep
@@ -492,7 +521,7 @@ impl Dispatch2<ZwlrForeignToplevelHandleV1, State> for WindowId {
         resource: &ZwlrForeignToplevelHandleV1,
     ) {
         if let Some(data) = state.toplevels.wlr.windows.get_mut(self) {
-            data.handles.retain(|(h, _)| h != resource);
+            data.handles.retain(|h| h.handle != *resource);
         }
     }
 }
@@ -567,6 +596,25 @@ mod tests {
             h.state.toplevels.wlr.windows.contains_key(&t.id),
             "a manager bound later hears of the window"
         );
+    }
+
+    #[test]
+    fn a_dock_hears_which_window_a_dialog_belongs_to() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+        let dialog = h.map_dialog(&mut c, "dialog", Some(owner), "", (200, 100));
+        let mut dock = h.connect();
+        let _managers = [dock.watch_toplevels(), dock.watch_toplevels()];
+        h.roundtrip(&mut dock);
+        let own = |i: usize| Some((i, "owner".to_string()));
+        assert_eq!(dock.listed_parents("dialog"), [own(0), own(1)], "each in its own manager");
+        assert_eq!(dock.listed_parents("owner"), [None, None]);
+        c.side.shells[dialog.shell].toplevel.set_parent(None);
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut dock);
+        assert_eq!(dock.listed_parents("dialog"), [None, None]);
     }
 
     #[test]
