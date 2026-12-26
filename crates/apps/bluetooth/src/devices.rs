@@ -113,7 +113,7 @@ fn options_page() -> Form {
     Form::new(vec![
         Item::group("radio_group", Rect::new(14, 36, 370, 50), &tr!("options-radio-group")),
         Item::check(POWER, 26, 58, &tr!("options-power")),
-        Item::group("discovery_group", Rect::new(14, 96, 370, 70), &tr!("options-discovery-group")),
+        Item::group("discovery_group", Rect::new(14, 96, 370, 78), &tr!("options-discovery-group")),
         Item::check(DISCOVERABLE, 26, 118, &tr!("options-discoverable")),
         Item::lines_at(
             "discovery_note",
@@ -122,11 +122,11 @@ fn options_page() -> Form {
             330,
             &crate::lines(&tr!("options-discovery-note")),
         ),
-        Item::group("battery_group", Rect::new(14, 176, 370, 70), &tr!("options-battery-group")),
-        Item::label_at("battery_label", 26, 202, 210, &tr!("options-battery-label")),
+        Item::group("battery_group", Rect::new(14, 184, 370, 70), &tr!("options-battery-group")),
+        Item::label_at("battery_label", 26, 210, 210, &tr!("options-battery-label")),
         Item::new(
             BATTERY,
-            Rect::new(240, 198, updown::WIDTH, updown::HEIGHT),
+            Rect::new(240, 206, updown::WIDTH, updown::HEIGHT),
             Control::UpDown(UpDown::new(
                 repriseconf::BT_BATTERY_WARNING.into(),
                 0,
@@ -136,14 +136,14 @@ fn options_page() -> Form {
         Item::label_at(
             "battery_units",
             240 + updown::WIDTH + 6,
-            202,
+            210,
             20,
             &tr!("options-battery-units"),
         ),
-        Item::label_at("battery_note", 26, 224, 340, &tr!("options-battery-note")),
-        Item::group("files_group", Rect::new(14, 256, 370, 70), &tr!("options-files-group")),
-        Item::check(RECEIVE, 26, 278, &tr!("options-receive")),
-        Item::lines_at(RECEIVE_NOTE, 44, 298, 330, &crate::lines(&tr!("options-receive-note-on"))),
+        Item::label_at("battery_note", 26, 232, 340, &tr!("options-battery-note")),
+        Item::group("files_group", Rect::new(14, 264, 370, 78), &tr!("options-files-group")),
+        Item::check(RECEIVE, 26, 286, &tr!("options-receive")),
+        Item::lines_at(RECEIVE_NOTE, 44, 306, 330, &crate::lines(&tr!("options-receive-note-on"))),
     ])
 }
 
