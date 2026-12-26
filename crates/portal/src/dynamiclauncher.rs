@@ -34,20 +34,13 @@ impl DynamicLauncher {
         let asker = self.frontend.check(&hdr).await?;
         let ask = Ask::from_call(name, &icon_v, &options);
         let (id, shown) = (app_id.clone(), ask.clone());
-        let owner = (&self.link, parent_window.as_str());
-        let out = crate::with_owned_request(
-            server,
-            &handle,
-            &asker,
-            &app_id,
-            owner,
-            crate::OnLeave::Close,
-            move |parent, _, cancel| {
-                let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-                access::ask(&input(&who, parent, &shown), Some(&id), cancel)
-            },
-        )
-        .await?;
+        let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
+        let input = move |parent| {
+            let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
+            input(&who, parent, &shown)
+        };
+        let out = access::ask_leave(&request, &self.link, &app_id, &parent_window, input).await;
+        request.end().await;
         let (code, results) = reply(&out, &ask, &icon_v);
         log::info!(
             "PrepareInstall for {app_id:?}: {}",

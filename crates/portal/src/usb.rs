@@ -154,6 +154,7 @@ impl Usb {
             }
             _ => {
                 log::info!("AcquireDevices for {app_id:?} denied or closed");
+                request.refused();
                 Err(crate::RESPONSE_CANCELLED)
             }
         }

@@ -89,9 +89,12 @@ impl Screenshot {
         let asker = self.frontend.check(&hdr).await?;
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let pick = self.link.pick_color(&app_id);
-        let answer = picked(heard(&request, &pick).await);
+        let color = heard(&request, &pick).await;
+        if color.is_none() {
+            request.refused();
+        }
         request.end().await;
-        Ok(answer)
+        Ok(picked(color))
     }
 }
 
@@ -126,6 +129,7 @@ impl Screenshot {
             Ok(Some(chosen)) => chosen,
             Ok(None) => {
                 log::info!("Screenshot for {app_id:?} denied");
+                request.refused();
                 return (crate::RESPONSE_CANCELLED, HashMap::new());
             }
             Err(e) => {

@@ -35,27 +35,22 @@ impl Account {
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let reason = crate::text(&options, "reason").unwrap_or_default();
         let me = blocking::unblock(self.whoami).await;
-        let out = match &me {
+        let granted = match me.clone() {
             Some(me) => {
-                let parent =
-                    crate::dialog::Parent::resolve(&self.frontend, &self.link, &handle, &window)
-                        .await;
-                let (id, shown, owner) = (app_id.clone(), me.clone(), parent.handle.clone());
-                let asked = request.ask(None, move |cancel| {
+                let id = app_id.clone();
+                let input = move |owner| {
                     let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-                    access::ask(&input(&who, owner, &reason, &shown), Some(&id), cancel)
-                });
-                asked.await
+                    input(&who, owner, &reason, &me)
+                };
+                access::ask_leave(&request, &self.link, &app_id, &window, input).await.granted
             }
-            None => None,
+            None => false,
         };
-        let out = out.filter(|_| !request.closed());
         request.end().await;
         let Some(me) = me else {
             log::warn!("GetUserInformation for {app_id:?}: no account for this user");
             return Ok((crate::RESPONSE_OTHER, crate::Results::new()));
         };
-        let granted = out.is_some_and(|o| o.granted);
         log::info!(
             "GetUserInformation for {app_id:?}: {}",
             if granted { "shared" } else { "cancelled" }
@@ -169,10 +164,10 @@ fn me_of(props: &reprisebus::Props) -> Me {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn jane(picture: Option<&str>) -> Me {
+    pub(crate) fn jane(picture: Option<&str>) -> Me {
         Me { login: "jane".into(), name: "Jane Doe".into(), picture: picture.map(PathBuf::from) }
     }
 
