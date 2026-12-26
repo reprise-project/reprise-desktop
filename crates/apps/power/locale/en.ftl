@@ -123,7 +123,7 @@ saver-on-title = Power saver on
 saver-on-text = The battery is low, so the power saver profile is on until the computer is plugged in.
 
 ## Errors
-awake-no-bus = Keep Awake cannot reach the session bus: { $error }
+awake-no-bus = Keep Awake cannot reach the session bus. Log off and on, then try again.
 awake-failed = Reprise could not keep the computer awake: { $error }
 charge-failed =
     The charge limit could not be changed.

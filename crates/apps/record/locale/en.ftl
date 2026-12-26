@@ -4,6 +4,7 @@
 share-failed = The screen could not be shared: { $error }
 no-portal = xdg-desktop-portal is not installed. Install the xdg-desktop-portal package, then try again.
 portal-not-started = xdg-desktop-portal did not start. Try again in a moment.
+portal-refused = xdg-desktop-portal refused it or did not answer. Log off and on, then try again.
 screen-not-shared = The screen { $name } is not shared.
 encoder-search-failed = Finding an encoder failed.
 not-a-file = Descriptor { $fd } is not a file to write the recording into.
