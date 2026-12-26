@@ -682,6 +682,8 @@ pub struct TextSpot {
     /// The field refuses edits: no input method turns on over it.
     pub read_only: bool,
     pub multiline: bool,
+    /// The host opens its edit menu here; off where the program has a menu of its own.
+    pub edit_menu: bool,
     /// The edit has a step to undo, for its edit menu's Undo.
     pub can_undo: bool,
     /// The edit has an undone step to make again, for its edit menu's Redo.
@@ -1148,6 +1150,7 @@ impl TextEdit {
             secret: self.secret,
             read_only: self.read_only,
             multiline: false,
+            edit_menu: true,
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),
             selected: self.has_selection(),

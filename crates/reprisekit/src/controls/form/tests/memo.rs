@@ -161,6 +161,49 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
 }
 
 #[test]
+fn a_memo_takes_the_mouse_as_a_line_of_text_does() {
+    let t = tr();
+    let text: Vec<String> = (0..12).map(|k| format!("line {k}")).collect();
+    let r = Rect::new(0, 0, 200, 80);
+    let mut memo = Memo::new(&text.join("\n"), true);
+    memo.edit.set_read_only(true);
+    let mut f = Form::new(vec![Item::new("m", r, Control::Memo(Box::new(memo)))]);
+    let state = |f: &Form| {
+        let mut c = Canvas::new(200, 80);
+        draw(&mut c, &t, &classic_paint(&Theme::default().colors, 1), f, false, PX);
+        match &f.items[0].control {
+            Control::Memo(m) => (m.edit.selected_text(), m.view.get().top),
+            _ => unreachable!(),
+        }
+    };
+    let at = |time| crate::pointer::Click { x: 20, y: 8, time, double_ms: 500 };
+    let from = f.hit(3, 8, &t, PX);
+    f.press(from, at(0), false);
+    f.motion(500, 8, f.hit(500, 8, &t, PX));
+    assert_eq!(state(&f), ("line 0".into(), 0), "past the right edge");
+    f.motion(3, 8 + LINE_H, f.hit(3, 8 + LINE_H, &t, PX));
+    assert_eq!(state(&f), ("line 0\n".into(), 0));
+    f.motion(3, 300, f.hit(3, 300, &t, PX));
+    assert_eq!(state(&f).1, 1, "past the bottom it scrolls a line");
+    f.motion(3, -300, f.hit(3, -300, &t, PX));
+    assert_eq!(state(&f), (String::new(), 0));
+    f.release();
+    assert_eq!(f.motion(3, 40, f.hit(3, 40, &t, PX)), Event::None, "let go");
+
+    let word = f.hit(20, 8, &t, PX);
+    f.press(word, at(2000), false);
+    f.release();
+    f.press(word, at(2100), false);
+    f.release();
+    assert_eq!(state(&f).0, "line ");
+    f.right_press(word);
+    assert_eq!(state(&f).0, "line ", "the menu acts on the selection under it");
+    f.right_press(f.hit(3, 40, &t, PX));
+    assert_eq!(state(&f).0, "");
+    assert!(!f.middle_press(word), "read-only");
+}
+
+#[test]
 fn a_press_on_a_memos_scrollbar_scrolls_without_moving_the_caret() {
     let theme = Theme::default();
     let cs = &theme.colors;

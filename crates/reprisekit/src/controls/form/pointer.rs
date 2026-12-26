@@ -208,12 +208,26 @@ impl Form {
         self.sweep_hit(x, y, text, px).or_else(|| self.control_hit(x, y, text, px))
     }
 
-    /// While a selection sweep runs in a line field, a point above or below it counts at its x.
+    /// During a selection sweep a point above or below a line counts at its x. One past a box of
+    /// lines counts on the next line over the edge, which scrolls it in.
     fn sweep_hit(&self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Option<Hit> {
         let Some(Drag::Edit(i)) = self.drag else {
             return None;
         };
         let r = self.at(self.items.get(i)?);
+        if let Control::Memo(memo) = &self.items[i].control {
+            let text = text.dialog(self.font);
+            let m = memo.metrics(px, &self.rendered.controls.get(), self.units());
+            let lay = multiedit::layout(text, &m, &memo.edit, r, 1);
+            let mut view = self.memo_view_1x(memo);
+            let (box_, past) = (lay.inner, lay.inner.y + 1 + lay.rows as i32 * m.line_h);
+            if y < box_.y {
+                view.top = view.top.saturating_sub(1);
+            }
+            let (x, y) = (x.clamp(box_.x, box_.right() - 1), y.clamp(box_.y, past));
+            let at = multiedit::pos_at(text, &m, &memo.edit, &lay, view, x, y);
+            return Some(Hit { item: i, part: Part::Memo(at) });
+        }
         if r.contains(x, y) || x < r.x || x >= r.right() {
             return None;
         }
@@ -438,32 +452,35 @@ impl Form {
         None
     }
 
-    /// Ahead of the host's edit menu: a live field or spinner under the press takes the focus, its
-    /// caret moving there unless the press is inside its selection.
-    pub fn right_press(&mut self, hit: Option<Hit>) -> Event {
-        let Some(Hit { item, part }) = hit else {
-            return Event::None;
+    /// The live text field that `hit` lies in, by item index.
+    fn field_at(&mut self, hit: Option<Hit>) -> Option<(usize, Field<'_>)> {
+        let Hit { item, part } = hit?;
+        let field = match (&mut self.items.get_mut(item)?.control, part) {
+            (Control::Edit { edit, enabled: true, .. }, Part::Edit(at)) => Field::Line(edit, at),
+            (Control::Combo(c), Part::Edit(at)) if c.enabled => Field::Line(c.edit.as_mut()?, at),
+            (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(at))) if u.enabled => {
+                Field::Number(u, at)
+            }
+            (Control::Memo(m), Part::Memo(at)) if m.enabled => Field::Lines(&mut m.edit, at),
+            _ => return None,
         };
-        let at = match (&self.items[item].control, part) {
-            (Control::Edit { enabled: true, .. }, Part::Edit(at)) => at,
-            (Control::Combo(c), Part::Edit(at)) if c.enabled => at,
-            (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(at))) if u.enabled => at,
-            _ => return Event::None,
+        Some((item, field))
+    }
+
+    /// Ahead of the host's edit menu: a live field under the press takes the focus, its caret
+    /// moving there unless the press is inside its selection.
+    pub fn right_press(&mut self, hit: Option<Hit>) -> Event {
+        let Some((item, _)) = self.field_at(hit) else {
+            return Event::None;
         };
         self.close_popups();
         self.close_completion();
         self.set_focus(Some(item));
-        match &mut self.items[item].control {
-            Control::Edit { edit, .. } => {
-                edit.press_for_menu(at);
-            }
-            Control::Combo(c) => {
-                if let Some(e) = c.edit.as_mut() {
-                    e.press_for_menu(at);
-                }
-            }
-            Control::UpDown(u) => u.press_for_menu(at),
-            _ => {}
+        match self.field_at(hit) {
+            Some((_, Field::Line(edit, at))) => _ = edit.press_for_menu(at),
+            Some((_, Field::Number(u, at))) => u.press_for_menu(at),
+            Some((_, Field::Lines(edit, at))) => edit.press_for_menu(at),
+            None => {}
         }
         Event::Redraw
     }
@@ -471,31 +488,27 @@ impl Form {
     /// A writable field or memo under the press takes the focus and the caret, and the host pastes
     /// the primary selection there ([`Form::paste`]). False anywhere else.
     pub fn middle_press(&mut self, hit: Option<Hit>) -> bool {
-        let Some(Hit { item, part }) = hit.filter(|&h| !self.off_popup(Some(h))) else {
+        let hit = hit.filter(|&h| !self.off_popup(Some(h)));
+        let Some((item, field)) = self.field_at(hit) else {
             return false;
         };
-        let takes = match (&self.items[item].control, part) {
-            (Control::Edit { edit, enabled: true, .. }, Part::Edit(_)) => !edit.is_read_only(),
-            (Control::Memo(m), Part::Memo(_)) => m.enabled && !m.edit.is_read_only(),
-            (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(_))) => u.enabled,
-            (Control::Combo(c), Part::Edit(_)) => c.enabled,
-            _ => false,
+        let read_only = match field {
+            Field::Line(edit, _) => edit.is_read_only(),
+            Field::Number(..) => false,
+            Field::Lines(edit, _) => edit.is_read_only(),
         };
-        if !takes {
+        if read_only {
             return false;
         }
         self.drag = None;
         self.clicks.reset();
         // Focus first: a number field getting the focus selects all of its text.
         self.set_focus(Some(item));
-        match (&mut self.items[item].control, part) {
-            (Control::Edit { edit, .. }, Part::Edit(at)) => edit.press_middle(at),
-            (Control::Memo(m), Part::Memo(at)) => m.edit.press_middle(at),
-            (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(at))) => u.press_middle(at),
-            (Control::Combo(c), Part::Edit(at)) => {
-                c.edit.as_mut().is_some_and(|e| e.press_middle(at))
-            }
-            _ => false,
+        match self.field_at(hit) {
+            Some((_, Field::Line(edit, at))) => edit.press_middle(at),
+            Some((_, Field::Number(u, at))) => u.press_middle(at),
+            Some((_, Field::Lines(edit, at))) => edit.press_middle(at),
+            None => false,
         };
         self.close_completion();
         self.ask_paste();
@@ -529,28 +542,21 @@ impl Form {
         self.open_combo().is_some_and(|open| hit.is_none_or(|h| h.item != open))
     }
 
-    /// A left press on `hit` at `at`, for a host that pairs no clicks itself; `extend` (Shift
-    /// held) as in [`Form::shift_click`]. The second press of a double click on an edit field's
-    /// text or a number field's digits is [`Form::double_click`]; any other press is
-    /// [`Form::click`], so a double click on a list row never presses the default button. A press
-    /// that only closes a dropped list starts no pair.
+    /// A left press on `hit`, for a host that pairs no clicks itself: only a field's text takes a
+    /// double click ([`Form::double_click`]). `extend` is Shift, as in [`Form::shift_click`].
     pub fn press(&mut self, hit: Option<Hit>, at: Click, extend: bool) -> Event {
-        let field = hit.filter(|h| {
-            !self.popup_open()
-                && matches!(h.part, Part::Edit(_) | Part::UpDown(updown::Hit::Edit(_)))
-        });
+        let field = match self.popup_open() {
+            true => None,
+            false => self.field_at(hit).map(|(item, _)| item),
+        };
         let double = match field {
-            Some(h) => self.clicks.press(h.item, at),
+            Some(item) => self.clicks.press(item, at),
             None => {
                 self.clicks.reset();
                 false
             }
         };
-        if double {
-            self.double_click(field)
-        } else {
-            self.holding_tip(|f| f.click_now(hit, extend))
-        }
+        if double { self.double_click(hit) } else { self.holding_tip(|f| f.click_now(hit, extend)) }
     }
 
     /// With a combo's list or a colour popup open, a press off that control only closes it.
@@ -625,6 +631,7 @@ impl Form {
                     return Event::None;
                 }
                 memo.edit.place(at, extend);
+                self.drag = Some(Drag::Edit(i));
                 Event::Redraw
             }
             (Control::Memo(memo), Part::MemoBar { to, hit, span }) => {
@@ -826,6 +833,14 @@ impl Form {
             _ => None,
         };
         match (&mut self.items[i].control, drag) {
+            (Control::Memo(memo), Drag::Edit(_)) => {
+                if let Some(Hit { item, part: Part::Memo(at) }) = over
+                    && item == i
+                    && memo.edit.place(at, true)
+                {
+                    return Event::Redraw;
+                }
+            }
             (control, Drag::Edit(_)) => {
                 let Some(edit) = line_edit_mut(control) else {
                     return lit;
@@ -897,29 +912,13 @@ impl Form {
     /// On a list box row the default button acts; in an edit field the word under the pointer is
     /// selected, in a number field the whole number. Anywhere else it is a plain press.
     pub fn double_click(&mut self, hit: Option<Hit>) -> Event {
-        if let Some(Hit { item, part: Part::Edit(at) }) = hit
-            && let Control::Edit { edit, enabled: true, .. } = &mut self.items[item].control
-        {
-            edit.select_word_at(at);
+        if let Some((item, _)) = self.field_at(hit) {
             self.set_focus(Some(item));
-            self.drag = None;
-            return Event::Redraw;
-        }
-        if let Some(Hit { item, part: Part::Edit(at) }) = hit
-            && let Control::Combo(c) = &mut self.items[item].control
-            && let Some(edit) = c.edit.as_mut().filter(|_| c.enabled)
-        {
-            edit.select_word_at(at);
-            self.set_focus(Some(item));
-            self.drag = None;
-            return Event::Redraw;
-        }
-        if let Some(Hit { item, part: Part::UpDown(updown::Hit::Edit(_)) }) = hit
-            && matches!(&self.items[item].control, Control::UpDown(u) if u.enabled)
-        {
-            self.set_focus(Some(item));
-            if let Control::UpDown(u) = &mut self.items[item].control {
-                u.select_number();
+            match self.field_at(hit) {
+                Some((_, Field::Line(edit, at))) => edit.select_word_at(at),
+                Some((_, Field::Number(u, _))) => u.select_number(),
+                Some((_, Field::Lines(edit, at))) => edit.select_word_at(at),
+                None => {}
             }
             self.drag = None;
             return Event::Redraw;
@@ -1090,6 +1089,13 @@ impl Form {
             _ => Event::Redraw,
         }
     }
+}
+
+/// A field of a form that a press lands in, with the place in its text.
+enum Field<'a> {
+    Line(&'a mut crate::textedit::TextEdit, usize),
+    Number(&'a mut updown::UpDown, usize),
+    Lines(&'a mut multiedit::MultiEdit, multiedit::Pos),
 }
 
 fn line_edit_mut(control: &mut Control) -> Option<&mut crate::textedit::TextEdit> {

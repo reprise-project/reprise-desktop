@@ -1,7 +1,6 @@
-//! The edit menu over every single-line text field a program draws. A pick runs as its shortcut
-//! key, so the field's own Ctrl+Z, Ctrl+X, Ctrl+C, Ctrl+V, Delete and Ctrl+A handling does the
-//! work. Fields are found by the [`TextSpot`] the focused one reports as it draws; multi-line ones
-//! keep their program's own menu. The menu shows on popups of its own ([`crate::menupopup`]).
+//! The edit menu over the text fields a program draws. A pick runs as its shortcut key, so the
+//! field's own Ctrl+Z, Ctrl+X, Ctrl+C, Ctrl+V, Delete and Ctrl+A handling does the work. Fields are
+//! found by the [`TextSpot`] the focused one reports as it draws ([`TextSpot::edit_menu`]). The menu shows on popups of its own ([`crate::menupopup`]).
 
 use reprisekit::controls::editmenu::{self, Live, Menu, Step};
 use reprisekit::controls::hosted::{Chain, Hosted};
@@ -41,9 +40,9 @@ pub(crate) enum Outcome {
     Run(KeyInput),
 }
 
-/// The focused field the menu works on: a single-line one.
+/// The focused field the menu works on.
 fn field(spot: Option<&TextSpot>) -> Option<&TextSpot> {
-    spot.filter(|s| !s.multiline)
+    spot.filter(|s| s.edit_menu)
 }
 
 /// As the seat would have sent it.
@@ -359,10 +358,28 @@ mod tests {
     }
 
     #[test]
-    fn a_multi_line_field_keeps_its_own_menu() {
+    fn a_dialogs_read_only_box_offers_copy_and_select_all() {
+        let ctx = ctx();
+        let mut log = Item::memo("log", Rect::new(10, 10, 200, 80), "one\ntwo", true);
+        if let Control::Memo(m) = &mut log.control {
+            m.edit.set_read_only(true);
+        }
+        let mut f = Form::new(vec![log]);
+        let select = Event::Key(pick_key(editmenu::Command::SelectAll));
+        form_input(&mut f, &select, &ctx);
+        let mut m = EditMenu::default();
+        let press = right_press(20, 20);
+        m.event(MAIN, &press, None, true, &cx(&ctx));
+        form_input(&mut f, &press, &ctx);
+        assert!(m.drawn(MAIN, drawn(&f, &ctx).as_ref(), true, &cx(&ctx)));
+        assert_eq!(rows(&m), [false, false, false, true, false, false, true]);
+    }
+
+    #[test]
+    fn a_program_with_a_menu_of_its_own_keeps_it() {
         let ctx = ctx();
         let mut spot = TextEdit::new("x", false).spot(NAME, NAME);
-        spot.multiline = true;
+        spot.edit_menu = false;
         let mut m = EditMenu::default();
         let menu = key(keysym::MENU, None, false);
         assert_eq!(m.event(MAIN, &menu, Some(&spot), true, &cx(&ctx)), Outcome::Pass);
