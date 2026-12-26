@@ -125,15 +125,17 @@ pub fn together(
 /// How many files of `folders` keep their names though they belong to a photo or film that `rows`
 /// gives another one.
 pub fn left(items: &Items, rows: &[Row], folders: &[Folder]) -> usize {
+    // Search results may lie in as many folders as there are files.
+    let mut by_folder: HashMap<Option<&Path>, Vec<(&Path, &Row)>> = HashMap::new();
+    for ((path, _), row) in items.items.iter().zip(rows) {
+        by_folder.entry(path.parent()).or_default().push((path, row));
+    }
     let of = |f: &Folder| {
         let pictures: HashSet<&Path> = f.pictures.iter().map(PathBuf::as_path).collect();
-        let here = || {
-            let items = items.items.iter().map(|(path, _)| path.as_path()).zip(rows);
-            items.filter(|(path, _)| path.parent() == Some(&f.dir))
-        };
-        let renamed = here().filter(|(path, r)| r.changes() && pictures.contains(path));
-        let photos: Vec<&Path> = renamed.map(|(path, _)| path).collect();
-        let named: HashSet<&OsStr> = here().filter_map(|(path, _)| path.file_name()).collect();
+        let here = by_folder.get(&Some(f.dir.as_path())).map_or(&[][..], Vec::as_slice);
+        let renamed = here.iter().filter(|(path, r)| r.changes() && pictures.contains(path));
+        let photos: Vec<&Path> = renamed.map(|(path, _)| *path).collect();
+        let named: HashSet<&OsStr> = here.iter().filter_map(|(path, _)| path.file_name()).collect();
         bydate::left(&photos, &named, &f.beside).len()
     };
     folders.iter().map(of).sum()
