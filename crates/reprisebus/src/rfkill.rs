@@ -94,14 +94,19 @@ pub fn follow(mut changed: impl FnMut() -> bool) -> std::io::Result<()> {
 /// Keeps the kernel from turning the radios itself on the airplane-mode key while the returned file
 /// stays open. The file queues an event per switch change: [`drain`] it when it is readable.
 pub fn take_key() -> std::io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let device = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(DEVICE)?;
+    let device = open_queue(Path::new(DEVICE))?;
     // SAFETY: the fd is open for the call, and NOINPUT takes no argument.
     let r = unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&device), IOC_NOINPUT) };
     if r < 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(device)
+}
+
+/// For [`drain`], which reads until a read would block.
+fn open_queue(path: &Path) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)
 }
 
 /// Read every event queued on a non-blocking `device`, so the kernel's list for it stays empty.
@@ -138,9 +143,8 @@ mod tests {
 
     #[test]
     fn the_taken_key_is_non_blocking() {
-        let Ok(device) = take_key() else {
-            return;
-        };
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let device = open_queue(file.path()).unwrap();
         // SAFETY: the fd is open for the call.
         let flags = unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&device), libc::F_GETFL) };
         assert_ne!(flags & libc::O_NONBLOCK, 0);

@@ -43,7 +43,7 @@ fn dialogs_preview(theme: &Theme, file: &str) {
     let theme = theme.clone();
     let text = TextRenderer::load(&FontConfig::default());
     let mut icons = IconCache::new(IconTheme::load(
-        reprisebus::testsession::ICONS,
+        reprisebus::testsession::icons(),
         &IconTheme::default_roots(),
     ));
     let dialogs = [
