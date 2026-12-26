@@ -139,9 +139,7 @@ fn read_from(path: &Path) -> std::io::Result<Persisted> {
 /// Where and why a state file is not TOML, with none of its text, which can hold window titles of
 /// an older session.
 fn not_toml(text: &str) -> String {
-    let e = crate::config::parse_error(text, "");
-    let (line, column) = e.at.unwrap_or_default();
-    format!("line {line}, column {column}: {}", e.message)
+    crate::config::parse_error(text, "").to_string()
 }
 
 /// Every key that fails on its own (top-level, or one inside a table) is left at its default and
