@@ -257,6 +257,8 @@ fn a_jailed_thumbnailer_sees_only_its_input_and_output_and_no_network() {
              [ \"$(readlink /proc/self/ns/net)\" = '{net}' ] && exit 11\n\
              [ \"$$\" -lt 10 ] || exit 12\n\
              grep -qz '^HOME=' /proc/1/environ && exit 13\n\
+             unshare -U true 2>/dev/null && exit 14\n\
+             grep -q '^Seccomp:.2$' /proc/self/status || exit 15\n\
              cp \"$1\" \"$2\"",
             escaped = escaped.display(),
             secret = secret.display(),
@@ -344,9 +346,16 @@ fn the_jail_shares_only_the_system_the_input_and_the_scratch_folder() {
     let helper = "/home/u/build/reprise-decode";
     let helpers = [helper.into(), "/usr/bin/reprise-decode".into()];
     let argv =
-        jail.wrap(vec!["true".into()], &helpers, Path::new(input), Path::new(scratch)).unwrap();
+        jail.wrap(vec!["true".into()], &helpers, Path::new(input), Path::new(scratch), 3).unwrap();
     let args: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
-    for flag in ["--unshare-all", "--die-with-parent", "--new-session", "--clearenv"] {
+    for flag in [
+        "--unshare-all",
+        "--unshare-user",
+        "--disable-userns",
+        "--die-with-parent",
+        "--new-session",
+        "--clearenv",
+    ] {
         assert!(args.contains(&flag), "{flag}");
     }
     let after = |flag: &str| -> Vec<&str> {
@@ -371,6 +380,25 @@ fn the_jail_shares_only_the_system_the_input_and_the_scratch_folder() {
     assert!(set.iter().all(|v| ["PATH", "HOME", "LANG", "LC_ALL"].contains(v)), "{set:?}");
     let home = args.windows(3).find(|w| w[0] == "--setenv" && w[1] == "HOME");
     assert_eq!(home.map(|w| w[2]), Some(scratch));
+}
+
+#[test]
+fn the_jails_filter_refuses_the_calls_it_names_and_lets_the_others_through() {
+    let decide =
+        |call, first| seccomp::decide(&refused(), seccomp::nr(call), [first as u64, 0, 0, 0, 0, 0]);
+    for (call, first) in [
+        (libc::SYS_bpf, 0),
+        (libc::SYS_keyctl, 0),
+        (libc::SYS_mount, 0),
+        (libc::SYS_socket, libc::AF_VSOCK),
+        (libc::SYS_socket, libc::AF_ALG),
+    ] {
+        let refused = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
+        assert_eq!(decide(call, first), refused, "call {call} {first}");
+    }
+    for (call, first) in [(libc::SYS_openat, libc::AF_ALG), (libc::SYS_socket, libc::AF_UNIX)] {
+        assert_eq!(decide(call, first), libc::SECCOMP_RET_ALLOW, "call {call} {first}");
+    }
 }
 
 #[test]
@@ -657,6 +685,7 @@ fn each_jail_of_a_batch_sees_only_its_own_input_and_a_fresh_scratch_folder() {
              done\n\
              [ -e '{dir}'/reprise-thumbnailer-* ] && echo 'sees the answers'\n\
              [ -e left ] && echo 'sees an earlier scratch'\n\
+             grep -q '^Seccomp:.2$' /proc/self/status || echo 'has no filter'\n\
              touch left\n\
              cat \"$1\"",
             a = a.display(),
@@ -700,6 +729,7 @@ fn the_jails_scope_caps_its_memory_and_is_described_by_its_program_alone() {
             &[],
             Path::new("/home/u/Music/a.mp3"),
             Path::new("/run/user/1000/reprise-thumb-1"),
+            3,
         )
         .unwrap();
     let args: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();

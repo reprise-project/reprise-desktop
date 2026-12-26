@@ -2,9 +2,11 @@
 
 use crate::flock::Locked;
 use crate::subprocess;
+use repriseconfine::seccomp;
 use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
 use std::ffi::OsString;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
@@ -348,9 +350,10 @@ impl Jail {
         helpers: &[PathBuf],
         input: &Path,
         scratch: &Path,
+        filter: RawFd,
     ) -> Option<Vec<OsString>> {
         let mut out = self.scope(&file_name(argv.first()?));
-        out.extend(self.confine(argv, helpers, input, Some(scratch))?);
+        out.extend(self.confine(argv, helpers, input, Some(scratch), filter)?);
         Some(out)
     }
 
@@ -369,13 +372,15 @@ impl Jail {
         out
     }
 
-    /// Without `scratch` the program writes in a `/tmp` that goes with the jail.
+    /// Without `scratch` the program writes in a `/tmp` that goes with the jail. bubblewrap reads
+    /// [`refused`] from the descriptor `filter` to its end, so each jail needs one of its own.
     fn confine(
         &self,
         argv: Vec<OsString>,
         helpers: &[PathBuf],
         input: &Path,
         scratch: Option<&Path>,
+        filter: RawFd,
     ) -> Option<Vec<OsString>> {
         let Jail::Bwrap { bwrap, .. } = self else {
             return Some(argv);
@@ -384,6 +389,9 @@ impl Jail {
         let program = resolve(program.to_str()?, std::env::var_os("PATH").as_deref())?;
         let mut out = vec![os(bwrap)];
         out.extend(["--unshare-all", "--die-with-parent", "--new-session", "--clearenv"].map(os));
+        // The sandbox that a glycin loader starts for itself does not start with these.
+        out.extend(["--unshare-user", "--disable-userns"].map(os));
+        out.extend([os("--seccomp"), os(filter.to_string())]);
         out.extend(["--ro-bind", "/usr", "/usr"].map(os));
         for top in ["/bin", "/sbin", "/lib", "/lib64", "/lib32"] {
             match std::fs::symlink_metadata(top) {
@@ -421,6 +429,56 @@ impl Jail {
         out.extend(args.iter().cloned());
         Some(out)
     }
+}
+
+/// EPERM for calls that reach kernel code or keys no thumbnail needs, and for every call of another
+/// arch; the program goes on.
+fn refused() -> Vec<libc::sock_filter> {
+    let refuse = seccomp::refuse(libc::EPERM);
+    let mut f = seccomp::native(refuse);
+    for call in [
+        libc::SYS_bpf,
+        libc::SYS_perf_event_open,
+        libc::SYS_userfaultfd,
+        libc::SYS_io_uring_setup,
+        libc::SYS_io_uring_enter,
+        libc::SYS_io_uring_register,
+        libc::SYS_keyctl,
+        libc::SYS_add_key,
+        libc::SYS_request_key,
+        libc::SYS_ptrace,
+        libc::SYS_mount,
+        libc::SYS_umount2,
+        libc::SYS_pivot_root,
+        libc::SYS_open_tree,
+        libc::SYS_move_mount,
+        libc::SYS_fsopen,
+        libc::SYS_fsconfig,
+        libc::SYS_fsmount,
+        libc::SYS_fspick,
+        libc::SYS_mount_setattr,
+    ] {
+        f.extend(seccomp::refuse_call(seccomp::nr(call), libc::EPERM));
+    }
+    // A network namespace does not hold back vsock, and AF_ALG is the kernel's crypto code.
+    f.extend([
+        seccomp::jump(libc::BPF_JEQ, seccomp::nr(libc::SYS_socket), 0, 4),
+        seccomp::load(seccomp::arg(0)),
+        seccomp::jump(libc::BPF_JEQ, libc::AF_VSOCK as u32, 1, 0),
+        seccomp::jump(libc::BPF_JEQ, libc::AF_ALG as u32, 0, 1),
+        refuse,
+        seccomp::ret_allow(),
+    ]);
+    f
+}
+
+/// [`refused`] as bubblewrap reads it: the kernel's `struct sock_filter`s in a row.
+fn filter_bytes() -> Vec<u8> {
+    let bytes = |i: &libc::sock_filter| {
+        let (code, k) = (i.code.to_ne_bytes(), i.k.to_ne_bytes());
+        [code[0], code[1], i.jt, i.jf, k[0], k[1], k[2], k[3]]
+    };
+    refused().iter().flat_map(bytes).collect()
 }
 
 /// For a scope's description.
@@ -491,10 +549,8 @@ impl Runner {
         let scratch = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
         self.jail_starts(&scratch.0)?;
         let output = scratch.0.join("thumbnail.png");
-        let argv = (self.jail)
-            .wrap(t.argv(input, &output, size), &t.helpers, input, &scratch.0)
-            .ok_or_else(|| RunError::Failed(format!("{}: no program to run", t.id)))?;
-        let status = self.wait(&argv, &scratch.0).map_err(|e| match e {
+        let argv = t.argv(input, &output, size);
+        let status = self.wait(argv, &t.helpers, input, &scratch.0).map_err(|e| match e {
             subprocess::Error::Timeout => RunError::TimedOut,
             e => fail(&t.id, e),
         })?;
@@ -550,6 +606,7 @@ impl Runner {
         open.write(true).create_new(true).mode(0o600);
         (open.open(&file))
             .and_then(|mut f| std::io::Write::write_all(&mut f, script.as_bytes()))
+            .and_then(|()| std::fs::write(scratch.0.join("filter"), filter_bytes()))
             .map_err(|e| fail("no batch script", e))?;
         let mut cmd = self.jail.scope(&name);
         cmd.extend([os("sh"), os(&file)]);
@@ -611,7 +668,7 @@ trap '' XFSZ
 one() {{
 	i=$1
 	shift
-	( ulimit -f {blocks} && exec "$@" ) >"$i.out"
+	( ulimit -f {blocks} && exec "$@" {FILTER_FD}<filter ) >"$i.out"
 	printf '%s %s\n' "$i" $?
 }}"#,
             blocks = STDOUT_MAX / 512 + 1
@@ -622,7 +679,7 @@ one() {{
             for (i, input) in inputs.iter().enumerate().skip(lane).step_by(lanes) {
                 let run = argv.iter().cloned().chain([os(input)]).collect();
                 script.push(format!("\none {i}"));
-                for word in self.jail.confine(run, &[], input, None)? {
+                for word in self.jail.confine(run, &[], input, None, FILTER_FD)? {
                     script.push(" ");
                     script.push(crate::ops::shell_quoted(&word));
                 }
@@ -654,10 +711,7 @@ one() {{
             return Ok(());
         }
         let no = |why: String| RunError::NoJail(why);
-        let argv = (self.jail)
-            .wrap(vec![os("true")], &[], input, scratch)
-            .ok_or_else(|| no("no true to run".into()))?;
-        match self.wait(&argv, scratch) {
+        match self.wait(vec![os("true")], &[], input, scratch) {
             Ok(status) if status.success() => Ok(()),
             Ok(status) => Err(no(format!("bubblewrap or systemd-run: {status}"))),
             Err(subprocess::Error::Timeout) => Err(RunError::TimedOut),
@@ -667,10 +721,19 @@ one() {{
 
     fn wait(
         &self,
-        argv: &[OsString],
-        dir: &Path,
+        argv: Vec<OsString>,
+        helpers: &[PathBuf],
+        input: &Path,
+        scratch: &Path,
     ) -> Result<std::process::ExitStatus, subprocess::Error> {
-        let mut cmd = idle(argv, dir, Stdio::null())?;
+        let spawn = subprocess::Error::Spawn;
+        let (filter, mut to) = std::io::pipe().map_err(spawn)?;
+        std::io::Write::write_all(&mut to, &filter_bytes()).map_err(spawn)?;
+        drop(to);
+        let argv = (self.jail.wrap(argv, helpers, input, scratch, filter.as_raw_fd()))
+            .ok_or_else(|| spawn(std::io::Error::other("no program to run")))?;
+        let mut cmd = idle(&argv, scratch, Stdio::null())?;
+        subprocess::keep_open(&mut cmd, filter.as_raw_fd());
         subprocess::run(&mut cmd, self.deadline).map(|ran| ran.status)
     }
 
@@ -740,6 +803,9 @@ fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, subproc
     }
     Ok(cmd)
 }
+
+/// The descriptor a batch's shell opens the filter at for each jail.
+const FILTER_FD: RawFd = 3;
 
 /// The shell's exit status of a run something killed: the memory cap, for one.
 const KILLED: i32 = 128 + libc::SIGKILL;
