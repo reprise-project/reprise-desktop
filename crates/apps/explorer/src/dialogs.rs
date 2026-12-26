@@ -1252,9 +1252,7 @@ impl Explorer {
             | crate::bin_props::BIN_PROPS
             | crate::folder_opts::FOLDER_OPTS => Caption::Help,
             w if self.browse_errors.owns(w) => Caption::Prompt,
-            crate::copydlg::COPY | crate::copydlg::REMOVE | crate::copydlg::EXTRACT => {
-                Caption::Prompt
-            }
+            w if crate::copydlg::WINDOWS.contains(&w) => Caption::Prompt,
             _ => Caption::Window,
         }
     }

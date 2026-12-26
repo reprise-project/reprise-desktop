@@ -317,6 +317,37 @@ fn a_file_saved_back_into_a_compressed_folder_opens_again_as_it_was_saved() {
 }
 
 #[test]
+fn a_large_file_of_a_compressed_folder_comes_out_once_in_a_box_whose_cancel_opens_nothing() {
+    use reprisekit::controls::copyprogress::SHOW_AFTER;
+    let (_dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    ex.app_index = opener_index();
+    ex.select_paths(&[zip.join("top.txt")]);
+    for cancel in [false, true] {
+        let held = Held::reads(&mut ex);
+        for _ in 0..2 {
+            assert!(ex.open_selected(&mut ctx).spawn.is_empty());
+        }
+        assert_eq!(ex.opening.len(), 1);
+        ex.opening[0].progress.as_mut().expect("a copy").started -= SHOW_AFTER;
+        ex.wake(&mut ctx);
+        assert!(ex.children().iter().any(|c| c.id == crate::copydlg::OPEN));
+        if cancel {
+            ex.event(crate::copydlg::OPEN, Event::CloseRequest, &mut ctx);
+        }
+        held.let_go(&mut ex);
+        let mut started = 0;
+        until("the copy ends", || {
+            started += ex.wake(&mut ctx).spawn.len();
+            ex.opening.is_empty()
+        });
+        assert_eq!((started, message(&ex)), (usize::from(!cancel), None));
+        assert!(!ex.children().iter().any(|c| c.id == crate::copydlg::OPEN));
+    }
+}
+
+#[test]
 fn a_compressed_folder_read_while_a_program_writes_it_stays_as_it_was_until_it_is_whole() {
     let (dir, zip) = pack();
     let mut ctx = test_ctx();

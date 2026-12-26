@@ -4,6 +4,7 @@
 //! shows. The copy the viewer was opened on is Explorer's, and stays for its sweep.
 
 use reprisefs::archive::{self, Entry, Kind, Scratch, Store};
+use reprisefs::progress::Meter;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -134,12 +135,12 @@ pub fn list(zip: &Path, inner_dir: &Path) -> Vec<Entry> {
 
 /// Copies `entry` of `zip` out into a fresh private folder, noting where it came from, unless it
 /// is over `most` bytes.
-pub fn copy_out(zip: &Path, entry: &Entry, most: u64) -> Result<Copied, String> {
+pub fn copy_out(zip: &Path, entry: &Entry, most: u64, m: &Meter) -> Result<Copied, String> {
     if entry.size > most {
         return Err(crate::load::too_large());
     }
     let held = Scratch::new(&Store::of(zip)).map_err(|e| e.to_string())?;
-    let path = archive::copy_out((zip, None), entry, held.path())?;
+    let path = archive::copy_out((zip, None), entry, held.path(), m)?;
     if let Err(e) = reprisefs::archivecopy::set_origin(&path, zip, &entry.path) {
         log::debug!("imageviewer: {} keeps no note of {}: {e}", path.display(), zip.display());
     }

@@ -6,17 +6,19 @@ use repriseapp::Poster;
 use repriseapp::decode::{
     Budget, Decoders, Stop, Unread, animated, dpi, frames, profile, profile_lost, read_capped_from,
 };
+use reprisebus::mutex::lock;
 use reprisefs::icc::Embedded;
 use reprisefs::owners::Others;
 use reprisefs::phototext::PhotoText;
+use reprisefs::progress::Meter;
 use reprisekit::ioerr::why;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// A decoded picture: its frames (one for a still), the file's size in bytes and the
@@ -196,9 +198,10 @@ pub enum Msg {
     Due,
 }
 
-/// The viewer's count of opens, which its worker reads too.
+/// The viewer's count of opens, which its worker reads too, and what the worker's last copy out of
+/// an archive goes by.
 #[derive(Clone, Default)]
-pub struct Generation(Arc<AtomicU64>);
+pub struct Generation(Arc<AtomicU64>, Arc<Mutex<Arc<Meter>>>);
 
 impl Generation {
     pub fn get(&self) -> u64 {
@@ -207,6 +210,17 @@ impl Generation {
 
     pub fn next(&self) {
         self.0.fetch_add(1, Ordering::Release);
+        lock(&self.1).cancel();
+    }
+
+    /// For a copy out of an archive: cancelled once [`Generation::passed`] turns true.
+    fn copying(&self, generation: u64) -> Arc<Meter> {
+        let mut copying = lock(&self.1);
+        *copying = Default::default();
+        if self.get() != generation {
+            copying.cancel();
+        }
+        copying.clone()
     }
 
     /// True once the viewer waits for another picture than the one opened at `generation`.
@@ -441,7 +455,8 @@ pub fn run(job: Job, newest: &Generation) -> Msg {
             copied: None,
         },
         Job::OpenEntry { generation, zip, entry } => {
-            match crate::walk::copy_out(&zip, &entry, Budget::viewer().file) {
+            let meter = newest.copying(generation);
+            match crate::walk::copy_out(&zip, &entry, Budget::viewer().file, &meter) {
                 Ok(copied) => Msg::Opened {
                     generation,
                     picture: open(&copied.path, newest.passed(generation)),
@@ -559,6 +574,27 @@ mod tests {
             })
             .collect();
         assert_eq!(posted, ["listed", "opened 3"]);
+    }
+
+    #[test]
+    fn a_step_to_another_picture_stops_a_copy_out_of_an_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.png"), "a").unwrap();
+        let mut pack = std::process::Command::new("bsdtar");
+        pack.current_dir(dir.path()).args(["-a", "-cf", "a.zip", "a.png"]);
+        assert!(pack.status().expect("bsdtar runs").success());
+        let zip = dir.path().join("a.zip");
+        let entry = crate::walk::list(&zip, "".as_ref()).remove(0);
+        let newest = Generation::default();
+        let running = newest.copying(0);
+        let copied = |generation| {
+            let job = Job::OpenEntry { generation, zip: zip.clone(), entry: entry.clone() };
+            matches!(run(job, &newest), Msg::Opened { copied: Some(_), .. })
+        };
+        assert!(copied(0) && !running.cancelled());
+        let running = newest.copying(0);
+        newest.next();
+        assert!(running.cancelled() && !copied(0));
     }
 
     #[test]
