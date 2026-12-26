@@ -970,15 +970,11 @@ fn held_kinds<'a>(old: &'a [Entry], left_out: &'a HashSet<PathBuf>) -> HashMap<&
     held
 }
 
-/// How the zip spells each of its paths, folders and `left_out` too, by how the new zip will.
-/// Refused when two would come out as one.
-fn spelled(
-    old: &[Entry],
-    left_out: &HashSet<PathBuf>,
-) -> Result<HashMap<PathBuf, PathBuf>, String> {
-    let held = held_kinds(old, left_out);
+/// How each of `paths` is spelled, by its name in the new zip. Refused when two would come out as
+/// one.
+fn spelled<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<HashMap<PathBuf, PathBuf>, String> {
     let mut spelled: HashMap<PathBuf, PathBuf> = HashMap::new();
-    for p in held.keys().copied().chain(left_out.iter().map(PathBuf::as_path)) {
+    for p in paths {
         let new = archive::joined(p);
         if spelled.get(&new).is_some_and(|other| other != p) {
             return Err(tr!("archive-names-join", name = new.display().to_string()));
@@ -1044,7 +1040,10 @@ fn rewrite_watched(
         Some(_) => {}
         None => outside = true,
     })?;
-    let spelled = spelled(&old, &left_out)?;
+    // The listing gives two entries flagged as UTF-8 one spelling.
+    spelled(archive::zip_spellings(zip).iter().map(PathBuf::as_path))?;
+    let listed_as = held_kinds(&old, &left_out).into_keys();
+    let spelled = spelled(listed_as.chain(left_out.iter().map(PathBuf::as_path)))?;
     let in_zip = |p: &Path| spelled.get(p).map_or(p, PathBuf::as_path).to_path_buf();
     for e in &mut old {
         e.path = archive::joined(&e.path);
@@ -3456,10 +3455,11 @@ mod tests {
     #[test]
     fn a_zip_two_of_whose_names_a_write_would_make_one_is_left_alone() {
         let (t, zip) = zip_of(&[("a.txt", "a")], &[("new.txt", "new")]);
-        for apart in ["u\u{308}.txt", "u\u{308}.txt/below"] {
+        let rows = [("u\u{308}.txt", 0), ("u\u{308}.txt/below", 0), ("u\u{308}.txt", 0x800)];
+        for (apart, flags) in rows {
             let files: [archive::tests::Raw; 2] = [
-                (apart.as_bytes(), 0, b"", (b"a", b"a")),
-                ("\u{fc}.txt".as_bytes(), 0, b"", (b"b", b"b")),
+                (apart.as_bytes(), flags, b"", (b"a", b"a")),
+                ("\u{fc}.txt".as_bytes(), flags, b"", (b"b", b"b")),
             ];
             archive::tests::raw_zip((t.path(), "a.zip"), &files);
             let before = std::fs::read(&zip).expect("read");

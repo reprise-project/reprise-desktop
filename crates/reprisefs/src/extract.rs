@@ -9,7 +9,9 @@ use crate::undo::Undoable;
 use reprisebus::mutex::lock;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
+use std::hash::{BuildHasher, RandomState};
 use std::io::Read;
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::ffi::OsStrExt;
@@ -235,9 +237,8 @@ pub enum ArchiveEvent {
         put: Vec<PathBuf>,
         undo: ForUndo,
     },
-    /// Entries Extract Here left out, as the folder holds their names, or those a compression did,
-    /// by their paths in its items' folder. Comes just before the [`ArchiveEvent::Landed`], if one
-    /// comes.
+    /// What an extraction or a compression left out, by path in the archive or the items' folder.
+    /// Comes just before the [`ArchiveEvent::Landed`], if one comes.
     Left {
         index: usize,
         left: LeftOut,
@@ -877,7 +878,7 @@ struct Extracted {
     /// Whether it made `into`.
     made: bool,
     put: Vec<PathBuf>,
-    /// The entries whose names Extract Here found taken.
+    /// The entries whose names Extract Here found taken, or another entry of the archive took.
     left: LeftOut,
 }
 
@@ -954,6 +955,12 @@ fn extract(
     let mut locked = false;
     let mut garbled = false;
     let mut ok = true;
+    // A tar holds a file's newer copy after the older one, which is to land on it.
+    let updates = suffix_of(a.src.file_name().unwrap_or_default())
+        .is_some_and(|(suffix, _)| !matches!(suffix, ".zip" | ".7z"));
+    // By hash, as a million names can take 4 GB.
+    let (hasher, mut seen) = (RandomState::new(), HashSet::new());
+    let mut replaced = LeftOut::default();
     for (argv, keys, alone) in &runs {
         let mut child = spawn_keyed(argv, false, keys, |cmd| {
             english_errors(cmd);
@@ -1009,14 +1016,16 @@ fn extract(
                 said_bytes.set(said_bytes.get() + line.len() as u64 + 1);
                 match line.strip_prefix(b"x ") {
                     Some(entry) => {
-                        m.set_current(OsStr::from_bytes(without_asks(entry)));
+                        let entry = without_asks(entry);
+                        m.set_current(OsStr::from_bytes(entry));
                         let done = out.get();
                         count(Totals { items: done.items + 1, ..done });
                         // bsdtar ends an entry's line once it is written, with `: why` when that
                         // failed. A name holding `: ` is told apart by having landed.
                         let fails = entry.windows(2).any(|w| w == b": ");
                         let measured = !counted && !past.get();
-                        let stat = (fails || measured)
+                        let again = !updates && !seen.insert(hasher.hash_one(entry));
+                        let stat = (fails || measured || again)
                             .then(|| landed_at(into_fd.as_fd(), entry).ok())
                             .flatten();
                         // The entry past the listing has landed whole, and so have those whose
@@ -1026,6 +1035,13 @@ fn extract(
                             && landed.borrow_mut().add(st) > listed.bytes
                         {
                             stop();
+                        }
+                        if again
+                            && stat.is_some_and(|st| st.st_mode & libc::S_IFMT != libc::S_IFDIR)
+                            && let Some(path) =
+                                crate::archive::clean(&crate::archive::unescape(entry))
+                        {
+                            replaced.add(path, Why::Failed(tr!("extract-same-name")));
                         }
                         if fails && stat.is_none() {
                             // Only a failed entry's line: a name that landed says nothing.
@@ -1107,7 +1123,7 @@ fn extract(
             discard(&into, made);
             return Err(io(e));
         }
-        return Ok(Extracted::made(into));
+        return Ok(Extracted { left: replaced, ..Extracted::made(into) });
     }
     let merged = merge_into(&into, dir);
     if let Ok((moved, _)) = &merged {
@@ -1119,7 +1135,8 @@ fn extract(
     if !matches!(merged, Err(Failure::Kept(_))) {
         remove();
     }
-    merged.map(|(moved, left)| {
+    merged.map(|(moved, mut left)| {
+        left.absorb(Path::new(""), replaced);
         let tops = moved.iter().filter_map(|m| m.components().next());
         let mut put: Vec<_> = tops.map(|top| dir.join(top)).collect();
         put.dedup();
@@ -3493,6 +3510,35 @@ pub(crate) mod tests {
         shut(&d, 0o755);
         assert_eq!(got, "Cannot extract one.tar: Access is denied");
         assert_eq!(names_in(&d), ["one.tar", "sub", "two.tar"]);
+    }
+
+    #[test]
+    fn an_item_whose_name_a_later_one_took_is_named_as_left_out() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::create_dir_all(d.join("src/sub")).unwrap();
+        std::fs::write(d.join("src/sub/a.txt"), "two").unwrap();
+        let item = |text: &'static [u8]| (&b"sub/a.txt"[..], 0, &b""[..], (text, text));
+        crate::archive::tests::raw_zip((d, "both.zip"), &[item(b"one"), item(b"two")]);
+        // A later one in a tar is a newer copy.
+        bsdtar(&d.join("src"), &["-cf", "../both.tar", "sub/a.txt", "sub/a.txt"]);
+        let why = Why::Failed(tr!("extract-same-name"));
+        let twice = crate::ops::Left { path: "sub/a.txt".into(), why };
+        for (pack, named) in [("both.zip", vec![twice]), ("both.tar", vec![])] {
+            for (here, made, file) in [(true, "sub", "a.txt"), (false, "both", "sub/a.txt")] {
+                let left: Vec<_> = (only(&d.join(pack), here).into_iter())
+                    .filter_map(|ev| match ev {
+                        ArchiveEvent::Left { left, .. } => Some(left.named),
+                        _ => None,
+                    })
+                    .flatten()
+                    .collect();
+                assert_eq!(left, named, "{pack}, here={here}");
+                let made = d.join(made);
+                assert_eq!(std::fs::read_to_string(made.join(file)).unwrap(), "two");
+                std::fs::remove_dir_all(made).unwrap();
+            }
+        }
     }
 
     #[test]
