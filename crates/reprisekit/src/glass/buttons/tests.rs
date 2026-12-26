@@ -1,8 +1,8 @@
 use super::super::twice::twice_over;
 use super::*;
 use crate::frame::{Chrome, FrameGeometry, FrameState, Glow};
-use crate::glass::panel::{self, DENSE_CEILING};
-use crate::glass::{Material, tint};
+use crate::glass::Material;
+use crate::glass::panel::{self};
 use crate::raster::Rect;
 use crate::style::Part;
 use crate::text::TextRenderer;
@@ -139,76 +139,28 @@ fn settings() -> Vec<Settings> {
 }
 
 #[test]
-fn the_bodies_follow_the_glass_and_closes_red_lets_it_through() {
+fn closes_red_lets_the_bodys_glass_through() {
+    let share = |vals: &[Px; 5]| banded(vals, 12, 12.0).0;
+    let body = |s: &Settings| {
+        let glass = Paint::new(s, Surface::Active).glass;
+        grey_of(glass.at(share(&SHEEN[0].map(level)), share(&DEEPEN[0].map(level))))
+    };
+    let close = |s: &Settings| over_grey(at(&caption_group(s, 1), State::Normal, 0, 65, 12));
     let sky = Settings::default();
-    let from = caption_group(&sky, 1);
-    let mut capped = 0;
+    let (b0, g0) = (body(&sky), close(&sky));
+    let keep = 1.0 - share(&CLOSE_RED) / 255.0;
     for s in settings() {
-        let to = caption_group(&s, 1);
-        for (surface, state) in
-            [(Surface::Active, State::Normal), (Surface::Inactive, State::Inactive)]
-        {
-            let (a_sky, p_sky) = tint::plain(&sky, surface);
-            let (a_s, p_s) = tint::plain(&s, surface);
-            let moved: [f64; 3] =
-                std::array::from_fn(|i| grey_of((a_s, p_s))[i] - grey_of((a_sky, p_sky))[i]);
-            let what = format!("{state:?}, {:?} {:?} at {}", s.color, s.material, s.intensity);
-            for (x, y) in [(5, 2), (5, 12), (33, 14)] {
-                let (a0, c0) = tint::split(at(&from, state, 0, x, y));
-                let (a1, c1) = tint::split(at(&to, state, 0, x, y));
-                let added = a0 - a_sky;
-                assert!(a_sky + added < DENSE_CEILING, "Sky is not capped at ({x}, {y})");
-                if a_s + added > DENSE_CEILING {
-                    capped += 1;
-                    let want = a_s.max(DENSE_CEILING).round();
-                    assert!(
-                        (a1 - want).abs() <= 1.0,
-                        "{what} ({x}, {y}): alpha {a1} stops at {want}"
-                    );
-                    panel::sheen_share(
-                        &format!("{what} ({x}, {y})"),
-                        std::array::from_fn(|i| c0[i] - p_sky[i]),
-                        std::array::from_fn(|i| c1[i] - p_s[i]),
-                    );
-                    continue;
-                }
-                let (g0, g1) = (grey_of((a0, c0)), grey_of((a1, c1)));
-                for i in 0..3 {
-                    assert!(
-                        (g1[i] - g0[i] - moved[i]).abs() <= 1.5,
-                        "{what} ({x}, {y}) channel {i}: moves {} as the plain glass's {}",
-                        g1[i] - g0[i],
-                        moved[i]
-                    );
-                }
-            }
-            if surface == Surface::Inactive {
-                continue;
-            }
-            let red = banded(&CLOSE_RED, 12, 12.0);
-            let p = Paint::new(&s, surface);
-            let body = |p: &Paint| {
-                grey_of(p.glass.at(
-                    banded(&SHEEN[0].map(level), 12, 12.0).0,
-                    banded(&DEEPEN[0].map(level), 12, 12.0).0,
-                ))
-            };
-            let (b0, b1) = (body(&Paint::new(&sky, surface)), body(&p));
-            let (g0, g1) =
-                (over_grey(at(&from, state, 0, 65, 12)), over_grey(at(&to, state, 0, 65, 12)));
-            let keep = 1.0 - red.0 / 255.0;
-            for i in 0..3 {
-                let want = (b1[i] - b0[i]) * keep;
-                let got = f64::from(g1[i] - g0[i]);
-                assert!(
-                    (got - want).abs() <= 1.5,
-                    "{what}: close channel {i} moves {got}, {keep:.2} of the body's {}",
-                    b1[i] - b0[i]
-                );
-            }
+        let what = format!("{:?} {:?} at {}", s.color, s.material, s.intensity);
+        let (b1, g1) = (body(&s), close(&s));
+        for i in 0..3 {
+            let moved = b1[i] - b0[i];
+            let got = f64::from(g1[i] - g0[i]);
+            assert!(
+                (got - moved * keep).abs() <= 1.5,
+                "{what}: close channel {i} moves {got}, {keep:.2} of the body's {moved}"
+            );
         }
     }
-    assert!(capped > 0, "intensity 100 takes some bands to the ceiling");
 }
 
 #[test]

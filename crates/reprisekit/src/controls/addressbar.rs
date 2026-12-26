@@ -482,6 +482,7 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blue::Variant;
     use crate::look::classic_paint;
     use crate::theme::{Color, FontConfig, Theme};
 
@@ -571,7 +572,6 @@ mod tests {
     /// Go's arrow is a symbolic theme icon, so it takes Go's ink.
     #[test]
     fn a_dark_go_glyph_reads_on_every_blue_twin_and_on_dark_glass() {
-        use crate::blue::Variant;
         use crate::icon::testing::{dark_glyph, drawn_contrast};
         use crate::pins::fnv;
         let white = Color::rgb(255, 255, 255);
@@ -628,7 +628,6 @@ mod tests {
         crate::pins::fonts();
         let ab = bar();
         let text = TextRenderer::load(&FontConfig::default());
-        use crate::blue::Variant;
         for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let theme = crate::interfaces::blue_theme(v);
             let p = theme.paint();

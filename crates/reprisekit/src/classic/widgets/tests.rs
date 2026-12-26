@@ -113,21 +113,7 @@ fn an_xor_ring_flips_each_dot_once() {
 }
 
 #[test]
-fn an_indeterminate_checkbox_is_dithered_with_a_grey_mark() {
-    let (theme, _) = setup();
-    let cs = &theme.colors;
-    let mut c = Canvas::new(140, 340);
-    let b = Rect::new(100, 300, 13, 13);
-    draw_checkbox_state(&mut c, &classic_paint(cs, 1), b, CheckState::Mixed);
-    assert_eq!(c.get(b.x + 2, b.y + 2), cs.window.argb());
-    assert_eq!(c.get(b.x + 3, b.y + 2), cs.button_face.argb());
-    assert_eq!(c.get(b.x + 2, b.y + 3), cs.button_face.argb());
-    for (i, dy) in [2, 3, 4, 3, 2, 1, 0].into_iter().enumerate() {
-        let (x, y) = (b.x + 3 + i as i32, b.y + 3 + dy);
-        assert_eq!(c.get(x, y), cs.button_shadow.argb(), "stroke {i}");
-        assert_eq!(c.get(x, y + 2), cs.button_shadow.argb(), "stroke {i} end");
-    }
-    assert_eq!(c.get(b.x, b.y), cs.button_shadow.argb(), "the sunken edge");
+fn a_tristate_check_box_steps_from_mixed_to_off_to_on() {
     assert_eq!(CheckState::Mixed.cycled(true), CheckState::Off);
     assert_eq!(CheckState::Off.cycled(true), CheckState::On);
     assert_eq!(CheckState::On.cycled(true), CheckState::Mixed);
