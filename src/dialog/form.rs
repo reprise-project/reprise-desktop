@@ -11,8 +11,6 @@ pub enum Kind {
     EndSession,
     /// Location prompt for this desktop id; `location_event`.
     Location(String),
-    /// The box `LauncherAsk` before the untrusted launcher at this path opens; `launcher_event`.
-    Launcher(std::path::PathBuf, Box<reprisefs::program::LauncherAsk>),
     /// A message box: what each button answers, left to right; Escape and the close box close it.
     Message(Vec<Outcome>),
     /// Run (or New Task): OK runs the field's line, Browse... picks a program for it.
@@ -127,7 +125,11 @@ impl Measured {
                 super::layout::end_program(t, buttons, text, px, u, scale)
             }
             Measured::EndSession(f) => {
-                (endsession::client(f, text, px, u), endsession::form(f, text, px, u))
+                let mut form = endsession::form(f, text, px, u);
+                // It opens beside the question that has the keyboard, so the click that takes it
+                // over counts.
+                form.set_armed();
+                (endsession::client(f, text, px, u), form)
             }
             Measured::Location(f) => {
                 (locationprompt::client(f, text, px, u), locationprompt::form(f, text, px, u))
@@ -144,20 +146,7 @@ impl Measured {
 }
 
 impl FormDialog {
-    /// The form `m` builds for text set at `px` that grows by `u`.
-    pub fn measured(
-        m: Measured,
-        kind: FormKind,
-        text: &TextRenderer,
-        px: u32,
-        u: TextUnits,
-    ) -> FormDialog {
-        let (size, form) = m.build(text, px, u, 1);
-        FormDialog { measured: Some(m), ..FormDialog::from_client(size, form, kind) }
-    }
-
-    /// A form `m` builds once the dialog is fitted ([`Dialog::fit`]), for a constructor that has
-    /// no text renderer.
+    /// A form `m` builds once the dialog is fitted ([`Dialog::fit`]).
     pub fn unbuilt(m: Measured, kind: FormKind) -> FormDialog {
         FormDialog { measured: Some(m), ..FormDialog::plain((0, 0), Form::new(Vec::new()), kind) }
     }
@@ -275,7 +264,6 @@ impl FormDialog {
         match self.kind {
             FormKind::EndSession => session_end_event(ev),
             FormKind::Location(ref id) => location_event(self, id.clone(), ev),
-            FormKind::Launcher(ref path, ref ask) => launcher_event(path, ask, ev),
             FormKind::Message(ref answers) => message_event(&self.form, answers, ev),
             FormKind::Run | FormKind::Rename(_) => self.field_event(ev),
             FormKind::Power(ref b) => b.outcome(&self.form, ev),
@@ -409,32 +397,6 @@ fn message_event(
             .find(|a| matches!(a, Outcome::RetypeName { .. }))
             .cloned()
             .unwrap_or(Outcome::Close),
-        Event::None => Outcome::Nothing,
-        _ => Outcome::Redraw,
-    }
-}
-
-/// Allow Launching (while the file holds the bytes it showed) and Open as Text answer for the file
-/// at `path`; Enter presses Cancel.
-fn launcher_event(
-    path: &std::path::Path,
-    ask: &reprisefs::program::LauncherAsk,
-    ev: reprisekit::controls::form::Event,
-) -> Outcome {
-    use reprisefs::program::LauncherButton;
-    use reprisekit::controls::{form::Event, msgbox};
-    let path = path.to_path_buf();
-    let pick =
-        |id| (0..).zip(ask.buttons()).find_map(|(i, &b)| (msgbox::button_id(i) == id).then_some(b));
-    match ev {
-        Event::Pressed(id) => match pick(id) {
-            Some(LauncherButton::Allow) => {
-                Outcome::Launcher { path, allow: Some(Box::new(ask.clone())) }
-            }
-            Some(LauncherButton::AsText) => Outcome::Launcher { path, allow: None },
-            Some(LauncherButton::Cancel) | None => Outcome::Close,
-        },
-        Event::Default | Event::Cancel => Outcome::Close,
         Event::None => Outcome::Nothing,
         _ => Outcome::Redraw,
     }

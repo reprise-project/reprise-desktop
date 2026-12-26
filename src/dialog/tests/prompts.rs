@@ -499,7 +499,8 @@ fn enter_on_the_session_end_list_shows_the_row_and_elsewhere_cancels() {
         closed: endsession::Closed::None,
         room: None,
     };
-    let mut d = Dialog::end_session(&fields, &text, t.fonts.size_px, t.text);
+    let mut d = Dialog::end_session(&fields);
+    d.fit(&t, &text, 1);
     assert_eq!(d.key(Key::Enter), Outcome::SessionEnd(Choice::Cancel));
     d.form_mut().unwrap().form.focus_id(endsession::LIST);
     assert_eq!(d.key(Key::Enter), Outcome::SessionEnd(Choice::Show(0)));

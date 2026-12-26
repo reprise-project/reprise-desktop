@@ -313,10 +313,7 @@ impl Dialog {
     pub fn is_box(&self) -> bool {
         match &self.style {
             Style::Form(f) => match f.kind {
-                FormKind::EndSession
-                | FormKind::Location(_)
-                | FormKind::Launcher(..)
-                | FormKind::Message(_) => true,
+                FormKind::EndSession | FormKind::Location(_) | FormKind::Message(_) => true,
                 FormKind::Run | FormKind::Rename(_) | FormKind::Power(_) => false,
             },
             Style::Welcome(_) | Style::TrayCustomize(_) => false,

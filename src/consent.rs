@@ -745,15 +745,7 @@ pub(crate) mod tests {
     pub(crate) fn open_location_prompt(h: &mut Harness) {
         let fields =
             reprisekit::controls::locationprompt::Fields { program: "Maps".into(), icon: None };
-        let t = &h.state.config.theme;
-        let (px, u) = (t.fonts.size_px, t.text);
-        let d = crate::dialog::Dialog::location_prompt(
-            &fields,
-            "org.example.Maps".into(),
-            &h.state.text,
-            px,
-            u,
-        );
+        let d = crate::dialog::Dialog::location_prompt(&fields, "org.example.Maps".into());
         h.state.open_dialog(d);
         h.dispatch();
     }

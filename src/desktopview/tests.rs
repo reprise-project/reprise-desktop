@@ -13,6 +13,7 @@ use super::scan::{
 use super::select::{band_crop, band_strip, source_of};
 use super::*;
 use crate::desktop::Target;
+use crate::dialog::{Outcome, Pin, Style};
 use crate::dirwatch::Want;
 use crate::fsjobs::Queue;
 use crate::menuview::{Rows, split};
@@ -1440,7 +1441,6 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
 
 #[test]
 fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
-    use crate::dialog::Outcome;
     use reprisefs::program::Confirm;
     let mime = reprisefs::apps::mime_globs().mime_of_name("stick.img");
     let image = mime.as_deref().is_some_and(reprisefs::udisks::is_disk_image);
@@ -1489,7 +1489,6 @@ fn wine_index(types: &str) -> Vec<reprisefs::apps::AppEntry> {
 /// Allow and Run sets the owner's bit alone, only on the file the box showed.
 #[test]
 fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
-    use crate::dialog::Outcome;
     use reprisefs::program::{Asked, Confirm, Question};
     use std::os::unix::fs::PermissionsExt;
     let mut h = crate::harness::Harness::new();
@@ -1526,7 +1525,6 @@ fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
 
 #[test]
 fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
-    use crate::dialog::Outcome;
     use reprisefs::program::{Asked, Confirm, Program, Question};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1576,7 +1574,6 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
 
 #[test]
 fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels() {
-    use crate::dialog::Outcome;
     use reprisefs::program::Confirm;
     use reprisekit::controls::form::Key;
     let mut h = crate::harness::Harness::new();
@@ -1609,7 +1606,6 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
 /// is up is asked about again, unmarked and with its mode kept.
 #[test]
 fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
-    use crate::dialog::{Kind as FormKind, Outcome, Style};
     use reprisefs::program::Confirm;
     use reprisekit::controls::form::{Event, Key};
     use reprisekit::controls::msgbox;
@@ -1628,10 +1624,11 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     let up = |h: &mut crate::harness::Harness| {
         let v = h.state.dialogs.views.last_mut().expect("the launcher box");
         assert_eq!(v.dialog.title, "Open File");
+        let as_text = Outcome::Launcher { path: path.clone(), allow: None };
+        assert!(v.dialog.answers().contains(&as_text));
         let Style::Form(f) = &mut v.dialog.style else {
             panic!("the launcher box is a form");
         };
-        assert!(matches!(&f.kind, FormKind::Launcher(p, _) if *p == path));
         let form = f.open_page_mut();
         assert!(form.is_consent(), "a consent box");
         let shown: String = (form.items.iter())
@@ -1688,7 +1685,6 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
 
 #[test]
 fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
-    use crate::dialog::{Kind as FormKind, Style};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1700,11 +1696,8 @@ fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
     assert!(facts.allow_launching);
     let asked = |h: &mut crate::harness::Harness| {
         let v = h.state.dialogs.views.last().expect("the launcher box");
-        let Style::Form(f) = &v.dialog.style else {
-            panic!("the launcher box is a form");
-        };
         assert!(
-            matches!(&f.kind, FormKind::Launcher(p, ask) if *p == path && ask.allows()),
+            matches!(&v.dialog.answers()[0], Outcome::Launcher { path: p, allow: Some(_) } if *p == path),
             "the box offering Allow Launching for {}",
             path.display()
         );
@@ -2013,7 +2006,6 @@ fn a_menu_entry_whose_folder_is_gone_says_so() {
 
 #[test]
 fn a_menu_entry_of_an_appimage_that_is_gone_offers_to_go_from_the_menu() {
-    use crate::dialog::Outcome;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -2165,7 +2157,6 @@ fn a_shortcut_to_a_file_that_is_gone_says_so() {
 
 #[test]
 fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
-    use crate::dialog::{Outcome, Pin};
     use crate::startmenu::Uninstall;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
@@ -2221,7 +2212,6 @@ fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
 /// shortcuts.
 #[test]
 fn the_entries_a_wine_program_left_go_in_one_step_and_no_other_does() {
-    use crate::dialog::{Outcome, Pin};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -2300,7 +2290,6 @@ fn the_entries_a_wine_program_left_go_in_one_step_and_no_other_does() {
 
 #[test]
 fn a_button_whose_program_is_gone_offers_to_go_and_stays_once_it_is_back() {
-    use crate::dialog::{Outcome, Pin};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -2380,7 +2369,6 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
 
 #[test]
 fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching() {
-    use crate::dialog::{Outcome, Style};
     use reprisefs::program::Confirm;
     use reprisekit::controls::{form, msgbox};
     crate::spawn::record();

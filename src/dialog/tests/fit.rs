@@ -29,8 +29,7 @@ fn measured_forms() -> Vec<Measured> {
 }
 
 fn opened_measured(m: &Measured, theme: &Theme, text: &TextRenderer) -> Dialog {
-    let (px, u) = (theme.fonts.size_px, theme.text);
-    let form = FormDialog::measured(m.clone(), FormKind::EndSession, text, px, u);
+    let form = FormDialog::unbuilt(m.clone(), FormKind::EndSession);
     let mut d = Dialog::new("Measured", Style::Form(Box::new(form)), Placement::Center);
     d.fit(theme, text, 1);
     d
@@ -403,8 +402,7 @@ fn prompts_and_form_dialogs_grow_with_the_text_size() {
 
     let fields = locationprompt::Fields { program: "Maps".into(), icon: None };
     let at = |theme: &Theme| {
-        let (px, u) = (theme.fonts.size_px, theme.text);
-        let mut d = Dialog::location_prompt(&fields, "maps.desktop".into(), &text, px, u);
+        let mut d = Dialog::location_prompt(&fields, "maps.desktop".into());
         d.fit(theme, &text, 1);
         let l = DialogLayout::compute(theme, &d);
         let deny = d.form().unwrap().open_page().rect(locationprompt::DENY);

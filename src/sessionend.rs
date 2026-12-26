@@ -2335,9 +2335,7 @@ fn sync_prompt(state: &mut State) {
             let scale = state.draw_scale_at(state.new_dialog_output().as_ref());
             fields.icon = warning_icon(state, scale);
             let waited = state.icons.waits() != waits;
-            let t = &state.config.theme;
-            let mut d =
-                crate::dialog::Dialog::end_session(&fields, &state.text, t.fonts.size_px, t.text);
+            let mut d = crate::dialog::Dialog::end_session(&fields);
             if let Some(r) = room {
                 d.placement = crate::dialog::Placement::ClearOf(r);
             }

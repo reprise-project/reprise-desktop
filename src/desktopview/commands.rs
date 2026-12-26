@@ -145,7 +145,7 @@ impl State {
 
     fn raise_launcher(&mut self, path: PathBuf, found: LauncherFound) {
         match found {
-            LauncherFound::Ask(ask) => self.ask_launcher(path, &ask),
+            LauncherFound::Ask(ask) => self.open_dialog(Dialog::ask_launcher(path, &ask)),
             LauncherFound::Refused => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let text = reprisefs::program::launcher_refused_text(&name);
@@ -180,19 +180,12 @@ impl State {
             Box::new(move |state: &mut State| {
                 match allowed {
                     Ok(Ok(plan)) => state.launch_plan(&plan),
-                    Ok(Err(ask)) => state.ask_launcher(path.clone(), &ask),
+                    Ok(Err(ask)) => state.open_dialog(Dialog::ask_launcher(path.clone(), &ask)),
                     Err(e) => state.allow_failed(&path, &e),
                 }
                 state.rescan_desktop();
             })
         });
-    }
-
-    fn ask_launcher(&mut self, path: PathBuf, ask: &LauncherAsk) {
-        let t = &self.config.theme;
-        let (px, u) = (t.fonts.size_px, t.text);
-        let d = Dialog::ask_launcher(path, ask, &self.text, px, u);
-        self.open_dialog(d);
     }
 
     fn allow_failed(&mut self, path: &Path, e: &std::io::Error) {
