@@ -866,7 +866,7 @@ AllowedIPs = 0.0.0.0/0
     fn a_broken_conf_names_its_line() {
         assert_eq!(
             parse_conf("[Interface]\nPrivateKey\n", "x"),
-            Err("Line 2: expected Key = Variant.".into())
+            Err("Line 2: expected Key = Value.".into())
         );
         assert_eq!(
             parse_conf("[Interface]\nFoo = 1\n", "x"),
@@ -875,7 +875,7 @@ AllowedIPs = 0.0.0.0/0
         assert_eq!(parse_conf("[Peer]\nPublicKey = a\n", "x"), Err(tr!("wg-parse-no-interface")));
         assert_eq!(
             parse_conf("client\ndev tun\n", "x"),
-            Err("Line 1: expected Key = Variant.".into()),
+            Err("Line 1: expected Key = Value.".into()),
             "an OpenVPN file is no WireGuard one"
         );
     }

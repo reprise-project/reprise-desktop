@@ -154,8 +154,11 @@ impl IpProps {
         if typed.iter().any(bad) {
             return None;
         }
-        // Under DHCP, typed name servers left empty mean DHCP's.
-        let own_dns = manual || !typed.is_empty();
+        // Under DHCP, name servers left empty mean DHCP's, but for a profile that names none and
+        // refuses DHCP's.
+        let was = &self.opened;
+        let refused = !was.manual && was.own_dns && was.dns.is_empty() && self.own_dns();
+        let own_dns = manual || !typed.is_empty() || refused;
         let dns = match own_dns {
             true => {
                 let rest = self.opened.dns.iter().skip(2).cloned();
@@ -264,7 +267,8 @@ mod tests {
     #[test]
     fn ok_with_nothing_changed_cancels() {
         let dot = ProfileIp4 { dns: vec!["1.1.1.1#dns.example".into()], ..fixed() };
-        for ip4 in [dhcp(), fixed(), dot] {
+        let refused = ProfileIp4 { own_dns: true, ..dhcp() };
+        for ip4 in [dhcp(), fixed(), dot, refused] {
             let mut p = IpProps::new("/dev/2", "/settings/1", &ip4);
             assert_eq!(p.event(form::Event::Default), Outcome::Cancel, "{ip4:?}");
         }
@@ -355,9 +359,12 @@ mod tests {
     #[test]
     fn dhcp_with_no_typed_name_servers_takes_dhcps() {
         let none = ProfileIp4 { dns: vec![], ..fixed() };
-        let mut p = IpProps::new("/dev/2", "/settings/1", &none);
-        pick(&mut p, "auto_ip");
-        assert_eq!(p.event(form::Event::Default), Outcome::Save(dhcp()));
+        let refused = ProfileIp4 { own_dns: true, ..dhcp() };
+        for (ip4, picked) in [(none, "auto_ip"), (refused, "auto_dns")] {
+            let mut p = IpProps::new("/dev/2", "/settings/1", &ip4);
+            pick(&mut p, picked);
+            assert_eq!(p.event(form::Event::Default), Outcome::Save(dhcp()), "{ip4:?}");
+        }
     }
 
     #[test]

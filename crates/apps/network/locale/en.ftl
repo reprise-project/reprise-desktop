@@ -384,7 +384,7 @@ ovpn-remote-ip = &Remote IP:
 ## WireGuard file import and checks
 wg-parse-line = Line { $number }: { $what }
 wg-parse-section = { $line } is not a WireGuard section.
-wg-parse-expected = expected Key = Variant.
+wg-parse-expected = expected Key = Value.
 wg-parse-number = { $what } must be a number.
 wg-parse-port = ListenPort must be a port number.
 wg-parse-keepalive = PersistentKeepalive is too large.
