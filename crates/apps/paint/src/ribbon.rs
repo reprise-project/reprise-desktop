@@ -568,7 +568,7 @@ impl Paint {
             PointerInput::Motion { x, y } => {
                 let lit = self.ribbon.motion(&rl, x, y, &cx);
                 if over(x, y, &self.ribbon) || self.ribbon.menu_open() {
-                    let reply = if lit { Reply::redraw() } else { Reply::none() };
+                    let reply = Reply::redraw_if(lit);
                     return (Some(reply), false);
                 }
                 (None, lit)

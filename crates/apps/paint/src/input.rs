@@ -715,7 +715,7 @@ impl Paint {
                     false
                 };
                 let styled = (lit || tool_lit || thumb_lit || title) && ctx.styled();
-                if drew || moved || styled { Reply::redraw() } else { Reply::none() }
+                Reply::redraw_if(drew || moved || styled)
             }
             PointerInput::Scroll { x, y, rows }
                 if ctx.ctrl_held && self.held.is_none() && l.view.contains(x, y) =>
@@ -743,11 +743,7 @@ impl Paint {
                     self.zoom_thumb = Interaction::Idle;
                 }
                 let hover = self.hover.take().is_some() && self.held.is_none();
-                if hover || ((title || bars || hot || thumb) && ctx.styled()) {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                }
+                Reply::redraw_if(hover || ((title || bars || hot || thumb) && ctx.styled()))
             }
             _ => Reply::none(),
         }

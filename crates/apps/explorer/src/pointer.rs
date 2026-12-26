@@ -471,10 +471,7 @@ impl Explorer {
                 }
                 shellview::Hit::Divider(i) => {
                     if self.divider_clicks.press(i, ctx.theme.metrics.click(x, y, time)) {
-                        return match self.fit_column(i, ctx) {
-                            true => Reply::redraw(),
-                            false => Reply::none(),
-                        };
+                        return Reply::redraw_if(self.fit_column(i, ctx));
                     }
                     let width = self.sv.columns.get(i).map_or(0, |c| c.width);
                     self.resizing = Some((i, x, width));
@@ -730,7 +727,7 @@ impl Explorer {
             (Some(at), Some(ed)) => ed.place(at, true),
             _ => false,
         };
-        if moved { Reply::redraw() } else { Reply::none() }
+        Reply::redraw_if(moved)
     }
 
     /// `None` while no press on the address or the search field is held.
@@ -992,11 +989,7 @@ impl Explorer {
             if let Some(grab) = self.tree_thumb.grab(Axis::Horizontal) {
                 self.tree.left = self.tree.left_at(&tl, x, grab);
             }
-            return if (top, left) == (self.tree.top, self.tree.left) {
-                Reply::none()
-            } else {
-                Reply::redraw()
-            };
+            return Reply::redraw_if((top, left) != (self.tree.top, self.tree.left));
         }
         if self.taskpane.bar.holding() {
             let lay = self.layout(ctx);
@@ -1005,18 +998,20 @@ impl Explorer {
         }
         if let Some((col, from, width)) = self.resizing {
             let u = ctx.theme.controls().text;
-            return if shellview::resize_column(&mut self.sv, col, width, x - from, u) {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+            return Reply::redraw_if(shellview::resize_column(
+                &mut self.sv,
+                col,
+                width,
+                x - from,
+                u,
+            ));
         }
         if self.sv.moving.is_some() {
             let frame = self.layout(ctx).view;
             let sl = self.view_layout(frame, ctx);
             let drawn = shellview::drag_header(&mut self.sv, &sl, x);
             if self.sv.moving.is_some_and(|m| m.live) {
-                return if drawn { Reply::redraw() } else { Reply::none() };
+                return Reply::redraw_if(drawn);
             }
         }
         if let Some(reply) = self.marquee_to(Some((x, y)), ctx) {
@@ -1058,7 +1053,7 @@ impl Explorer {
             let Some(p) = self.popup.as_mut() else {
                 return Reply::none();
             };
-            return if p.motion(x, y, ctx) { Reply::redraw() } else { Reply::none() };
+            return Reply::redraw_if(p.motion(x, y, ctx));
         }
         let lay = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
@@ -1070,7 +1065,7 @@ impl Explorer {
         // The terms list lights the row under the pointer, and nothing under the list lights.
         let (on_terms, terms_lit) = self.terms_hover(x, y, ctx);
         if on_terms {
-            return if terms_lit { Reply::redraw() } else { Reply::none() };
+            return Reply::redraw_if(terms_lit);
         }
         // The open list lights the row under the pointer, and nothing else lights under it.
         if self.address.combo.open.is_some() {
@@ -1078,7 +1073,7 @@ impl Explorer {
                 let hit = addressbar::hit(&self.address, &al, x, y);
                 self.address.hover(hit)
             });
-            return if lit { Reply::redraw() } else { Reply::none() };
+            return Reply::redraw_if(lit);
         }
         let mut dirty = terms_lit;
         // The completion list lights the row under the pointer, and nothing under that row lights.
@@ -1088,7 +1083,7 @@ impl Explorer {
             let hit = addressbar::hit(&self.address, &al, x, y);
             dirty = self.address.hover(hit);
             if let addressbar::Hit::Completion(_) = hit {
-                return if dirty { Reply::redraw() } else { Reply::none() };
+                return Reply::redraw_if(dirty);
             }
         }
         dirty |= self.nav_row_hover(x, y, ctx);
@@ -1119,7 +1114,7 @@ impl Explorer {
                 dirty = true;
             }
         }
-        if dirty { Reply::redraw() } else { Reply::none() }
+        Reply::redraw_if(dirty)
     }
 
     /// The address field's completion list when it shows under (`x`, `y`): the wheel there
@@ -1191,14 +1186,10 @@ impl Explorer {
         // The open list lies over the view. It shows every place, so it
         // has nothing to scroll, and nothing beneath it moves either.
         if self.address.combo.open.is_some() {
-            return if self.address.combo.scroll(rows) { Reply::redraw() } else { Reply::none() };
+            return Reply::redraw_if(self.address.combo.scroll(rows));
         }
         if let Some(l) = self.completion_under(x, y, ctx) {
-            return if self.address.combo.wheel_completion(l.rows, rows) {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+            return Reply::redraw_if(self.address.combo.wheel_completion(l.rows, rows));
         }
         if let Some(reply) = self.pane_scroll(x, y, rows, ctx) {
             return reply;
@@ -1209,20 +1200,13 @@ impl Explorer {
             && lay.bar.as_ref().is_some_and(|b| b.body.contains(x, y))
         {
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
-            return match self.tree.scroll(rows as i64, &tl) {
-                true => Reply::redraw(),
-                false => Reply::none(),
-            };
+            return Reply::redraw_if(self.tree.scroll(rows as i64, &tl));
         }
         if let Some(r) = lay.tasks
             && r.contains(x, y)
         {
             let tl = taskpane::layout(&self.taskpane, &ctx.text, px, r, &ctx.theme.controls());
-            return if self.taskpane.scroll(rows * 20, &tl) {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+            return Reply::redraw_if(self.taskpane.scroll(rows * 20, &tl));
         }
         if lay.view.contains(x, y) {
             let sl = self.view_layout(lay.view, ctx);
@@ -1268,10 +1252,7 @@ impl Explorer {
             && lay.bar.as_ref().is_some_and(|b| b.body.contains(x, y))
         {
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
-            return match self.tree.hscroll(cols.saturating_mul(COLUMN_PX), &tl) {
-                true => Reply::redraw(),
-                false => Reply::none(),
-            };
+            return Reply::redraw_if(self.tree.hscroll(cols.saturating_mul(COLUMN_PX), &tl));
         }
         if lay.view.contains(x, y) {
             let sl = self.view_layout(lay.view, ctx);

@@ -222,7 +222,7 @@ impl SettingsApp {
 
     pub(crate) fn nav_menu_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let lit = self.nav.menu.as_mut()?.motion(x, y, ctx);
-        Some(if lit { Reply::redraw() } else { Reply::none() })
+        Some(Reply::redraw_if(lit))
     }
 
     pub(crate) fn nav_menu_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {

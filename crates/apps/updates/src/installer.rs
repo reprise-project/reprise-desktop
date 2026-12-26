@@ -2091,10 +2091,7 @@ impl Installer {
             return Reply::none();
         }
         let Some(fev) = form_input(self.form(ctx), &ev, ctx) else {
-            return match looked {
-                true => Reply::redraw(),
-                false => Reply::none(),
-            };
+            return Reply::redraw_if(looked);
         };
         if let FormEvent::Changed(id @ (installsheet::ONLY_ME | installsheet::SETTINGS)) = fev {
             let on = (self.form.as_ref()).and_then(|f| f.checked(id));

@@ -170,7 +170,7 @@ impl Notepad {
                     );
                     return Reply::redraw();
                 }
-                if lit { Reply::redraw() } else { Reply::none() }
+                Reply::redraw_if(lit)
             }
             PointerInput::Press { x, y, button: BTN_MIDDLE, .. } => {
                 let el = self.edit_layout(ctx);
@@ -226,11 +226,7 @@ impl Notepad {
             }
             PointerInput::Leave => {
                 let title = self.bar.leave();
-                if (self.view.bars.leave() || title) && ctx.styled() {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                }
+                Reply::redraw_if((self.view.bars.leave() || title) && ctx.styled())
             }
             PointerInput::Motion { x, y } => {
                 if self.bar.open.is_some() {
@@ -251,21 +247,11 @@ impl Notepad {
                 Reply { redraw: r.redraw || lit, pointer, ..r }
             }
             PointerInput::Scroll { rows, .. } if ctx.ctrl_held => self.zoom_wheel(rows, ctx),
-            PointerInput::Scroll { rows, .. } => {
-                if self.scroll(rows as i64, ctx) {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                }
-            }
+            PointerInput::Scroll { rows, .. } => Reply::redraw_if(self.scroll(rows as i64, ctx)),
             PointerInput::ScrollAcross { cols, .. } => {
                 let el = self.edit_layout(ctx);
                 let (mono, m, edit) = (self.mono.get(), &self.metrics, &self.edit);
-                if self.view.scroll_across(cols, mono, m, edit, &el) {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                }
+                Reply::redraw_if(self.view.scroll_across(cols, mono, m, edit, &el))
             }
             _ => Reply::none(),
         }

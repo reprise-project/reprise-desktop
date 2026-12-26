@@ -216,10 +216,7 @@ impl Terminal {
                 }
             }
             PointerInput::Release { button, .. } if self.w.bar.holding() => {
-                match button == BTN_LEFT && self.w.bar.release() {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                }
+                Reply::redraw_if(button == BTN_LEFT && self.w.bar.release())
             }
             PointerInput::Release { x, y, button, .. } if self.w.mouse.held() => {
                 self.grid_release(x, y, button, ctx)
@@ -280,10 +277,7 @@ impl Terminal {
         if let (Some(to), Some(tab)) = (to, self.w.tabs.current()) {
             tab.scroll_to(to);
         }
-        match to.is_some() || (lit && ctx.styled()) {
-            true => Reply::redraw(),
-            false => Reply::none(),
-        }
+        Reply::redraw_if(to.is_some() || (lit && ctx.styled()))
     }
 
     fn bar_hover(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
@@ -292,10 +286,7 @@ impl Terminal {
             .bar_at(ctx)
             .filter(|_| on)
             .and_then(|(sb, bar, thumb_min)| termgrid::bar_hit(sb, bar, thumb_min, x, y));
-        match self.w.bar.hover(hit) && ctx.styled() {
-            true => Reply::redraw(),
-            false => Reply::none(),
-        }
+        Reply::redraw_if(self.w.bar.hover(hit) && ctx.styled())
     }
 
     pub(crate) fn bar_tick(&mut self) -> Reply {

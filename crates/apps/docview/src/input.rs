@@ -104,10 +104,7 @@ impl Viewer {
             keysym::SPACE => (0, page),
             _ => return None,
         };
-        Some(match self.pan_pages(dx, dy, ctx) {
-            true => Reply::redraw(),
-            false => Reply::none(),
-        })
+        Some(Reply::redraw_if(self.pan_pages(dx, dy, ctx)))
     }
 
     /// Tab walks the pages, the command bar, the page field and the sidebar; Shift+Tab walks back.
@@ -168,7 +165,7 @@ impl Viewer {
     }
 
     fn lit(&self, changed: bool, ctx: &Ctx) -> Reply {
-        if changed && ctx.styled() { Reply::redraw() } else { Reply::none() }
+        Reply::redraw_if(changed && ctx.styled())
     }
 
     /// A toolbar or page arrow press hands the command bar's keyboard to the pages.
@@ -234,10 +231,7 @@ impl Viewer {
         if moved {
             self.scrolled(ctx);
         }
-        match moved || was != self.focus {
-            true => Reply::redraw(),
-            false => Reply::none(),
-        }
+        Reply::redraw_if(moved || was != self.focus)
     }
 
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
@@ -388,10 +382,7 @@ impl Viewer {
             Some(moved) => moved,
             None => self.pan_pages(dx, dy, ctx),
         };
-        match moved {
-            true => Reply::redraw(),
-            false => Reply::none(),
-        }
+        Reply::redraw_if(moved)
     }
 
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

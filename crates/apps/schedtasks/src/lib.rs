@@ -691,17 +691,14 @@ impl SchedTasks {
             _ => {
                 let moved = self.list.key(k, r, ctx)?;
                 self.sync();
-                match moved {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                }
+                Reply::redraw_if(moved)
             }
         })
     }
 
     fn list_pointer(&mut self, ev: &PointerInput, ctx: &Ctx) -> Option<Reply> {
         let r = self.list_rect(ctx);
-        let redraw = |b: bool| if b { Reply::redraw() } else { Reply::none() };
+        let redraw = Reply::redraw_if;
         Some(match *ev {
             PointerInput::Press { x, y, button, time, .. } if r.contains(x, y) => {
                 self.form.set_focus(None);

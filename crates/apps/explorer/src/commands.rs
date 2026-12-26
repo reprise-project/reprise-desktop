@@ -394,10 +394,7 @@ impl Explorer {
             Command::Close => self.close(ctx),
             Command::NewTab => self.new_tab(ctx),
             Command::NewWindow => self.new_window(),
-            Command::FitColumn(col) => match self.fit_column(col, ctx) {
-                true => Reply::redraw(),
-                false => Reply::none(),
-            },
+            Command::FitColumn(col) => Reply::redraw_if(self.fit_column(col, ctx)),
             Command::ToggleColumn(field) => match self.toggle_column(field) {
                 true => {
                     self.read_song_cells(ctx);
@@ -409,10 +406,7 @@ impl Explorer {
             Command::FitAllColumns => {
                 let fitted =
                     (0..self.sv.columns.len()).fold(false, |f, c| self.fit_column(c, ctx) | f);
-                match fitted {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                }
+                Reply::redraw_if(fitted)
             }
             Command::CloseTab => self.close_tab(self.tabs.strip.open, ctx),
             Command::NextTab { back } => self.cycle_tab(back, ctx),

@@ -265,10 +265,7 @@ impl Viewer {
         let lay = self.crop_layout(&self.view_layout(ctx))?;
         let held = (k.mods.shift, k.mods.ctrl);
         let moved = self.crop.as_mut()?.frame.key(k.sym, held, &lay)?;
-        Some(match moved {
-            true => Reply::redraw(),
-            false => Reply::none(),
-        })
+        Some(Reply::redraw_if(moved))
     }
 
     /// A left press while the frame is up: the bar's, the frame's or the picture's, which the

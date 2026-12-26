@@ -251,10 +251,7 @@ impl Explorer {
                 repriseapp::keys::note_pick(b.bf.settle_pick());
             }
             Event::Pasted(text) | Event::PastedPrimary(text) => {
-                let reply = match b.bf.paste(text) {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                };
+                let reply = Reply::redraw_if(b.bf.paste(text));
                 return self.put_back_picker(b, reply);
             }
             _ => {}

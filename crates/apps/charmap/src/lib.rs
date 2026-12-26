@@ -273,11 +273,7 @@ impl CharMapWindow {
                 return Reply::redraw();
             }
             PointerInput::Scroll { x, y, rows } if !popup && lay.frame.contains(x, y) => {
-                return if self.map.scroll(i64::from(rows), lay.rows) {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                };
+                return Reply::redraw_if(self.map.scroll(i64::from(rows), lay.rows));
             }
             _ => {}
         }
