@@ -107,6 +107,11 @@ impl ShortcutDialog {
         d
     }
 
+    pub fn set_others(&mut self, others: Vec<Shortcut>) {
+        self.others = others;
+        self.sync();
+    }
+
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Changed(_) => {

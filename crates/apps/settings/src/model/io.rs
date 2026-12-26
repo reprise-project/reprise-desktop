@@ -1,7 +1,7 @@
 use super::fields::{FIELDS, GLASS_STYLE, INTERFACE};
 use super::shortcuts::{
-    DENIED, GLOBALS, KEYBINDS, drop_void, merge_programs, merge_shortcuts, place_moved,
-    read_programs, read_shortcuts, write_programs, write_shortcuts,
+    DENIED, GLOBALS, KEYBINDS, drop_void, merge_shortcuts, place_moved, read_programs,
+    read_shortcuts, write_programs, write_shortcuts,
 };
 use super::{
     ACTIONS, ProgramShortcut, Settings, Shortcut, check_program_keys, chord_text, default_chord,
@@ -171,8 +171,7 @@ fn merge_moved(
         *out = met.unwrap_or_else(|| have.to_vec());
         fits
     }
-    let programs = merge_programs(&want.programs, &base.programs, &have.programs);
-    let binds = merge_shortcuts(&want.shortcuts, &base.shortcuts, &have.shortcuts);
+    let (binds, programs) = merge_shortcuts(want, base, have).unzip();
     let rules =
         crate::windowrules::merge(&want.window_rules, &base.window_rules, &have.window_rules);
     let [old, mine, now] = [base, want, have].map(|settings| settings.output_wallpapers.as_slice());
@@ -183,8 +182,11 @@ fn merge_moved(
         (FIELDS.iter()).map(|f| (f.merge([base, want, have], out), f.key().name)).collect();
     lists.extend([
         (take(&mut out.denied, denied, &have.denied), DENIED.name),
-        (take(&mut out.shortcuts, binds, &have.shortcuts), KEYBINDS.name),
-        (take(&mut out.programs, programs, &have.programs), GLOBALS.name),
+        (
+            take(&mut out.shortcuts, binds, &have.shortcuts)
+                & take(&mut out.programs, programs, &have.programs),
+            KEYBINDS.name,
+        ),
         (take(&mut out.window_rules, rules, &have.window_rules), crate::windowrules::KEY.name),
         (take(&mut out.output_wallpapers, papers, &have.output_wallpapers), "outputs"),
     ]);
