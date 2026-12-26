@@ -77,6 +77,13 @@ Download and install the unsigned Nightly `.deb`:
 
 See [Check a Nightly download](#check-a-nightly-download) before you install it.
 
+On an Ubuntu without a desktop, such as Ubuntu Server, update the system first (`sudo apt update`, then `sudo apt upgrade`), or apt may leave out packages that Reprise recommends. They bring NetworkManager, UDisks2, UPower, polkit and GNOME Keyring, for the network icon, drives, the battery, administrator prompts and saved passwords. `sudo apt install --no-install-recommends ./reprise-nightly-ubuntu26.04-amd64.deb` installs the bare desktop.
+
+A server's wired connection stays with systemd-networkd, so the network icon shows no connection. To hand it to NetworkManager, run these commands at the computer itself, as its address can change:
+
+    printf 'network:\n  version: 2\n  renderer: NetworkManager\n' | sudo install -m 600 /dev/stdin /etc/netplan/90-networkmanager.yaml
+    sudo netplan apply
+
 To build the `.deb` from a checkout on Ubuntu 26.04:
 
     xargs -a packaging/deb/build-depends sudo apt-get install -y --no-install-recommends
