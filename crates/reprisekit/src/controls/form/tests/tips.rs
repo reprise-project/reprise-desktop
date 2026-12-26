@@ -111,19 +111,23 @@ fn a_check_or_radio_label_cut_by_the_next_control_tips_its_whole_text() {
 }
 
 #[test]
-fn a_greyed_check_box_tips_why_and_a_reader_hears_it() {
+fn a_greyed_check_box_or_button_tips_why_and_a_reader_hears_it() {
     let why = "Tasks that run once are not run later.";
-    let mut form = Form::new(vec![Item::check("late", 10, 10, "Run later").tip(why)]);
-    form.set_enabled("late", false);
-    let theme = Theme::default();
-    let p = classic_paint(&theme.colors, 1);
-    draw(&mut Canvas::new(200, 40), &tr(), &p, &form, false, PX);
-    form.motion(40, 15, None);
-    assert!(form.tip_tick());
-    assert_eq!(form.label_tip().as_deref(), Some(why));
-    let mut tree = crate::access::Tree::window("New Task", (200, 40));
-    form.access(&mut tree, crate::access::ROOT, &tr(), PX);
-    assert!(tree.nodes().any(|(_, n)| n.description() == Some(why)));
+    let check = Item::check("late", 10, 10, "Run later");
+    let button = Item::button("late", Rect::new(10, 10, 80, 23), "Run Later", true, false);
+    for item in [check, button] {
+        let mut form = Form::new(vec![item.tip(why)]);
+        form.set_enabled("late", false);
+        let theme = Theme::default();
+        let p = classic_paint(&theme.colors, 1);
+        draw(&mut Canvas::new(200, 40), &tr(), &p, &form, false, PX);
+        form.motion(40, 15, None);
+        assert!(form.tip_tick());
+        assert_eq!(form.label_tip().as_deref(), Some(why));
+        let mut tree = crate::access::Tree::window("New Task", (200, 40));
+        form.access(&mut tree, crate::access::ROOT, &tr(), PX);
+        assert!(tree.nodes().any(|(_, n)| n.description() == Some(why)));
+    }
 }
 
 #[test]

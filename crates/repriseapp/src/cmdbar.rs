@@ -393,12 +393,11 @@ impl Bar {
     }
 
     /// The folded commands, with their access keys and shields.
-    pub fn folded(&self, l: &Layout) -> Vec<(MenuItem, Option<u32>)> {
+    pub fn folded(&self, l: &Layout) -> Vec<(MenuItem, u32)> {
         (self.bar.folded(l))
             .filter_map(|i| Some((self.marked.get(i)?, self.bar.left.get(i)?)))
             .map(|(label, item)| {
-                let row = crate::ctxmenu::item(label, item.enabled).shield(item.shield);
-                (row, item.enabled.then_some(item.command))
+                (crate::ctxmenu::item(label, item.enabled).shield(item.shield), item.command)
             })
             .collect()
     }

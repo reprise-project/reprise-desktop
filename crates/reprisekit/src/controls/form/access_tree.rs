@@ -155,10 +155,7 @@ impl Form {
                         (Some(true), _) => accesskit::Toggled::Mixed,
                         (_, c) => (*c).into(),
                     };
-                    let mut n = access::toggle(Role::CheckBox, b, l, state, *enabled);
-                    if let Some(why) = &it.tip {
-                        n.set_description(why.as_str());
-                    }
+                    let n = access::toggle(Role::CheckBox, b, l, state, *enabled);
                     (tree.push(up, key, renamed(it, n)), None)
                 }
                 Control::Radio { label: l, checked, enabled, .. } => {
@@ -351,10 +348,13 @@ impl Form {
     }
 }
 
-/// An [`Item::named`](super::Item::named) name replaces the control's own.
+/// An [`Item::named`](super::Item::named) name replaces the control's own, and its tip describes it.
 fn renamed(it: &super::Item, mut n: accesskit::Node) -> accesskit::Node {
     if let Some(name) = &it.name {
         n.set_label(name.as_str());
+    }
+    if let Some(why) = &it.tip {
+        n.set_description(why.as_str());
     }
     n
 }

@@ -519,17 +519,7 @@ pub fn now() -> Local {
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    local(t)
-}
-
-fn local(t: i64) -> Local {
-    let t = t as libc::time_t;
-    // SAFETY: `tm` is plain data that `localtime_r` fills; `t` outlives the call.
-    let tm = unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        tm
-    };
+    let tm = reprisefs::locale::localtime(t);
     (
         tm.tm_year + 1900,
         tm.tm_mon as u32 + 1,

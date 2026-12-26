@@ -203,24 +203,39 @@ struct SchedTasks {
     drop: i32,
 }
 
-/// The buttons in their row's order.
-const BUTTON_IDS: [&str; 8] = [RUN, STOP, TOGGLE, PROPERTIES, VIEW_OUTPUT, NEW, EDIT, DELETE];
+/// The buttons in their row's order, with their widths, 100% px.
+const BUTTONS: [(Act, &str, i32); 8] = [
+    (Act::Run, RUN, 85),
+    (Act::Stop, STOP, 75),
+    (Act::Toggle, TOGGLE, 75),
+    (Act::Properties, PROPERTIES, 85),
+    (Act::Output, VIEW_OUTPUT, 90),
+    (Act::New, NEW, 85),
+    (Act::Edit, EDIT, 75),
+    (Act::Delete, DELETE, 75),
+];
+
+/// `on` is the picked task's: Toggle turns it the other way.
+fn label(act: Act, on: bool) -> String {
+    match act {
+        Act::New => tr!("new-task"),
+        Act::Run => tr!("menu-run"),
+        Act::Stop => tr!("menu-stop"),
+        Act::Toggle if on => tr!("menu-disable"),
+        Act::Toggle => tr!("menu-enable"),
+        Act::Properties => tr!("menu-properties"),
+        Act::Output => tr!("menu-output"),
+        Act::Edit => tr!("menu-edit"),
+        Act::Delete => tr!("menu-delete"),
+    }
+}
 
 fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
     let mut items = Vec::new();
-    let rows = [
-        (RUN, tr!("menu-run"), 85),
-        (STOP, tr!("menu-stop"), 75),
-        (TOGGLE, tr!("menu-disable"), 75),
-        (PROPERTIES, tr!("menu-properties"), 85),
-        (VIEW_OUTPUT, tr!("menu-output"), 90),
-        (NEW, tr!("new-task"), 85),
-        (EDIT, tr!("menu-edit"), 75),
-        (DELETE, tr!("menu-delete"), 75),
-    ];
-    for (id, label, w) in rows.into_iter().filter(|_| !bar) {
-        items.push(Item::button(id, Rect::new(x, MARGIN, w, BUTTON_H), &label, false, false));
+    for (act, id, w) in BUTTONS.into_iter().filter(|_| !bar) {
+        let r = Rect::new(x, MARGIN, w, BUTTON_H);
+        items.push(Item::button(id, r, &label(act, true), false, false));
         x += w + BUTTON_GAP;
     }
     items.push(Item::label(STATUS, Rect::new(MARGIN, STATUS_Y, 0, 13), ""));
@@ -353,45 +368,39 @@ impl SchedTasks {
             None => tr!("status-count", count = self.tasks.len() as i64),
         };
         self.form.set_text(STATUS, &status);
-        let picked = self.picked().cloned();
-        self.form.set_enabled(RUN, picked.as_ref().is_some_and(Task::can_run));
-        self.form.set_enabled(STOP, picked.as_ref().is_some_and(Task::running));
-        self.form.set_enabled(VIEW_OUTPUT, picked.is_some());
-        self.form.set_enabled(NEW, self.bus.is_some());
-        self.form.set_enabled(EDIT, picked.as_ref().is_some_and(|t| t.ours));
-        self.form.set_enabled(DELETE, picked.as_ref().is_some_and(|t| t.ours));
-        self.form.set_enabled(TOGGLE, picked.as_ref().is_some_and(Task::can_toggle));
-        self.form.set_enabled(PROPERTIES, picked.is_some());
-        let label = match picked.as_ref().is_some_and(|t| !t.on()) {
-            true => tr!("menu-enable"),
-            false => tr!("menu-disable"),
-        };
+        for (act, id, _) in BUTTONS {
+            let (live, why) = (self.live(act), self.why_grey(act));
+            self.form.set_enabled(id, live);
+            if let Some(it) = self.form.item_mut(id) {
+                it.tip = why;
+            }
+        }
+        self.form.set_text(TOGGLE, &self.label(Act::Toggle));
         // Every command keeps its place, so a double click never lands on the next one.
-        let live = |act: Act| match act {
-            Act::New => self.bus.is_some(),
-            Act::Run => picked.as_ref().is_some_and(Task::can_run),
-            Act::Stop => picked.as_ref().is_some_and(Task::running),
-            Act::Toggle => picked.as_ref().is_some_and(Task::can_toggle),
-            Act::Edit | Act::Delete => picked.as_ref().is_some_and(|t| t.ours),
-            Act::Properties | Act::Output => picked.is_some(),
-        };
         let commands = (BAR.iter().enumerate())
-            .map(|(i, &act)| {
-                let label = match act {
-                    Act::New => tr!("new-task"),
-                    Act::Run => tr!("menu-run"),
-                    Act::Stop => tr!("menu-stop"),
-                    Act::Toggle => label.clone(),
-                    Act::Properties => tr!("menu-properties"),
-                    Act::Output => tr!("menu-output"),
-                    Act::Edit => tr!("menu-edit"),
-                    Act::Delete => tr!("menu-delete"),
-                };
-                (label, i as u32, live(act))
-            })
+            .map(|(i, &act)| (self.label(act), i as u32, self.live(act)))
             .collect();
         self.cmdbar.set(commands);
-        self.form.set_text(TOGGLE, &label);
+    }
+
+    fn label(&self, act: Act) -> String {
+        label(act, self.picked().is_none_or(Task::on))
+    }
+
+    fn live(&self, act: Act) -> bool {
+        self.picked().map_or(act == Act::New, |t| match act {
+            Act::New | Act::Properties | Act::Output => true,
+            Act::Run => t.can_run(),
+            Act::Stop => t.running(),
+            Act::Toggle => t.can_toggle(),
+            Act::Edit | Act::Delete => t.ours,
+        })
+    }
+
+    /// None also where the row itself shows why it is grey.
+    fn why_grey(&self, act: Act) -> Option<String> {
+        let theirs = self.picked().is_some_and(|t| !t.ours);
+        (theirs && matches!(act, Act::Edit | Act::Delete)).then(|| tr!("menu-only-new-task"))
     }
 
     /// A look switch rebuilds the form.
@@ -420,7 +429,10 @@ impl SchedTasks {
             cmdbar::Out::Run(i) => BAR.get(i as usize).map_or(Reply::none(), |&a| self.act(a)),
             cmdbar::Out::More(under) => {
                 let rows = (self.cmdbar.folded(&self.bar_layout(ctx)).into_iter())
-                    .map(|(row, id)| (row, id.and_then(|i| BAR.get(i as usize).copied())))
+                    .map(|(row, id)| {
+                        let act = BAR.get(id as usize).copied();
+                        (row.detail(act.and_then(|a| self.why_grey(a))), act)
+                    })
                     .collect();
                 self.popup = Popup::open(rows, under.x, under.bottom(), ctx, by_keyboard);
                 if self.popup.is_none() {
@@ -444,7 +456,7 @@ impl SchedTasks {
     fn flow(&mut self, ctx: &Ctx) {
         let right = ctx.forms().text.within(ctx.size.0) - MARGIN;
         let (mut x, mut y) = (MARGIN, MARGIN);
-        for id in BUTTON_IDS {
+        for (_, id, _) in BUTTONS {
             let Some(it) = self.form.item_mut(id) else {
                 continue;
             };
@@ -469,31 +481,28 @@ impl SchedTasks {
     }
 
     fn act(&mut self, act: Act) -> Reply {
-        if act == Act::New {
-            self.open_new();
-            return Reply::redraw_all();
-        }
-        let Some(t) = self.picked().cloned() else {
-            return Reply::none();
-        };
-        match act {
-            Act::Run if t.can_run() => self.send(Cmd::Run(t.service)),
-            Act::Stop if t.running() => self.send(Cmd::Stop(t.service)),
-            Act::Toggle if t.can_toggle() => {
+        match (act, self.picked().filter(|_| self.live(act)).cloned()) {
+            (Act::New, _) => {
+                self.open_new();
+                return Reply::redraw_all();
+            }
+            (_, None) => return Reply::none(),
+            (Act::Run, Some(t)) => self.send(Cmd::Run(t.service)),
+            (Act::Stop, Some(t)) => self.send(Cmd::Stop(t.service)),
+            (Act::Toggle, Some(t)) => {
                 self.send(Cmd::Turn { on: !t.on(), timer: t.timer, file_state: t.file_state })
             }
-            Act::Properties => {
+            (Act::Properties, Some(t)) => {
                 self.props =
                     Some(props::Props::new(&t, repriseapp::program_icon(ICON), self.is_12h));
                 return Reply::redraw_all();
             }
-            Act::Output => {
+            (Act::Output, Some(t)) => {
                 self.open_output(output::Source::new(&t.service, ""), t.name());
                 return Reply::redraw_all();
             }
-            Act::Edit if t.ours => return self.open_edit(&t),
-            Act::Delete if t.ours => return self.ask_delete(&t),
-            _ => {}
+            (Act::Edit, Some(t)) => return self.open_edit(&t),
+            (Act::Delete, Some(t)) => return self.ask_delete(&t),
         }
         Reply::redraw()
     }
@@ -631,24 +640,26 @@ impl SchedTasks {
     }
 
     fn open_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
-        let Some(t) = self.picked() else {
+        if self.picked().is_none() {
             return Reply::none();
-        };
-        let toggle = match t.on() {
-            true => tr!("menu-disable"),
-            false => tr!("menu-enable"),
-        };
-        let rows = vec![
-            (item(&tr!("menu-run"), t.can_run()), Some(Act::Run)),
-            (item(&tr!("menu-stop"), t.running()), Some(Act::Stop)),
-            (item(&toggle, t.can_toggle()), Some(Act::Toggle)),
-            (MenuItem::Separator, None),
-            (item(&tr!("menu-output"), true), Some(Act::Output)),
-            (item(&tr!("menu-edit"), t.ours), Some(Act::Edit)),
-            (item(&tr!("menu-delete"), t.ours), Some(Act::Delete)),
-            (MenuItem::Separator, None),
-            (item(&tr!("menu-properties"), true), Some(Act::Properties)),
+        }
+        let rows = [
+            Some(Act::Run),
+            Some(Act::Stop),
+            Some(Act::Toggle),
+            None,
+            Some(Act::Output),
+            Some(Act::Edit),
+            Some(Act::Delete),
+            None,
+            Some(Act::Properties),
         ];
+        let rows = (rows.into_iter())
+            .map(|act| match act {
+                Some(a) => (item(&self.label(a), self.live(a)).detail(self.why_grey(a)), act),
+                None => (MenuItem::Separator, None),
+            })
+            .collect();
         self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
         Reply::redraw()
     }
@@ -773,14 +784,8 @@ impl SchedTasks {
                 _ => false,
             };
         match repriseapp::keys::form_input(&mut self.form, &ev, ctx) {
-            Some(form::Event::Pressed(RUN)) => self.act(Act::Run),
-            Some(form::Event::Pressed(STOP)) => self.act(Act::Stop),
-            Some(form::Event::Pressed(VIEW_OUTPUT)) => self.act(Act::Output),
-            Some(form::Event::Pressed(EDIT)) => self.act(Act::Edit),
-            Some(form::Event::Pressed(DELETE)) => self.act(Act::Delete),
-            Some(form::Event::Pressed(NEW)) => self.act(Act::New),
-            Some(form::Event::Pressed(TOGGLE)) => self.act(Act::Toggle),
-            Some(form::Event::Pressed(PROPERTIES)) => self.act(Act::Properties),
+            Some(form::Event::Pressed(id)) => (BUTTONS.iter().find(|b| b.1 == id))
+                .map_or(Reply::none(), |&(act, ..)| self.act(act)),
             Some(form::Event::None) | None if !lit => Reply::none(),
             Some(_) | None => Reply::redraw(),
         }

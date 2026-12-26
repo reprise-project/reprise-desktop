@@ -148,7 +148,8 @@ still-opening = The picture is still opening. Try again when it shows.
 delete-left = { $name } was not deleted, as another picture was opened right after.
 # In the status bar after a crop or a resized copy was saved under another name.
 saved-as = Saved as { $name }.
-# In the status bar after a rotate that turned the view and left the file as it is.
+# In the status bar after a rotate that turned the view and left the file as it is, and dim after the
+# rows that flip, greyed for such a file.
 turned-on-screen =
     { $why ->
         [exif] This JPEG's Exif cannot be read.

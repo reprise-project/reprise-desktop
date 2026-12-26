@@ -451,7 +451,7 @@ impl DiskUsage {
             cmdbar::Out::Run(i) => self.command(i, ctx),
             cmdbar::Out::More(under) => {
                 let rows = (self.cmdbar.folded(&self.bar_layout(ctx)).into_iter())
-                    .map(|(row, id)| (row, id.map(Act::Command)))
+                    .map(|(row, id)| (row, Some(Act::Command(id))))
                     .collect();
                 self.popup = Popup::open(rows, under.x, under.bottom(), ctx, by_keyboard);
                 if self.popup.is_none() {

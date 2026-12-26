@@ -2649,7 +2649,11 @@ mod saving {
             assert_eq!(v.status_texts(&ctx)[2], turned, "{name}");
             assert_eq!(v.status_texts(&ctx)[0], note, "{name}");
             let flip = &v.bar.menus[menu::title::IMAGE][menu::row::FLIP_H];
-            assert!(matches!(flip, MenuItem::Entry { enabled: false, .. }));
+            let MenuItem::Entry { enabled, detail, .. } = flip else { panic!("{flip:?}") };
+            assert_eq!(
+                (enabled, detail.as_deref()),
+                (&false, Some("Only a JPEG turns in its file."))
+            );
             v.command(menu::title::IMAGE, menu::row::FLIP_H, &ctx);
             assert_eq!(v.view.turns, 1, "{name}: a flip does nothing");
             assert_eq!(std::fs::read(&path).unwrap(), bytes, "{name} is left as it was");
