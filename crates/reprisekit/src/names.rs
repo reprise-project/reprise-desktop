@@ -36,21 +36,49 @@ pub fn folded_key(name: &str) -> NaturalKey {
     NaturalKey(parts(&fold(name)), Vec::new(), String::new())
 }
 
-fn parts(s: &str) -> Vec<Part> {
-    let mut parts = Vec::new();
+/// UTF-8 sorts as code points do. A digit run is `0`, the count of its digits without leading zeros
+/// and those digits, so it sorts against a character as its first digit would.
+fn parts(s: &str) -> Vec<u8> {
+    let mut parts = Vec::with_capacity(s.len());
     let mut rest = s;
     while let Some(c) = rest.chars().next() {
         if c.is_ascii_digit() {
             let n = rest.bytes().take_while(u8::is_ascii_digit).count();
             let digits = rest[..n].trim_start_matches('0');
-            parts.push(Part::Number(digits.to_string()));
+            parts.push(b'0');
+            parts.extend((digits.len() as u32).to_be_bytes());
+            parts.extend(digits.bytes());
             rest = &rest[n..];
         } else {
-            parts.push(Part::Char(c));
+            let (letter, rank) = rank(c);
+            parts.extend(letter.encode_utf8(&mut [0; 4]).bytes());
+            // Above every first byte of a letter, so "ея" stays before "єа".
+            parts.extend((rank > 0).then_some(0xf8 + rank));
             rest = &rest[c.len_utf8()..];
         }
     }
     parts
+}
+
+/// The letter that `c` follows in the Cyrillic alphabets and its place behind it, where the code
+/// point says otherwise.
+fn rank(c: char) -> (char, u8) {
+    match c {
+        'ґ' => ('г', 1),
+        'ђ' => ('д', 1),
+        'є' => ('е', 1),
+        'ё' => ('е', 2),
+        'ѕ' => ('з', 1),
+        'і' => ('и', 1),
+        'ї' => ('и', 2),
+        'ј' => ('и', 3),
+        'љ' => ('л', 1),
+        'њ' => ('н', 1),
+        'ћ' => ('т', 1),
+        'ў' => ('у', 1),
+        'џ' => ('ч', 1),
+        c => (c, 0),
+    }
 }
 
 /// `s` as names compare: each char through [`fold_char`]. Letters of scripts whose marks change the
@@ -238,33 +266,7 @@ pub fn accent(c: char) -> bool {
 /// The folded parts; the lowercased parts, empty without accents so a bare name sorts first; the
 /// name itself.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct NaturalKey(Vec<Part>, Vec<Part>, String);
-
-/// A digit run drops its leading zeros.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Part {
-    Char(char),
-    Number(String),
-}
-
-impl Ord for Part {
-    /// A longer digit run is bigger. Against a character a run sorts as its first digit would: no
-    /// other character falls between `0` and `9`.
-    fn cmp(&self, other: &Self) -> Ordering {
-        match (self, other) {
-            (Part::Number(x), Part::Number(y)) => x.len().cmp(&y.len()).then_with(|| x.cmp(y)),
-            (Part::Number(_), Part::Char(d)) => '0'.cmp(d),
-            (Part::Char(c), Part::Number(_)) => c.cmp(&'0'),
-            (Part::Char(c), Part::Char(d)) => c.cmp(d),
-        }
-    }
-}
-
-impl PartialOrd for Part {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
+pub struct NaturalKey(Vec<u8>, Vec<u8>, String);
 
 #[cfg(test)]
 mod tests {
@@ -298,9 +300,11 @@ mod tests {
 
     #[test]
     fn a_digit_run_sorts_against_a_character_as_its_digits_do() {
-        let mut names = vec!["a~", "a10", "a-", "a", "a9z", "a9"];
+        let long = ["a9".to_string() + &"0".repeat(254), "a1".to_string() + &"0".repeat(256)];
+        let sorted = ["a", "a-", "a9", "a9z", "a10", &long[0], &long[1], "a~"];
+        let mut names: Vec<&str> = sorted.iter().rev().copied().collect();
         names.sort_by_cached_key(|n| natural_key(n));
-        assert_eq!(names, ["a", "a-", "a9", "a9z", "a10", "a~"]);
+        assert_eq!(names, sorted);
     }
 
     #[test]
@@ -330,9 +334,17 @@ mod tests {
 
     #[test]
     fn cyrillic_letters_with_a_breve_or_diaeresis_sort_as_their_own_letters() {
-        let mut names = vec!["Йод", "Ирина", "Иван"];
-        names.sort_by_cached_key(|n| natural_key(n));
-        assert_eq!(names, ["Иван", "Ирина", "Йод"]);
+        for sorted in [
+            &["Иван", "Ирина", "Йод"][..],
+            &["Европа", "Ея", "Єа", "Європа", "Звіт", "Іспит", "Їжак", "Яблуко"],
+            &["Газ", "Ґанок", "Дім", "Уж", "Ўладзімір", "Фільм"],
+            &["Ежевика", "Ёлка", "Жук", "Яблоко"],
+            &["Дом", "Ђак", "Иво", "Јован", "Лав", "Љубав", "Мост", "Ћуприја", "Час", "Џеп"],
+        ] {
+            let mut names: Vec<&str> = sorted.iter().rev().copied().collect();
+            names.sort_by_cached_key(|n| natural_key(n));
+            assert_eq!(names, sorted);
+        }
         assert_eq!(fold("Ёж ў ї"), "ёж ў ї");
         assert_eq!(fold("И\u{306}од"), fold("Йод"), "a decomposed й");
         assert_eq!(fold("е\u{308}ж"), fold("ёж"), "a decomposed ё");
