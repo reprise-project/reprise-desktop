@@ -45,15 +45,11 @@ impl State {
         self.win(w).is_some_and(|win| win.mapped).then_some(w)
     }
 
-    fn bell_window(&self, surface: &WlSurface) -> Option<WindowId> {
-        self.ringing_window(surface).filter(|&w| self.focused != Some(w))
-    }
-
     /// Whether the bell sounds. A window whose button still flashes from an earlier ask is not
     /// flagged again.
     fn ring_at(&mut self, surface: Option<WlSurface>, now: Instant) -> bool {
-        let ringing = surface.as_ref().and_then(|s| self.ringing_window(s));
-        if let Some(w) = surface.and_then(|s| self.bell_window(&s))
+        let ringing = surface.and_then(|s| self.ringing_window(&s));
+        if let Some(w) = ringing.filter(|&w| self.focused != Some(w))
             && !self.attention_flashing(w, now)
         {
             self.ask_attention(w);
@@ -105,8 +101,10 @@ mod tests {
         assert_eq!(h.state.focused, Some(b.id));
         let surface = |id| h.state.win(id).unwrap().wl_surface().clone();
         let (sa, sb) = (surface(a.id), surface(b.id));
-        assert_eq!(h.state.bell_window(&sa), Some(a.id));
-        assert_eq!(h.state.bell_window(&sb), None, "the focused window");
+        h.state.ring_at(Some(sa), Instant::now());
+        h.state.ring_at(Some(sb), Instant::now());
+        assert!(h.state.win(a.id).unwrap().attention.is_some());
+        assert!(h.state.win(b.id).unwrap().attention.is_none(), "the focused window");
     }
 
     #[test]
