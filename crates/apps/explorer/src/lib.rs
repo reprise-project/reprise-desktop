@@ -767,8 +767,6 @@ pub struct Explorer {
     left: Vec<Reading>,
     /// Folders nodes still being read after [`LIST_WAIT`] ([`Explorer::fill_node`]).
     filling: Vec<foldertree::Fill>,
-    /// Picker writes still on disk when the picker closed, landed for their undo entries.
-    browse_left: Vec<crate::browse::Making>,
     /// Holds every [`Explorer::read_job`] read until the test drops its write lock; while set, no
     /// read is waited for ([`Explorer::list_wait`]).
     #[cfg(test)]
@@ -1488,7 +1486,6 @@ impl Explorer {
             reading: None,
             left: Vec::new(),
             filling: Vec::new(),
-            browse_left: Vec::new(),
             #[cfg(test)]
             held: None,
             #[cfg(test)]

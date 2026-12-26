@@ -130,7 +130,7 @@ fn the_pickers_new_folder_and_rename_refill_the_folders_other_node() {
 }
 
 fn picker_making(ex: &Explorer) -> bool {
-    matches!(ex.dialog(), Some(Dialog::Browse(b)) if b.making.is_some())
+    matches!(ex.dialog(), Some(Dialog::Browse(b)) if ex.sheet_acts(b.id))
 }
 
 #[test]
@@ -255,6 +255,22 @@ fn a_pickers_rename_refused_late_shows_the_error_box() {
     );
     answer_error(&mut ex, Event::Key(key_in(keysym::RETURN)));
     assert_eq!(picker_pick(&ex).1.as_deref(), Some("New Folder"));
+}
+
+#[test]
+fn a_pickers_new_folder_on_a_silent_drive_gives_up_in_a_box_over_the_picker() {
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
+    ex.action_deadline = std::time::Duration::from_millis(20);
+    ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
+    let closed = Held::reads(&mut ex);
+    click_at(&mut ex, 60, 328, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| picker_error(ex).is_some());
+    let says = "The location is not responding. Nothing was changed.";
+    assert_eq!(picker_error(&ex), Some(("Error Creating Folder".into(), says.into())));
+    assert!(!ex.busy(), "a close no longer waits for it");
+    closed.run_out(&mut ex);
+    ex.wake(&mut ctx);
+    assert!(!dir.path().join("New Folder").exists(), "the late answer is dropped");
 }
 
 #[test]
