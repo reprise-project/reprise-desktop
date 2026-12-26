@@ -64,7 +64,7 @@ impl Explorer {
     /// and each drive's read answer, since a drive can be a mount that never answers.
     pub(crate) fn open_bin_props(&mut self, ctx: &mut Ctx) -> Reply {
         if self.bin_props.is_some() {
-            return Reply::none();
+            return Reply { raise: Some(BIN_PROPS), ..Reply::none() };
         }
         let work = |_: &Gate| {
             let bins = Bins::system()?;
@@ -299,13 +299,14 @@ mod tests {
     fn the_recycle_bins_properties_with_nothing_selected_open_recycle_bin_properties() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let mut ctx = test_ctx();
-        let ex = sheet_up(&dir.path().join("config.toml"), &mut ctx);
+        let mut ex = sheet_up(&dir.path().join("config.toml"), &mut ctx);
         assert!(ex.sv.selection.single().is_none());
         assert!(ex.props.is_none(), "no file's sheet");
         let child = ex.children().into_iter().find(|c| c.id == BIN_PROPS);
         assert_eq!(child.map(|c| c.title), Some(title().to_string()));
         let tabs = &ex.bin_props.as_ref().unwrap().sheet.sheet.tabs.labels;
         assert_eq!(tabs.first().map(String::as_str), Some("Global"));
+        assert_eq!(ex.properties(&mut ctx).raise, Some(BIN_PROPS), "asked for again");
     }
 
     #[test]

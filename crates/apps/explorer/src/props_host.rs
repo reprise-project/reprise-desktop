@@ -354,7 +354,7 @@ impl Explorer {
                         *sheet = None;
                     }
                 }
-                self.close_props(ctx)
+                Reply { raise: Some(PROPS), ..self.close_props(ctx) }
             }
             _ => Reply::redraw_all(),
         };
