@@ -1083,14 +1083,10 @@ mod tests {
         Stream {
             id,
             serial: Some(u64::from(id) * 10),
-            channels: Channels::default(),
             target: target.map(|d| d.name.clone()),
             target_serial: target.and_then(|d| d.serial),
-            named_target: false,
-            media: None,
             volume: 1.0,
-            mute: false,
-            running: false,
+            ..Stream::default()
         }
     }
 
@@ -1099,13 +1095,9 @@ mod tests {
             key: key.into(),
             program: key.into(),
             label: key.into(),
-            media: None,
-            icon_hints: Vec::new(),
-            binary: None,
-            pids: Vec::new(),
             streams,
             volume: 1.0,
-            mute: false,
+            ..App::default()
         }
     }
 

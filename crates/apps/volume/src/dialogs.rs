@@ -217,13 +217,8 @@ mod tests {
                 key: "firefox".into(),
                 program: "firefox".into(),
                 label: "Firefox".into(),
-                media: None,
-                icon_hints: Vec::new(),
-                pids: Vec::new(),
-                binary: None,
-                streams: Vec::new(),
                 volume: 0.5,
-                mute: false,
+                ..App::default()
             }],
             ..Snapshot::default()
         }

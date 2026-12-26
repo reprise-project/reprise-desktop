@@ -2057,27 +2057,20 @@ mod tests {
             key: key.into(),
             program: key.into(),
             label: label.into(),
-            media: None,
             icon_hints: vec![key.into()],
-            pids: Vec::new(),
             binary: Some(key.into()),
             streams: streams
                 .iter()
                 .map(|&id| crate::pipewire::Stream {
                     id,
-                    serial: None,
-                    channels: Default::default(),
-                    target: None,
-                    target_serial: None,
-                    named_target: false,
-                    media: None,
                     volume,
                     mute,
-                    running: false,
+                    ..crate::pipewire::Stream::default()
                 })
                 .collect(),
             volume,
             mute,
+            ..App::default()
         }
     }
 
