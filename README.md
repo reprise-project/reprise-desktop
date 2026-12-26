@@ -7,7 +7,7 @@
 
 A Linux desktop for people who miss grey buttons and would like the computer to stop making suggestions.
 
-[![Reprise Classic, Blue and Glass, and the 3D window switcher](docs/screenshots/mosaic.png)](docs/showcase.md)
+[![Reprise Classic, Blue and Glass, and the 3D window switcher](docs/screenshots/mosaic.png)](docs/interfaces.md)
 
 Reprise is a Wayland desktop with three interfaces, in the style of Windows 95, XP and 7. Switch between them without logging out.
 
@@ -58,7 +58,6 @@ Edit `~/.config/reprise/config.toml` (reloads on save) or use Reprise Settings. 
 
 ## Docs
 
-- [Showcase](docs/showcase.md)
 - [Features](docs/features.md)
 - [Interfaces](docs/interfaces.md)
 - [Programs](docs/programs.md)
