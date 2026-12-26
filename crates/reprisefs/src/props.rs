@@ -271,6 +271,8 @@ pub fn glance_among(
     // An untrusted `.desktop` file is a plain file here as in a listing and on the desktop, but for
     // the user's own Start menu entries ([`apps::own_entry_text`]).
     let kind_of = |to: &Path, is_dir: bool, mime: Option<&str>| {
+        let program = || (!is_dir).then(|| crate::program::program_at(to)).flatten();
+        let mime = mime.or_else(|| program().map(|_| crate::program::EXECUTABLE));
         crate::listing::kind_text_in(db, to, is_dir, mime)
     };
     let launcher = Launcher::at_typed(path, db, kind_of);

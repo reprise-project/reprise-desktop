@@ -721,7 +721,7 @@ pub(crate) const PORTABLE_EXECUTABLE: &str =
     concat!("application/vnd.micro", "soft.portable-executable");
 
 /// Parent of script types that editors open; only the type itself counts as runnable.
-const EXECUTABLE: &str = "application/x-executable";
+pub(crate) const EXECUTABLE: &str = "application/x-executable";
 
 /// Types whose program runs the file rather than showing it. [`runs_in_its_program`] also counts
 /// their children and some [`WINE_EXTENSION`] types.
