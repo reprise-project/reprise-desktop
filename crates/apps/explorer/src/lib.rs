@@ -2802,6 +2802,12 @@ impl Explorer {
         }
     }
 
+    /// Whether a count of the items says nothing: the window's first listing is still read, or the
+    /// folder did not list.
+    pub(crate) fn uncounted(&self) -> bool {
+        self.items.is_empty() && (self.generation == 0 || self.unread.is_some())
+    }
+
     /// The path of the item whose name is being edited.
     fn editing_path(&self) -> Option<PathBuf> {
         let (i, _) = self.sv.edit.as_ref()?;
