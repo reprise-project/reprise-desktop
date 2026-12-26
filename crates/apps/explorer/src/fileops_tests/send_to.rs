@@ -130,6 +130,14 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
     ex.send_to(i, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(stick.join("a.txt").exists(), "a send to STICK answering copies");
+
+    std::fs::remove_dir_all(&stick).expect("pulled out");
+    ex.send_to(i, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let told = ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx);
+    let (_, text) = told.expect("a box says that the copy failed");
+    assert_eq!(text, "Cannot copy 'a.txt': The file or folder no longer exists.");
+    assert!(!stick.exists());
 }
 
 #[test]
