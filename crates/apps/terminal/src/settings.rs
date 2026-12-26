@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use reprisekit::{ioerr, tr};
 use serde::{Deserialize, Serialize};
+use toml_edit::{ArrayOfTables, Table, Value, value};
 
 pub const SCROLLBACK_MAX: usize = 100_000;
 
@@ -167,9 +168,37 @@ pub fn load(path: &Path) -> Settings {
     try_load(path).unwrap_or_default().unwrap_or_default().settings
 }
 
+/// The caller holds the file's lock, and keeps one that is no TOML: it is written anew.
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
-    let text = toml::to_string(s).map_err(io::Error::other)?;
+    let old = match std::fs::read_to_string(path) {
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) => {
+            String::new()
+        }
+        read => read?,
+    };
+    let text = written(&old, s).or_else(|_| written("", s)).map_err(io::Error::other)?;
     repriseconf::write_atomic(path, &text)
+}
+
+/// `old` with the values of `s`: its comments stay, and a key it leaves out comes in only with
+/// another value than the default.
+fn written(old: &str, s: &Settings) -> Result<String, String> {
+    let had: toml::Table = old.parse().unwrap_or_default();
+    let (new, standard) = (table(s), table(&Settings::default()));
+    let moved = |k: &str| had.get(k).or(standard.get(k)) != new.get(k);
+    repriseconf::change(old, |doc| {
+        for (k, v) in new.iter().filter(|(k, _)| moved(k)) {
+            doc[k] = match k.as_str() {
+                "profiles" => s.profiles.iter().map(row).collect::<ArrayOfTables>().into(),
+                _ => value(v.to_string().parse::<Value>().map_err(|e| e.to_string())?),
+            };
+        }
+        Ok(())
+    })
+}
+
+fn row(p: &Profile) -> Table {
+    [("name", &p.name), ("command", &p.command)].into_iter().map(|(k, v)| (k, value(v))).collect()
 }
 
 /// What was changed on the Options sheet, which may show older settings than the file now holds.
@@ -268,6 +297,31 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_writes_its_own_key_and_leaves_the_rest_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("terminal.toml");
+        let profile = "\n# mine\n[[profiles]]\nname = \"Top\"\ncommand = \"htop\"\n";
+        std::fs::write(&p, format!("# read in the evening\nsize = 12 # points\n{profile}"))
+            .unwrap();
+        let change = |edit: &dyn Fn(&mut Settings)| {
+            let mut s = load(&p);
+            edit(&mut s);
+            save(&p, &s).unwrap();
+            assert_eq!(load(&p), s);
+            std::fs::read_to_string(&p).unwrap()
+        };
+        let text = change(&|s| (s.size, s.blink) = (14, false));
+        assert_eq!(
+            text,
+            format!("# read in the evening\nsize = 14 # points\nblink = false\n{profile}")
+        );
+        let more = Profile { name: "Log".into(), command: "journalctl -f".into() };
+        let text = change(&|s| s.profiles.push(more.clone()));
+        assert!(text.starts_with("# read in the evening\nsize = 14 # points"), "{text}");
+        assert!(!change(&|s| s.profiles.clear()).contains("profiles"));
+    }
 
     #[test]
     fn unknown_keys_ignored() {
