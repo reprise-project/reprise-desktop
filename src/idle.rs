@@ -143,6 +143,8 @@ pub struct IdleState {
     /// change restarts the countdown.
     was_inhibited: bool,
     pub steps: Steps,
+    /// A hold refused the standby step, which is due again without it ([`sleep_free`]).
+    pub(crate) sleep_waits: bool,
     /// `arm` ran since the last change to the steps: activity alone then leaves the timer as it is
     /// (it fires, finds nothing due and arms the remainder) instead of a new timer per input event.
     deadline_current: bool,
@@ -198,6 +200,7 @@ impl IdleState {
             was_saver_held: false,
             was_inhibited: false,
             steps: Steps::default(),
+            sleep_waits: false,
             deadline_current: false,
             dim: Vec::new(),
             dim_since: Instant::now(),
@@ -509,6 +512,15 @@ pub fn resumed(state: &mut State) {
     arm(state);
 }
 
+/// Nothing holds off sleep any more. The timer runs a refused standby step again only while it is
+/// still due, so not once input or the charger came.
+pub fn sleep_free(state: &mut State) {
+    if std::mem::take(&mut state.idle.sleep_waits) {
+        state.idle.steps.suspended = false;
+        arm(state);
+    }
+}
+
 /// A power action's screen-off: the computer's own keys in lock mode darken the Console outputs,
 /// anything else the desktop's.
 pub fn screen_off_by(state: &mut State, origin: crate::lockview::Origin) {
@@ -682,10 +694,11 @@ fn fired(state: &mut State) {
     if due(cfg.suspend_after) && !state.idle.steps.suspended {
         state.idle.steps.suspended = true;
         log::info!("idle for {}s: standby", cfg.suspend_after);
-        crate::power::run_action(
+        crate::power::act(
             state,
             crate::config::PowerAction::Standby,
             crate::lockview::Origin::Console,
+            crate::sessionend::SleepBy::Idle,
         );
     }
     let idle = state.idle.steps.is_idle();

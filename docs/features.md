@@ -126,7 +126,7 @@ Mute a program's balloons or sounds in the history's menu or on Settings > Notif
 
 **`Ctrl+Alt+Delete`** opens the security page: Lock, Switch User, Log Off, Change a Password and Task Manager. From a Remote Desktop client, press `Ctrl+Alt+End`.
 
-**Idle and power.** Settings > Screen Saver and Lock sets the times for the screen saver and the lock, Power Options those for screen off and sleep, on AC and battery. On battery the screen goes off after 5 minutes and the computer sleeps after 20, unless you change it.
+**Idle and power.** Settings > Screen Saver and Lock sets the times for the screen saver and the lock, Power Options those for screen off and sleep, on AC and battery. On battery the screen goes off after 5 minutes and the computer sleeps after 20, unless you change it. A program that holds off sleep delays it until the program is done.
 
 - The screen locks before the computer sleeps (`[power] lock_on_sleep`). It can also lock when your phone goes away ([configuration.md](configuration.md#lock-when-away)).
 - With another monitor connected, a laptop runs on with its lid closed. Else closing the lid puts it to sleep (Power Options can change this), even when one of your programs holds off sleep. A hold by the system or another user counts: the computer then locks and sleeps later.
