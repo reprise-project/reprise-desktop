@@ -765,9 +765,15 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
 
     // Every name is back as far as the job can tell, and one could not go back.
     let via = dir.join("a (2).txt");
-    let kept = vec![renamed(&a, &via), renamed(&via, &b)];
-    let said = "1 item keeps its new name. Undo gives it the old one back.";
-    for (stand, undo) in [(vec![], None), (kept, Some(Label::Rename))] {
+    let one = Some("1 item keeps its new name. Undo gives it the old one back.");
+    let two = Some("2 items keep their new names. Undo gives them the old ones back.");
+    for (stand, said) in [
+        (vec![], None),
+        (vec![renamed(&a, &via)], one),
+        (vec![renamed(&a, &via), renamed(&b, &a)], two),
+        (vec![renamed(&a, &via), renamed(&b, &a), renamed(&via, &b)], two),
+    ] {
+        let undo = said.map(|_| Label::Rename);
         let steps = vec![(a.clone(), b.clone())];
         ex.remove(crate::removing::PendingRemoval::rename(steps, vec![b.clone()], "".into()), &ctx);
         let denied = std::io::ErrorKind::PermissionDenied.into();
@@ -775,7 +781,8 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
         assert_eq!(ex.undo, undo);
         match ex.dialog() {
             Some(Dialog::Message { text, .. }) => {
-                assert_eq!(text.to_string().ends_with(said), undo.is_some(), "{text}");
+                let kept = text.to_string().split_once("\n\n").map(|(_, kept)| kept.to_string());
+                assert_eq!(kept.as_deref(), said);
             }
             _ => panic!("the error is told"),
         }
