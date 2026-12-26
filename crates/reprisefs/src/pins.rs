@@ -541,7 +541,7 @@ pub fn favorites(b: &Bookmarks, network: &std::collections::HashSet<PathBuf>) ->
 
 /// What to watch so `file` is seen changing, arriving or leaving: its folder, or while that is
 /// missing the nearest one above; a symlinked file (a dotfiles checkout) where its link ends too.
-fn watches(file: &Path) -> Vec<(PathBuf, Option<OsString>)> {
+pub fn watches(file: &Path) -> Vec<(PathBuf, Option<OsString>)> {
     let mut out: Vec<_> = nearest_watch(file).into_iter().collect();
     if std::fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink())
         && let Ok(real) = crate::ops::real_path(file)
