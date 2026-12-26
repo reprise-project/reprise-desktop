@@ -332,8 +332,8 @@ impl Hit {
 }
 
 pub fn hit(ab: &AddressBar, lay: &Layout, x: i32, y: i32) -> Hit {
-    if let Some(row) = (lay.complete).and_then(|l| combo::completion_hit(&ab.combo, &l, x, y)) {
-        return row.map_or(Hit::Nothing, Hit::Completion);
+    if let Some(on) = (lay.complete).and_then(|l| combo::completion_hit(&ab.combo, &l, x, y)) {
+        return on.row().map_or(Hit::Nothing, Hit::Completion);
     }
     if let Some(h) = combo::hit(&ab.combo, &lay.combo, x, y) {
         return Hit::Combo(h);

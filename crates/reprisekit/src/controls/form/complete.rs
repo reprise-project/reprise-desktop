@@ -5,6 +5,7 @@ use crate::access::{Tree, accesskit::NodeId};
 use crate::controls::combo::{self, Combo};
 use crate::controls::droplist;
 use crate::controls::pathcomplete::PathComplete;
+use crate::controls::scrollbar::Press;
 use crate::look::Paint;
 use crate::raster::Canvas;
 use crate::text::TextRenderer;
@@ -69,7 +70,7 @@ impl Form {
 
     /// The completed combo and its list while it shows, kept inside the client of a form with a
     /// band.
-    fn completion_layout(&self) -> Option<(usize, &Combo, droplist::Layout)> {
+    pub(super) fn completion_layout(&self) -> Option<(usize, &Combo, droplist::Layout)> {
         let i = self.completed()?;
         let Control::Combo(c) = &self.items[i].control else {
             return None;
@@ -82,19 +83,21 @@ impl Form {
 
     pub(super) fn completion_hit(&self, x: i32, y: i32) -> Option<Hit> {
         let (item, c, lay) = self.completion_layout()?;
-        let row = combo::completion_hit(c, &lay, x, y)?;
-        Some(Hit { item, part: Part::Completion(row) })
+        let on = combo::completion_hit(c, &lay, x, y)?;
+        Some(Hit { item, part: Part::Completion(on) })
     }
 
-    /// A row replaces the name being typed; the frame and the scrollbar close the list.
-    pub(super) fn take_completion(&mut self, row: Option<usize>) -> Event {
-        match self.completed().and_then(|i| self.combo_at(i)) {
-            Some(c) => {
-                c.take_completion(row);
-                Event::Redraw
-            }
-            None => Event::None,
+    /// A row replaces the name being typed, the scroll bar scrolls and the frame closes the list.
+    pub(super) fn press_completion(&mut self, on: droplist::Hit) -> Event {
+        let Some((i, _, lay)) = self.completion_layout() else {
+            return Event::None;
+        };
+        if let droplist::Hit::Bar(bar) = on {
+            self.wheel_completion(Press::of(bar).by(1, lay.rows as i64) as i32);
+        } else if let Some(c) = self.combo_at(i) {
+            c.take_completion(on.row());
         }
+        Event::Redraw
     }
 
     /// True when the list scrolled, so nothing under it does.
@@ -108,7 +111,7 @@ impl Form {
     /// Off the rows, a highlight the pointer put there goes out. True when the highlight moved.
     pub(super) fn hover_completion(&mut self, over: Option<Hit>) -> bool {
         let row = match over {
-            Some(Hit { part: Part::Completion(row), .. }) => row,
+            Some(Hit { part: Part::Completion(on), .. }) => on.row(),
             _ => None,
         };
         self.completed().and_then(|i| self.combo_at(i)).is_some_and(|c| c.hover_completion(row))

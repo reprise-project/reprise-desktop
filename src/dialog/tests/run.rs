@@ -1,5 +1,6 @@
 use super::*;
 use reprisekit::controls::dlgtemplate::BUTTON_IDS;
+use reprisekit::controls::droplist;
 use reprisekit::controls::form::{Event, Part};
 use reprisekit::controls::pathcomplete::Entry;
 use reprisekit::interface::Interface;
@@ -263,7 +264,7 @@ fn the_wheel_scrolls_runs_completion_list_when_it_has_a_scrollbar() {
     let row = (field.x + 10, field.bottom() + 1 + l.controls.combo_row / 2);
     let hit = at(&d, &l, row);
     assert!(
-        matches!(hit, Some(DialogHit::Control(h)) if h.part == Part::Completion(Some(3))),
+        matches!(hit, Some(DialogHit::Control(h)) if h.part == Part::Completion(droplist::Hit::Row(3))),
         "three rows down: {hit:?}"
     );
     typed(&mut d, "1");

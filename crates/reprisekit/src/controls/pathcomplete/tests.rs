@@ -487,6 +487,17 @@ fn the_wheel_scrolls_a_list_with_more_matches_than_rows_and_keys_bring_the_highl
     assert_eq!((pc.list.hot(), pc.list.top(4)), (Some(0), 0), "Down brings row 0 back in view");
     assert!(pc.list.wheel(4, -3));
     assert_eq!(pc.list.top(4), 0);
+    let nav = |pc: &mut PathComplete, edit: &mut TextEdit, key: Key, times| {
+        (0..times).for_each(|_| assert!(pc.nav(edit, &key)));
+        (pc.list.hot(), pc.list.top(4))
+    };
+    assert_eq!(nav(&mut pc, &mut edit, Key::Down, 7), (Some(7), 4));
+    assert_eq!(nav(&mut pc, &mut edit, Key::Up, 3), (Some(4), 4), "Up walks the rows in view");
+    for row in [5, 7, 4] {
+        assert!(pc.list.hover(Some(row)));
+        assert_eq!(pc.list.top(4), 4, "the pointer on row {row} scrolls nothing");
+    }
+    assert_eq!(nav(&mut pc, &mut edit, Key::Up, 1), (Some(3), 3));
     pc.close();
     assert!(!pc.list.wheel(4, 3));
 }

@@ -1,4 +1,5 @@
 use crate::controls::dlgtemplate::{self, FIELD_IDS, Field, Fields, Template};
+use crate::controls::droplist;
 use crate::controls::pathcomplete::{Entry, PathComplete, Scope};
 
 use super::*;
@@ -73,7 +74,7 @@ fn a_typed_paths_list_lies_under_the_field_and_takes_its_keys_and_presses() {
     let field = f.rect(FIELD).unwrap();
     let row = (field.x + 10, field.bottom() + 1 + f.controls().combo_row / 2);
     let hit = at(&f, row.0, row.1).expect("the list");
-    assert_eq!(hit.part, Part::Completion(Some(0)));
+    assert_eq!(hit.part, Part::Completion(droplist::Hit::Row(0)));
     assert_eq!(f.key(Key::Down), Event::Redraw);
     assert_eq!(f.key(Key::Enter), Event::Redraw, "Enter takes the row");
     assert_eq!(line(&mut f), "~/Documents/");
@@ -94,13 +95,43 @@ fn the_pointer_lights_the_typed_paths_row_under_it() {
     let x = field.x + 10;
     let y = field.bottom() + 1 + f.controls().combo_row + f.controls().combo_row / 2;
     let hit = at(&f, x, y).expect("the list");
-    assert_eq!(hit.part, Part::Completion(Some(1)));
+    assert_eq!(hit.part, Part::Completion(droplist::Hit::Row(1)));
     assert_eq!(f.motion(x, y, Some(hit)), Event::Redraw, "the second row lights");
     assert_eq!(combo_of(&f).complete.as_ref().and_then(|pc| pc.list.hot()), Some(1));
     assert_eq!(f.motion(x, y + 1, Some(hit)), Event::None, "the same row again");
     let typed = line(&mut f);
     assert_eq!(f.key(Key::Enter), Event::Default, "Enter goes to what was typed");
     assert_eq!(line(&mut f), typed);
+}
+
+#[test]
+fn a_press_on_the_typed_paths_scroll_bar_scrolls_and_leaves_the_list_open() {
+    let mut f = run_form(&[]);
+    typed(&mut f, "/tmp/");
+    let (pc, e) = f.completion_mut().unwrap();
+    let want = pc.take_want().unwrap();
+    pc.set_listing(
+        e,
+        &want,
+        (0..10).map(|i| Entry { name: format!("f{i}"), dir: false }).collect(),
+    );
+    let lay = f.completion_layout().unwrap().2;
+    let (sb, step) = (lay.scrollbar.expect("more matches than rows"), f.controls().scroll);
+    let end = 10 - lay.rows;
+    let page = lay.rows.min(end);
+    for (y, top) in [
+        (sb.bottom() - 2, 1),
+        (sb.y + 2, 0),
+        (sb.bottom() - step - 1, page),
+        (sb.bottom() - 2, (page + 1).min(end)),
+    ] {
+        let on = at(&f, sb.x + 2, y);
+        assert_eq!(f.click(on), Event::Redraw);
+        assert_eq!(combo_of(&f).complete.as_ref().unwrap().list.top(lay.rows), top, "at {y}");
+    }
+    let frame = at(&f, lay.list.x, lay.list.y);
+    f.click(frame);
+    assert!(f.completion_layout().is_none());
 }
 
 #[test]
