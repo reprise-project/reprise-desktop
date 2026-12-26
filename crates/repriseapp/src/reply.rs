@@ -87,10 +87,7 @@ pub(crate) fn opening_app(open: &reprisefs::props::Opening) -> AppId {
 
 /// A failure is only logged.
 pub fn spawn_opening(open: &reprisefs::props::Opening, handoff: &Handoff) {
-    let argv = reprisefs::scope::in_scope(&open.argv, Some(&opening_app(open)));
-    if let Err(e) = spawn_handed(&argv, open.dir.as_deref(), None, handoff) {
-        log::warn!("could not start {argv:?}: {e}");
-    }
+    spawn_handing(&open.argv, open.dir.as_deref(), Some(&opening_app(open)), handoff);
 }
 
 /// [`spawn_in`] with `handoff`'s token, for a program that starts a process itself in place of
@@ -105,8 +102,13 @@ pub fn spawn_handed(
 }
 
 /// A [`Reply::spawn`]'s process; a failure is only logged.
-pub(crate) fn spawn_handing(argv: &[OsString], dir: Option<&Path>, handoff: &Handoff) {
-    if let Err(e) = spawn_then(argv, dir, None, handoff, |_| {}) {
+pub(crate) fn spawn_handing(
+    argv: &[OsString],
+    dir: Option<&Path>,
+    scope: Option<&AppId>,
+    handoff: &Handoff,
+) {
+    if let Err(e) = spawn_handed(argv, dir, scope, handoff) {
         log::warn!("spawn {argv:?}: {e}");
     }
 }
@@ -180,9 +182,8 @@ fn started_name(apps: &[Option<AppId>], argv: &[OsString]) -> String {
     named.unwrap_or_else(|| program_name(argv))
 }
 
-/// Past an app scope's `systemd-run` prefix.
 pub(crate) fn program_name(argv: &[OsString]) -> String {
-    let program = reprisefs::scope::program(argv).map(Path::new);
+    let program = argv.first().map(Path::new);
     let name = program.and_then(Path::file_name).unwrap_or_default();
     name.to_string_lossy().into_owned()
 }

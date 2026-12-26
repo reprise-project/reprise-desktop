@@ -1,7 +1,7 @@
 //! XDG autostart at login: spawns the entries `reprisefs::autostart::scan` finds that apply here.
 //!
 //! A helper (`reprisefs::autostart::HELPERS`) that ends unasked (killed, crashed or failed) starts
-//! again [`RESTART_DELAY`] later. It is the compositor's own child (`systemd-run --scope` execs it
+//! again [`RESTART_DELAY`] later. It is the compositor's own child (the shell it waits in execs it
 //! in place), so its reap is its scope's end. One that exits with status 0 (its Exit item) stays
 //! gone, as does one that ends while the session does, or more than [`RESTARTS`] times within
 //! [`RESTART_WINDOW`]. A restart reads the entries again, so a removed or hidden one stays gone.

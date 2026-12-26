@@ -95,8 +95,7 @@ impl Host {
         let handoff = Handoff { token, by_key };
         // A quitting program's exit would end the thread before the child starts.
         if self.exit || dir.is_none() && !by_reprise() {
-            let argv = reprisefs::scope::in_scope(&argv, app.as_ref());
-            return spawn_handing(&argv, dir.as_deref(), &handoff);
+            return spawn_handing(&argv, dir.as_deref(), app.as_ref(), &handoff);
         }
         let own = AppId::new(&self.app.app_id());
         let done = self.portal_done.clone();
