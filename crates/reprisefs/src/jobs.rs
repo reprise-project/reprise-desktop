@@ -393,6 +393,9 @@ impl PutJob {
                 let mut r = progress::asking_entries(ask, || {
                     progress::metered(&m, || {
                         made.as_ref().map_err(again)?;
+                        if it.op == DropOp::Shortcut {
+                            std::fs::symlink_metadata(&it.src)?;
+                        }
                         ops::put_in_until(
                             &it.src,
                             &it.display_name,
@@ -1019,16 +1022,13 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("ok.txt"), "").unwrap();
-        let got = put(
-            vec![
-                item(t.path().join("missing.txt"), DropOp::Copy),
-                item(t.path().join("ok.txt"), DropOp::Copy),
-            ],
-            dest.clone(),
-        );
-        assert!(matches!(got[0], PutEvent::Failed { index: 0, .. }));
-        assert!(matches!(got[1], PutEvent::Finished));
-        assert!(!dest.join("ok.txt").exists());
+        for op in [DropOp::Copy, DropOp::Shortcut] {
+            let items = ["missing.txt", "ok.txt"].map(|n| item(t.path().join(n), op));
+            let got = put(items.into(), dest.clone());
+            assert!(matches!(got[0], PutEvent::Failed { index: 0, .. }), "{op:?}: {got:?}");
+            assert!(matches!(got[1], PutEvent::Finished));
+            assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0, "{op:?}");
+        }
     }
 
     /// Waits for the wake that comes as the thread of `job` returns.
