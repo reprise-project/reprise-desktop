@@ -434,13 +434,7 @@ impl PartImage {
 
     fn target_at(&self, r: Rect, s: i32) -> Rect {
         if !self.true_size {
-            let m = self.outset;
-            return Rect::new(
-                r.x - s * m.left,
-                r.y - s * m.top,
-                r.width + s * (m.left + m.right),
-                r.height + s * (m.top + m.bottom),
-            );
+            return r.outset(self.outset.scaled(s));
         }
         let (w, h) = self.design_size(State::Normal);
         Rect::new(

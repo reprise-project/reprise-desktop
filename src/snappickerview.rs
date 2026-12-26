@@ -61,12 +61,8 @@ impl SnapPickerView {
 }
 
 pub fn place(button: Rect, size: (i32, i32), usable: Rect) -> (i32, i32) {
-    let (w, h) = size;
-    let x = button.x + button.width / 2 - w / 2;
-    let y = button.bottom();
-    let x = x.min(usable.right() - w).max(usable.x);
-    let y = y.min(usable.bottom() - h).max(usable.y);
-    (x, y)
+    let x = button.x + button.width / 2 - size.0 / 2;
+    crate::window::keep_inside((x, button.bottom()), size, usable)
 }
 
 fn eligible(state: &State, w: WindowId) -> bool {

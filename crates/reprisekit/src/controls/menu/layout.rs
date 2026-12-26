@@ -2,7 +2,7 @@ use super::MenuItem;
 use crate::icon::ICON_SIZE;
 use crate::keycap;
 use crate::metrics::StartMenuMetrics;
-use crate::raster::{Insets, Rect};
+use crate::raster::{Insets, Rect, keep_inside};
 use crate::text::TextRenderer;
 use crate::textedit::{TextEdit, edit_first_visible, field_index_at};
 use crate::theme::{Metrics, TextUnits, Theme, line_growth};
@@ -712,7 +712,7 @@ pub fn place_popup(at: (i32, i32), size: (i32, i32), usable: Rect) -> (i32, i32)
     if y + h > usable.bottom() {
         y = at.1 - h;
     }
-    (x.min(usable.right() - w).max(usable.x), y.min(usable.bottom() - h).max(usable.y))
+    keep_inside((x, y), size, usable)
 }
 
 pub fn place_submenu(parent: Rect, row: Rect, size: (i32, i32), usable: Rect) -> (i32, i32) {
