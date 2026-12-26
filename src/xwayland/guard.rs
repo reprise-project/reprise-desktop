@@ -189,6 +189,14 @@ impl Guard {
         self.waits.borrow_mut().end(Instant::now());
     }
 
+    /// Counts `ask`, which waits for the server's answer on this thread.
+    pub fn over<T>(&self, ask: impl FnOnce() -> T) -> T {
+        self.begin();
+        let answer = ask();
+        self.end();
+        answer
+    }
+
     /// The main loop's turn is over.
     pub fn turn_end(&self) {
         self.waits.borrow_mut().turn_end(Instant::now());

@@ -1,6 +1,6 @@
 //! The XSETTINGS X11 programs read. The scale goes beside `Xft.dpi`: GTK reads
 //! `Gdk/WindowScalingFactor` and `Gdk/UnscaledDPI` from them before `RESOURCE_MANAGER`. The look
-//! carries the theme, icons and font the settings portal hands GTK on Wayland, as GTK on X11 reads
+//! carries the theme, icons, cursor and font the settings portal hands GTK on Wayland, as GTK on X11 reads
 //! no portal. Smithay's window manager owns `_XSETTINGS_S0` and publishes them.
 
 use crate::compositor::State;
@@ -43,6 +43,8 @@ pub(super) fn look(a: &Appearance) -> Vec<(&'static str, Setting)> {
     vec![
         ("Net/ThemeName", Str(a.gtk_theme().to_string())),
         ("Net/IconThemeName", Str(a.toolkit_icon_theme.clone())),
+        ("Gtk/CursorThemeName", Str(a.cursor_theme.clone())),
+        ("Gtk/CursorThemeSize", Int(a.cursor_size)),
         ("Gtk/FontName", Str(a.x11_font_name.clone())),
         ("Xft/Antialias", Int((antialiasing != "none").into())),
         ("Xft/Hinting", Int(1)),
@@ -75,6 +77,19 @@ impl State {
             log::warn!("XSETTINGS: {e}");
         }
         self.xwayland.look = Some(look);
+        // The root window's cursor shows over an X11 window that sets none.
+        let set = self.cursors.arrow(|i| {
+            let (x, y) = i.hotspot;
+            let size = (i.width as u16, i.height as u16);
+            let mut set = || wm.set_cursor(i.pixels, size.into(), (x as u16, y as u16).into());
+            match &self.xwayland.guard {
+                Some(guard) => guard.over(set),
+                None => set(),
+            }
+        });
+        if let Some(Err(e)) = set {
+            log::warn!("X11 root cursor: {e}");
+        }
     }
 }
 
@@ -103,6 +118,43 @@ mod tests {
     }
 
     #[test]
+    fn an_x11_window_that_sets_no_cursor_shows_the_themes_arrow() {
+        use crate::harness::x11::x_answer;
+        use x11rb::protocol::xfixes::ConnectionExt as _;
+        let pixels: Vec<u8> = (0..24).map(|i| if i % 4 == 3 { 0xff } else { i * 10 }).collect();
+        let arrow = reprisekit::cursortheme::Image {
+            size: 24,
+            width: 3,
+            height: 2,
+            hotspot: (2, 1),
+            delay: 0,
+            pixels: &pixels,
+        };
+        let icons = reprisexdg::data_home().expect("a data home").join("icons");
+        let theme = icons.join("x11-arrow/cursors");
+        std::fs::create_dir_all(&theme).expect("mkdir");
+        std::fs::write(theme.join("default"), reprisekit::cursortheme::file_of(&[arrow]))
+            .expect("write");
+        let mut config = crate::config::Config::default();
+        config.cursor.theme = "x11-arrow".into();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 640, 480);
+        let x = h.connect_x11();
+        let w = h.map_x11(&x, "gitk", 300, 200);
+        h.x11_settle(w);
+        let (ox, oy) = h.state.win(w).expect("the window").client_origin();
+        h.pointer_to(f64::from(ox + 50), f64::from(oy + 50));
+        let want = ((3, 2), (2, 1), pixels.clone());
+        let shown = x_answer(&mut h, &x, &want, |c| {
+            c.xfixes_query_version(5, 0).unwrap().reply().unwrap();
+            let i = c.xfixes_get_cursor_image().unwrap().reply().unwrap();
+            let pixels = i.cursor_image.iter().flat_map(|p| p.to_le_bytes()).collect();
+            ((i.width, i.height), (i.xhot, i.yhot), pixels)
+        });
+        assert_eq!(shown, want);
+    }
+
+    #[test]
     fn the_look_names_the_portals_theme_and_icons_and_the_font_at_the_text_size() {
         let toml = "[toolkits]\ngtk_theme = \"auto\"\n[accessibility]\ntext_size = 150\n";
         let mut cfg = crate::config::Config::parse(toml).unwrap();
@@ -119,6 +171,9 @@ mod tests {
         );
         let dark = look(&Appearance { color_scheme: 1, ..a });
         assert_eq!(get(&dark, "Net/ThemeName"), &text("Adwaita-dark"));
+        let (theme, size) = cfg.cursor.effective();
+        assert_eq!(get(&dark, "Gtk/CursorThemeName"), &text(&theme));
+        assert_eq!(get(&dark, "Gtk/CursorThemeSize"), &Setting::Int(size as i32));
     }
 
     #[test]
