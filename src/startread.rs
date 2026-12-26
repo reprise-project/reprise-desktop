@@ -298,6 +298,16 @@ fn lasts(e: &io::Error) -> bool {
     matches!(e.kind(), IsADirectory | NotADirectory | PermissionDenied)
 }
 
+/// Mesa maps this index as the graphics driver loads, and with cold caches waits for the disk at
+/// each page it touches.
+pub fn read_shader_index_ahead() {
+    if let Some(cache) = reprisexdg::cache_home() {
+        let index = cache.join("mesa_shader_cache/index");
+        Worker::new("shader index")
+            .send(move || reprisefs::ops::read_regular(&index, 4 << 20).map(drop));
+    }
+}
+
 /// Whether this start marked a first login within [`WAIT`]. Past it the job goes on, and the reads
 /// wait behind it.
 pub fn migrate(config: &Path, first_login: bool) -> bool {
