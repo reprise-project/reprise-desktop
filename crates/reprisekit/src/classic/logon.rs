@@ -31,7 +31,7 @@ const ROW_H: i32 = 20;
 const ROW_GAP: i32 = 8;
 const MESSAGE_LINES: usize = 2;
 /// Room for a long text shown whole and the Caps Lock notice.
-const MESSAGE_MAX: usize = 5;
+const MESSAGE_MAX: usize = 8;
 const BADGE_GAP: i32 = 6;
 /// The Ease of Access mark's radius.
 const EASE_MARK: f64 = 5.0;

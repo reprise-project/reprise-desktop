@@ -1696,13 +1696,14 @@ fn refuse(state: &mut State, act: Act, why: &Refused) {
 
 /// Show why `act` did not happen, on the lock and in a message box.
 fn tell(state: &mut State, act: Act, why: &Refused) {
-    let again = act == Act::TurnOff && state.powering.critical_waits;
-    let text = |why: &Refused| match again {
-        true => format!("{}\n\n{}", refusal_text(act, why), tr!("pow-critical-waits")),
-        false => refusal_text(act, why),
+    let waits = match act == Act::TurnOff && state.powering.critical_waits {
+        true => format!("\n\n{}", tr!("pow-critical-waits")),
+        false => String::new(),
     };
-    crate::lockview::refused(state, text(&unnamed(why)));
-    state.open_dialog(crate::dialog::Dialog::error(&act.title(), text(why)));
+    let lock = tr!("pow-lock-refused", title = act.title(), reason = reason(act, &unnamed(why)));
+    crate::lockview::refused(state, lock + &waits);
+    let text = refusal_text(act, why) + &waits;
+    state.open_dialog(crate::dialog::Dialog::error(&act.title(), text));
 }
 
 /// `why` for the lock, which anyone at the computer reads: it names no program and quotes no
@@ -4117,8 +4118,7 @@ mod tests {
         refuse(&mut h.state, Act::TurnOff, &held);
         let l = h.state.lock.console.as_ref().unwrap();
         let shown = l.message().unwrap_or_default();
-        assert!(shown.contains("A program is preventing it."), "{shown}");
-        assert!(!shown.contains("backup"), "{shown}");
+        assert_eq!(shown, "Turn Off Computer: A program is preventing it.");
     }
 
     #[test]

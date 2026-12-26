@@ -327,18 +327,18 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
 }
 
 #[test]
-fn the_reason_for_a_new_password_fits_whole_beside_its_question() {
+fn a_long_message_fits_whole() {
     let listed = Logon::new(Interface::Glass, users(3), true, None);
     let typed = Logon::new(Interface::Glass, Vec::new(), false, Some("jo"));
-    for pct in [100, 125, 150] {
+    let lock = locked_states().remove(0).1;
+    for pct in [100, 125, 150, 200] {
         for s in [1, 2] {
             let theme =
                 crate::interfaces::theme_for(Interface::Glass).with_text_size(pct).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
-            let asked = [&listed, &typed]
-                .into_iter()
-                .flat_map(crate::logon::tests::asked_for_a_new_password);
-            for (what, m) in asked {
+            let long =
+                [&listed, &typed, &lock].into_iter().flat_map(crate::logon::tests::long_messages);
+            for (what, m) in long {
                 let what = format!("{pct}% @{s} {:?} {what}", m.screen);
                 let l = layout(&m, &theme, &text, OUTPUT);
                 let laid = laid(&theme, &l);

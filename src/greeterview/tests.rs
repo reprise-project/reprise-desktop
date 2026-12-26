@@ -792,17 +792,14 @@ fn caps_lock_and_a_message_repaint_their_notes_alone_and_leave_the_screen_a_whol
                 crate::logonview::DRAW_PANICS.set(true);
                 change(&mut h);
                 crate::logonview::DRAW_PANICS.set(false);
-                // Glass shows Caps Lock in place of the message.
-                let hidden = interface == repriselogin::Interface::Glass && step == "message";
-                assert_eq!(
+                assert!(
                     shown(&mut h).pixels != before.pixels,
-                    !hidden,
                     "{interface:?} at {scale}: {step} shows"
                 );
                 assert_eq!(
                     crate::backend::take_scene_outputs(),
-                    if hidden { &[][..] } else { &["TEST-1"] },
-                    "{interface:?} at {scale}: {step} asks only the screen's output, if it changed"
+                    ["TEST-1"],
+                    "{interface:?} at {scale}: {step} asks only the screen's output"
                 );
                 assert!(
                     shown(&mut h).pixels == at_rest(&mut h).pixels,

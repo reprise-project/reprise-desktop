@@ -15,6 +15,8 @@ pow-act-on-turn-off = turn off the computer
 pow-act-on-restart = restart the computer
 pow-act-on-stand-by = put the computer on stand by
 pow-act-on-hibernate = hibernate the computer
+# $title names the action, as in Turn Off Computer; $reason is a sentence.
+pow-lock-refused = { $title }: { $reason }
 pow-lock-failed = An error stopped it.
 pow-not-allowed = You are not allowed to { $action }.
 pow-unsupported = This computer does not support it.
