@@ -259,7 +259,7 @@ mod tests {
 
     use crate::harness::{
         Harness,
-        x11::{X11Client, x_answer, x_atom, x_once},
+        x11::{X11Client, x_answer, x_atom, x_once, x_rect},
     };
 
     /// A harness with one 2048x1536 output at scale 2 (1024x768 in the layout) and
@@ -270,13 +270,6 @@ mod tests {
         let out = h.output("TEST-1", 2048, 1536);
         h.rescale(&out, 2.0);
         h
-    }
-
-    /// Where X puts window `xid` on its root, and its size, in X pixels.
-    fn x_rect(conn: &RustConnection, root: u32, xid: u32) -> (i32, i32, i32, i32) {
-        let at = (conn.translate_coordinates(xid, root, 0, 0).unwrap()).reply().unwrap();
-        let geo = conn.get_geometry(xid).unwrap().reply().unwrap();
-        (at.dst_x.into(), at.dst_y.into(), geo.width.into(), geo.height.into())
     }
 
     fn x_size(conn: &RustConnection, xid: u32) -> (i32, i32) {
@@ -637,6 +630,7 @@ mod tests {
             h.x11_settle(w);
             // Twice its layout size would pass the output's right and bottom edges here.
             h.state.move_to(w, 700, 500);
+            h.state.user_placed(w);
             h.x11_settle(w);
             let origin = h.state.win(w).unwrap().client_origin();
             let mut off = h.state.config.clone();

@@ -520,29 +520,56 @@ mod tests {
     }
 
     #[test]
-    fn a_confined_pointer_goes_free_under_the_calendar_and_the_overview() {
-        let opens: [fn(&mut Harness); 2] = [
-            |h| {
-                let bar = h.state.bars[0].tree;
-                crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
-            },
-            |h| h.state.open_overview(),
+    fn a_confined_pointer_goes_free_under_the_calendar_and_the_overview_and_once_dragged_out() {
+        use crate::harness::LEFT;
+        type Step = fn(&mut Harness);
+        fn step(h: &mut Harness, dx: f64) {
+            let at = h.state.pointer_location();
+            h.pointer_to(at.x + dx, at.y);
+        }
+        let close: Step = |h| h.tap_key(KEY_ESC);
+        let cases: [(bool, Step, Step); 3] = [
+            (
+                true,
+                |h| {
+                    let bar = h.state.bars[0].tree;
+                    crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
+                },
+                close,
+            ),
+            (true, |h| h.state.open_overview(), close),
+            (
+                false,
+                |h| {
+                    h.button(LEFT, true);
+                    step(h, -60.0);
+                },
+                |h| {
+                    h.button(LEFT, false);
+                    step(h, 60.0);
+                },
+            ),
         ];
-        for open in opens {
+        for (confined, open, close) in cases {
             let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
             let (x, y) = h.state.win(t.id).unwrap().surface_origin();
             h.pointer_to(f64::from(x + 50), f64::from(y + 50));
-            h.confine_pointer(&mut c, t);
-            h.state.refresh_constraint();
             let main = h.state.win(t.id).unwrap().wl_surface().clone();
-            assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main));
+            if confined {
+                h.confine_pointer(&mut c, t);
+                h.state.refresh_constraint();
+                assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main));
+            }
 
             open(&mut h);
             h.run_for(20);
+            if !confined {
+                h.confine_pointer(&mut c, t);
+            }
             h.state.refresh_constraint();
-            assert_eq!(h.state.pointers.constrained, None, "free while it is open");
+            assert_eq!(h.state.pointers.constrained, None, "free until it is over");
 
-            h.tap_key(KEY_ESC);
+            close(&mut h);
             h.run_for(20);
             h.state.refresh_constraint();
             assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main), "confined again");
