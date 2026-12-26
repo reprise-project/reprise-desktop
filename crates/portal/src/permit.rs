@@ -1,5 +1,5 @@
 //! "Allow this program to ...?": the prompt of RemoteDesktop, Screenshot, InputCapture,
-//! GlobalShortcuts, Background, Wallpaper and Usb, run as our own child (`--permit <kind>`, see
+//! GlobalShortcuts, Background, Wallpaper and Usb, run as our own child (`--permit`, see
 //! `dialog`). The parent writes an `Input` on stdin and reads a `RemoteAnswer` on stdout.
 
 use crate::dialog::{self, Prompt, TEXT_X};
@@ -49,7 +49,7 @@ const STATUS_LINES: i32 = 4;
 const ITEM_IDS: [&str; MAX_ITEMS] = ["item0", "item1", "item2", "item3", "item4", "item5"];
 
 /// What the app asks for; picks the dialog's title, wording and icon.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     RemoteControl(Devices),
     Screenshot,
@@ -64,7 +64,7 @@ pub enum Kind {
 
 /// Which input devices a RemoteControl or InputCapture grant covers, so the
 /// prompt names only those.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Devices {
     Keyboard,
     Pointer,
@@ -94,42 +94,6 @@ impl Devices {
 }
 
 impl Kind {
-    const ALL: [Kind; 12] = [
-        Kind::RemoteControl(Devices::Keyboard),
-        Kind::RemoteControl(Devices::Pointer),
-        Kind::RemoteControl(Devices::Both),
-        Kind::Screenshot,
-        Kind::InputCapture(Devices::Keyboard),
-        Kind::InputCapture(Devices::Pointer),
-        Kind::InputCapture(Devices::Both),
-        Kind::Shortcuts,
-        Kind::HostShortcuts,
-        Kind::Background,
-        Kind::Wallpaper,
-        Kind::Usb,
-    ];
-
-    fn arg(self) -> &'static str {
-        match self {
-            Kind::RemoteControl(Devices::Keyboard) => "remote-keyboard",
-            Kind::RemoteControl(Devices::Pointer) => "remote-pointer",
-            Kind::RemoteControl(Devices::Both) => "remote",
-            Kind::Screenshot => "screenshot",
-            Kind::InputCapture(Devices::Keyboard) => "capture-keyboard",
-            Kind::InputCapture(Devices::Pointer) => "capture-pointer",
-            Kind::InputCapture(Devices::Both) => "capture",
-            Kind::Shortcuts => "shortcuts",
-            Kind::HostShortcuts => "host-shortcuts",
-            Kind::Background => "background",
-            Kind::Wallpaper => "wallpaper",
-            Kind::Usb => "usb",
-        }
-    }
-
-    fn from_arg(arg: &str) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|k| k.arg() == arg)
-    }
-
     fn title(self) -> String {
         match self {
             Kind::RemoteControl(_) => tr!("permit-remote-title"),
@@ -278,7 +242,7 @@ pub fn ask_with(kind: Kind, input: Input, cancel: &AtomicBool) -> Answer {
 fn run(kind: Kind, mut input: Input, cancel: &AtomicBool) -> RemoteAnswer {
     input.app = input.app.replace('\n', " ");
     let asks = asks(kind, std::mem::take(&mut input.asker));
-    dialog::run_toml(&["--permit", kind.arg()], &input, Some(asks), cancel).unwrap_or_default()
+    dialog::run_toml(&["--permit"], &Asked { kind, input }, Some(asks), cancel).unwrap_or_default()
 }
 
 const STORE_YES: &str = "yes";
@@ -416,6 +380,13 @@ pub struct Input {
     pub preview: Option<String>,
 }
 
+/// The child's document.
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+struct Asked {
+    kind: Kind,
+    input: Input,
+}
+
 /// The preview's status line while the picture decodes, and when it cannot be shown.
 fn loading() -> String {
     tr!("permit-preview-loading")
@@ -459,12 +430,7 @@ fn allow_enabled(form: &Form) -> bool {
 }
 
 pub fn run_dialog() {
-    let kind = std::env::args()
-        .skip_while(|a| a != "--permit")
-        .nth(1)
-        .and_then(|a| Kind::from_arg(&a))
-        .unwrap_or(Kind::RemoteControl(Devices::Both));
-    let Some(input) = dialog::read_input::<Input>() else {
+    let Some(Asked { kind, input }) = dialog::read_input() else {
         return;
     };
     let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
@@ -673,6 +639,21 @@ mod tests {
     use super::*;
     use crate::dialog::tests::drawn;
 
+    const KINDS: [Kind; 12] = [
+        Kind::RemoteControl(Devices::Keyboard),
+        Kind::RemoteControl(Devices::Pointer),
+        Kind::RemoteControl(Devices::Both),
+        Kind::Screenshot,
+        Kind::InputCapture(Devices::Keyboard),
+        Kind::InputCapture(Devices::Pointer),
+        Kind::InputCapture(Devices::Both),
+        Kind::Shortcuts,
+        Kind::HostShortcuts,
+        Kind::Background,
+        Kind::Wallpaper,
+        Kind::Usb,
+    ];
+
     #[test]
     fn every_prompt_fits_its_text() {
         let input = Input {
@@ -684,7 +665,7 @@ mod tests {
             items: vec!["Mute: Ctrl+M".into(), "Push to talk: Ctrl+Space".into()],
             ..Default::default()
         };
-        for kind in Kind::ALL {
+        for kind in KINDS {
             let over =
                 crate::dialog::overflows(|theme, text| build_form(kind, &input, text, theme));
             assert!(over.is_empty(), "{kind:?}:\n{}", over.join("\n"));
@@ -716,7 +697,7 @@ mod tests {
         ];
         for name in names {
             let input = Input { app: name.clone(), ..Default::default() };
-            for kind in Kind::ALL {
+            for kind in KINDS {
                 let marked = kind.prompt("\u{E000}");
                 let tail = marked.split('\u{E000}').next_back().unwrap();
                 let mut shown = Vec::new();
@@ -752,7 +733,7 @@ mod tests {
     fn a_bare_letter_answers_no_permission_prompt() {
         use reprisekit::controls::form::{Event, Key};
         let input = Input { app: "Chromium".into(), offer_remember: true, ..Default::default() };
-        for kind in Kind::ALL {
+        for kind in KINDS {
             let mut f = built(kind, &input);
             for ch in ['a', 'r', 'd'] {
                 assert_eq!(f.key(Key::Char(ch)), Event::None, "{kind:?}: {ch}");
@@ -765,7 +746,7 @@ mod tests {
     #[test]
     fn up_then_enter_answers_no_permission_prompt_with_allow() {
         use reprisekit::controls::form::{Event, Key};
-        for kind in Kind::ALL {
+        for kind in KINDS {
             let mut f = built(kind, &Input::default());
             f.key(Key::Up);
             assert_eq!(f.key(Key::Enter), Event::Pressed("deny"), "{kind:?}");
@@ -890,9 +871,11 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_survives_the_child_argument() {
-        for k in Kind::ALL {
-            assert_eq!(Kind::from_arg(k.arg()), Some(k));
+    fn every_kind_survives_the_childs_document() {
+        for kind in KINDS {
+            let asked = Asked { kind, input: two_shortcuts() };
+            let text = toml::to_string(&asked).unwrap();
+            assert_eq!(toml::from_str(&text), Ok(asked), "{text}");
         }
     }
 
@@ -1023,7 +1006,7 @@ mod tests {
             if !text.has_face(face) {
                 continue;
             }
-            for kind in Kind::ALL {
+            for kind in KINDS {
                 for line in [kind.prompt(&who("")), kind.note()] {
                     let w = text.measure(&line, false, 11);
                     assert!(w <= column, "{line:?} is {w} px in {face}, the column {column} px");
@@ -1101,7 +1084,7 @@ mod tests {
 
     #[test]
     fn remote_control_and_input_capture_prompts_are_told_apart_from_permissions() {
-        for kind in Kind::ALL {
+        for kind in KINDS {
             let app = || "org.example.Desk".to_string();
             let control = matches!(kind, Kind::RemoteControl(_) | Kind::InputCapture(_));
             let want = if control { Asks::Control(app()) } else { Asks::Permission(app()) };
