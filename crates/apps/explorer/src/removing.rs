@@ -811,13 +811,18 @@ impl Explorer {
     ) -> Reply {
         // A step undoing a rename moves `to` back to `from`; its nodes follow before their
         // folders read again.
-        let renames: Vec<(PathBuf, PathBuf)> = steps
-            .filter_map(|step| match step {
-                Undoable::Rename { from, to, .. } => Some((to.clone(), from.clone())),
-                _ => None,
-            })
-            .collect();
-        let moved = self.follow_renames(&renames, ctx);
+        let (mut renames, mut moved) = (Vec::new(), None);
+        for step in steps {
+            match step {
+                Undoable::Rename { from, to, .. } => renames.push((to.clone(), from.clone())),
+                Undoable::InZip { zip, wrote: ZipUndo::Renamed { from, now }, .. } => {
+                    let now = now.roots.first().map_or(Path::new(""), PathBuf::as_path);
+                    moved = self.follow_rename_in(zip, now, from, ctx).or(moved);
+                }
+                _ => {}
+            }
+        }
+        let moved = self.follow_renames(&renames, ctx).or(moved);
         for d in dirs {
             self.refill_tree_node(&Place::from_path(d), ctx);
         }

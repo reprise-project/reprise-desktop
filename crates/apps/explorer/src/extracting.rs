@@ -54,9 +54,9 @@ pub(crate) struct Extracting {
     pub(crate) skipped: Told,
     /// Files put into a zip: [`Batch::AddToZip`]'s `taken`.
     taken: LeftOut,
-    /// A Rename in a zip: the compressed folder it renamed in and the entry's new path, selected
-    /// once the job lands and that folder is listed again.
-    select: Option<(Place, PathBuf)>,
+    /// A Rename in a zip: the zip, its entry and that entry's new path, selected once the job lands
+    /// and its folder is listed again.
+    renaming: Option<(PathBuf, PathBuf, PathBuf)>,
     /// The folder of the zip that New makes an item in, which is named there.
     making: Option<Place>,
 }
@@ -429,12 +429,9 @@ impl Explorer {
             Batch::Extract(b) => b.iter().map(|a| a.src.clone()).collect(),
             _ => Vec::new(),
         };
-        let select = match &batch {
+        let renaming = match &batch {
             Batch::RenameInZip { zip, from, name } => {
-                let folder = from.parent().unwrap_or(Path::new(""));
-                let to = archive::joined(&folder.join(name));
-                let to = crate::place::in_archive(zip, &to);
-                Some((Place::Archive(zip.clone(), folder.to_path_buf()), to))
+                Some((zip.clone(), from.clone(), archive::joined(&from.with_file_name(name))))
             }
             _ => None,
         };
@@ -522,7 +519,7 @@ impl Explorer {
             unkept: None,
             skipped: Default::default(),
             taken,
-            select,
+            renaming,
             making,
         });
     }
@@ -727,11 +724,8 @@ impl Explorer {
         if !zipping && let Some(dir) = landed.first().and_then(|f| f.parent()) {
             self.refill_tree_node(&Place::from_path(dir), ctx);
         }
-        if failed.is_none()
-            && ex.unkept.is_none()
-            && !ex.job.meter().cancelled()
-            && let Some((zip, roots)) = &ex.deleting
-        {
+        let landed_all = failed.is_none() && ex.unkept.is_none() && !ex.job.meter().cancelled();
+        if landed_all && let Some((zip, roots)) = &ex.deleting {
             for root in roots {
                 self.departures.removed(crate::place::in_archive(zip, root));
             }
@@ -742,8 +736,11 @@ impl Explorer {
         if !here.is_empty() {
             self.select_once_listed(self.place.clone(), here, ctx);
         }
-        if let Some((place, to)) = ex.select.filter(|_| failed.is_none()) {
-            self.select_once_listed(place, vec![to], ctx);
+        if let Some((zip, from, to)) = ex.renaming.filter(|_| landed_all) {
+            let _ = self.follow_rename_in(&zip, &from, &to, ctx);
+            let entry = crate::place::in_archive(&zip, &to);
+            let folder = from.parent().unwrap_or(Path::new("")).to_path_buf();
+            self.select_once_listed(Place::Archive(zip, folder), vec![entry], ctx);
         }
         if let Some((place, made)) = ex.making.zip(made) {
             let _ = self.once_listed(place, AfterRead::Made(made, true), ctx);

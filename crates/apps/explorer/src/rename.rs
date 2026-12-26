@@ -1,6 +1,6 @@
 use crate::acting::Action;
 use crate::dialogs::Dialog;
-use crate::place::Place;
+use crate::place::{Place, in_archive};
 use crate::removing::PendingRemoval;
 use crate::replacelook::Count;
 use crate::shares::Asking;
@@ -95,6 +95,20 @@ impl Explorer {
         }
         self.favorites_follow_renames(steps);
         Some(self.show(shown?, ctx))
+    }
+
+    /// [`Explorer::follow_renames`] for the entry `from` of `zip`, now `to`.
+    pub(crate) fn follow_rename_in(
+        &mut self,
+        zip: &Path,
+        from: &Path,
+        to: &Path,
+        ctx: &mut Ctx,
+    ) -> Option<Reply> {
+        let moved = self.follow_rename(&in_archive(zip, from), &in_archive(zip, to), ctx);
+        let folder = to.parent().unwrap_or(Path::new("")).to_path_buf();
+        self.refill_tree_node(&Place::Archive(zip.to_path_buf(), folder), ctx);
+        moved
     }
 
     /// The text field with the keyboard: the rename box, else the Address or Search field while
