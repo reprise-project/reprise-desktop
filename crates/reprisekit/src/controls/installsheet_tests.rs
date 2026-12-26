@@ -189,6 +189,11 @@ fn a_sheet_with_room_for_its_note_grows_and_keeps_that_size() {
     s.note = "word ".repeat(2000);
     s.make_room(&text, px, TextUnits::ONE);
     assert_eq!(s.note_lines, MOST_NOTE_LINES);
+
+    let needs: Vec<String> = (1..=6).map(|i| format!("foot needs libfoo{i}.")).collect();
+    let mut failed = sheet(Stage::Failed(needs.join("\n")));
+    failed.make_room(&text, px, TextUnits::ONE);
+    assert_eq!(lines(&form(&failed, &text, px, TextUnits::ONE), NOTE), needs);
 }
 
 #[test]
