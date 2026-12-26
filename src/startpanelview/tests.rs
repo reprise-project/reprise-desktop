@@ -1603,6 +1603,32 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
     );
 }
 
+#[test]
+fn a_list_of_recent_files_that_cannot_be_written_is_told_in_a_box_with_the_keyboard() {
+    let dir = crate::harness::scratch().join("recent-items-refused");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, xbel) = (dir.join("a.txt"), dir.join("recently-used.xbel"));
+    std::fs::write(&file, "").unwrap();
+    for (clear, said) in [
+        (true, "The recent items could not be cleared: Too many levels of symbolic links."),
+        (false, "The item could not be removed from the list: Too many levels of symbolic links."),
+    ] {
+        let _ = std::fs::remove_file(&xbel);
+        std::fs::write(&xbel, xbel_of(&[&file])).unwrap();
+        let mut h = recent_items_open(&xbel);
+        std::fs::remove_file(&xbel).unwrap();
+        std::os::unix::fs::symlink(&xbel, &xbel).unwrap();
+        if !clear {
+            h.state.set_menu_hover(0, Some(0));
+            h.state.menu_key(keys::KEY_Menu);
+        }
+        let menu = h.state.menus.len() - 1;
+        h.state.menu_activate(menu, h.state.menus[menu].items.len() - 1);
+        assert!(h.state.menus.is_empty() && h.state.start_panel.is_none(), "{said}");
+        assert_eq!(h.state.dialogs.views.last().expect("a box").dialog.text, said);
+    }
+}
+
 /// With the taskbar on the screen's right edge, Recent Items has no room right of its row and
 /// stands left of the panel in Glass and Blue at 200% text: whole on a 1920x1080 screen, narrowed
 /// to the room on a 1300x700 one, and its right edge stays on the panel's left when a longer
