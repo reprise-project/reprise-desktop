@@ -564,24 +564,10 @@ pub(crate) mod tests {
         assert!(flat.pixels().all(|p| p.0 == [10, 120, 200]));
     }
 
-    /// An 8x4 JPEG, left half red and right half blue, tagged Exif orientation 6: shown turned a
-    /// quarter clockwise.
     #[test]
     fn a_photo_is_stored_the_way_up_its_orientation_says() {
-        use image::ImageEncoder as _;
-        let img = image::RgbImage::from_fn(8, 4, |x, _| {
-            image::Rgb(if x < 4 { [255, 0, 0] } else { [0, 0, 255] })
-        });
-        let exif = [
-            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
-            0,
-        ];
-        let mut photo = Vec::new();
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut photo, 100);
-        enc.set_exif_metadata(exif.to_vec()).unwrap();
-        (enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)).unwrap();
         let f = Saved::new();
-        f.save_with(&shows_picture(), &photo).unwrap();
+        f.save_with(&shows_picture(), reprisebus::testbus::TURNED).unwrap();
         let stored = pixels(&std::fs::read(f.pic()).unwrap());
         assert_eq!(stored.dimensions(), (4, 8));
         let [r, _, b] = stored.get_pixel(1, 1).0;

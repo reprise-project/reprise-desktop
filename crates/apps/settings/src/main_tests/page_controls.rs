@@ -2153,7 +2153,7 @@ fn startup_add_on_a_stuck_home_writes_nothing_on_the_loop_and_lists_the_entry_on
     let mut a = app("startup-add-stuck");
     let dir = tmp("startup-add-stuck-files");
     let apps = startup_files(&mut a, &dir);
-    let go = super::dead_home::stop_home(&mut a);
+    let go = reprisebus::testbus::held(a.home());
     a.browsed_startup(&apps.join("games/foo.desktop"));
     assert!(!dir.join("autostart/games-foo.desktop").exists(), "the add waits for home");
 
@@ -2167,7 +2167,7 @@ fn a_close_waits_for_a_startup_add_out_on_a_stuck_home() {
     let mut a = app("startup-add-close");
     let dir = tmp("startup-add-close-files");
     let apps = startup_files(&mut a, &dir);
-    let go = super::dead_home::stop_home(&mut a);
+    let go = reprisebus::testbus::held(a.home());
     a.browsed_startup(&apps.join("games/foo.desktop"));
     assert!(a.writes.pending(), "the add is a write a close waits for");
     assert!(!a.quit_now(true), "the close waits for the add");
@@ -2187,7 +2187,7 @@ fn startup_add_that_fails_on_a_stuck_home_says_why_once_it_lands() {
         let shown = gone.display().to_string();
         a.error.boxes().any(|b| b.fields.text.contains(&shown))
     };
-    let go = super::dead_home::stop_home(&mut a);
+    let go = reprisebus::testbus::held(a.home());
     a.browsed_startup(&gone);
     assert!(!said(&a), "nothing is said before the add lands");
 
@@ -2212,7 +2212,7 @@ fn startup_add_greys_until_a_late_programs_read_lands() {
         )
     };
     let add = point_in(&a, &ctx, pages::ADD, |_| true);
-    let go = super::dead_home::stop_home(&mut a);
+    let go = reprisebus::testbus::held(a.home());
     click_at(&mut a, &mut ctx, add, 1000);
     assert!(a.chooser.is_none());
     assert!(!add_live(&a), "Add... is greyed while the read is out");

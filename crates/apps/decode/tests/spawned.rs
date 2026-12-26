@@ -1,6 +1,5 @@
 //! Tests that run reprise-decode or its confinement for real. Their names start with `spawned_`
 //! so a host run can skip them (`cargo test -- --skip spawned_`); they run on test machines.
-//! `REPRISE_DECODE_BIN` points the tests at a reprise-decode away from the build tree.
 
 #[path = "../src/pictures.rs"]
 mod pictures;
@@ -29,9 +28,7 @@ const REQUEST: Request = Request {
 };
 
 fn helper(request: Request) -> Command {
-    let bin = std::env::var_os("REPRISE_DECODE_BIN")
-        .unwrap_or_else(|| testing::bin_path("reprise-decode").into());
-    let mut c = helper::command(bin.as_ref());
+    let mut c = helper::command(&testing::bin_path("reprise-decode"));
     c.args(request.to_args());
     c
 }
@@ -270,9 +267,7 @@ struct Served {
 
 impl Served {
     fn start() -> Served {
-        let bin = std::env::var_os("REPRISE_DECODE_BIN")
-            .unwrap_or_else(|| testing::bin_path("reprise-decode").into());
-        let mut c = helper::command(bin.as_ref());
+        let mut c = helper::command(&testing::bin_path("reprise-decode"));
         c.arg("--serve").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = c.spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
@@ -453,9 +448,7 @@ fn spawned_a_serving_helper_is_killed_by_a_file_call() {
 }
 
 fn svg_client(deadline: Duration, idle: Duration) -> SvgClient {
-    let bin = std::env::var_os("REPRISE_DECODE_BIN")
-        .unwrap_or_else(|| testing::bin_path("reprise-decode").into());
-    SvgClient::with_times(bin.into(), deadline, idle)
+    SvgClient::with_times(testing::bin_path("reprise-decode"), deadline, idle)
 }
 
 fn reaped(pid: u32) -> bool {

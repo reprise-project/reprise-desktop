@@ -1,6 +1,5 @@
 //! Tests that run reprise-encode or its confinement for real. Their names start with `spawned_`
 //! so a host run can skip them (`cargo test -- --skip spawned_`); they run on test machines.
-//! `REPRISE_ENCODE_BIN` points the tests at a helper away from the build tree.
 
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
@@ -22,9 +21,7 @@ const REQUEST: Request = Request {
 };
 
 fn helper(request: Request) -> Command {
-    let bin = std::env::var_os("REPRISE_ENCODE_BIN")
-        .unwrap_or_else(|| testing::bin_path("reprise-encode").into());
-    let mut c = helper::command(bin.as_ref());
+    let mut c = helper::command(&testing::bin_path("reprise-encode"));
     c.args(request.to_args()).stdin(Stdio::piped()).stdout(Stdio::piped());
     c
 }

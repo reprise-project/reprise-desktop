@@ -166,7 +166,7 @@ fn the_picker_opens_on_home_for_an_item_in_home() {
 
 #[test]
 fn the_picker_focuses_the_tree_when_the_items_folder_is_hidden() {
-    let dir = tempfile::Builder::new().prefix("browse").tempdir().expect("a temp dir");
+    let dir = shown_dir();
     let hidden = dir.path().join(".stash");
     std::fs::create_dir(&hidden).expect("mkdir");
     let (mut ctx, mut ex) = folder_window(dir.path());
@@ -189,7 +189,7 @@ fn the_picker_focuses_the_tree_when_the_items_folder_is_hidden() {
 #[test]
 fn the_picker_tree_wears_a_folder_icon_set_while_it_is_open() {
     const OWN: u32 = 0xff20_80a0;
-    let dir = tempfile::Builder::new().prefix("browse").tempdir().expect("a temp dir");
+    let dir = shown_dir();
     let sub = dir.path().join("sub");
     std::fs::create_dir(&sub).expect("mkdir");
     std::fs::write(dir.path().join("a.txt"), "").expect("write");

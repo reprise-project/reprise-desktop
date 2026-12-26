@@ -1172,11 +1172,9 @@ mod tests {
         let img = image::RgbImage::from_fn(32, 16, |x, _| {
             image::Rgb(if x < 16 { [255, 0, 0] } else { [0, 0, 255] })
         });
-        // A big-endian TIFF header and one IFD0 entry: Orientation (0x0112), SHORT, 1, turn right.
-        let exif = b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
         let mut jpeg = Vec::new();
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100);
-        enc.set_exif_metadata(exif.to_vec()).unwrap();
+        enc.set_exif_metadata(reprisebus::testbus::oriented(6)).unwrap();
         enc.write_image(img.as_raw(), 32, 16, image::ExtendedColorType::Rgb8).unwrap();
         let c = fitted(&jpeg).unwrap();
         assert_eq!((c.width, c.height), (16, 32));

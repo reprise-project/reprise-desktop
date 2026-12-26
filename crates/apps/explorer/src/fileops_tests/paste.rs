@@ -128,8 +128,7 @@ fn a_cut_is_used_up_when_its_move_lands_and_a_copy_or_a_cut_left_in_place_is_not
 
 #[test]
 fn moving_out_the_only_subfolder_of_an_unopened_folder_takes_its_plus_away() {
-    // A tempdir's default name is dotted, which the Folders tree hides.
-    let t = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
+    let t = crate::tests::shown_dir();
     let [src, dest] = ["src", "dest"].map(|n| t.path().join(n));
     std::fs::create_dir_all(src.join("merge")).expect("mkdir");
     std::fs::create_dir(&dest).expect("mkdir");
@@ -1083,8 +1082,7 @@ fn jobs_landing_in_one_wake_keep_every_reply() {
 /// not read again on the window's thread, where a drive that stopped answering would freeze it.
 #[test]
 fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
-    let dir =
-        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
+    let dir = crate::tests::shown_dir();
     let src = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(src.path().join("Reports")).expect("mkdir");
     std::fs::write(src.path().join("Reports/r.txt"), "x").expect("write");

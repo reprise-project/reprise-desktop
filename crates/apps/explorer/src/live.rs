@@ -1923,10 +1923,7 @@ pub(crate) mod tests {
     fn cold_svg_icons_land_on_the_list_and_tree_and_a_broken_own_icon_gives_way() {
         const FOLDER: u32 = 0xff20_40c0;
         const TEXT: u32 = 0xffc0_4020;
-        let art = tempfile::Builder::new()
-            .prefix("tree")
-            .tempdir()
-            .expect("a temp dir shown in the tree");
+        let art = crate::tests::shown_dir();
         let (root, folder) = (art.path().join("icons"), art.path().join("folder"));
         std::fs::create_dir_all(folder.join("music")).expect("mkdir");
         // No glob knows the name, so the file wears text-x-generic and no parent type's icon.
@@ -2252,10 +2249,7 @@ pub(crate) mod tests {
     #[test]
     fn a_new_draw_scale_swaps_the_icons_of_list_and_tree_and_keeps_the_selection() {
         const OWN: u32 = 0xff80_20a0;
-        let dir = tempfile::Builder::new()
-            .prefix("tree")
-            .tempdir()
-            .expect("a temp dir shown in the tree");
+        let dir = crate::tests::shown_dir();
         let sub = dir.path().join("sub");
         std::fs::create_dir(&sub).expect("mkdir");
         own_icon(&dir.path().join("own.png"), &sub, OWN);
@@ -2286,10 +2280,7 @@ pub(crate) mod tests {
     #[test]
     fn a_text_size_change_fetches_the_icons_of_list_and_tree_at_the_grown_column() {
         const OWN: u32 = 0xff20_80a0;
-        let dir = tempfile::Builder::new()
-            .prefix("tree")
-            .tempdir()
-            .expect("a temp dir shown in the tree");
+        let dir = crate::tests::shown_dir();
         let sub = dir.path().join("sub");
         std::fs::create_dir(&sub).expect("mkdir");
         own_icon(&dir.path().join("own.png"), &sub, OWN);
@@ -2317,10 +2308,7 @@ pub(crate) mod tests {
     #[test]
     fn a_special_folder_wears_its_icon_in_the_tree_at_every_scale() {
         const MUSIC: u32 = 0xff30_9050;
-        let dir = tempfile::Builder::new()
-            .prefix("tree")
-            .tempdir()
-            .expect("a temp dir shown in the tree");
+        let dir = crate::tests::shown_dir();
         let theme = dir.path().join("icons/t");
         for side in [16, 32] {
             let places = theme.join(format!("{side}x{side}/places"));

@@ -182,11 +182,6 @@ impl Home {
     /// Holds the worker as a home that stopped answering, until the sender is dropped or used.
     #[cfg(test)]
     pub(crate) fn stop(&self) -> std::sync::mpsc::Sender<()> {
-        let (go, gate) = std::sync::mpsc::channel::<()>();
-        let held = self.worker.send(move || {
-            let _ = gate.recv();
-        });
-        assert_eq!(held.wait(Duration::ZERO), None);
-        go
+        reprisebus::testbus::held(&self.worker)
     }
 }

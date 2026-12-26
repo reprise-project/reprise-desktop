@@ -46,6 +46,11 @@ pub(crate) fn scratch() -> PathBuf {
     std::env::temp_dir().join("reprise-explorer-tests")
 }
 
+/// A temp folder that the tree shows: the default name starts with a dot.
+pub(crate) fn shown_dir() -> tempfile::TempDir {
+    tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir")
+}
+
 /// Leaves the Recycle Bin no drives and default settings: once per process by [`test_env`], and
 /// again by a test that pointed it elsewhere, as it ends.
 pub(crate) fn scratch_bin() {

@@ -3386,8 +3386,7 @@ mod saving {
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         assert_eq!(v.status_texts(&ctx)[2], "6 x 4");
-        let edited =
-            jpeg(Some(b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0".to_vec()));
+        let edited = jpeg(Some(reprisebus::testbus::oriented(6)));
         std::fs::write(&path, &edited).unwrap();
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
         v.event(MAIN, Event::CloseRequest, &mut ctx);

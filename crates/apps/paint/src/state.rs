@@ -180,16 +180,6 @@ pub(crate) mod tests {
         assert_eq!(started().custom(), black);
     }
 
-    /// Holds `p`'s home worker on a job it gave up on; the returned sender lets it go.
-    pub(crate) fn stop_home(p: &mut Paint) -> std::sync::mpsc::Sender<()> {
-        let (go, gate) = std::sync::mpsc::channel::<()>();
-        let held = p.home().send(move || {
-            let _ = gate.recv();
-        });
-        assert_eq!(held.wait(std::time::Duration::ZERO), None);
-        go
-    }
-
     #[test]
     fn a_close_while_a_colour_write_waits_on_home_hides_paint_and_quits_once_it_is_written() {
         use repriseapp::{App, Event, Extended, MAIN};
@@ -199,7 +189,7 @@ pub(crate) mod tests {
         let mut ctx = crate::tests::test_ctx();
         let mut p = Paint::new(None);
         p.state_path = Some(path.clone());
-        let go = stop_home(&mut p);
+        let go = reprisebus::testbus::held(p.home());
         p.save_custom([red; CUSTOM]);
         p.about.open(String::new(), "", None);
         let reply = p.event(MAIN, Event::CloseRequest, &mut ctx);

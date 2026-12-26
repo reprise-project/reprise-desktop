@@ -1,5 +1,6 @@
 use super::*;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
+use reprisebus::testbus::held;
 use reprisekit::interface::Interface;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{EditKey, keysym};
@@ -619,16 +620,6 @@ fn a_long_paragraph_wraps_and_rewraps_when_the_note_is_resized() {
     assert!(wide < narrow, "{wide} rows at twice the width, {narrow} before");
 }
 
-/// Holds the home worker as a mount that stopped answering does, until the returned sender sends.
-fn stop_home(n: &Notes) -> std::sync::mpsc::Sender<()> {
-    let (go, gate) = std::sync::mpsc::channel::<()>();
-    let held = n.home.send(move || {
-        let _ = gate.recv();
-    });
-    assert_eq!(held.wait(Duration::ZERO), None);
-    go
-}
-
 /// Returns the last wake's reply.
 fn wake_until(n: &mut Notes, what: &str, done: impl Fn(&Notes, &Reply) -> bool) -> Reply {
     let mut ctx = test_ctx();
@@ -653,7 +644,7 @@ fn a_start_on_a_folder_that_does_not_answer_opens_a_note_and_adds_the_kept_ones_
     let dir = tempfile::tempdir().unwrap();
     keep(dir.path(), "1", "kept");
     let mut n = Notes::bare(Some(dir.path().to_path_buf()), false);
-    let go = stop_home(&n);
+    let go = held(&n.home);
     let start = Instant::now();
     n.load();
     assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Continue);
@@ -670,7 +661,7 @@ fn a_start_on_a_folder_that_does_not_answer_opens_a_note_and_adds_the_kept_ones_
 fn a_login_start_on_a_folder_that_does_not_answer_ends_once_it_reads_no_notes() {
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::bare(Some(dir.path().to_path_buf()), true);
-    let go = stop_home(&n);
+    let go = held(&n.home);
     n.load();
     assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Continue, "it waits for the read");
     assert!(n.notes.is_empty());
@@ -686,7 +677,7 @@ fn a_note_deleted_while_its_save_waits_on_the_folder_stays_deleted() {
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     n.event(win, typed("Buy milk"), &mut ctx);
-    let go = stop_home(&n);
+    let go = held(&n.home);
     let start = Instant::now();
     assert!(!n.save_due(later()), "the save is out");
     n.delete(win);
@@ -705,14 +696,14 @@ fn a_save_that_fails_past_the_wait_is_told_on_a_wake() {
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     n.event(win, typed("Buy milk"), &mut ctx);
-    let go = stop_home(&n);
+    let go = held(&n.home);
     assert!(!n.save_due(later()), "the save is out");
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
     go.send(()).unwrap();
     wake_until(&mut n, "the failure was never told", |n, _| n.notes[0].error.is_shown());
     assert!(n.notes[0].save.pending(), "the save is tried again");
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let go = stop_home(&n);
+    let go = held(&n.home);
     assert!(!n.save_due(later()), "the retry is out");
     go.send(()).unwrap();
     wake_until(&mut n, "the late save never cleared the failure", |n, _| !n.failing);
@@ -726,7 +717,7 @@ fn a_close_while_a_save_waits_on_the_folder_hides_the_notes_and_quits_once_it_is
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     n.event(win, typed("Buy milk"), &mut ctx);
-    let go = stop_home(&n);
+    let go = held(&n.home);
     let reply = n.event(win, Event::CloseRequest, &mut ctx);
     assert!(!reply.quit, "the save is still out");
     assert!(n.children(&ctx).is_empty(), "the notes are hidden");
@@ -805,7 +796,7 @@ fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     n.event(win, typed("Buy milk"), &mut ctx);
-    let go = stop_home(&n);
+    let go = held(&n.home);
     assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
     assert!(n.children(&ctx).is_empty(), "the notes are hidden");
     refuse_writes(dir.path());
@@ -816,7 +807,7 @@ fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
     });
     assert_eq!(reply.tick_wins, [win], "the save is tried again");
     let ask = asks_to_close_unsaved(&n);
-    let go = stop_home(&n);
+    let go = held(&n.home);
     assert!(!n.event(ask, typed("y"), &mut ctx).quit);
     assert!(n.children(&ctx).is_empty(), "hidden until the last try ended");
     go.send(()).unwrap();

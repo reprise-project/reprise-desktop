@@ -3183,11 +3183,7 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
-    let (go, gate) = std::sync::mpsc::channel::<()>();
-    let out = np.home().send(move || {
-        let _ = gate.recv();
-    });
-    assert_eq!(out.wait(Duration::ZERO), None, "a change still out to the stopped mount");
+    let go = reprisebus::testbus::held(np.home());
     std::fs::write(tmp.path().join("Trash"), "a file where the bin would be").expect("write");
 
     let start = Instant::now();
@@ -4345,16 +4341,6 @@ fn every_control_in_the_window_has_a_name() {
     assert_eq!(edit.label(), Some(tr!("edit-name").as_str()));
 }
 
-/// Holds the home worker as a mount that stopped answering does, until the returned sender sends.
-pub(crate) fn stop_home(np: &mut Notepad) -> std::sync::mpsc::Sender<()> {
-    let (go, gate) = std::sync::mpsc::channel::<()>();
-    let held = np.home().send(move || {
-        let _ = gate.recv();
-    });
-    assert_eq!(held.wait(std::time::Duration::ZERO), None);
-    go
-}
-
 /// The FIFO blocks the settings file's reader.
 #[test]
 fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
@@ -4370,7 +4356,7 @@ fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir);
     np.settings_path = Some(path);
-    let _go = stop_home(&mut np);
+    let _go = reprisebus::testbus::held(np.home());
     np.load_settings();
     np.offer_recovered();
     assert_eq!(np.settings_path, None, "the unread file is never written");
@@ -4385,7 +4371,7 @@ fn yes_on_recovered_text_on_a_home_that_does_not_answer_opens_it_once_read() {
     let kept = write_recovery(&dir, 1, "a", &["kept"], Format::default()).expect("write");
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir);
-    let go = stop_home(&mut np);
+    let go = reprisebus::testbus::held(np.home());
     np.open_recovered(kept.clone(), None);
     assert_eq!(np.edit.text(), "", "nothing read on the loop");
     assert!(np.take_recovering().is_none());
@@ -4416,7 +4402,7 @@ fn a_rescue_waits_for_a_slow_recovery_dir_past_a_held_home_job() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
     let (mut np, go) = rescuing(&dir);
-    let _held = stop_home(&mut np);
+    let _held = reprisebus::testbus::held(np.home());
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(100));
         let _ = go.send(());
@@ -4453,7 +4439,7 @@ fn quit_waits_hidden_for_a_settings_write_still_out() {
     let path = tmp.path().join("notepad.toml");
     let mut np = Notepad::new(None);
     np.settings_path = Some(path.clone());
-    let go = stop_home(&mut np);
+    let go = reprisebus::testbus::held(np.home());
     np.settings.word_wrap = true;
     np.save_settings();
     let reply = np.confirm_then(PendingAction::Quit);
@@ -4486,7 +4472,7 @@ fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
     np.offer_recovered();
     std::fs::write(&kept, "other text").expect("rewrite");
     std::fs::write(tmp.path().join("Trash"), "a file where the bin would be").expect("write");
-    let go = stop_home(&mut np);
+    let go = reprisebus::testbus::held(np.home());
     let start = Instant::now();
     np.answer_box(Some(1));
     assert!(start.elapsed() < Duration::from_secs(5), "No waited on the home");

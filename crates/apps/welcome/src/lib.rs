@@ -1362,17 +1362,6 @@ mod tests {
         }
     }
 
-    /// Holds `home` on a job it gave up on, as a home that stopped answering; the returned sender
-    /// lets it go.
-    fn stop(home: &Worker) -> std::sync::mpsc::Sender<()> {
-        let (go, gate) = std::sync::mpsc::channel::<()>();
-        let held = home.send(move || {
-            let _ = gate.recv();
-        });
-        assert_eq!(held.wait(Duration::ZERO), None);
-        go
-    }
-
     /// [`home`] whose worker also signals the returned receiver after each job.
     fn signalled() -> (Worker, Receiver<()>) {
         let (tx, woke) = std::sync::mpsc::channel();
@@ -1411,7 +1400,7 @@ mod tests {
         let config = scratch("late-config").join("config.toml");
         std::fs::write(&config, "[appearance]\ninterface = \"glass\"\n").unwrap();
         let (home, woke) = signalled();
-        let go = stop(&home);
+        let go = reprisebus::testbus::held(&home);
         let mut app = WelcomeApp::new(config, home, None);
         let ctx = test_ctx(100);
         assert_eq!(app.welcome(&ctx).picks.interface, Interface::Classic);
@@ -1428,7 +1417,7 @@ mod tests {
         let file = "[appearance]\ninterface = \"glass\"\n\n[accessibility]\ntext_size = 125\n";
         std::fs::write(&config, file).unwrap();
         let (home, woke) = signalled();
-        let go = stop(&home);
+        let go = reprisebus::testbus::held(&home);
         let mut app = WelcomeApp::new(config.clone(), home, None);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.dark = true;
@@ -1449,7 +1438,7 @@ mod tests {
         let config = scratch("late-pick").join("config.toml");
         let (home, woke) = signalled();
         let mut app = WelcomeApp::new(config.clone(), home, None);
-        let go = stop(&app.home);
+        let go = reprisebus::testbus::held(&app.home);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
@@ -1572,7 +1561,7 @@ mod tests {
     fn a_close_while_the_entries_are_out_hides_welcome_and_ends_once_they_land() {
         let (home, woke) = signalled();
         let mut app = WelcomeApp::new(scratch("close").join("config.toml"), home, None);
-        let go = stop(&app.home);
+        let go = reprisebus::testbus::held(&app.home);
         app.find_entries(settings_entry);
         let mut ctx = test_ctx(100);
         let reply = app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
@@ -1586,7 +1575,7 @@ mod tests {
     fn a_link_starts_nothing_until_the_entries_land_and_one_without_an_entry_goes() {
         let (home, woke) = signalled();
         let mut app = WelcomeApp::new(scratch("entries").join("config.toml"), home, None);
-        let go = stop(&app.home);
+        let go = reprisebus::testbus::held(&app.home);
         app.find_entries(settings_entry);
         let ids = |app: &WelcomeApp| app.shown_links().iter().map(|l| l.id).collect::<Vec<_>>();
         assert_eq!(ids(&app), ["settings", "import"], "every link until they land");
@@ -1624,7 +1613,7 @@ mod tests {
         let config = scratch("import-hung").join("config.toml");
         let ctx = test_ctx(100);
         let mut app = WelcomeApp::new(config.clone(), home(), None);
-        let _go = stop(&app.finder);
+        let _go = reprisebus::testbus::held(&app.finder);
         app.find_entries(import_entry);
         app.find_import(|_| Some("GNOME"));
         assert_eq!(app.welcome(&ctx).page, Page::Interface);
@@ -1641,7 +1630,7 @@ mod tests {
         app.finder = Worker::waking("welcome-import", move || {
             let _ = tx.send(());
         });
-        let go = stop(&app.finder);
+        let go = reprisebus::testbus::held(&app.finder);
         app.find_entries(import_entry);
         app.find_import(|_| Some("GNOME"));
         assert_eq!(app.welcome(&test_ctx(100)).page, Page::Interface);
