@@ -10,7 +10,7 @@ use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
 use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
-use crate::text::{TextRenderer, wrap};
+use crate::text::{TextRenderer, wrap_capped};
 use crate::theme::{TextUnits, Theme};
 use std::borrow::Cow;
 
@@ -25,6 +25,8 @@ const MARGIN: i32 = 12;
 const WIDE: i32 = CLIENT.0 - 2 * MARGIN;
 const HEAD_Y: i32 = 12;
 const HEAD_LINES: usize = 2;
+/// Down to the list, as the source box is gone.
+const ENDED_HEAD_LINES: usize = 4;
 const SOURCE_Y: i32 = 44;
 const SOURCE_LABEL_W: i32 = 80;
 const SOURCE_W: i32 = 140;
@@ -220,12 +222,9 @@ impl Sheet {
     /// Build the form for the stage at `forms`' text size, keeping the focused item.
     fn lay_out(&mut self, text: &TextRenderer, forms: &Theme) {
         let (u, px) = (forms.text, forms.fonts.size_px);
-        let lines = |body: &str, max: usize| -> Vec<String> {
-            let mut l = wrap(text, body, u.len(WIDE), px);
-            l.truncate(max);
-            l
-        };
-        let head = lines(&self.headline(), HEAD_LINES);
+        let lines = |body: &str, max| wrap_capped(text, body, u.len(WIDE), px, false, max);
+        let most = if self.ended() { ENDED_HEAD_LINES } else { HEAD_LINES };
+        let head = lines(&self.headline(), most);
         let head: Vec<&str> = head.iter().map(String::as_str).collect();
         let mut items = vec![
             Item::lines_at(HEAD, MARGIN, HEAD_Y, WIDE, &head),

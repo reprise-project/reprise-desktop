@@ -213,6 +213,24 @@ fn a_sheet_with_no_source_shows_the_hosts_reason_in_full() {
 }
 
 #[test]
+fn a_cut_line_ends_in_dots_and_a_failure_fills_the_room_over_the_list() {
+    let (text, theme) = env();
+    let name = "Settings of a desktop with a very long name ".repeat(6);
+    let mut s = Sheet::new(vec![Source { name, ..gnome() }], &text, &theme);
+    s.list.rows[0].new = "/usr/share/backgrounds/a-long-folder-name/".repeat(6);
+    s.lay_out(&text, &theme);
+    let shown = |s: &Sheet, id: &str| {
+        let l = s.form.lines(id).unwrap();
+        (l.len(), l.last().unwrap().ends_with("..."))
+    };
+    assert_eq!(shown(&s, HEAD), (HEAD_LINES, true));
+    assert_eq!(shown(&s, ABOUT), (ABOUT_LINES, true));
+    s.done("TOML parse error\n".repeat(6), false, &text, &theme);
+    assert_eq!(shown(&s, HEAD), (4, true));
+    assert!(s.form.rect(HEAD).unwrap().bottom() <= LIST.y);
+}
+
+#[test]
 fn an_empty_list_says_no_settings_were_found() {
     let (text, theme) = env();
     let none = Sheet::new(Vec::new(), &text, &theme);
@@ -257,26 +275,27 @@ fn the_sheet_pins_its_pixels_in_every_look() {
         [("Classic", Interface::Classic), ("Blue", Interface::Blue), ("Glass", Interface::Glass)]
     {
         for scale in [1, 2] {
-            let theme = interfaces::theme_for(i).scaled(scale);
+            let forms = interfaces::theme_for(i);
+            let theme = forms.scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
             let px = theme.fonts.size_px;
-            let mut asking = Sheet::new(vec![gnome(), plasma()], &text, &theme);
-            key(&mut asking, Key::Down, &text, &theme);
-            key(&mut asking, Key::Space, &text, &theme);
-            let mut done = Sheet::new(vec![plasma()], &text, &theme);
-            done.done("Imported 1 Plasma setting.".into(), true, &text, &theme);
-            let none = Sheet::new(Vec::new(), &text, &theme);
-            let mut unchecked = Sheet::new(vec![plasma()], &text, &theme);
-            key(&mut unchecked, Key::Space, &text, &theme);
+            let mut asking = Sheet::new(vec![gnome(), plasma()], &text, &forms);
+            key(&mut asking, Key::Down, &text, &forms);
+            key(&mut asking, Key::Space, &text, &forms);
+            let mut done = Sheet::new(vec![plasma()], &text, &forms);
+            done.done("Imported 1 Plasma setting.".into(), true, &text, &forms);
+            let none = Sheet::new(Vec::new(), &text, &forms);
+            let mut unchecked = Sheet::new(vec![plasma()], &text, &forms);
+            key(&mut unchecked, Key::Space, &text, &forms);
             let long = Source {
                 name: "GNOME".into(),
                 lines: (1..=14).map(|i| line(&format!("Setting {i}"), "Off", "On")).collect(),
             };
-            let mut scrolled = Sheet::new(vec![long], &text, &theme);
-            key(&mut scrolled, Key::End, &text, &theme);
+            let mut scrolled = Sheet::new(vec![long], &text, &forms);
+            key(&mut scrolled, Key::End, &text, &forms);
             assert!(scrolled.list.top > 0);
-            let mut on_form = Sheet::new(vec![gnome()], &text, &theme);
-            key(&mut on_form, Key::Tab { back: false }, &text, &theme);
+            let mut on_form = Sheet::new(vec![gnome()], &text, &forms);
+            key(&mut on_form, Key::Tab { back: false }, &text, &forms);
             assert!(on_form.list.inactive && on_form.form.focus().is_some());
             let states = [
                 ("asking", asking),
