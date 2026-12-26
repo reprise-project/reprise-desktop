@@ -99,19 +99,13 @@ fn secret_prompt(state: &State) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::harness::{Harness, TestClient};
     use reprisebus::keymonitor::{Grabs, Report};
     use reprisebus::mutex::lock;
     use std::sync::mpsc::Receiver;
     use std::sync::{Arc, Mutex};
 
-    const KEY_LEFTCTRL: u32 = 29;
-    const KEY_LEFTSHIFT: u32 = 42;
-    const KEY_LEFTMETA: u32 = 125;
-    const KEY_L: u32 = 38;
-    const KEY_S: u32 = 31;
-    const KEY_INSERT: u32 = 110;
-    const KEY_ENTER: u32 = 28;
     const XK_S: u32 = 0x73;
     const XK_INSERT: u32 = 0xff63;
     const CTRL: u32 = 4;
@@ -120,8 +114,7 @@ mod tests {
     fn reader_over(app_id: &str) -> (Harness, TestClient, Arc<Mutex<Grabs>>, Receiver<Report>) {
         let mut h = Harness::new();
         h.output("eDP-1", 1920, 1080);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, app_id, 400, 300);
+        let (mut c, _) = h.client(app_id, 400, 300);
         h.roundtrip(&mut c);
         let (monitor, grabs, reports) = KeyMonitor::detached();
         lock(&grabs).watch(":1.7", true);

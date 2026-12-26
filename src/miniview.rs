@@ -502,9 +502,7 @@ mod tests {
         let (x, y) = centre(h.state.mini_views.rect(id).unwrap());
         assert_eq!(h.state.output_at(x, y), Some(two.clone()), "opened on DP-2");
         h.pointer_to(500.0, 500.0);
-        h.state.scene.remove_output(&two);
-        h.state.output_removed(&two);
-        h.dispatch();
+        h.unplug(&two);
         let r = h.state.mini_views.rect(id).unwrap();
         let work = h.state.usable_area(Some(&one));
         assert_eq!(

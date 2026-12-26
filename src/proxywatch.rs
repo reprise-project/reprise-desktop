@@ -144,10 +144,8 @@ mod tests {
 
     #[test]
     fn a_written_and_a_removed_file_are_seen_and_a_neighbour_is_not() {
-        let dir = std::env::temp_dir().join(format!("reprise-proxywatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::harness::scratch_dir("proxywatch");
         let file = dir.join("environment.d").join(reprisefs::proxy::FILE);
-        std::fs::create_dir_all(&dir).unwrap();
         let mut w = DirWatch::new().unwrap();
         w.sync(&wants(&file));
         std::fs::create_dir(file.parent().unwrap()).unwrap();
@@ -159,6 +157,5 @@ mod tests {
         assert!(!w.drain(), "another file in the folder");
         reprisefs::proxy::write(&file, &[]).unwrap();
         assert!(w.drain(), "the file removed");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

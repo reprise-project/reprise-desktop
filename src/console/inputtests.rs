@@ -1,3 +1,4 @@
+use crate::harness::keys::*;
 use smithay::backend::input::{Axis, AxisSource, InputTime};
 use smithay::input::pointer::AxisFrame;
 
@@ -7,17 +8,13 @@ use crate::harness::{Harness, KeyHeard, TestClient};
 use crate::inputproto::InputSource;
 use crate::window::WindowId;
 
-const SHIFT: u32 = 42;
-const A: u32 = 30;
-const ENTER: u32 = 28;
 const POWER: u32 = 116;
 const BTN_LEFT: u32 = 0x110;
 const KP6: u32 = 77;
 
 /// On REMOTE-1 with the keyboard, its client's key log cleared.
 fn remote_window(h: &mut Harness) -> (TestClient, WindowId) {
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, t) = h.client("test.app", 400, 300);
     h.state.move_to(t.id, 2100, 200);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(s));
@@ -37,11 +34,10 @@ fn notch() -> AxisFrame {
 fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, t) = h.client("test.app", 400, 300);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
     h.state.enter_keyboard(Some(s.clone()));
-    h.key(SHIFT, true);
+    h.key(KEY_LEFTSHIFT, true);
     h.roundtrip(&mut c);
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     h.state.move_to(t.id, 2100, 200);
@@ -49,11 +45,11 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
     h.roundtrip(&mut c);
     assert!(c.side.enter_keys.is_empty(), "the window enters with no key held");
     c.side.key_log.clear();
-    h.key(SHIFT, false);
-    h.remote_key(A, true);
-    h.remote_key(A, false);
+    h.key(KEY_LEFTSHIFT, false);
+    h.remote_key(KEY_A, true);
+    h.remote_key(KEY_A, false);
     h.roundtrip(&mut c);
-    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)]);
     assert!(
         !(c.side.key_log.iter()).any(|k| matches!(k, KeyHeard::Mods(m) if m & 1 != 0)),
         "no Shift reaches the window: {:?}",
@@ -67,12 +63,10 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
 fn in_lock_mode_physical_typing_reaches_the_console_screen_only() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let (mut c, _) = remote_window(&mut h);
-    h.key(SHIFT, true);
-    h.key(A, true);
-    h.key(A, false);
-    h.key(SHIFT, false);
-    h.key(A, true);
-    h.key(A, false);
+    h.key(KEY_LEFTSHIFT, true);
+    h.tap_key(KEY_A);
+    h.key(KEY_LEFTSHIFT, false);
+    h.tap_key(KEY_A);
     h.roundtrip(&mut c);
     assert_eq!(lock_input(&h), "Aa");
     assert!(c.side.key_log.is_empty(), "heard {:?}", c.side.key_log);
@@ -82,10 +76,10 @@ fn in_lock_mode_physical_typing_reaches_the_console_screen_only() {
 fn in_lock_mode_remote_keys_reach_the_focused_window_while_the_console_is_locked() {
     let (mut h, _portal, _lock) = in_lock_mode();
     let (mut c, _) = remote_window(&mut h);
-    h.remote_key(A, true);
-    h.remote_key(A, false);
+    h.remote_key(KEY_A, true);
+    h.remote_key(KEY_A, false);
     h.roundtrip(&mut c);
-    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)]);
     assert!(h.state.console_locked());
     assert_eq!(lock_input(&h), "");
 }
@@ -95,16 +89,16 @@ fn in_lock_mode_an_apps_keys_reach_the_remote_window_until_the_remote_side_locks
     let (mut h, _portal, _lock) = in_lock_mode();
     let (mut c, _) = remote_window(&mut h);
     let keys = h.state.keys_create(Some("org.example.Deskflow".into()));
-    h.state.keys_key(keys, A, true);
-    h.state.keys_key(keys, A, false);
+    h.state.keys_key(keys, KEY_A, true);
+    h.state.keys_key(keys, KEY_A, false);
     h.roundtrip(&mut c);
-    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)]);
     assert_eq!(lock_input(&h), "", "the console's screen hears nothing");
     h.from(InputSource::Remote, crate::lockview::lock_desktop);
     h.roundtrip(&mut c);
     c.side.key_log.clear();
-    h.state.keys_key(keys, A, true);
-    h.state.keys_key(keys, A, false);
+    h.state.keys_key(keys, KEY_A, true);
+    h.state.keys_key(keys, KEY_A, false);
     h.roundtrip(&mut c);
     assert_eq!(c.keys_heard(), [], "the remote side's lock holds it back");
     let remote = h.state.lock.remote.as_ref().expect("the remote side is locked");
@@ -180,10 +174,10 @@ fn outside_lock_mode_eis_keys_still_reach_the_lock_screen() {
     h.output("eDP-1", 1920, 1080);
     h.state.lock.helpers.password = |_, _| super::locktests::sh("read p; exec sleep 60");
     crate::lockview::lock(&mut h.state);
-    h.remote_key(A, true);
-    h.remote_key(A, false);
+    h.remote_key(KEY_A, true);
+    h.remote_key(KEY_A, false);
     assert_eq!(lock_input(&h), "a");
-    h.remote_key(ENTER, true);
+    h.remote_key(KEY_ENTER, true);
     let l = h.state.lock.console.as_ref().expect("locked");
     assert!(l.verifying(), "Enter hands the password to the check");
 }
@@ -236,8 +230,7 @@ fn in_lock_mode_the_remote_power_key_asks_the_desktop_and_the_physical_one_does_
     let mut config = Config::default();
     config.power.power_button = PowerAction::Ask;
     let (mut h, _portal, _lock) = in_lock_mode_with(config.clone());
-    h.key(POWER, true);
-    h.key(POWER, false);
+    h.tap_key(POWER);
     assert!(h.state.active_dialog_id().is_none(), "the console stays locked");
     h.remote_key(POWER, true);
     h.remote_key(POWER, false);
@@ -277,17 +270,16 @@ fn a_sticky_modifier_latched_at_lock_mode_start_never_reaches_the_remote() {
     h.output("eDP-1", 1920, 1080);
     h.state.config.accessibility.sticky_keys = true;
     h.state.aids_configured();
-    h.key(SHIFT, true);
-    h.key(SHIFT, false);
+    h.tap_key(KEY_LEFTSHIFT);
     assert_ne!(h.state.xkb_mask().0.latched, 0, "Shift latched");
     let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
     let seat = h.state.keyboard();
     assert!(!seat.modifier_state().shift, "the seat holds no Shift");
     let (mut c, _) = remote_window(&mut h);
-    h.remote_key(A, true);
-    h.remote_key(A, false);
+    h.remote_key(KEY_A, true);
+    h.remote_key(KEY_A, false);
     h.roundtrip(&mut c);
-    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)]);
     assert!(
         !(c.side.key_log.iter()).any(|k| matches!(k, KeyHeard::Mods(m) if m & 1 != 0)),
         "no Shift reaches the window: {:?}",
@@ -329,8 +321,7 @@ fn in_lock_mode_the_physical_power_key_turns_off_only_the_computers_screens() {
     let mut config = Config::default();
     config.power.power_button = PowerAction::ScreenOff;
     let (mut h, _portal, _lock) = in_lock_mode_with(config);
-    h.key(POWER, true);
-    h.key(POWER, false);
+    h.tap_key(POWER);
     assert!(crate::idle::console_dark(&h.state), "the panel goes off");
     assert!(!h.state.idle.steps.screen_off, "the remote screens stay on");
 }

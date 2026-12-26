@@ -264,8 +264,7 @@ fn the_turn_off_panel_offers_restart_into_only_with_somewhere_to_go() {
 #[test]
 fn hibernate_is_left_out_where_logind_cannot_do_it() {
     use crate::startmenu::StartRow;
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1920, 1080);
     h.state.toggle_start(h.state.bars[0].tree);
     let logind = "systemctl hibernate";

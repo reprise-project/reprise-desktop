@@ -136,7 +136,7 @@ mod tests {
 
     fn two_outputs(on: bool) -> (Harness, TestClient) {
         let text = format!("[windows]\nshake = {on}\n");
-        let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = Harness::with_toml(&text);
         h.add_output("TEST-1", 1024, 768, Some((0, 0)));
         h.add_output("TEST-2", 1024, 768, Some((1024, 0)));
         h.dispatch();

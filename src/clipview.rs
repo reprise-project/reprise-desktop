@@ -410,10 +410,8 @@ mod tests {
     fn a_paste_holds_ctrl_for_its_v_alone_and_an_input_methods_grab_hears_none_of_it() {
         use crate::harness::KeyHeard::{Key, Mods};
         for ime in [false, true] {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut h, mut c, _) =
+                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
             let mut m = ime.then(|| h.grabbing_input_method());
             if let Some(m) = m.as_mut() {
                 h.roundtrip(m);

@@ -1,12 +1,11 @@
 use super::*;
 use crate::desktops::Step;
+use crate::harness::keys::*;
 use crate::harness::{Harness, TestClient};
 use crate::keys::{MOD_CTRL, MOD_LOGO, MOD_SHIFT};
 use smithay::backend::input::{Axis, InputTime};
 use smithay::input::pointer::AxisFrame;
 
-const KEY_LEFTCTRL: u32 = 29;
-const KEY_LEFTMETA: u32 = 125;
 const LEFT: u32 = 0x110;
 const BACK: u32 = 0x113;
 
@@ -62,11 +61,8 @@ fn a_shortcuts_inhibitor_keeps_the_mouse_binds_a_dialog_keeps() {
 }
 
 fn desktop_harness(extra: &str) -> (Harness, TestClient) {
-    let cfg = crate::config::Config::parse(&format!("[workspaces]\ncount = 4\n{extra}")).unwrap();
-    let mut h = Harness::with_config(cfg);
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut h, c, t) = Harness::with_toml(&format!("[workspaces]\ncount = 4\n{extra}"))
+        .screen_and_window("test.app", 400, 300);
     let w = h.state.win(t.id).expect("the window");
     let client = w.geom.client;
     let (x, y) = (w.x + client.x + 50, w.y + client.y + 50);
@@ -213,7 +209,6 @@ fn tick(h: &mut Harness, device: &str, ms: u32, v120: i32) {
 
 #[test]
 fn a_part_notch_starts_afresh_after_a_pause_on_another_wheel_or_under_other_modifiers() {
-    const KEY_LEFTALT: u32 = 56;
     let (mut h, _c) = desktop_harness(
         "[[keybinds]]\nkeys = \"Super+Alt+WheelDown\"\naction = \"desktop-next\"\n",
     );
@@ -257,8 +252,7 @@ fn a_sticky_chord_holds_through_a_high_resolution_notch() {
     h.state.config.accessibility.sticky_keys = true;
     h.state.aids_configured();
     for k in [KEY_LEFTMETA, KEY_LEFTCTRL] {
-        h.key(k, true);
-        h.key(k, false);
+        h.tap_key(k);
     }
     for _ in 0..7 {
         turn(&mut h, AxisSource::Wheel, 15);

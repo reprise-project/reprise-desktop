@@ -1246,9 +1246,7 @@ mod tests {
     fn held_over_a_maximized_caption(
         y: f64,
     ) -> (crate::harness::Harness, crate::harness::TestClient, WindowId, WindowId) {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let target = h.map_toplevel(&mut c, "target", 300, 200).id;
         h.state.set_maximized(target, true);
         h.roundtrip(&mut c);
@@ -1366,9 +1364,7 @@ mod tests {
     #[test]
     fn a_rolled_up_window_rolls_down_as_it_shares_tabs() {
         for rolled in [0, 1] {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
+            let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
             let [one, two] = ["one", "two"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
             let height = h.state.win(one.id).unwrap().frame_rect().height;
             h.state.set_shaded([one, two][rolled].id, true);
@@ -1385,9 +1381,7 @@ mod tests {
 
     #[test]
     fn a_join_next_to_its_own_programs_shown_tab_shows_and_takes_the_focus() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let tabs = c.bind_tabs();
         let one = h.map_toplevel(&mut c, "app", 300, 200);
         let two = h.map_toplevel(&mut c, "app", 300, 200);
@@ -1411,9 +1405,7 @@ mod tests {
     #[test]
     fn a_tab_behind_another_is_suspended_until_it_shows() {
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as Xdg;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let a = h.map_toplevel(&mut c, "a", 300, 200).id;
         let b = h.map_toplevel(&mut c, "b", 300, 200).id;
         let suspended = |h: &crate::harness::Harness, w| {
@@ -1576,10 +1568,8 @@ mod tests {
 
     #[test]
     fn no_other_tab_lights_while_a_close_box_is_held() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let (mut h, mut c, a) =
+            crate::harness::Harness::new().screen_and_window("test.a", 500, 300);
         let b = h.map_toplevel(&mut c, "test.b", 500, 300);
         h.state.join_tabs(b.id, a.id, usize::MAX, false);
         h.roundtrip(&mut c);
@@ -1598,10 +1588,8 @@ mod tests {
 
     #[test]
     fn a_click_on_a_tabs_close_box_closes_it_without_the_pointer_moving_there() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let (mut h, mut c, a) =
+            crate::harness::Harness::new().screen_and_window("test.a", 500, 300);
         let b = h.map_toplevel(&mut c, "test.b", 500, 300);
         h.state.join_tabs(b.id, a.id, usize::MAX, false);
         h.roundtrip(&mut c);

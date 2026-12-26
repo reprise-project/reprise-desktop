@@ -395,20 +395,13 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
 
 #[cfg(test)]
 mod tests {
+    use crate::harness::keys::*;
     use reprisekit::textedit::keysym;
 
     use super::*;
     use crate::harness::screenshot::Heard;
     use crate::harness::{Harness, LEFT};
     use crate::screenshot::Take;
-
-    const KEY_ESC: u32 = 1;
-    const KEY_V: u32 = 47;
-
-    fn tap(h: &mut Harness, code: u32) {
-        h.key(code, true);
-        h.key(code, false);
-    }
 
     fn heard(log: &crate::harness::screenshot::Log) -> Vec<Heard> {
         std::mem::take(&mut *log.lock().unwrap())
@@ -436,7 +429,7 @@ mod tests {
         h.roundtrip(&mut portal);
         let v = h.state.panels.region.as_ref().expect("the overlay opens");
         assert_eq!(v.model.app(), Some("Paint"));
-        tap(&mut h, KEY_V);
+        h.tap_key(KEY_V);
         let v = h.state.panels.region.as_ref().expect("V leaves it open");
         assert!(!v.model.records(), "V does not switch to a recording");
         drag(&mut h, (100.0, 100.0), (300.0, 200.0));
@@ -507,28 +500,20 @@ mod tests {
         assert_eq!(heard(&log), [Heard::Picked(100, 100, 200, 100)], "a remote drag picks");
     }
 
-    const KEY_TAB: u32 = 15;
-    const KEY_ENTER: u32 = 28;
-    const KEY_LEFTSHIFT: u32 = 42;
-    const KEY_RIGHT: u32 = 106;
-    const KEY_DOWN: u32 = 108;
-
     fn shifted(h: &mut Harness, code: u32) {
         h.key(KEY_LEFTSHIFT, true);
-        tap(h, code);
+        h.tap_key(code);
         h.key(KEY_LEFTSHIFT, false);
     }
 
     #[test]
     fn shift_print_by_key_starts_on_the_focused_windows_screen() {
-        const KEY_PRINT: u32 = 99;
         let mut h = Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 800, 600);
         let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(a.x + 500), 400.0);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         h.roundtrip(&mut c);
         h.state.focus_window(t.id);
         h.pointer_to(f64::from(b.x + 700), 500.0);
@@ -562,19 +547,18 @@ mod tests {
 
     #[test]
     fn s_then_enter_takes_the_screen_under_the_pointer_and_s_again_the_other() {
-        const KEY_S: u32 = 31;
         let mut h = Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 800, 600);
         let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(b.x + 100), 100.0);
         h.state.open_region(false);
-        tap(&mut h, KEY_S);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_S);
+        h.tap_key(KEY_ENTER);
         h.state.open_region(false);
-        tap(&mut h, KEY_S);
-        tap(&mut h, KEY_S);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_S);
+        h.tap_key(KEY_S);
+        h.tap_key(KEY_ENTER);
         assert_eq!(
             h.state.shots.taken,
             [Take::Area(b), Take::Area(a)],
@@ -584,48 +568,40 @@ mod tests {
 
     #[test]
     fn s_marks_the_screen_holding_the_window_tab_marked() {
-        const KEY_S: u32 = 31;
         let mut h = Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 800, 600);
         let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(b.x + 100), 100.0);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, _) = h.client("test.app", 300, 200);
         h.roundtrip(&mut c);
         h.pointer_to(f64::from(a.x + 100), 100.0);
         h.state.open_region(false);
-        tap(&mut h, KEY_TAB);
-        tap(&mut h, KEY_S);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_TAB);
+        h.tap_key(KEY_S);
+        h.tap_key(KEY_ENTER);
         assert_eq!(h.state.shots.taken, [Take::Area(b)]);
     }
 
     #[test]
     fn tab_marks_each_shown_window_topmost_first() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let low = h.map_toplevel(&mut c, "low.app", 300, 200);
+        let (mut h, mut c, low) = Harness::new().screen_and_window("low.app", 300, 200);
         let top = h.map_toplevel(&mut c, "top.app", 200, 100);
         let frame = |h: &Harness, id| h.state.win(id).expect("mapped").frame_rect();
         let (low, top) = (frame(&h, low.id), frame(&h, top.id));
         h.state.open_region(false);
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         let marked = |h: &Harness| h.state.panels.region.as_ref().expect("open").model.selection();
         assert_eq!(marked(&h), Some(top));
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(marked(&h), Some(low));
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(marked(&h), Some(top), "Tab goes round");
     }
 
     #[test]
     fn a_click_or_enter_on_a_window_takes_that_window_and_a_recording_its_place() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let low = h.map_toplevel(&mut c, "low.app", 300, 200);
+        let (mut h, mut c, low) = Harness::new().screen_and_window("low.app", 300, 200);
         let top = h.map_toplevel(&mut c, "top.app", 300, 200);
         h.state.move_to(low.id, 100, 100);
         h.state.move_to(top.id, 140, 140);
@@ -639,7 +615,7 @@ mod tests {
         click(&mut h);
         h.state.open_region(false);
         for key in [KEY_TAB, KEY_TAB, KEY_ENTER] {
-            tap(&mut h, key);
+            h.tap_key(key);
         }
         assert_eq!(h.state.shots.taken, [Take::Picked(low.id); 2]);
         let f = h.state.win(low.id).expect("mapped").frame_rect();
@@ -648,15 +624,12 @@ mod tests {
 
     #[test]
     fn a_recording_of_a_window_that_closed_under_the_overlay_says_so() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
         h.state.open_region(true);
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         c.destroy(t);
         h.roundtrip(&mut c);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         assert!(h.state.panels.region.is_none());
         assert!(h.state.recording.is_none());
         assert_eq!(
@@ -675,8 +648,7 @@ mod tests {
         let v = h.state.panels.region.as_ref().expect("open");
         let dim = h.state.scene.position(v.dim[0]);
         assert_eq!(dim, Some((1920, 0).into()), "the dim starts at the remote screen");
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        let (mut c, t) = h.client("test.app", 400, 300);
         h.state.move_to(t.id, 1920 - 300, 100);
         h.roundtrip(&mut c);
         h.remote_pointer_to(2800.0, 600.0);
@@ -697,8 +669,7 @@ mod tests {
     fn in_lock_mode_a_recording_is_of_the_remote_screen_wherever_most_of_its_area_lies() {
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        let (mut c, t) = h.client("test.app", 400, 300);
         h.state.move_to(t.id, 1920 - 300, 100);
         h.roundtrip(&mut c);
         let f = h.state.win(t.id).expect("mapped").frame_rect();
@@ -717,19 +688,16 @@ mod tests {
 
     #[test]
     fn tab_skips_a_window_a_fullscreen_one_hides() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "printer", 200, 100);
+        let (mut h, mut c, _) = Harness::new().screen_and_window("printer", 200, 100);
         let f = h.map_toplevel(&mut c, "player", 300, 200);
         h.state.set_fullscreen(f.id, true);
         h.roundtrip(&mut c);
         h.state.open_region(false);
         let full = h.state.win(f.id).expect("mapped").frame_rect();
         let marked = |h: &Harness| h.state.panels.region.as_ref().expect("open").model.selection();
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(marked(&h), Some(full));
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         assert_eq!(marked(&h), Some(full), "the window under it is not listed");
     }
 
@@ -742,11 +710,11 @@ mod tests {
         h.roundtrip(&mut portal);
         shifted(&mut h, KEY_RIGHT);
         shifted(&mut h, KEY_DOWN);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         h.roundtrip(&mut portal);
         assert_eq!(heard(&log), [], "Enter right after it opens picks nothing");
         armed(&mut h);
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         h.roundtrip(&mut portal);
         let step = regionselect::KEY_STEP;
         assert_eq!(heard(&log), [Heard::Picked(512, 384, step, step)]);
@@ -763,7 +731,7 @@ mod tests {
         h.state.open_region(false);
         let v = h.state.panels.region.as_mut().expect("open");
         v.model = v.model.clone().with_windows(vec![Rect::new(2400, 800, 400, 400)]);
-        tap(&mut h, KEY_TAB);
+        h.tap_key(KEY_TAB);
         let v = h.state.panels.region.as_ref().expect("open");
         let on = h.state.region_output(&v.model).map(|o| o.name());
         assert_eq!(on.as_deref(), Some("TEST-2"));
@@ -783,7 +751,7 @@ mod tests {
         let mut portal = h.connect_portal();
         let (_pick, log) = portal.pick_area("Paint");
         h.roundtrip(&mut portal);
-        tap(&mut h, KEY_ESC);
+        h.tap_key(KEY_ESC);
         h.roundtrip(&mut portal);
         assert_eq!(heard(&log), [Heard::Cancelled], "Escape");
         assert!(h.state.panels.region.is_none());
@@ -823,10 +791,7 @@ mod tests {
 
     #[test]
     fn the_active_window_is_the_focused_one_and_none_while_locked() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, _c, t) = Harness::new().screen_and_window("test.app", 300, 200);
         h.state.refresh_toplevels();
         let id = h.state.toplevels.identifier(t.id).expect("the window is listed");
         let mut portal = h.connect_portal();

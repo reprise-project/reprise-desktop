@@ -279,17 +279,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn fixture(name: &str) -> PathBuf {
-        let base =
-            std::env::temp_dir().join(format!("reprise-quick-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        base
-    }
-
-    struct Cleanup(PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+        crate::harness::scratch_dir(&format!("quick-{name}")).join("quick")
     }
 
     /// Starts `text`'s `Terminal=true` program htop.
@@ -342,7 +332,6 @@ mod tests {
     #[test]
     fn a_reread_takes_the_order_file_and_never_writes_it() {
         let dir = fixture("reread");
-        let _c = Cleanup(dir.clone());
         std::fs::create_dir_all(&dir).unwrap();
         for f in ["a", "b", "x"] {
             let text = apps::launcher_text(f, None, apps::Launch::Exec(f)).unwrap();
@@ -415,7 +404,6 @@ mod tests {
     #[test]
     fn seed_writes_once_then_scan_add_and_remove_manage_the_folder() {
         let dir = fixture("seed");
-        let _c = Cleanup(dir.clone());
         let entries =
             vec![entry("Show Desktop", Action::ShowDesktop), entry("Terminal", Action::Terminal)];
         let files = seed(&dir, &entries).unwrap();
@@ -460,7 +448,6 @@ mod tests {
     #[test]
     fn pin_copies_the_desktop_file_and_unpin_removes_it() {
         let src = fixture("pin-src");
-        let _c = Cleanup(src.clone());
         let folder = src.join("wine/Programs/Test");
         std::fs::create_dir_all(&folder).unwrap();
         let app = folder.join("vscode.desktop");
@@ -470,7 +457,6 @@ mod tests {
         )
         .unwrap();
         let dir = fixture("pin-dst");
-        let _c2 = Cleanup(dir.clone());
         let file = add_from(&dir, &app, std::slice::from_ref(&src)).unwrap();
         assert_eq!(file, "vscode.desktop");
         let items = scan(&dir, "foot").items;
@@ -486,7 +472,6 @@ mod tests {
     #[test]
     fn a_launcher_from_elsewhere_opens_it_until_launching_it_is_allowed() {
         let src = fixture("loose-src");
-        let _c = Cleanup(src.clone());
         std::fs::create_dir_all(&src).unwrap();
         let invoice = src.join("Invoice.desktop");
         std::fs::write(
@@ -495,7 +480,6 @@ mod tests {
         )
         .unwrap();
         let dir = fixture("loose-dst");
-        let _c2 = Cleanup(dir.clone());
         let apps_dir = fixture("loose-apps");
         let file = add_from(&dir, &invoice, std::slice::from_ref(&apps_dir)).unwrap();
         assert_eq!(file, "invoice-desktop.desktop");
@@ -526,7 +510,6 @@ mod tests {
     #[test]
     fn a_menu_entry_copy_runs_as_the_menu_runs_it() {
         let apps_dir = fixture("menu-apps");
-        let _c = Cleanup(apps_dir.clone());
         let bin = apps_dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("real-tool"), "#!/bin/sh\n").unwrap();
@@ -539,7 +522,6 @@ mod tests {
         let text = format!("[Desktop Entry]\nType=Application\nName=Tool\nExec={tool} --go\n");
         std::fs::write(&linked, text).unwrap();
         let dir = fixture("menu-dst");
-        let _c2 = Cleanup(dir.clone());
         for src in [&top, &linked] {
             add_from(&dir, src, std::slice::from_ref(&apps_dir)).unwrap();
             let file = src.file_name().unwrap().to_string_lossy();
@@ -566,13 +548,10 @@ mod tests {
     #[test]
     fn a_menu_entry_reached_through_a_link_is_read_below_the_resolved_folder() {
         let apps_dir = fixture("resolved-apps");
-        let _c = Cleanup(apps_dir.clone());
         std::fs::create_dir_all(apps_dir.join("real")).unwrap();
         let outside = fixture("resolved-outside");
-        let _c2 = Cleanup(outside.clone());
         std::fs::create_dir_all(&outside).unwrap();
         let drop = fixture("resolved-drop");
-        let _c3 = Cleanup(drop.clone());
         std::fs::create_dir_all(&drop).unwrap();
         std::os::unix::fs::symlink(apps_dir.join("real"), drop.join("menu")).unwrap();
         std::os::unix::fs::symlink(&outside, drop.join("elsewhere")).unwrap();
@@ -586,13 +565,11 @@ mod tests {
     #[test]
     fn add_refuses_a_desktop_file_that_is_not_a_button() {
         let src = fixture("link-src");
-        let _c = Cleanup(src.clone());
         std::fs::create_dir_all(&src).unwrap();
         let link = src.join("site.desktop");
         std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org\n")
             .unwrap();
         let dir = fixture("link-dst");
-        let _c2 = Cleanup(dir.clone());
         assert!(add_from(&dir, &link, std::slice::from_ref(&src)).is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
@@ -600,7 +577,6 @@ mod tests {
     #[test]
     fn a_fifo_named_desktop_is_skipped_by_scan_and_refused_by_add() {
         let dir = fixture("fifo");
-        let _c = Cleanup(dir.clone());
         std::fs::create_dir_all(&dir).unwrap();
         let fifo = dir.join("pipe.desktop");
         let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
@@ -608,7 +584,6 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         assert_eq!(scan(&dir, "foot").items, []);
         let other = fixture("fifo-dst");
-        let _c2 = Cleanup(other.clone());
         assert!(add_from(&other, &fifo, std::slice::from_ref(&dir)).is_err());
         assert_eq!(scan(&other, "foot").items, []);
     }

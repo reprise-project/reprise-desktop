@@ -309,11 +309,9 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::keys;
     use repriseconf::keybind::key_text;
-
-    const KEY_A: u32 = 30;
-    const KEY_LEFTMETA: u32 = 125;
 
     #[test]
     fn an_action_the_names_lack_shows_its_id_under_system() {
@@ -479,8 +477,7 @@ mod tests {
     #[test]
     fn a_super_tap_still_opens_start_and_shows_no_sheet() {
         let mut h = harness(true);
-        h.key(KEY_LEFTMETA, true);
-        h.key(KEY_LEFTMETA, false);
+        h.tap_key(KEY_LEFTMETA);
         assert_eq!(h.state.menus.len(), 1, "the Start menu");
         h.run_for(80);
         assert!(!h.state.key_sheet_shown(), "the timer is gone");

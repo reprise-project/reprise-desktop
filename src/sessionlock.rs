@@ -541,6 +541,7 @@ pub fn motion(state: &mut State, pos: Point<f64, Logical>, time: InputTime) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSessionLockV1 as ClientSideLock;
 
     #[test]
@@ -583,9 +584,7 @@ mod tests {
 
     #[test]
     fn the_locker_holding_the_lock_unlocks_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let (lock, _surface) = h.map_lock_surface(&mut c);
         h.run_for(2300);
         h.roundtrip(&mut c);
@@ -639,10 +638,8 @@ mod tests {
     }
 
     fn a_button_held_over_a_window() -> Held {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut window = h.connect();
-        let t = h.map_toplevel(&mut window, "test.app", 300, 200);
+        let (mut h, mut window, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let r = w.geom.client;
         let (x, y) = (f64::from(w.x + r.x + 50), f64::from(w.y + r.y + 50));
@@ -738,9 +735,7 @@ mod tests {
 
     #[test]
     fn a_finished_lockers_unlock_leaves_a_newer_lockers_lock_up() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut a = h.connect();
+        let (mut h, mut a) = crate::harness::Harness::new().screen_and_client();
         let (old, _surface) = h.map_lock_surface(&mut a);
         h.run_for(2300);
         h.roundtrip(&mut a);
@@ -757,8 +752,6 @@ mod tests {
         assert!(holds_input(&h.state), "the newer locker keeps its lock");
     }
 
-    const KEY_A: u32 = 30;
-
     /// A tapped key reaches locker `l` on `surface`.
     fn locker_hears_keys(
         h: &mut crate::harness::Harness,
@@ -771,8 +764,7 @@ mod tests {
             "the lock surface keeps the keyboard"
         );
         l.side.keys.clear();
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(l);
         assert_eq!(l.side.keyboard_focus.as_ref(), Some(surface));
         assert_eq!(l.side.keys, [(KEY_A, true), (KEY_A, false)], "the locker hears the key");
@@ -780,10 +772,8 @@ mod tests {
 
     #[test]
     fn destroying_the_last_window_keeps_the_locker_focused() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         assert_eq!(h.state.focused, Some(t.id));
         let mut l = h.connect();
         let (_lock, surface) = h.map_lock_surface(&mut l);
@@ -795,9 +785,7 @@ mod tests {
 
     #[test]
     fn a_flyout_going_away_under_the_locker_keeps_it_focused() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut l = h.connect();
+        let (mut h, mut l) = crate::harness::Harness::new().screen_and_client();
         let (_lock, surface) = h.map_lock_surface(&mut l);
         let mut f = h.connect();
         h.map_flyout(&mut f);

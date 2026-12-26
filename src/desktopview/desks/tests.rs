@@ -43,9 +43,7 @@ fn desktop_of(
     let one = h.monitor("TEST-1", "1", one.0, one.1);
     let two = h.monitor("TEST-2", "2", 1024, 768);
     h.state.config.system_icons.clear();
-    let desk = crate::harness::scratch().join(name);
-    let _ = std::fs::remove_dir_all(&desk);
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir(name);
     for f in files {
         std::fs::write(desk.join(f), "").unwrap();
     }
@@ -96,9 +94,7 @@ fn on_desk(h: &Harness, out: &Output, cell: (i32, i32)) -> DeskCell {
 }
 
 fn unplug(h: &mut Harness, o: &Output) {
-    h.state.scene.remove_output(o);
-    h.state.output_removed(o);
-    h.dispatch();
+    h.unplug(o);
     settle(h);
 }
 
@@ -608,9 +604,7 @@ fn an_icon_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes(
     let a = h.monitor("TEST-2", "", 1024, 768);
     let b = h.monitor("TEST-3", "", 1024, 768);
     h.state.config.system_icons.clear();
-    let desk = crate::harness::scratch().join("desks-alike");
-    let _ = std::fs::remove_dir_all(&desk);
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desks-alike");
     std::fs::write(desk.join("a.txt"), "").unwrap();
     std::fs::write(desk.join("b.txt"), "").unwrap();
     crate::desktopview::create(&mut h.state, desk, Default::default(), None);
@@ -812,8 +806,7 @@ fn a_composing_rename_box_at_a_desks_edge_stays_inside_and_is_the_box_drawn() {
 
 #[test]
 fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
-    let config = crate::config::Config::parse("[taskbar]\nposition = \"left\"\n").unwrap();
-    let mut h = Harness::with_config(config);
+    let mut h = Harness::with_toml("[taskbar]\nposition = \"left\"\n");
     let one = h.monitor("TEST-1", "1", 1024, 768);
     let two = h.monitor("TEST-2", "2", 1024, 768);
     two.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
@@ -821,9 +814,7 @@ fn a_rename_box_stays_inside_a_desk_with_its_bar_on_the_left_and_at_scale_2() {
     h.state.config.system_icons.clear();
     let (first, left, right) =
         (format!("a_{WIDE}.txt"), format!("l_{WIDE}.txt"), format!("r_{WIDE}.txt"));
-    let desk = crate::harness::scratch().join("desks-rename-bar-left");
-    let _ = std::fs::remove_dir_all(&desk);
-    std::fs::create_dir_all(&desk).unwrap();
+    let desk = crate::harness::scratch_dir("desks-rename-bar-left");
     for f in [&first, &left, &right] {
         std::fs::write(desk.join(f), "").unwrap();
     }

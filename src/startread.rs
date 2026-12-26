@@ -674,9 +674,7 @@ mod tests {
 
     /// For None a link to itself, whose error (a loop) is not one that lasts.
     fn own_state(name: &str, text: Option<&str>) -> PathBuf {
-        let dir = crate::harness::scratch().join(name);
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dir = crate::harness::scratch_dir(name);
         let path = dir.join("state.toml");
         match text {
             Some(text) => std::fs::write(&path, text).expect("write"),
@@ -774,8 +772,7 @@ mod tests {
 
     #[test]
     fn a_saved_file_that_does_not_read_is_left_out_as_unread() {
-        let dir = crate::harness::scratch().join("within-folder");
-        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dir = crate::harness::scratch_dir("within-folder");
         assert_eq!(file_within(dir.clone()), None, "a folder in the file's place");
         assert_eq!(file_within(dir.join("absent")).as_deref(), Some(""));
     }
@@ -814,8 +811,7 @@ mod tests {
     fn nothing_the_state_file_holds_is_saved_while_it_is_unread() {
         let mut h = unread();
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, _) = h.client("test.app", 300, 200);
         let queued = crate::state::QUEUED.get();
         type Save = fn(&mut State);
         h.state.quick_read = false;

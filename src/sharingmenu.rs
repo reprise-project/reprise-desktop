@@ -165,6 +165,7 @@ pub fn stills_ended(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::harness::{CaptureClient, ExtSession, Harness};
     use crate::input::{BTN_LEFT, BTN_RIGHT};
     use crate::tray::builtin::{self, Builtin};
@@ -383,8 +384,7 @@ mod tests {
                 "[appearance]\ninterface = \"{interface}\"\n[keyboard]\nlayout = \"us,de\"\n\
                  [taskbar]\nnetwork_meter = true\n"
             );
-            let config = crate::config::Config::parse(&text).expect("the config");
-            let mut h = Harness::with_config(config);
+            let mut h = Harness::with_toml(&text);
             h.output("TEST-1", 200, 480);
             let mut firefox = h.connect_app_capture((200, 480), "firefox");
             let s = sharing(&mut h, &mut firefox);
@@ -541,8 +541,7 @@ mod tests {
         h.output("TEST-1", SIZE.0, SIZE.1);
         let mut portal = h.connect_portal_capture(SIZE);
         portal.bind_link(&mut h);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "notes", 30, 20);
+        let (_c, _) = h.client("notes", 30, 20);
         let mut screen = h.connect_app_capture(SIZE, "firefox");
         let live = screen.ext_session(&mut h);
         let mut window = h.connect_app_capture(SIZE, "firefox");
@@ -647,7 +646,6 @@ mod tests {
     fn an_app_that_picks_its_own_stop_with_a_key_leaves_no_key_down() {
         use crate::eis::Kind;
         use crate::inputproto::DEVICE_KEYBOARD;
-        const ENTER: u32 = 28;
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let _peer = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD, "a");
@@ -655,7 +653,7 @@ mod tests {
         click(&mut h, BTN_LEFT);
         h.state.keys_key(keys, 108, true);
         h.state.keys_key(keys, 108, false);
-        h.state.keys_key(keys, ENTER, true);
+        h.state.keys_key(keys, KEY_ENTER, true);
         h.run_for(20);
         assert_eq!(open_shares(&h), None, "the row was picked");
         assert!(!h.state.inputproto.keys.exists(keys));

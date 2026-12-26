@@ -276,9 +276,7 @@ mod tests {
 
     #[test]
     fn an_attached_window_maps_and_moves_under_the_pointer_and_lets_drops_through() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let (strip, torn, (px, py)) = tear_off(&mut h, &mut c);
         let at = |h: &Harness| h.state.win(torn.id).unwrap().client_origin();
         assert_eq!(at(&h), (px - 30, py - 10), "it maps under the pointer");
@@ -308,9 +306,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_carry_is_cancelled_for_the_source() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         tear_off(&mut h, &mut c);
         h.state.cancel_drag();
         h.roundtrip(&mut c);

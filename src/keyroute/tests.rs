@@ -286,10 +286,7 @@ fn the_switcher_bind_passes_a_dialog_but_not_a_welcome_panel() {
 fn alt_tab_on_a_welcome_panel_moves_nothing() {
     const ALT: u32 = 56;
     const TAB: u32 = 15;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut h, _c, _) = crate::harness::Harness::new().screen_and_window("app", 300, 200);
     h.state.run_action(&Action::TurnOff, 0);
     let focus = |h: &crate::harness::Harness| {
         let d = &h.state.dialogs.views[0].dialog;
@@ -298,13 +295,11 @@ fn alt_tab_on_a_welcome_panel_moves_nothing() {
     };
     let before = focus(&h);
     h.key(ALT, true);
-    h.key(TAB, true);
-    h.key(TAB, false);
+    h.tap_key(TAB);
     h.key(ALT, false);
     assert_eq!(focus(&h), before, "the box's focus stays");
     assert!(!h.state.switcher.is_open(), "and no switcher opens");
-    h.key(TAB, true);
-    h.key(TAB, false);
+    h.tap_key(TAB);
     assert_ne!(focus(&h), before, "Tab alone moves it");
 }
 

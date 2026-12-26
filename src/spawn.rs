@@ -3482,8 +3482,7 @@ mod tests {
     #[test]
     fn the_display_locks_are_the_wayland_n_lock_files_of_the_runtime_directory() {
         use std::os::unix::fs::MetadataExt;
-        let dir = crate::harness::scratch().join("display-locks");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("display-locks");
         for f in ["wayland-1.lock", "wayland-1", "wayland-x.lock", "settings.lock"] {
             std::fs::write(dir.join(f), "").unwrap();
         }
@@ -4471,8 +4470,7 @@ mod tests {
     #[test]
     fn a_run_program_is_missing_only_where_nothing_is_there() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = crate::harness::scratch().join("run-program");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("run-program");
         let (tool, doc) = (dir.join("tool"), dir.join("notes"));
         std::fs::write(&tool, "").unwrap();
         std::fs::write(&doc, "").unwrap();

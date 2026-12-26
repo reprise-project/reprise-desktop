@@ -610,9 +610,7 @@ pub(crate) mod tests {
         };
         let giraffe = "/srv/icons/giraffe.png";
         let mut index = vec![entry("giraffe_giraffe.desktop", "Giraffe", giraffe)];
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let id = h.map_titled(&mut c, "love", "", (300, 200)).id;
         let shown = |h: &mut crate::harness::Harness, index: &[_]| {
             let win = h.state.win(id).unwrap();
@@ -713,8 +711,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let mut h = two_outputs("classic", &root);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "lettered", 200, 100);
+        let (_c, t) = h.client("lettered", 200, 100);
         let px = h.state.config.theme.icon_size();
         let icon = |h: &mut crate::harness::Harness| {
             let State { windows, icons, app_index, .. } = &mut h.state;

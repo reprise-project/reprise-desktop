@@ -274,8 +274,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn socket_path(name: &str) -> PathBuf {
-        let dir = crate::harness::scratch().join(format!("accept-{name}"));
-        std::fs::create_dir_all(&dir).expect("socket dir");
+        let dir = crate::harness::scratch_dir(&format!("accept-{name}"));
         dir.join("wayland-test")
     }
 

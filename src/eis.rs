@@ -1167,6 +1167,7 @@ fn device_plan(caps: BitFlags<DeviceCapability>) -> DevicePlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::remotekeys::Pointer;
     use std::os::fd::FromRawFd;
 
@@ -1433,18 +1434,15 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let (mut peer, _) = sender_keyboard(&mut h);
         assert_eq!(locked_mods(&peer), [0], "told nothing is locked as it binds");
-        h.key(58, true);
-        h.key(58, false);
+        h.tap_key(58);
         h.ei_hear(&mut peer);
         assert_eq!(locked_mods(&peer).last(), Some(&(1 << 1)), "Caps Lock locks the Lock modifier");
     }
 
     #[test]
     fn a_sender_whose_socket_closes_leaves_no_key_down() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let (peer, keyboard) = sender_keyboard(&mut h);
         h.roundtrip(&mut c);
         c.side.keys.clear();
@@ -1484,14 +1482,11 @@ mod tests {
             ("an emoji", false, 0x0101_F600, FIRST_OF_A_MADE_KEYMAP),
             ("an a under Caps Lock", true, 'a' as u32, FIRST_OF_A_MADE_KEYMAP),
         ] {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut h, mut c, _) =
+                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
             let (peer, keyboard) = sender_keyboard(&mut h);
             if caps_lock {
-                h.key(58, true);
-                h.key(58, false);
+                h.tap_key(58);
             }
             h.roundtrip(&mut c);
             c.side.keys.clear();
@@ -1538,9 +1533,7 @@ mod tests {
 
     #[test]
     fn remote_text_reaches_the_locker_holding_the_lock() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let (_lock, _surface) = h.map_lock_surface(&mut c);
         assert!(crate::sessionlock::holds_input(&h.state));
         let mut peer = h.ei_remote_session();
@@ -1561,10 +1554,8 @@ mod tests {
     fn remote_text_goes_to_start_search_and_not_the_window_behind() {
         let mut config = crate::config::Config::default();
         config.base.startmenu_style = reprisekit::interface::Interface::Glass;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::with_config(config).screen_and_window("test.app", 300, 200);
         let (peer, keyboard) = sender_keyboard(&mut h);
         h.roundtrip(&mut c);
         c.side.keys.clear();
@@ -1663,10 +1654,8 @@ mod tests {
     #[test]
     fn senders_revoked_mid_click_leave_their_source_no_press_held() {
         use reis::ei::button::ButtonState;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "org.example.Editor", 300, 150);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("org.example.Editor", 300, 150);
         let r = h.state.win(t.id).unwrap().frame_rect();
         h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
         let press = |h: &mut crate::harness::Harness,
@@ -1716,9 +1705,7 @@ mod tests {
 
     #[test]
     fn an_apps_text_does_not_reach_the_locker_holding_the_lock() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let (_lock, _surface) = h.map_lock_surface(&mut c);
         let (peer, keyboard) = sender_keyboard(&mut h);
         h.roundtrip(&mut c);
@@ -1730,9 +1717,7 @@ mod tests {
 
     #[test]
     fn under_the_lock_an_apps_pointer_and_keys_do_nothing() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let (_lock, _surface) = h.map_lock_surface(&mut c);
         let (peer, device) = app_pointer(&mut h);
         let keys = h.state.keys_create(Some(String::new()));
@@ -1757,9 +1742,7 @@ mod tests {
     fn what_an_app_types_under_the_lock_stays_out_of_the_debug_log() {
         const CODE: u32 = 247;
         const SYM: u32 = 0x0101_f511;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let (_lock, _surface) = h.map_lock_surface(&mut c);
         let (peer, keyboard) = sender_keyboard(&mut h);
         let keys = h.state.keys_create(Some(String::new()));
@@ -1860,18 +1843,15 @@ mod tests {
 
     #[test]
     fn an_apps_ctrl_alt_f2_reaches_no_window() {
-        const CTRL: u32 = 29;
-        const ALT: u32 = 56;
         const F2: u32 = 60;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 200, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 200, 200);
         h.state.focus_window(t.id);
         let (peer, keyboard) = sender_keyboard(&mut h);
         h.roundtrip(&mut c);
         c.side.keys.clear();
-        for (code, pressed) in [(CTRL, true), (ALT, true), (F2, true), (F2, false)] {
+        for (code, pressed) in [(KEY_LEFTCTRL, true), (KEY_LEFTALT, true), (F2, true), (F2, false)]
+        {
             send_key(&mut h, &peer, &keyboard, code, pressed);
         }
         h.roundtrip(&mut c);
@@ -1912,8 +1892,7 @@ mod tests {
         }
         assert_eq!(jobs.try_iter().count(), 0, "no radio turns");
         for code in [BLUETOOTH, WLAN, RFKILL] {
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
         }
         let wifi = jobs.try_iter().filter(|j| *j == crate::media::Job::Wifi);
         assert_eq!(wifi.count(), 3, "the computer's own keys turn them");
@@ -1921,14 +1900,12 @@ mod tests {
 
     #[test]
     fn a_key_an_app_holds_into_the_lock_is_released() {
-        const SHIFT: u32 = 42;
-        const CTRL: u32 = 29;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let (peer, keyboard) = sender_keyboard(&mut h);
         let keys = h.state.keys_create(Some(String::new()));
-        send_key(&mut h, &peer, &keyboard, SHIFT, true);
-        h.state.keys_key(keys, CTRL, true);
+        send_key(&mut h, &peer, &keyboard, KEY_LEFTSHIFT, true);
+        h.state.keys_key(keys, KEY_LEFTCTRL, true);
         let mods = |h: &crate::harness::Harness| {
             let m = h.state.keyboard().modifier_state();
             (m.shift, m.ctrl)
@@ -1936,51 +1913,48 @@ mod tests {
         assert_eq!(mods(&h), (true, true), "both held");
         crate::lockview::engage(&mut h.state);
         assert_eq!(mods(&h), (false, false), "the lock lets both go");
-        send_key(&mut h, &peer, &keyboard, SHIFT, false);
-        h.state.keys_key(keys, CTRL, false);
+        send_key(&mut h, &peer, &keyboard, KEY_LEFTSHIFT, false);
+        h.state.keys_key(keys, KEY_LEFTCTRL, false);
         assert_eq!(mods(&h), (false, false));
     }
 
     #[test]
     fn a_remote_release_under_the_lock_leaves_the_seat_alone() {
-        const SHIFT: u32 = 42;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.config.idle.screen_off_after = 60;
         let keys = h.state.keys_create(Some(String::new()));
         crate::lockview::engage(&mut h.state);
-        h.key(SHIFT, true);
+        h.key(KEY_LEFTSHIFT, true);
         let shift = |h: &crate::harness::Harness| h.state.keyboard().modifier_state().shift;
         assert!(shift(&h), "the seat's Shift is down");
         crate::idle::idle_for(&mut h.state, std::time::Duration::from_secs(59));
         assert!(!h.state.idle.steps.screen_off);
-        h.state.keys_key(keys, SHIFT, false);
+        h.state.keys_key(keys, KEY_LEFTSHIFT, false);
         assert!(shift(&h), "the seat's Shift stays down");
         crate::idle::idle_for(&mut h.state, std::time::Duration::from_secs(2));
         assert!(h.state.idle.steps.screen_off, "the release is no activity");
-        h.key(SHIFT, false);
+        h.key(KEY_LEFTSHIFT, false);
     }
 
     #[test]
     fn a_sender_does_not_let_go_of_a_key_it_does_not_hold() {
-        const SHIFT: u32 = 42;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let (peer, keyboard) = sender_keyboard(&mut h);
-        h.key(SHIFT, true);
-        send_key(&mut h, &peer, &keyboard, SHIFT, false);
+        h.key(KEY_LEFTSHIFT, true);
+        send_key(&mut h, &peer, &keyboard, KEY_LEFTSHIFT, false);
         let shift = h.state.keyboard().modifier_state().shift;
         assert!(shift, "the seat's Shift stays down");
-        h.key(SHIFT, false);
+        h.key(KEY_LEFTSHIFT, false);
     }
 
     #[test]
     fn a_key_a_sender_holds_is_released_when_its_devices_are_made_again() {
-        const SHIFT: u32 = 42;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let (peer, keyboard) = sender_keyboard(&mut h);
-        send_key(&mut h, &peer, &keyboard, SHIFT, true);
+        send_key(&mut h, &peer, &keyboard, KEY_LEFTSHIFT, true);
         let shift = |h: &crate::harness::Harness| h.state.keyboard().modifier_state().shift;
         assert!(shift(&h), "held");
         h.state.eis_readvertise();

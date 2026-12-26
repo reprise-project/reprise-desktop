@@ -1610,21 +1610,15 @@ mod tests {
 #[cfg(test)]
 mod harness_tests {
     use super::ime_holds_keyboard;
+    use crate::harness::keys::*;
     use crate::{
         compositor::State,
         harness::{Harness, Popup, TestClient, Toplevel},
     };
     use smithay::desktop::PopupKeyboardGrab;
 
-    const KEY_A: u32 = 30;
-    const KEY_B: u32 = 48;
-    const KEY_LEFTSHIFT: u32 = 42;
-
     fn focused_client() -> (Harness, TestClient, Toplevel) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (h, c, t) = Harness::new().screen_and_window("test.app", 300, 200);
         (h, c, t)
     }
 
@@ -1654,11 +1648,6 @@ mod harness_tests {
         kb.with_grab(|_, g| g.downcast_ref::<PopupKeyboardGrab<State>>().is_some()).unwrap_or(false)
     }
 
-    fn tap(h: &mut Harness, code: u32) {
-        h.key(code, true);
-        h.key(code, false);
-    }
-
     #[test]
     fn a_menus_keyboard_grab_survives_the_input_method_releasing_its_own() {
         let (mut h, mut c, t) = focused_client();
@@ -1672,7 +1661,7 @@ mod harness_tests {
         c.hide_popup(&p);
         h.roundtrip(&mut c);
         c.side.keys.clear();
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         assert_eq!(
             c.side.keys,
@@ -1689,7 +1678,7 @@ mod harness_tests {
         m.grab_keyboard(0);
         h.roundtrip(&mut m);
         c.side.keys.clear();
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut m);
         h.roundtrip(&mut c);
         assert_eq!(
@@ -1722,7 +1711,7 @@ mod harness_tests {
         let (x, y) = (w.x + w.geom.client.x, w.y + w.geom.client.y);
         h.click(f64::from(x + 20), f64::from(y + 20));
         h.roundtrip(&mut c);
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut m);
         h.roundtrip(&mut c);
         assert_eq!(c.side.keyboard_focus, toplevel, "a click on it moves no keys");
@@ -1736,7 +1725,7 @@ mod harness_tests {
         let (mut h, _c, _) = focused_client();
         let mut m = input_method(&mut h, true);
         m.side.ims[0].grab_mods.clear();
-        tap(&mut h, KEY_LEFTSHIFT);
+        h.tap_key(KEY_LEFTSHIFT);
         h.roundtrip(&mut m);
         assert_eq!(m.side.ims[0].grab_mods, [1, 0], "Shift down, then up");
     }
@@ -1793,8 +1782,7 @@ mod harness_tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         let mut m = input_method(&mut h, false);
         let ti = c.text_input();
         h.roundtrip(&mut c);
@@ -1823,16 +1811,14 @@ mod harness_tests {
 
     #[test]
     fn keys_under_a_locker_reach_its_surface_and_never_the_input_methods_grab() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut l = h.connect();
+        let (mut h, mut l) = Harness::new().screen_and_client();
         let (_lock, surface) = h.map_lock_surface(&mut l);
         let mut m = input_method(&mut h, false);
         m.grab_keyboard(0);
         h.roundtrip(&mut m);
         assert!(!ime_holds_keyboard(&h.state.keyboard()));
         l.side.keys.clear();
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut m);
         h.roundtrip(&mut l);
         assert_eq!(l.side.keyboard_focus.as_ref(), Some(&surface));
@@ -1852,7 +1838,7 @@ mod harness_tests {
             }
             h.roundtrip(&mut m);
             m.side.ims[0].grab_keys.clear();
-            tap(&mut h, KEY_A);
+            h.tap_key(KEY_A);
             h.roundtrip(&mut m);
             h.roundtrip(&mut l);
             assert!(
@@ -1862,7 +1848,7 @@ mod harness_tests {
             );
             assert_eq!(l.side.keys, [(KEY_A, true), (KEY_A, false)], "the locker hears the key");
             crate::lockview::unlock(&mut h.state);
-            tap(&mut h, KEY_B);
+            h.tap_key(KEY_B);
             h.roundtrip(&mut m);
             assert_eq!(
                 m.side.ims[0].grab_keys,
@@ -1878,7 +1864,7 @@ mod harness_tests {
         let mut m = input_method(&mut h, true);
         let vk = m.virtual_keyboard();
         h.roundtrip(&mut m);
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         m.vk_key(vk, KEY_B, true);
         m.vk_key(vk, KEY_B, false);
         h.roundtrip(&mut m);
@@ -1948,7 +1934,7 @@ mod harness_tests {
             shift_down_echoed(&mut h, &mut m, vk);
             h.roundtrip(&mut c);
             assert_eq!(last_mods(&c), Some(SHIFT_MASK), "round {round}: Shift down");
-            tap(&mut h, KEY_A);
+            h.tap_key(KEY_A);
             h.key(KEY_LEFTSHIFT, false);
             m.vk_modifiers(vk, 0, 0, 0);
             h.roundtrip(&mut m);
@@ -1965,7 +1951,7 @@ mod harness_tests {
         m.release_grab(0);
         m.destroy_input_method(0);
         h.roundtrip(&mut m);
-        tap(&mut h, KEY_B);
+        h.tap_key(KEY_B);
         h.roundtrip(&mut c);
         assert_eq!(last_mods(&c), Some(0), "no Shift after the input method goes");
     }
@@ -1996,11 +1982,10 @@ mod harness_tests {
 
     #[test]
     fn a_virtual_keyboard_that_goes_with_ctrl_locked_leaves_the_keyboard_unlocked() {
-        const KEY_NUMLOCK: u32 = 69;
         let (mut h, _c, _) = focused_client();
         let (_, index) = h.state.xkb_mask();
         let (ctrl, num) = (1 << index[2], 1 << index[4]);
-        tap(&mut h, KEY_NUMLOCK);
+        h.tap_key(KEY_NUMLOCK);
         let locked = |h: &mut Harness| h.state.xkb_mask().0.locked;
         assert_eq!(locked(&mut h), num, "Num Lock is on");
         let mut v = h.connect();
@@ -2032,7 +2017,7 @@ mod harness_tests {
         assert_eq!(c.side.keymap_text(), typed, "the window got it");
         assert_eq!(c.side.keys, [(KEY_B, true), (KEY_B, false)]);
 
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         assert_eq!(h.state.keymap_text(), seat, "the seat's keymap is back");
         assert_eq!(c.side.keymap_text(), seat, "the window got it back");
@@ -2052,19 +2037,17 @@ mod harness_tests {
         v.vk_key(vk, KEY_B, true);
         v.vk_key(vk, KEY_B, false);
         h.roundtrip(&mut v);
-        tap(&mut h, KEY_A);
+        h.tap_key(KEY_A);
         assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
     /// `[keyboard]` `keys` with a focused window and a grabbing input method that has a virtual
     /// keyboard.
     fn echoing_input_method(keys: &str) -> (Harness, TestClient, TestClient, usize) {
-        let config = crate::config::Config::parse(&format!("[keyboard]\n{keys}\n")).unwrap();
-        let mut h = Harness::with_config(config);
+        let mut h = Harness::with_toml(&format!("[keyboard]\n{keys}\n"));
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (c, _) = h.client("test.app", 300, 200);
         let mut m = h.grabbing_input_method();
         let vk = m.virtual_keyboard();
         h.roundtrip(&mut m);
@@ -2073,7 +2056,6 @@ mod harness_tests {
 
     #[test]
     fn an_input_methods_echo_leaves_the_layout_the_keys_switched_to() {
-        const KEY_LEFTALT: u32 = 56;
         for options in ["", "grp:alt_shift_toggle"] {
             let (mut h, mut c, mut m, vk) =
                 echoing_input_method(&format!("layout = \"us,de\"\noptions = \"{options}\""));
@@ -2101,7 +2083,6 @@ mod harness_tests {
 
     #[test]
     fn an_input_methods_echo_does_not_lock_a_layout_held_by_a_key() {
-        const KEY_RIGHTALT: u32 = 100;
         let (mut h, mut c, mut m, vk) =
             echoing_input_method("layout = \"us,de\"\noptions = \"grp:switch\"");
         for (down, group) in [(true, 1), (false, 0)] {
@@ -2140,7 +2121,6 @@ mod harness_tests {
 
     #[test]
     fn the_lock_lets_go_of_the_keys_and_modifiers_a_virtual_keyboard_holds() {
-        const KEY_LEFTMETA: u32 = 125;
         let (mut h, mut c, _) = focused_client();
         let (_, index) = h.state.xkb_mask();
         let (shift, logo) = (1 << index[0], 1 << index[6]);
@@ -2182,19 +2162,11 @@ mod harness_tests {
 
 #[cfg(test)]
 mod compose_tests {
+    use crate::harness::keys::*;
     use crate::harness::{Harness, ImHeard, TestClient};
     use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
         ContentHint, ContentPurpose,
     };
-
-    const KEY_ENTER: u32 = 28;
-    const KEY_LEFTCTRL: u32 = 29;
-    const KEY_A: u32 = 30;
-    const KEY_LEFTSHIFT: u32 = 42;
-    const KEY_X: u32 = 45;
-    const KEY_B: u32 = 48;
-    const KEY_LEFTALT: u32 = 56;
-    const KEY_LEFTMETA: u32 = 125;
 
     /// A focused window whose client made a text input, under a table where a then b is "é".
     fn window() -> (Harness, TestClient) {
@@ -2221,8 +2193,7 @@ mod compose_tests {
 
     fn tap(h: &mut Harness, c: &mut TestClient, keys: &[u32]) {
         for &k in keys {
-            h.key(k, true);
-            h.key(k, false);
+            h.tap_key(k);
         }
         h.roundtrip(c);
     }
@@ -2320,8 +2291,7 @@ mod compose_tests {
         h.key(KEY_A, true);
         enable(&mut h, &mut c);
         c.side.keys.clear();
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         assert_eq!(c.side.keys.last(), Some(&(KEY_A, false)));
         tap(&mut h, &mut c, &[KEY_B]);

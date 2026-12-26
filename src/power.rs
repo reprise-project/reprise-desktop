@@ -1934,9 +1934,7 @@ mod tests {
             crate::standby::rdp_changed(&mut h.state, true);
             h.dispatch();
             h.state.test_heads.retain(|o| *o != dp);
-            h.state.scene.remove_output(&dp);
-            h.state.output_removed(&dp);
-            h.dispatch();
+            h.unplug(&dp);
             assert_eq!(names(&h), ["eDP-1"], "the panel comes back and no standby stays");
             assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
             lid_grace_over(&mut h.state);
@@ -2234,9 +2232,7 @@ mod tests {
             h.dispatch();
             assert_eq!(names(&h), ["eDP-1", "DP-1"], "docked, the panel stays");
             h.state.test_heads.retain(|o| *o != dp);
-            h.state.scene.remove_output(&dp);
-            h.state.output_removed(&dp);
-            h.dispatch();
+            h.unplug(&dp);
             assert_eq!(names(&h), ["eDP-1"]);
             assert!(h.state.power.lid_timer.is_none(), "no lid check after undocking");
         }

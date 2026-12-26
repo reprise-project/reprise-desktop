@@ -625,6 +625,7 @@ fn popup_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use reprisekit::access::accesskit::Affine;
 
     #[test]
@@ -751,9 +752,9 @@ mod tests {
 
     #[test]
     fn a_day_under_the_pointer_draws_lit_and_a_click_on_it_without_a_list_does_nothing() {
-        let config = "[appearance]\ninterface = \"glass\"\n[taskbar]\ncalendar_events = false\n";
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(config).unwrap());
+        let mut h = crate::harness::Harness::with_toml(
+            "[appearance]\ninterface = \"glass\"\n[taskbar]\ncalendar_events = false\n",
+        );
         h.output("TEST-1", 1024, 768);
         let bar = h.state.bars[0].tree;
         open(&mut h.state, bar);
@@ -780,8 +781,7 @@ mod tests {
     /// What `hover` kept with the pointer over day 12.
     fn over_day_12(interface: &str) -> (crate::harness::Harness, PopupHit) {
         let config = format!("[appearance]\ninterface = \"{interface}\"\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&config).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&config);
         h.output("TEST-1", 1024, 768);
         let bar = h.state.bars[0].tree;
         open(&mut h.state, bar);
@@ -866,7 +866,6 @@ mod tests {
 
     #[test]
     fn a_dialog_that_takes_the_keyboard_closes_the_popup_and_gets_the_keys() {
-        const KEY_ESC: u32 = 1;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let bar = h.state.bars[0].tree;
@@ -880,7 +879,6 @@ mod tests {
 
     #[test]
     fn a_window_that_maps_with_the_keyboard_closes_the_popup_and_gets_the_keys() {
-        const KEY_A: u32 = 30;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let bar = h.state.bars[0].tree;

@@ -555,13 +555,13 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::harness::{Harness, LEFT};
     use crate::startmenu::StartRow;
     use repriseconf::startmenu::{Entry, read};
     use reprisekit::textedit::EditKey;
 
     const CLASSIC: &str = "[appearance]\ninterface = \"classic\"\n";
-    const ESC: u32 = 1;
 
     fn key(syms: Vec<u32>, edit: Option<EditKey>) -> DialogKey {
         DialogKey { syms, mods: 0, edit }
@@ -569,10 +569,9 @@ mod tests {
 
     /// On the default rows, its config file in scratch folder `name`.
     fn start(name: &str) -> Harness {
-        let mut h = Harness::with_config(crate::config::Config::parse(CLASSIC).unwrap());
+        let mut h = Harness::with_toml(CLASSIC);
         h.output("TEST-1", 1024, 768);
-        let dir = crate::harness::scratch().join(name);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir(name);
         h.state.config_path = dir.join("config.toml");
         std::fs::write(&h.state.config_path, CLASSIC).unwrap();
         let bar = h.state.bars[0].tree;
@@ -751,8 +750,7 @@ mod tests {
         h.button(LEFT, true);
         to_row(&mut h, 0, documents, 0.1);
         assert_eq!(h.state.menus[0].drop_mark, Some(documents));
-        h.key(ESC, true);
-        h.key(ESC, false);
+        h.tap_key(KEY_ESC);
         assert_eq!(h.state.menus[0].drop_mark, None);
         assert!(h.state.start_drag.is_none(), "no move is held");
         h.button(LEFT, false);

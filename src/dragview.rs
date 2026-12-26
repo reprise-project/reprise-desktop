@@ -1292,6 +1292,7 @@ fn quick_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
 
     #[test]
     fn a_bin_item_is_found_with_the_name_its_record_restores() {
@@ -1457,8 +1458,6 @@ mod tests {
 
     #[test]
     fn a_menu_drag_the_seat_did_not_take_ignores_enter_and_cancels_on_escape() {
-        const KEY_ESC: u32 = 1;
-        const KEY_ENTER: u32 = 28;
         let mut h = crate::menuview::tests::accessories_cascade();
         let m = &h.state.menus[2];
         let (x, y) = (f64::from(m.x + 20), f64::from(m.y + 8));
@@ -1469,19 +1468,16 @@ mod tests {
         h.state.arm_drag(vec![DragSource::App { entry: entry.into(), file }], BTN_LEFT, row);
         h.pointer_to(x + 30.0, y);
         assert!(h.state.own_menu_drag(), "the drag stayed Reprise's own");
-        h.key(KEY_ENTER, true);
-        h.key(KEY_ENTER, false);
+        h.tap_key(KEY_ENTER);
         assert_eq!(h.state.menus.len(), 3, "Enter launches nothing");
         assert!(h.state.own_menu_drag(), "the drag runs on");
-        h.key(KEY_ESC, true);
-        h.key(KEY_ESC, false);
+        h.tap_key(KEY_ESC);
         assert!(h.state.drags.armed.is_none(), "Escape cancels the drag");
         assert_eq!(h.state.menus.len(), 3, "and leaves the menus");
     }
 
     #[test]
     fn a_seat_drag_from_a_menu_leaves_it_open_on_escape_and_on_a_drop_back_on_it() {
-        const KEY_ESC: u32 = 1;
         // A row press arms a drag only for a program the app index holds a file for.
         let id = "reprise-seat-drag-test.desktop";
         let mut h = crate::menuview::tests::accessories_cascade_with(id);
@@ -1507,8 +1503,7 @@ mod tests {
             assert_eq!(h.state.menus.len(), 3, "the menus stay up under the drag");
         };
         drag(&mut h);
-        h.key(KEY_ESC, true);
-        h.key(KEY_ESC, false);
+        h.tap_key(KEY_ESC);
         assert!(!h.state.drag_running(), "one Escape cancels the drag");
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.menus.len(), 3, "a cancelled drag leaves the menus");
@@ -1548,17 +1543,7 @@ mod tests {
     }
 
     fn fixture(name: &str) -> PathBuf {
-        let base = std::env::temp_dir().join(format!("reprise-drag-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
-        base
-    }
-
-    struct Cleanup(PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+        crate::harness::scratch_dir(&format!("drag-{name}"))
     }
 
     #[test]
@@ -1664,7 +1649,6 @@ mod tests {
     #[test]
     fn a_program_is_copied_and_allowed_to_launch_whatever_the_op() {
         let base = fixture("putin");
-        let _c = Cleanup(base.clone());
         let desk = base.join("Desktop");
         std::fs::create_dir_all(&desk).unwrap();
         let app_file = base.join("firefox.desktop");
@@ -1698,7 +1682,6 @@ mod tests {
     #[test]
     fn a_system_icon_shortcut_opens_its_place_and_copies_nothing() {
         let base = fixture("place");
-        let _c = Cleanup(base.clone());
         let desk = base.join("Desktop");
         let bin = base.join("Trash").join("files");
         std::fs::create_dir_all(&desk).unwrap();
@@ -1727,7 +1710,6 @@ mod tests {
     fn shortcuts_and_copied_programs_scan_as_launchers() {
         use std::os::unix::fs::PermissionsExt;
         let base = fixture("launchers");
-        let _c = Cleanup(base.clone());
         let desk = base.join("Desktop");
         std::fs::create_dir_all(&desk).unwrap();
         let app_file = base.join("firefox.desktop");
@@ -1847,8 +1829,7 @@ mod tests {
             app: None,
         };
         h.state.quicklaunch = vec![pin("a.desktop"), pin("b.desktop")];
-        let mut c = h.connect();
-        let w = h.map_toplevel(&mut c, "test.other", 300, 200);
+        let (_c, w) = h.client("test.other", 300, 200);
         h.dispatch();
         let bar = &h.state.bars[0];
         let tree = bar.tree;

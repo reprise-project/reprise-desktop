@@ -159,10 +159,7 @@ mod tests {
     }
 
     fn two_windows() -> (Harness, crate::harness::Toplevel, crate::harness::Toplevel) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         h.dispatch();
         assert_eq!(h.state.focused, Some(b.id));
@@ -233,15 +230,12 @@ mod tests {
     #[test]
     fn an_ask_that_lights_no_new_button_asks_no_frame() {
         use crate::backend::take_scene_outputs;
-        let config = crate::config::Config::parse(
+        let mut h = Harness::with_toml(
             "[appearance]\ninterface = \"glass\"\n[taskbar]\nattention_flash = 0\n",
-        )
-        .expect("config");
-        let mut h = Harness::with_config(config);
+        );
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut c, a) = h.client("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         let d = h.map_toplevel(&mut c, "test.b", 300, 200);
         h.state.focus_window(a.id);
@@ -273,10 +267,7 @@ mod tests {
     fn focusing_an_owner_whose_modal_dialog_has_the_focus_puts_its_button_out() {
         let config =
             crate::config::Config::parse("[taskbar]\nattention_flash = 0\n").expect("config");
-        let mut h = Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::with_config(config).screen_and_window("test.a", 300, 200);
         let d = h.map_dialog(&mut c, "test.a", Some(a), "dialog", (200, 100));
         h.state.win_mut(d.id).expect("the dialog").modal = true;
         assert_eq!(h.state.focused, Some(d.id));

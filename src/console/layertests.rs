@@ -1,14 +1,13 @@
+use crate::harness::keys::*;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity,
 };
 
-use super::locktests::{ENTER, HUNTER2, hunter2, settle, tap};
+use super::locktests::{HUNTER2, hunter2, settle, tap};
 use super::remote_side;
 use super::tests::under_lock_layer;
 use crate::harness::{Harness, LockScreen, TestClient, Toplevel};
-
-const A: u32 = 30;
 
 /// eDP-1 at 0,0 with the password "hunter2".
 fn computer() -> Harness {
@@ -123,12 +122,12 @@ fn a_console_layer_surface_from_before_lock_mode_never_takes_the_remote_keyboard
 
     console.side.key_log.clear();
     c.side.key_log.clear();
-    h.remote_key(A, true);
-    h.remote_key(A, false);
+    h.remote_key(KEY_A, true);
+    h.remote_key(KEY_A, false);
     h.roundtrip(&mut c);
     h.roundtrip(&mut console);
     assert!(console.side.key_log.is_empty(), "{:?}", console.side.key_log);
-    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)]);
 }
 
 #[test]
@@ -145,12 +144,12 @@ fn a_console_panels_menu_never_takes_the_remote_keyboard_with_its_grab() {
 
     console.side.key_log.clear();
     c.side.key_log.clear();
-    h.remote_key(A, true);
-    h.remote_key(A, false);
+    h.remote_key(KEY_A, true);
+    h.remote_key(KEY_A, false);
     h.roundtrip(&mut c);
     h.roundtrip(&mut console);
     assert!(console.side.key_log.is_empty(), "{:?}", console.side.key_log);
-    assert_eq!(c.keys_heard(), [(A, true), (A, false)]);
+    assert_eq!(c.keys_heard(), [(KEY_A, true), (KEY_A, false)]);
 
     console.hide_popup(&menu);
     h.roundtrip(&mut console);
@@ -177,7 +176,7 @@ fn a_console_layer_surface_from_before_lock_mode_gets_the_keyboard_back_when_it_
     let held = last_layer_wl(&h);
     let (_portal, _lock) = begin(&mut h);
     tap(&mut h, &HUNTER2);
-    tap(&mut h, &[ENTER]);
+    tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!remote_side(&h.state), "the console unlock ends lock mode");
     assert!(console.side.layers_closed.is_empty(), "it stays open");
@@ -195,7 +194,7 @@ fn a_console_layer_surface_gets_the_keyboard_back_over_the_window_the_remote_sid
     let mut c = h.connect();
     remote_window(&mut h, &mut c);
     tap(&mut h, &HUNTER2);
-    tap(&mut h, &[ENTER]);
+    tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!remote_side(&h.state), "the console unlock ends lock mode");
     assert_eq!(keyboard(&h), Some(held));
@@ -204,8 +203,7 @@ fn a_console_layer_surface_gets_the_keyboard_back_over_the_window_the_remote_sid
 #[test]
 fn a_console_layer_surface_that_gave_up_the_keyboard_in_lock_mode_gets_none_back_when_it_ends() {
     let mut h = computer();
-    let mut console = h.connect();
-    let t = h.map_toplevel(&mut console, "test.app", 400, 300);
+    let (mut console, t) = h.client("test.app", 400, 300);
     let window = h.state.win(t.id).unwrap().wl_surface().clone();
     let (wl, layer) = h.map_exclusive_layer_on(&mut console, None, Layer::Overlay);
     let held = last_layer_wl(&h);
@@ -216,7 +214,7 @@ fn a_console_layer_surface_that_gave_up_the_keyboard_in_lock_mode_gets_none_back
     wl.commit();
     h.roundtrip(&mut console);
     tap(&mut h, &HUNTER2);
-    tap(&mut h, &[ENTER]);
+    tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!remote_side(&h.state), "the console unlock ends lock mode");
     assert_eq!(keyboard(&h), Some(window), "the window gets it");
@@ -230,7 +228,7 @@ fn a_layer_surface_on_a_remote_screen_is_closed_when_lock_mode_ends() {
     let wl = h.map_exclusive_layer(&mut c, Layer::Top);
     assert!(last_layer(&h).0.starts_with("REMOTE-"));
     tap(&mut h, &HUNTER2);
-    tap(&mut h, &[ENTER]);
+    tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     h.roundtrip(&mut c);
     assert_eq!(c.side.layers_closed, [wl]);

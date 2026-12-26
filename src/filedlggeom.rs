@@ -246,8 +246,7 @@ mod tests {
         let mut h = Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1280, 1024);
-        let mut c = h.connect();
-        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, main) = h.client("test.app", 300, 200);
         let b = h.state.layout_box(Some(&two));
         h.state.move_to(main.id, b.x + 500, b.y + 400);
         let a = h.state.layout_box(Some(&one));
@@ -258,10 +257,7 @@ mod tests {
 
     #[test]
     fn a_dialog_closed_where_it_opened_opens_over_its_owner_again() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, main) = Harness::new().screen_and_window("test.app", 300, 200);
         let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
         c.destroy(d);
         h.roundtrip(&mut c);
@@ -272,10 +268,7 @@ mod tests {
 
     #[test]
     fn a_dialog_nobody_sized_keeps_no_size_and_a_sized_one_does() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, main) = Harness::new().screen_and_window("test.app", 300, 200);
         let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (420, 240));
         drag(&mut h, d.id, (40, 60));
         c.destroy(d);
@@ -300,10 +293,7 @@ mod tests {
 
     #[test]
     fn a_border_only_clicked_and_a_size_undone_by_escape_keep_no_size() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, main) = Harness::new().screen_and_window("test.app", 300, 200);
         let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (420, 240));
         let f = h.state.win(d.id).unwrap().frame_rect();
         h.pointer_to(f64::from(f.right()) - 1.0, f64::from(f.bottom()) - 1.0);
@@ -339,8 +329,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1280, 1024);
-        let mut c = h.connect();
-        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, main) = h.client("test.app", 300, 200);
         let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
         drag(&mut h, d.id, (40, 60));
         c.destroy(d);
@@ -353,10 +342,7 @@ mod tests {
 
     #[test]
     fn each_app_keeps_its_own_dialog_place_and_a_dialog_counts_as_its_owners_app() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "org.example.A", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("org.example.A", 300, 200);
         let b = h.map_toplevel(&mut c, "org.example.B", 300, 200);
         let dialog = |h: &mut Harness, c: &mut crate::harness::TestClient, app, owner| {
             let d = h.map_dialog(c, app, Some(owner), FILE_DIALOG_TAG, (600, 400));
@@ -383,10 +369,7 @@ mod tests {
 
     #[test]
     fn an_entry_with_a_place_under_the_old_keys_opens_over_its_owner_at_its_size() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, main) = Harness::new().screen_and_window("test.app", 300, 200);
         h.state.move_to(main.id, 500, 300);
         let text = "[\"test.app\"]\nused = 1\nx = 20\ny = 30\nwidth = 640\nheight = 450\n";
         h.state.wm.file_dialog.geometry = Kept::parse(PathBuf::from("/nowhere"), text).geometry;

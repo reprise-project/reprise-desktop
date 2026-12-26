@@ -468,9 +468,7 @@ mod tests {
     }
 
     fn socket_path(name: &str) -> PathBuf {
-        let dir = crate::harness::scratch().join(format!("loginlink-{name}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir(&format!("loginlink-{name}"));
         dir.join("session.sock")
     }
 

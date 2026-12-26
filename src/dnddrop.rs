@@ -963,8 +963,7 @@ mod tests {
 
     #[test]
     fn a_zip_or_a_folder_holding_it_is_left_out_of_a_drop_on_the_zip() {
-        let t = crate::harness::scratch().join("drop-zip-itself");
-        let _ = std::fs::remove_dir_all(&t);
+        let t = crate::harness::scratch_dir("drop-zip-itself");
         let (sub, other) = (t.join("sub"), t.join("b.txt"));
         std::fs::create_dir_all(&sub).unwrap();
         let zip = sub.join("a.zip");
@@ -1092,8 +1091,7 @@ mod tests {
 
     #[test]
     fn a_folder_reached_through_a_link_is_still_its_own_icon() {
-        let t = std::env::temp_dir().join(format!("reprise-dnddrop-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&t);
+        let t = crate::harness::scratch_dir("dnddrop");
         std::fs::create_dir_all(t.join("real/Photos")).unwrap();
         std::os::unix::fs::symlink(t.join("real"), t.join("link")).unwrap();
         let (files, _) = split(
@@ -1120,8 +1118,7 @@ mod tests {
 
     #[test]
     fn a_drop_is_sorted_against_its_folder_in_the_read_job() {
-        let t = std::env::temp_dir().join(format!("reprise-dndsort-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&t);
+        let t = crate::harness::scratch_dir("dndsort");
         std::fs::create_dir_all(t.join("real")).unwrap();
         std::fs::create_dir_all(t.join("other")).unwrap();
         std::os::unix::fs::symlink(t.join("real"), t.join("link")).unwrap();
@@ -1137,7 +1134,6 @@ mod tests {
             sort(vec![Dropped::File(inside.clone()), Dropped::File(outside)], &target, Some(&dir));
         assert!(!two.in_place);
         assert_eq!(two.found.here.into_iter().collect::<Vec<_>>(), [inside]);
-        std::fs::remove_dir_all(&t).unwrap();
     }
 
     #[test]
@@ -1213,10 +1209,8 @@ mod tests {
     fn a_drop_on_a_reprise_target_is_input_to_reprise() {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let files = h.map_toplevel(&mut c, "test.files", 300, 200);
+        let (mut h, mut c, files) =
+            crate::harness::Harness::new().screen_and_window("test.files", 300, 200);
         h.click_into(&mut c, files);
         let theirs = c.data_source(&[dropdata::URI_LIST], b"file:///tmp/a\r\n");
         h.roundtrip(&mut c);
@@ -1237,8 +1231,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
-        let dir = crate::harness::scratch().join("sandboxed-drop");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("sandboxed-drop");
         crate::desktopview::create(&mut h.state, dir.clone(), Default::default(), None);
         let mut c = h.connect_in_flatpak("org.example.App");
         let mut drop = |mimes: &[&str], uris: &str| {
@@ -1319,8 +1312,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
-        let dir = crate::harness::scratch().join("sandboxed-link-drop");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("sandboxed-link-drop");
         crate::desktopview::create(&mut h.state, dir.clone(), Default::default(), None);
         let mut c = h.connect_sandboxed();
         let mut drop = |mimes: &[&str], data: &[u8]| {
@@ -1570,8 +1562,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
-        let dir = crate::harness::scratch().join("x11-picture-drop");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("x11-picture-drop");
         crate::desktopview::create(&mut h.state, dir.clone(), Default::default(), None);
         let mut drop = |mark, offers: &[(&'static str, &'static [u8])]| {
             let theirs = std::sync::Arc::new(X11Picture {

@@ -1,3 +1,4 @@
+use crate::harness::keys::*;
 use crate::snap::{ActiveLayout, ZoneLayout};
 
 use super::groups::{followed, partner_sides};
@@ -61,8 +62,7 @@ fn a_snapped_pair_stays_tiled_facing_each_other_across_a_desktop_switch() {
     use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as Xdg;
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let (mut c, a) = h.client("a", 300, 200);
     let b = h.map_toplevel(&mut c, "b", 300, 200);
     h.state.set_desktop_count(2);
     h.state.apply_layout(&out, halves(), false, a.id, 0);
@@ -706,10 +706,7 @@ fn a_group_keeps_its_own_splits_through_a_refit() {
 #[test]
 fn a_size_cut_short_by_a_snap_leaves_the_next_press_on_an_edge_in_its_zone() {
     use crate::harness::{Harness, LEFT};
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let r = h.state.win(t.id).expect("window").frame_rect();
     assert_eq!((r.x, r.width), (0, 512), "the left half");
@@ -736,17 +733,10 @@ fn a_size_cut_short_by_a_snap_leaves_the_next_press_on_an_edge_in_its_zone() {
     assert!(in_zone(&h), "a press without a move keeps the zone");
 }
 
-const KEY_LEFT: u32 = 105;
-const KEY_RIGHT: u32 = 106;
-const KEY_UP: u32 = 103;
-const KEY_DOWN: u32 = 108;
-const KEY_LEFTMETA: u32 = 125;
-
 /// Also takes the client's answer.
 fn super_arrow(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient, key: u32) {
     h.key(KEY_LEFTMETA, true);
-    h.key(key, true);
-    h.key(key, false);
+    h.tap_key(key);
     h.key(KEY_LEFTMETA, false);
     h.roundtrip(c);
 }
@@ -754,10 +744,7 @@ fn super_arrow(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClie
 #[test]
 fn a_snapped_window_held_within_the_slop_keeps_its_zone_and_group() {
     use crate::harness::{Harness, LEFT};
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let zone = h.state.win(t.id).expect("window").frame_rect();
     assert_eq!((zone.x, zone.width), (0, 512), "the left half");
@@ -791,8 +778,7 @@ fn super_arrows_step_through_the_zones_to_the_next_output_and_back_out() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let before = h.state.win(t.id).expect("window").frame_rect();
     let frame = |h: &crate::harness::Harness| {
         let r = h.state.win(t.id).expect("window").frame_rect();
@@ -832,10 +818,7 @@ fn super_arrows_step_through_the_zones_to_the_next_output_and_back_out() {
 #[test]
 fn the_window_menus_restore_takes_a_snapped_window_back_to_its_size_from_before() {
     use reprisekit::controls::menu::MenuItem;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let before = h.state.win(t.id).expect("window").frame_rect();
     super_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(h.state.win(t.id).expect("window").snapped.is_some(), "snapped");
@@ -859,17 +842,12 @@ fn the_window_menus_restore_takes_a_snapped_window_back_to_its_size_from_before(
 
 #[test]
 fn a_keyboard_size_of_a_snapped_windows_outer_edge_takes_it_out_of_its_group() {
-    const KEY_ENTER: u32 = 28;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(h.state.wm.snap.group_of(t.id).is_some(), "snapped into the left half");
     h.state.begin_key_size(t.id);
     for key in [KEY_LEFT, KEY_RIGHT, KEY_ENTER] {
-        h.key(key, true);
-        h.key(key, false);
+        h.tap_key(key);
         h.roundtrip(&mut c);
     }
     assert!(!h.state.interaction.is_resize_of(t.id), "Enter ends the size");
@@ -884,18 +862,13 @@ fn a_keyboard_size_of_a_snapped_windows_outer_edge_takes_it_out_of_its_group() {
 
 #[test]
 fn a_lone_snapped_window_sized_from_its_inner_edge_stays_snapped() {
-    const KEY_ENTER: u32 = 28;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let before = h.state.win(t.id).expect("window").frame_rect();
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let half = h.state.win(t.id).expect("window").frame_rect();
     h.state.begin_key_size(t.id);
     for key in [KEY_RIGHT, KEY_LEFT, KEY_ENTER] {
-        h.key(key, true);
-        h.key(key, false);
+        h.tap_key(key);
         h.roundtrip(&mut c);
     }
     let w = h.state.win(t.id).expect("window");
@@ -918,10 +891,7 @@ fn a_lone_snapped_window_sized_from_its_inner_edge_stays_snapped() {
 #[test]
 fn a_lone_snapped_windows_inner_edge_stops_short_of_the_screen_and_its_next_zone_starts_over() {
     use crate::harness::LEFT;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let r = h.state.win(t.id).expect("window").frame_rect();
     let mid = f64::from(r.y + r.height / 2);
@@ -1001,8 +971,7 @@ fn a_quarters_inner_edge_sized_past_a_shown_members_split_leaves_that_members_zo
     for zone in [3, 1] {
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut c, a) = h.client("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         h.state.apply_layout(&o, crate::snap::quarters(), true, a.id, 0);
         h.state.apply_layout(&o, crate::snap::quarters(), true, b.id, zone);
@@ -1027,8 +996,7 @@ fn a_quarters_inner_edge_sized_past_a_shown_members_split_leaves_that_members_zo
 fn an_inner_edge_facing_a_zone_narrower_than_its_floor_stays_put() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 300, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 100, 100);
+    let (mut c, t) = h.client("test.app", 100, 100);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let r = h.state.win(t.id).expect("window").frame_rect();
     assert_eq!(r.right(), 150, "the left half");
@@ -1041,10 +1009,7 @@ fn an_inner_edge_facing_a_zone_narrower_than_its_floor_stays_put() {
 
 #[test]
 fn a_corner_drag_off_the_screen_edge_unsnaps_with_its_inner_edge_unheld() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let r = h.state.win(t.id).expect("window").frame_rect();
     drag_frame(&mut h, &mut c, (r.right() - 1, r.bottom() - 1), (1000, 600));
@@ -1060,9 +1025,7 @@ fn a_corner_drag_off_the_screen_edge_unsnaps_with_its_inner_edge_unheld() {
 #[test]
 fn a_shadow_margin_on_a_tiled_side_leaves_the_neighbours_border_to_the_pointer() {
     use crate::input::Hit;
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let framed = h.map_toplevel(&mut c, "test.framed", 300, 200).id;
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let shadowed = h.map_toplevel_after(&mut c, "test.shadowed", 350, 250, |h, c, t| {
@@ -1105,8 +1068,7 @@ fn a_shadow_margin_on_a_tiled_side_leaves_the_neighbours_border_to_the_pointer()
 fn the_snap_outline_asks_for_frames_only_on_its_output() {
     for look in ["classic", "glass"] {
         let text = format!("[appearance]\ninterface = \"{look}\"\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         for (what, target) in [
@@ -1124,11 +1086,10 @@ fn the_snap_outline_asks_for_frames_only_on_its_output() {
 
 #[test]
 fn the_glass_snap_preview_lies_just_under_the_dragged_window() {
-    let text = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "test.other", 300, 200);
+    let (mut h, mut c, _) = crate::harness::Harness::with_toml(
+        "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n",
+    )
+    .screen_and_window("test.other", 300, 200);
     let t = h.map_toplevel(&mut c, "test.app", 300, 200);
     h.state.move_to(t.id, 300, 300);
     let r = h.state.win(t.id).expect("window").frame_rect();
@@ -1162,12 +1123,10 @@ fn the_glass_snap_preview_lies_just_under_the_dragged_window() {
 #[test]
 fn the_snap_bar_asks_for_frames_only_on_its_output() {
     use crate::harness::{Harness, LEFT};
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = Harness::with_toml("[effects]\nreduce_motion = true\n");
     let one = h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let r = h.state.win(t.id).expect("window").frame_rect();
     let (x, y) = (f64::from(r.x + 60), f64::from(r.y + 10));
     h.pointer_to(x, y);
@@ -1193,12 +1152,10 @@ fn the_snap_bar_asks_for_frames_only_on_its_output() {
 fn the_snap_bar_thumbnail_asks_for_frames_only_where_it_and_its_window_show() {
     use crate::backend::take_asked_outputs;
     use crate::harness::{Harness, LEFT};
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = Harness::with_toml("[effects]\nreduce_motion = true\n");
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let r = h.state.win(t.id).expect("window").frame_rect();
     let (x, y) = (f64::from(r.x + 60), f64::from(r.y + 10));
     let mut to = |h: &mut Harness, x: f64, y: f64| {
@@ -1233,8 +1190,7 @@ fn a_drag_to_the_side_of_an_output_with_no_work_area_left_snaps_nothing() {
     h.add_output("TEST-1", 1024, 768, Some((0, 0)));
     let two = h.add_output("TEST-2", 1024, 768, Some((0, 768)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.move_to(t.id, 300, 1000);
     h.pointer_to(500.0, 1100.0);
     h.map_reserving_panel(&mut c, 768);
@@ -1251,10 +1207,7 @@ fn a_drag_to_the_side_of_an_output_with_no_work_area_left_snaps_nothing() {
 #[test]
 fn a_rolled_up_snapped_window_stays_rolled_up_as_its_work_area_moves() {
     use crate::harness::Harness;
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(h.state.wm.snap.group_of(t.id).is_some(), "snapped");
     h.state.set_shaded(t.id, true);
@@ -1268,8 +1221,6 @@ fn a_rolled_up_snapped_window_stays_rolled_up_as_its_work_area_moves() {
     assert_ne!(w.frame_rect().y, before.y, "moved with the work area");
 }
 
-const KEY_LEFTSHIFT: u32 = 42;
-
 /// Also takes the client's answer.
 fn super_shift_arrow(
     h: &mut crate::harness::Harness,
@@ -1278,8 +1229,7 @@ fn super_shift_arrow(
 ) {
     h.key(KEY_LEFTMETA, true);
     h.key(KEY_LEFTSHIFT, true);
-    h.key(key, true);
-    h.key(key, false);
+    h.tap_key(key);
     h.key(KEY_LEFTSHIFT, false);
     h.key(KEY_LEFTMETA, false);
     h.roundtrip(c);
@@ -1290,8 +1240,7 @@ fn two_sizes() -> (crate::harness::Harness, crate::harness::TestClient, WindowId
     let small = h.add_output("TEST-1", 1024, 768, Some((0, 0)));
     let big = h.add_output("TEST-2", 2048, 1536, Some((1024, 0)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (c, t) = h.client("test.app", 300, 200);
     assert!(
         h.state.layout_box(Some(&small)).contains(
             h.state.win(t.id).expect("window").frame_rect().x,
@@ -1359,8 +1308,7 @@ fn move_to_screen_numbers_two_identical_monitors_as_display_settings_does() {
     let mut h = crate::harness::Harness::new();
     h.head("TEST-1", 1024, 768);
     h.head("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (_c, t) = h.client("test.app", 300, 200);
     h.state.open_window_menu(t.id, (100, 100), false);
     let at = (h.state.menus[0].items.iter())
         .position(|i| matches!(i, MenuItem::Entry { label, .. } if label == "Move to Screen"))
@@ -1473,10 +1421,7 @@ fn super_shift_arrow_round_trips_put_a_window_too_tall_for_the_other_output_back
 
 #[test]
 fn super_up_fits_a_maximized_window_that_does_not_fill_its_screen() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     h.roundtrip(&mut c);
     h.state.focus_window(t.id);
     h.state.set_maximized(t.id, true);
@@ -1552,10 +1497,7 @@ fn a_snapped_window_carried_to_the_other_output_takes_the_same_zone_there() {
 
 #[test]
 fn super_down_walks_maximized_and_snapped_back_to_restored_then_minimizes() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let before = h.state.win(t.id).expect("window").frame_rect();
     let restored = |h: &crate::harness::Harness| {
         let w = h.state.win(t.id).expect("window");
@@ -1585,10 +1527,8 @@ fn super_down_walks_maximized_and_snapped_back_to_restored_then_minimizes() {
 
 #[test]
 fn super_down_minimizes_only_what_the_title_bar_could() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, main) =
+        crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let fixed = h.map_toplevel_after(&mut c, "fixed.app", 300, 200, |hs, c, t| {
         let top = &c.side.shells[t.shell].toplevel;
         top.set_min_size(300, 200);
@@ -1622,9 +1562,7 @@ fn super_down_minimizes_only_what_the_title_bar_could() {
 #[test]
 fn super_down_leaves_unowned_prompts_fixed_dialogs_and_override_redirect_windows_alone() {
     use crate::window::{FIXED_DIALOG_TAG, PROMPT_TAG};
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let prompt = h.map_dialog(&mut c, "test.app", None, PROMPT_TAG, (300, 200));
     let fixed = h.map_dialog(&mut c, "test.app", None, FIXED_DIALOG_TAG, (300, 200));
     let popup = h.map_toplevel(&mut c, "test.app", 200, 100);
@@ -1643,10 +1581,7 @@ fn super_down_leaves_unowned_prompts_fixed_dialogs_and_override_redirect_windows
 
 #[test]
 fn super_down_leaves_a_maximized_window_that_turned_fixed_size_maximized() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_UP);
     assert!(h.state.win(t.id).expect("window").maximized);
     let (w, ht) = c.side.shells[t.shell].size;
@@ -1683,10 +1618,7 @@ fn caption_drag(
 
 #[test]
 fn a_window_minimized_while_dragged_stays_minimized_after_the_release() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     h.state.move_to(t.id, 300, 300);
     let dialog = h.map_dialog(&mut c, "test.app", Some(t), "", (120, 80));
     for held in [t.id, dialog.id] {
@@ -1716,8 +1648,7 @@ fn a_drop_on_the_top_edge_beside_the_bars_tiles_maximizes() {
         let config = crate::config::Config::parse("[effects]\nreduce_motion = true\n");
         let mut h = crate::harness::Harness::with_config(config.unwrap());
         let out = h.output("TEST-1", screen.0, screen.1);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", size.0, size.1);
+        let (mut c, t) = h.client("test.app", size.0, size.1);
         h.state.move_to(t.id, at.0, at.1);
         let r = h.state.win(t.id).expect("window").frame_rect();
         h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
@@ -1745,11 +1676,9 @@ fn a_window_dropped_above_the_work_area_keeps_its_title_bar_on_screen() {
     for (maximized, drag) in
         [(false, [(512.0, 100.0), (512.0, 0.0)]), (true, [(512.0, 300.0), (512.0, 2.0)])]
     {
-        let config = crate::config::Config::parse(text).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(text);
         let out = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         h.state.move_to(t.id, 300, 300);
         h.state.set_maximized(t.id, maximized);
         h.roundtrip(&mut c);
@@ -1763,8 +1692,7 @@ fn a_window_dropped_above_the_work_area_keeps_its_title_bar_on_screen() {
 
 #[test]
 fn an_x11_window_drawing_its_own_shadow_dropped_above_the_work_area_shows_its_frame_at_the_top() {
-    let text = "[window_snapping]\nenabled = false\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[window_snapping]\nenabled = false\n");
     let out = h.output("TEST-1", 1024, 768);
     let x = h.connect_x11();
     let t = h.map_x11_csd(&x, "test.app", (452, 352), [26, 26, 23, 29]);
@@ -1786,8 +1714,7 @@ fn an_x11_window_drawing_its_own_shadow_dropped_above_the_work_area_shows_its_fr
 #[test]
 fn an_x11_window_drawing_its_own_shadow_dragged_out_of_maximized_keeps_its_title_bar_under_the_pointer()
  {
-    let text = "[window_snapping]\nenabled = false\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[window_snapping]\nenabled = false\n");
     h.output("TEST-1", 1024, 768);
     let x = h.connect_x11();
     let t = h.map_x11_csd(&x, "test.app", (452, 352), [26, 26, 23, 29]);
@@ -1810,11 +1737,8 @@ fn an_x11_window_drawing_its_own_shadow_dragged_out_of_maximized_keeps_its_title
 
 /// 600 px tall, its top 5 px above TEST-1; drag snapping is off.
 fn above_the_top() -> (crate::harness::Harness, crate::harness::TestClient, WindowId) {
-    let text = "[window_snapping]\nenabled = false\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 600);
+    let (mut h, c, t) = crate::harness::Harness::with_toml("[window_snapping]\nenabled = false\n")
+        .screen_and_window("test.app", 300, 600);
     h.state.move_to(t.id, 300, -5);
     (h, c, t.id)
 }
@@ -1869,12 +1793,11 @@ fn a_keyboard_move_leaves_a_window_above_the_work_area() {
 fn seam_drop(position: &str) -> i32 {
     let text =
         format!("[window_snapping]\nenabled = false\n[taskbar]\nposition = \"{position}\"\n");
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+    let mut h = crate::harness::Harness::with_toml(&text);
     h.add_output("TEST-1", 1024, 768, Some((0, 0)));
     h.add_output("TEST-2", 1024, 768, Some((0, 768)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.move_to(t.id, 300, 1000);
     caption_drag(&mut h, &mut c, t.id, &[(512.0, 900.0), (512.0, 776.0)]);
     h.state.win(t.id).expect("window").frame_rect().y
@@ -1978,8 +1901,7 @@ fn a_window_snapped_by_a_drop_on_another_output_restores_on_that_output() {
 
 #[test]
 fn a_window_dropped_on_a_smaller_output_it_does_not_fit_fills_its_work_area() {
-    let text = "[window_snapping]\nenabled = false\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[window_snapping]\nenabled = false\n");
     let small = h.add_output("TEST-1", 1024, 768, Some((0, 0)));
     h.add_output("TEST-2", 2048, 1536, Some((1024, 0)));
     h.dispatch();
@@ -1999,8 +1921,7 @@ fn a_window_dropped_on_a_smaller_output_it_does_not_fit_fills_its_work_area() {
 
 #[test]
 fn a_drop_mostly_on_its_own_output_keeps_its_size_with_the_pointer_on_the_next() {
-    let text = "[window_snapping]\nenabled = false\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[window_snapping]\nenabled = false\n");
     h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
     h.add_output("TEST-2", 1024, 768, Some((1920, 0)));
     h.dispatch();
@@ -2040,8 +1961,7 @@ fn a_snap_into_a_zone_narrower_than_the_windows_minimum_stays_on_its_output() {
     let narrow = h.add_output("TEST-1", 720, 450, Some((0, 0)));
     h.add_output("TEST-2", 1024, 768, Some((720, 0)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 450, 200);
+    let (mut c, t) = h.client("test.app", 450, 200);
     let top = c.side.shells[t.shell].toplevel.clone();
     top.set_min_size(400, 100);
     h.draw_self(&mut c, t, 0xff_ff_ff_ff);
@@ -2057,11 +1977,9 @@ fn a_snap_into_a_zone_narrower_than_the_windows_minimum_stays_on_its_output() {
 
 #[test]
 fn a_drag_along_the_top_band_from_a_title_bar_inside_it_maximizes() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n");
     h.output("TEST-1", 720, 450);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, t) = h.client("test.app", 400, 300);
     h.state.move_to(t.id, 100, 0);
     let r = h.state.win(t.id).expect("window").frame_rect();
     let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + 10));
@@ -2074,11 +1992,8 @@ fn a_drag_along_the_top_band_from_a_title_bar_inside_it_maximizes() {
 
 #[test]
 fn a_snapped_window_dragged_sideways_along_the_top_band_comes_out_free() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n")
+        .screen_and_window("test.app", 300, 200);
     h.state.focus_window(t.id);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(h.state.win(t.id).expect("window").snapped.is_some());
@@ -2090,10 +2005,9 @@ fn a_snapped_window_dragged_sideways_along_the_top_band_comes_out_free() {
 /// Drags a window from the left half by its title bar onto the usable area's top row, in ten steps
 /// as a hand would.
 fn snapped_window_dragged_up_maximizes(config: &str) -> bool {
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(config).unwrap());
+    let mut h = crate::harness::Harness::with_toml(config);
     let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.focus_window(t.id);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let work = h.state.usable_area(Some(&out));
@@ -2121,11 +2035,8 @@ fn a_snapped_window_dragged_up_onto_the_top_row_maximizes() {
 
 #[test]
 fn a_snapped_window_pressed_on_the_top_row_and_slid_along_it_comes_out_free() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n")
+        .screen_and_window("test.app", 300, 200);
     h.state.focus_window(t.id);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(h.state.win(t.id).expect("window").snapped.is_some());
@@ -2146,11 +2057,8 @@ fn a_snapped_window_pressed_on_the_top_row_and_slid_along_it_comes_out_free() {
 
 #[test]
 fn a_maximized_window_slid_sideways_that_brushes_the_top_row_comes_out_restored() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n")
+        .screen_and_window("test.app", 300, 200);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     caption_drag(&mut h, &mut c, t.id, &[(700.0, 10.0), (750.0, 0.0), (900.0, 10.0)]);
@@ -2160,13 +2068,11 @@ fn a_maximized_window_slid_sideways_that_brushes_the_top_row_comes_out_restored(
 
 #[test]
 fn a_maximized_window_slid_along_the_top_band_onto_another_output_maximizes_there() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n");
     h.add_output("TEST-1", 1024, 768, Some((0, 0)));
     let right = h.add_output("TEST-2", 1024, 768, Some((1024, 0)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     assert!(h.state.win(t.id).expect("window").frame_rect().right() <= 1024);
@@ -2180,11 +2086,8 @@ fn a_maximized_window_slid_along_the_top_band_onto_another_output_maximizes_ther
 
 #[test]
 fn a_fullscreen_window_dragged_with_super_comes_out_at_its_size_from_before() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n")
+        .screen_and_window("test.app", 300, 200);
     h.state.move_to(t.id, 100, 120);
     h.roundtrip(&mut c);
     let before = h.state.win(t.id).expect("window").frame_rect();
@@ -2238,8 +2141,7 @@ fn super_shift_right_there_and_back_gives_back_a_size_the_clients_minimum_widene
     h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
     h.add_output("TEST-2", 720, 450, Some((1920, 0)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 720, 400);
+    let (mut c, t) = h.client("test.app", 720, 400);
     let top = c.side.shells[t.shell].toplevel.clone();
     top.set_min_size(375, 100);
     h.draw_self(&mut c, t, 0xff_ff_ff_ff);
@@ -2260,8 +2162,7 @@ fn super_shift_right_onto_a_smaller_screen_asks_a_fixed_size_window_to_fit_it() 
     h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
     let small = h.add_output("TEST-2", 720, 450, Some((1920, 0)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 795, 621);
+    let (mut c, t) = h.client("test.app", 795, 621);
     let top = c.side.shells[t.shell].toplevel.clone();
     top.set_min_size(795, 621);
     top.set_max_size(795, 621);
@@ -2398,11 +2299,9 @@ fn a_window_rolled_up_when_carried_and_down_since_comes_back_at_its_full_height(
 
 #[test]
 fn a_snapped_window_dragged_along_the_top_band_into_a_corner_takes_its_quarter() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n");
     let out = h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     h.state.focus_window(t.id);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(h.state.wm.snap.group_of(t.id).is_some(), "the left half");
@@ -2488,8 +2387,7 @@ fn a_window_drawn_out_by_its_title_bar_beside_the_buttons_stays_under_the_pointe
 
 #[test]
 fn a_window_drawn_out_of_its_snap_and_parked_off_screen_stays_there() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n");
     let out = h.output("TEST-1", 1024, 768);
     let mut c = h.connect();
     let (w, _) = snapped_wide(&mut h, &mut c, KEY_LEFT);
@@ -2515,8 +2413,7 @@ fn scaled_mid_drag(look: &str, drop: impl Fn(Rect) -> (f64, f64)) -> bool {
     let mut h = crate::harness::Harness::with_config(cfg(""));
     h.head("V-1", 1920, 1080);
     h.head("V-2", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let (mut c, t) = h.client("test.app", 400, 300);
     h.state.move_to(t.id, 2300, 400);
     h.roundtrip(&mut c);
     let w = h.state.win(t.id).expect("window");
@@ -2555,10 +2452,8 @@ fn a_drag_whose_output_scales_mid_drag_snaps_on_its_side_edge() {
 
 #[test]
 fn snap_assist_offers_only_the_quarters_no_snapped_window_lies_on() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) =
+        crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n").screen_and_client();
     let a = h.map_toplevel(&mut c, "test.a", 300, 200).id;
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let b = h.map_toplevel(&mut c, "test.b", 300, 200).id;
@@ -2601,10 +2496,8 @@ fn snap_assist_offers_only_the_quarters_no_snapped_window_lies_on() {
 
 #[test]
 fn snap_assist_offers_only_the_right_quarter_left_free_by_a_left_half() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) =
+        crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n").screen_and_client();
     let a = h.map_toplevel(&mut c, "test.a", 300, 200).id;
     super_arrow(&mut h, &mut c, KEY_RIGHT);
     h.map_toplevel(&mut c, "test.b", 300, 200);
@@ -2621,10 +2514,8 @@ fn snap_assist_offers_only_the_right_quarter_left_free_by_a_left_half() {
 
 #[test]
 fn a_caption_drag_under_snap_assist_closes_it_and_moves_the_window() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) =
+        crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n").screen_and_client();
     let b = h.map_toplevel(&mut c, "test.b", 300, 200).id;
     h.state.move_to(b, 100, 100);
     let a = h.map_toplevel(&mut c, "test.a", 300, 200).id;
@@ -2644,10 +2535,8 @@ fn a_caption_drag_under_snap_assist_closes_it_and_moves_the_window() {
 
 #[test]
 fn a_press_in_a_window_under_snap_assist_closes_it_and_reaches_the_program() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) =
+        crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n").screen_and_client();
     let b = h.map_toplevel(&mut c, "test.b", 300, 200).id;
     h.state.move_to(b, 100, 100);
     let t = h.map_toplevel(&mut c, "test.a", 300, 200);
@@ -2681,8 +2570,7 @@ fn a_press_in_a_window_under_snap_assist_closes_it_and_reaches_the_program() {
 /// floats again. Snap assist offers no quarter the half fills.
 #[test]
 fn over_quarters_a_corner_drop_made_super_right_takes_a_floating_window_to_the_right_half() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n");
     let out = h.output("TEST-1", 1024, 768);
     let mut c = h.connect();
     let [a, b, t] = ["a.app", "b.app", "c.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
@@ -2720,8 +2608,7 @@ fn beside_two_quarters_super_left_takes_a_floating_window_to_a_quarter() {
     use crate::snappickerview::{PickCell, pick};
     let text = "[effects]\nreduce_motion = true\n";
     for order in [["drop", "pick"], ["pick", "drop"]] {
-        let config = crate::config::Config::parse(text).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(text);
         let out = h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let [a, b, t] =
@@ -2748,8 +2635,7 @@ fn beside_two_quarters_super_left_takes_a_floating_window_to_a_quarter() {
 
 #[test]
 fn a_grouped_frame_switch_fills_the_zone_its_group_resize_left() {
-    let text = "[effects]\nreduce_motion = true\n";
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let mut h = crate::harness::Harness::with_toml("[effects]\nreduce_motion = true\n");
     let out = h.output("TEST-1", 1024, 768);
     let mut c = h.connect();
     let [a, b] = ["a.app", "b.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
@@ -2845,10 +2731,7 @@ fn a_snapped_window_leaves_full_screen_on_its_half() {
 
 #[test]
 fn super_down_puts_a_window_from_the_right_edge_back_where_it_was_before_its_snap() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 230, 200);
+    let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 230, 200);
     h.state.move_to(t.id, 780, 100);
     h.roundtrip(&mut c);
     let before = h.state.win(t.id).expect("window").frame_rect();

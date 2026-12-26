@@ -598,8 +598,7 @@ mod tests {
         ];
         for (raw, error) in timestamps {
             let (mut h, output) = harness();
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "timed", 200, 150);
+            let (mut c, t) = h.client("timed", 200, 150);
             let surface = c.side.shells[t.shell].surface.clone();
             assert_eq!(
                 commit_timed_raw(&mut h, &mut c, &surface, raw),
@@ -610,8 +609,7 @@ mod tests {
             before_frame(&mut h.state, &output, now);
             tick(&mut h.state);
 
-            let mut other = h.connect();
-            let o = h.map_toplevel(&mut other, "other", 200, 150);
+            let (mut other, o) = h.client("other", 200, 150);
             let os = other.side.shells[o.shell].surface.clone();
             let done = other.frame(&os);
             os.commit();
@@ -641,8 +639,7 @@ mod tests {
     fn a_shown_surface_passes_its_fifo_barrier_only_on_its_outputs_frame() {
         for (mut h, what) in [(harness().0, "no hidden frame rate"), (at_100hz(1), "a rate of 1")] {
             let output = h.state.scene.outputs()[0].clone();
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "fifo", 200, 150);
+            let (mut c, t) = h.client("fifo", 200, 150);
             let surface = c.side.shells[t.shell].surface.clone();
             let server = h.server_object::<WlSurface>(&c, &surface);
             assert_eq!(h.state.scene.surface_primary_output(&server).as_ref(), Some(&output));
@@ -658,8 +655,7 @@ mod tests {
     fn an_alpha_only_fade_that_uncovers_a_waiting_fifo_surface_asks_its_output() {
         use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1::WpAlphaModifierV1;
         let (mut h, output) = harness();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "fifo", 200, 150);
+        let (mut c, t) = h.client("fifo", 200, 150);
         let f = h.map_toplevel(&mut c, "player", 300, 200);
         h.state.set_fullscreen(f.id, true);
         h.roundtrip(&mut c);
@@ -694,8 +690,7 @@ mod tests {
     #[test]
     fn a_commit_that_only_waits_passes_on_the_frame_after_the_one_before_it() {
         let (mut h, output) = harness();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "fifo", 200, 150);
+        let (mut c, t) = h.client("fifo", 200, 150);
         let surface = c.side.shells[t.shell].surface.clone();
         let server = h.server_object::<WlSurface>(&c, &surface);
         let manager: WpFifoManagerV1 = c.bind("wp_fifo_manager_v1", 1);
@@ -736,8 +731,7 @@ mod tests {
     #[test]
     fn a_shown_timed_commit_applies_before_the_frame_that_shows_at_its_time() {
         let (mut h, output) = harness();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "timed", 200, 150);
+        let (mut c, t) = h.client("timed", 200, 150);
         let surface = c.side.shells[t.shell].surface.clone();
         let server = h.server_object::<WlSurface>(&c, &surface);
         let at = h.state.now() + Duration::from_secs(60);
@@ -756,8 +750,7 @@ mod tests {
         h.dispatch();
         let output = h.state.scene.outputs()[0].clone();
         assert!(crate::backend::is_virtual(&output));
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "timed", 200, 150);
+        let (mut c, t) = h.client("timed", 200, 150);
         h.draw_self(&mut c, t, 0xff00_8000);
         h.run_for(1100);
         assert_eq!(crate::virtualout::armed(&h.state, &output), None, "idle");
@@ -1001,8 +994,7 @@ mod tests {
     fn a_covered_surface_asks_no_frame_and_passes_its_barrier_and_timer_on_the_tick() {
         use crate::backend::{Ask, take_asks};
         let (mut h, output) = harness();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "fifo", 200, 150);
+        let (mut c, t) = h.client("fifo", 200, 150);
         let cover = h.map_toplevel(&mut c, "cover", 300, 200);
         h.state.set_fullscreen(cover.id, true);
         h.roundtrip(&mut c);
@@ -1102,8 +1094,7 @@ mod tests {
         for (how, limit_ms) in [("nothing", 100), ("a capture", 300), ("a Mini View", 300)] {
             let mut h = at_100hz(1);
             h.state.set_desktop_count(2);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "fifo", 200, 150);
+            let (mut c, t) = h.client("fifo", 200, 150);
             let mut capture = h.connect_capture((200, 150));
             match how {
                 "a capture" => drop(capture.window_session(&mut h)),

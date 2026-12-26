@@ -412,10 +412,8 @@ mod tests {
 
     #[test]
     fn an_emoji_typed_under_an_input_methods_grab_reaches_the_client_alone() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let mut m = h.grabbing_input_method();
         h.roundtrip(&mut c);
         c.side.keys.clear();

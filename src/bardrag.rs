@@ -166,12 +166,12 @@ impl State {
 #[cfg(test)]
 mod tests {
     use crate::harness::Harness;
+    use crate::harness::keys::*;
     use crate::input::BTN_LEFT;
     use crate::raster::Rect;
     use smithay::output::Output;
 
     const ROW: i32 = 28;
-    const KEY_ESC: u32 = 1;
 
     fn unlocked() -> (Harness, Output) {
         unlocked_with(crate::config::Config::default())
@@ -204,8 +204,7 @@ mod tests {
     fn a_dragged_edge_snaps_to_rows_and_writes_them_on_release() {
         let (mut h, out) = unlocked();
         // Its own file: the other drags write the shared scratch config.
-        let dir = crate::harness::scratch().join("bardrag-snap");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("bardrag-snap");
         h.state.config_path = dir.join("config.toml");
         assert_eq!(drawn_height(&h, &out), ROW);
         drag_edge_to(&mut h, &out, f64::from(600 - ROW - ROW / 2 + 1));
@@ -225,8 +224,7 @@ mod tests {
         let (mut h, out) = unlocked();
         drag_edge_to(&mut h, &out, 500.0);
         assert!(drawn_height(&h, &out) > ROW);
-        h.key(KEY_ESC, true);
-        h.key(KEY_ESC, false);
+        h.tap_key(KEY_ESC);
         h.button(BTN_LEFT, false);
         assert_eq!(drawn_height(&h, &out), ROW);
         assert_eq!(h.state.config.taskbar.rows, 1);
@@ -301,8 +299,7 @@ mod tests {
     #[test]
     fn windows_refit_to_the_new_rows_once_on_the_release() {
         let (mut h, out) = unlocked();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         h.state.set_maximized(t.id, true);
         h.roundtrip(&mut c);
         let frame = |h: &Harness| h.state.win(t.id).expect("the window").frame_rect();

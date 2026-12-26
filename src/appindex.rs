@@ -410,9 +410,7 @@ mod tests {
 
     #[test]
     fn an_applications_directory_made_later_is_watched() {
-        let root = std::env::temp_dir().join(format!("reprise-appindex-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::harness::scratch_dir("appindex");
         let dirs = [root.join("share/applications")];
         let mut w = DirWatch::new().unwrap();
         w.sync(&wants(&dirs));
@@ -430,14 +428,11 @@ mod tests {
         assert!(!w.drain(), "a file beside the applications directory: no rescan");
         std::fs::write(dirs[0].join("app.desktop"), "").unwrap();
         assert!(w.drain(), "a new entry: rescan");
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn a_wine_coming_or_going_in_a_program_folder_is_seen_and_no_other_program() {
-        let bin = crate::harness::scratch().join("appindex-wine");
-        std::fs::create_dir_all(&bin).unwrap();
+        let bin = crate::harness::scratch_dir("appindex-wine");
         let mut w = DirWatch::new().unwrap();
         w.sync(&wine_wants(vec![bin.clone()]).collect::<Vec<_>>());
         std::fs::write(bin.join("winecfg"), "").unwrap();

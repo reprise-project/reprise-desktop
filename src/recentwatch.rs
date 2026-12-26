@@ -64,8 +64,7 @@ mod tests {
 
     #[test]
     fn a_replaced_xbel_wakes_the_watch_and_a_neighbour_does_not() {
-        let dir = std::env::temp_dir().join(format!("reprise-recentwatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::harness::scratch_dir("recentwatch");
         std::fs::create_dir_all(dir.join("dotfiles")).unwrap();
         let (real, link) = (dir.join("dotfiles/recent.xbel"), dir.join("recently-used.xbel"));
         std::os::unix::fs::symlink(&real, &link).unwrap();
@@ -78,6 +77,5 @@ mod tests {
             std::fs::rename(dir.join("dotfiles/recent.xbel.TMP"), &real).unwrap();
             assert!(w.drain(), "{} replaced by a rename", xbel.display());
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

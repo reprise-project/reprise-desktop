@@ -248,8 +248,7 @@ mod tests {
         for look in ["classic", "glass"] {
             for (editor, open, on_field, text) in panels() {
                 let config = format!("[appearance]\ninterface = \"{look}\"\n");
-                let config = crate::config::Config::parse(&config).unwrap();
-                let mut h = crate::harness::Harness::with_config(config);
+                let mut h = crate::harness::Harness::with_toml(&config);
                 h.output("TEST-1", 1024, 768);
                 open(&mut h.state);
                 let left = EditKey::Left { select: false, word: false };

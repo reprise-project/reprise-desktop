@@ -661,13 +661,10 @@ mod tests {
     #[test]
     fn under_reduce_motion_a_window_opens_and_closes_without_animating() {
         for reduce in [false, true] {
-            let config = crate::config::Config::parse(&format!(
+            let (mut h, mut c) = crate::harness::Harness::with_toml(&format!(
                 "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = {reduce}\n"
             ))
-            .unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
+            .screen_and_client();
             let w = h.map_toplevel(&mut c, "one", 300, 200).id;
             assert_eq!(
                 h.state.window_anims.list.is_empty(),
@@ -683,8 +680,7 @@ mod tests {
 
     #[test]
     fn an_opening_that_cannot_take_its_still_asks_a_frame_where_the_window_shows() {
-        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
         let first = h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         let mut c = h.connect();
@@ -762,9 +758,8 @@ mod tests {
     #[test]
     fn without_the_minimize_animation_or_under_reduce_motion_a_restore_shows_at_once() {
         for fx in ["minimize_animation = false", "reduce_motion = true"] {
-            let mut h = crate::harness::Harness::with_config(minimize_config(fx));
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
+            let (mut h, mut c) =
+                crate::harness::Harness::with_config(minimize_config(fx)).screen_and_client();
             let w = h.map_toplevel(&mut c, "one", 300, 200).id;
             h.state.finish_window_anims();
             h.state.set_minimized(w, true);
@@ -834,9 +829,8 @@ mod tests {
 
     #[test]
     fn a_restore_during_a_minimize_turns_back_from_where_it_was_in_the_time_left() {
-        let mut h = crate::harness::Harness::with_config(minimize_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            crate::harness::Harness::with_config(minimize_config("")).screen_and_client();
         let w = h.map_toplevel(&mut c, "one", 300, 200).id;
         h.state.finish_window_anims();
         h.state.set_minimized(w, true);
@@ -929,9 +923,8 @@ mod tests {
 
     #[test]
     fn a_window_restored_with_focus_from_another_desktop_shows_at_once_as_the_desktop_switches() {
-        let mut h = crate::harness::Harness::with_config(minimize_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            crate::harness::Harness::with_config(minimize_config("")).screen_and_client();
         let w = h.map_toplevel(&mut c, "one", 300, 200).id;
         h.state.set_desktop_count(2);
         h.state.move_to_desktop(&[w], 1);
@@ -1042,10 +1035,8 @@ mod tests {
 
     #[test]
     fn a_window_with_a_dialog_shown_restores_at_once_with_it() {
-        let mut h = crate::harness::Harness::with_config(minimize_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let parent = h.map_toplevel(&mut c, "one", 400, 300);
+        let (mut h, mut c, parent) = crate::harness::Harness::with_config(minimize_config(""))
+            .screen_and_window("one", 400, 300);
         h.map_modal(&mut c, "box", parent, (200, 100));
         h.state.finish_window_anims();
         h.state.set_minimized(parent.id, true);
@@ -1058,10 +1049,8 @@ mod tests {
     #[test]
     fn a_window_that_opens_minimized_never_shows() {
         const RULE: &str = "[[window_rules]]\napp_id = \"ruled\"\nstate = \"minimized\"\n";
-        let mut h = crate::harness::Harness::with_config(minimize_config(RULE));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let front = h.map_toplevel(&mut c, "front", 300, 200);
+        let (mut h, mut c, front) = crate::harness::Harness::with_config(minimize_config(RULE))
+            .screen_and_window("front", 300, 200);
         for app in ["asking", "ruled"] {
             let t = h.open_toplevel(&mut c, app, |t| {
                 if app == "asking" {
@@ -1110,9 +1099,8 @@ mod tests {
     #[test]
     fn show_desktop_during_the_strips_peek_minimizes_the_hidden_windows_at_once() {
         for peek in [false, true] {
-            let mut h = crate::harness::Harness::with_config(peek_config(peek));
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
+            let (mut h, mut c) =
+                crate::harness::Harness::with_config(peek_config(peek)).screen_and_client();
             let a = h.map_toplevel(&mut c, "one", 300, 200).id;
             let b = h.map_toplevel(&mut c, "two", 300, 200).id;
             h.state.finish_window_anims();
@@ -1137,9 +1125,8 @@ mod tests {
     #[test]
     fn picking_a_peeked_minimized_window_in_alt_tab_shows_it_where_it_stands() {
         for peek in [false, true] {
-            let mut h = crate::harness::Harness::with_config(peek_config(peek));
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
+            let (mut h, mut c) =
+                crate::harness::Harness::with_config(peek_config(peek)).screen_and_client();
             let low = h.map_toplevel(&mut c, "low", 300, 200).id;
             h.map_toplevel(&mut c, "top", 300, 200);
             h.state.set_minimized(low, true);

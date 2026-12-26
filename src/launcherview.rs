@@ -667,8 +667,7 @@ mod tests {
     /// An editor minimized on desktop 2 and a terminal focused on desktop 1.
     fn two_windows(h: &mut crate::harness::Harness) -> (crate::harness::TestClient, WindowId) {
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let editor = h.map_toplevel(&mut c, "org.example.Editor", 300, 200);
+        let (mut c, editor) = h.client("org.example.Editor", 300, 200);
         c.side.shells[editor.shell].toplevel.set_title("notes.txt - Editor".into());
         c.side.shells[editor.shell].surface.commit();
         let term = h.map_toplevel(&mut c, "org.example.Term", 300, 200);
@@ -698,9 +697,7 @@ mod tests {
 
     #[test]
     fn typing_a_sandboxed_x11_programs_name_finds_its_window() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let w = h.map_titled(&mut c, "love", "Level 3", (300, 200)).id;
         let id = "giraffe_giraffe.desktop".parse().unwrap();
         let text = "[Desktop Entry]\nType=Application\nName=Giraffe\nExec=giraffe\n";
@@ -753,8 +750,7 @@ mod tests {
             let toml = format!(
                 "[appearance]\ninterface = \"{interface}\"\n[accessibility]\ntext_size = 200\n"
             );
-            let config = crate::config::Config::parse(&toml).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
+            let mut h = crate::harness::Harness::with_toml(&toml);
             crate::fsjobs::setup(&mut h.state);
             h.output("TEST-1", 1024, 768);
             h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
@@ -813,8 +809,7 @@ mod tests {
     fn the_panel_keeps_its_place_as_the_list_grows_and_shrinks() {
         for interface in ["glass", "classic", "blue"] {
             let toml = format!("[appearance]\ninterface = \"{interface}\"\n");
-            let config = crate::config::Config::parse(&toml).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
+            let mut h = crate::harness::Harness::with_toml(&toml);
             h.output("TEST-1", 1280, 720);
             h.state.update_layout();
             h.state.app_index = notes_apps();
@@ -846,8 +841,7 @@ mod tests {
                     let toml = format!(
                         "[appearance]\ninterface = \"{interface}\"\n[accessibility]\ntext_size = 200\n"
                     );
-                    let config = crate::config::Config::parse(&toml).unwrap();
-                    let mut h = crate::harness::Harness::with_config(config);
+                    let mut h = crate::harness::Harness::with_toml(&toml);
                     let out = h.output("TEST-1", w * scale, h_px * scale);
                     out.change_current_state(None, None, Some(Scale::Integer(scale)), None);
                     h.state.update_layout();
@@ -894,8 +888,7 @@ mod tests {
                 let toml = format!(
                     "[appearance]\ninterface = \"{interface}\"\n[accessibility]\ntext_size = 200\n"
                 );
-                let config = crate::config::Config::parse(&toml).unwrap();
-                let mut h = crate::harness::Harness::with_config(config);
+                let mut h = crate::harness::Harness::with_toml(&toml);
                 let out = h.output("TEST-1", 720 * scale, 450 * scale);
                 out.change_current_state(None, None, Some(Scale::Integer(scale)), None);
                 h.state.update_layout();

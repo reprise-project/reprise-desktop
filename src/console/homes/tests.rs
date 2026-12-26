@@ -66,8 +66,7 @@ fn lock_mode_moves_each_window_to_the_same_relative_place_on_a_remote_screen() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
     let dp = h.output("DP-2", 1280, 1024);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, a) = h.client("a", 400, 300);
     place(&mut h, &mut c, a, &edp, (0.25, 0.25));
     let b = h.map_toplevel(&mut c, "b", 300, 200);
     place(&mut h, &mut c, b, &dp, (0.5, 0.1));
@@ -103,8 +102,7 @@ fn screens_past_the_remote_count_send_their_windows_to_the_remote_primary() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
     let dp = h.output("DP-2", 1280, 1024);
-    let mut c = h.connect();
-    let b = h.map_toplevel(&mut c, "b", 300, 200);
+    let (mut c, b) = h.client("b", 300, 200);
     place(&mut h, &mut c, b, &dp, (0.5, 0.5));
     let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut c);
@@ -121,8 +119,7 @@ fn snapping_stays_on_the_remote_screen_beside_the_computers_own() {
     use crate::{harness::LEFT, inputproto::InputSource};
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut c, t) = h.client("test.app", 300, 200);
     let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut c);
     let work = area(&h, &remotes(&h)[0]);
@@ -156,8 +153,7 @@ fn leaving_lock_mode_brings_each_window_back_where_it_was() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
     let dp = h.output("DP-2", 1280, 1024);
-    let mut c = h.connect();
-    let normal = h.map_toplevel(&mut c, "normal", 500, 400);
+    let (mut c, normal) = h.client("normal", 500, 400);
     place(&mut h, &mut c, normal, &dp, (0.3, 0.2));
     let max = h.map_toplevel(&mut c, "max", 500, 400);
     place(&mut h, &mut c, max, &edp, (0.1, 0.1));
@@ -221,8 +217,7 @@ fn leaving_lock_mode_brings_each_window_back_where_it_was() {
 fn resizing_the_remote_screen_keeps_windows_in_their_relative_place() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, a) = h.client("a", 400, 300);
     let b = h.map_toplevel(&mut c, "b", 400, 300);
     let max = h.map_toplevel(&mut c, "max", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)]);
@@ -264,8 +259,7 @@ fn resizing_the_remote_screen_keeps_windows_in_their_relative_place() {
 fn resizing_the_remote_screen_keeps_a_zoned_window_filling_its_zone() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "zoned", 400, 300);
+    let (mut c, t) = h.client("zoned", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let right = |a: Rect| Rect::new(a.x + a.width / 2, a.y, a.width / 2, a.height);
@@ -282,8 +276,7 @@ fn a_remote_screen_going_away_keeps_its_maximized_window_on_the_remote_side_and_
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
     let dp = h.output("DP-2", 1280, 1024);
-    let mut c = h.connect();
-    let max = h.map_toplevel(&mut c, "max", 500, 400);
+    let (mut c, max) = h.client("max", 500, 400);
     place(&mut h, &mut c, max, &dp, (0.1, 0.1));
     h.state.set_maximized(max.id, true);
     let normal = h.map_toplevel(&mut c, "normal", 300, 200);
@@ -319,8 +312,7 @@ fn lock_mode_keeps_the_last_session_and_writes_no_open_here_rule() {
         .expect("an entry"),
     ];
     let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "app", 400, 300);
+    let (_c, t) = h.client("app", 400, 300);
     crate::session::save(&mut h.state);
     assert!(h.state.session.lists.apps.is_empty(), "{:?}", h.state.session.lists.apps);
     assert_eq!(h.state.open_here_state(t.id), crate::winmenu::OpenHereState::Greyed);
@@ -332,8 +324,7 @@ fn lock_mode_keeps_the_last_session_and_writes_no_open_here_rule() {
 fn a_window_on_a_remote_screen_moves_below_a_taskbar_moved_to_the_top() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h);
     let b = h.state.layout_box(Some(&r[0]));
@@ -351,8 +342,7 @@ fn a_window_on_a_remote_screen_moves_below_a_taskbar_moved_to_the_top() {
 fn a_window_on_a_remote_screen_moves_below_a_panel_that_reserves_its_top() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h);
     let b = h.state.layout_box(Some(&r[0]));
@@ -376,8 +366,7 @@ fn resize_remote(h: &mut Harness, s: &mut Session, c: &mut TestClient, (w, ht): 
 fn resizing_the_remote_screen_keeps_a_window_in_the_taskbar_corner() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1600, 1000, 100)]);
     let r = remotes(&h)[0].clone();
     let a = area(&h, &r);
@@ -405,8 +394,7 @@ fn resizing_the_remote_screen_keeps_a_window_in_the_taskbar_corner() {
 fn shrinking_and_growing_the_remote_screen_keeps_windows_against_a_top_panel_and_the_taskbar() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let u = h.map_toplevel(&mut c, "b", 400, 300);
     let (mut s, r, _bar) = below_a_panel(&mut h, &mut c, t);
     let a = area(&h, &r);
@@ -431,8 +419,7 @@ fn shrinking_and_growing_the_remote_screen_keeps_windows_against_a_top_panel_and
 fn shrinking_and_growing_the_remote_screen_keeps_a_window_in_the_middle_at_its_relative_place() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     place(&mut h, &mut c, t, &r, (0.4, 0.4));
@@ -451,8 +438,7 @@ fn shrinking_and_growing_the_remote_screen_keeps_a_window_in_the_middle_at_its_r
 fn a_window_maximized_on_the_taskbar_restores_onto_it_after_a_shrink_and_a_grow() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let a = area(&h, &r);
@@ -473,8 +459,7 @@ fn a_window_maximized_on_the_taskbar_restores_onto_it_after_a_shrink_and_a_grow(
 fn a_shrink_cuts_a_window_too_large_for_the_remote_screen_and_a_grow_gives_its_size_back() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 1000, 800);
+    let (mut c, t) = h.client("a", 1000, 800);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let a = area(&h, &r);
@@ -498,8 +483,7 @@ fn a_shrink_cuts_a_window_too_large_for_the_remote_screen_and_a_grow_gives_its_s
 fn a_tab_shown_after_its_group_moved_stays_with_the_group_through_a_resize() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let u = h.map_toplevel(&mut c, "b", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
@@ -531,8 +515,7 @@ fn a_tab_shown_after_its_group_moved_stays_with_the_group_through_a_resize() {
 fn a_resize_moves_a_hidden_tab_with_its_shown_tab_once() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let u = h.map_toplevel(&mut c, "b", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
@@ -555,8 +538,7 @@ fn a_resize_moves_a_hidden_tab_with_its_shown_tab_once() {
 /// returned.
 fn group_above_the_taskbar(h: &mut Harness) -> (TestClient, Session, Output, [Toplevel; 2], Rect) {
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let u = h.map_toplevel(&mut c, "b", 400, 300);
     let s = begin(h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(h)[0].clone();
@@ -666,8 +648,7 @@ fn windows_and_restore_rects_go_back_to_their_exact_places_after_many_sizes() {
 fn a_window_a_shrink_pressed_that_fits_again_at_a_middle_size_goes_back_to_its_exact_place() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 323);
+    let (mut c, t) = h.client("a", 400, 323);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let a = area(&h, &r);
@@ -741,8 +722,7 @@ fn a_tab_shown_for_a_fullscreen_one_after_a_shrink_has_the_groups_place_on_a_gro
 fn a_tab_that_cannot_take_a_cut_groups_size_goes_back_with_the_group_on_a_grow() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 1000, 800);
+    let (mut c, t) = h.client("a", 1000, 800);
     let u = h.map_toplevel(&mut c, "b", 1000, 800);
     c.side.shells[u.shell].toplevel.set_min_size(1000, 800);
     h.draw_self(&mut c, u, 0xff_ff_ff_ff);
@@ -803,8 +783,7 @@ fn each_tab_of_three_shown_after_a_shrink_has_the_groups_place_on_a_grow() {
 fn a_maximized_group_whose_remote_screens_swapped_keeps_its_hidden_tab_on_its_frame() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let u = h.map_toplevel(&mut c, "b", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)]);
     let r = remotes(&h);
@@ -832,8 +811,7 @@ fn a_fullscreen_window_leaves_fullscreen_at_its_place_above_the_taskbar_after_a_
 {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let a = area(&h, &r);
@@ -860,8 +838,7 @@ fn a_fullscreen_window_leaves_fullscreen_at_its_place_above_the_taskbar_after_a_
 fn a_maximized_window_too_large_for_a_shrunk_remote_screen_restores_to_its_place_and_size() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 1000, 800);
+    let (mut c, t) = h.client("a", 1000, 800);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let a = area(&h, &r);
@@ -888,8 +865,7 @@ fn a_maximized_window_too_large_for_a_shrunk_remote_screen_restores_to_its_place
 fn a_restore_rect_on_another_remote_screen_moves_with_that_screen() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)]);
     let r = remotes(&h);
     place(&mut h, &mut c, t, &r[0], (0.4, 0.4));
@@ -917,8 +893,7 @@ fn a_restore_rect_on_another_remote_screen_moves_with_that_screen() {
 fn lock_mode_keeps_a_window_in_the_taskbar_corner_on_a_smaller_remote_screen_and_back() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let a = area(&h, &edp);
     let f = frame(&h, t.id);
     h.state.move_to(t.id, a.right() - f.width, a.bottom() - f.height);
@@ -941,8 +916,7 @@ fn lock_mode_keeps_a_window_in_the_taskbar_corner_on_a_smaller_remote_screen_and
 fn a_window_a_remote_panel_pushed_down_goes_back_up_when_the_panel_goes_after_a_resize() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let b = h.state.layout_box(Some(&r));
@@ -995,8 +969,7 @@ fn below_a_panel(
 fn resizing_the_remote_screen_keeps_a_window_put_below_its_panel_below_it() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let (mut s, r, _bar) = below_a_panel(&mut h, &mut c, t);
     s.lock.set_layout(&[(0, 0, 1280, 720, 100)]);
     h.roundtrip(&mut s.portal);
@@ -1011,8 +984,7 @@ fn resizing_the_remote_screen_keeps_a_window_put_below_its_panel_below_it() {
 fn a_local_screen_plugged_in_in_lock_mode_moves_remote_windows_with_their_screen() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let u = h.map_toplevel(&mut c, "b", 400, 300);
     let (_s, r, _bar) = below_a_panel(&mut h, &mut c, t);
     let b = h.state.layout_box(Some(&r));
@@ -1037,8 +1009,7 @@ fn a_local_screen_plugged_in_in_lock_mode_moves_remote_windows_with_their_screen
 fn resizing_the_remote_screen_keeps_a_rolled_up_window_resting_on_the_taskbar_when_rolled_down() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut c, t) = h.client("a", 400, 300);
     let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(&h)[0].clone();
     let a = area(&h, &r);
@@ -1061,8 +1032,7 @@ fn resizing_the_remote_screen_keeps_a_rolled_up_window_resting_on_the_taskbar_wh
 fn a_window_moved_in_lock_mode_goes_back_to_its_place_from_before_the_session() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "a", 500, 400);
+    let (mut c, t) = h.client("a", 500, 400);
     place(&mut h, &mut c, t, &edp, (0.4, 0.45));
     let home = frame(&h, t.id);
     let s = begin(&mut h, &[(0, 0, 2560, 1440, 100)]);
@@ -1079,8 +1049,7 @@ fn new_windows_in_lock_mode_open_on_a_remote_screen() {
     h.output("eDP-1", 1920, 1080);
     h.pointer_to(400.0, 300.0);
     let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "new", 400, 300);
+    let (_c, t) = h.client("new", 400, 300);
     let r = remotes(&h);
     let f = frame(&h, t.id);
     assert!(centre_on(f, h.state.layout_box(Some(&r[0]))), "{f:?}");
@@ -1092,8 +1061,7 @@ fn a_window_opened_in_lock_mode_goes_to_the_console_primary_after() {
     let edp = h.output("eDP-1", 1920, 1080);
     h.output("DP-2", 1280, 1024);
     let s = begin(&mut h, &[(0, 0, 1920, 1080, 100), (1920, 0, 2560, 1440, 100)]);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "new", 400, 300);
+    let (mut c, t) = h.client("new", 400, 300);
     let r = remotes(&h);
     place(&mut h, &mut c, t, &r[1], (0.25, 0.25));
     end(&mut h, s, &mut c);
@@ -1291,15 +1259,13 @@ fn a_snap_group_breaks_up_as_its_monitor_leaves_and_goes_to_the_remote_screen_on
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
     let hdmi = h.output("HDMI-A-1", 1920, 1080);
-    let mut c = h.connect();
-    let left = h.map_toplevel(&mut c, "left", 300, 200);
+    let (mut c, left) = h.client("left", 300, 200);
     let right = h.map_toplevel(&mut c, "right", 300, 200);
     h.state.apply_layout(&hdmi, halves(), false, left.id, 0);
     h.state.apply_layout(&hdmi, halves(), false, right.id, 1);
     h.roundtrip(&mut c);
     let zones = [frame(&h, left.id), frame(&h, right.id)];
-    h.state.scene.remove_output(&hdmi);
-    h.state.output_removed(&hdmi);
+    h.unplug(&hdmi);
     h.roundtrip(&mut c);
     let ebox = h.state.layout_box(Some(&edp));
     for t in [left, right] {
@@ -1375,16 +1341,14 @@ fn a_window_opened_while_another_waits_for_a_monitor_keeps_its_way_back_when_tha
 fn a_window_whose_monitor_left_in_lock_mode_goes_home_when_it_comes_back() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "t", 500, 400);
+    let (mut c, t) = h.client("t", 500, 400);
     place(&mut h, &mut c, t, &edp, (0.3, 0.2));
     let home = frame(&h, t.id);
     let s = begin(&mut h, &[(0, 0, 1024, 768, 100)]);
     h.roundtrip(&mut c);
     let r = remotes(&h)[0].clone();
     place(&mut h, &mut c, t, &r, (0.5, 0.4));
-    h.state.scene.remove_output(&edp);
-    h.state.output_removed(&edp);
+    h.unplug(&edp);
     end(&mut h, s, &mut c);
     assert!(h.state.win(t.id).is_some_and(|w| w.home.is_none()), "homes are spent");
 
@@ -1397,16 +1361,14 @@ fn a_window_whose_monitor_left_in_lock_mode_goes_home_when_it_comes_back() {
 fn a_window_waiting_for_its_monitor_keeps_its_home_through_a_reconnect() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "t", 500, 400);
+    let (mut c, t) = h.client("t", 500, 400);
     place(&mut h, &mut c, t, &edp, (0.3, 0.2));
     let home = frame(&h, t.id);
     let s = begin(&mut h, &[(0, 0, 1024, 768, 100)]);
     h.roundtrip(&mut c);
     let r = remotes(&h)[0].clone();
     place(&mut h, &mut c, t, &r, (0.5, 0.4));
-    h.state.scene.remove_output(&edp);
-    h.state.output_removed(&edp);
+    h.unplug(&edp);
     end(&mut h, s, &mut c);
 
     let s = begin(&mut h, &[(0, 0, 1024, 768, 100)]);
@@ -1524,8 +1486,7 @@ fn a_window_larger_than_the_remote_screen_goes_home_after_two_sessions_in_a_row(
     let one = h.add_output("Virtual-1", 1920, 1080, Some((0, 0)));
     h.add_output("Virtual-2", 1440, 900, Some((1920, 0)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "big", 1800, 900);
+    let (mut c, t) = h.client("big", 1800, 900);
     h.state.move_to(t.id, 24, 24);
     h.roundtrip(&mut c);
     let home = frame(&h, t.id);
@@ -1564,8 +1525,7 @@ fn a_left_edge_drag_the_lock_ends_before_its_size_lands_keeps_the_right_edge_aft
     let mut h = Harness::new();
     let one = h.add_output("Virtual-1", 1920, 1080, Some((0, 0)));
     h.dispatch();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "app", 600, 400);
+    let (mut c, t) = h.client("app", 600, 400);
     h.state.move_to(t.id, 300, 200);
     h.roundtrip(&mut c);
     let start = frame(&h, t.id);
@@ -1601,8 +1561,7 @@ fn a_left_edge_drag_the_lock_ends_before_its_size_lands_keeps_the_right_edge_aft
 fn a_window_near_the_top_right_keeps_its_gap_on_a_smaller_remote_screen_and_comes_back() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "note", 200, 180);
+    let (mut c, t) = h.client("note", 200, 180);
     let (w, gap) = (frame(&h, t.id).width, 10);
     let b = h.state.usable_area(h.state.first_output().as_ref());
     h.state.move_to(t.id, b.right() - gap - w, b.y + gap);

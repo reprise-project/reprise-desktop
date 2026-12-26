@@ -1,3 +1,4 @@
+use crate::harness::keys::*;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -17,13 +18,6 @@ use crate::lockview::{self, Helpers};
 use crate::startmenu::StartRow;
 use reprisebus::view::View;
 
-const E: u32 = 18;
-pub(super) const ENTER: u32 = 28;
-const L: u32 = 38;
-const APOSTROPHE: u32 = 40;
-const X: u32 = 45;
-const CTRL: u32 = 29;
-const SUPER: u32 = 125;
 /// "hunter2" as evdev codes.
 pub(super) const HUNTER2: [u32; 7] = [35, 22, 49, 20, 18, 19, 3];
 
@@ -53,15 +47,14 @@ pub(super) fn hunter2(h: &mut Harness) {
 
 pub(super) fn tap(h: &mut Harness, codes: &[u32]) {
     for &c in codes {
-        h.key(c, true);
-        h.key(c, false);
+        h.tap_key(c);
     }
 }
 
 fn remote_submit(h: &mut Harness, password: &str) {
     h.from(InputSource::Remote, |s| lockview::type_text(s, password));
-    h.remote_key(ENTER, true);
-    h.remote_key(ENTER, false);
+    h.remote_key(KEY_ENTER, true);
+    h.remote_key(KEY_ENTER, false);
 }
 
 fn verifying(h: &Harness, side: Side) -> bool {
@@ -120,10 +113,10 @@ fn a_lock_from_the_remote_locks_the_remote_side() {
     let ways: [(&str, Way); 2] = [
         ("Start's Lock row", |h| h.from(InputSource::Remote, |s| s.start_row(StartRow::Lock))),
         ("Super+L", |h| {
-            h.remote_key(SUPER, true);
-            h.remote_key(L, true);
-            h.remote_key(L, false);
-            h.remote_key(SUPER, false);
+            h.remote_key(KEY_LEFTMETA, true);
+            h.remote_key(KEY_L, true);
+            h.remote_key(KEY_L, false);
+            h.remote_key(KEY_LEFTMETA, false);
         }),
     ];
     for (way, lock) in ways {
@@ -142,8 +135,8 @@ fn the_remote_password_unlocks_the_remote_side_and_not_the_console() {
     h.from(InputSource::Remote, |s| lockview::type_text(s, "hunter2"));
     assert_eq!(field(&h, Side::Remote), "hunter2");
     assert_eq!(field(&h, Side::Console), "", "the console's field is apart");
-    h.remote_key(ENTER, true);
-    h.remote_key(ENTER, false);
+    h.remote_key(KEY_ENTER, true);
+    h.remote_key(KEY_ENTER, false);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while h.state.desktop_locked() {
         assert!(std::time::Instant::now() < end, "the remote side unlocks");
@@ -285,7 +278,7 @@ fn console_screens(h: &Harness, note: UserNote) -> [Canvas; 3] {
 fn the_console_lock_notes_the_user_connected_remotely_while_lock_mode_lasts() {
     for interface in ["classic", "blue", "glass"] {
         let config = format!("[appearance]\ninterface = \"{interface}\"\n");
-        let mut h = Harness::with_config(Config::parse(&config).unwrap());
+        let mut h = Harness::with_toml(&config);
         h.output("eDP-1", 1920, 1080);
         lockview::lock(&mut h.state);
         h.state.lock.console.as_mut().unwrap().view.play = None;
@@ -396,14 +389,12 @@ fn a_physical_dead_key_never_combines_with_a_remote_key() {
     h.state.lock.console.as_mut().unwrap().view.compose = Some(Compose::over(&table));
     h.state.compose = Some(table);
     h.from(InputSource::Remote, lockview::lock_desktop);
-    h.key(APOSTROPHE, true);
-    h.key(APOSTROPHE, false);
-    h.remote_key(E, true);
-    h.remote_key(E, false);
+    h.tap_key(KEY_APOSTROPHE);
+    h.remote_key(KEY_E, true);
+    h.remote_key(KEY_E, false);
     assert_eq!(field(&h, Side::Remote), "e", "the remote types a plain e");
     assert_eq!(field(&h, Side::Console), "", "the dead key waits");
-    h.key(E, true);
-    h.key(E, false);
+    h.tap_key(KEY_E);
     assert_eq!(field(&h, Side::Console), "é");
 }
 
@@ -482,7 +473,7 @@ fn remote_unlock_failures_back_off() {
         (secs(least)..=secs(most)).any(|s| shown == lock::backoff_text(Duration::from_secs(s))),
         "{shown:?}, {least:?} to {most:?} left of the 2 s wait"
     );
-    tap(&mut h, &[X, ENTER]);
+    tap(&mut h, &[KEY_X, KEY_ENTER]);
     settle(&mut h);
     assert_eq!(
         message(&h, Side::Console).as_deref(),
@@ -497,7 +488,7 @@ fn the_console_password_ends_lock_mode_and_the_remote_lock_with_it() {
     hunter2(&mut h);
     h.from(InputSource::Remote, lockview::lock_desktop);
     tap(&mut h, &HUNTER2);
-    tap(&mut h, &[ENTER]);
+    tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!h.state.console_locked(), "the console unlocks");
     assert!(!super::remote_side(&h.state), "lock mode ends");
@@ -512,20 +503,20 @@ fn a_key_let_go_in_lock_mode_leaves_the_ctrl_tap_ringing_after() {
     config.accessibility.locate_pointer = true;
     let mut h = Harness::with_config(config);
     h.output("eDP-1", 1920, 1080);
-    h.key(X, true);
+    h.key(KEY_X, true);
     let mut portal = h.connect_portal();
     let lock = portal.lock_screen();
     lock.set_layout(&[(0, 0, 1280, 720, 100)]);
     h.roundtrip(&mut portal);
     assert!(super::remote_side(&h.state));
-    h.key(X, false);
+    h.key(KEY_X, false);
     hunter2(&mut h);
     tap(&mut h, &HUNTER2);
-    tap(&mut h, &[ENTER]);
+    tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!super::remote_side(&h.state), "lock mode ends");
     assert!(!h.state.console_locked(), "the console unlocks");
-    tap(&mut h, &[CTRL]);
+    tap(&mut h, &[KEY_LEFTCTRL]);
     assert!(h.state.locate_rings.showing(), "a lone Ctrl tap rings");
 }
 
@@ -551,7 +542,7 @@ fn both_sides_verifying_at_once_each_get_their_own_verdict() {
     };
     h.from(InputSource::Remote, lockview::lock_desktop);
     remote_submit(&mut h, "hunter2");
-    tap(&mut h, &[X, ENTER]);
+    tap(&mut h, &[KEY_X, KEY_ENTER]);
     assert!(verifying(&h, Side::Remote) && verifying(&h, Side::Console));
     std::fs::write(verdict_gate(), b"").unwrap();
     settle(&mut h);
@@ -564,10 +555,9 @@ fn both_sides_verifying_at_once_each_get_their_own_verdict() {
 #[test]
 fn a_physical_lock_key_in_lock_mode_keeps_the_console_screen_and_leaves_the_remote_side_alone() {
     let (mut h, _portal, _lock) = in_lock_mode();
-    h.key(SUPER, true);
-    h.key(L, true);
-    h.key(L, false);
-    h.key(SUPER, false);
+    h.key(KEY_LEFTMETA, true);
+    h.tap_key(KEY_L);
+    h.key(KEY_LEFTMETA, false);
     let console = h.state.lock.console.as_ref().expect("the console stays locked");
     assert!(console.screen_shown(), "the console's screen is up");
     assert_eq!(covers(&h, Side::Console), ["eDP-1"]);
@@ -600,7 +590,7 @@ fn the_servers_keys_object_types_into_the_lock_and_an_apps_does_not() {
     let server = h.state.keys_create(None);
     let app = h.state.keys_create(Some("org.example.Remote".into()));
     keys_tap(&mut h, server, &HUNTER2);
-    keys_tap(&mut h, app, &[X]);
+    keys_tap(&mut h, app, &[KEY_X]);
     assert_eq!(field(&h, Side::Console), "hunter2");
 }
 
@@ -634,9 +624,9 @@ fn a_key_slow_keys_holds_back_when_lock_mode_begins_never_reaches_the_console() 
         a.slow_keys = true;
         a.slow_keys_delay = 100;
     });
-    h.key(X, true);
+    h.key(KEY_X, true);
     let (_portal, _) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
-    h.key(X, false);
+    h.key(KEY_X, false);
     h.run_for(200);
     assert_eq!(field(&h, Side::Console), "", "no x typed");
 }
@@ -647,17 +637,17 @@ fn a_key_bounced_before_lock_mode_and_let_go_in_it_comes_up_after() {
         a.bounce_keys = true;
         a.bounce_keys_delay = 100;
     });
-    tap(&mut h, &[X]);
-    h.key(X, true);
+    tap(&mut h, &[KEY_X]);
+    h.key(KEY_X, true);
     let (_portal, _) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
-    h.key(X, false);
+    h.key(KEY_X, false);
     hunter2(&mut h);
     tap(&mut h, &HUNTER2);
-    tap(&mut h, &[ENTER]);
+    tap(&mut h, &[KEY_ENTER]);
     settle(&mut h);
     assert!(!super::remote_side(&h.state), "lock mode ends");
     h.run_for(150);
-    tap(&mut h, &[X]);
+    tap(&mut h, &[KEY_X]);
     let keyboard = h.state.keyboard();
     assert_eq!(keyboard.pressed_keys(), Default::default(), "x is up");
 }
@@ -666,8 +656,7 @@ fn a_key_bounced_before_lock_mode_and_let_go_in_it_comes_up_after() {
 fn in_lock_mode_only_the_remote_sides_lock_suspends_windows() {
     let (mut h, _portal, _lock) = in_lock_mode();
     hunter2(&mut h);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut c, t) = h.client("app", 300, 200);
     h.roundtrip(&mut c);
     assert!(h.state.console_locked());
     assert!(!c.heard_suspended(t), "the remote side sees it");
@@ -684,8 +673,7 @@ fn in_lock_mode_only_the_remote_sides_lock_suspends_windows() {
 #[test]
 fn lock_mode_ending_under_the_remote_lock_never_wakes_a_window() {
     let (mut h, mut portal, lock) = in_lock_mode();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut c, t) = h.client("app", 300, 200);
     h.from(InputSource::Remote, lockview::lock_desktop);
     h.roundtrip(&mut c);
     assert!(c.heard_suspended(t));

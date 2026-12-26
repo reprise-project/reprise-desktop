@@ -1771,14 +1771,12 @@ mod tests {
                 "[appearance]\ninterface = \"{interface}\"\n[effects]\nreduce_motion = true\n\
                  [wallpaper]\nwater = \"rain\"\n"
             );
-            let config = crate::config::Config::parse(&text).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
+            let mut h = crate::harness::Harness::with_toml(&text);
             let out = h.output("TEST-1", 1280, 800);
             out.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
             h.state.update_layout();
             h.state.water_configured();
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "notes", 300, 200);
+            let (mut c, t) = h.client("notes", 300, 200);
             h.state.set_maximized(t.id, true);
             h.roundtrip(&mut c);
             let rains = |h: &mut crate::harness::Harness| {

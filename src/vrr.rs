@@ -80,8 +80,7 @@ mod tests {
     #[test]
     fn fullscreen_turns_vrr_on_only_while_the_focused_window_is_fullscreen_on_the_output() {
         let mut h = under("\"fullscreen\"");
-        let mut c = h.connect();
-        let game = h.map_toplevel(&mut c, "game", 300, 200);
+        let (_c, game) = h.client("game", 300, 200);
         assert_eq!(set(&h), [], "a window that is not fullscreen");
         h.state.set_fullscreen(game.id, true);
         assert_eq!(set(&h), [("DP-1", true)], "only the output it fills");
@@ -96,8 +95,7 @@ mod tests {
     fn on_and_off_ignore_fullscreen() {
         for (vrr, want) in [("true", true), ("false", false)] {
             let mut h = under(vrr);
-            let mut c = h.connect();
-            let game = h.map_toplevel(&mut c, "game", 300, 200);
+            let (_c, game) = h.client("game", 300, 200);
             h.state.set_fullscreen(game.id, true);
             h.state.set_fullscreen(game.id, false);
             let on: Vec<_> = h.state.test_vrr.on.clone();
@@ -109,8 +107,7 @@ mod tests {
     #[test]
     fn a_change_the_busy_display_refuses_takes_once_it_is_idle() {
         let mut h = under("\"fullscreen\"");
-        let mut c = h.connect();
-        let game = h.map_toplevel(&mut c, "game", 300, 200);
+        let (_c, game) = h.client("game", 300, 200);
         h.state.test_vrr.busy = true;
         h.state.set_fullscreen(game.id, true);
         assert_eq!(set(&h), []);
@@ -123,8 +120,7 @@ mod tests {
     #[test]
     fn a_reload_to_fullscreen_turns_an_output_off_until_a_window_is_fullscreen() {
         let mut h = under("true");
-        let mut c = h.connect();
-        let game = h.map_toplevel(&mut c, "game", 300, 200);
+        let (_c, game) = h.client("game", 300, 200);
         assert_eq!(h.state.test_vrr.on.len(), 2);
         crate::configwatch::reload(&mut h.state, config("\"fullscreen\""));
         assert_eq!(h.state.test_vrr.on, Vec::<String>::new());

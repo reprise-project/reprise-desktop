@@ -226,8 +226,7 @@ fn a_covered_desktop_ticks_each_minute_and_a_relayout_keeps_the_timer() {
     assert!(!each_second(&h), "another session has the seat");
     crate::backend::session::activate(&mut h.state);
     assert!(each_second(&h));
-    let mut c = h.connect();
-    let w = h.map_toplevel(&mut c, "one", 300, 200);
+    let (mut c, w) = h.client("one", 300, 200);
     assert!(each_second(&h), "a window beside the meter");
     h.state.set_maximized(w.id, true);
     h.roundtrip(&mut c);
@@ -360,9 +359,7 @@ fn a_widget_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes
     };
     let there = stands(&mut h);
     assert_eq!(there.0, "TEST-3");
-    h.state.scene.remove_output(&a);
-    h.state.output_removed(&a);
-    h.dispatch();
+    h.unplug(&a);
     assert_eq!(stands(&mut h), there, "unplugging the other one leaves it in its cell");
     h.monitor("TEST-2", "", 1024, 768);
     assert_eq!(stands(&mut h), there, "plugging it back too");

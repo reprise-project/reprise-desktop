@@ -148,8 +148,7 @@ mod tests {
 
     #[test]
     fn a_run_moves_display_into_the_config_and_keeps_the_state_files_other_keys() {
-        let dir = crate::harness::scratch().join("migrate-run");
-        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dir = crate::harness::scratch_dir("migrate-run");
         let (config, state) = (dir.join("config.toml"), dir.join("state.toml"));
         std::fs::write(&config, "terminal = \"foot\"\n").expect("write");
         std::fs::write(&state, STATE).expect("write");

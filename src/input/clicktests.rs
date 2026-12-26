@@ -1,5 +1,6 @@
 use super::*;
 use crate::backend::Ask;
+use crate::harness::keys::*;
 use crate::harness::{Harness, LEFT, TestClient};
 use crate::menuview::MenuRoot;
 
@@ -7,12 +8,10 @@ use crate::menuview::MenuRoot;
 /// keyboard layouts (a tray cell). Menu shadows fall right and down, so none reaches TEST-2. The
 /// clock timer is off: a minute's redraw changes both bars.
 fn on_first_of_two(interface: &str) -> (Harness, TestClient, WindowId) {
-    let config = crate::config::Config::parse(&format!(
+    let mut h = Harness::with_toml(&format!(
         "[appearance]\ninterface = \"{interface}\"\n[glass]\nfast_drag = false\n\
          [keyboard]\nlayout = \"us,de\"\n"
-    ))
-    .expect("config");
-    let mut h = Harness::with_config(config);
+    ));
     h.state.apply_keyboard();
     h.output("TEST-1", 1024, 768);
     h.add_output("TEST-2", 1024, 768, Some((-1024, 0)));
@@ -20,13 +19,11 @@ fn on_first_of_two(interface: &str) -> (Harness, TestClient, WindowId) {
     if let Some(t) = h.state.clock_timer.take() {
         h.state.handle.remove(t);
     }
-    let dir = crate::harness::scratch().join(format!("click-asks-{interface}"));
-    std::fs::create_dir_all(&dir).expect("the desktop folder");
+    let dir = crate::harness::scratch_dir(&format!("click-asks-{interface}"));
     std::fs::write(dir.join("a.txt"), "a").expect("a desktop file");
     crate::desktopview::create(&mut h.state, dir, Default::default(), None);
     h.state.rescan_desktop();
-    let mut c = h.connect();
-    let a = h.map_toplevel(&mut c, "app", 300, 200);
+    let (c, a) = h.client("app", 300, 200);
     let (x, y) = first(&h).loc.into();
     h.state.move_to(a.id, x + 300, y + 100);
     h.dispatch();
@@ -243,7 +240,6 @@ fn a_program_started_from_starts_menu_takes_the_keyboard_from_the_window_clicked
 /// Super held and a left press on `window`'s content, dragged 60 px right: how far the frame went
 /// and the buttons the client heard.
 fn super_drag(h: &mut Harness, c: &mut TestClient, window: WindowId) -> (i32, Vec<(u32, bool)>) {
-    const KEY_LEFTMETA: u32 = 125;
     let w = h.state.win(window).expect("the window");
     let (r, from) = (w.geom.client, w.frame_rect().x);
     let (x, y) = (w.x + r.x + r.width / 2, w.y + r.y + r.height / 2);
@@ -262,10 +258,7 @@ fn super_drag(h: &mut Harness, c: &mut TestClient, window: WindowId) -> (i32, Ve
 }
 
 fn one_window() -> (Harness, TestClient, crate::harness::Toplevel) {
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let (mut h, c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     h.state.move_to(t.id, 100, 100);
     h.dispatch();
     (h, c, t)
@@ -273,13 +266,10 @@ fn one_window() -> (Harness, TestClient, crate::harness::Toplevel) {
 
 #[test]
 fn super_drag_moves_a_window_whatever_the_lock_keys_are() {
-    const KEY_CAPSLOCK: u32 = 58;
-    const KEY_NUMLOCK: u32 = 69;
     for lock in [None, Some(KEY_NUMLOCK), Some(KEY_CAPSLOCK)] {
         let (mut h, mut c, t) = one_window();
         if let Some(code) = lock {
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
             let m = h.state.keyboard().modifier_state();
             assert!(m.num_lock || m.caps_lock, "the lock is on");
         }
@@ -384,8 +374,7 @@ fn a_program_with_its_own_title_bar_gets_the_window_menu_at_its_right_click() {
 #[test]
 fn a_program_gets_no_window_menu_on_an_old_press_or_under_a_prompt() {
     let (mut h, mut c, t) = one_window();
-    let mut other = h.connect();
-    let front = h.map_toplevel(&mut other, "test.front", 100, 100);
+    let (mut other, front) = h.client("test.front", 100, 100);
     h.state.move_to(front.id, 600, 400);
     h.dispatch();
     h.pointer_to(250.0, 250.0);
@@ -451,7 +440,6 @@ fn a_window_under_its_modal_dialog_gets_the_dialog_in_place_of_its_menu() {
 #[test]
 fn a_press_no_program_hears_closes_the_focused_windows_lists_without_a_grab() {
     use reprisekit::classic::frame::FrameHit;
-    const KEY_LEFTMETA: u32 = 125;
     let (mut h, mut c, t) = one_window();
     let window = c.side.shells[t.shell].surface.clone();
     let tooltip = h.map_popup_ungrabbed(&mut c, t, (30, 10));

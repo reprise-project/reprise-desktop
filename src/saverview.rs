@@ -684,8 +684,7 @@ mod tests {
 
     #[test]
     fn a_folder_of_heics_without_their_decoder_is_listed_once_and_names_the_library() {
-        let folder = crate::harness::scratch().join("saver-heics");
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::harness::scratch_dir("saver-heics");
         std::fs::write(folder.join("a.heic"), b"").unwrap();
         let album = Listed::default();
         let mut list = album.under(&folder);
@@ -722,8 +721,7 @@ mod tests {
     fn photos_harness() -> crate::harness::Harness {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 800, 600);
-        let folder = crate::harness::scratch().join("saver-photos");
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::harness::scratch_dir("saver-photos");
         h.state.config.screensaver.folder = Some(folder);
         h
     }
@@ -752,8 +750,7 @@ mod tests {
     #[test]
     fn a_round_without_a_picture_keeps_the_photo_on_screen() {
         let mut h = photos_harness();
-        let folder = crate::harness::scratch().join("saver-photos-broken");
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::harness::scratch_dir("saver-photos-broken");
         std::fs::write(folder.join("broken.jpg"), b"no picture").unwrap();
         h.state.config.screensaver.folder = Some(folder.clone());
         start(&mut h.state, Kind::Photos);
@@ -813,8 +810,7 @@ mod tests {
     #[test]
     fn preview_shows_the_photos_of_the_folder_it_was_given() {
         let mut h = photos_harness();
-        let pending = crate::harness::scratch().join("saver-preview-pending");
-        std::fs::create_dir_all(&pending).unwrap();
+        let pending = crate::harness::scratch_dir("saver-preview-pending");
         let picture = pending.join("one.png");
         image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 40, 40, 255])).save(&picture).unwrap();
         let saver = ScreensaverConfig {
@@ -903,8 +899,7 @@ mod tests {
         }
         let mut h = Harness::new();
         h.output("TEST-1", 800, 600);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "printer", 200, 100);
+        let (mut c, t) = h.client("printer", 200, 100);
         for kind in [Kind::Starfield, Kind::Mystify] {
             start(&mut h.state, kind);
             assert!(!asks(&mut h, &mut c, t), "under {kind:?}");

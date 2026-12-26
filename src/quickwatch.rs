@@ -109,9 +109,7 @@ mod tests {
 
     #[test]
     fn a_new_button_and_a_new_order_are_seen() {
-        let dir = std::env::temp_dir().join(format!("reprise-quickwatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("quickwatch");
         let mut w = DirWatch::new().unwrap();
         w.sync(&wants(&dir));
         std::fs::write(dir.join("a.desktop"), "x").unwrap();
@@ -121,6 +119,5 @@ mod tests {
         std::fs::remove_file(dir.join("a.desktop")).unwrap();
         assert!(w.drain(), "a deleted button");
         assert!(!w.drain(), "nothing more");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

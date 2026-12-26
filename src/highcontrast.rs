@@ -207,11 +207,10 @@ mod tests {
 
     /// It writes its own config.toml under `name`.
     fn session(name: &str, config: &str) -> crate::harness::Harness {
-        let mut h = crate::harness::Harness::with_config(Config::parse(config).unwrap());
+        let mut h = crate::harness::Harness::with_toml(config);
         h.output("TEST-1", 1024, 768);
         h.state.aids_configured();
-        let dir = crate::harness::scratch().join(name);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir(name);
         h.state.config_path = dir.join("config.toml");
         std::fs::write(&h.state.config_path, config).unwrap();
         h
@@ -222,8 +221,7 @@ mod tests {
         for &code in held {
             h.key(code, true);
         }
-        h.key(EV_H, true);
-        h.key(EV_H, false);
+        h.tap_key(EV_H);
         for &code in held.iter().rev() {
             h.key(code, false);
         }
@@ -238,8 +236,7 @@ mod tests {
         let top = h.state.dialogs.views.last().expect("the High Contrast question");
         assert_eq!(top.dialog.title, "High Contrast");
         assert!(top.dialog.text.contains(asks), "{}", top.dialog.text);
-        h.key(EV_ENTER, true);
-        h.key(EV_ENTER, false);
+        h.tap_key(EV_ENTER);
         assert!(h.state.dialogs.views.is_empty(), "Yes closes the question");
         crate::configwrite::flush();
         let text = std::fs::read_to_string(&h.state.config_path).unwrap();
@@ -285,8 +282,7 @@ mod tests {
     #[test]
     fn the_shortcut_goes_to_a_window_holding_the_desktops_shortcuts() {
         let mut h = session("hc-inhibit", "");
-        let mut c = h.connect();
-        let game = h.map_toplevel(&mut c, "test.game", 300, 200);
+        let (mut c, game) = h.client("test.game", 300, 200);
         let w = h.state.win(game.id).expect("the window");
         let (x, y) = (w.x + w.geom.client.x + 8, w.y + w.geom.client.y + 8);
         h.click(f64::from(x), f64::from(y));

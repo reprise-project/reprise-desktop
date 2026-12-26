@@ -1324,17 +1324,15 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use reprisebus::mpris::Players;
 
     #[test]
     fn clicking_a_peeked_minimized_windows_thumbnail_shows_it_where_it_stands() {
         for peek in [false, true] {
             let text = format!("[appearance]\ninterface = \"glass\"\n[taskbar]\npeek = {peek}\n");
-            let config = crate::config::Config::parse(&text).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let a = h.map_toplevel(&mut c, "one", 300, 200);
+            let (mut h, mut c, a) =
+                crate::harness::Harness::with_toml(&text).screen_and_window("one", 300, 200);
             h.map_toplevel(&mut c, "two", 300, 200);
             h.state.set_minimized(a.id, true);
             h.state.finish_window_anims();
@@ -1360,8 +1358,7 @@ mod tests {
             let mut h = crate::harness::Harness::new();
             h.state.config.taskbar.pinned = pinned;
             h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let a = h.map_toplevel(&mut c, "one", 300, 200);
+            let (mut c, a) = h.client("one", 300, 200);
             let b = h.map_toplevel(&mut c, "two", 300, 200);
             let bar = &h.state.bars[0];
             let origin = h.state.bar_drawn(&bar.output).shown;
@@ -1431,10 +1428,7 @@ mod tests {
         rows: i32,
     ) -> (crate::harness::Harness, crate::harness::TestClient, usize) {
         let text = format!("[taskbar]\nbuttons = \"combine\"\nrows = {rows}\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_toml(&text).screen_and_client();
         for k in 0..40 {
             h.map_titled(&mut c, &format!("test.solo{k}"), "Solo", (300, 200));
         }
@@ -1499,12 +1493,10 @@ mod tests {
 
     #[test]
     fn under_onyx_a_panel_fits_its_window_and_shows_its_title_in_a_tip_later() {
-        let onyx = "[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"onyx\"\n";
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(onyx).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut h, _c, a) = crate::harness::Harness::with_toml(
+            "[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"onyx\"\n",
+        )
+        .screen_and_window("one", 300, 200);
         let (i, x, y) = centre(&h, a.id);
         h.pointer_to(x, y);
         rest(&mut h, "the panel on a rest", |s| on(s, i));
@@ -1523,10 +1515,8 @@ mod tests {
     #[test]
     fn a_pressed_task_buttons_panel_stays_down_wherever_a_closing_window_moves_it() {
         for next in [true, false] {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let a = h.map_toplevel(&mut c, "one", 300, 200);
+            let (mut h, mut c, a) =
+                crate::harness::Harness::new().screen_and_window("one", 300, 200);
             let b = h.map_toplevel(&mut c, "two", 300, 200);
             let d = h.map_toplevel(&mut c, "three", 300, 200);
             let (_, bx, by) = centre(&h, b.id);
@@ -1567,8 +1557,7 @@ mod tests {
                 h.state.quicklaunch = vec![pin("one"), pin("two")];
             }
             h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let a = h.map_toplevel(&mut c, "one", 300, 200);
+            let (mut c, a) = h.client("one", 300, 200);
             let b = h.map_toplevel(&mut c, "two", 300, 200);
             let (ia, ax, ay) = centre(&h, a.id);
             let (ib, bx, _) = centre(&h, b.id);
@@ -1611,9 +1600,7 @@ mod tests {
         use crate::animclock::{Anim, assert_steps_until, fading_in, step};
         let ms = Duration::from_millis(u64::from(FADE_IN_MS));
         let out_ms = Duration::from_millis(u64::from(FADE_OUT_MS));
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let a = h.map_titled(&mut c, "editor", "Alpha", (300, 200));
         h.dispatch();
         let (i, _, _) = centre(&h, a.id);
@@ -1667,8 +1654,7 @@ mod tests {
             "[appearance]\ninterface = \"{interface}\"\n[glass]\nstyle = \"{style}\"\n\
              [taskbar]\nbuttons = \"combine\"\n[effects]\npreview_fade = {fade}\n"
         );
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         let out = h.output("TEST-1", 1024, 768);
         out.change_current_state(None, None, Some(smithay::output::Scale::Integer(scale)), None);
         let mut c = h.connect();
@@ -1984,9 +1970,7 @@ mod tests {
     fn with_the_fade_off_a_panel_shows_and_goes_at_once() {
         let mut config = crate::config::Config::default();
         config.effects.preview_fade = false;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         let a = h.map_titled(&mut c, "editor", "Alpha", (300, 200));
         h.dispatch();
         let (i, _, _) = centre(&h, a.id);
@@ -2015,9 +1999,7 @@ mod tests {
 
     #[test]
     fn an_open_panel_draws_a_windows_new_title() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let a = h.map_titled(&mut c, "editor", "Alpha", (300, 200));
         h.dispatch();
         let (i, _, _) = centre(&h, a.id);
@@ -2097,15 +2079,8 @@ mod tests {
         assert!(crate::glass::drawn_shapes(&p, Material::Frosted, 1.0).len() > 1);
     }
 
-    const KEY_ESC: u32 = 1;
-    const KEY_ENTER: u32 = 28;
-    const KEY_LEFT: u32 = 105;
-    const KEY_RIGHT: u32 = 106;
-    const KEY_DELETE: u32 = 111;
-
     fn tap(h: &mut crate::harness::Harness, code: u32) {
-        h.key(code, true);
-        h.key(code, false);
+        h.tap_key(code);
         h.dispatch();
     }
 
@@ -2352,9 +2327,7 @@ mod tests {
         if let Some(rows) = rows {
             config.taskbar.rows = rows;
         }
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         let group =
             ["Alpha", "Beta", "Gamma"].map(|t| h.map_titled(&mut c, "test.app", t, (300, 200)));
         let i = (0..64)
@@ -2398,9 +2371,7 @@ mod tests {
         let mut config = crate::config::Config::default();
         config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
         config.previews.taskbar = true;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         let a = h.map_titled(&mut c, "test.app", "Alpha", (300, 200));
         let o = h.map_titled(&mut c, "test.other", "Other", (300, 200));
         let b = h.map_titled(&mut c, "test.app", "Beta", (300, 200));
@@ -2519,8 +2490,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect_as(PID);
         let a = h.map_toplevel(&mut c, "player", 300, 200);
-        let mut o = h.connect();
-        h.map_toplevel(&mut o, "other", 300, 200);
+        let (_o, _) = h.client("other", 300, 200);
         h.state.preview_players.players = player(by_pid(PID), "Playing", false);
         let (i, _, _) = centre(&h, a.id);
         let tree = h.state.bars[0].tree;
@@ -2576,9 +2546,6 @@ mod tests {
         players_changed(&mut h.state);
         assert_eq!(height(&h), (plain, None), "it went");
     }
-
-    const KEY_TAB: u32 = 15;
-    const KEY_SPACE: u32 = 57;
 
     #[test]
     fn tab_from_a_one_window_button_steps_through_its_media_buttons_and_on_along_the_bar() {

@@ -447,8 +447,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
-        let mut c = h.connect();
-        let target = h.map_toplevel(&mut c, "target.app", 300, 200);
+        let (mut c, target) = h.client("target.app", 300, 200);
         c.side.takes_drags = true;
         c.data_device();
         h.roundtrip(&mut c);
@@ -478,8 +477,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11();
-        let mut c = h.connect();
-        let target = h.map_toplevel(&mut c, "target.app", 300, 200);
+        let (mut c, target) = h.client("target.app", 300, 200);
         c.side.takes_drags = true;
         c.data_device();
         h.roundtrip(&mut c);
@@ -617,8 +615,7 @@ mod tests {
         let xid = h.x11_id(target);
         takes_x11_drags(&mut h, &x, xid);
         h.add_touchscreen();
-        let mut c = h.connect();
-        let source = h.map_toplevel(&mut c, "source.app", 300, 200);
+        let (mut c, source) = h.client("source.app", 300, 200);
         c.bind_touch();
         h.roundtrip(&mut c);
         h.state.move_to(source.id, 40, 40);

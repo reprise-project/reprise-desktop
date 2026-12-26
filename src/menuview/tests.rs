@@ -1,4 +1,5 @@
 use super::*;
+use crate::harness::keys::*;
 use crate::keys;
 use crate::popups::Popup;
 use crate::startmenu::KeyStops;
@@ -27,11 +28,9 @@ fn the_edit_menu_over_the_start_panel_unrolls_facing_the_press() {
 
 #[test]
 fn under_reduce_motion_the_start_panel_and_its_menus_open_whole() {
-    let config = crate::config::Config::parse(
+    let mut h = crate::harness::Harness::with_toml(
         "startmenu_style = \"glass\"\n[effects]\nreduce_motion = true\nmenu_animation = \"slide\"\n",
-    )
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    );
     h.output("TEST-1", 1024, 768);
     h.pointer_to(512.0, 400.0);
     h.state.toggle_start_from_keys();
@@ -219,9 +218,7 @@ fn show_desktop_and_back_gives_the_keyboard_back_to_the_window_that_had_it() {
 
 #[test]
 fn show_desktop_a_press_on_the_desktop_and_back_restores_the_stack_and_the_active_window() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let [settings, notes, left, right] = ["settings", "notes", "explorer.left", "explorer.right"]
         .map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
     h.state.move_to(settings, 100, 100);
@@ -922,15 +919,13 @@ fn an_open_menus_shadow_follows_its_output_when_the_output_grows() {
 
 #[test]
 fn a_key_in_a_menu_asks_only_the_outputs_the_menu_is_on() {
-    const KEY_DOWN: u32 = 108;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
     h.state.open_desktop_menu((300, 300));
     h.run_for(400);
     crate::backend::take_asks();
-    h.key(KEY_DOWN, true);
-    h.key(KEY_DOWN, false);
+    h.tap_key(KEY_DOWN);
     let mut asked: Vec<String> =
         (crate::backend::take_asks().into_iter()).map(|(o, _)| o).collect();
     asked.dedup();
@@ -1038,9 +1033,7 @@ fn a_start_folder_too_wide_for_columns_scrolls_by_keys_wheel_and_arrows() {
 
 #[test]
 fn restore_in_the_window_menu_leaves_full_screen_for_what_the_window_was_before() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
+    let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
     let w = h.map_toplevel(&mut c, "test.video", 300, 200).id;
     for maximized in [false, true] {
         h.state.set_maximized(w, maximized);
@@ -1106,15 +1099,13 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
 
 #[test]
 fn a_recent_document_whose_type_icon_the_theme_lacks_falls_back_to_the_generic_one() {
-    let dir = crate::harness::scratch().join("documents-icons");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("documents-icons");
     let pdf = dir.join("manual.pdf");
     std::fs::write(&pdf, "").unwrap();
     let xbel = dir.join("recently-used.xbel");
     let mark = format!("<bookmark href=\"file://{}\"></bookmark>", pdf.display());
     std::fs::write(&xbel, format!("<xbel>{mark}</xbel>")).unwrap();
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"classic\"\n");
     h.output("TEST-1", 1920, 1080);
     h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
     h.state.refresh_recent();
@@ -1132,8 +1123,7 @@ fn a_recent_document_whose_type_icon_the_theme_lacks_falls_back_to_the_generic_o
 
 #[test]
 fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
-    let dir = crate::harness::scratch().join("documents-room");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("documents-room");
     let file = |name: &str| {
         let p = dir.join(name);
         std::fs::write(&p, "").unwrap();
@@ -1242,8 +1232,7 @@ pub(crate) fn accessories_cascade() -> crate::harness::Harness {
 }
 
 pub(crate) fn accessories_cascade_with(id: &str) -> crate::harness::Harness {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"classic\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![AppEntry {
         plain_name: None,
@@ -1623,11 +1612,9 @@ fn an_open_menu_moves_up_with_a_usable_area_whose_bottom_moved_up() {
 }
 
 fn fading(menu_animation: &str, reduce_motion: bool) -> crate::harness::Harness {
-    let config = crate::config::Config::parse(&format!(
+    let mut h = crate::harness::Harness::with_toml(&format!(
         "[effects]\nmenu_animation = \"{menu_animation}\"\nreduce_motion = {reduce_motion}\n"
-    ))
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    ));
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
     crate::animclock::hold_clock_at(Instant::now() + std::time::Duration::from_secs(60));
@@ -1881,26 +1868,10 @@ fn control_panel_lists_another_program_of_a_reprise_name_after_it_with_their_mak
     assert_eq!(names, ["Date and Time (Reprise)", "Date and Time (Example)"]);
 }
 
-const KEY_E: u32 = 18;
-const KEY_R: u32 = 19;
-const KEY_A: u32 = 30;
-const KEY_L: u32 = 38;
-const KEY_K: u32 = 37;
-const KEY_U: u32 = 22;
-const KEY_C: u32 = 46;
-const KEY_T: u32 = 20;
-const KEY_O: u32 = 24;
-const KEY_P: u32 = 25;
-const KEY_APOSTROPHE: u32 = 40;
-const KEY_LEFTSHIFT: u32 = 42;
-const KEY_Z: u32 = 44;
-const KEY_N: u32 = 49;
-const KEY_LEFTALT: u32 = 56;
-
 /// With no programs.
 fn classic_start_from_keys_with(config: &str) -> crate::harness::Harness {
     let text = format!("[appearance]\ninterface = \"classic\"\n{config}");
-    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+    let mut h = crate::harness::Harness::with_toml(&text);
     h.output("TEST-1", 1024, 768);
     h.pointer_to(512.0, 400.0);
     h.state.toggle_start_from_keys();
@@ -1913,11 +1884,6 @@ fn classic_start_from_keys() -> crate::harness::Harness {
     classic_start_from_keys_with("")
 }
 
-fn tap(h: &mut crate::harness::Harness, code: u32) {
-    h.key(code, true);
-    h.key(code, false);
-}
-
 fn launcher_query(h: &crate::harness::Harness) -> Option<String> {
     (h.state.launcher.as_ref()).map(|v| v.model.query().to_string())
 }
@@ -1926,10 +1892,10 @@ fn launcher_query(h: &crate::harness::Harness) -> Option<String> {
 fn a_letter_no_classic_start_row_takes_opens_the_launcher_with_it_typed() {
     let mut h = classic_start_from_keys();
     h.key(KEY_LEFTSHIFT, true);
-    tap(&mut h, KEY_T);
+    h.tap_key(KEY_T);
     h.key(KEY_LEFTSHIFT, false);
     assert!(h.state.menus.is_empty(), "Start closes");
-    tap(&mut h, KEY_E);
+    h.tap_key(KEY_E);
     assert_eq!(launcher_query(&h).as_deref(), Some("Te"));
 }
 
@@ -1939,8 +1905,8 @@ fn keys_from_classic_start_wait_in_order_for_the_input_methods_grab() {
     let mut m = h.connect();
     m.input_method();
     h.roundtrip(&mut m);
-    tap(&mut h, KEY_APOSTROPHE);
-    tap(&mut h, KEY_E);
+    h.tap_key(KEY_APOSTROPHE);
+    h.tap_key(KEY_E);
     h.roundtrip(&mut m);
     assert!(h.state.menus.is_empty(), "the dead key closes Start");
     assert!(m.side.ims[0].active(), "the input method serves the launcher");
@@ -1961,8 +1927,8 @@ fn keys_from_classic_start_with_an_input_method_that_never_grabs_are_typed_in_or
     let mut m = h.connect();
     m.input_method();
     h.roundtrip(&mut m);
-    tap(&mut h, KEY_N);
-    tap(&mut h, KEY_O);
+    h.tap_key(KEY_N);
+    h.tap_key(KEY_O);
     assert_eq!(launcher_query(&h).as_deref(), Some(""), "the keys wait for a grab");
     h.run_for(300);
     assert_eq!(launcher_query(&h).as_deref(), Some("no"), "and none came");
@@ -1973,7 +1939,7 @@ fn a_letter_in_classic_start_during_a_drag_leaves_start_open() {
     let mut h = classic_start_from_keys();
     h.state.interaction =
         crate::input::Interaction::StartRowDrag { x0: 512.0, y0: 400.0, started: true };
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     assert_eq!(h.state.menus.len(), 1, "Start stays open under the drag");
     assert_eq!(launcher_query(&h), None);
 }
@@ -1983,7 +1949,7 @@ fn a_letter_in_a_menu_outside_start_opens_no_launcher() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.open_desktop_menu((300, 300));
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     assert_eq!(h.state.menus.len(), 1, "the desktop menu stays open");
     assert_eq!(launcher_query(&h), None);
 }
@@ -1991,18 +1957,18 @@ fn a_letter_in_a_menu_outside_start_opens_no_launcher() {
 #[test]
 fn an_access_key_in_classic_start_runs_its_row_and_a_folder_passes_other_letters_on() {
     let mut h = classic_start_from_keys();
-    tap(&mut h, KEY_P);
+    h.tap_key(KEY_P);
     assert_eq!(h.state.menus.len(), 2, "P opens Programs");
     assert_eq!(launcher_query(&h), None);
     h.key(KEY_LEFTALT, true);
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     h.key(KEY_LEFTALT, false);
     assert_eq!(launcher_query(&h), None, "Alt+Z is no search");
     h.state.set_menu_hover(1, None);
-    tap(&mut h, KEY_R);
+    h.tap_key(KEY_R);
     assert_eq!(h.state.menus.len(), 2, "Start's R under Programs with no lit row stays put");
     assert_eq!(launcher_query(&h), None);
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     assert!(h.state.menus.is_empty());
     assert_eq!(
         launcher_query(&h).as_deref(),
@@ -2013,8 +1979,7 @@ fn an_access_key_in_classic_start_runs_its_row_and_a_folder_passes_other_letters
 
 /// With no programs.
 fn blue_start_from_keys() -> crate::harness::Harness {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"blue\"\n");
     h.output("TEST-1", 1024, 768);
     h.pointer_to(512.0, 400.0);
     h.state.toggle_start_from_keys();
@@ -2027,10 +1992,10 @@ fn blue_start_from_keys() -> crate::harness::Harness {
 fn a_letter_no_blue_start_row_takes_opens_the_launcher_with_it_typed() {
     let mut h = blue_start_from_keys();
     h.key(KEY_LEFTSHIFT, true);
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     h.key(KEY_LEFTSHIFT, false);
     assert!(h.state.start_panel.is_none(), "Start closes");
-    tap(&mut h, KEY_E);
+    h.tap_key(KEY_E);
     assert_eq!(launcher_query(&h).as_deref(), Some("Ze"));
 }
 
@@ -2038,19 +2003,19 @@ fn a_letter_no_blue_start_row_takes_opens_the_launcher_with_it_typed() {
 fn an_access_key_in_blue_start_runs_its_row_and_its_menu_passes_other_letters_on() {
     let mut h = blue_start_from_keys();
     h.key(KEY_LEFTALT, true);
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     h.key(KEY_LEFTALT, false);
     assert_eq!(launcher_query(&h), None, "Alt+Z is no search");
-    tap(&mut h, KEY_A);
+    h.tap_key(KEY_A);
     assert_eq!(h.state.menus.len(), 1, "A opens All Programs");
     assert_eq!(launcher_query(&h), None);
     h.state.set_menu_hover(0, None);
-    tap(&mut h, KEY_C);
+    h.tap_key(KEY_C);
     assert!(
         h.state.start_panel.is_some() && launcher_query(&h).is_none(),
         "the panel's C under All Programs with no lit row stays put"
     );
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     assert!(h.state.menus.is_empty() && h.state.start_panel.is_none());
     assert_eq!(
         launcher_query(&h).as_deref(),
@@ -2066,52 +2031,51 @@ fn a_word_starting_with_a_session_rows_letter_searches_from_classic_and_blue_sta
     for start in starts {
         let mut h = start();
         for code in [KEY_L, KEY_O, KEY_O, KEY_K] {
-            tap(&mut h, code);
+            h.tap_key(code);
         }
         assert_eq!(launcher_query(&h).as_deref(), Some("look"), "L is not Log Off's key");
         let mut h = start();
-        tap(&mut h, KEY_U);
+        h.tap_key(KEY_U);
         assert_eq!(launcher_query(&h).as_deref(), Some("u"), "U is not Turn Off's key");
     }
 }
 
 #[test]
 fn a_word_typed_into_start_reaches_the_launcher_whole() {
-    const KEY_DOWN: u32 = 108;
     let mut h = blue_start_from_keys();
-    tap(&mut h, KEY_A);
+    h.tap_key(KEY_A);
     assert_eq!(h.state.menus.len(), 1, "A opens All Programs");
-    tap(&mut h, KEY_Z);
-    tap(&mut h, KEY_E);
+    h.tap_key(KEY_Z);
+    h.tap_key(KEY_E);
     assert_eq!(launcher_query(&h).as_deref(), Some("aze"));
 
     let mut h = blue_start_from_keys();
-    tap(&mut h, KEY_A);
-    tap(&mut h, KEY_DOWN);
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_A);
+    h.tap_key(KEY_DOWN);
+    h.tap_key(KEY_Z);
     assert_eq!(launcher_query(&h).as_deref(), Some("z"), "Down ends the word");
 
     let mut h = classic_start_from_keys();
-    tap(&mut h, KEY_P);
+    h.tap_key(KEY_P);
     assert_eq!(h.state.menus.len(), 2, "P opens Programs");
     h.state.toggle_start_from_keys();
     h.state.toggle_start_from_keys();
     h.dispatch();
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     assert_eq!(launcher_query(&h).as_deref(), Some("z"), "Start opened again starts a new word");
 }
 
 #[test]
 fn start_opened_over_the_launcher_closes_it_and_the_next_search_starts_empty() {
     for mut h in [classic_start_from_keys(), blue_start_from_keys()] {
-        tap(&mut h, KEY_Z);
-        tap(&mut h, KEY_Z);
+        h.tap_key(KEY_Z);
+        h.tap_key(KEY_Z);
         assert_eq!(launcher_query(&h).as_deref(), Some("zz"));
         h.state.toggle_start_from_keys();
         h.dispatch();
         assert!(!h.state.menus.is_empty() || h.state.start_panel.is_some(), "Start is open");
         assert_eq!(launcher_query(&h), None, "the launcher closed under Start");
-        tap(&mut h, KEY_Z);
+        h.tap_key(KEY_Z);
         assert_eq!(launcher_query(&h).as_deref(), Some("z"));
     }
 }
@@ -2121,10 +2085,10 @@ fn a_letter_typed_into_a_start_rows_menu_stays_out_of_the_search() {
     let mut h = accessories_cascade();
     h.state.menu_row_press(2, Some(0), crate::input::BTN_RIGHT);
     assert_eq!(h.state.menus.len(), 4, "Notepad's menu is open");
-    tap(&mut h, KEY_Z);
+    h.tap_key(KEY_Z);
     assert_eq!(h.state.menus.len(), 4, "Notepad's menu stays open");
     h.state.close_menus_above(2);
-    tap(&mut h, KEY_E);
+    h.tap_key(KEY_E);
     assert_eq!(
         launcher_query(&h).as_deref(),
         Some("e"),

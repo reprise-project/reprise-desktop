@@ -634,9 +634,7 @@ mod tests {
     /// A scratch tree: `shared/` stands for a folder Flatpak maps, holding `in.ttf` and
     /// `link.ttf`, a link to `elsewhere/out.ttf`.
     fn font_tree(tag: &str) -> (PathBuf, Vec<PathBuf>) {
-        let root = std::env::temp_dir()
-            .join(format!("reprise-sandbox-fonts-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::harness::scratch_dir(&format!("sandbox-fonts-{tag}"));
         for d in ["shared", "elsewhere"] {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }

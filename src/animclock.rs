@@ -258,10 +258,8 @@ mod tests {
     fn a_running_animation_steps_on_the_fallback_when_no_frame_does() {
         let mut config = crate::config::Config::default();
         config.effects.hover_fade = true;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, _c, t) =
+            crate::harness::Harness::with_config(config).screen_and_window("test.app", 300, 200);
         h.state.win_mut(t.id).unwrap().hot = Some(reprisekit::frame::CaptionButton::Close);
         h.state.glow_to_hot(t.id);
         assert!(h.state.anim_clock.running(Anim::Hover));

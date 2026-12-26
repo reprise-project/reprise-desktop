@@ -4,6 +4,7 @@ use super::{
 };
 use crate::dialog::Dialog;
 use crate::harness::Harness;
+use crate::harness::keys::*;
 use crate::raster::Rect;
 use reprisekit::controls::form::Key;
 use reprisekit::powerpanel::Leave;
@@ -204,9 +205,10 @@ fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
     use smithay::output::Scale;
     use smithay::utils::Transform;
     // Reduce motion holds the default button's glow still, so two draws differ only by the order.
-    let toml = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n\
-                [fonts]\nantialias = true\nsubpixel = \"auto\"\n";
-    let mut h = Harness::with_config(crate::config::Config::parse(toml).expect("the config"));
+    let mut h = Harness::with_toml(
+        "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n\
+                [fonts]\nantialias = true\nsubpixel = \"auto\"\n",
+    );
     let one = h.output("TEST-1", 1024, 768);
     crate::output::set_panel_order(&one, Order::Rgb);
     h.pointer_to(500.0, 400.0);
@@ -241,8 +243,9 @@ fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streame
 
     use reprisekit::raster::{Lcd, Order, Target};
     // The test set's Tahoma draws the bar grey; DejaVu Sans draws it per subpixel.
-    let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"auto\"\n";
-    let mut h = Harness::with_config(crate::config::Config::parse(toml).expect("the config"));
+    let mut h = Harness::with_toml(
+        "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"auto\"\n",
+    );
     let one = h.output("TEST-1", 1024, 768);
     crate::output::set_panel_order(&one, Order::Rgb);
     h.pointer_to(500.0, 400.0);
@@ -552,8 +555,7 @@ pub(crate) fn calc_launcher() -> reprisefs::program::LauncherAsk {
 fn the_first_click_on_a_box_counts_while_a_window_has_the_keyboard() {
     let mut h = Harness::new();
     h.output("TEST-1", 1920, 1080);
-    let mut c = h.connect();
-    let app = h.map_toplevel(&mut c, "app", 100, 100);
+    let (_c, app) = h.client("app", 100, 100);
     for (name, d) in every_dialog(&h) {
         h.state.open_dialog(d);
         // The location prompt grants something to a program: its first click only raises it.
@@ -627,8 +629,7 @@ fn a_box_cleared_away_leaves_nobody_waiting_on_it() {
             if teardown == teardowns[0] {
                 h.state.open_dialog(Dialog::log_off(Leave::SwitchUser { live: false }));
             } else {
-                h.state.scene.remove_output(&o);
-                h.state.output_removed(&o);
+                h.unplug(&o);
             }
             assert!(h.state.dialog_index(over).is_none(), "{name} under {teardown}: closed");
             if let Some(reply) = reply {
@@ -648,15 +649,13 @@ fn a_box_cleared_away_leaves_nobody_waiting_on_it() {
 
 #[test]
 fn alt_f4_closes_the_box_with_the_keyboard() {
-    const ALT: u32 = 56;
     const F4: u32 = 62;
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     let alt_f4 = |h: &mut Harness| {
-        h.key(ALT, true);
-        h.key(F4, true);
-        h.key(F4, false);
-        h.key(ALT, false);
+        h.key(KEY_LEFTALT, true);
+        h.tap_key(F4);
+        h.key(KEY_LEFTALT, false);
     };
     h.state.open_dialog(Dialog::error("Run", "Not found.".into()));
     alt_f4(&mut h);
@@ -736,9 +735,7 @@ fn a_dialog_draws_no_composed_text_in_the_next_field() {
     use reprisekit::controls::form::{Control, Form, Item};
     use reprisekit::controls::updown::UpDown;
     for next in ["second", "count"] {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut m = h.connect();
+        let (mut h, mut m) = Harness::new().screen_and_client();
         m.input_method();
         h.roundtrip(&mut m);
         let row = |y| Rect::new(0, y, 100, 20);
@@ -834,26 +831,18 @@ fn a_press_on_runs_caption_or_its_boxes_while_its_folder_reads_keeps_the_late_li
 #[test]
 fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps_it_unlit() {
     use crate::compositor::State;
-    const ESC: u32 = 1;
-    const TAB: u32 = 15;
-    const A: u32 = 30;
-    const SHIFT: u32 = 42;
-    const ALT: u32 = 56;
-    const HOME: u32 = 102;
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "test.a", 300, 200);
+    let (mut h, mut c, _) = Harness::new().screen_and_window("test.a", 300, 200);
     h.map_toplevel(&mut c, "test.b", 300, 200);
     h.dispatch();
     h.state.open_dialog(Dialog::run(&[]));
     let keyed = |s: &State| s.dialogs.views.last().is_some_and(|v| v.keyed);
     h.until("drawn with the keyboard", keyed);
-    for (code, pressed) in [(A, true), (A, false), (SHIFT, true), (HOME, true)] {
+    for (code, pressed) in [(KEY_A, true), (KEY_A, false), (KEY_LEFTSHIFT, true), (KEY_HOME, true)]
+    {
         h.key(code, pressed);
     }
-    h.key(HOME, false);
-    h.key(SHIFT, false);
+    h.key(KEY_HOME, false);
+    h.key(KEY_LEFTSHIFT, false);
     let selected = |s: &State| {
         let d = &s.dialogs.views.last().unwrap().dialog;
         d.field_edit().unwrap().selected_text().to_string()
@@ -881,24 +870,21 @@ fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps
     };
     assert!(lit(&h.state), "the selection shows while Run takes typing");
 
-    h.key(ALT, true);
-    h.key(TAB, true);
-    h.key(TAB, false);
+    h.key(KEY_LEFTALT, true);
+    h.tap_key(KEY_TAB);
     assert!(h.state.switcher.is_open());
     h.until("drawn unlit under the switcher", |s| !keyed(s));
     assert!(!lit(&h.state), "under the switcher the field draws unlit");
     assert!(h.state.dialog_has_keyboard(), "Run keeps the keyboard");
-    h.key(ESC, true);
-    h.key(ESC, false);
-    h.key(ALT, false);
+    h.tap_key(KEY_ESC);
+    h.key(KEY_LEFTALT, false);
     assert!(!h.state.switcher.is_open());
     h.until("lit again once the switcher closes unpicked", keyed);
     assert!(lit(&h.state), "and lit again once it closes");
 
-    h.key(ALT, true);
-    h.key(TAB, true);
-    h.key(TAB, false);
-    h.key(ALT, false);
+    h.key(KEY_LEFTALT, true);
+    h.tap_key(KEY_TAB);
+    h.key(KEY_LEFTALT, false);
     assert!(h.state.focused.is_some(), "the release picks a window");
     h.until("drawn unlit under the window", |s| !keyed(s));
     assert!(!lit(&h.state), "a picked window leaves it unlit");
@@ -1040,8 +1026,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
 #[test]
 fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
     use reprisekit::anim::Pulse;
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = Harness::with_config(config);
+    let mut h = Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.open_dialog(Dialog::run(&[]));
     h.state.dialogs.active = true;
@@ -1070,8 +1055,7 @@ fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
 
 #[test]
 fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_seat_away() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = Harness::with_config(config);
+    let mut h = Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     let o = h.output("TEST-1", 1024, 768);
     h.state.test_power.push((o, true));
     h.state.open_dialog(Dialog::run(&[]));
@@ -1111,8 +1095,6 @@ fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_se
 fn meta_l_and_a_key_under_a_held_alt_underline_a_dialog() {
     use crate::dialogview::DialogKey;
     use crate::keys::{KEY_Meta_L, MOD_SHIFT};
-    const ALT: u32 = 56;
-    const X: u32 = 45;
     let underlined = |h: &Harness| h.state.dialogs.views.last().expect("the box").cues.keys;
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1122,15 +1104,14 @@ fn meta_l_and_a_key_under_a_held_alt_underline_a_dialog() {
     h.state.dialog_key(&DialogKey { syms: vec![KEY_Meta_L], mods: MOD_SHIFT, edit: None });
     assert!(underlined(&h), "Meta_L, the Alt key under Shift, brings them out");
     h.state.close_dialog_at(0);
-    h.key(ALT, true);
+    h.key(KEY_LEFTALT, true);
     h.click(500.0, 300.0);
     h.state.open_dialog(Dialog::error("Run", "Not found.".into()));
     assert!(!underlined(&h), "opened after a click with Alt held");
-    h.key(X, true);
-    h.key(X, false);
+    h.tap_key(KEY_X);
     h.dispatch();
     assert!(underlined(&h), "a key under the held Alt brings them out");
-    h.key(ALT, false);
+    h.key(KEY_LEFTALT, false);
 }
 
 #[test]

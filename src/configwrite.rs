@@ -265,8 +265,7 @@ mod tests {
     fn saves_return_while_another_editor_holds_the_lock_and_land_in_order() {
         use std::os::fd::AsRawFd;
         use std::time::{Duration, Instant};
-        let dir = std::env::temp_dir().join(format!("reprise-configwrite-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("configwrite");
         let path = dir.join("config.toml");
         std::fs::write(&path, "[idle]\nlock_after = 0\n").unwrap();
         let lock = std::fs::File::create(dir.join(".config.toml.lock")).unwrap();

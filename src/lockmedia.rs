@@ -56,6 +56,7 @@ pub fn press(state: &mut State, side: Side, t: Transport) {
 
 #[cfg(test)]
 mod tests {
+    use crate::harness::keys::*;
     use std::collections::HashMap;
     use std::process::Command;
 
@@ -72,9 +73,6 @@ mod tests {
 
     const BUS: &str = "org.mpris.MediaPlayer2.mpv.instance7";
     const OWNER: &str = ":1.7";
-    const KEY_TAB: u32 = 15;
-    const KEY_ENTER: u32 = 28;
-    const KEY_A: u32 = 30;
 
     /// Plays "Song" by "Band" from a local file, with art on the network and an identity of its
     /// own.
@@ -132,10 +130,7 @@ mod tests {
     /// Behind its own screen over one window, the password check never passing. The window lives as
     /// long as the returned client.
     fn locked(with: Option<Players>) -> (Harness, TestClient) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "behind", 300, 200);
+        let (mut h, c, _) = Harness::new().screen_and_window("behind", 300, 200);
         h.state.lock.helpers = Helpers {
             password: |_, _| {
                 let mut c = Command::new("sh");
@@ -161,8 +156,7 @@ mod tests {
     }
 
     fn tap(h: &mut Harness, code: u32) {
-        h.key(code, true);
-        h.key(code, false);
+        h.tap_key(code);
         h.dispatch();
     }
 
@@ -421,7 +415,6 @@ mod tests {
 
     #[test]
     fn in_lock_mode_the_computers_media_keys_leave_the_player_alone_and_keep_the_volume() {
-        const KEY_VOLUMEUP: u32 = 115;
         const PLAYER_KEYS: [u32; 4] = [163, 164, 165, 166];
         let (mut h, _c) = locked(Some(players("Playing", true)));
         let (_portal, _remote) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);

@@ -259,6 +259,7 @@ pub fn access(state: &State) -> Option<Tree> {
 
 #[cfg(test)]
 mod tests {
+    use crate::harness::keys::*;
     use smithay::backend::input::{ButtonState, InputTime};
 
     use super::*;
@@ -266,7 +267,6 @@ mod tests {
     use crate::harness::Harness;
     use crate::remotekeys::{KeysId, Pointer};
 
-    const KEY_A: u32 = 30;
     const LEFT: u32 = 0x110;
 
     fn click(h: &mut Harness, keys: KeysId, at: (i32, i32)) {

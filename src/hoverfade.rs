@@ -68,8 +68,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, t) = h.client("test.app", 300, 200);
         crate::backend::take_asks();
         h.state.glow_to_hot(t.id);
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
@@ -82,8 +81,7 @@ mod tests {
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, t) = h.client("test.app", 300, 200);
         h.state.win_mut(t.id).unwrap().hot = Some(reprisekit::frame::CaptionButton::Close);
         let from = std::time::Instant::now();
         h.state.glow_to_hot(t.id);
@@ -98,12 +96,10 @@ mod tests {
 
     #[test]
     fn a_caption_glow_is_drawn_at_the_animation_clocks_time() {
-        let text = "[appearance]\ninterface = \"glass\"\n[effects]\nhover_fade = true\n";
-        let config = crate::config::Config::parse(text).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, _c, t) = crate::harness::Harness::with_toml(
+            "[appearance]\ninterface = \"glass\"\n[effects]\nhover_fade = true\n",
+        )
+        .screen_and_window("test.app", 300, 200);
         let caption = |h: &crate::harness::Harness| {
             let strip = h.state.win(t.id).unwrap().frame[0];
             h.state.scene.buffer_canvas(strip)

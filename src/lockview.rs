@@ -1607,6 +1607,7 @@ impl Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::input::Interaction;
     use reprisekit::logon;
 
@@ -1691,7 +1692,7 @@ mod tests {
         submit(&mut h.state, Side::Console);
         type_text(&mut h.state, "hunter2");
         assert!(h.state.lock.console.as_ref().unwrap().verifying());
-        tap(&mut h, KEY_ENTER);
+        h.tap_key(KEY_ENTER);
         verified(&mut h);
         assert!(!h.state.console_locked());
     }
@@ -1796,17 +1797,14 @@ mod tests {
 
     #[test]
     fn caps_lock_shows_its_notice_while_on() {
-        const KEY_CAPSLOCK: u32 = 58;
         let mut h = locked(|_, _| sh("exit 0"));
         let caps = |h: &crate::harness::Harness| {
             h.state.lock.console.as_ref().unwrap().view.model.caps_lock
         };
         assert!(!caps(&h));
-        h.key(KEY_CAPSLOCK, true);
-        h.key(KEY_CAPSLOCK, false);
+        h.tap_key(KEY_CAPSLOCK);
         assert!(caps(&h), "the screen redraws with the notice");
-        h.key(KEY_CAPSLOCK, true);
-        h.key(KEY_CAPSLOCK, false);
+        h.tap_key(KEY_CAPSLOCK);
         assert!(!caps(&h));
     }
 
@@ -2006,22 +2004,14 @@ mod tests {
 
     #[test]
     fn alt_letters_type_nothing_into_the_password_and_altgr_still_types() {
-        const KEY_Q: u32 = 16;
-        const KEY_U: u32 = 22;
-        const KEY_P: u32 = 25;
-        const KEY_S: u32 = 31;
-        const KEY_LEFTALT: u32 = 56;
-        const KEY_RIGHTALT: u32 = 100;
-        let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[keyboard]\nlayout = \"de\"\n");
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         h.state.lock.helpers.finger = |_| None;
         lock(&mut h.state);
         let chord = |h: &mut crate::harness::Harness, held: u32, code: u32| {
             h.key(held, true);
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
             h.key(held, false);
         };
         for code in [KEY_U, KEY_P, KEY_S] {
@@ -2035,25 +2025,16 @@ mod tests {
     }
 
     const DEAD_CIRCUMFLEX: u32 = 41;
-    const KEY_E: u32 = 18;
-    const KEY_ENTER: u32 = 28;
-    const KEY_LEFTALT: u32 = 56;
 
     /// The locked German desktop, where a dead ^ then e is "ê".
     fn german_lock() -> crate::harness::Harness {
-        let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[keyboard]\nlayout = \"de\"\n");
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         h.state.lock.helpers.finger = |_| None;
         h.state.compose = Some(crate::compose::table_of("<dead_circumflex> <e> : \"ê\"\n"));
         lock(&mut h.state);
         h
-    }
-
-    fn tap(h: &mut crate::harness::Harness, code: u32) {
-        h.key(code, true);
-        h.key(code, false);
     }
 
     fn console(h: &mut crate::harness::Harness) -> &mut Lock {
@@ -2065,36 +2046,33 @@ mod tests {
         let mut h = german_lock();
         let alt = |h: &mut crate::harness::Harness, code: u32| {
             h.key(KEY_LEFTALT, true);
-            tap(h, code);
+            h.tap_key(code);
             h.key(KEY_LEFTALT, false);
         };
-        tap(&mut h, DEAD_CIRCUMFLEX);
+        h.tap_key(DEAD_CIRCUMFLEX);
         alt(&mut h, KEY_E);
         assert_eq!(console(&mut h).input(), "", "^ then Alt+E");
         assert!(console(&mut h).view.model.underlined, "Alt brings out the underlines");
-        tap(&mut h, KEY_E);
+        h.tap_key(KEY_E);
         assert_eq!(console(&mut h).input(), "ê", "the dead key still waits for a plain E");
         alt(&mut h, DEAD_CIRCUMFLEX);
-        tap(&mut h, KEY_E);
+        h.tap_key(KEY_E);
         assert_eq!(console(&mut h).input(), "êe", "Alt+^ starts no sequence");
     }
 
     #[test]
     fn a_dead_key_in_a_password_shows_nothing_and_loses_no_key() {
-        const KEY_BACKSPACE: u32 = 14;
-        const KEY_TAB: u32 = 15;
-        const KEY_T: u32 = 20;
         let mut h = german_lock();
         let before = console(&mut h).view.model.clone();
-        tap(&mut h, DEAD_CIRCUMFLEX);
+        h.tap_key(DEAD_CIRCUMFLEX);
         assert!(console(&mut h).view.model == before, "the screen stays");
-        tap(&mut h, KEY_T);
+        h.tap_key(KEY_T);
         assert_eq!(console(&mut h).input(), "^t");
-        tap(&mut h, DEAD_CIRCUMFLEX);
-        tap(&mut h, KEY_BACKSPACE);
+        h.tap_key(DEAD_CIRCUMFLEX);
+        h.tap_key(KEY_BACKSPACE);
         assert_eq!(console(&mut h).input(), "^t", "Backspace only ends it");
-        tap(&mut h, DEAD_CIRCUMFLEX);
-        tap(&mut h, KEY_TAB);
+        h.tap_key(DEAD_CIRCUMFLEX);
+        h.tap_key(KEY_TAB);
         assert_eq!(console(&mut h).input(), "^t^");
         assert_ne!(console(&mut h).view.model.focus, before.focus, "and Tab");
     }
@@ -2102,9 +2080,9 @@ mod tests {
     #[test]
     fn a_dead_key_of_one_login_field_types_nothing_in_another() {
         let mut h = german_lock();
-        tap(&mut h, DEAD_CIRCUMFLEX);
+        h.tap_key(DEAD_CIRCUMFLEX);
         console(&mut h).view.model.focus = logon::Part::Cancel;
-        tap(&mut h, KEY_E);
+        h.tap_key(KEY_E);
         assert_eq!(console(&mut h).input(), "e");
     }
 
@@ -2115,16 +2093,16 @@ mod tests {
         for (during, typed) in [(false, "e"), (true, "ê")] {
             console(&mut h).set_input("wrong");
             if !during {
-                tap(&mut h, DEAD_CIRCUMFLEX);
+                h.tap_key(DEAD_CIRCUMFLEX);
             }
             press(&mut h, logon::Part::Submit);
             assert!(console(&mut h).verifying());
             if during {
-                tap(&mut h, DEAD_CIRCUMFLEX);
+                h.tap_key(DEAD_CIRCUMFLEX);
             }
             verified(&mut h);
             assert_eq!(console(&mut h).input(), "", "a wrong password is wiped");
-            tap(&mut h, KEY_E);
+            h.tap_key(KEY_E);
             assert_eq!(console(&mut h).input(), typed, "pressed during it: {during}");
         }
     }
@@ -2307,8 +2285,7 @@ mod tests {
     /// A Glass lock on TEST-1 that takes hunter2, `extra` added to its config.
     fn locked_glass_with(extra: &str) -> crate::harness::Harness {
         let config = format!("[appearance]\ninterface = \"glass\"\n{extra}");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&config).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&config);
         h.output("TEST-1", 1024, 768);
         h.state.lock.helpers = Helpers {
             password: |_, _| sh(r#"read p; [ "$p" = hunter2 ] && echo '= 0' || echo '= 7'"#),
@@ -2328,16 +2305,16 @@ mod tests {
             (crate::backend::take_asks().iter())
                 .any(|(_, a)| matches!(a, crate::backend::Ask::Commit(_)))
         }
-        let config = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n[wallpaper]\nwater = \"rain\"\n";
-        let mut h = Harness::with_config(crate::config::Config::parse(config).unwrap());
+        let mut h = Harness::with_toml(
+            "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n[wallpaper]\nwater = \"rain\"\n",
+        );
         h.output("TEST-1", 320, 200);
         h.state.set_wallpaper(Some(std::path::Path::new("reprise:tarn/blue")));
         let o = h.state.scene.outputs()[0].clone();
         h.until("the lock wallpaper composes", |s| {
             !matches!(s.lock_wallpaper(&o), LockWall::None | LockWall::Composing)
         });
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "printer", 200, 100);
+        let (mut c, t) = h.client("printer", 200, 100);
         assert!(asks(&mut h, &mut c, t), "shown");
         lock(&mut h.state);
         let lock_pane = ("TEST-1".to_string(), Pane::Lock);
@@ -2474,8 +2451,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.lock.helpers.finger = |_| None;
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, t) = h.client("test.app", 300, 200);
         h.state.move_to(t.id, 100, 100);
         h.dispatch();
         let start = h.state.win(t.id).expect("the window").frame_rect();
@@ -2504,8 +2480,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.lock.helpers.finger = |_| None;
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         let w = h.state.win(t.id).expect("the window");
         let (px, py) = (
             f64::from(w.x + w.geom.caption.x + w.geom.caption.width / 2),

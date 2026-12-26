@@ -1301,25 +1301,18 @@ mod tests {
         }
     }
 
-    fn unplug(h: &mut crate::harness::Harness, o: &Output) {
-        h.state.scene.remove_output(o);
-        h.state.output_removed(o);
-        h.dispatch();
-    }
-
     #[test]
     fn the_taskbar_keys_on_an_unplugged_bar_go_back_to_the_window() {
         let mut h = crate::harness::Harness::new();
         h.output("DP-1", 1920, 1080);
         let two = h.output("DP-2", 1280, 1024);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, t) = h.client("test.app", 300, 200);
         assert_eq!(h.state.focused, Some(t.id));
         let bar = (h.state.bars.iter()).find(|b| b.output == two).unwrap().tree;
         h.state.focus_bar_item(bar, reprisekit::taskbar::TaskbarHit::Start);
         assert!(h.state.bar_shared.keys.is_some(), "DP-2's bar has the keys");
         assert_eq!(h.state.focused, None);
-        unplug(&mut h, &two);
+        h.unplug(&two);
         assert_eq!(h.state.bar_shared.keys, None);
         assert_eq!(h.state.focused, Some(t.id), "the window has the keyboard again");
     }

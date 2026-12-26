@@ -232,9 +232,7 @@ mod tests {
         // The new button's fade-in frames would count as draws.
         let config = "[effects]\nwindow_animation = false\ntask_button_slide = false\n";
         let config = crate::config::Config::parse(config).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         let t = h.map_titled(&mut c, "editor", "one", (300, 200));
         let draws = |h: &crate::harness::Harness| h.state.bars[0].draws;
         let mapped = draws(&h);
@@ -265,13 +263,12 @@ mod tests {
     #[test]
     fn a_caption_retitled_asks_for_frames_only_on_its_windows_output() {
         // The open animation would hold the window at opacity 0.
-        let config = "[appearance]\ninterface = \"glass\"\n[effects]\nwindow_animation = false\n";
-        let config = crate::config::Config::parse(config).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(
+            "[appearance]\ninterface = \"glass\"\n[effects]\nwindow_animation = false\n",
+        );
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "foot", 300, 200);
+        let (_c, t) = h.client("foot", 300, 200);
         let tree = h.state.win(t.id).unwrap().tree;
         let on: Vec<String> = h.state.scene.outputs_of(tree).iter().map(|o| o.name()).collect();
         assert_eq!(on, ["TEST-1"]);

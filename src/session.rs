@@ -2776,8 +2776,7 @@ mod tests {
         assert!(h.state.config.session.restore, "restore is on by default");
         h.state.app_index = vec![app("foot", "foot", None)];
         h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "foot", 300, 200);
+        let (_c, _) = h.client("foot", 300, 200);
         let foot = saved("foot", "foot.desktop", 0);
         h.state.session.restoring = waiting(&[&foot], Instant::now());
         h.state.session.started = true;
@@ -2829,8 +2828,7 @@ mod tests {
         assert_eq!(h.state.session.passes, passes, "idle turns take no pass");
         assert!(h.state.session.save_timer.is_none(), "nothing is armed");
 
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "foot", 300, 200);
+        let (_c, _) = h.client("foot", 300, 200);
         after(&mut h, SAVE_EVERY);
         let ids: Vec<&str> =
             (h.state.session.lists.apps.iter()).map(|a| a.app_id.as_str()).collect();
@@ -2921,8 +2919,7 @@ mod tests {
         let apps = vec![app("foot", "foot", None), app("calc", "calc", None)];
         crate::appindex::indexed(&mut h.state, apps);
         assert!(crate::spawn::recorded().is_empty(), "foot does not start");
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "calc", 300, 200);
+        let (_c, _) = h.client("calc", 300, 200);
         end(&mut h.state);
         let ids: Vec<&str> =
             (h.state.session.lists.apps.iter()).map(|a| a.app_id.as_str()).collect();
@@ -2946,8 +2943,7 @@ mod tests {
             (h.state.session.lists.apps.iter()).map(|a| a.app_id.clone()).collect()
         };
         assert_eq!(ids(&h), ["foot"], "no window open keeps the last list");
-        let mut c = h.connect();
-        let calc = h.map_toplevel(&mut c, "calc", 300, 200);
+        let (mut c, calc) = h.client("calc", 300, 200);
         end(&mut h.state);
         assert_eq!(ids(&h), ["calc"], "the window open then replaces it");
         c.destroy(calc);
@@ -2969,8 +2965,7 @@ mod tests {
             vec![saved("foot", "foot.desktop", 0), saved("calc", "calc.desktop", 0), ed];
         crate::spawn::record();
         restore(&mut h.state, &[]);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "foot", 300, 200);
+        let (mut c, _) = h.client("foot", 300, 200);
         h.map_toplevel(&mut c, "ed", 300, 200);
         let apps = ["foot", "calc", "ed"].map(|a| app(a, a, None)).to_vec();
         crate::appindex::indexed(&mut h.state, apps);
@@ -3034,8 +3029,7 @@ mod tests {
         let (_, said) = crate::notifyview::last_own_text(&h.state).expect("the notice");
         assert_eq!(said, tr!("pow-not-opened-unfinished"));
 
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "calc", 300, 200);
+        let (_c, _) = h.client("calc", 300, 200);
         save(&mut h.state);
         assert_eq!(ids(&h), ["calc"]);
         assert!(!h.state.session.restore_unfinished, "the list is new");
@@ -3068,8 +3062,7 @@ mod tests {
             let apps = s.apps.iter().map(|a| a.app_id.clone());
             (apps.collect::<Vec<_>>(), s.tabs.len(), s.snaps.len())
         };
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "foot", 300, 200);
+        let (mut c, _) = h.client("foot", 300, 200);
         let (apps, tabs, snaps) = kept(&mut h);
         assert_eq!(apps, ["foot", "calc"], "calc has no window yet");
         assert_eq!((tabs, snaps), (1, 1), "nor have its groups");
@@ -3128,8 +3121,7 @@ mod tests {
         h.state.app_index = vec![app("foot", "foot", None), app("calc", "calc", None)];
         h.output("TEST-1", 1024, 768);
         restore(&mut h.state, &[]);
-        let mut c = h.connect();
-        let foot = h.map_toplevel(&mut c, "foot", 300, 200);
+        let (mut c, foot) = h.client("foot", 300, 200);
         let calc = h.map_toplevel(&mut c, "calc", 300, 200);
         after(&mut h, SAVE_EVERY);
         assert_eq!(saved_ids(), ["foot", "calc"]);

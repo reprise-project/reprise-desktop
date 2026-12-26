@@ -136,10 +136,7 @@ mod tests {
     use crate::harness::Harness;
 
     fn ringing(mode: VisualBell) -> (Harness, crate::harness::TestClient, WindowId) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         h.dispatch();
         h.state.config.accessibility.visual_bell = mode;
         (h, c, a.id)

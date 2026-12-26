@@ -353,6 +353,7 @@ fn enter_toggles_run(slides: bool, at: TaskbarHit, button: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
 
     #[test]
     fn enter_on_the_tray_arrow_toggles_its_run_without_a_click() {
@@ -389,9 +390,6 @@ mod tests {
     #[test]
     fn super_and_a_digit_starts_a_pin_and_brings_up_or_minimizes_its_window() {
         use crate::config::{Action, QuickLaunchEntry};
-        const KEY_LEFTMETA: u32 = 125;
-        const KEY_1: u32 = 2;
-        const KEY_2: u32 = 3;
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = true;
         let mut h = crate::harness::Harness::with_config(config);
@@ -405,15 +403,13 @@ mod tests {
             pin("launcher.desktop", Action::Launcher),
             pin("test.app.desktop", Action::Spawn("true".into())),
         ];
-        let mut c = h.connect();
-        let app = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, app) = h.client("test.app", 300, 200);
         let other = h.map_toplevel(&mut c, "test.other", 300, 200);
         h.dispatch();
         assert_eq!(h.state.focused, Some(other.id));
         let chord = |h: &mut crate::harness::Harness, code| {
             h.key(KEY_LEFTMETA, true);
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
             h.key(KEY_LEFTMETA, false);
             h.dispatch();
         };
@@ -431,14 +427,11 @@ mod tests {
 
     #[test]
     fn enter_on_a_grouped_button_with_pinned_off_opens_its_window_list() {
-        const KEY_ENTER: u32 = 28;
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = false;
         config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, a) =
+            crate::harness::Harness::with_config(config).screen_and_window("test.app", 300, 200);
         let b = h.map_toplevel(&mut c, "test.app", 300, 200);
         h.dispatch();
         let tree = h.state.bars[0].tree;
@@ -447,16 +440,11 @@ mod tests {
             .expect("one button holds both windows");
         h.state.focus_bar_item(tree, TaskbarHit::Task(i));
         let focused = h.state.focused;
-        h.key(KEY_ENTER, true);
-        h.key(KEY_ENTER, false);
+        h.tap_key(KEY_ENTER);
         assert_eq!(h.state.menu_root(), Some(crate::menuview::MenuRoot::WindowList(tree, i)));
         assert_eq!(h.state.focused, focused, "no window is brought up yet");
         assert!([a, b].iter().all(|t| h.state.win(t.id).is_some_and(|w| !w.minimized)));
     }
-
-    const KEY_LEFTMETA: u32 = 125;
-    const KEY_LEFTSHIFT: u32 = 42;
-    const KEY_T: u32 = 20;
 
     fn three_windows(binds: &[&str]) -> (crate::harness::Harness, crate::harness::TestClient) {
         let mut config = crate::config::Config::default();
@@ -471,9 +459,7 @@ mod tests {
                 },
             );
         }
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         for app in ["test.a", "test.b", "test.c"] {
             h.map_toplevel(&mut c, app, 300, 200);
         }
@@ -484,9 +470,8 @@ mod tests {
 
     #[test]
     fn the_bars_focus_ring_stays_on_its_button_when_one_before_it_closes() {
-        let mut h = crate::harness::Harness::with_config(crate::config::Config::default());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(crate::config::Config::default())
+            .screen_and_client();
         let [a, _, w] =
             ["test.a", "test.b", "test.c"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
         h.roundtrip(&mut c);
@@ -513,8 +498,7 @@ mod tests {
         if shift {
             h.key(KEY_LEFTSHIFT, true);
         }
-        h.key(KEY_T, true);
-        h.key(KEY_T, false);
+        h.tap_key(KEY_T);
         if shift {
             h.key(KEY_LEFTSHIFT, false);
         }
@@ -539,13 +523,7 @@ mod tests {
     #[test]
     fn enter_on_the_chevron_hands_the_keyboard_to_the_hidden_icons_flyout() {
         use crate::tray::{ClickKind, TrayCommand, TrayEvent, TrayItem};
-        const KEY_B: u32 = 48;
-        const KEY_ENTER: u32 = 28;
-        const KEY_ESC: u32 = 1;
-        const KEY_UP: u32 = 103;
-        const KEY_DOWN: u32 = 108;
-        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
         h.output("TEST-1", 1024, 768);
         h.pointer_to(500.0, 400.0);
         let (events, heard) = crate::tray::headless(&mut h.state);
@@ -561,8 +539,7 @@ mod tests {
         events.emit(TrayEvent::Added(item));
         h.dispatch();
         let tap = |h: &mut crate::harness::Harness, code| {
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
             h.dispatch();
         };
         let focus_tray = |h: &mut crate::harness::Harness| {
@@ -609,9 +586,8 @@ mod tests {
     fn close_from_a_task_buttons_menu_hands_the_keyboard_to_the_closing_window_or_its_question() {
         use crate::menuview::MenuKind;
         use crate::winmenu::WindowMenuRow;
-        let mut h = crate::harness::Harness::with_config(crate::config::Config::default());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(crate::config::Config::default())
+            .screen_and_client();
         let [a, _, top] =
             ["test.a", "test.b", "test.c"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
         h.roundtrip(&mut c);
@@ -642,14 +618,11 @@ mod tests {
     fn close_group_from_a_window_list_hands_the_keyboard_to_a_closing_window() {
         use crate::menuview::MenuKind;
         use crate::taskbar::WindowListRow;
-        const KEY_ENTER: u32 = 28;
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = false;
         config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, a) =
+            crate::harness::Harness::with_config(config).screen_and_window("test.app", 300, 200);
         let b = h.map_toplevel(&mut c, "test.app", 300, 200);
         let top = h.map_toplevel(&mut c, "test.other", 300, 200);
         h.dispatch();
@@ -659,8 +632,7 @@ mod tests {
             .position(|s| s.windows.len() == 2)
             .expect("one button holds both windows");
         h.state.focus_bar_item(tree, TaskbarHit::Task(i));
-        h.key(KEY_ENTER, true);
-        h.key(KEY_ENTER, false);
+        h.tap_key(KEY_ENTER);
         let close = match &h.state.menus[0].kind {
             MenuKind::WindowList { rows, .. } => {
                 rows.iter().position(|r| *r == Some(WindowListRow::Close))
@@ -680,12 +652,9 @@ mod tests {
     fn close_from_a_jump_list_hands_the_keyboard_to_the_closing_window() {
         use crate::menuview::MenuKind;
         use crate::taskbar::JumpRow;
-        const KEY_COMPOSE: u32 = 127;
         let mut config = crate::config::Config::default();
         config.taskbar.pinned = true;
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
         let [a, _, top] =
             ["test.a", "test.b", "test.c"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
         h.roundtrip(&mut c);
@@ -695,8 +664,7 @@ mod tests {
             .position(|s| s.windows.contains(&a.id))
             .expect("its button");
         h.state.focus_bar_item(tree, TaskbarHit::Task(i));
-        h.key(KEY_COMPOSE, true);
-        h.key(KEY_COMPOSE, false);
+        h.tap_key(KEY_COMPOSE);
         h.dispatch();
         let close = match &h.state.menus[0].kind {
             MenuKind::JumpList { rows, .. } => rows.iter().position(|r| *r == Some(JumpRow::Close)),
@@ -708,10 +676,8 @@ mod tests {
     }
 
     fn shift_f10(h: &mut crate::harness::Harness) {
-        const KEY_F10: u32 = 68;
         h.key(KEY_LEFTSHIFT, true);
-        h.key(KEY_F10, true);
-        h.key(KEY_F10, false);
+        h.tap_key(KEY_F10);
         h.key(KEY_LEFTSHIFT, false);
         h.dispatch();
     }
@@ -786,7 +752,6 @@ mod tests {
     #[test]
     fn enter_on_an_item_with_a_menu_and_nothing_to_activate_asks_for_its_menu() {
         use crate::tray::{Cell, ClickKind, TrayCommand, TrayEvent, TrayItem};
-        const KEY_ENTER: u32 = 28;
         let asks = |is_menu: bool| {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
@@ -819,8 +784,7 @@ mod tests {
                     .collect()
             };
             h.state.focus_bar_item(tree, TaskbarHit::Tray(cell));
-            h.key(KEY_ENTER, true);
-            h.key(KEY_ENTER, false);
+            h.tap_key(KEY_ENTER);
             h.dispatch();
             if !is_menu {
                 assert!(matches!(
@@ -841,23 +805,19 @@ mod tests {
 
     #[test]
     fn super_and_super_b_go_to_the_focused_windows_screen_and_new_windows_follow_the_keys() {
-        const KEY_B: u32 = 48;
-        const KEY_R: u32 = 19;
         let mut h = crate::harness::Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1024, 768);
         let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(a.x + 500), 400.0);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         h.roundtrip(&mut c);
         assert_eq!(h.state.fit_output(t.id), Some(one.clone()));
         h.pointer_to(f64::from(b.x + 500), 400.0);
         let tap = |h: &mut crate::harness::Harness, code: Option<u32>| {
             h.key(KEY_LEFTMETA, true);
             if let Some(code) = code {
-                h.key(code, true);
-                h.key(code, false);
+                h.tap_key(code);
             }
             h.key(KEY_LEFTMETA, false);
             h.dispatch();
@@ -897,15 +857,13 @@ mod tests {
 
     #[test]
     fn the_run_box_on_an_unplugged_screen_moves_to_a_live_one_after_a_key() {
-        const KEY_R: u32 = 19;
         let mut h = crate::harness::Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1024, 768);
         let b = h.state.layout_box(Some(&two));
         h.pointer_to(f64::from(b.x + 500), 400.0);
         h.key(KEY_LEFTMETA, true);
-        h.key(KEY_R, true);
-        h.key(KEY_R, false);
+        h.tap_key(KEY_R);
         h.key(KEY_LEFTMETA, false);
         h.dispatch();
         assert_eq!(
@@ -914,9 +872,7 @@ mod tests {
             "the Run box opens on the pointer's screen"
         );
         assert!(h.state.dialog_has_keyboard());
-        h.state.scene.remove_output(&two);
-        h.state.output_removed(&two);
-        h.dispatch();
+        h.unplug(&two);
         assert_eq!(
             h.state.dialogs.views.last().map(|v| v.output.clone()),
             Some(one),
@@ -926,16 +882,13 @@ mod tests {
 
     #[test]
     fn a_program_started_by_key_from_a_clicked_start_menu_opens_on_the_menus_screen() {
-        const KEY_ESC: u32 = 1;
-        const KEY_A: u32 = 30;
         const PID: i32 = i32::MAX - 2258;
         let mut h = crate::harness::Harness::new();
         let one = h.output("TEST-1", 1024, 768);
         let two = h.output("TEST-2", 1024, 768);
         let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
         h.pointer_to(f64::from(a.x + 500), 400.0);
-        let mut c = h.connect();
-        let window = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, window) = h.client("test.app", 300, 200);
         h.roundtrip(&mut c);
         assert_eq!(h.state.focused, Some(window.id));
         h.pointer_to(f64::from(b.x + 500), 400.0);
@@ -943,16 +896,14 @@ mod tests {
             (h.state.bars.iter()).find(|x| x.output == two).map(|x| x.tree).expect("TEST-2's bar");
         h.state.toggle_start(bar);
         assert_eq!(h.state.menus.first().map(|m| m.output.clone()), Some(two.clone()));
-        h.key(KEY_ESC, true);
-        h.key(KEY_ESC, false);
+        h.tap_key(KEY_ESC);
         h.dispatch();
         assert!(h.state.menus.is_empty(), "the key closed the menu");
         crate::spawn::record_as(PID);
         let launch = h.state.new_launch();
         assert_eq!(launch.output, Some(two.name()), "a start from the menu's key");
         assert!(crate::spawn::spawn("true", &h.state.env, Some(&launch)));
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.dispatch();
         assert_eq!(h.state.input_output(), Some(one), "typing went on in the window on TEST-1");
         let mut started = h.connect_as(PID);
@@ -973,8 +924,7 @@ mod tests {
         h.state.focus_bar_item(bar, TaskbarHit::Start);
         assert_eq!(h.state.bar_shared.keys.map(|k| k.bar), Some(bar));
         assert_eq!(h.state.keys_output(), Some(two.clone()));
-        h.key(KEY_LEFTMETA, true);
-        h.key(KEY_LEFTMETA, false);
+        h.tap_key(KEY_LEFTMETA);
         h.dispatch();
         assert_eq!(
             h.state.menus.first().map(|m| m.output.clone()),

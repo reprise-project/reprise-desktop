@@ -99,9 +99,7 @@ mod tests {
 
     #[test]
     fn a_passwd_renamed_over_the_old_one_is_seen_and_its_lock_is_not() {
-        let dir = std::env::temp_dir().join(format!("reprise-accountwatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("accountwatch");
         std::fs::write(dir.join(ACCOUNTS), "").unwrap();
         let mut ino = watch(&dir).unwrap();
         for name in [".pwd.lock", "passwd.lock", "shadow", "passwd+"] {
@@ -110,14 +108,11 @@ mod tests {
         assert_eq!(drain(&mut ino), NOTHING, "the tool's other files");
         std::fs::rename(dir.join("passwd+"), dir.join(ACCOUNTS)).unwrap();
         assert_eq!(drain(&mut ino), ACCOUNT);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_link_renamed_over_the_zone_is_seen_and_a_neighbour_is_not() {
-        let dir = std::env::temp_dir().join(format!("reprise-etcwatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("etcwatch");
         std::os::unix::fs::symlink("/usr/share/zoneinfo/UTC", dir.join(ZONE_LINK)).unwrap();
         let mut ino = watch(&dir).unwrap();
         assert_eq!(drain(&mut ino), NOTHING, "nothing yet");
@@ -135,6 +130,5 @@ mod tests {
         std::fs::remove_file(dir.join(ZONE_LINK)).unwrap();
         std::fs::write(dir.join(ZONE_LINK), "TZif").unwrap();
         assert_eq!(drain(&mut ino), ZONE, "a plain file written in place");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

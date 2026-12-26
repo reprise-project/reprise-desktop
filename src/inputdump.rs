@@ -222,8 +222,7 @@ mod tests {
             ("glass", "popups: StartPanel", None),
         ] {
             let toml = format!("startmenu_style = \"{style}\"\n");
-            let config = crate::config::Config::parse(&toml).unwrap();
-            let mut h = Harness::with_config(config);
+            let mut h = Harness::with_toml(&toml);
             h.output("TEST-1", 1024, 768);
             h.dispatch();
             let before = lines(&h.state);
@@ -241,9 +240,7 @@ mod tests {
 
     #[test]
     fn the_dump_names_a_client_popups_grab_and_its_window() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let t = h.map_titled(&mut c, "test.app", "Notes", (300, 200));
         let w = h.state.focused.expect("the window has the keyboard");
         let idle = lines(&h.state);

@@ -829,17 +829,15 @@ fn first_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
 
     #[test]
     fn the_trees_sync_when_the_last_window_closes_and_when_a_layer_takes_the_keys() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let desk = crate::harness::scratch().join("access-desktop-focus");
-        let _ = std::fs::remove_dir_all(&desk);
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = crate::harness::scratch_dir("access-desktop-focus");
         crate::desktopview::create(&mut h.state, desk, Default::default(), None);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, t) = h.client("one", 300, 200);
         h.run_for(20);
         let synced = h.state.access.syncs;
         c.destroy(t);
@@ -865,8 +863,7 @@ mod tests {
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let desk = crate::harness::scratch().join("access-desktop");
-        let _ = std::fs::remove_dir_all(&desk);
+        let desk = crate::harness::scratch_dir("access-desktop");
         std::fs::create_dir_all(desk.join("Stuff")).unwrap();
         std::fs::write(desk.join("diary.txt"), "").unwrap();
         crate::desktopview::create(&mut h.state, desk, Default::default(), None);
@@ -903,8 +900,7 @@ mod tests {
         let root = tree.get(reprisekit::access::ROOT).unwrap().bounds().unwrap();
         assert!(root.width() == 1024.0 && root.height() > 0.0, "the usable area: {root:?}");
 
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (_c, _) = h.client("one", 300, 200);
         assert_ne!(holder(&h.state), Some(Surface::Desktop), "a window has the keys");
 
         let stuff = at(&h.state, "Stuff");
@@ -920,16 +916,13 @@ mod tests {
         for single in [false, true] {
             crate::spawn::record();
             let text = format!("[folders]\nsingle_click = {single}\n");
-            let config = crate::config::Config::parse(&text).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
+            let mut h = crate::harness::Harness::with_toml(&text);
             h.output("TEST-1", 1024, 768);
-            let desk = crate::harness::scratch().join(format!("access-desktop-focus-{single}"));
-            let _ = std::fs::remove_dir_all(&desk);
+            let desk = crate::harness::scratch_dir(&format!("access-desktop-focus-{single}"));
             std::fs::create_dir_all(desk.join("Stuff")).unwrap();
             crate::desktopview::create(&mut h.state, desk, Default::default(), None);
             h.state.rescan_desktop();
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "one", 300, 200);
+            let (_c, _) = h.client("one", 300, 200);
             let v = h.state.desktop.as_ref().unwrap();
             let stuff = v.entries.iter().position(|e| e.name == "Stuff").unwrap();
             for _ in 0..2 {
@@ -973,9 +966,7 @@ mod tests {
 
     #[test]
     fn a_readers_focus_on_a_switcher_or_overview_row_selects_it_and_switches_nothing() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         for app in ["one", "two", "three"] {
             h.map_toplevel(&mut c, app, 300, 200);
         }
@@ -1050,9 +1041,7 @@ mod tests {
         h.dispatch();
         assert_eq!(h.state.projection().0, Projection::Duplicate);
 
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let w = h.map_toplevel(&mut c, "one", 300, 200).id;
         let zone = |_: &State, hit: &Hit| matches!(hit, Hit::SnapPicker { zone: Some((0, 1)) });
         crate::snappickerview::toggle(&mut h.state);
@@ -1067,10 +1056,8 @@ mod tests {
 
     #[test]
     fn a_readers_click_on_a_taskbar_button_under_a_flyout_closes_the_flyout_and_reaches_the_bar() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let bar = h.state.bars[0].tree;
         let at = (40.0, 754.0);
         assert!(
@@ -1163,10 +1150,8 @@ mod tests {
         use crate::harness::LEFT;
         for caption in [true, false] {
             let what = if caption { "a caption drag" } else { "a press in the window" };
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut h, mut c, t) =
+                crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
             let w = h.state.win(t.id).expect("the window");
             let part = if caption { w.geom.caption } else { w.geom.client };
             let (px, py) = (
@@ -1218,10 +1203,8 @@ mod tests {
         use reprisekit::taskbar::TaskbarHit;
         use smithay::input::pointer::{CursorIcon, CursorImageStatus};
         type Want<'a> = &'a dyn Fn(&State, &Hit) -> bool;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let other = h.map_toplevel(&mut c, "first.app", 300, 200);
+        let (mut h, mut c, other) =
+            crate::harness::Harness::new().screen_and_window("first.app", 300, 200);
         h.state.move_to(other.id, 600, 300);
         let t = h.map_toplevel(&mut c, "second.app", 300, 200);
         h.state.move_to(t.id, 50, 50);
@@ -1274,10 +1257,7 @@ mod tests {
 
     #[test]
     fn a_window_moved_or_sized_by_keyboard_keeps_the_focus_on_its_frame() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, _c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let frame = Surface::Frame(t.id);
         for own_frame in [false, true] {
             h.state.set_csd(t.id, own_frame);
@@ -1307,10 +1287,7 @@ mod tests {
 
     #[test]
     fn a_readers_click_during_a_keyboard_move_commits_it_and_clicks() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, _c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         h.state.move_to(t.id, 100, 100);
         h.dispatch();
         h.state.begin_key_move(t.id);
@@ -1366,15 +1343,12 @@ mod tests {
 
     #[test]
     fn enter_on_a_bar_item_mid_swipe_springs_the_swipe_back_and_clicks() {
-        const KEY_ENTER: u32 = 28;
         let config = crate::config::Config {
             base: repriseconf::config::Config { workspaces: 4, ..Default::default() },
             ..Default::default()
         };
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, a) =
+            crate::harness::Harness::with_config(config).screen_and_window("test.app", 300, 200);
         let b = h.map_toplevel(&mut c, "test.other", 300, 200);
         h.dispatch();
         assert_eq!(h.state.focused, Some(b.id));
@@ -1385,8 +1359,7 @@ mod tests {
         h.swipe_with(3, &[(60.0, 0.0); 6], |h| {
             assert!(h.state.pointers.swipe.is_some(), "the swipe is kept");
             h.state.focus_bar_item(tree, reprisekit::taskbar::TaskbarHit::Task(i));
-            h.key(KEY_ENTER, true);
-            h.key(KEY_ENTER, false);
+            h.tap_key(KEY_ENTER);
             assert!(h.state.pointers.swipe.is_none(), "Enter drops the swipe");
             assert_eq!(h.state.focused, Some(a.id), "Enter brings up a");
         });
@@ -1450,9 +1423,7 @@ mod tests {
     #[test]
     fn under_the_lock_only_its_screen_is_published_with_the_masked_password_focused() {
         use reprisekit::access::accesskit::{Live, Node};
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "mail", "Inbox - private", (300, 200));
         let before = surfaces(&h.state);
         assert!(before.iter().any(|s| matches!(s, Surface::Frame(_))), "{before:?}");
@@ -1484,8 +1455,7 @@ mod tests {
         assert_eq!(n.value(), Some("\u{25cf}\u{25cf}"), "bullets, never the value");
         assert_eq!(t.focus(), pw, "the password has the focus");
 
-        h.key(28, true);
-        h.key(28, false);
+        h.tap_key(28);
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while (h.state.lock.console.as_ref()).is_some_and(|l| l.verifying()) {
             assert!(std::time::Instant::now() < end, "the check ends");
@@ -1558,8 +1528,7 @@ mod tests {
         assert!(surfaces(&h.state).contains(&Surface::Greeter));
         assert_eq!(holder(&h.state), Some(Surface::Greeter));
         for code in [25, 17] {
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
         }
         let t = tree(&h.state, Surface::Greeter).expect("the login screen's tree");
         let (pw, n) =
@@ -1591,20 +1560,11 @@ mod tests {
         }
     }
 
-    const KEY_ESC: u32 = 1;
-    const KEY_V: u32 = 47;
-    const KEY_A: u32 = 30;
-    const KEY_RIGHT: u32 = 106;
-    const KEY_DOWN: u32 = 108;
-    const KEY_LEFTMETA: u32 = 125;
-
     /// One output, a focused "notepad" window at (100, 100) and the clock's popup opened over it.
     fn calendar_over_notepad()
     -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel) {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "notepad", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("notepad", 300, 200);
         h.state.move_to(t.id, 100, 100);
         assert_eq!(h.state.focused, Some(t.id));
         let bar = h.state.bars[0].tree;
@@ -1616,8 +1576,7 @@ mod tests {
     }
 
     fn tap(h: &mut crate::harness::Harness, code: u32) {
-        h.key(code, true);
-        h.key(code, false);
+        h.tap_key(code);
         h.run_for(20);
     }
 
@@ -1697,8 +1656,7 @@ mod tests {
     #[test]
     fn a_super_tap_over_the_calendar_closes_it_and_opens_start() {
         let (mut h, _c, _) = calendar_over_notepad();
-        h.key(KEY_LEFTMETA, true);
-        h.key(KEY_LEFTMETA, false);
+        h.tap_key(KEY_LEFTMETA);
         h.run_for(20);
         assert!(!crate::calendarview::is_open(&h.state));
         assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::Menu)));
@@ -1708,11 +1666,8 @@ mod tests {
     fn closing_start_leaves_the_windows_keyboard_to_the_readers_sync() {
         for style in ["classic", "glass"] {
             let toml = format!("startmenu_style = \"{style}\"\n");
-            let config = crate::config::Config::parse(&toml).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "notepad", 300, 200);
+            let (mut h, _c, _) =
+                crate::harness::Harness::with_toml(&toml).screen_and_window("notepad", 300, 200);
             tap(&mut h, KEY_LEFTMETA);
             assert!(!window_hears_keys(&h), "{style}: Start takes the keys");
             // Not `h.key`, which runs the loop's idles after the key.
@@ -1733,12 +1688,8 @@ mod tests {
 
     #[test]
     fn an_emoji_picked_from_over_a_menu_reaches_the_window_with_super_up() {
-        const KEY_DOT: u32 = 52;
-        const KEY_ENTER: u32 = 28;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "notepad", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("notepad", 300, 200);
         h.state.open_window_menu_below(t.id, false);
         h.run_for(20);
         assert!(!window_hears_keys(&h), "the menu takes the keys");

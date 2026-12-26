@@ -2623,6 +2623,7 @@ fn holder_heard(who: &str, why: &str, shutdown_only: bool, pid: Option<i32>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use reprisekit::controls::form;
 
     /// A harness with icons from `root` and the session-end prompt open.
@@ -3177,9 +3178,7 @@ mod tests {
     #[test]
     fn an_empty_power_command_is_refused_with_every_program_open() {
         for critical in [false, true] {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
+            let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
             h.map_titled(&mut c, "org.example.Writer", "Report", (400, 300));
             match critical {
                 true => begin_critical(&mut h.state, " ".into()),
@@ -3586,12 +3585,7 @@ mod tests {
     fn the_prompt_takes_no_bare_letter_as_end_now_and_alt_n_presses_it() {
         use crate::consent::tests::{arm, tap};
         use crate::inputproto::InputSource::Physical;
-        const KEY_E: u32 = 18;
-        const KEY_N: u32 = 49;
-        const KEY_LEFTALT: u32 = 56;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.terminal", "Terminal", (400, 300));
         asking(&mut h, Goal::LogOff);
         hear(&mut h.state, vec![job()]);
@@ -3629,9 +3623,7 @@ mod tests {
 
     #[test]
     fn a_click_on_the_prompts_title_takes_the_keyboard_back_from_a_window() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let w = h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (200, 150));
         asking(&mut h, Goal::Restart);
         hear(&mut h.state, vec![job()]);
@@ -3683,9 +3675,7 @@ mod tests {
     #[test]
     fn a_readers_press_on_end_now_waits_for_the_arm_as_a_click_does() {
         const LEFT: u32 = 0x110;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let w = h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (200, 150));
         asking(&mut h, Goal::Restart);
         hear(&mut h.state, vec![job()]);
@@ -3826,9 +3816,7 @@ mod tests {
 
     #[test]
     fn a_window_whose_process_holds_off_log_off_is_asked_to_close_once_it_lets_go() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.explorer", "Copying...", (300, 200));
         let w = h.state.windows[0].id;
         let copying = Holder {
@@ -3875,9 +3863,7 @@ mod tests {
 
     #[test]
     fn a_window_of_an_app_holding_off_log_off_by_app_id_waits_until_it_lets_go() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "org.example.Copier", "Copying...", (300, 200));
         let mut other = h.connect();
         h.map_titled(&mut other, "org.example.Viewer", "Viewer", (300, 200));
@@ -3919,10 +3905,8 @@ mod tests {
 
     #[test]
     fn a_modal_box_over_its_programs_window_is_not_asked_to_close() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let notepad = h.map_toplevel(&mut c, "reprise.notepad", 400, 300);
+        let (mut h, mut c, notepad) =
+            crate::harness::Harness::new().screen_and_window("reprise.notepad", 400, 300);
         let save = h.map_modal(&mut c, "reprise.notepad", notepad, (300, 120));
         let find = h.map_dialog(&mut c, "reprise.notepad", Some(notepad), "", (200, 100));
         h.state.ending = Some(Ending {
@@ -4174,9 +4158,7 @@ mod tests {
 
     #[test]
     fn a_held_end_closes_nothing_and_its_cancel_leaves_every_window_and_the_saved_session() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         h.map_titled(&mut c, "reprise.explorer", "Documents", (400, 300));
         asking(&mut h, Goal::LogOff);
@@ -4575,8 +4557,7 @@ mod tests {
         };
         let types: By = |h, t| {
             h.state.focus_window(t.id);
-            h.key(30, true);
-            h.key(30, false);
+            h.tap_key(30);
         };
         for (how, by) in [("closes", closes), ("clicks", clicks), ("types", types)] {
             let mut child = sleeper();
@@ -5074,8 +5055,7 @@ mod tests {
         let nothing: Meanwhile = |_, _| {};
         let types: Meanwhile = |h, t| {
             h.state.focus_window(t.id);
-            h.key(30, true);
-            h.key(30, false);
+            h.tap_key(30);
         };
         for (how, by, asked) in [("nothing", nothing, 1), ("types", types, 2)] {
             let (mut h, mut c, [_, letter]) = two_programs();
@@ -5108,8 +5088,7 @@ mod tests {
         answer(&mut h.state, Choice::Cancel);
         asking(&mut h, Goal::LogOff);
         h.state.focus_window(letter.id);
-        h.key(30, true);
-        h.key(30, false);
+        h.tap_key(30);
         for _ in 0..2 {
             hear(&mut h.state, Vec::new());
         }
@@ -5187,8 +5166,7 @@ mod tests {
         feed(&mut h.state, Event::Start { critical: false });
         assert_eq!(closes(&mut h, &mut c), [0, 1], "it may ask in its window");
         h.state.focus_window(letter.id);
-        h.key(30, true);
-        h.key(30, false);
+        h.tap_key(30);
         feed(&mut h.state, Event::Start { critical: false });
         assert_eq!(closes(&mut h, &mut c), [0, 2], "a Cancel typed there");
         feed(&mut h.state, Event::Start { critical: false });
@@ -5246,9 +5224,7 @@ mod tests {
 
     #[test]
     fn an_unchecked_portal_lists_every_program_at_the_deadline_and_end_now_ends_none() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         asking(&mut h, Goal::LogOff);
         for _ in 0..3 {
@@ -5291,9 +5267,7 @@ mod tests {
 
     #[test]
     fn a_report_that_asked_the_portal_replaces_the_unchecked_rows() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         asking(&mut h, Goal::LogOff);
         unchecked(&mut h);
@@ -5318,9 +5292,7 @@ mod tests {
 
     #[test]
     fn an_unchecked_end_now_overrides_no_logind_hold_and_the_closing_box_lists_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.terminal", "Terminal", (400, 300));
         asking(&mut h, Goal::TurnOff);
         let holders = vec![holder("backup", "Backing up", true)];
@@ -5589,9 +5561,7 @@ mod tests {
 
     #[test]
     fn a_portal_that_drops_while_the_box_is_up_keeps_the_reasons_it_gave() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         asking(&mut h, Goal::LogOff);
         let pid = programs(&h.state)[0].pid;
@@ -5618,9 +5588,7 @@ mod tests {
 
     #[test]
     fn a_reason_the_portal_gave_without_a_pid_is_not_kept_once_it_cannot_be_asked() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         asking(&mut h, Goal::LogOff);
         let unsaved = Holder {
@@ -5772,8 +5740,7 @@ mod tests {
 
     #[test]
     fn a_session_bus_connection_that_closes_is_made_again_and_may_start_the_frontend_again() {
-        let services = crate::harness::scratch().join("frontend-restarts");
-        std::fs::create_dir_all(&services).unwrap();
+        let services = crate::harness::scratch_dir("frontend-restarts");
         let starts = services.join("starts");
         let service = format!(
             "[D-BUS Service]\nName={FRONTEND}\nExec=/bin/sh -c 'echo >>{}; exit 1'\n",
@@ -5804,8 +5771,7 @@ mod tests {
     #[test]
     fn an_ending_query_cannot_ask_a_portal_that_is_gone_or_a_frontend_that_fails_to_start() {
         let empty = reprisebus::testbus::bus_with_no_services();
-        let services = crate::harness::scratch().join("frontend-fails");
-        std::fs::create_dir_all(&services).unwrap();
+        let services = crate::harness::scratch_dir("frontend-fails");
         let starts = services.join("starts");
         let service = format!(
             "[D-BUS Service]\nName={FRONTEND}\nExec=/bin/sh -c 'echo >>{}; exit 1'\n",
@@ -5831,9 +5797,7 @@ mod tests {
 
     #[test]
     fn a_held_end_closes_the_windows_once_two_reports_in_a_row_hold_nothing() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         h.map_titled(&mut c, "reprise.explorer", "Documents", (400, 300));
         asking(&mut h, Goal::LogOff);
@@ -5852,9 +5816,7 @@ mod tests {
 
     #[test]
     fn end_now_while_asking_overrides_the_holders_and_asks_every_other_window() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         h.map_titled(&mut c, "org.gnome.TextEditor", "Untitled", (400, 300));
         asking(&mut h, Goal::LogOff);
@@ -5880,9 +5842,7 @@ mod tests {
 
     #[test]
     fn a_critical_battery_keeps_the_closing_box_up_without_its_cancel() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         asking(&mut h, Goal::LogOff);
         hear(&mut h.state, Vec::new());
@@ -5934,9 +5894,7 @@ mod tests {
     #[test]
     fn a_critical_battery_while_asking_asks_every_window_keeps_the_box_and_ends_nothing_in_that_turn()
      {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         asking(&mut h, Goal::LogOff);
         hear(&mut h.state, vec![job()]);
@@ -5962,9 +5920,7 @@ mod tests {
 
     #[test]
     fn an_asking_no_report_reached_closes_the_windows_at_its_deadline() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         asking(&mut h, Goal::TurnOff);
         feed(&mut h.state, Event::Deadline);
@@ -6249,9 +6205,7 @@ mod tests {
 
     #[test]
     fn the_box_stays_in_sight_beside_the_window_the_user_turns_to() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let notepad = h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
         h.map_modal(&mut c, "reprise.notepad", notepad, (300, 200));
         let w = h.state.focused.expect("Save As has the keyboard");
@@ -6311,9 +6265,7 @@ mod tests {
 
     #[test]
     fn the_box_stands_over_a_window_kept_on_top() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let taskmgr = h.map_titled(&mut c, "reprise.taskmgr", "Task Manager", (760, 560)).id;
         h.state.set_on_top(taskmgr, true);
         let notepad = h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300)).id;

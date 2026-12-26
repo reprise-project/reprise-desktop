@@ -227,6 +227,7 @@ impl State {
 mod tests {
     use super::*;
     use crate::harness::Harness;
+    use crate::harness::keys::*;
 
     /// Above the kernel's pid limit, so no real process answers to it.
     const CHILD: i32 = 0x7EAD_0001;
@@ -286,11 +287,9 @@ mod tests {
 
     #[test]
     fn run_takes_no_key_or_press_but_cancel_while_its_child_starts() {
-        const ENTER: u32 = 28;
         const ESCAPE: u32 = 1;
         let (mut h, run) = run_with_a_child_starting("true");
-        h.key(ENTER, true);
-        h.key(ENTER, false);
+        h.tap_key(KEY_ENTER);
         click_button(&mut h, 0);
         h.wait_out(200);
         assert!(h.state.dialogs.checking.is_empty(), "no line is checked");
@@ -298,8 +297,7 @@ mod tests {
         assert_eq!(h.state.dialogs.views.len(), 1, "Run stays up");
         assert!(h.state.dialogs.browsing.iter().any(|b| b.over == run));
 
-        h.key(ESCAPE, true);
-        h.key(ESCAPE, false);
+        h.tap_key(ESCAPE);
         assert!(h.state.dialogs.views.is_empty(), "Escape closes Run");
         assert!(h.state.dialogs.browsing.is_empty(), "and lets the child go");
 
@@ -350,8 +348,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(h.state.bar_shared.keys.is_some(), "the bar keeps the keys");
         assert!(!h.state.dialogs.active);
-        h.key(ESCAPE, true);
-        h.key(ESCAPE, false);
+        h.tap_key(ESCAPE);
         assert!(h.state.bar_shared.keys.is_none());
         assert_eq!(h.state.active_dialog_id(), Some(run));
         assert!(h.state.dialogs.active, "Run has the keyboard");
@@ -369,9 +366,6 @@ mod tests {
         assert!(h.state.task_windows().contains(&t.id), "its window is a window of its own again");
     }
 
-    const ALT: u32 = 56;
-    const B: u32 = 48;
-
     /// A harness whose `reprise-portal` is a script in folder `name` that notes its start in
     /// the file returned, then sleeps.
     fn sleeping_portal(name: &str) -> (Harness, std::path::PathBuf, std::path::PathBuf) {
@@ -379,8 +373,7 @@ mod tests {
         let mut h = Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.output("o", 1024, 768);
-        let dir = crate::harness::scratch().join(format!("{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir(name);
         let started = dir.join("started");
         let _ = std::fs::remove_file(&started);
         let portal = dir.join("reprise-portal");
@@ -396,11 +389,11 @@ mod tests {
     fn the_child_is_recorded_at_the_turn_count_of_the_browse_press() {
         let (mut h, dir, _) = sleeping_portal("browse-stamp");
         h.state.open_dialog(Dialog::run(&[]));
-        h.key(ALT, true);
-        h.key(B, true);
+        h.key(KEY_LEFTALT, true);
+        h.key(KEY_B, true);
         let at_press = h.state.turns.count();
-        h.key(B, false);
-        h.key(ALT, false);
+        h.key(KEY_B, false);
+        h.key(KEY_LEFTALT, false);
         h.until("the child starts", |s| s.dialogs.browsing.first().and_then(|b| b.pid).is_some());
         let pid = h.state.dialogs.browsing[0].pid.expect("its pid");
         let launch = crate::mapfocus::take_recorded_launch(&[pid], None, None, at_press);
@@ -415,12 +408,11 @@ mod tests {
         let starts = || std::fs::read_to_string(&started).map(|s| s.lines().count()).unwrap_or(0);
 
         h.state.open_dialog(Dialog::run(&[]));
-        h.key(ALT, true);
+        h.key(KEY_LEFTALT, true);
         for _ in 0..2 {
-            h.key(B, true);
-            h.key(B, false);
+            h.tap_key(KEY_B);
         }
-        h.key(ALT, false);
+        h.key(KEY_LEFTALT, false);
         h.until("the child is tracked", |s| !s.dialogs.browsing.is_empty() && starts() > 0);
         h.run_for(300);
         assert_eq!(starts(), 1, "one file dialog starts");

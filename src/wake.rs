@@ -387,6 +387,7 @@ pub fn outputs_changed(state: &mut State) {
 
 #[cfg(test)]
 mod tests {
+    use crate::harness::keys::*;
     use smithay::backend::input::{ButtonState, InputTime};
     use smithay::output::Output;
     use smithay::utils::Point;
@@ -399,10 +400,6 @@ mod tests {
         TEST_BLUETOOTH_PID, TEST_NETAGENT_PID, TEST_NETWORK_PID, TEST_PROMPT_PID,
     };
 
-    const KEY_ESC: u32 = 1;
-    const KEY_LEFTCTRL: u32 = 29;
-    const KEY_S: u32 = 31;
-    const KEY_A: u32 = 30;
     const LEFT: u32 = 0x110;
 
     /// One input from the computer's own devices, handled as `process_input` does: activity first.
@@ -541,8 +538,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("o", 800, 600);
         h.add_touchscreen();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "org.example.Editor", 300, 150);
+        let (mut c, t) = h.client("org.example.Editor", 300, 150);
         c.bind_touch();
         h.roundtrip(&mut c);
         let r = h.state.win(t.id).unwrap().frame_rect();
@@ -806,8 +802,7 @@ mod tests {
         monitor(&mut h);
         crate::idle::screen_off(&mut h.state);
         let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        h.key(KEY_A, true);
-        h.key(KEY_A, false);
+        h.tap_key(KEY_A);
         h.roundtrip(&mut c);
         assert_eq!(c.side.keys, [(KEY_A, true), (KEY_A, false)]);
     }

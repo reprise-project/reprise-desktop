@@ -1665,6 +1665,7 @@ fn assist_offer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::wallpaper::Position;
     use crate::wallpaperview::covering;
     use std::sync::atomic::Ordering;
@@ -1679,8 +1680,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, _) = h.client("one", 300, 200);
         h.map_toplevel(&mut c, "two", 300, 200);
         h.state.open_overview();
         let v = h.state.overview.view.as_ref().expect("the overview");
@@ -1704,8 +1704,7 @@ mod tests {
         for look in ["classic", "blue", "glass"] {
             for scale in [Scale::Integer(1), Scale::Fractional(1.25), Scale::Integer(2)] {
                 let config = format!("[appearance]\ninterface = \"{look}\"\n");
-                let config = crate::config::Config::parse(&config).expect("a config");
-                let mut h = crate::harness::Harness::with_config(config);
+                let mut h = crate::harness::Harness::with_toml(&config);
                 let o = h.output("TEST-1", 1600, 900);
                 o.change_current_state(None, None, Some(scale), None);
                 h.state.update_layout();
@@ -1801,9 +1800,7 @@ mod tests {
 
     #[test]
     fn the_overviews_pictures_are_cells_of_one_texture() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         for name in ["one", "two", "three"] {
             h.map_toplevel(&mut c, name, 300, 200);
         }
@@ -1818,10 +1815,7 @@ mod tests {
 
     #[test]
     fn a_window_mapped_under_the_overview_sends_a_minimized_one_no_configure() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("one", 300, 200);
         h.map_toplevel(&mut c, "two", 300, 200);
         h.state.set_minimized(a.id, true);
         h.state.open_overview();
@@ -1888,9 +1882,6 @@ mod tests {
 
     #[test]
     fn a_key_mid_overview_swipe_settles_the_swipe_and_acts_on_the_overview_shown() {
-        const KEY_ESC: u32 = 1;
-        const KEY_ENTER: u32 = 28;
-        const KEY_RIGHT: u32 = 106;
         for opening in [true, false] {
             for (name, key, stays_open) in [
                 ("Enter", KEY_ENTER, false),
@@ -1903,10 +1894,8 @@ mod tests {
                     base: repriseconf::config::Config { workspaces: 4, ..Default::default() },
                     ..Default::default()
                 };
-                let mut h = crate::harness::Harness::with_config(config);
-                h.output("TEST-1", 1024, 768);
-                let mut c = h.connect();
-                let a = h.map_toplevel(&mut c, "test.app", 300, 200);
+                let (mut h, mut c, a) = crate::harness::Harness::with_config(config)
+                    .screen_and_window("test.app", 300, 200);
                 let b = h.map_toplevel(&mut c, "test.other", 300, 200);
                 h.dispatch();
                 if !opening {
@@ -1919,8 +1908,7 @@ mod tests {
                     let o = h.state.scene.opacity(v.tree).unwrap_or(1.0);
                     assert!(o > 0.0 && o < 1.0, "{what}: the overview is part faded: {o}");
                     picked = Some(v.windows[v.model.selected]);
-                    h.key(key, true);
-                    h.key(key, false);
+                    h.tap_key(key);
                     assert!(h.state.pointers.swipe.is_none(), "{what}: the key settles the swipe");
                     assert_eq!(
                         shown(&h.state),
@@ -1939,8 +1927,7 @@ mod tests {
                     KEY_ENTER => assert_eq!(h.state.focused, picked, "{what}: brings up the pick"),
                     KEY_ESC => assert_eq!(h.state.focused, Some(b.id), "{what}: b keeps the focus"),
                     _ => {
-                        h.key(KEY_ENTER, true);
-                        h.key(KEY_ENTER, false);
+                        h.tap_key(KEY_ENTER);
                         assert_eq!(h.state.focused, Some(a.id), "{what}: Right picked a");
                         assert_eq!(shown(&h.state), None, "{what}: Enter closes the overview");
                     }
@@ -1957,8 +1944,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(4);
-        let mut c = h.connect();
-        let one = h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, one) = h.client("one", 300, 200);
         h.map_toplevel(&mut c, "two", 300, 200);
         h.state.open_overview();
         (h, c, one.id)
@@ -1973,8 +1959,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1920, 1080);
         h.state.set_desktop_count(4);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (_c, _) = h.client("one", 300, 200);
         h.state.open_overview();
         h.state.overview.view.as_mut().unwrap().model.desk_focus = Some((0, 3));
         o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
@@ -2004,8 +1989,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1920, 1080);
         h.state.set_desktop_count(4);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, _) = h.client("one", 300, 200);
         h.state.open_overview();
         let old = h.state.overview.view.as_ref().unwrap().rows[0].area;
         o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
@@ -2217,8 +2201,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(4);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "two", 300, 200);
+        let (mut c, _) = h.client("two", 300, 200);
         let t = h.map_toplevel(&mut c, "one", 300, 200);
         let one = t.id;
         h.state.open_overview();
@@ -2284,15 +2267,12 @@ mod tests {
         let i = v.windows.iter().position(|&w| w == one).unwrap();
         h.state.overview_select(i);
         const META: u32 = 125;
-        const CTRL: u32 = 29;
-        const SHIFT: u32 = 42;
         const RIGHT: u32 = 106;
-        for m in [META, CTRL, SHIFT] {
+        for m in [META, KEY_LEFTCTRL, KEY_LEFTSHIFT] {
             h.key(m, true);
         }
-        h.key(RIGHT, true);
-        h.key(RIGHT, false);
-        for m in [SHIFT, CTRL, META] {
+        h.tap_key(RIGHT);
+        for m in [KEY_LEFTSHIFT, KEY_LEFTCTRL, META] {
             h.key(m, false);
         }
         assert_eq!(h.state.desktops.current, 1);
@@ -2322,8 +2302,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(4);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, _) = h.client("one", 300, 200);
         let two = h.map_toplevel(&mut c, "two", 300, 200);
         h.state.move_to_desktop(&[two.id], 2);
         h.roundtrip(&mut c);
@@ -2406,9 +2385,7 @@ mod tests {
         Vec<crate::harness::Toplevel>,
         crate::harness::Toplevel,
     ) {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let tabs: Vec<crate::harness::Toplevel> =
             (0..3).map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200)).collect();
         for t in &tabs[1..] {
@@ -2464,8 +2441,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(4);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, _) = h.client("one", 300, 200);
         let two = h.map_toplevel(&mut c, "two", 300, 200);
         h.state.move_to_desktop(&[two.id], 2);
         h.state.open_overview();
@@ -2484,8 +2460,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(4);
-        let mut c = h.connect();
-        let low = h.map_toplevel(&mut c, "low", 300, 200);
+        let (mut c, low) = h.client("low", 300, 200);
         h.state.move_to_desktop(&[low.id], 1);
         let all = h.map_toplevel(&mut c, "all", 300, 200);
         h.state.set_all_desktops(all.id, true);
@@ -2508,8 +2483,7 @@ mod tests {
 
     #[test]
     fn a_desktop_with_its_own_wallpaper_shows_a_still_of_it_in_the_row() {
-        let dir = std::env::temp_dir().join(format!("reprise-row-wall-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("row-wall");
         let a = dir.join("a.png");
         image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let mut h = crate::harness::Harness::new();
@@ -2539,8 +2513,7 @@ mod tests {
 
     #[test]
     fn the_shown_pictures_still_is_kept_for_the_next_overview_once_its_pixels_go() {
-        let dir = std::env::temp_dir().join(format!("reprise-row-kept-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("row-kept");
         let a = dir.join("a.png");
         image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let mut h = crate::harness::Harness::new();
@@ -2567,8 +2540,7 @@ mod tests {
 
     #[test]
     fn desktops_sharing_one_picture_share_its_still_and_its_decode() {
-        let dir = std::env::temp_dir().join(format!("reprise-row-share-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("row-share");
         let a = dir.join("a.png");
         image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let mut h = crate::harness::Harness::new();
@@ -2605,8 +2577,7 @@ mod tests {
         size: (u32, u32),
         position: Position,
     ) -> (crate::harness::Harness, Output, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("reprise-row-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir(&format!("row-{name}"));
         let a = dir.join("a.png");
         image::RgbaImage::from_pixel(size.0, size.1, image::Rgba([40, 80, 120, 255]))
             .save(&a)
@@ -2679,8 +2650,7 @@ mod tests {
 
     #[test]
     fn a_desk_whose_picture_does_not_decode_shows_the_desktop_colour() {
-        let dir = std::env::temp_dir().join(format!("reprise-row-bad-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("row-bad");
         let bad = dir.join("a.png");
         std::fs::write(&bad, b"not a picture").unwrap();
         let mut h = crate::harness::Harness::new();

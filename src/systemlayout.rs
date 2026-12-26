@@ -226,8 +226,7 @@ mod tests {
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         let de = Keyboard { layout: "de".into(), ..Keyboard::default() };
         h.state.system_layout_read(Some(de));
-        h.key(Y, true);
-        h.key(Y, false);
+        h.tap_key(Y);
         let lock = h.state.lock.on(Side::Console).expect("the console's lock");
         assert_eq!(lock.input(), "z");
     }

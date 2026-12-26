@@ -480,9 +480,7 @@ mod tests {
 
     #[test]
     fn picking_a_result_with_clipboard_text_copies_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         c.data_device();
         h.map_toplevel(&mut c, "test.notes", 300, 200);
         h.state.picked_provider(&chars(), &Open::Result(meta(Some("\u{e9}"))));
@@ -509,8 +507,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.app_index = vec![app("org.example.Chars.desktop", "Characters", true)];
-        let mut c = h.connect();
-        let chars_window = h.map_toplevel(&mut c, "org.example.Chars", 300, 200);
+        let (mut c, chars_window) = h.client("org.example.Chars", 300, 200);
         let other = h.map_toplevel(&mut c, "test.other", 300, 200);
         let notes = h.map_toplevel(&mut c, "test.notes", 300, 200);
         let mut raise = |h: &mut crate::harness::Harness, t: crate::harness::Toplevel| {
@@ -536,8 +533,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.app_index = vec![app("org.example.Chars.desktop", "Characters", true)];
-        let mut host = h.connect();
-        let notes = h.map_toplevel(&mut host, "test.notes", 300, 200);
+        let (_host, notes) = h.client("test.notes", 300, 200);
         let mut poser = h.connect_in_flatpak("org.other.App");
         let posing = h.map_toplevel(&mut poser, "org.example.Chars", 300, 200);
         let mut real = h.connect_in_flatpak("org.example.Chars");
@@ -568,8 +564,7 @@ mod tests {
         owner: Option<Option<i32>>,
         turn: bool,
     ) -> bool {
-        let mut host = h.connect();
-        let notes = h.map_toplevel(&mut host, "test.notes", 300, 200);
+        let (mut host, notes) = h.client("test.notes", 300, 200);
         h.state.turns.input_to(None);
         let stamp = h.state.picked_provider(&chars(), &Open::Result(meta(None)));
         if let Some(owner) = owner {

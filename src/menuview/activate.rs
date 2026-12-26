@@ -679,10 +679,7 @@ mod tests {
 
     #[test]
     fn undo_tile_puts_the_windows_back_with_their_size_and_maximized_state() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         h.roundtrip(&mut c);
         h.state.move_to(a.id, 40, 50);
@@ -712,10 +709,7 @@ mod tests {
 
     #[test]
     fn a_full_screen_window_stays_as_it_is_when_the_others_are_cascaded() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let video = h.map_toplevel(&mut c, "test.video", 300, 200);
+        let (mut h, mut c, video) = Harness::new().screen_and_window("test.video", 300, 200);
         h.state.set_fullscreen(video.id, true);
         h.roundtrip(&mut c);
         let [a, _b] = ["test.a", "test.b"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
@@ -731,9 +725,7 @@ mod tests {
 
     #[test]
     fn cascaded_windows_keep_the_keyboard_with_the_question_each_has_up() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let [(a, ask_a), (b, ask_b)] = ["test.a", "test.b"].map(|app| {
             let w = h.map_toplevel(&mut c, app, 300, 200);
             (w, h.map_dialog(&mut c, app, Some(w), "", (100, 50)))
@@ -748,10 +740,7 @@ mod tests {
 
     #[test]
     fn a_window_closed_where_a_cascade_or_tile_put_it_keeps_its_own_frame() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         h.roundtrip(&mut c);
         h.state.move_to(a.id, 40, 50);
@@ -776,10 +765,7 @@ mod tests {
 
     /// Client size 300x200 at (40, 50), and what is kept for it, cascaded since.
     fn cascaded() -> (Harness, TestClient, Toplevel, crate::windowrules::Remembered) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("test.a", 300, 200);
         h.roundtrip(&mut c);
         h.state.move_to(t.id, 40, 50);
         let own = kept(&h, t);
@@ -842,10 +828,7 @@ mod tests {
 
     #[test]
     fn undo_asks_a_window_for_the_size_it_was_waiting_for() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         h.roundtrip(&mut c);
         h.state.request_size(a.id, 250, 180);
         h.pointer_to(500.0, 400.0);
@@ -857,10 +840,7 @@ mod tests {
     #[test]
     fn a_tile_slot_under_the_windows_minimum_keeps_their_frames_and_the_undo() {
         for told in [true, false] {
-            let mut h = Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let a = h.map_toplevel(&mut c, "test.a", 640, 520);
+            let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 640, 520);
             let b = h.map_toplevel(&mut c, "test.b", 640, 520);
             for t in [a, b] {
                 if told {
@@ -887,10 +867,7 @@ mod tests {
 
     #[test]
     fn the_undo_goes_once_an_arranged_window_moves_resizes_maximizes_closes_or_changes_desktop() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, a) = Harness::new().screen_and_window("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         h.roundtrip(&mut c);
         h.pointer_to(500.0, 400.0);
@@ -922,8 +899,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 800, 600);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut c, _) = h.client("test.a", 300, 200);
         h.roundtrip(&mut c);
         h.pointer_to(500.0, 400.0);
         command(&mut h, &mut c, TaskbarCommand::Cascade);
@@ -940,8 +916,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 800, 600);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut c, t) = h.client("test.a", 300, 200);
         h.roundtrip(&mut c);
         h.state.move_to(t.id, 1024 - 60, 100);
         h.roundtrip(&mut c);
@@ -959,8 +934,7 @@ mod tests {
     fn a_snapped_pair_leaves_its_group_for_a_tile_and_rejoins_it_on_undo() {
         let mut h = Harness::new();
         let o = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut c, a) = h.client("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         halves(&mut h, &mut c, &o, [a, b]);
         let frames = |h: &Harness| [a, b].map(|t| h.state.win(t.id).map(|x| x.frame_rect()));
@@ -980,8 +954,7 @@ mod tests {
         use crate::harness::LEFT;
         let mut h = Harness::new();
         let o = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut c, a) = h.client("test.a", 300, 200);
         let b = h.map_toplevel(&mut c, "test.b", 300, 200);
         halves(&mut h, &mut c, &o, [a, b]);
         let r = h.state.win(a.id).expect("a").frame_rect();

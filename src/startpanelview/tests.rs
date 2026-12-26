@@ -1,3 +1,4 @@
+use crate::harness::keys::*;
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
@@ -573,9 +574,7 @@ fn the_user_picture_is_looked_for_in_face_then_accounts_service() {
 
 #[test]
 fn the_user_picture_is_the_first_path_that_decodes_at_each_size() {
-    let dir = std::env::temp_dir().join(format!("reprise-face-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("face");
     let mut c = Canvas::new(8, 8);
     c.fill_rect(Rect::new(0, 0, 8, 8), crate::theme::Color::rgb(0, 128, 255));
     std::fs::write(dir.join("face.png"), reprisekit::raster::to_png(&c)).unwrap();
@@ -586,7 +585,6 @@ fn the_user_picture_is_the_first_path_that_decodes_at_each_size() {
         (found.iter()).map(|(px, c)| (*px, c.as_ref().map(|c| (c.width, c.height)))).collect();
     assert_eq!(sizes, [(48, Some((48, 48))), (96, Some((96, 96)))]);
     assert_eq!(read_pictures(&paths[..2], &[48]), [(48, None)]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `side` x `side` grey `v` as an Adam7-interlaced PNG, its passes unfiltered in stored blocks.
@@ -895,8 +893,7 @@ fn opening_and_closing_start_asks_only_its_output_for_frames() {
 
 #[test]
 fn the_uninstall_row_opens_the_list_of_programs() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![app("Notepad", "Utility")];
     let pick = crate::search::Picked::Setting(crate::search::Setting::Uninstall);
@@ -907,8 +904,7 @@ fn the_uninstall_row_opens_the_list_of_programs() {
 
 #[test]
 fn the_blue_menu_hangs_all_programs_off_its_row_and_drops_it_on_another_row() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"blue\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![app("Notepad", "Utility"), app("Paint", "Graphics")];
     let bar = h.state.bars[0].tree;
@@ -936,8 +932,7 @@ fn the_blue_menu_hangs_all_programs_off_its_row_and_drops_it_on_another_row() {
 
 #[test]
 fn in_blue_a_click_on_a_folder_the_hover_opened_keeps_it_open() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"blue\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![app("Notepad", "Utility"), app("Paint", "Graphics")];
     let bar = h.state.bars[0].tree;
@@ -964,8 +959,7 @@ fn in_blue_a_click_on_a_folder_the_hover_opened_keeps_it_open() {
 #[test]
 fn a_reader_hears_the_all_programs_cascade_and_the_classic_start_menu_by_name() {
     use reprisekit::access::{ROOT, accesskit::Role};
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"blue\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![app("Notepad", "Utility"), app("Paint", "Graphics")];
     let bar = h.state.bars[0].tree;
@@ -989,8 +983,7 @@ fn a_reader_hears_the_all_programs_cascade_and_the_classic_start_menu_by_name() 
     let tree = h.state.menus_access().expect("Recent Items is open");
     assert_eq!(tree.get(ROOT).unwrap().label(), Some("Recent Items"));
 
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1920, 1080);
     h.state.toggle_start(h.state.bars[0].tree);
     h.state.open_shutdown_options();
@@ -1005,8 +998,7 @@ fn start_shows_a_user_without_a_picture_the_locks_stock_one_in_blue_and_the_silh
     let stock = crate::lock::stock_pictures().of(&crate::lock::current_user());
     for (interface, want) in [("blue", draw(ALL[stock], px)), ("glass", silhouette(px))] {
         let text = format!("[appearance]\ninterface = \"{interface}\"\n");
-        let config = crate::config::Config::parse(&text).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.output("TEST-1", 1024, 768);
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
@@ -1022,11 +1014,9 @@ fn start_shows_a_user_without_a_picture_the_locks_stock_one_in_blue_and_the_silh
 #[test]
 fn the_blue_menus_menus_and_their_folders_wear_its_look_and_other_menus_keep_the_theme() {
     use crate::menuview::Skin;
-    let config = crate::config::Config::parse(
+    let mut h = crate::harness::Harness::with_toml(
         "startmenu_style = \"blue\"\n[appearance]\ninterface = \"classic\"\n",
-    )
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    );
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![app("Notepad", "Utility"), app("Paint", "Graphics")];
     let bar = h.state.bars[0].tree;
@@ -1099,8 +1089,7 @@ fn the_remote_sides_shutdown_options_list_disconnect_first() {
 
 #[test]
 fn pinned_programs_of_a_shared_name_show_their_makers_together_and_alone() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"blue\"\n");
     h.output("TEST-1", 1024, 768);
     let mut apps = vec![app("Image Viewer", "Graphics"), app("Image Viewer", "Graphics")];
     apps[0].id = "reprise-imageviewer.desktop".parse().unwrap();
@@ -1177,11 +1166,9 @@ fn the_blue_menus_icons_load_at_the_text_size_it_fits_at() {
     use reprisekit::startpanel::PROGRAM_ICON;
     let file = "/srv/icons/chess.png";
     for (height, full) in [(1200, true), (560, false)] {
-        let config = crate::config::Config::parse(
+        let mut h = crate::harness::Harness::with_toml(
             "[appearance]\ninterface = \"blue\"\n[accessibility]\ntext_size = 200\n",
-        )
-        .unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        );
         h.output("TEST-1", 1920, height);
         let mut chess = app("Chess", "Game");
         chess.icon = Some(file.into());
@@ -1212,8 +1199,7 @@ fn an_output_scale_change_under_the_open_panel_asks_its_icons_at_the_new_scale()
     use reprisekit::startpanel::PROGRAM_ICON;
     use smithay::output::Scale;
     let file = "/srv/icons/chess.png";
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     let out = h.output("TEST-1", 3840, 2160);
     let mut chess = app("Chess", "Game");
     chess.icon = Some(file.into());
@@ -1237,11 +1223,9 @@ fn an_output_scale_change_under_the_open_panel_asks_its_icons_at_the_new_scale()
 /// and the panel stands in its room.
 #[test]
 fn the_glass_menu_on_a_short_screen_shows_every_place() {
-    let config = crate::config::Config::parse(
+    let mut h = crate::harness::Harness::with_toml(
         "[appearance]\ninterface = \"glass\"\n[accessibility]\ntext_size = 200\n",
-    )
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    );
     h.output("TEST-1", 960, 540);
     let bar = h.state.bars[0].tree;
     h.state.toggle_start(bar);
@@ -1261,8 +1245,7 @@ fn the_glass_menu_on_a_short_screen_shows_every_place() {
 /// row over the program list, and keeps that edge when a longer name is listed.
 #[test]
 fn recent_items_narrows_to_the_room_beside_its_row() {
-    let dir = crate::harness::scratch().join("recent-items-room");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("recent-items-room");
     let file = |name: &str| {
         let p = dir.join(name);
         std::fs::write(&p, "").unwrap();
@@ -1286,12 +1269,10 @@ fn recent_items_narrows_to_the_room_beside_its_row() {
     let longer = file("Quarterly report for the planning meeting, second draft, with notes.odt");
     for (sw, sh, beside) in [(1100, 540, true), (960, 540, false)] {
         write(&[&short, &long]);
-        let config = crate::config::Config::parse(
+        let mut h = crate::harness::Harness::with_toml(
             "[appearance]\ninterface = \"glass\"\n[accessibility]\ntext_size = 200\n\
              [privacy]\nrecent_files = true\n",
-        )
-        .unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        );
         h.output("TEST-1", sw, sh);
         h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
         let bar = h.state.bars[0].tree;
@@ -1340,8 +1321,7 @@ fn recent_items_narrows_to_the_room_beside_its_row() {
 
 #[test]
 fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
-    let dir = crate::harness::scratch().join("recent-items-clear");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("recent-items-clear");
     let [a, b] = ["a.txt", "b.txt"].map(|n| dir.join(n));
     let xbel = dir.join("recently-used.xbel");
     let marks: String = ([&a, &b].iter())
@@ -1351,11 +1331,9 @@ fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
         std::fs::write(f, "").unwrap();
     }
     std::fs::write(&xbel, format!("<xbel>{marks}</xbel>")).unwrap();
-    let config = crate::config::Config::parse(
+    let mut h = crate::harness::Harness::with_toml(
         "[appearance]\ninterface = \"glass\"\n[privacy]\nrecent_files = true\n",
-    )
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    );
     h.output("TEST-1", 1920, 1080);
     h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
     let labels = |h: &mut crate::harness::Harness| -> Vec<(String, bool)> {
@@ -1401,11 +1379,9 @@ fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
 
 /// A Glass harness reading `xbel` with Recent Items open.
 fn recent_items_open(xbel: &Path) -> crate::harness::Harness {
-    let config = crate::config::Config::parse(
+    let mut h = crate::harness::Harness::with_toml(
         "[appearance]\ninterface = \"glass\"\n[privacy]\nrecent_files = true\n",
-    )
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    );
     h.output("TEST-1", 1920, 1080);
     h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.to_path_buf());
     h.state.toggle_start(h.state.bars[0].tree);
@@ -1526,8 +1502,7 @@ fn recent_items_name_the_folder_only_of_files_sharing_a_name() {
 #[test]
 fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
     use crate::input::BTN_RIGHT;
-    let dir = crate::harness::scratch().join("recent-items-remove");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("recent-items-remove");
     let [a, b] = ["a.txt", "b.txt"].map(|n| dir.join(n));
     for f in [&a, &b] {
         std::fs::write(f, "").unwrap();
@@ -1583,8 +1558,7 @@ fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
 
 #[test]
 fn a_list_of_recent_files_that_cannot_be_written_is_told_in_a_box_with_the_keyboard() {
-    let dir = crate::harness::scratch().join("recent-items-refused");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("recent-items-refused");
     let (file, xbel) = (dir.join("a.txt"), dir.join("recently-used.xbel"));
     std::fs::write(&file, "").unwrap();
     for (clear, said) in [
@@ -1614,8 +1588,7 @@ fn a_list_of_recent_files_that_cannot_be_written_is_told_in_a_box_with_the_keybo
 /// open.
 #[test]
 fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
-    let dir = crate::harness::scratch().join("recent-items-left");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("recent-items-left");
     let file = |name: &str| {
         let p = dir.join(name);
         std::fs::write(&p, "").unwrap();
@@ -1641,12 +1614,10 @@ fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
         for (sw, sh, whole) in [(1920, 1080, true), (1300, 700, false)] {
             let at = format!("{interface} {sw}x{sh}");
             write(&[&short, &long]);
-            let config = crate::config::Config::parse(&format!(
+            let mut h = crate::harness::Harness::with_toml(&format!(
                 "[appearance]\ninterface = \"{interface}\"\n[accessibility]\ntext_size = 200\n\
                  [privacy]\nrecent_files = true\n[taskbar]\nposition = \"right\"\n"
-            ))
-            .unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
+            ));
             h.output("TEST-1", sw, sh);
             h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
             let bar = h.state.bars[0].tree;
@@ -1705,12 +1676,10 @@ fn on_short_screens_blues_all_programs_stands_right_of_its_row() {
     for edge in ["bottom", "right"] {
         for (sw, sh) in [(720, 450), (960, 540)] {
             let at = format!("{edge} {sw}x{sh}");
-            let config = crate::config::Config::parse(&format!(
+            let mut h = crate::harness::Harness::with_toml(&format!(
                 "[appearance]\ninterface = \"blue\"\n[accessibility]\ntext_size = 200\n\
                  [taskbar]\nposition = \"{edge}\"\n"
-            ))
-            .unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
+            ));
             h.output("TEST-1", sw, sh);
             h.state.app_index =
                 (categories.iter().enumerate()).map(|(i, c)| app(&format!("App {i}"), c)).collect();
@@ -1748,12 +1717,10 @@ fn short_screen(interface: &str, (w, h): (i32, i32), scale: i32) -> crate::harne
         "Settings",
         "Accessibility",
     ];
-    let config = crate::config::Config::parse(&format!(
+    let mut hn = crate::harness::Harness::with_toml(&format!(
         "[appearance]\ninterface = \"{interface}\"\n[accessibility]\ntext_size = 200\n\
          [privacy]\nrecent_files = true\n"
-    ))
-    .unwrap();
-    let mut hn = crate::harness::Harness::with_config(config);
+    ));
     let out = hn.output("TEST-1", w * scale, h * scale);
     out.change_current_state(None, None, Some(Scale::Integer(scale)), None);
     hn.state.update_layout();
@@ -1890,8 +1857,7 @@ fn on_a_short_screen_classics_start_menu_wraps_once_it_outgrows_the_work_area() 
 
 /// A recently-used list of fifteen files in a scratch folder `name`.
 fn fifteen_recent(name: &str) -> std::path::PathBuf {
-    let dir = crate::harness::scratch().join(name);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir(name);
     let marks: String = (0..15)
         .map(|i| {
             let p = dir.join(format!("n{i}.txt"));
@@ -1992,8 +1958,7 @@ const MAIL: &str = "[Desktop Entry]\nType=Application\nName=Mail\nExec=mail %u\n
 /// Right opens it on the first task, Down walks to the next and Enter runs that action.
 #[test]
 fn a_programs_tasks_list_in_its_start_jump_list_and_enter_runs_one() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1920, 1080);
     let mail = reprisefs::apps::parse_desktop(MAIL, &"mail.desktop".parse().unwrap()).unwrap();
     h.state.app_index = vec![mail];
@@ -2038,8 +2003,7 @@ fn menu_labels(h: &crate::harness::Harness) -> Vec<String> {
 fn a_right_click_on_a_folder_place_or_computer_opens_its_menu_and_on_run_none() {
     use crate::input::{BTN_LEFT, BTN_RIGHT};
     use crate::startmenu::StartRow;
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1024, 768);
     let bar = h.state.bars[0].tree;
     let right_click = |h: &mut crate::harness::Harness, label: &str| {
@@ -2088,9 +2052,6 @@ fn a_right_click_on_a_folder_place_or_computer_opens_its_menu_and_on_run_none() 
 #[test]
 fn a_super_bind_over_the_open_panel_closes_it_and_runs_while_plain_keys_search() {
     const META: u32 = 125;
-    const E: u32 = 18;
-    const K: u32 = 37;
-    const R: u32 = 19;
     let mut config = crate::config::Config::default();
     config.base.startmenu_style = Interface::Glass;
     let mut h = crate::harness::Harness::with_config(config);
@@ -2098,17 +2059,16 @@ fn a_super_bind_over_the_open_panel_closes_it_and_runs_while_plain_keys_search()
     h.state.toggle_start_from_keys();
     h.dispatch();
     let tap = |h: &mut crate::harness::Harness, code| {
-        h.key(code, true);
-        h.key(code, false);
+        h.tap_key(code);
     };
-    tap(&mut h, E);
+    tap(&mut h, KEY_E);
     let v = h.state.start_panel.as_ref().expect("the panel is open");
     assert_eq!(v.model.query(), "e");
     h.key(META, true);
-    tap(&mut h, K);
+    tap(&mut h, KEY_K);
     let v = h.state.start_panel.as_ref().expect("an unbound Super chord leaves it open");
     assert_eq!(v.model.query(), "e", "and types nothing");
-    tap(&mut h, R);
+    tap(&mut h, KEY_R);
     h.key(META, false);
     assert!(h.state.start_panel.is_none(), "Super+R closes the panel");
     assert_eq!(h.state.dialogs.views.len(), 1, "and opens Run");
@@ -2118,13 +2078,11 @@ fn a_super_bind_over_the_open_panel_closes_it_and_runs_while_plain_keys_search()
 /// rows' letters; opened by the pointer it does not, and Glass never does.
 #[test]
 fn the_blue_menu_opened_from_the_keyboard_underlines_its_letters() {
-    const ENTER: u32 = 28;
     let keys = |h: &crate::harness::Harness| h.state.start_panel.as_ref().map(|v| v.model.keys);
     for (style, name) in [(Interface::Blue, "blue"), (Interface::Glass, "glass")] {
         let blue = style == Interface::Blue;
         let config = format!("startmenu_style = \"{name}\"\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&config).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&config);
         h.output("TEST-1", 1024, 768);
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
@@ -2134,8 +2092,7 @@ fn the_blue_menu_opened_from_the_keyboard_underlines_its_letters() {
         assert_eq!(keys(&h), Some(blue), "{style:?}: the Start key");
         h.state.close_start_panel();
         h.state.focus_bar_item(bar, reprisekit::taskbar::TaskbarHit::Start);
-        h.key(ENTER, true);
-        h.key(ENTER, false);
+        h.tap_key(KEY_ENTER);
         assert_eq!(keys(&h), Some(blue), "{style:?}: Enter on Start");
     }
 }
@@ -2144,12 +2101,10 @@ fn the_blue_menu_opened_from_the_keyboard_underlines_its_letters() {
 fn the_start_menu_keys_pick_the_places_the_program_count_and_the_power_button() {
     use crate::startmenu::StartRow;
     use reprisekit::startpanel::PowerButton;
-    let config = crate::config::Config::parse(
+    let mut h = crate::harness::Harness::with_toml(
         "startmenu_places = [\"run\"]\nstartmenu_power = \"lock\"\nstartmenu_programs = 2\n\
          [appearance]\ninterface = \"glass\"\n[privacy]\nrecent_files = false\n",
-    )
-    .unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    );
     h.output("TEST-1", 1024, 768);
     h.state.app_index = ["A", "B", "C"].map(|n| app(n, "Utility")).to_vec();
     for a in h.state.app_index.clone() {
@@ -2180,8 +2135,7 @@ fn the_start_menu_keys_pick_the_places_the_program_count_and_the_power_button() 
 #[test]
 fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
     use crate::input::BTN_RIGHT;
-    let dir = crate::harness::scratch().join("start-jump-file-menu");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::harness::scratch_dir("start-jump-file-menu");
     let notes = dir.join("notes.txt");
     std::fs::write(&notes, "x").unwrap();
     let xbel = dir.join("recently-used.xbel");
@@ -2197,8 +2151,7 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
         ),
     )
     .unwrap();
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1920, 1080);
     let mail = reprisefs::apps::parse_desktop(MAIL, &"mail.desktop".parse().unwrap()).unwrap();
     h.state.app_index = vec![mail.clone()];
@@ -2243,7 +2196,6 @@ fn a_start_jump_list_file_pins_unpins_and_leaves_the_list_from_its_menu() {
         "the bookmark Mail alone used is gone"
     );
     assert!(notes.exists(), "the file itself stays");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -2274,9 +2226,6 @@ fn onyx_opens_under_glass_in_the_onyx_style_only() {
 
 #[test]
 fn enter_on_see_more_results_opens_explorer_and_closes_the_panel() {
-    const E: u32 = 18;
-    const DOWN: u32 = 108;
-    const ENTER: u32 = 28;
     let mut config = crate::config::Config::default();
     config.base.startmenu_style = Interface::Glass;
     let mut h = crate::harness::Harness::with_config(config);
@@ -2284,17 +2233,16 @@ fn enter_on_see_more_results_opens_explorer_and_closes_the_panel() {
     h.state.toggle_start_from_keys();
     h.dispatch();
     let tap = |h: &mut crate::harness::Harness, code| {
-        h.key(code, true);
-        h.key(code, false);
+        h.tap_key(code);
     };
-    tap(&mut h, E);
+    tap(&mut h, KEY_E);
     for _ in 0..40 {
-        tap(&mut h, DOWN);
+        tap(&mut h, KEY_DOWN);
     }
     let v = h.state.start_panel.as_ref().expect("the panel is open");
     assert_eq!(v.model.lit(), Some(Spot::SeeMore), "Down ends on See more results");
     crate::spawn::record();
-    tap(&mut h, ENTER);
+    tap(&mut h, KEY_ENTER);
     assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
     assert!(h.state.start_panel.is_none(), "it closes the panel");
 }
@@ -2346,7 +2294,6 @@ fn a_settings_page_found_by_its_name_goes_above_programs_found_only_by_a_keyword
 
 #[test]
 fn the_lit_result_stays_lit_while_later_answers_move_it() {
-    const DOWN: u32 = 108;
     let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     (config.launcher_files, config.launcher_contents) = (false, true);
     let mut h = crate::harness::Harness::with_config(config);
@@ -2368,8 +2315,7 @@ fn the_lit_result_stays_lit_while_later_answers_move_it() {
     };
     let contents = || vec![file("a.txt"), file("b.txt"), file("c.txt")];
     answer(&mut h, 1, contents());
-    h.key(DOWN, true);
-    h.key(DOWN, false);
+    h.tap_key(KEY_DOWN);
     assert_eq!(lit(&h), "b.txt");
     answer(&mut h, 0, vec![file("zqx.txt"), file("zqxy.txt")]);
     assert_eq!(lit(&h), "b.txt", "a section filled above it");
@@ -2527,8 +2473,7 @@ fn program_rows_never_wait_on_a_stopped_applications_folder() {
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
     let desk = home.join("Desktop");
     std::fs::create_dir_all(&desk).expect("mkdir");
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"blue\"\n");
     h.output("TEST-1", 1024, 768);
     h.state.mime_lists.wait = std::time::Duration::from_millis(50);
     crate::desktopview::create(&mut h.state, desk, Default::default(), None);
@@ -2704,8 +2649,7 @@ fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
 
 #[test]
 fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() {
-    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    let mut h = crate::harness::Harness::with_config(config);
+    let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
     h.output("TEST-1", 1024, 768);
     let bar = h.state.bars[0].tree;
     crate::animclock::hold_clock_at(Instant::now() + std::time::Duration::from_secs(60));

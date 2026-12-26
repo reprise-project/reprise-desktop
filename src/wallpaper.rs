@@ -839,11 +839,7 @@ mod tests {
     }
 
     fn folder(test: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-wallpaper-{}-{test}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::harness::scratch_dir(&format!("wallpaper-{test}"))
     }
 
     /// A reprise-decode stand-in in `dir` that leaves `ran` behind and runs `body` after reading

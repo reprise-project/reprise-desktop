@@ -622,6 +622,7 @@ pub fn compose(area: Rect, shots: &[Shot]) -> Canvas {
 
 #[cfg(test)]
 mod tests {
+    use crate::harness::keys::*;
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -697,8 +698,7 @@ mod tests {
         use crate::notifyview::{invoke, last_own};
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let dir = crate::harness::scratch().join("shot-notice");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("shot-notice");
         let xbel = dir.join("recently-used.xbel");
         h.state.config.recent_files = true;
         h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
@@ -735,8 +735,7 @@ mod tests {
     #[test]
     fn a_write_that_fails_leaves_nothing_and_one_that_lands_takes_a_free_number() {
         use std::io::Write;
-        let dir = crate::harness::scratch().join("shot-write");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("shot-write");
         let path = dir.join("Shot.jxl");
         let failed = write_numbered(&path, |f| {
             f.write_all(b"half")?;
@@ -872,10 +871,8 @@ mod tests {
         const LOW: u32 = 0xff20_4060;
         const TOP: u32 = 0xffc0_1010;
         let mut renderer = reprisefx::headless::renderer();
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let low = h.map_toplevel(&mut c, "low.app", 300, 200);
+        let (mut h, mut c, low) =
+            crate::harness::Harness::new().screen_and_window("low.app", 300, 200);
         h.draw_self(&mut c, low, LOW);
         let top = h.map_toplevel(&mut c, "top.app", 400, 300);
         h.draw_self(&mut c, top, TOP);
@@ -895,12 +892,9 @@ mod tests {
     #[test]
     fn gl_a_glass_window_drawn_alone_is_opaque_with_clear_corners() {
         let mut renderer = reprisefx::headless::renderer();
-        let glass = "[appearance]\ninterface = \"glass\"\n";
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(glass).unwrap());
+        let mut h = crate::harness::Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
         let output = h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut c, t) = h.client("test.app", 300, 200);
         h.draw_self(&mut c, t, 0xff20_4060);
         let win = h.state.win(t.id).expect("mapped");
         let (f, tree) = (win.frame_rect(), win.tree);
@@ -943,8 +937,7 @@ mod tests {
         let renderer = reprisefx::headless::renderer();
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         h.state.shots.renderer = Some(renderer);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        let (mut c, t) = h.client("test.app", 400, 300);
         h.draw_self(&mut c, t, FILL);
         h.state.move_to(t.id, 1920 - 300, 100);
         h.dispatch();
@@ -969,8 +962,7 @@ mod tests {
         let renderer = reprisefx::headless::renderer();
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
         h.state.shots.renderer = Some(renderer);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        let (mut c, t) = h.client("test.app", 400, 300);
         h.state.move_to(t.id, 2100, 100);
         h.dispatch();
         h.state.take(Take::Picked(t.id));
@@ -1005,13 +997,10 @@ mod tests {
         for look in ["classic", "blue"] {
             let renderer = reprisefx::headless::renderer();
             let config = format!("[appearance]\ninterface = \"{look}\"\n");
-            let mut h = crate::harness::Harness::with_config(
-                crate::config::Config::parse(&config).unwrap(),
-            );
+            let mut h = crate::harness::Harness::with_toml(&config);
             h.output("TEST-1", 1024, 768);
             h.state.shots.renderer = Some(renderer);
-            let mut c = h.connect();
-            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (mut c, t) = h.client("test.app", 300, 200);
             h.draw_self(&mut c, t, HALF);
             h.state.take(Take::Picked(t.id));
             let win = h.state.win(t.id).expect("mapped");
@@ -1027,7 +1016,6 @@ mod tests {
 
     #[test]
     fn prtsc_over_an_open_start_menu_shoots_and_leaves_it_open() {
-        const SHIFT: u32 = 42;
         const SYSRQ: u32 = 99;
         for style in
             [reprisekit::interface::Interface::Classic, reprisekit::interface::Interface::Blue]
@@ -1039,14 +1027,12 @@ mod tests {
             h.dispatch();
             let open = |s: &State| !s.menus.is_empty() || s.start_panel.is_some();
             assert!(open(&h.state), "{style:?} Start is open");
-            h.key(SYSRQ, true);
-            h.key(SYSRQ, false);
+            h.tap_key(SYSRQ);
             assert_eq!(h.state.shots.taken, [Take::Screen], "{style:?}");
             assert!(open(&h.state), "{style:?} Start stays open for the picture");
-            h.key(SHIFT, true);
-            h.key(SYSRQ, true);
-            h.key(SYSRQ, false);
-            h.key(SHIFT, false);
+            h.key(KEY_LEFTSHIFT, true);
+            h.tap_key(SYSRQ);
+            h.key(KEY_LEFTSHIFT, false);
             assert!(h.state.panels.region.is_some(), "{style:?} the overlay opens");
             assert!(open(&h.state), "{style:?} Start stays open under it");
         }

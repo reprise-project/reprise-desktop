@@ -265,6 +265,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
 
     #[test]
     fn one_layout_or_the_default_offers_no_switch() {
@@ -278,9 +279,7 @@ mod tests {
 
     #[test]
     fn layouts_that_do_not_compile_as_the_session_starts_show_no_badge() {
-        let text = "[keyboard]\nlayout = \"de,nosuch\"\n";
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+        let mut h = crate::harness::Harness::with_toml("[keyboard]\nlayout = \"de,nosuch\"\n");
         h.output("TEST-1", 1024, 768);
         h.state.layouts_configured();
         assert_eq!(h.state.keymap_layout(), "English (US)");
@@ -293,8 +292,7 @@ mod tests {
         per_window: bool,
     ) -> (crate::harness::Harness, crate::harness::TestClient, WindowId, WindowId) {
         let text = format!("[keyboard]\nlayout = \"us,hu\"\nlayout_per_window = {per_window}\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -357,20 +355,22 @@ mod tests {
     }
 
     fn desk(keys: &str) -> crate::harness::Harness {
-        let config = crate::config::Config::parse(&format!("[keyboard]\n{keys}\n")).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(&format!("[keyboard]\n{keys}\n"));
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         assert_eq!(h.state.osd.layout(), None, "nothing as the session starts");
         h
     }
 
-    const ALT: u32 = 56;
-    const SHIFT: u32 = 42;
     const RIGHT_ALT: u32 = 100;
 
     fn alt_shift(h: &mut crate::harness::Harness) {
-        for (code, down) in [(ALT, true), (SHIFT, true), (SHIFT, false), (ALT, false)] {
+        for (code, down) in [
+            (KEY_LEFTALT, true),
+            (KEY_LEFTSHIFT, true),
+            (KEY_LEFTSHIFT, false),
+            (KEY_LEFTALT, false),
+        ] {
             h.key(code, down);
         }
     }

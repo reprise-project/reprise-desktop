@@ -159,6 +159,7 @@ mod capture;
 mod chaos;
 pub mod clock;
 mod gamma;
+pub mod keys;
 mod lockscreen;
 pub mod outputs;
 pub mod screenshot;
@@ -250,6 +251,15 @@ fn drop_onto_b(bound: bool, takes: bool) -> (Harness, TestClient, TestClient, To
 /// For the files a [`State`] saves: the test session's own folder, removed as the process exits.
 pub fn scratch() -> std::path::PathBuf {
     std::env::temp_dir()
+}
+
+/// A new empty folder in [`scratch`], its name beginning with `name`.
+pub fn scratch_dir(name: &str) -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = scratch().join(format!("{name}-{n}"));
+    std::fs::create_dir_all(&dir).expect("a test's folder");
+    dir
 }
 
 /// How long a test that [`in_child`] reruns may take before it counts as hung.
@@ -497,11 +507,36 @@ impl Harness {
         Harness::with_host(config, Host::Bare)
     }
 
+    /// Under the config file `text`.
+    pub fn with_toml(text: &str) -> Harness {
+        Harness::with_config(Config::parse(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    }
+
+    /// With one 1024x768 output, TEST-1, and a client.
+    pub fn screen_and_client(mut self) -> (Harness, TestClient) {
+        self.output("TEST-1", 1024, 768);
+        let c = self.connect();
+        (self, c)
+    }
+
+    /// [`Harness::screen_and_client`] and the client's one window ([`Harness::map_toplevel`]).
+    pub fn screen_and_window(
+        mut self,
+        app_id: &str,
+        w: i32,
+        h: i32,
+    ) -> (Harness, TestClient, Toplevel) {
+        self.output("TEST-1", 1024, 768);
+        let (c, t) = self.client(app_id, w, h);
+        (self, c, t)
+    }
+
     /// Text in DejaVu Sans per subpixel on one 1024x768 RGB output, the pointer on it. The test
     /// set's Tahoma draws grey at the shell's sizes.
     pub fn subpixel_rgb() -> (Harness, Output) {
-        let toml = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"auto\"\n";
-        let mut h = Harness::with_config(Config::parse(toml).expect("the config"));
+        let mut h = Harness::with_toml(
+            "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"auto\"\n",
+        );
         let out = h.output("TEST-1", 1024, 768);
         crate::output::set_panel_order(&out, crate::raster::Order::Rgb);
         h.pointer_to(500.0, 400.0);
@@ -543,12 +578,9 @@ impl Harness {
     /// `[keyboard] layout = "us,de"` with one focused window, switched to de; the window's
     /// client has heard group 1.
     pub fn on_second_layout() -> (Harness, TestClient) {
-        let config = Config::parse("[keyboard]\nlayout = \"us,de\"\n").expect("the config");
-        let mut h = Harness::with_config(config);
+        let mut h = Harness::with_toml("[keyboard]\nlayout = \"us,de\"\n");
         h.state.apply_keyboard();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, _) = h.screen_and_window("test.app", 300, 200);
         h.state.set_layout(1);
         h.roundtrip(&mut c);
         assert_eq!(c.side.group, 1, "the client hears de");
@@ -694,6 +726,13 @@ impl Harness {
         output
     }
 
+    /// `output`'s monitor is pulled, and the loop turns.
+    pub fn unplug(&mut self, output: &Output) {
+        self.state.scene.remove_output(output);
+        self.state.output_removed(output);
+        self.dispatch();
+    }
+
     /// [`Harness::output`] on a connector `backend::heads` lists, which `backend::disable` parks
     /// and `backend::enable` drives again.
     pub fn head(&mut self, name: &str, w: i32, h: i32) -> Output {
@@ -810,6 +849,19 @@ impl Harness {
         self.from(InputSource::Physical, |s| {
             s.handle_key((code + 8).into(), pressed, InputTime::now())
         });
+    }
+
+    /// Key `code` down and up ([`Harness::key`]), a turn of the loop after each.
+    pub fn tap_key(&mut self, code: u32) {
+        self.key(code, true);
+        self.key(code, false);
+    }
+
+    /// A new client and its one window ([`Harness::map_toplevel`]).
+    pub fn client(&mut self, app_id: &str, w: i32, h: i32) -> (TestClient, Toplevel) {
+        let mut c = self.connect();
+        let t = self.map_toplevel(&mut c, app_id, w, h);
+        (c, t)
     }
 
     /// A client on one end of a socket pair, its registry read.

@@ -640,6 +640,7 @@ impl Prop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::icon::{land, red, two_outputs};
 
     /// The open prompt's picture.
@@ -736,12 +737,11 @@ mod tests {
 
     #[test]
     fn the_pickers_open_over_a_box_with_a_field_and_never_over_the_question() {
-        const PERIOD: u32 = 52;
-        const SUPER: u32 = 125;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let super_period = |h: &mut crate::harness::Harness| {
-            for (code, pressed) in [(SUPER, true), (PERIOD, true), (PERIOD, false), (SUPER, false)]
+            for (code, pressed) in
+                [(KEY_LEFTMETA, true), (KEY_DOT, true), (KEY_DOT, false), (KEY_LEFTMETA, false)]
             {
                 h.key(code, pressed);
             }

@@ -1,20 +1,17 @@
 use super::*;
 use crate::harness::Harness;
+use crate::harness::keys::*;
 use crate::inputproto::InputSource;
 use reprisekit::interface::Interface;
 
-const CTRL: u32 = 29;
-const ALT: u32 = 56;
 const DELETE: u32 = 111;
 const END: u32 = 107;
-const ESC: u32 = 1;
-const A: u32 = 30;
 
 fn chord(h: &mut Harness) {
-    for k in [CTRL, ALT, DELETE] {
+    for k in [KEY_LEFTCTRL, KEY_LEFTALT, DELETE] {
         h.key(k, true);
     }
-    for k in [DELETE, ALT, CTRL] {
+    for k in [DELETE, KEY_LEFTALT, KEY_LEFTCTRL] {
         h.key(k, false);
     }
     h.dispatch();
@@ -34,8 +31,7 @@ fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut c, _) = h.client("app", 300, 200);
     h.pointer_to(100.0, 100.0);
     chord(&mut h);
     assert_eq!(
@@ -47,27 +43,21 @@ fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back
     assert!(!h.state.desktop_locked(), "the page locks nothing");
     h.roundtrip(&mut c);
     c.side.keys.clear();
-    h.key(A, true);
-    h.key(A, false);
+    h.tap_key(KEY_A);
     h.roundtrip(&mut c);
     assert!(c.side.keys.is_empty(), "the page took the press and its release");
-    h.key(ESC, true);
-    h.key(ESC, false);
+    h.tap_key(KEY_ESC);
     h.dispatch();
     assert!(!h.state.security.is_open(), "Escape closes it");
     c.side.keys.clear();
-    h.key(A, true);
-    h.key(A, false);
+    h.tap_key(KEY_A);
     h.roundtrip(&mut c);
-    assert_eq!(c.side.keys, [(A, true), (A, false)], "the window hears A again");
+    assert_eq!(c.side.keys, [(KEY_A, true), (KEY_A, false)], "the window hears A again");
 }
 
 #[test]
 fn ctrl_alt_end_opens_the_page_from_a_remote_client_only() {
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut h, mut c, _) = Harness::new().screen_and_window("app", 300, 200);
     ctrl_alt_end(&mut h, InputSource::Physical);
     assert!(!h.state.security.is_open(), "the computer's own Ctrl+Alt+End");
     h.roundtrip(&mut c);
@@ -79,7 +69,14 @@ fn ctrl_alt_end_opens_the_page_from_a_remote_client_only() {
 }
 
 fn ctrl_alt_end(h: &mut Harness, source: InputSource) {
-    let keys = [(CTRL, true), (ALT, true), (END, true), (END, false), (ALT, false), (CTRL, false)];
+    let keys = [
+        (KEY_LEFTCTRL, true),
+        (KEY_LEFTALT, true),
+        (END, true),
+        (END, false),
+        (KEY_LEFTALT, false),
+        (KEY_LEFTCTRL, false),
+    ];
     for (code, pressed) in keys {
         h.from(source, |s| {
             s.handle_key((code + 8).into(), pressed, smithay::backend::input::InputTime::now())
@@ -176,18 +173,14 @@ fn the_power_button_opens_stand_by_restart_and_turn_off_over_the_page() {
 #[test]
 fn alt_f4_over_the_power_menu_closes_no_window_under_the_page() {
     const F4: u32 = 62;
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let mut c = h.connect();
-    h.map_toplevel(&mut c, "app", 300, 200);
+    let (mut h, mut c, _) = Harness::new().screen_and_window("app", 300, 200);
     h.pointer_to(100.0, 100.0);
     chord(&mut h);
     press(&mut h.state, Some(Part::Power), BTN_LEFT);
     assert_eq!(h.state.menus.len(), 1, "the power menu");
-    h.key(ALT, true);
-    h.key(F4, true);
-    h.key(F4, false);
-    h.key(ALT, false);
+    h.key(KEY_LEFTALT, true);
+    h.tap_key(F4);
+    h.key(KEY_LEFTALT, false);
     h.dispatch();
     h.roundtrip(&mut c);
     assert!(c.side.closes.is_empty(), "no close request reaches the window");
@@ -237,9 +230,7 @@ fn losing_a_backdrop_output_closes_the_page() {
     let two = h.output("TEST-2", 1024, 768);
     h.pointer_to(100.0, 100.0);
     open(&mut h.state);
-    h.state.scene.remove_output(&two);
-    h.state.output_removed(&two);
-    h.dispatch();
+    h.unplug(&two);
     assert!(!h.state.security.is_open());
 }
 
@@ -275,14 +266,12 @@ fn the_page_underlines_its_access_keys_when_opened_by_key_and_after_alt() {
     h.pointer_to(100.0, 100.0);
     chord(&mut h);
     assert!(model(&h).underlined, "Ctrl+Alt+Delete opens it from the keyboard");
-    h.key(ESC, true);
-    h.key(ESC, false);
+    h.tap_key(KEY_ESC);
     h.dispatch();
     h.click(500.0, 300.0);
     open(&mut h.state);
     assert!(!model(&h).underlined, "opened after a click");
-    h.key(ALT, true);
-    h.key(ALT, false);
+    h.tap_key(KEY_LEFTALT);
     h.dispatch();
     assert!(model(&h).underlined, "Alt brings them out");
     assert!(h.state.security.is_open());
@@ -290,7 +279,6 @@ fn the_page_underlines_its_access_keys_when_opened_by_key_and_after_alt() {
 
 #[test]
 fn meta_l_and_a_key_under_a_held_alt_underline_the_page() {
-    const X: u32 = 45;
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     h.click(500.0, 300.0);
@@ -298,19 +286,17 @@ fn meta_l_and_a_key_under_a_held_alt_underline_the_page() {
     assert!(!model(&h).underlined, "opened after a click");
     key(&mut h.state, keys::KEY_Meta_L, keys::MOD_SHIFT);
     assert!(model(&h).underlined, "Meta_L, the Alt key under Shift, brings them out");
-    h.key(ESC, true);
-    h.key(ESC, false);
+    h.tap_key(KEY_ESC);
     h.dispatch();
-    h.key(ALT, true);
+    h.key(KEY_LEFTALT, true);
     h.click(500.0, 300.0);
     open(&mut h.state);
     assert!(!model(&h).underlined, "opened after a click with Alt held");
-    h.key(X, true);
-    h.key(X, false);
+    h.tap_key(KEY_X);
     h.dispatch();
     assert!(model(&h).underlined, "a key under the held Alt brings them out");
     assert!(h.state.security.is_open());
-    h.key(ALT, false);
+    h.key(KEY_LEFTALT, false);
 }
 
 #[test]

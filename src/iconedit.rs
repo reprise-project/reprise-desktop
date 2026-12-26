@@ -680,6 +680,7 @@ fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::desktopview::{bin_menu, icon_menu, place_menu};
+    use crate::harness::keys::*;
     use reprisefs::itemmenu::{Facts, Kind};
 
     fn file(name: &str) -> DesktopEntry {
@@ -765,8 +766,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
-        let desk = crate::harness::scratch().join("launcher-rename-refused");
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = crate::harness::scratch_dir("launcher-rename-refused");
         let launcher = desk.join("app.desktop");
         let text = "[Desktop Entry]\nType=Application\nName=App\nExec=true\n";
         std::fs::write(&launcher, text).unwrap();
@@ -798,8 +798,7 @@ mod tests {
 
     /// One file on a desktop in `folder` of the scratch dir, renamed by keyboard.
     fn rename_on_desktop(h: &mut crate::harness::Harness, folder: &str) {
-        let desk = crate::harness::scratch().join(folder);
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = crate::harness::scratch_dir(folder);
         std::fs::write(desk.join("a.txt"), "").unwrap();
         crate::desktopview::create(&mut h.state, desk, Default::default(), None);
         h.state.rescan_desktop();
@@ -815,8 +814,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         crate::fsjobs::setup(&mut h.state);
         h.state.focus_desktop();
-        let desk = crate::harness::scratch().join("rename-keeps-selection");
-        std::fs::create_dir_all(&desk).unwrap();
+        let desk = crate::harness::scratch_dir("rename-keeps-selection");
         std::fs::write(desk.join("a.txt"), "").unwrap();
         crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
         h.state.rescan_desktop();
@@ -836,8 +834,7 @@ mod tests {
         assert_eq!(view.positions.get("b.txt"), Some(&(3, 3)));
         assert_eq!(view.selection.set, [i].into(), "b.txt is the selection");
         assert_eq!(view.selection.focus, Some(i), "b.txt has the focus");
-        h.key(F2, true);
-        h.key(F2, false);
+        h.tap_key(F2);
         let renaming = h.state.desktop.as_ref().unwrap().rename.as_ref().map(|r| r.0);
         assert_eq!(renaming, Some(i), "F2 renames b.txt again");
 
@@ -850,14 +847,8 @@ mod tests {
 
     #[test]
     fn a_refused_name_comes_back_in_its_box_unless_a_window_took_the_keyboard() {
-        const TAB: u32 = 15;
-        const ENTER: u32 = 28;
-        const B: u32 = 48;
         const SLASH: u32 = 53;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, _c, _) = crate::harness::Harness::new().screen_and_window("test.a", 300, 200);
         h.dispatch();
         let window = h.state.focused.expect("the window has the keyboard");
         h.state.focus_desktop();
@@ -871,20 +862,19 @@ mod tests {
             std::fs::write(desk.join(taken), "").unwrap();
         }
         let tap = |h: &mut crate::harness::Harness, code| {
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
         };
         let box_text = |s: &State| {
             let (_, edit) = s.desktop.as_ref().unwrap().rename.as_ref()?;
             Some((edit.text().to_string(), edit.selected_text().to_string()))
         };
-        for (typed, keys) in [("bb", [B, B, TAB]), ("b/", [B, SLASH, ENTER])] {
+        for (typed, keys) in [("bb", [KEY_B, KEY_B, KEY_TAB]), ("b/", [KEY_B, SLASH, KEY_ENTER])] {
             h.state.rename_edit(EditKey::SelectAll);
             for k in keys {
                 tap(&mut h, k);
             }
             assert_eq!(h.state.dialogs.views.len(), 1, "{typed}: the box that says why");
-            tap(&mut h, ENTER);
+            tap(&mut h, KEY_ENTER);
             assert_eq!(h.state.dialogs.views.len(), 0, "{typed}");
             assert_eq!(box_text(&h.state), Some((typed.into(), typed.into())));
         }
@@ -912,26 +902,19 @@ mod tests {
 
     #[test]
     fn the_switcher_unlights_a_rename_until_it_closes_and_the_rename_edit_menu_keeps_it_lit() {
-        const ESC: u32 = 1;
-        const TAB: u32 = 15;
-        const ALT: u32 = 56;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, mut c, _) =
+            crate::harness::Harness::new().screen_and_window("test.a", 300, 200);
         h.map_toplevel(&mut c, "test.b", 300, 200);
         h.dispatch();
         h.state.focus_desktop();
         rename_on_desktop(&mut h, "rename-switcher");
 
-        h.key(ALT, true);
-        h.key(TAB, true);
-        h.key(TAB, false);
+        h.key(KEY_LEFTALT, true);
+        h.tap_key(KEY_TAB);
         assert!(h.state.switcher.is_open());
         h.until("drawn without the keyboard under the switcher", |s| !keyed(s));
-        h.key(ESC, true);
-        h.key(ESC, false);
-        h.key(ALT, false);
+        h.tap_key(KEY_ESC);
+        h.key(KEY_LEFTALT, false);
         assert!(!h.state.switcher.is_open());
         h.until("drawn with it once the switcher closes unpicked", keyed);
 
@@ -940,10 +923,9 @@ mod tests {
         assert!(keyed(&h.state), "its own edit menu leaves the rename lit");
         h.state.close_menu();
 
-        h.key(ALT, true);
-        h.key(TAB, true);
-        h.key(TAB, false);
-        h.key(ALT, false);
+        h.key(KEY_LEFTALT, true);
+        h.tap_key(KEY_TAB);
+        h.key(KEY_LEFTALT, false);
         assert!(h.state.focused.is_some(), "the release picks a window");
         h.until("drawn without the keyboard under the window", |s| !keyed(s));
         assert!(h.state.is_renaming(), "the rename waits for the next press");
@@ -951,32 +933,25 @@ mod tests {
 
     #[test]
     fn a_flyout_over_a_rename_takes_its_escape_and_gives_the_keyboard_back_to_the_rename() {
-        const ESC: u32 = 1;
-        const A: u32 = 30;
-        const B: u32 = 48;
         let tap = |h: &mut crate::harness::Harness, code| {
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
         };
         let typed = |s: &State| {
             let (_, edit) = s.desktop.as_ref().unwrap().rename.as_ref().unwrap();
             edit.text().to_string()
         };
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.a", 300, 200);
+        let (mut h, _c, _) = crate::harness::Harness::new().screen_and_window("test.a", 300, 200);
         h.dispatch();
         h.state.focus_desktop();
         rename_on_desktop(&mut h, "rename-flyout");
-        tap(&mut h, A);
-        tap(&mut h, B);
+        tap(&mut h, KEY_A);
+        tap(&mut h, KEY_B);
         assert_eq!(typed(&h.state), "ab");
 
         let mut applet = h.connect();
         h.map_flyout(&mut applet);
         h.until("drawn without the keyboard under the flyout", |s| !keyed(s));
-        tap(&mut h, ESC);
+        tap(&mut h, KEY_ESC);
         assert!(h.state.is_renaming(), "the flyout's Esc leaves the rename open");
         applet.hang_up();
         h.dispatch();
@@ -986,7 +961,7 @@ mod tests {
         assert!(held.is_none(), "the desktop holds the keyboard");
         h.until("drawn with it once the flyout goes", keyed);
         assert_eq!(typed(&h.state), "ab");
-        tap(&mut h, A);
+        tap(&mut h, KEY_A);
         assert_eq!(typed(&h.state), "aba");
     }
 }

@@ -570,15 +570,13 @@ mod tests {
         let mut h = Harness::with_config(config);
         h.output("TEST-1", 800, 600);
         h.state.mousekeys_configured();
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, t) = h.client("test.app", 300, 200);
         h.state.move_to(t.id, 600, 100);
         let _kept = neighbour(&mut h);
         h.pointer_to(799.0, 200.0);
         let on_window = |h: &Harness| h.state.pointers.focus.is_some();
         let tap = |h: &mut Harness, code| {
-            h.key(code, true);
-            h.key(code, false);
+            h.tap_key(code);
             h.run_for(50);
         };
         assert!(on_window(&h));

@@ -590,10 +590,7 @@ mod tests {
 
     /// Opening it to read blocks until a writer opens it, as a call into a dead mount blocks.
     fn fifo(name: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-fsjobs-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir(&format!("fsjobs-{name}"));
         let path = dir.join("hang");
         let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: `c` is a valid NUL-terminated path for the call's duration.

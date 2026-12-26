@@ -824,10 +824,8 @@ mod tests {
 
     #[test]
     fn a_background_surface_asking_for_the_keyboard_outright_lets_a_window_take_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         h.map_exclusive_layer(&mut c, zwlr_layer_shell_v1::Layer::Background);
         h.state.focus_window(t.id);
         let want = h.state.win(t.id).map(|w| w.wl_surface().clone());
@@ -837,10 +835,7 @@ mod tests {
 
     #[test]
     fn a_closing_flyout_gives_the_keyboard_back_to_what_held_it_before() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, _c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         let window = h.state.win(t.id).map(|w| w.wl_surface().clone());
         let held = |h: &crate::harness::Harness| h.state.keyboard().current_focus();
         for desktop in [false, true] {
@@ -876,9 +871,8 @@ mod tests {
 
     #[test]
     fn a_flyouts_blur_region_under_glass_gets_glass_with_every_corner_cut() {
-        let mut h = crate::harness::Harness::with_config(glass_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            crate::harness::Harness::with_config(glass_config("")).screen_and_client();
         let s = h.map_flyout(&mut c);
         assert_eq!(layer_glass(&h), (None, true), "no region, no glass");
         let _effect = h.set_blur_region(&mut c, &s, &RING);
@@ -895,9 +889,8 @@ mod tests {
 
     #[test]
     fn a_layer_surface_with_glass_leaves_the_backdrop_until_its_region_goes() {
-        let mut h = crate::harness::Harness::with_config(glass_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            crate::harness::Harness::with_config(glass_config("")).screen_and_client();
         let s = h.map_exclusive_layer(&mut c, zwlr_layer_shell_v1::Layer::Top);
         let l = &h.state.layers_shell.surfaces[0];
         let scene = &h.state.scene;
@@ -919,9 +912,8 @@ mod tests {
 
     #[test]
     fn an_unmapped_layer_surface_drops_its_glass() {
-        let mut h = crate::harness::Harness::with_config(glass_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            crate::harness::Harness::with_config(glass_config("")).screen_and_client();
         let s = h.map_exclusive_layer(&mut c, zwlr_layer_shell_v1::Layer::Top);
         let _effect = h.set_blur_region(&mut c, &s, &RING);
         assert!(layer_glass(&h).0.is_some());
@@ -936,9 +928,8 @@ mod tests {
 
     #[test]
     fn a_layer_surface_destroyed_with_glass_takes_its_glass_along() {
-        let mut h = crate::harness::Harness::with_config(glass_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            crate::harness::Harness::with_config(glass_config("")).screen_and_client();
         let (s, layer) = h.map_exclusive_layer_on(&mut c, None, zwlr_layer_shell_v1::Layer::Top);
         let _effect = h.set_blur_region(&mut c, &s, &RING);
         let live = h.state.glass.live_glasses();
@@ -951,9 +942,8 @@ mod tests {
 
     #[test]
     fn a_commit_with_the_same_region_in_the_same_place_keeps_the_laid_glass() {
-        let mut h = crate::harness::Harness::with_config(glass_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            crate::harness::Harness::with_config(glass_config("")).screen_and_client();
         let s = h.map_flyout(&mut c);
         let (_manager, effect) = h.set_blur_region(&mut c, &s, &RING);
         let laid = |h: &crate::harness::Harness| {
@@ -974,9 +964,7 @@ mod tests {
         let classic = crate::config::Config::parse("").unwrap();
         let clear = glass_config("[glass]\ntransparency = false\n");
         for config in [classic, clear] {
-            let mut h = crate::harness::Harness::with_config(config);
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
+            let (mut h, mut c) = crate::harness::Harness::with_config(config).screen_and_client();
             let s = h.map_flyout(&mut c);
             let _effect = h.set_blur_region(&mut c, &s, &RING);
             assert_eq!(layer_glass(&h), (None, true));
@@ -986,9 +974,8 @@ mod tests {
 
     #[test]
     fn a_switch_to_classic_and_back_drops_and_restores_the_glass_and_tells_the_client() {
-        let mut h = crate::harness::Harness::with_config(glass_config(""));
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) =
+            crate::harness::Harness::with_config(glass_config("")).screen_and_client();
         let s = h.map_flyout(&mut c);
         let _effect = h.set_blur_region(&mut c, &s, &RING);
         let classic = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n");
@@ -1049,10 +1036,8 @@ mod tests {
 
     #[test]
     fn a_flyout_opened_from_the_bars_keys_gives_the_keyboard_back_to_the_window_it_came_from() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, mut c, t) =
+            crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
         h.roundtrip(&mut c);
         h.state.focus_taskbar(true);
         assert!(h.state.bar_shared.keys.is_some(), "the tray has the keyboard");

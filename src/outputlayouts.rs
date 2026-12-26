@@ -889,8 +889,7 @@ mod tests {
     #[test]
     fn a_layouts_file_that_does_not_read_owes_its_replay() {
         let (mut h, _) = one_head();
-        let dir = crate::harness::scratch().join("displays-folder");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("displays-folder");
         h.state.saved_layouts.path = dir;
         h.state.saved_layouts.set.clear();
         assert!(!h.state.monitors_changed());
@@ -1119,10 +1118,10 @@ mod tests {
 
     #[test]
     fn screens_placed_without_a_scale_stay_side_by_side_at_100_percent() {
-        let text = "[[outputs]]\nname = \"eDP-1\"\nposition = [0, 0]\n\n\
-                    [[outputs]]\nname = \"HDMI-A-1\"\nposition = [2880, 0]\n";
-        let config = crate::config::Config::parse(text).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        let mut h = crate::harness::Harness::with_toml(
+            "[[outputs]]\nname = \"eDP-1\"\nposition = [0, 0]\n\n\
+                    [[outputs]]\nname = \"HDMI-A-1\"\nposition = [2880, 0]\n",
+        );
         let panel = plugged_panel(&mut h, "eDP-1", "A", (2880, 1800), (302, 189));
         let monitor = plugged(&mut h, "HDMI-A-1", "B");
         h.state.set_in_layout(&panel, true);

@@ -1472,8 +1472,7 @@ mod tests {
     fn the_tooltip_names_an_app_only_with_what_it_shares_beside_a_capture_without_the_portal() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "test.app", 20, 20);
+        let (_c, _) = h.client("test.app", 20, 20);
         let mut brave = h.connect_app_capture(SIZE, "");
         let cast = brave.window_session(&mut h);
         let brave_only = Apps {

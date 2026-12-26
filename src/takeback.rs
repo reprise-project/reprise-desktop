@@ -901,8 +901,7 @@ mod tests {
 
     #[test]
     fn a_display_with_a_listener_accepts_and_a_gone_one_does_not() {
-        let dir = std::env::temp_dir().join(format!("takeback-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("takeback");
         let socket = dir.join("wayland-7");
         let _ = std::fs::remove_file(&socket);
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();

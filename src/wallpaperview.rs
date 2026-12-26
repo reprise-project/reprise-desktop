@@ -1959,9 +1959,7 @@ mod tests {
 
     #[test]
     fn a_stopped_decode_of_a_picture_set_again_since_does_not_clear_it() {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-wallpaperview-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("wallpaperview");
         let (a, b) = (dir.join("a.png"), dir.join("b.png"));
         for p in [&a, &b] {
             image::RgbaImage::from_pixel(4, 4, image::Rgba([9, 9, 9, 255])).save(p).unwrap();
@@ -1980,7 +1978,6 @@ mod tests {
             (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.image.landed()))
         });
         assert_eq!(shown(&h), Some(a.as_path()));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Desktops 2 and 3 have their own built-ins, desktop 1 the main one.
@@ -2041,13 +2038,11 @@ mod tests {
 
     #[test]
     fn under_reduce_motion_a_desktop_switch_cuts_to_the_next_picture() {
-        let config = crate::config::Config::parse(
+        let mut h = crate::harness::Harness::with_toml(
             "[effects]\nreduce_motion = true\n[workspaces]\ncount = 3\nanimation = \"slide\"\n\
              [wallpaper]\nimage = \"reprise:tarn/blue\"\n\
              desktops = [\"\", \"reprise:tarn/dusk\"]\n",
-        )
-        .unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
+        );
         h.output("A-1", 320, 200);
         h.state.apply_wallpaper_config();
         h.state.switch_desktop(1);
@@ -2322,13 +2317,11 @@ mod tests {
     /// A 320x200 output A-1 showing a one-colour picture file, filled, its decode landed and
     /// composed; and the folder to remove.
     fn file_shown(test: &str) -> (crate::harness::Harness, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("reprise-{test}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir(test);
         let a = dir.join("a.png");
         image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let text = format!("[wallpaper]\nimage = \"{}\"\n", a.display());
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_wallpaper_config();
         h.output("A-1", 320, 200);
         h.until("A-1 composed", settled);
@@ -2448,11 +2441,6 @@ mod tests {
         );
     }
 
-    fn unplug(h: &mut crate::harness::Harness, o: &Output) {
-        h.state.scene.remove_output(o);
-        h.state.output_removed(o);
-    }
-
     fn first_picture(h: &crate::harness::Harness) -> &Picture {
         &h.state.wallpaper.as_ref().unwrap().pictures[0]
     }
@@ -2469,7 +2457,7 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         let stills = &h.state.wallpaper.as_ref().unwrap().stills;
         assert!(stills.iter().any(|s| s.of.out == b));
-        unplug(&mut h, &b);
+        h.unplug(&b);
         let stills = &h.state.wallpaper.as_ref().unwrap().stills;
         assert!(stills.iter().all(|s| s.of.out != b));
         let b = h.output("B-1", 240, 200);
@@ -2485,7 +2473,7 @@ mod tests {
         h.state.refit_wallpaper();
         assert!(first_picture(&h).loading.is_none(), "not tried again");
         std::fs::write(&file, png).unwrap();
-        unplug(&mut h, &b);
+        h.unplug(&b);
         let b = h.output("B-1", 240, 200);
         h.until("B-1 composed", settled);
         assert!(first_picture(&h).missing.is_none());
@@ -2507,14 +2495,14 @@ mod tests {
         let png = std::fs::read(&file).unwrap();
         std::fs::remove_file(&file).unwrap();
         let a = out(&h, "A-1");
-        unplug(&mut h, &a);
+        h.unplug(&a);
         let a = h.output("A-1", 320, 200);
         assert!(h.state.wallpaper_shows_nothing(&a));
         assert!(matches!(h.state.lock_wallpaper(&a), LockWall::None));
         h.until("the decode fails", all_failed);
         assert!(h.state.wallpaper_shows_nothing(&a));
         std::fs::write(&file, png).unwrap();
-        unplug(&mut h, &a);
+        h.unplug(&a);
         h.output("A-1", 320, 200);
         h.until("the file decodes again", |s| {
             settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 1)
@@ -2528,13 +2516,11 @@ mod tests {
 
     #[test]
     fn a_file_that_never_decoded_is_tried_again_when_picked_again() {
-        let dir = std::env::temp_dir().join(format!("reprise-unmounted-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("unmounted");
         let a = dir.join("a.png");
         std::fs::write(&a, b"not a picture").unwrap();
         let text = format!("[wallpaper]\nimage = \"{}\"\n", a.display());
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_wallpaper_config();
         let o = h.output("A-1", 320, 200);
         h.until("the decode fails", all_failed);
@@ -2544,13 +2530,11 @@ mod tests {
         h.until("the file decodes", |s| {
             settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 1)
         });
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_decode_failing_after_the_warm_lets_go_of_the_pictures_shown() {
-        let dir = std::env::temp_dir().join(format!("reprise-late-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("late");
         let (a, bad) = (dir.join("a.png"), dir.join("bad.png"));
         image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         std::fs::write(&bad, b"not a picture").unwrap();
@@ -2559,8 +2543,7 @@ mod tests {
             a.display(),
             bad.display()
         );
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_wallpaper_config();
         h.output("A-1", 320, 200);
         h.until("A-1 composed", settled);
@@ -2572,7 +2555,6 @@ mod tests {
             (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.failed))
         });
         assert!(matches!(first_picture(&h).image, Decode::Released(_)), "A-1's decode goes");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3044,16 +3026,14 @@ mod tests {
 
     #[test]
     fn outputs_placing_one_file_alike_share_its_decode() {
-        let dir = std::env::temp_dir().join(format!("reprise-own-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("own");
         let a = dir.join("a.png");
         image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let text = format!(
             "[wallpaper]\nimage = \"{0}\"\n[[outputs]]\nname = \"C-1\"\nwallpaper_position = \"center\"\n",
             a.display()
         );
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_wallpaper_config();
         h.output("A-1", 320, 200);
         h.output("B-1", 640, 400);
@@ -3066,7 +3046,6 @@ mod tests {
             [(Some(Position::Center), true), (Some(Position::Fill), true)],
             "A-1 and B-1 fill from one decode, C-1 centres from its own"
         );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The box output `name`'s buffer is composed (or composing) over.
@@ -3079,8 +3058,7 @@ mod tests {
     #[test]
     fn span_shows_each_output_its_part_of_one_picture_at_its_own_scale() {
         use smithay::output::Scale;
-        let dir = std::env::temp_dir().join(format!("reprise-span-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("span");
         let a = dir.join("wide.png");
         // The shape of the two 320x200 outputs side by side, larger than B-1's scale 2 needs: red
         // left, blue right.
@@ -3091,8 +3069,7 @@ mod tests {
         .save(&a)
         .unwrap();
         let text = format!("[wallpaper]\nimage = \"{}\"\nposition = \"span\"\n", a.display());
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_wallpaper_config();
         h.output("A-1", 320, 200);
         let b = h.output("B-1", 640, 400);
@@ -3125,8 +3102,7 @@ mod tests {
         let right = h.state.wallpaper_canvas(&b).unwrap();
         assert_eq!((right.width, right.height), (640, 400), "B-1 at scale 2");
         assert!(right.pixels.iter().all(|&p| p == blue), "B-1 shows the right half");
-        h.state.scene.remove_output(&b);
-        h.state.output_removed(&b);
+        h.unplug(&b);
         let alone = Rect::new(0, 0, 320, 200);
         h.until("A-1 composed alone", |s| {
             s.wallpaper.as_ref().is_some_and(|w| {
@@ -3138,13 +3114,11 @@ mod tests {
         let fill = canvas(&h, "A-1");
         assert_eq!(fill[100 * 320], red, "fill shows the middle: red on the left");
         assert_eq!(fill[100 * 320 + 319], blue, "and blue on the right");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_screen_joining_a_span_shows_every_part_of_the_new_box_before_its_decode_lands() {
-        let dir = std::env::temp_dir().join(format!("reprise-span-plug-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("span-plug");
         let a = dir.join("wide.png");
         image::RgbaImage::from_fn(1600, 500, |x, _| match x < 800 {
             true => image::Rgba([255, 0, 0, 255]),
@@ -3153,8 +3127,7 @@ mod tests {
         .save(&a)
         .unwrap();
         let text = format!("[wallpaper]\nimage = \"{}\"\nposition = \"span\"\n", a.display());
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_wallpaper_config();
         h.output("A-1", 320, 200);
         let composed_over = |s: &State, whole: Rect, count: usize| {
@@ -3195,7 +3168,6 @@ mod tests {
                     .is_some_and(|l| !Arc::ptr_eq(l, &before))
         });
         assert_eq!(h.state.layout_box(Some(&b)), Rect::new(320, 0, 320, 200));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3220,9 +3192,7 @@ mod tests {
         let mut h = own_picture_on_b();
         let own = canvas(&h, "B-1");
         let b = out(&h, "B-1");
-        h.state.scene.remove_output(&b);
-        h.state.output_removed(&b);
-        h.dispatch();
+        h.unplug(&b);
         assert_eq!(node_of(&h, "B-1"), None);
         h.output("B-1", 320, 200);
         assert_eq!(canvas(&h, "B-1"), own);
@@ -3230,23 +3200,20 @@ mod tests {
 
     #[test]
     fn an_own_picture_that_does_not_decode_leaves_its_output_the_colour_alone() {
-        let dir = std::env::temp_dir().join(format!("reprise-own-bad-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("own-bad");
         let bad = dir.join("bad.png");
         std::fs::write(&bad, b"not a picture").unwrap();
         let text = format!(
             "[wallpaper]\nimage = \"reprise:tarn/blue\"\n[[outputs]]\nname = \"B-1\"\nwallpaper = \"{}\"\n",
             bad.display()
         );
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_wallpaper_config();
         h.output("A-1", 320, 200);
         h.output("B-1", 320, 200);
         assert!(node_of(&h, "A-1").is_some(), "A-1 shows the main picture");
         assert_eq!(node_of(&h, "B-1"), None);
         assert!(h.state.wallpaper_shows_nothing(&out(&h, "B-1")));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A folder `dir/name` of pictures `names`, with `dir` holding this test thread's state file.
@@ -3309,8 +3276,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-kept-wall-{}", std::process::id()));
         let (_, p) = slides(&dir, "pictures", &["beach.png", "other.png"]);
         let text = format!("[wallpaper]\nimage = {:?}\n", p[0]);
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.output("A-1", 320, 200);
         h.state.keep_wallpaper_files(false);
         let dir_of_copies = crate::wallpaper::kept_dir();
@@ -3341,8 +3307,7 @@ mod tests {
 
     fn slideshow_of(folder: &Path) -> crate::harness::Harness {
         let text = format!("[wallpaper]\nslideshow = {folder:?}\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.output("A-1", 320, 200);
         h.state.apply_wallpaper_config();
         h
@@ -3435,8 +3400,7 @@ mod tests {
              slideshow = {folder:?}\ndesktops = [\"\", \"reprise:tarn/dusk\"]\n\
              [[outputs]]\nname = \"B-1\"\nwallpaper = \"reprise:fold/sand\"\n"
         );
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.state.apply_wallpaper_config();
         h.output("A-1", 320, 200);
         h.output("B-1", 320, 200);
@@ -3458,8 +3422,7 @@ mod tests {
         crate::state::save_slideshow_picture(Some(&p[1]));
         crate::state::flush();
         let text = format!("[wallpaper]\nslideshow = {folder:?}\ninterval = 1\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.output("A-1", 320, 200);
         h.state.apply_wallpaper_config();
         let picked =
@@ -3480,8 +3443,7 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let (folder, p) = slides(&dir, "show", &names);
         let text = format!("[wallpaper]\nslideshow = {folder:?}\nshuffle = true\n");
-        let mut h =
-            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = crate::harness::Harness::with_toml(&text);
         h.output("A-1", 320, 200);
         h.state.apply_wallpaper_config();
         let mut last = None;

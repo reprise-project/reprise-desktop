@@ -267,7 +267,7 @@ mod tests {
     /// `xwayland_native_scale` set to `on`.
     fn at_scale_2(on: bool) -> Harness {
         let toml = format!("[display]\nxwayland_native_scale = {on}\n");
-        let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+        let mut h = Harness::with_toml(&toml);
         let out = h.output("TEST-1", 2048, 1536);
         out.change_current_state(None, None, Some(Scale::Integer(2)), None);
         h.state.update_layout();
@@ -963,10 +963,7 @@ mod tests {
 
     #[test]
     fn a_commit_at_the_kept_size_after_the_programs_own_ask_holds_the_window_in_place() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.kept", 400, 300);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("test.kept", 400, 300);
         h.state.move_to(t.id, 500, 400);
         h.roundtrip(&mut c);
         let frame = h.state.win(t.id).unwrap().unshaded_frame();
@@ -1265,8 +1262,7 @@ mod tests {
 
     #[test]
     fn x11_programs_are_told_the_gtk_theme_and_follow_a_switch_to_dark() {
-        let cfg = crate::config::Config::parse("[toolkits]\ngtk_theme = \"auto\"\n").unwrap();
-        let mut h = Harness::with_config(cfg);
+        let mut h = Harness::with_toml("[toolkits]\ngtk_theme = \"auto\"\n");
         h.output("TEST-1", 1024, 768);
         h.state.update_layout();
         let x = h.connect_x11();

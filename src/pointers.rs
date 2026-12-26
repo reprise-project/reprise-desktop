@@ -643,10 +643,8 @@ mod tests {
     #[test]
     fn a_swipe_under_the_open_overview_steps_the_same_way() {
         for (natural, next) in [(false, rightward()), (true, leftward())] {
-            let mut h = crate::harness::Harness::with_config(four_desktops(natural));
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "test.app", 400, 300);
+            let (mut h, _c, _) = crate::harness::Harness::with_config(four_desktops(natural))
+                .screen_and_window("test.app", 400, 300);
             h.state.open_overview();
             assert!(h.state.overview.view.is_some(), "the overview opens");
             h.swipe(3, &next);

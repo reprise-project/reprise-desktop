@@ -468,8 +468,7 @@ mod tests {
     #[test]
     fn recent_files_list_while_the_check_hangs() {
         use std::os::unix::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("reprise-recentdocs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::harness::scratch_dir("recentdocs");
         std::fs::create_dir_all(dir.join("folder")).unwrap();
         let (kept, gone, folder, hang, later) = (
             dir.join("kept.txt"),
@@ -515,15 +514,13 @@ mod tests {
             .unwrap();
         job.join().unwrap();
         assert_eq!(docs.current(10), [kept], "the pipe is not a file");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The stuck check landing later is stale.
     #[test]
     fn a_check_stuck_on_a_dead_mount_lets_a_newer_check_drop_a_deleted_file() {
         use std::os::unix::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("reprise-recentdead-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::harness::scratch_dir("recentdead");
         let mount = dir.join("mnt");
         std::fs::create_dir_all(&mount).unwrap();
         let (hang, remote, local) = (mount.join("hang"), mount.join("b.txt"), dir.join("a.txt"));
@@ -575,13 +572,11 @@ mod tests {
         let (dirs, asked) = job.join().unwrap();
         assert!(!docs.land_check(first, dirs, asked), "the first is stale");
         assert_eq!(docs.current(10), [remote], "the pipe is not a file");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_document_folder_found_gone_drops_its_start_place_and_one_made_comes_back() {
-        let home = std::env::temp_dir().join(format!("reprise-recentdirs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("recentdirs");
         let (documents, music) = (home.join("Documents"), home.join("Music"));
         std::fs::create_dir_all(&documents).unwrap();
         std::fs::create_dir_all(&music).unwrap();
@@ -614,15 +609,13 @@ mod tests {
         std::fs::create_dir(&music).unwrap();
         checked(&docs);
         assert_eq!(places(&docs), ["{user}", "Documents", "Music"]);
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     /// None before the first check answers; a folder moved in `user-dirs.dirs` shows at the next
     /// check.
     #[test]
     fn the_document_folders_are_read_by_the_check_not_on_the_loop() {
-        let home = std::env::temp_dir().join(format!("reprise-userdirs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("userdirs");
         std::fs::create_dir_all(home.join("Documents")).unwrap();
         std::fs::create_dir_all(home.join("Papers")).unwrap();
         let mut docs = RecentDocs::at(None);
@@ -650,7 +643,6 @@ mod tests {
         assert!(docs.land_check(id, dirs, asked));
         assert_eq!(docs.document_dirs(), [(home.join("Papers"), "folder-documents")]);
         assert!(!docs.is_document_dir(&home.join("Documents")));
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     fn test_output() -> smithay::output::Output {
@@ -698,9 +690,7 @@ mod tests {
     #[test]
     fn an_open_documents_menu_takes_new_files_and_drops_gone_ones_in_place() {
         use crate::menuview::{Menu, MenuFrom};
-        let dir = std::env::temp_dir().join(format!("reprise-recentopen-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("recentopen");
         let [a, b, c, d] = ["a.txt", "b.txt", "c.txt", "d.txt"].map(|n| dir.join(n));
         for f in [&a, &b, &c, &d] {
             std::fs::write(f, "").unwrap();
@@ -766,7 +756,6 @@ mod tests {
         checked(&mut docs);
         assert!(relist(&mut menu, &docs));
         assert_eq!(menu.items, documents(&dir, &[a]).0, "Clear Recent Items in place of (Empty)");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -331,8 +331,7 @@ mod tests {
     fn a_start_that_left_a_process_running_is_told_once_that_ends() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let scope = crate::harness::scratch().join("left-running");
-        std::fs::create_dir_all(&scope).unwrap();
+        let scope = crate::harness::scratch_dir("left-running");
         let procs = scope.join("cgroup.procs");
         std::fs::write(&procs, "172000099\n").unwrap();
         let w = Watched { scope: Some(scope), ..watched(172_000_021, Instant::now()) };
@@ -369,13 +368,10 @@ mod tests {
 
     #[test]
     fn the_box_takes_the_keyboard_only_while_the_user_turned_to_nothing_else() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let editor = h.map_toplevel(&mut c, "editor", 400, 300);
+        let (mut h, _c, editor) =
+            crate::harness::Harness::new().screen_and_window("editor", 400, 300);
         start(172_000_041, "Slow", h.state.turns.count());
-        h.key(30, true);
-        h.key(30, false);
+        h.tap_key(30);
         h.state.starts_ended(&[exited(172_000_041, 1)]);
         assert_eq!(h.state.dialogs.views.len(), 1);
         assert!(!h.state.dialog_has_keyboard());

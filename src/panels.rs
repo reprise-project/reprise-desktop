@@ -181,14 +181,13 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::keys::*;
     use crate::harness::{Harness, TestClient};
     use reprisekit::controls::{cliphistory, emojipicker};
 
     /// The pointer is parked away from the window.
     fn window_with_text_input() -> (Harness, TestClient, usize) {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let ti = c.text_input();
         h.map_toplevel(&mut c, "test.app", 300, 200);
         h.pointer_to(1000.0, 740.0);
@@ -263,7 +262,6 @@ mod tests {
 
     #[test]
     fn a_bind_over_the_clocks_popup_or_a_window_menu_opens_each_picker_at_the_windows_caret() {
-        const KEY_LEFTMETA: u32 = 125;
         let opens: [fn(&mut Harness); 2] = [
             |h| {
                 let bar = h.state.bars[0].tree;
@@ -282,8 +280,7 @@ mod tests {
             open(&mut h);
             h.run_for(20);
             h.key(KEY_LEFTMETA, true);
-            h.key(key, true);
-            h.key(key, false);
+            h.tap_key(key);
             h.key(KEY_LEFTMETA, false);
             assert!(
                 !crate::calendarview::is_open(&h.state) && h.state.menus.is_empty(),
@@ -326,7 +323,6 @@ mod tests {
 
     #[test]
     fn an_input_method_bound_during_the_wait_types_into_the_text_input_once_the_picker_closes() {
-        const KEY_ESC: u32 = 1;
         let (mut h, mut c, ti) = window_with_text_input();
         h.state.toggle_emoji();
         h.roundtrip(&mut c);
@@ -345,8 +341,7 @@ mod tests {
 
         h.roundtrip(&mut m);
         m.side.ims[0].events.clear();
-        h.key(KEY_ESC, true);
-        h.key(KEY_ESC, false);
+        h.tap_key(KEY_ESC);
         h.roundtrip(&mut c);
         assert!(c.side.text_input_entered[ti], "entered again with the keyboard");
         let text_input = &c.side.text_inputs[ti];

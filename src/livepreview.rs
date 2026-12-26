@@ -954,10 +954,7 @@ mod tests {
 
     #[test]
     fn a_minimized_window_is_suspended_only_once_no_view_showed_it_for_the_wait() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("one", 300, 200);
         h.state.set_minimized(a.id, true);
         h.state.open_overview();
         h.roundtrip(&mut c);
@@ -1067,11 +1064,8 @@ mod tests {
         let text = format!(
             "[appearance]\ninterface = \"glass\"\n[glass]\ntransparency = {transparency}\n"
         );
-        let config = crate::config::Config::parse(&text).unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (mut h, c, t) =
+            crate::harness::Harness::with_toml(&text).screen_and_window("test.app", 300, 200);
         let s = &mut h.state;
         s.win_mut(t.id).unwrap().blur = vec![Rect::new(0, 0, 300, 30)];
         s.redraw_frame(t.id);
@@ -1156,9 +1150,7 @@ mod tests {
 
     #[test]
     fn a_shaded_windows_whole_picture_leaves_its_content_out() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let t = h.map_toplevel(&mut c, "test.app", 300, 200).id;
         let s = &mut h.state;
         s.set_shaded(t, true);
@@ -1184,8 +1176,7 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let a = h.output("TEST-1", 1024, 768);
         let b = h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (_c, t) = h.client("test.app", 300, 200);
         let s = &mut h.state;
         let tree = s.scene.tree_create(s.scene.root());
         let id = s.thumb_create(t.id, tree, Rect::new(0, 0, 100, 80), 1, Framing::Client);

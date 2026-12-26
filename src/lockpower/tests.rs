@@ -1,3 +1,4 @@
+use crate::harness::keys::*;
 use std::os::unix::net::UnixStream;
 
 use super::*;
@@ -14,7 +15,7 @@ fn locked_with(
     linked: bool,
 ) -> (Harness, Option<UnixStream>) {
     let config = format!("[appearance]\ninterface = \"{interface}\"\n");
-    let mut h = Harness::with_config(crate::config::Config::parse(&config).unwrap());
+    let mut h = Harness::with_toml(&config);
     h.output("TEST-1", 1024, 768);
     h.state.lock.helpers.finger = |_| None;
     h.state.lock.helpers.alone = alone;
@@ -62,10 +63,7 @@ fn menu_rows(h: &mut Harness) -> Vec<LockPower> {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("reprise-lockpower-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::harness::scratch_dir(&format!("lockpower-{name}"))
 }
 
 fn message(s: &State) -> Option<String> {
@@ -122,16 +120,13 @@ fn power_from_any_input_but_the_computers_own_reaches_nothing() {
 
 #[test]
 fn a_letter_on_the_lock_menu_picks_no_row() {
-    const KEY_R: u32 = 19;
-    const KEY_U: u32 = 22;
     let (mut h, _daemon) = locked(|| true);
     h.state.config.power.reboot = "true".into();
     h.state.config.power.poweroff = "true".into();
     press(&mut h, Part::Power);
     menu_rows(&mut h);
     for code in [KEY_R, KEY_U] {
-        h.key(code, true);
-        h.key(code, false);
+        h.tap_key(code);
     }
     h.run_for(20);
     assert!(menu_open(&h.state), "the menu stays open");
@@ -140,15 +135,11 @@ fn a_letter_on_the_lock_menu_picks_no_row() {
 
 #[test]
 fn a_menu_opened_from_the_keyboard_lights_its_first_row_and_takes_the_buttons_name() {
-    const KEY_TAB: u32 = 15;
-    const KEY_ENTER: u32 = 28;
     let (mut h, _daemon) = locked(|| true);
     while h.state.lock.console.as_ref().unwrap().view.model.focus != Part::Power {
-        h.key(KEY_TAB, true);
-        h.key(KEY_TAB, false);
+        h.tap_key(KEY_TAB);
     }
-    h.key(KEY_ENTER, true);
-    h.key(KEY_ENTER, false);
+    h.tap_key(KEY_ENTER);
     menu_rows(&mut h);
     assert_eq!(h.state.menus[0].hovered, Some(0), "the first row is lit");
     assert!(crate::access::focus_rect(&h.state).is_some(), "a reader hears the row");
@@ -197,16 +188,13 @@ fn the_glass_locks_power_button_opens_the_menu() {
 
 #[test]
 fn a_key_on_the_open_menu_picks_its_row() {
-    const KEY_ENTER: u32 = 28;
-    const KEY_DOWN: u32 = 108;
     let slept = scratch("key").join("slept");
     let (mut h, _daemon) = locked(|| true);
     h.state.config.power.standby = format!("touch {}", slept.display());
     press(&mut h, Part::Power);
     menu_rows(&mut h);
     for code in [KEY_DOWN, KEY_ENTER] {
-        h.key(code, true);
-        h.key(code, false);
+        h.tap_key(code);
     }
     h.until("Stand By runs", |_| slept.exists());
     assert!(!menu_open(&h.state));

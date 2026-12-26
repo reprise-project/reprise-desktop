@@ -1,13 +1,12 @@
 use super::super::{ClickKind, TrayCommand, TrayEvent, TrayItem, headless};
 use super::item_cells;
 use crate::harness::Harness;
+use crate::harness::keys::*;
 use crate::input::BTN_LEFT;
 use crate::tray::dbus::Events;
 use reprisekit::controls::traycustomize::Behaviour;
 use reprisekit::raster::Rect;
 use reprisekit::taskbar::{TaskbarHit, TrayDrag};
-
-const KEY_ESC: u32 = 1;
 
 /// A bar with tray items, and what the tray sends them.
 struct Row {

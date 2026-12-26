@@ -997,8 +997,7 @@ mod tests {
     use crate::switcherview::Entry;
 
     fn glass() -> Harness {
-        let config = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = Harness::with_config(config);
+        let mut h = Harness::with_toml("[appearance]\ninterface = \"glass\"\n");
         h.output("TEST-1", 1024, 768);
         h
     }
@@ -1016,10 +1015,7 @@ mod tests {
             (crate::backend::take_asks().iter())
                 .any(|(_, a)| matches!(a, crate::backend::Ask::Commit(_)))
         }
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "printer", 200, 100);
+        let (mut h, mut c, t) = Harness::new().screen_and_window("printer", 200, 100);
         let f = h.map_toplevel(&mut c, "player", 300, 200);
         h.state.set_fullscreen(f.id, true);
         h.roundtrip(&mut c);
@@ -1033,8 +1029,7 @@ mod tests {
     #[test]
     fn a_reload_that_leaves_the_output_alone_keeps_the_stack_up() {
         let mut h = glass();
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, _) = h.client("one", 300, 200);
         h.map_toplevel(&mut c, "two", 300, 200);
         h.state.open_flip(crate::keys::MOD_LOGO);
         assert!(stacked(&h).is_some(), "the stack is up");
@@ -1055,10 +1050,7 @@ mod tests {
         let config =
             Config::parse("[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n")
                 .unwrap();
-        let mut h = Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut h, mut c, _) = Harness::with_config(config).screen_and_window("one", 300, 200);
         h.map_toplevel(&mut c, "two", 300, 200);
         h.state.open_flip(crate::keys::MOD_LOGO);
         h.state.flip_reveal();
@@ -1076,8 +1068,7 @@ mod tests {
     #[test]
     fn a_minimized_window_resizing_itself_under_the_stack_gets_no_configure() {
         let mut h = glass();
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, a) = h.client("one", 300, 200);
         h.map_toplevel(&mut c, "two", 300, 200);
         h.state.set_minimized(a.id, true);
         h.state.open_flip(crate::keys::MOD_LOGO);
@@ -1131,8 +1122,7 @@ mod tests {
     #[test]
     fn a_closed_stacks_pictures_are_freed_unless_another_shows_first() {
         let mut h = glass();
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (_c, _) = h.client("one", 300, 200);
         let open = |h: &mut Harness| {
             h.state.open_flip(crate::keys::MOD_LOGO);
             h.state.flip_reveal();
@@ -1152,8 +1142,7 @@ mod tests {
     #[test]
     fn a_window_joining_as_a_step_rolls_onto_the_desktop_takes_the_step() {
         let mut h = glass();
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "one", 300, 200);
+        let (mut c, _) = h.client("one", 300, 200);
         h.map_toplevel(&mut c, "two", 300, 200);
         h.state.open_flip(crate::keys::MOD_LOGO);
         h.state.flip_reveal();
@@ -1177,8 +1166,7 @@ mod tests {
     #[test]
     fn a_window_brought_to_this_desktop_joins_the_open_stack() {
         let mut h = glass();
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "here", 300, 200);
+        let (mut c, _) = h.client("here", 300, 200);
         let away = h.map_toplevel(&mut c, "away", 300, 200).id;
         h.state.move_to_desktop(&[away], 2);
         h.state.open_flip(crate::keys::MOD_LOGO);
@@ -1233,8 +1221,7 @@ mod tests {
     fn a_card_flies_out_of_and_back_onto_its_window_on_another_output() {
         let mut h = glass();
         let two = h.output("TEST-2", 800, 600);
-        let mut c = h.connect();
-        h.map_toplevel(&mut c, "here", 300, 200);
+        let (mut c, _) = h.client("here", 300, 200);
         let there = h.map_toplevel(&mut c, "there", 300, 200).id;
         h.state.move_to_output(there, &two);
         let on_two = h.state.layout_box(Some(&two));

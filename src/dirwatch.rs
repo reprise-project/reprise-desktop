@@ -566,9 +566,7 @@ mod tests {
 
     #[test]
     fn the_desktop_watch_follows_its_directory() {
-        let home = std::env::temp_dir().join(format!("reprise-dirwatch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).unwrap();
+        let home = crate::harness::scratch_dir("dirwatch");
         let desk = home.join("Desktop");
         let mut w = DirWatch::new().unwrap();
         w.sync(&wants(&home));
@@ -594,14 +592,11 @@ mod tests {
         w.sync(&wants(&home));
         std::fs::write(desk.join("b.txt"), "").unwrap();
         assert!(w.drain(), "a file in the new desktop directory: rescan");
-
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn a_moved_desktop_directory_is_no_longer_watched() {
-        let home = std::env::temp_dir().join(format!("reprise-dirwatch-mv-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("dirwatch-mv");
         let desk = home.join("Desktop");
         std::fs::create_dir_all(&desk).unwrap();
         let mut w = DirWatch::new().unwrap();
@@ -618,16 +613,11 @@ mod tests {
         w.sync(&wants(&home));
         std::fs::write(desk.join("b.txt"), "").unwrap();
         assert!(w.drain(), "a file in the new desktop directory: rescan");
-
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn a_wider_want_on_a_watched_directory_widens_its_mask() {
-        let home =
-            std::env::temp_dir().join(format!("reprise-dirwatch-wide-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).unwrap();
+        let home = crate::harness::scratch_dir("dirwatch-wide");
         let want = |mask| Want { dir: home.clone(), mask, only: vec!["Documents".into()] };
         let mut w = DirWatch::new().unwrap();
         w.sync(&[want(WatchMask::DELETE)]);
@@ -636,15 +626,11 @@ mod tests {
         assert!(w.drain(), "Documents made: the second want's event");
         std::fs::remove_dir(home.join("Documents")).unwrap();
         assert!(w.drain(), "Documents deleted: the first want's event");
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn wants_on_one_directory_are_merged() {
-        let home =
-            std::env::temp_dir().join(format!("reprise-dirwatch-two-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).unwrap();
+        let home = crate::harness::scratch_dir("dirwatch-two");
         let only = |name: &str| Want {
             dir: home.clone(),
             mask: WatchMask::CREATE,
@@ -658,17 +644,13 @@ mod tests {
         assert!(w.drain(), "the second want's name: rescan");
         std::fs::create_dir(home.join("Desktop")).unwrap();
         assert!(w.drain(), "the first want's name: rescan");
-
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     /// A full queue loses events, so an overflow counts even when none that arrived named a wanted
     /// entry.
     #[test]
     fn a_queue_overflow_calls_for_a_rescan() {
-        let dir = std::env::temp_dir().join(format!("reprise-dirwatch-ovf-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("dirwatch-ovf");
         let mut w = DirWatch::new().unwrap();
         w.sync(&[Want {
             dir: dir.clone(),
@@ -695,15 +677,11 @@ mod tests {
         assert!(!w.drain(), "the watch added again: no rescan");
         std::fs::write(dir.join("config.toml"), "").unwrap();
         assert!(w.drain(), "a write after the overflow: rescan");
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_plan_looks_up_no_folder_and_its_adds_land_later() {
-        let home =
-            std::env::temp_dir().join(format!("reprise-dirwatch-plan-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("dirwatch-plan");
         std::fs::create_dir_all(home.join("Music")).unwrap();
         std::fs::create_dir_all(home.join("Videos")).unwrap();
         let want =
@@ -725,14 +703,11 @@ mod tests {
 
         w.adopt(again.run());
         assert_eq!(w.watched.len(), 1, "a second add of Music lands on the same watch");
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn a_job_watch_starts_one_sync_at_a_time_and_one_asked_meanwhile_follows() {
-        let dir = std::env::temp_dir().join(format!("reprise-dirwatch-job-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("dirwatch-job");
         let want = [Want { dir: dir.clone(), mask: WatchMask::CREATE, only: Vec::new() }];
         let mut j = JobWatch::default();
         assert!(j.start().is_none(), "no watch: no sync");
@@ -747,14 +722,11 @@ mod tests {
         let next = j.start().expect("the next sync starts");
         assert!(next.hit, "it reports the event");
         assert!(!j.landed(&want, next.adder.run(&want)), "nothing asked meanwhile");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn an_event_on_a_watch_a_sync_added_before_the_loop_took_it_counts() {
-        let home =
-            std::env::temp_dir().join(format!("reprise-dirwatch-gap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("dirwatch-gap");
         for d in ["conf", "gone"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
@@ -781,14 +753,11 @@ mod tests {
             [home.join("conf")],
             "the folder deleted before the sync landed is not watched"
         );
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn a_folder_first_watched_after_the_start_counts_as_an_event() {
-        let home =
-            std::env::temp_dir().join(format!("reprise-dirwatch-grew-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("dirwatch-grew");
         std::fs::create_dir_all(home.join("a")).unwrap();
         let want = |dir: &str| Want {
             dir: home.join(dir),
@@ -807,14 +776,11 @@ mod tests {
         let both = [want("a"), want("b")];
         assert_eq!(sync(&both), (false, true), "b may hold files");
         assert_eq!(sync(&both), (true, false), "the next sync has them read");
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn an_event_before_each_of_two_adds_lands_counts_when_that_add_lands() {
-        let home =
-            std::env::temp_dir().join(format!("reprise-dirwatch-holds-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("dirwatch-holds");
         for d in ["C", "D"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
@@ -837,14 +803,11 @@ mod tests {
         w.adopt(d);
         assert!(w.replay(), "the writes in D count once D's add lands");
         assert!(w.held.is_none(), "the last replay stops keeping events");
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn an_adder_made_on_the_loop_watches_on_a_thread_what_was_not_watched_then() {
-        let home =
-            std::env::temp_dir().join(format!("reprise-dirwatch-adder-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("dirwatch-adder");
         for d in ["Desktop", "STICK", "CARD"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
@@ -869,14 +832,11 @@ mod tests {
             std::fs::write(home.join(d).join("a"), "").unwrap();
             assert!(w.drain(), "{d} is watched");
         }
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn two_paths_to_one_directory_share_its_watch_and_plan_no_more_adds() {
-        let home =
-            std::env::temp_dir().join(format!("reprise-dirwatch-alias-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let home = crate::harness::scratch_dir("dirwatch-alias");
         std::fs::create_dir_all(home.join("var/u")).unwrap();
         std::os::unix::fs::symlink(home.join("var"), home.join("home")).unwrap();
         let want = [
@@ -898,6 +858,5 @@ mod tests {
 
         std::fs::write(home.join("var/u/a.txt"), "").unwrap();
         assert!(w.drain(), "the second path's add kept the first one's CREATE");
-        let _ = std::fs::remove_dir_all(&home);
     }
 }

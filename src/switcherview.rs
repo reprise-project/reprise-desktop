@@ -1169,6 +1169,7 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use crate::harness::keys::*;
     use crate::harness::{Harness, TestClient};
 
     type Step = fn(&mut crate::compositor::State);
@@ -1180,7 +1181,7 @@ mod tests {
             let text = format!(
                 "[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n[effects]\nswitcher_fade = false\n"
             );
-            let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
+            let mut h = Harness::with_toml(&text);
             h.output("TEST-1", 1024, 768);
             h.output("TEST-2", 1024, 768);
             let mut c = h.connect();
@@ -1206,8 +1207,8 @@ mod tests {
     #[test]
     fn a_press_off_the_switcher_asks_for_frames_only_on_its_output() {
         // The new windows' task buttons would fade in on both bars.
-        let text = "[switcher]\npeek = false\n[effects]\ntask_button_slide = false\n";
-        let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
+        let mut h =
+            Harness::with_toml("[switcher]\npeek = false\n[effects]\ntask_button_slide = false\n");
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         let mut c = h.connect();
@@ -1224,7 +1225,7 @@ mod tests {
     }
 
     fn three_windows(text: &str) -> (Harness, TestClient) {
-        let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
+        let mut h = Harness::with_toml(text);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         let mut c = h.connect();
@@ -1343,7 +1344,7 @@ mod tests {
             "[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n\
              [effects]\nswitcher_fade = false\nswitcher_glide = {glide}\n"
         );
-        let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = Harness::with_toml(&text);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         let mut c = h.connect();
@@ -1390,7 +1391,7 @@ mod tests {
                  [switcher]\npeek = false\npreview = true\ndesktop = true\n\
                  [effects]\nswitcher_fade = false\nswitcher_glide = false\n"
             );
-            let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
+            let mut h = Harness::with_toml(&text);
             let out = h.output("TEST-1", 1024, 768);
             out.change_current_state(
                 None,
@@ -1398,8 +1399,7 @@ mod tests {
                 Some(smithay::output::Scale::Integer(scale)),
                 None,
             );
-            let mut c = h.connect();
-            h.map_toplevel(&mut c, "one", 300, 200);
+            let (_c, _) = h.client("one", 300, 200);
             h.pointer_to(500.0, 400.0);
             h.state.open_switcher(crate::keys::MOD_ALT, false);
             let last = h.state.switcher.panel.as_ref().expect("the panel").entries.len() - 1;
@@ -1590,12 +1590,11 @@ mod tests {
 
     #[test]
     fn a_window_resizing_under_the_thumbnail_panel_redraws_its_cell_at_the_new_shape() {
-        let text = "[appearance]\ninterface = \"glass\"\n[switcher]\npeek = false\n\
-                    style = \"thumbnails\"\n[effects]\nswitcher_fade = false\n";
-        let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let one = h.map_toplevel(&mut c, "one", 400, 300);
+        let (mut h, mut c, one) = Harness::with_toml(
+            "[appearance]\ninterface = \"glass\"\n[switcher]\npeek = false\n\
+                    style = \"thumbnails\"\n[effects]\nswitcher_fade = false\n",
+        )
+        .screen_and_window("one", 400, 300);
         h.map_toplevel(&mut c, "two", 400, 300);
         h.state.open_switcher(crate::keys::MOD_ALT, false);
         let opened = panel_canvas(&h);
@@ -1613,30 +1612,27 @@ mod tests {
         );
     }
 
-    const ALT: u32 = 56;
-    const SHIFT: u32 = 42;
     const GRAVE: u32 = 41;
 
     /// Taps the key above Tab with Alt held, then lets go of Alt.
     fn alt_grave(h: &mut Harness, taps: usize, shift: bool) {
-        h.key(ALT, true);
+        h.key(KEY_LEFTALT, true);
         if shift {
-            h.key(SHIFT, true);
+            h.key(KEY_LEFTSHIFT, true);
         }
         for _ in 0..taps {
-            h.key(GRAVE, true);
-            h.key(GRAVE, false);
+            h.tap_key(GRAVE);
         }
         if shift {
-            h.key(SHIFT, false);
+            h.key(KEY_LEFTSHIFT, false);
         }
-        h.key(ALT, false);
+        h.key(KEY_LEFTALT, false);
     }
 
     /// Mapped as note 1, term, note 2, note 3, which has the keyboard.
     fn notes(layout: &str) -> (Harness, TestClient, [crate::window::WindowId; 3]) {
         let text = format!("[keyboard]\nlayout = \"{layout}\"\n");
-        let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let mut h = Harness::with_toml(&text);
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -1652,7 +1648,7 @@ mod tests {
     #[test]
     fn alt_grave_cycles_the_focused_apps_windows_most_recent_first() {
         let (mut h, _c, [n1, n2, n3]) = notes("us");
-        h.key(ALT, true);
+        h.key(KEY_LEFTALT, true);
         h.key(GRAVE, true);
         let panel = h.state.switcher.panel.as_ref().expect("the panel opens");
         assert_eq!(
@@ -1662,7 +1658,7 @@ mod tests {
         );
         assert_eq!(panel.selected, 1);
         h.key(GRAVE, false);
-        h.key(ALT, false);
+        h.key(KEY_LEFTALT, false);
         assert!(h.state.switcher.panel.is_none());
         assert_eq!(h.state.focused, Some(n2));
 
@@ -1677,15 +1673,15 @@ mod tests {
         let (mut h, _c, [n1, _, n3]) = notes("us");
         alt_grave(&mut h, 1, true);
         assert_eq!(h.state.focused, Some(n1), "Shift opens on the least recent");
-        h.key(ALT, true);
+        h.key(KEY_LEFTALT, true);
         h.key(GRAVE, true);
-        h.key(SHIFT, true);
+        h.key(KEY_LEFTSHIFT, true);
         h.key(GRAVE, true);
         let panel = h.state.switcher.panel.as_ref().expect("the panel stays open");
         assert_eq!(panel.selected, 0, "Shift steps back to the first");
         h.key(GRAVE, false);
-        h.key(SHIFT, false);
-        h.key(ALT, false);
+        h.key(KEY_LEFTSHIFT, false);
+        h.key(KEY_LEFTALT, false);
         assert_eq!(h.state.focused, Some(n1));
         alt_grave(&mut h, 1, false);
         assert_eq!(h.state.focused, Some(n3), "forward again: the one focused before");
@@ -1700,17 +1696,15 @@ mod tests {
 
     #[test]
     fn alt_grave_with_one_window_of_the_app_does_nothing() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::new().screen_and_client();
         let term = h.map_toplevel(&mut c, "term", 300, 200).id;
         let note = h.map_toplevel(&mut c, "note", 300, 200).id;
         h.dispatch();
-        h.key(ALT, true);
+        h.key(KEY_LEFTALT, true);
         h.key(GRAVE, true);
         assert!(h.state.switcher.panel.is_none(), "no panel for one window");
         h.key(GRAVE, false);
-        h.key(ALT, false);
+        h.key(KEY_LEFTALT, false);
         assert_eq!(h.state.focused, Some(note));
         h.state.focus_window(term);
         alt_grave(&mut h, 1, false);
@@ -1724,8 +1718,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect_as(PID);
         let player = h.map_toplevel(&mut c, "player", 300, 200);
-        let mut o = h.connect();
-        let other = h.map_toplevel(&mut o, "other", 300, 200);
+        let (_o, other) = h.client("other", 300, 200);
         h.state.focus_window(other.id);
         let said = |h: &mut Harness, status: &str| {
             let mut p = reprisebus::mpris::Players::default();
@@ -1748,10 +1741,8 @@ mod tests {
 
     #[test]
     fn a_picture_fits_the_framed_window_and_a_client_decorated_one_its_client() {
-        let mut h = Harness::with_config(crate::config::Config::default());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let one = h.map_toplevel(&mut c, "one", 400, 300);
+        let (mut h, _c, one) = Harness::with_config(crate::config::Config::default())
+            .screen_and_window("one", 400, 300);
         let well = crate::raster::Rect::new(0, 0, 122, 69);
         let fit = reprisekit::taskpreview::fit;
         let x = h.state.win(one.id).unwrap();
@@ -1770,9 +1761,7 @@ mod tests {
     fn three_tabs_and_another(
         text: &str,
     ) -> (Harness, TestClient, Vec<crate::harness::Toplevel>, crate::harness::Toplevel) {
-        let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
+        let (mut h, mut c) = Harness::with_toml(text).screen_and_client();
         let tabs: Vec<crate::harness::Toplevel> =
             (0..3).map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200)).collect();
         for t in &tabs[1..] {

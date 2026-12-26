@@ -371,8 +371,7 @@ mod tests {
 
     #[test]
     fn a_document_shortcut_to_a_program_does_not_start_at_login_and_a_folder_or_program_does() {
-        let dir = crate::harness::scratch().join("login-document");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::harness::scratch_dir("login-document");
         let exe = dir.join("setup.exe");
         std::fs::write(&exe, "MZ").unwrap();
         let line = |exec: &str| {
