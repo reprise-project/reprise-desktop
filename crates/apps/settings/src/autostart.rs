@@ -18,9 +18,9 @@ pub fn user_dir(config_home: &Path) -> PathBuf {
     config_home.join("autostart")
 }
 
-/// Unchecking sets `Hidden=true`, in a marked override for a system entry. Checking deletes a
-/// stand-in for one that runs on `desktops`, else leaves a user file whose fence admits them
-/// ([`Entry::admitted`]).
+/// Unchecking hides `e`, or deletes its override when the system entry does not start here anyway.
+/// Checking deletes a stand-in for one that does, else leaves a file that admits `desktops`. An
+/// override that is the user's own is neither deleted nor replaced.
 pub fn set_enabled(
     dir: &Path,
     e: &Entry,
@@ -29,31 +29,46 @@ pub fn set_enabled(
     config_dirs: &[PathBuf],
 ) -> std::io::Result<()> {
     let path = dir.join(format!("{}.desktop", e.id));
+    let system = autostart::system_entry(config_dirs, &e.id);
+    let system_runs = system.as_ref().map(|(s, _)| s.runs_on(desktops));
+    // An override with no system entry behind it, or with another command than the entry of another
+    // desktop that it copies, is the user's own.
+    let own = |text: &str| {
+        !autostart::is_override(text)
+            || system.as_ref().is_none_or(|(s, _)| {
+                system_runs == Some(false)
+                    && autostart::parse(&e.id, text, true)
+                        .is_some_and(|f| f.exec_line != s.exec_line)
+            })
+    };
     if !on {
         if e.user {
             let text = std::fs::read_to_string(&path)?;
+            if system_runs == Some(false) && !own(&text) {
+                return std::fs::remove_file(&path);
+            }
             return repriseconf::write_atomic(&path, &autostart::set_hidden(&text, true));
         }
         let shadow = Entry { hidden: true, ..e.clone() };
         return repriseconf::write_atomic(&path, &autostart::override_text(&shadow));
     }
-    let admitted = Entry { hidden: false, ..e.admitted(desktops) };
     if e.user {
         let text = std::fs::read_to_string(&path)?;
-        // A marked override, or a `Hidden=true` file with no `Exec`, stands in for a system entry.
-        let stand_in = autostart::is_override(&text)
-            || autostart::parse(&e.id, &text, true).is_none_or(|f| f.exec.is_empty());
-        if !stand_in {
+        let bare = autostart::parse(&e.id, &text, true).is_none_or(|f| f.exec.is_empty());
+        if !bare && own(&text) {
+            let admitted = e.admitted(desktops);
             let fenced =
                 admitted.only_show_in != e.only_show_in || admitted.not_show_in != e.not_show_in;
             let text = if fenced { autostart::set_show_in(&text, &admitted) } else { text };
             return repriseconf::write_atomic(&path, &autostart::set_hidden(&text, false));
         }
-        if autostart::system_entry(config_dirs, &e.id).is_some_and(|s| s.runs_on(desktops)) {
+        if system_runs == Some(true) {
             return std::fs::remove_file(&path);
         }
     }
-    repriseconf::write_atomic(&path, &autostart::copy_text(&admitted))
+    let (system, text) = system.ok_or(std::io::ErrorKind::NotFound)?;
+    let text = autostart::admitted_text(&text, &system.admitted(desktops));
+    repriseconf::write_atomic(&path, &text)
 }
 
 /// The id of the entry the screen reader's log-on check box writes when the user has none of their own.
@@ -322,49 +337,65 @@ mod tests {
     }
 
     #[test]
-    fn checking_an_entry_fenced_to_another_desktop_sticks_through_a_rescan() {
-        let dir = tmp("fenced").join("autostart");
+    fn an_entry_of_another_desktop_is_checked_in_a_whole_copy_and_unchecking_deletes_it() {
+        let root = tmp("fenced");
+        let (etc, home) = (vec![root.join("etc")], root.join("home"));
+        let file = user_dir(&home).join("kwallet.desktop");
         let here = vec!["reprise".to_string()];
-        let e = entry(
-            "kwallet",
-            "[Desktop Entry]\nName=KWallet\nExec=kwalletd6\nOnlyShowIn=KDE;\n",
-            false,
+        let sys = "[Desktop Entry]\nName=KWallet\nName[de]=Brieftasche\nExec=kwalletd6\n\
+                   OnlyShowIn=KDE;\nX-systemd-skip=true\n\
+                   X-KDE-autostart-condition=kwalletrc:Wallet:Enabled:true\n";
+        put(&etc[0].join("autostart"), "kwallet.desktop", sys);
+        let row = || autostart::scan(&etc, &home).remove(0);
+        let whole = sys.replace("OnlyShowIn=KDE;", "OnlyShowIn=KDE;reprise;").replace(
+            "[Desktop Entry]\n",
+            "[Desktop Entry]\nX-Reprise-Override=true\nHidden=false\n",
         );
-        set_enabled(&dir, &e, true, &here, &[]).expect("write");
-        let text = std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap();
-        assert_eq!(
-            text,
-            "[Desktop Entry]\nType=Application\nName=KWallet\nExec=kwalletd6\nHidden=false\nOnlyShowIn=KDE;reprise;\n"
-        );
-        let copy = entry("kwallet", &text, true);
-        assert!(copy.runs_on(&here), "checked after Apply");
+        let hidden =
+            autostart::override_text(&Entry { hidden: true, ..entry("kwallet", sys, false) });
+        for before in [None, Some("[Desktop Entry]\nHidden=true\n"), Some(hidden.as_str())] {
+            if let Some(text) = before {
+                put(&user_dir(&home), "kwallet.desktop", text);
+            }
+            set_enabled(&user_dir(&home), &row(), true, &here, &etc).expect("check");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), whole, "{before:?}");
+            assert!(row().runs_on(&here) && row().stand_in, "{before:?}");
 
-        set_enabled(&dir, &copy, false, &here, &[]).expect("uncheck");
-        let off =
-            entry("kwallet", &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(), true);
-        assert!(!off.runs_on(&here));
-        set_enabled(&dir, &off, true, &here, &[]).expect("check again");
-        let again =
-            entry("kwallet", &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(), true);
-        assert!(again.runs_on(&here), "a second check sticks too");
+            set_enabled(&user_dir(&home), &row(), false, &here, &etc).expect("uncheck");
+            assert!(!file.exists(), "{before:?}");
+        }
+
+        let mine = whole.replace("kwalletd6", "kwalletd6 --mine");
+        put(&user_dir(&home), "kwallet.desktop", &mine);
+        for on in [false, true] {
+            set_enabled(&user_dir(&home), &row(), on, &here, &etc).expect("write");
+            let hidden = format!("Hidden={}", !on);
+            let kept = mine.replace("Hidden=false", &hidden);
+            assert_eq!(std::fs::read_to_string(&file).expect("it stays"), kept, "my command");
+        }
+        std::fs::remove_file(&file).unwrap();
+
+        let gone = row();
+        std::fs::remove_file(etc[0].join("autostart/kwallet.desktop")).unwrap();
+        let err = set_enabled(&user_dir(&home), &gone, true, &here, &etc).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        assert!(!file.exists());
     }
 
     #[test]
-    fn checking_a_marked_shadow_still_fenced_off_here_rewrites_it() {
+    fn an_override_whose_system_entry_went_is_turned_on_and_off_in_place() {
         let dir = tmp("old-shadow").join("autostart");
         let here = vec!["reprise".to_string()];
-        let sys = entry(
-            "kwallet",
-            "[Desktop Entry]\nName=KWallet\nExec=kwalletd6\nOnlyShowIn=KDE;\n",
-            false,
-        );
-        put(&dir, "kwallet.desktop", &autostart::override_text(&sys));
-        let shadow =
-            entry("kwallet", &std::fs::read_to_string(dir.join("kwallet.desktop")).unwrap(), true);
-        set_enabled(&dir, &shadow, true, &here, &[]).expect("write");
-        let text = std::fs::read_to_string(dir.join("kwallet.desktop")).expect("the file stays");
-        assert!(!autostart::is_override(&text));
-        assert!(entry("kwallet", &text, true).runs_on(&here));
+        let sys = "[Desktop Entry]\nName=KWallet\nExec=kwalletd6\nOnlyShowIn=KDE;\n";
+        put(&dir, "kwallet.desktop", &autostart::override_text(&entry("kwallet", sys, false)));
+        let row = || {
+            let text = std::fs::read_to_string(dir.join("kwallet.desktop")).expect("it stays");
+            entry("kwallet", &text, true)
+        };
+        for on in [true, false, true] {
+            set_enabled(&dir, &row(), on, &here, &[]).expect("write");
+            assert_eq!(row().runs_on(&here), on);
+        }
     }
 
     #[test]

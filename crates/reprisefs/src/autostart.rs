@@ -298,7 +298,6 @@ pub fn copy_text(e: &Entry) -> String {
         escape_value(&e.exec_line),
         e.hidden
     );
-    // A copy replaces the system entry outright, so the keys that gated it come along.
     if !e.only_show_in.is_empty() {
         out.push_str(&format!("OnlyShowIn={};\n", e.only_show_in.join(";")));
     }
@@ -342,13 +341,20 @@ pub fn set_show_in(text: &str, e: &Entry) -> String {
     set_key(&text, "NotShowIn", value(&e.not_show_in).as_deref())
 }
 
-/// The entry of `id` that `scan` would list from `config_dirs` alone, before any user file.
-pub fn system_entry(config_dirs: &[PathBuf], id: &str) -> Option<Entry> {
+/// The system file `text` as a marked override that starts where `e` ([`Entry::admitted`]) does. It
+/// replaces that file on every desktop, so each other key stays: some gate it on another one.
+pub fn admitted_text(text: &str, e: &Entry) -> String {
+    set_key(&set_show_in(&set_hidden(text, false), e), "X-Reprise-Override", Some("true"))
+}
+
+/// The entry of `id` that `scan` would list from `config_dirs` alone, before any user file, and
+/// its file's text.
+pub fn system_entry(config_dirs: &[PathBuf], id: &str) -> Option<(Entry, String)> {
     config_dirs.iter().find_map(|dir| {
         let text =
             crate::apps::read_desktop_file(&dir.join("autostart").join(format!("{id}.desktop")))
                 .ok()?;
-        parse(id, &text, false)
+        Some((parse(id, &text, false)?, text))
     })
 }
 
@@ -817,7 +823,7 @@ mod tests {
         write(&a.join("autostart"), "y.desktop", "[Desktop Entry]\nExec=from-a\n");
         write(&b.join("autostart"), "y.desktop", "[Desktop Entry]\nExec=from-b\n");
         let dirs = [a, b];
-        let exec = |id: &str| system_entry(&dirs, id).map(|e| e.exec);
+        let exec = |id: &str| system_entry(&dirs, id).map(|(e, _)| e.exec);
         assert_eq!(
             exec("x").as_deref(),
             Some("from-b"),
@@ -825,7 +831,7 @@ mod tests {
         );
         assert_eq!(exec("y").as_deref(), Some("from-a"));
         assert_eq!(exec("z"), None);
-        assert!(!system_entry(&dirs, "y").unwrap().user);
+        assert!(!system_entry(&dirs, "y").unwrap().0.user);
     }
 
     #[test]
