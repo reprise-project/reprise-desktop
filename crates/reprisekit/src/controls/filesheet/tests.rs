@@ -2,12 +2,9 @@ use super::summary::SUM_COMMENTS;
 use super::*;
 use crate::controls::fingerprints::tests::hash_form;
 use crate::controls::form::Key;
+use crate::pins::text;
 use crate::text::TextRenderer;
 use crate::theme::{FontConfig, TextUnits, Theme};
-
-fn text() -> TextRenderer {
-    TextRenderer::load(&FontConfig::default())
-}
 
 fn px() -> u32 {
     Theme::default().fonts.size_px

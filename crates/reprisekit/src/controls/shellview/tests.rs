@@ -79,12 +79,17 @@ fn a_tile_with_a_thumbnail_draws_it_in_place_of_its_icon() {
         sv.entries[1].tile = Some(std::rc::Rc::new(tile_thumb(&pic, (60, 40), 1)));
         let r = Rect::new(0, 0, 500, 120);
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-        let p = classic_paint(&theme.colors, s);
-        draw(&mut c, &text, &p, &sv, &lay, None, px * s as u32);
+        let c = shot(&sv, &lay, &classic_paint(&theme.colors, s), &text, px);
         got.push((format!("@{s}"), fnv(&c)));
     }
     crate::pins::check("shellview/tile_thumbnail", &got);
+}
+
+/// `lay`'s whole frame; `px` is the text size at scale 1.
+fn shot(sv: &ShellView, lay: &Layout, p: &Paint, text: &TextRenderer, px: u32) -> Canvas {
+    let mut c = Canvas::new((lay.frame.width * p.s) as u32, (lay.frame.height * p.s) as u32);
+    draw(&mut c, text, p, sv, lay, None, px * p.s as u32);
+    c
 }
 
 pub(crate) fn rend() -> (TextRenderer, u32) {
@@ -300,10 +305,7 @@ fn large_thumbnails_are_pinned_per_interface_and_scale() {
         let lay = layout(&sv, Rect::new(0, 0, 700, 500), &base.controls());
         for s in [1, 2] {
             sv.entries[2].thumb = Some(fit_thumb(photo.clone(), (400, 300), 190, s).into());
-            let mut c = Canvas::new(700 * s as u32, 500 * s as u32);
-            let theme = base.scaled(s);
-            let px = theme.fonts.size_px;
-            draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
+            let c = shot(&sv, &lay, &base.scaled(s).paint(), &text, base.fonts.size_px);
             got.push((format!("{look:?} x{s}"), crate::pins::fnv(&c)));
         }
     }
@@ -372,8 +374,7 @@ fn list_draw_skips_cells_past_the_entries() {
     let r = Rect::new(0, 0, 400, 200);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     sv.entries.truncate(2);
-    let mut c = Canvas::new(400, 200);
-    draw(&mut c, &text, &classic_paint(&ColorScheme::default(), 1), &sv, &lay, None, px);
+    shot(&sv, &lay, &classic_paint(&ColorScheme::default(), 1), &text, px);
 }
 
 #[test]
@@ -509,9 +510,8 @@ fn list_and_details_icons_grow_to_32_px_at_200_percent() {
             sv.entries[0].icon32 = Some(Rc::new(square(32, blue)));
             let r = Rect::new(0, 0, 400, 120);
             let lay = layout(&sv, r, &theme.controls());
-            let mut c = Canvas::new(400, 120);
             let p = Paint { text: theme.text, ..classic_paint(cs, 1) };
-            draw(&mut c, &text, &p, &sv, &lay, None, theme.fonts.size_px);
+            let c = shot(&sv, &lay, &p, &text, theme.fonts.size_px);
             let ink = if side == 16 { red } else { blue };
             let at: Vec<(i32, i32)> = (0..120)
                 .flat_map(|y| (0..400).map(move |x| (x, y)))
@@ -560,9 +560,8 @@ fn list_and_details_draw_the_list_sized_icon_and_never_icons_grown_one() {
                 listing_icons(&mut sv, cm.text, s);
                 let r = Rect::new(0, 0, 400, 120);
                 let lay = layout(&sv, r, &cm);
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                 let p = Paint { text: theme.text, ..classic_paint(&theme.colors, s) };
-                draw(&mut c, &text, &p, &sv, &lay, None, theme.fonts.size_px * s as u32);
+                let c = shot(&sv, &lay, &p, &text, theme.fonts.size_px);
                 let px = |ink: u32| c.pixels.iter().filter(|&&v| v == ink).count();
                 let side = (list_icon_px(cm.text) * s) as usize;
                 assert_eq!(px(blue), 0, "{mode:?} {pct}% x{s}: Icons' icon stays out");
@@ -591,8 +590,7 @@ fn list_and_details_icons_at_text_100_and_200_draw_their_pixels() {
                     listing_icons(&mut sv, cm.text, s);
                     let lay = layout(&sv, r, &cm);
                     theme.scale = s;
-                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
+                    let c = shot(&sv, &lay, &theme.paint(), &text, px);
                     got.push((format!("{look:?} {pct}% {mode:?} x{s}"), fnv(&c)));
                 }
             }
@@ -614,9 +612,7 @@ fn a_column_scrolled_part_way_off_draws_shifted_and_clipped_to_the_body() {
     let r = Rect::new(0, 0, 320, 80);
     let drawn = |sv: &ShellView| {
         let lay = layout(sv, r, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(320, 80);
-        draw(&mut c, &text, &classic_paint(cs, 1), sv, &lay, None, px);
-        (c, lay.body)
+        (shot(sv, &lay, &classic_paint(cs, 1), &text, px), lay.body)
     };
     let (whole, body) = drawn(&sv);
     // 10 px puts the icon across the frame, 30 px cuts into the label.
@@ -689,8 +685,7 @@ fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let cell = lay.cells[0];
 
-    let mut got = Canvas::new(400, 100);
-    draw(&mut got, &text, &classic_paint(cs, 1), &sv, &lay, None, px);
+    let got = shot(&sv, &lay, &classic_paint(cs, 1), &text, px);
 
     let mut want = Canvas::new(400, 100);
     want.fill_rect(Rect::new(0, 0, 400, 100), cs.window);
@@ -872,9 +867,7 @@ fn a_long_in_folder_path_keeps_its_start_and_last_folder() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let mut got = Vec::new();
     for s in [1, 2] {
-        let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-        let p = classic_paint(&theme.colors, s);
-        draw(&mut c, &text, &p, &sv, &lay, None, px * s as u32);
+        let c = shot(&sv, &lay, &classic_paint(&theme.colors, s), &text, px);
         got.push((format!("@{s}"), fnv(&c)));
     }
     crate::pins::check("shellview/in_folder_middle_cut", &got);
@@ -901,8 +894,7 @@ pub(crate) fn render(sv: &ShellView, r: Rect) -> (Canvas, Layout, Theme) {
     let (text, px) = rend();
     let theme = Theme::default();
     let lay = layout(sv, r, &ControlMetrics::CLASSIC);
-    let mut c = Canvas::new(r.width as u32, r.height as u32);
-    draw(&mut c, &text, &classic_paint(&theme.colors, 1), sv, &lay, None, px);
+    let c = shot(sv, &lay, &classic_paint(&theme.colors, 1), &text, px);
     (c, lay, theme)
 }
 
@@ -1248,8 +1240,7 @@ fn the_rename_field_is_the_whole_box_in_every_mode() {
         sv.mode = mode;
         sv.edit = Some((1, TextEdit::new("item1", true)));
         let lay = layout(&sv, Rect::new(0, 0, 400, 300), &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(400, 300);
-        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &sv, &lay, None, px);
+        let mut c = shot(&sv, &lay, &classic_paint(&theme.colors, 1), &text, px);
         let spot = c.take_spot().expect("the rename box reports its field");
         let b = rename_rect(&sv, &lay, 1, &text, px).expect("entry 1 renames");
         assert_eq!(spot.field, b, "{mode:?}");
@@ -1353,9 +1344,7 @@ fn a_thumbnail_or_tile_rename_box_draws_its_pixels() {
         let r = Rect::new(0, 0, 500, 200);
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         for s in [1, 2] {
-            let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-            let p = classic_paint(&theme.colors, s);
-            draw(&mut c, &text, &p, &sv, &lay, None, px * s as u32);
+            let c = shot(&sv, &lay, &classic_paint(&theme.colors, s), &text, px);
             got.push((format!("{mode:?} @{s}"), fnv(&c)));
         }
     }
@@ -1700,8 +1689,7 @@ fn silvers_view_takes_its_list_line_in_every_mode() {
         let mut sv = view(3);
         sv.mode = mode;
         let lay = layout(&sv, r, &cm);
-        let mut c = Canvas::new(300, 160);
-        draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
+        let c = shot(&sv, &lay, &theme.paint(), &text, px);
         let f = lay.frame;
         for (x, y) in [(f.x + 40, f.y), (f.x, f.y + 40), (f.right() - 1, f.y + 40)] {
             assert_eq!(c.get(x, y), list, "{mode:?} ({x}, {y})");
@@ -2046,8 +2034,7 @@ fn computer_drive_views_pin_in_each_interface() {
             let lay = layout(&sv, r, &cm);
             for s in [1, 2] {
                 theme.scale = s;
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
+                let c = shot(&sv, &lay, &theme.paint(), &text, px);
                 got.push((format!("{look:?} {mode:?} {s}"), fnv(&c)));
             }
         }
@@ -2069,11 +2056,7 @@ fn a_details_header_draws_a_held_title_in_each_interface() {
         let lay = layout(&sv, r, &theme.controls());
         for s in [1, 2] {
             theme.scale = s;
-            let draw_at = |sv: &ShellView| {
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(&mut c, &text, &theme.paint(), sv, &lay, None, px * s as u32);
-                c
-            };
+            let draw_at = |sv: &ShellView| shot(sv, &lay, &theme.paint(), &text, px);
             sv.header.clear();
             let rest = draw_at(&sv);
             sv.header.press(Some(1), false);
@@ -2300,15 +2283,13 @@ fn a_note_draws_its_pixels() {
                 let mut shots = Vec::new();
                 for s in [1, 2] {
                     theme.scale = s;
-                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
+                    let c = shot(&sv, &lay, &theme.paint(), &text, px);
                     got.push((format!("{look:?} {mode:?} pressed {pressed} x{s}"), fnv(&c)));
                     shots.push(c);
                 }
-                let mut bare = Canvas::new(r.width as u32, r.height as u32);
                 theme.scale = 1;
                 let plain = ShellView { note: None, ..sv.clone() };
-                draw(&mut bare, &text, &theme.paint(), &plain, &lay, None, px);
+                let bare = shot(&plain, &lay, &theme.paint(), &text, px);
                 assert_ne!(fnv(&shots[0]), fnv(&bare), "{look:?} {mode:?}: the note draws");
             }
         }
@@ -2326,9 +2307,7 @@ fn a_note_draws_its_pixels() {
             let lay = layout(&sv, r, &theme.controls());
             for s in [1, 2] {
                 theme.scale = s;
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                let px = px * s as u32;
-                draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
+                let c = shot(&sv, &lay, &theme.paint(), &text, px);
                 let name = format!("{look:?} two buttons {how}, the second pressed x{s}");
                 got.push((name, fnv(&c)));
             }
@@ -2359,11 +2338,7 @@ fn a_note_without_a_button_shows_its_text_alone() {
         let bare = ShellView { note: None, ..sv.clone() };
         for s in [1, 2] {
             let p = classic_paint(&theme.colors, s);
-            let draw_at = |sv: &ShellView| {
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(&mut c, &text, &p, sv, &lay, None, px * s as u32);
-                c
-            };
+            let draw_at = |sv: &ShellView| shot(sv, &lay, &p, &text, px);
             let said = draw_at(&sv);
             assert!(said != draw_at(&bare), "{mode:?} x{s}: the text draws");
             if mode != Mode::List {
@@ -2472,9 +2447,7 @@ fn a_focused_view_with_nothing_picked_rings_its_first_entry() {
                 theme.scale = s;
                 let drawn = |ring: bool| {
                     let sv = ShellView { focus_ring: ring, ..sv.clone() };
-                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
-                    c
+                    shot(&sv, &lay, &theme.paint(), &text, px)
                 };
                 let (on, off) = (drawn(true), drawn(false));
                 let at = format!("{look:?} {mode:?} x{s}");
@@ -2539,11 +2512,7 @@ fn a_marquee_draws_over_the_entries_and_not_the_details_header() {
         let band = Rect::new(rows.x + 20, header.y + 2, 120, rows.height - 4);
         for s in [1, 2] {
             theme.scale = s;
-            let draw_at = |sv: &ShellView| {
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(&mut c, &text, &theme.paint(), sv, &lay, None, px * s as u32);
-                c
-            };
+            let draw_at = |sv: &ShellView| shot(sv, &lay, &theme.paint(), &text, px);
             sv.marquee = None;
             let bare = draw_at(&sv);
             sv.marquee = Some(band);
@@ -2765,8 +2734,7 @@ fn an_inactive_view_keeps_the_highlight_where_the_face_is_the_window() {
             ("Reprise Standard", false),
         ] {
             let cs = crate::schemes::scheme(name).expect("a scheme");
-            let mut c = Canvas::new(r.width as u32, r.height as u32);
-            draw(&mut c, &text, &classic_paint(&cs, 1), &sv, &lay, None, px);
+            let c = shot(&sv, &lay, &classic_paint(&cs, 1), &text, px);
             let fill = match lit {
                 true => cs.hilight,
                 false => cs.button_face,
@@ -2822,8 +2790,7 @@ fn grouped_views_pin_in_each_interface() {
             let lay = layout(&sv, r, &cm);
             for s in [1, 2] {
                 theme.scale = s;
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px * s as u32);
+                let c = shot(&sv, &lay, &theme.paint(), &text, px);
                 got.push((format!("{look:?} {name} {s}"), fnv(&c)));
             }
         }
@@ -3005,8 +2972,7 @@ fn a_scrolled_list_keeps_a_group_title_at_the_left_edge() {
 
     let (text, px) = rend();
     let cs = ColorScheme::default();
-    let mut c = Canvas::new(r.width as u32, r.height as u32);
-    draw(&mut c, &text, &classic_paint(&cs, 1), &sv, &lay, None, px);
+    let c = shot(&sv, &lay, &classic_paint(&cs, 1), &text, px);
     let x0 = body.x + listview::GROUP_TEXT_X;
     let ink = (x0..x0 + 8)
         .flat_map(|x| (files.y..files.y + 16).map(move |y| (x, y)))
@@ -3076,10 +3042,7 @@ fn a_rename_box_and_the_labels_keep_accents_over_capitals_in_every_mode() {
                 let text = TextRenderer::load(&theme.fonts);
                 let r = Rect::new(0, 0, theme.text.len(400), theme.text.len(170));
                 let lay = layout(&sv, r, &theme.controls());
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                let px = theme.fonts.size_px * s as u32;
-                draw(&mut c, &text, &theme.scaled(s).paint(), &sv, &lay, None, px);
-                c
+                shot(&sv, &lay, &theme.scaled(s).paint(), &text, theme.fonts.size_px)
             };
             let name = format!("{mode:?} {}", if selected { "selected" } else { "caret" });
             for (look, h) in crate::pins::keeps_tall_ink(&looks, drawn) {

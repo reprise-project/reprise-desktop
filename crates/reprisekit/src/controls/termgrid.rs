@@ -710,7 +710,7 @@ pub fn hit(m: &Metrics, area: Rect, s: i32, x: i32, y: i32) -> Option<Hit> {
 mod tests {
     use super::*;
     use crate::interface::Interface;
-    use crate::theme::FontConfig;
+    use crate::pins::text as tahoma;
 
     const FG: Rgb = Color::rgb(0xC0, 0xC0, 0xC0);
     const BG: Rgb = Color::rgb(0x00, 0x00, 0x00);
@@ -728,10 +728,6 @@ mod tests {
 
     fn px(c: &Canvas, x: i32, y: i32) -> u32 {
         c.pixels[(y * c.device_size().0 as i32 + x) as usize]
-    }
-
-    fn tahoma() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
     }
 
     #[test]

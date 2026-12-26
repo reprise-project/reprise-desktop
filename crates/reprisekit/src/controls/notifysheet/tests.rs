@@ -9,6 +9,7 @@ use crate::controls::tooltip::{NOTIFY_BODY_LINES, NOTIFY_BUTTONS, NOTIFY_TITLE_L
 use crate::glass;
 use crate::interface::Interface;
 use crate::interfaces::theme_for;
+use crate::pins::text;
 use crate::raster::Canvas;
 use crate::shape::scale;
 use crate::taskbar::Edge;
@@ -23,10 +24,6 @@ mod pills;
 mod placement;
 mod repaint;
 mod text_size;
-
-fn text() -> TextRenderer {
-    TextRenderer::load(&FontConfig::default())
-}
 
 fn content<'a>(app: &'a str, title: &'a str, body: &'a str) -> SheetContent<'a> {
     SheetContent {

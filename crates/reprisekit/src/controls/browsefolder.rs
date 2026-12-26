@@ -706,11 +706,8 @@ mod tests {
     use crate::controls::scrollbar::REPEAT_AFTER;
     use crate::controls::treeview::{Node, Style};
     use crate::look::classic_paint;
-    use crate::theme::{FontConfig, Theme};
-
-    fn text() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
-    }
+    use crate::pins::text;
+    use crate::theme::Theme;
 
     fn sample() -> BrowseFolder {
         let mut desk = Node::new("Desktop", true);

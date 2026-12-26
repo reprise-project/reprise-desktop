@@ -116,10 +116,7 @@ fn a_typed_paths_list_reads_out_and_draws_under_the_field() {
     assert_eq!(rows, ["Documents/", "Downloads/", "Docs.txt"], "folders first");
 
     let theme = Theme::default();
-    let mut c = Canvas::new(347, 179);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
-    draw(&mut c, &tr(), &theme.paint(), &f, true, PX);
-    let h = crate::pins::fnv(&c);
+    let h = crate::pins::fnv(&shot(&f, &theme.paint(), (347, 179), true));
     crate::pins::check("form/field_completion", &[("two folders and a file".into(), h)]);
 }
 
@@ -135,9 +132,7 @@ fn edit_of(f: &Form) -> &TextEdit {
 fn the_fields_text_takes_presses_sweeps_double_clicks_and_right_and_middle_presses() {
     let t = tr();
     let mut f = run_form(&["notepad", "calc"]);
-    let theme = Theme::default();
-    let mut c = Canvas::new(347, 179);
-    draw(&mut c, &t, &theme.paint(), &f, true, PX);
+    shot(&f, &Theme::default().paint(), (347, 179), true);
     let field = f.rect(FIELD).unwrap();
     let y = field.y + field.height / 2;
     let start = field.x + 3;

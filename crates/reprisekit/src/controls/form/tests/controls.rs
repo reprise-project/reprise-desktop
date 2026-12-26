@@ -10,8 +10,7 @@ fn a_check_boxs_focus_ring_at_scale_two_spans_the_scaled_label() {
     f.focus = Some(0);
     // The ring's rightmost inked column at scale `s`.
     let right = |s: i32| {
-        let mut c = Canvas::new(600, 80).filled(cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, s), &f, true, 11 * s as u32);
+        let c = shot(&f, &classic_paint(cs, s), (600, 80), true);
         (0..600)
             .rev()
             .find(|&x| (0..80).any(|y| c.get(x, y) != cs.button_face.argb()))
@@ -256,32 +255,27 @@ fn clicks_land_on_parts_and_popups_cover_the_rest() {
 #[test]
 fn a_rule_is_a_solid_shadow_rect_nothing_can_hit() {
     let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
     let cs = &theme.colors;
     let f = Form::new(vec![Item::new("rule", Rect::new(20, 10, 2, 16), Control::Rule)]);
-    let mut c = Canvas::new(60, 40).filled(cs.button_face);
-    draw(&mut c, &text, &classic_paint(cs, 1), &f, false, 11);
+    let c = shot(&f, &classic_paint(cs, 1), (60, 40), false);
     assert_eq!(c.get(20, 10), cs.button_shadow.argb());
     assert_eq!(c.get(21, 25), cs.button_shadow.argb());
     assert_eq!(c.get(22, 25), cs.button_face.argb(), "2 px wide");
     assert_eq!(c.get(20, 26), cs.button_face.argb(), "16 px tall");
-    assert_eq!(f.hit(21, 20, &text, 11), None, "a rule is not a target");
+    assert_eq!(at(&f, 21, 20), None, "a rule is not a target");
 }
 
 #[test]
 fn draws_focus_and_the_default_ring() {
     let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
     let cs = &theme.colors;
     let mut f = form();
-    let mut c = Canvas::new(200, 150).filled(cs.button_face);
-    draw(&mut c, &text, &classic_paint(cs, 1), &f, true, 11);
+    let c = shot(&f, &classic_paint(cs, 1), (200, 150), true);
     // OK wears the default ring while the combo has the focus.
     assert_eq!(c.get(10, 115), cs.button_text.argb());
     assert_eq!(c.get(90, 115), cs.button_hilight.argb());
     f.focus_id("cancel");
-    let mut c2 = Canvas::new(200, 150);
-    draw(&mut c2, &text, &classic_paint(cs, 1), &f, true, 11);
+    let c2 = shot(&f, &classic_paint(cs, 1), (200, 150), true);
     assert_eq!(c2.get(90, 115), cs.button_text.argb());
     assert_eq!(c2.get(10, 115), cs.button_hilight.argb());
     // Without cues the ring stays and the dots go.
@@ -291,8 +285,7 @@ fn draws_focus_and_the_default_ring() {
     let dotted =
         |c: &Canvas| (ring.x..ring.right()).any(|x| c.get(x, ring.y) == cs.button_text.argb());
     assert!(dotted(&c2), "with cues Cancel is dotted");
-    let mut c3 = Canvas::new(200, 150).filled(cs.button_face);
-    draw(&mut c3, &text, &classic_paint(cs, 1), &f, false, 11);
+    let c3 = shot(&f, &classic_paint(cs, 1), (200, 150), false);
     assert_eq!(c3.get(90, 115), cs.button_text.argb(), "the ring stays");
     assert!(!dotted(&c3), "the dots wait for a key");
 }
@@ -300,7 +293,6 @@ fn draws_focus_and_the_default_ring() {
 #[test]
 fn hidden_access_keys_drop_only_the_underline_in_every_look() {
     use crate::interface::Interface;
-    let text = TextRenderer::load(&FontConfig::default());
     const LABELS: [&str; 6] = ["&Name:", "&Group", "&Check", "&Radio", "&Browse...", "&Greyed"];
     // Only the label at `marked` keeps its access key.
     let form = |marked: usize| {
@@ -321,9 +313,7 @@ fn hidden_access_keys_drop_only_the_underline_in_every_look() {
         let theme = crate::interfaces::theme_for(i);
         let drawn = |f: &Form, keys: bool| {
             let p = Paint { access_keys: keys, ..theme.paint() };
-            let mut c = Canvas::new(200, 130).filled(p.cs.button_face);
-            draw(&mut c, &text, &p, f, false, 11);
-            c
+            shot(f, &p, (200, 130), false)
         };
         for (k, label) in LABELS.iter().enumerate() {
             let f = form(k);
@@ -346,17 +336,12 @@ fn hidden_access_keys_drop_only_the_underline_in_every_look() {
 #[test]
 fn an_edit_fills_by_its_state_and_blinks_only_when_focused() {
     let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
     let cs = &theme.colors;
     let mut f = edit_form();
     // An empty field's caret stands at x 83; (120, 20) is clear interior.
     let (caret_x, caret_y) = (83, 15);
     let (fill_x, fill_y) = (120, 20);
-    let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 80).filled(cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), f, true, 11);
-        c
-    };
+    let shot = |f: &Form| shot(f, &classic_paint(cs, 1), (200, 80), true);
     assert_eq!(f.focus, Some(1));
     assert!(f.caret, "a new form starts with the caret shown");
     let c = shot(&f);
@@ -466,7 +451,6 @@ fn space_in_a_name_typed_on_a_check_box_list_ticks_the_row() {
 fn a_list_box_or_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
     use crate::controls::treeview::Node;
     use crate::interface::Interface;
-    let text = TextRenderer::load(&FontConfig::default());
     let names = ["Space Cadet", "Web", "Mail"];
     let list = ListBox::new(names.map(String::from).to_vec(), None);
     let tree = TreeView::new(names.map(|n| Node::new(n, false)).to_vec(), treeview::Style::Plain);
@@ -482,11 +466,7 @@ fn a_list_box_or_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() 
                 Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, false),
             ]);
             let theme = crate::interfaces::theme_for(i);
-            let shot = |f: &Form, cues: bool| {
-                let mut c = Canvas::new(140, 110).filled(theme.colors.button_face);
-                draw(&mut c, &text, &theme.paint(), f, cues, 11);
-                c
-            };
+            let shot = |f: &Form, cues| shot(f, &theme.paint(), (140, 110), cues);
             let same = |a: &Canvas, b: &Canvas, r: Rect| {
                 (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
             };
@@ -1098,11 +1078,7 @@ fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
         Item::new("tree", Rect::new(140, 10, 120, 80), Control::Tree(tv)),
         Item::button("ok", Rect::new(10, 100, 75, 23), "OK", true, false),
     ]);
-    let drawn = |f: &Form| {
-        let mut c = Canvas::new(280, 130).filled(theme.colors.button_face);
-        draw(&mut c, &t, &theme.paint(), f, false, PX);
-        c
-    };
+    let drawn = |f: &Form| shot(f, &theme.paint(), (280, 130), false);
     let point = |f: &mut Form, x: i32, y: i32| {
         let over = f.hit(x, y, &t, PX);
         f.motion(x, y, over)

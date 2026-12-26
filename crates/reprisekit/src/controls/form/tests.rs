@@ -15,6 +15,7 @@ use crate::controls::treeview::{self, TreeView};
 use crate::controls::updown::{self, UpDown};
 use crate::look::classic_paint;
 use crate::look::{Look, Paint};
+use crate::pins::text as tr;
 use crate::pointer::{Interaction, Shape, WHEEL_ROWS};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, DialogFont, TextRenderer};
@@ -54,10 +55,6 @@ fn radio_form() -> Form {
 
 const PX: u32 = 11;
 
-fn tr() -> TextRenderer {
-    TextRenderer::load(&FontConfig::default())
-}
-
 fn edit_form() -> Form {
     Form::new(vec![
         Item::label("lbl", Rect::new(10, 10, 60, 13), "Fi&nd what:"),
@@ -85,12 +82,16 @@ fn spin(f: &Form) -> &UpDown {
     f.spin("spin").unwrap()
 }
 
+/// `w` by `h` logical px, in the default font at `p`'s scale and text size.
+fn shot(f: &Form, p: &Paint, (w, h): (i32, i32), cues: bool) -> Canvas {
+    let mut c = Canvas::new((w * p.s) as u32, (h * p.s) as u32).filled(p.cs.button_face);
+    draw(&mut c, &tr(), p, f, cues, (p.text.len(PX as i32) * p.s) as u32);
+    c
+}
+
 /// The draw also tells the form whether that look lights parts under the pointer.
 fn drawn(f: &Form, theme: &Theme) -> Canvas {
-    let mut c = Canvas::new(200, 200);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
-    draw(&mut c, &tr(), &theme.paint(), f, false, PX);
-    c
+    shot(f, &theme.paint(), (200, 200), false)
 }
 
 fn at(f: &Form, x: i32, y: i32) -> Option<Hit> {

@@ -147,11 +147,8 @@ mod tests {
     use super::*;
     use crate::interface::Interface;
     use crate::interfaces::{draw_projector, theme_for};
-    use crate::theme::{Color, FontConfig, TextUnits};
-
-    fn text() -> TextRenderer {
-        TextRenderer::load(&FontConfig::default())
-    }
+    use crate::pins::text;
+    use crate::theme::{Color, TextUnits};
 
     fn any_px(c: &Canvas, r: Rect, f: impl Fn(u32) -> bool) -> bool {
         (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| f(c.get(x, y))))
