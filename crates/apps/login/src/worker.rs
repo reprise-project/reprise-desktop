@@ -102,9 +102,10 @@ impl Mode {
         !matches!(self, Mode::Reauth | Mode::Check)
     }
 
-    /// A resume or a remote login may reach a running session, so there the daemon decides.
+    /// A resume or a remote login may reach a running session, and a check's PAM service has no
+    /// password stack, so there the daemon decides.
     fn changes_expired(self) -> bool {
-        !matches!(self, Mode::Reauth | Mode::Remote | Mode::RemoteNla)
+        !matches!(self, Mode::Reauth | Mode::Remote | Mode::RemoteNla | Mode::Check)
     }
 }
 

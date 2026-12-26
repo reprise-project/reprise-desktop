@@ -11,6 +11,8 @@ use super::{
 };
 use crate::worker::AUTH_FAILED;
 
+const EXPIRED: &str = "the password has expired";
+
 impl Daemon {
     pub(super) fn admin_authenticated(
         &mut self,
@@ -18,6 +20,7 @@ impl Daemon {
         worker: WorkerId,
         user: String,
         uid: u32,
+        expired: bool,
         out: &mut Vec<Effect>,
     ) {
         if uid == 0 {
@@ -25,6 +28,10 @@ impl Daemon {
                 "root was refused as the administrator to turn the computer off or restart it"
             );
             return self.refuse_admin(now, worker, out);
+        }
+        // Before the look-up, so it never tells who is an administrator.
+        if expired {
+            return self.fail_conversation(ErrorKind::Expired, EXPIRED.into(), out);
         }
         let c = self.conversation.as_mut().expect("conversation");
         c.user = user.clone();

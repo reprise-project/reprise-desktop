@@ -1056,12 +1056,13 @@ fn no_process_outside_the_worker_can_claim_its_vt() {
 }
 
 #[test]
-fn a_resume_or_remote_check_reports_an_expired_password_and_a_new_login_changes_it() {
+fn only_a_new_login_changes_an_expired_password_and_any_other_check_reports_it() {
     let authed = |expired| FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired };
     for (mode, rhost, prompt) in [
         (Mode::Reauth, None, PASSWORD),
         (Mode::Remote, Some("192.0.2.7"), PASSWORD),
         (Mode::RemoteNla, Some("192.0.2.7"), None),
+        (Mode::Check, None, PASSWORD),
     ] {
         let queued = vec![begin(rhost), answer("pw")];
         let ran = run_login_as(mode, queued, prompt, false, ffi::PAM_NEW_AUTHTOK_REQD);
@@ -1069,16 +1070,10 @@ fn a_resume_or_remote_check_reports_an_expired_password_and_a_new_login_changes_
         assert_eq!(ran.sent.last(), Some(&authed(true)), "{mode:?}");
         assert!(!ran.sent.contains(&FromWorker::Changing), "{mode:?}");
     }
-    for mode in [Mode::Login, Mode::Check] {
-        let queued = vec![begin(None), answer("pw")];
-        let ran = run_login_as(mode, queued, PASSWORD, false, ffi::PAM_NEW_AUTHTOK_REQD);
-        assert_eq!(ran.pam[1..], ["acct_mgmt", "chauthtok"], "{mode:?}");
-        assert_eq!(
-            ran.sent[ran.sent.len() - 2..],
-            [FromWorker::Changing, authed(false)],
-            "{mode:?}"
-        );
-    }
+    let queued = vec![begin(None), answer("pw")];
+    let ran = run_login_as(Mode::Login, queued, PASSWORD, false, ffi::PAM_NEW_AUTHTOK_REQD);
+    assert_eq!(ran.pam[1..], ["acct_mgmt", "chauthtok"]);
+    assert_eq!(ran.sent[ran.sent.len() - 2..], [FromWorker::Changing, authed(false)]);
 }
 
 #[test]

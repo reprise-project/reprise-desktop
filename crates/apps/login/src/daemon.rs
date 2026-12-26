@@ -1405,12 +1405,15 @@ impl Daemon {
                     }
                 }
             }
-            FromWorker::Authenticated { user, uid, .. } => {
+            FromWorker::Authenticated { user, uid, expired } => {
                 if let Phase::Authenticating { .. } = c.phase {
                     for attempt in c.attempts.drain(..) {
                         self.console_throttle.succeeded(c.key.clone(), attempt, now);
                     }
-                    self.authenticated(now, worker, user, uid, out);
+                    if let Purpose::Power(_) = c.purpose {
+                        return self.admin_authenticated(now, worker, user, uid, expired, out);
+                    }
+                    self.authenticated(worker, user, uid, out);
                 }
             }
             FromWorker::Started { session_id, uid } => {
@@ -1438,17 +1441,7 @@ impl Daemon {
 
     /// Routes the login by PAM's account: a uid with a session resumes it, any other starts one.
     /// Root never logs in here, and is told so in a wrong password's words.
-    fn authenticated(
-        &mut self,
-        now: Instant,
-        worker: WorkerId,
-        user: String,
-        uid: u32,
-        out: &mut Vec<Effect>,
-    ) {
-        if let Some(Conversation { purpose: Purpose::Power(_), .. }) = self.conversation {
-            return self.admin_authenticated(now, worker, user, uid, out);
-        }
+    fn authenticated(&mut self, worker: WorkerId, user: String, uid: u32, out: &mut Vec<Effect>) {
         if uid == 0 {
             log::warn!("a login as root was refused");
             return self.fail_conversation(ErrorKind::Auth, AUTH_FAILED.into(), out);

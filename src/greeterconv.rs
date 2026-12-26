@@ -27,6 +27,7 @@ pub enum Failure {
     Incorrect,
     /// Its notes from this login, or else its refusal of the account.
     Pam(String),
+    Expired,
     /// The login could not run; the daemon's reason is for the journal.
     Failed,
     PowerFailed,
@@ -280,6 +281,7 @@ impl Conversation {
             ErrorKind::Account => {
                 Failure::Pam(notes.unwrap_or_else(|| repriselogin::clean_prompt(text).join("\n")))
             }
+            ErrorKind::Expired => Failure::Expired,
             ErrorKind::Refused | ErrorKind::Failed => Failure::Failed,
             ErrorKind::Backoff => Failure::Backoff,
             ErrorKind::Checking => Failure::Checking,
@@ -297,6 +299,7 @@ pub fn show(m: &mut Logon, step: Step) -> Option<LogonAction> {
             return m.fail(match f {
                 Failure::Incorrect => kit_tr!("logon-incorrect"),
                 Failure::Pam(text) => text,
+                Failure::Expired => kit_tr!("logon-expired"),
                 Failure::Failed => kit_tr!("logon-failed"),
                 Failure::PowerFailed => return m.power_failed(kit_tr!("logon-power-failed")),
                 Failure::Backoff => kit_tr!("logon-backoff"),
@@ -544,6 +547,7 @@ mod tests {
     #[test]
     fn an_error_from_the_login_daemon_is_a_fixed_failure() {
         for (kind, want) in [
+            (ErrorKind::Expired, Failure::Expired),
             (ErrorKind::Refused, Failure::Failed),
             (ErrorKind::Failed, Failure::Failed),
             (ErrorKind::Backoff, Failure::Backoff),

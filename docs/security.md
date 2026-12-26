@@ -163,7 +163,7 @@ Losing the seat, through Switch User or a VT switch, locks the session. Logging 
 
 Under a display manager such as SDDM or LightDM, Switch User locks the session before it asks for the login screen. SDDM unlocks a session when its user logs in again, except one it logged on automatically.
 
-While another session runs, Shut Down and Restart on the login screen need the password of an administrator (`wheel`, `sudo` or `admin`, never root). A refusal takes 3 s.
+While another session runs, Shut Down and Restart on the login screen need the password of an administrator (`wheel`, `sudo` or `admin`, never root). A wrong password and an account that is no administrator are refused alike, after 3 s. A right password that has expired is refused as expired, whatever the account, and is not changed there.
 
 Classic's login screen lists no accounts. It takes an account's full name in place of the user name, for a login and for that administrator:
 
