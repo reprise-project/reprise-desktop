@@ -317,7 +317,8 @@ impl Removal {
                 let mut stand: Vec<_> = stand.iter().rev().map(step).collect();
                 stand.reverse();
                 let failed = failed.map(|f| {
-                    let error = crate::netshare::met(&f.from, f.error);
+                    let error = (f.from.parent().and_then(crate::places::drive_away))
+                        .unwrap_or_else(|| crate::netshare::met(&f.from, f.error));
                     (f.from, error)
                 });
                 Ok(Removed::Renamed { stand, failed })
@@ -615,18 +616,26 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_on_a_drive_that_was_pulled_out_names_the_drive() {
+    fn a_job_on_a_drive_that_was_pulled_out_names_the_drive() {
         let t = tempfile::tempdir().unwrap();
         let stick = t.path().join("STICK");
         std::fs::create_dir(&stick).unwrap();
-        crate::places::PULLED.set(Some(stick.clone()));
-        let job = RemoveJob::start(vec![Removal::Erase(stick.join("a.txt"))], None, || {});
-        crate::places::PULLED.set(None);
-        let got = run(job, channel().1);
-        let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
-            panic!("{got:?}");
-        };
-        assert_eq!(error.to_string(), "the drive STICK is not connected");
+        let [a, b] = ["a.txt", "b.txt"].map(|n| stick.join(n));
+        for item in [Removal::Erase(a.clone()), Removal::Rename([(a, b)].into())] {
+            crate::places::PULLED.set(Some(stick.clone()));
+            let job = RemoveJob::start(vec![item], None, || {});
+            crate::places::PULLED.set(None);
+            let got = run(job, channel().1);
+            let error = match &got[0] {
+                RemoveEvent::Failed { error, .. } => error,
+                RemoveEvent::Done {
+                    removed: Removed::Renamed { failed: Some((_, error)), .. },
+                    ..
+                } => error,
+                _ => panic!("{got:?}"),
+            };
+            assert_eq!(error.to_string(), "the drive STICK is not connected");
+        }
     }
 
     /// Runs `job` to its end, moving `clock` an hour on at each turn once `stuck` holds, so only
