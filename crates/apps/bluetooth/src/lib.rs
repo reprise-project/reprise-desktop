@@ -688,6 +688,9 @@ impl BtApp {
                 if k.is_delete() {
                     return Some(self.devices.delete_key());
                 }
+                if k.is_enter() && k.mods.alt {
+                    return Some(self.devices.alt_enter());
+                }
                 if editmenu::opens(k.sym, k.mods.shift) {
                     let at = self.devices.list.menu_anchor(list, cm);
                     return Some(self.open_row_menu(at, ctx, true));
@@ -1939,6 +1942,18 @@ mod tests {
         }
         a.event(repriseapp::MAIN, key(keysym::DELETE, false), &mut ctx);
         assert!(!a.asking.is_empty());
+    }
+
+    #[test]
+    fn enter_on_a_device_connects_it_and_alt_enter_opens_its_properties() {
+        let (mut a, rx) = wired();
+        a.devices.list.select_row(Some(0));
+        a.devices.list_focus = true;
+        let mut ctx = test_ctx();
+        a.event(repriseapp::MAIN, key(keysym::RETURN, false), &mut ctx);
+        assert_eq!((connects(&rx), props_title(&a)), (1, None));
+        a.event(repriseapp::MAIN, key(keysym::RETURN, true), &mut ctx);
+        assert_eq!((connects(&rx), props_title(&a).as_deref()), (0, Some("Cans Properties")));
     }
 
     #[test]

@@ -421,7 +421,7 @@ impl Devices {
             return None;
         }
         if *key == form::Key::Enter {
-            return self.selected_path().map(Outcome::Properties);
+            return self.selected_path().map(Outcome::Toggle);
         }
         if let Some(form::Key::Char(c)) = crate::typed(key)
             && reprisekit::selection::types_ahead(c)
@@ -439,8 +439,16 @@ impl Devices {
     }
 
     pub fn delete_key(&self) -> Outcome {
+        self.on_selected(Outcome::Remove)
+    }
+
+    pub fn alt_enter(&self) -> Outcome {
+        self.on_selected(Outcome::Properties)
+    }
+
+    fn on_selected(&self, does: fn(String) -> Outcome) -> Outcome {
         match self.selected_path() {
-            Some(p) if self.blank_text().is_none() => Outcome::Remove(p),
+            Some(p) if self.blank_text().is_none() => does(p),
             _ => Outcome::None,
         }
     }
@@ -722,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn double_click_toggles_and_enter_opens_properties() {
+    fn double_click_and_enter_connect_or_disconnect() {
         let mut d = Devices::new(15, true);
         d.refresh(&four());
         let (x, y) = entry_point(&d, 1);
@@ -733,7 +741,7 @@ mod tests {
         );
         assert_eq!(
             d.list_key(&form::Key::Enter, &ControlMetrics::CLASSIC),
-            Some(Outcome::Properties("/d/1".into()))
+            Some(Outcome::Toggle("/d/1".into()))
         );
         assert_eq!(d.delete_key(), Outcome::Remove("/d/1".into()));
     }
