@@ -1334,6 +1334,7 @@ impl Host {
         for path in wanted {
             worker.request(path.clone(), p.generation, p.scale);
         }
+        worker.follow_thumbnailers();
     }
 
     /// The dialog draws at `scale`, `icons`' scale: its places, toolbar and entries wear their
@@ -1480,6 +1481,9 @@ impl Host {
     fn take_listed(&mut self, dlg: &mut FileDlg, cache: &mut IconCache) -> bool {
         self.read_due();
         self.follow_gone();
+        if self.thumbs.as_mut().is_some_and(Thumbs::take_let_go) {
+            self.ask_thumbs(dlg);
+        }
         if self.complete(dlg) {
             return true;
         }

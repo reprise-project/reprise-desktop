@@ -196,7 +196,7 @@ impl Explorer {
 
     /// Asks again for the thumbnails the view got none for, once home's thumbnailers came late.
     fn land_thumbnailers(&mut self, ctx: &Ctx) {
-        if self.thumbs.take_thumbnailers_landed() {
+        if self.thumbs.take_let_go() {
             self.request_thumbs(ctx);
         }
     }

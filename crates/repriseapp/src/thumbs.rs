@@ -2,7 +2,8 @@
 //! built-in decoders, JPEG XL, AVIF and other types in [`reprisefs::thumbnailers`]' jail.
 //!
 //! A file that does not answer within [`WITHIN`] keeps its icon and the worker moves on; past
-//! [`MAX_STUCK_PER_MOUNT`] such reads on one mount, files there are not tried until one returns.
+//! [`MAX_STUCK_PER_MOUNT`] such reads on one mount, files there are not tried until one returns,
+//! which wakes the window to ask for them again.
 
 use crate::Waker;
 use crate::ctx::WakeOnDrop;
@@ -14,13 +15,14 @@ use reprisefs::thumbnails::{Cleared, Rgba, Thumbnails, edge_for};
 use reprisefs::thumbpipe;
 use reprisekit::controls::shellview;
 use reprisekit::raster::Canvas;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Well past a large photo's read on a slow network mount, short enough that a dead mount holds the
 /// rest of the folder back only briefly.
@@ -75,13 +77,29 @@ pub struct Done {
 type Asked = (PathBuf, i32, u32);
 
 /// What [`Thumbs`] and its worker both hold.
-#[derive(Default)]
 struct Shared {
+    wake: Waker,
     /// The requests out. The worker skips a queued one no longer in it.
     pending: Mutex<HashSet<Asked>>,
+    /// The window can ask again for a request let go.
+    let_go: AtomicBool,
+    /// Files whose read has ended too late.
+    slow: Mutex<HashSet<PathBuf>>,
     /// Locked while a picture out of a compressed folder lies unpacked for its jail; true once
     /// [`Thumbs`] is gone, when none is unpacked any more.
     closed: Mutex<bool>,
+}
+
+impl Shared {
+    fn new(wake: Waker) -> Arc<Shared> {
+        Arc::new(Shared {
+            wake,
+            pending: Mutex::default(),
+            let_go: AtomicBool::new(false),
+            slow: Mutex::default(),
+            closed: Mutex::default(),
+        })
+    }
 }
 
 pub struct Thumbs {
@@ -91,7 +109,6 @@ pub struct Thumbs {
     side: u32,
     generation: u64,
     done_tx: Sender<(u32, Done)>,
-    wake: Waker,
     /// For [`Thumbs::follow_thumbnailers`].
     thumbnailers: Option<reprisefs::thumbnailers::HomeReadWait>,
 }
@@ -109,15 +126,24 @@ impl Thumbs {
         external: bool,
         wake: Waker,
     ) -> Thumbs {
+        Thumbs::over(decoders, cache, external, wake, Deadlines::new(WITHIN))
+    }
+
+    fn over(
+        decoders: Arc<Decoders>,
+        cache: Option<Thumbnails>,
+        external: bool,
+        wake: Waker,
+        fs: Deadlines,
+    ) -> Thumbs {
         let (tx, req_rx) = channel::<Request>();
         let (done_tx, rx) = channel();
         let test_tx = done_tx.clone();
-        let waker = wake.clone();
-        let shared = Arc::<Shared>::default();
+        let shared = Shared::new(wake);
         let ours = shared.clone();
         let worker = std::thread::Builder::new()
             .name("thumbs".to_string())
-            .spawn(move || work(decoders, external, cache, req_rx, done_tx, waker, ours))
+            .spawn(move || work(decoders, external, cache, req_rx, done_tx, ours, fs))
             .inspect_err(|e| log::warn!("no thumbnail worker: {e}"));
         Thumbs {
             tx: worker.is_ok().then_some(tx),
@@ -126,7 +152,6 @@ impl Thumbs {
             side: shellview::THUMB_INNER,
             generation: 0,
             done_tx: test_tx,
-            wake,
             thumbnailers: None,
         }
     }
@@ -140,19 +165,26 @@ impl Thumbs {
         let Some(read) = reprisefs::thumbnailers::home_read() else {
             return;
         };
-        read.on_end(WakeOnDrop(self.wake.clone()));
+        read.on_end(WakeOnDrop(self.shared.wake.clone()));
         self.thumbnailers = Some(read);
     }
 
-    /// Whether the read [`Thumbs::follow_thumbnailers`] waits for has landed. Every request that
-    /// got no thumbnail is then forgotten, for the host to ask again.
-    pub fn take_thumbnailers_landed(&mut self) -> bool {
+    /// Whether requests were forgotten for the host to ask again: a drive answers now, or the read
+    /// of [`Thumbs::follow_thumbnailers`] landed.
+    pub fn take_let_go(&mut self) -> bool {
+        let let_go = self.shared.let_go.swap(false, Ordering::AcqRel);
         if !self.thumbnailers.as_ref().is_some_and(|r| r.ended()) {
-            return false;
+            return let_go;
         }
         self.thumbnailers = None;
         lock(&self.shared.pending).clear();
         true
+    }
+
+    #[cfg(test)]
+    pub(crate) fn let_go(&self) {
+        lock(&self.shared.pending).clear();
+        self.shared.let_go.store(true, Ordering::Release);
     }
 
     /// For tests: hands in a thumbnail without decoding.
@@ -249,12 +281,11 @@ fn work(
     mut cache: Option<Thumbnails>,
     rx: Receiver<Request>,
     tx: Sender<(u32, Done)>,
-    wake: Waker,
     shared: Arc<Shared>,
+    fs: Deadlines,
 ) {
     let mut queue: VecDeque<Request> = VecDeque::new();
     let mut newest = 0u64;
-    let fs = Deadlines::new(WITHIN);
     let mut make = Make::new(&decoders, external);
     loop {
         let Ok(req) = rx.recv() else {
@@ -274,8 +305,9 @@ fn work(
             if req.generation < newest || !wanted() {
                 continue;
             }
-            // A file no decoder claims, or whose read is given up on, answers nothing: its path
-            // stays pending, so it is not read again until the listing or the view lets it go.
+            // A file no decoder claims answers nothing: its path stays pending, so it is not read
+            // again until the listing or the view lets it go.
+            let fs = Deadlines { again: Some(again(&shared, &req)), ..fs.clone() };
             let edge = edge_for(req.side * req.scale as u32);
             let made = match req.held {
                 Some(held) => held_thumbnail(&make, edge, held, &fs, &shared.closed),
@@ -295,9 +327,23 @@ fn work(
             if tx.send((req.side, done)).is_err() {
                 return;
             }
-            wake.wake();
+            shared.wake.wake();
         }
     }
+}
+
+/// Lets `req` go for the window to ask again, but a file that was too slow only once, so that one
+/// that always is does not keep the drive busy.
+fn again(shared: &Arc<Shared>, req: &Request) -> Again {
+    let (shared, asked) = (shared.clone(), (req.path.clone(), req.scale, req.side));
+    Arc::new(move |why| {
+        if why == GaveUp::Slow && !lock(&shared.slow).insert(asked.0.clone()) {
+            return;
+        }
+        lock(&shared.pending).remove(&asked);
+        shared.let_go.store(true, Ordering::Release);
+        shared.wake.wake();
+    })
 }
 
 /// The thumbnail helper of [`reprisefs::thumbpipe`]: answers the paths on stdin until it closes.
@@ -681,7 +727,7 @@ fn held_thumbnail(
     if held.size == 0 || held.size > HELD_MAX {
         return None;
     }
-    let end = std::time::Instant::now() + fs.within;
+    let end = Instant::now() + fs.within;
     let h = held.clone();
     let bytes = fs
         .run(&held.archive, move || {
@@ -740,16 +786,29 @@ fn made_from(png: &[u8], edge: u32) -> Option<Made> {
 }
 
 /// Runs file-system calls on their own threads and gives up on each after `within`.
+#[derive(Clone)]
 struct Deadlines {
     within: Duration,
     stuck: Arc<Stuck>,
     /// Must not touch the path.
     mount_of: fn(&std::path::Path) -> PathBuf,
+    /// Told when a call given up on can be made again.
+    again: Option<Again>,
+}
+
+type Again = Arc<dyn Fn(GaveUp) + Send + Sync>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GaveUp {
+    /// The call returned after its deadline.
+    Slow,
+    /// It was refused untried, and its mount takes calls again.
+    Refused,
 }
 
 impl Deadlines {
     fn new(within: Duration) -> Deadlines {
-        Deadlines { within, stuck: STUCK.clone(), mount_of }
+        Deadlines { within, stuck: STUCK.clone(), mount_of, again: None }
     }
 
     /// `TimedOut` past `within`, or at once while [`MAX_STUCK_PER_MOUNT`] earlier calls on `path`'s
@@ -760,14 +819,19 @@ impl Deadlines {
         call: impl FnOnce() -> io::Result<T> + Send + 'static,
     ) -> io::Result<T> {
         let mount = (self.mount_of)(path);
-        let Some(slot) = Stuck::take(&self.stuck, &mount) else {
+        let Some(slot) = Stuck::take(&self.stuck, &mount, self.again.as_ref()) else {
             return Err(io::Error::new(io::ErrorKind::TimedOut, BudgetFull(mount)));
         };
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let (due, again) = (Instant::now() + self.within, self.again.clone());
         std::thread::Builder::new().name("thumbs-read".into()).spawn(move || {
             let out = call();
             drop(slot);
             let _ = tx.send(out);
+            // The wait below starts after `due` was set, so an answer sent before it was taken.
+            if let Some(again) = again.filter(|_| Instant::now() >= due) {
+                again(GaveUp::Slow);
+            }
         })?;
         rx.recv_timeout(self.within).unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
     }
@@ -777,19 +841,32 @@ fn mount_of(path: &std::path::Path) -> PathBuf {
     reprisefs::places::mount_point_of(&reprisefs::ops::mount_points(), path)
 }
 
-/// The calls started and not yet returned, by mount point.
+/// The calls started and not yet returned.
 #[derive(Default)]
-struct Stuck(Mutex<std::collections::HashMap<PathBuf, usize>>);
+struct Stuck(Mutex<Calls>);
+
+#[derive(Default)]
+struct Calls {
+    /// By mount point.
+    out: HashMap<PathBuf, usize>,
+    /// The mount points of the calls refused.
+    refused: Vec<(PathBuf, Again)>,
+}
+
+fn full(out: &HashMap<PathBuf, usize>, mount: &std::path::Path) -> bool {
+    out.get(mount).is_some_and(|&n| n >= MAX_STUCK_PER_MOUNT)
+        || out.values().sum::<usize>() >= MAX_STUCK
+}
 
 impl Stuck {
-    /// `None` when the mount or the process is full.
-    fn take(stuck: &Arc<Stuck>, mount: &std::path::Path) -> Option<Slot> {
-        let mut by = lock(&stuck.0);
-        let on = by.get(mount).copied().unwrap_or(0);
-        if on >= MAX_STUCK_PER_MOUNT || by.values().sum::<usize>() >= MAX_STUCK {
+    /// `None` when the mount or the process is full; `again` is then told once it no longer is.
+    fn take(stuck: &Arc<Stuck>, mount: &std::path::Path, again: Option<&Again>) -> Option<Slot> {
+        let mut calls = lock(&stuck.0);
+        if full(&calls.out, mount) {
+            calls.refused.extend(again.map(|a| (mount.to_path_buf(), a.clone())));
             return None;
         }
-        by.insert(mount.to_path_buf(), on + 1);
+        *calls.out.entry(mount.to_path_buf()).or_default() += 1;
         Some(Slot { stuck: stuck.clone(), mount: mount.to_path_buf() })
     }
 }
@@ -802,12 +879,18 @@ struct Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut by = lock(&self.stuck.0);
-        if let Some(n) = by.get_mut(&self.mount) {
+        let mut calls = lock(&self.stuck.0);
+        let Calls { out, refused } = &mut *calls;
+        if let Some(n) = out.get_mut(&self.mount) {
             *n -= 1;
             if *n == 0 {
-                by.remove(&self.mount);
+                out.remove(&self.mount);
             }
+        }
+        let free: Vec<_> = refused.extract_if(.., |(mount, _)| !full(out, mount)).collect();
+        drop(calls);
+        for (_, again) in free {
+            again(GaveUp::Refused);
         }
     }
 }
@@ -833,7 +916,7 @@ fn take_queued(rx: &Receiver<Request>, queue: &mut VecDeque<Request>, newest: &m
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::Ordering;
+    use reprisebus::testbus::until;
 
     fn stub() -> (Sender<(u32, Done)>, Thumbs) {
         let (done_tx, rx) = channel();
@@ -843,11 +926,10 @@ mod tests {
             Thumbs {
                 tx: None,
                 rx,
-                shared: Arc::default(),
+                shared: Shared::new(crate::waker()),
                 side: shellview::THUMB_INNER,
                 generation: 0,
                 done_tx: keep,
-                wake: crate::waker(),
                 thumbnailers: None,
             },
         )
@@ -859,6 +941,7 @@ mod tests {
             within,
             stuck: Arc::default(),
             mount_of: |p| p.parent().unwrap_or(p).to_path_buf(),
+            again: None,
         }
     }
 
@@ -943,7 +1026,7 @@ mod tests {
             _: (u32, u32),
             _: crate::decode::Budget,
         ) -> Result<crate::decode::Decoded, crate::decode::Unread> {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.0.fetch_add(1, Ordering::SeqCst);
             assert!(!bytes.starts_with(b"FAKE PANIC"), "a decoder bug");
             (!bytes.starts_with(b"FAKE BAD"))
                 .then(|| crate::decode::Decoded {
@@ -977,16 +1060,16 @@ mod tests {
             .expect("decoded");
         let again = thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs())
             .expect("cached");
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
         assert_eq!(first.thumb, again.thumb);
         assert_eq!((again.dims, again.sized), ((640, 320), true));
         thumbnail(&mut Make::new(&decoders, false), 128, None, &src, &fs()).expect("decoded");
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(count.load(Ordering::SeqCst), 2);
         for _ in 0..2 {
             let mut make = Make::new(&decoders, false);
             thumbnail(&mut make, 1024, Some(&mut cache), &src, &fs()).expect("decoded");
         }
-        let decoded = count.load(std::sync::atomic::Ordering::SeqCst);
+        let decoded = count.load(Ordering::SeqCst);
         assert_eq!(decoded, 4, "one that fits its square is not kept");
     }
 
@@ -1008,11 +1091,7 @@ mod tests {
         assert_eq!(first.pixels, [0xff00_00ff, 0xff00_ff00]);
         assert_eq!(thumbpipe::read_reply(&mut r, 128).unwrap(), None);
         assert_eq!(thumbpipe::read_reply(&mut r, 128).unwrap(), Some(first));
-        assert_eq!(
-            count.load(std::sync::atomic::Ordering::SeqCst),
-            2,
-            "the second ask is a cache hit"
-        );
+        assert_eq!(count.load(Ordering::SeqCst), 2, "the second ask is a cache hit");
     }
 
     #[test]
@@ -1049,10 +1128,10 @@ mod tests {
         assert_eq!((held("normal"), held("large")), (0, 1));
         thumbnail(&mut Make::new(&decoders, false), edge(2), Some(&mut cache), &src, &fs())
             .expect("cached");
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
         thumbnail(&mut Make::new(&decoders, false), edge(1), Some(&mut cache), &src, &fs())
             .expect("decoded");
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(count.load(Ordering::SeqCst), 2);
         assert_eq!((held("normal"), held("large")), (1, 1));
     }
 
@@ -1156,7 +1235,7 @@ mod tests {
                 thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs());
             assert!(made.is_none());
         }
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 
     #[test]
@@ -1175,10 +1254,10 @@ mod tests {
         }
         drop(tx);
         let (done_tx, done) = channel();
-        let shared = Arc::<Shared>::default();
+        let shared = Shared::new(crate::waker());
         lock(&shared.pending).extend((1..=3).map(|s| (src.clone(), s, shellview::THUMB_INNER)));
-        work(Arc::new(decoders), false, None, rx, done_tx, crate::waker(), shared);
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
+        work(Arc::new(decoders), false, None, rx, done_tx, shared, fs());
+        assert_eq!(count.load(Ordering::SeqCst), 0);
         assert!(done.try_recv().is_err());
     }
 
@@ -1224,13 +1303,13 @@ mod tests {
         let (dir, src, decoders, count, _) = counted(b"FAKE picture");
         let kept = dir.path().join("b.fake");
         std::fs::write(&kept, b"FAKE picture").unwrap();
-        let shared = Arc::<Shared>::default();
+        let shared = Shared::new(crate::waker());
         lock(&shared.pending).insert((kept.clone(), 1, shellview::THUMB_INNER));
         let (tx, rx) = channel();
         let (done_tx, done) = channel();
         let ours = shared.clone();
         let worker = std::thread::spawn(move || {
-            work(Arc::new(decoders), false, None, rx, done_tx, crate::waker(), ours)
+            work(Arc::new(decoders), false, None, rx, done_tx, ours, fs())
         });
         for path in [&src, &kept] {
             let req = Request {
@@ -1247,7 +1326,7 @@ mod tests {
         worker.join().unwrap();
         assert_eq!(made.path, kept);
         assert!(done.try_recv().is_err(), "a.fake is not made");
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 
     #[test]
@@ -1261,19 +1340,18 @@ mod tests {
             thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs())
                 .is_none()
         );
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
         std::fs::write(&src, b"FAKE picture, saved again").unwrap();
         assert!(
             thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs())
                 .is_some()
         );
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(count.load(Ordering::SeqCst), 2);
     }
 
     /// A named pipe without a writer stands for a dead mount.
     #[test]
     fn a_read_that_hangs_is_given_up_and_bounded_per_mount() {
-        use std::time::Instant;
         const SHORT: Duration = Duration::from_millis(50);
         let dir = tempfile::tempdir().unwrap();
         let mounts: Vec<PathBuf> = (0..4).map(|i| dir.path().join(format!("dead{i}"))).collect();
@@ -1287,7 +1365,7 @@ mod tests {
             std::fs::write(m.join("there.png"), b"a picture").unwrap();
         }
         let fs = fs_within(SHORT);
-        let free = Deadlines { within: WITHIN, stuck: fs.stuck.clone(), mount_of: fs.mount_of };
+        let free = Deadlines { stuck: fs.stuck.clone(), ..fs_within(WITHIN) };
         let read_on = |fs: &Deadlines, p: &std::path::Path| {
             let q = p.to_path_buf();
             fs.run(p, move || std::fs::read(q))
@@ -1319,15 +1397,13 @@ mod tests {
         }
         refused_at_once(&live, "every mount once the process is full");
 
-        let end = Instant::now() + Duration::from_secs(5);
-        while !fs.stuck.0.lock().unwrap().is_empty() {
-            assert!(Instant::now() < end, "the blocked reads return");
+        until("the blocked reads return", || {
             for m in &mounts {
                 // A read-write open of a pipe never blocks, and wakes the readers waiting on it.
                 let _ = std::fs::OpenOptions::new().read(true).write(true).open(m.join("hang.png"));
             }
-            std::thread::sleep(Duration::from_millis(5));
-        }
+            lock(&fs.stuck.0).out.is_empty()
+        });
         assert_eq!(read_free(&live).unwrap(), b"a picture", "reads run again");
         assert_eq!(read_free(&mounts[0].join("there.png")).unwrap(), b"a picture");
     }
@@ -1337,17 +1413,55 @@ mod tests {
         let (_dir, src, decoders, count, mut cache) = counted(b"FAKE picture");
         let fs = fs();
         let mount = src.parent().unwrap().to_path_buf();
-        (fs.stuck.0.lock().unwrap()).insert(mount.clone(), MAX_STUCK_PER_MOUNT);
+        lock(&fs.stuck.0).out.insert(mount.clone(), MAX_STUCK_PER_MOUNT);
         assert!(
             thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs).is_none()
         );
         assert_eq!(count.load(Ordering::SeqCst), 0, "nothing decoded");
-        fs.stuck.0.lock().unwrap().remove(&mount);
+        lock(&fs.stuck.0).out.remove(&mount);
         assert!(
             thumbnail(&mut Make::new(&decoders, false), 128, Some(&mut cache), &src, &fs).is_some(),
             "not marked failed in the cache"
         );
         assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_picture_skipped_while_its_drive_hangs_comes_once_it_answers() {
+        let (_dir, src, decoders, _, _) = counted(b"FAKE picture");
+        let (fs, mount) = (fs(), src.parent().unwrap().to_path_buf());
+        lock(&fs.stuck.0).out.insert(mount.clone(), MAX_STUCK_PER_MOUNT);
+        let mut thumbs = Thumbs::over(Arc::new(decoders), None, false, crate::waker(), fs.clone());
+        thumbs.request(src.clone(), 0, 1);
+        until("the picture is skipped", || !lock(&fs.stuck.0).refused.is_empty());
+        assert!(thumbs.asked(&src, 1) && !thumbs.take_let_go(), "not asked for meanwhile");
+        drop(Slot { stuck: fs.stuck.clone(), mount });
+        assert!(thumbs.take_let_go() && !thumbs.asked(&src, 1), "the window asks again");
+        thumbs.request(src.clone(), 0, 1);
+        until("the picture comes", || !thumbs.drain().is_empty());
+    }
+
+    #[test]
+    fn a_file_read_too_late_is_let_go_once() {
+        let shared = Shared::new(crate::waker());
+        let path = PathBuf::from("/pics/a.png");
+        let req = Request { path: path.clone(), held: None, generation: 0, scale: 1, side: 94 };
+        let ((ended, ends), inner) = (channel(), again(&shared, &req));
+        let told: Again = Arc::new(move |why| {
+            inner(why);
+            ended.send(()).unwrap();
+        });
+        let fs = Deadlines { again: Some(told), ..fs_within(Duration::from_millis(50)) };
+        for (asked, why) in [(false, "the first time"), (true, "always slow")] {
+            lock(&shared.pending).insert((path.clone(), 1, 94));
+            let (end, held) = channel::<()>();
+            let read = fs.run(&path, move || held.recv().map_err(io::Error::other));
+            assert_eq!(read.unwrap_err().kind(), io::ErrorKind::TimedOut);
+            assert!(!lock(&shared.pending).is_empty(), "{why}: kept while its read is out");
+            end.send(()).unwrap();
+            ends.recv_timeout(Duration::from_secs(60)).expect("the read's end is told");
+            assert_eq!(!lock(&shared.pending).is_empty(), asked, "{why}");
+        }
     }
 
     /// Its only thumbnailer is a script running `body` for `*.pdf`; it logs to `dir/runs`.
@@ -1538,8 +1652,8 @@ mod tests {
         let ask = |make: &mut Make, cache: &mut Thumbnails| {
             // The runs file is written once the script starts, which idle priority can delay.
             let before = runs(dir.path());
-            let end = std::time::Instant::now() + Duration::from_secs(20);
-            while runs(dir.path()) == before && std::time::Instant::now() < end {
+            let end = Instant::now() + Duration::from_secs(20);
+            while runs(dir.path()) == before && Instant::now() < end {
                 assert!(thumbnail(make, 128, Some(cache), &doc, &fs()).is_none());
             }
         };
@@ -1626,11 +1740,7 @@ mod tests {
                 held_thumbnail(&make, 128, h, &fs(), &shared.closed);
                 make
             });
-            let end = std::time::Instant::now() + Duration::from_secs(60);
-            while jxl_runs(dir.path()).is_empty() {
-                assert!(std::time::Instant::now() < end, "the helper runs");
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            until("the helper runs", || !jxl_runs(dir.path()).is_empty());
             std::fs::write(&go, b"").unwrap();
             drop(thumbs);
             let left = std::fs::read_dir(dir.path()).unwrap().flatten();
