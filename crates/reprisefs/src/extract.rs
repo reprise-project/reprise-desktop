@@ -1,7 +1,7 @@
 //! Extracting archives with `bsdtar` (zip, 7z, tar), never with `-P`, each into a fresh folder;
 //! docs/security.md "Extracting archives" has the rules.
 
-use crate::archive::Key;
+use crate::archive::{Key, Listings};
 use crate::names;
 use crate::ops::{LeftOut, Why};
 use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
@@ -385,15 +385,20 @@ impl Failure {
 }
 
 impl ArchiveJob {
-    /// Lists every archive first (the totals; an entry landing outside refuses its archive), then
-    /// extracts each in order on a thread. A failed archive holds the job for a [`Decision`].
-    pub fn extract(items: Vec<Archive>, wake: impl Fn() + Send + 'static) -> ArchiveJob {
-        ArchiveJob::extract_within(items, Limits::of, wake)
+    /// Lists every archive before the first comes out. A failed one holds the job for a
+    /// [`Decision`]. A zip's password in `archives` goes before any it asks for.
+    pub fn extract(
+        items: Vec<Archive>,
+        archives: Listings,
+        wake: impl Fn() + Send + 'static,
+    ) -> ArchiveJob {
+        ArchiveJob::extract_within(items, archives, Limits::of, wake)
     }
 
     /// [`ArchiveJob::extract`], `limits` saying how much each folder takes.
     pub(crate) fn extract_within(
         items: Vec<Archive>,
+        archives: Listings,
         limits: fn(&Path) -> Limits,
         wake: impl Fn() + Send + 'static,
     ) -> ArchiveJob {
@@ -402,7 +407,7 @@ impl ArchiveJob {
         let given = Given::default();
         let to_take = given.clone();
         let mut job = ArchiveJob::on_thread("reprisefs-extract", meter, wake, move |m, send| {
-            run(&items, &to_take, limits, m, send)
+            run(&items, (&archives, &to_take), limits, m, send)
         });
         job.given = given;
         job
@@ -496,7 +501,7 @@ impl Drop for ArchiveJob {
 
 fn run(
     items: &[Archive],
-    given: &Given,
+    passwords: (&Listings, &Given),
     limits: fn(&Path) -> Limits,
     m: &Meter,
     send: &dyn Fn(ArchiveEvent) -> bool,
@@ -507,7 +512,7 @@ fn run(
     let mut apart: Vec<Vec<Apart>> = vec![Vec::new(); items.len()];
     for (index, a) in items.iter().enumerate() {
         m.set_current(&name(a));
-        let listed = list_unlocked((index, &a.src), &mut keys[index], given, m, send);
+        let listed = list_unlocked((index, &a.src), &mut keys[index], passwords, m, send);
         if listed == Err(Failure::Cancelled) {
             send(ArchiveEvent::Finished);
             return;
@@ -529,7 +534,7 @@ fn run(
         m.set_at(index);
         m.set_current(&name(a));
         if std::mem::take(&mut again) && lists[index].is_err() {
-            lists[index] = list_unlocked((index, &a.src), &mut keys[index], given, m, send);
+            lists[index] = list_unlocked((index, &a.src), &mut keys[index], passwords, m, send);
             if let Ok(l) = &lists[index] {
                 m.add_totals(measure(a, l));
             }
@@ -542,7 +547,7 @@ fn run(
                 let on = (a, keys[index].as_slice(), apart[index].as_slice());
                 match extract(on, &mut failed, m, done, *l, limits) {
                     Err(Failure::WrongKey) if keys[index].len() < MOST_KEYS => {
-                        match ask_key(index, Ask::Another, given, m, send) {
+                        match ask_key(index, Ask::Another, passwords.1, m, send) {
                             Ok(typed) => {
                                 keys[index].push(typed);
                                 go_apart(&mut apart[index], failed, keys[index].len() - 1);
@@ -670,25 +675,29 @@ fn go_apart(apart: &mut Vec<Apart>, failed: Vec<Vec<u8>>, k: usize) {
     });
 }
 
-/// [`list`], asking the host for an encrypted zip's password ([`ArchiveEvent::Locked`]) until
-/// one opens it, which `keys` keeps, or the host gives none.
+/// [`list`], trying the window's own password on an encrypted zip and then asking the host for one
+/// ([`ArchiveEvent::Locked`]) until one opens it, which `keys` keeps, or the host gives none.
 fn list_unlocked(
     (index, archive): (usize, &Path),
     keys: &mut Vec<Key>,
-    given: &Given,
+    (archives, given): (&Listings, &Given),
     m: &Meter,
     send: &dyn Fn(ArchiveEvent) -> bool,
 ) -> Result<Listed, Failure> {
+    let mut own = archives.key(archive);
     let mut ask = Ask::First;
     loop {
         match list(archive, !keys.is_empty(), m) {
             Err(Failure::Locked) => {}
             listed => return listed,
         }
-        let typed = ask_key(index, ask, given, m, send)?;
-        match crate::archive::try_key(archive, &typed, m) {
-            Ok(true) => keys.push(typed),
-            Ok(false) => ask = Ask::Wrong,
+        let (key, wrong) = match own.take() {
+            Some(key) => (key, Ask::First),
+            None => (ask_key(index, ask, given, m, send)?, Ask::Wrong),
+        };
+        match crate::archive::try_key(archive, &key, m) {
+            Ok(true) => keys.push(key),
+            Ok(false) => ask = wrong,
             Err(_) if m.cancelled() => return Err(Failure::Cancelled),
             Err(why) => return Err(Failure::Tool(why)),
         }
@@ -2127,7 +2136,13 @@ pub(crate) mod tests {
                     true
                 };
                 match zips {
-                    false => run(&archives, &Given::default(), Limits::of, &m, &send),
+                    false => run(
+                        &archives,
+                        (&Listings::default(), &Given::default()),
+                        Limits::of,
+                        &m,
+                        &send,
+                    ),
                     true => crate::compress::tests::compressed(&d.join("a.txt"), &m, &send),
                 }
                 let told = got.into_inner().into_iter().find_map(|ev| match ev {
@@ -2229,17 +2244,18 @@ pub(crate) mod tests {
     /// [`run_job`], answering each [`ArchiveEvent::Locked`] with the next of `keys`, None for
     /// a box cancelled.
     fn run_keyed(items: Vec<Archive>, pick: Decision, keys: &[Option<&str>]) -> Vec<ArchiveEvent> {
-        run_keyed_on(items, pick, keys).0
+        run_keyed_on(Listings::default(), items, pick, keys).0
     }
 
-    /// [`run_keyed`], with the job's meter as it ended.
+    /// [`run_keyed`] for a window with `archives`, with the job's meter as it ended.
     fn run_keyed_on(
+        archives: Listings,
         items: Vec<Archive>,
         pick: Decision,
         keys: &[Option<&str>],
     ) -> (Vec<ArchiveEvent>, Arc<Meter>) {
         let (wtx, woke) = mpsc::channel();
-        let mut job = ArchiveJob::extract(items, move || {
+        let mut job = ArchiveJob::extract(items, archives, move || {
             let _ = wtx.send(());
         });
         let mut keys = keys.iter();
@@ -2296,6 +2312,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn extract_takes_the_windows_password_only_while_the_zip_is_the_one_it_opened() {
+        for replaced in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let d = t.path();
+            let pack = |text: &str| {
+                std::fs::write(d.join("a.txt"), text).unwrap();
+                let args = ["--options", "zip:encryption=aes256", "--passphrase", "pw"];
+                bsdtar(d, &[&args[..], &["-a", "-cf", "locked.zip", "a.txt"]].concat());
+            };
+            pack("secret");
+            let zip = d.join("locked.zip");
+            let window = Listings::default();
+            let key = Key::new(zeroize::Zeroizing::new("pw".into())).expect("a key");
+            window.keep(window.check_key(&zip, key).unwrap().expect("it opens the zip"));
+            if replaced {
+                pack("another secret");
+            }
+            let items = vec![Archive { src: zip, here: false, to: None }];
+            let answers: &[_] = if replaced { &[None] } else { &[] };
+            let (got, _) = run_keyed_on(window, items, Decision::Abort, answers);
+            let asks = matches!(got[0], ArchiveEvent::Locked { ask: Ask::First, .. });
+            assert_eq!((asks, d.join("locked/a.txt").exists()), (replaced, !replaced), "{got:?}");
+        }
+    }
+
+    #[test]
     fn a_name_loses_the_asks_for_a_password_bsdtar_wrote_after_it() {
         assert_eq!(without_asks(b"a.txtEnter passphrase:Enter passphrase:"), b"a.txt");
         assert_eq!(without_asks(b"a.txt"), b"a.txt");
@@ -2310,6 +2352,7 @@ pub(crate) mod tests {
         bsdtar(d, &[&args[..], &["-a", "-cf", "locked.zip", "a.txt"]].concat());
         std::fs::create_dir(d.join("out")).unwrap();
         let (got, m) = run_keyed_on(
+            Listings::default(),
             vec![Archive { src: d.join("locked.zip"), here: false, to: Some(d.join("out")) }],
             Decision::Abort,
             &[Some("pw")],
@@ -2884,7 +2927,9 @@ pub(crate) mod tests {
             move || {
                 let _ = wtx.send(());
             },
-            move |m, send| run(&items, &Given::default(), Limits::of, m, send),
+            move |m, send| {
+                run(&items, (&Listings::default(), &Given::default()), Limits::of, m, send)
+            },
         );
         drop(job);
         assert!(
@@ -3290,6 +3335,7 @@ pub(crate) mod tests {
             let items = vec![Archive { src: d.join("pack.tar"), here, to: None }];
             let mut job = ArchiveJob::extract_within(
                 items,
+                Listings::default(),
                 |_| Limits::from_free(0, None),
                 move || {
                     let _ = wtx.send(());

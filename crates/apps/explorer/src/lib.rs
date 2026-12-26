@@ -3393,7 +3393,7 @@ impl Explorer {
                 crc: None,
             };
             let (file, by_type) = (file.to_path_buf(), self.opening(false, open, to));
-            let key = self.archives.key(&file);
+            let archives = self.archives.clone();
             let (globs, apps) = (self.globs.clone(), self.app_index.clone());
             let copy = move || {
                 let store = reprisefs::archive::Store::of(&file);
@@ -3401,6 +3401,7 @@ impl Explorer {
                     Ok(dir) => dir,
                     Err(e) => return Opened::NotCopied(e.to_string()),
                 };
+                let key = archives.key(&file);
                 let copied = reprisefs::archive::copy_out((&file, key.as_ref()), &entry, &dir);
                 drop(key);
                 let copy = match copied {
