@@ -302,7 +302,6 @@ glass-dark.png "Name" x5
 glass-dark.png "Normal" x1
 glass-dark.png "On the page" x1
 glass-dark.png "OpenDocu..." x3
-glass-dark.png "Other..." x1
 glass-dark.png "Pictures" x1
 glass-dark.png "Pressed" x1
 glass-dark.png "Second" x1
@@ -363,7 +362,6 @@ glass.png "Name" x5
 glass.png "Normal" x1
 glass.png "On the page" x1
 glass.png "OpenDocu..." x3
-glass.png "Other..." x1
 glass.png "Pictures" x1
 glass.png "Pressed" x1
 glass.png "Second" x1
@@ -454,7 +452,6 @@ reprisekit-gallery.png "Open:" x1
 reprisekit-gallery.png "OpenDo..." x1
 reprisekit-gallery.png "OpenDocu..." x1
 reprisekit-gallery.png "Other Programs:" x2
-reprisekit-gallery.png "Other..." x1
 reprisekit-gallery.png "PM" x2
 reprisekit-gallery.png "Pictures" x2
 reprisekit-gallery.png "Program 1" x1

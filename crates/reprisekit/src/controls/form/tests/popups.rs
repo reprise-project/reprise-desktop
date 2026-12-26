@@ -111,8 +111,14 @@ fn a_hosted_colour_popup_draws_alone_as_in_the_form_and_is_hit_where_it_was_put(
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     let t = tr();
-    for look in [Interface::Classic, Interface::Blue] {
-        let theme = theme_for(look);
+    let at_100 = (Rect::new(10, 10, 75, 21), Rect::new(10, 31, 98, 151));
+    let at_200 = (Rect::new(20, 20, 150, 42), Rect::new(20, 62, 196, 302));
+    for (look, size, (grown, popup)) in [
+        (Interface::Classic, 100, at_100),
+        (Interface::Blue, 100, at_100),
+        (Interface::Blue, 200, at_200),
+    ] {
+        let theme = theme_for(look).with_text_size(size);
         let red = Color::rgb(255, 0, 0);
         let blue = Color::rgb(0, 0, 255);
         let palette = vec![red, blue, Color::rgb(0, 255, 0)];
@@ -120,19 +126,16 @@ fn a_hosted_colour_popup_draws_alone_as_in_the_form_and_is_hit_where_it_was_put(
         let mut f =
             Form::new(vec![Item::new("c", button, Control::Color(ColorButton::new(red, palette)))]);
         assert!(f.spots().is_empty(), "nothing to show while closed");
-        f.click(at(&f, 20, 15));
         let p = theme.paint();
-        let mut whole = Canvas::new(200, 200);
+        let mut whole = Canvas::new(400, 400);
+        draw(&mut whole, &t, &p, &f, false, PX);
+        f.click(at(&f, 25, 25));
         draw(&mut whole, &t, &p, &f, false, PX);
         let spots = f.spots();
         assert_eq!(spots.len(), 1);
-        assert_eq!(
-            spots[0].anchor,
-            Anchor::Below(Rect::new(10, 10, 98, 21)),
-            "{look:?}: the popup hangs 21 px under the button's top"
-        );
+        assert_eq!(spots[0].anchor, Anchor::Below(grown), "{look:?} {size}");
         let r = spots[0].rect;
-        assert_eq!(r, Rect::new(10, 31, 98, 151), "{look:?}");
+        assert_eq!(r, popup, "{look:?} {size}");
         let mut own = Canvas::new(r.width as u32, r.height as u32);
         f.draw_level(0, &mut own, (-r.x, -r.y), &theme, &t);
         for y in 0..r.height {
@@ -141,11 +144,12 @@ fn a_hosted_colour_popup_draws_alone_as_in_the_form_and_is_hit_where_it_was_put(
             }
         }
         f.host();
-        let mut bare = Canvas::new(200, 200);
+        let mut bare = Canvas::new(400, 400);
         draw(&mut bare, &t, &p, &f, false, PX);
         assert_eq!(bare.get(r.x + 30, r.y + 30), 0, "{look:?}: the form leaves the popup out");
         f.place(0, (300, 400));
-        f.click(at(&f, 300 + 5 + 23 + 9, 400 + 5 + 9));
+        let (x, y) = f.units().size((5 + 23 + 9, 5 + 9));
+        f.click(at(&f, 300 + x, 400 + y));
         let Control::Color(b) = &f.items[0].control else { unreachable!() };
         assert_eq!(
             (b.color, b.open),
@@ -245,6 +249,57 @@ fn alt_o_in_an_open_colour_popup_presses_other() {
     f.click(at(&f, 20, 15));
     assert_eq!(f.key(Key::Access('x')), Event::None);
     assert!(f.popup_open(), "another letter leaves it open");
+}
+
+#[test]
+fn an_open_colour_popup_works_from_the_keyboard_and_reads_out_its_colours() {
+    use crate::access::{self, accesskit::Role};
+    let palette = crate::schemes::PALETTE;
+    let button = Rect::new(10, 10, 75, 21);
+    let opened = |from: usize, key: Option<Key>| {
+        let colour = ColorButton::new(palette[from], palette.to_vec());
+        let mut f = Form::new(vec![Item::new("c", button, Control::Color(colour))]);
+        f.focus_id("c");
+        match key {
+            Some(key) => f.key(key),
+            None => f.click(at(&f, 20, 15)),
+        };
+        assert!(f.popup_open());
+        f
+    };
+    let space = Some(Key::Space);
+    for (from, open, keys, to) in [
+        (0, &space, vec![Key::Right, Key::Enter], 1),
+        (0, &space, vec![Key::Down, Key::Down, Key::Left, Key::Space], 7),
+        (5, &Some(Key::Drop), vec![Key::Up, Key::Enter], 1),
+        (5, &space, vec![Key::End, Key::Enter], 19),
+        (5, &space, vec![Key::Home, Key::Escape], 5),
+        (5, &space, vec![Key::Enter], 5),
+        (5, &None, vec![Key::Right, Key::Enter], 6),
+        (5, &None, vec![Key::Enter], 5),
+    ] {
+        let mut f = opened(from, open.clone());
+        let mut last = Event::None;
+        for key in &keys {
+            last = f.key(key.clone());
+        }
+        let Control::Color(b) = &f.items[0].control else { unreachable!() };
+        assert_eq!((b.color, b.open), (palette[to], false), "{from} {open:?} {keys:?}");
+        assert_eq!(last, Event::changed("c", from != to), "{from} {open:?} {keys:?}");
+    }
+
+    let mut f = opened(5, space);
+    f.key(Key::Right);
+    let mut tree = access::Tree::window("Form", (300, 300));
+    let focus = f.access(&mut tree, access::ROOT, &tr(), PX).unwrap();
+    let names: Vec<_> = tree
+        .nodes()
+        .filter(|(_, n)| n.role() == Role::Button)
+        .map(|(_, n)| n.label().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(names.len(), 21, "{names:?}");
+    let name = format!("Color 7: {}", palette[6].hex());
+    assert_eq!(tree.get_mut(focus).and_then(|n| n.label()), Some(name.as_str()));
 }
 
 #[test]
