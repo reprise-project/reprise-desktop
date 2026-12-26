@@ -356,7 +356,7 @@ fn pick(
     let picked = crate::picker::pick(
         turn,
         crate::picker::Purpose::Screenshot,
-        &crate::remotedesktop::display_name(app_id),
+        crate::remotedesktop::asking(app_id),
         crate::inputlink::Asks::Permission(app_id.into()),
         entries,
         None,

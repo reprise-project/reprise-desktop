@@ -1,6 +1,7 @@
 //! `org.freedesktop.impl.portal.Background`: which apps run with and
 //! without a window, and the "running in the background" prompt.
 
+use reprisekit::controls::askingapp::AskingApp;
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 use zbus::object_server::SignalEmitter;
@@ -70,14 +71,13 @@ impl Background {
         let answer = request
             .run(None, move |cancel| {
                 let app = if name.trim().is_empty() {
-                    crate::remotedesktop::display_name(&id)
+                    crate::remotedesktop::asking(&id)
                 } else {
-                    name
+                    AskingApp { name, id }
                 };
                 let input = crate::permit::Input {
                     parent: None,
                     app,
-                    asker: id,
                     offer_remember: true,
                     ..Default::default()
                 };

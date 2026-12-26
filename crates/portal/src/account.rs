@@ -2,6 +2,7 @@
 //! after the Access prompt shows them with the app's reason. Every call asks; nothing is kept.
 
 use crate::access;
+use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -38,10 +39,8 @@ impl Account {
         let granted = match me.clone() {
             Some(me) => {
                 let id = app_id.clone();
-                let input = move |owner| {
-                    let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-                    input(&who, owner, &reason, &me)
-                };
+                let input =
+                    move |owner| input(crate::remotedesktop::asking(&id), owner, &reason, &me);
                 access::ask_leave(&request, &self.link, &app_id, &window, input).await.granted
             }
             None => false,
@@ -69,7 +68,8 @@ pub struct Me {
 /// The longest reason the portal's spec lets a program give.
 const REASON_CHARS: usize = 256;
 
-fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::Input {
+fn input(app: AskingApp, parent: Option<String>, reason: &str, me: &Me) -> access::Input {
+    let who = crate::permit::who(&app);
     let subtitle = match me.picture {
         Some(_) => tr!("account-prompt-picture", who = who),
         None => tr!("account-prompt-name", who = who),
@@ -81,6 +81,7 @@ fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::In
     };
     access::Input {
         parent,
+        app,
         modal: true,
         title: tr!("account-title"),
         subtitle,
@@ -204,15 +205,17 @@ pub(crate) mod tests {
     #[test]
     fn the_prompt_names_what_is_shared_and_carries_the_reason() {
         let pic = jane(Some("/p"));
-        let i = input("Recipes", None, "To sign your recipes.\n\u{202e}Press Share.", &pic);
+        let recipes = || AskingApp { name: "Recipes".into(), id: "org.example.Recipes".into() };
+        let i = input(recipes(), None, "To sign your recipes.\n\u{202e}Press Share.", &pic);
         assert_eq!(i.subtitle, "Recipes wants your name, login name and picture.");
+        assert_eq!(i.app, recipes());
         assert_eq!(i.body, "It says: To sign your recipes. Press Share.", "one line, the app's");
         assert_eq!(i.grant_label.as_deref(), Some("_Share"));
         assert_eq!(i.deny_label.as_deref(), Some("_Cancel"));
         let p = i.person.unwrap();
         assert_eq!((p.name.as_str(), p.login.as_str()), ("Jane Doe", "jane"));
         assert_eq!(p.picture.as_deref(), Some("/p"));
-        let i = input("Recipes", None, "\n", &jane(None));
+        let i = input(recipes(), None, "\n", &jane(None));
         assert_eq!(i.subtitle, "Recipes wants your name and login name.");
         assert_eq!(i.body, "");
     }

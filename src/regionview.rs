@@ -5,6 +5,7 @@
 //! `screenshot` renders is clean; in Record mode the pick starts a recording (`screenrecord`)
 //! instead. For the Screenshot portal's Area target, the pick goes to its `reprise_area_pick_v1`.
 
+use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::controls::regionselect::{self, BORDER, DIM, Event, RegionSelect};
 use reprisekit::tr;
@@ -145,9 +146,21 @@ impl State {
         if open || self.desktop_locked() {
             return asker.cancelled();
         }
+        let app = AskingApp { name: app, id: String::new() };
         let model =
-            RegionSelect::for_app(self.region_start(), &app).with_screens(self.screen_names());
+            RegionSelect::for_app(self.region_start(), app).with_screens(self.screen_names());
         self.show_region(model, Vec::new(), Some(asker));
+    }
+
+    /// The portal told which app `r` is for.
+    pub fn area_pick_asker(&mut self, r: &RepriseAreaPickV1) {
+        let asked = |v: &&mut RegionView| v.asker.as_ref().is_some_and(|a| a.id() == r.id());
+        if let Some(v) = self.panels.region.as_mut().filter(asked)
+            && let Some(id) = PickData::asker_of(r)
+        {
+            v.model.set_app_id(id);
+            self.redraw_region();
+        }
     }
 
     fn show_region(
@@ -441,10 +454,14 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut portal = h.connect_portal();
-        let (_pick, log) = portal.pick_area("Paint");
+        let (pick, log) = portal.pick_area("Paint");
+        for id in ["org.example.Paint", "org.example.Other"] {
+            pick.asker(id.into());
+        }
         h.roundtrip(&mut portal);
         let v = h.state.panels.region.as_ref().expect("the overlay opens");
-        assert_eq!(v.model.app(), Some("Paint"));
+        let paint = AskingApp { name: "Paint".into(), id: "org.example.Paint".into() };
+        assert_eq!(v.model.app(), Some(&paint));
         h.tap_key(KEY_V);
         let v = h.state.panels.region.as_ref().expect("V leaves it open");
         assert!(!v.model.records(), "V does not switch to a recording");

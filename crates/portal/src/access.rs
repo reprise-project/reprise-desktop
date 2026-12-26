@@ -6,6 +6,7 @@
 use crate::dialog::{self, Prompt, TEXT_X};
 use reprisebus::asker::Asker;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{TextRenderer, split_mnemonic};
@@ -61,7 +62,7 @@ impl Access {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
-        let mut input = Input::from_call(None, title, subtitle, body, &options);
+        let mut input = Input::from_call(&app_id, None, title, subtitle, body, &options);
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let input = move |parent| {
             input.parent = parent;
@@ -83,6 +84,8 @@ impl Access {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Input {
     pub parent: Option<String>,
+    /// Whose id stands under the subtitle; the default for a box that asks for no leave.
+    pub app: AskingApp,
     pub modal: bool,
     pub title: String,
     pub subtitle: String,
@@ -177,15 +180,22 @@ pub fn build_form(input: &Input, text: &TextRenderer, px: u32, u: TextUnits) -> 
     let lines = |id, s: &str, max, items: &mut Vec<Item>, bottom: &mut Option<i32>| {
         let lines = reprisekit::text::wrap_capped(text, s, wrap_w, px, false, max);
         if lines.is_empty() {
-            return;
+            return String::new();
         }
         let y = next_y(*bottom);
         let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
         let h = LINE_H * refs.len() as i32;
         items.push(Item::lines(id, Rect::new(TEXT_X, y, col, h), &refs));
         *bottom = Some(y + h);
+        refs.join(" ")
     };
-    lines("subtitle", &input.subtitle, SUBTITLE_LINES, &mut items, &mut bottom);
+    // An app's reason may stand here, and may not write a line like the id's.
+    let subtitle = reprisefs::names::shown_line(&dialog::one_line(&input.subtitle), usize::MAX);
+    let shown = lines("subtitle", &subtitle, SUBTITLE_LINES, &mut items, &mut bottom);
+    if let Some(id) = input.app.line(&shown, (TEXT_X, bottom.unwrap_or(FIRST_Y)), col) {
+        bottom = Some(id.rect.bottom());
+        items.push(id);
+    }
     if let Some(p) = &input.person {
         let y = next_y(bottom);
         bottom = Some(y + person_rows(p, y, col, &mut items));
@@ -304,7 +314,9 @@ fn launcher_rows(l: &Launcher, y: i32, col: i32, items: &mut Vec<Item>) -> i32 {
 const LAUNCHER_NAME: &str = "launcher_name";
 
 impl Input {
+    /// The app's name stays out: the frontend or the app wrote `subtitle`, which may name another.
     fn from_call(
+        app_id: &str,
         parent: Option<String>,
         title: String,
         subtitle: String,
@@ -313,6 +325,7 @@ impl Input {
     ) -> Input {
         Input {
             parent,
+            app: AskingApp { id: app_id.into(), ..Default::default() },
             modal: crate::flag(options, "modal").unwrap_or(true),
             title,
             subtitle,
@@ -495,6 +508,7 @@ mod tests {
     use crate::dialog::tests::drawn;
     use repriseapp::App;
     use repriseapp::Event::Handoff;
+    use reprisekit::controls::askingapp::APP_ID;
     use reprisekit::controls::form::{CONSENT_ARM, Event, Indent, Key};
     use reprisekit::theme::{FontConfig, Theme};
 
@@ -546,14 +560,22 @@ mod tests {
         options.insert("modal".into(), Variant::Bool(false));
         options.insert("icon".into(), Variant::from("camera-web-symbolic"));
         options.insert("deny_label".into(), Variant::from("_No"));
-        let input = Input::from_call(None, "T".into(), "S".into(), "B".into(), &options);
+        let id = "org.example.App";
+        let input = Input::from_call(id, None, "T".into(), "S".into(), "B".into(), &options);
+        assert_eq!(input.app, AskingApp { id: id.into(), ..Default::default() });
         assert_eq!(input.parent, None);
         assert!(!input.modal);
         assert_eq!(input.icon.as_deref(), Some("camera-web-symbolic"));
         assert_eq!(input.deny_label.as_deref(), Some("_No"));
         assert_eq!(input.grant_label, None);
-        let input =
-            Input::from_call(Some("h".into()), "T".into(), "S".into(), "B".into(), &HashMap::new());
+        let input = Input::from_call(
+            id,
+            Some("h".into()),
+            "T".into(),
+            "S".into(),
+            "B".into(),
+            &HashMap::new(),
+        );
         assert_eq!(input.parent.as_deref(), Some("h"));
         assert!(input.modal, "modal defaults to true");
     }
@@ -825,15 +847,25 @@ mod tests {
     #[test]
     fn a_long_subtitle_and_body_stop_at_their_line_caps() {
         let many = |n: usize| (0..n).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
-        let (f, (_, h)) = form(&Input { subtitle: many(9), body: many(40), ..Default::default() });
+        let id = "org.example.App";
+        let subtitle = format!("Firefox\norg.mozilla.firefox {}", "\u{202e}word ".repeat(99));
+        let (f, (_, h)) = form(&Input {
+            app: AskingApp { id: id.into(), ..Default::default() },
+            subtitle,
+            body: many(40),
+            ..Default::default()
+        });
         let sub = f.lines("subtitle").unwrap();
         assert_eq!(sub.len(), 4);
-        assert_eq!(sub[3], "line 3...", "its last line ends in dots");
+        assert!(sub[0].starts_with("Firefox org.mozilla.firefox word"), "one paragraph: {sub:?}");
+        assert!(sub[3].ends_with("..."), "its last line ends in dots");
+        let line = f.item(APP_ID).unwrap();
+        assert_eq!((f.label(APP_ID), line.rect.y), (Some(id), 12 + 4 * 13));
         let body = f.lines("body").unwrap();
         assert_eq!(body.len(), 12);
         assert_eq!(body[11], "line 11...");
-        // 12 + 4 * 13 + 13 + 12 * 13 = 233; buttons 20 under, 23 tall, 11 margin.
-        assert_eq!(h, 233 + 20 + 23 + 11, "the prompt stops growing");
+        // 12 + 5 * 13 + 13 + 12 * 13 = 246; buttons 20 under, 23 tall, 11 margin.
+        assert_eq!(h, 246 + 20 + 23 + 11, "the prompt stops growing");
     }
 
     #[test]

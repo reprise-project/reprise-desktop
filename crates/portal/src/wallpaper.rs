@@ -146,8 +146,7 @@ impl Wallpaper {
             let preview = shown.then(|| fd_path(&picture));
             let input = crate::permit::Input {
                 parent,
-                app: crate::remotedesktop::display_name(&id),
-                asker: id.clone(),
+                app: crate::remotedesktop::asking(&id),
                 items,
                 preview,
                 offer_remember: consent == Some(Consent::Ask { offer_remember: true }),
@@ -157,7 +156,7 @@ impl Wallpaper {
             let allowed = match consent {
                 Some(Consent::Remembered) => true,
                 Some(Consent::Ask { .. }) => {
-                    crate::permit::ask_keeping(kind, STORE, &id, false, &[], input, &cancel)
+                    crate::permit::ask_keeping(kind, STORE, false, &[], input, &cancel)
                 }
                 None => crate::permit::ask_with(kind, input, &cancel).allowed(),
             };

@@ -11,12 +11,12 @@ pub const PAD: i32 = 5;
 pub const BELOW_POINTER: (i32, i32) = (0, 19);
 
 pub fn size(text: &TextRenderer, theme: &Theme, lines: &[String]) -> (i32, i32) {
-    box_size(text, theme, lines, PAD, line_pitch(theme))
+    box_size(text, theme, (lines, None), PAD, line_pitch(theme))
 }
 
 /// `target` is that of the canvas the tip is blitted onto.
 pub fn draw(theme: &Theme, text: &TextRenderer, lines: &[String], target: Target) -> Canvas {
-    draw_box(theme, text, lines, (PAD, line_pitch(theme)), target)
+    draw_box(theme, text, (lines, None), (PAD, line_pitch(theme)), target)
 }
 
 /// [`BELOW_POINTER`] from the hotspot, pushed left and up to stay inside `within`.

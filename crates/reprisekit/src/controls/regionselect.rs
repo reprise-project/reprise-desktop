@@ -8,12 +8,13 @@
 //! through the screens. Enter takes what is marked. An app's screenshot takes no window by keys.
 
 use crate::access::{self, Tree, accesskit};
-use crate::controls::tooltip::{draw_tip, tip_size};
+use crate::controls::askingapp::{AskingApp, kept_end};
+use crate::controls::tooltip::{draw_noted_tip, draw_tip, noted_tip_size, tip_size};
 use crate::keycap::shown_chord;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, wrap};
 use crate::textedit::keysym;
-use crate::theme::Theme;
+use crate::theme::{Theme, small_print};
 use accesskit::NodeId;
 
 /// How far the pointer moves (either axis, logical px) before a press becomes a drag.
@@ -41,8 +42,8 @@ pub struct RegionSelect {
     pointer: (i32, i32),
     dragging: bool,
     record: bool,
-    /// The display name of the app the screenshot goes to.
-    app: Option<String>,
+    /// The app the screenshot goes to.
+    app: Option<AskingApp>,
     /// The windows Tab steps through, topmost first, each with its title.
     windows: Vec<(Rect, String)>,
     /// The screens S steps through, left to right, each with its name.
@@ -77,9 +78,8 @@ impl RegionSelect {
         RegionSelect { pointer, record, ..RegionSelect::default() }
     }
 
-    /// A screenshot for `app`, which may be empty for an app with no name.
-    pub fn for_app(pointer: (i32, i32), app: &str) -> RegionSelect {
-        RegionSelect { pointer, app: Some(app.to_string()), ..RegionSelect::default() }
+    pub fn for_app(pointer: (i32, i32), app: AskingApp) -> RegionSelect {
+        RegionSelect { pointer, app: Some(app), ..RegionSelect::default() }
     }
 
     /// The windows Tab steps through, topmost first, each the area it takes and its title.
@@ -93,8 +93,14 @@ impl RegionSelect {
         RegionSelect { screens, ..self }
     }
 
-    pub fn app(&self) -> Option<&str> {
-        self.app.as_deref()
+    pub fn app(&self) -> Option<&AskingApp> {
+        self.app.as_ref()
+    }
+
+    pub fn set_app_id(&mut self, id: &str) {
+        if let Some(app) = &mut self.app {
+            app.id = id.into();
+        }
     }
 
     pub fn records(&self) -> bool {
@@ -291,6 +297,8 @@ pub struct Layout {
     pub mode_low: bool,
     /// The mode tip's text, wrapped to fit the pointer's screen at its scale, for [`draw_mode`].
     pub mode_label: String,
+    /// Which line of it is the app id, in small print.
+    pub mode_id: Option<usize>,
     /// The output scale `mode_label` was wrapped for.
     pub scale: i32,
 }
@@ -306,8 +314,8 @@ pub fn layout(
 ) -> Layout {
     debug_assert_eq!(theme.scale, 1, "layout scales the theme itself");
     let (scaled, t) = (theme.scaled(scale), text.for_output(scale));
-    let mode_label = mode_label(m, t, &scaled, screen.width);
-    let (w, h) = tip_size(t, &scaled, &mode_label);
+    let (mode_label, mode_id) = mode_label(m, t, &scaled, screen.width);
+    let (w, h) = noted_tip_size(t, &scaled, &mode_label, mode_id);
     let size = ((w + scale - 1) / scale, (h + scale - 1) / scale);
     let sel = m.selection().map(|s| s.intersect(&area));
     let readout =
@@ -321,6 +329,7 @@ pub fn layout(
             mode,
             mode_low,
             mode_label,
+            mode_id,
             scale,
         };
     };
@@ -328,13 +337,21 @@ pub fn layout(
     let keep = |rs: [Rect; 4]| -> Vec<Rect> {
         rs.iter().map(|r| r.intersect(&area)).filter(|r| !r.is_empty()).collect()
     };
-    Layout { dim: keep(dim), border: keep(border), readout, mode, mode_low, mode_label, scale }
+    let (dim, border) = (keep(dim), keep(border));
+    Layout { dim, border, readout, mode, mode_low, mode_label, mode_id, scale }
 }
 
 pub fn mode_text(m: &RegionSelect) -> String {
+    let (mode, id, keys) = mode_parts(m);
+    [Some(mode), id, Some(keys)].into_iter().flatten().collect::<Vec<_>>().join("\n")
+}
+
+/// What the mode tip says: the mode, the app id under it and the keys.
+fn mode_parts(m: &RegionSelect) -> (String, Option<String>, String) {
     let (v, s) = (shown_chord("V"), shown_chord("S"));
     let (tab, shift, enter) = (shown_chord("Tab"), shown_chord("Shift"), shown_chord("Enter"));
-    let (mode, keys) = match (m.app.as_deref(), m.record) {
+    let app = m.app.as_ref().map(AskingApp::said);
+    let (mode, keys) = match (app.as_deref(), m.record) {
         (Some(""), _) => (tr!("regionselect-shot-app"), None),
         (Some(app), _) => (tr!("regionselect-shot-for", app = app), None),
         (None, false) => (tr!("regionselect-shot", v = v), Some(tab)),
@@ -347,18 +364,30 @@ pub fn mode_text(m: &RegionSelect) -> String {
         }
         None => tr!("regionselect-keys-area", s = s, shift = shift, enter = enter, esc = esc),
     };
-    format!("{mode}\n{keys}")
+    let id = m.app.as_ref().and_then(|app| app.id_under(&mode));
+    (mode, id, keys)
 }
 
-/// Wrapped so its tip fits `screen_w` logical px less `MODE_MARGIN` each side.
-fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i32) -> String {
-    let full = mode_text(m);
+/// Wrapped so its tip fits `screen_w` logical px less `MODE_MARGIN` each side, and which line is
+/// the app id, cut to one.
+fn mode_label(
+    m: &RegionSelect,
+    text: &TextRenderer,
+    theme: &Theme,
+    screen_w: i32,
+) -> (String, Option<usize>) {
+    let (mode, id, keys) = mode_parts(m);
     let room = (screen_w - 2 * MODE_MARGIN) * theme.scale - tip_size(text, theme, "").0;
-    let text = text.lang_of(&full);
-    (wrap(text, &full, room, theme.fonts.size_px).iter())
-        .map(|l| l.as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let px = theme.fonts.size_px;
+    let text = text.lang_of(&mode_text(m));
+    let mut lines = wrap(text, &mode, room, px);
+    let at = id.map(|id| {
+        let cut = text.ellipsize_keeping(&id, kept_end(&id), room, false, small_print(px));
+        lines.push(cut.into_owned());
+        lines.len() - 1
+    });
+    lines.extend(wrap(text, &keys, room, px));
+    (lines.join("\n"), at)
 }
 
 /// At the top of `screen`, or at its bottom (true) when that covers neither `sel` nor `readout`
@@ -408,7 +437,7 @@ pub fn draw_readout(theme: &Theme, text: &TextRenderer, m: &RegionSelect) -> Opt
 /// The mode tip with the lines `lay` wrapped, drawn at the scale `lay` was laid out for.
 pub fn draw_mode(theme: &Theme, text: &TextRenderer, lay: &Layout) -> Canvas {
     debug_assert_eq!(theme.scale, lay.scale, "the mode tip draws at its layout's scale");
-    draw_tip(theme, text, &lay.mode_label)
+    draw_noted_tip(theme, text, &lay.mode_label, lay.mode_id)
 }
 
 pub fn access(m: &RegionSelect, lay: &Layout, tree: &mut Tree, parent: NodeId) {
@@ -428,6 +457,10 @@ mod tests {
     use super::*;
     use crate::access::accesskit::Role;
     use crate::theme::FontConfig;
+
+    fn paint() -> AskingApp {
+        AskingApp { name: "Paint".into(), id: "org.example.Paint".into() }
+    }
 
     fn dragged(from: (i32, i32), to: (i32, i32)) -> RegionSelect {
         let mut m = RegionSelect::new(from, false);
@@ -461,7 +494,7 @@ mod tests {
 
     #[test]
     fn a_click_for_an_app_picks_nothing_and_a_drag_after_it_still_picks() {
-        let mut m = RegionSelect::for_app((0, 0), "Paint");
+        let mut m = RegionSelect::for_app((0, 0), paint());
         m.press((50, 60));
         assert_eq!(m.release((51, 60)), Event::Redraw);
         assert_eq!(m.selection(), None, "the click leaves no anchor");
@@ -544,16 +577,16 @@ mod tests {
 
     #[test]
     fn a_screenshot_for_an_app_names_it_and_v_keeps_it_a_screenshot() {
-        let mut m = RegionSelect::for_app((0, 0), "Paint");
+        let mut m = RegionSelect::for_app((0, 0), paint());
         assert_eq!(m.toggle_record(), Event::None);
         assert!(!m.records());
         assert_eq!(
             mode_text(&m),
-            "Screenshot for Paint: drag an area.\n\
+            "Screenshot for Paint: drag an area.\norg.example.Paint\n\
              Or press S to pick a screen, or hold Shift and press the arrow keys to mark an area, \
              then press Enter. Esc or a right click cancels."
         );
-        let m = RegionSelect::for_app((0, 0), "");
+        let m = RegionSelect::for_app((0, 0), AskingApp::default());
         assert!(mode_text(&m).starts_with("Screenshot for an app:"));
         let own = mode_text(&RegionSelect::new((0, 0), false));
         assert!(own.ends_with("Esc or a right click cancels."), "{own}");
@@ -678,7 +711,7 @@ mod tests {
         assert_eq!(m.selection(), Some(left), "the next one wraps round");
         m.key(S, false, left, area);
         assert_eq!(m.key(keysym::RETURN, false, right, area), Event::Region(right));
-        let mut m = RegionSelect::for_app((0, 0), "Paint").with_screens(named(&[left]));
+        let mut m = RegionSelect::for_app((0, 0), paint()).with_screens(named(&[left]));
         m.key(S, false, left, area);
         assert_eq!(
             m.key(keysym::RETURN, false, left, area),
@@ -706,7 +739,7 @@ mod tests {
 
     #[test]
     fn an_apps_screenshot_steps_through_no_window_by_keys_but_takes_an_area() {
-        let mut m = RegionSelect::for_app((0, 0), "Paint").with_windows(named(&WINDOWS));
+        let mut m = RegionSelect::for_app((0, 0), paint()).with_windows(named(&WINDOWS));
         assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None);
         assert_eq!(keyed(&mut m, keysym::RIGHT, false), Event::None);
         assert_eq!(m.selection(), None);
@@ -772,7 +805,8 @@ mod tests {
     fn the_mode_tip_draws_at_every_scale_the_lines_its_layout_wrapped() {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
-        let m = RegionSelect::new((0, 0), false);
+        let long = AskingApp { id: format!("org.example.{}.Paint", "a".repeat(200)), ..paint() };
+        let m = RegionSelect::for_app((0, 0), long);
         for w in (240..=900).step_by(2) {
             let screen = Rect::new(0, 0, w, 600);
             for s in [1, 2] {
@@ -785,6 +819,8 @@ mod tests {
                     (lay.mode.width, lay.mode.height),
                     "a {w} px screen at scale {s}: the tip is as laid out"
                 );
+                assert!(lay.mode.width <= w - 2 * MODE_MARGIN, "{w} px at {s}");
+                assert!(lay.mode_label.contains(".Paint\n"), "{:?}", lay.mode_label);
             }
         }
     }
@@ -874,7 +910,7 @@ mod tests {
             let modes = [
                 ("record=false", RegionSelect::new((0, 0), false)),
                 ("record=true", RegionSelect::new((0, 0), true)),
-                ("app", RegionSelect::for_app((0, 0), "Paint")),
+                ("app", RegionSelect::for_app((0, 0), paint())),
             ];
             let screen = Rect::new(0, 0, 1280, 1024);
             for (mode, m) in &modes {

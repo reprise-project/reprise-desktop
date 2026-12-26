@@ -482,6 +482,7 @@ A program's box closes when the program leaves the bus. The Open With chooser an
 
 Permission prompts, share pickers, Access prompts and location prompts keep you from allowing something while you type or click elsewhere:
 
+- **Who asks.** Under the name that a program gives itself, its app ID stands in small print, unless the name is the ID. For a Flatpak app or a snap it comes from the sandbox. Any other program can make one up or have none. A colour picker names nobody.
 - **Keys.** Access keys need `Alt`. `Enter` means Deny or Cancel wherever the focus is, and `Space` never presses Allow. In a permission, Access or location prompt, `Enter`, `Space` on Deny and the end of the asking program close it like `Esc`: no answer is kept, a new request asks again, and a background program goes on this once. A Deny that is kept takes a click, a touch, `Alt` and its letter, or a screen reader's press.
 - **First half second.** A prompt ignores input for 500 ms after it gets the keyboard, and after a screen wakes. A key held down before does nothing in it.
 - **Pointer.** Clicks, taps and pen presses are ignored for 500 ms after the prompt came or moved under a resting pointer, unless you moved it yourself, and after a program moved the pointer: an app's RemoteDesktop session, a pointer warp, or the end of a pointer lock or an input capture. The second click of a double click is ignored too. A program cannot warp the pointer to a spot of its window that something else covers.

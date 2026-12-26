@@ -389,6 +389,11 @@ pub fn text_px(px: u32, pct: u32) -> u32 {
     ((px * pct + 50) / 100).min(FontConfig::SIZE_PX_MAX.max(px))
 }
 
+/// The size of small print beside text at `px`.
+pub(crate) fn small_print(px: u32) -> u32 {
+    px * 5 / 6
+}
+
 /// How a layout drawn for 100% text grows: the UI font's px at the text size over its px at 100%.
 /// Bevels and pictures keep their size; the small controls grow by [`TextUnits::small`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

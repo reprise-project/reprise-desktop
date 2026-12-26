@@ -29,6 +29,7 @@ use std::time::Duration;
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use reprisebus::{On, PROPERTIES};
+use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::controls::locationprompt::{self, Answer};
 use reprisekit::tr;
 use smithay::reexports::calloop::{LoopHandle, channel::Sender};
@@ -126,14 +127,11 @@ pub fn config_changed(state: &mut State) {
     }
 }
 
-/// The name in its desktop entry, else the id, which a program outside a sandbox states itself.
-fn program(state: &State, desktop_id: &str) -> String {
-    reprisefs::names::said_name(&crate::privacy::app_name(&state.app_index, desktop_id))
-}
-
 /// The pin's tooltip: who reads the location, by the name in their desktop entries.
 pub fn tip(state: &State) -> String {
-    let mut names: Vec<String> = state.location.apps.iter().map(|id| program(state, id)).collect();
+    let name =
+        |id: &String| reprisefs::names::said_name(&crate::privacy::app_name(&state.app_index, id));
+    let mut names: Vec<String> = state.location.apps.iter().map(name).collect();
     names.sort();
     names.dedup();
     let who = crate::privacy::Who::of(&names);
@@ -204,13 +202,13 @@ fn looked_up(state: &mut State, seq: u64, remembered: Option<bool>) {
         None => {}
     }
     log::info!("location: asking about {desktop_id:?}");
-    let program = program(state, &desktop_id);
+    let name = crate::privacy::app_name(&state.app_index, &desktop_id);
     let waits = state.icons.waits();
     let scale = state.draw_scale_at(state.new_dialog_output().as_ref());
     let icon = prompt_icon(state, &desktop_id, scale);
     let waited = state.icons.waits() != waits;
-    let fields = locationprompt::Fields { program, icon };
-    let d = crate::dialog::Dialog::location_prompt(&fields, desktop_id.clone());
+    let app = AskingApp { name, id: desktop_id.clone() };
+    let d = crate::dialog::Dialog::location_prompt(&locationprompt::Fields { app, icon });
     let seq = crate::taskbar::next_seq();
     state.location.pending = Some(Pending { id: desktop_id, replies, seq });
     state.open_dialog(d);
@@ -604,10 +602,15 @@ impl Prop {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::harness::keys::*;
     use crate::icon::{land, red, two_outputs};
+
+    pub(crate) fn maps() -> locationprompt::Fields {
+        let app = AskingApp { name: "Maps".into(), id: MAPS.into() };
+        locationprompt::Fields { app, icon: None }
+    }
 
     /// The open prompt's picture.
     fn picture(h: &crate::harness::Harness) -> Option<crate::raster::Canvas> {
@@ -720,12 +723,14 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.app_index = vec![crate::harness::app("org.example.Maps.desktop", "Maps", "maps")];
-        for (id, name) in [(MAPS, "Maps"), ("org.example.maps", "org.example.maps")] {
+        let like = "org.example.maps";
+        for (id, name, line) in [(MAPS, "Maps", Some(MAPS)), (like, like, None)] {
             let _rx = ask(&mut h, id);
             h.until("the prompt", |s| waiting(s, id));
             let page = h.state.dialogs.views[0].dialog.form().expect("its form").open_page();
             let question = page.lines("question").expect("the question").join(" ");
             assert_eq!(question, format!("Allow {name} to use your location?"));
+            assert_eq!(page.label(reprisekit::controls::askingapp::APP_ID), line);
             answer(&mut h.state, id, Answer { allow: false, remember: false });
         }
     }

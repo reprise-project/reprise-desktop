@@ -9,6 +9,7 @@ use crate::{
     CastState, RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, SessionData, SessionKind, Sessions,
 };
 use reprisebus::permissions::GRANT_PROMPTS;
+use reprisekit::controls::askingapp::AskingApp;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
@@ -766,6 +767,11 @@ pub(crate) fn display_name(app_id: &str) -> String {
         return String::new();
     }
     app_entry(app_id).map_or_else(|| app_id.to_string(), |a| a.name)
+}
+
+/// Who asks where the frontend gave `app_id`, scanning the desktop entries for its name. Blocking.
+pub(crate) fn asking(app_id: &str) -> AskingApp {
+    AskingApp { name: display_name(app_id), id: app_id.into() }
 }
 
 pub(crate) fn app_entry(app_id: &str) -> Option<reprisefs::apps::AppEntry> {

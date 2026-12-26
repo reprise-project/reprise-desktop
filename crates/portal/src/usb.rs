@@ -182,8 +182,7 @@ pub fn permit(asked: Asked, cancel: &AtomicBool) -> bool {
     let words = grant(&asked.devices).filter(|_| asked.offer_remember);
     let input = Input {
         parent: asked.parent,
-        app: crate::remotedesktop::display_name(&asked.app_id),
-        asker: asked.app_id.clone(),
+        app: crate::remotedesktop::asking(&asked.app_id),
         items: asked.devices.iter().map(|d| d.line.clone()).collect(),
         offer_remember: words.is_some(),
         ..Default::default()
@@ -191,8 +190,7 @@ pub fn permit(asked: Asked, cancel: &AtomicBool) -> bool {
     match words {
         Some(words) => {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            let (id, sandboxed) = (&asked.app_id, asked.sandboxed);
-            crate::permit::ask_keeping(Kind::Usb, STORE, id, sandboxed, &words, input, cancel)
+            crate::permit::ask_keeping(Kind::Usb, STORE, asked.sandboxed, &words, input, cancel)
         }
         None => crate::permit::ask_with(Kind::Usb, input, cancel).allowed(),
     }

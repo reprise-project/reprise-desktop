@@ -7,7 +7,7 @@ use crate::look::widgets::CalcKey;
 use crate::raster::{Canvas, Rect};
 use crate::text::Align;
 use crate::textedit::TextEdit;
-use crate::theme::Color;
+use crate::theme::{Color, small_print};
 
 use super::{CHECK, Control, Memo, RADIO_ROW};
 
@@ -58,6 +58,8 @@ pub struct Item {
     pub steers: Option<&'static str>,
     /// See [`Item::belongs_to`].
     pub of: Option<&'static str>,
+    /// See [`Item::small_print`].
+    pub small: bool,
 }
 
 /// `UnderCheck` starts under a check box's label; `Px(n)` is `n` px right of the rect's left edge
@@ -93,6 +95,7 @@ impl Item {
             least_h: 0,
             steers: None,
             of: None,
+            small: false,
         }
     }
 
@@ -135,6 +138,16 @@ impl Item {
     /// "..." goes before them.
     pub fn keeps(self, n: usize) -> Item {
         Item { keep: n, ..self }
+    }
+
+    /// A label set smaller than the form's text, in a row as tall.
+    pub(crate) fn small_print(self) -> Item {
+        Item { small: true, ..self }
+    }
+
+    /// The size its label draws at in a form at `px`.
+    pub(super) fn label_px(&self, px: u32) -> u32 {
+        if self.small { small_print(px) } else { px }
     }
 
     pub fn named(self, name: impl Into<String>) -> Item {

@@ -766,9 +766,7 @@ pub(crate) mod tests {
 
     /// The location prompt opens, as it does on its own when a program asks for the location.
     pub(crate) fn open_location_prompt(h: &mut Harness) {
-        let fields =
-            reprisekit::controls::locationprompt::Fields { program: "Maps".into(), icon: None };
-        let d = crate::dialog::Dialog::location_prompt(&fields, "org.example.Maps".into());
+        let d = crate::dialog::Dialog::location_prompt(&crate::location::tests::maps());
         h.state.open_dialog(d);
         h.dispatch();
     }

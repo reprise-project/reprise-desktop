@@ -209,7 +209,7 @@ pub fn draw_only(
                 let r = if *align == Align::Left { at_ink(r) } else { r };
                 // The fit may widen a label past the page or window that shows it.
                 let shown = clip.map_or(c.bounds(), |v| v.scaled(s).intersect(&c.bounds())).right();
-                let text = item_text(text, it);
+                let (text, px) = (item_text(text, it), it.label_px(px));
                 let label = &*ellipsized(form, i, text, label, r.right().min(shown) - r.x, px);
                 let r = text.ink_box(r, label, false, px, c.scale());
                 if *enabled {

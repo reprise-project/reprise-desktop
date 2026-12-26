@@ -219,7 +219,7 @@ impl Form {
     ) -> (Vec<Rect>, Vec<fit::Kind>) {
         let (cm, u) = (self.controls(), self.units());
         // At scale `s` a glyph run can ink wider than `s` times its 1x width: the need holds both.
-        let ink_in = |text: Option<&TextRenderer>, plain: &str| {
+        let ink_in = |text: Option<&TextRenderer>, plain: &str, px: u32| {
             let Some(text) = text else {
                 return 0;
             };
@@ -229,11 +229,12 @@ impl Form {
                 _ => one.max((text.ink_width(plain, false, px) + s - 1) / s),
             }
         };
-        let ink = |plain: &str| ink_in(text, plain);
+        let ink = |plain: &str| ink_in(text, plain, px);
         let measure = |t: &str| text.map_or(0, |_| ink(&crate::text::split_mnemonic(t).0));
         let measure_label = |it: &Item, t: &str| {
             text.map_or(0, |text| {
-                ink_in(Some(item_text(text, it)), &crate::text::split_mnemonic(t).0)
+                let plain = crate::text::split_mnemonic(t).0;
+                ink_in(Some(item_text(text, it)), &plain, it.label_px(px))
             })
         };
         // A first glyph that hooks left of the pen needs a rect that holds it.
@@ -242,6 +243,7 @@ impl Form {
                 return 0;
             };
             let (text, plain) = (item_text(text, it), crate::text::split_mnemonic(t).0);
+            let px = it.label_px(px);
             let one = text.ink_before(&plain, false, px / s as u32);
             match s {
                 1 => one,
@@ -373,10 +375,12 @@ impl Form {
         self.lay_out_notes(text, 1, px);
         let text = text.dialog(self.font);
         let (cm, u) = (self.controls(), self.units());
-        let measure =
-            |t: &TextRenderer, s: &str| t.ink_width(&crate::text::split_mnemonic(s).0, false, px);
-        let lead =
-            |t: &TextRenderer, s: &str| t.ink_before(&crate::text::split_mnemonic(s).0, false, px);
+        let measure = |t: &TextRenderer, s: &str, px| {
+            t.ink_width(&crate::text::split_mnemonic(s).0, false, px)
+        };
+        let lead = |t: &TextRenderer, s: &str, px| {
+            t.ink_before(&crate::text::split_mnemonic(s).0, false, px)
+        };
         let room = self.choice_room();
         let (rects, kinds) = (&room.rects, &room.kinds);
         let gap = u.len(fit::GAP);
@@ -385,14 +389,14 @@ impl Form {
             let r = rects[i];
             let by = match (&it.control, kinds[i]) {
                 (Control::Label { text: label, .. }, fit::Kind::Text { .. }) => {
-                    let t = item_text(text, it);
-                    let need = measure(t, label) + lead(t, label);
+                    let (t, px) = (item_text(text, it), it.label_px(px));
+                    let need = measure(t, label, px) + lead(t, label, px);
                     let gap =
                         fit::next_x(rects, kinds, room.scroll(), i).map(|x| r.x + need + gap - x);
                     gap.map_or(need - r.width, |g| g.max(need - r.width))
                 }
                 (Control::Label { text: label, .. }, _) => {
-                    measure(item_text(text, it), label) - r.width
+                    measure(item_text(text, it), label, it.label_px(px)) - r.width
                 }
                 (Control::Link { label, .. }, _) => {
                     text.ink_width(label, false, px) + shield_lead(it, u) - r.width
@@ -402,14 +406,14 @@ impl Form {
                     let n = label.split('\n').count();
                     let text = text.lang_of(label);
                     let over = |(k, l): (usize, &str)| {
-                        let lr = check_label_rect(r, k, n, &cm, measure(text, l));
-                        lr.right() + lead(text, l) - room.edge(i, lr.x, self.clip_of(it))
+                        let lr = check_label_rect(r, k, n, &cm, measure(text, l, px));
+                        lr.right() + lead(text, l, px) - room.edge(i, lr.x, self.clip_of(it))
                     };
                     label.split('\n').enumerate().map(over).max().unwrap_or(0)
                 }
                 (Control::Radio { label, .. }, _) => {
-                    let lr = radio_label_rect(r, &cm, measure(text, label));
-                    lr.right() + lead(text, label) - room.edge(i, lr.x, self.clip_of(it))
+                    let lr = radio_label_rect(r, &cm, measure(text, label, px));
+                    lr.right() + lead(text, label, px) - room.edge(i, lr.x, self.clip_of(it))
                 }
                 (Control::Lines(lines) | Control::GreyedLines(lines), _) => {
                     let text = item_text(text, it);

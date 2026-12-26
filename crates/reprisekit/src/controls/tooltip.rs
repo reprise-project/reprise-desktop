@@ -14,7 +14,7 @@ use crate::style::{BalloonLook, BalloonShadow};
 use crate::taskbar::Edge;
 use crate::text::{Align, TextRenderer, wrap, wrap_capped};
 use crate::textedit::{Caret, EditKey, FieldPress, Preedit, TextEdit};
-use crate::theme::Theme;
+use crate::theme::{Theme, small_print};
 
 /// In device px; [`INFO_LINE_H`] grown as the text outgrows its 100% line.
 pub(crate) fn line_pitch(theme: &Theme) -> i32 {
@@ -33,19 +33,27 @@ fn text_frame(theme: &Theme, pad: i32, line_h: i32) -> (Insets, i32) {
     }
 }
 
+/// A box's lines, and which of them is in small print.
+pub(crate) type Lines<'a> = (&'a [String], Option<usize>);
+
+fn line_px(theme: &Theme, small: Option<usize>, line: usize) -> u32 {
+    let px = theme.fonts.size_px;
+    if small == Some(line) { small_print(px) } else { px }
+}
+
 /// In `theme`'s units: the widest line plus the insets, one text box per line at [`line_pitch`]. A
 /// look's shadow lies outside it.
 pub(crate) fn box_size(
     text: &TextRenderer,
     theme: &Theme,
-    lines: &[String],
+    (lines, small): Lines,
     pad: i32,
     line_h: i32,
 ) -> (i32, i32) {
     let s = theme.scale;
-    let size = theme.fonts.size_px;
     let (m, line_h) = text_frame(theme, pad, line_h);
-    let widest = lines.iter().map(|l| text.measure(l, false, size)).max().unwrap_or(0);
+    let width = |(k, l): (usize, &String)| text.measure(l, false, line_px(theme, small, k));
+    let widest = lines.iter().enumerate().map(width).max().unwrap_or(0);
     let n = lines.len().max(1) as i32;
     (widest + (m.left + m.right) * s, line_h + (n - 1) * line_pitch(theme) + (m.top + m.bottom) * s)
 }
@@ -55,15 +63,14 @@ pub(crate) fn box_size(
 pub(crate) fn draw_box(
     theme: &Theme,
     text: &TextRenderer,
-    lines: &[String],
+    (lines, small): Lines,
     (pad, line_h): (i32, i32),
     target: Target,
 ) -> Canvas {
     let s = theme.scale;
-    let size = theme.fonts.size_px;
     let p = theme.paint();
     let shadow = tooltip::insets(&p).map_or(Insets::ZERO, |(_, o)| o.scaled(s));
-    let (w, h) = box_size(text, theme, lines, pad, line_h);
+    let (w, h) = box_size(text, theme, (lines, small), pad, line_h);
     let (m, line_h) = text_frame(theme, pad, line_h);
     let mut c = Canvas::with_target(
         (w + shadow.right).max(1) as u32,
@@ -73,7 +80,8 @@ pub(crate) fn draw_box(
     let ink = tooltip::draw_box(&mut c, &p, Rect::new(0, 0, w, h));
     let inside = Rect::new(0, 0, w, h).inset(s);
     let mut y = m.top * s;
-    for line in lines {
+    for (k, line) in lines.iter().enumerate() {
+        let size = line_px(theme, small, k);
         let r = Rect::new(m.left * s, y, w - (m.left + m.right) * s, line_h);
         // Only the frame cuts a line's rows: descenders and `|` hang below a font-size text box.
         let clip = Rect::new(r.x, inside.y, r.width, inside.height);
@@ -143,7 +151,17 @@ pub fn fit_label(text: &TextRenderer, theme: &Theme, label: &str, room_w: i32) -
 }
 
 pub fn tip_size(text: &TextRenderer, theme: &Theme, label: &str) -> (i32, i32) {
-    box_size(text, theme, &tip_lines(label), PAD, theme.fonts.size_px as i32)
+    noted_tip_size(text, theme, label, None)
+}
+
+/// [`tip_size`] with line `small` in small print.
+pub(crate) fn noted_tip_size(
+    text: &TextRenderer,
+    theme: &Theme,
+    label: &str,
+    small: Option<usize>,
+) -> (i32, i32) {
+    box_size(text, theme, (&tip_lines(label), small), PAD, theme.fonts.size_px as i32)
 }
 
 pub fn draw_tip(theme: &Theme, text: &TextRenderer, label: &str) -> Canvas {
@@ -152,7 +170,18 @@ pub fn draw_tip(theme: &Theme, text: &TextRenderer, label: &str) -> Canvas {
 
 /// `target` is that of the canvas the tip is blitted onto.
 pub fn draw_tip_at(theme: &Theme, text: &TextRenderer, label: &str, target: Target) -> Canvas {
-    draw_box(theme, text, &tip_lines(label), (PAD, theme.fonts.size_px as i32), target)
+    draw_box(theme, text, (&tip_lines(label), None), (PAD, theme.fonts.size_px as i32), target)
+}
+
+/// [`draw_tip`] with line `small` in small print.
+pub(crate) fn draw_noted_tip(
+    theme: &Theme,
+    text: &TextRenderer,
+    label: &str,
+    small: Option<usize>,
+) -> Canvas {
+    let lines = tip_lines(label);
+    draw_box(theme, text, (&lines, small), (PAD, theme.fonts.size_px as i32), Target::plain(1))
 }
 
 /// Above the pointer, or under it with `below`; kept on `screen`, one pixel clear of its right
@@ -207,12 +236,13 @@ fn info_lines(text: &TextRenderer, theme: &Theme, body: &str) -> Vec<String> {
 
 pub fn info_size(text: &TextRenderer, theme: &Theme, body: &str) -> (i32, i32) {
     let line_h = line_pitch(theme);
-    box_size(text, theme, &info_lines(text, theme, body), INFO_PAD, line_h)
+    box_size(text, theme, (&info_lines(text, theme, body), None), INFO_PAD, line_h)
 }
 
 pub fn draw_info_tip(theme: &Theme, text: &TextRenderer, body: &str) -> Canvas {
     let line_h = line_pitch(theme);
-    draw_box(theme, text, &info_lines(text, theme, body), (INFO_PAD, line_h), Target::plain(1))
+    let lines = info_lines(text, theme, body);
+    draw_box(theme, text, (&lines, None), (INFO_PAD, line_h), Target::plain(1))
 }
 
 pub fn place_below(anchor: (i32, i32), size: (i32, i32), screen: Rect) -> (i32, i32) {

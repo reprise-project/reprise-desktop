@@ -83,7 +83,7 @@ impl Balloons {
         }
         let app = app.to_string();
         blocking::unblock(move || {
-            let who = crate::permit::who(&crate::remotedesktop::display_name(&app));
+            let who = crate::permit::who(&crate::remotedesktop::asking(&app));
             let (summary, body) = words(&who);
             if let Err(e) = reprisebus::notify::notify("Reprise", icon, &summary, &body) {
                 log::warn!("no balloon for {app:?}: {e}");

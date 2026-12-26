@@ -6,6 +6,7 @@ use crate::dialog::{self, Prompt};
 use crate::wayland::Target;
 use reprisebus::mutex::lock;
 use reprisekit::classic::widgets::LINE_H;
+use reprisekit::controls::askingapp::{APP_ID, AskingApp};
 use reprisekit::controls::form::{CANCEL, Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::metrics::ControlMetrics;
@@ -178,7 +179,7 @@ impl Drop for Turn<'_> {
 pub fn pick(
     _turn: Turn<'static>,
     purpose: Purpose,
-    app: &str,
+    app: AskingApp,
     asks: crate::inputlink::Asks,
     entries: Vec<Entry>,
     preselect: Option<usize>,
@@ -191,7 +192,7 @@ pub fn pick(
     let input = Input {
         purpose,
         parent,
-        app: app.replace('\n', " "),
+        app,
         preselect,
         remember,
         delay,
@@ -234,7 +235,7 @@ struct Row {
 struct Input {
     purpose: Purpose,
     parent: Option<String>,
-    app: String,
+    app: AskingApp,
     preselect: Option<usize>,
     /// Whether Remember starts ticked, where it is offered.
     remember: Option<bool>,
@@ -256,7 +257,7 @@ pub fn run_dialog() {
     let chosen: Arc<Mutex<Option<Choice>>> = Arc::new(Mutex::new(None));
     let mut icons = dialog::icons();
     let px = treeview::icon_px(repriseapp::start_forms().controls().text);
-    let form = build_form(purpose, &rows, preselect, remember, delay, frame, app.trim(), |name| {
+    let form = build_form(purpose, &rows, preselect, remember, delay, frame, &app, |name| {
         icons.get(name, px)
     });
     let icon = icons.get(HEADER_ICON, dialog::ICON_PX);
@@ -302,7 +303,7 @@ fn build_form(
     remember: Option<bool>,
     delay: Option<u8>,
     frame: Option<bool>,
-    app: &str,
+    app: &AskingApp,
     icon_for: impl FnMut(&str) -> Option<Canvas>,
 ) -> Form {
     let (w, _) = CLIENT;
@@ -313,11 +314,9 @@ fn build_form(
     let start = preselect.and_then(|i| index.get(i).copied()).unwrap_or(1);
     tree.select(start, &lay);
     let on_window = picked_row(rows, &tree).is_some_and(|i| !rows[i].screen);
-    let mut items = Vec::from(dialog::wrapping_header(
-        w,
-        purpose.prompt(&crate::permit::who(app), rows),
-        purpose.note(),
-    ));
+    let asked = purpose.prompt(&crate::permit::who(app), rows);
+    let mut items = Vec::from(dialog::wrapping_header(w, asked.clone(), purpose.note()));
+    let at = items[0].rect;
     items.extend([
         Item::group("group", GROUP, &tr!("picker-sources")),
         Item::new("tree", TREE, Control::Tree(tree)).named(tr!("picker-sources")),
@@ -352,6 +351,10 @@ fn build_form(
         ("share", &purpose.accept()),
         ("cancel", &reprisekit::kit_tr!("cancel")),
     ));
+    if let Some(id) = app.line(&asked, (at.x, at.bottom()), at.width) {
+        items[1..].iter_mut().for_each(|it| it.rect.y += id.rect.height);
+        items.insert(1, id);
+    }
     let mut f = Form::new(items);
     f.focus_id("tree");
     f.set_consent();
@@ -359,13 +362,16 @@ fn build_form(
 }
 
 /// The dialog's client at 100% text: [`CLIENT`], less [`ROW`] without Remember, Delay or the
-/// frame box.
+/// frame box, with the app id's line.
 fn client(form: &Form) -> (i32, i32) {
     let row = ["remember", "delay", "frame"];
-    match row.iter().any(|id| form.item(id).is_some()) {
-        true => CLIENT,
-        false => (CLIENT.0, CLIENT.1 - ROW),
-    }
+    let cut = if row.iter().any(|id| form.item(id).is_some()) { 0 } else { ROW };
+    (CLIENT.0, CLIENT.1 - cut + id_h(form))
+}
+
+/// How far the app id's line moves all under the prompt down.
+fn id_h(form: &Form) -> i32 {
+    form.item(APP_ID).map_or(0, |it| it.rect.height)
 }
 
 /// Lays the dialog out for `room` at 100% text: the tree and its Sources group give up height
@@ -375,18 +381,20 @@ fn client(form: &Form) -> (i32, i32) {
 fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     let full = client(form);
     let button_y = BUTTON_Y - (CLIENT.1 - full.1);
-    let under = room.1 < NOTE_UNDER;
+    let id_h = id_h(form);
+    let under = room.1 < NOTE_UNDER + id_h;
     // The header icon keeps its px, so at 100% text it reaches below a one-line prompt.
     let icon = dialog::ICON_AT.1 + form.units().design(dialog::ICON_PX) + ICON_GAP;
-    let raised = (dialog::PROMPT_Y + LINE_H + RAISED_GAP).max(icon);
-    let lift = if under { GROUP.y - raised } else { 0 };
+    let raised = (dialog::PROMPT_Y + LINE_H + id_h + RAISED_GAP).max(icon);
+    let lift = if under { GROUP.y + id_h - raised } else { 0 };
     // The note takes a line and Remember's gap under the group; the rows under it rise by the rest.
     let gap = REMEMBER.y - GROUP.bottom();
     let rise = if under { lift - LINE_H - gap } else { 0 };
     let narrow = (full.0 - room.0).clamp(0, TREE.width - TREE_MIN.0);
     let short = (full.1 - rise - room.1).clamp(0, TREE.height - TREE_MIN.1);
-    let cut = |r: Rect, short| Rect::new(r.x, r.y - lift, r.width - narrow, r.height - short);
-    let up = |r: Rect| Rect::new(r.x, r.y - short - rise, r.width, r.height);
+    let cut =
+        |r: Rect, short| Rect::new(r.x, r.y + id_h - lift, r.width - narrow, r.height - short);
+    let up = |r: Rect| Rect::new(r.x, r.y + id_h - short - rise, r.width, r.height);
     let buttons = dialog::buttons(
         GROUP.right() - 11 - narrow,
         button_y - short - rise,
@@ -396,11 +404,12 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     let right = (full.0 - narrow).min(room.0) - 11;
     let line = |x, y| Rect::new(x, y, right - x, LINE_H);
     let note = match under {
-        false => line(dialog::TEXT_X, dialog::NOTE_Y),
-        true => line(GROUP.x, GROUP.bottom() - lift - short + gap),
+        false => line(dialog::TEXT_X, dialog::NOTE_Y + id_h),
+        true => line(GROUP.x, GROUP.bottom() + id_h - lift - short + gap),
     };
     let rects = [
         ("prompt", line(dialog::TEXT_X, dialog::PROMPT_Y)),
+        (APP_ID, line(dialog::TEXT_X, dialog::PROMPT_Y + LINE_H)),
         ("note", note),
         ("group", cut(GROUP, short)),
         ("tree", cut(TREE, short)),
@@ -511,6 +520,16 @@ mod tests {
     use reprisekit::text::TextRenderer;
     use reprisekit::textedit::keysym;
     use std::time::Duration;
+
+    fn chromium() -> AskingApp {
+        AskingApp { name: "Chromium".into(), ..unlisted() }
+    }
+
+    /// An app without a desktop entry goes by its id.
+    fn unlisted() -> AskingApp {
+        let id = "org.chromium.Chromium";
+        AskingApp { name: id.into(), id: id.into() }
+    }
 
     fn rows() -> Vec<Row> {
         vec![
@@ -644,7 +663,7 @@ mod tests {
                     remember.then_some(false),
                     delay,
                     delay.map(|_| false),
-                    "Chromium",
+                    &chromium(),
                     |_| None,
                 )
                 .fits(FormScroll::new(&["share", CANCEL], lay))
@@ -680,7 +699,7 @@ mod tests {
                         remember.then_some(false),
                         delay,
                         frame,
-                        "",
+                        &AskingApp::default(),
                         |_| None,
                     );
                     if pct == 150 {
@@ -781,10 +800,6 @@ mod tests {
                     ..reprisekit::interfaces::theme_for(i)
                 };
                 ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-                ctx.size = match pct {
-                    100 => CLIENT,
-                    _ => (704, 346),
-                };
                 let built = build_form(
                     Purpose::Screenshot,
                     &rows(),
@@ -792,9 +807,10 @@ mod tests {
                     None,
                     Some(3),
                     Some(true),
-                    "Chromium",
+                    &chromium(),
                     |_| None,
                 );
+                ctx.size = if pct == 100 { client(&built) } else { (704, 346) };
                 let mut p =
                     prompt(Purpose::Screenshot, rows(), built.clone(), None, None, Arc::default());
                 repriseapp::App::event(
@@ -844,8 +860,16 @@ mod tests {
                     };
                     ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
                     let frame = delay.map(|_| false);
-                    let form =
-                        build_form(purpose, &rows(), Some(1), None, delay, frame, "", |_| None);
+                    let form = build_form(
+                        purpose,
+                        &rows(),
+                        Some(1),
+                        None,
+                        delay,
+                        frame,
+                        &AskingApp::default(),
+                        |_| None,
+                    );
                     let mut p = prompt(purpose, rows(), form, None, None, Arc::default());
                     ctx.size = ctx.forms().text.size(p.size);
                     repriseapp::App::event(
@@ -897,7 +921,7 @@ mod tests {
             Some(false),
             None,
             None,
-            "Chromium",
+            &chromium(),
             |_| None,
         );
         let c = drawn(&form, CLIENT, &text, &theme);
@@ -914,7 +938,7 @@ mod tests {
             Some(false),
             None,
             None,
-            "Chromium",
+            &chromium(),
             |_| None,
         );
         let shot = build_form(
@@ -924,7 +948,7 @@ mod tests {
             None,
             Some(3),
             Some(false),
-            "Chromium",
+            &chromium(),
             |_| None,
         );
         [(share, 's'), (shot, 't')]
@@ -957,8 +981,9 @@ mod tests {
 
     #[test]
     fn the_share_prompt_names_only_the_kinds_listed() {
+        let meet = AskingApp { name: "Meet".into(), ..Default::default() };
         let prompt = |rows: &[Row]| {
-            let f = build_form(Purpose::Share, rows, None, None, None, None, "Meet", |_| None);
+            let f = build_form(Purpose::Share, rows, None, None, None, None, &meet, |_| None);
             f.lines("prompt").unwrap().concat()
         };
         let (screens, windows): (Vec<_>, Vec<_>) = rows().into_iter().partition(|r| r.screen);
@@ -971,25 +996,59 @@ mod tests {
     #[test]
     fn remember_is_offered_only_when_asked_and_starts_off() {
         assert_eq!(
-            build_form(Purpose::Share, &rows(), None, None, None, None, "", |_| { None })
-                .checked("remember"),
+            build_form(
+                Purpose::Share,
+                &rows(),
+                None,
+                None,
+                None,
+                None,
+                &AskingApp::default(),
+                |_| { None }
+            )
+            .checked("remember"),
             None
         );
         assert_eq!(
-            build_form(Purpose::Share, &rows(), None, Some(false), None, None, "", |_| { None })
-                .checked("remember"),
+            build_form(
+                Purpose::Share,
+                &rows(),
+                None,
+                Some(false),
+                None,
+                None,
+                &AskingApp::default(),
+                |_| { None }
+            )
+            .checked("remember"),
             Some(false)
         );
     }
 
     #[test]
     fn a_screenshot_offers_the_delay_and_take_hands_it_back() {
-        let none =
-            build_form(Purpose::Share, &rows(), Some(1), Some(false), None, None, "", |_| None);
+        let none = build_form(
+            Purpose::Share,
+            &rows(),
+            Some(1),
+            Some(false),
+            None,
+            None,
+            &AskingApp::default(),
+            |_| None,
+        );
         assert!(none.item("delay").is_none(), "sharing waits for nothing");
         let chosen = Arc::new(Mutex::new(None));
-        let form =
-            build_form(Purpose::Screenshot, &rows(), Some(1), None, Some(3), None, "", |_| None);
+        let form = build_form(
+            Purpose::Screenshot,
+            &rows(),
+            Some(1),
+            None,
+            Some(3),
+            None,
+            &AskingApp::default(),
+            |_| None,
+        );
         let mut p = prompt(Purpose::Screenshot, rows(), form, None, None, chosen.clone());
         if let Some(u) = p.form.spin_mut("delay") {
             assert_eq!(u.value(), 3, "starts at [screenshot] delay");
@@ -1012,8 +1071,16 @@ mod tests {
 
     #[test]
     fn the_frame_box_greys_on_a_screen_and_take_hands_it_back_for_a_window() {
-        let share =
-            build_form(Purpose::Share, &rows(), Some(1), Some(false), None, None, "", |_| None);
+        let share = build_form(
+            Purpose::Share,
+            &rows(),
+            Some(1),
+            Some(false),
+            None,
+            None,
+            &AskingApp::default(),
+            |_| None,
+        );
         assert!(share.item("frame").is_none(), "sharing offers no frame");
         let chosen = Arc::new(Mutex::new(None));
         let form = build_form(
@@ -1023,7 +1090,7 @@ mod tests {
             None,
             Some(0),
             Some(true),
-            "",
+            &AskingApp::default(),
             |_| None,
         );
         assert_eq!(frame_box(&form), (true, false), "ticked, greyed on a screen");
@@ -1050,7 +1117,7 @@ mod tests {
     fn enter_on_the_preselected_tree_shares_nothing() {
         let chosen = Arc::new(Mutex::new(None));
         let form =
-            build_form(Purpose::Share, &rows(), Some(1), None, None, None, "Chromium", |_| None);
+            build_form(Purpose::Share, &rows(), Some(1), None, None, None, &chromium(), |_| None);
         let mut p = prompt(Purpose::Share, rows(), form, None, None, chosen.clone());
         assert_eq!(selection(&rows(), &p.form), Some(1), "the last pick starts selected");
         let ev = p.form.key(form::Key::Enter);
@@ -1090,7 +1157,7 @@ mod tests {
         i: reprisekit::interface::Interface,
         client: (i32, i32),
         purpose: Purpose,
-        app: &str,
+        app: &AskingApp,
         chosen: Arc<Mutex<Option<Choice>>>,
     ) -> Prompt {
         fitted_with(ctx, i, client, (purpose, app), (&rows(), 2), chosen)
@@ -1101,7 +1168,7 @@ mod tests {
         ctx: &mut repriseapp::Ctx,
         i: reprisekit::interface::Interface,
         client: (i32, i32),
-        (purpose, app): (Purpose, &str),
+        (purpose, app): (Purpose, &AskingApp),
         (rows, pick): (&[Row], usize),
         chosen: Arc<Mutex<Option<Choice>>>,
     ) -> Prompt {
@@ -1231,7 +1298,14 @@ mod tests {
                 let mut ctx = crate::dialog::test_ctx(pct);
                 for client in short_clients() {
                     for purpose in [Purpose::Share, Purpose::Screenshot] {
-                        let mut p = fitted(&mut ctx, i, client, purpose, "", Arc::default());
+                        let mut p = fitted(
+                            &mut ctx,
+                            i,
+                            client,
+                            purpose,
+                            &AskingApp::default(),
+                            Arc::default(),
+                        );
                         let name = format!("{i:?} {pct}% {client:?} {purpose:?}");
                         let (acted, revealed) = assert_acts_on_its_own_control(&mut p, &ctx, &name);
                         assert!(acted > 10, "{name}: {acted} acted");
@@ -1254,7 +1328,7 @@ mod tests {
         let chosen = Arc::new(Mutex::new(None));
         let mut open = || {
             let i = Interface::Classic;
-            fitted(&mut ctx, i, CLIENT, Purpose::Share, "", chosen.clone())
+            fitted(&mut ctx, i, CLIENT, Purpose::Share, &AskingApp::default(), chosen.clone())
         };
         let share = |p: &mut Prompt| p.decide(form::Event::Pressed("share"));
         let mut p = open();
@@ -1271,12 +1345,14 @@ mod tests {
         use reprisekit::access::accesskit::Role;
         let mut ctx = crate::dialog::test_ctx(100);
         let i = Interface::Classic;
-        let full = fitted(&mut ctx, i, CLIENT, Purpose::Share, "", Arc::default());
+        let full =
+            fitted(&mut ctx, i, CLIENT, Purpose::Share, &AskingApp::default(), Arc::default());
         let centre = |id| full.form.rect(id).map(|r| r.x + r.width / 2).unwrap();
         let dx = centre("cancel") - centre("share");
         let narrow = (CLIENT.0 - dx, CLIENT.1);
         let chosen = Arc::new(Mutex::new(None));
-        let mut p = fitted(&mut ctx, i, narrow, Purpose::Share, "", chosen.clone());
+        let mut p =
+            fitted(&mut ctx, i, narrow, Purpose::Share, &AskingApp::default(), chosen.clone());
         let (tree, before) = published(&mut p, &ctx);
         let cancel = tree.find(Role::DefaultButton, "Cancel").unwrap();
         let click = |published: &reprisekit::access::Published| {
@@ -1325,13 +1401,21 @@ mod tests {
                 let mut ctx = crate::dialog::test_ctx(pct);
                 for client in [(704, 346), (560, 240)] {
                     let share = Purpose::Share;
-                    let mut probe = fitted(&mut ctx, i, client, share, "", Arc::default());
+                    let mut probe =
+                        fitted(&mut ctx, i, client, share, &AskingApp::default(), Arc::default());
                     let (tree, _) = published(&mut probe, &ctx);
                     let nodes: Vec<_> = tree.nodes().map(|(id, n)| (id, n.clone())).collect();
                     for (id, n) in nodes {
                         for act in [Act::Click, Act::Focus] {
                             let chosen = Arc::new(Mutex::new(None));
-                            let mut p = fitted(&mut ctx, i, client, share, "", chosen.clone());
+                            let mut p = fitted(
+                                &mut ctx,
+                                i,
+                                client,
+                                share,
+                                &AskingApp::default(),
+                                chosen.clone(),
+                            );
                             let name = format!(
                                 "{i:?} {pct}% {client:?} {act:?} on {:?} {:?}",
                                 n.role(),
@@ -1429,7 +1513,7 @@ mod tests {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for purpose in [Purpose::Share, Purpose::Screenshot] {
                 let scrolled = |ctx: &mut repriseapp::Ctx, chosen| {
-                    let mut p = fitted(ctx, i, (704, 346), purpose, "Chromium", chosen);
+                    let mut p = fitted(ctx, i, (704, 346), purpose, &chromium(), chosen);
                     repriseapp::App::event(&mut p, repriseapp::MAIN, wheel(3), ctx);
                     let fit = p.fit.as_ref().unwrap();
                     assert!(fit.offset().1 > 0 && fit.bar(&p.form).is_some(), "{i:?}");
@@ -1475,7 +1559,7 @@ mod tests {
 
     #[test]
     fn a_long_app_name_wraps_the_prompt_inside_the_view() {
-        let app = "org.chromium.Chromium";
+        let app = &unlisted();
         let mut ctx = crate::dialog::test_ctx(200);
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for client in [(704, 346), (1000, 1000)] {
@@ -1484,7 +1568,7 @@ mod tests {
                 let u = f.units();
                 let px = u.px(ctx.base_px());
                 let prompt = f.flowed(f.item("prompt").unwrap());
-                let words = Purpose::Share.prompt(app, &rows());
+                let words = Purpose::Share.prompt(&app.said(), &rows());
                 let width = u.rect(prompt).width;
                 let lines = reprisekit::text::wrap(ctx.text.dialog(f.font), &words, width, px);
                 let name = format!("{i:?} {client:?}");
@@ -1569,7 +1653,7 @@ mod tests {
                     for purpose in [Purpose::Share, Purpose::Screenshot] {
                         for rs in [&rows()[..], &long[..]] {
                             for pick in [0, 2, rs.len() - 1] {
-                                for app in ["Chromium", "org.chromium.Chromium"] {
+                                for app in [&chromium(), &unlisted()] {
                                     let mut p = fitted_with(
                                         &mut ctx,
                                         i,
@@ -1581,7 +1665,11 @@ mod tests {
                                     let f = &p.form;
                                     let u = f.units();
                                     let view = p.fit.as_ref().unwrap().clip(f);
-                                    let line = u.rect(f.flowed(f.item("prompt").unwrap()));
+                                    let asker = [Some("prompt"), f.item(APP_ID).map(|it| it.id)];
+                                    let line = (asker.into_iter().flatten())
+                                        .map(|id| u.rect(f.flowed(f.item(id).unwrap())))
+                                        .reduce(|a, b| a.union(&b))
+                                        .unwrap();
                                     let tree = f.item("tree").unwrap();
                                     let Control::Tree(tv) = &tree.control else { unreachable!() };
                                     let first = tv.selected_row(&tv.visible()) == Some(tv.top);
@@ -1590,8 +1678,9 @@ mod tests {
                                     let seen = |r: Rect| view.intersect(&r) == r;
                                     let name = format!(
                                         "{i:?} {pct}% {client:?} {purpose:?} {} rows, pick \
-                                         {pick}, {app}: line {line:?} row {row:?} in {view:?}",
-                                        rs.len()
+                                         {pick}, {}: line {line:?} row {row:?} in {view:?}",
+                                        rs.len(),
+                                        app.name
                                     );
                                     let bars = reprisekit::interfaces::theme_for(i)
                                         .look
@@ -1644,8 +1733,14 @@ mod tests {
                 for client in [(560, 240), (704, 300), (704, 346)] {
                     for by in -40..=40 {
                         for id in ["prompt", "group"] {
-                            let mut p =
-                                fitted(&mut ctx, i, client, Purpose::Share, "", Arc::default());
+                            let mut p = fitted(
+                                &mut ctx,
+                                i,
+                                client,
+                                Purpose::Share,
+                                &AskingApp::default(),
+                                Arc::default(),
+                            );
                             let (f, fit) = (&mut p.form, p.fit.as_mut().unwrap());
                             let row = f.focus_part_px().unwrap();
                             fit.show(f, Rect::new(row.x, row.y + by, row.width, row.height));

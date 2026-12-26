@@ -106,7 +106,7 @@ list-tree@1 73655c0f6bcb556a
 about-system@1 1495348b2e5bcd85
 end-session@1 84de04b0831fc162
 monitors@1 f0bbb48a58947c72
-location-prompt@1 304d8d4edccea95d
+location-prompt@1 5a96c4444adcb74b
 power-box@1 5a8d4879ab24aa31
 font-dialog@1 045c5a47e0b5094d
 font-dialog-2x@1 2836bc509b99d094
