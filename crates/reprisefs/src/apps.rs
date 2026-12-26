@@ -435,7 +435,8 @@ fn locale_keys(key: &str, locale: &str) -> Vec<String> {
     keys
 }
 
-/// Picks as docs/i18n.md's "Desktop entries" says; None without the plain `key`.
+/// None without the plain `key`, which is English: an English locale with no value of its own
+/// takes it at once.
 pub fn localized<'a>(
     kv: &'a HashMap<&str, Cow<'_, str>>,
     key: &str,
