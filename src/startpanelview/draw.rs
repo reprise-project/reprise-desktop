@@ -2,7 +2,7 @@ use reprisekit::tr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use reprisekit::anim::Unroll;
+use reprisekit::anim::{Ease, Tween, Unroll};
 use reprisekit::blue::Tone;
 use reprisekit::interface::Interface;
 use reprisekit::startpanel::layout::{self, Layout};
@@ -20,10 +20,10 @@ use crate::raster::{Canvas, Rect};
 
 use super::StartPanelView;
 
-const CROSSFADE: Duration = Duration::from_millis(350);
+const CROSSFADE: u32 = 350;
 /// The Onyx picture holds while the pointer rests on a place, then fades to the place's.
 const ONYX_PICTURE_HOLD: Duration = Duration::from_millis(470);
-const ONYX_PICTURE_FADE: Duration = Duration::from_millis(250);
+const ONYX_PICTURE_FADE: u32 = 250;
 
 /// What a panel canvas is drawn from, besides the look.
 #[derive(Clone, PartialEq)]
@@ -71,20 +71,12 @@ impl Drawn {
 pub(super) struct Crossfade {
     from: Rc<Canvas>,
     rect: Rect,
-    start: Instant,
-    hold: Duration,
-    fade: Duration,
+    /// How much of `from` still shows; it starts in the future while the old picture holds.
+    left: Tween,
 }
 
-impl Crossfade {
-    fn weight(&self, now: Instant) -> f32 {
-        let t = now.saturating_duration_since(self.start + self.hold);
-        1.0 - (t.as_secs_f32() / self.fade.as_secs_f32()).min(1.0)
-    }
-
-    fn done(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.start) >= self.hold + self.fade
-    }
+fn fading_out(from: Instant, fade: u32) -> Tween {
+    Tween::new(1.0, 0.0, from, fade, Ease::Linear)
 }
 
 /// The user picture stands `overhang` px above the panel's top.
@@ -346,19 +338,17 @@ impl State {
             v.crossfades.extend(rects.into_iter().map(|(rect, hold, fade)| Crossfade {
                 from: old.canvas.clone(),
                 rect,
-                start: now,
-                hold,
-                fade,
+                left: fading_out(now + hold, fade),
             }));
         }
         let size = (raster.width, raster.height);
-        v.crossfades.retain(|f| !f.done(now) && (f.from.width, f.from.height) == size);
+        v.crossfades.retain(|f| !f.left.settled(now) && (f.from.width, f.from.height) == size);
         let canvas = if v.crossfades.is_empty() {
             raster
         } else {
             let mut canvas = (*raster).clone();
             for f in &v.crossfades {
-                canvas.mix(&f.from, f.rect, f.weight(now));
+                canvas.mix(&f.from, f.rect, f.left.value(now) as f32);
             }
             Rc::new(canvas)
         };
@@ -407,20 +397,13 @@ mod tests {
     #[test]
     fn the_onyx_picture_holds_then_fades_and_glass_fades_at_once() {
         let start = Instant::now();
-        let fade = |hold, fade| Crossfade {
-            from: Rc::new(Canvas::new(1, 1)),
-            rect: Rect::new(0, 0, 1, 1),
-            start,
-            hold,
-            fade,
-        };
         let ms = |n| start + Duration::from_millis(n);
-        let onyx = fade(ONYX_PICTURE_HOLD, ONYX_PICTURE_FADE);
-        assert_eq!(onyx.weight(ms(460)), 1.0, "the old picture holds");
-        assert!((onyx.weight(ms(595)) - 0.5).abs() < 0.01, "halfway through its fade");
-        assert!(!onyx.done(ms(700)) && onyx.done(ms(720)));
-        let glass = fade(Duration::ZERO, CROSSFADE);
-        assert!((glass.weight(ms(175)) - 0.5).abs() < 0.01);
-        assert!(glass.done(ms(350)));
+        let onyx = fading_out(start + ONYX_PICTURE_HOLD, ONYX_PICTURE_FADE);
+        assert_eq!(onyx.value(ms(460)), 1.0, "the old picture holds");
+        assert!((onyx.value(ms(595)) - 0.5).abs() < 0.01, "halfway through its fade");
+        assert!(!onyx.settled(ms(700)) && onyx.settled(ms(720)));
+        let glass = fading_out(start, CROSSFADE);
+        assert!((glass.value(ms(175)) - 0.5).abs() < 0.01);
+        assert!(glass.settled(ms(350)));
     }
 }

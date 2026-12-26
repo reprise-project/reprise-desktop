@@ -20,6 +20,7 @@
 use std::rc::Rc;
 use std::time::Instant;
 
+use reprisekit::anim::{Ease, Tween};
 use reprisekit::controls::overview::{self, Event, Key, Overview, OverviewLayout, Spot};
 use reprisekit::interfaces;
 use reprisekit::taskpreview::fit;
@@ -81,7 +82,7 @@ pub struct OverviewView {
     /// The dim over every output (none under snap assist) and each grid's `cells`.
     tree: TreeId,
     shade: Option<RectId>,
-    fade: Option<FadeRun>,
+    fade: Option<Tween>,
     slide: Option<Slide>,
 }
 
@@ -208,24 +209,12 @@ fn resting_hit(
     overview::spot(layouts, rows, x, y)
 }
 
-/// A released vertical swipe's run-on: the fade eases over `span` (opacities) in `ms`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct FadeRun {
-    span: (f64, f64),
-    ms: u32,
-    started: Instant,
-}
-
-/// The run-on from `opacity` to shown (`open`) or gone, timed as a desktop swipe's run-on of `ms`.
-fn fade_run(opacity: f32, open: bool, ms: u32) -> ((f64, f64), u32) {
-    let (span, share) = crate::switchanim::drag_finish(f64::from(opacity), open);
-    (span, ((f64::from(ms) * share).round() as u32).max(1))
-}
-
-/// None once the run has ended.
-fn fade_at((from, to): (f64, f64), ms: u32, elapsed: f64) -> Option<f32> {
-    let t = elapsed / f64::from(ms.max(1));
-    (t < 1.0).then(|| (from + (to - from) * crate::windowanim::ease(t)) as f32)
+/// A released vertical swipe's run-on from `opacity` to shown (`open`) or gone, timed as a desktop
+/// swipe's run-on of `ms`.
+fn fade_run(opacity: f32, open: bool, ms: u32, now: Instant) -> Tween {
+    let ((from, to), share) = crate::switchanim::drag_finish(f64::from(opacity), open);
+    let ms = ((f64::from(ms) * share).round() as u32).max(1);
+    Tween::new(from, to, now, ms, Ease::OutCubic)
 }
 
 struct Grid {
@@ -745,8 +734,7 @@ impl State {
             return;
         };
         let opacity = self.scene.opacity(v.tree).unwrap_or(1.0);
-        let (span, ms) = fade_run(opacity, open, ms);
-        v.fade = Some(FadeRun { span, ms, started: Instant::now() });
+        v.fade = Some(fade_run(opacity, open, ms, Instant::now()));
         self.redraw_all();
     }
 
@@ -755,10 +743,10 @@ impl State {
         let Some(run) = self.overview.view.as_ref().and_then(|v| v.fade) else {
             return;
         };
-        let elapsed = run.started.elapsed().as_secs_f64() * 1000.0;
-        match fade_at(run.span, run.ms, elapsed) {
-            Some(opacity) => self.set_overview_fade(opacity),
-            None => self.overview_fade_settle(),
+        let now = Instant::now();
+        match run.settled(now) {
+            false => self.set_overview_fade(run.value(now) as f32),
+            true => self.overview_fade_settle(),
         }
     }
 
@@ -767,7 +755,7 @@ impl State {
         let Some(run) = self.overview.view.as_mut().and_then(|v| v.fade.take()) else {
             return;
         };
-        if run.span.1 > 0.0 {
+        if run.target() > 0.0 {
             self.set_overview_fade(1.0);
         } else {
             self.close_overview();
@@ -1890,18 +1878,14 @@ mod tests {
 
     #[test]
     fn a_released_fade_runs_on_from_where_the_fingers_left_it() {
-        let (span, ms) = fade_run(0.6, true, 200);
-        assert!((span.0 - 0.6).abs() < 1e-6);
-        assert_eq!((span.1, ms), (1.0, 80));
-        assert_eq!(fade_at(span, ms, 0.0), Some(0.6));
-        let mid = fade_at(span, ms, 40.0).unwrap();
-        assert!(mid > 0.8 && mid < 1.0, "eased past halfway: {mid}");
-        assert_eq!(fade_at(span, ms, 80.0), None);
-        let (span, ms) = fade_run(0.6, false, 200);
-        assert_eq!((span.1, ms), (0.0, 120));
-        assert!(fade_at(span, ms, 60.0).unwrap() < 0.3);
-        assert_eq!(fade_run(1.0, true, 200).1, 40, "the shortest run");
-        assert_eq!(fade_run(0.5, false, 0).1, 1, "no animation ends on the next frame");
+        let now = Instant::now();
+        let run = fade_run(0.6, true, 200, now);
+        assert!((run.value(now) - 0.6).abs() < 1e-6);
+        assert_eq!((run.target(), run.ms()), (1.0, 80));
+        let run = fade_run(0.6, false, 200, now);
+        assert_eq!((run.target(), run.ms()), (0.0, 120));
+        assert_eq!(fade_run(1.0, true, 200, now).ms(), 40, "the shortest run");
+        assert_eq!(fade_run(0.5, false, 0, now).ms(), 1, "no animation ends on the next frame");
     }
 
     #[test]

@@ -4,6 +4,8 @@
 
 use std::time::{Duration, Instant};
 
+use reprisekit::anim::{Ease, Tween};
+
 use crate::compositor::State;
 use crate::window::WindowId;
 
@@ -17,45 +19,37 @@ pub struct Tint {
     veil: bool,
 }
 
-/// One window's shade: its alpha fading from `from` to `to` since `since`, in `tint`.
+/// One window's shade: its alpha on the way to where it heads, in `tint`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shade {
-    from: f32,
-    to: f32,
-    since: Option<Instant>,
+    alpha: Tween,
     tint: Tint,
 }
 
 impl Shade {
-    pub fn alpha(&self, now: Instant, fade: Duration) -> f32 {
-        let Some(t) = self.since.filter(|_| !fade.is_zero()) else {
-            return self.to;
-        };
-        let k = (now.saturating_duration_since(t).as_secs_f32() / fade.as_secs_f32()).min(1.0);
-        self.from + (self.to - self.from) * k
+    pub fn fading(&self, now: Instant) -> bool {
+        !self.alpha.settled(now)
     }
 
-    pub fn fading(&self, now: Instant, fade: Duration) -> bool {
-        self.since.is_some_and(|t| !fade.is_zero() && now.saturating_duration_since(t) < fade)
-    }
-
-    /// Head for `to` in `tint` from wherever the shade is now; whether anything is new. A shade
-    /// fading out keeps its tint, and a new tint waits for the old one to fade out first.
+    /// Whether anything is new. A shade fading out keeps its tint, and a new tint waits for that;
+    /// a zero `fade` also ends one under way.
     pub fn aim(&mut self, tint: Tint, to: f32, now: Instant, fade: Duration) -> bool {
+        if fade.is_zero() {
+            self.alpha = Tween::at(self.alpha.target());
+        }
         let tint = if to == 0.0 { self.tint } else { tint };
-        let shown = self.alpha(now, fade);
+        let shown = self.alpha.value(now);
         let (tint, to) = if tint != self.tint && shown > 0.0 && !fade.is_zero() {
             (self.tint, 0.0)
         } else {
-            (tint, to)
+            (tint, f64::from(to))
         };
-        if to == self.to && tint == self.tint {
+        if to == self.alpha.target() && tint == self.tint {
             return false;
         }
-        self.from = if tint == self.tint { shown } else { 0.0 };
-        self.to = to;
+        let from = if tint == self.tint { shown } else { 0.0 };
+        self.alpha = Tween::new(from, to, now, fade.as_millis() as u32, Ease::Linear);
         self.tint = tint;
-        self.since = Some(now);
         true
     }
 
@@ -64,8 +58,8 @@ impl Shade {
     }
 
     /// Premultiplied RGBA at `now`.
-    pub fn color(&self, now: Instant, fade: Duration) -> [f32; 4] {
-        let a = self.alpha(now, fade);
+    pub fn color(&self, now: Instant) -> [f32; 4] {
+        let a = self.alpha.value(now) as f32;
         let [r, g, b] = self.tint.rgb;
         [r * a, g * a, b * a, a]
     }
@@ -113,7 +107,7 @@ pub fn frame(state: &mut State) {
     let now = Instant::now();
     let fade = if state.config.effects.window_animation { FADE } else { Duration::ZERO };
     let off = |w: &crate::window::Window| {
-        w.dim_shade.to == 0.0 && !state.scene.enabled(w.dim) && !w.not_responding
+        w.dim_shade.alpha.target() == 0.0 && !state.scene.enabled(w.dim) && !w.not_responding
     };
     if state.config.dim_inactive == 0 && state.windows.iter().all(off) {
         return;
@@ -129,8 +123,8 @@ pub fn frame(state: &mut State) {
         };
         let was_veiled = win.dim_shade.veiled();
         win.dim_shade.aim(tint, to, now, fade);
-        let color = win.dim_shade.color(now, fade);
-        let (a, fading) = (color[3], win.dim_shade.fading(now, fade));
+        let color = win.dim_shade.color(now);
+        let (a, fading) = (color[3], win.dim_shade.fading(now));
         let veiled = win.dim_shade.veiled();
         let (rect, tree) = (win.dim, win.tree);
         // A veil that snaps to the black shade leaves the pictures it was in.
@@ -165,15 +159,15 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Shade::default();
         assert!(s.aim(BLACK, 0.2, t0, FADE));
-        assert_eq!(s.alpha(t0, FADE), 0.0);
+        assert_eq!(s.color(t0)[3], 0.0);
         let half = t0 + FADE / 2;
-        assert!((s.alpha(half, FADE) - 0.1).abs() < 1e-4);
-        assert!(s.fading(half, FADE));
+        assert!((s.color(half)[3] - 0.1).abs() < 1e-4);
+        assert!(s.fading(half));
         assert!(!s.aim(BLACK, 0.2, half, FADE), "the same target goes on");
         assert!(s.aim(BLACK, 0.0, half, FADE));
-        assert!((s.alpha(half, FADE) - 0.1).abs() < 1e-4, "no jump");
-        assert_eq!(s.alpha(half + FADE, FADE), 0.0);
-        assert!(!s.fading(half + FADE, FADE));
+        assert!((s.color(half)[3] - 0.1).abs() < 1e-4, "no jump");
+        assert_eq!(s.color(half + FADE)[3], 0.0);
+        assert!(!s.fading(half + FADE));
     }
 
     fn shade(h: &crate::harness::Harness, w: WindowId) -> Option<f32> {
@@ -222,16 +216,16 @@ mod tests {
         s.aim(BLACK, 0.2, t0, FADE);
         let t1 = t0 + FADE;
         assert!(s.aim(white, 0.5, t1, FADE));
-        let out = s.color(t1 + FADE / 2, FADE);
+        let out = s.color(t1 + FADE / 2);
         assert!((out[3] - 0.1).abs() < 1e-4, "the black fades out first");
         assert_eq!(out[0], 0.0, "still black");
         assert!(!s.aim(white, 0.5, t1 + FADE / 2, FADE), "and goes on");
         let t2 = t1 + FADE;
         assert!(s.aim(white, 0.5, t2, FADE), "then white fades in");
-        assert_eq!(s.color(t2 + FADE, FADE), [0.5; 4]);
+        assert_eq!(s.color(t2 + FADE), [0.5; 4]);
         let t2 = t2 + FADE;
         assert!(s.aim(BLACK, 0.0, t2, FADE));
-        let half = s.color(t2 + FADE / 2, FADE);
+        let half = s.color(t2 + FADE / 2);
         assert!((half[0] - 0.25).abs() < 1e-4, "half way out");
         assert_eq!(half[0], half[3], "still white");
     }
@@ -241,7 +235,11 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Shade::default();
         s.aim(BLACK, 0.3, t0, Duration::ZERO);
-        assert_eq!(s.alpha(t0, Duration::ZERO), 0.3);
-        assert!(!s.fading(t0, Duration::ZERO));
+        assert_eq!(s.color(t0)[3], 0.3);
+        assert!(!s.fading(t0));
+        s.aim(BLACK, 0.5, t0, FADE);
+        assert!(s.fading(t0));
+        assert!(!s.aim(BLACK, 0.5, t0, Duration::ZERO), "fades turned off half way");
+        assert_eq!(s.color(t0)[3], 0.5);
     }
 }

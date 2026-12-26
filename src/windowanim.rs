@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use reprisekit::anim::{Ease, Tween};
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -14,11 +15,6 @@ use crate::glass::{Backdrop, Pane, PaneShape};
 use crate::raster::Rect;
 use crate::window::WindowId;
 use crate::windowstill::Still;
-
-pub fn ease(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
-}
 
 pub fn place(rect: Rect, scale: f64, e: f64) -> (Rect, f32) {
     let s = scale + (1.0 - scale) * e;
@@ -105,36 +101,21 @@ struct Anim {
     window: WindowId,
     still: Option<Shown>,
     opening: bool,
-    started: Instant,
-    ms: u32,
+    /// How much of the window shows, 0 to 1: one that cuts another short goes on from there.
+    shown: Tween,
     scale: f64,
     /// An opening's frame when its still was taken: a move or resize ends it.
     frame: Rect,
     /// A leaving window was its layer's top shown window or minimizing
     /// picture: its still stays there, over the window the focus raises next.
     top: bool,
-    /// How much of the window shows at the start: one that cuts another short goes on from there.
-    from: f64,
     /// A minimize's or restore's task button (layout coordinates).
     button: Option<Rect>,
     waited: u32,
 }
 
-impl Anim {
-    /// How much of the window shows at `now`, from 0 to 1.
-    fn shown(&self, now: Instant) -> f64 {
-        let ms = f64::from(self.ms.max(1));
-        let e = ease(now.saturating_duration_since(self.started).as_secs_f64() * 1000.0 / ms);
-        self.at(e)
-    }
-
-    /// How much of the window shows `e` of the way through.
-    fn at(&self, e: f64) -> f64 {
-        match self.opening {
-            true => self.from + (1.0 - self.from) * e,
-            false => self.from * (1.0 - e),
-        }
-    }
+fn showing(from: f64, to: f64, now: Instant, ms: u32) -> Tween {
+    Tween::new(from, to, now, ms.max(1), Ease::OutCubic)
 }
 
 #[derive(Default)]
@@ -170,12 +151,10 @@ impl State {
             window: w,
             still: None,
             opening: true,
-            started: Instant::now(),
-            ms: fx.window_open_ms,
+            shown: showing(0.0, 1.0, Instant::now(), fx.window_open_ms),
             scale: fx.window_scale,
             frame,
             top: false,
-            from: 0.0,
             button: None,
             waited: 0,
         });
@@ -231,10 +210,9 @@ impl State {
         }
         if let Some(i) = minimizing {
             let a = &mut self.window_anims.list[i];
-            a.from = a.shown(now);
-            a.ms = scaled_ms(1.0 - a.from);
+            let ms = scaled_ms(1.0 - a.shown.value(now));
+            a.shown.retarget(1.0, now, ms);
             a.opening = true;
-            a.started = now;
             a.frame = frame;
             a.top = false;
             // A fullscreen window leaves its layer while minimized: the still follows it back.
@@ -260,18 +238,16 @@ impl State {
             window: w,
             still,
             opening: true,
-            started: now,
-            ms: MINIMIZE_MS,
+            shown: showing(0.0, 1.0, now, MINIMIZE_MS),
             scale: self.config.effects.window_scale,
             frame,
             top: false,
-            from: 0.0,
             button: Some(button),
             waited: 0,
         });
         if taken {
             let i = self.window_anims.list.len() - 1;
-            self.step_window_anim(i, 0.0);
+            self.step_window_anim(i, now);
         }
         self.schedule_rect(frame.union(&button));
     }
@@ -351,21 +327,20 @@ impl State {
             return;
         };
         let rect = shown.rect;
+        let now = Instant::now();
         self.window_anims.list.push(Anim {
             window: w,
             still: Some(shown),
             opening: false,
-            started: Instant::now(),
-            ms,
+            shown: showing(from, 0.0, now, ms),
             scale: self.config.effects.window_scale,
             frame: rect,
             top,
-            from,
             button,
             waited: 0,
         });
         let i = self.window_anims.list.len() - 1;
-        self.step_window_anim(i, 0.0);
+        self.step_window_anim(i, now);
         self.schedule_rect(button.map_or(rect, |b| rect.union(&b)));
     }
 
@@ -408,7 +383,7 @@ impl State {
             if a.still.is_none() {
                 return 0.0;
             }
-            a.shown(Instant::now())
+            a.shown.value(Instant::now())
         })
     }
 
@@ -436,9 +411,6 @@ impl State {
         while i < self.window_anims.list.len() {
             let a = &self.window_anims.list[i];
             let (w, opening, pending) = (a.window, a.opening, a.still.is_none());
-            let ms = a.ms.max(1) as f64;
-            let at =
-                |a: &Anim| now.saturating_duration_since(a.started).as_secs_f64() * 1000.0 / ms;
             let cut = if opening {
                 self.anim_cut_short(i)
             } else {
@@ -453,7 +425,7 @@ impl State {
             if pending {
                 let frame = self.win(w).map_or(Rect::default(), |x| x.frame_rect());
                 if !self.touches(output, frame) {
-                    if at(&self.window_anims.list[i]) >= 1.0 {
+                    if a.shown.settled(now) {
                         self.complete_window_anim(i);
                         continue;
                     }
@@ -479,15 +451,14 @@ impl State {
                 }
             }
             let a = &self.window_anims.list[i];
-            let t = at(a);
-            if t >= 1.0 {
+            if a.shown.settled(now) {
                 self.complete_window_anim(i);
                 continue;
             }
             let rect = a.still.as_ref().map_or(a.frame, |s| s.rect);
             let rect = a.button.map_or(rect, |b| rect.union(&b));
             // A step late in the ease may damage nothing; ask anyway, so the end comes.
-            self.step_window_anim(i, ease(t));
+            self.step_window_anim(i, now);
             self.schedule_rect(rect);
             i += 1;
         }
@@ -500,7 +471,7 @@ impl State {
         };
         let a = &mut self.window_anims.list[i];
         a.still = Some(shown);
-        a.started = Instant::now();
+        a.shown.restart(Instant::now());
         a.frame = frame;
         true
     }
@@ -590,10 +561,10 @@ impl State {
         }) && !self.peek.active()
     }
 
-    fn step_window_anim(&mut self, i: usize, e: f64) {
+    fn step_window_anim(&mut self, i: usize, now: Instant) {
         let a = &self.window_anims.list[i];
         let (scale, opening, w, top, button) = (a.scale, a.opening, a.window, a.top, a.button);
-        let k = a.at(e);
+        let k = a.shown.value(now);
         let wtree = self.win(w).map(|x| x.tree);
         let State { scene, glass, window_anims, .. } = self;
         let Some(s) = window_anims.list[i].still.as_mut() else {
@@ -651,6 +622,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn an_opening_grows_from_the_scale_about_the_centre_and_fades_in() {
@@ -846,17 +818,15 @@ mod tests {
 
     /// Lays a minimize of `w` under way, `ms` in, as `window_leaving` does with a still.
     fn minimizing(h: &mut crate::harness::Harness, w: WindowId, ms: u64) {
-        let started = Instant::now() - std::time::Duration::from_millis(ms);
+        let started = Instant::now() - Duration::from_millis(ms);
         h.state.window_anims.list.push(Anim {
             window: w,
             still: None,
             opening: false,
-            started,
-            ms: MINIMIZE_MS,
+            shown: showing(1.0, 0.0, started, MINIMIZE_MS),
             scale: 1.0,
             frame: h.state.win(w).unwrap().frame_rect(),
             top: false,
-            from: 1.0,
             button: Some(Rect::new(0, 740, 160, 28)),
             waited: 0,
         });
@@ -877,9 +847,10 @@ mod tests {
             panic!("one animation, turned back");
         };
         assert!(a.opening && a.window == w);
-        assert!(a.from > 0.0 && a.from < 1.0, "from where it stood");
-        assert!(a.ms < MINIMIZE_MS, "in the time left");
-        assert_eq!(a.at(0.0), a.from, "no jump");
+        let ms = a.shown.ms();
+        assert!(ms < MINIMIZE_MS);
+        let from = a.shown.value(a.shown.end().unwrap() - Duration::from_millis(ms.into()));
+        assert!(from > 0.0 && from < 1.0, "from where it stood");
     }
 
     /// A fullscreen window on a 1024x768 screen, focused, with its animations done.
@@ -898,7 +869,9 @@ mod tests {
 
     /// Moves the one animation running `ms` on and runs a frame.
     fn run_on(h: &mut crate::harness::Harness, out: &Output, ms: u64) {
-        h.state.window_anims.list[0].started -= std::time::Duration::from_millis(ms);
+        let shown = &mut h.state.window_anims.list[0].shown;
+        let left = shown.end().unwrap() - Duration::from_millis(ms);
+        shown.restart(left - Duration::from_millis(shown.ms().into()));
         h.state.window_anims_frame(out);
     }
 
@@ -1157,16 +1130,6 @@ mod tests {
                 "peek {peek}: the restore animates only from the button"
             );
         }
-    }
-
-    #[test]
-    fn ease_runs_from_0_to_1_ahead_of_linear() {
-        assert_eq!(ease(0.0), 0.0);
-        assert_eq!(ease(1.0), 1.0);
-        assert_eq!(ease(-1.0), 0.0);
-        assert_eq!(ease(2.0), 1.0);
-        assert!(ease(0.5) > 0.5, "ahead of linear halfway");
-        assert!(ease(0.9) < 1.0);
     }
 
     #[test]

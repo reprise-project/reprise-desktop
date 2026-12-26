@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use reprisekit::anim::{Ease, Tween};
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::backend::renderer::Texture;
 use smithay::output::Output;
@@ -10,7 +11,6 @@ use crate::compositor::State;
 use crate::config::SwitchStyle;
 use crate::raster::Rect;
 use crate::window::WindowId;
-use crate::windowanim::ease;
 
 const ZOOM_TO: f64 = 0.9;
 
@@ -120,8 +120,8 @@ pub struct SwitchAnim {
     ms: u32,
     from: usize,
     forward: bool,
-    started: Option<Instant>,
-    span: (f64, f64),
+    /// How far the switch has gone, once it runs.
+    run: Option<Tween>,
     drag: Option<(usize, f64)>,
 }
 
@@ -135,8 +135,7 @@ impl Default for SwitchAnim {
             ms: 0,
             from: 0,
             forward: true,
-            started: None,
-            span: (0.0, 1.0),
+            run: None,
             drag: None,
         }
     }
@@ -165,9 +164,8 @@ impl State {
         if let Some(idle) = a.idle.take() {
             idle.cancel();
         }
-        a.started = None;
+        a.run = None;
         a.drag = None;
-        a.span = (0.0, 1.0);
         let screens = std::mem::take(&mut a.screens);
         if let Some(tree) = a.tree.take() {
             self.scene.destroy(tree);
@@ -186,17 +184,13 @@ impl State {
         if !cfg.enabled() || self.desktop_locked() {
             return;
         }
-        let outputs: Vec<Output> = self
-            .scene
-            .outputs()
-            .iter()
-            .filter(|o| !self.layout_box(Some(o)).is_empty())
-            .cloned()
-            .collect();
         let tree = self.scene.tree_create(self.layers.switching);
         let mut screens = Vec::new();
-        for output in outputs {
+        for output in self.scene.outputs().to_vec() {
             let b = self.layout_box(Some(&output));
+            if b.is_empty() {
+                continue;
+            }
             let Some(old) = self.still_of(&output, b, tree) else {
                 continue;
             };
@@ -269,16 +263,26 @@ impl State {
             self.overview_slide_commit();
             self.switch_desktop_as(to, false);
         }
-        let (span, share) = drag_finish(e, commit);
+        let ((from, to), share) = drag_finish(e, commit);
         let a = &mut self.switch_anim;
-        a.span = span;
-        a.ms = ((f64::from(a.ms) * share).round() as u32).max(1);
-        a.started = Some(Instant::now());
-        let outputs: Vec<Output> = a.screens.iter().map(|s| s.output.clone()).collect();
+        let ms = ((f64::from(a.ms) * share).round() as u32).max(1);
+        a.run = Some(Tween::new(from, to, Instant::now(), ms, Ease::OutCubic));
+        self.schedule_switch();
+        true
+    }
+
+    fn schedule_switch(&mut self) {
+        let outputs: Vec<Output> =
+            self.switch_anim.screens.iter().map(|s| s.output.clone()).collect();
         for o in &outputs {
             crate::backend::schedule(self, o);
         }
-        true
+    }
+
+    /// The whole box under a fullscreen window (`full` when one was there), else the part that
+    /// windows use.
+    fn slide_area(&self, output: &Output, b: Rect, full: bool) -> Rect {
+        if full || self.fullscreen_on(b) { b } else { self.usable_area(Some(output)).intersect(&b) }
     }
 
     /// For a lock, a reader's click or a key on a bar item: its desktop slide comes down and the
@@ -310,25 +314,17 @@ impl State {
     fn drag_begin(&mut self, to: usize) -> bool {
         self.finish_window_anims();
         self.cancel_switch_anim();
-        let outputs: Vec<Output> = self
-            .scene
-            .outputs()
-            .iter()
-            .filter(|o| !self.layout_box(Some(o)).is_empty())
-            .cloned()
-            .collect();
         let tree = self.scene.tree_create(self.layers.switching);
         let mut screens = Vec::new();
-        for output in outputs {
+        for output in self.scene.outputs().to_vec() {
             let b = self.layout_box(Some(&output));
+            if b.is_empty() {
+                continue;
+            }
             let Some(old) = self.still_of(&output, b, tree) else {
                 continue;
             };
-            let area = if self.fullscreen_on(b) {
-                b
-            } else {
-                self.usable_area(Some(&output)).intersect(&b)
-            };
+            let area = self.slide_area(&output, b, false);
             if area.is_empty() {
                 self.scene.destroy(old.node);
                 continue;
@@ -396,24 +392,25 @@ impl State {
     }
 
     fn drag_place(&mut self, e: f64) {
-        let a = &self.switch_anim;
-        let mut steps = Vec::new();
-        for s in &a.screens {
-            let (old, new) = pieces(SwitchStyle::Slide, s.still, s.area, a.forward, e);
-            steps.push((s.old.node, s.old.px, s.still, old));
+        self.place_screens(None, e);
+        self.schedule_switch();
+    }
+
+    /// Moves the stills, and the overview over them, `e` of the way; `only` limits it to one
+    /// screen.
+    fn place_screens(&mut self, only: Option<&Output>, e: f64) {
+        let shifts = overview_shifts(&self.switch_anim, only, e);
+        let (style, forward) = (self.switch_anim.style, self.switch_anim.forward);
+        let screens = std::mem::take(&mut self.switch_anim.screens);
+        for s in screens.iter().filter(|s| only.is_none_or(|o| *o == s.output)) {
+            let (old, new) = pieces(style, s.still, s.area, forward, e);
+            self.place_still(&s.old, s.still, old);
             if let Some(n) = &s.new {
-                steps.push((n.node, n.px, s.still, new));
+                self.place_still(n, s.still, new);
             }
         }
-        let outputs: Vec<Output> = a.screens.iter().map(|s| s.output.clone()).collect();
-        let shifts = overview_shifts(a, None, e);
-        for (node, px, b, piece) in steps {
-            self.place_still(&Still { node, px }, b, piece);
-        }
+        self.switch_anim.screens = screens;
         self.overview_slide_place(&shifts);
-        for o in &outputs {
-            crate::backend::schedule(self, o);
-        }
     }
 
     fn switch_settled(&mut self) {
@@ -424,22 +421,12 @@ impl State {
             return;
         };
         let style = a.style;
-        let outputs: Vec<(Output, Rect, bool)> =
-            a.screens.iter().map(|s| (s.output.clone(), s.still, s.fullscreen)).collect();
-        let mut fits = Vec::with_capacity(outputs.len());
-        for (output, b, was_full) in outputs {
-            let area = if was_full || self.fullscreen_on(b) {
-                b
-            } else {
-                self.usable_area(Some(&output)).intersect(&b)
-            };
-            let new = if needs_new_still(style) { self.still_of(&output, b, tree) } else { None };
-            fits.push((area, new));
-        }
         let mut screens = std::mem::take(&mut self.switch_anim.screens);
-        for (s, (area, new)) in screens.iter_mut().zip(fits) {
-            s.area = area;
-            s.new = new;
+        for s in &mut screens {
+            s.area = self.slide_area(&s.output, s.still, s.fullscreen);
+            if needs_new_still(style) {
+                s.new = self.still_of(&s.output, s.still, tree);
+            }
         }
         // A slide with a still missing would show the live desktop at the
         // wrong place; give that output up.
@@ -457,48 +444,30 @@ impl State {
             self.cancel_switch_anim();
             return;
         }
-        let outputs: Vec<Output> = screens.iter().map(|s| s.output.clone()).collect();
         self.switch_anim.screens = screens;
         self.switch_anim.forward = self.desktops.current > self.switch_anim.from;
-        self.switch_anim.started = Some(Instant::now());
-        for o in &outputs {
-            crate::backend::schedule(self, o);
-        }
+        let ms = self.switch_anim.ms;
+        self.switch_anim.run = Some(Tween::new(0.0, 1.0, Instant::now(), ms, Ease::OutCubic));
+        self.schedule_switch();
     }
 
     /// Called from the output's render, so the steps follow its own refresh.
     pub fn switch_anim_frame(&mut self, output: &Output) {
         let a = &self.switch_anim;
-        let Some(started) = a.started else {
+        let Some(run) = a.run else {
             return;
         };
-        let t = started.elapsed().as_secs_f64() * 1000.0 / f64::from(a.ms.max(1));
-        if t >= 1.0 {
+        let now = Instant::now();
+        if run.settled(now) {
             self.cancel_switch_anim();
             return;
         }
-        let forward = a.forward;
-        let (from, to) = a.span;
-        let e = from + (to - from) * ease(t);
-        let mut steps = Vec::new();
-        for s in a.screens.iter().filter(|s| s.output == *output) {
-            let (old, new) = pieces(a.style, s.still, s.area, forward, e);
-            steps.push((s.old.node, s.old.px, s.still, old));
-            if let Some(n) = &s.new {
-                steps.push((n.node, n.px, s.still, new));
-            }
+        if a.screens.iter().any(|s| s.output == *output) {
+            self.place_screens(Some(output), run.value(now));
+            // Late in the ease a frame can move nothing and so damage nothing; ask anyway, so the
+            // end still comes.
+            crate::backend::schedule(self, output);
         }
-        if steps.is_empty() {
-            return;
-        }
-        let shifts = overview_shifts(a, Some(output), e);
-        for (node, px, b, piece) in steps {
-            self.place_still(&Still { node, px }, b, piece);
-        }
-        self.overview_slide_place(&shifts);
-        // Late in the ease a frame can move nothing and so damage nothing; ask
-        // anyway, so the end still comes.
-        crate::backend::schedule(self, output);
     }
 
     fn place_still(&mut self, still: &Still, b: Rect, piece: Option<Piece>) {
