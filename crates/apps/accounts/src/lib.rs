@@ -1285,20 +1285,28 @@ impl App for AccountsApp {
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
+        let caps_lock = repriseapp::caps_lock();
         match win {
             PROPS => {
-                if let Some(p) = &self.props {
+                if let Some(p) = &mut self.props {
+                    p.show_caps_lock(caps_lock);
                     oneshot::draw_sheet(c, &p.sheet, ctx);
                 }
             }
             ADD => {
                 if let Some(d) = &mut self.add {
+                    d.show_caps_lock(caps_lock);
                     formscroll::follow(&mut d.fit, &mut d.form, ctx);
                     oneshot::draw_form(c, &d.form, ctx);
                     d.fit.draw(c, &forms.paint(), &d.form);
                 }
             }
-            KEEP_FILES | RD_PASSWORD | ADD_FINGER => repriseapp::draw_form_of(self, win, c, ctx),
+            RD_PASSWORD | KEEP_FILES | ADD_FINGER => {
+                if let Some(d) = &mut self.rd_password {
+                    d.show_caps_lock(caps_lock);
+                }
+                repriseapp::draw_form_of(self, win, c, ctx);
+            }
             w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
             w if self.error.owns(w) => self.error.draw(c, &forms, &ctx.text),
             _ => {

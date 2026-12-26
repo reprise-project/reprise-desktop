@@ -393,6 +393,18 @@ pub fn has_password_field(form: &Form) -> bool {
     )
 }
 
+/// Has label `note` say that Caps Lock is `on` while the keys go to a password; the host reads the
+/// state as it draws ([`crate::caps_lock`]).
+pub fn show_caps_note(form: &mut Form, note: &str, on: bool) {
+    let said = match form.focused_edit() {
+        Some(form::FocusedEdit::Line(e)) if on && e.is_secret() => {
+            reprisekit::kit_tr!("caps-lock-on")
+        }
+        _ => String::new(),
+    };
+    form.set_text(note, &said);
+}
+
 /// [`armed`] for an armed form's window ([`Form::set_armed`]), for
 /// [`Extended::holds_back`](crate::Extended::holds_back); false on any other form.
 pub fn form_holds_back(form: &mut Form, ev: &Event) -> bool {

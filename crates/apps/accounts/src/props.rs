@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use repriseapp::keys::show_caps_note;
 use reprisekit::art::userpic;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::fingerprints::{self, Finger};
@@ -47,6 +48,7 @@ const CURRENT_L: &str = "current_l";
 const CURRENT: &str = "current";
 const NEW: &str = "new";
 const CONFIRM: &str = "confirm";
+const CAPS: &str = "caps_lock";
 const AT_LOGIN: &str = "at_login";
 
 const FACE_PX: u32 = 48;
@@ -224,6 +226,7 @@ fn login_password(user: &User) -> Vec<Item> {
             secret(NEW, 110),
             Item::label_at("confirm_l", X, 144, 130, &tr!("props-confirm-new-password")),
             secret(CONFIRM, 140),
+            caps_note(164),
         ];
     }
     let intro = match (user.off, user.expired) {
@@ -237,8 +240,13 @@ fn login_password(user: &User) -> Vec<Item> {
         secret(NEW, 94),
         Item::label_at("confirm_l", X, 128, 130, &tr!("props-confirm-new-password")),
         secret(CONFIRM, 124),
+        caps_note(146),
         Item::check(AT_LOGIN, X, 160, &tr!("props-at-next-login")),
     ]
+}
+
+fn caps_note(y: i32) -> Item {
+    Item::label_at(CAPS, FIELD_X, y, FIELD_W, "").live()
 }
 
 fn wipe(form: &mut Form, id: &str) {
@@ -275,6 +283,10 @@ impl Props {
         };
         p.sync();
         p
+    }
+
+    pub fn show_caps_lock(&mut self, on: bool) {
+        show_caps_note(&mut self.sheet.pages[TAB_PASSWORD], CAPS, on);
     }
 
     pub fn shield_apply(&mut self, admin: bool) {
@@ -1012,6 +1024,9 @@ mod tests {
                 p.show_remote(remote);
                 p.show_log_on(&log_on);
                 p.show_fingers(fingers);
+                p.sheet.pages[TAB_PASSWORD].focus_id(NEW);
+                p.show_caps_lock(true);
+                assert_eq!(p.sheet.pages[TAB_PASSWORD].label(CAPS), Some("Caps Lock is on."));
                 let s = p.sheet.clone();
                 let tabs = s.tabs.labels.into_iter().map(move |t| format!("{whose} {t}"));
                 tabs.zip(s.pages)
