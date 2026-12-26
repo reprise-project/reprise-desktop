@@ -148,6 +148,8 @@ pub struct IdleState {
     /// the saver counts from here, so it does not start the moment a video
     /// leaves fullscreen.
     saver_since: Instant,
+    /// No screen shows a window to anybody ([`unseen_settles`]).
+    pub(crate) unseen: bool,
     /// What `inhibition_changed` last saw of `saver_held`.
     was_saver_held: bool,
     /// What `inhibition_changed` last told the notifier, so only a real
@@ -209,6 +211,7 @@ impl IdleState {
             since_activity: Instant::now(),
             last_input: Instant::now(),
             saver_since: Instant::now(),
+            unseen: false,
             was_saver_held: false,
             was_inhibited: false,
             steps: Steps::default(),
@@ -325,6 +328,21 @@ pub fn inhibition_changed(state: &mut State) {
         state.idle.saver_since = Instant::now();
     }
     arm(state);
+}
+
+/// Whether an output is lit; one with no power state, as a remote client's, counts.
+pub fn screen_lit(state: &State) -> bool {
+    let mut outputs = state.scene.outputs().iter();
+    outputs.any(|o| crate::backend::output_power(state, o) != Some(false))
+}
+
+/// Suspends the windows as the last screen goes dark or the session leaves the seat, and wakes
+/// them once somebody can see them. Run from `State::turn_end`.
+pub fn unseen_settles(state: &mut State) {
+    let unseen = !state.view().viewed || !screen_lit(state) && !state.remote_controlled();
+    if std::mem::replace(&mut state.idle.unseen, unseen) != unseen {
+        state.mark_all_suspended();
+    }
 }
 
 /// Applies the inhibitors that came or went this turn, once: a client's batch of requests costs

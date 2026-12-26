@@ -408,13 +408,14 @@ impl State {
         self.live_previews.keeps_awake(w) || self.captures.shows_window(w)
     }
 
-    /// Suspends `w` under the desktop's lock, or while it is hidden and nothing pictures it.
+    /// Suspends `w` under the desktop's lock, or while nobody can see it and nothing pictures it.
     /// Returns whether it changed; the caller sends the configure.
     pub(crate) fn mark_suspended(&self, w: WindowId) -> bool {
         let Some(win) = self.win(w) else {
             return false;
         };
-        let hidden = self.minimized_along_chain(w) || !self.on_current_desktop(w);
+        let hidden =
+            self.idle.unseen || self.minimized_along_chain(w) || !self.on_current_desktop(w);
         let want = self.desktop_locked() || hidden && !self.pictured(w);
         let Some(t) = win.xdg() else {
             return false;

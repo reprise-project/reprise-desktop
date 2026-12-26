@@ -199,8 +199,8 @@ pub enum Event {
     /// The window menu, a key or a window rule put the main window on top or took it off, for a
     /// program whose [`Extended::on_top`](crate::Extended::on_top) is `Some`.
     OnTop(bool),
-    /// Nothing of the window shows (minimized, on another desktop or under the lock), or it shows
-    /// again.
+    /// Nothing of the window shows (minimized, on another desktop, under the lock or with every
+    /// screen off), or it shows again.
     Suspended(bool),
     /// Sent on each change of the main window, also one the program did not ask for with
     /// [`Reply::fullscreen`](crate::Reply::fullscreen).

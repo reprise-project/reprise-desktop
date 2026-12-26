@@ -1134,6 +1134,7 @@ impl State {
             }
         }
         crate::idle::inhibitors_settle(self);
+        crate::idle::unseen_settles(self);
         crate::sessionend::tick(self);
         crate::session::settle(self);
         crate::tray::publish_view(self);
