@@ -103,7 +103,7 @@ impl State {
         };
         let menu = &self.menus[depth];
         let stops = KeyStops::of(&self.config.theme);
-        let act = key_act_in(&menu.items, &menu.layout, menu.hovered, key, stops);
+        let act = key_act_in(&menu.items, &menu.layout, menu.hovered, key, stops, depth > 0);
         self.apply_menu_key(depth, act);
     }
 
@@ -132,7 +132,10 @@ impl State {
         let stops = KeyStops::of(&self.config.theme);
         let takes = |d: usize| {
             let m = &self.menus[d];
-            !matches!(key_act_in(&m.items, &m.layout, m.hovered, key, stops), KeyAct::Nothing)
+            !matches!(
+                key_act_in(&m.items, &m.layout, m.hovered, key, stops, d > 0),
+                KeyAct::Nothing
+            )
         };
         let parent_takes = match depth {
             0 => self.menus[0].from == MenuFrom::StartPanel && panel_takes,

@@ -1543,7 +1543,7 @@ fn left_and_right_cross_the_columns_level_with_the_highlight() {
             let at = format!("{name} in {room:?}");
             let l = style.layout_within(&text, &items, theme.fonts.size_px, room);
             let per = l.rows_per_column;
-            let act = |row, key| key_act_in(&items, &l, Some(row), key, stops);
+            let act = |row, key| key_act_in(&items, &l, Some(row), key, stops, false);
             // Row 2 is plain, row 3 opens a submenu.
             assert_eq!(act(2, MenuKey::Right), KeyAct::Select(Some(per + 2)), "{at}");
             assert_eq!(act(3, MenuKey::Right), KeyAct::OpenSubmenu(3), "{at}");

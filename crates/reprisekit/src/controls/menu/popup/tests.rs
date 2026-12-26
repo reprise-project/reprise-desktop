@@ -33,6 +33,13 @@ fn hovering_a_submenu_row_opens_it_and_leaving_it_closes_it() {
     assert_eq!(p.depth(), 1);
     p.click(&t, x, y, &cx);
     assert_eq!((p.depth(), p.hovered()), (2, None), "a click lights no row of the submenu");
+    for key in [MenuKey::Right, MenuKey::Enter, MenuKey::Down] {
+        assert_eq!(p.key(&t, key, &cx), MenuAction::Redraw);
+        assert_eq!((p.depth(), p.hovered()), (2, Some(0)), "{key:?} goes into the submenu");
+        assert_eq!(p.key(&t, MenuKey::Left, &cx), MenuAction::Redraw);
+        assert_eq!((p.depth(), p.hovered()), (1, Some(1)));
+        p.click(&t, x, y, &cx);
+    }
     assert_eq!(p.click(&t, 700, 560, &cx), MenuAction::Close);
 }
 
