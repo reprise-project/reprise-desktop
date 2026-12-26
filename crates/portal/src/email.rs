@@ -36,6 +36,27 @@ impl Balloons {
         last.insert(app.to_string(), now);
         true
     }
+
+    /// Tells the person in a balloon, its title and text from `words`, what failed for `app`.
+    pub async fn tell(
+        &self,
+        app: &str,
+        icon: &'static str,
+        words: impl FnOnce(&str) -> (String, String) + Send + 'static,
+    ) {
+        if !self.due(app, Instant::now()) {
+            return;
+        }
+        let app = app.to_string();
+        blocking::unblock(move || {
+            let who = crate::permit::who(&crate::remotedesktop::display_name(&app));
+            let (summary, body) = words(&who);
+            if let Err(e) = reprisebus::notify::notify("Reprise", icon, &summary, &body) {
+                log::warn!("no balloon for {app:?}: {e}");
+            }
+        })
+        .await;
+    }
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Email")]
@@ -56,7 +77,6 @@ impl Email {
         let mail = Mail::from_options(&options).map_err(refuse)?;
         let mail = blocking::unblock(move || mail.unlinked()).await.map_err(refuse)?;
         let token = activation_token(&options);
-        let id = app_id.clone();
         match blocking::unblock(move || compose(&mail, token.as_deref())).await {
             Ok(client) => {
                 log::info!("ComposeEmail for {app_id:?}: opened in {client}");
@@ -65,19 +85,8 @@ impl Email {
             Err(failure) => {
                 let said = failure.to_string();
                 log::warn!("ComposeEmail for {app_id:?}: {said}");
-                if !self.balloons.due(&app_id, Instant::now()) {
-                    return Err(zbus::fdo::Error::Failed(said));
-                }
-                blocking::unblock(move || {
-                    let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-                    let (summary, body) = failure.balloon(&who);
-                    if let Err(e) =
-                        reprisebus::notify::notify("Reprise", "internet-mail", &summary, &body)
-                    {
-                        log::warn!("ComposeEmail: no balloon: {e}");
-                    }
-                })
-                .await;
+                let words = move |who: &str| failure.balloon(who);
+                self.balloons.tell(&app_id, "internet-mail", words).await;
                 Err(zbus::fdo::Error::Failed(said))
             }
         }

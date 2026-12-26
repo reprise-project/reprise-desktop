@@ -8,6 +8,7 @@ use crate::permit::Answer;
 use crate::shortcutconf::{self, Entry, Wanted};
 use crate::{RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, Results, SessionKind, Sessions};
 use reprisebus::inputlimits::SHORTCUTS;
+use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
@@ -38,6 +39,7 @@ pub struct GlobalShortcuts {
     pub link: Link,
     pub frontend: crate::Frontend,
     pub config: Config,
+    pub balloons: crate::email::Balloons,
 }
 
 /// config.toml, [`shortcutconf::read`] outside tests. Blocking.
@@ -81,27 +83,33 @@ enum Step {
     Write,
 }
 
-fn step(doc: &toml_edit::DocumentMut, app: &str, sandboxed: bool, wanted: &[Wanted]) -> Step {
+/// Err as [`shortcutconf::bind`]'s, before anything is asked.
+fn step(
+    doc: &toml_edit::DocumentMut,
+    app: &str,
+    sandboxed: bool,
+    wanted: &[Wanted],
+) -> Result<Step, String> {
     if shortcutconf::is_denied(doc, app) {
-        return Step::Refused;
+        return Ok(Step::Refused);
     }
     let first = shortcutconf::entries(doc, app).is_empty();
     if sandboxed && !first && !shortcutconf::bound_sandboxed(doc, app) {
         // A bind naming no id hands nothing over, so it asks nothing.
         if wanted.is_empty() {
-            return Step::Nothing;
+            return Ok(Step::Nothing);
         }
-        return match shortcutconf::preview(doc, app, wanted, true) {
+        return Ok(match shortcutconf::preview(doc, app, wanted, true)? {
             all if all.is_empty() => Step::Nothing,
             all => Step::AskAll(all),
-        };
+        });
     }
-    let new = shortcutconf::preview(doc, app, wanted, false);
-    match (first, new.is_empty()) {
+    let new = shortcutconf::preview(doc, app, wanted, false)?;
+    Ok(match (first, new.is_empty()) {
         (true, true) => Step::Nothing,
         (false, true) => Step::Write,
         (_, false) => Step::Ask { first, new },
-    }
+    })
 }
 
 /// What an allowed app's bind writes after the prompt for the ids not in `had`, its entries:
@@ -197,7 +205,7 @@ async fn read(config: Config) -> toml_edit::DocumentMut {
 
 /// [`shortcutconf::update`] in the blocking pool, where waiting on the edit lock stalls no call.
 async fn update<T: Send + 'static>(
-    f: impl FnOnce(&mut toml_edit::DocumentMut) -> T + Send + 'static,
+    f: impl FnOnce(&mut toml_edit::DocumentMut) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     blocking::unblock(move || shortcutconf::update(f)).await
 }
@@ -220,6 +228,16 @@ async fn current(config: Config, app: &str, ids: &[String]) -> Vec<Entry> {
 }
 
 impl GlobalShortcuts {
+    /// `app` gets no shortcut, as the compositor takes them from config.toml.
+    async fn not_saved(&self, app: &str, why: String) -> (u32, Results) {
+        log::warn!("{app:?} gets no shortcuts: {why}");
+        let words = move |who: &str| {
+            (tr!("shortcuts-not-saved"), tr!("shortcuts-not-saved-body", who = who, why = why))
+        };
+        self.balloons.tell(app, "input-keyboard", words).await;
+        (RESPONSE_OTHER, Results::new())
+    }
+
     async fn bind(
         &self,
         conn: &zbus::Connection,
@@ -233,11 +251,12 @@ impl GlobalShortcuts {
         let sandboxed = session_of(&self.sessions, key).is_none_or(|(_, _, s)| s);
         let doc = read(self.config).await;
         let (first, all, items) = match step(&doc, &app, sandboxed, &wanted) {
-            Step::Refused => return (RESPONSE_CANCELLED, Results::new()),
-            Step::Nothing => return (RESPONSE_OK, results(&[])),
-            Step::Ask { first, new } => (first, false, Some(new)),
-            Step::AskAll(lines) => (false, true, Some(lines)),
-            Step::Write => (false, false, None),
+            Ok(Step::Refused) => return (RESPONSE_CANCELLED, Results::new()),
+            Ok(Step::Nothing) => return (RESPONSE_OK, results(&[])),
+            Ok(Step::Ask { first, new }) => (first, false, Some(new)),
+            Ok(Step::AskAll(lines)) => (false, true, Some(lines)),
+            Ok(Step::Write) => (false, false, None),
+            Err(why) => return self.not_saved(&app, why).await,
         };
         let answer = match items {
             None => Answer::Allow { remember: false },
@@ -273,7 +292,11 @@ impl GlobalShortcuts {
             Answer::Deny if first => {
                 log::info!("GlobalShortcuts.BindShortcuts for {app:?} denied");
                 let denied = app.clone();
-                if let Err(e) = update(move |d| shortcutconf::deny(d, &denied)).await {
+                let deny = move |d: &mut toml_edit::DocumentMut| {
+                    shortcutconf::deny(d, &denied);
+                    Ok(())
+                };
+                if let Err(e) = update(deny).await {
                     log::warn!("GlobalShortcuts: recording the refusal: {e}");
                 }
                 return (RESPONSE_CANCELLED, Results::new());
@@ -307,16 +330,13 @@ impl GlobalShortcuts {
             let wanted = granted(&had, &wanted, answer);
             let ids: Vec<String> = wanted.iter().map(|w| w.id.clone()).collect();
             let known = (wanted.iter()).any(|w| had.iter().any(|e| e.id == w.id));
-            let entries = shortcutconf::bind(d, &bound, &wanted);
+            let entries = shortcutconf::bind(d, &bound, &wanted)?;
             shortcutconf::set_sandboxed(d, &bound, sandboxed);
-            (ids, known, entries)
+            Ok((ids, known, entries))
         });
         let (ids, known, entries) = match written.await {
             Ok(w) => w,
-            Err(e) => {
-                log::warn!("GlobalShortcuts: writing {app}'s shortcuts: {e}");
-                return (RESPONSE_OTHER, Results::new());
-            }
+            Err(why) => return self.not_saved(&app, why).await,
         };
         if !sandboxed {
             disown(&self.sessions, &app);
@@ -634,6 +654,10 @@ mod tests {
         Wanted { id: id.into(), description: String::new(), trigger: trigger.into() }
     }
 
+    fn step(doc: &toml_edit::DocumentMut, app: &str, sandboxed: bool, wanted: &[Wanted]) -> Step {
+        super::step(doc, app, sandboxed, wanted).unwrap()
+    }
+
     fn bound() -> toml_edit::DocumentMut {
         "[[global_shortcuts]]\napp = \"t\"\nid = \"talk\"\nkeys = \"Pause\"\n".parse().unwrap()
     }
@@ -651,6 +675,8 @@ mod tests {
             "[portal]\nshortcuts_denied = [\"t\"]\n".parse().unwrap();
         assert_eq!(step(&denied, "t", false, &[]), Step::Refused);
         assert_eq!(step(&denied, "t", false, &[w("talk", "")]), Step::Refused);
+        let table = "[global_shortcuts]\nkeys = \"F8\"\n".parse().unwrap();
+        assert!(super::step(&table, "t", false, &[w("talk", "")]).is_err(), "it could not be kept");
     }
 
     #[test]
@@ -682,7 +708,7 @@ mod tests {
     #[test]
     fn a_sandbox_asking_about_a_host_program_s_shortcuts_sees_the_ones_it_did_not_name() {
         let mut d = bound();
-        shortcutconf::bind(&mut d, "t", &[w("record", "CTRL+r")]);
+        shortcutconf::bind(&mut d, "t", &[w("record", "CTRL+r")]).unwrap();
         assert_eq!(
             step(&d, "t", true, &[w("talk", "F5")]),
             Step::AskAll(vec!["Ctrl+R (programs use it too): record".into(), "Pause: talk".into()]),
@@ -749,6 +775,7 @@ mod tests {
                 link: link.clone(),
                 frontend,
                 config: host_shortcuts,
+                balloons: Default::default(),
             })
             .await;
             let create = |session: String| {
@@ -789,7 +816,7 @@ mod tests {
         let mut d = bound();
         let had = shortcutconf::entries(&d, "t");
         let g = granted(&had, &[w("talk", "F5"), w("mute", "CTRL+m")], answer);
-        shortcutconf::bind(&mut d, "t", &g);
+        shortcutconf::bind(&mut d, "t", &g).unwrap();
         shortcutconf::entries(&d, "t")
     }
 
@@ -832,7 +859,7 @@ mod tests {
         BOUND_CONFIG.wait();
         let mut doc = toml_edit::DocumentMut::new();
         let talk = Wanted { id: "talk".into(), description: "Talk".into(), trigger: String::new() };
-        shortcutconf::bind(&mut doc, "org.example.App", &[talk]);
+        shortcutconf::bind(&mut doc, "org.example.App", &[talk]).unwrap();
         doc
     }
 
@@ -857,6 +884,7 @@ mod tests {
                 link: crate::inputlink::tests::idle_link(),
                 frontend,
                 config,
+                balloons: Default::default(),
             })
             .await;
             let key = format!("{}1_1/g", crate::SESSION_PREFIX);

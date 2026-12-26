@@ -6,6 +6,7 @@
 //! ("Ctrl+Alt+space"), "" when unassigned. The compositor takes the same entries' chords
 //! (`globalshortcuts`).
 
+use repriseconf::startmenu::check_list;
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::tr;
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value, value};
@@ -170,33 +171,35 @@ fn assign(doc: &DocumentMut, trigger: &str) -> String {
 /// it would get; the permit prompt lists these: first the keys of a menu command most programs
 /// have, then others they use themselves, then the rest. Ids the app already has are left out,
 /// unless `all`, which lists every entry the app would have after the bind.
-pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Vec<String> {
+pub fn preview(
+    doc: &DocumentMut,
+    app: &str,
+    wanted: &[Wanted],
+    all: bool,
+) -> Result<Vec<String>, String> {
     let had = entries(doc, app);
     let mut d = doc.clone();
-    let bound = bind(&mut d, app, wanted);
+    let bound = bind(&mut d, app, wanted)?;
     let mut listed = if all { entries(&d, app) } else { bound };
     listed.sort_by_key(|e| match Chord::parse(&e.keys).and_then(|c| programs_use(&c)) {
         Some("other") => 1,
         Some(_) => 0,
         None => 2,
     });
-    listed
-        .into_iter()
-        .filter(|e| all || !had.iter().any(|h| h.id == e.id))
-        .map(|e| {
-            let what = if e.description.is_empty() { e.id } else { e.description };
-            let Some(chord) = Chord::parse(&e.keys) else {
-                return tr!("shortcut-line-no-key", what = what);
-            };
-            let keys = chord.shown();
-            match programs_use(&chord) {
-                Some(command) => {
-                    tr!("shortcut-line-used", command = command, keys = keys, what = what)
-                }
-                None => tr!("shortcut-line", keys = keys, what = what),
+    let lines = listed.into_iter().filter(|e| all || !had.iter().any(|h| h.id == e.id)).map(|e| {
+        let what = if e.description.is_empty() { e.id } else { e.description };
+        let Some(chord) = Chord::parse(&e.keys) else {
+            return tr!("shortcut-line-no-key", what = what);
+        };
+        let keys = chord.shown();
+        match programs_use(&chord) {
+            Some(command) => {
+                tr!("shortcut-line-used", command = command, keys = keys, what = what)
             }
-        })
-        .collect()
+            None => tr!("shortcut-line", keys = keys, what = what),
+        }
+    });
+    Ok(lines.collect())
 }
 
 /// What most programs do on `chord`, as `shortcut-line-used` names it; None for keys they leave
@@ -231,11 +234,10 @@ fn programs_use(chord: &Chord) -> Option<&'static str> {
     }
 }
 
-/// Allows `app` and gives it `wanted`, whose entries it returns. A new id gets its trigger when
-/// free, up to `MAX_PER_APP` ids; an existing one keeps its keys and takes a new description.
-pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
+/// Allows `app` and gives it `wanted`, whose entries it returns: a new id its trigger when free, an
+/// existing one its keys and a new description. Err as [`check_list`] when it adds one.
+pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Result<Vec<Entry>, String> {
     put_on_list(doc, &DENIED, app, false);
-    // What is no list is replaced: the desktop takes no shortcut from it.
     let mut kept = entries(doc, app).len();
     for w in wanted {
         let description = clean(&w.description);
@@ -252,6 +254,7 @@ pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
                 log::warn!("GlobalShortcuts: not adding {:?} for {app:?}", w.id);
             }
             None => {
+                check_list(doc, &LIST)?;
                 kept += 1;
                 let keys = assign(doc, &w.trigger);
                 let mut t = Table::new();
@@ -264,7 +267,7 @@ pub fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
         }
     }
     let all = entries(doc, app);
-    wanted.iter().filter_map(|w| all.iter().find(|e| e.id == w.id).cloned()).collect()
+    Ok(wanted.iter().filter_map(|w| all.iter().find(|e| e.id == w.id).cloned()).collect())
 }
 
 pub fn read() -> DocumentMut {
@@ -274,13 +277,13 @@ pub fn read() -> DocumentMut {
         .unwrap_or_default()
 }
 
-/// Applies `f` to the config under the shared edit lock. Err when the file cannot be read, parsed
-/// or written; it is then left as it was.
-pub fn update<T>(f: impl FnOnce(&mut DocumentMut) -> T) -> Result<T, String> {
+/// Applies `f` to the config under the shared edit lock. Err, worded for a box, leaves the file as
+/// it was.
+pub fn update<T>(f: impl FnOnce(&mut DocumentMut) -> Result<T, String>) -> Result<T, String> {
     let mut out = None;
     repriseconf::edit_config(&repriseconf::config_path(), |text| {
         repriseconf::change(text, |doc| {
-            out = Some(f(doc));
+            out = Some(f(doc)?);
             Ok(())
         })
     })?;
@@ -296,6 +299,12 @@ mod tests {
     }
     fn w(id: &str, trigger: &str) -> Wanted {
         Wanted { id: id.into(), description: format!("{id} desc"), trigger: trigger.into() }
+    }
+    fn bind(doc: &mut DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<Entry> {
+        super::bind(doc, app, wanted).unwrap()
+    }
+    fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Vec<String> {
+        super::preview(doc, app, wanted, all).unwrap()
     }
 
     #[test]
@@ -378,6 +387,9 @@ mod tests {
             out.as_ref().is_ok_and(|o| o.starts_with(&format!("{noted}  {{ app = \"b\""))),
             "{out:?}"
         );
+        let table = "[global_shortcuts] # mine\napp = \"a\"\nid = \"x\"\nkeys = \"F8\"\n";
+        let write = |d: &mut DocumentMut| super::bind(d, "b", &[w("y", "F9")]).map(drop);
+        assert!(repriseconf::change(table, write).is_err());
     }
 
     #[test]

@@ -166,6 +166,11 @@ shortcut-line-used =
     }
 shortcut-line-no-key = { $what } (no key)
 
+# A balloon's title and text. $who is the program, $why a sentence or two on what is wrong with
+# config.toml, as in "config.toml could not be saved: The disk is full."
+shortcuts-not-saved = Keyboard shortcuts were not saved
+shortcuts-not-saved-body = { $who } gets no new shortcuts. { $why }
+
 ##
 
 wallpaper-default-name = Wallpaper
