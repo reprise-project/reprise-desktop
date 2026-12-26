@@ -3005,7 +3005,7 @@ mod tests {
     }
 
     #[test]
-    fn water_waiting_for_a_fade_asks_for_no_frames_and_lets_its_old_picture_go_with_it() {
+    fn gl_water_waiting_for_a_fade_asks_for_no_frames_and_lets_its_old_picture_go_with_it() {
         let mut renderer = reprisefx::headless::renderer();
         let mut h = own_picture_on_b_in_water();
         set_own_on_b(&mut h, Some("reprise:fold/teal"));

@@ -683,7 +683,7 @@ fn a_button_held_on_a_client_keeps_its_cursor_off_the_window_until_released() {
 /// Over each device pixel, with the window between device pixels: the pointer goes to the surface
 /// drawn there, and the point it is sent floors to the buffer pixel drawn there.
 #[test]
-fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
+fn gl_at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
     use smithay::backend::renderer::element::{Element, Id};
     let mut renderer = reprisefx::headless::renderer();
     for scale in [1.5, 1.25, 1.75] {
