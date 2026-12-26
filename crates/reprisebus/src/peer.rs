@@ -284,7 +284,7 @@ fn alive(pidfd: BorrowedFd<'_>) -> bool {
     crate::pidfd::signal(&pidfd, 0).is_ok()
 }
 
-pub fn app_of_flatpak_info(info: &str) -> Option<String> {
+fn app_of_flatpak_info(info: &str) -> Option<String> {
     key_of_flatpak_info(info, "[Application]", "name")
 }
 

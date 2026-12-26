@@ -146,7 +146,7 @@ pub fn camera_tip(state: &State) -> String {
             state.windows.iter().find(|w| w.mapped && state.client_pid(w.id) == Some(*pid))
         });
         let name = window
-            .map(|w| match crate::sandbox::window_app(w) {
+            .map(|w| match crate::sandbox::window_app(w, &state.xwayland.proc) {
                 Ok(Some(app)) => app_name(&state.app_index, &app),
                 _ => reprisefs::apps::app_name(&state.app_index, &w.app()),
             })

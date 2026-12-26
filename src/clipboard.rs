@@ -112,9 +112,8 @@ pub fn file_offers(clip: &FileClip) -> Option<Vec<Offer>> {
     Some(offers.into_iter().map(|(m, b)| (m.to_string(), Arc::from(b))).collect())
 }
 
-/// `x11_app` is the focused X11 window's Flatpak app: `Some(Ok(None))` for a host window, `None`
-/// when no X11 window has focus, and `wayland_focus` answers. An X11 window without a pid counts as
-/// sandboxed, as an X11 drag does.
+/// `x11_app` is [`crate::sandbox::window_app`] of the focused X11 window, whose Err counts as
+/// sandboxed; None when no X11 window has focus, and `wayland_focus` answers.
 fn owner_sandboxed(
     x11_app: Option<Result<Option<String>, ()>>,
     wayland_focus: impl FnOnce() -> bool,
@@ -309,7 +308,7 @@ impl State {
         self.focused
             .and_then(|w| self.win(w))
             .filter(|w| w.x11().is_some())
-            .map(crate::sandbox::window_app)
+            .map(|w| crate::sandbox::window_app(w, &self.xwayland.proc))
     }
 
     /// The files Reprise's clipboard holds; None for a sandboxed program's list, which is never

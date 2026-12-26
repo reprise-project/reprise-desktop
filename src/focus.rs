@@ -863,7 +863,7 @@ impl State {
         let Some(front) = front.and_then(|f| self.win(f)) else {
             return false;
         };
-        if let Ok(Some(own)) = crate::sandbox::window_app(front) {
+        if let Ok(Some(own)) = crate::sandbox::window_app(front, &self.xwayland.proc) {
             return own == app;
         }
         (self.desktop_id_of(app)).is_some_and(|id| {

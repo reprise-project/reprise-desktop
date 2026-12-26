@@ -1,13 +1,4 @@
-//! Which Flatpak app a process belongs to, from the `.flatpak-info` key file Flatpak puts at the
-//! root of every sandbox, and which apps the installations hold.
-
-/// The app id of the Flatpak sandbox `pid` runs in, or None outside one. A claim any process in
-/// its own mount namespace can make; a grant reads [`reprisebus::peer::scoped_flatpak_app`].
-pub fn app_of_pid(pid: u32) -> Option<String> {
-    app_of_info(&std::fs::read_to_string(format!("/proc/{pid}/root/.flatpak-info")).ok()?)
-}
-
-pub use reprisebus::peer::app_of_flatpak_info as app_of_info;
+//! Flatpak's own program, and which apps its installations hold.
 
 use reprisebus::polkit::{self, Verdict};
 use reprisexdg::keyfile::group;
@@ -246,10 +237,5 @@ mod tests {
         });
         assert_eq!(moved, [PathBuf::from("/srv/flatpak"), PathBuf::from("/data/user-flatpak")]);
         assert_eq!(own_installations(|_| None).first(), Some(&PathBuf::from("/var/lib/flatpak")));
-    }
-
-    #[test]
-    fn a_process_outside_a_sandbox_has_no_app() {
-        assert_eq!(app_of_pid(std::process::id()), None);
     }
 }
