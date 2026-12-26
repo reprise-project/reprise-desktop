@@ -65,7 +65,6 @@ impl Told {
     fn program(&self) -> Option<OsString> {
         match &self.again {
             OwnAction::Start(o) => Some(Path::new(o.argv.first()?).file_name()?.to_owned()),
-            OwnAction::Line(cmd) => crate::spawn::line_program(cmd).map(Into::into),
             _ => None,
         }
     }
@@ -344,15 +343,17 @@ impl State {
         })
     }
 
-    /// Of a start of the command line `cmd` as `app`. None without a desktop entry, whose error is
-    /// the shell's, and for an interpreter, whose entry would be another program's.
+    /// Of a start of the command line `cmd` as `app`: its program starts again alone, as the rest
+    /// may delete or overwrite. None without a desktop entry, whose error is the shell's, and for
+    /// an interpreter, whose entry would be another program's.
     pub(crate) fn told_of_line(&self, cmd: &str, app: &AppId) -> Option<Told> {
-        let entry = reprisefs::apps::entry_for_app_id(&self.app_index, app, |_| true)?;
-        let program = crate::spawn::line_program(cmd)?;
-        (!reprisefs::apps::wraps(&program)).then(|| Told {
-            name: crate::dialog::shown_program(&entry.name),
-            again: OwnAction::Line(cmd.to_string()),
-        })
+        use reprisefs::apps::{entry_for_app_id, exec_argv, typed_path, wraps};
+        entry_for_app_id(&self.app_index, app, |_| true)?;
+        let program = crate::spawn::line_program(cmd).filter(|p| !wraps(p))?;
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let path = exec_argv(cmd).first().and_then(|word| typed_path(word, home.as_deref()));
+        let program = path.map_or_else(|| program.into(), PathBuf::into_os_string);
+        Some(self.told(Some(app), &[program], None))
     }
 
     /// Of a start of `argv` in `dir`. The entry of `app` starts again without a file, any other
@@ -456,8 +457,6 @@ mod tests {
         };
         let open = |close_asked| Open { window: WindowId::next(), close_asked };
         let (tool, paint, flatpak) = (ran("tool"), ran("/usr/bin/reprise-paint"), ran("flatpak"));
-        let again = OwnAction::Line("'/usr/bin/reprise-paint'".to_string());
-        let typed = Told { name: "Paint".into(), again };
         let shown = vec![open(None)];
         let late = now.checked_sub(SOON).unwrap();
         for (told, windows, end, crash) in [
@@ -467,7 +466,6 @@ mod tests {
             (&tool, shown.clone(), exited(1, PANICKED), false),
             (&paint, shown.clone(), exited(1, PANICKED), true),
             (&paint, shown.clone(), exited(1, 1), false),
-            (&typed, shown.clone(), exited(1, PANICKED), true),
             (&flatpak, shown.clone(), exited(1, 128 + libc::SIGSEGV), true),
             (&flatpak, shown.clone(), exited(1, 128 + libc::SIGTERM), false),
             (&tool, vec![], killed(1, libc::SIGSEGV), false),
@@ -582,18 +580,20 @@ mod tests {
     }
 
     #[test]
-    fn a_line_of_a_desktop_entrys_program_tells_and_runs_again_as_it_was() {
+    fn a_line_of_a_desktop_entrys_program_tells_and_starts_it_again_alone() {
         const PID: i32 = 172_000_052;
         let mut h = crate::harness::Harness::new();
         h.state.app_index = vec![
             crate::harness::app("tool.desktop", "Tool", "tool %f"),
             crate::harness::app("other.desktop", "Other", "python3 /opt/other.py"),
         ];
-        for (line, tells) in [
-            ("tool -x /t/a.txt", true),
-            ("'/build/tool'", true),
-            ("missing -x", false),
-            ("python3 mine.py", false),
+        let own = Path::new(&std::env::var_os("HOME").unwrap()).join("build/tool");
+        for (line, again) in [
+            ("tool -e 'rm -r /t/out; ./build'", Some("tool")),
+            ("'/build/tool'", Some("/build/tool")),
+            ("~/build/tool -x", own.to_str()),
+            ("missing -x", None),
+            ("python3 mine.py", None),
         ] {
             crate::spawn::record_as(PID);
             h.state.spawn_command_activated(line);
@@ -603,15 +603,17 @@ mod tests {
                 told.extend(mine.then(|| w.told.clone()));
                 !mine
             });
-            assert_eq!(told.len(), usize::from(tells), "{line}");
-            for told in told {
+            assert_eq!(told.len(), usize::from(again.is_some()), "{line}");
+            for (told, again) in told.into_iter().zip(again) {
                 assert_eq!(told.name, "Tool", "{line}");
-                assert_eq!(told.again, OwnAction::Line(line.into()));
+                let app = DesktopId::named("tool");
+                let opening = Opening { argv: vec![again.into()], app, dir: None };
+                assert_eq!(told.again, OwnAction::Start(opening));
                 h.state.tell_crashed(told);
                 let id = crate::notifyview::last_own(&h.state);
                 crate::spawn::record();
                 crate::notifyview::invoke(&mut h.state, id, "again");
-                assert_eq!(crate::spawn::recorded(), ["tool"], "{line}");
+                assert_eq!(crate::spawn::recorded(), [again], "{line}");
             }
         }
     }
