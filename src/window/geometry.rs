@@ -1,5 +1,5 @@
 use reprisekit::classic::frame::FrameGeometry;
-use smithay::utils::Rectangle;
+use smithay::utils::{Logical, Rectangle};
 
 use crate::compositor::State;
 use crate::input::Interaction;
@@ -266,6 +266,17 @@ impl State {
 pub(super) fn client_extent(w: i32, h: i32) -> (i32, i32) {
     let len = |v: i32| v.clamp(1, i16::MAX as i32);
     (len(w), len(h))
+}
+
+/// Past every layout, and its sums stay within `i32`.
+pub(super) const FAR: i32 = 1 << 20;
+
+/// A window geometry from the client, its corner held within [`FAR`] and its size as
+/// [`client_extent`] does.
+pub(super) fn client_rect(g: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+    let near = |v: i32| v.clamp(-FAR, FAR);
+    let size = client_extent(g.size.w, g.size.h);
+    Rectangle::new((near(g.loc.x), near(g.loc.y)).into(), size.into())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

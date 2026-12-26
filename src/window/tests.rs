@@ -134,9 +134,9 @@ fn the_shadow_cache_draws_each_key_once() {
 
 #[test]
 fn client_extent_stays_within_1_to_32767() {
-    assert_eq!(super::client_extent(640, 480), (640, 480));
-    assert_eq!(super::client_extent(0, -5), (1, 1));
-    assert_eq!(super::client_extent(i32::MAX, 40_000), (32767, 32767));
+    assert_eq!(super::geometry::client_extent(640, 480), (640, 480));
+    assert_eq!(super::geometry::client_extent(0, -5), (1, 1));
+    assert_eq!(super::geometry::client_extent(i32::MAX, 40_000), (32767, 32767));
 }
 
 #[test]
