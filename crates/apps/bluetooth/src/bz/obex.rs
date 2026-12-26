@@ -247,7 +247,7 @@ impl Agent {
         if !self.ask(offer).await {
             return Err(Error::Rejected("declined".into()));
         }
-        let reply = crate::receive::incoming_name(transfer.as_str());
+        let reply = crate::receive::incoming_name(transfer.as_str(), &name);
         log::info!("receiving {name:?} from {sender}");
         let file =
             Accepted { incoming: root.join(&reply), name, sender, size, got: 0, _open: open };
@@ -368,7 +368,7 @@ async fn sweep(conn: &Connection, root: &Path, poster: &Poster) {
             Ok(o) => live.extend(
                 (o.iter())
                     .filter(|(_, ifaces)| ifaces.contains_key(TRANSFER_IFACE))
-                    .map(|(p, _)| crate::receive::incoming_name(p.as_str())),
+                    .map(|(p, _)| crate::receive::incoming_prefix(p.as_str())),
             ),
             Err(e) => {
                 log::info!("cannot list obexd's transfers ({e}); its folder stays as it is");
@@ -391,7 +391,7 @@ async fn sweep(conn: &Connection, root: &Path, poster: &Poster) {
         // The files are listed before a new one can join them.
         let _ = done.send_blocking(removed);
         for from in whole {
-            let name = from.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let name = crate::receive::real_name(&from);
             if let Some(told) = into_downloads(from, &name, None) {
                 teller.post(told);
             }
@@ -420,11 +420,12 @@ fn remove_left(root: &Path, live: &HashSet<String>) -> (usize, Vec<PathBuf>) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if !name.starts_with(crate::receive::INCOMING) || live.contains(name) {
+        let writes = |prefix: &String| name.starts_with(prefix.as_str());
+        if !name.starts_with(crate::receive::INCOMING) || live.iter().any(writes) {
             continue;
         }
         // obexd makes each file 0600, and only a complete one got another mode since.
-        if !e.metadata().is_ok_and(|m| m.permissions().mode() & 0o077 == 0) {
+        if !e.metadata().is_ok_and(|m| m.permissions().mode() & 0o777 == 0o600) {
             stuck.push(e.path());
             continue;
         }
@@ -641,9 +642,8 @@ impl Obex {
         if !lost.is_empty() {
             self.shared.tell(poster);
         }
-        // A fresh obexd counts its transfers from 0 again, so a new file may take a lost one's name.
         for a in lost.into_values() {
-            let _ = finish(a, false, poster).recv().await;
+            finish(a, false, poster);
         }
         let owner = reprisebus::name_owner(&self.conn, NAME).await;
         let fresh = (owner.is_none() || *lock(&self.shared.registered) != owner)
@@ -662,12 +662,10 @@ impl Obex {
 }
 
 /// On a thread of its own: the home folder may take long to answer, and the move into Downloads may
-/// copy the whole file. The receiver closes once the file is moved or gone.
-fn finish(a: Accepted, complete: bool, poster: &Poster) -> async_channel::Receiver<()> {
+/// copy the whole file.
+fn finish(a: Accepted, complete: bool, poster: &Poster) {
     let poster = poster.clone();
-    let (open, ended) = async_channel::bounded(1);
     let end = move || {
-        let _open = open;
         // An obexd that ended may have told no status of a file it wrote to the end.
         let whole = || std::fs::metadata(&a.incoming).is_ok_and(|m| Some(m.len()) == a.size);
         if complete || whole() {
@@ -681,11 +679,9 @@ fn finish(a: Accepted, complete: bool, poster: &Poster) -> async_channel::Receiv
     if let Err(e) = thread.spawn(end) {
         log::warn!("cannot start moving a received file: {e}");
     }
-    ended
 }
 
-/// Out of obexd's folder first, where the next start or the next transfer would take the file for
-/// an unfinished one.
+/// Out of obexd's folder first ([`crate::receive::waiting`]).
 fn land(a: Accepted, poster: &Poster) {
     let waiting = crate::receive::waiting().ok_or_else(|| std::io::ErrorKind::NotFound.into());
     let out = waiting.and_then(|dir| crate::receive::land(&a.incoming, &dir, &a.name));
@@ -709,6 +705,10 @@ fn into_downloads(from: PathBuf, offered: &str, sender: Option<String>) -> Optio
         Err(e) => {
             log::warn!("cannot move {} into Downloads: {e}", from.display());
             let why = reprisekit::ioerr::why_ended(&e);
+            // A umask of 077 makes a new file 0600 too, by which `remove_left` knows a part.
+            if from.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b".")) {
+                let _ = std::fs::set_permissions(&from, PermissionsExt::from_mode(0o400));
+            }
             let there = from.symlink_metadata();
             let gone = there.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
             (!gone).then_some(BzMsg::Kept { path: from, why })
@@ -993,7 +993,7 @@ pub(super) mod tests {
                 reply
             });
         assert_eq!(registered.try_recv().as_deref(), Ok(PATH));
-        assert_eq!(reply, ".reprise-session0-transfer0", "a bare name: obexd's root folder");
+        assert!(!reply.contains('/'), "a bare name: obexd's root folder");
         assert!(matches!(
             next(&posted, LONG, |m| matches!(m, BzMsg::Obex(_))),
             Some(BzMsg::Obex(true))
@@ -1036,6 +1036,8 @@ pub(super) mod tests {
         if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
+        // SAFETY: umask only swaps a number, and no other test runs in this process.
+        unsafe { libc::umask(0o077) };
         let read = |path: &Path| std::fs::read_to_string(path).unwrap();
         let downloads = crate::receive::downloads().unwrap();
         let root = reprisexdg::cache_home().unwrap().join("obexd");
@@ -1043,10 +1045,15 @@ pub(super) mod tests {
         assert!(!waiting.starts_with(root.parent().unwrap()), "a cleaning tool empties the cache");
         std::fs::create_dir_all(&root).unwrap();
         let (poster, posted) = Poster::channel(repriseapp::waker());
-        let arrives = |transfer: &str, name: &str| {
+        let obexd_writes = |transfer: &str, name: &str, bytes: &str| {
+            let path = root.join(crate::receive::incoming_name(transfer, name));
+            write(&path, bytes);
+            path
+        };
+        let arrives = |incoming: PathBuf, name: &str| {
             land(
                 Accepted {
-                    incoming: root.join(crate::receive::incoming_name(transfer)),
+                    incoming,
                     name: name.into(),
                     sender: "Pixel".into(),
                     size: None,
@@ -1071,39 +1078,42 @@ pub(super) mod tests {
         };
         block(&downloads);
         block(&waiting);
-        let stuck = root.join(crate::receive::incoming_name("s0/t0"));
-        write(&stuck, "stuck");
-        assert_eq!(kept(arrives("s0/t0", "a.jpg")), stuck);
+        let stuck = obexd_writes("s0/t0", "a.jpg", "stuck");
+        assert_eq!(kept(arrives(stuck.clone(), "a.jpg")), stuck);
         std::fs::remove_file(&waiting).unwrap();
         for (t, file) in [("s0/t1", "b.jpg"), ("s0/t2", "b (2).jpg"), ("s0/t3", "b (3).jpg")] {
-            write(&root.join(crate::receive::incoming_name(t)), file);
-            assert_eq!(kept(arrives(t, "b.jpg")), waiting.join(file));
+            let incoming = obexd_writes(t, "b.jpg", file);
+            assert_eq!(kept(arrives(incoming, "b.jpg")), waiting.join(file));
         }
-        assert!(matches!(arrives("s0/t4", "gone.jpg"), BzMsg::NotReceived { .. }));
-        write(&root.join(crate::receive::incoming_name("s0/t5")), "part");
+        assert!(matches!(arrives(root.join("gone"), "gone.jpg"), BzMsg::NotReceived { .. }));
+        obexd_writes("s0/t5", "c.jpg", "part");
         std::fs::remove_file(waiting.join("b (2).jpg")).unwrap();
         let part = waiting.join(".reprise-1-2.part");
         write(&part, "b.j");
 
         let bus = bus();
-        let start = |messages: usize| -> Vec<BzMsg> {
+        // What it says of the three files that wait, beside the one that is unfinished.
+        let start = || {
             zbus::block_on(async { sweep(&connect(&bus.1).await, &root, &poster).await });
-            (0..messages).map(|_| posted.recv_timeout(LONG).unwrap()).collect()
+            let told = (0..4).map(|_| posted.recv_timeout(LONG).unwrap());
+            let (unfinished, told): (Vec<_>, Vec<_>) =
+                told.partition(|m| matches!(m, BzMsg::LeftBehind(1)));
+            assert_eq!(unfinished.len(), 1);
+            told
         };
-        let (unfinished, told): (Vec<_>, Vec<_>) =
-            start(4).into_iter().partition(|m| matches!(m, BzMsg::LeftBehind(1)));
-        assert_eq!(unfinished.len(), 1);
-        let mut left: Vec<PathBuf> = told.into_iter().map(kept).collect();
+        let mut left: Vec<PathBuf> = start().into_iter().map(kept).collect();
         left.sort();
         assert_eq!(left, [stuck, waiting.join("b (3).jpg"), waiting.join("b.jpg")]);
 
+        // The next obexd counts from 0 again.
+        obexd_writes("s0/t0", "a.jpg", "part");
         std::fs::remove_file(&downloads).unwrap();
-        for told in start(3) {
+        for told in start() {
             assert!(matches!(told, BzMsg::Received { sender: None, .. }), "{told:?}");
         }
         assert_eq!(read(&downloads.join("b.jpg")), "b.jpg");
         assert_eq!(read(&downloads.join("b (3).jpg")), "b (3).jpg");
-        assert_eq!(read(&downloads.join("reprise-s0-t0")), "stuck");
+        assert_eq!(read(&downloads.join("a.jpg")), "stuck");
         let rest: Vec<PathBuf> = files(&root).chain(files(&waiting)).map(|e| e.path()).collect();
         assert_eq!(rest, [part]);
     }
@@ -1368,7 +1378,7 @@ pub(super) mod tests {
         let bus = bus();
         let root = root_for("left over.txt");
         std::fs::create_dir_all(&root).unwrap();
-        let live = crate::receive::incoming_name(TRANSFER);
+        let live = crate::receive::incoming_name(TRANSFER, "left over.txt");
         let names = [live.as_str(), ".reprise-session3-transfer9", "photo.jpg"];
         for n in names {
             write(&root.join(n), "part");

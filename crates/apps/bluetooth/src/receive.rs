@@ -3,7 +3,7 @@
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reprisefs::apps::{AppEntry, MimeDb};
 use reprisefs::names;
@@ -66,11 +66,27 @@ pub fn waiting() -> Option<PathBuf> {
 
 pub const INCOMING: &str = ".reprise-";
 
-/// obexd writes `transfer` under this name until it is complete: hidden, unique while obexd runs.
-pub fn incoming_name(transfer: &str) -> String {
+/// How each [`incoming_name`] of `transfer` starts: hidden, and no other's while obexd runs.
+pub fn incoming_prefix(transfer: &str) -> String {
     let mut parts = transfer.rsplit('/');
     let (t, s) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-    format!("{INCOMING}{}", safe_name(&format!("{s}-{t}")))
+    format!("{INCOMING}{}-", safe_name(&format!("{s}-{t}")))
+}
+
+/// obexd writes `transfer` under this name until it is complete. The time is in it as the next
+/// obexd counts from 0 again, and would write over a complete file that could not be moved.
+pub fn incoming_name(transfer: &str, offered: &str) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    format!("{}{now}-{}", incoming_prefix(transfer), safe_name(offered))
+}
+
+/// A received file's name, less what [`incoming_name`] put before it.
+pub fn real_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match name.starts_with(INCOMING) {
+        true => name.splitn(5, '-').last().unwrap_or_default().to_owned(),
+        false => name.into_owned(),
+    }
 }
 
 /// Numbered when the name is taken, by a symlink too. The file gets a new file's mode before
@@ -115,7 +131,7 @@ pub fn prompt(o: &Offer) -> String {
 }
 
 fn said(path: &Path) -> String {
-    names::said_name(&path.file_name().unwrap_or_default().to_string_lossy())
+    names::said_name(&real_name(path))
 }
 
 /// `sender` is None for a file that waited for this start.
@@ -240,11 +256,16 @@ mod tests {
     }
 
     #[test]
-    fn the_incoming_name_is_hidden_and_names_the_transfer() {
-        assert_eq!(
-            incoming_name("/org/bluez/obex/server/session3/transfer7"),
-            ".reprise-session3-transfer7"
-        );
+    fn the_incoming_name_is_hidden_and_given_once_and_holds_the_transfer_and_the_real_name() {
+        let transfer = "/org/bluez/obex/server/session3/transfer7";
+        let long = "x".repeat(300);
+        for (offered, real) in [("../a-b.jpg", "_a-b.jpg"), (&long, &long[..NAME_MAX])] {
+            let name = incoming_name(transfer, offered);
+            assert!(name.starts_with(".reprise-session3-transfer7-"), "{name}");
+            assert!(name.len() <= 255, "{}", name.len());
+            assert_eq!(real_name(Path::new(&name)), real);
+            assert_ne!(name, incoming_name(transfer, offered));
+        }
     }
 
     #[test]
@@ -347,6 +368,8 @@ mod tests {
             received(Path::new("/home/u/Downloads/a (2).jpg"), Some("Pixel")),
             ("File received".to_string(), "a (2).jpg from Pixel is in Downloads.".to_string())
         );
+        let (_, body) = kept(Path::new("/c/.reprise-session0-transfer0-17-a-b.jpg"), "Full.");
+        assert!(body.starts_with("a-b.jpg was received"), "{body}");
         let (_, body) = not_received(&"x".repeat(100), "Pixel");
         assert!(body.starts_with(&format!("{}...", "x".repeat(57))), "{body}");
     }
