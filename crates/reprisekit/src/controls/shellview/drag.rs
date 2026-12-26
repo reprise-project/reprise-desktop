@@ -82,7 +82,7 @@ pub fn drag_image(
 /// The cells held whole by a square [`iconview::DRAG_IMAGE_MAX`] 100% px across, centred on the
 /// cell under `pointer`, so the pressed one always shows whole. Off every cell it cuts as
 /// [`iconview::drag_cut`].
-fn grid_drag_cut(
+pub fn grid_drag_cut(
     u: crate::theme::TextUnits,
     cells: &[Rect],
     pointer: (i32, i32),

@@ -47,14 +47,15 @@ pub use details::{
     details_fields, drag_header, drop_header, fit_column, fit_name, move_column, press_header,
     resize_column, search_fields, sort, sort_by_column,
 };
-pub use drag::{DragRow, drag_image};
+pub use drag::{DragRow, drag_image, grid_drag_cut};
 pub use draw::draw;
 pub use hit::{cell_hit, hit, name_hit};
 pub use keys::{step, type_ahead};
 #[cfg(test)]
 pub(crate) use layout::{LAYOUTS, MEASURED, layout_titled, layout_with};
 pub use layout::{LayoutCache, label_rect, layout, name_cut};
-pub use marquee::{MARQUEE_SLOP, MarqueeDrag};
+pub(crate) use marquee::drop_edge_of;
+pub use marquee::{MARQUEE_SLOP, MarqueeDrag, drop_edge};
 pub use near::{NEAR_SCREENS, THUMB_BUDGET, near_view, thumb_bytes, trim_thumbs};
 pub use note::{Note, no_match, note_rects, on_note_button};
 pub(crate) use rename::draw_wrapped_rename;

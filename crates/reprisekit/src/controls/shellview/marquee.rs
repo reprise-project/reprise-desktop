@@ -5,6 +5,7 @@ use super::{Layout, Mode, ShellView, cells_area, hstep, scroll};
 use crate::raster::Rect;
 use crate::selection;
 use crate::text::TextRenderer;
+use crate::theme::TextUnits;
 use std::collections::BTreeSet;
 
 /// How far the pointer moves from the press before the band shows.
@@ -23,6 +24,37 @@ pub struct MarqueeDrag {
     focus: Option<usize>,
     ctrl: bool,
     shown: bool,
+}
+
+/// The end of `rows` that `at` lies past, the way to scroll there: sideways when `across`.
+fn past(rows: Rect, at: (i32, i32), across: bool) -> Option<i32> {
+    let (at, low, high) = match across {
+        true => (at.0, rows.x, rows.right()),
+        false => (at.1, rows.y, rows.bottom()),
+    };
+    match at {
+        _ if at < low => Some(-1),
+        _ if at >= high => Some(1),
+        _ => None,
+    }
+}
+
+/// How near an end of the rows a drag scrolls them, in 100% px.
+const DROP_EDGE: i32 = 24;
+
+/// The way a drag of files at `at` on `rows` scrolls them ([`past`]) by resting near their end.
+pub(crate) fn drop_edge_of(rows: Rect, at: (i32, i32), across: bool, u: TextUnits) -> Option<i32> {
+    let near = u.len(DROP_EDGE);
+    let inner = match across {
+        true => Rect::new(rows.x + near, rows.y, rows.width - 2 * near, rows.height),
+        false => Rect::new(rows.x, rows.y + near, rows.width, rows.height - 2 * near),
+    };
+    past(inner, at, across).filter(|_| rows.contains(at.0, at.1))
+}
+
+/// [`drop_edge_of`] the view's rows.
+pub fn drop_edge(sv: &ShellView, lay: &Layout, at: (i32, i32)) -> Option<i32> {
+    drop_edge_of(cells_area(sv, lay), at, sv.mode == Mode::List, lay.controls.text)
 }
 
 /// The first cell's top left, which moves with the content.
@@ -87,16 +119,7 @@ impl MarqueeDrag {
         if !self.shown {
             return None;
         }
-        let rows = cells_area(sv, lay);
-        let (at, low, high) = match sv.mode {
-            Mode::List => (self.to.0, rows.x, rows.right()),
-            _ => (self.to.1, rows.y, rows.bottom()),
-        };
-        match at {
-            _ if at < low => Some(-1),
-            _ if at >= high => Some(1),
-            _ => None,
-        }
+        past(cells_area(sv, lay), self.to, sv.mode == Mode::List)
     }
 
     /// The view's entries took new numbers: `to` gives an entry's, or None for one that is gone.
@@ -273,6 +296,27 @@ mod tests {
         assert!(sv.selection.set.len() > before, "the band takes the rows scrolled in");
         let band = sv.marquee.unwrap();
         assert_eq!(band.y, l.cells[0].y + 1, "the corner moved with the content");
+    }
+
+    #[test]
+    fn a_drag_scrolls_near_the_ends_of_the_rows_and_only_there() {
+        for (mode, x, y, edge) in [
+            (Mode::Icons, 90, 23, Some(-1)),
+            (Mode::Icons, 90, 24, None),
+            (Mode::Icons, 90, -24, Some(1)),
+            (Mode::Icons, 90, -25, None),
+            (Mode::Icons, 2, 60, None),
+            (Mode::List, 2, 60, Some(-1)),
+            (Mode::List, -2, 60, Some(1)),
+        ] {
+            let sv = view(60, mode);
+            let l = lay(&sv);
+            let r = cells_area(&sv, &l);
+            let from = |v: i32, low: i32, high: i32| if v < 0 { high + v } else { low + v };
+            let at = (from(x, r.x, r.right()), from(y, r.y, r.bottom()));
+            assert_eq!(drop_edge(&sv, &l, at), edge, "{mode:?} at {x}, {y}");
+            assert_eq!(drop_edge(&sv, &l, (at.0, r.bottom())), None, "{mode:?} off the rows");
+        }
     }
 
     #[test]
