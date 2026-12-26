@@ -758,6 +758,16 @@ type Marks<'a> = (&'a Shared, Option<&'a seen_shared::Writer>);
 /// No profile has the uuid; one this user may not see answers [`HIDDEN`] instead.
 const NO_PROFILE: &str = "org.freedesktop.NetworkManager.Settings.InvalidConnection";
 
+/// Asked for at each use: a restarted NetworkManager gives its paths to other profiles.
+pub(crate) async fn profile_path(
+    conn: &zbus::Connection,
+    uuid: &str,
+) -> zbus::Result<OwnedObjectPath> {
+    let (manager, by_uuid) = (Some(SETTINGS_MANAGER), "GetConnectionByUuid");
+    let reply = conn.call_method(Some(NM), SETTINGS_PATH, manager, by_uuid, &(uuid,)).await?;
+    reply.body().deserialize()
+}
+
 /// The receiver closes once the removals are written.
 async fn prune_shared(
     conn: &zbus::Connection,
@@ -766,15 +776,7 @@ async fn prune_shared(
     let marked = lock(expected).shared_marks();
     let mut gone = Vec::new();
     for uuid in marked {
-        let args = (uuid.as_str(),);
-        let find = conn.call_method(
-            Some(NM),
-            SETTINGS_PATH,
-            Some(SETTINGS_MANAGER),
-            "GetConnectionByUuid",
-            &args,
-        );
-        if let Err(e) = find.await
+        if let Err(e) = profile_path(conn, &uuid).await
             && reprisebus::error::name(&e).is_some_and(|n| n.as_str() == NO_PROFILE)
         {
             gone.push(uuid);
@@ -1073,7 +1075,7 @@ impl Agent {
                 need::Asked::WireGuard(_) => crate::wgbox::ICON_NAME,
                 _ => icon,
             };
-            self.offer_balloon(r, flags, &key, &uuid, &network, (icon, what));
+            self.offer_balloon(r, flags, &uuid, &network, (icon, what));
             return Err(r.into());
         }
         let missing: Vec<usize> = (0..names.len()).filter(|i| found[*i].is_none()).collect();
@@ -1965,15 +1967,7 @@ async fn resume_unproven(
     let mut left = Vec::new();
     for p in notes {
         let (uuid, setting) = (p.uuid.as_str(), p.setting.as_str());
-        let call = (system.call_method(
-            Some(NM),
-            SETTINGS_PATH,
-            Some(SETTINGS_MANAGER),
-            "GetConnectionByUuid",
-            &(uuid,),
-        ))
-        .await;
-        let path = match call.and_then(|m| m.body().deserialize::<OwnedObjectPath>()) {
+        let path = match profile_path(system, uuid).await {
             Ok(path) => path,
             Err(zbus::Error::MethodError(..)) => {
                 log::info!("{uuid}: the profile whose PIN waited is gone");
@@ -2120,7 +2114,6 @@ impl Agent {
         &self,
         refusal: Refusal,
         flags: u32,
-        key: &Key,
         uuid: &str,
         network: &str,
         (icon, secret): (&'static str, &'static str),
@@ -2130,7 +2123,6 @@ impl Agent {
         }
         self.balloons.post(balloon::Offer {
             uuid: uuid.to_owned(),
-            path: key.path.clone(),
             network: network.to_owned(),
             icon,
             secret,

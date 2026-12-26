@@ -901,10 +901,7 @@ fn an_autoconnect_that_needs_a_box_offers_its_balloon_and_is_handed_on() {
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), auto);
     assert_eq!(reply(&rx), error("NoSecrets"));
     let offer = w.offers.try_recv().expect("a balloon is offered");
-    assert_eq!(
-        (offer.uuid.as_str(), offer.path.as_str(), offer.network.as_str()),
-        ("u-1", CONNECTION, "Home")
-    );
+    assert_eq!((offer.uuid.as_str(), offer.network.as_str()), ("u-1", "Home"));
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), 0);
     assert_eq!(reply(&rx), error("NoSecrets"));
     lock(&w.expected).facts = Some(Facts::LOCKED);

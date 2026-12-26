@@ -25,9 +25,7 @@ const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
     pub uuid: String,
-    /// NetworkManager's path of the profile, which the click activates.
-    pub path: String,
-    /// `connection.id`, which the balloon names.
+    /// As the boxes name it ([`crate::agent::network_name`]).
     pub network: String,
     pub icon: &'static str,
     /// What is missing, as [`crate::wifi::what`] names it: "pin", "key" or "password".
@@ -133,8 +131,14 @@ pub async fn run(
                 }
             }
             Next::Event(e) => {
-                if let Some(o) = balloons.event(e) {
-                    activate(system, expected, kick, &o).await;
+                if let Some(o) = balloons.event(e)
+                    && let Err(e) = activate(system, expected, kick, &o.uuid).await
+                {
+                    log::warn!("{}: cannot activate it from its balloon: {e}", o.uuid);
+                    reprisebus::mutex::lock(expected).forget(&o.uuid);
+                    if let Err(e) = show_failed(session, &o).await {
+                        log::warn!("{}: no balloon for the failure: {e}", o.uuid);
+                    }
                 }
             }
             Next::Done => return,
@@ -157,35 +161,34 @@ async fn show(session: &zbus::Connection, o: &Offer) -> zbus::Result<u32> {
     notify::send(session, &b).await
 }
 
+async fn show_failed(session: &zbus::Connection, o: &Offer) -> zbus::Result<u32> {
+    let summary = tr!("netagent-balloon-failed", network = o.network.as_str());
+    let app = tr!("netagent-title");
+    let b = notify::Balloon { app: &app, icon: o.icon, summary: &summary, ..Default::default() };
+    notify::send(session, &b).await
+}
+
 /// On any device it fits, unless it is up or coming up.
 async fn activate(
     system: &zbus::Connection,
     expected: &Shared,
     kick: &async_channel::Sender<()>,
-    o: &Offer,
-) {
-    let Ok(path) = OwnedObjectPath::try_from(o.path.as_str()) else {
-        log::warn!("{}: {:?} is no object path", o.uuid, o.path);
-        return;
-    };
+    uuid: &str,
+) -> zbus::Result<()> {
     let up = [crate::agent::ACTIVATING, crate::agent::ACTIVATED];
-    if crate::agent::active_uuids(system, &up).await.is_some_and(|u| u.contains(&o.uuid)) {
-        log::info!("{}: up already; its balloon does nothing", o.uuid);
-        return;
+    if crate::agent::active_uuids(system, &up).await.is_some_and(|u| u.contains(uuid)) {
+        log::info!("{uuid}: up already; its balloon does nothing");
+        return Ok(());
     }
-    if !crate::agent::expect(expected, kick, &o.uuid) {
-        return;
+    let path = crate::agent::profile_path(system, uuid).await?;
+    if !crate::agent::expect(expected, kick, uuid) {
+        return Ok(());
     }
     let none = OwnedObjectPath::try_from("/").expect("/ is an object path");
     let body = (path, none.clone(), none);
-    let call = system.call_method(Some(NM), NM_PATH, Some(NM), "ActivateConnection", &body);
-    match call.await {
-        Ok(_) => log::info!("{}: activated from its balloon", o.uuid),
-        Err(e) => {
-            log::warn!("{}: cannot activate it from its balloon: {e}", o.uuid);
-            reprisebus::mutex::lock(expected).forget(&o.uuid);
-        }
-    }
+    system.call_method(Some(NM), NM_PATH, Some(NM), "ActivateConnection", &body).await?;
+    log::info!("{uuid}: activated from its balloon");
+    Ok(())
 }
 
 #[cfg(test)]
@@ -197,7 +200,6 @@ mod tests {
     fn offer(uuid: &str) -> Offer {
         Offer {
             uuid: uuid.into(),
-            path: "/org/freedesktop/NetworkManager/Settings/3".into(),
             network: "Home".into(),
             icon: "network-wireless",
             secret: "password",
@@ -284,16 +286,35 @@ mod tests {
             connection: OwnedObjectPath,
             device: OwnedObjectPath,
             specific: OwnedObjectPath,
-        ) -> OwnedObjectPath {
+        ) -> zbus::fdo::Result<OwnedObjectPath> {
             let paths = [connection, device, specific].map(|p| p.to_string());
             let [c, d, s] = paths;
+            if c != HOME {
+                return Err(zbus::fdo::Error::Failed("no suitable device".into()));
+            }
             self.0.lock().unwrap().push((c, d, s));
-            OwnedObjectPath::try_from(ACTIVE).unwrap()
+            Ok(OwnedObjectPath::try_from(ACTIVE).unwrap())
         }
 
         #[zbus(property)]
         fn active_connections(&self) -> Vec<OwnedObjectPath> {
             vec![OwnedObjectPath::try_from(ACTIVE).unwrap()]
+        }
+    }
+
+    const HOME: &str = "/org/freedesktop/NetworkManager/Settings/9";
+
+    struct Profiles;
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
+    impl Profiles {
+        fn get_connection_by_uuid(&self, uuid: &str) -> zbus::fdo::Result<OwnedObjectPath> {
+            let path = match uuid {
+                "u-1" => HOME,
+                "u-4" => "/org/freedesktop/NetworkManager/Settings/2",
+                _ => return Err(zbus::fdo::Error::Failed("no such profile".into())),
+            };
+            Ok(OwnedObjectPath::try_from(path).unwrap())
         }
     }
 
@@ -315,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_expects_the_connection_and_activates_it_from_the_agent_unless_it_is_up() {
+    fn a_click_activates_the_connection_unless_it_is_up_and_tells_when_it_cannot() {
         let bus = bus_with_no_services();
         let (shown, activated) = (Shown::default(), Activated::default());
         let (server, _nm, agent) = zbus::block_on(async {
@@ -325,6 +346,7 @@ mod tests {
             let nm = connect(&bus.1).await;
             serve(&nm, NM_PATH, Manager(activated.clone())).await;
             serve(&nm, ACTIVE, Up).await;
+            serve(&nm, "/org/freedesktop/NetworkManager/Settings", Profiles).await;
             nm.request_name(NM).await.unwrap();
             (server, nm, connect(&bus.1).await)
         });
@@ -367,27 +389,31 @@ mod tests {
                 zbus::object_server::SignalEmitter::new(&server, "/org/freedesktop/Notifications")
                     .unwrap()
                     .set_destination(zbus::names::BusName::try_from(to).unwrap());
-            // Cafe's click is handled first, so Home's activation shows it gave none.
-            for id in [42u32, 41] {
+            // Clicks are handled in turn, so the last one's balloon shows that Cafe's gave none.
+            for id in [42u32, 41, 43, 44] {
                 let click = (id, DEFAULT_ACTION);
                 let iface = "org.freedesktop.Notifications";
                 emitter.emit(iface, "ActionInvoked", &click).await.unwrap();
             }
         });
-        until("the activation", || !activated.lock().unwrap().is_empty());
-        assert_eq!(activated.lock().unwrap().len(), 1, "Cafe is up already");
+        until("two failures", || shown.lock().unwrap().len() == 6);
         assert_eq!(
-            activated.lock().unwrap()[0],
-            ("/org/freedesktop/NetworkManager/Settings/3".into(), "/".into(), "/".into())
+            shown.lock().unwrap()[4..],
+            ["Dial", "Lab"].map(|n| {
+                format!("Reprise could not connect to {n}. Open Network Connections to try again.")
+            }),
+            "Dial's profile is gone, and NetworkManager refuses Lab's"
         );
+        let homes = [(HOME.to_owned(), "/".to_owned(), "/".to_owned())];
+        assert_eq!(*activated.lock().unwrap(), homes, "Cafe is up already");
         assert!(kicked.try_recv().is_ok(), "the active connections are read");
         let mut e = reprisebus::mutex::lock(&expected);
         let now = Instant::now();
-        assert!(e.expects("u-1", now) && !e.expects("u-2", now));
+        assert!(e.expects("u-1", now) && !e.expects("u-2", now) && !e.expects("u-4", now));
         let ask = crate::model::Ask {
             expected: e.request("u-1", now),
             at: now,
-            ..crate::model::tests::ask(1, &home.path)
+            ..crate::model::tests::ask(1, HOME)
         };
         assert!(e.tags(&ask, now), "the box that follows takes the focus");
     }
