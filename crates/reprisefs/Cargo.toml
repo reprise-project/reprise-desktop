@@ -41,7 +41,7 @@ roxmltree = "0.21"
 crc32fast = "1"
 rustc-hash = "2"
 serde = { workspace = true, features = ["derive"] }
-# Clean Up reads `coredumpctl list --json`.
+# What `journalctl` and `ffprobe` print, and the undo history.
 serde_json.workspace = true
 # The trust marker, and Properties' Checksums tab.
 sha2 = "0.11"

@@ -456,7 +456,6 @@ fn cleanup_places(root: &Path) -> Places {
         bins: Some(reprisefs::trash::Bins::new(bin, Vec::new())),
         flatpak: None,
         flatpak_user: None,
-        coredumpctl: None,
         pkexec: None,
         packages: None,
         journals: None,
@@ -606,12 +605,11 @@ fn the_box_after_a_removal_names_the_parts_that_failed() {
     let data = t.path().join("data");
     fs::create_dir(&data).unwrap();
     let mut d = counted(&data);
-    counted_cleanup(&mut d, cleanup_places(t.path()));
+    counted_cleanup(&mut d, root_places(t.path(), "/bin/false".into()));
     let c = d.cleanup.as_ref().unwrap();
     let mut parts = c.picked();
     let freed = parts.iter().map(|(_, f)| f.size).sum();
-    let dumps = Found { size: 1 << 20, ..Found::default() };
-    parts.push((Part::Coredumps, dumps));
+    parts.push((Part::Packages, Found::default()));
     d.clean_answered(parts, Some(0));
     wake_until(&mut d, "the removal ends", |d| d.cleaning.is_none());
     let (b, _) = d.cleaned_box.up().expect("a box says what went");
@@ -621,9 +619,9 @@ fn the_box_after_a_removal_names_the_parts_that_failed() {
     assert_eq!(
         lines[..4],
         [format!("Clean Up freed {size}.").as_str(), "", "Some files could not be removed.", ""],
-        "a failed crash dump part frees nothing: {text}"
+        "{text}"
     );
-    assert!(lines[4].starts_with("Crash dumps: "), "{text}");
+    assert!(lines[4].starts_with("Downloaded packages: "), "{text}");
 }
 
 #[test]
@@ -633,11 +631,11 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
     fs::create_dir(t.path().join("p")).unwrap();
     let places = Places {
         cache: Some(t.path().join("no-cache")),
-        coredumpctl: Some("/bin/false".into()),
-        ..cleanup_places(&t.path().join("p"))
+        ..root_places(&t.path().join("p"), "/bin/false".into())
     };
     counted_cleanup(&mut d, places);
     let c = d.cleanup.as_mut().unwrap();
+    c.found(Part::Packages, Found { size: 2048, held: true, ..Found::default() });
     assert!(c.greyed(Part::Thumbnails));
     assert!(!c.checked(Part::Thumbnails));
     c.set_checked(Part::Thumbnails, true);
@@ -649,16 +647,18 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
     assert!(!on(&c.form, form::OK));
     assert!(c.picked().is_empty());
     let u = reprisekit::theme::TextUnits::new(26, 13);
-    let crash_row = u.len(68 + 2 + 2 * 17 + 8);
-    assert!(c.greyed(Part::Coredumps));
-    assert!(c.point(u.len(40), crash_row, u), "the crash dumps' row at 200%");
+    let held_row = u.len(68 + 2 + 2 * 17 + 8);
+    assert!(c.greyed(Part::Packages));
+    assert!(c.point(u.len(40), held_row, u), "the third row at 200%");
     assert!(
-        format!("{:?}", c.form.item("about").unwrap().control).contains("The system keeps them"),
+        format!("{:?}", c.form.item("about").unwrap().control)
+            .contains("ready to install when you restart"),
         "a greyed row still tells why"
     );
     c.sync();
     assert!(
-        format!("{:?}", c.form.item("about").unwrap().control).contains("The system keeps them"),
+        format!("{:?}", c.form.item("about").unwrap().control)
+            .contains("ready to install when you restart"),
         "a check with no focus move keeps the row pointed at"
     );
 }
@@ -952,7 +952,6 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
     d.form.set_text("path", "/home/u/Videos");
     let places = Places {
         flatpak: Some("/usr/bin/flatpak".into()),
-        coredumpctl: Some("/usr/bin/coredumpctl".into()),
         ..root_places(t.path(), "/usr/bin/pkexec".into())
     };
     let found = |size: u64, removable: bool| Found { size, removable, ..Found::default() };
@@ -976,7 +975,6 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
                 ..found(1536 << 20, true)
             };
             box_.found(Part::Caches, caches);
-            box_.found(Part::Coredumps, found(300 << 20, false));
             box_.found(Part::Flatpak, found(0, true));
             box_.found(Part::Packages, found(2 << 30, true));
             box_.found(Part::Journals, found(700 << 20, true));

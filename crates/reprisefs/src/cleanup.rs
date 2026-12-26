@@ -1,14 +1,14 @@
-//! Clean Up: what the Recycle Bin, the thumbnail cache, the user's cache folder, crash dumps,
-//! unused Flatpak runtimes, the package cache and old system logs take, and removing them.
+//! Clean Up: what the Recycle Bin, the thumbnail cache, the user's cache folder, unused Flatpak
+//! runtimes, the package cache and old system logs take, and removing them.
 //!
 //! A folder part is emptied only from inside itself: opened without following a link, the user's
 //! own, and with no link followed or mounted drive entered below it. [`Places::refuse_kept`] says
 //! which folders are refused.
 //!
 //! Flatpak decides which runtimes are unused: a removal asks it again and removes only the
-//! confirmed ones it still calls unused. Crash dumps are only counted, as the system owns their
-//! files. The package cache and old logs go through the system's own tools, run as root by pkexec
-//! with constant command lines: nothing counted here reaches them.
+//! confirmed ones it still calls unused. The package cache and old logs go through the system's
+//! own tools, run as root by pkexec with constant command lines: nothing counted here reaches
+//! them.
 
 use crate::ops::at::{c_path, cwd, open_dir, stat_fd};
 use crate::ops::{Failures, entries_at, erase_at};
@@ -31,7 +31,6 @@ use std::time::{Duration, SystemTime};
 pub enum Part {
     RecycleBin,
     Thumbnails,
-    Coredumps,
     Flatpak,
     Packages,
     Journals,
@@ -39,10 +38,9 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 7] = [
+    pub const ALL: [Part; 6] = [
         Part::RecycleBin,
         Part::Thumbnails,
-        Part::Coredumps,
         Part::Flatpak,
         Part::Packages,
         Part::Journals,
@@ -64,7 +62,7 @@ impl Part {
 pub struct Found {
     /// Bytes on disk.
     pub size: u64,
-    /// False for crash dumps, a folder [`Places::refuse_kept`] refuses, and what is `held`.
+    /// False for a folder [`Places::refuse_kept`] refuses, and what is `held`.
     pub removable: bool,
     /// The packages are those of an update that installs at the next restart.
     pub held: bool,
@@ -395,7 +393,6 @@ pub struct Places {
     pub flatpak: Option<PathBuf>,
     /// Asked about only while it exists: `flatpak --user` creates a missing one.
     pub flatpak_user: Option<PathBuf>,
-    pub coredumpctl: Option<PathBuf>,
     /// Runs the tools behind the next two; without it neither is offered.
     pub pkexec: Option<PathBuf>,
     pub packages: Option<Packages>,
@@ -417,7 +414,6 @@ impl Places {
             bins: Bins::system(),
             flatpak: program("flatpak"),
             flatpak_user: flatpak_user(),
-            coredumpctl: program("coredumpctl"),
             pkexec: installed(pkexec::PATH),
             packages: Packages::system(),
             journals: Journals::system(),
@@ -433,7 +429,6 @@ impl Places {
         let has = |p: Part| match p {
             Part::RecycleBin => self.bins.is_some(),
             Part::Thumbnails | Part::Caches => self.cache.is_some(),
-            Part::Coredumps => self.coredumpctl.is_some(),
             Part::Flatpak => self.flatpak.is_some(),
             Part::Packages => self.pkexec.is_some() && self.packages.is_some(),
             Part::Journals => self.pkexec.is_some() && self.journals.is_some(),
@@ -457,10 +452,6 @@ impl Places {
             },
             Part::Thumbnails => self.measure_folder(true, stop),
             Part::Caches => self.measure_folder(false, stop),
-            Part::Coredumps => Found {
-                size: (self.coredumpctl.as_deref()).map_or(0, |p| coredumps(p, self.uid)),
-                ..Found::nothing(false)
-            },
             Part::Flatpak => match &self.flatpak {
                 Some(p) => unused_runtimes(p, installations(self.flatpak_user.as_deref()), stop),
                 None => Found::nothing(false),
@@ -494,7 +485,6 @@ impl Places {
                 let names: HashSet<&OsStr> = confirmed.names().collect();
                 empty_folder(fd.as_fd(), &path, &caches_kept(&path), &|name| names.contains(name))?;
             }
-            Part::Coredumps => return Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
             Part::Flatpak => {
                 if let Some(p) = &self.flatpak {
                     remove_confirmed(p, &confirmed.items, crate::flatpak::verdict)?;
@@ -768,33 +758,6 @@ fn failure(ran: &subprocess::Ran) -> io::Error {
     let mut lines = pkexec::said(&ran.stderr).lines().rev().map(str::trim);
     let last = lines.find(|l| !l.is_empty());
     io::Error::other(last.map_or_else(|| ran.status.to_string(), str::to_string))
-}
-
-fn coredumps(coredumpctl: &Path, uid: u32) -> u64 {
-    let args = ["list", "--json=short", "--no-pager", "--quiet"];
-    match run(coredumpctl, &args) {
-        Ok(ran) => dumps_size(&ran.stdout, uid),
-        Err(e) => {
-            log::warn!("clean up: coredumpctl: {e}");
-            0
-        }
-    }
-}
-
-#[derive(serde::Deserialize)]
-struct Dump {
-    uid: Option<u32>,
-    corefile: Option<String>,
-    size: Option<u64>,
-}
-
-/// The sizes `coredumpctl list --json=short` gives the dumps of `uid` it still has, summed.
-fn dumps_size(json: &str, uid: u32) -> u64 {
-    let dumps: Vec<Dump> = serde_json::from_str(json.trim()).unwrap_or_default();
-    (dumps.iter())
-        .filter(|d| d.uid == Some(uid) && d.corefile.as_deref() == Some("present"))
-        .filter_map(|d| d.size)
-        .sum()
 }
 
 /// The rows of `flatpak uninstall`'s table of changes: ` 1.     ID [ARCH] BRANCH r`, the arch

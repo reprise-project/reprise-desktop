@@ -68,7 +68,6 @@ cleanup-caches = Program caches
 cleanup-cache = Cache: { $name }
 # The last row: the caches too small for a row of their own.
 cleanup-cache-others = Other caches
-cleanup-coredumps = Crash dumps
 cleanup-flatpak = Unused Flatpak runtimes
 cleanup-packages = Downloaded packages
 cleanup-journals = Old system logs
@@ -80,7 +79,6 @@ cleanup-description = Description
 cleanup-about-recycle-bin = Files you deleted wait in the Recycle Bin. Emptying it removes them for good, on every drive.
 cleanup-about-thumbnails = Small pictures of your files that folders show. Folders draw them again when they need them.
 cleanup-about-caches = Files programs keep to start or load faster, and most of them make these again. Copies kept for Undo and files opened from archives or received over Bluetooth stay.
-cleanup-about-coredumps = Copies of programs' memory saved when they crashed. The system keeps them and removes them itself after a while.
 cleanup-about-flatpak = Runtimes no installed Flatpak program uses. Flatpak decides which runtimes are unused and removes them.
 cleanup-about-packages-pacman = Packages kept from earlier installs and updates. The two newest versions of each stay, to go back to. Needs an administrator.
 cleanup-about-packages-apt = Packages apt downloaded to install, and its index of all packages. It gets them again when it needs them. Needs an administrator.

@@ -8,7 +8,6 @@ fn places(cache: &Path) -> Places {
         bins: None,
         flatpak: None,
         flatpak_user: None,
-        coredumpctl: None,
         pkexec: None,
         packages: None,
         journals: None,
@@ -286,24 +285,6 @@ fn emptying_the_recycle_bin_leaves_what_came_after_the_count() {
         (fs::read_dir(bin.join("files")).unwrap()).map(|e| e.unwrap().file_name()).collect();
     assert_eq!(left, ["late"]);
     assert!(bin.join("info/late.trashinfo").exists());
-}
-
-#[test]
-fn crash_dumps_count_the_users_own_that_are_still_there() {
-    let json = r#"[{"time":1,"pid":10,"uid":1000,"gid":1000,"sig":11,"corefile":"present","exe":"/usr/bin/a","size":4000},
-        {"time":2,"pid":11,"uid":1000,"gid":1000,"sig":11,"corefile":"missing","exe":"/usr/bin/a","size":9000},
-        {"time":3,"pid":12,"uid":0,"gid":0,"sig":6,"corefile":"present","exe":"/usr/bin/b","size":7000},
-        {"time":4,"pid":13,"uid":1000,"gid":1000,"sig":6,"corefile":"present","exe":"/usr/bin/c","size":500}]"#;
-    assert_eq!(dumps_size(json, 1000), 4500);
-    assert_eq!(dumps_size("", 1000), 0, "no dumps prints nothing");
-}
-
-#[test]
-fn crash_dumps_are_never_cleaned() {
-    let t = tempfile::tempdir().unwrap();
-    let p = places(t.path());
-    assert!(!p.count(Part::Coredumps).removable);
-    assert!(p.empty(Part::Coredumps).is_err());
 }
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
@@ -723,7 +704,6 @@ fn a_part_the_system_lacks_is_not_offered() {
     let all = Places {
         bins: Some(Bins::new(t.path().join("Trash"), Vec::new())),
         flatpak: Some("/bin/true".into()),
-        coredumpctl: Some("/bin/true".into()),
         pkexec: Some("/bin/true".into()),
         packages: Some(Packages::Pacman { paccache: "/bin/true".into() }),
         journals: Some(Journals { journalctl: "/bin/true".into(), folders: Vec::new() }),
