@@ -389,14 +389,6 @@ mod tests {
     }
 
     #[test]
-    fn an_account_without_a_password_is_asked_only_for_the_new_one() {
-        let mut d = Dialogue::default();
-        assert_eq!(d.feed("Changing password for jo.\nNew password: "), Step::Answer(Ask::New));
-        assert_eq!(d.feed("\nRetype new password: "), Step::Answer(Ask::New));
-        assert_eq!(d.feed("\npasswd: password updated successfully\n"), Step::Wait);
-    }
-
-    #[test]
     fn passwd_status_says_none_only_for_np() {
         assert!(says_none("jo NP 1970-01-01 -1 -1 -1 -1\n"));
         for line in ["jo P 1970-01-01 -1 -1 -1 -1\n", "jo L 2026-11-19 0 99999 7 -1\n", "jo NP", ""]

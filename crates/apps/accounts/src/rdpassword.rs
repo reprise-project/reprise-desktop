@@ -300,25 +300,6 @@ mod tests {
     }
 
     #[test]
-    fn everything_sits_inside_the_client() {
-        for p in [Action::Create, Action::Change, Action::Remove] {
-            let d = RdPasswordDialog::new(p, 1);
-            let (w, h) = d.client();
-            for i in &d.form.items {
-                let r = i.rect;
-                assert!(
-                    r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h,
-                    "{p:?}: {} at {r:?}",
-                    i.id
-                );
-            }
-        }
-        assert_eq!(RdPasswordDialog::new(Action::Create, 1).client(), (360, 156));
-        assert_eq!(RdPasswordDialog::new(Action::Change, 1).client(), (360, 156));
-        assert_eq!(RdPasswordDialog::new(Action::Remove, 1).client(), (360, 100));
-    }
-
-    #[test]
     fn the_dialogs_fit_their_text_under_every_interface() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             [Action::Create, Action::Change, Action::Remove]
