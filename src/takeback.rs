@@ -82,7 +82,7 @@ pub fn take_back(
         return Outcome::Names;
     }
     let owner = SessionEnv { defers_user_units: false, ..env.clone() };
-    let cmds = crate::spawn::begin_commands(&owner, || w.desktop_beside());
+    let cmds = crate::spawn::begin_commands(&owner, false, || w.desktop_beside());
     // A session that started since then publishes after it.
     crate::spawn::publish_commands(&owner).iter().for_each(|argv| w.run(argv));
     if w.gives_way(meanwhile) {

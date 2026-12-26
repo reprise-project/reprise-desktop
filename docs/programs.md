@@ -312,7 +312,7 @@ It shows the list and asks again before it removes anything. Packages and logs n
 
 Scheduled Tasks, under `System Tools` in Start, manages your systemd user timers: `Run Now`, `Stop`, `Enable`, `Disable`, `Properties` and `View Output`.
 
-- **New Task...** runs a command every 5, 10, 15 or 30 minutes, hourly, daily, on weekdays, weekly, monthly, once, at log on or once per startup. The program runs without a shell, so `~`, `*` and `|` mean nothing to it: for those, run `sh` with the arguments `-c "COMMAND"`. The task is kept as `reprise-task-NAME` in `~/.config/systemd/user`. `Edit...` and `Delete` work on these tasks alone.
+- **New Task...** runs a command every 5, 10, 15 or 30 minutes, hourly, daily, on weekdays, weekly, monthly, once, at log on or once per startup. The program runs without a shell, so `~`, `*` and `|` mean nothing to it: for those, run `sh` with the arguments `-c "COMMAND"`. A log-on task runs 30 s after each log on to a desktop, not at an SSH login; one from an earlier version does so after its next `Edit...`. The task is kept as `reprise-task-NAME` in `~/.config/systemd/user`. `Edit...` and `Delete` work on these tasks alone.
 - **Copy a Folder To...** fills in a task that copies a folder to another drive or share. It deletes nothing there, leaves newer files alone, and fails when the drive is not connected.
 - **Missed runs.** Tasks run while you are logged in, or always after `loginctl enable-linger`. With `Run it later when it was missed`, a missed task runs once, 30 s after the next log on.
 - **Failed runs** raise a notification with `View Output`.

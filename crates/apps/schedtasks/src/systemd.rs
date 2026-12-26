@@ -399,7 +399,7 @@ async fn run_now(conn: &Connection, service: &str) -> zbus::Result<()> {
     call(conn, "StartUnit", &(service, "replace")).await.map(drop)
 }
 
-/// An at-log-on task waits for the next log on. A once-per-startup one does not: it runs at once
+/// An at-log-on task waits for the next log on. A once-per-startup one runs after its delay,
 /// unless it ran since startup.
 async fn turn_on(
     conn: &Connection,
@@ -492,7 +492,11 @@ async fn create(
         if task.run_missed {
             forget_missed(conn, &timer).await;
         }
-        call(conn, "StartUnit", &(&timer, "replace")).await
+        // Started, a log-on task would run now.
+        match task.schedule.catches_up() {
+            true => call(conn, "StartUnit", &(&timer, "replace")).await.map(drop),
+            false => Ok(()),
+        }
     };
     let Err(e) = started.await else {
         return Ok(timer);
@@ -562,8 +566,10 @@ async fn edit(
         check_name(conn, &task.name, timer).await?;
     }
     let timed = |t: &NewTask| (t.schedule, t.run_missed);
-    let anew = timed(task) != timed(was)
-        && self::task(conn, timer, clocks(), Some(dir)).await?.is_some_and(|(t, ..)| t.on());
+    // A log-on timer of an earlier build has its link in another folder.
+    let earlier = |t: &Task| t.monotonic.iter().any(|(base, _)| base == "OnStartupUSec");
+    let shown = self::task(conn, timer, clocks(), Some(dir)).await?;
+    let anew = shown.is_some_and(|(t, ..)| t.on() && (timed(task) != timed(was) || earlier(&t)));
     if anew && let Err(e) = unload(conn, timer).await {
         return Err(put_back(conn, timer, was, e).await);
     }
@@ -576,7 +582,9 @@ async fn edit(
     };
     if anew {
         // No power cut may bring the link back beside one new file and one old.
-        let _ = std::fs::File::open(dir.join("timers.target.wants")).and_then(|d| d.sync_all());
+        for wants in units::wants(dir) {
+            let _ = std::fs::File::open(wants).and_then(|d| d.sync_all());
+        }
     }
     if let Err(e) = units::rewrite(dir, timer, task, units::notifier().as_deref()) {
         return Err(match anew {

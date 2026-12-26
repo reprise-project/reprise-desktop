@@ -3,6 +3,7 @@
 //! ours by [`ours`].
 
 use crate::newtask::problem;
+use reprisebus::units::{GRAPHICAL_SESSION, LOG_ON_TARGET};
 use reprisefs::ops::{write_atomic, write_beside};
 use reprisekit::tr;
 use reprisexdg::program::executable;
@@ -90,11 +91,11 @@ impl Schedule {
         })
     }
 
-    /// `OnCalendar=*-*-* 09:30:00`, or `OnStartupSec=` for both log-on schedules.
+    /// `OnCalendar=*-*-* 09:30:00`, or `OnActiveSec=` for both log-on schedules ([`LOG_ON`]).
     pub fn setting(&self) -> String {
         match self.calendar() {
             Some(spec) => format!("OnCalendar={spec}"),
-            None => format!("OnStartupSec={LOGON_DELAY_S}s"),
+            None => format!("OnActiveSec={LOGON_DELAY_S}s"),
         }
     }
 
@@ -103,11 +104,13 @@ impl Schedule {
         !matches!(self, Schedule::AtLogOn | Schedule::AtStartup)
     }
 
-    /// The two log-on schedules share a line, which reads as [`Schedule::AtLogOn`].
+    /// The two log-on schedules share a line, which reads as [`Schedule::AtLogOn`], also as
+    /// [`earlier`] has it.
     pub fn parse(setting: &str) -> Option<Schedule> {
         let spec = setting.strip_prefix("OnCalendar=");
         let Some(spec) = spec else {
-            return (setting == Schedule::AtLogOn.setting()).then_some(Schedule::AtLogOn);
+            let line = Schedule::AtLogOn.setting();
+            return (setting == line || setting == earlier(&line)).then_some(Schedule::AtLogOn);
         };
         let num = |s: &str| s.parse::<u32>().ok();
         let at = |t: &str| {
@@ -251,7 +254,7 @@ pub fn is_our_stem(stem: &str) -> bool {
 pub fn free_stem(folders: &Folders, slug: &str, taken: &[String]) -> String {
     let there = |dir: &Path, name: &str| dir.join(name).symlink_metadata().is_ok();
     let used = |stem: &str| {
-        there(&folders.own, &format!("timers.target.wants/{stem}.timer"))
+        wants(&folders.own).iter().any(|dir| there(dir, &format!("{stem}.timer")))
             || std::iter::once(&folders.own).chain(&folders.search).any(|dir| {
                 ["timer", "service", "timer.d", "service.d"]
                     .into_iter()
@@ -412,6 +415,26 @@ const PERSISTENT: &str = "Persistent=true";
 const WAIT: &str = "DefaultDependencies=no\nConflicts=shutdown.target\nBefore=shutdown.target\n\
                     Wants=reprise-tasks-wait.service\nAfter=reprise-tasks-wait.service\n";
 
+const TIMERS: &str = "timers.target";
+
+/// What starts a log-on task's timer. Only the first stops it: `graphical-session.target` also
+/// starts anew with no log on, after a crash and when another desktop beside ends.
+const LOG_ON: [&str; 2] = [LOG_ON_TARGET, GRAPHICAL_SESSION];
+
+/// The folders in `dir` that hold an enabled timer's links.
+pub fn wants(dir: &Path) -> [PathBuf; 3] {
+    [TIMERS, LOG_ON_TARGET, GRAPHICAL_SESSION].map(|target| dir.join(format!("{target}.wants")))
+}
+
+/// A log-on timer as a build before [`LOG_ON`] wrote it, which counts from the start of the user
+/// manager. It stays so until its next edit.
+fn earlier(timer: &str) -> String {
+    timer
+        .replace(&format!("PartOf={LOG_ON_TARGET}\n"), "")
+        .replace("OnActiveSec=", "OnStartupSec=")
+        .replace(&LOG_ON.join(" "), TIMERS)
+}
+
 /// In the user manager's state folder, `%S`.
 const STAMPS: &str = "%S/reprise/schedtasks";
 
@@ -451,12 +474,13 @@ pub fn texts(task: &NewTask, notifier: Option<&Path>) -> Result<(String, String)
     let service = format!(
         "{MARKER}\n[Unit]\nDescription={desc}\n{condition}\n[Service]\nType=oneshot\n{stamp}ExecStart={exec}\n{after}"
     );
-    let (wait, persistent) = match task.run_missed && task.schedule.catches_up() {
-        true => (WAIT, format!("{PERSISTENT}\n")),
-        false => ("", String::new()),
+    let (unit, persistent, targets) = match task.schedule.catches_up() {
+        false => (format!("PartOf={LOG_ON_TARGET}\n"), String::new(), LOG_ON.join(" ")),
+        true if task.run_missed => (WAIT.into(), format!("{PERSISTENT}\n"), TIMERS.into()),
+        true => (String::new(), String::new(), TIMERS.into()),
     };
     let timer = format!(
-        "{MARKER}\n[Unit]\nDescription={desc}\n{wait}\n[Timer]\n{}\n{persistent}\n[Install]\nWantedBy=timers.target\n",
+        "{MARKER}\n[Unit]\nDescription={desc}\n{unit}\n[Timer]\n{}\n{persistent}\n[Install]\nWantedBy={targets}\n",
         task.schedule.setting()
     );
     Ok((service, timer))
@@ -508,7 +532,8 @@ pub fn parse(service: &str, timer: &str) -> Option<NewTask> {
         None => None,
     };
     let written = texts(&task, notifier.as_deref()).ok()?;
-    (written == (service.to_string(), timer.to_string())).then_some(task)
+    let ours = written.0 == service && (written.1 == timer || earlier(&written.1) == timer);
+    ours.then_some(task)
 }
 
 /// The words of an `ExecStart=` value [`exec_start`] wrote, past its `:`.
@@ -671,9 +696,10 @@ fn put_new(path: &Path, text: &str) -> io::Result<()> {
 pub fn remove(dir: &Path, timer: &str) -> io::Result<()> {
     let stem = timer.strip_suffix(".timer").filter(|s| is_our_stem(s));
     let stem = stem.ok_or_else(|| io::Error::other(tr!("not-ours")))?;
-    let link = dir.join("timers.target.wants").join(timer);
-    if link.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
-        gone(std::fs::remove_file(link))?;
+    for link in wants(dir).map(|wants| wants.join(timer)) {
+        if link.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+            gone(std::fs::remove_file(link))?;
+        }
     }
     gone(std::fs::remove_file(dir.join(format!("{stem}.service"))))?;
     gone(std::fs::remove_file(dir.join(timer)))
