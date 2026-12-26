@@ -301,6 +301,8 @@ pub(crate) struct Reading {
 pub(crate) enum AfterRead {
     /// The `--select` entries, a rename's or a put's result, or the folder Up and Back leave.
     Select(Vec<PathBuf>),
+    /// What New made in a compressed folder ([`Explorer::pick_made`]).
+    Made(PathBuf),
     /// The no-match note's search in another place ([`Explorer::search_again_in`]).
     Search(String),
     /// A New over search results ([`Explorer::new_out_of_search`]); a listing that failed drops it.
@@ -2226,6 +2228,10 @@ impl Explorer {
             reply = reply.and(match a {
                 AfterRead::Select(paths) => {
                     self.select_shown(&paths, ctx);
+                    Reply::none()
+                }
+                AfterRead::Made(path) => {
+                    self.pick_made(path, true, ctx);
                     Reply::none()
                 }
                 AfterRead::Search(text) => self.search_in_place(text, ctx),
