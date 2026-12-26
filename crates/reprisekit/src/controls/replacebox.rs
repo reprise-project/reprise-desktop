@@ -186,11 +186,21 @@ pub enum Answer {
     Cancel,
 }
 
-/// The button a form event stands for: Enter presses Yes, Escape (and the frame's close box, which
-/// the host sends as `Event::Cancel`) is Cancel. Anything else is no answer yet.
-pub fn choice(ev: &Event) -> Option<Answer> {
+/// The button that Enter presses and the focus starts on: Skip where a Yes deletes a file for good
+/// with no question after it.
+fn default_button(f: &Fields) -> &'static str {
+    match f.for_good || f.subject == Subject::Folder(Inside::Replaced) {
+        true => NO,
+        false => YES,
+    }
+}
+
+/// The button of the prompt of `f` that a form event stands for: Escape (and the frame's close box,
+/// which the host sends as `Event::Cancel`) is Cancel. Anything else is no answer yet.
+pub fn choice(ev: &Event, f: &Fields) -> Option<Answer> {
     match ev {
-        Event::Default | Event::Pressed(YES) => Some(Answer::Yes),
+        Event::Default => choice(&Event::Pressed(default_button(f)), f),
+        Event::Pressed(YES) => Some(Answer::Yes),
         Event::Pressed(KEEP_BOTH) => Some(Answer::KeepBoth),
         Event::Pressed(NO) => Some(Answer::No),
         Event::Cancel | Event::Pressed(CANCEL) => Some(Answer::Cancel),
@@ -571,7 +581,7 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
     (w, p.button_y + BUTTON_H + MARGIN)
 }
 
-/// Lay the prompt out over [`client`]'s size. Yes is the default button and has the focus.
+/// Lay the prompt out over [`client`]'s size.
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     layout(f, text, px, u, client(f, text, px, u))
 }
@@ -657,18 +667,18 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
     let room = w - MARGIN - p.button_right - button_row_w(n, 0);
     let button_w = (room / n.max(1) as i32).clamp(MIN_BUTTON_W, BUTTON_W);
     let mut x = (w - p.button_right - button_row_w(n, button_w)).max(MARGIN);
-    for (i, (id, label)) in row.into_iter().enumerate() {
+    for (id, label) in row {
         items.push(Item::button(
             id,
             Rect::new(x, button_y, button_w, BUTTON_H),
             &label,
             asks || id == CANCEL,
-            i == 0,
+            id == default_button(f),
         ));
         x += button_w + BUTTON_GAP;
     }
     let mut form = Form::new(items);
-    form.focus_id(YES);
+    form.focus_id(default_button(f));
     form
 }
 
@@ -763,19 +773,34 @@ mod tests {
                 Fields { for_all: None, keep_both: true, ..folder() },
                 vec![YES, KEEP_BOTH, NO, CANCEL],
             ),
+            (
+                "gone for good",
+                Fields { for_good: true, ..file() },
+                vec![YES, KEEP_BOTH, NO, CANCEL],
+            ),
+            (
+                "a folder in a zip",
+                Fields { subject: Subject::Folder(Inside::Replaced), ..folder() },
+                vec![YES, NO, CANCEL],
+            ),
         ] {
             let f = built(&fields);
             assert_eq!(button_ids(&f), ids, "{what}");
-            assert_eq!(f.default_button().map(|i| f.items[i].id), Some(YES), "{what}");
-            assert_eq!(f.focus().map(|i| f.items[i].id), Some(YES), "{what}");
+            let (enter, answer) = match what {
+                "gone for good" | "a folder in a zip" => (NO, Answer::No),
+                _ => (YES, Answer::Yes),
+            };
+            assert_eq!(f.default_button().map(|i| f.items[i].id), Some(enter), "{what}");
+            assert_eq!(f.focus().map(|i| f.items[i].id), Some(enter), "{what}");
+            assert_eq!(choice(&Event::Default, &fields), Some(answer), "{what}");
         }
         assert_eq!(button_labels(&built(&file())), ["&Yes", "&Keep both", "&Skip", "Cancel"]);
-        assert_eq!(choice(&Event::Default), Some(Answer::Yes));
-        assert_eq!(choice(&Event::Changed(ALL)), None, "the tick answers nothing");
-        assert_eq!(choice(&Event::Pressed(KEEP_BOTH)), Some(Answer::KeepBoth));
-        assert_eq!(choice(&Event::Pressed(NO)), Some(Answer::No));
-        assert_eq!(choice(&Event::Cancel), Some(Answer::Cancel));
-        assert_eq!(choice(&Event::Redraw), None);
+        let choice = |ev| choice(&ev, &file());
+        assert_eq!(choice(Event::Changed(ALL)), None, "the tick answers nothing");
+        assert_eq!(choice(Event::Pressed(KEEP_BOTH)), Some(Answer::KeepBoth));
+        assert_eq!(choice(Event::Pressed(NO)), Some(Answer::No));
+        assert_eq!(choice(Event::Cancel), Some(Answer::Cancel));
+        assert_eq!(choice(Event::Redraw), None);
     }
 
     #[test]

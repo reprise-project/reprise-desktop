@@ -1673,8 +1673,8 @@ impl Explorer {
                 form::Event::Default | form::Event::Pressed(ATTR_OK) => Answer::Accept,
                 _ => Answer::Stay,
             },
-            Dialog::Replace(_) => {
-                return match replacebox::choice(&out) {
+            Dialog::Replace(r) => {
+                return match replacebox::choice(&out, &r.fields) {
                     Some(c) => self.replace_answered(c, ctx),
                     None if out == form::Event::None => Reply::none(),
                     None => Reply::redraw(),

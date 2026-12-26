@@ -195,11 +195,19 @@ fn a_refused_export_says_why_over_its_dialog_and_keeps_the_name() {
     };
     a.add = Some(a.add_host.open(&dir, fields, reprisekit::theme::TextUnits::ONE));
     a.add.as_mut().unwrap().set_file_name("old.toml");
-    a.event(ADD_WIN, enter(), &mut ctx);
-    wake_until(&mut a, "no question before it replaces the file", |a| a.asking.win().is_some());
-    let question = a.asking.win().unwrap();
-    assert_eq!(a.parent(question), Some(ADD_WIN));
-    a.event(question, enter(), &mut ctx);
+    for replaces in [false, true] {
+        a.event(ADD_WIN, enter(), &mut ctx);
+        wake_until(&mut a, "no question before it replaces the file", |a| a.asking.win().is_some());
+        let question = a.asking.win().unwrap();
+        assert_eq!(a.parent(question), Some(ADD_WIN));
+        if replaces {
+            a.event(question, Event::Key(key_input(keysym::TAB, Mods::default(), None)), &mut ctx);
+        }
+        a.event(question, enter(), &mut ctx);
+        assert!(a.asking.win().is_none());
+        let wrote = a.backup_job.is_some() || a.error.is_shown();
+        assert_eq!(wrote, replaces, "Enter on the open box is Cancel");
+    }
     wake_until(&mut a, "it never said why", |a| a.error.win().is_some());
     let error = a.error.win().unwrap();
     assert_eq!(a.parent(error), Some(ADD_WIN));
