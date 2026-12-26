@@ -12,6 +12,7 @@ use reprisefs::apps::{AppId, DesktopId};
 use reprisefs::props::Opening;
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -353,14 +354,16 @@ impl State {
         })
     }
 
-    /// Of a start of `argv` in `dir`. The entry of `app` starts again without a file, a command
-    /// line without an entry as it is.
+    /// Of a start of `argv` in `dir`. The entry of `app` starts again without a file, any other
+    /// program as it was started.
     pub(crate) fn told(&self, app: Option<&AppId>, argv: &[OsString], dir: Option<&Path>) -> Told {
         let entry =
             app.and_then(|a| reprisefs::apps::entry_for_app_id(&self.app_index, a, |_| true));
         let bare = entry.and_then(|e| {
-            let argv = reprisefs::apps::launch_argv(e, &self.config.terminal).ok()?;
-            Some(Opening::of(e, argv))
+            let own = reprisefs::apps::launch_argv(e, &self.config.terminal).ok()?;
+            // A path other than the entry's may be another build of its program.
+            let same = argv.first() == own.first() || !argv.first()?.as_bytes().contains(&b'/');
+            same.then(|| Opening::of(e, own))
         });
         let again = bare.unwrap_or_else(|| Opening {
             argv: argv.to_vec(),
@@ -554,8 +557,7 @@ mod tests {
             act(&mut h, &mut c, t, &mut program);
             end(&mut program);
             drop(c);
-            h.dispatch();
-            assert!(h.state.win(t.id).is_none());
+            h.until("its window goes", |s| s.win(t.id).is_none());
             h.state.starts_ended(&[killed(PID as u32, libc::SIGSEGV)]);
             let said = crate::notifyview::last_own_text(&h.state);
             assert_eq!(said, tells.then(|| notice.clone()), "{case}");
@@ -608,12 +610,15 @@ mod tests {
         h.state.app_index = vec![crate::harness::app("tool.desktop", "Tool", "tool -x %f")];
         let argv = |argv: &[&str]| argv.iter().map(OsString::from).collect::<Vec<_>>();
         let started = argv(&["tool", "-x", "/t/a.txt"]);
+        let build = argv(&["/build/tool", "/t/a.txt"]);
         let dir = Some(Path::new("/t"));
-        for (app, name, again, kept) in [
-            ("tool", "Tool", argv(&["tool", "-x"]), None),
-            ("other", "tool", started.clone(), dir.map(Path::to_path_buf)),
+        let kept = dir.map(Path::to_path_buf);
+        for (app, started, name, again, kept) in [
+            ("tool", &started, "Tool", argv(&["tool", "-x"]), None),
+            ("other", &started, "tool", started.clone(), kept.clone()),
+            ("tool", &build, "Tool", build.clone(), kept),
         ] {
-            let told = h.state.told(AppId::new(app).as_ref(), &started, dir);
+            let told = h.state.told(AppId::new(app).as_ref(), started, dir);
             let app = DesktopId::named(app);
             assert_eq!(told.again, OwnAction::Start(Opening { argv: again, app, dir: kept }));
             assert_eq!(told.name, name);
@@ -667,8 +672,7 @@ mod tests {
                 h.map_exclusive_layer(&mut c, Layer::Top);
             }
             drop(c);
-            h.dispatch();
-            assert!(h.state.windows.is_empty() && h.state.layers_shell.surfaces.is_empty());
+            h.until("it goes", |s| s.windows.is_empty() && s.layers_shell.surfaces.is_empty());
             h.state.starts_ended(&[exited(pid, 1)]);
             assert!(h.state.dialogs.views.is_empty(), "{name}");
         }
