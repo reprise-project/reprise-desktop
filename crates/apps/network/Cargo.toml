@@ -25,6 +25,7 @@ libc.workspace = true
 log.workspace = true
 getrandom = "0.4"
 base64 = "0.22"
+x25519-dalek = "3"
 
 [dev-dependencies]
 rustix.workspace = true
