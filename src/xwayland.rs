@@ -1638,7 +1638,10 @@ impl XwmHandler for State {
         self.selection_gone(xwm, SelectionTarget::Clipboard, SelectionGone::OwnerGone);
         self.cleared_selection(xwm, SelectionTarget::Primary);
         self.xwayland.claims.reset();
+        self.xwayland.pressed.clear();
+        self.xwayland.grabbing.clear();
         self.xwayland.asked.clear();
+        self.xwayland.called.clear();
         self.xwayland.startups.clear();
         self.xwayland.wm = None;
         // Dropping the source closes Xwayland's Wayland connection now, so no later request of

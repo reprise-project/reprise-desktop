@@ -213,7 +213,8 @@ mod tests {
     #[test]
     fn an_open_x11_menu_hears_the_press_and_no_window_is_under_it() {
         use crate::harness::x11::{await_x, x_once};
-        use x11rb::protocol::Event;
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::{Event, xproto::ConnectionExt as _};
         const POPUP: Option<&str> = Some("_NET_WM_WINDOW_TYPE_POPUP_MENU");
         // X's button, and where on the screens: the last window fills the last of them.
         for (kind, screens, button, at) in
@@ -241,6 +242,13 @@ mod tests {
                 })
             });
             assert_eq!(heard, (button, at), "{kind:?}, {screens} screens");
+            // The next server gives the same window ids again.
+            let wm = x.wm_window();
+            x.conn().kill_client(wm).unwrap();
+            x.conn().flush().unwrap();
+            h.until("the server is gone", |s| s.xwayland.wm_id().is_none());
+            let left = (&h.state.xwayland.grabbing, &h.state.xwayland.pressed);
+            assert_eq!(left, (&vec![], &vec![]), "{kind:?}");
         }
     }
 

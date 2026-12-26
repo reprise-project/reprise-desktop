@@ -225,10 +225,6 @@ fn run(
     let conn = Arc::new(connect(display, cookie)?);
     let root = conn.setup().roots[0].root;
     listen_for_bells(&conn);
-    let can_count = conn.extension_information(res::X11_EXTENSION_NAME)?.is_some();
-    if !can_count {
-        log::warn!("Xwayland has no X-Resource; it keeps running once started");
-    }
     // Destroyed toplevels for the count, and the `_NET_WM_STATE` requests programs send the root;
     // `PROPERTY_CHANGE` is the mask startup messages are sent under.
     let mask =
@@ -352,7 +348,7 @@ fn run(
         if matches!(req, Some(Req::Recount)) {
             every = every.min(RECOUNT_GAP);
         }
-        if can_count && counted.elapsed() >= every {
+        if counted.elapsed() >= every {
             counted = Instant::now();
             let clients = conn.res_query_clients()?.reply()?.clients;
             let clients = clients.iter().map(|c| (c.resource_base, c.resource_mask));
@@ -456,9 +452,6 @@ fn run(
                     }
                     Err(e) => log::warn!("X11 Xft.dpi: {e}"),
                 }
-            }
-            Req::KillOwner { window, pid } if !can_count => {
-                log::info!("x11 window {window:#x}: no X-Resource to confirm pid {pid}; kept");
             }
             Req::KillOwner { window, pid } => {
                 let owner = client_pid(&conn, window);
