@@ -75,7 +75,7 @@ pub fn rows(installed: &[Installed], listed: &[String]) -> Vec<Row> {
 }
 
 fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>>>)> {
-    match form.item_mut(LIST).map(|i| &mut i.control) {
+    match form.control_mut(LIST) {
         Some(Control::ListBox { list, icons }) => Some((list, icons)),
         _ => None,
     }
@@ -112,7 +112,7 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, trusted: &[String]) -> bool {
 
 /// True when `trusted` changed.
 pub fn read(form: &Form, rows: &[Row], trusted: &mut Vec<String>) -> bool {
-    let Some(Control::ListBox { list, .. }) = form.item(LIST).map(|i| &i.control) else {
+    let Some(list) = form.list(LIST) else {
         return false;
     };
     let mut changed = false;
@@ -203,13 +203,6 @@ mod tests {
         ]
     }
 
-    fn list(f: &Form) -> &ListBox {
-        match f.item(LIST).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => list,
-            _ => panic!("the list is on the page"),
-        }
-    }
-
     #[test]
     fn the_list_holds_the_named_installed_apps_then_the_trusted_ids_left() {
         let trusted =
@@ -232,7 +225,7 @@ mod tests {
         let rows = rows(&installed(), &trusted);
         let mut f = privacy(Area::MIN);
         assert!(fill(&mut f, Some(&rows), &trusted));
-        let lb = list(&f);
+        let lb = f.list(LIST).unwrap();
         assert_eq!(lb.items, ["Notes", "Pass", "org.example.Gone"]);
         assert_eq!(lb.checks, [false, true, true]);
         assert_eq!(
@@ -255,7 +248,7 @@ mod tests {
     fn the_list_says_loading_until_the_apps_are_read() {
         let mut f = privacy(Area::MIN);
         fill(&mut f, None, &[]);
-        let lb = list(&f);
+        let lb = f.list(LIST).unwrap();
         assert_eq!(lb.items, ["Loading..."]);
         assert!(lb.checks.is_empty());
         assert_eq!(lb.greyed, [true]);

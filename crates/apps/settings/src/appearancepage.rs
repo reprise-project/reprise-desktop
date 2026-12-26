@@ -460,7 +460,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     ] {
         form.set_enabled(id, glassy);
     }
-    if let Some(Control::TrackBar(t)) = form.item_mut("glass_intensity").map(|i| &mut i.control) {
+    if let Some(Control::TrackBar(t)) = form.control_mut("glass_intensity") {
         t.set(s.glass_intensity.clamp(0, 100) as usize);
     }
     for id in DARK_HOURS {
@@ -475,8 +475,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
 }
 
 fn show_face(form: &mut Form, s: &Settings, dark: bool) {
-    if let Some(Control::Sample { theme, desktop }) = form.item_mut(SAMPLE).map(|i| &mut i.control)
-    {
+    if let Some(Control::Sample { theme, desktop }) = form.control_mut(SAMPLE) {
         *theme = face_theme(s, dark);
         *desktop = sample_desktop(s, dark);
     }

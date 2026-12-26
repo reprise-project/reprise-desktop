@@ -92,15 +92,8 @@ pub fn write(rows: &[Row], s: &mut Settings) -> bool {
     changed
 }
 
-fn list(form: &Form) -> Option<&ListBox> {
-    match form.item(LIST).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => Some(list),
-        _ => None,
-    }
-}
-
 fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>>>)> {
-    match form.item_mut(LIST).map(|i| &mut i.control) {
+    match form.control_mut(LIST) {
         Some(Control::ListBox { list, icons }) => Some((list, icons)),
         _ => None,
     }
@@ -141,13 +134,9 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, pick: Option<usize>) -> bool 
     renamed
 }
 
-fn lit(form: &Form, id: &str) -> bool {
-    matches!(form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
-}
-
 /// The picked row, and whether a tick changed.
 fn read(form: &Form, rows: &mut [Row]) -> (Option<usize>, bool) {
-    let Some(list) = list(form) else {
+    let Some(list) = form.list(LIST) else {
         return (None, false);
     };
     let mut ticked = false;
@@ -198,7 +187,7 @@ impl SettingsApp {
         let page = &mut self.sheet.pages[Page::Search.index()];
         let p = &mut self.providers;
         let rows = (p.installed.as_deref()).map(|i| rows(i, &self.want));
-        let pick = pick.or_else(|| list(page).and_then(|l| l.selected));
+        let pick = pick.or_else(|| page.list(LIST).and_then(|l| l.selected));
         let renamed = fill(page, rows.as_deref(), pick);
         p.icons_due |= renamed;
         let rows = rows.unwrap_or_default();
@@ -235,7 +224,7 @@ impl SettingsApp {
         }
         self.show_providers(Some(to));
         let page = &mut self.sheet.pages[Page::Search.index()];
-        if !lit(page, if up { UP } else { DOWN }) {
+        if page.enabled(if up { UP } else { DOWN }) != Some(true) {
             page.focus_id(LIST);
         }
         Reply::redraw()
@@ -351,7 +340,7 @@ mod tests {
         assert_eq!(held(&on), [pair("Calculator", false), pair("Files", false)]);
         let mut f = search(Area::MIN);
         fill(&mut f, Some(&rows(&[files, calc], &off)), None);
-        let lb = list(&f).unwrap();
+        let lb = f.list(LIST).unwrap();
         assert_eq!(lb.greyed, [false, true]);
         assert_eq!(lb.detail, ["", &held_note()]);
         assert_eq!(lb.checks, [true, true], "the tick stays as set");
@@ -361,24 +350,24 @@ mod tests {
     fn the_list_says_loading_then_lists_the_rows_with_their_ticks() {
         let mut f = search(Area::MIN);
         fill(&mut f, None, None);
-        let lb = list(&f).unwrap();
+        let lb = f.list(LIST).unwrap();
         assert_eq!(lb.items, ["Loading..."]);
         assert_eq!(lb.greyed, [true]);
         assert!(lb.checks.is_empty());
-        assert!(!lit(&f, UP) && !lit(&f, DOWN));
+        assert_eq!((f.enabled(UP), f.enabled(DOWN)), (Some(false), Some(false)));
 
         let r = rows(&all(), &Settings::default());
         assert!(fill(&mut f, Some(&r), Some(1)));
-        let lb = list(&f).unwrap();
+        let lb = f.list(LIST).unwrap();
         assert_eq!(lb.items, ["Calculator", "Files", "Web"]);
         assert_eq!(lb.checks, [true, true, false]);
         assert_eq!(lb.selected, Some(1));
-        assert!(lit(&f, UP) && lit(&f, DOWN));
+        assert_eq!((f.enabled(UP), f.enabled(DOWN)), (Some(true), Some(true)));
         fill(&mut f, Some(&r), Some(2));
-        assert!(!lit(&f, DOWN), "the last row");
+        assert_eq!(f.enabled(DOWN), Some(false), "the last row");
 
         fill(&mut f, Some(&[]), None);
-        let lb = list(&f).unwrap();
+        let lb = f.list(LIST).unwrap();
         assert_eq!(lb.items, ["No installed program offers search results."]);
         assert_eq!(lb.greyed, [true]);
     }

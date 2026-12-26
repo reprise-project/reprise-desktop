@@ -735,8 +735,7 @@ pub fn fill(form: &mut Form, d: &Defaults, terminal: &str, row: Option<usize>) {
     let args = exec_program_and_rest(terminal).1;
     let (rows, at) = d.terminal_rows(terminal);
     form.set_combo_rows(TERMINAL, &rows, at, DROP_ROWS);
-    if let Some(Control::Edit { edit, first, .. }) =
-        form.item_mut(TERMINAL_ARGS).map(|i| &mut i.control)
+    if let Some(Control::Edit { edit, first, .. }) = form.control_mut(TERMINAL_ARGS)
         && edit.text().trim() != args
     {
         *edit = reprisekit::textedit::TextEdit::new(args, false);
@@ -761,9 +760,7 @@ pub fn sync_buttons(form: &mut Form, d: &Defaults, row: Option<usize>) {
     let focused = form.focus().and_then(|f| form.items.get(f)).map(|i| i.id);
     form.set_enabled(CHANGE, change);
     form.set_enabled(RESTORE, t.is_some_and(|t| d.user_set(&t.mime)));
-    let greyed = |id: &str| {
-        matches!(form.item(id).map(|i| &i.control), Some(Control::Button { enabled: false, .. }))
-    };
+    let greyed = |id: &str| form.enabled(id) == Some(false);
     if focused.is_some_and(|id| (id == CHANGE || id == RESTORE) && greyed(id)) {
         if change {
             form.focus_id(CHANGE);
@@ -1209,20 +1206,16 @@ pub(crate) mod tests {
     fn the_terminal_row_picks_the_program_and_the_field_holds_its_arguments() {
         let d = defaults();
         let mut form = page(Area::MIN);
-        let args = |f: &Form| match f.item(TERMINAL_ARGS).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => edit.text().to_string(),
-            _ => panic!("the arguments field is an edit"),
-        };
         fill(&mut form, &d, "kitty --single-instance -o font_size=9", None);
         assert_eq!(form.combo_selected(TERMINAL), Some(1), "kitty");
-        assert_eq!(args(&form), "--single-instance -o font_size=9");
+        assert_eq!(form.edit_text(TERMINAL_ARGS), "--single-instance -o font_size=9");
         let (rows, at) = d.terminal_rows("wezterm start --cwd .");
         fill(&mut form, &d, "wezterm start --cwd .", None);
         assert_eq!(form.combo_selected(TERMINAL), Some(at));
         assert_eq!(rows[at], "wezterm", "an unknown program's own row, without its arguments");
-        assert_eq!(args(&form), "start --cwd .");
+        assert_eq!(form.edit_text(TERMINAL_ARGS), "start --cwd .");
         fill(&mut form, &d, "foot", None);
-        assert_eq!(args(&form), "");
+        assert_eq!(form.edit_text(TERMINAL_ARGS), "");
     }
 
     #[test]
@@ -1345,8 +1338,7 @@ pub(crate) mod tests {
         fill_list(&mut lv, &d, Some("text/plain"));
         let page = &mut sheet.pages[Page::DefaultPrograms.index()];
         fill(page, &d, "foot", lv.selection.focus);
-        if dropped && let Some(Control::Combo(c)) = page.item_mut(TERMINAL).map(|i| &mut i.control)
-        {
+        if dropped && let Some(c) = page.combo_mut(TERMINAL) {
             let rows: Vec<String> = (0..DROP_ROWS).map(|i| format!("Terminal {i}")).collect();
             c.set_rows(&rows, 0, DROP_ROWS);
             c.toggle();
@@ -1391,25 +1383,22 @@ pub(crate) mod tests {
         assert_eq!(lv.rows[1].cells, [".txt", "Plain text document", "Notepad"]);
         fill(&mut form, &d, "foot", None);
         assert_eq!(form.combo_selected(TERMINAL), Some(0));
-        let lit = |f: &Form, id| match f.item(id).map(|i| &i.control) {
-            Some(Control::Button { enabled, .. }) => *enabled,
-            _ => panic!("{id} is a button"),
-        };
-        assert!(!lit(&form, CHANGE) && !lit(&form, RESTORE), "nothing picked");
+        let lit = |f: &Form| (f.enabled(CHANGE), f.enabled(RESTORE));
+        assert_eq!(lit(&form), (Some(false), Some(false)), "nothing picked");
         fill_list(&mut lv, &d, Some("text/plain"));
         assert_eq!(lv.selection.focus, Some(1));
         sync_buttons(&mut form, &d, lv.selection.focus);
-        assert!(lit(&form, CHANGE) && !lit(&form, RESTORE));
+        assert_eq!(lit(&form), (Some(true), Some(false)));
         d.set("text/plain", Some("zed.desktop"));
         d.set_filter("text");
         fill_list(&mut lv, &d, Some("text/plain"));
         assert_eq!(lv.rows[1].cells[2], "Zed");
         sync_buttons(&mut form, &d, lv.selection.focus);
-        assert!(lit(&form, RESTORE), "the user chose its program");
+        assert_eq!(form.enabled(RESTORE), Some(true), "the user chose its program");
         form.focus_id(RESTORE);
         d.set("text/plain", None);
         sync_buttons(&mut form, &d, lv.selection.focus);
-        assert!(!lit(&form, RESTORE));
+        assert_eq!(form.enabled(RESTORE), Some(false));
         let focused = form.focus().map(|f| form.items[f].id);
         assert_eq!(focused, Some(CHANGE), "the focus leaves the greyed button");
     }

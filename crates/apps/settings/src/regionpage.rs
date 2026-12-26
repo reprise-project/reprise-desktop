@@ -305,14 +305,6 @@ pub fn filled(a: Area) -> Form {
 mod tests {
     use super::*;
 
-    fn lit(p: &Form, id: &str) -> bool {
-        match p.item(id).map(|i| &i.control) {
-            Some(Control::Button { enabled, .. }) => *enabled,
-            Some(Control::Combo(c)) => c.enabled,
-            _ => panic!("{id}"),
-        }
-    }
-
     fn locales() -> Vec<(String, String)> {
         named(vec![
             ("en_US.UTF-8".into(), "English (United States)".into()),
@@ -375,7 +367,7 @@ mod tests {
             _ => String::new(),
         });
         assert_eq!(number.as_deref(), Some("1234567.89"));
-        assert!(!lit(&p, LANGUAGE), "no locale to pick");
+        assert_eq!(p.enabled(LANGUAGE), Some(false), "no locale to pick");
     }
 
     #[test]
@@ -387,8 +379,8 @@ mod tests {
             locale: vec![("LANG".into(), lang.into())],
             may_set,
         };
-        let lit = |p: &Form| lit(p, SYSTEM);
-        let note = |p: &Form| match p.item(SYSTEM_NOTE).map(|i| &i.control) {
+        let lit = |p: &Form| p.enabled(SYSTEM).unwrap();
+        let note = |p: &Form| match p.control(SYSTEM_NOTE) {
             Some(Control::GreyedLines(l)) => l.join(" "),
             _ => String::new(),
         };
@@ -406,16 +398,9 @@ mod tests {
         show_system(&mut p, &System::Unread, &l, Some(&want), false);
         assert!(!lit(&p));
         assert_eq!(note(&p), no_localed());
-        let text = match p.item(SYSTEM_TEXT).map(|i| &i.control) {
-            Some(Control::Lines(l)) => l.clone(),
-            _ => Vec::new(),
-        };
-        assert!(text.is_empty());
+        assert!(p.lines(SYSTEM_TEXT).unwrap_or_default().is_empty());
         show_system(&mut p, &read("de_DE.UTF-8", true), &l, Some(&want), false);
-        let text = match p.item(SYSTEM_TEXT).map(|i| &i.control) {
-            Some(Control::Lines(l)) => l.clone(),
-            _ => Vec::new(),
-        };
+        let text = p.lines(SYSTEM_TEXT).unwrap();
         assert_eq!(text, ["Language: Deutsch (Deutschland)", "Formats: Same as the language"]);
     }
 }

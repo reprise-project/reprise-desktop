@@ -154,24 +154,15 @@ impl PromptsDialog {
         tr!("promptsdlg-title")
     }
 
-    fn list(&self) -> Option<&ListBox> {
-        match self.form.item(PROGRAMS).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => Some(list),
-            _ => None,
-        }
-    }
-
     fn picked(&self) -> Option<usize> {
-        self.list()?.selected.filter(|&i| i < self.listed.len())
+        self.form.list(PROGRAMS)?.selected.filter(|&i| i < self.listed.len())
     }
 
     /// Picks row `pick`, else the picked one if it is still there.
     fn sync(&mut self, pick: Option<usize>) {
         let pick = pick.or(self.picked()).filter(|&i| i < self.listed.len());
         let rows = rows(&self.apps, &self.listed, &self.which);
-        if let Some(Control::ListBox { list, icons }) =
-            self.form.item_mut(PROGRAMS).map(|i| &mut i.control)
-        {
+        if let Some(Control::ListBox { list, icons }) = self.form.control_mut(PROGRAMS) {
             let items: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
             if list.items != items {
                 *list = ListBox::new(items, pick);
@@ -196,9 +187,7 @@ impl PromptsDialog {
                 (r.icon.as_deref()).and_then(&mut *get).or_else(|| get(PROGRAM_ICON)).map(Rc::new)
             })
             .collect();
-        if let Some(Control::ListBox { icons: at, .. }) =
-            self.form.item_mut(PROGRAMS).map(|i| &mut i.control)
-        {
+        if let Some(Control::ListBox { icons: at, .. }) = self.form.control_mut(PROGRAMS) {
             *at = icons;
         }
         self.icons_due = false;
@@ -230,9 +219,7 @@ impl PromptsDialog {
             }
             form::Event::Pressed(RESTORE) => {
                 self.listed = defaults();
-                if let Some(Control::ListBox { list, .. }) =
-                    self.form.item_mut(PROGRAMS).map(|i| &mut i.control)
-                {
+                if let Some(list) = self.form.list_mut(PROGRAMS) {
                     list.selected = None;
                 }
                 self.sync(None);
@@ -342,18 +329,16 @@ mod tests {
     }
 
     fn shown(d: &PromptsDialog) -> (Vec<String>, Vec<String>, Option<usize>) {
-        let l = d.list().unwrap();
+        let l = d.form.list(PROGRAMS).unwrap();
         (l.items.clone(), l.detail.clone(), l.selected)
     }
 
     fn lit(d: &PromptsDialog, id: &str) -> bool {
-        matches!(d.form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
+        d.form.enabled(id).unwrap()
     }
 
     fn pick(d: &mut PromptsDialog, i: usize) {
-        if let Some(Control::ListBox { list, .. }) =
-            d.form.item_mut(PROGRAMS).map(|i| &mut i.control)
-        {
+        if let Some(list) = d.form.list_mut(PROGRAMS) {
             list.selected = Some(i);
         }
         d.event(form::Event::Changed(PROGRAMS));

@@ -320,7 +320,7 @@ fn end_rows(c: &MachineConfig) -> Vec<(Option<u32>, String)> {
 }
 
 fn set_updown(page: &mut Form, id: &str, v: u32) {
-    if let Some(Control::UpDown(u)) = page.item_mut(id).map(|i| &mut i.control) {
+    if let Some(u) = page.spin_mut(id) {
         u.set(v as i32);
     }
 }
@@ -347,7 +347,7 @@ pub fn show_login(
         None => 0,
     };
     page.set_combo_rows(LOGIN_AUTOLOGIN, &rows, picked_user, DROP_ROWS);
-    if let Some(Control::Combo(c)) = page.item_mut(LOGIN_AUTOLOGIN).map(|i| &mut i.control) {
+    if let Some(c) = page.combo_mut(LOGIN_AUTOLOGIN) {
         for (row, user) in c.items.iter_mut().skip(1).zip(users) {
             row.keep = user.shown.keep;
             row.value = Some(user.login.clone());
@@ -373,7 +373,7 @@ pub fn show_login(
     let end = ends.iter().position(|e| e.0 == r.end_disconnected_after_min).unwrap_or(0);
     let labels: Vec<String> = ends.into_iter().map(|e| e.1).collect();
     page.set_combo_rows(LOGIN_END_AFTER, &labels, end, DROP_ROWS);
-    if let Some(Control::Combo(c)) = page.item_mut(LOGIN_END_AFTER).map(|i| &mut i.control)
+    if let Some(c) = page.combo_mut(LOGIN_END_AFTER)
         && let Some(row) = c.items.get_mut(END_AFTER.len())
     {
         row.value = r.end_disconnected_after_min.map(|m| m.to_string());
@@ -424,16 +424,11 @@ pub fn read_login_background(page: &Form, c: &mut MachineConfig, picture: Pictur
 /// Reads the control that moved, so a value no row stands for is kept, except a colour scheme the
 /// newly picked interface lacks. False when `id` is none of the page's settings.
 pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig) -> bool {
-    let combo = |id| match page.item(id).map(|i| &i.control) {
-        Some(Control::Combo(c)) => {
-            Some((c.selected, c.items.get(c.selected)?.stands_for().to_string()))
-        }
-        _ => None,
+    let combo = |id| {
+        let c = page.combo(id)?;
+        Some((c.selected, c.items.get(c.selected)?.stands_for().to_string()))
     };
-    let updown = |id| match page.item(id).map(|i| &i.control) {
-        Some(Control::UpDown(u)) => Some(u.value()),
-        _ => None,
-    };
+    let updown = |id| page.spin(id).map(|u| u.value());
     match id {
         LOGIN_INTERFACE => {
             if let Some((row, _)) = combo(id)

@@ -105,7 +105,7 @@ pub fn show_thunderbolt(page: &mut Form, found: Option<&Found>, shown: Option<&F
         Some(_) => String::new(),
     };
     let picked = selected(page, shown).map(|d| d.uid.clone());
-    if let Some(Control::ListBox { list, .. }) = page.item_mut(TB_LIST).map(|i| &mut i.control) {
+    if let Some(list) = page.list_mut(TB_LIST) {
         let items: Vec<String> = devices.iter().map(reprisefs::names::thunderbolt_label).collect();
         let at = picked.and_then(|uid| devices.iter().position(|d| d.uid == uid));
         if list.items != items {
@@ -123,9 +123,7 @@ pub fn show_thunderbolt(page: &mut Form, found: Option<&Found>, shown: Option<&F
 }
 
 pub fn selected<'a>(page: &Form, devices: &'a [Device]) -> Option<&'a Device> {
-    let Some(Control::ListBox { list, .. }) = page.item(TB_LIST).map(|i| &i.control) else {
-        return None;
-    };
+    let list = page.list(TB_LIST)?;
     let d = devices.get(list.selected?)?;
     (list.items.len() == devices.len()).then_some(d)
 }

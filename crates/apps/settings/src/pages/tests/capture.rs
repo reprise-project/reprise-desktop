@@ -4,10 +4,7 @@ use repriseconf::recording::{AudioCodec, Codec, Probed};
 use repriseconf::remote::EncoderChoice;
 
 fn greyed(f: &Form, id: &str) -> Vec<bool> {
-    match &f.item(id).unwrap_or_else(|| panic!("{id}")).control {
-        Control::Combo(c) => c.items.iter().map(|i| i.greyed).collect(),
-        _ => panic!("{id} is a combo"),
-    }
+    f.combo(id).unwrap().items.iter().map(|i| i.greyed).collect()
 }
 
 fn probed() -> Probed {
@@ -18,13 +15,6 @@ fn probed() -> Probed {
             (Codec::H265, EncoderChoice::Software),
         ],
         audio: vec![AudioCodec::Aac, AudioCodec::Opus],
-    }
-}
-
-fn status_line(page: &Form) -> String {
-    match &page.item(cap::STATUS).unwrap().control {
-        Control::Label { text, .. } => text.clone(),
-        c => panic!("the status is a label, not {c:?}"),
     }
 }
 
@@ -187,7 +177,7 @@ fn the_status_line_follows_the_probe() {
         (ProbeState::Done(probed()), &Settings::default(), ""),
     ] {
         cap::show_probe(page, s, &state);
-        assert_eq!(status_line(page), want, "{state:?}");
+        assert_eq!(page.label(cap::STATUS), Some(want), "{state:?}");
     }
     cap::show_probe(page, &av1, &ProbeState::Failed);
     assert!(greyed(page, cap::ENCODER).iter().all(|g| !g), "a failed probe greys nothing");
@@ -216,7 +206,7 @@ fn the_status_line_names_sound_that_cannot_be_recorded_and_a_stand_in_encoder() 
         };
         cap::show_probe(page, &s, &ProbeState::Done(probed()));
         let case = (codec, encoder, audio, sound);
-        assert_eq!(status_line(page), want, "{case:?}");
+        assert_eq!(page.label(cap::STATUS), Some(want), "{case:?}");
     }
 }
 

@@ -70,9 +70,9 @@ impl LayoutDialog {
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Changed(LAYOUT) => {
-                let items = variant_items(self.layouts.get(self.picked(LAYOUT)));
-                if let Some(Control::Combo(c)) = self.form.item_mut(VARIANT).map(|i| &mut i.control)
-                {
+                let at = self.form.combo_selected(LAYOUT).unwrap_or(0);
+                let items = variant_items(self.layouts.get(at));
+                if let Some(c) = self.form.combo_mut(VARIANT) {
                     *c = Combo::with_items(items, 0, DROP_ROWS);
                 }
                 Outcome::Redraw
@@ -89,19 +89,12 @@ impl LayoutDialog {
 
     /// None with an empty registry.
     pub fn value(&self) -> Option<(String, String)> {
-        let l = self.layouts.get(self.picked(LAYOUT))?;
-        let v = match self.picked(VARIANT) {
+        let l = self.layouts.get(self.form.combo_selected(LAYOUT).unwrap_or(0))?;
+        let v = match self.form.combo_selected(VARIANT).unwrap_or(0) {
             0 => String::new(),
             i => l.variants.get(i - 1)?.name.clone(),
         };
         Some((l.name.clone(), v))
-    }
-
-    fn picked(&self, id: &str) -> usize {
-        match self.form.item(id).map(|i| &i.control) {
-            Some(Control::Combo(c)) => c.selected,
-            _ => 0,
-        }
     }
 }
 
@@ -125,17 +118,14 @@ mod tests {
     }
 
     fn pick(d: &mut LayoutDialog, id: &'static str, i: usize) -> Outcome {
-        if let Some(Control::Combo(c)) = d.form.item_mut(id).map(|i| &mut i.control) {
+        if let Some(c) = d.form.combo_mut(id) {
             c.selected = i;
         }
         d.event(form::Event::Changed(id))
     }
 
     fn variants(d: &LayoutDialog) -> Vec<String> {
-        match d.form.item(VARIANT).map(|i| &i.control) {
-            Some(Control::Combo(c)) => c.items.iter().map(|i| i.text.clone()).collect(),
-            _ => panic!("a combo"),
-        }
+        d.form.combo(VARIANT).unwrap().items.iter().map(|i| i.text.clone()).collect()
     }
 
     #[test]
@@ -143,13 +133,9 @@ mod tests {
         let d = LayoutDialog::new(&reg());
         assert_eq!(d.value(), Some(("us".into(), String::new())));
         assert_eq!(variants(&d), vec!["None", "English (US, intl.)"]);
-        match d.form.item(LAYOUT).map(|i| &i.control) {
-            Some(Control::Combo(c)) => {
-                let names: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
-                assert_eq!(names, vec!["English (US)", "Hungarian"]);
-            }
-            _ => panic!("a combo"),
-        }
+        let c = d.form.combo(LAYOUT).unwrap();
+        let names: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(names, vec!["English (US)", "Hungarian"]);
     }
 
     #[test]

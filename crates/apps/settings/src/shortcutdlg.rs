@@ -214,14 +214,14 @@ impl ShortcutDialog {
     }
 
     fn hotkey(&self) -> Option<&HotKey> {
-        match self.form.item(KEYS).map(|i| &i.control) {
+        match self.form.control(KEYS) {
             Some(Control::HotKey(h)) => Some(h),
             _ => None,
         }
     }
 
     fn hotkey_mut(&mut self) -> Option<&mut HotKey> {
-        match self.form.item_mut(KEYS).map(|i| &mut i.control) {
+        match self.form.control_mut(KEYS) {
             Some(Control::HotKey(h)) => Some(h),
             _ => None,
         }
@@ -229,8 +229,8 @@ impl ShortcutDialog {
 
     /// Empty for a program, whose combo lists no actions.
     fn action(&self) -> String {
-        match self.form.item("action").map(|i| &i.control) {
-            Some(Control::Combo(c)) if !self.program => {
+        match self.form.combo("action") {
+            Some(c) if !self.program => {
                 choices().get(c.selected).map(|a| a.to_string()).unwrap_or_default()
             }
             _ => String::new(),
@@ -271,29 +271,14 @@ mod tests {
     }
 
     fn pick(d: &mut ShortcutDialog, action: &str) -> Outcome {
-        if let Some(Control::Combo(c)) = d.form.item_mut("action").map(|i| &mut i.control) {
+        if let Some(c) = d.form.combo_mut("action") {
             c.selected = choices().iter().position(|a| *a == action).unwrap();
         }
         d.event(form::Event::Changed("action"))
     }
 
-    fn enabled(d: &ShortcutDialog, id: &str) -> bool {
-        match d.form.item(id).map(|i| &i.control) {
-            Some(
-                Control::Button { enabled, .. }
-                | Control::Edit { enabled, .. }
-                | Control::Label { enabled, .. },
-            ) => *enabled,
-            Some(Control::Combo(c)) => c.enabled,
-            _ => false,
-        }
-    }
-
-    fn note(d: &ShortcutDialog) -> Vec<String> {
-        match d.form.item("note").map(|i| &i.control) {
-            Some(Control::Lines(l)) => l.clone(),
-            _ => Vec::new(),
-        }
+    fn note(d: &ShortcutDialog) -> &[String] {
+        d.form.lines("note").unwrap()
     }
 
     #[test]
@@ -302,24 +287,22 @@ mod tests {
         assert_eq!(d.title, "Add Shortcut");
         assert_eq!(d.form.focus(), d.form.index_of(KEYS));
         assert!(d.capturing());
-        assert!(!enabled(&d, OK));
-        assert!(!enabled(&d, CLEAR), "nothing to clear");
-        assert!(!enabled(&d, "command"), "terminal is no spawn");
+        assert_eq!(d.form.enabled(OK), Some(false));
+        assert_eq!(d.form.enabled(CLEAR), Some(false), "nothing to clear");
+        assert_eq!(d.form.enabled("command"), Some(false), "terminal is no spawn");
         assert_eq!(d.event(form::Event::Default), Outcome::None);
     }
 
     #[test]
     fn the_action_list_shows_plain_names_and_keeps_ids() {
         let mut d = ShortcutDialog::new(None, Vec::new());
-        let Some(Control::Combo(c)) = d.form.item("action").map(|i| &i.control) else {
-            panic!("the action combo");
-        };
+        let c = d.form.combo("action").unwrap();
         let rows: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
         let plain: Vec<String> = choices().iter().map(|a| action_text(a, None)).collect();
         assert_eq!(rows, plain);
         let frame = rows.iter().position(|r| *r == "Hide or show the frame").unwrap();
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x6a, "j")]);
-        if let Some(Control::Combo(c)) = d.form.item_mut("action").map(|i| &mut i.control) {
+        if let Some(c) = d.form.combo_mut("action") {
             c.selected = frame;
         }
         d.event(form::Event::Changed("action"));
@@ -336,8 +319,8 @@ mod tests {
             chord(&mut d, &[(SUPER_L, "Super_L"), (SHIFT_L, "Shift_L"), (0x42, "b")]),
             Outcome::Redraw
         );
-        assert!(enabled(&d, OK));
-        assert!(enabled(&d, CLEAR));
+        assert_eq!(d.form.enabled(OK), Some(true));
+        assert_eq!(d.form.enabled(CLEAR), Some(true));
         assert_eq!(
             d.event(form::Event::Pressed(OK)),
             Outcome::Accept(Shortcut::new("Super+Shift+b", "terminal", ""))
@@ -347,8 +330,8 @@ mod tests {
         d.event(form::Event::Pressed(CLEAR));
         assert_eq!(d.value().keys, "");
         assert!(d.capturing());
-        assert!(!enabled(&d, OK));
-        assert!(!enabled(&d, CLEAR));
+        assert_eq!(d.form.enabled(OK), Some(false));
+        assert_eq!(d.form.enabled(CLEAR), Some(false));
     }
 
     #[test]
@@ -358,14 +341,14 @@ mod tests {
         let mut d = ShortcutDialog::new(None, others);
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x71, "q")]);
         assert_eq!(d.conflict().map(|o| o.keys.as_str()), Some("Super+q"));
-        assert!(!enabled(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(false));
         assert_eq!(
             note(&d),
             ["Super+Q is already used for", "\"Close the window\". Press other keys."]
         );
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x77, "w")]);
         assert!(d.conflict().is_none());
-        assert!(enabled(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(true));
         assert_eq!(note(&d), hint());
     }
 
@@ -383,7 +366,7 @@ mod tests {
         let mut d = ShortcutDialog::new(Some(&sc), Vec::new());
         assert_eq!(d.title, "Edit Shortcut");
         assert_eq!(d.value(), sc);
-        assert!(enabled(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(true));
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
     }
 
@@ -391,7 +374,7 @@ mod tests {
     fn a_key_the_layout_does_not_name_says_so() {
         let sc = Shortcut::new("Super+NoSuchKey", "close", "");
         let d = ShortcutDialog::new(Some(&sc), Vec::new());
-        assert!(!enabled(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(false));
         assert_eq!(
             note(&d)[0],
             "The key is not one the keyboard layout names, as in b, F5 or Return."
@@ -403,16 +386,16 @@ mod tests {
         let mut d = ShortcutDialog::new(None, Vec::new());
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x74, "t")]);
         pick(&mut d, "spawn");
-        assert!(enabled(&d, "command"));
-        assert!(!enabled(&d, OK), "a spawn without a command");
+        assert_eq!(d.form.enabled("command"), Some(true));
+        assert_eq!(d.form.enabled(OK), Some(false), "a spawn without a command");
         typed(&mut d, "command", "foot");
-        assert!(enabled(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(true));
         assert_eq!(
             d.event(form::Event::Default),
             Outcome::Accept(Shortcut::new("Super+t", "spawn", "foot"))
         );
         pick(&mut d, "close");
-        assert!(!enabled(&d, "command"));
+        assert_eq!(d.form.enabled("command"), Some(false));
         assert_eq!(d.value(), Shortcut::new("Super+t", "close", ""));
     }
 
@@ -421,16 +404,16 @@ mod tests {
         let sc = Shortcut::new("Super+q", "close", "");
         let mut d = ShortcutDialog::new(Some(&sc), Vec::new());
         pick(&mut d, "none");
-        assert!(!enabled(&d, "command"));
+        assert_eq!(d.form.enabled("command"), Some(false));
         assert_eq!(
             d.event(form::Event::Default),
             Outcome::Accept(Shortcut::new("Super+q", "none", ""))
         );
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x78, "x")]);
-        assert!(!enabled(&d, OK), "Super+x is no default");
+        assert_eq!(d.form.enabled(OK), Some(false), "Super+x is no default");
         assert_eq!(note(&d)[0], "Only a default shortcut can be set to \"Nothing\".");
         pick(&mut d, "lock");
-        assert!(enabled(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(true));
         assert_eq!(note(&d), hint());
     }
 
@@ -442,24 +425,24 @@ mod tests {
         let mut d = ShortcutDialog::new(None, vec![none]);
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x71, "q")]);
         assert!(d.conflict().is_none());
-        assert!(enabled(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(true));
     }
 
     #[test]
     fn a_program_shortcut_edits_only_its_keys_and_may_have_none() {
         let mut d = ShortcutDialog::for_program("Pause", vec![Shortcut::new("Super+r", "run", "")]);
         assert_eq!(d.title, "Change Shortcut");
-        assert!(!enabled(&d, "action"), "the action is the program's");
+        assert_eq!(d.form.enabled("action"), Some(false), "the action is the program's");
         for id in ["action_l", "command_l", "command"] {
-            assert!(!enabled(&d, id), "{id} is greyed");
+            assert_eq!(d.form.enabled(id), Some(false), "{id} is greyed");
         }
         assert!(d.valid());
-        assert!(enabled(&d, CLEAR));
+        assert_eq!(d.form.enabled(CLEAR), Some(true));
         d.event(form::Event::Pressed(CLEAR));
         assert_eq!(d.value().keys, "");
         assert!(d.valid());
-        assert!(enabled(&d, OK));
-        assert!(!enabled(&d, CLEAR), "nothing left to clear");
+        assert_eq!(d.form.enabled(OK), Some(true));
+        assert_eq!(d.form.enabled(CLEAR), Some(false), "nothing left to clear");
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x72, "r")]);
         assert!(!d.valid());
     }
@@ -473,7 +456,7 @@ mod tests {
         chord(&mut d, &[(CTRL_L, "Control_L"), (SHIFT_L, "Shift_L")]);
         assert_eq!(d.value().keys, "Ctrl+Shift_L");
         assert!(!d.valid());
-        assert!(!enabled(&d, OK));
+        assert_eq!(d.form.enabled(OK), Some(false));
         assert_eq!(note(&d)[0], "A program shortcut ends in a key that is not a modifier.");
         chord(&mut d, &[(CTRL_L, "Control_L"), (ALT_L, "Alt_L"), (0xffbe, "F1")]);
         assert_eq!(d.value().keys, "Ctrl+Alt+F1");
@@ -525,8 +508,8 @@ mod tests {
         let mut d = ShortcutDialog::new(None, Vec::new());
         assert_eq!(mouse(&mut d, MouseInput::Wheel(0, -120), SUPER_CTRL), Some(Outcome::Redraw));
         assert_eq!(d.value().keys, "Super+Ctrl+WheelUp");
-        assert!(enabled(&d, OK));
-        let Some(Control::HotKey(h)) = d.form.item(KEYS).map(|i| &i.control) else {
+        assert_eq!(d.form.enabled(OK), Some(true));
+        let Some(Control::HotKey(h)) = d.form.control(KEYS) else {
             panic!("the keys field");
         };
         assert_eq!(h.shown(false), "Super+Ctrl+Wheel Up");

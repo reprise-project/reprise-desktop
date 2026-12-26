@@ -7,10 +7,7 @@ fn row_of(a: &SettingsApp, keys: &str) -> usize {
 }
 
 fn restore_lit(a: &SettingsApp) -> bool {
-    match a.sheet.pages[Page::Shortcuts.index()].item(propsheet::RESTORE) {
-        Some(it) => matches!(it.control, form::Control::Button { enabled: true, .. }),
-        None => panic!("Shortcuts has Restore Defaults"),
-    }
+    a.sheet.pages[Page::Shortcuts.index()].enabled(propsheet::RESTORE).unwrap()
 }
 
 #[test]

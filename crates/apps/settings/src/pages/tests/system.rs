@@ -26,13 +26,11 @@ fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
     assert!(!enabled_on(&s, p, "sound_theme_label"));
     let events_live = |s: &PropSheet| {
         let page = &s.pages[p.index()];
-        match &page.item(SOUND_EVENT_LIST).unwrap().control {
-            Control::ListBox { list, .. } => list.enabled && page.can_focus(SOUND_EVENT_LIST),
-            c => panic!("the events are a list box, not {c:?}"),
-        }
+        page.list(SOUND_EVENT_LIST).unwrap().enabled && page.can_focus(SOUND_EVENT_LIST)
     };
     let page = &s.pages[p.index()];
-    assert!(!events_live(&s) && !play_lit(page) && !event_rows(page).1.contains(&false));
+    assert!(!events_live(&s) && !event_rows(page).1.contains(&false));
+    assert_eq!(page.enabled(SOUND_PLAY), Some(false));
     assert_eq!(
         lines(&s, p, SOUND_THEME_NOTE),
         ["No sound theme is installed. Install sound-theme-freedesktop to hear event sounds."]
@@ -78,23 +76,12 @@ fn two_sound_theme(tag: &str) -> repriseaudio::sounds::EventSounds {
 }
 
 fn event_rows(page: &form::Form) -> (Vec<String>, Vec<bool>) {
-    match &page.item(SOUND_EVENT_LIST).unwrap().control {
-        Control::ListBox { list, .. } => (list.items.clone(), list.greyed.clone()),
-        c => panic!("the events are a list box, not {c:?}"),
-    }
-}
-
-fn play_lit(page: &form::Form) -> bool {
-    match &page.item(SOUND_PLAY).unwrap().control {
-        Control::Button { enabled, .. } => *enabled,
-        c => panic!("Play is a button, not {c:?}"),
-    }
+    let list = page.list(SOUND_EVENT_LIST).unwrap();
+    (list.items.clone(), list.greyed.clone())
 }
 
 fn select_event(page: &mut form::Form, e: Event) {
-    if let Some(Control::ListBox { list, .. }) =
-        page.item_mut(SOUND_EVENT_LIST).map(|i| &mut i.control)
-    {
+    if let Some(list) = page.list_mut(SOUND_EVENT_LIST) {
         list.selected = Some(e as usize);
     }
 }
@@ -119,13 +106,13 @@ fn an_event_the_picked_theme_lacks_is_greyed() {
     let lit: Vec<usize> =
         (event_rows(&page).1.iter().enumerate()).filter(|(_, g)| !**g).map(|(i, _)| i).collect();
     assert_eq!(lit, [Event::Login, Event::Error, Event::Warning].map(|e| e as usize));
-    assert!(!play_lit(&page), "nothing selected");
+    assert_eq!(page.enabled(SOUND_PLAY), Some(false), "nothing selected");
     select_event(&mut page, Event::TrashEmpty);
     show_sound_events(&mut page, Some(&have));
-    assert!(!play_lit(&page), "a greyed event has nothing to play");
+    assert_eq!(page.enabled(SOUND_PLAY), Some(false), "a greyed event has nothing to play");
     select_event(&mut page, Event::Error);
     show_sound_events(&mut page, Some(&have));
-    assert!(play_lit(&page));
+    assert_eq!(page.enabled(SOUND_PLAY), Some(true));
 
     show_sound_events(&mut page, None);
     assert_eq!(
@@ -133,7 +120,7 @@ fn an_event_the_picked_theme_lacks_is_greyed() {
         vec![true; Event::ALL.len()],
         "a theme that is not installed greys every event"
     );
-    assert!(!play_lit(&page));
+    assert_eq!(page.enabled(SOUND_PLAY), Some(false));
 }
 
 #[test]
@@ -205,7 +192,7 @@ fn quiet_hours_show_the_file_and_a_time_change_writes_its_end() {
     let p = Page::Notifications;
     assert_eq!(s.pages[p.index()].checked(notifypage::QUIET), Some(true));
     let to = notifypage::QUIET_TIMES[3];
-    if let Some(Control::Time(t)) = s.pages[p.index()].item_mut(to).map(|i| &mut i.control) {
+    if let Some(Control::Time(t)) = s.pages[p.index()].control_mut(to) {
         assert_eq!((t.h, t.m), (6, 30));
         t.set(8, 0, 0);
     }
@@ -225,9 +212,7 @@ fn the_program_switches_pin_their_pixels_in_every_look() {
     notifypage::fill(&mut f, &programs, &s);
     let row = Rect::new(20, 272, 358, 144);
     let none = row_pins(&f, row);
-    if let Some(form::Control::ListBox { list, .. }) =
-        f.item_mut(notifypage::PROGRAMS).map(|i| &mut i.control)
-    {
+    if let Some(list) = f.list_mut(notifypage::PROGRAMS) {
         list.selected = Some(1);
     }
     notifypage::fill(&mut f, &programs, &s);
@@ -347,7 +332,7 @@ fn the_password_prompts_dialog_pins_its_pixels_in_every_look_at_both_scales() {
     let both = |f: &Form| [row_pins_at(f, dialog, 1), row_pins_at(f, dialog, 2)];
     let mut rows = both(&PromptsDialog::new(&listed(&["ksecretd", "kiod6"]), apps()).form).to_vec();
     let mut d = PromptsDialog::new(&listed(&["ksecretd", "/opt/vault/bin/vault-ask"]), apps());
-    if let Some(Control::ListBox { list, .. }) = d.form.item_mut(PROGRAMS).map(|i| &mut i.control) {
+    if let Some(list) = d.form.list_mut(PROGRAMS) {
         list.selected = Some(1);
     }
     d.event(form::Event::Changed(PROGRAMS));
@@ -361,10 +346,7 @@ fn the_password_prompts_dialog_pins_its_pixels_in_every_look_at_both_scales() {
 }
 
 fn thumbs_mb(s: &PropSheet) -> &UpDown {
-    match &s.pages[Page::Advanced.index()].item(THUMBS_MB).unwrap().control {
-        Control::UpDown(u) => u,
-        _ => panic!("{THUMBS_MB} is an up-down"),
-    }
+    s.pages[Page::Advanced.index()].spin(THUMBS_MB).unwrap()
 }
 
 #[test]
@@ -372,13 +354,9 @@ fn the_gpu_copy_check_greys_where_it_cannot_run_unless_ticked() {
     use reprisefs::gpucopy::Blocker;
     let mut s = built();
     let page = &mut s.pages[Page::Advanced.index()];
-    let why = |page: &Form| match &page.item(SHM_GPU_COPY_WHY).unwrap().control {
-        Control::Label { text, .. } => text.clone(),
-        _ => panic!("a label"),
-    };
     show_gpu_copy(page, false, Ok(()));
     assert!(enabled(page, SHM_GPU_COPY));
-    assert_eq!(why(page), "");
+    assert_eq!(page.label(SHM_GPU_COPY_WHY), Some(""));
     for (blocker, text) in [
         (Blocker::NotIntel, "Needs an Intel integrated graphics card."),
         (Blocker::OldKernel, "Needs Linux 6.13 or later."),
@@ -386,10 +364,11 @@ fn the_gpu_copy_check_greys_where_it_cannot_run_unless_ticked() {
     ] {
         show_gpu_copy(page, false, Err(blocker));
         assert!(!enabled(page, SHM_GPU_COPY), "{blocker:?} greys it");
-        assert_eq!(why(page), text);
+        assert_eq!(page.label(SHM_GPU_COPY_WHY), Some(text));
         show_gpu_copy(page, true, Err(blocker));
         assert!(enabled(page, SHM_GPU_COPY), "a ticked check stays clearable under {blocker:?}");
-        assert_eq!(why(page), text, "the reason shows while it is ticked too");
+        let why = page.label(SHM_GPU_COPY_WHY);
+        assert_eq!(why, Some(text), "the reason shows while it is ticked too");
     }
 }
 
@@ -412,29 +391,22 @@ fn the_thumbnail_cache_size_keeps_to_the_range_the_cache_reads() {
 fn clear_greys_while_it_runs_then_says_what_went() {
     let mut s = built();
     let page = &mut s.pages[Page::Advanced.index()];
-    let clear_lit = |page: &Form| {
-        matches!(page.item(THUMBS_CLEAR).unwrap().control, Control::Button { enabled: true, .. })
-    };
-    let line = |page: &Form| match &page.item(THUMBS_CLEARED).unwrap().control {
-        Control::Label { text, .. } => text.clone(),
-        _ => panic!("a label"),
-    };
-    assert!(clear_lit(page));
-    assert_eq!(line(page), "");
+    assert_eq!(page.enabled(THUMBS_CLEAR), Some(true));
+    assert_eq!(page.label(THUMBS_CLEARED), Some(""));
     show_clearing(page, Clearing::Running);
-    assert!(!clear_lit(page));
-    assert_eq!(line(page), "Clearing...");
+    assert_eq!(page.enabled(THUMBS_CLEAR), Some(false));
+    assert_eq!(page.label(THUMBS_CLEARED), Some("Clearing..."));
     let done = |files, bytes| Clearing::Done(Cleared { files, bytes });
     show_clearing(page, done(214, 1_384_448));
-    assert!(clear_lit(page));
-    assert_eq!(line(page), "Removed 214 files, 1.33 MB.");
+    assert_eq!(page.enabled(THUMBS_CLEAR), Some(true));
+    assert_eq!(page.label(THUMBS_CLEARED), Some("Removed 214 files, 1.33 MB."));
     show_clearing(page, done(1, 900));
-    assert_eq!(line(page), "Removed 1 file, 900 bytes.");
+    assert_eq!(page.label(THUMBS_CLEARED), Some("Removed 1 file, 900 bytes."));
     show_clearing(page, done(0, 0));
-    assert_eq!(line(page), "Nothing to remove.");
+    assert_eq!(page.label(THUMBS_CLEARED), Some("Nothing to remove."));
     show_clearing(page, Clearing::Failed);
-    assert!(clear_lit(page));
-    assert_eq!(line(page), "Couldn't clear the thumbnails.");
+    assert_eq!(page.enabled(THUMBS_CLEAR), Some(true));
+    assert_eq!(page.label(THUMBS_CLEARED), Some("Couldn't clear the thumbnails."));
 }
 
 #[test]
@@ -689,9 +661,7 @@ fn the_video_line_words_what_the_server_codes_with() {
     ] {
         let status = reprisebus::remote::Status { encoder: encoder.into(), ..serving(Vec::new()) };
         let page = remote_desktop(Area::MIN, Some(&status), true, None);
-        let Some(Control::Label { text, .. }) = page.item(ENCODER).map(|i| &i.control) else {
-            panic!("the video line");
-        };
+        let text = page.label(ENCODER).unwrap();
         assert_eq!(text, line);
     }
 }
@@ -710,8 +680,7 @@ fn the_encoder_in_use_keeps_clear_of_the_sound_check_box() {
             let page = remote_desktop(Area::MIN, Some(&status), true, machine);
             page.drawn_with(&theme.paint());
             page.overflows(text, px);
-            let Some(Control::Check { label, .. }) = page.item(REMOTE_SOUND).map(|i| &i.control)
-            else {
+            let Some(Control::Check { label, .. }) = page.control(REMOTE_SOUND) else {
                 panic!("the sound check box");
             };
             let label = reprisekit::text::split_mnemonic(label).0;
@@ -729,10 +698,7 @@ fn the_encoder_in_use_keeps_clear_of_the_sound_check_box() {
 }
 
 fn encoders_lit(page: &Form) -> Vec<bool> {
-    match &page.item("video_encoder").unwrap().control {
-        Control::Combo(c) => c.items.iter().map(|i| !i.greyed).collect(),
-        _ => panic!("the encoder is a drop-down"),
-    }
+    page.combo("video_encoder").unwrap().items.iter().map(|i| !i.greyed).collect()
 }
 
 #[test]
@@ -766,10 +732,7 @@ fn an_unknown_quality_shows_balanced() {
     let s = with(&got);
     let page = &s.pages[Page::RemoteDesktop.index()];
     assert_eq!(page.track_pos("quality"), Some(1));
-    assert!(matches!(
-        &page.item("quality_value").unwrap().control,
-        Control::Label { text, .. } if text == "Balanced"
-    ));
+    assert_eq!(page.label("quality_value"), Some("Balanced"));
 }
 
 #[test]
@@ -781,9 +744,7 @@ fn allow_reflects_the_unit() {
     for id in REMOTE_GREYED {
         assert!(!enabled(&off, id), "{id} greys while remote connections are off");
     }
-    let Control::Label { text, .. } = &off.item("status").unwrap().control else {
-        panic!("the status is a label");
-    };
+    let text = off.label("status").unwrap();
     assert_eq!(text, "Off");
 
     let on = remote_desktop(Area::MIN, Some(&serving(vec![client()])), true, None);
@@ -916,9 +877,7 @@ fn disconnect_greys_without_a_client() {
     assert!(enabled(&idle, "regenerate"));
     let busy = remote_desktop(Area::MIN, Some(&serving(vec![client()])), true, None);
     assert!(enabled(&busy, "disconnect"));
-    let Control::ListBox { list, .. } = &busy.item("clients").unwrap().control else {
-        panic!("the clients are a list box");
-    };
+    let list = busy.list("clients").unwrap();
     assert_eq!(list.items, ["192.168.1.30"], "the address without its port");
     assert!(list.detail[0].starts_with("user, since "), "{:?}", list.detail);
     let silent = remote_desktop(Area::MIN, None, true, None);
@@ -944,25 +903,17 @@ fn two_viewers_from_one_ip_are_listed_with_their_ports() {
         true,
         None,
     );
-    let Control::ListBox { list, .. } = &page.item("clients").unwrap().control else {
-        panic!("the clients are a list box");
-    };
+    let list = page.list("clients").unwrap();
     assert_eq!(list.items, ["192.168.1.30:51234", "192.168.1.30:51240", "192.168.1.31"]);
 }
 
 fn pick_client(page: &mut Form, row: usize) {
-    let Some(Control::ListBox { list, .. }) = page.item_mut("clients").map(|i| &mut i.control)
-    else {
-        panic!("the clients are a list box");
-    };
+    let list = page.list_mut("clients").unwrap();
     assert!(list.select(row, 2));
 }
 
 fn client_row(page: &Form) -> Option<usize> {
-    match &page.item("clients").unwrap().control {
-        Control::ListBox { list, .. } => list.selected,
-        _ => panic!("the clients are a list box"),
-    }
+    page.list("clients").unwrap().selected
 }
 
 #[test]
@@ -1011,7 +962,7 @@ fn port_quality_frame_rate_and_encoder_round_trip_through_apply() {
     let mut s = with(&got);
     let p = Page::RemoteDesktop;
     let page = &mut s.pages[p.index()];
-    if let Some(Control::UpDown(u)) = page.item_mut("port").map(|i| &mut i.control) {
+    if let Some(u) = page.spin_mut("port") {
         assert_eq!((u.min, u.max, u.value()), (1024, 65535, 3389));
         u.set(3390);
     }
@@ -1020,11 +971,9 @@ fn port_quality_frame_rate_and_encoder_round_trip_through_apply() {
     read_one(&s, "quality", &mut got);
     pick(&mut s, &mut got, p, "frame_rate", 0);
     pick(&mut s, &mut got, p, "video_encoder", 4);
-    assert!(
-        matches!(
-            &s.pages[p.index()].item("quality_value").unwrap().control,
-            Control::Label { text, .. } if text == "Sharp"
-        ),
+    assert_eq!(
+        s.pages[p.index()].label("quality_value"),
+        Some("Sharp"),
         "the trackbar's stop is named above it"
     );
     let out = crate::model::save("", &got, &base).expect("parses");
@@ -1146,7 +1095,7 @@ fn the_remote_desktop_page_pixels() {
     let page = &mut s.pages[Page::RemoteDesktop.index()];
     show_remote(page, Some(&serving(vec![client()])), true, Some("192.168.1.20"), None, None);
     // The local time zone writes the time; the pins hold one.
-    if let Some(Control::ListBox { list, .. }) = page.item_mut("clients").map(|i| &mut i.control) {
+    if let Some(list) = page.list_mut("clients") {
         list.detail = vec!["user, since 11/1/2026 12:26".into()];
     }
     let area = Rect::new(dx + 20, dy + 44, 358, 431);
@@ -1242,10 +1191,7 @@ fn the_screens_line_names_an_output_the_login_screen_runs_at_100_percent() {
             ..Default::default()
         };
         show_login(&mut f, &c, &[], None, Default::default());
-        match &f.item(crate::pages::login::LOGIN_SCREENS).unwrap().control {
-            Control::Label { text, .. } => text.clone(),
-            _ => panic!("the Screens line is a label"),
-        }
+        f.label(crate::pages::login::LOGIN_SCREENS).unwrap().to_string()
     };
     let screens = |quarters: u8| screens_of(&[("Virtual-1", quarters)]);
     assert_eq!(screens(8), "The login screen will use 100% on Virtual-1.");
@@ -1324,13 +1270,6 @@ fn the_proxy_rows_pin_their_pixels_in_every_look() {
     check_rows("proxy_rows", &["manual", "automatic"], &[manual, auto]);
 }
 
-fn status(page: &Form) -> &str {
-    match &page.item("airplane_status").unwrap().control {
-        Control::Label { text, .. } => text,
-        c => panic!("the status is a label, not {c:?}"),
-    }
-}
-
 #[test]
 fn airplane_mode_greys_until_read_and_without_a_radio() {
     let mut page = network(Area::MIN);
@@ -1338,19 +1277,19 @@ fn airplane_mode_greys_until_read_and_without_a_radio() {
     show_airplane(&mut page, Some(airplane::Mode::On), false);
     assert_eq!(page.checked(AIRPLANE), Some(true));
     assert!(enabled(&page, AIRPLANE));
-    assert_eq!(status(&page), "");
+    assert_eq!(page.label("airplane_status"), Some(""));
     show_airplane(&mut page, Some(airplane::Mode::Killed), false);
     assert_eq!(page.checked(AIRPLANE), Some(true));
     assert!(!enabled(&page, AIRPLANE), "greyed under a hardware kill");
     assert!(enabled(&page, "airplane_note"));
-    assert_eq!(status(&page), "Turned off by a hardware switch");
+    assert_eq!(page.label("airplane_status"), Some("Turned off by a hardware switch"));
     show_airplane(&mut page, Some(airplane::Mode::Off), true);
     assert_eq!(page.checked(AIRPLANE), Some(false));
     assert!(!enabled(&page, AIRPLANE), "greyed while a change runs");
     show_airplane(&mut page, None, false);
     assert!(!enabled(&page, AIRPLANE));
     assert!(!enabled(&page, "airplane_note"));
-    assert_eq!(status(&page), "This computer has no radio to turn off.");
+    assert_eq!(page.label("airplane_status"), Some("This computer has no radio to turn off."));
 }
 
 #[test]

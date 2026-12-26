@@ -366,9 +366,7 @@ fn event_name(e: Event) -> String {
 /// `have` is None when the picked theme is not installed, which greys every row.
 pub fn show_sound_events(page: &mut Form, have: Option<&EventSounds>) {
     let mut playable = false;
-    if let Some(Control::ListBox { list, .. }) =
-        page.item_mut(SOUND_EVENT_LIST).map(|i| &mut i.control)
-    {
+    if let Some(list) = page.list_mut(SOUND_EVENT_LIST) {
         list.greyed = match have {
             Some(have) => have.iter().map(Option::is_none).collect(),
             None => vec![true; Event::ALL.len()],
@@ -379,9 +377,7 @@ pub fn show_sound_events(page: &mut Form, have: Option<&EventSounds>) {
 }
 
 pub fn selected_sound_event(page: &Form) -> Option<Event> {
-    let Control::ListBox { list, .. } = &page.item(SOUND_EVENT_LIST)?.control else {
-        return None;
-    };
+    let list = page.list(SOUND_EVENT_LIST)?;
     Event::ALL.get(list.selected?).copied()
 }
 
@@ -389,9 +385,7 @@ pub fn show_sound_themes(page: &mut Form, installed: bool) {
     for id in SOUND_CONTROLS.into_iter().chain([SOUND_EVENT_LIST]) {
         page.set_enabled(id, installed);
     }
-    if !installed
-        && let Some(Control::Combo(c)) = page.item_mut(SOUND_CONTROLS[1]).map(|i| &mut i.control)
-    {
+    if !installed && let Some(c) = page.combo_mut(SOUND_CONTROLS[1]) {
         c.select_or_add(Some(0), "");
     }
     let missing = match installed {
@@ -821,7 +815,7 @@ pub fn shown_print(page: &Form) -> String {
 
 #[cfg(test)]
 pub fn print_text(page: &Form, block: &str) -> String {
-    match page.item(block).map(|it| &it.control) {
+    match page.control(block) {
         Some(Control::Memo(m)) => m.edit.text(),
         _ => String::new(),
     }
@@ -889,7 +883,7 @@ pub fn show_remote(
         })
         .collect();
     let mut picked = false;
-    if let Some(Control::ListBox { list, .. }) = page.item_mut(CLIENTS).map(|i| &mut i.control) {
+    if let Some(list) = page.list_mut(CLIENTS) {
         if list.items != items || list.detail != detail {
             let kept = keep.and_then(|a| clients.iter().position(|c| c.address == a));
             let first = (!clients.is_empty()).then_some(0);
@@ -907,7 +901,7 @@ pub fn show_remote(
 /// In lock mode the session is locked from the start, so the check box greys. Reads the radios
 /// [`follow_screen`] set.
 pub(super) fn follow_lock(page: &mut Form) {
-    let radio = |id| match page.item(id).map(|i| &i.control) {
+    let radio = |id| match page.control(id) {
         Some(Control::Radio { checked, enabled, .. }) => (*checked, *enabled),
         _ => (false, false),
     };
@@ -915,28 +909,23 @@ pub(super) fn follow_lock(page: &mut Form) {
     let lock_mode = radio(REMOTE_SCREEN_LOCK) == (true, true);
     page.set_enabled(REMOTE_LOCK_ON_LEAVE, on && !lock_mode);
     let lit = matches!(
-        page.item(REMOTE_LOCK_ON_LEAVE).map(|i| &i.control),
+        page.control(REMOTE_LOCK_ON_LEAVE),
         Some(Control::Check { checked: true, enabled: true, .. })
     );
     page.set_enabled(REMOTE_LOCK_GRACE, lit);
 }
 
 pub(super) fn follow_screen(page: &mut Form) {
-    let lit = matches!(
-        page.item(REMOTE_SCREEN_SHOW).map(|i| &i.control),
-        Some(Control::Radio { enabled: true, .. })
-    );
+    let lit = page.enabled(REMOTE_SCREEN_SHOW) == Some(true);
     let held = matches!(
-        page.item(REMOTE_SCREEN_NOTE).map(|i| &i.control),
+        page.control(REMOTE_SCREEN_NOTE),
         Some(Control::Label { text, .. }) if text == &locker_note()
     );
     page.set_enabled(REMOTE_SCREEN_LOCK, lit && !held);
 }
 
 pub fn selected_client<'a>(page: &Form, status: Option<&'a Status>) -> Option<&'a str> {
-    let Control::ListBox { list, .. } = &page.item(CLIENTS)?.control else {
-        return None;
-    };
+    let list = page.list(CLIENTS)?;
     let client = status?.clients.get(list.selected?)?;
     Some(client.address.as_str())
 }

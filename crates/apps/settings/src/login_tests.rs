@@ -45,49 +45,18 @@ fn open_login(a: &mut SettingsApp) {
 }
 
 fn combo_text(f: &form::Form, id: &str) -> String {
-    match &f.item(id).unwrap_or_else(|| panic!("{id} is on the page")).control {
-        form::Control::Combo(c) => c.items[c.selected].text.clone(),
-        c => panic!("{id} is a combo, not {c:?}"),
-    }
+    let c = f.combo(id).unwrap();
+    c.items[c.selected].text.clone()
 }
 
 fn combo_rows(f: &form::Form, id: &str) -> Vec<String> {
-    match &f.item(id).unwrap().control {
-        form::Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect(),
-        c => panic!("{id} is a combo, not {c:?}"),
-    }
-}
-
-fn updown(f: &form::Form, id: &str) -> i32 {
-    match &f.item(id).unwrap().control {
-        form::Control::UpDown(u) => u.value(),
-        c => panic!("{id} is an up-down, not {c:?}"),
-    }
-}
-
-fn label(f: &form::Form, id: &str) -> String {
-    match &f.item(id).unwrap_or_else(|| panic!("{id} is on the page")).control {
-        form::Control::Label { text, .. } => text.clone(),
-        c => panic!("{id} is a label, not {c:?}"),
-    }
+    f.combo(id).unwrap().items.iter().map(|i| i.text.clone()).collect()
 }
 
 fn lines(f: &form::Form, id: &str) -> Vec<String> {
     match &f.item(id).unwrap().control {
         form::Control::Lines(l) | form::Control::GreyedLines(l) => l.clone(),
         c => panic!("{id} is a note, not {c:?}"),
-    }
-}
-
-fn lit(f: &form::Form, id: &str) -> bool {
-    match &f.item(id).unwrap().control {
-        form::Control::UpDown(u) => u.enabled,
-        form::Control::Label { enabled, .. }
-        | form::Control::Check { enabled, .. }
-        | form::Control::Radio { enabled, .. }
-        | form::Control::Button { enabled, .. } => *enabled,
-        form::Control::TrackBar(t) => t.enabled,
-        c => panic!("{id}: {c:?}"),
     }
 }
 
@@ -159,9 +128,9 @@ fn the_login_manager_page_reads_the_machine_settings() {
     assert_eq!(page.checked("login_show_users"), Some(false));
     assert_eq!(combo_text(page, "login_autologin"), "anna");
     assert_eq!(page.checked("login_remote"), Some(true));
-    assert_eq!(updown(page, "login_port"), 3390);
+    assert_eq!(page.spin("login_port").unwrap().value(), 3390);
     assert_eq!(lines(page, "login_group_note"), ["Members of the group rdp can log on remotely."]);
-    assert_eq!(updown(page, "login_sessions"), 3);
+    assert_eq!(page.spin("login_sessions").unwrap().value(), 3);
     assert_eq!(combo_text(page, "login_end_after"), "4 hours");
     assert_eq!(pages::print_text(page, "login_fingerprint"), "3F:9A:01");
     a.sheet.pages[Page::LoginManager.index()].set_combo(pages::LOGIN_PRINT, 1);
@@ -196,7 +165,7 @@ fn apply_on_the_login_page_carries_the_shield_only_for_a_standard_account() {
     open_login(&mut a);
     a.sheet.pages[Page::LoginManager.index()].set_check("login_show_users", false);
     changed(&mut a, Page::LoginManager, "login_show_users");
-    assert!(a.dirty() && lit(login(&a), propsheet::APPLY));
+    assert!(a.dirty() && login(&a).enabled(propsheet::APPLY) == Some(true));
     assert!(shielded(&a, Page::LoginManager), "a Standard account's Apply");
     assert!(!shielded(&a, Page::Appearance), "only the Login Manager page's");
     a.shield_login_apply(true);
@@ -211,13 +180,13 @@ fn show_users_greys_unticked_with_the_classic_login_screen_and_keeps_its_value()
         dir.file("login.toml", toml);
         let mut a = app(&dir);
         open_login(&mut a);
-        assert!(!lit(login(&a), "login_show_users"));
+        assert_eq!(login(&a).enabled("login_show_users"), Some(false));
         assert_eq!(login(&a).checked("login_show_users"), Some(false));
         pick(&mut a, "login_interface", 1);
-        assert!(lit(login(&a), "login_show_users"), "Blue lists the users");
+        assert_eq!(login(&a).enabled("login_show_users"), Some(true), "Blue lists the users");
         assert_eq!(login(&a).checked("login_show_users"), Some(saved));
         pick(&mut a, "login_interface", 0);
-        assert!(!lit(login(&a), "login_show_users"));
+        assert_eq!(login(&a).enabled("login_show_users"), Some(false));
         assert_eq!(login(&a).checked("login_show_users"), Some(false));
         let want = &a.login.as_ref().unwrap().want;
         assert_eq!(want.login.show_users, saved, "the saved value is kept");
@@ -383,17 +352,17 @@ fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
     assert_eq!(page.checked("login_show_users"), Some(true));
     assert_eq!(combo_text(page, "login_autologin"), "Nobody");
     assert_eq!(page.checked("login_remote"), Some(false));
-    assert_eq!(updown(page, "login_port"), 3389);
+    assert_eq!(page.spin("login_port").unwrap().value(), 3389);
     assert_eq!(
         lines(page, "login_group_note"),
         ["User Accounts > Properties sets who can log on remotely."],
         "Reprise's own group"
     );
-    assert_eq!(updown(page, "login_sessions"), 8);
+    assert_eq!(page.spin("login_sessions").unwrap().value(), 8);
     assert_eq!(combo_text(page, "login_end_after"), "Never");
     assert_eq!(pages::print_text(page, "login_fingerprint"), "Not running");
     for id in ["login_port", "login_sessions"] {
-        assert!(!lit(page, id), "{id} greys while remote logins are off");
+        assert_eq!(page.enabled(id), Some(false), "{id} greys while remote logins are off");
     }
 }
 
@@ -437,10 +406,8 @@ fn apply_sends_the_edited_machine_settings_to_the_helper() {
     let page = &mut a.sheet.pages[Page::LoginManager.index()];
     page.set_check("login_remote", true);
     changed(&mut a, Page::LoginManager, "login_remote");
-    assert!(lit(login(&a), "login_port"), "the port lights with the box");
-    if let Some(form::Control::UpDown(u)) =
-        a.sheet.pages[Page::LoginManager.index()].item_mut("login_port").map(|i| &mut i.control)
-    {
+    assert_eq!(login(&a).enabled("login_port"), Some(true), "the port lights with the box");
+    if let Some(u) = a.sheet.pages[Page::LoginManager.index()].spin_mut("login_port") {
         u.set(3390);
     }
     changed(&mut a, Page::LoginManager, "login_port");
@@ -581,7 +548,7 @@ fn a_dismissed_prompt_tells_nothing_and_keeps_the_change_to_apply() {
         assert!(!a.wake().quit, "ok {ok}: the sheet stays open");
         assert!(!a.error.is_shown(), "ok {ok}: no box");
         assert_eq!(combo_text(login(&a), "login_interface"), "Reprise Glass");
-        assert!(a.dirty() && lit(login(&a), propsheet::APPLY), "ok {ok}");
+        assert!(a.dirty() && login(&a).enabled(propsheet::APPLY) == Some(true), "ok {ok}");
     }
 }
 
@@ -941,15 +908,15 @@ fn under_reprise_login_the_allow_box_is_a_note() {
     remote_read(&mut a, managed());
     let page = remote(&a);
     assert!(page.item(pages::REMOTE_ALLOW).is_none(), "no switch");
-    assert_eq!(label(page, "managed_state"), "Remote logins are on, at 192.0.2.7 port 3390.");
+    assert_eq!(page.label("managed_state"), Some("Remote logins are on, at 192.0.2.7 port 3390."));
     assert!(matches!(
         &page.item("managed_note").unwrap().control,
         form::Control::Link { label, .. }
             if label == "Remote logins are set on the Login Manager page."
     ));
     assert_eq!(pages::shown_print(page), "AB:CD", "the machine's");
-    assert!(lit(page, "quality"), "the session's settings still apply");
-    assert!(!lit(page, pages::REMOTE_REGENERATE));
+    assert_eq!(page.enabled("quality"), Some(true), "the session's settings still apply");
+    assert_eq!(page.enabled(pages::REMOTE_REGENERATE), Some(false));
     a.sheet.pages[Page::RemoteDesktop.index()].set_combo(pages::REMOTE_PRINT, 1);
     changed(&mut a, Page::RemoteDesktop, pages::REMOTE_PRINT);
     assert_eq!(pages::shown_print(remote(&a)), "abcd", "the thumbprint");
@@ -994,7 +961,7 @@ fn a_managed_page_says_whether_remote_logins_are_on() {
         (logins(true, true), None, "Remote logins are on, at port 3389."),
     ] {
         pages::show_logins(&mut page, logins, at);
-        assert_eq!(label(&page, "managed_state"), want);
+        assert_eq!(page.label("managed_state"), Some(want));
     }
 }
 
@@ -1003,7 +970,7 @@ fn the_per_user_port_is_hidden_under_reprise_login() {
     let dir = tmp("managed-port");
     let mut a = app(&dir);
     remote_read(&mut a, remotehost::Remote { enabled: true, ..remotehost::Remote::default() });
-    assert!(lit(remote(&a), "port"));
+    assert_eq!(remote(&a).enabled("port"), Some(true));
     remote_read(&mut a, managed());
     let page = remote(&a);
     for id in ["port", "port_label", "allow_note"] {
@@ -1017,7 +984,7 @@ fn second_client_radio_writes_the_key() {
     let mut a = app(&dir);
     let page = remote(&a);
     assert_eq!(page.checked("second_client_join"), Some(true), "join unless set");
-    assert_eq!(label(page, "second_client_label"), "When another client connects:");
+    assert_eq!(page.label("second_client_label"), Some("When another client connects:"));
     let page = &mut a.sheet.pages[Page::RemoteDesktop.index()];
     page.set_check("second_client_join", false);
     page.set_check("second_client_replace", true);
@@ -1157,11 +1124,11 @@ fn sent_config(i: usize) -> MachineConfig {
 #[test]
 fn use_my_display_settings_sends_each_screen_as_it_runs() {
     let mut a = with_screens("use-displays");
-    assert_eq!(label(login(&a), "login_screens"), "Screens: automatic");
-    assert!(!lit(login(&a), "login_reset_displays"), "nothing to reset");
+    assert_eq!(login(&a).label("login_screens"), Some("Screens: automatic"));
+    assert_eq!(login(&a).enabled("login_reset_displays"), Some(false), "nothing to reset");
     press(&mut a, "login_use_displays");
-    assert_eq!(label(login(&a), "login_screens"), "Screens: 2, from your display settings");
-    assert!(lit(login(&a), "login_reset_displays"));
+    assert_eq!(login(&a).label("login_screens"), Some("Screens: 2, from your display settings"));
+    assert_eq!(login(&a).enabled("login_reset_displays"), Some(true));
     assert!(a.dirty(), "Apply saves them");
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
@@ -1195,10 +1162,10 @@ fn reset_sends_no_screens_so_each_runs_its_preferred_mode() {
     let dir = tmp("reset-displays");
     dir.file("login.toml", "[[outputs]]\nname = \"DP-1\"\nscale = 2\n");
     let mut a = saving_app_in(&dir, helper_saves);
-    assert_eq!(label(login(&a), "login_screens"), "Screens: 1, from your display settings");
+    assert_eq!(login(&a).label("login_screens"), Some("Screens: 1, from your display settings"));
     press(&mut a, "login_reset_displays");
-    assert_eq!(label(login(&a), "login_screens"), "Screens: automatic");
-    assert!(!lit(login(&a), "login_reset_displays"));
+    assert_eq!(login(&a).label("login_screens"), Some("Screens: automatic"));
+    assert_eq!(login(&a).enabled("login_reset_displays"), Some(false));
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
     assert_eq!(sent_config(0).outputs, []);
@@ -1487,7 +1454,7 @@ fn another_display_manager_is_named_over_the_page_whose_controls_stay_live() {
         let mut a = app(&dir);
         open_login(&mut a);
         assert_eq!(lines(login(&a), pages::LOGIN_OTHER_MANAGER), note, "{unit}");
-        assert!(lit(login(&a), "login_animation"), "{unit}: the page stays live");
+        assert_eq!(login(&a).enabled("login_animation"), Some(true), "{unit}: the page stays live");
     }
 }
 

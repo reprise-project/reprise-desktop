@@ -583,15 +583,14 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     nl.set_text("nl_temp_value", &tr!("pages-bind-kelvin", n = s.nl_temperature.to_string()));
     let kb = &mut sheet.pages[Page::Keyboard.index()];
     for (id, pick) in [(KB_COMPOSE, &COMPOSE_KEY), (KB_CAPS, &CAPS_LOCK)] {
-        if let Some(Control::Combo(c)) = kb.item_mut(id).map(|i| &mut i.control) {
+        if let Some(c) = kb.combo_mut(id) {
             show_xkb_option(c, pick, &s.kb_options);
         }
     }
     let note = options_note(kb, s);
     kb.set_lines(KB_OPTIONS_NOTE, &[note]);
     // A drop-down's pick rewrites the options the edit shows; typing there leaves them equal.
-    if let Some(Control::Edit { edit, first, .. }) =
-        kb.item_mut("kb_options").map(|i| &mut i.control)
+    if let Some(Control::Edit { edit, first, .. }) = kb.control_mut("kb_options")
         && edit.text() != s.kb_options
     {
         *edit = TextEdit::new(s.kb_options.clone(), false);
@@ -623,7 +622,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     tb.set_text(SLIDE_MOTION_NOTE, &if moving(s) { String::new() } else { slide_motion_text() });
     let sized = tb.item("taskbar_height").is_some();
     let small_bar = crate::appearancepage::small_bar_height(s).filter(|_| sized);
-    if let Some(Control::UpDown(u)) = tb.item_mut("taskbar_height").map(|i| &mut i.control) {
+    if let Some(u) = tb.spin_mut("taskbar_height") {
         u.set(small_bar.unwrap_or(s.taskbar_height as i32));
     }
     tb.set_enabled("taskbar_height", small_bar.is_none());
@@ -642,10 +641,8 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let count = s.layouts().len();
     let picked = layout_selection(sheet);
     // With no layouts of its own the list shows the system's, which an added one goes after.
-    let listed = match sheet.pages[Page::Keyboard.index()].item(KB_LAYOUTS).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => list.items.len(),
-        _ => count,
-    };
+    let listed =
+        sheet.pages[Page::Keyboard.index()].list(KB_LAYOUTS).map_or(count, |list| list.items.len());
     let page = &mut sheet.pages[Page::Keyboard.index()];
     let lit = [
         (KB_ADD, listed < MAX_LAYOUTS),
@@ -680,7 +677,7 @@ fn options_note(kb: &Form, s: &Settings) -> String {
         }
         last.1.clone()
     });
-    let Some(Control::ListBox { list, .. }) = kb.item(KB_LAYOUTS).map(|i| &i.control) else {
+    let Some(list) = kb.list(KB_LAYOUTS) else {
         return hint();
     };
     let names: Vec<String> = (taken.iter()).filter_map(|&k| list.items.get(k).cloned()).collect();
@@ -702,7 +699,7 @@ pub fn show_keys(sheet: &mut PropSheet, binds: &[Shortcut]) {
     sp.set_text(FLIP_NOTE, &escape_mnemonic(&flip_note(binds)));
     sp.set_text(OVERVIEW_NOTE, &escape_mnemonic(&overview_note(binds)));
     if let Some(Control::Check { label, .. }) =
-        sheet.pages[Page::Privacy.index()].item_mut(CLIPBOARD_HISTORY).map(|i| &mut i.control)
+        sheet.pages[Page::Privacy.index()].control_mut(CLIPBOARD_HISTORY)
     {
         *label = clipboard_label(binds);
     }
@@ -750,19 +747,14 @@ pub fn fill_layouts(
         let n = rows.len();
         ListBox::new(rows, keep.filter(|&i| i < n))
     };
-    if let Some(Control::ListBox { list: l, .. }) =
-        sheet.pages[Page::Keyboard.index()].item_mut(KB_LAYOUTS).map(|i| &mut i.control)
-    {
+    if let Some(l) = sheet.pages[Page::Keyboard.index()].list_mut(KB_LAYOUTS) {
         *l = list;
     }
     follow(sheet, s);
 }
 
 pub fn layout_selection(sheet: &PropSheet) -> Option<usize> {
-    match sheet.pages[Page::Keyboard.index()].item(KB_LAYOUTS).map(|i| &i.control) {
-        Some(Control::ListBox { list, .. }) => list.selected,
-        _ => None,
-    }
+    sheet.pages[Page::Keyboard.index()].list(KB_LAYOUTS)?.selected
 }
 
 /// Pulls one control's value back into `s`; the app calls it only for a control that sent a
@@ -832,8 +824,8 @@ fn read_bound(b: &Bind, page: &Form, c: &Control, s: &mut Settings) {
             }
         }
         (Bind::UseDesktops(at), Control::Check { checked, .. }) => {
-            *at.get_mut(s) = match page.item("desktops").map(|i| &i.control) {
-                Some(Control::UpDown(u)) if *checked => u.value() as i64,
+            *at.get_mut(s) = match page.spin("desktops") {
+                Some(u) if *checked => u.value() as i64,
                 _ if *checked => DESKTOPS_DEFAULT,
                 _ => 1,
             }
@@ -923,7 +915,7 @@ fn read_bound(b: &Bind, page: &Form, c: &Control, s: &mut Settings) {
             }
         }
         (Bind::Quiet(at), Control::Check { checked, .. }) => {
-            let shown = |id| match page.item(id).map(|i| &i.control) {
+            let shown = |id| match page.control(id) {
                 Some(Control::Time(tf)) => Some(format!("{:02}:{:02}", tf.h, tf.m)),
                 _ => None,
             };

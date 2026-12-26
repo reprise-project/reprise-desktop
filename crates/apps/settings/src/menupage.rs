@@ -236,14 +236,14 @@ fn tree(entries: &[Entry]) -> TreeView {
 }
 
 fn tv(form: &Form) -> Option<&TreeView> {
-    match form.item(TREE).map(|i| &i.control) {
+    match form.control(TREE) {
         Some(Control::Tree(tv)) => Some(tv),
         _ => None,
     }
 }
 
 fn tv_mut(form: &mut Form) -> Option<&mut TreeView> {
-    match form.item_mut(TREE).map(|i| &mut i.control) {
+    match form.control_mut(TREE) {
         Some(Control::Tree(tv)) => Some(tv),
         _ => None,
     }
@@ -568,10 +568,7 @@ mod tests {
     #[test]
     fn the_buttons_follow_the_picked_row() {
         let mut f = open(&default_menu());
-        let on = |f: &Form, id| match f.item(id).map(|i| &i.control) {
-            Some(Control::Button { enabled, .. }) => *enabled,
-            _ => panic!("{id} is a button"),
-        };
+        let on = |f: &Form, id| f.enabled(id).unwrap();
         sync(&mut f, &default_menu());
         for id in [RENAME, REMOVE, UP, DOWN] {
             assert!(!on(&f, id), "{id} greys with nothing picked");
@@ -654,7 +651,7 @@ mod tests {
     }
 
     fn button(f: &Form, id: &str) -> (String, bool) {
-        match f.item(id).map(|i| &i.control) {
+        match f.control(id) {
             Some(Control::Button { label, enabled, .. }) => (label.clone(), *enabled),
             _ => panic!("{id} is a button"),
         }
