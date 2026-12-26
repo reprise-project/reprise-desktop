@@ -196,15 +196,12 @@ fn draw_field(canvas: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Rect, 
     let cs = &theme.colors;
     let s = theme.scale;
     canvas.edge_t(f, EdgeStyle::ButtonSunken, cs, s);
-    text.draw(
-        canvas,
+    let (r, px) = (
         Rect::new(f.x + 3 * s, f.y + 2 * s, f.width - 5 * s, f.height - 4 * s),
-        title,
-        true,
-        cs.button_text,
-        Align::Left,
         theme.fonts.size_px,
     );
+    let title = text.ellipsize(title, r.width, true, px);
+    text.draw(canvas, r, &title, true, cs.button_text, Align::Left, px);
 }
 
 /// In panel coordinates; entries on another page have no bounds. Returns the selected entry's node,
@@ -405,6 +402,21 @@ mod tests {
             .collect();
         assert_eq!(cut, Vec::new(), "(interface, text size, scale, well, line, ink rows cut)");
         assert_eq!(heights, want, "(interface, text size, well, field height)");
+    }
+
+    #[test]
+    fn a_title_wider_than_its_field_ends_in_dots() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let l = SwitcherLayout::compute(3, 1, Rect::new(0, 0, 1920, 1050), false, theme.text);
+        let drawn = |title: &str| {
+            let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
+            draw_title(&mut c, &theme, &text, &l, title);
+            c
+        };
+        let long = "Quarterly report ".repeat(12);
+        let cut = text.ellipsize(&long, l.field.width - 5, true, theme.fonts.size_px);
+        assert!(drawn(&long) == drawn(&cut), "{cut}");
     }
 
     #[test]

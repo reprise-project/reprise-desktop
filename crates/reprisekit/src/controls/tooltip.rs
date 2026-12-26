@@ -136,6 +136,12 @@ fn tip_lines(label: &str) -> Vec<String> {
     label.split('\n').take(TIP_LINES).map(|l| l.chars().take(TIP_CHARS).collect()).collect()
 }
 
+/// `label` on as many lines as its tip needs in a room `room_w` of `theme`'s units wide.
+pub fn fit_label(text: &TextRenderer, theme: &Theme, label: &str, room_w: i32) -> String {
+    let frame = tip_size(text, theme, "").0;
+    wrap(text, label, room_w - 2 - frame, theme.fonts.size_px).join("\n")
+}
+
 pub fn tip_size(text: &TextRenderer, theme: &Theme, label: &str) -> (i32, i32) {
     box_size(text, theme, &tip_lines(label), PAD, theme.fonts.size_px as i32)
 }
@@ -549,8 +555,7 @@ pub fn notify_layout(
             ((pad, pad), text_x, w - text_x - pad, size, size as i32 + 4 * s, NOTIFY_TAIL_H * s, 0)
         }
     };
-    let mut lines = wrap(text, body, text_w, size);
-    lines.truncate(NOTIFY_BODY_LINES);
+    let lines = wrap_capped(text, body, text_w, size, false, NOTIFY_BODY_LINES);
     let n = lines.len().max(1) as i32;
     // Each title line past the first moves the body down a title line.
     let tw = title_end(look.as_ref(), close, theme) - text_x;
@@ -643,8 +648,8 @@ fn notify_width(
         None => (pad + theme.icon_size() + pad, pad, size, true),
     };
     let title_right = -title_end(look, close_box(look, 0, theme), theme);
-    let mut lines = wrap(text, body, most - text_x - right, size);
-    lines.truncate(NOTIFY_BODY_LINES);
+    let body_w = most - text_x - right;
+    let lines = wrap_capped(text, body, body_w, size, false, NOTIFY_BODY_LINES);
     let widest = (lines.iter()).map(|l| text.measure(l, false, size)).max();
     let row = widths.iter().sum::<i32>() + (widths.len() as i32 - 1).max(0) * BUTTON_GAP * s;
     [

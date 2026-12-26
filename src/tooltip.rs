@@ -7,8 +7,8 @@ use reprisekit::anim::HoverFade;
 use reprisekit::classic::frame::{CaptionButton, FrameHit};
 use reprisekit::controls::tooltip::{
     INFO_BELOW_POINTER, INFO_BELOW_ROW, SHOW_MS, balloon_size, draw_balloon_tip, draw_info_tip,
-    draw_tip, info_size, place, place_balloon, place_below, place_beside, shadow_room, task_tip,
-    tip_size,
+    draw_tip, fit_label, info_size, place, place_balloon, place_below, place_beside, shadow_room,
+    task_tip, tip_size,
 };
 use reprisekit::startpanel::Spot;
 use reprisekit::tr;
@@ -520,6 +520,7 @@ fn drawn_tip(
     let room = shadow_room(base, screen);
     match tip {
         Tip::Label(label) => {
+            let label = &fit_label(text, &theme, label, room.width * scale);
             let size = layout(tip_size(text, &theme, label));
             let at = if let Some(button) = caption {
                 place_caption(cursor, size, room, button, state.snap_picker.is_shown())
