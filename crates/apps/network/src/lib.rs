@@ -1,7 +1,6 @@
 //! Network Connections: one process with a tray icon following NetworkManager, the Network
 //! Connections folder behind it and the windows they open. `--tray`, which the autostart entry
-//! passes, starts with the folder hidden. While the tray icon is up, closing the folder hides it
-//! and only Exit in the tray menu quits.
+//! passes, starts with the folder hidden. Closing the folder hides it while the icon is up.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -799,7 +798,6 @@ impl NetApp {
         }
     }
 
-    /// Quits only on the tray's Exit.
     fn wake(&mut self) -> Reply {
         let mut redraw_wins = Vec::new();
         while let Some((at, c)) = self.speed.as_ref().and_then(|t| t.rx.try_recv().ok()) {
@@ -884,7 +882,6 @@ impl NetApp {
             redraw_all = true;
             let mut shown = None;
             match msg {
-                tray::TrayMsg::Exit => return Reply::quit(),
                 tray::TrayMsg::Folder => {
                     self.hidden = false;
                     shown = Some(repriseapp::MAIN);

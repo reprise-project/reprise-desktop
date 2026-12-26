@@ -160,7 +160,6 @@ tray-show = &Show Bluetooth Devices
 tray-add = A&dd a Bluetooth Device
 tray-turn-off = &Turn Bluetooth Off
 tray-turn-on = &Turn Bluetooth On
-tray-exit = E&xit
 # A file on its way, as a menu row and a line of the tooltip.
 tray-receiving = Receiving { $name }, { NUMBER($percent, useGrouping: "false") }%
 tray-receiving-unsized = Receiving { $name }

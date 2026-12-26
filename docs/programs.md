@@ -139,7 +139,7 @@ Reprise doesn't run nm-applet's autostart entry (`nm-applet.desktop`, a copy in 
 
 ## Bluetooth Devices
 
-Pair, connect, rename and monitor devices through BlueZ (a right click on a device has the commands of the buttons), with low-battery balloons at `[bluetooth] battery_warning` (default 15%, `0` off). Enable `[bluetooth] receive_files` (off by default, requires `bluez-obex`) on `Options` to accept Object Push transfers into `Downloads` after confirmation. The tray menu shows a file on its way and stops it; leaving the program stops it too.
+Pair, connect, rename and monitor devices through BlueZ (a right click on a device has the commands of the buttons), with low-battery balloons at `[bluetooth] battery_warning` (default 15%, `0` off). Enable `[bluetooth] receive_files` (off by default, requires `bluez-obex`) on `Options` to accept Object Push transfers into `Downloads` after confirmation. The tray menu shows a file on its way and stops it; logging off stops it too.
 
 The tray icon comes with a Bluetooth adapter: at login, or when one is plugged in during the session. Without one, Bluetooth Devices still opens from Start and Settings.
 

@@ -20,7 +20,6 @@ pub enum TrayMsg {
     Airplane,
     /// A file on its way, by its transfer's path.
     StopReceiving(String),
-    Exit,
 }
 
 pub fn connected(s: &Snapshot) -> Vec<&Device> {
@@ -77,7 +76,6 @@ pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
             &reprisekit::kit_tr!("airplane-killed"),
         );
     }
-    rows.separator().add(TrayMsg::Exit, |id| Node::row(id, tr!("tray-exit")).marked());
     rows
 }
 
@@ -191,20 +189,10 @@ mod tests {
     fn the_menu_follows_the_radio() {
         assert_eq!(
             labels(&snap(true, 0)),
-            [
-                "Show Bluetooth Devices",
-                "Add a Bluetooth Device",
-                "",
-                "Turn Bluetooth Off",
-                "",
-                "Exit"
-            ]
+            ["Show Bluetooth Devices", "Add a Bluetooth Device", "", "Turn Bluetooth Off"]
         );
-        assert_eq!(
-            labels(&snap(false, 0)),
-            ["Show Bluetooth Devices", "", "Turn Bluetooth On", "", "Exit"]
-        );
-        assert_eq!(labels(&Snapshot::default()), ["Show Bluetooth Devices", "", "Exit"]);
+        assert_eq!(labels(&snap(false, 0)), ["Show Bluetooth Devices", "", "Turn Bluetooth On"]);
+        assert_eq!(labels(&Snapshot::default()), ["Show Bluetooth Devices"]);
     }
 
     #[test]
@@ -213,10 +201,7 @@ mod tests {
         s.airplane = Some(Mode::On);
         let nodes = menu_nodes(&s);
         let labels: Vec<&str> = nodes.iter().map(|n| n.label.as_str()).collect();
-        assert_eq!(
-            labels,
-            ["Show Bluetooth Devices", "", "Turn Bluetooth On", "Airplane Mode", "", "Exit"]
-        );
+        assert_eq!(labels, ["Show Bluetooth Devices", "", "Turn Bluetooth On", "Airplane Mode"]);
         assert_eq!(nodes[3].toggle, Some(true));
         s.airplane = Some(Mode::Off);
         assert_eq!(menu_nodes(&s)[3].toggle, Some(false));
@@ -234,7 +219,7 @@ mod tests {
         assert!(!nodes[3].enabled, "the row greys");
         assert_eq!(nodes[4].label, "Turned off by a hardware switch");
         assert!(!nodes[4].enabled);
-        assert!(nodes[5].separator);
+        assert_eq!(nodes.len(), 5);
     }
 
     #[test]
@@ -246,7 +231,6 @@ mod tests {
         assert_eq!(bold, [Rows::id(&TrayMsg::Show)], "the row a double-click runs");
         assert_eq!(click(TrayMsg::Add), Some(TrayMsg::Add));
         assert_eq!(click(TrayMsg::TogglePower), Some(TrayMsg::TogglePower));
-        assert_eq!(click(TrayMsg::Exit), Some(TrayMsg::Exit));
         assert_eq!(translate(Msg::Scroll(1), &on), None);
         assert!(!shown(&Snapshot::default()).active);
         assert!(shown(&snap(false, 0)).active);

@@ -97,7 +97,6 @@ tray-title = Power
 menu-meter = &Open Power Meter
 menu-properties = &Adjust Power Properties
 menu-keep-awake = &Keep Awake
-menu-exit = E&xit
 tip-awake = Keep Awake is on
 tip-ac = On AC power
 tip-ac-percent = On AC power ({ $percent }%)

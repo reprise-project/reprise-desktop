@@ -17,7 +17,6 @@ pub enum TrayMsg {
     OpenMeter,
     OpenProperties,
     KeepAwake,
-    Exit,
     /// A power profile's radio row, by the daemon's name for it.
     Profile(String),
 }
@@ -45,9 +44,7 @@ pub fn menu(p: &Profiles, awake: bool) -> Rows<TrayMsg> {
     rows.add(TrayMsg::OpenMeter, |id| Node::row(id, tr!("menu-meter")).marked().as_default())
         .add(TrayMsg::OpenProperties, |id| Node::row(id, tr!("menu-properties")).marked())
         .separator()
-        .add(TrayMsg::KeepAwake, |id| Node::toggle(id, tr!("menu-keep-awake"), awake).marked())
-        .separator()
-        .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")).marked());
+        .add(TrayMsg::KeepAwake, |id| Node::toggle(id, tr!("menu-keep-awake"), awake).marked());
     rows
 }
 
@@ -179,13 +176,10 @@ mod tests {
     }
 
     #[test]
-    fn menu_has_the_meter_properties_and_exit_rows() {
+    fn menu_has_the_meter_properties_and_keep_awake_rows() {
         let nodes = menu_nodes(&Profiles::default(), false);
         let labels: Vec<&str> = nodes.iter().map(|n| n.label.as_str()).collect();
-        assert_eq!(
-            labels,
-            ["Open Power Meter", "Adjust Power Properties", "", "Keep Awake", "", "Exit"]
-        );
+        assert_eq!(labels, ["Open Power Meter", "Adjust Power Properties", "", "Keep Awake"]);
         assert!(nodes[2].separator);
         let bold: Vec<&str> =
             (nodes.iter().filter(|n| n.default)).map(|n| n.label.as_str()).collect();
@@ -223,9 +217,7 @@ mod tests {
                 "Open Power Meter",
                 "Adjust Power Properties",
                 "",
-                "Keep Awake",
-                "",
-                "Exit"
+                "Keep Awake"
             ]
         );
         assert!(nodes[..2].iter().all(|n| n.radio));
@@ -257,7 +249,6 @@ mod tests {
             Some(TrayMsg::OpenProperties)
         );
         assert_eq!(translate(Rows::clicked(&TrayMsg::KeepAwake)), Some(TrayMsg::KeepAwake));
-        assert_eq!(translate(Rows::clicked(&TrayMsg::Exit)), Some(TrayMsg::Exit));
         assert_eq!(translate(Msg::Scroll(1)), None);
     }
 }
