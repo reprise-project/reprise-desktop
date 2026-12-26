@@ -349,25 +349,20 @@ pub fn suppress_changed(state: &mut State) {
     changed(state);
 }
 
-/// Runs at startup and on each config reload.
+/// Runs at startup, on each config reload and when the wall clock jumped
+/// ([`State::clock_moved`]).
 pub fn config_changed(state: &mut State) {
     use smithay::reexports::calloop::timer::TimeoutAction;
-    let want = state.config.notifications.quiet_hours.is_some();
-    match (want, state.notify.minute_timer.is_some()) {
-        (true, false) => {
-            let to_next_minute = || Duration::from_secs((60 - now().rem_euclid(60)).max(1) as u64);
-            state.notify.minute_timer =
-                Some(crate::timers::every(&state.handle, to_next_minute(), move |state| {
-                    suppress_changed(state);
-                    TimeoutAction::ToDuration(to_next_minute())
-                }));
-        }
-        (false, true) => {
-            if let Some(t) = state.notify.minute_timer.take() {
-                state.handle.remove(t);
-            }
-        }
-        _ => {}
+    if let Some(t) = state.notify.minute_timer.take() {
+        state.handle.remove(t);
+    }
+    if state.config.notifications.quiet_hours.is_some() {
+        let to_next_minute = || Duration::from_secs((60 - now().rem_euclid(60)).max(1) as u64);
+        state.notify.minute_timer =
+            Some(crate::timers::every(&state.handle, to_next_minute(), move |state| {
+                suppress_changed(state);
+                TimeoutAction::ToDuration(to_next_minute())
+            }));
     }
     suppress_changed(state);
 }

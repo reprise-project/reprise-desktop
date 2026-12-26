@@ -2253,6 +2253,23 @@ fn a_burst_counts_only_the_balloons_shown() {
 }
 
 #[test]
+fn a_resume_past_the_end_of_quiet_hours_shows_what_they_held() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let tm = reprisefs::locale::localtime(now());
+    let in_minutes = |n: i32| (tm.tm_hour * 60 + tm.tm_min + n).rem_euclid(1440) as u32;
+    h.state.config.notifications.quiet_hours = Some((in_minutes(-60), in_minutes(60)));
+    config_changed(&mut h.state);
+    show(&mut h.state, note(1, "Mail"));
+    assert!(!balloon_up(&h.state));
+    let before = h.state.notify.minute_timer;
+    h.state.config.notifications.quiet_hours = Some((in_minutes(600), in_minutes(660)));
+    crate::power::report(&mut h.state, crate::power::Report::Resumed);
+    assert!(balloon_up(&h.state));
+    assert_ne!(h.state.notify.minute_timer, before, "set again from the wall clock");
+}
+
+#[test]
 fn the_minute_timer_runs_only_while_quiet_hours_are_set() {
     let mut h = crate::harness::Harness::new();
     config_changed(&mut h.state);

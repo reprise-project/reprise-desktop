@@ -250,22 +250,18 @@ fn a_covered_desktop_ticks_each_minute_and_a_relayout_keeps_the_timer() {
 }
 
 #[test]
-fn a_resume_and_a_new_time_zone_draw_the_clock_and_set_its_timer_again() {
+fn a_moved_clock_draws_the_widgets_clock_and_sets_its_timer_again() {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.config.desktop_widgets = vec![Kind::Clock];
     h.state.relayout_desktop();
-    let moved: [fn(&mut State); 2] =
-        [|s| crate::power::report(s, crate::power::Report::Resumed), crate::etcwatch::zone_changed];
-    for clock_moved in moved {
-        let timer = h.state.widgets.timer;
-        let face = &mut h.state.widgets.store.clock.face;
-        *face = if *face == Face::Analog { Face::Digital } else { Face::Analog };
-        clock_moved(&mut h.state);
-        assert_ne!(h.state.widgets.timer, timer);
-        let drawn = h.state.widgets.shown[0].drawn.as_ref().map(|d| d.0.clone());
-        assert_eq!(drawn, Some(h.state.widget_content(Kind::Clock)));
-    }
+    let timer = h.state.widgets.timer;
+    let face = &mut h.state.widgets.store.clock.face;
+    *face = if *face == Face::Analog { Face::Digital } else { Face::Analog };
+    h.state.clock_moved();
+    assert_ne!(h.state.widgets.timer, timer);
+    let drawn = h.state.widgets.shown[0].drawn.as_ref().map(|d| d.0.clone());
+    assert_eq!(drawn, Some(h.state.widget_content(Kind::Clock)));
 }
 
 #[test]
