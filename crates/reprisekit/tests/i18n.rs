@@ -25,7 +25,7 @@ fn every_string_id_is_in_english_and_every_english_id_is_used() {
 }
 
 #[test]
-fn a_translation_using_a_variable_its_english_message_lacks_fails_the_check() {
+fn a_variable_that_the_other_side_lacks_fails_the_check() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = Command::new("python3")
         .arg("-I")
@@ -37,7 +37,10 @@ fn a_translation_using_a_variable_its_english_message_lacks_fails_the_check() {
     assert_eq!(out.status.code(), Some(1), "{stdout}");
     assert_eq!(
         stdout,
-        "data/locale/de/demo.ftl: \"size\" uses $kib, which the English message does not\n\
+        "demo/src/lib.rs:12: \"moved\" needs place, which the call does not give\n\
+         demo/src/lib.rs:16: \"size\" needs kb, which the call does not give\n\
+         demo/src/lib.rs:16: \"size\" has no $kib\n\
+         data/locale/de/demo.ftl: \"size\" uses $kib, which the English message does not\n\
          data/locale/de/demo.ftl: \"window-title\" uses $nme, which the English message does not\n"
     );
 }
@@ -58,9 +61,9 @@ fn ftl_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn every_english_ftl_parses_without_errors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    ftl_files(&root.join("crates"), &mut files);
+    ftl_files(&root, &mut files);
     files.retain(|f| f.ends_with("locale/en.ftl"));
-    assert!(!files.is_empty(), "no en.ftl found under crates/");
+    assert!(files.contains(&root.join("locale/en.ftl")), "{files:?}");
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
         if let Err((_, errors)) = FluentResource::try_new(text) {
