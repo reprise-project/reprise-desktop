@@ -122,7 +122,7 @@ impl Decoders {
     /// Under [`Budget::THUMBNAIL`].
     pub fn decode_file(&self, path: &Path, max: (u32, u32)) -> Option<Decoded> {
         let budget = Budget::THUMBNAIL;
-        let bytes = match read_capped(path, budget.file) {
+        let bytes = match reprisefs::ops::read_regular(path, budget.file) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
                 let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
@@ -174,10 +174,6 @@ pub const MAX_DECODED_BYTES: u64 = 96 << 20;
 /// Bytes of pixels and of file: a 170-megapixel RGB photo.
 pub const VIEWER_MAX_BYTES: u64 = 512 << 20;
 
-fn read_capped(path: &Path, cap: u64) -> std::io::Result<Vec<u8>> {
-    read_capped_from(std::fs::File::open(path)?, cap)
-}
-
 /// The first bytes of `f`, enough for [`Decoders::claim`] and [`helper_format`]; reads on `f` start
 /// at its beginning again.
 pub fn head_of(f: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
@@ -190,14 +186,7 @@ pub fn head_of(f: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
 
 /// `FileTooLarge` when `f` holds more than `cap`.
 pub fn read_capped_from(f: std::fs::File, cap: u64) -> std::io::Result<Vec<u8>> {
-    use std::io::{Error, ErrorKind, Read};
-    let len = f.metadata()?.len();
-    if len > cap {
-        return Err(Error::new(ErrorKind::FileTooLarge, "larger than an image"));
-    }
-    let mut bytes = Vec::with_capacity(len as usize);
-    f.take(cap).read_to_end(&mut bytes)?;
-    Ok(bytes)
+    reprisefs::ops::read_opened(&f, cap)
 }
 
 /// The `image` crate's formats. A high-dynamic-range picture is clamped to 8 bits, not tone-mapped.

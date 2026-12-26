@@ -254,11 +254,11 @@ fn notes(release: &Dict) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-        .replace("&amp;", "&")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
-        .replace("&apos;", "'");
+        .replace("&apos;", "'")
+        .replace("&amp;", "&");
     if line.is_empty() { text(release, "Summary") } else { line }
 }
 
@@ -776,7 +776,7 @@ mod tests {
             (
                 "Description",
                 Variant::from(
-                    "<p>Fixes the picture going dark.</p><ul><li>Faster &amp; sharper</li></ul>",
+                    "<p>Fixes the picture going dark.</p><ul><li>Faster &amp; sharper</li><li>Shows &amp;lt;</li></ul>",
                 ),
             ),
             ("Urgency", Variant::from(3u32)),
@@ -784,7 +784,7 @@ mod tests {
         let u = update(&device, &release);
         assert_eq!(u.id, "08d460be");
         assert_eq!(u.version_cell(), "1.2.2 → 1.2.4");
-        assert_eq!(u.summary, "Fixes the picture going dark. Faster & sharper");
+        assert_eq!(u.summary, "Fixes the picture going dark. Faster & sharper Shows &lt;");
         assert_eq!(u.kind, Kind::Important);
         assert_eq!(u.origin, Origin::Firmware);
     }

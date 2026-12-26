@@ -660,25 +660,17 @@ impl State {
 
 /// `path`'s text, when it is there and at most `MAX_FIRST_LAYOUT` bytes.
 fn read_capped(path: &std::path::Path) -> Option<String> {
-    use std::io::Read;
-    let file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+    let read = reprisefs::ops::read_regular(path, MAX_FIRST_LAYOUT)
+        .and_then(|bytes| String::from_utf8(bytes).map_err(std::io::Error::other));
+    match read {
+        Ok(text) => Some(text),
         Err(e) => {
-            log::warn!("{}: {e}", path.display());
-            return None;
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("{}: {e}", path.display());
+            }
+            None
         }
-    };
-    let mut text = String::new();
-    if let Err(e) = file.take(MAX_FIRST_LAYOUT + 1).read_to_string(&mut text) {
-        log::warn!("{}: {e}", path.display());
-        return None;
     }
-    if text.len() as u64 > MAX_FIRST_LAYOUT {
-        log::warn!("{}: past {MAX_FIRST_LAYOUT} bytes; left out", path.display());
-        return None;
-    }
-    Some(text)
 }
 
 #[cfg(test)]
