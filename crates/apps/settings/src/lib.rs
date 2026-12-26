@@ -633,6 +633,8 @@ struct SettingsApp {
     /// Picked before Picture was chosen; kept in the state file.
     last_slideshow: String,
     decoding: Option<(String, Receiver<backgroundpage::Picture>)>,
+    /// The last listing or decode for the preview began.
+    preview_asked: Option<std::time::Instant>,
     state_path: Option<PathBuf>,
     /// The size the state file kept at start, which the window opens at for each text size.
     kept: winstate::Kept,
@@ -1061,6 +1063,7 @@ impl SettingsApp {
             slide_moved: Arc::default(),
             last_slideshow: String::new(),
             decoding: None,
+            preview_asked: None,
             state_path: None,
             kept: winstate::Kept {
                 size: Area::MIN.sheet_size(pages::LIST_ADVANCE),
