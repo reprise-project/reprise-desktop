@@ -1177,17 +1177,12 @@ mod bar_tests {
     fn under_glass_high_contrast_a_lit_or_open_title_is_the_highlight_under_its_text() {
         use crate::glass::contrast::Contrast;
         use crate::glass::{Settings, Style};
-        use crate::interface::Interface;
+
         let text = TextRenderer::load(&FontConfig::default());
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
                 let settings = Settings { style: look, contrast: Some(c), ..Settings::default() };
-                let theme = crate::interfaces::theme_with(
-                    Interface::Glass,
-                    crate::blue::Variant::default(),
-                    false,
-                    &settings,
-                );
+                let theme = crate::interfaces::glass(&settings);
                 let cs = &theme.colors;
                 let lay = b_layout(&text, &theme);
                 for (what, lit) in [

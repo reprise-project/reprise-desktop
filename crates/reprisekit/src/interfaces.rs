@@ -83,10 +83,7 @@ pub fn every_look() -> Vec<(String, Theme)> {
     }
     for mode in [glass::Mode::Light, glass::Mode::Dark] {
         let g = glass::Settings { mode, ..Default::default() };
-        out.push((
-            format!("Glass {mode:?}"),
-            theme_with(Interface::Glass, Default::default(), false, &g),
-        ));
+        out.push((format!("Glass {mode:?}"), glass(&g)));
     }
     out
 }
@@ -110,15 +107,11 @@ pub fn every_look_and_large() -> Vec<(String, Theme)> {
 /// Classic, Blue in its first scheme and Glass light and dark, for tests that need no other scheme.
 #[cfg(test)]
 pub(crate) fn four_looks() -> Vec<(String, Theme)> {
-    let glass = |mode| {
-        let g = glass::Settings { mode, ..Default::default() };
-        theme_with(Interface::Glass, Default::default(), false, &g)
-    };
     vec![
         ("Classic".to_string(), Theme::default()),
         ("Blue".to_string(), theme_for(Interface::Blue)),
-        ("Glass Light".to_string(), glass(glass::Mode::Light)),
-        ("Glass Dark".to_string(), glass(glass::Mode::Dark)),
+        ("Glass Light".to_string(), crate::pins::glass_theme(glass::Mode::Light)),
+        ("Glass Dark".to_string(), crate::pins::glass_theme(glass::Mode::Dark)),
     ]
 }
 
@@ -134,10 +127,14 @@ pub fn theme_with(
         Interface::Classic => Theme::default(),
         Interface::Blue => blue_theme_in(variant, dark),
         Interface::Glass if dark => {
-            glass_theme(glass::style(&glass::Settings { mode: glass::Mode::Dark, ..*glass }))
+            self::glass(&glass::Settings { mode: glass::Mode::Dark, ..*glass })
         }
-        Interface::Glass => glass_theme(glass::style(glass)),
+        Interface::Glass => self::glass(glass),
     }
+}
+
+pub fn glass(settings: &glass::Settings) -> Theme {
+    glass_theme(glass::style(settings))
 }
 
 fn glass_theme(s: Arc<Style>) -> Theme {
@@ -766,7 +763,7 @@ mod tests {
             contrast: Some(Contrast::Black),
             ..Default::default()
         };
-        let theme = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass);
+        let theme = crate::interfaces::glass(&glass);
         let grid = task_preview_grid(&theme, &glass, Some((400, 300)));
         let button = Rect::new(300, 1040, 60, 40);
         let screen = Rect::new(0, 0, 1920, 1080);
@@ -834,7 +831,7 @@ mod tests {
             .collect();
         let contrasted = |style, c: Contrast| {
             let settings = glass::Settings { style, contrast: Some(c), ..Default::default() };
-            theme_with(Interface::Glass, Default::default(), false, &settings)
+            crate::interfaces::glass(&settings)
         };
         let mut looks: Vec<(String, Theme, [Color; 2])> =
             [Interface::Classic, Interface::Blue, Interface::Glass]
@@ -1034,7 +1031,7 @@ mod tests {
                     opaque_when_maximized: true,
                     ..glass::Settings::default()
                 };
-                let mut base = theme_with(Interface::Glass, blue::Variant::default(), false, &g);
+                let mut base = crate::interfaces::glass(&g);
                 if small {
                     small_bar(&mut base, &g);
                 }
@@ -1118,7 +1115,7 @@ mod tests {
         let ruby = glass::Settings { color: glass::swatch("ruby").expect("ruby is a swatch"), ..g };
         assert_eq!(
             sample_theme(Interface::Glass, "Brick", false, &ruby, None),
-            theme_with(Interface::Glass, blue::Variant::Blue, false, &ruby),
+            crate::interfaces::glass(&ruby),
             "Glass has no scheme; its colour is the glass's"
         );
     }
@@ -1175,7 +1172,7 @@ mod tests {
         let mut got = Vec::new();
         let mut corners = Vec::new();
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let g = glass::Settings { mode, ..glass::Settings::default() };
+            let g = crate::pins::glass(mode);
             let dark = mode == glass::Mode::Dark;
             let desktop = resolve_wallpaper(tarn, &g);
             let t = sample_theme(Interface::Blue, "", dark, &g, None);
@@ -1312,10 +1309,9 @@ mod tests {
 
     #[test]
     fn glass_settings_change_the_style() {
-        let a =
-            theme_with(Interface::Glass, blue::Variant::Blue, false, &glass::Settings::default());
+        let a = crate::interfaces::glass(&glass::Settings::default());
         let opaque = glass::Settings { transparency: false, ..Default::default() };
-        let b = theme_with(Interface::Glass, blue::Variant::Blue, false, &opaque);
+        let b = crate::interfaces::glass(&opaque);
         // Row 10 of the atlas's stretched middle is plain glass, clear of outline and light line.
         let fa =
             a.look.style().unwrap().part(crate::style::Part::Caption).unwrap().atlas.get(221, 10);
@@ -1327,8 +1323,7 @@ mod tests {
 
     #[test]
     fn glass_themes_built_from_different_art_settings_differ() {
-        let theme =
-            |g: &glass::Settings| theme_with(Interface::Glass, blue::Variant::Blue, false, g);
+        let theme = |g: &glass::Settings| crate::interfaces::glass(g);
         let sky =
             glass::Settings { color: glass::swatch("sky").unwrap(), ..glass::Settings::default() };
         let ruby = glass::Settings { color: glass::swatch("ruby").unwrap(), ..sky };

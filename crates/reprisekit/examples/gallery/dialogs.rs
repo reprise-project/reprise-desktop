@@ -400,10 +400,7 @@ pub fn render_copy_progress(scale: i32) -> Canvas {
         waiting: 1,
         ..Status::default()
     };
-    let glass_dark = interfaces::glass(&reprisekit::glass::Settings {
-        mode: reprisekit::glass::Mode::Dark,
-        ..reprisekit::glass::Settings::default()
-    });
+    let glass_dark = interfaces::glass_theme(reprisekit::glass::Mode::Dark);
     let mut boxes: Vec<(Theme, Kind, Phase, bool)> = vec![
         (interfaces::classic(), Kind::Move, Phase::Preparing, true),
         (interfaces::classic(), Kind::Move, Phase::Copying, true),

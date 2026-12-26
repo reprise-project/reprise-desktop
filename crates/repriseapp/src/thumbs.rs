@@ -1238,8 +1238,7 @@ mod tests {
         };
         let (large, hash) = shades(edge_for(2 * shellview::THUMB_INNER));
         assert_eq!(large, 188, "one shade per device column");
-        let file = reprisekit::crate_dir!().join("tests/pins/thumbnail_cell.txt");
-        reprisekit::pins::check_file(&file, &[("scale 2".into(), hash)]);
+        reprisekit::check_pins!("thumbnail_cell", &[("scale 2".into(), hash)]);
         let (normal, _) = shades(128);
         assert_eq!(normal, 128, "a 128 px thumbnail stretched over 188 columns");
     }

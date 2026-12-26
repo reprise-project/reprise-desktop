@@ -42,7 +42,7 @@ fn alt(ch: char) -> KeyInput {
     KeyInput {
         sym: ch as u32,
         utf8: Some(ch.to_string()),
-        mods: Mods { alt: true, ..Mods::default() },
+        mods: Mods::ALT,
         edit: Some(EditKey::Insert(ch.to_string())),
     }
 }

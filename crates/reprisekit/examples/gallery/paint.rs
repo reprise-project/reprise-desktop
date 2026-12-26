@@ -124,13 +124,11 @@ fn colours() -> Palette {
 
 /// The outline is of a drag that grows the sheet.
 pub fn render(scale: i32) -> Canvas {
-    let dark =
-        reprisekit::glass::Settings { mode: reprisekit::glass::Mode::Dark, ..Default::default() };
     let looks: [Theme; 4] = [
         interfaces::classic(),
         theme_for(Interface::Blue),
         theme_for(Interface::Glass),
-        interfaces::glass(&dark),
+        interfaces::glass_theme(reprisekit::glass::Mode::Dark),
     ];
     let tb = ToolBox {
         tools: tools(scale),

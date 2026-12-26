@@ -113,8 +113,8 @@ fn blue_ignores_the_pager_mark() {
 }
 
 fn glass_theme(mode: crate::glass::Mode, small: bool) -> Theme {
-    let g = crate::glass::Settings { mode, ..Default::default() };
-    let mut theme = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+    let g = crate::pins::glass(mode);
+    let mut theme = crate::interfaces::glass(&g);
     if small {
         crate::interfaces::small_bar(&mut theme, &g);
     }
@@ -201,12 +201,7 @@ fn a_hovered_pager_cell_shows_the_highlight_in_each_scheme_under_either_mark() {
         for c in Contrast::ALL {
             let ink = c.colors().hilight.argb();
             let settings = Settings { style: look, contrast: Some(c), ..Settings::default() };
-            let theme = crate::interfaces::theme_with(
-                Interface::Glass,
-                Default::default(),
-                false,
-                &settings,
-            );
+            let theme = crate::interfaces::glass(&settings);
             let s = theme.look.style().unwrap();
             for (mark, sc) in PagerMark::ALL.into_iter().flat_map(|m| [(m, 1), (m, 2)]) {
                 let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };

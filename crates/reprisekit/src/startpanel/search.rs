@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn the_caret_at_0_stands_off_the_first_stem_on_the_opaque_face_in_light_and_dark() {
-        use crate::glass::{Mode, Settings};
+        use crate::glass::Mode;
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
         let r = Rect::new(4, 4, FIELD.0, FIELD.1);
@@ -432,7 +432,7 @@ mod tests {
         edit.set_selection(0, 0);
         let (pen, top) = (r.x + at::TYPED_PEN, r.y + at::CARET.1);
         for mode in Mode::ALL {
-            let st = crate::glass::style(&Settings { mode, ..Settings::default() });
+            let st = crate::glass::style(&crate::pins::glass(mode));
             let draw = |caret| {
                 let mut c = Canvas::new(240, 32);
                 field(&mut c, &st, &text, &text, r, &edit, &Cell::new(0), true, caret, Grow::at(1));

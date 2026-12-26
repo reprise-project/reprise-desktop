@@ -430,7 +430,7 @@ fn no_source_that_hashes_pixels_writes_a_hash_inline() {
     }
     assert!(
         hits.is_empty(),
-        "hashes go in tests/pins via reprisekit::pins::check_file, not inline:\n{}",
+        "hashes go in tests/pins via reprisekit::check_pins!, not inline:\n{}",
         hits.join("\n")
     );
 }

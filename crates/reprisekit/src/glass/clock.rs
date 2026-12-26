@@ -432,14 +432,12 @@ mod tests {
     #[test]
     fn the_sheet_clock_is_the_face_centred_in_its_rect() {
         use crate::art::clockface::Face;
-        use crate::interface::Interface;
-        use crate::interfaces::theme_with;
+
         use crate::look::widgets::draw_sheet_clock;
         use crate::raster::Rect;
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
-            let g = crate::glass::Settings { mode, ..Default::default() };
-            let theme = theme_with(Interface::Glass, Default::default(), false, &g);
+            let theme = crate::pins::glass_theme(mode);
             for d in [1, 2] {
                 let mut c = Canvas::new((132 * d) as u32, (100 * d) as u32);
                 let p = crate::look::Paint { s: d, ..theme.paint() };

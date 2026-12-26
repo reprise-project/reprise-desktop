@@ -380,7 +380,7 @@ mod tests {
     use crate::raster::{Canvas, Rect};
 
     fn frame_nth(part: Part, mode: Mode, state: State, n: usize, d: i32) -> Canvas {
-        let st = style(&Settings { mode, ..Settings::default() }).at_scale(d);
+        let st = style(&crate::pins::glass(mode)).at_scale(d);
         let img = st.part(part).expect("the part is built");
         let r = img.frame_nth(state, n);
         let mut c = Canvas::new(r.width as u32, r.height as u32);

@@ -603,11 +603,9 @@ fn a_point_on_a_tab_of_a_scrolled_sheet_finds_the_tab() {
 /// In Glass at 200% a label's ink runs below its grown rect.
 #[test]
 fn a_page_cut_short_scrolls_to_a_low_labels_ink_at_200_percent() {
-    use crate::interface::Interface;
     crate::pins::fonts();
     let glass = crate::glass::Settings::default();
-    let base =
-        crate::interfaces::theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass);
+    let base = crate::interfaces::glass(&glass);
     let theme = base.with_form_text(200);
     let (u, px) = (theme.text, theme.fonts.size_px);
     let text = TextRenderer::load(&theme.fonts);

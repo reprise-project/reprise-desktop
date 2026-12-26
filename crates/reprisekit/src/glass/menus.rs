@@ -334,8 +334,7 @@ mod tests {
         for style in [Style::Glass, Style::Onyx] {
             for mode in Mode::ALL {
                 let g = Settings { style, mode, ..Settings::default() };
-                let theme =
-                    crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+                let theme = crate::interfaces::glass(&g);
                 let look = theme.look.style().and_then(|st| st.menu.as_ref());
                 let grey = rgb(look.expect("a menu look").greyed.argb() & 0xFF_FFFF);
                 for lit in [None, Some(0), Some(1)] {
@@ -440,13 +439,7 @@ mod tests {
     }
 
     fn popup_theme(mode: super::Mode, scale: i32) -> Theme {
-        let s = super::super::Settings { mode, ..super::super::Settings::default() };
-        let theme = crate::interfaces::theme_with(
-            Interface::Glass,
-            crate::blue::Variant::default(),
-            false,
-            &s,
-        );
+        let theme = crate::pins::glass_theme(mode);
         theme.scaled(scale).for_start_popup()
     }
 
@@ -614,10 +607,7 @@ mod tests {
             ("no underlines", None, None, true, false, false),
             ("banded", None, Some(1), true, true, true),
         ];
-        let glass = |mode| {
-            let settings = super::super::Settings { mode, ..super::super::Settings::default() };
-            crate::interfaces::theme_with(Interface::Glass, Variant::default(), false, &settings)
-        };
+        let glass = |mode| crate::pins::glass_theme(mode);
         let mut looks = vec![("Classic".to_string(), Interface::Classic, Theme::default())];
         looks.extend(
             Variant::ALL

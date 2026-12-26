@@ -5,15 +5,9 @@ use crate::controls::navbuttons;
 use crate::controls::navrow;
 use crate::controls::searchfield;
 use crate::glass;
-use crate::interface::Interface;
-use crate::interfaces::theme_with;
+use crate::pins::glass_theme;
 use crate::pointer::Click;
 use crate::textedit::keysym;
-
-fn glass_theme(mode: glass::Mode) -> Theme {
-    let g = glass::Settings { mode, ..glass::Settings::default() };
-    theme_with(Interface::Glass, Default::default(), false, &g)
-}
 
 fn trail(s: &mut PropSheet) {
     let crumb = |label: &str| Crumb { label: label.into(), inert: false };

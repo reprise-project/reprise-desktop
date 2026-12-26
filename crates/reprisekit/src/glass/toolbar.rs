@@ -235,9 +235,10 @@ mod tests {
     use crate::controls::rebar;
     use crate::glass::{Material, Mode, Settings};
     use crate::interface::Interface;
-    use crate::interfaces::{theme_for, theme_with};
+    use crate::interfaces::theme_for;
     use crate::look::styled::fixture::{doubles_at_paint_scale_2, part_doubles_at_scale_2};
     use crate::look::widgets::toolbar::{draw_button, draw_separator};
+    use crate::pins::glass_theme;
     use crate::raster::{Canvas, Rect};
     use crate::style::{Part, PartImage, State};
     use crate::theme::{Color, Theme};
@@ -246,15 +247,6 @@ mod tests {
 
     fn glass() -> Theme {
         theme_for(Interface::Glass)
-    }
-
-    fn dark_glass() -> Theme {
-        theme_with(
-            Interface::Glass,
-            crate::blue::Variant::default(),
-            false,
-            &Settings { mode: Mode::Dark, ..Settings::default() },
-        )
     }
 
     fn button(theme: &Theme, h: i32, state: State, split: Option<i32>) -> Canvas {
@@ -298,7 +290,7 @@ mod tests {
 
     #[test]
     fn rebar_parts_double_at_scale_2() {
-        for theme in [glass(), dark_glass()] {
+        for theme in [glass(), glass_theme(Mode::Dark)] {
             let st = theme.look.style().unwrap();
             for (part, w, h) in [
                 (Part::ToolbarSeparator, 8, 22),
@@ -315,12 +307,7 @@ mod tests {
     }
 
     fn smoked_glass() -> Theme {
-        theme_with(
-            Interface::Glass,
-            crate::blue::Variant::default(),
-            false,
-            &Settings { material: Material::Smoked, ..Settings::default() },
-        )
+        crate::interfaces::glass(&Settings { material: Material::Smoked, ..Settings::default() })
     }
 
     fn part_at(theme: &Theme, part: Part, d: i32) -> PartImage {
@@ -332,20 +319,21 @@ mod tests {
 
     #[test]
     fn toolbar_buttons_pin_at_scale_1_and_2() {
-        let got: Vec<_> = [("light", glass()), ("dark", dark_glass()), ("smoked", smoked_glass())]
-            .iter()
-            .flat_map(|(name, t)| {
-                [Part::ToolbarButton, Part::ToolbarDrop].into_iter().flat_map(move |p| {
-                    [1, 2].map(|d| (format!("{name} {p:?} {d}"), fnv(&part_at(t, p, d).atlas)))
+        let got: Vec<_> =
+            [("light", glass()), ("dark", glass_theme(Mode::Dark)), ("smoked", smoked_glass())]
+                .iter()
+                .flat_map(|(name, t)| {
+                    [Part::ToolbarButton, Part::ToolbarDrop].into_iter().flat_map(move |p| {
+                        [1, 2].map(|d| (format!("{name} {p:?} {d}"), fnv(&part_at(t, p, d).atlas)))
+                    })
                 })
-            })
-            .collect();
+                .collect();
         crate::pins::check("glass/toolbar_buttons", &got);
     }
 
     #[test]
     fn toolbar_buttons_redraw_at_scale_2() {
-        for (theme, dark) in [(glass(), false), (dark_glass(), true)] {
+        for (theme, dark) in [(glass(), false), (glass_theme(Mode::Dark), true)] {
             for part in [Part::ToolbarButton, Part::ToolbarDrop] {
                 let one = part_at(&theme, part, 1);
                 let two = part_at(&theme, part, 2);

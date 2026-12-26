@@ -1237,8 +1237,15 @@ mod tests {
     #[test]
     fn a_dark_line_icon_reads_in_every_row_of_a_dark_panel_and_stays_dark_on_a_light_one() {
         use crate::icon::testing::{GLYPH_GREY, dark_glyph};
-        let onyx = Settings { style: super::super::Style::Onyx, ..dark() };
-        for (settings, dark) in [(dark(), true), (onyx, true), (Settings::default(), false)] {
+        let onyx = Settings {
+            style: super::super::Style::Onyx,
+            ..crate::pins::glass(crate::glass::Mode::Dark)
+        };
+        for (settings, dark) in [
+            (crate::pins::glass(crate::glass::Mode::Dark), true),
+            (onyx, true),
+            (Settings::default(), false),
+        ] {
             let mut programs = sample(Mode::Home, None);
             programs.tree =
                 vec![TreeRow::App { name: "User Accounts".into(), icon: None, depth: 0 }];
@@ -1294,7 +1301,10 @@ mod tests {
     #[test]
     fn a_key_lights_the_shut_down_half_it_stands_on_and_the_pointer_both() {
         lights_shut_down(&Settings::default(), "glass/start_shut_down");
-        lights_shut_down(&dark(), "glass/start_shut_down_dark");
+        lights_shut_down(
+            &crate::pins::glass(crate::glass::Mode::Dark),
+            "glass/start_shut_down_dark",
+        );
     }
 
     fn lights_shut_down(s: &Settings, pin: &str) {
@@ -1360,10 +1370,6 @@ mod tests {
         crate::pins::check("glass/start_power_button", &got);
     }
 
-    fn dark() -> Settings {
-        Settings { mode: crate::glass::Mode::Dark, ..Settings::default() }
-    }
-
     #[test]
     fn dark_panels_pin_at_scale_1_and_2() {
         crate::pins::fonts();
@@ -1384,7 +1390,8 @@ mod tests {
         let ink = super::super::DARK_TEXT.argb() & 0xFF_FFFF;
         let mut got = Vec::new();
         for d in [1, 2] {
-            let style = super::super::style(&dark()).at_scale(d);
+            let style =
+                super::super::style(&crate::pins::glass(crate::glass::Mode::Dark)).at_scale(d);
             for (name, p, lit) in &states {
                 let l = layout(p).scaled(d);
                 let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
@@ -1503,15 +1510,7 @@ mod tests {
         let looks = [
             (interfaces::theme_for(Interface::Classic), Settings::default()),
             (interfaces::theme_for(Interface::Blue), Settings::default()),
-            (
-                interfaces::theme_with(
-                    Interface::Glass,
-                    crate::blue::Variant::Blue,
-                    false,
-                    &opaque_glass,
-                ),
-                opaque_glass,
-            ),
+            (interfaces::glass(&opaque_glass), opaque_glass),
         ];
         let corner = [5, 3, 2, 1, 1];
         for (theme, glass) in looks {

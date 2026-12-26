@@ -1,6 +1,6 @@
 use super::*;
 use crate::glass;
-use crate::interfaces::{small_bar, theme_with};
+use crate::interfaces::small_bar;
 use crate::paint::Look;
 use crate::style::taskbar::start::draw_orb;
 use crate::taskbar::{Bands, BarSpan, ClockText};
@@ -11,7 +11,7 @@ fn orb_bars() -> Vec<(&'static str, Theme)> {
     [("glass", glass::Settings::default()), ("onyx", onyx)]
         .into_iter()
         .flat_map(|(name, g)| {
-            let full = theme_with(Interface::Glass, Default::default(), false, &g);
+            let full = crate::interfaces::glass(&g);
             let mut small = full.clone();
             small_bar(&mut small, &g);
             [(name, full), (if name == "glass" { "glass-small" } else { "onyx-small" }, small)]

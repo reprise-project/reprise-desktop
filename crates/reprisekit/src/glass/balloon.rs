@@ -68,7 +68,7 @@ mod tests {
     use super::*;
     use crate::controls::tooltip::{NotifyHit, draw_notify_balloon, notify_layout, parts_hit};
     use crate::interface::Interface;
-    use crate::interfaces::{theme_for, theme_with};
+    use crate::interfaces::theme_for;
     use crate::raster::{Canvas, Rect};
     use crate::taskbar::Edge;
     use crate::text::TextRenderer;
@@ -164,8 +164,8 @@ mod tests {
                 "Ends your session and shuts down the computer.",
             );
             got.push((format!("tip@{scale}"), crate::pins::fnv(&tip)));
-            let dark = super::super::Settings { mode: Mode::Dark, ..Default::default() };
-            let dark = theme_with(Interface::Glass, Default::default(), false, &dark).scaled(scale);
+            let dark = crate::pins::glass(Mode::Dark);
+            let dark = crate::interfaces::glass(&dark).scaled(scale);
             let c = draw_notify_balloon(&dark, &t, &short, Some(&icon), &[], None, None, None);
             got.push((format!("dark@{scale}"), crate::pins::fnv(&c)));
         }
@@ -226,8 +226,7 @@ mod tests {
                 };
                 for s in [1, 2] {
                     let what = format!("{look:?} {}@{s}", c.name());
-                    let theme =
-                        theme_with(Interface::Glass, Default::default(), false, &glass).scaled(s);
+                    let theme = crate::interfaces::glass(&glass).scaled(s);
                     let t = text(&theme);
                     let lay = notify_layout(&theme, &t, "Update", "Ready.", &[], &[], None, false);
                     assert_eq!(lay.width, lay.parts.bubble.width, "{what}: no shadow");

@@ -188,24 +188,11 @@ fn band() -> PartImage {
 mod tests {
     use super::*;
     use crate::interface::Interface;
-    use crate::interfaces::{theme_for, theme_with};
+    use crate::interfaces::theme_for;
     use crate::look::styled::fixture::doubles_at_scale_1;
     use crate::look::widgets::placesbar::draw_panel;
     use crate::look::widgets::{draw_calendar_band, draw_calendar_frame};
     use crate::raster::Rect;
-    use crate::theme::Theme;
-
-    fn dark() -> Theme {
-        theme_with(
-            Interface::Glass,
-            crate::blue::Variant::default(),
-            false,
-            &crate::glass::Settings {
-                mode: crate::glass::Mode::Dark,
-                ..crate::glass::Settings::default()
-            },
-        )
-    }
 
     #[track_caller]
     fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
@@ -236,7 +223,9 @@ mod tests {
 
     #[test]
     fn the_glass_popup_parts_double_at_scale_2() {
-        for theme in [theme_for(Interface::Glass), dark()] {
+        for theme in
+            [theme_for(Interface::Glass), crate::pins::glass_theme(crate::glass::Mode::Dark)]
+        {
             let draw = |s: i32| {
                 let p = crate::look::Paint { s, ..theme.paint() };
                 let mut c = Canvas::new((120 * s) as u32, (110 * s) as u32);

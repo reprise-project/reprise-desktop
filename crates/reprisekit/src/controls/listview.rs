@@ -2039,7 +2039,7 @@ pub fn sample() -> ListView {
         ..Default::default()
     };
     lv.selection.set_only(Some(0));
-    lv.selection.click(1, Mods { ctrl: true, shift: false });
+    lv.selection.click(1, Mods::CTRL);
     lv.edit = Some((3, TextEdit::new("report.odt", true)));
     lv
 }

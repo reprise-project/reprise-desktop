@@ -146,19 +146,19 @@ pub fn access(m: &PeakMeter, lay: &Layout, tree: &mut Tree, parent: NodeId) -> N
 mod tests {
     use super::*;
     use crate::interface::Interface;
-    use crate::interfaces::{theme_for, theme_with};
+    use crate::interfaces::theme_for;
     use crate::pins::fnv;
     use crate::theme::Theme;
 
     const H: i32 = 60;
 
     fn themes() -> [(&'static str, Theme); 4] {
-        let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
+        let dark = crate::pins::glass(crate::glass::Mode::Dark);
         [
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
             ("glass", theme_for(Interface::Glass)),
-            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
+            ("glass dark", crate::interfaces::glass(&dark)),
         ]
     }
 

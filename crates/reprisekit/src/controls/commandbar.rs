@@ -641,8 +641,7 @@ mod tests {
     use crate::art::shield;
     use crate::glass::Mode;
     use crate::glass::Style;
-    use crate::interface::Interface;
-    use crate::interfaces::theme_with;
+
     use crate::theme::{FontConfig, TextUnits, Theme};
 
     #[test]
@@ -846,7 +845,7 @@ mod tests {
 
     fn glass_in(style: crate::glass::Style, mode: Mode) -> Theme {
         let g = crate::glass::Settings { mode, style, ..Default::default() };
-        theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g)
+        crate::interfaces::glass(&g)
     }
 
     fn render(bar: &Commandbar, mode: Mode, s: i32) -> (Canvas, Layout) {

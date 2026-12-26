@@ -402,8 +402,7 @@ mod tests {
             style: crate::glass::Style::Onyx,
             ..crate::glass::Settings::default()
         };
-        let onyx =
-            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx);
+        let onyx = crate::interfaces::glass(&onyx);
         let osd = |muted: bool| Osd {
             title: if muted { "Muted" } else { "Volume" }.into(),
             meter: Some(Meter::new(0.5, !muted)),

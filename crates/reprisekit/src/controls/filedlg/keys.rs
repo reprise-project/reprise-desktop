@@ -508,7 +508,7 @@ impl FileDlg {
     ) -> Event {
         if matches!(key, form::Key::Space) && self.multi() && mods.ctrl {
             if let Some(i) = self.shell.selection.focus {
-                self.shell.selection.click(i, Mods { ctrl: true, shift: false });
+                self.shell.selection.click(i, Mods::CTRL);
                 self.sync_name_field();
                 return Event::Redraw;
             }

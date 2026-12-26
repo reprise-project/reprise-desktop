@@ -271,12 +271,7 @@ mod tests {
                 mode,
                 ..Settings::default()
             };
-            let t = crate::interfaces::theme_with(
-                Interface::Glass,
-                crate::blue::Variant::Blue,
-                false,
-                &ruby,
-            );
+            let t = crate::interfaces::glass(&ruby);
             let accent = t.look.style().and_then(|s| s.glass).expect("glass").accent;
             let blue = t.colors.hilight;
             assert_ne!(accent, blue, "Ruby turns the accent");

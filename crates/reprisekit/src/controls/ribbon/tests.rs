@@ -1,7 +1,7 @@
 use super::*;
 use crate::access::{Tree, accesskit};
 use crate::interface::Interface;
-use crate::interfaces::{theme_for, theme_with};
+use crate::interfaces::theme_for;
 use crate::pins::fnv;
 use crate::theme::FontConfig;
 use accesskit::{Role, Toggled};
@@ -582,11 +582,11 @@ fn access_names_each_part_by_its_role_and_state() {
 }
 
 fn looks() -> Vec<(&'static str, Theme)> {
-    let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
+    let dark = crate::pins::glass(crate::glass::Mode::Dark);
     vec![
         ("classic", Theme::default()),
         ("glass", theme_for(Interface::Glass)),
-        ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
+        ("glass dark", crate::interfaces::glass(&dark)),
     ]
 }
 

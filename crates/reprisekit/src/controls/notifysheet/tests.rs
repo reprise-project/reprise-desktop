@@ -6,15 +6,15 @@ use super::*;
 use crate::access::ROOT;
 use crate::access::accesskit::{Live, Role};
 use crate::controls::tooltip::{NOTIFY_BODY_LINES, NOTIFY_BUTTONS, NOTIFY_TITLE_LINES};
+use crate::glass;
 use crate::interface::Interface;
-use crate::interfaces::{theme_for, theme_with};
+use crate::interfaces::theme_for;
 use crate::raster::Canvas;
 use crate::shape::scale;
 use crate::taskbar::Edge;
 use crate::textedit::{Caret, TextEdit};
 use crate::theme::Color;
 use crate::theme::FontConfig;
-use crate::{blue, glass};
 
 mod droplets;
 mod halos;
@@ -51,7 +51,7 @@ fn glass(dark: bool, scale: i32) -> Theme {
         mode: if dark { glass::Mode::Dark } else { glass::Mode::Light },
         ..glass::Settings::default()
     };
-    theme_with(Interface::Glass, blue::Variant::Blue, false, &g).scaled(scale)
+    crate::interfaces::glass(&g).scaled(scale)
 }
 
 use crate::pins::fnv;

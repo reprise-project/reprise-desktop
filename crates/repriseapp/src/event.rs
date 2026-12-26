@@ -95,6 +95,12 @@ pub struct Mods {
     pub alt: bool,
 }
 
+impl Mods {
+    pub const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false };
+    pub const SHIFT: Mods = Mods { ctrl: false, shift: true, alt: false };
+    pub const ALT: Mods = Mods { ctrl: false, shift: false, alt: true };
+}
+
 /// `Mods` does not carry Super, so `logo` is up.
 impl From<Mods> for hotkey::Mods {
     fn from(m: Mods) -> hotkey::Mods {
