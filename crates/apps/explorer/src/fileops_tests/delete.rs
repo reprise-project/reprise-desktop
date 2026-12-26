@@ -764,13 +764,22 @@ fn what_a_removal_was_given_up_on_for_reaches_the_history_once_it_is_made() {
     assert_eq!(ex.undo, None, "no undo reaches the deleted file");
 
     // Every name is back as far as the job can tell, and one could not go back.
-    for (stand, undo) in [(vec![], None), (vec![renamed(&a, &b)], Some(Label::Rename))] {
+    let via = dir.join("a (2).txt");
+    let kept = vec![renamed(&a, &via), renamed(&via, &b)];
+    let said = "1 item keeps its new name. Undo gives it the old one back.";
+    for (stand, undo) in [(vec![], None), (kept, Some(Label::Rename))] {
         let steps = vec![(a.clone(), b.clone())];
         ex.remove(crate::removing::PendingRemoval::rename(steps, vec![b.clone()], "".into()), &ctx);
         let denied = std::io::ErrorKind::PermissionDenied.into();
         made_late(&mut ex, Removed::Renamed { stand, failed: Some((b.clone(), denied)) }, &mut ctx);
         assert_eq!(ex.undo, undo);
-        assert!(ex.take_up().is_some(), "the error is told");
+        match ex.dialog() {
+            Some(Dialog::Message { text, .. }) => {
+                assert_eq!(text.to_string().ends_with(said), undo.is_some(), "{text}");
+            }
+            _ => panic!("the error is told"),
+        }
+        ex.take_up();
     }
 }
 
