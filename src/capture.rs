@@ -79,7 +79,7 @@ use crate::{
     captureborder::{Captured, WlrKey},
     compositor::{ClientState, State},
     readback::{Key, Readbacks, Slot},
-    render::{OutputElement, Parts, clear_color, cursor_image, output_elements},
+    render::{OutputElement, Parts, clear_color, cursor_image, output_elements, untinted_elements},
     screencopy::{FrameInfo, Screencopy, ScreencopyBuffer, ScreencopyHandler},
     window::WindowId,
 };
@@ -671,9 +671,10 @@ pub(crate) fn scene_elements(
 ) -> (Vec<OutputElement>, Color32F) {
     match fitted {
         Some(source) => {
+            let start = (0, 0).into();
+            let picture = untinted_elements(renderer, parts, source, start, with_cursor);
             let shown = (source, output);
-            let elements =
-                crate::mirror::elements(renderer, frames, parts, shown, origin, with_cursor, clear);
+            let elements = crate::mirror::elements(renderer, frames, picture, shown, origin, clear);
             (elements, Color32F::BLACK)
         }
         None => {

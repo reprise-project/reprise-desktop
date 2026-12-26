@@ -258,7 +258,7 @@ struct Frame {
 }
 
 impl Magnifier {
-    fn zoom_of(&self, output: &Output) -> Zoom {
+    pub fn zoom_of(&self, output: &Output) -> Zoom {
         self.outputs.iter().find(|z| z.output == *output).map_or(Zoom::OFF, |z| z.zoom)
     }
 
@@ -268,6 +268,18 @@ impl Magnifier {
 
     pub fn any_zoomed(&self) -> bool {
         self.outputs.iter().any(|z| z.zoom.active())
+    }
+
+    /// Before `output`'s own frame: a zoomed view moves after the pointer and `focus`.
+    pub fn follow(&mut self, output: &Output, pointer: Point<f64, Logical>, focus: Option<Area>) {
+        let pan = if self.still { Duration::ZERO } else { PAN };
+        let mut zoomed = self.outputs.iter_mut().filter(|z| z.zoom.active());
+        let Some(z) = zoomed.find(|z| z.output == *output) else {
+            return;
+        };
+        let (geo, size) = geometry(output);
+        let on_output = geo.to_f64().contains(pointer).then(|| (pointer - geo.loc.to_f64()).into());
+        z.zoom = track(z.zoom, &mut z.track, on_output, focus, size, Instant::now(), pan);
     }
 
     pub fn panning(&self, output: &Output) -> bool {
@@ -440,24 +452,27 @@ impl State {
     }
 }
 
-/// At 1x with no `filter` just `render::output_elements`; otherwise the pointer over the view's
-/// part of the unzoomed picture (`clear` where nothing covers it).
+/// What `on` shows of `output`: itself, or one it copies at another size, without its night light.
+/// `clear` shows where nothing covers it. The pointer stays unfiltered.
 pub fn output_elements(
     magnifier: &mut Magnifier,
     renderer: &mut GlesRenderer,
     parts: Parts<'_>,
-    output: &Output,
+    (on, output): (&Output, &Output),
+    zoom: Zoom,
     clear: Color32F,
     filter: Option<Matrix>,
-    focus: Option<Area>,
 ) -> Vec<OutputElement> {
-    let at = magnifier.outputs.iter().position(|z| z.output == *output);
-    let zoomed = at.is_some_and(|i| magnifier.outputs[i].zoom.active());
-    if !zoomed && filter.is_none() {
+    let picture = match on == output {
+        true => crate::render::output_elements,
+        false => crate::render::untinted_elements,
+    };
+    let at = magnifier.outputs.iter().position(|z| z.output == *on);
+    if !zoom.active() && filter.is_none() {
         if let Some(i) = at {
             magnifier.outputs.remove(i);
         }
-        return crate::render::output_elements(renderer, parts, output, (0, 0).into(), true);
+        return picture(renderer, parts, output, (0, 0).into(), true);
     }
     let (geo, size) = geometry(output);
     let fx = match filter {
@@ -467,22 +482,17 @@ pub fn output_elements(
     let filter = filter.filter(|_| fx.is_some());
     let i = at.unwrap_or_else(|| {
         magnifier.outputs.push(OutputZoom {
-            output: output.clone(),
+            output: on.clone(),
             zoom: Zoom::OFF,
             track: Track::new(Instant::now()),
             frame: None,
         });
         magnifier.outputs.len() - 1
     });
-    let pan = if magnifier.still { Duration::ZERO } else { PAN };
     let z = &mut magnifier.outputs[i];
     let Parts { scene, cursor, cursors, pointer, scanout } = parts;
     let p = (pointer.x - f64::from(geo.loc.x), pointer.y - f64::from(geo.loc.y));
     let on_output = geo.to_f64().contains(pointer);
-    if zoomed {
-        let seen = on_output.then_some(p);
-        z.zoom = track(z.zoom, &mut z.track, seen, focus, size, Instant::now(), pan);
-    }
     let scale = output.current_scale().fractional_scale();
     let px = physical_size(geo.size, scale);
     let frame = match z.frame.take() {
@@ -502,18 +512,12 @@ pub fn output_elements(
                 log::warn!("magnifier: {e}");
                 z.zoom = Zoom::OFF;
                 let parts = Parts { scene, cursor, cursors, pointer, scanout };
-                return crate::render::output_elements(
-                    renderer,
-                    parts,
-                    output,
-                    (0, 0).into(),
-                    true,
-                );
+                return picture(renderer, parts, output, (0, 0).into(), true);
             }
         },
     };
     let frame = z.frame.insert(frame);
-    let unzoomed = crate::render::output_elements(
+    let unzoomed = picture(
         renderer,
         Parts { scene, cursor, cursors, pointer, scanout: false },
         output,
@@ -525,8 +529,8 @@ pub fn output_elements(
         Err(e) => log::warn!("magnifier: {e}"),
     }
     drop(unzoomed);
-    if frame.shown != Some(z.zoom) {
-        frame.shown = Some(z.zoom);
+    if frame.shown != Some(zoom) {
+        frame.shown = Some(zoom);
         frame.damage.add([Rectangle::from_size((px.w, px.h).into())]);
     }
     if frame.filter != filter {
@@ -536,7 +540,7 @@ pub fn output_elements(
     }
     let mut out = Vec::new();
     if on_output {
-        let at = Point::from(z.zoom.on_screen(p));
+        let at = Point::from(zoom.on_screen(p));
         out.extend(crate::render::pointer_elements(
             renderer,
             Parts { scene, cursor, cursors, pointer, scanout: false },
@@ -549,7 +553,7 @@ pub fn output_elements(
         frame.target.texture(),
         frame.id.clone(),
         &frame.damage,
-        z.zoom.source(size, scale),
+        zoom.source(size, scale),
         geo.size,
     );
     out.push(match (filter, fx) {

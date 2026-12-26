@@ -161,6 +161,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     }
     advance(state, &output);
     let border = crate::captureborder::elements(state, &output);
+    let source = state.copy_source(&output).cloned();
     let (fade, fade_next) = crate::sessionfade::element(state, &output);
     let (pointer, own) =
         crate::console::pointer::drawn_on(state, &output, state.pointer_location());
@@ -223,7 +224,9 @@ pub(super) fn render(state: &mut State, head: Head) {
         glass.update_screen_backdrop(&mut b.renderer, scene, &output, clear, wanted, under);
     }
     magnifier.still = config.effects.reduce_motion;
-    let was_zoomed = magnifier.zooms(&output);
+    let own_view = magnifier.zoom_of(&output);
+    magnifier.follow(&output, pointer, focus);
+    let view = magnifier.zoom_of(source.as_ref().unwrap_or(&output));
     // Not while a window is dragged or resized, which would move and retest the plane every frame.
     let planes = config.overlay_planes && dragged.is_none();
     let mut build = |renderer: &mut GlesRenderer| {
@@ -231,10 +234,10 @@ pub(super) fn render(state: &mut State, head: Head) {
             magnifier,
             renderer,
             Parts { scene, cursor, cursors, pointer, scanout: planes },
-            &output,
+            (&output, &output),
+            view,
             clear,
             filter,
-            focus,
         )
     };
     let mut elements = build(&mut b.renderer);
@@ -244,7 +247,8 @@ pub(super) fn render(state: &mut State, head: Head) {
         glass.update_backdrop(&mut b.renderer, scene, &output, clear, wanted);
         elements = build(&mut b.renderer);
     }
-    let zoom_dropped = was_zoomed && !magnifier.zooms(&output);
+    let view_moved = magnifier.zoom_of(&output) != own_view;
+    let zoom_dropped = own_view.active() && !magnifier.zooms(&output);
     if !border.is_empty() {
         let below_pointer = elements
             .iter()
@@ -337,6 +341,10 @@ pub(super) fn render(state: &mut State, head: Head) {
     if let Some(wait) = owed {
         state.arm_catch_up(&output, wait);
     }
+    if view_moved {
+        let copies = state.copies_of(&output);
+        schedule_on(state, &copies, Ask::Cursor);
+    }
     if zoom_dropped {
         state.sync_focus_reports();
         state.sync_grey_text();
@@ -395,6 +403,7 @@ fn render_copy(
         glass,
         interaction,
         copy_frames,
+        magnifier,
         ..
     } = state;
     let cursor = crate::saverview::cursor(saver, own_cursor(own, cursor));
@@ -405,17 +414,20 @@ fn render_copy(
     let wanted = crate::glass::wanted(config);
     glass.begin(source, config.glass, crate::glass::quality(interaction, &config.glass), Hold::No);
     glass.update_copy_backdrop(&mut b.renderer, scene, source, clear, wanted);
-    let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
-    let shown = (source, output);
-    let mut elements = crate::mirror::elements(
+    let view = magnifier.zoom_of(source);
+    let picture = crate::magnifier::output_elements(
+        magnifier,
         &mut b.renderer,
-        copy_frames,
-        parts,
-        shown,
-        (0, 0).into(),
-        true,
+        Parts { scene, cursor, cursors, pointer, scanout: false },
+        (output, source),
+        view,
         clear,
+        crate::magnifier::filter_matrix(&config.accessibility),
     );
+    let shown = (source, output);
+    let start = (0, 0).into();
+    let mut elements =
+        crate::mirror::elements(&mut b.renderer, copy_frames, picture, shown, start, clear);
     if let Some(fade) = fade {
         elements.insert(0, OutputElement::Border(fade));
     }
@@ -510,12 +522,13 @@ pub(super) fn pointer_frame(
     started: std::time::Instant,
 ) -> Option<Option<Ended>> {
     let (pointer, own) = crate::console::pointer::drawn_on(state, output, state.pointer_location());
-    let State { backend, scene, cursor, saver, cursors, magnifier, .. } = state;
+    let zoomed = state.magnifier.zooms(state.copy_source(output).unwrap_or(output));
+    let State { backend, scene, cursor, saver, cursors, .. } = state;
     let cursor = crate::saverview::cursor(saver, own_cursor(own, cursor));
     let b = backend.as_mut()?;
     let quiet = b.quiet();
     let s = b.surfaces.get_mut(&head)?;
-    if magnifier.zooms(output) || s.scene_seen != scene.changes() {
+    if zoomed || s.scene_seen != scene.changes() {
         return None;
     }
     let drew = if s.pending.captures_owed { Drew::Scene } else { Drew::Pointer };
