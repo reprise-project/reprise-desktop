@@ -5,7 +5,7 @@ use reprisefs::ops::{locked_with, read_regular, write_numbered};
 use reprisekit::{ioerr, tr};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, Value};
 
@@ -381,7 +381,7 @@ pub struct Stopped {
     pub kept: Option<PathBuf>,
 }
 
-/// The most a file an import replaces may hold.
+/// The most that an imported file and one it replaces may hold.
 const KEPT_MAX: u64 = 16 << 20;
 
 /// The text of the file at `path`, links followed, for the kept copy: None when none is there, an
@@ -438,8 +438,17 @@ pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
     })
 }
 
+/// At most [`KEPT_MAX`], also from a pipe.
 pub fn read(path: &Path) -> Result<Bundle, String> {
-    let bytes = std::fs::read(path).map_err(|e| {
+    let read = || {
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)?.take(KEPT_MAX + 1).read_to_end(&mut bytes)?;
+        match bytes.len() as u64 > KEPT_MAX {
+            true => Err(std::io::ErrorKind::FileTooLarge.into()),
+            false => Ok(bytes),
+        }
+    };
+    let bytes = read().map_err(|e: std::io::Error| {
         tr!("backup-cannot-read", path = path.display().to_string(), why = ioerr::why(&e))
     })?;
     let text = String::from_utf8(bytes).map_err(|_| tr!("backup-not-a-settings-file"))?;
@@ -781,6 +790,9 @@ mod tests {
             let text = format!("[reprise_settings]\nversion = 1\n[files]\n{k:?} = \"x\"\n");
             assert!(Bundle::parse(&text).is_err_and(|why| why.contains(k)), "{k}");
         }
+        let image = tempfile::NamedTempFile::new().unwrap();
+        image.as_file().set_len(KEPT_MAX + 1).unwrap();
+        assert!(read(image.path()).is_err_and(|why| why.contains("too large")));
     }
 
     #[test]

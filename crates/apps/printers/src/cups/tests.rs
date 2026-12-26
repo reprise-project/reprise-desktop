@@ -782,9 +782,9 @@ fn adding_through_the_helper_names_the_driver_then_enables() {
 }
 
 #[test]
-fn an_added_printer_is_not_shared() {
+fn an_added_printer_is_not_shared_and_a_driver_file_too_large_for_one_is_refused() {
     let cupsd = FakeCupsd::start(|_| ok());
-    let p = NewPrinter {
+    let mut p = NewPrinter {
         name: "Lab".into(),
         device_uri: "cups-pdf:/".into(),
         driver: Driver::Everywhere,
@@ -795,6 +795,11 @@ fn an_added_printer_is_not_shared() {
     let sent = cupsd.sent(CUPS_ADD_MODIFY_PRINTER);
     let made = sent.first(PRINTER).expect("printer attributes");
     assert_eq!(made.bool("printer-is-shared"), Some(false));
+
+    let image = tempfile::NamedTempFile::new().unwrap();
+    image.as_file().set_len(1 << 30).unwrap();
+    p.driver = Driver::File(image.path().into());
+    assert!(matches!(add(&cupsd.client(), &p), Err(Error::Refused(_))));
 }
 
 #[test]

@@ -995,6 +995,7 @@ lib-usage =
     --focus CONTROL puts the keyboard on a control of that page.
     --export FILE writes the settings to FILE, and --import FILE reads them back, without a window.
 lib-unknown-option = Unknown option { $option }.
+lib-no-value = { $option } needs a value after it.
 # An icon theme whose name another installed theme shares, told apart by its folder.
 lib-icon-theme-row-with-folder = { $name } ({ $folder })
 

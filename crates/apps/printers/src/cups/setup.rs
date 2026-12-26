@@ -2,6 +2,8 @@
 
 use super::*;
 
+const PPD_MAX: u64 = 16 << 20;
+
 /// What Properties changes on a printer, field by field: `None` leaves
 /// it. `Debug` drops the address's user name and password.
 #[derive(Clone, Default, PartialEq)]
@@ -273,7 +275,7 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
         Driver::Everywhere => req = req.op_attr("ppd-name", Value::name("everywhere")),
         Driver::Ppd(name) => req = req.op_attr("ppd-name", Value::name(name)),
         Driver::File(path) => {
-            let data = std::fs::read(path).map_err(|e| {
+            let data = reprisefs::ops::read_regular(path, PPD_MAX).map_err(|e| {
                 Error::Refused(tr!(
                     "cups-file-unreadable",
                     path = path.display().to_string(),

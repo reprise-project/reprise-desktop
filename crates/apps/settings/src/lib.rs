@@ -106,6 +106,8 @@ use reprisekit::raster::Canvas;
 use reprisekit::theme::{Color, TextUnits, Theme};
 use reprisekit::wallpapers::Builtin;
 use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -273,30 +275,6 @@ fn config_text(path: &Path) -> std::io::Result<String> {
     }
 }
 
-/// In either order, with or without `=`.
-fn page_arg(mut args: impl Iterator<Item = String>) -> Option<(Page, Option<String>)> {
-    let (mut page, mut focus) = (None, None);
-    while let Some(a) = args.next() {
-        let (flag, value) = match a.split_once('=') {
-            Some((f, v)) => (f.to_string(), Some(v.to_string())),
-            None => (a, None),
-        };
-        let slot = match flag.as_str() {
-            "--page" => &mut page,
-            "--focus" => &mut focus,
-            _ => continue,
-        };
-        *slot = value.or_else(|| args.next());
-    }
-    let name = page?;
-    let Some(page) = Page::opened_by(&name) else {
-        log::warn!("--page {name:?} names no page");
-        return None;
-    };
-    let page = focus.as_deref().map_or(page, |id| holding(page, id));
-    Some((page, focus))
-}
-
 /// `page`, or the one that holds control `id` when `page` does not: a control that moved pages
 /// keeps its `--focus` callers.
 fn holding(page: Page, id: &str) -> Page {
@@ -305,31 +283,11 @@ fn holding(page: Page, id: &str) -> Page {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Usage {
+enum Command {
     Help,
-    Unknown(String),
-}
-
-fn usage_arg(args: &[String]) -> Option<Usage> {
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        let (flag, joined) = a.split_once('=').map_or((a.as_str(), false), |(f, _)| (f, true));
-        match flag {
-            "--help" | "-h" => return Some(Usage::Help),
-            "--page" | "--focus" | "--export" | "--import" => {
-                if !joined {
-                    it.next();
-                }
-            }
-            _ => return Some(Usage::Unknown(a.clone())),
-        }
-    }
-    None
-}
-
-fn usage() -> String {
-    let pages: Vec<&str> = Page::all().map(Page::name).collect();
-    tr!("lib-usage", pages = pages.join(", "))
+    /// The page to open and the control on it that takes the keyboard.
+    Sheet(Option<(Page, Option<String>)>),
+    Backup(BackupVerb),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -338,22 +296,46 @@ enum BackupVerb {
     Import(PathBuf),
 }
 
-/// With or without `=`.
-fn backup_arg(args: &[String]) -> Option<BackupVerb> {
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        let (flag, value) = match a.split_once('=') {
-            Some((f, v)) => (f, Some(v.to_string())),
-            None => (a.as_str(), None),
+/// Options in any order, with or without `=`. Err is the line to print above the usage.
+fn command(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
+    let mut args = args.into_iter();
+    let (mut page, mut focus, mut backup) = (None, None, None);
+    while let Some(a) = args.next() {
+        let mut parts = a.as_bytes().splitn(2, |b| *b == b'=');
+        let flag = parts.next().unwrap_or_default();
+        let joined = parts.next().map(|v| OsStr::from_bytes(v).to_owned());
+        let value = || {
+            let value = joined.or_else(|| args.next());
+            value.ok_or_else(|| tr!("lib-no-value", option = String::from_utf8_lossy(flag)))
         };
-        let make = match flag {
-            "--export" => BackupVerb::Export,
-            "--import" => BackupVerb::Import,
-            _ => continue,
-        };
-        return Some(make(PathBuf::from(value.or_else(|| it.next().cloned())?)));
+        match flag {
+            b"--help" | b"-h" => return Ok(Command::Help),
+            b"--page" => page = Some(value()?),
+            b"--focus" => focus = Some(value()?.to_string_lossy().into_owned()),
+            b"--export" => backup = Some(BackupVerb::Export(value()?.into())),
+            b"--import" => backup = Some(BackupVerb::Import(value()?.into())),
+            _ => return Err(tr!("lib-unknown-option", option = a.to_string_lossy())),
+        }
     }
-    None
+    if let Some(backup) = backup {
+        return Ok(Command::Backup(backup));
+    }
+    let named = page.and_then(|name| {
+        let page = name.to_str().and_then(Page::opened_by);
+        if page.is_none() {
+            log::warn!("--page {name:?} names no page");
+        }
+        page
+    });
+    Ok(Command::Sheet(named.map(|page| {
+        let page = focus.as_deref().map_or(page, |id| holding(page, id));
+        (page, focus)
+    })))
+}
+
+fn usage() -> String {
+    let pages: Vec<&str> = Page::all().map(Page::name).collect();
+    tr!("lib-usage", pages = pages.join(", "))
 }
 
 /// Returns the exit status.
@@ -1530,24 +1512,17 @@ impl repriseapp::Extended for SettingsApp {
     }
 }
 
-pub fn main(args: Vec<std::ffi::OsString>) {
+pub fn main(args: Vec<OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    match usage_arg(&args) {
-        Some(Usage::Help) => {
-            println!("{}", usage());
-            return;
-        }
-        Some(Usage::Unknown(a)) => {
-            eprintln!("{}\n{}", tr!("lib-unknown-option", option = a), usage());
+    let page = match command(args) {
+        Ok(Command::Sheet(page)) => page,
+        Ok(Command::Help) => return println!("{}", usage()),
+        Ok(Command::Backup(verb)) => std::process::exit(run_backup(verb)),
+        Err(line) => {
+            eprintln!("{line}\n{}", usage());
             std::process::exit(2);
         }
-        None => {}
-    }
-    if let Some(verb) = backup_arg(&args) {
-        std::process::exit(run_backup(verb));
-    }
-    let page = page_arg(args.into_iter());
+    };
     let action = page.as_ref().map(|(p, focus)| {
         let params = std::iter::once(p.name().to_string()).chain(focus.clone()).collect();
         (PAGE_ACTION.to_string(), params)
