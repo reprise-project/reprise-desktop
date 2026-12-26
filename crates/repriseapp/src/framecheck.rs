@@ -4,7 +4,7 @@
 use reprisekit::pins::filled_px;
 use reprisekit::raster::{Canvas, Order, Rect, Scrolled, Subpixel, Target, Turn};
 
-use crate::changed::{Due, SlotChanged};
+use crate::changed::SlotChanged;
 use crate::draw::{
     Stale, changed_rects, copy_pixels, copy_rects, last_frame, stale_copy, surface_damage,
 };
@@ -70,11 +70,10 @@ impl FrameCheck {
         let what = format!("{ev:?}");
         self.hear(app, ev, ctx);
         let frame = match self.dirty || !self.changed.is_empty() {
-            true => match self.changed.due(&mut self.dirty) {
-                Due::Whole => self.frame(app, None, ctx),
-                Due::Rects(rects) => self.frame(app, Some(Only::Rects(&rects)), ctx),
-                Due::Scrolled(by, rects) => self.frame(app, Some(Only::Scrolled(by, &rects)), ctx),
-            },
+            true => {
+                let due = self.changed.due(&mut self.dirty);
+                self.frame(app, due.only(), ctx)
+            }
             false => Frame::None,
         };
         self.compare(app, &format!("{what}, {frame:?}"), ctx);

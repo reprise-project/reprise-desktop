@@ -142,9 +142,7 @@ impl Host {
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
-        let Some(origin) =
-            self.slots.iter().find(|s| s.id == win).map(|s| s.window.wl_surface().clone())
-        else {
+        let Some(origin) = self.slot(win).map(|s| s.window.wl_surface().clone()) else {
             return;
         };
         let transfers = reprisebus::filetransfer::Transfers::for_drag();

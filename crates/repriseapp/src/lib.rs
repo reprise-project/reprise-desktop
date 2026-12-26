@@ -550,6 +550,14 @@ impl Host {
         self.slots.iter().find(|s| s.window.wl_surface() == surface).map(|s| s.id)
     }
 
+    fn slot(&self, id: WinId) -> Option<&Slot> {
+        self.slots.iter().find(|s| s.id == id)
+    }
+
+    fn toplevel(&self, id: WinId) -> Option<&Window> {
+        self.slot(id)?.window.toplevel()
+    }
+
     fn slot_mut(&mut self, id: WinId) -> Option<&mut Slot> {
         self.slots.iter_mut().find(|s| s.id == id)
     }
