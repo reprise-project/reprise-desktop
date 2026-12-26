@@ -12,7 +12,7 @@
 //! ([`reprisekit::controls::searchterms`]) offers the terms' keys and values.
 
 use crate::commands::Command;
-use crate::place::{Listed, Place};
+use crate::place::{self, Listed, Place};
 use crate::{AfterRead, Explorer, Focus, NoteAct, Read};
 use repriseapp::listicons::ReadIcons;
 use repriseapp::{Ctx, Reply};
@@ -27,6 +27,7 @@ use reprisekit::controls::shellview;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 use reprisexdg::worker::StopOnDrop;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -528,6 +529,37 @@ impl Explorer {
             let (listed, icons) = (shown.listed.keeping(&keep), shown.icons.keeping(&keep));
             self.put_kept(listed, icons, shown.sizes, ctx);
         }
+    }
+
+    /// The results shown take the names `steps` gave, as [`Explorer::drop_removed`] takes others out.
+    pub(crate) fn results_follow_renames(&mut self, steps: &[(PathBuf, PathBuf)]) {
+        if self.search.shown().is_none() {
+            return;
+        }
+        // By the name now, as a file in a ring takes two steps.
+        let mut was: HashMap<&Path, &Path> = HashMap::new();
+        for (from, to) in steps {
+            let first = was.remove(from.as_path()).unwrap_or(from);
+            was.insert(to, first);
+        }
+        let now: HashMap<&Path, &Path> = was.into_iter().map(|(now, was)| (was, now)).collect();
+        for i in 0..self.items.len() {
+            let path = &self.items[i].path;
+            let Some((was, to)) = path.ancestors().find_map(|p| Some((p, *now.get(p)?))) else {
+                continue;
+            };
+            if was != path {
+                self.items[i].path = to.join(path.strip_prefix(was).expect("an ancestor"));
+                self.sv.entries[i].folder =
+                    self.items[i].path.parent().map(place::shown).unwrap_or_default();
+                continue;
+            }
+            self.departures.taken_again(to);
+            self.items[i].path = to.to_path_buf();
+            self.items[i].name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            self.sv.entries[i].name = self.row_name(&self.items[i]);
+        }
+        self.resort();
     }
 
     /// Shows a search that answered late ([`Explorer::run_search`]).

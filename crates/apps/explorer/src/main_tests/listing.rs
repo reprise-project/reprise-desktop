@@ -1308,6 +1308,40 @@ fn a_deleted_result_leaves_before_the_search_that_looks_again_answers() {
     drop(closed);
 }
 
+#[test]
+fn renamed_results_show_their_names_before_the_search_that_looks_again_answers() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
+    let sub = dir.path().join("sub");
+    std::fs::write(sub.join("inner-2.txt"), "x").expect("write");
+    ex.search_run =
+        |q, _| Some(["inner.txt", "inner-2.txt"].map(|n| q.root.join("sub").join(n)).into());
+    narrow_to(&mut ex, "inner", &mut ctx);
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    ex.select_paths(&[sub.join("inner.txt")]);
+
+    let closed = gate.write().expect("lock");
+    // An Undo of a swap reports both names as left, and gives both again.
+    for name in ["inner.txt", "inner-2.txt"] {
+        ex.departures.removed(sub.join(name));
+    }
+    let steps = [
+        ("inner.txt", "between"),
+        ("inner-2.txt", "inner.txt"),
+        ("between", "inner-2.txt"),
+        ("inner-2.txt", "zeta.txt"),
+    ];
+    ex.follow_renames(&steps.map(|(from, to)| (sub.join(from), sub.join(to))), &mut ctx);
+    ex.refresh(&mut ctx);
+    assert!(ex.search.running(), "the search looks again");
+    assert_eq!(shown(&ex), ["inner.txt", "zeta.txt"]);
+    ex.follow_rename(&sub, &dir.path().join("papers"), &mut ctx);
+    assert_eq!(ex.selection_paths(), [dir.path().join("papers/zeta.txt")]);
+    assert!(ex.sv.entries.iter().all(|e| e.folder.ends_with("papers")));
+    drop(closed);
+}
+
 /// Escape while Enter's search runs empties the field and puts back the folder's whole listing
 /// at once, not the narrowing the search started from.
 #[test]
