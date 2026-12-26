@@ -213,7 +213,7 @@ impl StatusBox {
     fn client(&self) -> (i32, i32) {
         match self {
             StatusBox::Details(b) => b.client,
-            StatusBox::Ip4(p) => p.client,
+            StatusBox::Ip4(_) => ipprops::CLIENT,
         }
     }
 }

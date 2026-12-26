@@ -3,6 +3,7 @@
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::BUTTON_W;
 use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use crate::controls::formscroll::FormScroll;
 use crate::controls::printpage;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
@@ -211,6 +212,7 @@ pub const CLIENT: (i32, i32) = (348, 364);
 const PAD: i32 = 8;
 const WIDE: i32 = CLIENT.0 - 2 * PAD;
 const PREVIEW_RECT: Rect = Rect::new(PAD, PAD, WIDE, 124);
+const PREVIEW_LEAST: i32 = 60;
 const PAPER_GROUP: Rect = Rect::new(PAD, 140, WIDE, 50);
 const ORIENT_GROUP: Rect = Rect::new(PAD, 198, 108, 70);
 const MARGIN_GROUP: Rect = Rect::new(124, 198, CLIENT.0 - 124 - PAD, 70);
@@ -273,7 +275,11 @@ pub fn form(s: &PageSetup, kind: Kind) -> Form {
         Item::push_button(OK, CLIENT.0 - PAD - 2 * BUTTON_W - 6, BUTTONS_Y, &tr!("ok")).default(),
         Item::push_button(CANCEL, CLIENT.0 - PAD - BUTTON_W, BUTTONS_Y, &tr!("cancel")),
     ]);
-    let mut f = Form::new(items).set_in(DialogFont::ShellDlg).labels_at_ink();
+    let mut f = (Form::new(items).set_in(DialogFont::ShellDlg).labels_at_ink()).fits(
+        FormScroll::new(&[OK, CANCEL], |form, room| {
+            form.give_height((PREVIEW, PREVIEW_RECT.height, PREVIEW_LEAST), CLIENT, room)
+        }),
+    );
     f.focus_id(PAPER);
     f
 }

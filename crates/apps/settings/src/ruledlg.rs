@@ -4,6 +4,7 @@
 use repriseapp::heads::Head;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::updown::{self, UpDown};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
@@ -189,7 +190,7 @@ impl RuleDialog {
             .default(),
         );
         items.push(Item::push_button(CANCEL, cancel_x, BUTTON_Y, &reprisekit::kit_tr!("cancel")));
-        let mut form = Form::new(items);
+        let mut form = Form::new(items).fits(FormScroll::new(&[OK, CANCEL], |_, _| CLIENT));
         form.set_combo(STATE, state);
         form.set_combo(OUTPUT_NAME, output);
         form.set_enabled(OUTPUT, !outputs.is_empty());
