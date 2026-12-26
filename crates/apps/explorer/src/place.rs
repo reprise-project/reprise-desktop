@@ -251,15 +251,20 @@ impl Place {
         }
     }
 
-    /// None when it is not `from` nor under it. The Documents folder renamed is a plain folder by
-    /// its new name; the Desktop and Home stay, as the tree is built on them.
+    /// None when it is not `from` nor under it, a zip's folder as [`in_archive`] has it. A renamed
+    /// Documents is a plain folder; the Desktop and Home stay, as the tree is built on them.
     pub fn renamed(&self, from: &Path, to: &Path) -> Option<Place> {
         match self {
             Place::Folder(p) => Some(Place::from_path(&renamed_path(p, from, to)?)),
             Place::Documents => Some(Place::from_path(&renamed_path(&documents()?, from, to)?)),
-            Place::Archive(file, inner) => {
-                Some(Place::Archive(renamed_path(file, from, to)?, inner.clone()))
-            }
+            Place::Archive(file, inner) => match renamed_path(file, from, to) {
+                Some(file) => Some(Place::Archive(file, inner.clone())),
+                None => {
+                    let there = renamed_path(&in_archive(file, inner), from, to)?;
+                    let inner = there.strip_prefix(file).ok()?.to_path_buf();
+                    Some(Place::Archive(file.clone(), inner))
+                }
+            },
             _ => None,
         }
     }

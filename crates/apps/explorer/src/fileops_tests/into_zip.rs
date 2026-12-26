@@ -951,3 +951,37 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
     assert!(ex.dialog().is_none(), "the undo ran without a box");
     assert_eq!(zip_holds(&zip), before, "the name is back");
 }
+
+#[test]
+fn a_window_in_a_zips_folder_follows_its_rename_and_the_undo_of_it() {
+    let mut ctx = test_ctx();
+    let (t, zip, _) = zip_beside(&[("docs/in/a.txt", "a")], &[], &mut ctx);
+    let at = |inner: &str| Place::Archive(zip.clone(), inner.into());
+    let mut ex = zip_view(&zip, "docs/in", &mut ctx);
+    ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
+    // The temp folder's name starts with a dot.
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.show(at("docs/in"), &mut ctx);
+    ex.go(at(""), &mut ctx);
+    select_in(&mut ex, &zip.join("docs"), &mut ctx);
+    ex.run(Command::Rename, &mut ctx);
+    let (i, _) = ex.sv.edit.clone().expect("the box is up");
+    ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("papers", false)));
+    ex.commit_rename(&mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+
+    ex.run(Command::Back, &mut ctx);
+    assert_eq!(ex.place, at("papers/in"), "Back goes to the folder by its new name");
+    select_in(&mut ex, &zip.join("papers/in/a.txt"), &mut ctx);
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(ex.place, at("docs/in"));
+    wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&zip.join("docs/in/a.txt")).is_some());
+    let docs = |ex: &Explorer| {
+        let path = ex.tree_path_of(&at("docs"))?;
+        Some(ex.tree.node(&path)?.label.clone())
+    };
+    wake_until(&mut ex, &mut ctx, |ex| docs(ex).as_deref() == Some("docs"));
+}
