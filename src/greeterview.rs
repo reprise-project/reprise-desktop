@@ -195,7 +195,10 @@ fn follow_users(g: &mut Greeter) -> Option<LogonAction> {
 /// High Contrast is Classic's): the screen then starts afresh, cancelling a login in progress.
 fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     let worn = worn(fresh);
-    crate::configwatch::reload(state, crate::greeter::config_from(fresh));
+    let mut config = crate::greeter::config_from(fresh);
+    // No greeting carries the key aids switched on at this screen.
+    config.accessibility = state.config.accessibility.clone();
+    crate::configwatch::reload(state, config);
     let Some(g) = state.greeter.login.as_mut() else {
         return false;
     };
