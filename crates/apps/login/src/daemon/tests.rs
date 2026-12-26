@@ -1100,13 +1100,12 @@ fn an_administrators_full_name_answers_the_power_box() {
 }
 
 #[test]
-fn a_name_over_256_bytes_fails_before_pam_and_counts() {
+fn a_name_over_256_bytes_fails_before_pam() {
     let mut run = Run::booted();
     let long = "a".repeat(MAX_NAME + 1);
     assert_eq!(run.greeter(create(&long)), wait_reply(ErrorKind::Auth, NAME_TOO_LONG));
     let power_as = GreeterRequest::PowerAs { action: PowerAction::PowerOff, user: long };
     assert_eq!(run.greeter(power_as), wait_reply(ErrorKind::Auth, NAME_TOO_LONG));
-    assert_eq!(run.d.console_throttle.failures(ConsoleKey::TooLong), 2);
     let longest = "a".repeat(MAX_NAME);
     assert_eq!(run.greeter(create(&longest)), spawn(2, Mode::Login, &longest));
 }

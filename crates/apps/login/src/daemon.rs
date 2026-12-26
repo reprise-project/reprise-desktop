@@ -456,8 +456,6 @@ enum ConsoleKey {
     Uid(u32),
     /// A name NSS does not know, case folded.
     Name(String),
-    /// Every name over `MAX_NAME` bytes.
-    TooLong,
 }
 
 /// A login or administrator check the login screen asked for, waiting for its name's uid.
@@ -975,7 +973,7 @@ impl Daemon {
     ) {
         match request {
             GreeterRequest::Hello => self.greet(world, out),
-            GreeterRequest::CreateSession { user } => self.open(now, user, Purpose::Login, out),
+            GreeterRequest::CreateSession { user } => self.open(user, Purpose::Login, out),
             GreeterRequest::PostAuthResponse { response } => match &mut self.conversation {
                 Some(Conversation {
                     worker: Some(worker),
@@ -1013,7 +1011,7 @@ impl Daemon {
                 }
             }
             GreeterRequest::PowerAs { action, user } => {
-                self.open(now, user, Purpose::Power(action), out)
+                self.open(user, Purpose::Power(action), out)
             }
             GreeterRequest::HighContrast { on } => self.switch_high_contrast(now, on, out),
         }
@@ -1074,13 +1072,12 @@ impl Daemon {
     }
 
     /// Resolves the name off the loop; `resolved` opens the conversation. A name over `MAX_NAME`
-    /// bytes fails as a wrong password would, counted, before any look-up.
-    fn open(&mut self, now: Instant, user: String, purpose: Purpose, out: &mut Vec<Effect>) {
+    /// bytes fails before any look-up.
+    fn open(&mut self, user: String, purpose: Purpose, out: &mut Vec<Effect>) {
         if self.conversation.is_some() || self.resolving.is_some() {
             return out.push(refused(BUSY));
         }
         if user.len() > MAX_NAME {
-            self.console_throttle.failed(ConsoleKey::TooLong, now);
             return out.push(Effect::Reply(error(ErrorKind::Auth, NAME_TOO_LONG.into())));
         }
         self.resolve(user, purpose, false, out);
