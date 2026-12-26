@@ -266,8 +266,7 @@ impl NetAgent {
                 Prompt::WireGuard(WgBox::new(title, &lines, icon, fields, ask.remember, &note))
             }
             Asked::Vpn(asked) => {
-                let lines =
-                    vpnbox::intro_lines(&ctx.text, asked, &ask.network, ask.again, width, px);
+                let lines = wrap(&vpnbox::intro(asked, &ask.network, ask.again));
                 let icon = ctx.icons.get(vpnbox::ICON_NAME, icon_px);
                 let title = vpnbox::title(asked, &ask.network);
                 Prompt::Vpn(VpnBox::new(title, &lines, icon, asked))

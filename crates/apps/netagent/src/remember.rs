@@ -108,13 +108,13 @@ pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -
     let group = profile.entry(setting.to_owned()).or_default();
     let fields = match asked {
         Asked::One(secret) => {
-            group.insert(secret.flags_key().to_owned(), OwnedVariant::from(flags));
+            group.insert(secret.flags_key(), OwnedVariant::from(flags));
             group.remove(secret.key());
             return Some(profile);
         }
         Asked::Tls(secrets) => {
             for (secret, _) in secrets {
-                group.insert(secret.flags_key().to_owned(), OwnedVariant::from(flags));
+                group.insert(secret.flags_key(), OwnedVariant::from(flags));
                 group.remove(secret.key());
             }
             return Some(profile);

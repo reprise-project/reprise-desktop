@@ -112,27 +112,8 @@ impl Secret {
         }
     }
 
-    pub fn flags_key(self) -> &'static str {
-        match self {
-            Secret::Psk | Secret::Sae => "psk-flags",
-            Secret::Leap => "leap-password-flags",
-            Secret::Password
-            | Secret::DslPassword
-            | Secret::AdslPassword
-            | Secret::MobilePassword => "password-flags",
-            Secret::KeyPassword => "private-key-password-flags",
-            Secret::Phase2KeyPassword => "phase2-private-key-password-flags",
-            Secret::CardPin { object, phase2 } => match (object, phase2) {
-                (CardObject::Key, false) => "private-key-password-flags",
-                (CardObject::Key, true) => "phase2-private-key-password-flags",
-                (CardObject::ClientCert, false) => "client-cert-password-flags",
-                (CardObject::ClientCert, true) => "phase2-client-cert-password-flags",
-                (CardObject::CaCert, false) => "ca-cert-password-flags",
-                (CardObject::CaCert, true) => "phase2-ca-cert-password-flags",
-            },
-            Secret::SimPin => "pin-flags",
-            Secret::MacsecCak => "mka-cak-flags",
-        }
+    pub fn flags_key(self) -> String {
+        format!("{}-flags", self.key())
     }
 
     /// A private key's password or a card's PIN, which need-secrets doesn't want under REQUEST_NEW
@@ -154,7 +135,7 @@ impl Secret {
     /// Whether the secret is wanted before interaction counts. Only a key password's NOT_REQUIRED
     /// counts here, as NetworkManager checks no other.
     fn computed(self, s: &Settings, setting: &str, flags: u32) -> bool {
-        let own = s.uint(setting, self.flags_key());
+        let own = s.uint(setting, &self.flags_key());
         if self.opens_key() && own & rules::NOT_REQUIRED != 0 {
             return false;
         }
@@ -256,7 +237,7 @@ fn dial_password(s: &Settings, setting: &str) -> Option<Secret> {
 /// All of one method; empty when it wants none or the agent doesn't ask for the method's.
 fn wants(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Vec<Secret> {
     let by_hint = setting != WIRELESS_SECURITY && !hints.is_empty();
-    let not_required = |m: &Secret| s.uint(setting, m.flags_key()) & rules::NOT_REQUIRED != 0;
+    let not_required = |m: &Secret| s.uint(setting, &m.flags_key()) & rules::NOT_REQUIRED != 0;
     if by_hint && matches!(setting, DOT1X | PPPOE | ADSL | GSM | CDMA | MACSEC) {
         let named = hints.iter().filter_map(|h| hinted(s, setting, h));
         return named.filter(|m| !not_required(m)).collect();
@@ -384,9 +365,9 @@ impl Asked {
 
     pub fn flags(&self, s: &Settings, setting: &str) -> Vec<u32> {
         match self {
-            Asked::One(secret) => vec![s.uint(setting, secret.flags_key())],
+            Asked::One(secret) => vec![s.uint(setting, &secret.flags_key())],
             Asked::Tls(secrets) => {
-                (secrets.iter()).map(|(m, _)| s.uint(setting, m.flags_key())).collect()
+                (secrets.iter()).map(|(m, _)| s.uint(setting, &m.flags_key())).collect()
             }
             Asked::WireGuard(fields) => {
                 let all = wireguard::fields(s);
@@ -434,16 +415,11 @@ impl Asked {
 
 /// The PKCS#11 `token`, percent-decoded; empty when the URI names none.
 fn card_name(s: &Settings, secret: Secret) -> String {
-    let Secret::CardPin { object, phase2 } = secret else {
+    let object = secret.is_card().then(|| secret.key().strip_suffix("-password")).flatten();
+    let Some(object) = object else {
         return String::new();
     };
-    let prefix = if phase2 { "phase2-" } else { "" };
-    let key = match object {
-        CardObject::Key => "private-key",
-        CardObject::ClientCert => "client-cert",
-        CardObject::CaCert => "ca-cert",
-    };
-    let uri = s.bytes(DOT1X, &format!("{prefix}{key}"));
+    let uri = s.bytes(DOT1X, object);
     let uri = String::from_utf8_lossy(uri.strip_prefix(b"pkcs11:").unwrap_or_default());
     let path = (uri.trim_end_matches('\0').split(['?', '#']).next()).unwrap_or_default();
     (path.split(';'))
