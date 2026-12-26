@@ -581,7 +581,7 @@ fn finish(a: Accepted, complete: bool, poster: &Poster) -> async_channel::Receiv
             return land(a, &poster);
         }
         log::warn!("{:?} from {} stopped before it was complete", a.name, a.sender);
-        not_received(a, &poster);
+        not_received(a, None, &poster);
     };
     let thread = std::thread::Builder::new().name("obex-land".into());
     if let Err(e) = thread.spawn(end) {
@@ -593,7 +593,7 @@ fn finish(a: Accepted, complete: bool, poster: &Poster) -> async_channel::Receiv
 fn land(a: Accepted, poster: &Poster) {
     let landed = match crate::receive::downloads() {
         Some(dir) => crate::receive::land(&a.incoming, &dir, &a.name),
-        None => Err(std::io::Error::other("no home folder")),
+        None => Err(std::io::ErrorKind::NotFound.into()),
     };
     match landed {
         Ok(path) => {
@@ -602,14 +602,14 @@ fn land(a: Accepted, poster: &Poster) {
         }
         Err(e) => {
             log::warn!("cannot move {} into Downloads: {e}", a.incoming.display());
-            not_received(a, poster);
+            not_received(a, Some(reprisekit::ioerr::why_ended(&e)), poster);
         }
     }
 }
 
-fn not_received(a: Accepted, poster: &Poster) {
+fn not_received(a: Accepted, why: Option<String>, poster: &Poster) {
     let _ = std::fs::remove_file(&a.incoming);
-    poster.post(BzMsg::NotReceived { name: a.name, sender: a.sender });
+    poster.post(BzMsg::NotReceived { name: a.name, sender: a.sender, why });
 }
 
 #[cfg(test)]
@@ -902,9 +902,28 @@ pub(super) mod tests {
             reply
         });
         let done = next(&posted, LONG, |m| matches!(m, BzMsg::NotReceived { .. }));
-        assert!(matches!(&done, Some(BzMsg::NotReceived { name: n, .. }) if n == name), "{done:?}");
+        assert!(
+            matches!(&done, Some(BzMsg::NotReceived { name: n, why: None, .. }) if n == name),
+            "{done:?}"
+        );
         assert!(!root_for(name).join(&reply).exists());
         assert!(!crate::receive::downloads().unwrap().join(name).exists());
+    }
+
+    #[test]
+    fn a_complete_file_that_cannot_be_moved_says_why() {
+        let (poster, posted) = Poster::channel(repriseapp::waker());
+        let accepted = Accepted {
+            incoming: "/nonexistent/.reprise-session0-transfer0".into(),
+            name: "holiday.jpg".into(),
+            sender: "Pixel".into(),
+            size: None,
+            got: 0,
+            _open: async_channel::bounded(1).0,
+        };
+        land(accepted, &poster);
+        let why = |m: &BzMsg| matches!(m, BzMsg::NotReceived { why: Some(_), .. });
+        assert!(next(&posted, LONG, why).is_some());
     }
 
     #[test]

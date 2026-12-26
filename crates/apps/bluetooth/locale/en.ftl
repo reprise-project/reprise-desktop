@@ -142,6 +142,8 @@ received-open = Open
 received-show-in-folder = Show in Folder
 not-received-summary = File not received
 not-received-body = { $name } from { $sender } was not received.
+# $why ends with a full stop: "The drive is full."
+not-saved-body = { $name } from { $sender } could not be saved in Downloads: { $why } Once that is fixed, send the file again.
 # Reprise ended while these were on their way, though the sender may show them as sent.
 left-behind-body = { $count ->
     [one] A file sent over Bluetooth was not saved when Reprise last ended. Send it again.
