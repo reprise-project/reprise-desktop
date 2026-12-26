@@ -839,10 +839,6 @@ fn unlock_side(state: &mut State, side: Side, fade: bool) {
     if !state.desktop_locked() {
         crate::idle::unlocked(state);
         refocus(state, prev);
-        state.settle_prompts();
-        state.rearm_consent();
-        state.redraw_top_dialog();
-        state.ping_focused();
     }
     crate::access::touch(state);
     state.redraw_all();
@@ -860,14 +856,26 @@ fn unlock_side(state: &mut State, side: Side, fade: bool) {
 /// side used last. Called while the remote side still has its focus and its lock; nothing takes
 /// the keyboard before the unlock.
 pub fn keep_remote_focus(state: &mut State) {
-    let Some(l) = state.lock.console.as_ref() else {
+    let Some(prev) = before_console_lock(state) else {
         return;
     };
-    let prev = (l.prev_focus, l.prev_focused_layer.clone(), l.prev_desktop);
     let kept = after_remote(state, remote_focus(state), prev);
     if let Some(l) = state.lock.console.as_mut() {
         (l.prev_focus, l.prev_focused_layer, l.prev_desktop) = kept;
     }
+}
+
+/// Lock mode began: the remote side types into what had the keyboard as the console locked. The
+/// seat has let go of the computer's keys by then, or that window would hear the ones held.
+pub fn focus_for_remote(state: &mut State) {
+    if let Some(prev) = before_console_lock(state) {
+        refocus(state, prev);
+    }
+}
+
+fn before_console_lock(state: &State) -> Option<Refocus> {
+    let l = state.lock.console.as_ref()?;
+    Some((l.prev_focus, l.prev_focused_layer.clone(), l.prev_desktop))
 }
 
 /// What gets the keyboard once lock mode is over: what the `remote` side used, else `prev`, which
@@ -891,9 +899,8 @@ enum RemoteFocus {
     Desktop,
 }
 
-/// What the remote side types into: what its lock took the keyboard from, else the window with
-/// the keyboard or under the menu or layer surface that has it, else the desktop once it clicked
-/// there. None when it picked nothing.
+/// What the remote side types into, or did before its lock: a window, also under the menu or layer
+/// surface that has the keyboard, or the desktop. None for a layer surface over neither.
 fn remote_focus(state: &State) -> Option<RemoteFocus> {
     if let Some(l) = state.lock.remote.as_ref() {
         return match l.prev_focus {
@@ -901,18 +908,11 @@ fn remote_focus(state: &State) -> Option<RemoteFocus> {
             None => l.prev_desktop.then_some(RemoteFocus::Desktop),
         };
     }
-    match state.keyboard().current_focus() {
-        // A layer surface, or a menu of one, is no window: `focused` is what it took the keyboard
-        // from.
-        Some(s) => {
-            let window = (state.window_for_surface(&s))
-                .or_else(|| state.window_for_popup(&s))
-                .or(state.focused);
-            Some(window.map_or(RemoteFocus::Desktop, RemoteFocus::Window))
-        }
-        // `focused` stays the window from before lock mode until the remote side clicks the desktop.
-        None => state.focused.is_none().then_some(RemoteFocus::Desktop),
-    }
+    // A layer surface, or a menu of one, is no window: `focused` is what it took the keyboard from.
+    let window = (state.keyboard().current_focus())
+        .and_then(|s| state.window_for_surface(&s).or_else(|| state.window_for_popup(&s)))
+        .or(state.focused);
+    Some(window.map_or(RemoteFocus::Desktop, RemoteFocus::Window))
 }
 
 /// Focus a layer surface that claimed exclusive keyboard interactivity while locked, else what held
@@ -923,7 +923,9 @@ fn refocus(state: &mut State, (prev, prev_layer, prev_desktop): Refocus) {
         if let Some(s) = state.layers_shell.focused.clone() {
             crate::layer::focus_layer(state, &s);
         }
-    } else if let Some(s) = prev_layer.filter(|s| crate::layer::is_mapped_layer(state, s)) {
+    } else if let Some(s) = (prev_layer.filter(|s| crate::layer::is_mapped_layer(state, s)))
+        .filter(|s| !crate::layer::under_console_lock(state, s))
+    {
         crate::layer::focus_layer(state, &s);
     } else if prev_desktop && state.focused.is_none() {
         state.enter_keyboard(None);
@@ -937,6 +939,10 @@ fn refocus(state: &mut State, (prev, prev_layer, prev_desktop): Refocus) {
     state.ime_sync_grab();
     crate::autohideview::poke(state);
     state.repoint_here();
+    state.settle_prompts();
+    state.rearm_consent();
+    state.redraw_top_dialog();
+    state.ping_focused();
 }
 
 impl State {

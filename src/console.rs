@@ -173,6 +173,7 @@ pub fn begin(state: &mut State, object: ObjectId, layout: Vec<RemoteMonitor>) {
     crate::idle::lock_mode_began(state);
     // The desktop's lock is the remote side's from here.
     crate::idle::inhibition_changed(state);
+    crate::lockview::focus_for_remote(state);
     send_screens(state, &state.console.objects);
 }
 
