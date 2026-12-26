@@ -455,11 +455,11 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
                 ..Default::default()
             },
             theme.text,
-        )
-        .client();
+            1,
+        );
         let mut icon = Canvas::new(32, 32);
         icon.fill_rect(Rect::new(4, 2, 24, 28), Color::rgb(80, 193, 255));
-        let f = dlgtemplate::form(&lay, Some(icon), &buttons, 0);
+        let f = dlgtemplate::form(&lay, Some(icon), None, &buttons, 0);
         c.blit_canvas(480, 3018, &form_box(theme, text, (lay.size.0, lay.size.1), &f));
     }
 

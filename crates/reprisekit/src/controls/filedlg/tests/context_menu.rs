@@ -352,13 +352,14 @@ fn the_boxes_over_the_dialog_are_drawn_as_pinned() {
                 ..Default::default()
             },
             TextUnits::ONE,
-        )
-        .client();
+            1,
+        );
         (
             lay.size,
             dlgtemplate::form(
                 &lay,
                 Some(icon.clone()),
+                None,
                 &yes_no,
                 dlgtemplate::delete_default_index(&yes_no, true),
             ),

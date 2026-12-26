@@ -86,7 +86,7 @@ fn the_script_question_fits_its_button_labels() {
     let over = reprisekit::interfaces::overflows(|_, theme, text| {
         let px = theme.fonts.size_px;
         let lay = c.layout(text, px, theme.text);
-        let form = dlgtemplate::form(&lay, None, &c.buttons(), 0);
+        let form = dlgtemplate::form(&lay, None, None, &c.buttons(), 0);
         form.drawn_with(&theme.paint());
         c.buttons()
             .iter()
