@@ -32,21 +32,8 @@ use smithay::backend::input::InputTime;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Surface {
     Taskbar(TreeId),
-    Menus,
-    Switcher,
-    Overview,
+    Popup(Popup),
     Dialog(u64),
-    Launcher,
-    StartPanel,
-    ClipView,
-    EmojiView,
-    Calendar,
-    Displays,
-    TrayFlyout,
-    SnapPicker,
-    Projector,
-    Security,
-    TaskPreview,
     MiniView(u64),
     /// While a balloon is up; its first tree is staged ([`staged`]) so the alert is announced.
     Balloons,
@@ -54,7 +41,6 @@ pub enum Surface {
     Osd,
     /// The balloon at a prompt that ignored an app's session, staged as the balloons are.
     PromptNotice,
-    NotifyCenter,
     /// It takes no keys, so never the focus.
     KeySheet,
     ColorPick,
@@ -200,7 +186,7 @@ fn bus_focus(state: &State) -> Option<Surface> {
     }
     crate::lockview::screen_shows(state, Side::Console).then(|| {
         match crate::lockpower::menu_open(state) {
-            true => Surface::Menus,
+            true => Surface::Popup(Popup::Menu),
             false => Surface::Lock,
         }
     })
@@ -218,9 +204,11 @@ fn holder(state: &State) -> Option<Surface> {
         }),
         KeyRoute::Interaction(_) => state.interaction.keyboard_window().map(Surface::Frame),
         // The lock's power menu takes no letter.
-        KeyRoute::Swallow if modes.locked => Some(Surface::Menus),
-        KeyRoute::Swallow => state.switcher.is_open().then_some(Surface::Switcher),
-        KeyRoute::Taskbar(_) if crate::taskpreview::has_keys(state) => Some(Surface::TaskPreview),
+        KeyRoute::Swallow if modes.locked => Some(Surface::Popup(Popup::Menu)),
+        KeyRoute::Swallow => state.switcher.is_open().then_some(Surface::Popup(Popup::Switcher)),
+        KeyRoute::Taskbar(_) if crate::taskpreview::has_keys(state) => {
+            Some(Surface::Popup(Popup::TaskPreview))
+        }
         KeyRoute::Taskbar(_) => state.bar_shared.keys.map(|k| Surface::Taskbar(k.bar)),
         KeyRoute::Dialog => state.active_dialog_id().map(Surface::Dialog),
         KeyRoute::Rename | KeyRoute::IconType(_) | KeyRoute::Client => {
@@ -231,24 +219,24 @@ fn holder(state: &State) -> Option<Surface> {
 }
 
 fn popup_at(route: &KeyRoute) -> Option<Surface> {
-    Some(match route {
-        KeyRoute::Greeter => Surface::Greeter,
-        KeyRoute::Menu(_) | KeyRoute::StartRename => Surface::Menus,
-        KeyRoute::Security(_) => Surface::Security,
-        KeyRoute::Overview => Surface::Overview,
-        KeyRoute::SnapPicker(_) => Surface::SnapPicker,
-        KeyRoute::Projector(_) => Surface::Projector,
-        KeyRoute::StartPanel => Surface::StartPanel,
-        KeyRoute::Calendar(_) => Surface::Calendar,
-        KeyRoute::TrayFlyout(_) => Surface::TrayFlyout,
-        KeyRoute::Displays => Surface::Displays,
-        KeyRoute::Launcher => Surface::Launcher,
-        KeyRoute::ClipView => Surface::ClipView,
-        KeyRoute::EmojiView => Surface::EmojiView,
-        KeyRoute::NotifyReply => Surface::Balloons,
-        KeyRoute::NotifyCenter(_) => Surface::NotifyCenter,
+    Some(Surface::Popup(match route {
+        KeyRoute::Greeter => return Some(Surface::Greeter),
+        KeyRoute::NotifyReply => return Some(Surface::Balloons),
+        KeyRoute::Menu(_) | KeyRoute::StartRename => Popup::Menu,
+        KeyRoute::Security(_) => Popup::Security,
+        KeyRoute::Overview => Popup::Overview,
+        KeyRoute::SnapPicker(_) => Popup::SnapPicker,
+        KeyRoute::Projector(_) => Popup::Projector,
+        KeyRoute::StartPanel => Popup::StartPanel,
+        KeyRoute::Calendar(_) => Popup::Calendar,
+        KeyRoute::TrayFlyout(_) => Popup::TrayFlyout,
+        KeyRoute::Displays => Popup::Displays,
+        KeyRoute::Launcher => Popup::Launcher,
+        KeyRoute::ClipView => Popup::ClipView,
+        KeyRoute::EmojiView => Popup::EmojiView,
+        KeyRoute::NotifyCenter(_) => Popup::NotifyCenter,
         _ => return None,
-    })
+    }))
 }
 
 /// The focused control of the compositor's surface that has the
@@ -297,38 +285,18 @@ pub fn touch(state: &mut State) {
     });
 }
 
-fn surface_of(p: Popup) -> Surface {
-    match p {
-        Popup::TrayFlyout => Surface::TrayFlyout,
-        Popup::TaskPreview => Surface::TaskPreview,
-        Popup::SnapPicker => Surface::SnapPicker,
-        Popup::Projector => Surface::Projector,
-        Popup::NotifyCenter => Surface::NotifyCenter,
-        Popup::Calendar => Surface::Calendar,
-        Popup::Displays => Surface::Displays,
-        Popup::Menu => Surface::Menus,
-        Popup::Launcher => Surface::Launcher,
-        Popup::StartPanel => Surface::StartPanel,
-        Popup::ClipView => Surface::ClipView,
-        Popup::EmojiView => Surface::EmojiView,
-        Popup::Switcher => Surface::Switcher,
-        Popup::Overview => Surface::Overview,
-        Popup::Security => Surface::Security,
-    }
-}
-
 /// Under the console's lock, and in lock mode, only that lock's own: its screen while it shows (a
 /// locker client publishes its own) and the power menu it opens.
 pub(crate) fn surfaces(state: &State) -> Vec<Surface> {
     if console_lock_only(state) {
         let shown = [
             crate::lockview::screen_shows(state, Side::Console).then_some(Surface::Lock),
-            crate::lockpower::menu_open(state).then_some(Surface::Menus),
+            crate::lockpower::menu_open(state).then_some(Surface::Popup(Popup::Menu)),
         ];
         return shown.into_iter().flatten().collect();
     }
     let mut v: Vec<Surface> = state.bars.iter().map(|b| Surface::Taskbar(b.tree)).collect();
-    v.extend(Popup::open(state).map(surface_of));
+    v.extend(Popup::open(state).map(Surface::Popup));
     let open = [
         (crate::keysheetview::is_shown(state), Surface::KeySheet),
         (state.panels.colorpick.is_some(), Surface::ColorPick),
@@ -390,23 +358,23 @@ pub fn frame_changed(state: &mut State) {
 fn tree(state: &State, surface: Surface) -> Option<Tree> {
     match surface {
         Surface::Taskbar(t) => state.bar(t).map(|b| state.taskbar_access(b)),
-        Surface::Menus => state.menus_access(),
-        Surface::Switcher => state.switcher_access(),
-        Surface::Overview => state.overview_access(),
+        Surface::Popup(Popup::Menu) => state.menus_access(),
+        Surface::Popup(Popup::Switcher) => state.switcher_access(),
+        Surface::Popup(Popup::Overview) => state.overview_access(),
         Surface::Dialog(id) => state.dialog_access(id),
-        Surface::Launcher => state.launcher_access(),
-        Surface::StartPanel => state.start_panel_access(),
-        Surface::TrayFlyout => crate::trayflyout::access(state),
-        Surface::TaskPreview => crate::taskpreview::access(state),
+        Surface::Popup(Popup::Launcher) => state.launcher_access(),
+        Surface::Popup(Popup::StartPanel) => state.start_panel_access(),
+        Surface::Popup(Popup::TrayFlyout) => crate::trayflyout::access(state),
+        Surface::Popup(Popup::TaskPreview) => crate::taskpreview::access(state),
         Surface::MiniView(id) => crate::miniview::access(state, id),
-        Surface::SnapPicker => crate::snappickerview::access(state),
-        Surface::Projector => crate::projectorview::access(state),
-        Surface::Security => crate::securityview::access(state),
-        Surface::ClipView => state.clipview_access(),
-        Surface::EmojiView => state.emoji_access(),
-        Surface::Calendar => crate::calendarview::access(state),
-        Surface::Displays => crate::displaysview::access(state),
-        Surface::NotifyCenter => crate::notifycenter::access(state),
+        Surface::Popup(Popup::SnapPicker) => crate::snappickerview::access(state),
+        Surface::Popup(Popup::Projector) => crate::projectorview::access(state),
+        Surface::Popup(Popup::Security) => crate::securityview::access(state),
+        Surface::Popup(Popup::ClipView) => state.clipview_access(),
+        Surface::Popup(Popup::EmojiView) => state.emoji_access(),
+        Surface::Popup(Popup::Calendar) => crate::calendarview::access(state),
+        Surface::Popup(Popup::Displays) => crate::displaysview::access(state),
+        Surface::Popup(Popup::NotifyCenter) => crate::notifycenter::access(state),
         Surface::KeySheet => crate::keysheetview::access(state),
         Surface::ColorPick => crate::colorpickview::access(state),
         Surface::Region => crate::regionview::access(state),
@@ -521,28 +489,14 @@ const BTN_RIGHT: u32 = 0x111;
 /// A reader's click goes nowhere else, not to a surface over the node it asked about.
 fn lands_on(state: &State, surface: Surface, hit: &Hit) -> bool {
     match surface {
+        Surface::Popup(p) => p.hit_is(hit),
         Surface::Taskbar(t) => matches!(hit, Hit::Taskbar { bar, .. } if *bar == t),
         Surface::Dialog(id) => matches!(hit, Hit::Dialog { index, .. }
             if state.dialogs.views.get(*index).is_some_and(|v| v.id == id)),
         Surface::Frame(w) => matches!(hit, Hit::Frame { window, .. } if *window == w),
         Surface::MiniView(m) => matches!(hit, Hit::MiniView { id, .. } if *id == m),
-        Surface::Menus => matches!(hit, Hit::Menu { .. }),
-        Surface::Switcher => matches!(hit, Hit::Switcher { .. }),
-        Surface::Overview => matches!(hit, Hit::Overview { .. }),
-        Surface::Security => matches!(hit, Hit::Security { .. }),
-        Surface::Launcher => matches!(hit, Hit::Launcher { .. }),
-        Surface::StartPanel => matches!(hit, Hit::StartPanel { .. }),
-        Surface::ClipView => matches!(hit, Hit::ClipView { .. }),
-        Surface::EmojiView => matches!(hit, Hit::EmojiView { .. }),
-        Surface::Calendar => matches!(hit, Hit::Calendar { .. }),
-        Surface::Displays => matches!(hit, Hit::Displays { .. }),
-        Surface::TrayFlyout => matches!(hit, Hit::TrayFlyout { .. }),
-        Surface::TaskPreview => matches!(hit, Hit::TaskPreview { .. }),
-        Surface::SnapPicker => matches!(hit, Hit::SnapPicker { .. }),
-        Surface::Projector => matches!(hit, Hit::Projector { .. }),
         Surface::Balloons => matches!(hit, Hit::Notification),
         Surface::Osd => matches!(hit, Hit::Osd),
-        Surface::NotifyCenter => matches!(hit, Hit::NotifyCenter),
         Surface::Widgets => matches!(hit, Hit::DeskWidget { .. }),
         Surface::Desktop => matches!(hit, Hit::Desktop { .. }),
         Surface::KeySheet
@@ -1086,7 +1040,10 @@ mod tests {
         };
         crate::projectorview::bind(&mut h.state, 0);
         let hit = h.state.scene_hit(find(&h.state, tile(Projection::Duplicate)).into());
-        assert!(lands_on(&h.state, Surface::Projector, &hit) && select(&mut h.state, &hit));
+        assert!(
+            lands_on(&h.state, Surface::Popup(Popup::Projector), &hit)
+                && select(&mut h.state, &hit)
+        );
         assert_eq!(h.state.projection().0, Projection::Extend, "the focus only lights it");
         crate::projectorview::key(&mut h.state, crate::keys::KEY_Return);
         h.dispatch();
@@ -1099,7 +1056,10 @@ mod tests {
         let zone = |_: &State, hit: &Hit| matches!(hit, Hit::SnapPicker { zone: Some((0, 1)) });
         crate::snappickerview::toggle(&mut h.state);
         let hit = h.state.scene_hit(find(&h.state, zone).into());
-        assert!(lands_on(&h.state, Surface::SnapPicker, &hit) && select(&mut h.state, &hit));
+        assert!(
+            lands_on(&h.state, Surface::Popup(Popup::SnapPicker), &hit)
+                && select(&mut h.state, &hit)
+        );
         crate::snappickerview::key(&mut h.state, crate::keys::KEY_Return);
         assert_eq!(h.state.win(w).expect("the window").frame_rect().x, 512, "the right half");
     }
@@ -1625,7 +1585,7 @@ mod tests {
             match p {
                 Popup::TaskPreview => assert_eq!(route, KeyRoute::Client, "{p:?} takes no focus"),
                 Popup::Switcher => assert_eq!(route, KeyRoute::Swallow),
-                p => assert_eq!(popup_at(&route), Some(surface_of(p)), "{p:?} has the focus"),
+                p => assert_eq!(popup_at(&route), Some(Surface::Popup(p)), "{p:?} has the focus"),
             }
         }
     }
@@ -1667,7 +1627,7 @@ mod tests {
     #[test]
     fn the_open_calendar_takes_the_keyboard_and_the_focus_from_a_focused_window() {
         let (mut h, mut c, t) = calendar_over_notepad();
-        assert_eq!(holder(&h.state), Some(Surface::Calendar));
+        assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::Calendar)));
         assert!(!window_hears_keys(&h), "the window's keyboard is withheld");
         let held = h.state.keyboard().current_focus();
         assert_eq!(
@@ -1676,7 +1636,7 @@ mod tests {
             "the seat's focus stays on the window"
         );
         let day = |h: &crate::harness::Harness| {
-            let t = tree(&h.state, Surface::Calendar).expect("the calendar's tree");
+            let t = tree(&h.state, Surface::Popup(Popup::Calendar)).expect("the calendar's tree");
             let grid = t.get(t.focus()).unwrap().children()[0];
             t.get(grid).unwrap().value().map(str::to_owned)
         };
@@ -1724,12 +1684,12 @@ mod tests {
         h.run_for(20);
         assert!(!crate::calendarview::is_open(&h.state), "the bind closed it");
         assert!(h.state.panels.clipview.is_some(), "and opened the history");
-        assert_eq!(holder(&h.state), Some(Surface::ClipView));
+        assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::ClipView)));
         assert!(!window_hears_keys(&h), "the history takes the keys");
         tap(&mut h, KEY_DOWN);
         h.roundtrip(&mut c);
         assert!(!crate::calendarview::is_open(&h.state));
-        assert_eq!(holder(&h.state), Some(Surface::ClipView));
+        assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::ClipView)));
         assert!(!c.side.keys.iter().any(|&(k, _)| k == KEY_DOWN), "Down went to the history");
     }
 
@@ -1740,7 +1700,7 @@ mod tests {
         h.key(KEY_LEFTMETA, false);
         h.run_for(20);
         assert!(!crate::calendarview::is_open(&h.state));
-        assert_eq!(holder(&h.state), Some(Surface::Menus));
+        assert_eq!(holder(&h.state), Some(Surface::Popup(Popup::Menu)));
     }
 
     #[test]
@@ -1804,7 +1764,7 @@ mod tests {
 
     #[test]
     fn a_surface_loses_the_focus_before_another_takes_it_and_takes_it_only_once_published() {
-        let (desk, cal) = (Surface::Desktop, Surface::Calendar);
+        let (desk, cal) = (Surface::Desktop, Surface::Popup(Popup::Calendar));
         let mut slots = [(cal, Published::default()), (desk, Published::default())];
         let to = |slots: &mut [(Surface, Published)], focus| {
             focus_moves(slots.iter_mut().map(|(s, p)| (*s, p)), focus)

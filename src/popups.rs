@@ -5,7 +5,7 @@ use smithay::output::Output;
 
 use crate::{compositor::State, input::Hit, taskbar::TaskbarHit};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Popup {
     TrayFlyout,
     TaskPreview,
