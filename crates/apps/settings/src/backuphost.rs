@@ -203,7 +203,7 @@ impl SettingsApp {
             Picked::Exists(_) | Picked::Read(..) if self.closing => {}
             Picked::Exists(path) => {
                 let text = reprisekit::kit_tr!("already-exists", path = path.display().to_string());
-                self.ask(text.into(), Then::Export(path));
+                self.ask_cancel(text, reprisekit::kit_tr!("ok"), Then::Export(path));
             }
             Picked::Exported(path) => {
                 self.close_export();
