@@ -1533,7 +1533,8 @@ pub struct Launch {
     pub by_key: bool,
     pub turns: u64,
     pub output: Option<String>,
-    /// For a start that tells the user when it fails or crashes (`startfail`).
+    /// For a start that tells the user when it crashes, and one of theirs when it fails
+    /// (`startfail`).
     pub tells: Option<crate::startfail::Told>,
 }
 
