@@ -671,6 +671,7 @@ impl State {
                 kb.variant
             );
             seat.add_keyboard(XkbConfig::default(), kb.repeat_delay, kb.repeat_rate)?;
+            handle.insert_idle(State::layout_refused);
         }
         seat.add_pointer();
 

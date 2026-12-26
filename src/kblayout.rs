@@ -60,12 +60,35 @@ impl State {
                 log::info!("keyboard layout {layout}");
                 self.layouts_configured();
             }
-            Err(e) => log::error!(
-                "could not compile the xkb keymap for layout {layout} ({e}); the keyboard keeps its keymap"
-            ),
+            Err(e) => {
+                log::error!(
+                    "could not compile the xkb keymap for layout {layout} ({e}); the keyboard keeps its keymap"
+                );
+                self.layout_refused();
+            }
         }
         keyboard.change_repeat_info(kb.repeat_rate, kb.repeat_delay);
         self.eis_readvertise();
+    }
+
+    /// The keymap of config.toml's layouts did not compile. The login screen reads no config.toml.
+    pub fn layout_refused(&mut self) {
+        let kb = &self.config.keyboard;
+        if self.greeter.login.is_some() || kb.layout.is_empty() {
+            return;
+        }
+        let reg = reprisefs::xkb::load();
+        let missing = reprisefs::xkb::split(&kb.layout, &kb.variant).into_iter().find(|(l, v)| {
+            let layout = reg.iter().find(|known| known.name == *l);
+            !layout.is_some_and(|l| v.is_empty() || l.variants.iter().any(|known| known.name == *v))
+        });
+        let layout = match missing {
+            Some((layout, variant)) if variant.is_empty() => layout,
+            Some((layout, variant)) => format!("{layout} ({variant})"),
+            None => kb.layout.clone(),
+        };
+        let body = tr!("misc-config-layout-refused", layout = layout);
+        crate::configwatch::announce(self, Some(crate::config::Notice { body, edit: true }));
     }
 
     /// The keymap was just compiled from `[keyboard]`: relabel, read the group back (a new keymap
@@ -266,6 +289,26 @@ mod tests {
         assert_eq!(h.state.keymap_layout(), "English (US)");
         assert_eq!(h.state.layout_badge(), None);
         assert!(!h.state.key_input.layouts.switchable());
+        h.until("the notice", |s| s.config_notice.is_some());
+    }
+
+    #[test]
+    fn a_layout_that_does_not_compile_is_named_and_the_keyboard_keeps_its_own() {
+        let mut h = desk("layout = \"us,hu\"\n");
+        for (keys, named) in [
+            ("layout = \"us,hungarian\"\n", "layout hungarian,"),
+            ("layout = \"us,hu\"\nvariant = \",nosuch\"\n", "layout hu (nosuch),"),
+        ] {
+            let config = format!("[keyboard]\n{keys}");
+            let config = crate::config::Config::parse(&config).unwrap();
+            crate::configwatch::reload(&mut h.state, config);
+            let notice = h.state.config_notice.take().expect(keys);
+            assert!(notice.body.contains(named), "{}", notice.body);
+            assert_eq!(h.state.layout_badge().as_deref(), Some("EN"));
+            h.state.next_layout();
+            assert_eq!(h.state.layout_badge().as_deref(), Some("HU"));
+            h.state.next_layout();
+        }
     }
 
     /// The second is focused, the first on hu.

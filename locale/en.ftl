@@ -805,6 +805,8 @@ misc-config-notice-title = Configuration
 misc-config-keeps-settings = Reprise keeps the settings from before.
 misc-config-started-defaults = Reprise started with the defaults.
 misc-config-late-at-start = The folder of config.toml did not answer, so Reprise started with the defaults. Your settings apply once it answers.
+# $layout is what config.toml calls it: hungarian, us (nosuch)
+misc-config-layout-refused = There is no keyboard layout { $layout }, so Reprise ignored the layouts in config.toml.
 misc-config-error-at = { " " }line { $line }, column { $column }
 # $at is misc-config-error-at or empty, $then says what Reprise runs with
 misc-config-broken =
