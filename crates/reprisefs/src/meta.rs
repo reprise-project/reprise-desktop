@@ -58,17 +58,21 @@ pub(crate) fn get_bytes(path: &Path, name: &str) -> io::Result<Option<Vec<u8>>> 
     }
 }
 
-/// A read-only file of one's own gets its owner's write bit for the write and loses it after.
 pub fn set(path: &Path, name: &str, value: Option<&str>) -> io::Result<()> {
+    past_read_only(path, || set_once(path, name, value))
+}
+
+/// A read-only item of one's own gets its owner's write bit for `write` and loses it after.
+pub(crate) fn past_read_only(path: &Path, write: impl Fn() -> io::Result<()>) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    match set_once(path, name, value) {
+    match write() {
         Err(e) if e.raw_os_error() == Some(libc::EACCES) => {
             let mode = std::fs::metadata(path)?.permissions().mode();
             if mode & 0o200 != 0 {
                 return Err(e);
             }
             std::fs::set_permissions(path, PermissionsExt::from_mode(mode | 0o200))?;
-            let r = set_once(path, name, value);
+            let r = write();
             std::fs::set_permissions(path, PermissionsExt::from_mode(mode))?;
             r
         }

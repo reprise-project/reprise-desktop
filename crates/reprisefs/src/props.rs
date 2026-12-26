@@ -14,7 +14,6 @@ use std::ffi::{CStr, CString, OsStr};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
@@ -619,6 +618,11 @@ struct TreeDir {
 }
 
 impl TreeDir {
+    /// The path of `name` in it, under the top.
+    fn below(&self, name: &CStr) -> PathBuf {
+        self.rel.join(OsStr::from_bytes(name.to_bytes()))
+    }
+
     /// `name` in it, held open; None for a link and what is mounted there. A `folder` is open for
     /// listing.
     fn entry(&self, name: &CStr, folder: bool) -> std::io::Result<Option<std::fs::File>> {
@@ -652,8 +656,8 @@ thread_local! {
     static BEFORE_ENTRY: std::cell::Cell<Option<EntryHook>> = const { std::cell::Cell::new(None) };
 }
 
-/// Read-only off, and the archive and index boxes, on the file or folder `held`.
-fn open_up(held: &std::fs::File, moves: &AttrMoves) -> std::io::Result<()> {
+/// The boxes on the file or folder `held`. Every write is tried, Read-only on last.
+fn write_boxes(held: &std::fs::File, moves: &AttrMoves) -> std::io::Result<()> {
     let mut done = match moves.read_only {
         Some(false) => crate::readonly::set(held, false),
         _ => Ok(()),
@@ -666,14 +670,9 @@ fn open_up(held: &std::fs::File, moves: &AttrMoves) -> std::io::Result<()> {
             done = done.and(crate::meta::set_robots(&at, name, on));
         }
     }
-    done
-}
-
-/// Read-only on, an item's last write: a folder that is shut takes no `.hidden`.
-fn shut(held: &std::fs::File, moves: &AttrMoves) -> std::io::Result<()> {
     match moves.read_only {
-        Some(true) => crate::readonly::set(held, true),
-        _ => Ok(()),
+        Some(true) => done.and(crate::readonly::set(held, true)),
+        _ => done,
     }
 }
 
@@ -693,7 +692,7 @@ pub struct InsideWrite {
     /// The Undo of the rights that the folder itself got.
     pub undo: Option<crate::undo::Undoable>,
     pub failed: Option<std::io::Error>,
-    /// How many items the walk came to, the folder with them.
+    /// How many items the walk was done with, a folder once all in it was.
     pub reached: u64,
     /// A cancel came before the rest.
     pub cut: bool,
@@ -726,11 +725,11 @@ impl Inside {
         let own = Path::new("");
         let before = self.moves.before(&self.path);
         let mut down = Down { of: self, m, left: Unchanged::default(), reached: 0 };
-        let went = self.open().map(|top| {
-            if self.moves.read_only == Some(false) {
-                down.left.note(own, crate::readonly::set(&top.fd, false));
-            }
+        let went = self.open().and_then(|top| {
             if let Some(picked) = self.moves.alone(&self.path) {
+                if self.moves.read_only == Some(false) {
+                    down.left.note(own, crate::readonly::set(&top.fd, false));
+                }
                 down.left.note(own, crate::rights::allow(&self.path, picked));
             }
             if self.hidden == Some(false) {
@@ -753,89 +752,150 @@ struct Down<'a> {
     reached: u64,
 }
 
+/// A folder that the walk is in. Its own boxes come once all in it is done.
+struct Level {
+    dir: TreeDir,
+    /// What in it is still to be done, the next one last. A folder stays until all in it is done.
+    left: Vec<(CString, bool)>,
+    failed: Vec<(CString, bool)>,
+    /// What its `.hidden` named before; None where the walk leaves that alone.
+    listed: Option<crate::hidden::Listed>,
+}
+
+fn dotted(name: &[u8]) -> bool {
+    name.starts_with(b".")
+}
+
 impl Down<'_> {
     /// Goes through `top` and the folders in it, never through a link or into a mount. False at a
-    /// cancel.
-    fn walk(&mut self, top: TreeDir) -> bool {
+    /// cancel. Each item gets all of its changes or none.
+    fn walk(&mut self, top: TreeDir) -> std::io::Result<bool> {
         let mount = top.mount;
-        let mut next = Some(top);
-        let mut pending: Vec<(Rc<TreeDir>, CString)> = Vec::new();
-        loop {
-            if let Some(dir) = next.take() {
-                let Some(folders) = self.folder(&dir) else {
-                    return false;
-                };
-                let dir = Rc::new(dir);
-                pending.extend(folders.into_iter().map(|(name, _)| (dir.clone(), name)));
-            }
-            let Some((parent, name)) = pending.pop() else {
-                return true;
+        let mut levels = vec![self.begin(top)?];
+        while let Some(level) = levels.last_mut() {
+            let Some((name, is_dir)) = level.left.last() else {
+                let done = self.end(level);
+                levels.pop();
+                self.settle(levels.last_mut(), done);
+                continue;
             };
             if self.m.hold().is_err() {
-                return false;
+                levels.iter().rev().for_each(|level| self.keep(level));
+                return Ok(false);
             }
-            let rel = parent.rel.join(OsStr::from_bytes(name.to_bytes()));
-            match parent.entry(&name, true) {
-                Ok(fd) => next = fd.map(|fd| TreeDir { fd, rel, mount }),
-                Err(e) => self.left.note(&rel, Err(e)),
-            }
-        }
-    }
-
-    /// Writes the files of `dir`, its `.hidden` for those written and for its folders, never a
-    /// rename, and then `dir` itself. The folders to go into, None at a cancel.
-    fn folder(&mut self, dir: &TreeDir) -> Option<Vec<(CString, bool)>> {
-        let Inside { moves, hidden, .. } = self.of;
-        let dotted = |name: &[u8]| name.starts_with(b".");
-        let boxes = moves.boxes();
-        self.left.note(&dir.rel, open_up(&dir.fd, moves));
-        let entries = crate::ops::entries_at(dir.fd.as_fd()).unwrap_or_else(|e| {
-            self.left.note(&dir.rel, Err(e));
-            Vec::new()
-        });
-        let (mut folders, mut files): (Vec<_>, Vec<_>) =
-            entries.into_iter().partition(|(_, is_dir)| *is_dir);
-        let mut done = 0;
-        while done < files.len() && self.m.hold().is_ok() {
-            if boxes {
-                self.file(dir, &files[done].0);
-            }
-            self.m.removed();
-            done += 1;
-        }
-        let cut = done < files.len();
-        if cut {
-            files.truncate(done);
-            folders.clear();
-        }
-        // Dotfiles are left alone, and so is all in a dotted folder: `.git` keeps what it had.
-        if let Some(hide) = hidden.filter(|_| !dir.rel.iter().any(|n| dotted(n.as_bytes()))) {
-            let names = files.iter().chain(&folders).map(|(n, _)| n.to_bytes());
-            let mut names: Vec<&[u8]> = names.filter(|n| !dotted(n)).collect();
-            names.sort();
-            let (add, remove) = match hide {
-                true => (&names[..], &[][..]),
-                false => (&[][..], &names[..]),
+            let done = if *is_dir {
+                match self.enter(&level.dir, name, mount) {
+                    Ok(Some(below)) => {
+                        levels.push(below);
+                        continue;
+                    }
+                    entered => entered.map(drop),
+                }
+            } else {
+                self.m.removed();
+                self.reached += 1;
+                self.file(&level.dir, name)
             };
-            self.left.note(&dir.rel, crate::hidden::edit_at(&dir.fd, add, remove));
-            if boxes {
-                // The edit may have made it.
-                self.file(dir, crate::hidden::FILE_C);
-            }
+            self.settle(Some(level), done);
         }
-        self.left.note(&dir.rel, shut(&dir.fd, moves));
-        self.reached += 1 + done as u64;
-        if !boxes {
-            folders.retain(|(name, _)| !dotted(name.to_bytes()));
-        }
-        (!cut).then_some(folders)
+        Ok(true)
     }
 
-    fn file(&mut self, dir: &TreeDir, name: &CStr) {
+    /// The next item of `level` is `done`; None for the top.
+    fn settle(&mut self, level: Option<&mut Level>, done: std::io::Result<()>) {
+        let Some(level) = level else {
+            return self.left.note(Path::new(""), done);
+        };
+        let item = level.left.pop();
+        if let (Err(e), Some(item)) = (done, item) {
+            self.left.note(&level.dir.below(&item.0), Err(e));
+            level.failed.push(item);
+        }
+    }
+
+    fn enter(
+        &self,
+        dir: &TreeDir,
+        name: &CStr,
+        mount: crate::ops::Mount,
+    ) -> std::io::Result<Option<Level>> {
+        let below = |fd| self.begin(TreeDir { fd, rel: dir.below(name), mount });
+        dir.entry(name, true)?.map(below).transpose()
+    }
+
+    /// Lists `dir` and writes its `.hidden`, never a rename. Where one of them fails, it and all in
+    /// it keep what they had.
+    fn begin(&self, dir: TreeDir) -> std::io::Result<Level> {
+        let Inside { moves, hidden, .. } = self.of;
+        let mut left = crate::ops::entries_at(dir.fd.as_fd())?;
+        // Dotfiles are left alone, and so is all in a dotted folder: `.git` keeps what it had.
+        let listed = match hidden.filter(|_| !dir.rel.iter().any(|n| dotted(n.as_bytes()))) {
+            Some(hide) => {
+                let listed = crate::hidden::Listed::of(&dir.fd)?;
+                self.list(&dir, hide, left.iter().map(|(name, _)| name))?;
+                Some(listed)
+            }
+            None => None,
+        };
+        left.retain(|(name, is_dir)| !is_dir || moves.boxes() || !dotted(name.to_bytes()));
+        left.sort_by_key(|(_, is_dir)| !is_dir);
+        Ok(Level { dir, left, failed: Vec::new(), listed })
+    }
+
+    /// Puts `names` on the `.hidden` of `dir`, or takes them off.
+    fn list<'a>(
+        &self,
+        dir: &TreeDir,
+        hide: bool,
+        names: impl Iterator<Item = &'a CString>,
+    ) -> std::io::Result<()> {
+        let mut names: Vec<&[u8]> = names.map(|n| n.to_bytes()).filter(|n| !dotted(n)).collect();
+        names.sort();
+        let (add, remove) = match hide {
+            true => (&names[..], &[][..]),
+            false => (&[][..], &names[..]),
+        };
+        let edit = || crate::hidden::edit_at(&dir.fd, add, remove);
+        match self.of.moves.read_only {
+            Some(_) => {
+                crate::meta::past_read_only(&crate::ops::at::proc_path(dir.fd.as_fd()), edit)
+            }
+            None => edit(),
+        }
+    }
+
+    /// What is left in `level` or failed is hidden or not as it was before.
+    fn keep(&mut self, level: &Level) {
+        let Some((listed, hide)) = level.listed.as_ref().zip(self.of.hidden) else {
+            return;
+        };
+        let was = |name: &CString| listed.contains(OsStr::from_bytes(name.to_bytes()));
+        let names = level.left.iter().chain(&level.failed).map(|(name, _)| name);
+        let done = self.list(&level.dir, !hide, names.filter(|name| was(name) != hide));
+        self.left.note(&level.dir.rel, done);
+    }
+
+    /// The boxes of the folder itself.
+    fn end(&mut self, level: &Level) -> std::io::Result<()> {
+        self.keep(level);
+        self.reached += 1;
+        if !self.of.moves.boxes() {
+            return Ok(());
+        }
+        if level.listed.is_some() {
+            // The edit may have made it.
+            let list = crate::hidden::FILE_C;
+            self.left.note(&level.dir.below(list), self.file(&level.dir, list));
+        }
+        write_boxes(&level.dir.fd, &self.of.moves)
+    }
+
+    fn file(&self, dir: &TreeDir, name: &CStr) -> std::io::Result<()> {
         let moves = &self.of.moves;
-        let write = |held| open_up(&held, moves).and(shut(&held, moves));
-        let done = dir.entry(name, false).and_then(|held| held.map_or(Ok(()), write));
-        self.left.note(&dir.rel.join(OsStr::from_bytes(name.to_bytes())), done);
+        match moves.boxes().then(|| dir.entry(name, false)).transpose()?.flatten() {
+            Some(held) => write_boxes(&held, moves),
+            None => Ok(()),
+        }
     }
 }
 

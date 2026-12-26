@@ -1284,11 +1284,8 @@ fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
         }
         tree.file("a.txt", "x");
         let (at, aside, to) = (tree.join("sub"), t.path().join("aside"), outside.clone());
-        BEFORE_ENTRY.set(Some(Box::new(move |name: &std::ffi::CStr| {
+        BEFORE_ENTRY.set(Some(Box::new(move |name: &CStr| {
             if name == c"sub" && !aside.exists() {
-                // Read-only has shut the folder by now.
-                std::fs::set_permissions(at.parent().unwrap(), PermissionsExt::from_mode(0o755))
-                    .unwrap();
                 std::fs::rename(&at, &aside).unwrap();
                 std::os::unix::fs::symlink(&to, &at).unwrap();
             }
@@ -1312,33 +1309,96 @@ fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
 }
 
 #[test]
-fn a_cancel_comes_between_two_files_and_leaves_each_with_all_of_its_changes_or_none() {
-    let t = tempfile::tempdir().unwrap();
-    let tree = t.path().join("tree");
-    let files = ["a", "b", "c", "d"].map(|n| tree.file(format!("{n}.txt"), "x"));
-    tree.file("sub/in.txt", "x");
-    let m = std::sync::Arc::new(Meter::default());
-    let (cancels, mut opened) = (m.clone(), 0);
-    BEFORE_ENTRY.set(Some(Box::new(move |_: &std::ffi::CStr| {
-        opened += 1;
-        if opened == 2 {
-            cancels.cancel();
-        }
-    })));
-    let lock = AttrMoves { read_only: Some(true), ..Default::default() };
-    let done = Inside::of(&tree, &lock, Some(true)).unwrap().write(&m);
-    BEFORE_ENTRY.take();
+fn a_change_that_broke_off_leaves_each_item_all_of_it_or_none_and_ends_the_next_time() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Broke {
+        Cancelled,
+        /// One folder's `.hidden` could not be written.
+        NoList,
+        /// One folder's listing broke off.
+        NoNames,
+        Killed,
+    }
+    use Broke::*;
     let shut = |p: &Path| std::fs::metadata(p).unwrap().permissions().readonly();
-    let list = std::fs::read_to_string(tree.join(".hidden")).unwrap();
-    let state = files.each_ref().map(|f| (shut(f), crate::hidden::is_listed(f)));
-    let rest = [tree.join("sub"), tree.join("sub/in.txt")].map(|p| shut(&p));
-    set_read_only_tree(&tree, false).unwrap();
-    assert!(done.cut && done.failed.is_none());
-    assert_eq!(done.reached, 3, "the folder and two files");
-    assert_eq!(state.iter().filter(|s| **s == (true, true)).count(), 2, "{state:?}");
-    assert_eq!(state.iter().filter(|s| **s == (false, false)).count(), 2, "{state:?}");
-    assert_eq!(rest, [false; 2]);
-    assert_eq!(list.lines().count(), 2, "{list}");
+    let state = |p: &PathBuf| (shut(p), crate::hidden::is_listed(p));
+    for (broke, on) in
+        [Cancelled, NoList, NoNames, Killed].map(|b| [(b, true), (b, false)]).concat()
+    {
+        let t = tempfile::tempdir().unwrap();
+        let tree = t.path().join("tree");
+        let mut items = vec![tree.file("top", "x")];
+        for dir in ["1", "2", "3"] {
+            items.extend(["a", "b", "c"].map(|n| tree.file(format!("{dir}/{dir}{n}"), "x")));
+            items.push(tree.join(dir));
+        }
+        // The middle one of the three: every drive lists them in its own order.
+        let dirs = std::fs::read_dir(&tree).unwrap().map(|e| e.unwrap().path());
+        let broken = dirs.filter(|p| p.is_dir()).nth(1).unwrap();
+        let dir = broken.file_name().unwrap().to_str().unwrap().to_owned();
+        let all = |m: &Meter| {
+            let moves = AttrMoves { read_only: Some(on), ..Default::default() };
+            Inside::of(&tree, &moves, Some(on)).unwrap().write(m)
+        };
+        match on {
+            true => {
+                // A Cancel leaves two of its three files, so one of these at least.
+                broken.file(".hidden", format!("{dir}a\n{dir}b\n"));
+                set_read_only(&broken, true).unwrap();
+            }
+            false => {
+                // A list with nothing left on it goes instead of being written.
+                broken.file(".hidden", "other\n");
+                let lock = AttrMoves { read_only: Some(true), ..Default::default() };
+                write_tree(&tree, &lock, Some(true)).unwrap();
+            }
+        }
+        let before: Vec<_> = items.iter().map(state).collect();
+
+        let m = std::sync::Arc::new(Meter::default());
+        let (cancels, mut opened) = (m.clone(), 0);
+        BEFORE_ENTRY.set(Some(Box::new(move |name: &CStr| {
+            let in_it = name.to_bytes().strip_prefix(dir.as_bytes());
+            opened += u32::from(in_it.is_some_and(|rest| !rest.is_empty()));
+            match broke {
+                Cancelled if opened == 1 => cancels.cancel(),
+                Killed if opened == 2 => panic!("killed"),
+                NoList => crate::ops::MODE_FAILS.set((in_it == Some(b"")).then_some(libc::EIO)),
+                _ => {}
+            }
+        })));
+        if broke == NoNames {
+            crate::ops::BREAKS_OFF.set(Some(std::fs::metadata(&broken).unwrap().ino()));
+        }
+        let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| all(&m)));
+        BEFORE_ENTRY.take();
+        crate::ops::MODE_FAILS.take();
+        crate::ops::BREAKS_OFF.take();
+        let after: Vec<_> = items.iter().map(state).collect();
+        let own_list = usize::from(shut(&broken.join(".hidden")));
+        let again = all(&Meter::default());
+        let ends: Vec<_> = items.iter().map(state).collect();
+        let locked = shut(&tree);
+        set_read_only_tree(&tree, false).unwrap();
+
+        let what = format!("{broke:?}, {on}");
+        assert_eq!(first.is_err(), broke == Killed, "{what}");
+        if let Ok(first) = first {
+            assert_eq!(first.cut, broke == Cancelled, "{what}");
+            assert_eq!(first.failed.is_some(), broke != Cancelled, "{what}");
+            let kept = before.iter().zip(&after).filter(|(was, now)| was == now).count();
+            for ((was, now), item) in before.iter().zip(&after).zip(&items) {
+                assert!(now == was || *now == (on, on), "{what}: {item:?} {was:?} {now:?}");
+            }
+            assert!(kept >= 2, "{what}: what it did not come to");
+            if broke == Cancelled && on {
+                assert_eq!(first.reached as usize, items.len() - kept + own_list, "{what}");
+            }
+        }
+        assert!(again.failed.is_none() && !again.cut, "{what}: {again:?}");
+        assert!(ends.iter().all(|now| *now == (on, on)), "{what}: {ends:?}");
+        assert_eq!(locked, on, "{what}");
+    }
 }
 
 #[test]
