@@ -923,9 +923,10 @@ impl State {
         crate::miniview::forget_window(self, w);
         crate::snappickerview::forget_window(self, w);
         crate::snapbarview::forget_window(self, w);
-        self.wm.snap.forget_window(w);
         crate::peek::forget_window(self, w);
         self.forget_tabs(w, was_focused);
+        // The next tab took its zone.
+        self.wm.snap.forget_window(w);
         self.session.restoring.forget(w);
         // The window is mid-teardown, still in the scene: the overview
         // drops it once the loop is idle.

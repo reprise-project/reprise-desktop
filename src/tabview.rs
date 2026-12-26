@@ -307,6 +307,9 @@ impl State {
                         && (was_hidden || self.tabs.groups.shown_of(l) == m)
                 });
                 if let Some(l) = lead {
+                    if self.tabs.groups.shown_of(l) == m {
+                        self.wm.snap.hand_over(l, m);
+                    }
                     adopted = self.adopt_frame(m, l);
                 }
                 if was_hidden {
@@ -349,6 +352,7 @@ impl State {
         if let Some(x) = win.x11() {
             crate::xwayland::tell("hidden", x.set_hidden(true));
         }
+        self.wm.snap.leave_group(m);
         // Marked before the deactivation, which sends both in one configure.
         let suspended = self.mark_suspended(m);
         self.set_activated(m, false);
@@ -555,10 +559,13 @@ impl State {
         if groups.members_of(target).contains(&w) {
             return false;
         }
-        if !whole && groups.group_of(w).is_some() {
+        let lead = groups.shown_of(target);
+        // A rolled-up frame is no size to share.
+        self.set_shaded(w, false);
+        self.set_shaded(lead, false);
+        if !whole && self.tabs.groups.group_of(w).is_some() {
             self.leave_tabs_quiet(w);
         }
-        let lead = self.tabs.groups.shown_of(target);
         let desktop = self.desktop_of(w);
         if front {
             self.tabs.groups.join_at(w, target, slot);
@@ -713,7 +720,9 @@ impl State {
             return false;
         };
         let lead = g.shown();
-        self.tabs.groups.leave(w);
+        if let Some(now) = self.tabs.groups.leave(w) {
+            self.wm.snap.hand_over(w, now);
+        }
         let mut all = g.members;
         // `w` itself shows again, in the group's frame when it was hidden.
         all.retain(|&m| m != w);
@@ -812,6 +821,7 @@ impl State {
         let Some(now) = self.tabs.close_tab(w) else {
             return;
         };
+        self.wm.snap.hand_over(w, now);
         if let Some(win) = self.win_mut(w) {
             win.tab_hidden = false;
         }
@@ -1349,6 +1359,26 @@ mod tests {
         assert_eq!(h.state.tabs.groups.members_of(t), vec![t, b1.id, b2.id]);
         assert_eq!(h.state.tabs.groups.shown_of(t), t, "t still shows");
         assert_eq!(h.state.focused, Some(t), "t keeps the focus");
+    }
+
+    #[test]
+    fn a_rolled_up_window_rolls_down_as_it_shares_tabs() {
+        for rolled in [0, 1] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let [one, two] = ["one", "two"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
+            let height = h.state.win(one.id).unwrap().frame_rect().height;
+            h.state.set_shaded([one, two][rolled].id, true);
+            assert!(h.state.win([one, two][rolled].id).unwrap().shaded);
+            h.state.join_tabs(two.id, one.id, usize::MAX, false);
+            h.roundtrip(&mut c);
+            for t in [one, two] {
+                let win = h.state.win(t.id).unwrap();
+                assert!(!win.shaded, "{rolled}");
+                assert_eq!(win.frame_rect().height, height, "{rolled}");
+            }
+        }
     }
 
     #[test]

@@ -960,6 +960,43 @@ fn drag_frame(
 }
 
 #[test]
+fn a_snapped_pair_follows_the_tab_that_shows() {
+    let mut h = crate::harness::Harness::new();
+    let o = h.output("TEST-1", 1024, 768);
+    let (mut c, mut other) = (h.connect(), h.connect());
+    let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+    let t = h.map_toplevel(&mut c, "test.t", 300, 200);
+    let b = h.map_toplevel(&mut other, "test.b", 300, 200);
+    h.state.apply_layout(&o, halves(), true, a.id, 0);
+    h.state.apply_layout(&o, halves(), true, b.id, 1);
+    h.state.close_overview();
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut other);
+    let paired = |h: &crate::harness::Harness| {
+        let g = h.state.wm.snap.group_of(b.id).expect("b's group");
+        [a, t].map(|m| h.state.wm.snap.group_of(m.id) == Some(g))
+    };
+    h.state.join_tabs(t.id, a.id, usize::MAX, false);
+    h.roundtrip(&mut c);
+    assert_eq!(paired(&h), [false, true], "t joined in front");
+    drag_frame(&mut h, &mut other, (513, 400), (600, 400));
+    h.roundtrip(&mut c);
+    let [left, right] = [t, b].map(|w| h.state.win(w.id).expect("window").frame_rect());
+    assert_eq!((left.right(), right.x > 550), (right.x, true), "both follow the line");
+    h.state.select_tab(a.id);
+    assert_eq!(paired(&h), [true, false], "a picked");
+    h.state.leave_tabs(a.id);
+    assert_eq!(paired(&h), [false, true], "a left");
+    h.state.join_tabs(a.id, t.id, usize::MAX, false);
+    c.destroy(a);
+    h.roundtrip(&mut c);
+    assert_eq!(paired(&h), [false, true], "a closed");
+    h.state.focus_window(t.id);
+    h.state.join_leader(b.id, t.id);
+    assert_eq!(h.state.wm.snap.group_of(b.id), None, "b went in behind");
+}
+
+#[test]
 fn a_quarters_inner_edge_sized_past_a_shown_members_split_leaves_that_members_zone() {
     for zone in [3, 1] {
         let mut h = crate::harness::Harness::new();
