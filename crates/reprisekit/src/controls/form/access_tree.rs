@@ -91,7 +91,7 @@ impl Form {
             let up = (groups.iter().rev())
                 .find(|(g, _)| !kept && within(g))
                 .map_or(if kept { parent } else { view.unwrap_or(parent) }, |(_, id)| *id);
-            let key = (it.id, i);
+            let key = it.id;
             let (target, bare) = match &it.control {
                 Control::Label { text: t, enabled, .. } => {
                     let n = match &it.tip {
