@@ -28,7 +28,7 @@ use smithay::reexports::wayland_server::Client;
 use crate::compositor::State;
 use crate::fsjobs::OnLoop;
 use crate::lockview::Origin;
-use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH};
+use crate::power::{Inhibitor, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH};
 use crate::restartinto::BootTarget;
 use crate::session::Returning;
 use crate::window::WindowId;
@@ -430,7 +430,7 @@ fn unless_held(state: &mut State, act: Act, verb: Verb, go: OnLoop) {
     let id = state.powering.begin();
     let spawned = state.spawn_job(move || {
         let read = zbus::block_on(async {
-            logind_holders(&connect(true).await?, verb.inhibited_by()).await
+            logind_holders(&connect(true).await?, verb.inhibited_by(), false).await
         });
         Box::new(move |state: &mut State| go_unless(state, id, act, held_first(read), go))
     });
@@ -1086,7 +1086,7 @@ fn go_on(
     state.powering.went_on = true;
     state.powering.give_up_lingering();
     state.event_sound(repriseaudio::sounds::Event::Logout);
-    let how = Run { override_inhibitors, wind_down_for: None, faded: true, updates };
+    let how = Run { override_inhibitors, lid: false, wind_down_for: None, faded: true, updates };
     match cmd {
         Some(cmd) if password.asked(override_inhibitors) && prompts(state) => {
             log::info!("session end: {goal:?} runs {cmd:?} before the fade, for its password");
@@ -1222,6 +1222,15 @@ fn act(state: &mut State, goal: Goal, cmd: Option<String>, into: Option<BootTarg
 
 /// Put the computer to sleep with a `[power]` standby or hibernate `cmd`, closing nothing.
 pub fn sleep(state: &mut State, act: Act, cmd: String) {
+    sleep_by(state, act, cmd, false);
+}
+
+/// [`sleep`] over the holds of the person's own programs that logind lets their owner pass.
+pub fn sleep_for_lid(state: &mut State, act: Act, cmd: String) {
+    sleep_by(state, act, cmd, true);
+}
+
+fn sleep_by(state: &mut State, act: Act, cmd: String, lid: bool) {
     if cmd.trim().is_empty() {
         return;
     }
@@ -1234,11 +1243,24 @@ pub fn sleep(state: &mut State, act: Act, cmd: String) {
     log::info!("power: {act:?} runs {cmd:?}");
     let how = Run {
         override_inhibitors: false,
+        lid,
         wind_down_for: None,
         faded: state.session_fade.darkens(),
         updates: Updates::Leave,
     };
     attempt(state, act, cmd, None, how);
+}
+
+/// logind's inhibitors are now `list`: what one of them refused with nobody there runs again once
+/// none is left, a critical battery's Turn Off before the lid's sleep.
+pub fn holds_changed(state: &mut State, list: &[Inhibitor]) {
+    let free = |verb: Verb, lid| blocks(list, verb.inhibited_by(), lid).is_empty();
+    if free(Verb::PowerOff, false) && std::mem::take(&mut state.powering.critical_waits) {
+        let cmd = state.config.power.poweroff.clone();
+        begin_critical(state, cmd);
+    } else if free(Verb::Suspend, true) {
+        crate::power::lid_sleep_free(state);
+    }
 }
 
 /// The power actions run off the loop ([`attempt`]), one at a time. Each is numbered; one given up
@@ -1257,6 +1279,9 @@ pub struct Powering {
     lingering: Vec<u64>,
     /// A refusal held back while the session ended ([`turned_down`]).
     untold: Option<(Act, Refused)>,
+    /// A hold refused a critical battery's Turn Off, which runs again without it
+    /// ([`holds_changed`]) unless the charger comes first.
+    pub(crate) critical_waits: bool,
     /// A session end went on past its programs ([`go_on`]) and the desktop has not come back.
     pub(crate) went_on: bool,
     /// The processes of the windows in `session.returning`, still going ([`come_back`]).
@@ -1335,7 +1360,10 @@ impl Ticket {
 /// How an [`attempt`] runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Run {
+    /// A critical battery's.
     override_inhibitors: bool,
+    /// The lid's sleep ([`sleep_for_lid`]).
+    lid: bool,
     /// The session winds down for this goal once the action is under way.
     wind_down_for: Option<Goal>,
     /// The screen is faded out, where a password prompt would not show.
@@ -1421,7 +1449,7 @@ fn attempt(state: &mut State, act: Act, cmd: String, into: Option<BootTarget>, h
     let spawned = state.spawn_job(move || {
         let failed = unpanicked(|| {
             let power = || match logind_verb(&cmd) {
-                Some(verb) => zbus::block_on(call(verb, how.override_inhibitors, interactive)),
+                Some(verb) => zbus::block_on(call(verb, how, interactive)),
                 None => run(&cmd, &env, STDERR_AFTER_EXIT).map(Failed::Refused),
             };
             let still = || ticket.still();
@@ -1434,9 +1462,7 @@ fn attempt(state: &mut State, act: Act, cmd: String, into: Option<BootTarget>, h
                 Err(e) => Some(Failed::Refused(Refused::Failed(e.to_string()))),
             }
         });
-        Box::new(move |state: &mut State| {
-            answered(state, id, act, how.updates, failed, how.wind_down_for)
-        })
+        Box::new(move |state: &mut State| answered(state, id, act, how, failed))
     });
     if !spawned {
         state.powering.answer(id);
@@ -1522,14 +1548,7 @@ fn restart_into(
 
 /// An action under way winds the session down for `wind_down_for`. An attempt given up on answers
 /// nothing.
-fn answered(
-    state: &mut State,
-    id: u64,
-    act: Act,
-    updates: Updates,
-    failed: Option<Failed>,
-    wind_down_for: Option<Goal>,
-) {
+fn answered(state: &mut State, id: u64, act: Act, how: Run, failed: Option<Failed>) {
     if !state.powering.answer(id) {
         log::info!("session end: {act:?} given up on answered {failed:?}");
         return;
@@ -1537,9 +1556,9 @@ fn answered(
     match failed {
         None => {
             if matches!(act, Act::TurnOff | Act::Restart) {
-                await_down(state, id, act, updates);
+                await_down(state, id, act, how.updates);
             }
-            if let Some(goal) = wind_down_for {
+            if let Some(goal) = how.wind_down_for {
                 wind_down(state, goal, Box::new(|_| {}));
             }
         }
@@ -1547,7 +1566,16 @@ fn answered(
             log::info!("session end: {act:?} password prompt dismissed");
             resume(state, act);
         }
-        Some(Failed::Refused(why)) => refuse(state, act, &why),
+        Some(Failed::Refused(why)) => {
+            let held = matches!(why, Refused::Held(_));
+            if how.lid {
+                crate::power::lid_sleep_refused(state, held);
+            }
+            if how.override_inhibitors {
+                state.powering.critical_waits = held && state.power.on_battery;
+            }
+            refuse(state, act, &why);
+        }
     }
 }
 
@@ -1664,8 +1692,13 @@ fn refuse(state: &mut State, act: Act, why: &Refused) {
 
 /// Show why `act` did not happen, on the lock and in a message box.
 fn tell(state: &mut State, act: Act, why: &Refused) {
-    crate::lockview::refused(state, refusal_text(act, &unnamed(why)));
-    state.open_dialog(crate::dialog::Dialog::error(&act.title(), refusal_text(act, why)));
+    let again = act == Act::TurnOff && state.powering.critical_waits;
+    let text = |why: &Refused| match again {
+        true => format!("{}\n\n{}", refusal_text(act, why), tr!("pow-critical-waits")),
+        false => refusal_text(act, why),
+    };
+    crate::lockview::refused(state, text(&unnamed(why)));
+    state.open_dialog(crate::dialog::Dialog::error(&act.title(), text(why)));
 }
 
 /// `why` for the lock, which anyone at the computer reads: it names no program and quotes no
@@ -1826,7 +1859,7 @@ async fn with_holders(conn: &zbus::Connection, verb: Verb, why: Refused) -> Refu
     if !matches!(why, Refused::NotAllowed | Refused::Held(_)) {
         return why;
     }
-    let holders = (logind_holders(conn, verb.inhibited_by()).await)
+    let holders = (logind_holders(conn, verb.inhibited_by(), false).await)
         .inspect_err(|e| log::warn!("logind: {e}"))
         .unwrap_or_default();
     if holders.is_empty() { why } else { Refused::Held(holders) }
@@ -1861,26 +1894,34 @@ fn logind_flags(override_inhibitors: bool) -> u64 {
     if override_inhibitors { SKIP_INHIBITORS } else { 0 }
 }
 
-async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Option<Failed> {
-    let conn = match zbus::Connection::system().await {
-        Ok(c) => c,
-        Err(e) => return Some(Failed::Refused(Refused::Failed(e.to_string()))),
-    };
+async fn call(verb: Verb, how: Run, interactive: bool) -> Option<Failed> {
+    match zbus::Connection::system().await {
+        Ok(conn) => call_on(&conn, verb, how, interactive).await,
+        Err(e) => Some(Failed::Refused(Refused::Failed(e.to_string()))),
+    }
+}
+
+async fn call_on(
+    conn: &zbus::Connection,
+    verb: Verb,
+    how: Run,
+    interactive: bool,
+) -> Option<Failed> {
     // logind lets the owner's own block-weak hold through, so only a critical battery's call goes
-    // on over a hold Reprise can see, or can't read.
-    if !override_inhibitors
-        && let Some(why) = held_first(logind_holders(&conn, verb.inhibited_by()).await)
+    // on over a hold Reprise can see, or can't read, and the lid's over the weak one.
+    if !how.override_inhibitors
+        && let Some(why) = held_first(logind_holders(conn, verb.inhibited_by(), how.lid).await)
     {
         return Some(Failed::Refused(why));
     }
     let call = async {
         let proxy: zbus::Proxy<'_> =
-            zbus::Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await?;
+            zbus::Proxy::new(conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await?;
         let auth = match interactive {
             true => zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
             false => zbus::proxy::MethodFlags::empty(),
         };
-        let flags = logind_flags(override_inhibitors);
+        let flags = logind_flags(how.override_inhibitors);
         proxy.call_with_flags::<_, _, ()>(verb.method(), auth, &(flags,)).await
     };
     let reply = reprisebus::polkit::asking(POWER_ASK_TIMEOUT, interactive, call);
@@ -1889,7 +1930,7 @@ async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Optio
     let Some(why) = failure(&e, dismissed) else {
         return Some(Failed::Dismissed);
     };
-    Some(Failed::Refused(with_holders(&conn, verb, why).await))
+    Some(Failed::Refused(with_holders(conn, verb, why).await))
 }
 
 /// The refusal a call without the override meets before logind is asked, from logind's holds
@@ -2473,7 +2514,7 @@ async fn turn_off_holders(conn: &mut Option<zbus::Connection>) -> zbus::Result<V
         Some(c) => c,
         None => connect(true).await?,
     };
-    logind_holders(conn.insert(c), Verb::PowerOff.inhibited_by()).await
+    logind_holders(conn.insert(c), Verb::PowerOff.inhibited_by(), false).await
 }
 
 /// Waits up to [`POLL`] for word from the end; false once the end dropped its sender, even with
@@ -2575,27 +2616,30 @@ async fn session_end_call(
     }
 }
 
-/// logind's block inhibitors holding `blocked`.
-async fn logind_holders(conn: &zbus::Connection, blocked: &str) -> zbus::Result<Vec<Holder>> {
-    type Inhibitor = (String, String, String, String, u32, u32);
+/// logind's [`blocks`].
+async fn logind_holders(
+    conn: &zbus::Connection,
+    blocked: &str,
+    lid: bool,
+) -> zbus::Result<Vec<Holder>> {
     let reply = conn
         .call_method(Some(LOGIN1_NAME), LOGIN1_PATH, Some(LOGIN1_MANAGER), "ListInhibitors", &())
         .await?;
-    let list = reply.body().deserialize::<Vec<Inhibitor>>()?;
-    Ok(blocks(list.into_iter().map(|(what, who, why, mode, _, _)| (what, who, why, mode)), blocked))
+    Ok(blocks(&reply.body().deserialize::<Vec<Inhibitor>>()?, blocked, lid))
 }
 
-/// The block and block-weak inhibitors in `list` (what, who, why, mode) that hold `blocked`.
-fn blocks(
-    list: impl Iterator<Item = (String, String, String, String)>,
-    blocked: &str,
-) -> Vec<Holder> {
-    list.filter(|(what, _, _, mode)| {
-        matches!(mode.as_str(), "block" | "block-weak") && what.split(':').any(|w| w == blocked)
-    })
-    .take(HOLDERS_MAX)
-    .map(|(_, who, why, _)| holder_heard(&who, &why, true, None))
-    .collect()
+/// The block and block-weak inhibitors in `list` that hold `blocked`; for the `lid` without the
+/// weak ones of this user, which logind enforces on everybody else.
+fn blocks(list: &[Inhibitor], blocked: &str, lid: bool) -> Vec<Holder> {
+    let own = rustix::process::getuid().as_raw();
+    list.iter()
+        .filter(|(what, _, _, mode, uid, _)| {
+            (mode == "block" || mode == "block-weak" && !(lid && *uid == own))
+                && what.split(':').any(|w| w == blocked)
+        })
+        .take(HOLDERS_MAX)
+        .map(|(_, who, why, ..)| holder_heard(who, why, true, None))
+        .collect()
 }
 
 /// The portal's logout holds (app id, reason, pid) as holders.
@@ -2621,6 +2665,14 @@ fn holder_heard(who: &str, why: &str, shutdown_only: bool, pid: Option<i32>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PLAIN: Run = Run {
+        override_inhibitors: false,
+        lid: false,
+        wind_down_for: None,
+        faded: false,
+        updates: Updates::Leave,
+    };
     use crate::harness::keys::*;
     use reprisekit::controls::form;
 
@@ -3022,7 +3074,7 @@ mod tests {
         assert!(h.state.ending.is_none());
         sleep(&mut h.state, Act::StandBy, "true".into());
         assert!(h.state.powering.busy(), "Stand By did not run and answer");
-        answered(&mut h.state, id, Act::Restart, Updates::Leave, Some(Failed::Dismissed), None);
+        answered(&mut h.state, id, Act::Restart, PLAIN, Some(Failed::Dismissed));
         assert!(!h.state.powering.busy());
         begin(&mut h.state, Goal::Restart, Some("true".into()), Origin::Desktop);
         assert!(h.state.ending.is_some(), "a Restart once it answered");
@@ -3041,9 +3093,8 @@ mod tests {
             &mut h.state,
             id,
             Act::StandBy,
-            Updates::Leave,
+            PLAIN,
             Some(Failed::Refused(Refused::Unsupported)),
-            None,
         );
         assert_eq!(dialogs(&h), open, "the given-up Stand By refuses nothing");
         assert!(h.state.ending.is_some());
@@ -3061,9 +3112,8 @@ mod tests {
             &mut h.state,
             id,
             Act::TurnOff,
-            Updates::Leave,
+            Run { wind_down_for: Some(Goal::TurnOff), ..PLAIN },
             Some(Failed::Dismissed),
-            Some(Goal::TurnOff),
         );
         assert!(h.state.session_fade.darkens(), "the screen stays black");
     }
@@ -3166,7 +3216,7 @@ mod tests {
         assert!(sleeps(&mut h));
 
         let id = h.state.powering.begin();
-        answered(&mut h.state, id, Act::TurnOff, Updates::Leave, None, None);
+        answered(&mut h.state, id, Act::TurnOff, PLAIN, None);
         assert!(h.state.powering.done.is_some());
         quit(&mut h.state);
         assert!(h.state.powering.done.is_none(), "the session ends after all");
@@ -3201,13 +3251,12 @@ mod tests {
             &mut h.state,
             id,
             Act::Restart,
-            Updates::Leave,
+            PLAIN,
             Some(Failed::Refused(Refused::Unsupported)),
-            None,
         );
         assert_eq!(dialogs(&h), open);
         let critical = h.state.powering.begin();
-        answered(&mut h.state, id, Act::Restart, Updates::Leave, None, None);
+        answered(&mut h.state, id, Act::Restart, PLAIN, None);
         assert!(h.state.powering.busy(), "the old answer leaves the critical attempt {critical}");
     }
 
@@ -3231,9 +3280,8 @@ mod tests {
             &mut h.state,
             id,
             Act::Restart,
-            Updates::Leave,
+            PLAIN,
             Some(Failed::Refused(Refused::Unsupported)),
-            None,
         );
         assert_eq!(dialogs(&h), open + 1, "the late answer shows nothing");
         let next = h.state.powering.begin();
@@ -3253,13 +3301,13 @@ mod tests {
         assert!(!h.state.powering.busy());
         let next = h.state.powering.begin();
         let failed = Some(Failed::Refused(Refused::Failed("no locker".into())));
-        answered(&mut h.state, id, Act::StandBy, Updates::Leave, failed.clone(), None);
+        answered(&mut h.state, id, Act::StandBy, PLAIN, failed.clone());
         assert_eq!(dialogs(&h), open + 1, "a failure after it still shows");
         assert!(h.state.powering.busy(), "attempt {next} is under way");
         late(&mut h.state, next, Act::StandBy, Updates::Leave, true);
         begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
         let shown = dialogs(&h);
-        answered(&mut h.state, next, Act::StandBy, Updates::Leave, failed, None);
+        answered(&mut h.state, next, Act::StandBy, PLAIN, failed);
         assert_eq!(dialogs(&h), shown, "Log Off gave it up");
     }
 
@@ -3280,7 +3328,7 @@ mod tests {
         );
         assert!(h.state.session_fade.fading_out());
         let failed = Some(Failed::Refused(Refused::Failed("no locker".into())));
-        answered(&mut h.state, id, Act::StandBy, Updates::Leave, failed, None);
+        answered(&mut h.state, id, Act::StandBy, PLAIN, failed);
         assert!(h.state.session_fade.fading_out(), "the screen stays faded");
         assert_eq!(dialogs(&h), 0, "no box over the shutdown");
         crate::crash::not_ending();
@@ -3294,13 +3342,7 @@ mod tests {
         h.state.fsjobs.refuse_threads = true;
         crate::crash::ending();
         let open = dialogs(&h);
-        let how = Run {
-            override_inhibitors: false,
-            wind_down_for: None,
-            faded: false,
-            updates: Updates::Leave,
-        };
-        attempt(&mut h.state, Act::Restart, "true".into(), None, how);
+        attempt(&mut h.state, Act::Restart, "true".into(), None, PLAIN);
         assert!(!h.state.powering.busy());
         assert!(!crate::crash::is_ending());
         assert_eq!(dialogs(&h), open + 1);
@@ -3323,9 +3365,8 @@ mod tests {
             &mut h.state,
             first,
             Act::Restart,
-            Updates::Leave,
+            PLAIN,
             Some(Failed::Refused(Refused::Unsupported)),
-            None,
         );
         assert_eq!(dialogs(&h), open, "the first answers nothing");
         assert!(h.state.powering.busy(), "attempt {second} is under way");
@@ -4318,7 +4359,7 @@ mod tests {
                 failed => {
                     finish(&mut h.state, false, false);
                     let id = h.state.powering.begin();
-                    answered(&mut h.state, id, Act::TurnOff, Updates::Leave, failed, None);
+                    answered(&mut h.state, id, Act::TurnOff, PLAIN, failed);
                 }
             }
             let started = crate::spawn::recorded();
@@ -4340,7 +4381,7 @@ mod tests {
             match critical {
                 true => {
                     let failed = Some(Failed::Refused(Refused::NotAllowed));
-                    answered(&mut h.state, id, Act::TurnOff, Updates::Leave, failed, None);
+                    answered(&mut h.state, id, Act::TurnOff, PLAIN, failed);
                 }
                 false => late(&mut h.state, id, Act::TurnOff, Updates::Leave, false),
             }
@@ -4359,7 +4400,7 @@ mod tests {
         assert!(h.state.session.kept, "the list is not taken from the empty desktop");
         let id = h.state.powering.begin();
         let failed = Some(Failed::Dismissed);
-        answered(&mut h.state, id, Act::TurnOff, Updates::Leave, failed, None);
+        answered(&mut h.state, id, Act::TurnOff, PLAIN, failed);
         assert_eq!(crate::spawn::recorded().len(), 1, "started by hand, once");
         assert!(!h.state.session.kept);
     }
@@ -5925,37 +5966,123 @@ mod tests {
         assert!(prompt_index(&h.state).is_none(), "the box waits for the closing's deadline");
     }
 
+    fn inhibitor(what: &str, who: &str, why: &str, mode: &str, uid: u32) -> Inhibitor {
+        (what.into(), who.into(), why.into(), mode.into(), uid, 7)
+    }
+
+    fn own() -> u32 {
+        rustix::process::getuid().as_raw()
+    }
+
     #[test]
     fn only_blocks_of_the_action_are_listed() {
-        let s = |a: &str, b: &str, c: &str, d: &str| (a.into(), b.into(), c.into(), d.into());
-        let list = || {
-            vec![
-                s("shutdown:sleep", "packagekit", "Installing", "block"),
-                s("shutdown", "NetworkManager", "Saving", "delay"),
-                s("shutdown", "backup", "Copying", "block-weak"),
-                s("sleep", "portal", "Playing", "block"),
-                s("handle-power-key:handle-lid-switch", "reprise", "", "block"),
-            ]
-            .into_iter()
-        };
+        let list = [
+            inhibitor("shutdown:sleep", "packagekit", "Installing", "block", 0),
+            inhibitor("shutdown", "NetworkManager", "Saving", "delay", 0),
+            inhibitor("shutdown", "backup", "Copying", "block-weak", own()),
+            inhibitor("sleep", "portal", "Playing", "block-weak", own()),
+            inhibitor("handle-power-key:handle-lid-switch", "reprise", "", "block", own()),
+        ];
         assert_eq!(
-            blocks(list(), Verb::PowerOff.inhibited_by()),
+            blocks(&list, Verb::PowerOff.inhibited_by(), false),
             [holder("packagekit", "Installing", true), holder("backup", "Copying", true)]
         );
         assert_eq!(
-            blocks(list(), Verb::Suspend.inhibited_by()),
+            blocks(&list, Verb::Suspend.inhibited_by(), false),
             [holder("packagekit", "Installing", true), holder("portal", "Playing", true)]
         );
+    }
+
+    /// logind with one inhibitor, which counts the sleeps it was asked for.
+    struct Logind(Inhibitor, Arc<AtomicU64>);
+
+    #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+    impl Logind {
+        fn list_inhibitors(&self) -> Vec<Inhibitor> {
+            vec![self.0.clone()]
+        }
+        fn suspend_with_flags(&self, _flags: u64) {
+            self.1.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn only_the_lids_sleep_goes_over_a_hold_and_only_over_the_persons_own_weak_one() {
+        let bus = reprisebus::testbus::bus();
+        for (mode, uid, lid, sleeps) in [
+            ("block-weak", own(), true, true),
+            ("block-weak", own(), false, false),
+            ("block-weak", own() + 1, true, false),
+            ("block-weak", 0, true, false),
+            ("block", own(), true, false),
+            ("block", 0, true, false),
+        ] {
+            let slept = Arc::new(AtomicU64::new(0));
+            let logind = Logind(inhibitor("sleep", "app", "", mode, uid), slept.clone());
+            let failed = zbus::block_on(async {
+                let _logind = zbus::connection::Builder::address(bus.1.as_str())
+                    .serve_at(LOGIN1_PATH, logind)
+                    .name(LOGIN1_NAME)
+                    .build()
+                    .await
+                    .unwrap();
+                let us = reprisebus::testbus::connect(&bus.1).await;
+                call_on(&us, Verb::Suspend, Run { lid, ..PLAIN }, false).await
+            });
+            let row = (mode, uid, lid);
+            assert_eq!(failed.is_none(), sleeps, "{row:?} {failed:?}");
+            assert_eq!(slept.load(Ordering::SeqCst), u64::from(sleeps), "{row:?}");
+        }
+    }
+
+    #[test]
+    fn a_lid_whose_sleep_a_hold_refused_locks_and_sleeps_once_the_hold_is_gone() {
+        use crate::power::{Report, report, switch_toggled};
+        use smithay::backend::input::{Switch, SwitchState};
+        let update = inhibitor("sleep", "packagekit", "Installing", "block", 0);
+        let player = inhibitor("sleep", "player", "Playing", "block-weak", own());
+        let lid = |h: &mut crate::harness::Harness, to| {
+            switch_toggled(&mut h.state, Some(Switch::Lid), to);
+        };
+        type Meanwhile = fn(&mut crate::harness::Harness);
+        let held = Refused::Held(Vec::new());
+        let rows: [(&str, &Refused, Meanwhile, usize); 4] = [
+            ("shut", &held, |_| {}, 2),
+            ("no hold", &Refused::NotAllowed, |_| {}, 1),
+            (
+                "opened",
+                &held,
+                |h| switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off),
+                1,
+            ),
+            ("a monitor", &held, |h| drop(h.output("DP-1", 1920, 1080)), 1),
+        ];
+        for (row, why, meanwhile, attempts) in rows {
+            let mut h = crate::harness::Harness::new();
+            h.output("eDP-1", 1024, 768);
+            // Its answer, that no system bus is there, comes after the one below.
+            crate::fsjobs::setup(&mut h.state);
+            ATTEMPTED.with_borrow_mut(Vec::clear);
+            lid(&mut h, SwitchState::On);
+            assert!(!h.state.console_locked(), "{row}");
+            let id = h.state.powering.under_way.unwrap();
+            let how = ATTEMPTED.with_borrow(|a| a[0]);
+            answered(&mut h.state, id, Act::StandBy, how, Some(Failed::Refused(why.clone())));
+            assert!(h.state.console_locked(), "{row}");
+            report(&mut h.state, Report::Inhibitors(vec![update.clone(), player.clone()]));
+            assert_eq!(ATTEMPTED.with_borrow(Vec::len), 1, "{row}: the update goes on");
+            meanwhile(&mut h);
+            report(&mut h.state, Report::Inhibitors(vec![player.clone()]));
+            assert_eq!(ATTEMPTED.with_borrow(Vec::len), attempts, "{row}");
+        }
     }
 
     #[test]
     fn holder_intake_caps_count_and_text() {
         let long = "x".repeat(10_000);
         let portal = portal_list(vec![("org.example.App".into(), long.clone(), 7); 10_000]);
-        let block = |who: &str, why: &str| {
-            ("shutdown".to_string(), who.to_string(), why.to_string(), "block".to_string())
-        };
-        let logind = blocks((0..10_000).map(|_| block(&long, &long)), "shutdown");
+        let block = |who: &str, why: &str| inhibitor("shutdown", who, why, "block", 0);
+        let logind = blocks(&vec![block(&long, &long); 10_000], "shutdown", false);
         for list in [&portal, &logind] {
             assert_eq!(list.len(), HOLDERS_MAX);
             assert!(list.iter().all(|h| h.who.chars().count() <= HOLDER_WHO_CHARS
@@ -5963,7 +6090,7 @@ mod tests {
         }
         let dirty = "Back\u{202e}up\n\0 photos";
         let portal = portal_list(vec![(dirty.into(), dirty.into(), 7)]);
-        let logind = blocks(std::iter::once(block(dirty, dirty)), "shutdown");
+        let logind = blocks(&[block(dirty, dirty)], "shutdown", false);
         for h in portal.iter().chain(&logind) {
             assert_eq!((h.who.as_str(), h.why.as_str()), ("Backup photos", "Backup photos"));
         }
@@ -6068,6 +6195,38 @@ mod tests {
     }
 
     #[test]
+    fn a_critical_turn_off_a_hold_refused_runs_again_once_the_hold_is_gone() {
+        use crate::power::{Report, report};
+        let backup = inhibitor("shutdown", "backup", "Copying", "block", 0);
+        for charger_came in [false, true] {
+            let mut h = locked();
+            h.state.config.power.poweroff = "false".into();
+            report(&mut h.state, Report::OnBattery(true));
+            let id = h.state.powering.begin();
+            let how = Run { override_inhibitors: true, ..PLAIN };
+            let held = Refused::Held(vec![holder("backup", "Copying", true)]);
+            answered(&mut h.state, id, Act::TurnOff, how, Some(Failed::Refused(held)));
+            let shown = h.state.dialogs.views.last().unwrap().dialog.text.clone();
+            assert!(shown.contains(&tr!("pow-critical-waits")), "{shown}");
+            if charger_came {
+                report(&mut h.state, Report::OnBattery(false));
+                report(&mut h.state, Report::OnBattery(true));
+            }
+            ATTEMPTED.with_borrow_mut(Vec::clear);
+            report(&mut h.state, Report::Inhibitors(vec![backup.clone()]));
+            assert!(h.state.leaving.is_none(), "the backup goes on");
+            report(&mut h.state, Report::Inhibitors(Vec::new()));
+            if charger_came {
+                assert!(h.state.leaving.is_none());
+                continue;
+            }
+            h.until("the second turn off", |_| ATTEMPTED.with_borrow(|a| !a.is_empty()));
+            assert_eq!(ATTEMPTED.with_borrow(|a| a[0]), Run { faded: true, ..how });
+        }
+        crate::crash::not_ending();
+    }
+
+    #[test]
     fn a_dismissed_password_prompt_brings_the_desktop_back_without_a_message() {
         let mut h = fading();
         crate::crash::ending();
@@ -6075,7 +6234,7 @@ mod tests {
         crate::sessionfade::out(&mut h.state, Box::new(|_| {}));
         assert!(h.state.session_fade.fading_out());
         let id = h.state.powering.begin();
-        answered(&mut h.state, id, Act::TurnOff, Updates::Leave, Some(Failed::Dismissed), None);
+        answered(&mut h.state, id, Act::TurnOff, PLAIN, Some(Failed::Dismissed));
         assert!(!h.state.session_fade.fading_out(), "the desktop shows");
         assert!(!crate::crash::is_ending(), "the session goes on");
         assert!(!h.state.session.kept, "the session saves resume");
