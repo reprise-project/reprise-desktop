@@ -135,7 +135,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
                 &manager,
                 "AddAndActivateConnection",
                 &(
-                    wifi_settings(&uuid, ssid, key, key_mgmt, *hidden, Some(&owner), flags),
+                    wifi_settings(&uuid, ssid, key, key_mgmt, *hidden, &owner, flags),
                     opath(device)?,
                     opath(ap)?,
                 ),

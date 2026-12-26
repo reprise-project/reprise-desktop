@@ -122,11 +122,11 @@ fn rule_desktop(desktop: usize, desktops: usize) -> Option<usize> {
 }
 
 impl State {
-    pub fn newest_of_app(&self, app_id: &str, except: Option<WindowId>) -> Option<WindowId> {
+    pub fn newest_of_app(&self, app_id: &str, except: WindowId) -> Option<WindowId> {
         self.windows
             .iter()
             .rev()
-            .filter(|w| w.mapped && Some(w.id) != except && w.placeable())
+            .filter(|w| w.mapped && w.id != except && w.placeable())
             .find(|w| w.app() == app_id)
             .map(|w| w.id)
     }

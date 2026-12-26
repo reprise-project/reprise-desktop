@@ -19,14 +19,14 @@ use reprisekit::wallpapers::{self, Builtin};
 
 /// `path` decoded by its content, refused past `MAX_SIDE` a side before it is read whole.
 pub fn decode(path: &Path) -> image::ImageResult<image::DynamicImage> {
-    limited(image::ImageReader::open(path)?, MAX_SIDE, Some(MAX_BYTES))
+    limited(image::ImageReader::open(path)?, MAX_SIDE, MAX_BYTES)
 }
 
 /// Turned upright by its Exif orientation; `max_alloc` also counts a quarter turn's copy.
 pub fn limited<R: std::io::BufRead + std::io::Seek>(
     reader: image::ImageReader<R>,
     max_side: u32,
-    max_alloc: Option<u64>,
+    max_alloc: u64,
 ) -> image::ImageResult<image::DynamicImage> {
     let reader = reader.with_guessed_format()?;
     if reader.format() != Some(image::ImageFormat::Ico) {
@@ -34,7 +34,7 @@ pub fn limited<R: std::io::BufRead + std::io::Seek>(
     }
     let (mut ico, mut file) = (reader.into_inner(), Vec::new());
     ico.rewind()?;
-    ico.take(max_alloc.unwrap_or(u64::MAX)).read_to_end(&mut file)?;
+    ico.take(max_alloc).read_to_end(&mut file)?;
     let picture = std::io::Cursor::new(reprisefs::ico::picture(&file));
     let reader = image::ImageReader::new(picture).with_guessed_format()?;
     upright(reader, max_side, max_alloc)
@@ -43,13 +43,13 @@ pub fn limited<R: std::io::BufRead + std::io::Seek>(
 fn upright<R: std::io::BufRead + std::io::Seek>(
     mut reader: image::ImageReader<R>,
     max_side: u32,
-    max_alloc: Option<u64>,
+    max_alloc: u64,
 ) -> image::ImageResult<image::DynamicImage> {
     use image::ImageDecoder as _;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(max_side);
     limits.max_image_height = Some(max_side);
-    limits.max_alloc = max_alloc;
+    limits.max_alloc = Some(max_alloc);
     reader.limits(limits.clone());
     let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation()?;
@@ -81,14 +81,6 @@ impl Cut {
 /// The built-in `path` names (`reprise:design/variant`, see `config::builtin_path`).
 pub fn builtin(path: &Path) -> Option<Builtin> {
     Builtin::from_uri(path.to_str()?)?.ok()
-}
-
-const BUILTIN_SIZE: (u32, u32) = (1920, 1080);
-
-/// `b` drawn at the cut's size, or `BUILTIN_SIZE` without one (for callers not tied to an output).
-fn draw_builtin(b: Builtin, cut: Option<Cut>) -> Loaded {
-    let (w, h) = cut.map_or(BUILTIN_SIZE, |c| (c.w.max(1), c.h.max(1)));
-    Loaded { image: draw(b, w, h), cut }
 }
 
 pub fn draw(b: Builtin, w: u32, h: u32) -> Canvas {
@@ -200,7 +192,7 @@ pub struct Loaded {
 /// A premultiplied canvas reduced to `cut`, or None with a log line. A JPEG decodes at the smallest
 /// DCT scale covering the cut, or at full size for Center and Tile, which show pixels 1:1. A
 /// configured picture that is gone loads from its copy in [`kept_dir`].
-pub fn load(path: &Path, cut: Option<Cut>, wanted: Wanted) -> Option<Loaded> {
+pub fn load(path: &Path, cut: Cut, wanted: Wanted) -> Option<Loaded> {
     let path = &*reprisefs::keptpicture::standing(&kept_dir(), path);
     load_with(path, cut, &Helper::INSTALLED, wanted)
 }
@@ -213,29 +205,28 @@ pub fn kept_dir() -> PathBuf {
     repriseconf::backgrounds_path()
 }
 
-fn load_with(path: &Path, cut: Option<Cut>, helper: &Helper, wanted: Wanted) -> Option<Loaded> {
+fn load_with(path: &Path, cut: Cut, helper: &Helper, wanted: Wanted) -> Option<Loaded> {
     if let Some(b) = builtin(path) {
-        return Some(draw_builtin(b, cut));
+        return Some(Loaded { image: draw(b, cut.w.max(1), cut.h.max(1)), cut: Some(cut) });
     }
     let d = decoded_for(path, cut, helper, wanted)?;
     let mut loaded = reduce(d.w, d.h, |x, y| d.px(x, y), cut);
     if (d.w, d.h) != d.full {
-        loaded.cut = cut;
+        loaded.cut = Some(cut);
     }
     Some(loaded)
 }
 
-fn decoded_for(path: &Path, cut: Option<Cut>, helper: &Helper, wanted: Wanted) -> Option<Decoded> {
+fn decoded_for(path: &Path, cut: Cut, helper: &Helper, wanted: Wanted) -> Option<Decoded> {
     let full = || decoded(path, helper, wanted);
-    match cut {
-        Some(c) if c.position == Position::Stretch => {
-            jpeg_scaled(path, |_, _| (c.w, c.h)).or_else(full)
-        }
-        Some(c) if matches!(c.position, Position::Fill | Position::Fit | Position::Span) => {
-            let cover = |sw, sh| reprisekit::wallpaper::cover_size(sw, sh, c.w, c.h);
+    let (w, h) = (cut.w, cut.h);
+    match cut.position {
+        Position::Stretch => jpeg_scaled(path, |_, _| (w, h)).or_else(full),
+        Position::Fill | Position::Fit | Position::Span => {
+            let cover = |sw, sh| reprisekit::wallpaper::cover_size(sw, sh, w, h);
             jpeg_scaled(path, cover).or_else(full)
         }
-        _ => full(),
+        Position::Center | Position::Tile => full(),
     }
 }
 
@@ -497,29 +488,26 @@ fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Optio
 }
 
 /// `px` reads premultiplied ARGB. Center trims an even count, so `compose` centres alike.
-fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Option<Cut>) -> Loaded {
-    let even = cut
-        .filter(|c| matches!(c.position, Position::Fill | Position::Fit | Position::Span))
-        .map(|c| reprisekit::wallpaper::cover_size(sw, sh, c.w.max(1), c.h.max(1)))
+fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Cut) -> Loaded {
+    let even = matches!(cut.position, Position::Fill | Position::Fit | Position::Span)
+        .then(|| reprisekit::wallpaper::cover_size(sw, sh, cut.w.max(1), cut.h.max(1)))
         .filter(|&(cw, ch)| cw < sw && ch < sh);
-    let dim = |size: u32, want: u32| match cut {
-        Some(c) if size > want.max(1) => {
-            let want = want.max(1);
-            match c.position {
-                Position::Stretch => (0, size, want),
-                Position::Fill | Position::Fit | Position::Span => (0, size, size),
-                Position::Tile => (0, want, want),
-                Position::Center => {
-                    let kept = want + (size - want) % 2;
-                    ((size - kept) / 2, kept, kept)
-                }
+    let dim = |size: u32, want: u32| {
+        let want = want.max(1);
+        match cut.position {
+            _ if size <= want => (0, size, size),
+            Position::Stretch => (0, size, want),
+            Position::Fill | Position::Fit | Position::Span => (0, size, size),
+            Position::Tile => (0, want, want),
+            Position::Center => {
+                let kept = want + (size - want) % 2;
+                ((size - kept) / 2, kept, kept)
             }
         }
-        _ => (0, size, size),
     };
     let ((ox, kw, tw), (oy, kh, th)) = match even {
         Some((ew, eh)) => ((0, sw, ew), (0, sh, eh)),
-        None => (dim(sw, cut.map_or(0, |c| c.w)), dim(sh, cut.map_or(0, |c| c.h))),
+        None => (dim(sw, cut.w), dim(sh, cut.h)),
     };
     let image = if (kw, kh) == (tw, th) {
         let mut c = Canvas::new(tw, th);
@@ -532,7 +520,7 @@ fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Option<Cut>) -> L
     } else {
         Canvas::resample_box_from(kw, kh, tw, th, |x, y| px(ox + x, oy + y))
     };
-    let cut = cut.filter(|_| (tw, th) != (sw, sh));
+    let cut = ((tw, th) != (sw, sh)).then_some(cut);
     Loaded { image, cut }
 }
 
@@ -564,7 +552,7 @@ mod tests {
     }
 
     fn cut_of(src: &Canvas, cut: Cut) -> Loaded {
-        reduce(src.width, src.height, |x, y| src.get(x as i32, y as i32), Some(cut))
+        reduce(src.width, src.height, |x, y| src.get(x as i32, y as i32), cut)
     }
 
     #[test]
@@ -626,7 +614,7 @@ mod tests {
             std::env::temp_dir().join(format!("reprise-wallpaper-rgb-{}.png", std::process::id()));
         rgb.save(&path).unwrap();
         let cut = Cut { position: Position::Tile, w: 4, h: 5 };
-        let loaded = load(&path, Some(cut), Wanted::WHOLE);
+        let loaded = load(&path, cut, Wanted::WHOLE);
         std::fs::remove_file(&path).unwrap();
         let loaded = loaded.unwrap();
         assert_eq!((loaded.image.width, loaded.image.height), (4, 2));
@@ -729,7 +717,7 @@ mod tests {
     #[test]
     fn a_stretched_jpeg_decodes_at_the_smallest_scale_covering_both_sides() {
         let path = written("stretch.jpg", image::ImageFormat::Jpeg);
-        let cut = |position, w, h| Some(Cut { position, w, h });
+        let cut = |position, w, h| Cut { position, w, h };
         let size = |c| {
             decoded_for(&path, c, &Helper::INSTALLED, Wanted::WHOLE).map(|d| (d.w, d.h, d.full))
         };
@@ -748,7 +736,7 @@ mod tests {
         assert_eq!((loaded.image.width, loaded.image.height), (16, 12));
         assert_eq!(
             loaded.cut,
-            cut(Position::Stretch, 16, 12),
+            Some(cut(Position::Stretch, 16, 12)),
             "a scaled decode covers only its own cut"
         );
     }
@@ -784,7 +772,7 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut plain), image::ImageFormat::Jpeg)
             .unwrap();
         let decode = |bytes: &[u8], cap| {
-            limited(image::ImageReader::new(std::io::Cursor::new(bytes)), 64, Some(cap))
+            limited(image::ImageReader::new(std::io::Cursor::new(bytes)), 64, cap)
                 .map(|i| (i.width(), i.height()))
         };
         assert_eq!(decode(&plain, 150).ok(), Some((8, 4)));
@@ -807,7 +795,7 @@ mod tests {
         let ico = [&head[..], &len, &22u32.to_le_bytes(), &png].concat();
         let read = |bytes: &[u8]| {
             let reader = image::ImageReader::new(std::io::Cursor::new(bytes));
-            limited(reader, 64, Some(4096)).map(|i| i.into_rgb8())
+            limited(reader, 64, 4096).map(|i| i.into_rgb8())
         };
         assert_eq!(read(&ico).unwrap().get_pixel(1, 1).0, [1, 2, 3]);
         let mut honest = std::io::Cursor::new(Vec::new());
@@ -833,7 +821,7 @@ mod tests {
     fn an_icos_bmp_picture_is_read_with_its_mask() {
         let ico = bmp_ico();
         let reader = image::ImageReader::new(std::io::Cursor::new(&ico));
-        let img = limited(reader, 64, Some(4096)).unwrap().into_rgba8();
+        let img = limited(reader, 64, 4096).unwrap().into_rgba8();
         let at = |x, y| img.get_pixel(x, y).0;
         assert_eq!((at(0, 0), at(1, 0)), ([255, 0, 0, 255], [0, 255, 0, 255]));
         assert_eq!((at(0, 1)[3], at(1, 1)), (0, [255; 4]));
@@ -842,7 +830,7 @@ mod tests {
     #[test]
     fn a_jpeg_shows_upright_by_its_exif_orientation_under_every_position() {
         let path = written_turned("turned.jpg");
-        let cut = |position| Some(Cut { position, w: 4, h: 8 });
+        let cut = |position| Cut { position, w: 4, h: 8 };
         let mut shown = Vec::new();
         for position in [Position::Stretch, Position::Fill, Position::Center] {
             let d = decoded_for(&path, cut(position), &Helper::INSTALLED, Wanted::WHOLE).unwrap();
@@ -903,6 +891,9 @@ mod tests {
         Helper { program: Some(path), budget }
     }
 
+    /// Larger than any picture here, so none is reduced.
+    const ROOMY: Cut = Cut { position: Position::Center, w: 64, h: 64 };
+
     /// 2x1: opaque red, then half-transparent blue.
     const PICTURE_REPLY: &str =
         r"printf '\000\002\000\000\000\001\000\000\000\377\000\000\377\000\000\377\200'";
@@ -919,7 +910,7 @@ mod tests {
         for (name, bytes) in [("a.jxl", JXL), ("a.avif", AVIF)] {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
-            let loaded = load_with(&path, None, &helper, Wanted::WHOLE).expect(name);
+            let loaded = load_with(&path, ROOMY, &helper, Wanted::WHOLE).expect(name);
             assert_eq!((loaded.image.width, loaded.image.height), (2, 1), "{name}");
             assert_eq!(loaded.image.get(0, 0), 0xFFFF_0000, "{name}: opaque red");
             assert_eq!(loaded.image.get(1, 0), 0x8000_0080, "{name}: blue premultiplied");
@@ -928,12 +919,12 @@ mod tests {
         }
         let png = dir.join("a.png");
         image::RgbImage::from_pixel(3, 2, image::Rgb([0, 255, 0])).save(&png).unwrap();
-        let loaded = load_with(&png, None, &helper, Wanted::WHOLE).unwrap();
+        let loaded = load_with(&png, ROOMY, &helper, Wanted::WHOLE).unwrap();
         assert_eq!(loaded.image.get(0, 0), 0xFF00_FF00);
         assert!(!ran.exists(), "a PNG decodes here");
         let named_jxl = dir.join("b.jxl");
         std::fs::copy(&png, &named_jxl).unwrap();
-        assert!(load_with(&named_jxl, None, &helper, Wanted::WHOLE).is_some());
+        assert!(load_with(&named_jxl, ROOMY, &helper, Wanted::WHOLE).is_some());
         assert!(!ran.exists(), "a file goes by its content, not its name");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -953,7 +944,7 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             let c = load_fit_with(&path, 2, 1, &shows, Wanted::WHOLE).expect(name);
             assert_eq!(c.get(0, 0), 0xFFFF_0000, "{name}: opaque red");
-            assert!(load_with(&path, None, &shows, Wanted::WHOLE).is_none());
+            assert!(load_with(&path, ROOMY, &shows, Wanted::WHOLE).is_none());
         }
         let no_decoder = format!("printf '\\{:03o}'", reprise_decode_protocol::REPLY_NO_DECODER);
         for (body, want) in [
@@ -973,7 +964,7 @@ mod tests {
         let path = dir.join("a.jxl");
         std::fs::write(&path, JXL).unwrap();
         let missing = Helper { program: Some(dir.join("none")), budget: 1 << 20 };
-        assert!(load_with(&path, None, &missing, Wanted::WHOLE).is_none());
+        assert!(load_with(&path, ROOMY, &missing, Wanted::WHOLE).is_none());
         let why = missing.picture(&path, Format::Jxl, Wanted::WHOLE).err().unwrap();
         assert!(why.why().starts_with("cannot start"), "{why:?}");
         for (body, said) in [
@@ -983,7 +974,7 @@ mod tests {
             ("printf '\\001'", "past 1048576 bytes of pixels"),
         ] {
             let helper = fake_helper(&dir, body, 1 << 20);
-            assert!(load_with(&path, None, &helper, Wanted::WHOLE).is_none(), "{body}");
+            assert!(load_with(&path, ROOMY, &helper, Wanted::WHOLE).is_none(), "{body}");
             let why = helper.picture(&path, Format::Jxl, Wanted::WHOLE).err().unwrap();
             assert!(why.why().contains(said), "{body}: {why:?}");
         }
@@ -999,7 +990,7 @@ mod tests {
         let start = std::time::Instant::now();
         let stop = || start.elapsed() > Duration::from_millis(200);
         let wanted = Wanted { deadline: DECODE_DEADLINE, stop: &stop };
-        assert!(load_with(&path, None, &helper, wanted).is_none());
+        assert!(load_with(&path, ROOMY, &helper, wanted).is_none());
         assert!(start.elapsed() < Duration::from_secs(5), "stopped well before its 60 s deadline");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1014,7 +1005,7 @@ mod tests {
         ] {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
-            assert!(load_with(&path, None, &helper, Wanted::WHOLE).is_none(), "{name}");
+            assert!(load_with(&path, ROOMY, &helper, Wanted::WHOLE).is_none(), "{name}");
             assert!(!dir.join("ran").exists(), "{name} never reaches the helper");
         }
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1035,7 +1026,7 @@ mod tests {
         std::fs::write(&small, JXL).unwrap();
         let tight = fake_helper(&dir, PICTURE_REPLY, 7);
         assert!(
-            load_with(&small, None, &tight, Wanted::WHOLE).is_none(),
+            load_with(&small, ROOMY, &tight, Wanted::WHOLE).is_none(),
             "8 bytes of pixels past 7"
         );
         assert!(ran.exists());

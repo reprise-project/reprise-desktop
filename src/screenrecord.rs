@@ -376,7 +376,7 @@ impl State {
             r.target.area,
             Heard::of(&self.config.screenshot),
         );
-        let spawned = crate::spawn::spawn_waited(&argv, &self.env, Some(file.as_fd()));
+        let spawned = crate::spawn::spawn_waited(&argv, &self.env, file.as_fd());
         drop(file);
         let child = match spawned {
             Ok(Some(c)) => c,

@@ -370,7 +370,7 @@ impl Defaults {
         }
         let dir =
             dir.ok_or_else(|| std::io::Error::other(tr!("defaultspage-no-home-directory")))?;
-        let entry = reprisefs::apps::program_entry_in(dir, Path::new(id), Some(mime))?;
+        let entry = reprisefs::apps::program_entry_in(dir, Path::new(id), mime)?;
         let id = entry.id.clone();
         match self.apps.iter_mut().find(|a| a.id == id) {
             Some(a) => *a = entry,

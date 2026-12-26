@@ -13,18 +13,16 @@ pub(super) fn wifi_settings<'a>(
     key: Option<&'a Key>,
     key_mgmt: &'static str,
     hidden: bool,
-    owner: Option<&str>,
+    owner: &str,
     flags: u32,
 ) -> HashMap<String, HashMap<String, Variant<'a>>> {
     let mut out: HashMap<String, HashMap<String, Variant<'a>>> = HashMap::new();
-    let mut connection = HashMap::from([
+    let connection = HashMap::from([
         ("id".to_string(), Variant::from(ssid.to_string())),
         ("uuid".to_string(), Variant::from(uuid.to_string())),
         ("type".to_string(), Variant::from("802-11-wireless")),
+        ("permissions".to_string(), Variant::from(vec![format!("user:{owner}")])),
     ]);
-    if let Some(owner) = owner {
-        connection.insert("permissions".to_string(), Variant::from(vec![format!("user:{owner}")]));
-    }
     out.insert("connection".into(), connection);
     let mut wireless = HashMap::from([
         ("ssid".to_string(), Variant::from(ssid.0.clone())),

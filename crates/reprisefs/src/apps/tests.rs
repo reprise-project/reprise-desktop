@@ -1870,7 +1870,7 @@ fn a_browsed_program_gets_an_unshown_entry_that_opens_its_file() {
     let dir = std::env::temp_dir().join(format!("reprisefs-userapp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let prog = Path::new("/opt/My Tools/view$1");
-    let e = program_entry_in(&dir, prog, Some("text/x-python")).unwrap();
+    let e = program_entry_in(&dir, prog, "text/x-python").unwrap();
     assert_eq!(e.id, "reprise-userapp-view_1.desktop");
     assert_eq!(e.name, "view$1");
     assert!(!e.shown, "kept out of the menus");
@@ -1882,21 +1882,20 @@ fn a_browsed_program_gets_an_unshown_entry_that_opens_its_file() {
     );
     let text = std::fs::read_to_string(dir.join(e.id.as_str())).unwrap();
     assert_eq!(parse_desktop_any(&text, &e.id), Some(e.clone()), "the file says the same");
-    let again = program_entry_in(&dir, prog, Some("text/plain")).unwrap();
+    let again = program_entry_in(&dir, prog, "text/plain").unwrap();
     assert_eq!(again.id, e.id, "the same program reuses its entry");
     assert_eq!(again.mime_types, ["text/x-python", "text/plain"], "and adds the new type");
     let text = std::fs::read_to_string(dir.join(e.id.as_str())).unwrap();
     assert_eq!(parse_desktop_any(&text, &e.id), Some(again.clone()));
     assert_eq!(
-        program_entry_in(&dir, prog, Some("text/plain")).unwrap(),
+        program_entry_in(&dir, prog, "text/plain").unwrap(),
         again,
         "a type it has is not added twice"
     );
-    let other = program_entry_in(&dir, Path::new("/usr/bin/view$1"), None).unwrap();
+    let other = program_entry_in(&dir, Path::new("/usr/bin/view$1"), "text/plain").unwrap();
     assert_eq!(other.id, "reprise-userapp-view_1-2.desktop", "another program with the name");
-    assert!(other.mime_types.is_empty());
     assert_eq!(
-        program_entry_in(&dir, Path::new("rel/view"), None).unwrap_err().kind(),
+        program_entry_in(&dir, Path::new("rel/view"), "text/plain").unwrap_err().kind(),
         std::io::ErrorKind::InvalidInput
     );
     std::fs::remove_dir_all(&dir).ok();
@@ -1938,7 +1937,7 @@ fn an_unshown_entry_is_left_out_of_the_lists_unless_it_is_the_default() {
 #[test]
 fn open_with_lists_a_browsed_program_for_its_types_only() {
     let dir = tempfile::tempdir().unwrap();
-    let browsed = program_entry_in(dir.path(), Path::new("/opt/view"), Some("image/png")).unwrap();
+    let browsed = program_entry_in(dir.path(), Path::new("/opt/view"), "image/png").unwrap();
     let quiet = parse_desktop_any(
         "[Desktop Entry]\nType=Application\nName=Quiet\nExec=q %f\nNoDisplay=true\nMimeType=image/png;\n",
         &"quiet.desktop".parse().unwrap(),
@@ -2879,7 +2878,7 @@ fn an_appimage_picked_in_browse_is_kept_as_an_entry_that_asks() {
     let (named, bare) = (t.path().join("My CAD.AppImage"), t.path().join("cad"));
     std::fs::write(&bare, b"\x7fELF\x02\x01\x01\0AI\x02\0").unwrap();
     for image in [&named, &bare] {
-        let e = program_entry_in(t.path(), image, Some("text/plain")).unwrap();
+        let e = program_entry_in(t.path(), image, "text/plain").unwrap();
         assert_eq!(crate::appimage::of_entry(&e).as_ref(), Some(image));
         for refused in [
             open_argv(&e, "foot", Path::new("/d/a.txt")),
@@ -2888,7 +2887,7 @@ fn an_appimage_picked_in_browse_is_kept_as_an_entry_that_asks() {
         ] {
             assert_eq!(*refused.unwrap_err().why, Refusal::AsksFirst);
         }
-        let again = program_entry_in(t.path(), image, Some("text/x-c")).unwrap();
+        let again = program_entry_in(t.path(), image, "text/x-c").unwrap();
         assert_eq!((again.id, again.mime_types.len()), (e.id, 2), "reused");
     }
     let old = "[Desktop Entry]\nType=Application\nName=x\nExec=/d/x.AppImage %f\n";
