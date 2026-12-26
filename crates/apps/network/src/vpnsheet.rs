@@ -627,13 +627,14 @@ fn static_label(id: &'static str, i: i32, text: &str) -> Item {
 fn general_page(cfg: &ovpn::Config) -> Form {
     let labels: Vec<String> = ovpn::Auth::ALL.iter().map(|a| a.label()).collect();
     let types: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let mut f = Form::new(vec![
+    Form::new(vec![
         label("name_l", 0, &tr!("vpn-connection-name")),
         edit("name", FIELD_X, row_y(0), FIELD_W, &cfg.name, false),
         label("gateway_l", 1, &tr!("ovpn-gateway")),
         edit("gateway", FIELD_X, row_y(1), FIELD_W, &cfg.gateway, false),
         label("type_l", 2, &tr!("ovpn-type")),
-        Item::combo("type", FIELD_X, row_y(2), FIELD_W, &types, types.len()),
+        Item::combo("type", FIELD_X, row_y(2), FIELD_W, &types, types.len())
+            .picked(cfg.auth.index()),
         label("user_l", 3, &tr!("ovpn-user")),
         edit("user", FIELD_X, row_y(3), FIELD_W, &cfg.user, false),
         label("password_l", 4, &tr!("ovpn-password")),
@@ -645,9 +646,7 @@ fn general_page(cfg: &ovpn::Config) -> Form {
             FIELD_RIGHT - LABEL_X,
             &tr!("ovpn-note").lines().collect::<Vec<_>>(),
         ),
-    ]);
-    f.set_combo("type", cfg.auth.index());
-    f
+    ])
 }
 
 fn auth_page(cfg: &ovpn::Config) -> Form {
