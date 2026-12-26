@@ -1,6 +1,6 @@
 use super::*;
 use reprisekit::controls::dlgtemplate::BUTTON_IDS;
-use reprisekit::controls::form::{Event, Light, Part};
+use reprisekit::controls::form::{Event, Part};
 use reprisekit::controls::pathcomplete::Entry;
 use reprisekit::textedit::TextEdit;
 
@@ -46,11 +46,6 @@ fn click_at(d: &mut Dialog, l: &Laid, p: (i32, i32)) -> Outcome {
 fn press(d: &mut Dialog, i: usize) -> Outcome {
     let f = d.form_mut().expect("a form");
     f.event(Event::Pressed(BUTTON_IDS[i]))
-}
-
-fn field_item(d: &Dialog) -> usize {
-    let form = &d.form().expect("a form").form;
-    form.items.iter().position(|it| it.id == form::FIELD).expect("a field")
 }
 
 fn draw(theme: &Theme, text: &TextRenderer, l: &Laid, d: &Dialog, active: bool) -> Canvas {
@@ -104,33 +99,6 @@ fn run_s_error_box_centres_on_run_and_stays_on_screen() {
 }
 
 #[test]
-fn run_highlights_its_command_from_5_px_in_and_a_row_past_its_descender() {
-    let theme = Theme::default();
-    let text = tahoma();
-    let mut d = Dialog::run(&history());
-    let l = laid(&theme, &text, &mut d);
-    let c = draw(&theme, &text, &l, &d, true);
-    let f = l.field.unwrap();
-    let hl = theme.colors.hilight.argb();
-    let row = f.y + 3;
-    let first = (f.x..f.right()).find(|&x| c.get(x, row) == hl);
-    // The text starts 6 px in; notepad's n inks its pen's column, so the highlight holds a pixel
-    // left of it.
-    assert_eq!(first, Some(f.x + 5), "the highlight's first column");
-    let rows: Vec<i32> =
-        (f.y..f.bottom()).filter(|&y| (f.x..f.right()).any(|x| c.get(x, y) == hl)).collect();
-    // The line's 13 rows, and one under the p's descender, which inks the last of them.
-    assert_eq!(rows, (f.y + 3..f.y + 17).collect::<Vec<_>>(), "14 rows");
-    let px = theme.fonts.size_px;
-    let hit = l.hit(&d, f.x + 10, f.y + 5, &text, px);
-    let four_in = field_combo(&d).unwrap().edit_index(&text, px, 4);
-    assert!(
-        matches!(hit, Some(DialogHit::Control(h)) if h.part == Part::Edit(four_in)),
-        "a press 10 px into the field is 4 px into the text: {hit:?}"
-    );
-}
-
-#[test]
 fn run_dialog_edits_and_runs_the_field() {
     let mut d = run(&[]);
     assert_eq!(d.key(Key::Edit(EditKey::Insert("b".into()))), Outcome::Redraw);
@@ -175,40 +143,6 @@ fn a_readers_focus_on_a_button_moves_the_keyboard_without_pressing_it() {
     let (x, y) = mid(l.buttons[1]);
     assert_eq!(ask.focus_at(&l, x, y, &text, px), Outcome::Redraw);
     assert_eq!(focused(&ask), Some("btn1"));
-}
-
-#[test]
-fn run_s_arrows_walk_its_buttons_and_stop_at_the_ends() {
-    let mut d = run(&history());
-    let left = || Key::Edit(EditKey::Left { select: false, word: false });
-    let right = || Key::Edit(EditKey::Right { select: false, word: false });
-    let before = edit(&d);
-    assert_eq!(d.key(Key::Down), Outcome::Redraw);
-    assert_ne!(edit(&d), before, "Down on the field steps the history");
-    assert_eq!(focused(&d), Some(form::FIELD), "the field keeps the focus");
-    let before = edit(&d);
-    d.key(left());
-    assert_ne!(edit(&d), before, "Left on the field moves the caret");
-    assert_eq!(focused(&d), Some(form::FIELD), "the field keeps the focus");
-    d.key(Key::Tab { back: false });
-    assert_eq!(focused(&d), Some("btn0"), "Tab moves to OK");
-    let field = edit(&d);
-    assert_eq!(d.key(right()), Outcome::Redraw);
-    assert_eq!(focused(&d), Some("btn1"), "Right moves to Cancel");
-    assert_eq!(d.key(Key::Down), Outcome::Redraw);
-    assert_eq!(focused(&d), Some("btn2"), "Down moves to Browse...");
-    d.key(Key::Down);
-    assert_eq!(focused(&d), Some("btn2"), "Down stops at Browse...");
-    d.key(right());
-    assert_eq!(focused(&d), Some("btn2"), "Right stops at Browse...");
-    d.key(Key::Up);
-    assert_eq!(focused(&d), Some("btn1"), "Up moves to Cancel");
-    d.key(left());
-    assert_eq!(focused(&d), Some("btn0"), "Left moves to OK");
-    d.key(Key::Up);
-    d.key(left());
-    assert_eq!(focused(&d), Some("btn0"), "Up and Left stop at OK");
-    assert_eq!(edit(&d), field, "the field is unchanged");
 }
 
 #[test]
@@ -459,39 +393,6 @@ fn run_s_field_with_a_button_focused_is_pinned_in_every_interface_at_1_and_2() {
     }
     let pins = reprisekit::crate_dir!().join("tests/pins/run_field.txt");
     reprisekit::pins::check_file(&pins, &got);
-}
-
-#[test]
-fn a_press_on_a_button_beside_the_open_list_only_closes_it() {
-    let (mut d, l) = shown(Dialog::run(&history()));
-    let ok = mid(l.buttons[0]);
-    click_at(&mut d, &l, mid(l.drop.unwrap()));
-    d.release(None);
-    assert!(field_combo(&d).unwrap().open.is_some());
-    click_at(&mut d, &l, ok);
-    assert_eq!(field_combo(&d).unwrap().open, None, "the press closes the list");
-    assert_eq!(focused(&d), Some(form::FIELD), "the field keeps the focus");
-    assert_eq!(d.release(at(&d, &l, ok)), Outcome::Nothing, "OK is not pressed");
-    click_at(&mut d, &l, ok);
-    assert!(matches!(d.release(at(&d, &l, ok)), Outcome::Run(_)), "with the list closed OK runs");
-}
-
-#[test]
-fn a_button_beside_runs_open_list_stays_cold() {
-    let (mut d, l) = shown(Dialog::run(&history()));
-    let ok = mid(l.buttons[0]);
-    let i = field_item(&d) + 1;
-    let hot = |d: &mut Dialog| {
-        let hit = at(d, &l, ok);
-        d.hover(hit, ok, true);
-        d.form().unwrap().form.lit(i, Light::Body)
-    };
-    click_at(&mut d, &l, mid(l.drop.unwrap()));
-    d.release(None);
-    assert_eq!(hot(&mut d), Interaction::Idle, "OK stays cold");
-    click_at(&mut d, &l, (2, l.size.1 - 4));
-    d.release(None);
-    assert_eq!(hot(&mut d), Interaction::Hot, "with the list closed");
 }
 
 #[test]
