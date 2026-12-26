@@ -318,7 +318,6 @@ impl AddWizard {
         }
         let searching = match &self.local {
             None => true,
-            Some(Err(cups::Error::NotRunning)) => return tr!("folder-cups-not-running"),
             Some(Err(e)) if !network_only => return e.text(),
             Some(_) => self.network == Network::Browsing,
         };
@@ -332,6 +331,11 @@ impl AddWizard {
         } else {
             tr!("wizard-found-local", found = found)
         }
+    }
+
+    /// For a wide font, where [`AddWizard::status`] takes three lines.
+    fn short_status(&self) -> Option<String> {
+        matches!(self.local, Some(Err(cups::Error::NotRunning))).then(|| tr!("wizard-not-running"))
     }
 
     /// cupsd's search has not run with the password prompt yet.
@@ -356,7 +360,12 @@ impl AddWizard {
                 },
             )
             .named(tr!("wizard-found-list")),
-            Item::label_at(STATUS, B.x + 18, y_status + 4, B.width - 18 - 100, &status),
+            Item::lines(
+                STATUS,
+                Rect::new(B.x + 18, y_status + 4, B.width - 18 - 100, 2 * LINE_H),
+                &[&status],
+            )
+            .short(self.short_status()),
             Item::button_at(
                 AGAIN,
                 B.right() - 96,
@@ -640,8 +649,7 @@ impl AddWizard {
             list.items = labels;
             list.selected = selected;
         }
-        let status = self.status();
-        self.page.form.set_text(STATUS, &status);
+        self.page.form.set_note(STATUS, self.status(), self.short_status());
         let again = self.local.is_some();
         self.page.form.set_enabled(AGAIN, again);
         self.sync_next();
@@ -1305,7 +1313,7 @@ mod tests {
 
     fn status(w: &AddWizard) -> String {
         match w.page.form.item(STATUS).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.clone(),
+            Some(Control::Lines(lines)) => lines.join(" "),
             other => panic!("{other:?}"),
         }
     }
