@@ -142,6 +142,7 @@ pub fn not_received(name: &str, sender: &str, why: Option<String>) -> (String, S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     #[test]
     fn safe_name_keeps_the_file_in_one_folder() {
@@ -171,11 +172,9 @@ mod tests {
     fn land_numbers_a_taken_name_and_never_follows_a_link() {
         let dir = std::env::temp_dir().join(format!("reprise-bt-land-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let incoming = dir.join("in");
-        std::fs::create_dir_all(&incoming).unwrap();
+        let incoming = dir.folder("in");
         let got = |name: &str| {
-            let from = incoming.join(".reprise-session0-transfer0");
-            std::fs::write(&from, name).unwrap();
+            let from = incoming.file(".reprise-session0-transfer0", name);
             land(&from, &dir.join("Downloads"), name).unwrap()
         };
         let down = dir.join("Downloads");
@@ -195,9 +194,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("reprise-bt-mode-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let from = dir.join(".reprise-session0-transfer0");
-        std::fs::write(&from, "x").unwrap();
+        let from = dir.file(".reprise-session0-transfer0", "x");
         std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o600)).unwrap();
         let to = land(&from, &dir.join("Downloads"), "a.txt").unwrap();
         let mode = std::fs::metadata(&to).unwrap().permissions().mode() & 0o777;
@@ -289,8 +286,7 @@ mod tests {
     #[test]
     fn open_shows_a_runnable_file_no_program_takes_in_its_folder_unasked() {
         let dir = scratch("unopened");
-        let path = dir.join("setup.exe");
-        std::fs::write(&path, b"MZ").unwrap();
+        let path = dir.file("setup.exe", b"MZ");
         let globs = MimeDb::parse(["50:application/x-msdownload:*.exe\n"]);
         let got = super::open(&path, &globs, &[], "xterm", Confirm::Ask);
         assert_eq!(got, Open::Now(reprisefs::props::shown_in_folder(&path)));
@@ -300,8 +296,7 @@ mod tests {
     #[test]
     fn open_shows_a_received_program_entry_in_its_folder() {
         let dir = scratch("entry");
-        let path = dir.join("tool.desktop");
-        std::fs::write(&path, "[Desktop Entry]\nType=Application\nName=T\nExec=sh\n").unwrap();
+        let path = dir.file("tool.desktop", "[Desktop Entry]\nType=Application\nName=T\nExec=sh\n");
         let globs = MimeDb::parse(["50:application/x-desktop:*.desktop\n"]);
         let apps = [entry("runner.desktop", "runner %f", "application/x-desktop")];
         let got = super::open(&path, &globs, &apps, "xterm", Confirm::Skip);

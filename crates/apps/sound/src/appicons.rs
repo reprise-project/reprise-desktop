@@ -312,6 +312,7 @@ fn by_name<'a>(entries: &'a [AppEntry], name: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn app(hints: &[&str], binary: Option<&str>) -> App {
@@ -448,28 +449,17 @@ mod tests {
         let base = std::env::temp_dir().join(format!("reprise-sound-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("applications")).unwrap();
-        std::fs::create_dir_all(base.join("icons/hicolor")).unwrap();
-        std::fs::write(
-            base.join("icons/hicolor/index.theme"),
-            "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n",
-        )
-        .unwrap();
+        base.file("icons/hicolor/index.theme", "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n");
         Dirs(base)
     }
 
     fn install(d: &Dirs, id: &str) {
-        let apps = d.0.join("icons/hicolor/scalable/apps");
-        std::fs::create_dir_all(&apps).unwrap();
-        std::fs::write(
-            apps.join(format!("{id}.svg")),
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#,
-        )
-        .unwrap();
-        std::fs::write(
-            d.0.join(format!("applications/{id}.desktop")),
+        let apps = d.0.folder("icons/hicolor/scalable/apps");
+        apps.file(format!("{id}.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#);
+        d.0.file(
+            format!("applications/{id}.desktop"),
             format!("[Desktop Entry]\nType=Application\nName=Late\nExec={id}\nIcon={id}\n"),
-        )
-        .unwrap();
+        );
     }
 
     fn resolver(d: &Dirs, ask: Ask) -> Resolver {
@@ -614,18 +604,12 @@ mod tests {
     #[test]
     fn a_scan_of_the_entries_past_its_wait_lands_on_a_wake() {
         let d = dirs("late-scan");
-        let icons = d.0.join("icons/hicolor/scalable/apps");
-        std::fs::create_dir_all(&icons).unwrap();
-        std::fs::write(
-            icons.join("red-note.svg"),
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#,
-        )
-        .unwrap();
-        std::fs::write(
-            d.0.join("applications/late-app.desktop"),
+        let icons = d.0.folder("icons/hicolor/scalable/apps");
+        icons.file("red-note.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#);
+        d.0.file(
+            "applications/late-app.desktop",
             "[Desktop Entry]\nType=Application\nName=Late\nExec=late-app\nIcon=red-note\n",
-        )
-        .unwrap();
+        );
         let like = IconCache::new(IconTheme::load("hicolor", &[]));
         let mut r = resolver(&d, Arc::new(|_: &[u32], _: &str| None));
         let go = reprisebus::testbus::held(&r.entries);

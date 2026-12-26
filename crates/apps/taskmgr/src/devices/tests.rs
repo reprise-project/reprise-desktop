@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 fn write(root: &Path, path: &str, text: &str) {
     let p = root.join(path);
@@ -41,8 +42,7 @@ fn machine(root: &Path) {
     write(root, "sys/class/net/enp4s0/device/uevent", "");
     write(root, "sys/class/net/enp4s0/statistics/rx_bytes", "1000\n");
     write(root, "sys/class/net/enp4s0/statistics/tx_bytes", "10\n");
-    let pci = root.join("sys/bus/pci");
-    std::fs::create_dir_all(&pci).unwrap();
+    let pci = root.folder("sys/bus/pci");
     for (n, addr, driver) in [
         (0, "0000:07:00.0", "amdgpu"),
         (1, "0000:00:02.0", "i915"),
@@ -52,8 +52,7 @@ fn machine(root: &Path) {
         write(root, &format!("{dev}/vendor"), "0x1234\n");
         write(root, &format!("{dev}/device"), "0x0001\n");
         link(root, &format!("{dev}/subsystem"), &pci);
-        let drv = root.join(format!("sys/bus/pci/drivers/{driver}"));
-        std::fs::create_dir_all(&drv).unwrap();
+        let drv = root.folder(format!("sys/bus/pci/drivers/{driver}"));
         link(root, &format!("{dev}/driver"), &drv);
         link(root, &format!("sys/class/drm/card{n}/device"), &root.join(&dev));
     }
@@ -511,8 +510,7 @@ fn a_root_mounted_without_an_initramfs_is_found_by_its_device_number() {
     let r = root.path();
     let here = std::os::unix::fs::MetadataExt::dev(&std::fs::metadata(r).unwrap());
     let dev = format!("{}:{}", libc::major(here), libc::minor(here));
-    let part = r.join("sys/devices/platform/mmc/block/mmcblk0/mmcblk0p2");
-    std::fs::create_dir_all(&part).unwrap();
+    let part = r.folder("sys/devices/platform/mmc/block/mmcblk0/mmcblk0p2");
     link(r, &format!("sys/dev/block/{dev}"), &part);
     write(r, "sys/class/block/mmcblk0p2/dev", &format!("{dev}\n"));
     let m = parts::parse_mounts(r, "/dev/root / ext4 rw 0 0\n/dev/root / btrfs rw 0 0\n");
