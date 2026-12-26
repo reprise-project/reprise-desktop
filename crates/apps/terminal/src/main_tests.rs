@@ -693,9 +693,7 @@ fn a_toolbar_button_s_tip_names_its_key() {
     let rested = |t: &mut Terminal, ctx: &mut Ctx, (x, y)| {
         let r = t.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), ctx);
         assert!(r.tick, "the tip waits for a rest");
-        if let Some(tip) = &mut t.w.mouse.tip {
-            tip.rest.since -= std::time::Duration::from_millis(600);
-        }
+        t.w.mouse.tips.age(std::time::Duration::from_millis(600));
         t.event(MAIN, Event::Tick, ctx);
         t.tip().map(|(text, _)| text)
     };
@@ -2612,17 +2610,13 @@ fn hovering_a_link_underlines_it_and_a_rest_shows_its_uri() {
     t.draw(MAIN, &mut c, &ctx);
     assert_eq!(underlined(&t), linked);
     assert_eq!(t.tip(), None, "not before the rest");
-    if let Some(tip) = &mut t.w.mouse.tip {
-        tip.rest.since -= std::time::Duration::from_millis(600);
-    }
+    t.w.mouse.tips.age(std::time::Duration::from_millis(600));
     assert!(t.event(MAIN, Event::Tick, &mut ctx).redraw);
     assert_eq!(t.tip(), Some(("https://example.org/a".into(), (x, y))));
     t.event(MAIN, key(keysym::LEFT, false, false), &mut ctx);
     assert_eq!(t.tip(), None, "a key takes the tip down");
     pointer(&mut t, &mut ctx, PointerInput::Motion { x: x + 1, y });
-    if let Some(tip) = &mut t.w.mouse.tip {
-        tip.rest.since -= std::time::Duration::from_millis(600);
-    }
+    t.w.mouse.tips.age(std::time::Duration::from_millis(600));
     t.event(MAIN, Event::Tick, &mut ctx);
     assert!(t.tip().is_some(), "a rest brings it back");
     t.event(MAIN, press(x, y, BTN_RIGHT), &mut ctx);

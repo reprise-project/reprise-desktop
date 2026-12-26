@@ -1,24 +1,19 @@
 //! A toolbar under a program's menu bar whose buttons run menu rows. The program lays the buttons
 //! out and says which one is under the pointer.
 
-use std::time::{Duration, Instant};
-
 use reprisekit::controls::toolbar::{self, ToolBar};
 use reprisekit::controls::tooltip;
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::tr;
 
-use crate::tip::Rest;
+use crate::tip::Tips;
 use crate::{Ctx, Reply};
-
-const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
 
 pub struct Tools {
     pub bar: ToolBar,
     pub held: Option<usize>,
-    pub rest: Option<Rest<usize>>,
-    pub tip_up: bool,
+    pub tips: Tips<usize>,
 }
 
 impl Default for Tools {
@@ -40,8 +35,7 @@ impl Tools {
                 more_held: false,
             },
             held: None,
-            rest: None,
-            tip_up: false,
+            tips: Tips::default(),
         }
     }
 
@@ -49,11 +43,11 @@ impl Tools {
     /// waits on ticks.
     pub fn motion(&mut self, on: Option<usize>, at: (i32, i32)) -> (bool, bool) {
         let lit = std::mem::replace(&mut self.bar.hot, on) != on;
-        let (was, up) = (self.rest, self.tip_up);
-        let resting = on.filter(|_| self.held.is_none());
-        self.rest = Rest::moved(was, resting, at, up, Instant::now());
-        self.tip_up = up && self.rest == was;
-        (lit || (up && !self.tip_up), self.rest.is_some() && !self.tip_up)
+        let (gone, waits) = match self.held {
+            Some(_) => (false, false),
+            None => self.tips.moved(on, at),
+        };
+        (lit || gone, waits)
     }
 
     /// [`Tools::motion`] on a strip that may be folded: the » lights too.
@@ -64,7 +58,7 @@ impl Tools {
         (changed || relit, tick)
     }
 
-    /// Held until its release; `tip_was_up` is what [`Tools::hide_tip`] said first.
+    /// Held until its release; `tip_was_up` is what `tips.pressed()` said first.
     pub fn press(&mut self, hit: Option<usize>, tip_was_up: bool) -> Reply {
         if hit.is_none() {
             return if tip_was_up { Reply::redraw() } else { Reply::none() };
@@ -89,20 +83,12 @@ impl Tools {
 
     /// `true` when a tip was up.
     pub fn hide_tip(&mut self) -> bool {
-        self.rest = None;
-        std::mem::take(&mut self.tip_up)
+        self.tips.left()
     }
 
     /// The tip comes up once the pointer has rested long enough.
     pub fn tick(&mut self) -> Reply {
-        let Some(rest) = self.rest.filter(|_| !self.tip_up) else {
-            return Reply::none();
-        };
-        if rest.due(Instant::now(), TIP_DELAY) {
-            self.tip_up = true;
-            return Reply::redraw();
-        }
-        Reply { tick: true, ..Reply::none() }
+        self.tips.tick()
     }
 
     /// `text` names the tip's button.
@@ -113,15 +99,15 @@ impl Tools {
         client: Rect,
         text: impl FnOnce(usize) -> Option<String>,
     ) {
-        let Some(rest) = self.rest.filter(|_| self.tip_up) else {
+        let Some((on, at)) = self.tips.shown() else {
             return;
         };
-        let Some(text) = text(rest.on) else {
+        let Some(text) = text(on) else {
             return;
         };
         let tc = tooltip::draw_tip_at(&ctx.theme, &ctx.text, &text, c.scale());
         let size = (tc.width as i32, tc.height as i32);
-        let (x, y) = tooltip::place(rest.at, size, client, true);
+        let (x, y) = tooltip::place(at, size, client, true);
         c.blit_over(x, y, &tc);
     }
 }

@@ -6,11 +6,10 @@ use alacritty_terminal::index::{Column, Line, Point, Side as TermSide};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Hyperlink;
 use alacritty_terminal::term::{Term, TermMode};
-use repriseapp::tip::Rest;
+use repriseapp::tip::Tips;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Mods, PointerInput, Reply};
 use reprisebus::instance::Handoff;
 use reprisekit::controls::termgrid::{self, Hit, Scrollback, Side};
-use reprisekit::controls::tooltip;
 use reprisekit::pointer::ClickCount;
 use reprisekit::raster::Rect;
 
@@ -35,16 +34,10 @@ pub struct Mouse {
     reported: Option<CellAt>,
     /// The link under the pointer, its cells underlined.
     pub link: Option<Hyperlink>,
-    /// The rest that brings up a tip: [`Mouse::link`]'s URI, or a button's name and key.
-    pub tip: Option<Tip>,
+    /// [`Mouse::link`]'s URI, or a button's name and key.
+    pub tips: Tips<TipOn>,
     /// Counts the links hovered, so a rest tells one link from the next.
     hovers: u32,
-}
-
-#[derive(Clone, Copy)]
-pub struct Tip {
-    pub rest: Rest<TipOn>,
-    pub shown: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,7 +182,7 @@ impl Terminal {
     /// A gesture begun on the grid keeps the pointer until the release.
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &mut Ctx) -> Reply {
         if matches!(p, PointerInput::Press { .. }) {
-            self.drop_tip();
+            self.w.full |= self.w.mouse.tips.pressed();
         }
         if self.w.chrome.menu.is_some() {
             return self.chrome_pointer(p, ctx);
@@ -447,56 +440,37 @@ impl Terminal {
             m.link = link;
             m.hovers = m.hovers.wrapping_add(1);
         }
-        let was = m.tip;
-        let shown = was.is_some_and(|t| t.shown);
         let on = match m.link {
             Some(_) => Some(TipOn::Link(m.hovers)),
             None => button,
         };
-        let rest = Rest::moved(was.map(|t| t.rest), on, at, shown, std::time::Instant::now());
-        let kept = shown && rest == was.map(|t| t.rest);
-        m.tip = rest.map(|rest| Tip { rest, shown: kept });
-        let gone = shown && !kept;
+        let (gone, tick) = m.tips.moved(on, at);
         if gone {
             self.w.full = true;
         }
-        Reply {
-            redraw: changed || gone,
-            tick: self.w.mouse.tip.is_some_and(|t| !t.shown),
-            ..Reply::none()
-        }
+        Reply { redraw: changed || gone, tick, ..Reply::none() }
     }
 
     pub(crate) fn tip_tick(&mut self) -> Reply {
-        let Some(t) = &mut self.w.mouse.tip else {
-            return Reply::none();
-        };
-        if t.shown {
-            return Reply::none();
-        }
-        let delay = std::time::Duration::from_millis(tooltip::SHOW_MS.into());
-        if t.rest.due(std::time::Instant::now(), delay) {
-            t.shown = true;
-            return Reply::redraw();
-        }
-        Reply { tick: true, ..Reply::none() }
+        let up = self.w.mouse.tips.shown().is_some();
+        let reply = self.w.mouse.tips.tick();
+        self.w.full |= up && reply.redraw;
+        reply
     }
 
     /// The next motion over its link or button waits afresh.
     pub(crate) fn drop_tip(&mut self) {
-        if self.w.mouse.tip.take().is_some_and(|t| t.shown) {
-            self.w.full = true;
-        }
+        self.w.full |= self.w.mouse.tips.left();
     }
 
     /// The text of the tip while it is up, and where the pointer rested.
     pub(crate) fn tip(&self) -> Option<(String, (i32, i32))> {
-        let tip = self.w.mouse.tip.filter(|t| t.shown)?;
-        let text = match tip.rest.on {
+        let (on, at) = self.w.mouse.tips.shown()?;
+        let text = match on {
             TipOn::Link(_) => self.w.mouse.link.as_ref()?.uri().to_owned(),
             on => self.button_tip(on)?,
         };
-        Some((text, tip.rest.at))
+        Some((text, at))
     }
 
     fn grid_release(&mut self, x: i32, y: i32, button: u32, ctx: &Ctx) -> Reply {

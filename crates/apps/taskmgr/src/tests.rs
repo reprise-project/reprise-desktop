@@ -3251,7 +3251,8 @@ fn the_process_tip_comes_up_under_the_pointer_at_scale_2() {
     open(&mut t, &mut ctx, Page::Processes);
     let at = row_point(&t, &ctx, 1);
     t.event(MAIN, Event::Pointer(PointerInput::Motion { x: at.0, y: at.1 }), &mut ctx);
-    t.tip.as_mut().expect("a tip rests on the row").shown = true;
+    t.tips.age(Duration::from_secs(1));
+    t.event(MAIN, Event::Tick, &mut ctx);
     t.follow_scale(MAIN, 2, &mut ctx);
     let (w, h) = ctx.size;
     let mut c = Canvas::with_scale(w as u32, h as u32, 2);
@@ -3278,7 +3279,8 @@ fn the_process_tip_closes_when_another_process_sorts_under_the_pointer() {
     open(&mut t, &mut ctx, Page::Processes);
     let at = row_point(&t, &ctx, 0);
     t.event(MAIN, Event::Pointer(PointerInput::Motion { x: at.0, y: at.1 }), &mut ctx);
-    t.tip.as_mut().expect("a tip rests on ark's row").shown = true;
+    t.tips.age(Duration::from_secs(1));
+    t.event(MAIN, Event::Tick, &mut ctx);
     let tip = |t: &mut TaskMgr, ctx: &mut Ctx| {
         let (w, h) = ctx.size;
         let mut c = Canvas::new(w as u32, h as u32);
@@ -3296,7 +3298,7 @@ fn the_process_tip_closes_when_another_process_sorts_under_the_pointer() {
     t.take(s, &mut ctx);
     assert_eq!(t.proc_rows[0].name, "notepad", "notepad sorts first");
     assert_eq!(tip(&mut t, &mut ctx), None, "ark's tip closes");
-    assert!(t.tip.is_none(), "and does not come back over notepad");
+    assert!(t.tips.shown().is_none(), "and does not come back over notepad");
 }
 
 #[test]

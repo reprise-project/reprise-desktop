@@ -596,29 +596,26 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
     if let Some(m) = &t.popup {
         m.draw(c, ctx);
     }
-    if let Some(tip) = t.tip.as_ref().filter(|tip| tip.shown)
-        && let Some(row) = t.proc_rows.iter().find(|r| r.pid == tip.rest.on)
+    if let Some((pid, at)) = t.tips.shown()
+        && let Some(row) = t.proc_rows.iter().find(|r| r.pid == pid)
         && !row.cmdline.is_empty()
     {
-        c.report_tip(reprisekit::raster::ReportedTip {
-            text: row.cmdline.clone(),
-            at: tip.rest.at,
-        });
+        c.report_tip(reprisekit::raster::ReportedTip { text: row.cmdline.clone(), at });
     }
 }
 
 fn close_moved_tip(t: &mut TaskMgr, ctx: &Ctx) {
-    let Some(tip) = &t.tip else { return };
+    let Some((pid, _)) = t.tips.shown() else { return };
     let list = layout(t, ctx).list.filter(|_| t.page() == Page::Processes);
     let under = list.and_then(|r| {
-        let (x, y) = tip.pointer;
+        let (x, y) = t.pointer;
         match t.procs.view.hit(&t.procs.layout(r, ctx), x, y) {
             listview::Hit::Row(i) => t.proc_rows.get(i).map(|p| p.pid),
             _ => None,
         }
     });
-    if under != Some(tip.rest.on) {
-        t.tip = None;
+    if under != Some(pid) {
+        t.tips.left();
     }
 }
 

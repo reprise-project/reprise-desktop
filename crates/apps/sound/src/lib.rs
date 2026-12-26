@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use repriseapp::keys::{dialog_key, sheet_input};
 use repriseapp::oneshot::NoticeBox;
-use repriseapp::tip::Rest;
+use repriseapp::tip::Tips;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use repriseaudio as pipewire;
 use repriseaudio::meters::Meters;
@@ -41,7 +41,6 @@ use repriseconf::config::OnConnect;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::form;
 use reprisekit::controls::propsheet;
-use reprisekit::controls::tooltip;
 use reprisekit::controls::volumepopup::{self, VolumePopup};
 use reprisekit::controls::{listbox, peakmeter};
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
@@ -101,14 +100,12 @@ struct Open {
     edge: Edge,
     popup: VolumePopup,
     /// The column whose cut name the pointer rests on, and whether its tip is up.
-    tip: Option<(Rest<usize>, bool)>,
+    tips: Tips<usize>,
     /// The last draw asked for the next frame to move a meter.
     framed: bool,
     panel: Option<Rect>,
     by_key: bool,
 }
-
-const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
 
 impl Open {
     /// `at` is `None` when the pointer left or pressed. Returns whether a shown tip went away, and
@@ -119,41 +116,17 @@ impl Open {
         ctx: &Ctx,
         at: Option<(i32, i32)>,
     ) -> (bool, bool) {
-        let (was, up) = match self.tip {
-            Some((r, up)) => (Some(r), up),
-            None => (None, false),
-        };
-        let rest = at.and_then(|(x, y)| {
-            let on = volumepopup::cut_name(&self.popup, &ctx.forms(), &ctx.text, lay, x, y);
-            Rest::moved(was, on.map(|(i, _)| i), (x, y), up, Instant::now())
+        let on = at.and_then(|(x, y)| {
+            volumepopup::cut_name(&self.popup, &ctx.forms(), &ctx.text, lay, x, y)
         });
-        let kept = up && rest == was;
-        self.tip = rest.map(|r| (r, kept));
-        (up && !kept, rest.is_some() && !kept)
+        self.tips.moved(on.map(|(i, _)| i), at.unwrap_or_default())
     }
 
     /// The whole name under the pointer now, as a snapshot may have moved the columns.
     fn shown_tip(&self, lay: &volumepopup::Layout, ctx: &Ctx) -> Option<ReportedTip> {
-        let Some((rest, true)) = self.tip else {
-            return None;
-        };
-        let (x, y) = rest.at;
+        let (_, (x, y)) = self.tips.shown()?;
         let (_, text) = volumepopup::cut_name(&self.popup, &ctx.forms(), &ctx.text, lay, x, y)?;
-        Some(ReportedTip { text, at: rest.at })
-    }
-
-    fn tick(&mut self) -> Reply {
-        match &mut self.tip {
-            Some((r, up)) if !*up => {
-                if r.due(Instant::now(), TIP_DELAY) {
-                    *up = true;
-                    Reply::redraw()
-                } else {
-                    Reply { tick: true, ..Reply::none() }
-                }
-            }
-            _ => Reply::none(),
-        }
+        Some(ReportedTip { text, at: (x, y) })
     }
 }
 
@@ -541,7 +514,7 @@ impl Sound {
         };
         // `meter_reply` reads the meters on every event, this tick's too.
         if ev == Event::Tick {
-            return f.tick();
+            return f.tips.tick();
         }
         let lay = flyout_layout(f, ctx);
         let (gone, waits) = match ev {
@@ -796,7 +769,7 @@ impl Sound {
                 at,
                 edge: repriseconf::current().taskbar.position,
                 popup,
-                tip: None,
+                tips: Tips::default(),
                 framed: false,
                 panel: None,
                 by_key: self.gate_by_key,
@@ -908,7 +881,7 @@ impl App for Sound {
                 let forms = ctx.forms();
                 // A frame that moves only the meters redraws their lights on the kept canvas,
                 // unless a tip or a list lies over them.
-                let tip_up = matches!(f.tip, Some((_, true)));
+                let tip_up = f.tips.shown().is_some();
                 let meters_only = c.motion_only()
                     && !tip_up
                     && volumepopup::draw_meters(c, &forms, &f.popup, &lay);
@@ -1440,7 +1413,7 @@ mod tests {
                 at: (400, 600),
                 edge: Edge::Bottom,
                 popup,
-                tip: None,
+                tips: Tips::default(),
                 framed: false,
                 panel: None,
                 by_key: false,
@@ -1458,8 +1431,7 @@ mod tests {
         };
         assert_eq!(drawn_tip(&mut app, &ctx), None, "no tip before the rest is due");
         let f = app.flyout.as_mut().unwrap();
-        let (rest, _) = f.tip.as_mut().unwrap();
-        rest.since -= TIP_DELAY;
+        f.tips.age(Duration::from_secs(1));
         assert!(app.flyout_event(Event::Tick, &ctx).redraw);
         assert_eq!(
             drawn_tip(&mut app, &ctx).as_deref(),
@@ -1528,7 +1500,7 @@ mod tests {
                 at: (400, 600),
                 edge: Edge::Bottom,
                 popup,
-                tip: None,
+                tips: Tips::default(),
                 framed: false,
                 panel: None,
                 by_key: false,

@@ -16,12 +16,12 @@ mod view;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use reprise_sound::appicons::Resolver;
 use repriseapp::about::{ABOUT, AboutBox, HELP_ABOUT, help_menu};
 use repriseapp::keys::{AltArm, dialog_input};
-use repriseapp::tip::Rest;
+use repriseapp::tip::Tips;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, KeyInput, PointerInput, Poster, Reply, WinId};
 use repriseaudio::Snapshot;
 use repriseaudio::meters::{Meters, Target};
@@ -33,7 +33,6 @@ use reprisekit::controls::menubar::{self, Action, Bar, Key};
 use reprisekit::controls::mixer::{self, Mixer};
 use reprisekit::controls::scrollview::ScrollView;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
-use reprisekit::controls::tooltip;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::textedit::keysym;
 use reprisekit::theme::Theme;
@@ -50,7 +49,6 @@ const SPEAKER: &str = "audio-volume-high";
 /// Glass: the output device's and a recording device's column icons.
 const SPEAKERS_ICON: &str = "audio-speakers";
 const MIC_ICON: &str = "audio-input-microphone";
-const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
 
 mod title {
     pub const OPTIONS: usize = 0;
@@ -145,8 +143,8 @@ struct Volume {
     meters: Option<Meters>,
     /// The compositor suspended the main window: nothing of it shows, so nothing is metered.
     suspended: bool,
-    /// The column whose cut title the pointer rests on, and whether its tip is up.
-    tip: Option<(Rest<usize>, bool)>,
+    /// Of the columns' cut titles.
+    tips: Tips<usize>,
 }
 
 impl Volume {
@@ -187,7 +185,7 @@ impl Volume {
             speaker_px: 0,
             meters: None,
             suspended: false,
-            tip: None,
+            tips: Tips::default(),
         }
     }
 
@@ -266,31 +264,11 @@ impl Volume {
     /// The pointer moved to `at` (`None`: it left or pressed): a cut title under it starts a rest
     /// for its tip. Whether a shown tip went away, and whether one waits on ticks.
     fn rest(&mut self, ctx: &Ctx, at: Option<(i32, i32)>) -> (bool, bool) {
-        let (was, up) = match self.tip {
-            Some((r, up)) => (Some(r), up),
-            None => (None, false),
-        };
-        let lay = self.mixer_layout(ctx);
-        let rest = at.and_then(|(x, y)| {
-            let on = mixer::cut_title(&self.mixer, &ctx.theme, &ctx.text, &lay, x, y);
-            Rest::moved(was, on.map(|(i, _)| i), (x, y), up, Instant::now())
+        let on = at.and_then(|(x, y)| {
+            let lay = self.mixer_layout(ctx);
+            mixer::cut_title(&self.mixer, &ctx.theme, &ctx.text, &lay, x, y)
         });
-        let kept = up && rest == was;
-        self.tip = rest.map(|r| (r, kept));
-        (up && !kept, rest.is_some() && !kept)
-    }
-
-    fn tip_tick(&mut self) -> Reply {
-        match &mut self.tip {
-            Some((r, up)) if !*up => match r.due(Instant::now(), TIP_DELAY) {
-                true => {
-                    *up = true;
-                    Reply::redraw()
-                }
-                false => Reply { tick: true, ..Reply::none() },
-            },
-            _ => Reply::none(),
-        }
+        self.tips.moved(on.map(|(i, _)| i), at.unwrap_or_default())
     }
 
     fn kept(&self) -> State {
@@ -722,12 +700,10 @@ impl Volume {
         let lay = self.bar_layout(ctx);
         self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
         // The title under the pointer now: a snapshot may have moved the columns.
-        if let Some((rest, true)) = self.tip {
-            let (x, y) = rest.at;
-            if let Some((_, text)) = mixer::cut_title(&self.mixer, &ctx.theme, &ctx.text, &ml, x, y)
-            {
-                c.report_tip(ReportedTip { text, at: rest.at });
-            }
+        if let Some((_, (x, y))) = self.tips.shown()
+            && let Some((_, text)) = mixer::cut_title(&self.mixer, &ctx.theme, &ctx.text, &ml, x, y)
+        {
+            c.report_tip(ReportedTip { text, at: (x, y) });
         }
     }
 
@@ -777,7 +753,7 @@ impl Volume {
                     self.down.tick(&placed.frame, Instant::now());
                     Reply { tick: self.down.ticking(), ..Reply::redraw() }
                 }
-                Event::Tick => self.tip_tick(),
+                Event::Tick => self.tips.tick(),
                 Event::Output((w, _)) => {
                     self.room = Some(w);
                     self.refit(&ctx.theme);
