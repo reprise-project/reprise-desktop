@@ -1153,8 +1153,7 @@ mod tests {
         let mut at = id;
         loop {
             let up = *parents.get(&at)?;
-            let keyed = |(k, it): (usize, &Item)| Tree::id_of(up, (it.id, k)) == at;
-            if let Some(k) = f.items.iter().enumerate().position(keyed) {
+            if let Some(k) = f.items.iter().position(|it| Tree::id_of(up, it.id) == at) {
                 return Some(k);
             }
             at = up;
