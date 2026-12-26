@@ -8,3 +8,4 @@ Icon=reprise
 Categories=Utility;
 Keywords=getting started;tour;introduction;
 StartupWMClass=reprise.welcome
+OnlyShowIn=reprise;

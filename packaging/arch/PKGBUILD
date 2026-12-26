@@ -158,7 +158,7 @@ package() {
   install -Dm644 -t "$usr/lib/systemd/user" data/systemd/user/*
   install -d "$usr"/lib/systemd/user/{sockets,reprise-session}.target.wants
   ln -s ../reprise-rdp-handover.socket "$usr/lib/systemd/user/sockets.target.wants/"
-  # Started with the session, so Reprise owns the name even beside another file manager's activation file.
+  # Started with the session: an activation file would answer for the file manager of another desktop too.
   ln -s ../reprise-file-manager.service "$usr/lib/systemd/user/reprise-session.target.wants/"
   install -Dm644 -t "$usr/lib/sysusers.d" data/sysusers.d/*
   install -Dm644 -t "$usr/lib/tmpfiles.d" data/tmpfiles.d/*
