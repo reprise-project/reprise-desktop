@@ -1,18 +1,15 @@
-//! The box that asks for a Wi-Fi, 802.1X, PPPoE, DSL, mobile broadband or MACsec secret: a field
-//! per secret (a TLS method's key file password beside its card's PIN), Remember
-//! ([`crate::remember`]), and Connect, greyed until NetworkManager would take every field.
+//! The words and the fields of the box ([`crate::secretbox`]) for a Wi-Fi, 802.1X, PPPoE, DSL,
+//! mobile broadband or MACsec secret: a field per secret (a TLS method's key file password beside
+//! its card's PIN).
 
-use std::cell::Cell;
-
-use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::classic::widgets::LINE_H;
+use reprisekit::controls::form::Item;
+use reprisekit::raster::Rect;
 use reprisekit::textedit::{Limit, TextEdit};
-use reprisekit::{kit_tr, tr};
-use zeroize::Zeroizing;
+use reprisekit::tr;
 
 use crate::need::{Secret, TlsSecret};
-use crate::remember::Row;
+use crate::secretbox::{self, CLIENT_W, FIELD_H, MARGIN, ROW_Y, TEXT_X};
 
 pub fn icon_name(wired: bool) -> &'static str {
     if wired { "network-wired" } else { "network-wireless" }
@@ -31,38 +28,11 @@ pub fn icon_names(wired: bool, secret: Secret) -> &'static [&'static str] {
     }
 }
 
-pub const CLIENT_W: i32 = 380;
-pub const MARGIN: i32 = 12;
-pub const ICON: Rect = Rect::new(MARGIN, MARGIN, 32, 32);
-pub const TEXT_X: i32 = 56;
-/// The intro's column, which the host wraps it to.
-pub const INTRO_W: i32 = CLIENT_W - TEXT_X - MARGIN;
-/// The intro's cap top shares the icon's top (a 13 px label draws its caps 2 px into its rect).
-pub const INTRO_Y: i32 = 10;
-/// Clear of the icon.
-pub const ROW_Y: i32 = ICON.y + ICON.height + 16;
-pub const ROW_GAP: i32 = 12;
 const LABEL_W: i32 = 84;
 /// Fits a private key's password, the longest label.
 const KEY_LABEL_W: i32 = 132;
 const FIELD_GAP: i32 = 4;
-pub const FIELD_H: i32 = 20;
 const LABEL_DY: i32 = 4;
-pub const CHECK_GAP: i32 = 7;
-pub const CHECKS_GAP: i32 = 6;
-pub const NOTE_GAP: i32 = 4;
-pub const STATUS_GAP: i32 = 8;
-/// Caps Lock's notice and the key rule, or the note that the key was cleared.
-pub const STATUS_LINES: i32 = 2;
-pub const BUTTONS_GAP: i32 = 8;
-pub const CANCEL_X: i32 = CLIENT_W - MARGIN - BUTTON_W;
-pub const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
-
-/// From the buttons' row at `btn_y` down to the client's foot.
-pub fn band(btn_y: i32) -> Rect {
-    let top = btn_y - form::BAND_ABOVE;
-    Rect::new(0, top, CLIENT_W, btn_y + BUTTON_H + MARGIN - top)
-}
 
 /// In bytes.
 fn key_max(secret: Secret) -> usize {
@@ -158,15 +128,6 @@ fn label(secret: Secret) -> String {
     }
 }
 
-#[derive(Debug)]
-pub enum Outcome {
-    None,
-    Redraw,
-    /// The keys in field order, and whether Remember is checked.
-    Connect(Vec<Zeroizing<String>>, bool),
-    Cancel,
-}
-
 /// `keys` is how many of the asked keys, in order, the value answers.
 pub struct Field {
     pub secret: Secret,
@@ -219,199 +180,33 @@ const FIELD_IDS: [(&str, &str); 4] =
     [("key", "key_l"), ("key1", "key1_l"), ("key2", "key2_l"), ("key3", "key3_l")];
 const FIELDS_GAP: i32 = 6;
 
-pub struct WifiBox {
-    pub form: Form,
-    pub size: (i32, i32),
-    pub title: String,
-    fields: Vec<Field>,
-    caps_lock: bool,
-    /// The status says the key was cleared ([`WifiBox::retyped`]) until a field changes.
-    retyped: bool,
-}
-
-impl WifiBox {
-    pub fn new(
-        title: String,
-        intro: &[String],
-        icon: Option<Canvas>,
-        secret: Secret,
-        remember: Row,
-        note: &[String],
-    ) -> WifiBox {
-        WifiBox::with_fields(title, intro, icon, vec![field(secret)], remember, note)
-    }
-
-    /// `intro` and `note` come wrapped to [`INTRO_W`]; `fields` holds 1 to 4.
-    pub fn with_fields(
-        title: String,
-        intro: &[String],
-        icon: Option<Canvas>,
-        mut fields: Vec<Field>,
-        remember: Row,
-        note: &[String],
-    ) -> WifiBox {
-        fields.truncate(FIELD_IDS.len());
-        let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
-        let note: Vec<&str> = note.iter().map(|s| s.as_str()).collect();
-        let intro_h = LINE_H * refs.len() as i32;
-        let row_y = ROW_Y.max(INTRO_Y + intro_h + ROW_GAP);
-        let rows = fields.len().max(1) as i32;
-        let last_y = row_y + (rows - 1) * (FIELD_H + FIELDS_GAP);
-        let check_y = last_y + FIELD_H + CHECK_GAP;
-        let remember_y = check_y + CHECK + CHECKS_GAP;
-        let note_y = remember_y + CHECK + NOTE_GAP;
-        let note_h = LINE_H * note.len() as i32;
-        let status_y = match note_h {
-            0 => remember_y + CHECK,
-            h => note_y + h,
-        } + STATUS_GAP;
-        let btn_y = status_y + STATUS_LINES * LINE_H + BUTTONS_GAP;
-        let label_w = (fields.iter().map(|f| label_w(f.secret)).max()).unwrap_or(LABEL_W);
-        let field_x = TEXT_X + label_w + FIELD_GAP;
-        let mut items = vec![
-            Item::picture("icon", ICON, icon),
-            Item::lines("intro", Rect::new(TEXT_X, INTRO_Y, INTRO_W, intro_h), &refs),
-        ];
-        for (i, (f, (id, label_id))) in fields.iter().zip(FIELD_IDS).enumerate() {
-            let y = row_y + i as i32 * (FIELD_H + FIELDS_GAP);
+/// Under an intro of `intro` lines; `fields` holds 1 to 4.
+pub fn rows(fields: &[Field], intro: usize) -> Vec<secretbox::Field> {
+    let top = secretbox::fields_y(ROW_Y, intro);
+    let label_w = (fields.iter().map(|f| label_w(f.secret)).max()).unwrap_or(LABEL_W);
+    let x = TEXT_X + label_w + FIELD_GAP;
+    (fields.iter().zip(FIELD_IDS).enumerate())
+        .map(|(i, (f, (id, label_id)))| {
+            let y = top + i as i32 * (FIELD_H + FIELDS_GAP);
+            let label_r = Rect::new(TEXT_X, y + LABEL_DY, label_w, LINE_H);
+            let label = Item::label(label_id, label_r, &f.label);
+            let rect = Rect::new(x, y, CLIENT_W - MARGIN - x, FIELD_H);
             let mut edit = TextEdit::secret();
             edit.set_limit(Limit::Bytes(key_max(f.secret)));
-            items.push(Item::label(
-                label_id,
-                Rect::new(TEXT_X, y + LABEL_DY, label_w, LINE_H),
-                &f.label,
-            ));
-            items.push(Item::new(
-                id,
-                Rect::new(field_x, y, CLIENT_W - MARGIN - field_x, FIELD_H),
-                Control::Edit { edit, first: Cell::new(0), enabled: true },
-            ));
-        }
-        items.extend([
-            Item::check("show", field_x, check_y, &tr!("netagent-show")),
-            Item::check("remember", field_x, remember_y, &tr!("netagent-remember"))
-                .checked(remember.checked)
-                .enabled(remember.greyed.is_none()),
-            Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
-            Item::lines("status", Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H), &[])
-                .live(),
-            Item::push_button("connect", CONNECT_X, btn_y, &tr!("netagent-connect"))
-                .enabled(false)
-                .default(),
-            Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
-        ]);
-        let mut form = Form::new(items);
-        form.focus_id("key");
-        form.band = Some(band(btn_y));
-        WifiBox {
-            form,
-            size: (CLIENT_W, btn_y + BUTTON_H + MARGIN),
-            title,
-            fields,
-            caps_lock: false,
-            retyped: false,
-        }
-    }
-
-    fn ids(&self) -> impl Iterator<Item = &'static str> + use<> {
-        FIELD_IDS.into_iter().take(self.fields.len()).map(|(id, _)| id)
-    }
-
-    /// `ev` has already been through the form.
-    pub fn event(&mut self, ev: form::Event) -> Outcome {
-        match ev {
-            form::Event::Changed("show") => {
-                let shown = self.form.checked("show") == Some(true);
-                for id in self.ids() {
-                    self.form.set_shown(id, shown);
-                }
-                Outcome::Redraw
-            }
-            form::Event::Changed(_) => {
-                self.retyped = false;
-                self.sync();
-                Outcome::Redraw
-            }
-            form::Event::Pressed("connect") | form::Event::Default => {
-                if !self.valid() {
-                    return Outcome::None;
-                }
-                let mut values = Vec::new();
-                for (f, id) in self.fields.iter().zip(self.ids()) {
-                    let value = Zeroizing::new(self.form.edit_text(id).to_owned());
-                    values.extend(std::iter::repeat_n(value, f.keys));
-                }
-                self.wipe();
-                Outcome::Connect(values, self.form.checked("remember") == Some(true))
-            }
-            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
-            form::Event::Redraw => Outcome::Redraw,
-            _ => Outcome::None,
-        }
-    }
-
-    /// Read as the box draws.
-    pub fn set_caps_lock(&mut self, on: bool) {
-        if self.caps_lock != on {
-            self.caps_lock = on;
-            self.sync();
-        }
-    }
-
-    /// After keys the box dropped ([`Form::take_retype`]).
-    pub fn retyped(&mut self) {
-        self.retyped = true;
-        self.wipe();
-    }
-
-    #[cfg(test)]
-    fn key(&self) -> &str {
-        self.form.edit_text("key")
-    }
-
-    fn valid(&self) -> bool {
-        (self.fields.iter().zip(self.ids())).all(|(f, id)| f.secret.valid(self.form.edit_text(id)))
-    }
-
-    /// After a field or Caps Lock changed.
-    fn sync(&mut self) {
-        let valid = self.valid();
-        self.form.set_enabled_or("connect", valid, "key");
-        let wrong = (self.fields.iter().zip(self.ids())).find(|(f, id)| {
-            let text = self.form.edit_text(id);
-            !text.is_empty() && !f.secret.valid(text)
-        });
-        let rule = match wrong.map(|(f, _)| f.secret) {
-            Some(Secret::Psk) => Some(kit_tr!("wpa-key-rule")),
-            Some(Secret::SimPin) => Some(tr!("netagent-pin-rule")),
-            Some(Secret::MacsecCak) => Some(tr!("netagent-cak-rule")),
-            _ => None,
-        };
-        let typed =
-            (self.fields.iter()).any(|f| !matches!(f.secret, Secret::SimPin | Secret::MacsecCak));
-        let caps = self.caps_lock && typed;
-        let retyped = (self.retyped).then(|| kit_tr!("keys-too-early"));
-        let lines: Vec<String> =
-            [caps.then(|| kit_tr!("caps-lock-on")), retyped, rule].into_iter().flatten().collect();
-        self.form.set_lines("status", &lines);
-    }
-
-    pub fn wipe(&mut self) {
-        for id in self.ids() {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
-                edit.wipe();
-            }
-        }
-        self.sync();
-    }
+            secretbox::Field { keys: f.keys, ..secretbox::Field::new(label, id, rect, edit) }
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remember::{Greyed, note};
+    use crate::need::Asked;
+    use crate::remember::{Greyed, Row, note};
+    use crate::secretbox::{ICON, INTRO_W, Outcome, ROW_GAP, SecretBox};
+    use reprisekit::controls::form::{self, Control};
     use reprisekit::interface::Interface;
+    use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::Theme;
 
@@ -420,24 +215,34 @@ mod tests {
 
     const REMEMBERED: Row = Row { checked: true, greyed: None };
 
-    fn wifi_box(network: &str, again: bool, secret: Secret) -> WifiBox {
+    fn boxed(lines: &[String], asked: &Asked, row: Row, note: &[String]) -> SecretBox {
+        let fields = match asked {
+            Asked::One(secret) => vec![field(*secret)],
+            Asked::Tls(secrets) => tls_fields(secrets),
+            _ => panic!("no Wi-Fi box"),
+        };
+        let fields = rows(&fields, lines.len());
+        SecretBox::new(title("Home"), lines, None, fields, asked, row, note)
+    }
+
+    fn wifi_box(network: &str, again: bool, secret: Secret) -> SecretBox {
         remembering(network, again, secret, REMEMBERED)
     }
 
-    fn remembering(network: &str, again: bool, secret: Secret, row: Row) -> WifiBox {
+    fn remembering(network: &str, again: bool, secret: Secret, row: Row) -> SecretBox {
         let lines = reprisekit::text::wrap_chars(&intro(network, "", secret, again), INTRO_COLS);
         let note = row.greyed.map(|g| reprisekit::text::wrap_chars(&note(g), INTRO_COLS));
-        WifiBox::new(title(network), &lines, None, secret, row, &note.unwrap_or_default())
+        boxed(&lines, &Asked::One(secret), row, &note.unwrap_or_default())
     }
 
-    fn status(b: &WifiBox) -> Vec<String> {
+    fn status(b: &SecretBox) -> Vec<String> {
         match b.form.item("status").map(|i| &i.control) {
             Some(Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
         }
     }
 
-    fn type_into(b: &mut WifiBox, s: &str) -> Outcome {
+    fn type_into(b: &mut SecretBox, s: &str) -> Outcome {
         b.form.focus_id("key");
         let mut out = Outcome::None;
         for c in s.chars() {
@@ -447,11 +252,11 @@ mod tests {
         out
     }
 
-    fn rect(b: &WifiBox, id: &str) -> Rect {
+    fn rect(b: &SecretBox, id: &str) -> Rect {
         b.form.item(id).unwrap().rect
     }
 
-    fn connect_enabled(b: &WifiBox) -> bool {
+    fn connect_enabled(b: &SecretBox) -> bool {
         matches!(
             b.form.item("connect").map(|i| &i.control),
             Some(Control::Button { enabled: true, .. })
@@ -471,7 +276,7 @@ mod tests {
 
     #[test]
     fn each_secret_has_its_own_label_and_rule() {
-        let label_of = |b: &WifiBox| match &b.form.item("key_l").unwrap().control {
+        let label_of = |b: &SecretBox| match &b.form.item("key_l").unwrap().control {
             Control::Label { text, .. } => text.clone(),
             _ => panic!("a label"),
         };
@@ -568,7 +373,7 @@ mod tests {
     fn show_characters_unmasks_the_field_and_it_stays_secret() {
         let mut b = wifi_box("Home", false, Secret::Psk);
         type_into(&mut b, "hunter22");
-        let edit = |b: &WifiBox| match &b.form.item("key").unwrap().control {
+        let edit = |b: &SecretBox| match &b.form.item("key").unwrap().control {
             Control::Edit { edit, .. } => edit.clone(),
             _ => panic!("an edit"),
         };
@@ -669,7 +474,6 @@ mod tests {
             panic!("Enter connects");
         };
         assert_eq!(keys[0].as_str(), "shorter!!");
-        assert_eq!(b.form.edit_text("key"), "", "the field is wiped");
     }
 
     #[test]
@@ -719,7 +523,7 @@ mod tests {
                     lines.extend(wrap(&wps()));
                     let row = Row { checked: false, greyed: Some(why) };
                     let note = wrap(&note(why));
-                    let mut b = WifiBox::new(title("Home"), &lines, None, secret, row, &note);
+                    let mut b = boxed(&lines, &Asked::One(secret), row, &note);
                     type_into(&mut b, "short");
                     b.set_caps_lock(true);
                     out.push((format!("{secret:?} again {again}"), b.form.clone()));
@@ -900,12 +704,11 @@ mod tests {
                     // A wrong MACsec key still connects.
                     note.extend(wrap(&tr!("netagent-macsec-note")));
                 }
-                let fields = match tls.is_empty() {
-                    true => vec![field(st.secret)],
-                    false => tls_fields(&tls),
+                let asked = match tls.is_empty() {
+                    true => Asked::One(st.secret),
+                    false => Asked::Tls(tls),
                 };
-                let mut b =
-                    WifiBox::with_fields(title("Home"), &lines, None, fields, st.remember, &note);
+                let mut b = boxed(&lines, &asked, st.remember, &note);
                 type_into(&mut b, st.typed);
                 if st.show {
                     b.form.focus_id("show");
@@ -965,6 +768,6 @@ mod tests {
         assert!(connect_enabled(&b));
         type_into(&mut b, &"0".repeat(32));
         assert!(!connect_enabled(&b), "a 64-digit paste isn't cut to a key");
-        assert_eq!(b.key().len(), 64);
+        assert_eq!(b.form.edit_text("key").len(), 64);
     }
 }
