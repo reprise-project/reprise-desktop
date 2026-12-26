@@ -60,7 +60,7 @@ mod tests {
             PathBuf::from("/home/u/it's"),
         ]);
         assert_eq!(typed(&files), "/home/u/notes.txt '/home/u/My Files' '/home/u/it'\\''s' ");
-        assert_eq!(typed(&Dropped::Text("echo hi".into())), "echo hi", "text as it came");
+        assert_eq!(typed(&Dropped::Text("echo hi".into())), "echo hi");
     }
 
     #[test]
@@ -94,6 +94,6 @@ mod tests {
             own: false,
         };
         let a = enter(&ev).unwrap();
-        assert!(a.actions.copy && !a.actions.move_, "files are never moved");
+        assert!(a.actions.copy && !a.actions.move_);
     }
 }

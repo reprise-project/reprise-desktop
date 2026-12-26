@@ -1199,7 +1199,7 @@ mod tests {
         let snap = store.snapshot();
         let m = mix(&snap, &BTreeMap::new(), false);
         let labels: Vec<_> = snap.sinks.iter().map(|d| d.label.clone()).collect();
-        assert!(!labels.is_empty(), "the dump has a sink");
+        assert!(!labels.is_empty());
         assert_eq!(m.outputs, labels);
         assert!(m.output.is_some() && m.master.live);
     }
@@ -1247,7 +1247,7 @@ mod tests {
             "the wheel starts from the popup's write, not the sink's 50 %"
         );
         s.recent.note(41, 0.75, Instant::now());
-        assert_eq!(s.popup_mix().master.percent, 75, "the popup shows the wheel's");
+        assert_eq!(s.popup_mix().master.percent, 75);
     }
 
     #[test]
@@ -1315,7 +1315,7 @@ mod tests {
         assert!(!ctx.text.has_read_fonts() && reads.load(Ordering::Relaxed) == 0);
         tx.send((reprisetray::Msg::Activate(5, 5), None)).unwrap();
         s.wake(&mut ctx);
-        assert!(s.flyout.is_none(), "the popup waits for the hold's end");
+        assert!(s.flyout.is_none());
         assert!(ctx.text.has_read_fonts());
         assert_eq!(reads.load(Ordering::Relaxed), 1);
     }
@@ -1369,8 +1369,8 @@ mod tests {
         tx.send((reprisetray::Msg::Activate(5, 5), None)).unwrap();
         let r = app.wake(&mut ctx);
         assert_eq!(r.spawn, [vec![std::ffi::OsString::from(VOLUME_CONTROL)]]);
-        assert!(app.hidden, "the sheet stays hidden");
-        assert!(app.flyout.is_none(), "no volume popup");
+        assert!(app.hidden);
+        assert!(app.flyout.is_none());
         assert_eq!(r.activate, None);
     }
 
@@ -1432,7 +1432,7 @@ mod tests {
             Some("firefox: A song title far too long for any column")
         );
         let r = app.flyout_event(Event::Pointer(PointerInput::Leave), &ctx);
-        assert!(r.redraw, "leaving takes the tip down");
+        assert!(r.redraw);
         assert_eq!(drawn_tip(&mut app, &ctx), None);
     }
 
@@ -1516,7 +1516,7 @@ mod tests {
         );
         assert_eq!(s.meter_targets(), [], "the sheet meters nothing");
         s.flyout_outcome(volumepopup::Event::Close);
-        assert_eq!(s.popup_targets(), [], "closed: nothing metered");
+        assert_eq!(s.popup_targets(), []);
     }
 
     #[test]

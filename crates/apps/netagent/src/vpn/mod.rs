@@ -273,7 +273,7 @@ mod tests {
             }]
         );
         assert_eq!(a.given.get("cert-pass"), Some("stored"));
-        assert_eq!(a.given.0.len(), 1, "an empty value given is no secret");
+        assert_eq!(a.given.0.len(), 1);
         let found: Vec<_> = (a.found.iter())
             .map(|r| (r.key.as_str(), r.label.as_str(), r.value.as_str()))
             .collect();
@@ -365,10 +365,7 @@ mod tests {
         assert_eq!(refused(&none, &none, &reask, asks, at("u", t)), ["password"]);
         assert!(refused(&none, &none, &reask, asks, at("v", t)).is_empty(), "another connection");
         let late = t + window + Duration::from_secs(1);
-        assert!(
-            refused(&none, &none, &reask, asks, at("u", late)).is_empty(),
-            "the answer's window ended"
-        );
+        assert!(refused(&none, &none, &reask, asks, at("u", late)).is_empty());
         let given = s(&["password", "cert-pass"]);
         assert_eq!(
             refused(&none, &given, &reask, asks, at("v", t)),

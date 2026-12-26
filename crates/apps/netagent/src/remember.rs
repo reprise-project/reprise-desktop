@@ -257,7 +257,7 @@ mod tests {
         for key in ["private-key-password-flags", "ca-cert-password-flags"] {
             assert_eq!(u32::try_from(&on[EAP][key]).unwrap(), NOT_SAVED, "{key}");
         }
-        assert!(!on[EAP].contains_key("ca-cert-password"), "no secret");
+        assert!(!on[EAP].contains_key("ca-cert-password"));
     }
 
     #[test]
@@ -320,7 +320,7 @@ mod tests {
             assert_eq!(*flags, OwnedVariant::from(AGENT_OWNED));
         }
         assert_eq!(list.len(), 2, "every peer goes back");
-        assert_eq!(list[1], peer(PEER_B, 0), "the peer not asked is as read");
+        assert_eq!(list[1], peer(PEER_B, 0));
         assert!(list[0].contains_key("endpoint"));
     }
 
@@ -333,6 +333,6 @@ mod tests {
         assert_eq!(updated(had.clone(), wg, &asked, AGENT_OWNED), None);
         let private = Asked::WireGuard(vec![Field::Private]);
         let on = updated(had, wg, &private, AGENT_OWNED).expect("no peer is asked");
-        assert_eq!(on[wg]["peers"], variant(Variant::from("peers")), "peers as read");
+        assert_eq!(on[wg]["peers"], variant(Variant::from("peers")));
     }
 }

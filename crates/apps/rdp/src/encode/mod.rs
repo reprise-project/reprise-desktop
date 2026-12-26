@@ -479,8 +479,8 @@ mod tests {
         }));
         switch.select(vec![VAAPI, Backend::Software]);
         assert!(switch.encode(&dmabuf(Y_TILED), false, false, true).is_err());
-        assert_eq!(switch.using(), Some(Backend::Software), "x264 codes the next frame");
-        assert!(coded.lock().unwrap().is_empty(), "x264 got no tiled buffer");
+        assert_eq!(switch.using(), Some(Backend::Software));
+        assert!(coded.lock().unwrap().is_empty());
         switch.encode(&dmabuf(DRM_FORMAT_MOD_LINEAR), true, false, true).unwrap();
         assert_eq!(*coded.lock().unwrap(), [(Backend::Software, true)]);
 
@@ -553,11 +553,7 @@ mod tests {
         switch.encode(&frame, false, false, true).unwrap();
         switch.set_frame_rate(30);
         switch.encode(&frame, false, false, true).unwrap();
-        assert_eq!(
-            *targets.lock().unwrap(),
-            [Some((960, 540)), Some((960, 540))],
-            "the encoder reopened at 30 frames a second codes at 960x540 too"
-        );
+        assert_eq!(*targets.lock().unwrap(), [Some((960, 540)), Some((960, 540))]);
     }
 
     #[test]
@@ -593,7 +589,7 @@ mod tests {
         );
         assert_eq!(sizes(bitmaps_only.encoded), vec![(1, 1)]);
         let first = done.blocking_recv().unwrap();
-        assert_eq!(first.using, None, "the first H.264 job falls back");
+        assert_eq!(first.using, None);
         assert_eq!(sizes(first.encoded), vec![(4, 2)], "as one whole bitmap");
         let later = done.blocking_recv().unwrap();
         assert_eq!(later.using, None);
@@ -654,6 +650,6 @@ mod tests {
         );
         let line =
             format!("H.264 failed, sending bitmaps from now on: format {NV12:#x} is not supported");
-        assert_eq!(crate::listen::tests::times_logged(&line), 1, "one journal line");
+        assert_eq!(crate::listen::tests::times_logged(&line), 1);
     }
 }

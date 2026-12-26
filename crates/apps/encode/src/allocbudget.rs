@@ -92,7 +92,7 @@ mod tests {
         // SAFETY: `opaque` points to `budget`, alive for both calls.
         let block = unsafe { alloc(opaque, 1 << 62) };
         assert!(block.is_null());
-        assert!(budget.refused(), "a null from malloc sets refused");
+        assert!(budget.refused());
         assert_eq!(budget.used.load(Ordering::Relaxed), 0);
     }
 }

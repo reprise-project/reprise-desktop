@@ -610,7 +610,7 @@ mod tests {
         settled.store(false, Ordering::Release);
         go.send(()).unwrap();
         wake_until(&mut p, &mut ctx, |p, reply| {
-            assert!(!reply.quit, "the close went with the save");
+            assert!(!reply.quit);
             p.late.is_empty()
         });
         assert_eq!(file::load(&path).unwrap(), p.doc.img);

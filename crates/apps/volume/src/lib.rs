@@ -1022,7 +1022,7 @@ mod tests {
             v.mixer.key(&lay, form::Key::Space),
             mixer::Event::Check(view::source_key("mic"), true)
         );
-        assert!(v.mixer.columns[0].checked, "the box ticks when pressed");
+        assert!(v.mixer.columns[0].checked);
         v.refused.0.post(());
         v.wake(&ctx);
         let ticked: Vec<bool> = v.mixer.columns.iter().map(|c| c.checked).collect();
@@ -1069,9 +1069,9 @@ mod tests {
         let back = open();
         let hidden = [view::app_key("firefox"), view::app_key("mpv")];
         assert_eq!(back.opts.hidden, hidden.into(), "the microphone is back");
-        assert!(back.opts.advanced, "Advanced Controls stays on");
+        assert!(back.opts.advanced);
         let keys: Vec<&str> = back.mixer.columns.iter().map(|c| c.key.as_str()).collect();
-        assert_eq!(keys, [view::MASTER], "mpv's column stays hidden");
+        assert_eq!(keys, [view::MASTER]);
         assert!(back.mixer.advanced);
     }
 
@@ -1162,7 +1162,7 @@ mod tests {
         let ctx = test_ctx();
         let v = Volume::new(View::Playback, Snapshot::default(), State::default());
         let title = fit::window(&v.mixer, &Theme::default(), None, "Volume Control").0;
-        assert!(title > mixer::DEVICE_W, "one column is narrower than the title");
+        assert!(title > mixer::DEVICE_W);
         assert_eq!(v.initial_size(&ctx), (title, 20 + 225 + 21));
         assert!(v.fixed());
         let rec = Snapshot { sources: vec![device(50, "mic")], ..Snapshot::default() };
@@ -1315,7 +1315,7 @@ mod tests {
         );
         let mut rec = Volume::new(View::Recording, snap, state);
         rec.glass = true;
-        assert_eq!(rec.targets(), [], "a recording device is never metered");
+        assert_eq!(rec.targets(), []);
     }
 
     fn glass_ctx() -> Ctx {
@@ -1366,7 +1366,7 @@ mod tests {
         let keys = |v: &Volume| v.targets().into_iter().map(|(k, _)| k).collect::<Vec<_>>();
         assert_eq!(keys(&v), [view::MASTER], "shown: the output device");
         v.event(repriseapp::MAIN, Event::Suspended(true), &mut ctx);
-        assert_eq!(keys(&v), Vec::<String>::new(), "suspended: nothing");
+        assert_eq!(keys(&v), Vec::<String>::new());
         v.event(repriseapp::MAIN, Event::Suspended(false), &mut ctx);
         assert_eq!(keys(&v), [view::MASTER], "shown again");
     }
@@ -1386,9 +1386,9 @@ mod tests {
         v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
         v.mixer.levels = [(view::MASTER.to_string(), 0.0)].into();
         let r = v.event(repriseapp::MAIN, Event::Tick, &mut ctx);
-        assert!(!r.tick, "every meter silent: no tick");
+        assert!(!r.tick);
         v.mixer.levels = [(view::MASTER.to_string(), 0.0), ("app".to_string(), 0.4)].into();
         let r = v.event(repriseapp::MAIN, Event::Tick, &mut ctx);
-        assert!(r.tick, "one level above silence ticks on");
+        assert!(r.tick);
     }
 }

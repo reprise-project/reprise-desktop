@@ -164,14 +164,10 @@ mod tests {
         let mut v = Viewers::default();
         let (first, _k1) = v.join(peer("10.0.0.1:1"), 2).expect("the first joins");
         let _second = v.join(peer("10.0.0.2:2"), 2).expect("the second joins");
-        assert_eq!(
-            v.join(peer("10.0.0.3:3"), 2).err(),
-            Some(Refused::Full),
-            "the third is refused"
-        );
+        assert_eq!(v.join(peer("10.0.0.3:3"), 2).err(), Some(Refused::Full));
         assert_eq!(v.len(), 2);
         v.leave(first);
-        assert!(v.join(peer("10.0.0.3:3"), 2).is_ok(), "a freed place is taken");
+        assert!(v.join(peer("10.0.0.3:3"), 2).is_ok());
     }
 
     #[test]
@@ -205,7 +201,7 @@ mod tests {
         let (first, _) = v.join(peer("10.0.0.1:1"), 16).unwrap();
         v.join(peer("10.0.0.1:2"), 16).unwrap();
         v.logged_in(first);
-        assert!(v.join(peer("10.0.0.1:3"), 16).is_ok(), "one of the two has logged in");
+        assert!(v.join(peer("10.0.0.1:3"), 16).is_ok());
     }
 
     #[test]
@@ -274,8 +270,8 @@ mod tests {
     fn leave_twice_reports_only_the_first() {
         let mut v = Viewers::default();
         let (id, _) = v.join(peer("10.0.0.1:1"), 4).unwrap();
-        assert!(v.leave(id), "the first leave frees the place");
-        assert!(!v.leave(id), "the second finds no place");
+        assert!(v.leave(id));
+        assert!(!v.leave(id));
     }
 
     #[test]

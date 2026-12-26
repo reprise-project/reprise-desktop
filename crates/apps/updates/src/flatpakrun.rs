@@ -549,11 +549,7 @@ mod tests {
             run_command(Command::new("true"), Job::Update, ASK_IDLE, watch, |_| Verdict::Prompts);
         assert_eq!(ran.ended, Ok(()));
         let sent = fd.expect("a pidfd").interrupt();
-        assert_eq!(
-            sent.map_err(|e| e.raw_os_error()),
-            Err(Some(libc::ESRCH)),
-            "the reaped process is not signalled"
-        );
+        assert_eq!(sent.map_err(|e| e.raw_os_error()), Err(Some(libc::ESRCH)));
     }
 
     #[test]

@@ -137,11 +137,7 @@ mod tests {
                 };
                 drop(delay);
                 let mut first = kept.lock().unwrap()[0].try_clone().unwrap();
-                assert_eq!(
-                    first.read(&mut [0u8; 1]).unwrap(),
-                    0,
-                    "the lock goes once the loop lets it go"
-                );
+                assert_eq!(first.read(&mut [0u8; 1]).unwrap(), 0);
                 emit(false).await;
                 takes.recv().await.unwrap();
                 drop(got);

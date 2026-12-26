@@ -75,7 +75,7 @@ fn a_right_double_click_on_a_well_edits_it_as_the_second_colour() {
     let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
     let at = mid(palette::layout(&pal, l.colors).swatches[red]);
     click(&mut p, &mut ctx, MAIN, at, BTN_RIGHT);
-    assert!(p.edit_colors.is_none(), "one click only picks");
+    assert!(p.edit_colors.is_none());
     click(&mut p, &mut ctx, MAIN, at, BTN_RIGHT);
     let (d, target) = p.edit_colors.as_ref().unwrap();
     assert_eq!(*target, Target { secondary: true, well: Some(red) });
@@ -92,7 +92,7 @@ fn a_right_double_click_on_a_well_edits_it_as_the_second_colour() {
     p.event(COLORS, right, &mut ctx);
     let next = BASIC[blue + 1];
     p.event(COLORS, key(keysym::RETURN, false), &mut ctx);
-    assert!(p.edit_colors.is_none(), "Enter is OK");
+    assert!(p.edit_colors.is_none());
     assert_eq!(p.doc.secondary, next.argb());
     assert_eq!(p.doc.primary, 0xFF00_0000, "the first colour stays");
     assert_eq!(p.wells[red], next);

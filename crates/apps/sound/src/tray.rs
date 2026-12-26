@@ -303,11 +303,7 @@ mod tests {
         let sink = Some((0.5, false));
         let mut h = NoDeviceHold::default();
         assert_eq!(h.settle(sink, t0), Settled::Show(sink));
-        assert_eq!(
-            h.settle(None, t0),
-            Settled::Keep { wake_in: Some(NO_DEVICE_HOLD) },
-            "an empty list starts the hold and asks for the wake that ends it"
-        );
+        assert_eq!(h.settle(None, t0), Settled::Keep { wake_in: Some(NO_DEVICE_HOLD) });
         let almost = t0 + NO_DEVICE_HOLD - Duration::from_millis(1);
         assert_eq!(h.settle(None, almost), Settled::Keep { wake_in: None });
         assert_eq!(h.settle(None, t0 + NO_DEVICE_HOLD), Settled::Show(None));

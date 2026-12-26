@@ -112,14 +112,14 @@ fn a_pppoe_request_gets_the_password_typed_in_the_box() {
     };
     assert_eq!(ask.asked, Asked::One(Secret::DslPassword));
     assert_eq!(ask.network, "Dial");
-    assert!(ask.wired, "a PPPoE connection is wired");
+    assert!(ask.wired);
     done.try_send(Answer::Secrets {
         values: vec![Zeroizing::new("hunter22".into())],
         remember: false,
     })
     .unwrap();
     let want = HashMap::from([("password".to_owned(), "hunter22".to_owned())]);
-    assert_eq!(texts(reply(&rx), PPPOE), want, "only the password goes back");
+    assert_eq!(texts(reply(&rx), PPPOE), want);
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn a_kept_sim_pin_answers_from_the_keyring_with_the_profiles_password_carried_ba
         ("pin".to_owned(), "1111".to_owned()),
         ("password".to_owned(), "pw".to_owned()),
     ]);
-    assert_eq!(texts(reply(&rx), GSM), want, "the PIN and the profile's password");
+    assert_eq!(texts(reply(&rx), GSM), want);
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
@@ -141,7 +141,7 @@ fn a_refused_kept_pin_is_deleted_and_a_typed_one_is_kept_once_its_activation_is_
     let rx = ask_pin(&w, sim_kept(), USER_ASKS | rules::REQUEST_NEW);
     let ask = type_pin(&w, "2222");
     assert_eq!(ask.asked, Asked::One(Secret::SimPin));
-    assert!(ask.again, "the box says the PIN was not accepted");
+    assert!(ask.again);
     assert!(ask.remember.checked);
     assert_eq!(texts(reply(&rx), GSM)["pin"], "2222");
     reprisebus::testbus::until("the refused PIN is deleted", || items(&w) == 0);
@@ -230,7 +230,7 @@ fn a_pin_kept_for_another_sim_or_a_profile_naming_none_is_never_read() {
     let before = searches(&w);
     let rx = ask_pin(&w, no_sim, USER_ASKS);
     let ask = cancel_pin(&w);
-    assert_eq!(searches(&w), before, "no keyring read");
+    assert_eq!(searches(&w), before);
     let greyed = Row { checked: false, greyed: Some(crate::remember::Greyed::NoSim) };
     assert_eq!(ask.remember, greyed);
     assert_eq!(reply(&rx), error("UserCanceled"));

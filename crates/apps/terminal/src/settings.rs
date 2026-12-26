@@ -380,7 +380,7 @@ mod tests {
     fn a_broken_file_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("terminal.toml");
-        assert_eq!(try_load(&p), Ok(None), "a missing file is no error");
+        assert_eq!(try_load(&p), Ok(None));
         for text in [&b"scrollback = 500\nsize = = 3\n"[..], b"size = 9\nfont = \"\xe9\"\n"] {
             std::fs::write(&p, text).unwrap();
             assert_eq!(try_load(&p), Err(Unread::Line(2)));
@@ -412,11 +412,7 @@ mod tests {
         State { window: Some((900, 500)) }.save(&p);
         assert_eq!(State::load(&p).window, Some((900, 500)));
         State { window: Some((3, 3)) }.save(&p);
-        assert_eq!(
-            State::load(&p).window,
-            Some(repriseapp::MIN_SIZE),
-            "a size below the floor is lifted to it"
-        );
+        assert_eq!(State::load(&p).window, Some(repriseapp::MIN_SIZE));
     }
 
     #[test]

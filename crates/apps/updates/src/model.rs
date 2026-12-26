@@ -877,12 +877,12 @@ mod tests {
     #[test]
     fn only_a_new_update_is_news() {
         let mut a = Announced::default();
-        assert!(!a.news(&[]), "nothing is no news");
+        assert!(!a.news(&[]));
         let first = [pkg("a", Kind::Normal)];
         assert!(a.news(&first));
         assert!(!a.news(&first), "the same update again");
         let both = [pkg("a", Kind::Normal), pkg("b", Kind::Normal)];
-        assert!(a.news(&both), "b is new");
+        assert!(a.news(&both));
         assert!(!a.news(&first), "one went away");
         assert!(a.news(&both), "and came back");
     }

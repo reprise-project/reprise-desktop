@@ -92,7 +92,7 @@ fn tab_leaves_the_grid_for_the_form_and_comes_back() {
         }
         w.event(MAIN, key(keysym::TAB, false), &mut ctx);
     }
-    assert!(w.grid_focus, "Tab past the last control reaches the grid");
+    assert!(w.grid_focus);
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn a_window_held_shorter_than_asked_draws_its_bottom_row_inside() {
     w.draw(MAIN, &mut c, &ctx);
     let copy = w.form.rect(charmap::COPY).unwrap();
     assert!(copy.bottom() <= ctx.size.1, "{copy:?} in {:?}", ctx.size);
-    assert!(w.rows(&ctx) >= 4, "the grid keeps four rows");
+    assert!(w.rows(&ctx) >= 4);
 }
 
 #[test]

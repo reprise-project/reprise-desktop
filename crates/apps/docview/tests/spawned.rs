@@ -62,7 +62,7 @@ fn spawned_a_page_that_panics_fails_alone_and_the_next_draws() {
         panic!("the page fails")
     };
     assert!(why.contains("panicked"), "{why}");
-    assert!(s.render(&WHOLE).is_ok(), "the renderer still draws");
+    assert!(s.render(&WHOLE).is_ok());
 }
 
 #[cfg(debug_assertions)]

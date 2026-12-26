@@ -140,7 +140,7 @@ fn a_first_start_opens_one_empty_note_and_keeps_it() {
     assert_eq!(kids.len(), 1);
     assert_eq!(kids[0].title, "Sticky Note");
     assert_eq!(kids[0].size, NOTE_SIZE);
-    assert_eq!(n.parent(kids[0].id), None, "a window of its own");
+    assert_eq!(n.parent(kids[0].id), None);
     assert_eq!(kept(dir.path()).len(), 1, "written before anything is typed");
 }
 
@@ -207,7 +207,7 @@ fn a_login_start_with_no_notes_ends_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::new(Some(dir.path().to_path_buf()), true);
     assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Exit(0));
-    assert!(kept(dir.path()).is_empty(), "no note made");
+    assert!(kept(dir.path()).is_empty());
 }
 
 #[test]
@@ -218,14 +218,14 @@ fn a_failed_save_is_kept_pending_and_told_once() {
     let win = n.notes[0].win;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
     n.event(win, typed("Buy milk"), &mut ctx);
-    assert!(n.save_due(later()), "the failed save still waits");
+    assert!(n.save_due(later()));
     let error = &mut n.notes[0].error;
-    assert!(error.is_shown(), "the box says the note was not saved");
+    assert!(error.is_shown());
     let shown = error.win().expect("the box");
     error.close();
     assert_eq!(n.parent(shown), Some(win));
     assert!(n.save_due(later() + Autosave::DELAY));
-    assert!(!n.notes[0].error.is_shown(), "a second failure in a row is not told again");
+    assert!(!n.notes[0].error.is_shown());
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(!n.save_due(later() + 2 * Autosave::DELAY), "the retry went through");
     assert_eq!(kept(dir.path())[0].text, "Buy milk");
@@ -239,7 +239,7 @@ fn typing_is_written_after_a_pause() {
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     let reply = n.event(win, typed("Buy milk"), &mut ctx);
-    assert!(reply.tick, "a tick comes back to write it");
+    assert!(reply.tick);
     assert_eq!(kept(dir.path())[0].text, "", "not yet");
     assert!(!n.save_due(later()), "nothing waits after the write");
     assert_eq!(kept(dir.path())[0].text, "Buy milk");
@@ -263,7 +263,7 @@ fn moving_the_caret_waits_on_no_write() {
     });
     let reply = n.event(win, left, &mut ctx);
     assert!(reply.draws());
-    assert!(!n.notes[0].save.pending(), "a move is no change to keep");
+    assert!(!n.notes[0].save.pending());
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn a_close_writes_what_waits_and_ends_the_program() {
     n.event(win, typed("x"), &mut ctx);
     let reply = n.event(win, Event::CloseRequest, &mut ctx);
     assert!(reply.quit);
-    assert_eq!(kept(dir.path())[0].text, "x", "kept, not deleted");
+    assert_eq!(kept(dir.path())[0].text, "x");
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn the_colour_rows_mark_the_notes_colour_and_a_pick_recolours_it() {
         "under Undo..Select All, a separator between the colours and New Note"
     );
     n.event(win, char_key('g'), &mut ctx);
-    assert!(n.menu.is_none(), "the pick closes it");
+    assert!(n.menu.is_none());
     assert_eq!(n.notes[0].colour, Colour::Green);
     n.save_due(later());
     assert_eq!(kept(dir.path())[0].colour, Colour::Green);
@@ -365,10 +365,10 @@ fn the_menus_new_note_and_delete_note_rows_run_under_the_separator() {
     n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
     let asked = n.event(win, char_key('n'), &mut ctx);
     assert_eq!(asked.handoffs, 1, "New Note asks for a token");
-    assert_eq!(n.notes[0].colour, Colour::Yellow, "the colour stays");
+    assert_eq!(n.notes[0].colour, Colour::Yellow);
     n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
     n.event(win, char_key('o'), &mut ctx);
-    assert!(n.notes[0].asks.win().is_some(), "Delete Note asks");
+    assert!(n.notes[0].asks.win().is_some());
 }
 
 #[test]
@@ -428,7 +428,7 @@ fn plus_opens_a_note_in_the_same_colour_and_ctrl_n_too() {
     assert_eq!(n.notes.len(), 3);
     assert_eq!(kept(dir.path()).len(), 3);
     let ids: std::collections::BTreeSet<_> = n.notes.iter().map(|n| n.id.clone()).collect();
-    assert_eq!(ids.len(), 3, "each its own id");
+    assert_eq!(ids.len(), 3);
 }
 
 #[test]
@@ -441,7 +441,7 @@ fn x_deletes_an_empty_note_at_once_and_asks_for_one_with_text() {
     let x = (NOTE_SIZE.0 - 8, 8);
     let reply = click(&mut n, second, x, &mut ctx);
     assert!(!reply.quit);
-    assert_eq!(n.notes.len(), 1, "an empty note goes without a word");
+    assert_eq!(n.notes.len(), 1);
     n.event(first, typed("keep me?"), &mut ctx);
     click(&mut n, first, x, &mut ctx);
     let ask = n.notes[0].asks.win().expect("a note with text asks");
@@ -451,14 +451,14 @@ fn x_deletes_an_empty_note_at_once_and_asks_for_one_with_text() {
     n.draw(ask, &mut c, &ctx);
     n.event(ask, sym_key(keysym::ESCAPE), &mut ctx);
     assert!(n.notes[0].asks.is_empty());
-    assert_eq!(n.notes.len(), 1, "Escape keeps it");
+    assert_eq!(n.notes.len(), 1);
     click(&mut n, first, x, &mut ctx);
     let ask = n.notes[0].asks.win().expect("asked again");
     n.draw(ask, &mut c, &ctx);
     let reply = n.event(ask, sym_key(keysym::RETURN), &mut ctx);
     assert!(n.notes.is_empty());
     assert!(reply.quit, "the last note gone ends the program");
-    assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none(), "its files went too");
+    assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
 }
 
 #[test]
@@ -476,16 +476,16 @@ fn a_delete_question_stays_on_its_note_and_answers_for_it_when_another_note_asks
     let ask_a = n.notes[0].asks.win().expect("A asks");
     let ask_b = n.notes[1].asks.win().expect("B asks");
     assert_ne!(ask_a, ask_b);
-    assert_eq!(n.parent(ask_a), Some(a), "A's question stays on A");
+    assert_eq!(n.parent(ask_a), Some(a));
     assert_eq!(n.parent(ask_b), Some(b));
     let kids: Vec<WinId> = n.children(&ctx).iter().map(|k| k.id).collect();
     assert!(kids.contains(&ask_a) && kids.contains(&ask_b));
     n.event(ask_a, sym_key(keysym::RETURN), &mut ctx);
-    assert_eq!(n.notes.len(), 1, "Yes on A's question deletes A");
+    assert_eq!(n.notes.len(), 1);
     assert_eq!(n.notes[0].win, b);
-    assert_eq!(n.notes[0].asks.win(), Some(ask_b), "B's question is still up");
+    assert_eq!(n.notes[0].asks.win(), Some(ask_b));
     n.event(ask_b, sym_key(keysym::ESCAPE), &mut ctx);
-    assert_eq!(n.notes.len(), 1, "No on B's question keeps B");
+    assert_eq!(n.notes.len(), 1);
 }
 
 #[test]
@@ -600,7 +600,7 @@ fn a_long_paragraph_wraps_and_rewraps_when_the_note_is_resized() {
         n.add(Saved { id: "1".into(), text: PARAGRAPH.into(), colour: Colour::Yellow, size: None });
     let rows = |n: &Notes, ctx: &Ctx| {
         let lay = n.edit_layout(n.note(win).unwrap(), ctx);
-        assert_eq!(lay.hscroll, None, "a note never scrolls sideways");
+        assert_eq!(lay.hscroll, None);
         lay.total
     };
     let narrow = rows(&n, &ctx);
@@ -645,8 +645,8 @@ fn a_start_on_a_folder_that_does_not_answer_opens_a_note_and_adds_the_kept_ones_
     let start = Instant::now();
     n.load();
     assert_eq!(n.start(repriseapp::waker()), repriseapp::Start::Continue);
-    assert!(start.elapsed() < Duration::from_secs(5), "the start waited on the folder");
-    assert_eq!(n.notes.len(), 1, "a new note shows at once");
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert_eq!(n.notes.len(), 1);
     go.send(()).unwrap();
     let reply = wake_until(&mut n, "the kept note never landed", |n, _| n.notes.len() == 2);
     assert!(reply.redraw_all && !reply.quit);
@@ -664,7 +664,7 @@ fn a_login_start_on_a_folder_that_does_not_answer_ends_once_it_reads_no_notes() 
     assert!(n.notes.is_empty());
     go.send(()).unwrap();
     wake_until(&mut n, "the program never ended", |_, r| r.quit);
-    assert!(kept(dir.path()).is_empty(), "no note made");
+    assert!(kept(dir.path()).is_empty());
 }
 
 #[test]
@@ -676,13 +676,13 @@ fn a_note_deleted_while_its_save_waits_on_the_folder_stays_deleted() {
     n.event(win, typed("Buy milk"), &mut ctx);
     let go = held(&n.home);
     let start = Instant::now();
-    assert!(!n.save_due(later()), "the save is out");
+    assert!(!n.save_due(later()));
     n.delete(win);
     assert!(start.elapsed() < Duration::from_secs(5), "the loop waited on the folder");
     go.send(()).unwrap();
     let synced = n.home.send(|| ());
     synced.wait(Duration::from_secs(30)).expect("the worker ran");
-    assert!(kept(dir.path()).is_empty(), "the save left behind did not bring it back");
+    assert!(kept(dir.path()).is_empty());
 }
 
 #[test]
@@ -693,11 +693,11 @@ fn a_save_that_fails_past_the_wait_is_told_on_a_wake() {
     let win = n.notes[0].win;
     n.event(win, typed("Buy milk"), &mut ctx);
     let go = held(&n.home);
-    assert!(!n.save_due(later()), "the save is out");
+    assert!(!n.save_due(later()));
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
     go.send(()).unwrap();
     wake_until(&mut n, "the failure was never told", |n, _| n.notes[0].error.is_shown());
-    assert!(n.notes[0].save.pending(), "the save is tried again");
+    assert!(n.notes[0].save.pending());
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     let go = held(&n.home);
     assert!(!n.save_due(later()), "the retry is out");
@@ -715,8 +715,8 @@ fn a_close_while_a_save_waits_on_the_folder_hides_the_notes_and_quits_once_it_is
     n.event(win, typed("Buy milk"), &mut ctx);
     let go = held(&n.home);
     let reply = n.event(win, Event::CloseRequest, &mut ctx);
-    assert!(!reply.quit, "the save is still out");
-    assert!(n.children(&ctx).is_empty(), "the notes are hidden");
+    assert!(!reply.quit);
+    assert!(n.children(&ctx).is_empty());
     go.send(()).unwrap();
     wake_until(&mut n, "it never quit", |_, r| r.quit);
     assert_eq!(kept(dir.path())[0].text, "Buy milk");
@@ -752,7 +752,7 @@ fn a_close_that_cannot_save_a_note_asks_and_only_yes_quits() {
     assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
     asks_to_close_unsaved(&n);
     assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
-    assert_eq!(n.notes[0].asks.len(), 1, "asked once");
+    assert_eq!(n.notes[0].asks.len(), 1);
     let ask = asks_to_close_unsaved(&n);
     let kept_open = n.event(ask, sym_key(keysym::RETURN), &mut ctx);
     assert!(!kept_open.quit && n.notes[0].asks.is_empty(), "No stays");
@@ -791,7 +791,7 @@ fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
     n.event(win, typed("Buy milk"), &mut ctx);
     let go = held(&n.home);
     assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
-    assert!(n.children(&ctx).is_empty(), "the notes are hidden");
+    assert!(n.children(&ctx).is_empty());
     refuse_writes(dir.path());
     go.send(()).unwrap();
     let reply = wake_until(&mut n, "the question never came", |n, r| {

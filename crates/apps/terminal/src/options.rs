@@ -541,7 +541,7 @@ mod tests {
 
         o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
         o.font_box.as_mut().unwrap().form.show_edit_text(fontdlg::SIZE, "0");
-        assert!(o.font_event(form::Event::Default).is_err(), "the program says why");
+        assert!(o.font_event(form::Event::Default).is_err());
         assert!(o.font_box.is_some());
         assert_eq!(o.font_event(form::Event::Cancel), Ok(true));
         assert!(o.font_box.is_none());
@@ -589,7 +589,7 @@ mod tests {
             o.event(propsheet::Event::Apply),
             Outcome::Apply(Change::new(Settings::default(), want.clone()))
         );
-        assert!(!o.dirty(), "the applied settings are the new baseline");
+        assert!(!o.dirty());
         o.sheet.pages[APPEARANCE].set_combo("scheme", 1);
         changed(&mut o, APPEARANCE, "scheme");
         assert_eq!(
@@ -656,11 +656,11 @@ mod tests {
 
         pressed(&mut o, "add");
         o.profile_event(form::Event::Pressed("cancel"));
-        assert_eq!(o.settings().profiles.len(), 1, "Cancel adds nothing");
+        assert_eq!(o.settings().profiles.len(), 1);
 
         pressed(&mut o, "remove");
         assert!(o.settings().profiles.is_empty());
-        assert!(!o.dirty(), "back to what was applied");
+        assert!(!o.dirty());
     }
 
     #[test]

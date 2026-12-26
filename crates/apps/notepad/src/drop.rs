@@ -217,7 +217,7 @@ mod tests {
         let r = np.event(MAIN, at(x, lay.inner.y + 40), &mut ctx);
         assert!(!r.tick, "the middle of the edit rests still");
         let r = np.event(MAIN, Event::DragMotion { x, y: bottom, action: None }, &mut ctx);
-        assert!(r.tick, "the bottom row asks for a tick");
+        assert!(r.tick);
         assert_eq!(np.view.top, 0, "nothing moves before the tick");
         for top in 1..=3 {
             let r = np.event(MAIN, Event::Tick, &mut ctx);
@@ -226,7 +226,7 @@ mod tests {
         }
         np.event(MAIN, Event::DragMotion { x, y: lay.inner.y + 40, action: None }, &mut ctx);
         let r = np.event(MAIN, Event::Tick, &mut ctx);
-        assert!(!r.tick, "moved away, the ticks stop");
+        assert!(!r.tick);
         assert_eq!(np.view.top, 3);
 
         np.event(MAIN, at(x, lay.inner.y + 2), &mut ctx);
@@ -272,7 +272,7 @@ mod tests {
         np.event(MAIN, enter(TEXT), &mut ctx);
         let r = np.event(MAIN, data("A", DropId(1)), &mut ctx);
         assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
-        assert!(np.hover.is_some(), "the second drag still rests on Notepad");
+        assert!(np.hover.is_some());
         np.event(MAIN, land(DropId(2)), &mut ctx);
         let r = np.event(MAIN, data("B", DropId(2)), &mut ctx);
         assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
@@ -304,7 +304,7 @@ mod tests {
         };
         np.event(MAIN, enter, &mut ctx);
         np.event(MAIN, Event::DragLanded { x, y, drop: DropId(4) }, &mut ctx);
-        assert!(np.hover.is_none(), "the landing ends the hover");
+        assert!(np.hover.is_none());
         np.view.top = 50;
         let data = Event::DragDrop {
             x,
@@ -367,7 +367,7 @@ mod tests {
         let ev = drop(Dropped::Files(vec![p]), DragAction::Copy);
         np.event(MAIN, ev, &mut test_ctx());
         crate::tests::paste_under_savechanges_then_no(&mut np);
-        assert_eq!(np.path, None, "the dropped file waits for the answer");
+        assert_eq!(np.path, None);
         np.answer_box(Some(1));
         assert_eq!(np.edit.text(), "theirs", "the second No opens it");
     }

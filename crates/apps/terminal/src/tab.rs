@@ -669,7 +669,7 @@ mod tests {
     #[test]
     fn a_bell_inside_the_gap_of_a_rung_one_stays_quiet() {
         let (mut last, t) = (None, Instant::now());
-        assert!(rings(&mut last, t), "the first bell rings");
+        assert!(rings(&mut last, t));
         assert!(!rings(&mut last, t + BELL_GAP / 2), "inside the gap");
         assert!(rings(&mut last, t + BELL_GAP), "the gap has passed");
         assert!(

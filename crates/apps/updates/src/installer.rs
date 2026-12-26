@@ -2259,7 +2259,7 @@ mod tests {
             shield: true,
             ..Found::default()
         })));
-        assert_eq!(app.sheet.only_me, Some(false), "every user by default");
+        assert_eq!(app.sheet.only_me, Some(false));
         assert_eq!((&app.sheet.note, app.sheet.shield), (&all, true));
         let mut ctx = test_ctx(100);
         app.form(&ctx).focus_id(installsheet::ONLY_ME);
@@ -2268,7 +2268,7 @@ mod tests {
         assert_eq!((&app.sheet.note, app.sheet.shield), (&me, false));
         let f = app.form(&ctx);
         let focus = f.focus().map(|i| f.items[i].id);
-        assert_eq!(focus, Some(installsheet::ONLY_ME), "the focus stays on it");
+        assert_eq!(focus, Some(installsheet::ONLY_ME));
         app.choose(Choice::Go);
         assert_eq!(asked.try_recv().map(|g| g.checked), Ok(true));
         app.worker_msg(Msg::Ended(Err(Failure::Source("dl.example.org".into()))));
@@ -2830,7 +2830,7 @@ mod tests {
         })));
         assert_eq!(app.sheet.stage, Stage::Asking { ready: true });
         app.choose(Choice::Go);
-        assert!(go_rx.try_recv().is_ok(), "the worker was told to go");
+        assert!(go_rx.try_recv().is_ok());
         assert!(matches!(app.sheet.stage, Stage::Running { .. }));
         assert!(!app.choose(Choice::Cancel).quit, "a run is not left behind");
         app.worker_msg(Msg::Ended(Err(Failure::Dismissed)));
@@ -2849,11 +2849,11 @@ mod tests {
         tx.send(Msg::Found(Box::new(Found { ready: true, ..Found::default() }))).unwrap();
         app.drain();
         app.choose(Choice::Go);
-        assert!(!app.choose(Choice::Cancel).quit, "Cancel is greyed mid-run");
+        assert!(!app.choose(Choice::Cancel).quit);
         drop(tx);
         app.drain();
         assert_eq!(app.sheet.stage, Stage::Failed("The install stopped unexpectedly.".into()));
-        assert!(app.choose(Choice::Cancel).quit, "Close ends the program");
+        assert!(app.choose(Choice::Cancel).quit);
 
         let mut app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));
         let (tx, rx) = channel();
@@ -2885,7 +2885,7 @@ mod tests {
             ..Found::default()
         })));
         bundle.worker_msg(Msg::Download(30_400_000));
-        assert_eq!(bundle.sheet.facts[0].1, "12.0 MB", "a known size is kept");
+        assert_eq!(bundle.sheet.facts[0].1, "12.0 MB");
     }
 
     #[test]
@@ -2926,7 +2926,7 @@ mod tests {
         })));
         let mut ctx = test_ctx(100);
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        assert!(app.look_at.is_none(), "nothing is open");
+        assert!(app.look_at.is_none());
         app.sheet.open = Some("App".into());
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.look_at.is_some() && app.sheet.open.is_some());
@@ -3342,7 +3342,7 @@ mod tests {
         assert_eq!(app.sheet.stage, Stage::Refused);
         assert_eq!(app.sheet.note, "Installing it would remove reprise (part of Reprise).");
         assert!(!app.choose(Choice::Go).redraw);
-        assert!(go_rx.try_recv().is_err(), "the worker never runs");
+        assert!(go_rx.try_recv().is_err());
         let close = app.sheet.choice(&reprisekit::controls::form::Event::Default);
         assert_eq!(close, Some(Choice::Close));
     }

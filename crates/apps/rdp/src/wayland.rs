@@ -413,12 +413,8 @@ mod tests {
         let socket = dir.path().join("wayland-1");
         let _compositor = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let found = socket.to_str();
-        assert!(connect_in(found, true).is_ok(), "the display found");
-        assert_eq!(
-            connect_in(None, true).err().as_deref(),
-            Some(NOT_FOUND),
-            "nothing before it is found"
-        );
+        assert!(connect_in(found, true).is_ok());
+        assert_eq!(connect_in(None, true).err().as_deref(), Some(NOT_FOUND));
     }
 
     #[test]
@@ -463,7 +459,7 @@ mod tests {
         let conn = Connection::from_socket(ours).unwrap();
         let watch = tokio::spawn(closed(conn));
         tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!watch.is_finished(), "an open display is still watched");
+        assert!(!watch.is_finished());
         drop(compositor);
         tokio::time::timeout(Duration::from_secs(5), watch)
             .await

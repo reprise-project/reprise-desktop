@@ -703,7 +703,7 @@ pub(crate) mod tests {
     async fn another_user_is_rejected_without_the_helper() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(validate(dir.path(), "root", "secret").await, CredentialDecision::Reject);
-        assert!(!dir.path().join("args").exists(), "the helper must not run");
+        assert!(!dir.path().join("args").exists());
     }
 
     #[tokio::test(start_paused = true)]
@@ -711,7 +711,7 @@ pub(crate) mod tests {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(validate(dir.path(), "alice", "").await, CredentialDecision::Reject);
-        assert!(!dir.path().join("args").exists(), "the helper must not run");
+        assert!(!dir.path().join("args").exists());
         assert!(crate::listen::tests::logged_containing("sent no password"));
     }
 
@@ -761,7 +761,7 @@ pub(crate) mod tests {
         let path = script(dir.path(), "read -r pw\nexec sleep 60\n");
         let started = std::time::Instant::now();
         let e = converse(&path, "alice", b"secret\n", Duration::from_millis(200)).unwrap_err();
-        assert!(started.elapsed() < Duration::from_secs(10), "killed, not waited for");
+        assert!(started.elapsed() < Duration::from_secs(10));
         assert!(e.to_string().ends_with("gave no verdict within 200ms"), "{e}");
     }
 
@@ -771,7 +771,7 @@ pub(crate) mod tests {
         let path = script(dir.path(), "read -r pw\nsleep 60 &\nexec sleep 60\n");
         let started = std::time::Instant::now();
         let e = converse(&path, "alice", b"secret\n", Duration::from_millis(200)).unwrap_err();
-        assert!(started.elapsed() < Duration::from_secs(10), "the background sleep is killed too");
+        assert!(started.elapsed() < Duration::from_secs(10));
         assert!(e.to_string().ends_with("gave no verdict within 200ms"), "{e}");
     }
 
@@ -785,7 +785,7 @@ pub(crate) mod tests {
             PasswordCheck::new("alice".into(), &path, SocketAddr::new(A, 50000), throttle.clone());
         let decision = check.validate(&credentials("alice", "secret")).await.unwrap();
         assert_eq!(decision, CredentialDecision::Accept);
-        assert_eq!(throttle.lock().unwrap().failures(A), 0, "not a failure");
+        assert_eq!(throttle.lock().unwrap().failures(A), 0);
         assert!(crate::listen::tests::logged(
             "192.0.2.1:50000: alice's password has expired; logged in to the running session"
         ));
@@ -873,8 +873,8 @@ pub(crate) mod tests {
             validate_from(dir.path(), &throttle, "alice", "secret").await,
             CredentialDecision::Reject
         );
-        assert_eq!(started.elapsed(), Duration::ZERO, "no wait is served");
-        assert!(!dir.path().join("args").exists(), "the helper must not run");
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        assert!(!dir.path().join("args").exists());
         assert_eq!(throttle.lock().unwrap().failures(A), 4, "no failure is added");
     }
 
@@ -962,7 +962,7 @@ pub(crate) mod tests {
             validate_from(dir.path(), &throttle, "alice", "guess").await,
             CredentialDecision::Reject
         );
-        assert_eq!(started.elapsed(), REFUSE_DELAY, "the back-off is not added");
+        assert_eq!(started.elapsed(), REFUSE_DELAY);
         assert_eq!(throttle.lock().unwrap().failures(A), FREE_FAILURES + 1);
     }
 
@@ -984,7 +984,7 @@ pub(crate) mod tests {
             validate_from(dir.path(), &throttle, "alice", "secret").await,
             CredentialDecision::Reject
         );
-        assert!(!dir.path().join("args").exists(), "the helper must not run");
+        assert!(!dir.path().join("args").exists());
         assert!(crate::listen::tests::logged(
             "Remote Desktop logins are paused for 10 minutes after repeated failures"
         ));
@@ -1016,7 +1016,7 @@ pub(crate) mod tests {
             validate_from(dir.path(), &throttle, "alice", "secret").await,
             CredentialDecision::Accept
         );
-        assert!(!throttle.lock().unwrap().paused(), "a success is no failure");
+        assert!(!throttle.lock().unwrap().paused());
         throttle.lock().unwrap().failed(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 1)));
         assert!(throttle.lock().unwrap().paused());
     }

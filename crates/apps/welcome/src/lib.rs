@@ -1136,7 +1136,7 @@ mod tests {
         app.picture_thumbs = Some(worker);
         app.ask_picture_thumbs(&ctx);
         let t = app.picture_thumbs.as_ref().unwrap();
-        assert!(t.asked(&night, 1), "the row in view is asked for");
+        assert!(t.asked(&night, 1));
         let mut thumb = Canvas::new(24, 16);
         thumb.pixels.fill(0xff33_6699);
         t.deliver(repriseapp::thumbs::Done {
@@ -1195,7 +1195,7 @@ mod tests {
         let reprisekit::controls::form::Control::ListBox { list, icons } = &it.control else {
             panic!("the list");
         };
-        assert!(list.items.len() > 20, "every built-in is listed");
+        assert!(list.items.len() > 20);
         let lay = listbox::layout(list, it.rect, &forms.controls());
         let room = lay.inner.width - listbox::text_x(list, &lay, icons) - 2;
         let px = forms.fonts.size_px;
@@ -1220,7 +1220,7 @@ mod tests {
         ctx.text_size = 200;
         assert_ne!(px(&ctx), small);
         app.welcome(&ctx);
-        assert_eq!(keyed(&app), Some(px(&ctx)), "the icons are drawn again at 200%");
+        assert_eq!(keyed(&app), Some(px(&ctx)));
     }
 
     #[test]
@@ -1279,9 +1279,9 @@ mod tests {
         assert!(!sample_dark(app.welcome(&ctx)));
         repriseapp::set_session_dark(true);
         let w = app.welcome(&ctx);
-        assert!(w.picks.dark, "Dark ticks once the session is dark");
-        assert!(sample_dark(w), "and the sample turns dark");
-        assert!(app.wanted.dark, "the picks read dark too");
+        assert!(w.picks.dark);
+        assert!(sample_dark(w));
+        assert!(app.wanted.dark);
     }
 
     #[test]
@@ -1296,7 +1296,7 @@ mod tests {
         repriseapp::set_session_dark(true);
         let form = &app.welcome(&ctx).wizard.form;
         let focused = form.focus().map(|i| form.items[i].id);
-        assert_eq!(focused, Some("dark"), "the focus stays on Dark");
+        assert_eq!(focused, Some("dark"));
     }
 
     #[test]
@@ -1309,7 +1309,7 @@ mod tests {
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
-        assert!(app.error.is_shown(), "the box says why");
+        assert!(app.error.is_shown());
         app.error.close();
         std::fs::remove_file(&blocker).unwrap();
         app.welcome(&ctx).picks.text_size = 150;
@@ -1444,7 +1444,7 @@ mod tests {
         app.picked(&ctx);
         app.welcome(&ctx).picks.text_size = 150;
         app.picked(&ctx);
-        assert!(!config.exists(), "not written yet");
+        assert!(!config.exists());
         go.send(()).unwrap();
         wake_until(&mut app, &woke, "the write never landed", |app, _| app.applied == 2);
         let text = std::fs::read_to_string(&config).unwrap();
@@ -1514,10 +1514,10 @@ mod tests {
         assert!(repriseapp::Extended::hidden(&app));
         go.send(()).unwrap();
         wake_until(&mut app, &woke, "Welcome never came back", |app, reply| {
-            assert!(!reply.quit, "a failed pick does not end Welcome");
+            assert!(!reply.quit);
             !repriseapp::Extended::hidden(app)
         });
-        assert!(app.error.is_shown(), "the box says why");
+        assert!(app.error.is_shown());
     }
 
     #[test]
@@ -1535,7 +1535,7 @@ mod tests {
         repriseapp::set_session_dark(true);
         app.welcome(&ctx);
         repriseapp::set_session_dark(false);
-        assert!(app.welcome(&ctx).picks.dark, "Dark stays ticked");
+        assert!(app.welcome(&ctx).picks.dark);
         go.send(()).unwrap();
         wake_until(&mut app, &woke, "the write never landed", |app, _| app.applied == 1);
         assert!(app.welcome(&ctx).picks.dark);
@@ -1549,7 +1549,7 @@ mod tests {
         let mut app = WelcomeApp::new(config.clone(), home(), None);
         let ctx = test_ctx(100);
         repriseapp::set_session_dark(true);
-        assert!(app.welcome(&ctx).picks.dark, "the turn ticks Dark");
+        assert!(app.welcome(&ctx).picks.dark);
         app.welcome(&ctx).picks.dark = false;
         app.picked(&ctx);
         let text = std::fs::read_to_string(&config).unwrap();
@@ -1565,8 +1565,8 @@ mod tests {
         app.find_entries(settings_entry);
         let mut ctx = test_ctx(100);
         let reply = app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
-        assert!(!reply.quit, "the entries are still out");
-        assert!(repriseapp::Extended::hidden(&app), "the window is hidden");
+        assert!(!reply.quit);
+        assert!(repriseapp::Extended::hidden(&app));
         go.send(()).unwrap();
         wake_until(&mut app, &woke, "it never quit", |_, reply| reply.quit);
     }
@@ -1578,8 +1578,8 @@ mod tests {
         let go = reprisebus::testbus::held(&app.home);
         app.find_entries(settings_entry);
         let ids = |app: &WelcomeApp| app.shown_links().iter().map(|l| l.id).collect::<Vec<_>>();
-        assert_eq!(ids(&app), ["settings", "import"], "every link until they land");
-        assert!(app.open("settings").spawn.is_empty(), "inert until it lands");
+        assert_eq!(ids(&app), ["settings", "import"]);
+        assert!(app.open("settings").spawn.is_empty());
         go.send(()).unwrap();
         wake_until(&mut app, &woke, "the entries never landed", |app, _| app.entries.is_some());
         assert_eq!(ids(&app), ["settings"]);
@@ -1604,7 +1604,7 @@ mod tests {
         std::fs::write(&config, "[appearance]\nmode = \"dark\"\n").unwrap();
         assert!(!app.welcome(&ctx).picks.dark);
         app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
-        assert!(app.welcome(&ctx).picks.dark, "the imported mode shows");
+        assert!(app.welcome(&ctx).picks.dark);
         assert!(app.touched == settings::Touched::default(), "it is no pick");
     }
 

@@ -290,7 +290,7 @@ mod tests {
         let (term, _) = parsed(&long);
         let uri = |c| term.grid()[Point::new(Line(0), Column(c))].hyperlink();
         assert_eq!(uri(0).map(|l| l.uri().to_owned()).as_deref(), Some("https://x"));
-        assert_eq!(uri(1), None, "the dropped open ends the link");
+        assert_eq!(uri(1), None);
     }
 
     #[test]

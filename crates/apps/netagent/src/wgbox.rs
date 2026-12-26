@@ -155,7 +155,7 @@ mod tests {
         let b = wg_box(&all());
         let (w, h) = b.size;
         let mut above = rect(&b, "intro").bottom();
-        assert!(rect(&b, "key0_l").y >= ICON.bottom(), "the rows clear the icon");
+        assert!(rect(&b, "key0_l").y >= ICON.bottom());
         for (label, field) in [("key0_l", "key0"), ("key1_l", "key1"), ("key2_l", "key2")] {
             let (l, f) = (rect(&b, label), rect(&b, field));
             assert!(l.y >= above, "{label} sits below the row above");

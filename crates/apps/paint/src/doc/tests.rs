@@ -212,7 +212,7 @@ fn curve_bends_by_its_control_points() {
     assert_eq!(rows(&d)[4], "#########");
     drag(&mut d, Tool::Curve, &[(4, 0)], Ink::Primary, NO);
     assert!(d.pending(), "a second control point may follow");
-    assert!(rows(&d)[4] != "#########", "the line bent");
+    assert!(rows(&d)[4] != "#########");
     drag(&mut d, Tool::Curve, &[(4, 0)], Ink::Primary, NO);
     assert!(!d.pending());
     assert_eq!(d.hist.depth(), 1, "a curve is one step");
@@ -234,7 +234,7 @@ fn airbrush_sprays_on_each_tick() {
     assert!(first > 0 && later > first);
     let released = d.img.clone();
     d.tick();
-    assert_eq!(d.img, released, "no spray once released");
+    assert_eq!(d.img, released);
     for y in 0..21 {
         for x in 0..21 {
             if d.img.get(x, y) == Some(BLACK) {
@@ -267,7 +267,7 @@ fn a_click_inside_a_selection_opens_no_edit_until_it_moves() {
     d.img.set(0, 0, BLACK);
     drag(&mut d, Tool::Select, &[(0, 0), (1, 0)], Ink::Primary, NO);
     drag(&mut d, Tool::Select, &[(0, 0)], Ink::Primary, NO);
-    assert!(!d.in_step(), "a click moves nothing");
+    assert!(!d.in_step());
     drag(&mut d, Tool::Select, &[(0, 0), (2, 1)], Ink::Primary, NO);
     assert!(d.in_step(), "moved away");
     drag(&mut d, Tool::Select, &[(2, 1), (0, 0)], Ink::Primary, NO);

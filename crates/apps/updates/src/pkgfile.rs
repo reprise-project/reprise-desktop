@@ -707,7 +707,7 @@ mod tests {
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700, "{mode:o}");
         drop(copy);
-        assert!(!dir.exists(), "the copy's folder goes with it");
+        assert!(!dir.exists());
 
         std::fs::write(from.join("foot-1.28.0-2-x86_64.pkg.tar.zst.sig"), "sig").unwrap();
         let signed = private_copy(&pkg, fresh_dir(&to).unwrap()).unwrap();
@@ -720,7 +720,7 @@ mod tests {
         reprisebus::testbus::mkfifo(&fifo);
         let refused = private_copy(&fifo, fresh_dir(&to).unwrap()).unwrap_err();
         assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "no folder left behind");
+        assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&from);
         let _ = std::fs::remove_dir_all(&to);
     }

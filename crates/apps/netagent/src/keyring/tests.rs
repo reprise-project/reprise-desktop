@@ -196,8 +196,7 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
     assert!(
         !diff(&no_sim, &stored(&[pin(None)]))
             .iter()
-            .any(|c| matches!(c, Change::Write(slot, _) if slot.is_sim_pin())),
-        "a PIN of a profile naming no SIM is never written"
+            .any(|c| matches!(c, Change::Write(slot, _) if slot.is_sim_pin()))
     );
     assert!(diff(&no_sim, &stored(&[pin(None)])).contains(&Change::Delete(pin(None))));
     for kind in ["pppoe", "adsl", "gsm", "cdma", "bluetooth"] {
@@ -288,11 +287,11 @@ fn a_turn_waits_for_every_earlier_turn_of_its_uuid() {
     let first = turns.take(UUID_1);
     let mut second = turns.take(UUID_1);
     let mut other = turns.take("u-2");
-    assert!(ready(pin!(other.wait())), "another uuid's turn goes at once");
+    assert!(ready(pin!(other.wait())));
     let mut waiting = pin!(second.wait());
-    assert!(!ready(waiting.as_mut()), "the second waits for the first");
+    assert!(!ready(waiting.as_mut()));
     drop(first);
-    assert!(ready(waiting.as_mut()), "and goes once it is done");
+    assert!(ready(waiting.as_mut()));
 }
 
 #[test]
@@ -303,9 +302,9 @@ fn a_turn_dropped_before_its_wait_lets_no_later_turn_overtake_the_earlier_ones()
     let mut third = turns.take(UUID_1);
     drop(second);
     let mut waiting = pin!(third.wait());
-    assert!(!ready(waiting.as_mut()), "the third still waits for the first");
+    assert!(!ready(waiting.as_mut()));
     drop(first);
-    assert!(ready(waiting.as_mut()), "and goes once it is done");
+    assert!(ready(waiting.as_mut()));
 }
 
 #[test]
@@ -506,8 +505,7 @@ fn a_store_deletes_the_keys_older_items_so_a_lookup_reads_the_new_one() {
     zbus::block_on(store(&conn, (UUID_1, "Home", ""), (&psk(), &[]), "new", None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
-        [("psk".into(), "new".into()), ("wep-key0".into(), "wep".into())],
-        "only the psk's older item goes"
+        [("psk".into(), "new".into()), ("wep-key0".into(), "wep".into())]
     );
     let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far()));
     assert_eq!(found.as_deref().map(String::as_str), Some("new"));
@@ -648,7 +646,7 @@ fn a_shared_profile_repointed_to_another_network_reads_no_kept_key() {
         found.values.into_iter().next().flatten().map(|v| v.to_string())
     };
     assert_eq!(read(b"Home").as_deref(), Some("hunter22"));
-    assert_eq!(read(b"Evil"), None, "another SSID gets no answer from the keyring");
+    assert_eq!(read(b"Evil"), None);
 }
 
 fn kept_for(fake: &fakesecrets::Fake, ssid: &[u8]) -> Vec<String> {
@@ -679,7 +677,7 @@ fn a_shared_profiles_save_keeps_only_a_key_typed_for_it() {
         Vec::<String>::new(),
         "NetworkManager's copy of Home's key isn't kept for Evil"
     );
-    assert_eq!(kept_for(&fake, b"Home"), ["hunter22"], "Home's item stays");
+    assert_eq!(kept_for(&fake, b"Home"), ["hunter22"]);
     save(&wifi_on(b"Evil", "hunter2"), shared_typed());
     assert_eq!(
         kept_for(&fake, b"Evil"),
@@ -687,7 +685,7 @@ fn a_shared_profiles_save_keeps_only_a_key_typed_for_it() {
         "a value other than the one typed isn't kept"
     );
     save(&wifi_on(b"Evil", "hunter22"), shared_typed());
-    assert_eq!(kept_for(&fake, b"Evil"), ["hunter22"], "a key typed for Evil is kept");
+    assert_eq!(kept_for(&fake, b"Evil"), ["hunter22"]);
     fake.state.lock().items.clear();
     save(&wifi_on(b"Evil", "hunter22"), (false, Some(&[])));
     assert_eq!(kept_for(&fake, b"Evil"), Vec::<String>::new(), "a removed key stays removed");

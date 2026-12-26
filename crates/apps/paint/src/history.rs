@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(img, drawn);
         assert!(h.redo(&mut img));
         assert_eq!(img, grown);
-        assert!(!h.record(img.clone(), &img), "no change is no step");
+        assert!(!h.record(img.clone(), &img));
     }
 
     #[test]

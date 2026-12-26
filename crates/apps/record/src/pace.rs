@@ -145,7 +145,7 @@ mod tests {
         assert_eq!(p.wake(Want::Held), Some(33));
         assert_eq!(p.tick(32, Want::Held), None);
         assert_eq!(p.tick(33, Want::Held), Some(33), "the last change of a burst reaches the file");
-        assert_eq!(p.wake(Want::Nothing), None, "nothing more to code");
+        assert_eq!(p.wake(Want::Nothing), None);
         assert_eq!(p.frame(66), Pace::Hold, "slot 1 is coded");
         assert_eq!(p.frame(70), Pace::Code(67), "at slot 2's time");
     }
@@ -182,7 +182,7 @@ mod tests {
         assert_eq!(p.tick(132, Want::Repeat), None);
         assert_eq!(p.tick(133, Want::Repeat), Some(133));
         assert_eq!(p.wake(Want::Repeat), Some(267));
-        assert_eq!(p.frame(134), Pace::Hold, "the slot has its picture");
+        assert_eq!(p.frame(134), Pace::Hold);
         assert_eq!(p.wake(Want::Held), Some(150));
         assert_eq!(p.tick(150, Want::Held), Some(150));
         assert_eq!(p.tick(1000, Want::Repeat), Some(1000), "missed repeats are skipped");

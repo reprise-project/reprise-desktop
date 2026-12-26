@@ -34,7 +34,7 @@ fn pages_end_on_a_line_break_and_count_the_lines_before_them() {
     let mut p = Paged::open(&path, None, 64).expect("open");
     assert_eq!(p.count(), 9, "540 bytes in pages of 64, the last cut short");
     let pages = texts(&mut p);
-    assert_eq!(pages.join("\n"), text, "the pages hold every byte once");
+    assert_eq!(pages.join("\n"), text);
     let mut before = 0;
     for (k, page) in pages.iter().enumerate() {
         assert!(page.starts_with("line "), "page {k} starts a line: {page:?}");
@@ -51,7 +51,7 @@ fn a_line_longer_than_a_page_is_cut_on_a_character() {
     let path = file(tmp.path(), "one.txt", text.as_bytes());
     let mut p = Paged::open(&path, None, 16).expect("open");
     let pages = texts(&mut p);
-    assert_eq!(pages.concat(), text, "no character is split or lost");
+    assert_eq!(pages.concat(), text);
     assert!(pages.iter().all(|t| t.len() <= 32), "a page holds at most two pages' bytes");
     assert_eq!(p.first_line(p.count() - 1).map(|(l, _)| l), Some(0));
 }
@@ -117,8 +117,8 @@ fn a_file_that_shrinks_reads_short_and_is_noted_once() {
         .open(&path)
         .and_then(|f| f.set_len(100))
         .expect("truncate");
-    assert_eq!(p.changed(), Some(Change::Other), "a shrink is seen");
-    assert_eq!(p.changed(), None, "and noted once");
+    assert_eq!(p.changed(), Some(Change::Other));
+    assert_eq!(p.changed(), None);
     let last = p.count() - 1;
     assert_eq!(p.read(last).expect("read").text, "", "past the end reads nothing");
     assert!(locate(&mut p, 59).is_ok(), "a count past the end never fails");
@@ -151,7 +151,7 @@ fn the_view_holds_one_fd_until_another_document_takes_its_place() {
     for k in 0..np.paged.as_ref().expect("paged").count() {
         np.turn_to(k, At::Top);
     }
-    assert_eq!(held(&path), 1, "pages read through the one fd");
+    assert_eq!(held(&path), 1);
     np.show_document("", Format::default(), None, None);
     assert_eq!(held(&path), 0);
 }
@@ -280,7 +280,7 @@ fn a_file_over_the_open_limit_opens_read_only_with_edits_save_and_printing_greye
     std::io::Write::write_all(&mut &f, b"first line\nsecond\n").expect("write");
     f.set_len(crate::document::MAX_OPEN_BYTES + 1).expect("grow");
     let np = Notepad::new(Some(path.clone()));
-    assert!(np.asks.is_empty(), "no box");
+    assert!(np.asks.is_empty());
     assert_eq!(np.title(), "huge.log (Read-only) - Notepad");
     assert!(np.edit.is_read_only());
     assert_eq!(np.edit.lines()[..2], ["first line", "second"]);
@@ -327,7 +327,7 @@ fn typing_pasting_and_time_date_leave_a_paged_file_alone() {
     np.event(MAIN, key(keysym::F5), &mut ctx);
     np.event(MAIN, Event::Pasted("pasted".into()), &mut ctx);
     assert_eq!(np.edit.text(), before);
-    assert!(!np.dirty(), "nothing asks to be saved");
+    assert!(!np.dirty());
 }
 
 #[test]
@@ -373,9 +373,9 @@ fn a_page_turn_that_does_not_read_in_time_keeps_the_page_and_shows_it_once_read(
     let mut ctx = test_ctx();
     np.event(MAIN, key(keysym::PAGE_DOWN), &mut ctx);
     np.event(MAIN, key(keysym::PAGE_DOWN), &mut ctx);
-    assert!(np.walking(), "the read goes on past the wait");
+    assert!(np.walking());
     assert_eq!(np.paged.as_ref().map(|p| p.page), Some(0));
-    assert_eq!(np.edit.text(), first, "the page shown stays");
+    assert_eq!(np.edit.text(), first);
     release.send(()).expect("the walk waits");
     np.finish_walk();
     assert_eq!(np.paged.as_ref().map(|p| p.page), Some(1));
@@ -393,7 +393,7 @@ fn a_page_turn_notes_a_file_grown_since_it_opened_once() {
     np.asks.withdraw(|_| true);
     np.turn_to(2, At::Top);
     np.finish_walk();
-    assert!(np.asks.is_empty(), "the note is raised once");
+    assert!(np.asks.is_empty());
 }
 
 #[test]
@@ -438,7 +438,7 @@ fn save_as_onto_the_file_shown_looks_at_it_on_the_walk() {
     let (release, gate) = std::sync::mpsc::channel();
     np.walk_gate = Some(gate);
     np.saveas_write(own.clone());
-    assert!(np.walking(), "the name is looked at on the walk");
+    assert!(np.walking());
     release.send(()).expect("the walk waits");
     np.finish_walk();
     assert!(np.asks.is_empty());
@@ -497,7 +497,7 @@ fn go_to_reaches_a_line_on_another_page_and_says_one_past_the_end_is_out_of_rang
     np.goto = Some(crate::goto_form("1"));
     np.go_to_line("40");
     np.finish_walk();
-    assert!(np.goto.is_none(), "Go To closes once the line shows");
+    assert!(np.goto.is_none());
     assert_eq!(np.edit.lines()[np.edit.caret().line], "line 039");
     assert_eq!(np.bar_text(), "Ln 40, Col 1");
     np.go_to_line("61");
@@ -506,7 +506,7 @@ fn go_to_reaches_a_line_on_another_page_and_says_one_past_the_end_is_out_of_rang
     np.go_to_line("62");
     np.finish_walk();
     assert_eq!(np.bar_text(), "Ln 61, Col 1", "a refused line leaves the caret");
-    assert!(matches!(np.asks.up(), Some((_, crate::Ask::Error))), "and says it is out of range");
+    assert!(matches!(np.asks.up(), Some((_, crate::Ask::Error))));
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut fresh = paged_np(tmp.path());
     fresh.go_to_line("62");
@@ -526,8 +526,7 @@ fn save_as_copies_the_file_and_the_view_goes_on_from_the_copy() {
     np.saveas_dialog();
     let encoding = np.saveas.as_ref().and_then(|d| d.extra()).and_then(|f| f.item("encoding"));
     assert!(
-        matches!(encoding.map(|i| &i.control), Some(reprisekit::controls::form::Control::Combo(c)) if !c.enabled),
-        "the copy keeps the file's encoding"
+        matches!(encoding.map(|i| &i.control), Some(reprisekit::controls::form::Control::Combo(c)) if !c.enabled)
     );
     let copy = tmp.path().join("copy.log");
     np.saveas_write(copy.clone());
@@ -536,15 +535,11 @@ fn save_as_copies_the_file_and_the_view_goes_on_from_the_copy() {
     assert_eq!(std::fs::read(&copy).expect("read"), numbered(60).as_bytes());
     assert_eq!(np.title(), "copy.log (Read-only) - Notepad");
     assert_eq!(np.paged.as_ref().map(|p| p.page), Some(3));
-    assert_eq!(held(&tmp.path().join("big.log")), 0, "the original is let go");
+    assert_eq!(held(&tmp.path().join("big.log")), 0);
     let own = tmp.path().join("copy.log");
     np.saveas_dialog();
     np.saveas_write(own.clone());
-    assert_eq!(
-        std::fs::read(&own).expect("read"),
-        numbered(60).as_bytes(),
-        "a copy over itself keeps it"
-    );
+    assert_eq!(std::fs::read(&own).expect("read"), numbered(60).as_bytes());
 }
 
 #[test]
@@ -614,7 +609,7 @@ fn replace_all_from_a_replace_left_open_changes_nothing_and_closing_asks_nothing
     assert!(!np.save(), "Save writes nothing over a file shown a page at a time");
     assert_eq!(std::fs::read(&path).expect("read"), numbered(60).as_bytes());
     let closed = np.event(MAIN, Event::CloseRequest, &mut ctx);
-    assert!(closed.quit && np.asks.is_empty(), "nothing asks to be saved");
+    assert!(closed.quit && np.asks.is_empty());
 }
 
 #[test]
@@ -733,7 +728,7 @@ fn a_long_walk_takes_no_input_and_its_box_cancels_it() {
     np.event(MAIN, ctrl(keysym::END), &mut ctx);
     assert!(np.walking(), "the count toward the last page runs on a walk");
     np.event(MAIN, key(keysym::DOWN), &mut ctx);
-    assert_eq!(np.edit.caret(), multiedit::Pos::default(), "keys wait");
+    assert_eq!(np.edit.caret(), multiedit::Pos::default());
     np.answered(Ask::Walk, None);
     go.send(()).expect("the walk waits");
     np.finish_walk();
@@ -770,7 +765,7 @@ fn a_cancelled_walk_stuck_in_a_read_says_so_and_lets_the_window_close() {
     np.answered(Ask::Walk, None);
     np.walk_woke_at(std::time::Instant::now() + std::time::Duration::from_secs(3));
     let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
-    assert!(text.is_some_and(|t| t.contains("does not respond")), "the stuck read is told");
+    assert!(text.is_some_and(|t| t.contains("does not respond")));
     assert!(
         np.event(MAIN, Event::CloseRequest, &mut ctx).quit,
         "a cancelled walk lets the close box through"

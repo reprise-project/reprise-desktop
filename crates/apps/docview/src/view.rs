@@ -212,7 +212,7 @@ mod tests {
         let max = max_ratio(&[LETTER, poster], 2.0);
         assert!(14_400.0 * max * POINT * 2.0 <= f64::from(MAX_SIDE));
         assert!(14_400.0 * (max + 0.01) * POINT * 2.0 > f64::from(MAX_SIDE));
-        assert_eq!(step(max, true, max), max, "no step past it");
+        assert_eq!(step(max, true, max), max);
         assert_eq!(held(100.0, max), max);
         assert_eq!(held(0.0, max), imageview::ZOOMS[0]);
         let long = max_ratio(&vec![LETTER; 100_000], 1.0);

@@ -59,7 +59,7 @@ fn a_save_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     assert_eq!(box_text(&np), Some(("Saving a.txt...".into(), vec!["Cancel".into()])));
     let mut ctx = test_ctx();
     np.event(MAIN, letter("x"), &mut ctx);
-    assert_eq!(np.edit.text(), "new", "the document takes no keys meanwhile");
+    assert_eq!(np.edit.text(), "new");
     assert!(np.dirty(), "unsaved until the write lands");
     assert!(np.take_saving().is_none());
 
@@ -68,7 +68,7 @@ fn a_save_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "new");
     assert!(!np.dirty());
     assert_eq!(seen(np.stamp), seen(Stamp::of(&path)), "stamped on the job");
-    assert!(np.asks.is_empty(), "the box goes");
+    assert!(np.asks.is_empty());
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn a_save_whose_job_dies_says_why_and_lets_input_go() {
     assert!(np.saving());
     drop(go);
     landed(&mut np, &woke);
-    assert!(!np.saving(), "input is not held any more");
+    assert!(!np.saving());
     assert!(matches!(np.asks.up(), Some((_, Ask::Error))));
     assert!(np.dirty());
 }
@@ -131,7 +131,7 @@ fn cancel_stops_a_save_that_has_not_written_and_the_next_save_writes() {
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "old");
     let mut ctx = test_ctx();
     np.event(MAIN, Event::Wake, &mut ctx);
-    assert!(np.dirty(), "a cancelled save leaves the text unsaved");
+    assert!(np.dirty());
     np.event(MAIN, letter("x"), &mut ctx);
     assert!(np.save());
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "newx");
@@ -171,8 +171,8 @@ fn save_as_over_another_file_then_yes_then_cancel_leaves_it_untouched() {
         woke.recv_timeout(LONG).expect("the job never ended");
     }
     assert_eq!(std::fs::read_to_string(&theirs).expect("read"), "theirs");
-    assert_eq!(np.path, Some(path), "the document keeps its name");
-    assert!(np.saveas.is_some(), "Save As stays up");
+    assert_eq!(np.path, Some(path));
+    assert!(np.saveas.is_some());
 }
 
 /// The held job stands for one already writing.
@@ -203,7 +203,7 @@ fn save_as_past_the_wait_adopts_the_name_once_it_lands() {
     let copy = tmp.path().join("b.txt");
     np.saveas_dialog();
     np.saveas_write(copy.clone());
-    assert!(np.saveas.is_some(), "Save As stays up while the write is out");
+    assert!(np.saveas.is_some());
     assert_eq!(np.asks.win().and_then(|w| np.parent(w)), Some(crate::SAVEAS));
     go.send(()).expect("release");
     landed(&mut np, &woke);

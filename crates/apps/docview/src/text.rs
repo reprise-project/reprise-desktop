@@ -856,7 +856,7 @@ mod tests {
         let t = page(&["one two", "three"]);
         assert_eq!(t.text(0..t.len()), "one two\nthree");
         assert_eq!(t.text(3..6), "two\n", "a range takes the break before the glyph after it");
-        assert_eq!(t.text(Range { start: 4, end: 2 }), "", "a reversed range is empty");
+        assert_eq!(t.text(Range { start: 4, end: 2 }), "");
     }
 
     #[test]
@@ -993,7 +993,7 @@ mod tests {
         let peace = run("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", 194.0, -6.0);
         let t = PageText::new([peace, run("123", 152.0, 6.0)].concat());
         assert_eq!(t.text(0..t.len()), "\u{5e9}\u{5dc}\u{5d5}\u{5dd} 123");
-        assert_eq!(t.line_texts().count(), 1, "one line");
+        assert_eq!(t.line_texts().count(), 1);
     }
 
     #[test]
@@ -1003,7 +1003,7 @@ mod tests {
         // A word, the 60 pt number left of it drawn left to right, a word left of that.
         let line = [run(peace, 194.0, -6.0), run(phone, 110.0, 6.0), run(world, 98.0, -6.0)];
         let t = PageText::new(line.concat());
-        assert_eq!(t.line_texts().count(), 1, "one line");
+        assert_eq!(t.line_texts().count(), 1);
         assert_eq!(t.text(0..t.len()), format!("{peace} {phone} {world}"));
         assert_eq!(t.byte_box(9, false), [110.0, 0.0, 116.0, 10.0], "the first digit");
         assert_eq!(
@@ -1024,7 +1024,7 @@ mod tests {
         // A word, "12" ending 20 pt left of it, a word left of that.
         let line = [run(peace, 194.0, -6.0), run("12", 144.0, 6.0), run(world, 126.0, -6.0)];
         let t = PageText::new(line.concat());
-        assert_eq!(t.line_texts().count(), 1, "one line");
+        assert_eq!(t.line_texts().count(), 1);
         assert_eq!(t.text(0..t.len()), format!("{peace} 12 {world}"));
     }
 
@@ -1110,7 +1110,7 @@ mod tests {
         // The first letter is drawn rightmost, at 28..34.
         assert_eq!(t.caret_at(33.0, 5.0), 0, "right half of the first letter");
         assert_eq!(t.caret_at(29.0, 5.0), 1, "its left half");
-        assert_eq!(t.caret_at(0.0, 5.0), 4, "left of the line, its end");
+        assert_eq!(t.caret_at(0.0, 5.0), 4);
         assert_eq!(t.x_of(1), 28.0, "a caret stands at the right of the glyph after it");
         assert_eq!(t.boxes(0..2), [[22.0, 0.0, 34.0, 10.0]]);
     }
@@ -1145,10 +1145,10 @@ mod tests {
         }
         assert_eq!(t.bytes(), 3 * one);
         let held: Vec<bool> = (0..5).map(|p| t.contains(p)).collect();
-        assert_eq!(held, [true, false, false, true, true], "the kept page stays");
+        assert_eq!(held, [true, false, false, true, true]);
         t.insert(9, page(&["a long line of text"; 4]), &[]);
         assert!(t.contains(9), "the page read last stays past the cap");
-        assert!(!t.contains(0), "and drops the pages kept before");
+        assert!(!t.contains(0));
     }
 
     #[test]

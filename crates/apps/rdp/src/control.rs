@@ -407,11 +407,7 @@ pub(crate) mod tests {
             let change = next_change().await;
             let args = change.args().unwrap();
             assert!(args.changed_properties().is_empty(), "no addresses broadcast");
-            assert_eq!(
-                args.invalidated_properties()[..],
-                ["Clients"],
-                "only what changed is signalled"
-            );
+            assert_eq!(args.invalidated_properties()[..], ["Clients"]);
             let clients = <Vec<(String, String, u64)>>::try_from(
                 props.get(iface.clone(), "Clients").await.unwrap(),
             )
@@ -539,7 +535,7 @@ pub(crate) mod tests {
                 if matches!(&**e, zbus::fdo::Error::AccessDenied(_))),
             "{refused:?}"
         );
-        assert!(disconnected.try_recv().is_err(), "no client is ended");
+        assert!(disconnected.try_recv().is_err());
         drop(status);
     }
 

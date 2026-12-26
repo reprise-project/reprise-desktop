@@ -696,7 +696,7 @@ mod tests {
         assert_eq!(desk.layout().desktop, (7680, 2160));
         assert!(!desk.whole(), "already whole");
         assert!(desk.resized(1, (1920, 1080)));
-        assert_eq!(desk.layout().kind, Kind::Whole, "it stays whole");
+        assert_eq!(desk.layout().kind, Kind::Whole);
     }
 
     #[test]

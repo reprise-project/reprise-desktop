@@ -230,7 +230,7 @@ mod tests {
         let mut t = tab(30, 10, &format!("{line}\r\n$ "));
         assert_eq!((t.t.history_size(), t.t.grid().cursor.point.line), (0, Line(3)));
         t.resize(20, 10);
-        assert_eq!(t.t.history_size(), 0, "nothing went into the scrollback");
+        assert_eq!(t.t.history_size(), 0);
         assert_eq!(t.row(0), &line[..20]);
         assert_eq!(t.row(4), "$");
         assert_eq!(t.t.grid().cursor.point.line, Line(4));
@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(t.row(0), "$");
         let mut t = tab(30, 4, &format!("{}$ ", old(12)));
         t.resize(30, 6);
-        assert_eq!(t.row(5), "$", "the prompt stays on the last row");
+        assert_eq!(t.row(5), "$");
         assert_eq!(t.row(0), "old 7");
     }
 
@@ -359,7 +359,7 @@ mod tests {
         t.resize(20, 6);
         assert_eq!(t.row(0), "x", "the alternate screen keeps its text");
         t.print("\x1b[?1049l");
-        assert_eq!(t.t.history_size(), 0, "nothing went into the scrollback");
+        assert_eq!(t.t.history_size(), 0);
         assert_eq!(t.row(0), &line[..20]);
         assert_eq!(t.row(4), "$");
     }

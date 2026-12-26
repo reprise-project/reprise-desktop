@@ -240,7 +240,7 @@ mod tests {
         out.extend_from_slice(b"\n");
         assert!(!r.feed(&out), "an empty value is no end");
         out.extend_from_slice(b"\n");
-        assert!(!r.feed(&out), "one empty line where a key starts is no end");
+        assert!(!r.feed(&out));
         out.extend_from_slice(b"\nleft\nover\n");
         assert!(r.feed(&out));
         let s = r.finish(&out).unwrap();

@@ -461,7 +461,7 @@ mod tests {
         c.pixels = vec![0xFFFF_0000, 0, 0x8000_4080, 0x0012_3456];
         let b = Bitmap::from_canvas(&c);
         assert_eq!(b.px, [R, TRANSPARENT, 0x8000_80FF, TRANSPARENT]);
-        assert_eq!(Bitmap::from_rgba(&b.to_rgba()), b, "RGBA round trips");
+        assert_eq!(Bitmap::from_rgba(&b.to_rgba()), b);
         assert!(!b.opaque() && Bitmap::new(2, 2, WHITE).opaque());
     }
 
