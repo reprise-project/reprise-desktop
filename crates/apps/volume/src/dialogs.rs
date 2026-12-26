@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(at(&p.form, CANCEL), Rect::new(252, 368, 75, 23));
         assert_eq!(rows(&p).0.len(), 2);
         match &p.form.item(SHOWN).unwrap().control {
-            Control::ListBox { list, .. } => assert_eq!(list.selected, None, "no row picked"),
+            Control::ListBox { list, .. } => assert_eq!(list.selected, None),
             _ => unreachable!(),
         }
 

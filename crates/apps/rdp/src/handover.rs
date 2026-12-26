@@ -469,7 +469,7 @@ mod tests {
         closed(&mut l.link).await;
         stays_pending(&mut l.intake).await;
         let e = pipe_w.write(b"x").unwrap_err();
-        assert_eq!(e.raw_os_error(), Some(libc::EPIPE), "the pipe is closed");
+        assert_eq!(e.raw_os_error(), Some(libc::EPIPE));
     }
 
     #[tokio::test]
@@ -495,7 +495,7 @@ mod tests {
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 1 }));
         drop(l.intake);
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
-        assert_eq!(read_report(&mut l.link).await, None, "then the link closes");
+        assert_eq!(read_report(&mut l.link).await, None);
     }
 
     async fn no_report(link: &mut UnixStream) {
@@ -528,7 +528,7 @@ mod tests {
         drop(l.intake);
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
-        assert_eq!(read_report(&mut l.link).await, None, "then the link closes");
+        assert_eq!(read_report(&mut l.link).await, None);
     }
 
     #[tokio::test]
@@ -542,7 +542,7 @@ mod tests {
         send(&l.link, &[1, 0, 0, 0, b'x'], None);
         tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
         assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
-        assert_eq!(read_report(&mut l.link).await, None, "then the link closes");
+        assert_eq!(read_report(&mut l.link).await, None);
     }
 
     #[tokio::test]
@@ -562,11 +562,7 @@ mod tests {
         stays_pending(&mut l.intake).await;
         assert_eq!(read_report(&mut again).await, Some(IntakeReport::Took { conn: 9 }));
         copy_client.set_read_timeout(Some(WAIT)).unwrap();
-        assert_eq!(
-            std::io::Read::read(&mut copy_client, &mut [0]).unwrap(),
-            0,
-            "the copy's socket is closed"
-        );
+        assert_eq!(std::io::Read::read(&mut copy_client, &mut [0]).unwrap(), 0);
     }
 
     #[tokio::test]

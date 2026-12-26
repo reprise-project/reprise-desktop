@@ -398,7 +398,7 @@ mod tests {
             [(true, true), (true, true), (true, false), (false, false)],
             "its wrapped part, then another link and plain text"
         );
-        assert!(snap.dirty[0] && snap.dirty[1], "the hover dirties the rows it changed");
+        assert!(snap.dirty[0] && snap.dirty[1]);
     }
 
     #[test]
@@ -406,7 +406,7 @@ mod tests {
         let mut t = term(10, 4);
         feed(&mut t, b"one\r\ntwo\r\nthree");
         let mut snap = filled(&t);
-        assert!(snap.dirty.iter().all(|&d| d), "a first fill dirties every row");
+        assert!(snap.dirty.iter().all(|&d| d));
         snap.dirty.fill(false);
         fill(&t, &scheme(), &mut snap);
         assert_eq!(snap.dirty, vec![false; 4], "nothing changed");

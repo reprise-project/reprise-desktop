@@ -1338,14 +1338,10 @@ mod tests {
         let mut s = sheet(&fixture());
         assert_eq!(rect_of(&s, SINK.mixer), Rect::new(226, SINK_Y + BUTTONS_DY, 105, 23));
         assert_eq!(rect_of(&s, SOURCE.mixer), Rect::new(226, SOURCE_Y + BUTTONS_DY, 105, 23));
-        assert_eq!(
-            rect_of(&s, SINK.mixer).right(),
-            rect_of(&s, SINK.list).right(),
-            "flush with the list"
-        );
+        assert_eq!(rect_of(&s, SINK.mixer).right(), rect_of(&s, SINK.list).right());
         assert_eq!(press_button(&mut s, SINK.mixer), Outcome::VolumeControl { record: false });
         assert_eq!(press_button(&mut s, SOURCE.mixer), Outcome::VolumeControl { record: true });
-        assert!(!s.dirty(), "opening it changes nothing");
+        assert!(!s.dirty());
     }
 
     #[test]
@@ -1368,7 +1364,7 @@ mod tests {
             "already the default"
         );
         assert_eq!(button_state(&s, SINK.toggle), ("&Disable".into(), true));
-        assert!(!s.dirty(), "a sheet opens with nothing to apply");
+        assert!(!s.dirty());
     }
 
     #[test]
@@ -1535,7 +1531,7 @@ mod tests {
         select(&mut s, SINK.list, 1);
         press_button(&mut s, SINK.toggle);
         press_button(&mut s, SINK.toggle);
-        assert!(!s.dirty(), "nothing is left to apply");
+        assert!(!s.dirty());
         assert_eq!(rows(&list(&s, SINK.list))[1], "Speaker (Default Device)");
         assert_eq!(rows(&list(&s, SOURCE.list))[0], "Built-in Microphone (Default Device)");
         assert!(track(&s, SOURCE.track).enabled);
@@ -1579,7 +1575,7 @@ mod tests {
         snap.sinks[1].volume = 0.43;
         let mut s = sheet(&snap);
         assert_eq!(track(&s, SINK.track).pos, 9);
-        assert_eq!(label_text(&s, SINK.percent), "43%", "the true level, not the slider's step");
+        assert_eq!(label_text(&s, SINK.percent), "43%");
         s.sheet.open_mut().focus_id(SINK.track);
         let ev = s.sheet.key(form::Key::Right, None);
         s.event(ev);
@@ -1868,7 +1864,7 @@ mod tests {
         let mic = Target::source(&live, &live.sources[0]).unwrap();
         assert_eq!(s.meter_targets(), [monitor(0), monitor(1), mic]);
         s.open(APPS);
-        assert_eq!(s.meter_targets(), [], "the Applications page meters nothing");
+        assert_eq!(s.meter_targets(), []);
         s.open(AUDIO);
         live.sources.clear();
         s.refresh(&live);
@@ -1882,7 +1878,7 @@ mod tests {
     fn each_device_row_shows_its_level_a_muted_one_lies_flat_and_greyed() {
         let snap = fixture();
         let mut s = sheet(&snap);
-        assert_eq!(meters(&s, SINK.list), [], "no meters before levels come");
+        assert_eq!(meters(&s, SINK.list), []);
         let speaker = Target::monitor(&snap, &snap.sinks[1]).unwrap();
         let levels = HashMap::from([(speaker, 0.5)]);
         assert!(s.set_levels(Some(levels.clone())));
@@ -1926,7 +1922,7 @@ mod tests {
         s.refresh(&Snapshot::default());
         assert!(!button_state(&s, SINK.mixer).1);
         s.refresh(&fixture());
-        assert!(button_state(&s, SINK.mixer).1, "devices back, Volume... back");
+        assert!(button_state(&s, SINK.mixer).1);
         assert!(button_state(&s, SOURCE.mixer).1);
     }
 
@@ -1985,7 +1981,7 @@ mod tests {
         assert!(!s.dirty());
         select(&mut s, CONNECT, 2);
         s.saved_connect(OnConnect::Playback);
-        assert_eq!(combo(&s, CONNECT).1, 2, "the pick stays");
+        assert_eq!(combo(&s, CONNECT).1, 2);
         assert_eq!(
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::OnConnect(OnConnect::Keep)])
@@ -2283,7 +2279,7 @@ mod tests {
         s.refresh(&snap);
         let l = list(&s, APP_LIST);
         assert_eq!(l.items[2], "VLC: Track 2");
-        assert_eq!(l.selected, Some(2), "not back on the first row");
+        assert_eq!(l.selected, Some(2));
     }
 
     #[test]
@@ -2330,7 +2326,7 @@ mod tests {
         let mut next = playing();
         next.apps.remove(1);
         s.refresh(&next);
-        assert!(!s.dirty(), "nothing is left to write to");
+        assert!(!s.dirty());
         assert_eq!(list(&s, APP_LIST).items, vec!["Firefox"]);
     }
 

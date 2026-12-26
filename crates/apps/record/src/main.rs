@@ -1471,7 +1471,7 @@ mod tests {
         }
         assert_eq!(file.run(&events), Ok(End::Stopped));
         assert_eq!(file.microphone_stopped.as_deref(), Some("The source went away."));
-        assert_eq!(file.sound_stopped, None, "no sound stopped notice");
+        assert_eq!(file.sound_stopped, None);
     }
 
     fn capture_until_stopped(on_stop: impl FnOnce() + Send + 'static) -> Capture {
@@ -2043,17 +2043,13 @@ mod tests {
         let at = |ms| t0 + Duration::from_millis(ms);
         file.frame(tiled(), at(0)).unwrap();
         file.frame(tiled(), at(16)).unwrap();
-        assert!(!file.started(), "both tiled frames dropped");
+        assert!(!file.started());
         for (i, grey) in [0x20u8, 0x80, 0xe0].into_iter().enumerate() {
             let frame = Frame::detached(vec![grey; 64 * 48 * 4], (64, 48), Vec::new());
             file.frame(frame, at(100 + 400 * i as u64)).unwrap();
         }
         file.finish().unwrap();
-        assert_eq!(
-            *asks.borrow(),
-            [(Backend::Software, vec![DRM_FORMAT_MOD_LINEAR], false)],
-            "the stream is asked once for x264's LINEAR buffers"
-        );
+        assert_eq!(*asks.borrow(), [(Backend::Software, vec![DRM_FORMAT_MOD_LINEAR], false)]);
         let mut input = ffmpeg::format::input(&path).unwrap();
         assert_eq!(input.streams().count(), 1);
         let tb = input.stream(VIDEO).unwrap().time_base();

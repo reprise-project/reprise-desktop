@@ -39,7 +39,7 @@ fn typed_keys_work_the_sum_and_ctrl_c_copies_it() {
     let reply = app.event(MAIN, key(0x63, Some('c'), true), &mut ctx);
     assert_eq!(reply.copy.as_deref(), Some("36"));
     let reply = app.event(MAIN, key(0x76, Some('v'), true), &mut ctx);
-    assert!(reply.paste, "Ctrl+V asks for the clipboard");
+    assert!(reply.paste);
     app.event(MAIN, Event::Pasted("2.5".into()), &mut ctx);
     assert_eq!(app.calc.display(), "2.5");
 }
@@ -60,7 +60,7 @@ fn a_middle_click_on_the_display_pastes_the_primary_selection_and_opens_no_menu(
     };
     let middle = |r| press(r, BTN_MIDDLE);
     let key = app.form.rect("7").expect("the 7 key");
-    assert!(!app.event(MAIN, middle(key), &mut ctx).paste_primary, "a key takes no paste");
+    assert!(!app.event(MAIN, middle(key), &mut ctx).paste_primary);
     let display = app.form.rect(calculator::DISPLAY).expect("the display");
     assert!(app.event(MAIN, middle(display), &mut ctx).paste_primary);
     app.event(MAIN, Event::PastedPrimary("42".into()), &mut ctx);
@@ -69,7 +69,7 @@ fn a_middle_click_on_the_display_pastes_the_primary_selection_and_opens_no_menu(
     let bar = app.bar_layout(&ctx).bar;
     let title = Rect::new(bar.x, bar.y, 20, bar.height);
     app.event(MAIN, press(title, repriseapp::BTN_RIGHT), &mut ctx);
-    assert!(app.bar.open.is_none(), "only the left button opens a menu");
+    assert!(app.bar.open.is_none());
     app.event(MAIN, press(title, BTN_LEFT), &mut ctx);
     assert!(app.bar.open.is_some());
     assert!(!app.event(MAIN, middle(display), &mut ctx).paste_primary);
@@ -84,7 +84,7 @@ fn the_view_menu_switches_mode_and_history_and_resizes() {
     let reply = app.command(title::VIEW, row::SCIENTIFIC);
     assert!(reply.redraw);
     assert!(app.initial_size(&ctx).0 > standard.0);
-    assert!(app.form.item("sin").is_some(), "the Scientific keys show");
+    assert!(app.form.item("sin").is_some());
     typed(&mut app, &mut ctx, "2+3*4\n");
     assert_eq!(app.calc.display(), "14");
     app.event(MAIN, key(0x68, Some('h'), true), &mut ctx);
@@ -138,7 +138,7 @@ fn a_window_held_short_draws_every_key_inside_it() {
     let w = units.size(calculator::client(Mode::Standard, false)).0;
     assert_eq!(app.form.origin.0, (whole.0 - w) / 2);
     app.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(app.initial_size(&ctx), whole, "the window still asks for its whole size");
+    assert_eq!(app.initial_size(&ctx), whole);
 }
 
 #[test]
@@ -159,11 +159,11 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     app.event(MAIN, alt_h, &mut ctx);
     app.event(MAIN, key(0x61, Some('a'), false), &mut ctx);
     let kids = app.children(&ctx);
-    assert_eq!(kids.len(), 1, "Help > About opens one window");
+    assert_eq!(kids.len(), 1);
     assert_eq!(kids[0].id, repriseapp::about::ABOUT);
     assert_eq!(kids[0].title, "About Calculator");
     let reply = app.event(kids[0].id, key(keysym::ESCAPE, None, false), &mut ctx);
-    assert!(reply.redraw_all, "closing the box redraws every window");
+    assert!(reply.redraw_all);
     assert!(app.children(&ctx).is_empty());
 }
 
@@ -182,7 +182,7 @@ fn the_view_and_the_history_pane_come_back_at_the_next_start() {
     let MenuItem::Entry { checked, .. } = &next.bar.menus[title::VIEW][row::HISTORY] else {
         panic!("History is an entry");
     };
-    assert!(*checked, "View > History is ticked");
+    assert!(*checked);
     next.command(title::VIEW, row::STANDARD);
     let mut third = Calculator::new();
     third.restore(path);

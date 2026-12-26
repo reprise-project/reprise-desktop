@@ -300,10 +300,6 @@ mod tests {
                 doc.display()
             );
         }
-        assert_eq!(
-            open(tmp.path()),
-            argv(&["reprise-explorer".as_ref(), tmp.path().as_os_str()]),
-            "a folder opens in Explorer"
-        );
+        assert_eq!(open(tmp.path()), argv(&["reprise-explorer".as_ref(), tmp.path().as_os_str()]));
     }
 }

@@ -316,7 +316,7 @@ mod tests {
         );
         let mut b = wifi_box("Office", false, Secret::Password);
         type_into(&mut b, &"p".repeat(1100));
-        assert_eq!(b.form.edit_text("key").len(), 1024, "a password stops at 1024 bytes");
+        assert_eq!(b.form.edit_text("key").len(), 1024);
     }
 
     #[test]
@@ -362,7 +362,7 @@ mod tests {
         assert!(!connect_enabled(&b), "a letter is no digit");
         let mut b = wifi_box("Dial", false, Secret::SimPin);
         type_into(&mut b, "1234567890");
-        assert_eq!(b.form.edit_text("key"), "12345678", "the field stops at 8");
+        assert_eq!(b.form.edit_text("key"), "12345678");
         let Outcome::Connect(pins, _) = b.event(form::Event::Default) else {
             panic!("Enter connects");
         };
@@ -381,10 +381,10 @@ mod tests {
         b.form.focus_id("show");
         let ev = b.form.key(form::Key::Space);
         assert!(matches!(b.event(ev), Outcome::Redraw));
-        assert!(edit(&b).is_secret() && !edit(&b).is_masked(), "shown, still secret");
+        assert!(edit(&b).is_secret() && !edit(&b).is_masked());
         let ev = b.form.key(form::Key::Space);
         b.event(ev);
-        assert!(edit(&b).is_masked(), "unchecked, bullets again");
+        assert!(edit(&b).is_masked());
     }
 
     #[test]
@@ -413,11 +413,11 @@ mod tests {
         let intro = rect(&b, "intro");
         let key = rect(&b, "key");
         assert!(key.y >= intro.bottom() + ROW_GAP);
-        assert!(key.y >= ICON.bottom(), "the field clears the icon");
+        assert!(key.y >= ICON.bottom());
         assert!(rect(&b, "key_l").right() < key.x);
         assert_eq!(key.right(), w - MARGIN);
         let show = rect(&b, "show");
-        assert!(show.y > key.bottom() && show.x == key.x, "Show sits under the field");
+        assert!(show.y > key.bottom() && show.x == key.x);
         let remember = rect(&b, "remember");
         assert!(remember.y > show.bottom() && remember.x == key.x);
         let note = rect(&b, "note");
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn connect_waits_for_a_key_networkmanager_takes() {
         let mut b = wifi_box("Home", false, Secret::Psk);
-        assert!(!connect_enabled(&b), "greyed while empty");
+        assert!(!connect_enabled(&b));
         assert!(matches!(type_into(&mut b, "short"), Outcome::Redraw));
         assert!(!connect_enabled(&b));
         assert!(matches!(b.event(form::Event::Default), Outcome::None));
@@ -483,7 +483,7 @@ mod tests {
         assert!(connect_enabled(&b));
         let mut b = wifi_box("Home", false, Secret::Psk);
         type_into(&mut b, &"a".repeat(80));
-        assert_eq!(b.form.edit_text("key").len(), 64, "the field stops at 64 bytes");
+        assert_eq!(b.form.edit_text("key").len(), 64);
     }
 
     #[test]

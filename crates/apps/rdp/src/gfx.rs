@@ -606,10 +606,7 @@ pub(crate) mod tests {
         };
         tokio::join!(gfx.negotiated(), gfx.negotiated(), opening);
         gfx.negotiated().await;
-        assert!(
-            start.elapsed() < NEGOTIATION,
-            "both waiting and later screens go on at the opening"
-        );
+        assert!(start.elapsed() < NEGOTIATION);
     }
 
     fn client_sends(server: &GfxServerHandle, pdu: GfxPdu) {
@@ -708,8 +705,8 @@ pub(crate) mod tests {
             CapabilitySet::V10_1,
             CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
         ]);
-        assert!(!gfx.open_now(), "the pipeline stays unconfirmed");
-        assert!(sent(&mut events).is_empty(), "no confirm is sent");
+        assert!(!gfx.open_now());
+        assert!(sent(&mut events).is_empty());
     }
 
     #[test]
@@ -718,8 +715,8 @@ pub(crate) mod tests {
             CapabilitySet::V10_7 { flags: CapabilitiesV107Flags::AVC_DISABLED },
             CapabilitySet::V8_1 { flags: CapabilitiesV81Flags::AVC420_ENABLED },
         ]);
-        assert!(gfx.open_now(), "the pipeline opens");
-        assert!(server.lock().unwrap().supports_avc420(), "on V8.1 with AVC420");
+        assert!(gfx.open_now());
+        assert!(server.lock().unwrap().supports_avc420());
     }
 
     #[tokio::test(start_paused = true)]
@@ -738,8 +735,8 @@ pub(crate) mod tests {
         };
         tokio::join!(gfx.negotiated(), declining);
         gfx.negotiated().await;
-        assert!(start.elapsed() < NEGOTIATION, "waiting screens go on at the decline");
-        assert!(!gfx.negotiating(), "a declined pipeline is not negotiating");
+        assert!(start.elapsed() < NEGOTIATION);
+        assert!(!gfx.negotiating());
     }
 
     #[test]
@@ -757,13 +754,10 @@ pub(crate) mod tests {
         let ids = frame_ids(&sent(&mut events));
         assert_eq!(ids.len(), 3);
         acknowledge(&server, ids[0], 1);
-        assert!(
-            matches!(
-                gfx.prepare(&one((64, 64)), 0, Instant::now()),
-                Prepared::Ready { new: false, .. }
-            ),
-            "an acknowledgement frees a place"
-        );
+        assert!(matches!(
+            gfx.prepare(&one((64, 64)), 0, Instant::now()),
+            Prepared::Ready { new: false, .. }
+        ));
     }
 
     #[test]
@@ -775,10 +769,10 @@ pub(crate) mod tests {
         for _ in 0..MAX_IN_FLIGHT {
             assert!(gfx.send(0, Video::Avc420(AU), &whole, 22));
         }
-        assert!(
-            matches!(gfx.prepare(&one((64, 64)), 0, start + ACK_DEADLINE / 2), Prepared::Behind),
-            "a client silent for less than the deadline is waited for"
-        );
+        assert!(matches!(
+            gfx.prepare(&one((64, 64)), 0, start + ACK_DEADLINE / 2),
+            Prepared::Behind
+        ));
         assert!(matches!(
             gfx.prepare(&one((64, 64)), 0, Instant::now() + ACK_DEADLINE),
             Prepared::Ready { new: false, .. }
@@ -1067,11 +1061,7 @@ pub(crate) mod tests {
         let bounds = ExclusiveRectangle { left: 1047, top: 10, right: 1920, bottom: 1080 };
         assert_eq!(w.destination_rectangle, bounds);
         let region = Avc420Region::new(1047, 10, 1920, 1080, 22, 100);
-        assert_eq!(
-            w.bitmap_data,
-            encode_avc420_bitmap_stream(&[region], AU),
-            "one region, the bounds"
-        );
+        assert_eq!(w.bitmap_data, encode_avc420_bitmap_stream(&[region], AU));
     }
 
     #[test]
@@ -1133,13 +1123,10 @@ pub(crate) mod tests {
             let au = Video::Avc420(&[0, 0, 0, 1, 0x65]);
             assert!(!gfx.send(0, au, &whole, 22), "the channel is not started");
         }
-        assert!(
-            matches!(
-                gfx.prepare(&one((64, 64)), 0, Instant::now()),
-                Prepared::Ready { new: false, .. }
-            ),
-            "not behind"
-        );
+        assert!(matches!(
+            gfx.prepare(&one((64, 64)), 0, Instant::now()),
+            Prepared::Ready { new: false, .. }
+        ));
     }
 
     #[test]
@@ -1158,7 +1145,7 @@ pub(crate) mod tests {
         (0..3).for_each(|_| send());
         let first = frame_ids(&sent(&mut events))[0];
         acknowledge(&server, first, SUSPEND);
-        assert!(ready(), "suspended acknowledgements never hold frames");
+        assert!(ready());
         (0..1000).for_each(|_| send());
         assert!(ready(), "nothing is counted while suspended");
         let last = *frame_ids(&sent(&mut events)).last().unwrap();

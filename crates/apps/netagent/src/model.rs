@@ -464,8 +464,8 @@ pub(crate) mod tests {
         e.typed("u-1", x.clone(), t0);
         assert_eq!(e.take_typed("u-2", &x, t0), none);
         assert_eq!(e.take_typed("u-1", &y, t0), none, "another value");
-        assert_eq!(e.take_typed("u-1", &x, t0), x, "a save of another value left it");
-        assert_eq!(e.take_typed("u-1", &x, t0), none, "one save takes it");
+        assert_eq!(e.take_typed("u-1", &x, t0), x);
+        assert_eq!(e.take_typed("u-1", &x, t0), none);
         e.typed("u-1", x.clone(), t0);
         let late = t0 + TYPED_FOR + Duration::from_secs(1);
         assert_eq!(e.take_typed("u-1", &x, late), none);
@@ -515,7 +515,7 @@ pub(crate) mod tests {
         let mut r = Requests::default();
         r.session(Some(Facts::BEHIND));
         r.get(expected(1, "/a"));
-        assert_eq!(ids(&r), (Some(1), vec![]), "the box is up");
+        assert_eq!(ids(&r), (Some(1), vec![]));
         let locked = Facts { in_front: false, ..Facts::LOCKED };
         assert_eq!(r.session(Some(locked)), [(1, Answer::Locked)]);
 
@@ -694,7 +694,7 @@ pub(crate) mod tests {
         assert!(!e.expects("u", t));
         e.expect("u", t);
         assert!(e.expects("u", at(t, 119)));
-        assert!(e.request("u", at(t, 100)), "a request in its time is expected");
+        assert!(e.request("u", at(t, 100)));
         assert!(!e.expects("u", at(t, 121)), "and does not renew it");
         assert!(!e.request("u", at(t, 121)), "gone once its time passed");
         assert!(e.uuids().is_empty());

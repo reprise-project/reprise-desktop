@@ -189,7 +189,7 @@ mod tests {
         std::fs::create_dir(p.modules.join("6.12.9-lts")).unwrap();
         assert_eq!(p.due(), None, "a second kernel installed beside it");
         std::fs::remove_dir(p.modules.join("6.17.1-1")).unwrap();
-        assert_eq!(p.due(), Some(Due::System), "only another kernel's are left");
+        assert_eq!(p.due(), Some(Due::System));
         std::fs::create_dir(p.modules.join("6.17.1-1")).unwrap();
         std::fs::write(&p.flag, "").unwrap();
         assert_eq!(p.due(), Some(Due::System), "the flag file");

@@ -613,7 +613,7 @@ mod tests {
             (9, "kernel;6.11-1;x86_64;core".into(), String::new()),
         ];
         let u = fold(rows);
-        assert_eq!(u.len(), 2, "the blocked row is dropped");
+        assert_eq!(u.len(), 2);
         assert_eq!(u[0].name, "openssl");
         assert_eq!(u[0].version, "3.3.2-1");
         assert_eq!(u[0].kind, Kind::Security);
@@ -931,7 +931,7 @@ mod tests {
                 .await;
                 let asked = asked.expect("Cancel was offered").join().unwrap();
                 assert!(asked.is_ok(), "{asked:?}");
-                assert_eq!(shown, [Some(0.1)], "the download's progress showed");
+                assert_eq!(shown, [Some(0.1)]);
                 assert_eq!(ended, Err(Error::Failed("The install was canceled.".into())));
             });
         }
@@ -960,7 +960,7 @@ mod tests {
                     matches!(&ended, Err(Error::Failed(m)) if m == "PackageKit took too long and was stopped."),
                     "{ended:?}"
                 );
-                assert!(cancelled.load(Ordering::SeqCst), "Cancel was sent");
+                assert!(cancelled.load(Ordering::SeqCst));
             });
         }
     }

@@ -558,10 +558,10 @@ mod tests {
         assert_eq!(locks.get(), 0, "no marker, no lock");
 
         leave.arrived();
-        assert!(marker.exists(), "a login leaves the marker");
+        assert!(marker.exists());
         leave.lock_if_marked(true).await;
-        assert_eq!(locks.get(), 1, "the marker locks");
-        assert!(!marker.exists(), "the lock clears the marker");
+        assert_eq!(locks.get(), 1);
+        assert!(!marker.exists());
 
         mark(&marker);
         let failing = LockOnLeave::with_lock(Some(marker.clone()), scripted(&[false], &locks));
@@ -583,11 +583,11 @@ mod tests {
                     LockOnLeave::with_lock(Some(marker.clone()), scripted(&[false, true], &locks));
                 let started = tokio::time::Instant::now();
                 leave.lock_if_marked(true).await;
-                assert_eq!(started.elapsed(), Duration::ZERO, "serving starts after one try");
+                assert_eq!(started.elapsed(), Duration::ZERO);
                 assert_eq!(locks.get(), 1);
                 assert!(marker.exists());
                 tokio::time::sleep(RELOCK + Duration::from_millis(1)).await;
-                assert_eq!(locks.get(), 2, "tried again after RELOCK");
+                assert_eq!(locks.get(), 2);
                 assert!(!marker.exists(), "the lock that took clears the marker");
             })
             .await;
@@ -652,7 +652,7 @@ mod tests {
         leave.arrived();
         leave.arrived();
         leave.left(End::Left).await;
-        assert_eq!(locks.get(), 0, "one viewer is still logged in");
+        assert_eq!(locks.get(), 0);
         assert!(marker.exists(), "the marker stays while a viewer is logged in");
     }
 
@@ -666,8 +666,8 @@ mod tests {
         leave.arrived();
         leave.left(End::Left).await;
         leave.left(End::Left).await;
-        assert_eq!(locks.get(), 1, "the last leaver locks once");
-        assert!(!marker.exists(), "the lock clears the marker");
+        assert_eq!(locks.get(), 1);
+        assert!(!marker.exists());
     }
 
     #[tokio::test]
@@ -683,12 +683,12 @@ mod tests {
         leave.arrived();
         config.send_modify(|c| c.lock_on_leave = false);
         leave.left(End::Left).await;
-        assert_eq!(locks.get(), 0, "no lock with lock_on_leave off");
-        assert!(!marker.exists(), "the leave clears the login's marker");
+        assert_eq!(locks.get(), 0);
+        assert!(!marker.exists());
         leave.arrived();
         config.send_modify(|c| c.lock_on_leave = true);
         leave.left(End::Left).await;
-        assert_eq!(locks.get(), 1, "the next leave reads lock_on_leave again");
+        assert_eq!(locks.get(), 1);
     }
 
     #[tokio::test]
@@ -737,10 +737,10 @@ mod tests {
         let locks = Rc::new(Cell::new(0));
         let leave = LockOnLeave::with_lock(None, counted(&locks));
         leave.left(End::Left).await;
-        assert_eq!(locks.get(), 1, "an unpaired leave locks");
+        assert_eq!(locks.get(), 1);
         leave.arrived();
         leave.left(End::Left).await;
-        assert_eq!(locks.get(), 2, "the next viewer's leave still locks");
+        assert_eq!(locks.get(), 2);
     }
 
     #[tokio::test]
@@ -770,7 +770,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), left)
             .await
             .expect("the leave ends once the lock call returns");
-        assert!(marker.exists(), "the viewer logged in during the lock keeps the marker");
+        assert!(marker.exists());
     }
 
     #[tokio::test]
@@ -791,10 +791,10 @@ mod tests {
         let ended = (&mut left).now_or_never().is_some();
         drop(held);
         assert!(ended, "the login ends the wait with the portal session open");
-        assert_eq!(locks.get(), 0, "a viewer logged in during the wait");
+        assert_eq!(locks.get(), 0);
         assert!(marker.exists(), "the new viewer keeps the marker");
         let timed_out = "the screen share did not close in 5 s; locking anyway";
-        assert!(!crate::listen::tests::logged(timed_out), "no timeout is logged");
+        assert!(!crate::listen::tests::logged(timed_out));
     }
 
     /// `leave.left(why)` on a task of its own, in the LocalSet the test runs in.
@@ -892,11 +892,11 @@ mod tests {
             tokio::time::timeout(Duration::from_millis(4900), &mut left).await.is_err(),
             "the lock waits the 5 s grace"
         );
-        assert_eq!(locks.get(), 0, "no lock in the grace");
-        assert!(marker.exists(), "the marker stays through the grace");
+        assert_eq!(locks.get(), 0);
+        assert!(marker.exists());
         tokio::time::timeout(Duration::from_secs(60), left).await.expect("the grace ends");
         assert_eq!(locks.get(), 1, "no client was shown the session in the grace");
-        assert!(!marker.exists(), "the lock clears the marker");
+        assert!(!marker.exists());
     }
 
     #[tokio::test(start_paused = true)]
@@ -915,10 +915,10 @@ mod tests {
                     .await
                     .expect("the grace ends")
                     .unwrap();
-                assert_eq!(locks.get(), 0, "the client reconnected in the grace");
+                assert_eq!(locks.get(), 0);
                 assert!(marker.exists(), "the reconnected client keeps the marker");
                 leave.left(End::Left).await;
-                assert_eq!(locks.get(), 1, "its own leave locks");
+                assert_eq!(locks.get(), 1);
             })
             .await;
     }
@@ -980,7 +980,7 @@ mod tests {
                 assert_eq!(locks.get(), 0, "the second grace runs to 8 s");
                 assert!(marker.exists());
                 second.await.unwrap();
-                assert_eq!(locks.get(), 1, "the second grace locks once it runs out");
+                assert_eq!(locks.get(), 1);
                 assert!(!marker.exists());
             })
             .await;
@@ -999,7 +999,7 @@ mod tests {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 leave.arrived();
                 leave.left(End::Left).await;
-                assert_eq!(locks.get(), 1, "the other client's leave locks at once");
+                assert_eq!(locks.get(), 1);
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 assert!(gone.is_finished());
                 assert_eq!(locks.get(), 1, "the grace leaves the lock to the later leave");
@@ -1020,8 +1020,8 @@ mod tests {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let started = tokio::time::Instant::now();
                 leave.stopping().await;
-                assert_eq!(locks.get(), 1, "the stop locks");
-                assert_eq!(started.elapsed(), Duration::ZERO, "without waiting the grace out");
+                assert_eq!(locks.get(), 1);
+                assert_eq!(started.elapsed(), Duration::ZERO);
                 assert!(!marker.exists());
             })
             .await;
@@ -1073,12 +1073,12 @@ mod tests {
                 leave.arrived();
                 leave.left(End::Left).await;
                 assert_eq!(locks.get(), 1, "the leave returns after its own try");
-                assert!(marker.exists(), "the failed lock keeps the marker");
+                assert!(marker.exists());
                 tokio::time::sleep(RELOCK * 2 + Duration::from_millis(1)).await;
-                assert_eq!(locks.get(), 3, "tried again every RELOCK");
+                assert_eq!(locks.get(), 3);
                 assert!(!marker.exists(), "the lock that took clears the marker");
                 tokio::time::sleep(RELOCK * 3).await;
-                assert_eq!(locks.get(), 3, "no try after the lock took");
+                assert_eq!(locks.get(), 3);
             })
             .await;
     }
@@ -1100,7 +1100,7 @@ mod tests {
                 leave.left(End::Left).await;
                 let settled = tokio::task::spawn_local(async move { owed.settled().await });
                 tokio::time::sleep(RELOCK + Duration::from_millis(1)).await;
-                assert!(!settled.is_finished(), "owed while logind refuses");
+                assert!(!settled.is_finished());
                 tokio::time::sleep(RELOCK).await;
                 assert_eq!(locks.get(), 3);
                 settled.await.unwrap();
@@ -1121,10 +1121,10 @@ mod tests {
                 leave.arrived();
                 leave.left(End::Left).await;
                 tokio::time::sleep(RELOCK + Duration::from_millis(1)).await;
-                assert_eq!(locks.get(), 2, "the lock is tried again");
+                assert_eq!(locks.get(), 2);
                 leave.arrived();
                 tokio::time::sleep(RELOCK * 3).await;
-                assert_eq!(locks.get(), 2, "no try while a client is shown the session");
+                assert_eq!(locks.get(), 2);
                 assert!(marker.exists());
             })
             .await;

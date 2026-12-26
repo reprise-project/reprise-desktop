@@ -413,10 +413,10 @@ mod tests {
         let (mut ctx, mut app) = focused_box();
         typed(&mut app, &mut ctx, "hunter22");
         enter(&mut app, &mut ctx);
-        assert_eq!(box_text(&app, "key"), "", "no key lands");
+        assert_eq!(box_text(&app, "key"), "");
         assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(1), "nor answers");
         let pasted = Event::Pasted("hunter22".into());
-        assert!(app.holds_back(box_win(1), &pasted), "nor takes a paste");
+        assert!(app.holds_back(box_win(1), &pasted));
         arm_passed(&mut app, &mut ctx);
         typed(&mut app, &mut ctx, "y");
         assert_eq!(box_text(&app, "key"), "y");
@@ -469,7 +469,7 @@ mod tests {
         );
         typed(&mut app, &mut ctx, "unter22");
         enter(&mut app, &mut ctx);
-        assert!(app.shown.is_none(), "the next Enter answers");
+        assert!(app.shown.is_none());
     }
 
     /// Still waiting, and after an Enter that followed dropped keys: the Wi-Fi box under Caps Lock,

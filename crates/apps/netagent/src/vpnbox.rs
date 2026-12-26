@@ -242,7 +242,7 @@ mod tests {
             assert_eq!(f.right(), w - MARGIN);
             last = f.bottom();
         }
-        assert!(rect(&b, FIELDS[0]).y >= ICON.bottom(), "the field clears the icon");
+        assert!(rect(&b, FIELDS[0]).y >= ICON.bottom());
         let show = rect(&b, "show");
         assert!(show.y > last);
         assert!(rect(&b, "status").y > show.bottom());

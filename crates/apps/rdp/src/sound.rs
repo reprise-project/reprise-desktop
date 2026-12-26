@@ -326,19 +326,16 @@ mod tests {
 
         config.send_modify(|c| c.sound = true);
         settle().await;
-        assert_eq!(STARTED.load(Ordering::SeqCst), 1, "turned on, it plays");
+        assert_eq!(STARTED.load(Ordering::SeqCst), 1);
 
         config.send_modify(|c| c.sound = false);
         settle().await;
-        assert_eq!(STOPPED.load(Ordering::SeqCst), 1, "turned off, it stops");
-        assert!(
-            matches!(sent.try_recv(), Ok(ServerEvent::Rdpsnd(RdpsndServerMessage::Close))),
-            "the client is told to close its stream"
-        );
+        assert_eq!(STOPPED.load(Ordering::SeqCst), 1);
+        assert!(matches!(sent.try_recv(), Ok(ServerEvent::Rdpsnd(RdpsndServerMessage::Close))));
 
         config.send_modify(|c| c.sound = true);
         settle().await;
-        assert_eq!(STARTED.load(Ordering::SeqCst), 2, "turned on again, it plays");
+        assert_eq!(STARTED.load(Ordering::SeqCst), 2);
         backend.stop();
         assert_eq!(STOPPED.load(Ordering::SeqCst), 2, "the channel going stops it");
     }

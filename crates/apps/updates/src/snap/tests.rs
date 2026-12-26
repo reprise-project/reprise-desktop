@@ -293,11 +293,7 @@ fn a_refresh_answered_in_time_says_it_asks_snapd_from_the_stage_start_then_follo
     let done =
         install_on(&snapd.socket, &core24(), &mut |fraction, line| lines.push((fraction, line)));
     assert_eq!(done, Ok(()));
-    assert_eq!(
-        lines.first(),
-        Some(&(Some(0.0), Some(tr!("snap-asking")))),
-        "the bar stands at the snap stage's start while snapd asks"
-    );
+    assert_eq!(lines.first(), Some(&(Some(0.0), Some(tr!("snap-asking")))));
     let served: Vec<String> = snapd.served.try_iter().collect();
     assert_eq!(served, ["POST /v2/snaps HTTP/1.0", "GET /v2/changes/118 HTTP/1.0"]);
 }

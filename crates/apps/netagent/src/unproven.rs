@@ -173,11 +173,7 @@ mod tests {
         note(&path, &b);
         let again = pending("u-1", &["private-key-password", "client-cert-password"]);
         note(&path, &again);
-        assert_eq!(
-            load(&path).unwrap(),
-            [b.clone(), again.clone()],
-            "u-1's second note replaced its first"
-        );
+        assert_eq!(load(&path).unwrap(), [b.clone(), again.clone()]);
         clear(&path, &a);
         assert_eq!(load(&path).unwrap().len(), 2, "clearing the first note leaves the second");
         clear(&path, &b);
@@ -192,9 +188,9 @@ mod tests {
         note(&path, &first);
         assert!(hold(&path, &first).is_ok());
         let later = pending("u-1", &["pin"]);
-        assert_ne!(first.tag, later.tag, "each note has its own tag");
+        assert_ne!(first.tag, later.tag);
         note(&path, &later);
-        assert_eq!(hold(&path, &first).err(), Some(Unheld::Superseded), "a later note replaced it");
+        assert_eq!(hold(&path, &first).err(), Some(Unheld::Superseded));
         assert!(hold(&path, &later).is_ok());
     }
 
@@ -211,7 +207,7 @@ mod tests {
             let _ = done.send(());
         });
         let wait = std::time::Duration::from_millis(300);
-        assert!(noted.recv_timeout(wait).is_err(), "the note waits for the try");
+        assert!(noted.recv_timeout(wait).is_err());
         assert_eq!(load(&path).unwrap(), std::slice::from_ref(&first));
         drop(held);
         noted.recv_timeout(wait * 10).unwrap();

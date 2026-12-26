@@ -416,7 +416,7 @@ mod tests {
         assert!(out.ends_with("--external-ui-mode -i\n"), "{out}");
         assert_eq!(std::fs::read_to_string(&seen).unwrap(), "DATA_KEY=a\nDATA_VAL=b\n\nDONE\n\n");
         let fd2 = std::fs::read_to_string(seen.with_extension("fd")).unwrap();
-        assert_eq!(fd2.trim(), "/dev/null", "stderr goes nowhere");
+        assert_eq!(fd2.trim(), "/dev/null");
         let envs = std::fs::read_to_string(seen.with_extension("env")).unwrap();
         let no_bus = format!("{}={}", NO_BUS.0, NO_BUS.1);
         assert!(envs.lines().any(|l| l == no_bus), "{envs}");

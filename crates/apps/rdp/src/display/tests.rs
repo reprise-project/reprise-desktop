@@ -229,7 +229,7 @@ async fn a_layout_with_more_monitors_than_offered_is_ignored() {
     display.request_layout(console::tests::sent(&row(17)));
     assert_eq!(passed(&mut display), Vec::<Vec<_>>::new(), "17 of 16 offered");
     display.request_layout(console::tests::sent(&row(16)));
-    assert_eq!(passed(&mut display).len(), 1, "16 are passed on");
+    assert_eq!(passed(&mut display).len(), 1);
 }
 
 #[tokio::test]
@@ -241,7 +241,7 @@ async fn a_redraw_request_paints_every_screen_of_a_started_display_again() {
     let redraws = joint.redraws.subscribe();
     *display.published_to.lock().unwrap() = Some(joint);
     display.request_redraw(area);
-    assert!(redraws.has_changed().unwrap(), "the screens paint again");
+    assert!(redraws.has_changed().unwrap());
 }
 
 #[tokio::test(start_paused = true)]
@@ -280,7 +280,7 @@ async fn the_first_lock_mode_viewers_display_publishes_its_client_and_follows_it
     let client = crate::client::connected(crate::client::two_monitors());
     let (console, _config, status) = console::tests::configured(LaptopScreen::Lock, false);
     let mut display = on_console(client, console);
-    assert!(display.join().lock(), "it locks the console");
+    assert!(display.join().lock());
     let published = || status.borrow().console_layout.clone();
     assert_eq!(published(), [(0, 0, 2560, 1440, 100), (2560, 0, 1920, 1080, 100)]);
     display.request_layout(console::tests::layout(&[(0, 0, 1920, 1080)]));
@@ -345,11 +345,7 @@ async fn a_lock_mode_client_gets_the_size_it_asks_for_and_its_screen_is_made_at_
     let asked = DesktopSize { width: 1920, height: 1080 };
     assert_eq!(offered_and_confirmed(&mut display, asked).await, (asked, asked));
     assert!(display.join().lock(), "it locks the console");
-    assert_eq!(
-        status.borrow().console_layout,
-        [(0, 0, 1920, 1080, 100)],
-        "the screen is published at 1920x1080"
-    );
+    assert_eq!(status.borrow().console_layout, [(0, 0, 1920, 1080, 100)]);
     assert_eq!(
         *display.told.last.lock().unwrap(),
         UNSHARED,
@@ -377,11 +373,7 @@ async fn a_later_lock_mode_client_sees_the_screens_fitted_into_its_size_and_gets
         vec![ScreenRect { position: (0, 0), logical: (1920, 1080), pixels: (1920, 1080) }];
     let joint = later.publish_joint(screens, Pairing::InOrder, true);
     let viewed = joint.desk.lock().unwrap();
-    assert_eq!(
-        (viewed.layout().kind, viewed.layout().desktop),
-        (Kind::Paired, (1280, 800)),
-        "it sees the first client's screen fitted into its own size"
-    );
+    assert_eq!((viewed.layout().kind, viewed.layout().desktop), (Kind::Paired, (1280, 800)));
     drop(viewed);
     let published = || status.borrow().console_layout.clone();
     assert_eq!(published(), [(0, 0, 1920, 1080, 100)], "the first client's size");
@@ -470,7 +462,7 @@ async fn a_later_client_of_the_screens_size_follows_them_as_soon_as_it_takes_the
     assert_eq!(joint.desk.lock().unwrap().layout().kind, Kind::Paired);
     drop(first);
     assert_eq!(status.borrow().console_layout, [(0, 0, 1920, 1080, 100)]);
-    assert!(relaid.has_changed().unwrap(), "its screens lay out again");
+    assert!(relaid.has_changed().unwrap());
     let desk = joint.desk.lock().unwrap();
     assert_eq!(
         (desk.layout().kind, desk.layout().desktop),
@@ -541,11 +533,7 @@ async fn a_second_viewers_resize_leaves_the_first_viewers_size_alone() {
     assert!(matches!(second.next().await, Some(DisplayUpdate::Resize(_))));
     let small = DesktopSize { width: 2, height: 2 };
     assert_eq!(*second_told.lock().unwrap(), small);
-    assert_eq!(
-        *first_told.lock().unwrap(),
-        DesktopSize { width: 4, height: 2 },
-        "the first viewer keeps 4x2"
-    );
+    assert_eq!(*first_told.lock().unwrap(), DesktopSize { width: 4, height: 2 });
     assert_eq!(*last.lock().unwrap(), small, "the next viewer starts at 2x2");
 }
 
@@ -599,7 +587,7 @@ async fn a_suppressed_warp_is_sent_once_the_echo_window_ends() {
         "one frame of echo window and one frame interval, not {waited:?}"
     );
     let again = tokio::time::timeout(Duration::from_secs(1), live.next()).await;
-    assert!(again.is_err(), "the warp is sent once");
+    assert!(again.is_err());
 }
 
 #[tokio::test]
@@ -884,7 +872,7 @@ async fn a_live_encoder_change_reopens_on_the_next_frame() {
         [(VAAPI, true, 25), (VAAPI, false, 25), (Backend::Software, true, 25)],
         "the first frame after the change is a keyframe from x264"
     );
-    assert!(c.live.h264.as_ref().unwrap().on, "H.264 goes on");
+    assert!(c.live.h264.as_ref().unwrap().on);
 
     c.config.send_modify(|c| c.encoder = EncoderChoice::None);
     c.live.follow_config();
@@ -946,7 +934,7 @@ async fn a_resize_while_h264_goes_over_the_pipeline_resets_it_without_a_reactiva
         })
         .collect();
     let primary = Monitor { left: 0, top: 0, right: 5, bottom: 3, flags: MonitorFlags::PRIMARY };
-    assert_eq!(resets, [(6, 4, vec![primary])], "one reset at the new size");
+    assert_eq!(resets, [(6, 4, vec![primary])]);
 
     c.live.next_at = Instant::now();
     c.live.start(Instant::now());
@@ -1066,8 +1054,8 @@ async fn a_change_after_a_refresh_refreshes_no_sooner_than_refresh_gap() {
     let before = Instant::now();
     refresh_acked(&mut c).await;
     let from = c.live.refresh_from.expect("the refresh was sent");
-    assert!(from >= before + REFRESH_GAP, "a keyframe refresh waits REFRESH_GAP");
-    assert_eq!(c.live.refresh_at, None, "the refresh leaves nothing to refresh");
+    assert!(from >= before + REFRESH_GAP);
+    assert_eq!(c.live.refresh_at, None);
     code_acked(&mut c).await;
     assert_eq!(c.live.refresh_at, Some(from));
 }
@@ -1168,8 +1156,8 @@ async fn a_new_frame_postpones_the_refresh() {
     code_acked(&mut c).await;
     let armed = c.live.refresh_at.expect("armed");
     code_acked(&mut c).await;
-    assert!(c.live.refresh_at.expect("still armed") > armed, "postponed");
-    assert_eq!(c.live.refresh_from, None, "no refresh went");
+    assert!(c.live.refresh_at.expect("still armed") > armed);
+    assert_eq!(c.live.refresh_from, None);
 }
 
 #[tokio::test]
@@ -1179,11 +1167,11 @@ async fn a_frame_that_comes_once_the_refresh_is_due_goes_as_the_refresh() {
     code_acked(&mut c).await;
     c.live.refresh_still();
     code_acked(&mut c).await;
-    assert!(c.live.refresh_from.is_some(), "the refresh went with the frame");
+    assert!(c.live.refresh_from.is_some());
     assert_eq!(c.live.refresh_at, None);
     c.live.refresh_at = Some(Instant::now());
     code_acked(&mut c).await;
-    assert!(c.live.refresh_at.is_none(), "a due refresh goes with the next frame");
+    assert!(c.live.refresh_at.is_none());
     let keyframes: Vec<bool> =
         (c.coded.lock().unwrap().iter()).map(|&(_, keyframe, _)| keyframe).collect();
     assert_eq!(
@@ -1219,7 +1207,7 @@ async fn a_keyframe_cancels_the_still_refresh() {
     assert!(c.live.refresh_at.is_some());
     c.live.keyframe = true;
     code_acked(&mut c).await;
-    assert_eq!(c.live.refresh_at, None, "the keyframe cancels the refresh");
+    assert_eq!(c.live.refresh_at, None);
     assert_eq!(c.live.refresh_from, None);
 }
 
@@ -1244,7 +1232,7 @@ async fn a_frame_another_encoder_cannot_read_waits_for_one_it_can() {
     c.live.take(dmabuf(Y_TILED));
     c.live.start(Instant::now());
     assert!(!c.live.busy, "x264 is not handed a tiled buffer");
-    assert!(c.live.pending.is_some(), "it waits for the next frame");
+    assert!(c.live.pending.is_some());
     code(&mut c.live, frame((4, 2), SMALL)).await;
     assert_eq!(
         *c.coded.lock().unwrap(),
@@ -1292,7 +1280,7 @@ async fn a_hold_that_never_resolves_ends_in_the_next_encoder_within_two_seconds(
     assert!(!c.live.h264.as_ref().unwrap().on, "the surface closes");
     assert_eq!(c.status.borrow().encoder, choice::BITMAP_LABEL);
     code(&mut c.live, frame((4, 2), SMALL)).await;
-    assert!(c.coded.lock().unwrap().is_empty(), "no H.264 was coded");
+    assert!(c.coded.lock().unwrap().is_empty());
     assert_eq!(bitmap_size(c.live.queue.pop_front()), (4, 2), "a whole bitmap");
 }
 
@@ -1312,11 +1300,7 @@ async fn a_va_error_on_a_tiled_frame_goes_on_with_x264_once_the_stream_is_linear
     code(&mut c.live, dmabuf(Y_TILED)).await;
     assert_eq!(c.live.using, Some(Backend::Software));
     assert_eq!(c.status.borrow().encoder, "software");
-    assert_eq!(
-        c.live.h264.as_ref().unwrap().modifiers,
-        [DRM_FORMAT_MOD_LINEAR],
-        "the stream is offered LINEAR"
-    );
+    assert_eq!(c.live.h264.as_ref().unwrap().modifiers, [DRM_FORMAT_MOD_LINEAR]);
     assert!(c.coded.lock().unwrap().is_empty(), "x264 got no tiled buffer");
     c.live.next_at = Instant::now();
     c.live.start(Instant::now());
@@ -1345,7 +1329,7 @@ async fn a_shared_memory_frame_waits_on_a_gpu_encoder() {
     let mut c = coding(&[VAAPI]);
     c.live.take(frame((4, 2), SMALL));
     c.live.start(Instant::now());
-    assert!(!c.live.busy, "VA-API is not handed shared memory");
+    assert!(!c.live.busy);
     code(&mut c.live, dmabuf(DRM_FORMAT_MOD_LINEAR)).await;
     assert_eq!(*c.coded.lock().unwrap(), [(VAAPI, true, 25)]);
 }
@@ -1360,14 +1344,10 @@ async fn x264_takes_shared_memory_only_where_the_cpu_reads_no_dma_buf() {
     });
     c.live.choose(EncoderChoice::Auto);
     assert_eq!(c.live.using, Some(Backend::Software));
-    assert_eq!(
-        c.live.h264.as_ref().unwrap().modifiers,
-        [0u64; 0],
-        "the stream is offered no dma-buf"
-    );
+    assert_eq!(c.live.h264.as_ref().unwrap().modifiers, [0u64; 0]);
     c.live.take(dmabuf(DRM_FORMAT_MOD_LINEAR));
     c.live.start(Instant::now());
-    assert!(!c.live.busy, "x264 is not handed a LINEAR dma-buf");
+    assert!(!c.live.busy);
     code(&mut c.live, frame((4, 2), SMALL)).await;
     assert_eq!(*c.coded.lock().unwrap(), [(Backend::Software, true, 25)]);
 }
@@ -1424,8 +1404,7 @@ async fn bitmaps_ask_the_stream_for_linear_every_hold() {
             "The bitmap encoder cannot read the stream's buffers \
              (modifier 0x100000000000043); asking the stream again"
         ),
-        1,
-        "logged once"
+        1
     );
 }
 
@@ -1481,7 +1460,7 @@ async fn a_frame_rate_change_sets_the_interval() {
     frames.send(frame((4, 2), SMALL)).unwrap();
     bitmap_size(live.next().await);
     assert_eq!(live.interval, frame_interval(30));
-    assert_eq!(live.offer.asked_rate(), 30, "the stream is asked for 30 frames a second");
+    assert_eq!(live.offer.asked_rate(), 30);
 }
 
 /// A connection with H.264 on `gfx`, first told [`UNSHARED`].
@@ -1517,9 +1496,9 @@ async fn the_first_resize_waits_for_the_graphics_pipeline_to_open() {
     let start = tokio::time::Instant::now();
     frames.send(frame((4, 2), SMALL)).unwrap();
     let early = tokio::time::timeout(Duration::from_millis(100), live.next()).await;
-    assert!(early.is_err(), "no resize while the client opens the pipeline");
+    assert!(early.is_err());
     crate::gfx::tests::client_opens(&server);
-    assert!(is_resize(live.next().await), "the resize follows the opening");
+    assert!(is_resize(live.next().await));
     assert!(start.elapsed() < crate::gfx::NEGOTIATION);
 }
 
@@ -1551,7 +1530,7 @@ async fn a_held_resize_repaints_no_frame_of_the_new_size() {
     });
     assert!(live.pending.is_none(), "a failed frame repaints nothing");
     live.activate();
-    assert!(live.pending.is_none(), "an activation repaints nothing");
+    assert!(live.pending.is_none());
 }
 
 #[tokio::test]
@@ -1630,11 +1609,7 @@ async fn the_encoder_label_is_reset_when_the_last_connection_ends() {
 fn h264_offers_the_tiled_modifiers_or_else_what_imports() {
     const X_TILED: u64 = 0x0100_0000_0000_0001;
     assert_eq!(h264_modifiers(&[DRM_FORMAT_MOD_LINEAR, X_TILED, Y_TILED]), vec![X_TILED, Y_TILED]);
-    assert_eq!(
-        h264_modifiers(&[DRM_FORMAT_MOD_LINEAR]),
-        vec![DRM_FORMAT_MOD_LINEAR],
-        "LINEAR when nothing tiled imports"
-    );
+    assert_eq!(h264_modifiers(&[DRM_FORMAT_MOD_LINEAR]), vec![DRM_FORMAT_MOD_LINEAR]);
     assert_eq!(h264_modifiers(&[]), Vec::<u64>::new(), "none when only shared memory reads");
 }
 

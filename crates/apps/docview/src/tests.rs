@@ -99,7 +99,7 @@ fn a_picture_of_another_size_ends_the_session() {
     assert_eq!(s.doc.outline[0].title, "One");
     let Err(PageError::Lost(why)) = s.render(&ASK) else { panic!("lost") };
     assert!(why.contains("size past its cap"), "{why}");
-    assert!(matches!(s.render(&ASK), Err(PageError::Lost(_))), "and stays over");
+    assert!(matches!(s.render(&ASK), Err(PageError::Lost(_))));
 }
 
 #[test]
@@ -148,9 +148,9 @@ fn print_preview_then_print_on_another_thread_draws_every_page() {
     };
     let preview = draw.clone();
     let shown = std::thread::spawn(move || preview(0, (2, 1)).is_some());
-    assert!(shown.join().unwrap(), "the preview's page");
+    assert!(shown.join().unwrap());
     let printed = std::thread::spawn(move || [0, 1].map(|i| draw(i, (2, 1)).is_some()));
-    assert_eq!(printed.join().unwrap(), [true, true], "the printed pages");
+    assert_eq!(printed.join().unwrap(), [true, true]);
     assert_eq!(starts(&dir), 2, "a renderer for each thread");
 }
 
@@ -254,7 +254,7 @@ fn the_worker_starts_a_lost_renderer_again_for_the_next_picture() {
     assert_eq!(next_drawn(&w).2, Ok(vec![7, 7]));
     let (_, job, lost) = next_drawn(&w);
     assert!(matches!(lost, Err(PageError::Lost(_))), "{job:?}: {lost:?}");
-    assert_eq!(next_drawn(&w).2, Ok(vec![7, 7]), "through a new renderer");
+    assert_eq!(next_drawn(&w).2, Ok(vec![7, 7]));
     assert_eq!(starts(&dir), 2);
 }
 
@@ -287,7 +287,7 @@ fn a_picture_posted_and_not_yet_seen_is_not_asked_again() {
     w.want(vec![want(1)], 0);
     let (seq, job, _) = next_drawn(&w);
     w.want(vec![want(1), want(2)], 0);
-    assert_eq!(next_drawn(&w).1, want(2), "1 is posted and not seen yet");
+    assert_eq!(next_drawn(&w).1, want(2));
     w.want(vec![want(1)], seq);
     assert_eq!(next_drawn(&w).1, job, "once seen, a list that wants it asks again");
 }
@@ -340,7 +340,7 @@ fn a_file_that_cannot_be_read_says_why_without_a_renderer() {
         let w = opening(replying(&opened_reply(), &dir), QUICK, path.clone());
         assert_eq!(opened(&w), Err(why), "{}", path.display());
     }
-    assert_eq!(starts(&dir), 0, "no renderer started");
+    assert_eq!(starts(&dir), 0);
 }
 
 #[test]
@@ -361,5 +361,5 @@ fn a_picture_wanted_again_during_a_stop_is_drawn() {
     w.want(vec![want(2)], 0);
     w.want(vec![want(1)], 0);
     let (_, job, px) = next_drawn(&w);
-    assert_eq!((job, px), (want(1), Ok(vec![7, 7])), "1 is drawn after its stop");
+    assert_eq!((job, px), (want(1), Ok(vec![7, 7])));
 }

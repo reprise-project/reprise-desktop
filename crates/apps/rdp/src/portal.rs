@@ -358,8 +358,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             screens(started.streams).unwrap(),
-            vec![screen(52, 1920, 1280, "DP-2"), screen(47, 0, 1920, "HDMI-A-1")],
-            "the screens in the order the portal sent them"
+            vec![screen(52, 1920, 1280, "DP-2"), screen(47, 0, 1920, "HDMI-A-1")]
         );
     }
 
@@ -502,11 +501,11 @@ pub(crate) mod tests {
             open_on(&conn).await.unwrap()
         });
         let fds = grant.take_pipewire_fds();
-        assert_eq!(remotes.lock().unwrap().len(), 2, "one OpenPipeWireRemote call per screen");
+        assert_eq!(remotes.lock().unwrap().len(), 2);
         let socket =
             |fd: &OwnedFd| std::fs::File::from(fd.try_clone().unwrap()).metadata().unwrap().ino();
-        assert_eq!(fds.len(), 2, "a PipeWire fd for each of the two screens");
-        assert_ne!(socket(&fds[0]), socket(&fds[1]), "the screens' fds are different sockets");
+        assert_eq!(fds.len(), 2);
+        assert_ne!(socket(&fds[0]), socket(&fds[1]));
         assert!(grant.take_pipewire_fds().is_empty(), "the fds are handed out once");
     }
 }

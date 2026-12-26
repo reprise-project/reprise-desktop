@@ -44,14 +44,14 @@ fn unsaved_text_is_in_its_recovery_file_once_it_rests_and_offered_after_a_kill()
     let start = Instant::now();
     paste(&mut np, "one");
     at(&mut np, start + REST / 2);
-    assert!(kept(&dir).is_empty(), "the text has not rested");
+    assert!(kept(&dir).is_empty());
     at(&mut np, start + REST * 2);
     assert_eq!(kept(&dir), ["one"]);
     assert!(offered(&dir).is_empty(), "this Notepad still runs");
 
     paste(&mut np, " two");
     at(&mut np, start + REST * 4);
-    assert_eq!(kept(&dir), ["one two"], "one file follows the text");
+    assert_eq!(kept(&dir), ["one two"]);
     assert!(offered(&dir).is_empty(), "this Notepad still runs");
     // SIGKILL runs nothing: only the claim goes, with the process.
     drop(np);
@@ -148,7 +148,7 @@ fn a_recovered_text_worked_on_stays_in_the_file_it_came_from() {
     np.open_recovered(file.clone(), None);
     let start = Instant::now();
     at(&mut np, start + REST * 2);
-    assert!(np.keeping.changed.is_none(), "the file holds the text");
+    assert!(np.keeping.changed.is_none());
     paste(&mut np, "new ");
     at(&mut np, start + REST * 4);
     assert_eq!(recovered_in(&dir), [file]);

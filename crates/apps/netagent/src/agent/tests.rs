@@ -98,7 +98,7 @@ fn a_network_name_is_one_short_line_of_plain_text() {
     );
     let long = network_name(&profile_named(&"x".repeat(64 * 1024), None));
     assert_eq!(long.chars().count(), NAME_MAX);
-    assert!(long.ends_with("..."), "a cut name ends in an ellipsis");
+    assert!(long.ends_with("..."));
 }
 
 /// Takes the test's own process for a sandboxed one while the folder stands.
@@ -127,7 +127,7 @@ fn an_expect_from_a_sandboxed_caller_is_refused() {
             let denied = format!("{:?}", reply.as_ref().err());
             assert!(denied.contains("AccessDenied"), "{member}: {reply:?}");
         }
-        assert!(!lock(&expected).expects("u-1", Instant::now()), "nothing expected");
+        assert!(!lock(&expected).expects("u-1", Instant::now()));
     });
 }
 
@@ -207,16 +207,13 @@ fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_ag
     let msgs = agent_keeping(&bus.1, owner.clone());
     let (id, caps, _) = next(&seen, "registered at start");
     assert_eq!((id.as_str(), caps), ("reprise.netagent.session7", VPN_HINTS));
-    assert!(msgs.try_recv().is_err(), "nothing is cancelled at start");
+    assert!(msgs.try_recv().is_err());
     let unique = |c: &zbus::Connection| Some(c.unique_name().unwrap().to_string());
     assert_eq!(lock(&owner.0).name, unique(&first), "only the first may call");
 
     zbus::block_on(first.close()).unwrap();
     let left = msgs.recv_timeout(Duration::from_secs(5));
-    assert!(
-        matches!(left, Ok(Msg::CancelAll)),
-        "the requests of the NetworkManager that left are cancelled"
-    );
+    assert!(matches!(left, Ok(Msg::CancelAll)));
     assert_eq!(lock(&owner.0).name, None, "nobody may call");
     let second = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
     let (id, ..) = next(&seen, "registered with the new owner");
@@ -243,10 +240,7 @@ fn the_first_registration_waits_until_the_sessions_state_is_known() {
                 .await;
         })
     });
-    assert!(
-        seen.recv_timeout(Duration::from_millis(300)).is_err(),
-        "no registration while the state is unknown"
-    );
+    assert!(seen.recv_timeout(Duration::from_millis(300)).is_err());
     drop(known);
     next(&seen, "registered once the state is known");
 }
@@ -276,10 +270,7 @@ fn a_networkmanager_restart_during_the_wait_cancels_nothing_after_the_registrati
     next(&seen, "registered with the second");
     let unique = Some(second.unique_name().unwrap().to_string());
     assert_eq!(lock(&owner.0).name, unique);
-    assert!(
-        msgs.recv_timeout(Duration::from_millis(300)).is_err(),
-        "the changes queued during the wait cancel nothing"
-    );
+    assert!(msgs.recv_timeout(Duration::from_millis(300)).is_err());
     assert!(seen.recv_timeout(Duration::from_millis(100)).is_err(), "one registration");
 }
 
@@ -305,10 +296,7 @@ fn only_a_refused_registration_is_tried_again_after_a_pause() {
     let (.., taken) = next(&seen, "the try after the pause");
     let pause = taken - refused;
     assert!((Duration::from_millis(900)..Duration::from_secs(3)).contains(&pause), "{pause:?}");
-    assert!(
-        seen.recv_timeout(Duration::from_millis(2500)).is_err(),
-        "no try after the registration is taken"
-    );
+    assert!(seen.recv_timeout(Duration::from_millis(2500)).is_err());
 }
 
 #[test]
@@ -318,10 +306,7 @@ fn already_registered_counts_as_registered() {
     let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 1, true));
     let _msgs = agent_registering(&bus.1);
     next(&seen, "the first try");
-    assert!(
-        seen.recv_timeout(Duration::from_millis(2500)).is_err(),
-        "no try after NetworkManager says the identifier is taken"
-    );
+    assert!(seen.recv_timeout(Duration::from_millis(2500)).is_err());
 }
 
 struct LoginManager;
@@ -528,7 +513,7 @@ fn the_state_is_set_for_requests_before_it_counts_as_known() {
     });
     let posted = facts_posted(&msgs, "the state at the start");
     assert!(posted.is_some());
-    assert!(first_read.is_closed(), "the state counts as known");
+    assert!(first_read.is_closed());
     assert_eq!(lock(&expected).facts, posted);
 }
 
@@ -551,7 +536,7 @@ fn a_failed_read_posts_an_unknown_state_until_a_read_succeeds() {
 
     zbus::block_on(login.object_server().remove::<LoginSession, _>(SESSION_PATH)).unwrap();
     switch(&login, false);
-    assert_eq!(facts_posted(&msgs, "the failed read"), None, "no box while the state is unknown");
+    assert_eq!(facts_posted(&msgs, "the failed read"), None);
     zbus::block_on(serve(&login, SESSION_PATH, LoginSession { seat: true }));
     assert_eq!(facts_posted(&msgs, "the read tried again"), Some(Facts::BEHIND));
 }
@@ -963,7 +948,7 @@ fn only_networkmanager_may_call_the_agent() {
     let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
     let rx = call(&other, &w.to, "CancelGetSecrets", (path, WIFI));
     assert_eq!(reply(&rx), error("PermissionDenied"));
-    assert!(w.msgs.try_recv().is_err(), "nothing reaches the box");
+    assert!(w.msgs.try_recv().is_err());
 }
 
 #[test]
@@ -1009,7 +994,7 @@ fn a_key_typed_for_a_request_withdrawn_meanwhile_reaches_no_other() {
     call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
     next(&mut app, &mut ctx);
     assert_eq!(reply(&withdrawn), error("AgentCanceled"));
-    assert_eq!(box_text(&app, "key"), "", "the login's box opens empty");
+    assert_eq!(box_text(&app, "key"), "");
     arm_passed(&mut app, &mut ctx);
     typed(&mut app, &mut ctx, "swordfish");
     enter(&mut app, &mut ctx);
@@ -1085,7 +1070,7 @@ fn a_connection_another_session_expects_is_handed_on_to_its_agent() {
         matches!(w.msgs.try_recv(), Ok(Msg::Cancel(_))),
         "an older request for the key is withdrawn"
     );
-    assert!(w.msgs.try_recv().is_err(), "no box here");
+    assert!(w.msgs.try_recv().is_err());
     lock(&theirs).read(&HashSet::from(["u-1".to_owned()]), Instant::now());
     lock(&theirs).read(&HashSet::new(), Instant::now());
     let _rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
@@ -1122,9 +1107,9 @@ fn a_sandboxed_programs_yes_hands_no_request_on() {
         .unwrap();
     let mut out = std::io::BufReader::new(sandboxed.stdout.take().unwrap());
     let ready = std::io::BufRead::lines(&mut out).any(|l| l.is_ok_and(|l| l == "READY"));
-    assert!(ready, "the sandboxed agent serves");
+    assert!(ready);
     let _rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
-    assert_eq!(next_get(&w).uuid, "u-1", "the box opens here");
+    assert_eq!(next_get(&w).uuid, "u-1");
     drop(sandboxed.stdin.take());
     assert!(sandboxed.wait().unwrap().success());
 }
@@ -1329,7 +1314,7 @@ fn a_key_in_the_keyring_answers_an_autoconnect_without_a_box() {
     for rx in both {
         assert_eq!(psk_of(reply(&rx)), "hunter22");
     }
-    assert!(w.msgs.try_recv().is_err(), "no box");
+    assert!(w.msgs.try_recv().is_err());
 }
 
 #[test]
@@ -1361,7 +1346,7 @@ fn a_user_started_request_unlocks_the_keyring_and_needs_no_box() {
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     assert_eq!(psk_of(reply(&rx)), "hunter22");
     assert!(called(&w, "Prompt"));
-    assert!(w.msgs.try_recv().is_err(), "no box");
+    assert!(w.msgs.try_recv().is_err());
 }
 
 #[test]
@@ -1632,11 +1617,7 @@ fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() 
         zbus::block_on(never_save(&w._agent, CONNECTION, EAP, &keys, waits, || Ok(())))
     };
     assert!(!try_now(), "the PIN is still saved in the profile");
-    assert_eq!(
-        eap_flags(&nm.update()),
-        [rules::AGENT_OWNED, rules::NOT_SAVED],
-        "only the PIN is made never saved"
-    );
+    assert_eq!(eap_flags(&nm.update()), [rules::AGENT_OWNED, rules::NOT_SAVED]);
     let mut settings = nm.settings.lock().unwrap();
     let never = OwnedVariant::from(rules::NOT_SAVED);
     let eap = settings.get_mut(EAP).unwrap();
@@ -1695,7 +1676,7 @@ fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
     nm.no_update();
     note_pin(&at, "u-1", EAP, "client-cert-password");
     resume(&w, &at, "ann", &[Duration::ZERO]);
-    assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED], "the noted PIN is made never saved");
+    assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED]);
     assert_eq!(unproven::load(&at).unwrap(), []);
 }
 
@@ -1718,11 +1699,7 @@ fn a_refused_try_at_start_keeps_the_note_and_a_later_try_lands() {
     nm.set(DEACTIVATED);
     let at = notes("retry");
     let p = note_pin(&at, "u-1", EAP, "client-cert-password");
-    assert_eq!(
-        resume(&w, &at, "ann", &[Duration::ZERO]),
-        std::slice::from_ref(&p),
-        "the refused note waits"
-    );
+    assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), std::slice::from_ref(&p));
     nm.update();
     assert_eq!(unproven::load(&at).unwrap(), [p]);
     assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO, Duration::ZERO]), []);
@@ -1747,7 +1724,7 @@ fn a_try_at_a_note_a_later_answer_replaced_changes_nothing() {
     ));
     assert_eq!(left.len(), 1, "the try stops before the profile changes");
     nm.no_update();
-    assert_eq!(unproven::load(&at).unwrap(), [later], "the later note stays");
+    assert_eq!(unproven::load(&at).unwrap(), [later]);
 }
 
 #[test]
@@ -1781,7 +1758,7 @@ fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
     assert!(done, "the third try lands");
     assert_eq!(tries.get(), 3);
     assert_eq!(nm.update().version, Some(7), "the raced try");
-    assert_eq!(nm.update().version, Some(8), "the next try reads again");
+    assert_eq!(nm.update().version, Some(8));
     nm.no_update();
 }
 
@@ -1929,7 +1906,7 @@ fn a_key_password_asked_for_again_was_refused_and_boxes_past_the_keyring() {
     };
     assert_eq!(searches(), 1, "the keyring's value is not handed out again");
     assert_eq!(ask.asked, Asked::One(Secret::KeyPassword));
-    assert!(ask.again, "the box says the password was not accepted");
+    assert!(ask.again);
     assert!(ask.wired);
     done.try_send(Answer::Secrets {
         values: vec![Zeroizing::new("right".into())],
@@ -2095,7 +2072,7 @@ fn saves_follow_the_flags_and_a_delete_forgets_the_profile() {
     assert_eq!(save(owned(Some("hunter22"))), Ok(Dict::new()));
     assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
     assert_eq!(save(owned(None)), Ok(Dict::new()));
-    assert_eq!(keys(&w), [("psk".into(), "hunter22".into())], "kept");
+    assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
     assert_eq!(save(home("wpa-psk")), Ok(Dict::new()));
     assert_eq!(keys(&w), [], "flags 2 deletes");
     assert_eq!(save(owned(Some("hunter22"))), Ok(Dict::new()));
@@ -2129,13 +2106,13 @@ fn save_on(w: &World, d: Dict) {
 fn a_shared_profiles_save_keeps_a_key_only_when_network_connections_typed_its_value() {
     let w = world_with(Some(State::default()));
     save_on(&w, owned(Some("hunter22")));
-    assert_eq!(keys(&w), [], "NetworkManager's copy of a key isn't kept");
+    assert_eq!(keys(&w), []);
     tell(&w, "Typed", &[typed_psk("hunter22")]).unwrap();
     save_on(&w, owned(Some("hunter22")));
-    assert_eq!(keys(&w), [("psk".into(), "hunter22".into())], "a typed key is kept");
+    assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
     w.keyring.as_ref().unwrap().state.lock().items.clear();
     save_on(&w, owned(Some("hunter22")));
-    assert_eq!(keys(&w), [], "one save took the typed value");
+    assert_eq!(keys(&w), []);
 }
 
 /// The other value is the one NetworkManager holds from another user's connect: the typed one's
@@ -2200,7 +2177,7 @@ fn a_profile_seen_shared_before_a_restart_keeps_no_merged_key_after_it() {
         zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
         let written = zbus::block_on(scan_shared(&w._agent, (&w.expected, Some(&at)), "ann"));
         let _ = written.unwrap().recv_blocking();
-        assert_eq!(seen_shared::load(&at.file()).unwrap(), ["u-1"], "the mark is kept");
+        assert_eq!(seen_shared::load(&at.file()).unwrap(), ["u-1"]);
     }
     let w = world_with(Some(State::default()));
     load_shared(&w.expected, &at);
@@ -2241,7 +2218,7 @@ fn a_state_folder_read_late_counts_every_profile_shared_until_it_lands() {
     let Err(late) = kept.read(read, Duration::from_millis(50)) else {
         panic!("the read lands only once answered");
     };
-    assert!(lock(&kept.expected).counts_shared("u-any"), "fail closed meanwhile");
+    assert!(lock(&kept.expected).counts_shared("u-any"));
     lock(&kept.expected).shared("u-new", true);
     let written = kept.marks.queue(["u-new".to_owned()]);
     answer.send(()).unwrap();
@@ -2261,10 +2238,10 @@ fn a_save_while_the_marks_are_unknown_keeps_no_merged_key() {
     let w = world_with(Some(State::default()));
     lock(&w.expected).marks_unknown = true;
     save_on(&w, anns(owned(Some("as-key"))));
-    assert_eq!(keys(&w), [], "a key NetworkManager carried isn't kept");
+    assert_eq!(keys(&w), []);
     lock(&w.expected).marks_unknown = false;
     save_on(&w, anns(owned(Some("as-key"))));
-    assert_eq!(keys(&w).len(), 1, "kept once the marks are known");
+    assert_eq!(keys(&w).len(), 1);
 }
 
 #[test]
@@ -2325,7 +2302,7 @@ fn a_profile_hidden_from_this_user_and_then_given_to_them_is_marked() {
     let nm = w.nm.unique_name().unwrap().to_string();
     lock(&fresh).hidden(&nm, CONNECTION);
     let marked = zbus::block_on(mark_shared(&w._agent, &fresh, "ann", CONNECTION));
-    assert_eq!(marked.as_deref(), Some("u-1"), "marked once it reads as ann's");
+    assert_eq!(marked.as_deref(), Some("u-1"));
     save_on(&w, anns(owned(Some("bs-key"))));
     assert_eq!(keys(&w), [], "the key another user gave isn't kept");
     assert_eq!(lock(&w.expected).shared_marks(), ["u-1"]);
@@ -2475,7 +2452,7 @@ fn a_first_joins_save_unlocks_the_keyring_and_the_lookup_after_it_reads_the_key(
     let before = searches();
     let rx = get_secrets(&w, &w.nm, anns(owned(None)), USER_ASKS);
     assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "the lookup waits for the save");
-    assert_eq!(searches(), before, "the lookup has not read the keyring yet");
+    assert_eq!(searches(), before);
     open.try_send(()).unwrap();
     assert_eq!(reply(&save), Ok(Dict::new()));
     assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
@@ -2501,7 +2478,7 @@ fn a_save_waits_for_the_store_of_its_uuid_ahead_of_it() {
     nm.set(ACTIVATED);
     reprisebus::testbus::until("the store's prompt is up", || called(&w, "Prompt"));
     let save = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), conn_path()));
-    assert!(save.recv_timeout(Duration::from_millis(300)).is_err(), "the save waits for the store");
+    assert!(save.recv_timeout(Duration::from_millis(300)).is_err());
     let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::waker());
     let nm = lock(&w.owner.0).name.clone();
     w.owner.changed(nm, &poster);
@@ -2895,13 +2872,13 @@ fn checking_remember_writes_agent_owned_once_activated_and_carries_no_secret() {
         own,
         "stored before the update; a profile only ann may change binds nothing"
     );
-    assert_eq!(update.state, ACTIVATED, "written after the activation");
+    assert_eq!(update.state, ACTIVATED);
     assert_eq!(update.flags, 0x40, "not reapplied, stored where it was");
     assert_eq!(update.version, Some(7));
     let mut want = profile;
     let flags = OwnedVariant::from(rules::AGENT_OWNED);
     want.get_mut(WIFI).unwrap().insert("psk-flags".into(), flags);
-    assert_eq!(update.settings, want, "the profile, with the new flags alone");
+    assert_eq!(update.settings, want);
     assert_eq!(items(&w), 1);
 }
 
@@ -2958,7 +2935,7 @@ fn unchecking_remember_writes_not_saved_even_after_a_failed_activation() {
     let update = nm.update();
     let wifi = &update.settings[WIFI];
     assert_eq!(u32::try_from(&wifi["psk-flags"]).unwrap(), rules::NOT_SAVED);
-    assert!(!wifi.contains_key("psk"), "no key in the update");
+    assert!(!wifi.contains_key("psk"));
     assert_eq!(items(&w), 0);
 }
 
@@ -2975,7 +2952,7 @@ fn a_refused_update_leaves_a_key_the_profile_kept_meanwhile() {
         nm.reads.load(Ordering::Relaxed) >= 2
     });
     nm.no_update();
-    assert_eq!(items(&w), 1, "the key stays");
+    assert_eq!(items(&w), 1);
 }
 
 #[test]
@@ -3178,14 +3155,14 @@ fn checking_remember_on_an_8021x_password_writes_its_flags_once_activated() {
     nm.no_update();
     nm.set(ACTIVATED);
     let update = nm.update();
-    assert_eq!(update.state, ACTIVATED, "written after the activation");
+    assert_eq!(update.state, ACTIVATED);
     let state = &w.keyring.as_ref().unwrap().state;
     let keys = state.lock().keys();
     assert_eq!(keys, [("password".into(), "hunter22".into())], "stored first");
     let mut want = profile;
     let flags = OwnedVariant::from(rules::AGENT_OWNED);
     want.get_mut(EAP).unwrap().insert("password-flags".into(), flags);
-    assert_eq!(update.settings, want, "the profile, with the new flags alone");
+    assert_eq!(update.settings, want);
 }
 
 #[test]
@@ -3488,7 +3465,7 @@ fn more_stored_wireguard_keys_than_a_box_holds_are_answered_from_the_keyring() {
     let peers: Vec<(String, String)> =
         (publics.iter()).map(|p| (p.clone(), PEER_KEY.to_owned())).collect();
     assert_eq!(wg_reply(&reply(&rx).unwrap()), (Some(WG_KEY.to_owned()), peers));
-    assert!(w.msgs.try_recv().is_err(), "no box");
+    assert!(w.msgs.try_recv().is_err());
 }
 
 #[test]
@@ -3498,7 +3475,7 @@ fn a_wireguard_profile_wanting_more_keys_than_a_box_holds_is_handed_on() {
     let dict = with_peers(office(rules::NOT_SAVED, 0), &publics, rules::NOT_SAVED);
     let rx = get_wireguard(&w, dict, USER_ASKS);
     assert_eq!(reply(&rx), error("NoSecrets"));
-    assert!(w.msgs.try_recv().is_err(), "no box");
+    assert!(w.msgs.try_recv().is_err());
 }
 
 #[test]
@@ -3513,7 +3490,7 @@ fn a_stored_wireguard_key_asked_again_soon_after_its_answer_boxes_past_the_keyri
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the repeat reaches the box");
     };
-    assert!(ask.again, "the box says the key was not accepted");
+    assert!(ask.again);
     assert_eq!(ask.asked, Asked::WireGuard(vec![wireguard::Field::Private]));
     done.try_send(Answer::Secrets {
         values: vec![Zeroizing::new(PEER_KEY.into())],
@@ -3521,7 +3498,7 @@ fn a_stored_wireguard_key_asked_again_soon_after_its_answer_boxes_past_the_keyri
     })
     .unwrap();
     let typed = wg_reply(&reply(&rx).unwrap());
-    assert_eq!(typed, (Some(PEER_KEY.to_owned()), vec![]), "the typed key");
+    assert_eq!(typed, (Some(PEER_KEY.to_owned()), vec![]));
 }
 
 /// An active connection of the profile with this uuid.
@@ -3638,14 +3615,14 @@ fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_way
     let flags = |g: &HashMap<String, OwnedVariant>, k: &str| u32::try_from(&g[k]).unwrap();
     assert_eq!(flags(wg, "private-key-flags"), rules::AGENT_OWNED);
     assert_eq!(flags(&peer, "preshared-key-flags"), rules::AGENT_OWNED);
-    assert!(!peer.contains_key("preshared-key"), "no secret");
-    assert!(peer.contains_key("endpoint"), "the peer as read");
+    assert!(!peer.contains_key("preshared-key"));
+    assert!(peer.contains_key("endpoint"));
 
     let kept = || anns(office(rules::AGENT_OWNED, rules::AGENT_OWNED));
     let rx = get_wireguard(&w, kept(), USER_ASKS);
     let peers = vec![(PEER.to_owned(), PEER_KEY.to_owned())];
     let from_keyring = wg_reply(&reply(&rx).unwrap());
-    assert_eq!(from_keyring, (Some(WG_KEY.to_owned()), peers), "kept");
+    assert_eq!(from_keyring, (Some(WG_KEY.to_owned()), peers));
     let rx = get_wireguard(&w, kept(), USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the repeat reaches the box");
@@ -3833,7 +3810,7 @@ fn a_vpn_whose_plugin_asks_nothing_needs_no_box() {
     let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("0"), USER_ASKS);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "saved");
-    assert!(w.msgs.try_recv().is_err(), "no box");
+    assert!(w.msgs.try_recv().is_err());
 }
 
 #[test]
@@ -3843,7 +3820,7 @@ fn a_vpn_password_in_the_keyring_answers_without_the_plugin() {
     let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
-    assert_eq!(plugin.seen("argv"), None, "the dialog never ran");
+    assert_eq!(plugin.seen("argv"), None);
 }
 
 #[test]
@@ -3862,11 +3839,11 @@ fn a_kept_vpn_password_asked_for_again_was_refused_and_reaches_the_plugin_and_th
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the repeat reaches the box");
     };
-    assert!(ask.again, "the box says the password was not accepted");
+    assert!(ask.again);
     let Asked::Vpn(asked) = &ask.asked else {
         panic!("a VPN box");
     };
-    assert_eq!(asked.rows[0].value.as_str(), "", "the box opens empty");
+    assert_eq!(asked.rows[0].value.as_str(), "");
     let argv = plugin.seen("argv").expect("the dialog ran");
     assert!(argv.contains(" -i -r "), "{argv}");
     let stdin = plugin.seen("stdin").unwrap();
@@ -3906,7 +3883,7 @@ fn a_shared_vpn_dialog_cannot_fill_the_box_with_a_kept_password_the_agent_did_no
         panic!("a VPN box");
     };
     assert_eq!(asked.rows[0].key, "password");
-    assert_eq!(asked.rows[0].value.as_str(), "", "the box opens empty");
+    assert_eq!(asked.rows[0].value.as_str(), "");
     let stdin = plugin.seen("stdin").unwrap();
     assert!(!stdin.contains("SECRET_KEY=password"), "{stdin}");
     done.try_send(Answer::Secrets {
@@ -3955,7 +3932,7 @@ fn an_autoconnects_re_ask_for_a_kept_vpn_password_gets_no_secrets_and_a_balloon(
     let rx = get_vpn_hinted(&w, ovpn("1"), 0, &[]);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
     let rx = get_vpn_hinted(&w, ovpn("1"), rules::ALLOW_INTERACTION, &REFUSED);
-    assert_eq!(reply(&rx), error("NoSecrets"), "never the refused password");
+    assert_eq!(reply(&rx), error("NoSecrets"));
     assert_eq!(plugin.seen("argv"), None);
     let offer = w.offers.try_recv().expect("the refusal offers the balloon");
     assert_eq!(offer.uuid, "u-2");
@@ -3973,7 +3950,7 @@ fn a_challenge_after_a_kept_password_is_no_refusal() {
     let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the challenge reaches the box");
     };
-    assert!(!ask.again, "the password was accepted");
+    assert!(!ask.again);
     let argv = plugin.seen("argv").expect("the dialog ran");
     assert!(!argv.contains(" -r "), "{argv}");
     let stdin = plugin.seen("stdin").unwrap();
@@ -4009,11 +3986,11 @@ fn a_saved_vpn_password_the_plugin_asks_for_again_boxes_empty_and_says_it_was_re
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(60)) else {
         panic!("the re-ask reaches the box");
     };
-    assert!(ask.again, "the box says the password was not accepted");
+    assert!(ask.again);
     let Asked::Vpn(asked) = &ask.asked else {
         panic!("a VPN box");
     };
-    assert_eq!(asked.rows[0].value.as_str(), "", "the box opens empty");
+    assert_eq!(asked.rows[0].value.as_str(), "");
     let argv = plugin.seen("argv").expect("the dialog ran");
     assert!(argv.contains(" -i -r "), "{argv}");
     let stdin = plugin.seen("stdin").unwrap();
@@ -4131,7 +4108,7 @@ fn a_plugin_without_the_external_ui_mode_asks_in_its_own_window() {
         vpn_secrets(reply(&rx)),
         HashMap::from([("password".to_owned(), "hunter22".to_owned())])
     );
-    assert!(w.msgs.try_recv().is_err(), "no box of the agent's");
+    assert!(w.msgs.try_recv().is_err());
     assert_eq!(
         plugin.seen("argv").unwrap().trim(),
         format!("-u u-2 -n Office -s {OPENVPN} -i -t x-vpn-message:Code")
@@ -4308,9 +4285,9 @@ fn unlock_keyring_prompts_only_where_a_box_could_open() {
     };
     let state = &w.keyring.as_ref().unwrap().state;
     lock(&w.expected).facts = None;
-    assert!(!unlock(), "no box could open, so no prompt");
+    assert!(!unlock());
     assert!(state.lock().locked);
     lock(&w.expected).facts = Some(Facts::FRONT);
-    assert!(unlock(), "the prompt unlocked it");
+    assert!(unlock());
     assert!(!state.lock().locked);
 }

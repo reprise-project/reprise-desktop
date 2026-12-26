@@ -796,11 +796,8 @@ mod tests {
         read.insert(Group::Flatpak, at(12));
         read.insert(Group::Firmware, at(5));
         assert!(seen(&read, Group::Flatpak, at(10)));
-        assert!(!seen(&read, Group::Firmware, at(10)), "read before the change");
-        assert!(
-            seen(&read, Group::Flatpak, at(12) + HEARD_LATE / 2),
-            "the check's own change, heard just after it read"
-        );
+        assert!(!seen(&read, Group::Firmware, at(10)));
+        assert!(seen(&read, Group::Flatpak, at(12) + HEARD_LATE / 2));
         assert!(!seen(&read, Group::Flatpak, at(14)));
 
         let jobs = fold(

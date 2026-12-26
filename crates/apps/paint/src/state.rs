@@ -193,8 +193,8 @@ pub(crate) mod tests {
         p.save_custom([red; CUSTOM]);
         p.about.open(String::new(), "", None);
         let reply = p.event(MAIN, Event::CloseRequest, &mut ctx);
-        assert!(!reply.quit, "the colours are still out");
-        assert!(p.hidden(), "the window is hidden");
+        assert!(!reply.quit);
+        assert!(p.hidden());
         assert!(p.children(&ctx).is_empty(), "the About box is hidden");
         go.send(()).unwrap();
         reprisebus::testbus::until("the end", || p.event(MAIN, Event::Wake, &mut ctx).quit);

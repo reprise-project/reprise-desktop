@@ -1042,7 +1042,7 @@ mod tests {
         c.desktop_copied(mimes(&["text/plain;charset=utf-8", "x-kde-passwordManagerHint"]));
         assert_eq!(lists(&mut rx), [vec![]], "the client's clipboard is cleared");
         c.client_asks(ClipboardFormatId::CF_UNICODETEXT, &mut d);
-        assert!(d.reads.is_empty(), "nothing is read from the session");
+        assert!(d.reads.is_empty());
         assert_eq!(answers(&mut rx), [(true, vec![])]);
 
         c.lock(&mut d);
@@ -1104,7 +1104,7 @@ mod tests {
         let (mut c, mut d, mut rx) = session();
         c.desktop_copied(mimes(&["text/plain", "text/plain;charset=utf-8", "image/png"]));
         sent(&mut rx);
-        assert!(d.reads.is_empty(), "a desktop copy reads nothing");
+        assert!(d.reads.is_empty());
         c.client_asks(ClipboardFormatId::CF_UNICODETEXT, &mut d);
         c.client_asks(ClipboardFormatId::CF_DIB, &mut d);
         assert_eq!(
@@ -1261,7 +1261,7 @@ mod tests {
     fn a_late_answer_is_dropped_and_the_next_paste_gets_its_own() {
         let (mut c, mut d, mut rx, limit) = timed_out();
         c.client_sent(None, &mut d);
-        assert_eq!(d.delivered.len(), 1, "the late answer is dropped");
+        assert_eq!(d.delivered.len(), 1);
         assert_eq!(asked(&mut rx), [13], "the next request goes out once it came");
         c.client_sent(Some(b"text".to_vec()), &mut d);
         assert_eq!(d.delivered[1], (2, Kind::Text, Some(b"text".to_vec())));
@@ -1310,7 +1310,7 @@ mod tests {
         c.client_asks(ClipboardFormatId::CF_UNICODETEXT, &mut d);
         sent(&mut rx);
         c.lock(&mut d);
-        assert!(sent(&mut rx).is_empty(), "no format list at the lock");
+        assert!(sent(&mut rx).is_empty());
         c.desktop_read(Some(b"secret".to_vec()), &mut d);
         c.client_asks(ClipboardFormatId::CF_UNICODETEXT, &mut d);
         assert_eq!(
@@ -1339,7 +1339,7 @@ mod tests {
             [(1, Kind::Text, None), (2, Kind::Text, None)],
             "a paste while locked fails and the late answer is dropped"
         );
-        assert!(sent(&mut rx).is_empty(), "the client is asked for nothing");
+        assert!(sent(&mut rx).is_empty());
     }
 
     #[test]
@@ -1349,7 +1349,7 @@ mod tests {
         c.client_copied(&client_text(), &mut d);
         c.client_copied(&[ClipboardFormat::new(ClipboardFormatId::CF_DIB)], &mut d);
         c.desktop_copied(mimes(&["UTF8_STRING"]));
-        assert!(d.offered.is_empty(), "nothing reaches the session while locked");
+        assert!(d.offered.is_empty());
         c.unlock(&mut d);
         assert_eq!(d.offered, [vec!["image/png"]]);
         assert!(sent(&mut rx).is_empty(), "the client's clipboard is left alone");
@@ -1392,9 +1392,6 @@ mod tests {
         assert!(sent(&mut rx).is_empty());
         assert_eq!((d.offered.len(), d.cleared), (1, 0), "the client's copy stays");
         c.desktop_pastes("UTF8_STRING", 1, &mut d);
-        assert!(
-            matches!(sent(&mut rx)[..], [ClipboardMessage::SendInitiatePaste(_)]),
-            "the client is asked again"
-        );
+        assert!(matches!(sent(&mut rx)[..], [ClipboardMessage::SendInitiatePaste(_)]));
     }
 }

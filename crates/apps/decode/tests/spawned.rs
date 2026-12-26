@@ -133,7 +133,7 @@ fn spawned_a_heic_decodes_through_the_confined_helper_or_its_library_is_named_mi
     let want = reprise_decode::hevc::first_frame(HEIC, REQUEST.pixels, REQUEST.deadline).unwrap();
     let Reply::Picture(p) = reply else { panic!("{reply:?}, said {}", ran.said) };
     assert_eq!((p.width, p.height), (64, 48));
-    assert!(p.rgba() == want.px, "the pixels differ");
+    assert!(p.rgba() == want.px);
     assert!(ran.status.unwrap().success());
 }
 
@@ -366,7 +366,7 @@ fn spawned_a_serving_helper_draws_each_icon_at_each_size_as_in_process() {
     assert_eq!(row("Max cpu time"), set.cpu_seconds.to_string());
     let Served { mut child, stdin, .. } = served;
     drop(stdin);
-    assert!(child.wait().unwrap().success(), "a closed stdin ends it");
+    assert!(child.wait().unwrap().success());
 }
 
 /// A 2x2 blue PNG, an 8x8 red baseline JPEG and a 16x16 SVG drawing a green square, base64.
@@ -473,7 +473,7 @@ fn spawned_the_svg_client_draws_every_size_of_an_icon_from_one_helper() {
     assert_eq!(client.draw(ICON.as_bytes(), &sizes, false), Ok(sizes.map(icon).into()));
     let pid = client.pid().expect("a running helper");
     assert_eq!(client.draw(ICON.as_bytes(), &[96], false), Ok(vec![icon(96)]));
-    assert_eq!(client.pid(), Some(pid), "one helper for every icon");
+    assert_eq!(client.pid(), Some(pid));
 }
 
 #[test]

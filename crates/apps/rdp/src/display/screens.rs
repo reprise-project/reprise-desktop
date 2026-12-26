@@ -446,7 +446,7 @@ mod tests {
         }
         assert_eq!(sent, 3, "the first screen keeps sending");
         c.frames.clear();
-        assert!(next_of(&mut lives).await.is_none(), "over once both ended");
+        assert!(next_of(&mut lives).await.is_none());
     }
 
     #[tokio::test]
@@ -561,8 +561,8 @@ mod tests {
         let live = &mut c.lives[0];
         live.take(frame((400, 200), SMALL));
         live.start(Instant::now());
-        assert!(!live.busy, "no bitmap while the client opens the pipeline");
-        assert!(live.pending.is_some(), "the frame waits");
+        assert!(!live.busy);
+        assert!(live.pending.is_some());
         assert_eq!(c.joint.desk.lock().unwrap().layout().kind, Kind::Paired);
         crate::gfx::tests::client_opens(&server);
         live.next_at = Instant::now();
@@ -614,7 +614,7 @@ mod tests {
             Some(DisplayUpdate::Resize(size)) if *size == whole
         ));
         c.lives.iter_mut().for_each(Live::activate);
-        assert!(c.lives[1].pending.is_none(), "screen 1 still holds its resize");
+        assert!(c.lives[1].pending.is_none());
         c.lives[1].opened();
         assert!(c.lives[1].queue.is_empty(), "the client was told already");
         assert!(c.lives[1].pending.is_some(), "screen 1 paints the frame it held back");

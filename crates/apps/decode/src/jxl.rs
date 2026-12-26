@@ -375,12 +375,12 @@ mod tests {
         let bytes = Picture { channels: 1, ..Picture::new(64, 64, &[(&grey, 1)]) }.encode();
         let px = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px;
         let want: Vec<u8> = grey.iter().flat_map(|&g| [g, g, g, 255]).collect();
-        assert!(px == want, "grey g becomes (g, g, g, 255)");
+        assert!(px == want);
         let with_alpha: Vec<u8> = grey.iter().flat_map(|&g| [g, 255 - g]).collect();
         let bytes = Picture { channels: 2, ..Picture::new(64, 64, &[(&with_alpha, 1)]) }.encode();
         let px = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px;
         let want: Vec<u8> = grey.iter().flat_map(|&g| [g, g, g, 255 - g]).collect();
-        assert!(px == want, "grey g at alpha a becomes (g, g, g, a)");
+        assert!(px == want);
     }
 
     #[test]
@@ -391,11 +391,7 @@ mod tests {
         let bytes = encode(64, 64, &[&red, &noise], false);
         assert_eq!(first_frame(&bytes, 1 << 20, NO_HURRY).unwrap().px, red);
         let cut = &bytes[..bytes.len() / 2];
-        assert_eq!(
-            first_frame(cut, 1 << 20, NO_HURRY).unwrap().px,
-            red,
-            "the second frame is never read"
-        );
+        assert_eq!(first_frame(cut, 1 << 20, NO_HURRY).unwrap().px, red);
     }
 
     #[test]

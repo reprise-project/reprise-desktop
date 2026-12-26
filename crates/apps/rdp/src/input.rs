@@ -864,7 +864,7 @@ mod tests {
         second.keyboard(caps(false));
         first.keyboard(caps(false));
         assert_eq!(sent(&mut first_feed), vec![caps_sync(true), caps_sync(false)]);
-        assert_eq!(sent(&mut second_feed), vec![], "the second viewer taps no lock keys");
+        assert_eq!(sent(&mut second_feed), vec![]);
     }
 
     #[test]
@@ -932,7 +932,7 @@ mod tests {
             });
         }
         assert_eq!(feed.events.try_recv(), Ok(Event::Key(30, true)));
-        assert!(feed.events.try_recv().is_err(), "the repeats are not sent");
+        assert!(feed.events.try_recv().is_err());
     }
 
     #[test]

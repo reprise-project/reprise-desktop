@@ -299,7 +299,7 @@ async fn a_stalled_handshake_is_dropped_after_10_s() {
             assert_eq!(until_closed(&mut stalled).await, 0);
             assert!(started.elapsed() >= RDP_HELLO);
             let mut next = TcpStream::connect(addr).await.unwrap();
-            assert!(confirmed(&mut next).await, "the next client is served");
+            assert!(confirmed(&mut next).await);
         })
         .await;
 }
@@ -369,7 +369,7 @@ async fn a_third_connection_logging_in_from_one_address_is_closed() {
             assert_eq!(closed.ok(), Some(0), "closed at once with nothing sent");
             let peer = third.local_addr().unwrap();
             assert!(logged(&format!("{peer}: closed; 127.0.0.1 has 2 connections logging in")));
-            assert!(confirmed(&mut first).await, "the first is still served");
+            assert!(confirmed(&mut first).await);
         })
         .await;
 }
@@ -406,8 +406,8 @@ async fn a_second_client_joins_by_default() {
         .run_until(async {
             let mut s = start_admitting(&local, 0, 4).await;
             let [(mut a, first), (mut b, second)] = two_listed(&mut s).await;
-            assert!(still_open(&mut a).await, "the first client is kept");
-            assert!(still_open(&mut b).await, "the second client is kept");
+            assert!(still_open(&mut a).await);
+            assert!(still_open(&mut b).await);
             assert_eq!(listed(&s), [first, second]);
         })
         .await;
@@ -518,8 +518,8 @@ async fn a_replacing_login_counts_as_shown_before_the_client_it_replaces_leaves(
                 tokio::time::timeout(Duration::from_secs(5), steps(|s| !s.is_empty())).await;
             assert_eq!(arrived.expect("the first client arrives"), ["arrived"]);
             let mut second = TcpStream::connect(s.addr).await.unwrap();
-            assert!(confirmed(&mut second).await, "the second client is let in");
-            assert!(closed_soon(&mut first).await, "the first client is ended");
+            assert!(confirmed(&mut second).await);
+            assert!(closed_soon(&mut first).await);
             let left = tokio::time::timeout(
                 Duration::from_secs(5),
                 steps(|s| s.iter().any(|s| s.starts_with("left"))),
@@ -554,11 +554,7 @@ async fn with_replace_a_lone_login_never_shown_leaves_the_session_as_it_was() {
             drop(client);
             listed_become(&mut s, &[]).await;
             tokio::time::sleep(Duration::from_millis(50)).await;
-            assert_eq!(
-                *present.steps.borrow(),
-                Vec::<String>::new(),
-                "a login that ends no shown client neither arrives nor leaves"
-            );
+            assert_eq!(*present.steps.borrow(), Vec::<String>::new());
         })
         .await;
 }
@@ -610,7 +606,7 @@ async fn an_address_in_back_off_is_closed_before_it_takes_a_place() {
                 "the rest are counted for the minute's report"
             );
             let mut other = connect_from([127, 0, 0, 2], s.addr).await;
-            assert!(confirmed(&mut other).await, "another address takes the only place");
+            assert!(confirmed(&mut other).await);
         })
         .await;
 }
@@ -651,7 +647,7 @@ async fn connections_during_a_pause_are_closed_and_never_extend_it() {
             let failures = throttle.lock().unwrap().failures(IpAddr::V4(Ipv4Addr::LOCALHOST));
             assert_eq!(failures, 0);
             tokio::time::sleep_until(started + PAUSE).await;
-            assert!(!throttle.lock().unwrap().paused(), "the pause ends on time");
+            assert!(!throttle.lock().unwrap().paused());
         })
         .await;
 }
@@ -663,11 +659,11 @@ async fn an_address_is_let_in_once_its_back_off_ends() {
         .run_until(async {
             let (s, throttle) = start_throttled(&local, 4, 4).await;
             let mut refused = TcpStream::connect(s.addr).await.unwrap();
-            assert_eq!(until_closed(&mut refused).await, 0, "refused in its back-off");
+            assert_eq!(until_closed(&mut refused).await, 0);
             let wait = throttle.lock().unwrap().delay(IpAddr::V4(Ipv4Addr::LOCALHOST));
             tokio::time::advance(wait).await;
             let mut next = TcpStream::connect(s.addr).await.unwrap();
-            assert!(confirmed(&mut next).await, "let in after the back-off");
+            assert!(confirmed(&mut next).await);
         })
         .await;
 }
@@ -693,10 +689,10 @@ async fn disconnect_client_ends_only_that_address() {
             let [(mut a, first), (mut b, second)] = two_listed(&mut s).await;
             let (reply, replied) = oneshot::channel();
             s.disconnect.send(Request::Client(first, reply)).unwrap();
-            assert_eq!(replied.await, Ok(true), "a client was at that address");
-            assert!(closed_soon(&mut a).await, "the first client is ended");
+            assert_eq!(replied.await, Ok(true));
+            assert!(closed_soon(&mut a).await);
             listed_become(&mut s, &[second.as_str()]).await;
-            assert!(still_open(&mut b).await, "the second client is kept");
+            assert!(still_open(&mut b).await);
             let (reply, replied) = oneshot::channel();
             s.disconnect.send(Request::Client("127.0.0.1:1".into(), reply)).unwrap();
             assert_eq!(replied.await, Ok(false), "no client at that address");
@@ -712,8 +708,8 @@ async fn disconnect_ends_every_client() {
             let mut s = start_admitting(&local, 0, 4).await;
             let [(mut a, _), (mut b, _)] = two_listed(&mut s).await;
             s.disconnect.send(Request::All).unwrap();
-            assert!(closed_soon(&mut a).await, "the first client is ended");
-            assert!(closed_soon(&mut b).await, "the second client is ended");
+            assert!(closed_soon(&mut a).await);
+            assert!(closed_soon(&mut b).await);
             listed_become(&mut s, &[]).await;
         })
         .await;
@@ -729,8 +725,8 @@ async fn a_port_change_ends_every_client() {
             let port = free_port();
             s.config.send_modify(|c| c.port = port);
             listening_at(&mut s.status, &format!("127.0.0.1:{port}")).await;
-            assert!(closed_soon(&mut a).await, "the first client is ended");
-            assert!(closed_soon(&mut b).await, "the second client is ended");
+            assert!(closed_soon(&mut a).await);
+            assert!(closed_soon(&mut b).await);
             listed_become(&mut s, &[]).await;
         })
         .await;
@@ -855,7 +851,7 @@ async fn a_port_that_is_taken_is_reported_and_bound_once_it_is_free() {
             assert_eq!(s.status.borrow().port_error, None);
             tokio::time::resume();
             let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            assert!(confirmed(&mut c).await, "the port is served");
+            assert!(confirmed(&mut c).await);
         })
         .await;
 }
@@ -873,9 +869,9 @@ async fn a_port_change_rebinds() {
             listening_at(&mut s.status, &format!("127.0.0.1:{port}")).await;
             let closed =
                 tokio::time::timeout(Duration::from_secs(5), until_closed(&mut client)).await;
-            assert!(closed.is_ok(), "the client on the old port is closed");
+            assert!(closed.is_ok());
             let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            assert!(confirmed(&mut c).await, "the new port is served");
+            assert!(confirmed(&mut c).await);
         })
         .await;
 }
@@ -897,9 +893,9 @@ async fn a_port_move_that_cannot_bind_keeps_the_old_port_and_its_client() {
                 .expect("the bind error is reported")
                 .unwrap();
             assert_eq!(s.status.borrow().listening, s.addr.to_string());
-            assert!(still_open(&mut client).await, "the first client is kept");
+            assert!(still_open(&mut client).await);
             let mut second = TcpStream::connect(s.addr).await.unwrap();
-            assert!(confirmed(&mut second).await, "the old port still serves");
+            assert!(confirmed(&mut second).await);
             drop(taken);
             s.config.send_modify(|_| {});
             listening_at(&mut s.status, &format!("127.0.0.1:{port}")).await;
@@ -1159,10 +1155,10 @@ async fn a_stop_locks_with_every_client_connected_then_ends_them() {
             let mut s = start_leaving(&local, config, Admitted, leave).await;
             let [(mut a, _), (mut b, _)] = two_listed(&mut s).await;
             s.stop.take().unwrap().send(()).unwrap();
-            assert!(closed_soon(&mut a).await, "the first client is ended");
-            assert!(closed_soon(&mut b).await, "the second client is ended");
+            assert!(closed_soon(&mut a).await);
+            assert!(closed_soon(&mut b).await);
             let served = tokio::time::timeout(Duration::from_secs(5), s.served).await;
-            assert!(served.is_ok(), "the server returns once both closed");
+            assert!(served.is_ok());
             assert_eq!(at_stop.get(), Some(2), "the lock comes before either ends");
         })
         .await;
@@ -1192,10 +1188,10 @@ async fn a_session_end_queued_as_the_server_stops_tells_every_client_it_logged_o
             *link.borrow_mut() = Some(s.disconnect.clone());
             let [(mut a, first), (mut b, second)] = two_listed(&mut s).await;
             s.stop.take().unwrap().send(()).unwrap();
-            assert!(closed_soon(&mut a).await, "the first client is ended");
-            assert!(closed_soon(&mut b).await, "the second client is ended");
+            assert!(closed_soon(&mut a).await);
+            assert!(closed_soon(&mut b).await);
             let served = tokio::time::timeout(Duration::from_secs(5), s.served).await;
-            assert!(served.is_ok(), "the server returns once both closed");
+            assert!(served.is_ok());
             for peer in [first, second] {
                 assert!(
                     logged(&format!("{peer}: disconnected; the session logged off")),
@@ -1219,11 +1215,11 @@ async fn a_shutdown_tells_every_client_it_logged_off_then_lets_its_delay_lock_go
             let mut held = tokio::net::UnixStream::from_std(held).unwrap();
             let request = Request::ShuttingDown(Some(delay.into()));
             s.disconnect.send(request).unwrap();
-            assert!(closed_soon(&mut a).await, "the first client is ended");
-            assert!(closed_soon(&mut b).await, "the second client is ended");
+            assert!(closed_soon(&mut a).await);
+            assert!(closed_soon(&mut b).await);
             let mut byte = [0u8; 1];
             let read = tokio::time::timeout(Duration::from_secs(5), held.read(&mut byte));
-            assert!(matches!(read.await, Ok(Ok(0))), "the lock goes once both left");
+            assert!(matches!(read.await, Ok(Ok(0))));
             assert!(s.status.borrow().clients.is_empty());
             for peer in [first, second] {
                 assert!(
@@ -1481,7 +1477,7 @@ async fn an_accepted_connection_that_never_arrived_does_not_leave() {
             tokio::time::timeout(Duration::from_secs(10), ran)
                 .await
                 .expect("the closed connection ends");
-            assert!(steps.borrow().is_empty(), "no leave without an arrival");
+            assert!(steps.borrow().is_empty());
         })
         .await;
 }
@@ -1721,11 +1717,7 @@ async fn a_handed_over_connection_runs_to_the_session_at_the_size_its_client_ask
             else {
                 unreachable!("connect_over leaves it connected");
             };
-            assert_eq!(
-                (result.desktop_size.width, result.desktop_size.height),
-                (1280, 800),
-                "the client is offered the 1280x800 it asked for"
-            );
+            assert_eq!((result.desktop_size.width, result.desktop_size.height), (1280, 800));
             let listed = status_rx.wait_for(|s| !s.clients.is_empty());
             let listed = (tokio::time::timeout(WAIT, listed).await)
                 .expect("the client is listed")
@@ -1918,10 +1910,7 @@ async fn a_dynamic_channel_message_over_1_mib_closes_its_channel_and_not_the_ses
                 unreachable!("connect_over leaves it connected");
             };
             let opened = |r: &_| echo_channel(r).is_some();
-            assert!(
-                answered_until(&mut framed, result, WAIT, opened).await,
-                "the server opens its ECHO channel"
-            );
+            assert!(answered_until(&mut framed, result, WAIT, opened).await);
             let channel = echo_channel(result).unwrap();
             let closed = |r: &_| echo_channel(r).is_none();
 
@@ -1933,11 +1922,8 @@ async fn a_dynamic_channel_message_over_1_mib_closes_its_channel_and_not_the_ses
             );
 
             data_first(&mut framed, result, channel, MAX_DYNAMIC_MESSAGE + 1).await;
-            assert!(
-                answered_until(&mut framed, result, WAIT, closed).await,
-                "a message one byte over 1 MiB closes the ECHO channel"
-            );
-            assert!(!served.is_finished(), "the session goes on");
+            assert!(answered_until(&mut framed, result, WAIT, closed).await);
+            assert!(!served.is_finished());
         })
         .await;
 }
@@ -2052,7 +2038,7 @@ async fn a_closed_display_ends_serve() {
             let display = wayland_client::Connection::from_socket(ours).unwrap();
             let (_arrivals, _status, served) = serve_hand_overs(crate::wayland::closed(display));
             tokio::time::sleep(Duration::from_millis(100)).await;
-            assert!(!served.is_finished(), "serving while the display is open");
+            assert!(!served.is_finished());
             drop(compositor);
             (tokio::time::timeout(WAIT, served).await)
                 .expect("serve ends with the display")

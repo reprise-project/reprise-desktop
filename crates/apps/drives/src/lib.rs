@@ -1314,7 +1314,7 @@ mod tests {
         app.remove(&entry);
         assert_eq!(row(&app), going);
         let f = app.flyout.as_ref().expect("the open menu stays");
-        assert!(f.entries[0].removing, "and shows the removal");
+        assert!(f.entries[0].removing);
         app.slow(&stick);
         app.snapshot_in(snap(false));
         assert_eq!(row(&app), going, "unmounted, but still written to");
@@ -1381,7 +1381,7 @@ mod tests {
         };
         let german = || Problem::Other("Gerät oder Ressource belegt".into());
         assert_eq!(fail(false, german()), 1);
-        assert_eq!(fail(false, Problem::NoGio), 1, "no gio offers nothing");
+        assert_eq!(fail(false, Problem::NoGio), 1);
         assert_eq!(fail(false, Problem::NoAnswer), 1, "nor a silent server");
         assert_eq!(fail(true, german()), 1, "nor a forced unmount");
     }
@@ -1528,9 +1528,9 @@ mod tests {
         let _ = app.event(win, ctrl_v(), &mut ctx);
         let _ = app.event(win, Event::Pasted("secret".into()), &mut ctx);
         let _ = app.event(win, enter(), &mut ctx);
-        assert!(app.unlocking.is_empty(), "no unlock was asked for");
+        assert!(app.unlocking.is_empty());
         let u = app.unlock.as_ref().unwrap();
-        assert_eq!(u.form.edit_text("passphrase"), "", "the paste never lands");
+        assert_eq!(u.form.edit_text("passphrase"), "");
     }
 
     #[test]
@@ -1561,12 +1561,8 @@ mod tests {
         let _ = app.event(win, enter(), &mut ctx);
         let _ = app.event(win, Event::CloseRequest, &mut ctx);
         assert!(app.unlock.is_none());
-        assert_eq!(
-            app.unlocked(sdc, Ok(clear.into())),
-            Some(Unlocked::Lock(sdc.into())),
-            "the container is locked again, not mounted"
-        );
-        assert!(app.open_after.is_empty(), "no window waits for a mount");
+        assert_eq!(app.unlocked(sdc, Ok(clear.into())), Some(Unlocked::Lock(sdc.into())));
+        assert!(app.open_after.is_empty());
     }
 
     #[test]

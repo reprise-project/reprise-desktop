@@ -853,7 +853,7 @@ mod tests {
         s.event(propsheet::Event::Page(TAB_DATE, ev));
         assert!(s.dirty());
         s.tick(Local { s: 40, ..now() });
-        assert_eq!(s.shown().s, 25, "an edited time holds");
+        assert_eq!(s.shown().s, 25);
         assert_eq!(s.change().time.map(|t| t.h), Some(12), "11 PM stepped to 12 PM");
         assert_eq!(s.change().zone, None);
     }
@@ -996,8 +996,8 @@ mod tests {
     #[test]
     fn a_short_client_scrolls_the_zone_page_down_only() {
         let (_, lay) = zone_page_at_150(CLIENT.1 - 80);
-        assert!(lay.bar.is_some(), "the page scrolls down");
-        assert_eq!(lay.hbar, None, "and not sideways");
+        assert!(lay.bar.is_some());
+        assert_eq!(lay.hbar, None);
     }
 
     #[test]
@@ -1047,7 +1047,7 @@ mod tests {
         assert_eq!(note(&s), "Ask an administrator to allow time zone changes.");
         let on = System { auto_zone: true, ..blocked };
         let s = Sheet::new(&on, &zones(), now(), 0, DateNames::english(), true, REGIONAL);
-        assert!(enabled(&s), "an automatic zone that is on can be turned off");
+        assert!(enabled(&s));
         assert_eq!(Blocked::first(false, false, false), Some(Blocked::NoGeoclue));
         assert_eq!(Blocked::first(true, false, false), Some(Blocked::LocationOff));
         assert_eq!(Blocked::first(true, true, true), None);
@@ -1092,7 +1092,7 @@ mod tests {
             landed.iter().all(|r| r.contains(" (UTC")),
             "every row gives its offset: {landed:?}"
         );
-        assert_eq!((still, open), (picked, Some(1)), "the pick and the open list stay");
+        assert_eq!((still, open), (picked, Some(1)));
     }
 
     #[test]
@@ -1110,11 +1110,7 @@ mod tests {
         assert_eq!(row(&s, "Asia/Tokyo"), "Asia/Tokyo (UTC+09:00)");
         let at = s.offsets_wanted().1;
         s.offsets_landed(zone_offsets(&zones(), at));
-        assert_eq!(
-            row(&s, "Asia/Tokyo"),
-            "Asia/Tokyo (UTC+09:00)",
-            "offsets landing after the move keep the added zone's"
-        );
+        assert_eq!(row(&s, "Asia/Tokyo"), "Asia/Tokyo (UTC+09:00)");
     }
 
     #[test]
@@ -1141,7 +1137,7 @@ mod tests {
         let mut s = Sheet::new(&auto, &zones(), now(), 0, DateNames::english(), true, REGIONAL);
         s.zone_moved("America/New_York");
         assert_eq!(s.pending_zone(), "America/New_York");
-        assert_eq!(s.change(), Change::default(), "nothing to apply");
+        assert_eq!(s.change(), Change::default());
         s.zone_moved("Asia/Tokyo");
         assert_eq!(s.pending_zone(), "Asia/Tokyo", "a zone the list lacked joins it");
         assert_eq!(s.zones, ["America/New_York", "Asia/Tokyo", "Europe/Budapest", "UTC"]);
@@ -1153,7 +1149,7 @@ mod tests {
         assert_eq!(city(&s), "Tokyo");
         s.sheet.pages[TAB_ZONE].set_check("auto", false);
         s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("auto")));
-        assert_eq!(s.pending_zone(), "Asia/Tokyo", "turned off, it keeps the moved zone");
+        assert_eq!(s.pending_zone(), "Asia/Tokyo");
         assert_eq!(
             s.change(),
             Change { auto_zone: Some(false), ..Change::default() },

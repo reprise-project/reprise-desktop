@@ -973,7 +973,7 @@ mod tests {
         assert_eq!(made.get(), 2);
         assert!(!Arc::ptr_eq(&dead, &fresh));
         let again = acquire(&slot, |n| *n != 1, make).unwrap();
-        assert!(Arc::ptr_eq(&fresh, &again), "the replacement is the one held");
+        assert!(Arc::ptr_eq(&fresh, &again));
     }
 
     struct Counted<'a>(&'a Cell<u32>);
@@ -991,9 +991,9 @@ mod tests {
         let first = acquire(&slot, |_| true, || Ok(Counted(&dropped))).unwrap();
         let second = acquire(&slot, |_| true, || Ok(Counted(&dropped))).unwrap();
         drop(first);
-        assert_eq!(dropped.get(), 0, "one user is left");
+        assert_eq!(dropped.get(), 0);
         drop(second);
-        assert_eq!(dropped.get(), 1, "gone with the last user");
+        assert_eq!(dropped.get(), 1);
     }
 
     thread_local! {
@@ -1038,7 +1038,7 @@ mod tests {
         let guard = give_back_guard(&record, ours);
         assert!(capture_failing_after_the_switch(guard).is_err());
         assert_eq!(PUT.take(), [Write::Default("speakers".into())]);
-        assert!(!record.exists(), "the record goes once the default is back");
+        assert!(!record.exists());
     }
 
     #[test]
@@ -1063,7 +1063,7 @@ mod tests {
         let record = dir.path().join("sound-before");
         keep_record(&record, &before("speakers"));
         drop(give_back_guard(&record, ours_and_the_next_connections));
-        assert_eq!(PUT.take(), [], "the default stays on the live sink");
+        assert_eq!(PUT.take(), []);
         assert!(record.exists(), "the record is the live sink's");
     }
 
@@ -1316,6 +1316,6 @@ mod tests {
         guard.put = put_once_heard;
         drop(guard);
         assert_eq!(PUT.take(), [Write::Default("speakers".into())]);
-        assert!(!record.exists(), "the record goes once the default is back");
+        assert!(!record.exists());
     }
 }

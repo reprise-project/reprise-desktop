@@ -256,7 +256,7 @@ mod tests {
         std::fs::write(&src, b"font two").unwrap();
         let second = copy_in(&src, &dir).unwrap();
         assert_eq!(second, dir.join("Sample (2).ttf"));
-        assert_eq!(std::fs::read(&at).unwrap(), b"font one", "the first copy stays");
+        assert_eq!(std::fs::read(&at).unwrap(), b"font one");
         assert_eq!(
             std::fs::read_dir(&dir).unwrap().count(),
             2,

@@ -60,7 +60,7 @@ fn an_open_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     assert_eq!(box_text(&np), Some(("Opening a.txt...".into(), vec!["Cancel".into()])));
     let mut ctx = test_ctx();
     np.event(MAIN, letter("x"), &mut ctx);
-    assert_eq!(np.edit.text(), "old", "the document takes no keys meanwhile");
+    assert_eq!(np.edit.text(), "old");
     assert!(np.take_opening().is_none());
 
     go.send(()).expect("release");
@@ -68,7 +68,7 @@ fn an_open_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     assert_eq!(np.edit.text(), "new");
     assert_eq!(np.path, Some(path.clone()));
     assert_eq!(seen(np.stamp), seen(Stamp::of(&path)), "stamped on the job");
-    assert!(np.asks.is_empty(), "the box goes");
+    assert!(np.asks.is_empty());
     np.event(MAIN, letter("x"), &mut ctx);
     assert_eq!(np.edit.text(), "xnew");
 }
@@ -87,7 +87,7 @@ fn cancel_drops_an_open_past_the_wait() {
     let mut ctx = test_ctx();
     np.event(MAIN, Event::Wake, &mut ctx);
     np.event(MAIN, letter("x"), &mut ctx);
-    assert_eq!(np.edit.text(), "xold", "the old document stays and takes keys");
+    assert_eq!(np.edit.text(), "xold");
     assert_eq!(np.path, None);
 }
 
@@ -106,7 +106,7 @@ fn an_open_that_fails_after_the_wait_says_why_over_the_window_it_started_from() 
     assert!(matches!(ask, Ask::Error));
     assert!(b.fields.text.contains("File not found."));
     assert_eq!(np.asks.win().and_then(|w| np.parent(w)), Some(crate::OPEN));
-    assert!(np.open.is_some(), "Open stays up for another pick");
+    assert!(np.open.is_some());
     assert_eq!(np.edit.text(), "old");
 }
 
@@ -149,14 +149,14 @@ fn cancel_on_an_open_after_no_keeps_the_text_and_its_recovery_file() {
         np.rescued = Some(Claim::unlocked(&kept));
         np.confirm_then(PendingAction::OpenFile(path.clone()));
         np.answer_box(Some(1));
-        assert!(box_text(&np).is_some(), "the open is out");
+        assert!(box_text(&np).is_some());
         *go = Some(sender);
         np
     };
     let mut go = None;
     let mut np = recovered(&mut go);
     np.answer_box(Some(0));
-    assert!(np.dirty(), "still unsaved");
+    assert!(np.dirty());
     assert_eq!(np.edit.text(), "old");
     assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
     assert!(kept.exists());
@@ -180,7 +180,7 @@ fn a_file_over_the_limit_is_paged_on_the_job() {
     assert!(np.paged.is_none());
     go.send(()).expect("release");
     landed(&mut np);
-    assert!(np.paged.is_some(), "shown a page at a time");
+    assert!(np.paged.is_some());
     assert_eq!(np.path, Some(path.clone()));
     assert_eq!(seen(np.stamp), seen(Stamp::of(&path)));
 }
@@ -207,7 +207,7 @@ fn an_open_on_a_stopped_mount_never_holds_the_window() {
     np.edit = MultiEdit::new("old");
     let mut ctx = test_ctx();
     np.open_within(tmp.path().join("a.txt"), None, Missing::Fails, Duration::from_millis(50));
-    assert!(box_text(&np).is_some(), "the box is up");
+    assert!(box_text(&np).is_some());
     np.event(MAIN, Event::Wake, &mut ctx);
     np.answer_box(Some(0));
     np.event(MAIN, letter("x"), &mut ctx);

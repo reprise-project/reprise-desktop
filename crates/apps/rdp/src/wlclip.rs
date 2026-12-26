@@ -573,10 +573,7 @@ mod tests {
         let (shown, on_shown) = watch::channel(false);
         let link = start(tx, on_shown, watch::channel(false).1);
         link.send(Msg::ClientAsks(ClipboardFormatId::CF_UNICODETEXT));
-        assert!(
-            !answered(&mut rdp, Duration::from_millis(300)),
-            "the session's clipboard is not reached before the client is shown it"
-        );
+        assert!(!answered(&mut rdp, Duration::from_millis(300)));
         shown.send_replace(true);
         // The test session has no Wayland display, so the paste then ends empty.
         assert!(answered(&mut rdp, Duration::from_secs(5)));

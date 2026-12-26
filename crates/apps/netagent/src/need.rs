@@ -591,11 +591,7 @@ mod tests {
         let key = Some(Secret::KeyPassword);
         assert_eq!(outer(None, 0, 0), key);
         assert_eq!(outer(Some("pw"), 0, 0), None);
-        assert_eq!(
-            outer(Some("pw"), 0, rules::REQUEST_NEW),
-            None,
-            "a key password is never refused"
-        );
+        assert_eq!(outer(Some("pw"), 0, rules::REQUEST_NEW), None);
         assert_eq!(outer(Some("pw"), rules::NOT_SAVED, 0), key);
         assert_eq!(outer(Some("pw"), 0, ASK | rules::REQUEST_NEW), key, "interactive");
         assert_eq!(outer(None, rules::NOT_REQUIRED, ASK), None);
@@ -671,7 +667,7 @@ mod tests {
             assert_eq!(wanted(&s, DOT1X, ASK | rules::REQUEST_NEW, &[]), None, "{eap:?}");
         }
         let sim = dot1x(&["sim"], &[], &[]);
-        assert_eq!(wanted(&sim, DOT1X, ASK, &["pin".to_owned()]), None, "a SIM PIN is not asked");
+        assert_eq!(wanted(&sim, DOT1X, ASK, &["pin".to_owned()]), None);
     }
 
     /// The `on_card` objects are PKCS#11 URIs on card "Card A" (the CA on `ca_card` when given),
@@ -920,9 +916,9 @@ mod tests {
     fn an_adsl_password_is_wanted_like_a_pppoe_one() {
         let want = Some(Secret::AdslPassword);
         let missing = dial(ADSL, &[("username", "ann")], &[]);
-        assert_eq!(wanted(&missing, ADSL, 0, &[]), want, "missing");
+        assert_eq!(wanted(&missing, ADSL, 0, &[]), want);
         let set = dial(ADSL, &[("username", "ann"), ("password", "pw")], &[]);
-        assert_eq!(wanted(&set, ADSL, 0, &[]), None, "set");
+        assert_eq!(wanted(&set, ADSL, 0, &[]), None);
         assert_eq!(wanted(&set, ADSL, rules::REQUEST_NEW, &[]), want);
         let never = dial(ADSL, &[("password", "pw")], &[("password-flags", 2)]);
         assert_eq!(wanted(&never, ADSL, 0, &[]), want, "never saved");
@@ -937,13 +933,13 @@ mod tests {
     fn a_pppoe_password_is_wanted_when_missing_refused_or_never_saved() {
         let want = Some(Secret::DslPassword);
         let missing = dial(PPPOE, &[("username", "ann")], &[]);
-        assert_eq!(wanted(&missing, PPPOE, 0, &[]), want, "missing");
+        assert_eq!(wanted(&missing, PPPOE, 0, &[]), want);
         let set = dial(PPPOE, &[("username", "ann"), ("password", "pw")], &[]);
-        assert_eq!(wanted(&set, PPPOE, 0, &[]), None, "set");
+        assert_eq!(wanted(&set, PPPOE, 0, &[]), None);
         assert_eq!(wanted(&set, PPPOE, rules::REQUEST_NEW, &[]), want);
         assert_eq!(wanted(&set, PPPOE, ASK, &[]), want, "NetworkManager's call asks");
         let never = dial(PPPOE, &[("password", "pw")], &[("password-flags", 2)]);
-        assert_eq!(wanted(&never, PPPOE, 0, &[]), want, "never saved");
+        assert_eq!(wanted(&never, PPPOE, 0, &[]), want);
         let optional = dial(PPPOE, &[], &[("password-flags", rules::NOT_REQUIRED)]);
         assert_eq!(wanted(&optional, PPPOE, ASK | rules::REQUEST_NEW, &[]), None);
         assert_eq!(wanted(&missing, PPPOE, ASK, &hints(&["password"])), want);
@@ -984,7 +980,7 @@ mod tests {
             "never without the hint"
         );
         let cdma = dial(CDMA, &keys, &[]);
-        assert_eq!(wanted(&cdma, CDMA, ASK, &pin), None, "CDMA has no SIM");
+        assert_eq!(wanted(&cdma, CDMA, ASK, &pin), None);
         let optional = dial(GSM, &[], &[("pin-flags", rules::NOT_REQUIRED)]);
         assert_eq!(wanted(&optional, GSM, ASK, &pin), None, "not required");
         assert_eq!(Secret::SimPin.key(), "pin");

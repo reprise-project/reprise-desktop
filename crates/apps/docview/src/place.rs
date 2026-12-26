@@ -186,12 +186,12 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = store(dir.path());
         s.keep(&key("/docs/a.pdf", 10), START.0, START.1);
-        assert!(!s.file.exists(), "a place at its start with none kept writes nothing");
+        assert!(!s.file.exists());
         s.keep(&key("/docs/a.pdf", 10), 4, Zoom::Page);
         s.keep(&key("/docs/b.pdf", 10), START.0, START.1);
         assert_eq!(kept(&s), ["/docs/a.pdf"]);
         s.keep(&key("/docs/a.pdf", 10), START.0, START.1);
-        assert!(kept(&s).is_empty(), "a went back to its start");
+        assert!(kept(&s).is_empty());
     }
 
     #[test]

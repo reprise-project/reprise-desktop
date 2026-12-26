@@ -726,7 +726,7 @@ mod tests {
     fn a_wait_starts_again_a_few_times_and_ends_for_good_once_fwupd_works() {
         let mut hung = Prompt::new();
         assert_eq!(hung.over(Some(0)), Ok(()));
-        assert!(!hung.withdrawn, "no prompt was up yet");
+        assert!(!hung.withdrawn);
         assert_eq!(hung.over(Some(1)), Ok(()));
         assert!(hung.withdrawn && hung.timer.is_some());
         assert_eq!(hung.over(Some(0)), Err(Error::Failed(unfinished())));

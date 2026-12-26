@@ -733,10 +733,7 @@ mod tests {
         connected.send(Ok(conn)).unwrap();
         let mut stop = tokio::task::spawn(super::session_stop(std::future::pending(), display));
         let wait = Duration::from_millis(200);
-        assert!(
-            tokio::time::timeout(wait, &mut stop).await.is_err(),
-            "an open display keeps it serving"
-        );
+        assert!(tokio::time::timeout(wait, &mut stop).await.is_err());
         drop(compositor);
         let code = (tokio::time::timeout(Duration::from_secs(5), stop).await)
             .expect("a closed display stops it")
@@ -757,14 +754,11 @@ mod tests {
         let (connected, display) = tokio::sync::oneshot::channel();
         drop(connected);
         let stop = super::session_stop(std::future::pending(), display);
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(200), stop).await.is_err(),
-            "it keeps serving"
-        );
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(200), stop).await.is_err());
         let (connected, display) = tokio::sync::oneshot::channel();
         drop(connected);
         let code = super::session_stop(std::future::ready(()), display).await;
-        assert_eq!(code, std::process::ExitCode::SUCCESS, "SIGTERM still stops it");
+        assert_eq!(code, std::process::ExitCode::SUCCESS);
     }
 
     /// The exit statuses `unit` (under data/systemd/user) does not restart on.

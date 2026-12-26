@@ -89,7 +89,7 @@ mod tests {
         assert!(!p.is_waiting());
         let mut p = Pending::waiting(PendingAction::Open);
         assert_eq!(p.saved(false), None);
-        assert!(!p.is_waiting(), "dropped, not left for a later save");
+        assert!(!p.is_waiting());
     }
 
     #[test]
@@ -99,6 +99,6 @@ mod tests {
         let mut p = Pending::waiting(PendingAction::Quit);
         p.cancelled();
         assert!(!p.is_waiting());
-        assert_eq!(p.discarded(), None, "nothing runs twice");
+        assert_eq!(p.discarded(), None);
     }
 }

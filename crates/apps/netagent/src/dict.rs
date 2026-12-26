@@ -690,7 +690,7 @@ mod tests {
             ("connection", vec![("id", V::from("x".repeat(STR_MAX)))]),
             ("802-1x", vec![("private-key", V::from(vec![0u8; BYTES_MAX]))]),
         ]);
-        assert!(read(&at_limit).is_ok(), "a value at its limit is read");
+        assert!(read(&at_limit).is_ok());
     }
 
     #[test]

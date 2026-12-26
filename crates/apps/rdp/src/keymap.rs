@@ -197,7 +197,7 @@ mod tests {
     fn a_lone_low_surrogate_is_dropped() {
         let mut utf16 = Utf16::default();
         assert_eq!(utf16.push(0xDE00), None);
-        assert_eq!(utf16.push(0x61), Some(0x61), "the next key types");
+        assert_eq!(utf16.push(0x61), Some(0x61));
     }
 
     #[test]

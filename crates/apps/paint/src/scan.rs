@@ -648,10 +648,10 @@ mod tests {
         assert_eq!(p.scan.as_ref().unwrap().phase, Phase::Scanning);
         assert!(!enabled(form(&p), DEVICE), "nothing changes while it scans");
         land(&mut p, &mut ctx);
-        assert!(p.dialog.is_none() && p.scan.is_none(), "the dialog closes");
+        assert!(p.dialog.is_none() && p.scan.is_none());
         assert_eq!((p.doc.img.w, p.doc.img.h), (6, 4));
         assert_eq!(p.doc.img.get(0, 0), Some(0xFFFF_0000));
-        assert!(p.doc.dirty && p.path.is_none(), "an unsaved Untitled picture");
+        assert!(p.doc.dirty && p.path.is_none());
     }
 
     #[test]
@@ -666,7 +666,7 @@ mod tests {
         land(&mut p, &mut ctx);
         assert!(p.scan.is_some(), "No opens the dialog");
         p.event(DIALOG, key(keysym::ESCAPE, false), &mut ctx);
-        assert!(p.doc.dirty, "a cancelled scan keeps the changes");
+        assert!(p.doc.dirty);
         assert_eq!(p.discarding, None);
     }
 
@@ -698,13 +698,13 @@ mod tests {
             unreachable!()
         };
         assert_eq!(rows(f).len(), 3);
-        assert_eq!(rows(f)[2], "PowerShot", "the camera follows the scanners");
+        assert_eq!(rows(f)[2], "PowerShot");
         assert_eq!(label(f, SCAN), tr!("scan-scan"));
         f.set_combo(DEVICE, 2);
         scan.pick_device(2);
         scan.sync(f);
         assert_eq!(scan.phase, Phase::Ready);
-        assert!(scan.request(f, None).is_none(), "a camera is not scanned");
+        assert!(scan.request(f, None).is_none());
         assert_eq!(label(f, SCAN), tr!("menu-open"));
         assert!(enabled(f, SCAN) && enabled(f, DEVICE));
         for id in [SOURCE, MODE, DPI, PREVIEW] {
@@ -726,7 +726,7 @@ mod tests {
         assert_eq!(p.scan.as_ref().unwrap().phase, Phase::Opening);
         assert_eq!(note(form(&p)), tr!("scan-opening-camera"));
         land(&mut p, &mut ctx);
-        assert!(p.dialog.is_none() && p.scan.is_none(), "the dialog closes");
+        assert!(p.dialog.is_none() && p.scan.is_none());
         let (open, pastes) = p.open.as_ref().expect("Open's dialog shows the camera");
         assert_eq!(open.title(), tr!("title-open"));
         assert!(!pastes);
@@ -759,8 +759,8 @@ mod tests {
         let cancel = p.scan.as_ref().unwrap().job.as_ref().unwrap()._cancel.flag();
         p.event(DIALOG, key(keysym::ESCAPE, false), &mut ctx);
         assert!(p.dialog.is_none() && p.scan.is_none());
-        assert!(cancel.load(Ordering::Relaxed), "the scan is told to stop");
-        assert_eq!((p.doc.img.w, p.doc.img.h), NEW_SIZE, "the picture stays");
+        assert!(cancel.load(Ordering::Relaxed));
+        assert_eq!((p.doc.img.w, p.doc.img.h), NEW_SIZE);
     }
 
     #[test]

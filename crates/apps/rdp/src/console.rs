@@ -384,7 +384,7 @@ pub(crate) mod tests {
         let (console, _config, status) = configured(LaptopScreen::Show, false);
         let shown = console.join(FIRST.to_vec());
         assert!(!shown.lock());
-        assert!(published(&status).is_empty(), "nothing in show mode");
+        assert!(published(&status).is_empty());
     }
 
     #[test]
@@ -437,7 +437,7 @@ pub(crate) mod tests {
         assert_eq!(published(&status), FIRST, "a burst still coming is not published");
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert_eq!(published(&status), last, "the burst's last layout, 250 ms after it");
-        assert_eq!(*passed.lock().unwrap(), [last], "and it alone is passed on");
+        assert_eq!(*passed.lock().unwrap(), [last]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -447,7 +447,7 @@ pub(crate) mod tests {
         let later = console.join(SECOND.to_vec());
         assert!(later.lock(), "a later viewer runs in its run's mode");
         assert!(first.owns() && !later.owns());
-        assert_eq!(published(&status), FIRST, "its monitors are not published");
+        assert_eq!(published(&status), FIRST);
         let (layouts, rx) = mpsc::unbounded_channel();
         let passed = Arc::new(Mutex::new(Vec::new()));
         let to = passed.clone();
@@ -457,7 +457,7 @@ pub(crate) mod tests {
         assert_eq!(*passed.lock().unwrap(), [SECOND], "its picture is fitted to its own layout");
         assert_eq!(published(&status), FIRST, "nor are its Display Control layouts");
         drop(later);
-        assert_eq!(published(&status), FIRST, "its leaving moves nothing");
+        assert_eq!(published(&status), FIRST);
         drop(first);
         assert!(published(&status).is_empty());
     }
@@ -470,12 +470,12 @@ pub(crate) mod tests {
         let third = console.join(vec![(0, 0, 1024, 768, 100)]);
         assert_eq!(published(&status), FIRST);
         drop(first);
-        assert_eq!(published(&status), SECOND, "the second viewer's monitors");
+        assert_eq!(published(&status), SECOND);
         let last = vec![(0, 0, 1440, 900, 100)];
-        assert!(console.publish_as(second.id, last.clone()), "it owns the run");
+        assert!(console.publish_as(second.id, last.clone()));
         assert_eq!(published(&status), last);
         drop(third);
-        assert_eq!(published(&status), last, "a later viewer leaving moves nothing");
+        assert_eq!(published(&status), last);
         drop(second);
         assert!(published(&status).is_empty(), "the run ends with the last viewer");
     }
@@ -492,14 +492,14 @@ pub(crate) mod tests {
         let resized = vec![(0, 0, 1440, 900, 100)];
         layouts.send(resized.clone()).unwrap();
         tokio::time::sleep(SETTLE * 2).await;
-        assert_eq!(published(&status), FIRST, "the first viewer still owns the run");
+        assert_eq!(published(&status), FIRST);
         drop(first);
         assert!(later.owns());
         assert_eq!(published(&status), resized, "its last layout, not the monitors it joined with");
         let wider = vec![(0, 0, 1600, 900, 100)];
         layouts.send(wider.clone()).unwrap();
         tokio::time::sleep(SETTLE * 2).await;
-        assert_eq!(published(&status), wider, "and the layouts it sends from then on");
+        assert_eq!(published(&status), wider);
         assert_eq!(*passed.lock().unwrap(), [resized, wider]);
     }
 
@@ -535,7 +535,7 @@ pub(crate) mod tests {
         let first = console.join(FIRST.to_vec());
         let replacing = console.take_over().expect("the run is going on");
         drop(first);
-        assert!(replacing.0.lock(), "the run stays in lock mode");
+        assert!(replacing.0.lock());
         assert_eq!(published(&status), FIRST, "the run goes on until its monitors come");
         assert!(console.publish_as(replacing.0.id, SECOND.to_vec()));
         assert_eq!(published(&status), SECOND);
@@ -546,16 +546,16 @@ pub(crate) mod tests {
     #[test]
     fn a_take_over_joins_the_run_going_on_as_its_owner() {
         let (console, _config, status) = configured(LaptopScreen::Lock, false);
-        assert!(console.take_over().is_none(), "no run to take over");
+        assert!(console.take_over().is_none());
         let first = console.join(FIRST.to_vec());
         let replacing = console.take_over().expect("the run is going on");
         assert!(replacing.0.owns() && !first.owns());
         drop(first);
         assert!(replacing.0.lock());
         let replacing = replacing.take_layout(SECOND.to_vec());
-        assert_eq!(published(&status), SECOND, "its monitors are published");
+        assert_eq!(published(&status), SECOND);
         drop(replacing);
-        assert!(published(&status).is_empty(), "the run ends with it");
+        assert!(published(&status).is_empty());
     }
 
     #[test]
@@ -564,11 +564,11 @@ pub(crate) mod tests {
         let first = console.join(FIRST.to_vec());
         assert!(!console.would_lock());
         let replacing = console.take_over().expect("the run is going on");
-        assert!(!replacing.0.owns(), "a show-mode run has no owner");
+        assert!(!replacing.0.owns());
         drop(first);
         assert!(!replacing.0.lock(), "the run stays in show mode");
         replacing.take_layout(SECOND.to_vec());
-        assert!(published(&status).is_empty(), "nothing is published");
+        assert!(published(&status).is_empty());
     }
 
     #[tokio::test(start_paused = true)]
@@ -605,15 +605,11 @@ pub(crate) mod tests {
         drop(fourth);
         assert_eq!((second_ran(), third_ran()), (0, 0), "a viewer that does not own leaves");
         drop(first);
-        assert_eq!((second_ran(), third_ran()), (1, 0), "the next viewer owns the run");
+        assert_eq!((second_ran(), third_ran()), (1, 0));
 
         let replacing = console.take_over().expect("the run is going on");
         drop(second);
-        assert_eq!(
-            (second_ran(), third_ran()),
-            (1, 0),
-            "the viewer a take-over replaced leaves owning nothing"
-        );
+        assert_eq!((second_ran(), third_ran()), (1, 0));
         drop(replacing);
         assert_eq!(
             (second_ran(), third_ran()),

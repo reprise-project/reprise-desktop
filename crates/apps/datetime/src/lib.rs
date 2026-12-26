@@ -520,9 +520,9 @@ mod tests {
         let _ = app.answer(Outcome::Apply(picked.clone()));
         tx.send(Err((None, Some(budapest(true))))).unwrap();
         assert!(!app.wake().quit);
-        assert!(!app.error.is_shown(), "a dismissal tells nothing");
+        assert!(!app.error.is_shown());
         let s = app.ensure();
-        assert_eq!(s.change(), picked, "the zone, the box and the time stay");
+        assert_eq!(s.change(), picked);
         assert_eq!(s.event(propsheet::Event::Ok), Outcome::ApplyAndClose(picked));
     }
 

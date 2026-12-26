@@ -1408,7 +1408,7 @@ mod tests {
         assert_eq!(installs(&format!("{app}{second}"), None), Some(2));
         assert_eq!(installs(&format!("{app} 3.\t   \tq\n"), None), None, "an odd row");
         let late = second.replace("2.\t", "3.\t");
-        assert_eq!(installs(&format!("{app}{late}"), None), None, "a row is missing");
+        assert_eq!(installs(&format!("{app}{late}"), None), None);
     }
 
     #[test]
@@ -1771,7 +1771,7 @@ mod tests {
         drop(tx);
         let watch = Watch(rx);
         assert!(watch.next(Duration::ZERO).is_some());
-        assert!(watch.next(Duration::ZERO).is_none(), "one call took every change");
+        assert!(watch.next(Duration::ZERO).is_none());
     }
 
     #[test]

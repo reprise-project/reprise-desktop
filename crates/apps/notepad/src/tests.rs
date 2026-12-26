@@ -312,11 +312,11 @@ fn a_shorter_text_area_and_a_wheel_zoom_leave_a_caret_scrolled_out_of_view_there
         let wheel = PointerInput::Scroll { x: 100, y: 100, rows: -3 };
         np.event(MAIN, Event::Pointer(wheel), &mut ctx);
     }
-    assert!(!caret_row_shown(&np, &ctx), "the wheel scrolled the caret away");
+    assert!(!caret_row_shown(&np, &ctx));
     let top = np.view.top;
     ctx.size.1 -= 60;
     np.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(np.view.top, top, "the view keeps its top row");
+    assert_eq!(np.view.top, top);
     ctx.ctrl_held = true;
     for (rows, zoom) in [(-3, 110), (-1, 110), (6, 90)] {
         let wheel = PointerInput::Scroll { x: 100, y: 100, rows };
@@ -396,7 +396,7 @@ fn the_status_bars_grip_resizes_the_window() {
     assert!(np.pointer(press(w - 4, h - 4), &ctx).resize, "on the grip");
     assert!(!np.pointer(press(w - 40, h - 4), &ctx).resize, "on the panel beside it");
     ctx.maximized = true;
-    assert!(!np.pointer(press(w - 4, h - 4), &ctx).resize, "no grip while maximized");
+    assert!(!np.pointer(press(w - 4, h - 4), &ctx).resize);
 }
 
 #[test]
@@ -408,9 +408,9 @@ fn the_scrollbars_corner_grip_resizes_the_window_without_a_status_bar() {
     let (x, y) = (g.x + g.width / 2, g.y + g.height / 2);
     let press =
         PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: repriseapp::Mods::default() };
-    assert!(np.pointer(press, &ctx).resize, "on the corner's grip");
+    assert!(np.pointer(press, &ctx).resize);
     ctx.maximized = true;
-    assert!(!np.pointer(press, &ctx).resize, "no grip while maximized");
+    assert!(!np.pointer(press, &ctx).resize);
 }
 
 #[test]
@@ -550,7 +550,7 @@ fn go_to_past_the_last_line_says_it_is_out_of_range() {
     assert!(np.go_to_line("2"), "line 2 exists");
     assert_eq!(np.edit.caret(), multiedit::Pos { line: 1, col: 0 });
     assert!(np.asks.up().is_none());
-    assert!(!np.go_to_line("9"), "line 9 does not");
+    assert!(!np.go_to_line("9"));
     assert_eq!(np.edit.caret(), multiedit::Pos { line: 1, col: 0 }, "and the caret stayed");
     assert_eq!(
         np.asks.up().map(|(b, _)| b.fields.text.as_str()),
@@ -592,11 +592,7 @@ fn find_next_selects_a_match_and_reports_a_miss() {
 
     np.last_query = Some(("zzz".into(), multiedit::FindOpts { match_case: true, down: true }));
     assert!(!np.find_next(false));
-    assert_eq!(
-        np.asks.up().map(|(b, _)| b.fields.text.as_str()),
-        Some("Cannot find \"zzz\""),
-        "a miss names the query"
-    );
+    assert_eq!(np.asks.up().map(|(b, _)| b.fields.text.as_str()), Some("Cannot find \"zzz\""));
     assert_eq!(
         np.edit.selection(),
         (multiedit::Pos { line: 0, col: 12 }, multiedit::Pos { line: 0, col: 17 },),
@@ -612,13 +608,13 @@ fn find_rows_grey_on_an_empty_buffer() {
         MenuItem::Separator | MenuItem::Heading(_) => panic!("that row is a separator"),
     };
     np.sync_menus();
-    assert!(!on(&np, row::FIND), "Find is greyed with no text");
+    assert!(!on(&np, row::FIND));
     assert!(!on(&np, row::FIND_NEXT));
-    assert!(on(&np, row::REPLACE), "Replace stays live");
-    assert!(on(&np, row::GOTO), "so does Go To");
+    assert!(on(&np, row::REPLACE));
+    assert!(on(&np, row::GOTO));
     np.edit = MultiEdit::new("text");
     np.sync_menus();
-    assert!(on(&np, row::FIND), "text enables Find");
+    assert!(on(&np, row::FIND));
     assert!(on(&np, row::FIND_NEXT));
 }
 
@@ -647,10 +643,10 @@ fn edit_rows_grey_until_there_is_a_selection_or_an_edit_to_undo() {
     assert!(!np.command(title::EDIT, row::PASTE, &ctx).paste, "a greyed Paste asks for nothing");
     repriseapp::fake_clipboard(|c| c.text = true);
     np.event(MAIN, Event::Focus(true), &mut ctx);
-    assert!(on(&np, row::PASTE), "text on the clipboard makes Paste live");
+    assert!(on(&np, row::PASTE));
     assert!(np.command(title::EDIT, row::PASTE, &ctx).paste);
     repriseapp::fake_clipboard(|c| c.text = false);
-    assert_eq!(np.command(title::EDIT, row::COPY, &ctx).copy, None, "a greyed Copy copies nothing");
+    assert_eq!(np.command(title::EDIT, row::COPY, &ctx).copy, None);
 
     np.event(MAIN, key(EditKey::SelectAll), &mut ctx);
     for r in [row::CUT, row::COPY, row::DELETE] {
@@ -659,16 +655,16 @@ fn edit_rows_grey_until_there_is_a_selection_or_an_edit_to_undo() {
     assert!(!on(&np, row::UNDO), "selecting is not an edit");
 
     np.event(MAIN, key(EditKey::Insert("x".into())), &mut ctx);
-    assert!(on(&np, row::UNDO), "typing makes Undo live");
+    assert!(on(&np, row::UNDO));
     assert!(!on(&np, row::CUT), "the typed text replaced the selection");
     assert!(!on(&np, row::REDO), "nothing undone yet");
 
     np.event(MAIN, key(EditKey::Undo), &mut ctx);
     assert_eq!(np.edit.text(), "text");
-    assert!(on(&np, row::REDO), "an undo makes Redo live");
+    assert!(on(&np, row::REDO));
     np.command(title::EDIT, row::REDO, &ctx);
     np.sync_menus();
-    assert_eq!(np.edit.text(), "x", "Redo makes the typing again");
+    assert_eq!(np.edit.text(), "x");
     assert!(!on(&np, row::REDO));
 }
 
@@ -713,18 +709,18 @@ fn a_right_click_keeps_the_selection_under_it_and_moves_the_caret_outside_it() {
 
     let (x, y) = at_col(&np, &ctx, 8);
     np.event(MAIN, Event::Pointer(right_press(x, y)), &mut ctx);
-    assert_eq!(np.edit.selected_text(), "beta", "the selection stays");
+    assert_eq!(np.edit.selected_text(), "beta");
     assert_eq!(
         context_rows(&np),
         [false, false, true, true, false, true, true],
         "Undo, Redo and Paste greyed, Cut, Copy, Delete and Select All live"
     );
     np.event(MAIN, typed(keysym::ESCAPE, None, false), &mut ctx);
-    assert!(np.context.is_none(), "Escape closes the menu");
+    assert!(np.context.is_none());
 
     let (x, y) = at_col(&np, &ctx, 2);
     np.event(MAIN, Event::Pointer(right_press(x, y)), &mut ctx);
-    assert!(!np.edit.has_selection(), "a click off the selection drops it");
+    assert!(!np.edit.has_selection());
     assert_eq!(np.edit.caret(), multiedit::Pos { line: 0, col: 2 });
     assert_eq!(context_rows(&np), [false, false, false, false, false, false, true]);
 
@@ -847,7 +843,7 @@ fn the_open_menu_goes_to_the_host_and_the_window_draws_without_it() {
         "the bar's menu is left out"
     );
     np.popup(MAIN, &ctx).unwrap().dismiss();
-    assert!(np.bar.open.is_none(), "a dismissed menu closes the bar");
+    assert!(np.bar.open.is_none());
 }
 
 #[test]
@@ -881,7 +877,7 @@ fn a_narrow_window_s_menus_keep_their_rows_whole() {
     };
     let wide = widths((800, 600));
     assert!(wide.0 > 60 && wide.1 > 60, "rows need {wide:?} px");
-    assert_eq!(widths((60, 600)), wide, "a 60 px window's menus as wide");
+    assert_eq!(widths((60, 600)), wide);
 }
 
 #[test]
@@ -894,14 +890,13 @@ fn shift_f10_opens_the_context_menu_under_the_caret_and_it_draws_over_the_text()
     np.draw_main(&mut before, &ctx);
 
     np.event(MAIN, typed(keysym::F10, None, true), &mut ctx);
-    assert!(np.bar.open.is_none(), "Shift+F10 is not the menu bar's F10");
+    assert!(np.bar.open.is_none());
     let chain = np.context.as_ref().expect("Shift+F10 opens the menu");
     let el = np.edit_layout(&ctx);
     let caret_x = multiedit::x_of(np.mono.get(), &np.metrics, &np.edit, &el, np.edit.caret());
     assert_eq!(
         (chain.rect().x, chain.rect().y),
-        (el.inner.x + 1 + caret_x, el.inner.y + 1 + 2 * np.metrics.line_h),
-        "the menu's corner sits under the caret"
+        (el.inner.x + 1 + caret_x, el.inner.y + 1 + 2 * np.metrics.line_h)
     );
     let r = chain.rect();
     let mut after = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
@@ -910,7 +905,7 @@ fn shift_f10_opens_the_context_menu_under_the_caret_and_it_draws_over_the_text()
         .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
         .filter(|&(x, y)| before.get(x, y) != after.get(x, y))
         .count();
-    assert!(changed > 0, "the menu draws over the text");
+    assert!(changed > 0);
     assert_eq!(
         before.get(r.right() + 40, r.y - 4),
         after.get(r.right() + 40, r.y - 4),
@@ -918,9 +913,9 @@ fn shift_f10_opens_the_context_menu_under_the_caret_and_it_draws_over_the_text()
     );
 
     np.event(MAIN, Event::Focus(false), &mut ctx);
-    assert!(np.context.is_none(), "losing the keyboard closes it");
+    assert!(np.context.is_none());
     np.event(MAIN, typed(keysym::MENU, None, false), &mut ctx);
-    assert!(np.context.is_some(), "the Menu key opens it too");
+    assert!(np.context.is_some());
 }
 
 #[test]
@@ -949,7 +944,7 @@ fn a_find_button_lights_and_a_held_one_dragged_off_does_not_act() {
     assert_eq!(step(press), Interaction::Pressed);
     let (x, y) = (1, 1);
     let off = step(PointerInput::Motion { x, y });
-    assert_eq!(off, Interaction::Idle, "dragged off, it is at rest");
+    assert_eq!(off, Interaction::Idle);
     step(PointerInput::Release { x, y, button, mods });
 }
 
@@ -986,7 +981,7 @@ fn a_selection_drag_held_below_the_edit_scrolls_on_ticks_until_released() {
         &ctx,
     );
     let r = np.event(MAIN, Event::Tick, &mut ctx);
-    assert!(!r.tick, "released, the ticks stop");
+    assert!(!r.tick);
     assert_eq!(np.view.top, 3);
 }
 
@@ -1052,7 +1047,7 @@ fn the_text_boxs_thumb_drags_and_its_track_pages() {
     np.main_event(Event::Tick, &mut ctx);
     assert_eq!(np.view.top, 2, "a held arrow goes on");
     np.pointer(release, &ctx);
-    assert!(!np.main_event(Event::Tick, &mut ctx).tick, "let go");
+    assert!(!np.main_event(Event::Tick, &mut ctx).tick);
     np.view.top = 0;
     np.pointer(press(sb.x + 8, sb.bottom() - 20), &ctx);
     assert_eq!(np.view.top, el.rows, "the track below the thumb: a page");
@@ -1083,7 +1078,7 @@ fn the_text_boxs_thumb_drags_and_its_track_pages() {
     assert_eq!(np.view.top, last, "dragged past the end, off the bar");
     np.pointer(release, &ctx);
     np.pointer(PointerInput::Motion { x: sb.x + 8, y }, &ctx);
-    assert_eq!(np.view.top, last, "let go: the motion moves nothing");
+    assert_eq!(np.view.top, last);
 }
 
 #[test]
@@ -1156,7 +1151,7 @@ fn replace_swaps_the_match_then_advances() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("a a a");
     np.last_query = Some(("a".into(), multiedit::FindOpts { match_case: true, down: true }));
-    assert!(np.find_next(false), "select the first match");
+    assert!(np.find_next(false));
     np.replace_once("a", "b", true);
     assert_eq!(np.edit.text(), "b a a");
 
@@ -1173,7 +1168,7 @@ fn replace_once_ignores_case_when_match_case_is_off() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("Cat cat");
     np.last_query = Some(("cat".into(), multiedit::FindOpts { match_case: false, down: true }));
-    assert!(np.find_next(false), "case-insensitively selects \"Cat\"");
+    assert!(np.find_next(false));
     assert_eq!(np.edit.selected_text(), "Cat");
     np.replace_once("cat", "dog", false);
     assert_eq!(np.edit.text(), "dog cat");
@@ -1185,7 +1180,7 @@ fn about_shows_notepads_product_row() {
     np.command(title::HELP, row::ABOUT, &test_ctx());
     let f = np.about.fields().expect("Help > About opens the box");
     assert_eq!(f.product, "Notepad");
-    assert!(!f.memory_label.is_empty(), "the system rows are filled, not blank");
+    assert!(!f.memory_label.is_empty());
 }
 
 #[test]
@@ -1302,15 +1297,15 @@ fn moving_the_caret_or_selection_leaves_a_saved_document_clean() {
     ] {
         np.event(MAIN, Event::Pointer(p), &mut ctx);
     }
-    assert_eq!(np.edit.selected_text(), "pha ", "the drag selected");
-    assert!(!np.dirty(), "no key or click changed the text");
+    assert_eq!(np.edit.selected_text(), "pha ");
+    assert!(!np.dirty());
     assert!(np.event(MAIN, Event::CloseRequest, &mut ctx).quit);
     np.rescue();
-    assert!(recovered_in(&dir).is_empty(), "nothing to recover");
+    assert!(recovered_in(&dir).is_empty());
 
     let ch = key(0x78, false, false, Some(EditKey::Insert("x".into())));
     np.event(MAIN, ch, &mut ctx);
-    assert!(np.dirty(), "typing is a change");
+    assert!(np.dirty());
     np.rescue();
     assert_eq!(recovered_in(&dir).len(), 1);
 }
@@ -1325,7 +1320,7 @@ fn undoing_back_to_the_saved_text_leaves_the_document_clean() {
     np.edit = MultiEdit::new("note 1\n");
     np.event(MAIN, Event::Focus(true), &mut ctx);
     np.event(MAIN, Event::Pasted("\u{1f600}".into()), &mut ctx);
-    assert!(np.dirty(), "the paste is a change");
+    assert!(np.dirty());
     let undo = Event::Key(KeyInput {
         sym: 0x7a,
         utf8: None,
@@ -1334,10 +1329,10 @@ fn undoing_back_to_the_saved_text_leaves_the_document_clean() {
     });
     np.event(MAIN, undo, &mut ctx);
     assert_eq!(np.edit.text(), "note 1\n");
-    assert!(!np.dirty(), "the text is the saved one again");
+    assert!(!np.dirty());
     np.rescue();
-    assert!(recovered_in(&dir).is_empty(), "nothing to recover");
-    assert!(np.event(MAIN, Event::CloseRequest, &mut ctx).quit, "closing asks nothing");
+    assert!(recovered_in(&dir).is_empty());
+    assert!(np.event(MAIN, Event::CloseRequest, &mut ctx).quit);
 }
 
 #[test]
@@ -1536,7 +1531,7 @@ fn save_as_writes_the_encoding_picked_and_the_document_keeps_it() {
     }
     let out = tmp.path().join("be.txt");
     np.saveas_write(out.clone());
-    assert!(np.saveas.is_none(), "the save closed Save As");
+    assert!(np.saveas.is_none());
     let want: Vec<u8> = [0xFE, 0xFF, 0, b'a', 0, b'\r', 0, b'\n', 0, b'b'].to_vec();
     assert_eq!(std::fs::read(&out).expect("read"), want);
     assert_eq!(std::fs::read(&path).expect("read"), b"a\r\nb", "the old file stays");
@@ -1565,7 +1560,7 @@ fn open_reads_the_encoding_picked_and_starts_on_auto_detect() {
     let picked = |np: &Notepad| {
         (np.open.as_ref()).and_then(FileDlg::extra).and_then(|f| f.combo_selected("encoding"))
     };
-    assert_eq!(picked(&np), Some(0), "Open starts on Auto-Detect");
+    assert_eq!(picked(&np), Some(0));
     np.host.folder = Some(np.host.folders.id(dir));
     np.open_accept("u.txt", &mut test_icons());
     assert_eq!(np.edit.text(), "caf\u{e9}");
@@ -1630,7 +1625,7 @@ fn no_to_utf8_during_exit_says_the_file_was_not_saved_and_stays_open() {
     assert!(matches!(np.asks.up(), Some((_, Ask::Unheld(None)))));
     let reply = np.answer_box(Some(1));
     assert!(!reply.quit);
-    assert!(!np.pending.is_waiting(), "Exit is dropped");
+    assert!(!np.pending.is_waiting());
     assert_eq!(np.asks.up().map(|(b, _)| b.fields.text.as_str()), Some("l.txt was not saved."));
     assert!(np.dirty());
 }
@@ -1687,7 +1682,7 @@ fn a_file_that_does_not_decode_opens_as_an_untitled_copy() {
         KeyInput { sym: keysym::RETURN, utf8: None, mods: repriseapp::Mods::default(), edit: None };
     let mut ctx = test_ctx();
     np.event(win, Event::Key(enter), &mut ctx);
-    assert!(np.asks.is_empty(), "Yes closed the prompt");
+    assert!(np.asks.is_empty());
     assert_eq!(np.edit.text(), "caf\u{fffd}");
     assert_eq!(np.path, None);
     assert_eq!(std::fs::read(&bad).expect("read"), b"\xEF\xBB\xBFcaf\xe9");
@@ -1709,7 +1704,7 @@ fn a_paste_landing_under_the_open_dialog_asks_to_save_before_the_pick_replaces_i
     np.event(MAIN, Event::Pasted("pasted".into()), &mut ctx);
 
     np.open_accept("picked.txt", &mut test_icons());
-    assert_eq!(np.edit.text(), "pasted", "the pick leaves the pasted text");
+    assert_eq!(np.edit.text(), "pasted");
     assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
 
     np.answer_box(Some(1));
@@ -1793,7 +1788,7 @@ fn a_log_off_is_told_which_text_is_unsaved_and_whether_notepad_keeps_it() {
     np.path = Some("/home/u/Letters/todo.txt".into());
     assert_eq!(np.holds_log_off().unwrap(), "Not saved: changes in Letters");
     let saved = Notepad::new(None);
-    assert_eq!(saved.holds_log_off(), None, "nothing unsaved holds nothing");
+    assert_eq!(saved.holds_log_off(), None);
 }
 
 #[test]
@@ -1803,12 +1798,12 @@ fn a_paste_under_save_changes_at_a_session_end_survives_no_into_the_recovery_fil
     let mut np = unsaved_mine();
     np.rescue_dir = Some(dir.clone());
     np.event(MAIN, Event::CloseRequest, &mut test_ctx());
-    assert!(!paste_under_savechanges_then_no(&mut np).quit, "the close waits");
+    assert!(!paste_under_savechanges_then_no(&mut np).quit);
     np.event(MAIN, Event::Resized, &mut test_ctx());
     assert!(np.unsaved.lock().unwrap().is_some(), "the log off asks to save");
     np.rescue();
     let kept = recovered_in(&dir);
-    assert_eq!(kept.len(), 1, "a kill leaves a recovery file");
+    assert_eq!(kept.len(), 1);
     let text = std::fs::read_to_string(&kept[0]).expect("read");
     assert!(text.contains("pasted"), "it holds the paste: {text:?}");
 }
@@ -1852,7 +1847,7 @@ fn cancel_in_open_after_no_keeps_the_text_unsaved_and_a_close_asks_again() {
     assert!(np.open.is_none());
     kept_unsaved(&np, &kept);
     let reply = np.event(MAIN, Event::CloseRequest, &mut test_ctx());
-    assert!(!reply.quit, "the close asks first");
+    assert!(!reply.quit);
     assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
 }
 
@@ -1862,7 +1857,7 @@ fn a_pick_in_open_after_no_opens_without_asking_unless_a_paste_came_after() {
     tmp.file("picked.txt", "picked");
     let (mut np, kept) = no_then_open(tmp.path());
     np.open_accept("picked.txt", &mut test_icons());
-    assert!(np.asks.is_empty(), "nothing asks again");
+    assert!(np.asks.is_empty());
     assert_eq!(np.edit.text(), "picked");
     assert!(!np.dirty());
     assert!(!kept.exists(), "the discarded text's recovery file goes");
@@ -1884,11 +1879,11 @@ fn a_pick_after_no_that_fails_keeps_the_text_and_the_next_pick_asks_nothing() {
     assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
     kept_unsaved(&np, &kept);
     np.answer_box(Some(1));
-    assert!(np.open.is_some(), "Open stays up for another pick");
+    assert!(np.open.is_some());
     kept_unsaved(&np, &kept);
 
     np.open_accept("picked.txt", &mut test_icons());
-    assert!(np.asks.is_empty(), "nothing asks again");
+    assert!(np.asks.is_empty());
     assert_eq!(np.edit.text(), "picked");
     assert!(!kept.exists());
 
@@ -1963,7 +1958,7 @@ fn picking_the_recovery_file_after_no_keeps_it_on_disk() {
     assert_eq!(np.path.as_deref(), Some(kept.as_path()));
     assert_eq!(np.edit.text(), "old");
     assert_eq!(np.rescued, None);
-    assert!(kept.exists(), "the file shown stays");
+    assert!(kept.exists());
 }
 
 #[test]
@@ -1977,11 +1972,11 @@ fn cancel_on_the_opening_box_after_no_keeps_the_text_and_the_next_pick_asks_noth
     assert!(matches!(np.asks.up(), Some((_, Ask::Opening))));
     np.answer_box(Some(0));
     drop(go);
-    assert!(np.open.is_some(), "Open stays up for another pick");
+    assert!(np.open.is_some());
     kept_unsaved(&np, &kept);
 
     np.open_accept("picked.txt", &mut test_icons());
-    assert!(np.asks.is_empty(), "nothing asks again");
+    assert!(np.asks.is_empty());
     assert_eq!(np.edit.text(), "picked");
     assert!(!kept.exists());
 }
@@ -2021,9 +2016,9 @@ fn a_paste_landing_under_the_untitled_copy_question_asks_to_save_before_yes_repl
     let enter =
         KeyInput { sym: keysym::RETURN, utf8: None, mods: repriseapp::Mods::default(), edit: None };
     np.event(win, Event::Key(enter), &mut ctx);
-    assert_eq!(np.edit.text(), "pasted", "Yes leaves the pasted text");
+    assert_eq!(np.edit.text(), "pasted");
     assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
-    assert!(np.open.is_none(), "Open is not left up beside the prompt");
+    assert!(np.open.is_none());
 
     np.answer_box(Some(1));
     assert_eq!(np.edit.text(), "caf\u{fffd}", "Don't Save shows the copy");
@@ -2074,14 +2069,14 @@ fn a_failed_open_from_the_dialog_raises_the_box_over_it() {
     // Past NAME_MAX, so the dialog cannot tell whether it is there.
     let long = tmp.path().join(format!("{}.txt", "n".repeat(300)));
     accept_typed(&mut np, OPEN, &long.display().to_string(), &mut ctx);
-    assert!(np.open.is_some(), "the dialog stays up");
+    assert!(np.open.is_some());
     assert_eq!(np.path, None);
     assert!(matches!(np.asks.up(), Some((_, Ask::Error))));
     let win = box_win(&np);
-    assert_eq!(np.parent(win), Some(OPEN), "the box covers Open");
+    assert_eq!(np.parent(win), Some(OPEN));
     np.event(win, key(keysym::RETURN), &mut ctx);
     assert!(np.asks.is_empty());
-    assert!(np.open.is_some(), "OK goes back to Open");
+    assert!(np.open.is_some());
 }
 
 #[test]
@@ -2093,7 +2088,7 @@ fn a_failed_save_from_save_as_raises_the_box_over_it() {
     np.saveas_dialog();
     // /proc takes no new files, so the write fails as root too.
     accept_typed(&mut np, SAVEAS, "/proc/notes.txt", &mut ctx);
-    assert!(np.saveas.is_some(), "Save As stays up");
+    assert!(np.saveas.is_some());
     assert!(matches!(np.asks.up(), Some((_, Ask::Error))));
     let win = box_win(&np);
     assert_eq!(np.parent(win), Some(SAVEAS), "a write that failed");
@@ -2131,7 +2126,7 @@ fn ctrl_shift_s_opens_save_as_and_ctrl_s_saves_over_the_file() {
         })
     };
     np.event(MAIN, ctrl(0x53, true), &mut ctx);
-    assert!(np.saveas.is_some(), "Ctrl+Shift+S opens Save As");
+    assert!(np.saveas.is_some());
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "one\n");
     assert!(np.dirty());
     let MenuItem::Entry { shortcut, .. } = &np.bar.menus[title::FILE][row::SAVE_AS] else {
@@ -2141,7 +2136,7 @@ fn ctrl_shift_s_opens_save_as_and_ctrl_s_saves_over_the_file() {
 
     np.saveas = None;
     np.event(MAIN, ctrl(0x73, false), &mut ctx);
-    assert!(np.saveas.is_none(), "Ctrl+S opens no dialog");
+    assert!(np.saveas.is_none());
     assert_eq!(std::fs::read_to_string(&path).expect("read"), np.edit.text());
     assert!(!np.dirty());
 }
@@ -2186,7 +2181,7 @@ fn save_as_writes_adopts_the_path_and_runs_the_pending_action() {
     assert_eq!(std::fs::read_to_string(&written).expect("written"), "hello");
     assert_eq!(np.path.as_deref(), Some(written.as_path()));
     assert!(!np.dirty());
-    assert!(reply.quit, "the pending quit runs once the save succeeds");
+    assert!(reply.quit);
 }
 
 #[test]
@@ -2208,8 +2203,8 @@ fn save_as_adds_the_text_types_extension_unless_all_files_or_quoted() {
         path.strip_prefix(dir).expect("in the folder").to_path_buf()
     };
     assert_eq!(saved(0, "hc-notes"), Path::new("hc-notes.txt"));
-    assert_eq!(saved(1, "hc-notes"), Path::new("hc-notes"), "All Files adds nothing");
-    assert_eq!(saved(0, "\"hc-notes\""), Path::new("hc-notes"), "a quoted name is kept as typed");
+    assert_eq!(saved(1, "hc-notes"), Path::new("hc-notes"));
+    assert_eq!(saved(0, "\"hc-notes\""), Path::new("hc-notes"));
 }
 
 #[test]
@@ -2228,8 +2223,8 @@ fn save_as_onto_an_existing_file_asks_before_replacing() {
         &mut test_icons(),
     );
     assert_eq!(overwriting(&np), Some(taken.as_path()));
-    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "old", "nothing written yet");
-    assert!(np.saveas.is_some(), "Save As stays open behind the prompt");
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "old");
+    assert!(np.saveas.is_some());
     box_win(&np);
     let f = &np.asks.up().unwrap().0.fields;
     assert_eq!(f.buttons, ["&Yes", "&No"]);
@@ -2270,14 +2265,14 @@ fn cancelling_save_as_abandons_the_pending_quit() {
     np.edit = MultiEdit::new("hello");
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))), "the save prompt opened first");
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
     let reply = np.answer_box(Some(0));
     assert!(np.saveas.is_some(), "an untitled document opens Save As");
-    assert!(np.pending.is_waiting(), "still pending, waiting on Save As");
+    assert!(np.pending.is_waiting());
     assert!(!reply.quit);
     let reply = np.saveas_outcome(reprisekit::controls::filedlg::Event::Cancel, &mut test_icons());
     assert!(np.saveas.is_none());
-    assert!(!np.pending.is_waiting(), "cancelling abandons the pending quit");
+    assert!(!np.pending.is_waiting());
     assert!(!reply.quit);
 }
 
@@ -2300,11 +2295,7 @@ fn entering_a_listed_subfolder_lists_it() {
     let enter =
         KeyInput { sym: keysym::RETURN, utf8: None, mods: repriseapp::Mods::default(), edit: None };
     np.open_event(Event::Key(enter.clone()), &mut ctx);
-    assert_eq!(
-        np.open.as_ref().expect("still open").folder(),
-        Some(sub_id),
-        "the dialog now believes it is listing the subfolder"
-    );
+    assert_eq!(np.open.as_ref().expect("still open").folder(), Some(sub_id));
 
     np.open_event(Event::Key(enter), &mut ctx);
     assert_eq!(np.edit.text(), "from the subfolder");
@@ -2341,9 +2332,9 @@ fn ctrl_plus_minus_and_zero_zoom_the_text_and_the_status_bar_shows_it() {
     for _ in 0..20 {
         np.event(MAIN, ctrl(keysym::KP_SUBTRACT), &mut ctx);
     }
-    assert_eq!(np.zoom, crate::menu::ZOOM_MIN, "the zoom stops at its smallest");
+    assert_eq!(np.zoom, crate::menu::ZOOM_MIN);
     np.chosen(title::VIEW, &[row::ZOOM, crate::menu::zoom::RESET], &ctx);
-    assert_eq!(np.zoom, 100, "View > Zoom > Restore Default Zoom");
+    assert_eq!(np.zoom, 100);
 }
 
 /// Through the menu row and OK; `edit` changes the dialog's form.
@@ -2404,7 +2395,7 @@ fn a_size_that_names_no_font_keeps_font_open_and_says_why() {
     let said: Vec<&str> = np.asks.iter().map(|(b, _)| b.fields.text.as_str()).collect();
     assert_eq!(said, ["Type a whole number of points from 1 to 400."]);
     let f = np.font.as_ref().unwrap();
-    assert_eq!(f.focus(), f.index_of(fontdlg::SIZE), "the size field has the keyboard");
+    assert_eq!(f.focus(), f.index_of(fontdlg::SIZE));
     assert!(
         matches!(f.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.all_selected()),
         "its text selected, so typing replaces it"
@@ -2449,15 +2440,12 @@ fn ctrl_f_is_refused_on_an_empty_buffer_but_opens_find_on_text() {
         edit: None,
     };
     np.accel(&ctrl_f, &ctx);
-    assert!(
-        np.finder_form(FIND).is_none(),
-        "Find is greyed on an empty buffer; Ctrl+F must not open it"
-    );
+    assert!(np.finder_form(FIND).is_none());
 
     np.edit = MultiEdit::new("text");
     np.sync_menus();
     np.accel(&ctrl_f, &ctx);
-    assert!(np.finder_form(FIND).is_some(), "text enables Find; Ctrl+F opens it");
+    assert!(np.finder_form(FIND).is_some());
 }
 
 #[test]
@@ -2485,14 +2473,14 @@ fn ctrl_f_and_ctrl_h_bring_their_open_window_forward_with_its_text() {
     assert_eq!(np.event(MAIN, ctrl(0x66), &mut ctx).raise, None);
     np.event(FIND, typing("typed"), &mut ctx);
     let r = np.event(MAIN, ctrl(0x66), &mut ctx);
-    assert_eq!(r.raise, Some(FIND), "Ctrl+F raises the open Find");
+    assert_eq!(r.raise, Some(FIND));
     assert_eq!(np.finder_form(FIND).unwrap().edit_text(finddlg::QUERY), "typed");
 
     assert_eq!(np.event(MAIN, ctrl(0x68), &mut ctx).raise, None);
     assert!(np.finder_form(FIND).is_none(), "Replace opens in Find's place");
     np.event(REPLACE_WIN, typing("typed"), &mut ctx);
     let r = np.event(MAIN, ctrl(0x68), &mut ctx);
-    assert_eq!(r.raise, Some(REPLACE_WIN), "Ctrl+H raises the open Replace");
+    assert_eq!(r.raise, Some(REPLACE_WIN));
     assert_eq!(np.finder_form(REPLACE_WIN).unwrap().edit_text(finddlg::QUERY), "typed");
     np.event(MAIN, ctrl(0x66), &mut ctx);
     assert!(np.finder_form(REPLACE_WIN).is_none(), "Find takes its place back");
@@ -2561,7 +2549,7 @@ fn replace_reopens_with_the_last_replace_with() {
     assert_eq!(np.edit.lines(), ["W W"]);
     np.asks.withdraw(|_| true);
     np.event(REPLACE_WIN, key_with(keysym::ESCAPE, false, false, None), &mut ctx);
-    assert!(np.finder_form(REPLACE_WIN).is_none(), "Esc closes Replace");
+    assert!(np.finder_form(REPLACE_WIN).is_none());
 
     np.event(MAIN, key_with(0x68, true, false, None), &mut ctx);
     let f = np.finder_form(REPLACE_WIN).expect("Ctrl+H opens Replace");
@@ -2584,7 +2572,7 @@ fn replace_that_matches_nothing_does_not_scroll() {
         }),
     ));
     np.finder_outcome(form::Event::Pressed(finddlg::REPLACE), &ctx);
-    assert_eq!(np.view.top, 50, "nothing matched, nothing scrolled");
+    assert_eq!(np.view.top, 50);
 }
 
 #[test]
@@ -2618,14 +2606,14 @@ fn a_rescued_document_is_offered_at_the_next_start_and_its_file_goes_once_saved(
     let win = box_win(&next);
     let mut ctx = test_ctx();
     next.event(win, typed(keysym::RETURN, None, false), &mut ctx);
-    assert!(next.asks.is_empty(), "Yes closed the prompt");
+    assert!(next.asks.is_empty());
     assert_eq!(next.edit.text(), "unsaved");
     assert_eq!(next.path, None);
     assert!(next.dirty());
-    assert!(kept[0].exists(), "kept until the text is saved");
+    assert!(kept[0].exists());
 
     next.saveas_write(tmp.path().join("saved.txt"));
-    assert!(!kept[0].exists(), "saving elsewhere deletes the recovery file");
+    assert!(!kept[0].exists());
     assert!(recovered_in(&dir).is_empty());
 }
 
@@ -2639,7 +2627,7 @@ fn an_emptied_document_leaves_no_recovery_file() {
     np.edit.mark_unsaved();
     assert!(np.dirty());
     np.rescue();
-    assert!(recovered_in(&dir).is_empty(), "nothing to recover");
+    assert!(recovered_in(&dir).is_empty());
 }
 
 #[test]
@@ -2656,7 +2644,7 @@ fn a_recovered_document_emptied_and_left_unsaved_removes_its_recovery_file() {
     np.edit = MultiEdit::new("");
     np.edit.mark_unsaved();
     np.rescue();
-    assert!(!kept.exists(), "the emptied text keeps no recovery file");
+    assert!(!kept.exists());
     assert!(recovered_in(&dir).is_empty());
 }
 
@@ -2672,8 +2660,8 @@ fn a_recovery_file_without_text_is_not_offered_and_goes() {
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
-    assert!(np.asks.is_empty(), "no text, no offer");
-    assert!(recovered_in(&dir).is_empty(), "both empty files are removed");
+    assert!(np.asks.is_empty());
+    assert!(recovered_in(&dir).is_empty());
 }
 
 #[test]
@@ -2764,7 +2752,7 @@ fn typing_as_the_recovery_box_comes_up_goes_to_the_text_and_answers_nothing() {
     np.event(prompt, typed(keysym::RETURN, None, false), &mut ctx);
     typing_under_the_box(&mut np, prompt, "b");
     assert_eq!(np.edit.text(), "new line\nb");
-    assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+    assert_eq!(np.asks.win(), Some(prompt));
 
     let reply = np.event(prompt, with_alt(insert('y')), &mut ctx);
     assert_eq!(np.edit.text(), "new line\nb");
@@ -2829,7 +2817,7 @@ fn a_line_that_begins_with_an_answer_answers_only_the_first_recovery_box() {
     let next = box_win(&np);
     np.event(next, Event::Focus(true), &mut test_ctx());
     typing_under_the_box(&mut np, next, "otes for Monday");
-    assert_eq!(np.asks.win(), Some(next), "the second box still asks");
+    assert_eq!(np.asks.win(), Some(next));
     assert!(second.exists());
     assert_eq!(np.edit.text(), "");
 }
@@ -2851,7 +2839,7 @@ fn a_paste_as_the_recovery_box_comes_up_goes_to_the_text() {
     np.event(prompt, Event::Pasted("pasted".into()), &mut ctx);
     typing_under_the_box(&mut np, prompt, " on");
     assert_eq!(np.edit.text(), "pasted on", "a paste starts the typing");
-    assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+    assert_eq!(np.asks.win(), Some(prompt));
 
     np.typing = file::Typing { answered: true, keys: rested() };
     assert!(!np.event(prompt, ctrl_v(), &mut ctx).paste);
@@ -3001,8 +2989,8 @@ fn closing_the_recovered_prompt_then_the_window_quits_an_unchanged_file_and_keep
     assert!(!np.event(prompt, Event::CloseRequest, &mut ctx).quit);
     assert!(np.asks.is_empty(), "closing the prompt offers no more");
     let reply = np.event(MAIN, Event::CloseRequest, &mut ctx);
-    assert!(reply.quit, "an unchanged file quits on the close that follows");
-    assert!(kept.exists(), "the recovered text waits for the next start");
+    assert!(reply.quit);
+    assert!(kept.exists());
 }
 
 #[test]
@@ -3027,13 +3015,12 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
         np.event(np.asks.win().unwrap(), typed(keysym::RETURN, None, false), &mut ctx);
     }
     drop(bin);
-    assert!(!first.exists(), "No takes the file out of the recovery folder");
+    assert!(!first.exists());
     assert_eq!(
         std::fs::read_to_string(trash.join("files/a (recovered).txt")).ok(),
-        Some("a".into()),
-        "the declined text waits in the Recycle Bin under its document's name"
+        Some("a".into())
     );
-    assert_eq!(after_first.as_ref(), Some(&second), "the next file is offered");
+    assert_eq!(after_first.as_ref(), Some(&second));
     assert_eq!(np.edit.text(), "");
     assert!(!untitled.exists());
     let mut names: Vec<String> = std::fs::read_dir(trash.join("files"))
@@ -3063,7 +3050,7 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
 
     let start = Instant::now();
     np.answer_box(Some(1));
-    assert!(start.elapsed() < Duration::from_secs(5), "No waited on the recovery dir");
+    assert!(start.elapsed() < Duration::from_secs(5));
     let refused = |np: &Notepad| {
         (np.asks.iter()).any(|(b, ask)| {
             matches!(ask, Ask::Error) && b.fields.text.contains("could not go to the Recycle Bin")
@@ -3077,7 +3064,7 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
         assert!(Instant::now() < until, "the refusal never came");
         std::thread::yield_now();
     }
-    assert!(refused(&np), "the refusal is told");
+    assert!(refused(&np));
     assert!(np.recycling.is_empty());
 }
 
@@ -3310,7 +3297,7 @@ fn yes_over_a_changed_file_asks_again_when_it_changed_under_the_box() {
         assert_eq!(now.as_deref(), under_the_box);
         assert!(np.dirty());
     }
-    assert!(np.answer_box(Some(0)).quit, "saved, and the window closes");
+    assert!(np.answer_box(Some(0)).quit);
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "bread, milk");
 }
 
@@ -3328,7 +3315,7 @@ fn show_other_text_opens_the_changed_file_in_a_second_window_and_saves_nothing()
     let win = box_win(&np);
     let reply = np.event(win, insert('s'), &mut test_ctx());
     assert_eq!(reply.spawn, [vec!["reprise-notepad".into(), path.clone().into_os_string()]]);
-    assert!(!reply.quit && !np.pending.is_waiting(), "Notepad stays open");
+    assert!(!reply.quit && !np.pending.is_waiting());
     assert!(np.asks.is_empty());
     assert_eq!(np.edit.text(), "bread, milk");
     assert!(np.dirty());
@@ -3442,7 +3429,7 @@ fn word_wrap_folds_long_lines_into_the_box_and_off_draws_as_before() {
     assert!(checked(&np));
     let lay = np.edit_layout(&ctx);
     assert_eq!(lay.hscroll, None);
-    assert!(lay.vscroll.is_some(), "the vertical bar stays");
+    assert!(lay.vscroll.is_some());
     assert!(lay.total > 1, "{} rows", lay.total);
     np.command(title::FORMAT, row::WORD_WRAP, &ctx);
     assert!(!checked(&np));
@@ -3463,7 +3450,7 @@ fn only_the_window_with_the_keyboard_draws_its_caret() {
     assert!(np.event(MAIN, Event::Blink, &mut ctx).redraw);
     let focused = draw(&mut np, &ctx);
     ctx.theme.active = false;
-    assert_ne!(draw(&mut np, &ctx).pixels, focused.pixels, "the caret shows with the keyboard");
+    assert_ne!(draw(&mut np, &ctx).pixels, focused.pixels);
 }
 
 #[test]
@@ -3491,13 +3478,13 @@ fn the_selection_shows_while_notepad_or_its_find_window_has_the_keyboard() {
     ctx.theme.active = false;
     assert!(!lit(&mut np, &ctx), "the keyboard elsewhere");
     let r = np.event(FIND, Event::Focus(true), &mut ctx);
-    assert!(r.redraw_all, "Find taking the keyboard redraws the edit");
-    assert!(lit(&mut np, &ctx), "Find has the keyboard");
+    assert!(r.redraw_all);
+    assert!(lit(&mut np, &ctx));
     np.event(FIND, Event::Focus(false), &mut ctx);
-    assert!(!lit(&mut np, &ctx), "Find lost it too");
+    assert!(!lit(&mut np, &ctx));
     np.event(FIND, Event::Focus(true), &mut ctx);
     np.finder = None;
-    assert!(!lit(&mut np, &ctx), "Find closed");
+    assert!(!lit(&mut np, &ctx));
 }
 
 #[test]
@@ -3553,16 +3540,13 @@ fn save_changes_with_an_error_raised_behind_it_keeps_the_pending_action_and_yes_
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
     np.confirm_then(PendingAction::Quit);
-    assert_eq!(np.asks.len(), 1, "Save changes is asked once");
+    assert_eq!(np.asks.len(), 1);
     np.draw_failed("Too many open files");
-    assert!(
-        matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
-        "the error waits behind Save changes"
-    );
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
     let mut ctx = test_ctx();
     let win = box_win(&np);
     let reply = np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
-    assert!(reply.quit, "Yes saved and ran the pending quit");
+    assert!(reply.quit);
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "new");
     assert!(matches!(np.asks.up(), Some((_, Ask::Error))));
 }
@@ -3578,16 +3562,16 @@ fn two_recovered_files_ask_in_turn() {
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
-    assert_eq!(np.asks.len(), 2, "the second waits behind the first");
+    assert_eq!(np.asks.len(), 2);
     let (first, win) = (recovered_file(&np).unwrap(), box_win(&np));
     np.asks.up_mut().unwrap().fields.default = 1;
     np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
     assert!(!first.exists(), "No deleted the first");
     let second = recovered_file(&np).expect("the second is up");
-    assert_ne!(box_win(&np), win, "in a fresh window");
+    assert_ne!(box_win(&np), win);
     np.answer_box(None);
     assert!(np.asks.is_empty());
-    assert!(second.exists(), "closing the box keeps the file");
+    assert!(second.exists());
 
     write_recovery(&dir, 3, "c", &["c"], Format::default()).expect("write");
     let mut np = Notepad::new(None);
@@ -3597,7 +3581,7 @@ fn two_recovered_files_ask_in_turn() {
     let shown = np.edit.text();
     let other = recovered_file(&np).expect("Yes on one offers the other");
     let spawned = np.answer_box(Some(0)).spawn;
-    assert_eq!(spawned, [file::recovered_argv(&other)], "in a window of its own");
+    assert_eq!(spawned, [file::recovered_argv(&other)]);
     assert!(np.asks.is_empty());
     assert_eq!(np.edit.text(), shown);
     assert_eq!(recovered_in(&dir).len(), 2, "both files stay until a save");
@@ -3617,15 +3601,11 @@ fn yes_on_a_damaged_recovered_file_asks_about_its_copy_before_the_next_offer() {
     let win = box_win(&np);
     np.answer_box(Some(0));
     assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
-    assert_ne!(box_win(&np), win, "in a fresh window");
+    assert_ne!(box_win(&np), win);
     np.answer_box(Some(0));
     assert_eq!(np.edit.text(), "a\u{FFFD}");
     let other = recovered_file(&np).expect("then the other is offered");
-    assert_eq!(
-        np.answer_box(Some(0)).spawn,
-        [file::recovered_argv(&other)],
-        "in a window of its own"
-    );
+    assert_eq!(np.answer_box(Some(0)).spawn, [file::recovered_argv(&other)]);
 }
 
 #[test]
@@ -3648,7 +3628,7 @@ fn a_recovery_file_one_notepad_offers_or_holds_open_is_not_offered_by_another() 
     assert!(started().asks.is_empty(), "nor while its text is open");
 
     drop(first);
-    assert_eq!(recovered_file(&started()), Some(kept), "free once it closes");
+    assert_eq!(recovered_file(&started()), Some(kept));
 }
 
 #[test]
@@ -3675,10 +3655,10 @@ fn the_overwrite_question_is_withdrawn_when_save_as_closes() {
     np.host.folder = Some(np.host.folders.id(tmp.path()));
     np.saveas_accept("taken.txt", &mut test_icons());
     let win = box_win(&np);
-    assert_eq!(np.parent(win), Some(SAVEAS), "the question covers Save As");
+    assert_eq!(np.parent(win), Some(SAVEAS));
     np.saveas_outcome(FileEvent::Cancel, &mut test_icons());
     assert!(np.saveas.is_none());
-    assert!(np.asks.is_empty(), "the question went with Save As");
+    assert!(np.asks.is_empty());
     assert_eq!(std::fs::read_to_string(&taken).unwrap(), "old");
 }
 
@@ -3710,7 +3690,7 @@ fn opened_and_saved_files_go_to_the_recent_files_as_notepad_s() {
     let marks = recent.bookmarks().to_vec();
     let mut paths: Vec<_> = marks.iter().map(|b| b.path.clone()).collect();
     paths.sort();
-    assert_eq!(paths, [opened, saved_as], "Save and Save As record");
+    assert_eq!(paths, [opened, saved_as]);
     for b in &marks {
         assert!(
             (b.apps.iter()).any(|(_, exec)| exec.starts_with("'reprise-notepad ")),
@@ -3733,7 +3713,7 @@ fn an_alt_letter_no_menu_title_owns_types_nothing() {
         })
     };
     np.event(MAIN, letter('q', true), &mut ctx);
-    assert_eq!(np.edit.text(), "", "Alt+Q types nothing");
+    assert_eq!(np.edit.text(), "");
     assert!(!np.dirty());
     np.event(MAIN, letter('q', false), &mut ctx);
     assert_eq!(np.edit.text(), "q");
@@ -3763,7 +3743,7 @@ fn page_setup_ok_keeps_the_page_in_the_settings() {
     let mut ctx = test_ctx();
     np.command(title::FILE, row::PAGE_SETUP, &ctx);
     let win = repriseapp::print::PAGE_SETUP;
-    assert!(np.children(&ctx).iter().any(|c| c.id == win), "Page Setup opens as a child");
+    assert!(np.children(&ctx).iter().any(|c| c.id == win));
     let f = np.printing.drop_form(win).unwrap().form;
     assert!(f.item(pagesetup::HEADER).is_some() && f.item(pagesetup::FOOTER).is_some());
     np.event(win, typed(keysym::DOWN, None, false), &mut ctx);
@@ -3919,7 +3899,7 @@ fn close_yes_on_a_read_only_file_waits_on_save_as_and_quits_once_saved() {
     np.answer_box(Some(0));
     assert!(np.saveas.is_some() && np.pending.is_waiting());
     let reply = np.saveas_accept("kept.txt", &mut test_icons());
-    assert!(reply.quit, "the quit runs once Save As writes");
+    assert!(reply.quit);
     let kept = tmp.path().join("kept.txt");
     assert_eq!(std::fs::read_to_string(&kept).expect("written"), "new");
 }
@@ -4021,7 +4001,7 @@ fn a_zip_read_after_save_changes_went_up_asks_to_update_it_after_yes() {
     read.send(Some(ZipOrigin::Updatable(zip, "notes.txt".into()))).unwrap();
     np.answer_box(Some(0));
     let (_, ask) = np.asks.up().expect("a box naming the zip");
-    assert!(matches!(ask, Ask::Update), "a Yes to a box not naming the zip does not update it");
+    assert!(matches!(ask, Ask::Update));
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "old");
 }
 
@@ -4049,7 +4029,7 @@ fn closing_a_copy_out_of_a_locked_zip_says_once_it_cannot_update_it_and_opens_sa
          folder."
     );
     np.answer_box(Some(0));
-    assert!(np.asks.up().is_none(), "nothing more is asked");
+    assert!(np.asks.up().is_none());
     let dlg = np.saveas.as_ref().expect("OK opens Save As");
     assert_eq!(dlg.file_name(), "notes.txt");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "old");
@@ -4065,7 +4045,7 @@ fn yes_to_updating_a_zip_says_why_it_cannot_be_written_and_drops_the_quit() {
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
     np.answer_box(Some(0));
-    assert!(np.zip_save.running(), "the save runs on a job");
+    assert!(np.zip_save.running());
     let reply = finish_zip_save(&mut np);
     assert!(!reply.quit);
     let (b, ask) = np.asks.up().expect("an error box");
@@ -4075,7 +4055,7 @@ fn yes_to_updating_a_zip_says_why_it_cannot_be_written_and_drops_the_quit() {
         "Cannot update Docs.zip: only a zip compressed folder can be written into."
     );
     assert!(!np.pending.is_waiting());
-    assert!(np.edit.modified(), "the changes are kept");
+    assert!(np.edit.modified());
     assert_eq!(std::fs::read(&zip).expect("read"), b"not a zip");
 }
 
@@ -4143,8 +4123,8 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_saves_into_the_zip_then
          Do you want to update the compressed folder Docs.zip with the changes?"
     );
     let reply = np.answer_box(Some(0));
-    assert!(np.asks.up().is_none(), "no second box");
-    assert!(!reply.quit, "the quit waits on the save");
+    assert!(np.asks.up().is_none());
+    assert!(!reply.quit);
     assert!(np.zip_save.running() && np.edit.modified());
     let mut ctx = test_ctx();
     np.open_finder(FIND);
@@ -4153,7 +4133,7 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_saves_into_the_zip_then
     assert_eq!(np.edit.text(), "new", "no window edits the text while it saves");
     assert!(!np.update_zip(), "a second save waits for the first");
     let reply = finish_zip_save(&mut np);
-    assert!(reply.quit, "the quit runs once the zip holds the save");
+    assert!(reply.quit);
     assert!(!np.edit.modified());
     assert_eq!(held(&zip), b"new");
 }
@@ -4174,8 +4154,8 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     np.edit = MultiEdit::new("two");
     np.edit.mark_unsaved();
     np.save();
-    assert!(np.asks.up().is_none(), "the second save asks nothing");
-    assert!(np.zip_save.running(), "it updates the zip");
+    assert!(np.asks.up().is_none());
+    assert!(np.zip_save.running());
     finish_zip_save(&mut np);
     assert_eq!(held(&zip), b"two");
     let stamp = Stamp::of(&path);
@@ -4263,7 +4243,7 @@ fn a_rescue_waits_for_a_slow_recovery_dir_past_a_held_home_job() {
     });
     np.rescue_within(std::time::Duration::from_secs(20));
     let kept = recovered_in(&dir);
-    assert_eq!(kept.len(), 1, "the text reached the recovery dir");
+    assert_eq!(kept.len(), 1);
     assert_eq!(document::read_text_as(&kept[0], None).expect("read").0, "unsaved");
 }
 
@@ -4274,7 +4254,7 @@ fn a_rescue_on_a_recovery_dir_that_does_not_answer_ends_within_its_wait() {
     let (mut np, go) = rescuing(&dir);
     let start = Instant::now();
     np.rescue_within(Duration::from_millis(50));
-    assert!(start.elapsed() < Duration::from_secs(5), "the rescue held the process");
+    assert!(start.elapsed() < Duration::from_secs(5));
     assert!(recovered_in(&dir).is_empty());
 
     go.send(()).expect("release");
@@ -4295,7 +4275,7 @@ fn quit_waits_hidden_for_a_settings_write_still_out() {
     np.settings.word_wrap = true;
     np.save_settings();
     let reply = np.confirm_then(PendingAction::Quit);
-    assert!(!reply.quit, "a write is out");
+    assert!(!reply.quit);
     assert!(np.hidden());
 
     go.send(()).expect("release");
@@ -4305,7 +4285,7 @@ fn quit_waits_hidden_for_a_settings_write_still_out() {
         assert!(Instant::now() < until, "the close never ended");
         std::thread::yield_now();
     }
-    assert!(settings::load(&path).word_wrap, "the write landed");
+    assert!(settings::load(&path).word_wrap);
 }
 
 /// The file holds other text by then. A FIFO cannot stand in for the stopped home, as only a
@@ -4326,7 +4306,7 @@ fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
     let go = reprisebus::testbus::held(np.home());
     let start = Instant::now();
     np.answer_box(Some(1));
-    assert!(start.elapsed() < Duration::from_secs(5), "No waited on the home");
+    assert!(start.elapsed() < Duration::from_secs(5));
 
     go.send(()).expect("release");
     let until = Instant::now() + Duration::from_secs(30);
@@ -4350,7 +4330,7 @@ fn a_drag_or_a_shift_pick_is_offered_as_the_primary_selection_and_a_middle_click
     let press = |(x, y), button| PointerInput::Press { x, y, button, time: 0, mods };
     np.pointer(press(start, BTN_LEFT), &ctx);
     let moved = np.pointer(PointerInput::Motion { x: end.0, y: end.1 }, &ctx);
-    assert_eq!(moved.copy_primary, None, "the drag offers nothing until it ends");
+    assert_eq!(moved.copy_primary, None);
     let release = PointerInput::Release { x: end.0, y: end.1, button: BTN_LEFT, mods };
     let released = np.pointer(release, &ctx);
     assert_eq!(released.copy_primary.as_deref(), Some("hello world"));
@@ -4360,11 +4340,7 @@ fn a_drag_or_a_shift_pick_is_offered_as_the_primary_selection_and_a_middle_click
     let down = np.main_event(Event::Key(held(keysym::DOWN)), &mut ctx);
     assert_eq!(down.copy_primary, None, "a held arrow offers nothing");
     let shift_up = np.main_event(Event::KeyUp(held(keysym::SHIFT_L)), &mut ctx);
-    assert_eq!(
-        shift_up.copy_primary.as_deref(),
-        Some("hello world\nsecond"),
-        "letting Shift go offers it"
-    );
+    assert_eq!(shift_up.copy_primary.as_deref(), Some("hello world\nsecond"));
 
     assert!(np.pointer(press(start, BTN_MIDDLE), &ctx).paste_primary);
     np.main_event(Event::PastedPrimary("hi ".into()), &mut ctx);
@@ -4389,7 +4365,7 @@ fn super_g_types_nothing() {
         edit: Some(EditKey::Insert("g".into())),
     };
     np.event(MAIN, Event::SuperKey(g.clone()), &mut ctx);
-    assert_eq!(np.edit.text(), "", "Super+G types nothing");
+    assert_eq!(np.edit.text(), "");
     np.event(MAIN, Event::Key(g), &mut ctx);
     assert_eq!(np.edit.text(), "g");
 }
@@ -4410,7 +4386,7 @@ fn find_next_from_the_find_window_scrolls_the_match_to_the_main_windows_bottom_r
     ctx.size = main;
     assert_eq!(np.edit.caret().line, 150);
     let rows = np.edit_layout(&ctx).rows;
-    assert_eq!(np.view.top + rows - 1, 150, "the match is on the bottom row");
+    assert_eq!(np.view.top + rows - 1, 150);
 }
 
 fn misread(path: &Path) -> Notepad {
@@ -4476,7 +4452,7 @@ fn format_read_again_as_marks_the_encoding_and_reads_the_file_in_the_one_picked(
         let row = &np.bar.menus[title::FORMAT][row::READ_AGAIN];
         matches!(row, MenuItem::Entry { enabled: false, .. })
     };
-    assert!(greyed(&np), "no file to read again");
+    assert!(greyed(&np));
 
     let mut np = misread(&tmp.path().join("a.txt"));
     np.sync_menus();
