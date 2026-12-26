@@ -122,7 +122,7 @@ fn alt_shows_the_menu_bar_and_a_second_alt_hides_it() {
     let view = shell(&ex, &ctx).common.view;
     alt_tap(&mut ex, &mut ctx);
     let sl = shell(&ex, &ctx);
-    assert_eq!(sl.menu, Some(Rect::new(0, 36, 792, 21)), "a 21 px row");
+    assert_eq!(sl.menu, Some(Rect::new(0, 36, 792, 21)));
     assert_eq!(sl.common.view.y, view.y + 21, "the view moves down under it");
     assert_eq!(ex.bar.active, Some(0), "File is lit");
     assert_eq!(ex.bar_layout(&ctx).bar.height, 21, "the strip fills the row");
@@ -145,7 +145,7 @@ fn shift_then_alt_switches_the_layout_and_leaves_the_menu_bar_hidden() {
     route(&mut ex, MAIN, Event::KeyUp(shifted(keysym::ALT_L)), &mut ctx);
     route(&mut ex, MAIN, Event::KeyUp(shifted(keysym::SHIFT_L)), &mut ctx);
     assert_eq!(shell(&ex, &ctx).menu, None);
-    assert_eq!(ex.bar.active, None, "no menu is lit");
+    assert_eq!(ex.bar.active, None);
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn f10_shows_the_bar_focused_on_file() {
     assert_eq!((ex.bar.active, ex.bar.open), (Some(0), None));
     assert!(shell(&ex, &ctx).menu.is_some());
     ex.key(key(keysym::F10, None, false), &mut ctx);
-    assert_eq!(shell(&ex, &ctx).menu, None, "F10 again hides it");
+    assert_eq!(shell(&ex, &ctx).menu, None);
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn the_bar_hides_when_its_menu_closes_and_focus_returns_to_the_view() {
     assert_eq!(ex.bar.open, Some(0), "File opens");
     let row = shell(&ex, &ctx).menu.expect("the bar shows with it");
     let file = ex.bar_layout(&ctx).frames[0];
-    assert!(row.contains(file.x, file.y), "File sits in the shown row");
+    assert!(row.contains(file.x, file.y));
     ex.key(key(keysym::ESCAPE, None, false), &mut ctx);
     assert_eq!(ex.bar.open, None);
     assert!(shell(&ex, &ctx).menu.is_some(), "the first Escape closes File only");
@@ -181,7 +181,7 @@ fn the_bar_hides_when_its_menu_closes_and_focus_returns_to_the_view() {
     let view = shell(&ex, &ctx).common.view;
     let (x, y) = (view.x + 300, view.bottom() - 20);
     press_at(&mut ex, x, y, &mut ctx);
-    assert_eq!(shell(&ex, &ctx).menu, None, "a click in the view closes it");
+    assert_eq!(shell(&ex, &ctx).menu, None);
     assert_eq!(ex.focus, Focus::View);
 }
 
@@ -247,7 +247,7 @@ fn tab_walks_the_address_search_command_bar_and_navigation_pane_and_enter_opens_
     assert_eq!(ex.focus, Focus::Commands);
     assert!(ex.cmdbar.focus.is_some(), "the bar holds its first stop");
     ex.key(key(keysym::RETURN, None, false), &mut ctx);
-    assert!(ex.popup.is_some(), "Organize opens");
+    assert!(ex.popup.is_some());
     ex.key(key(keysym::ESCAPE, None, false), &mut ctx);
     ex.key(key(keysym::TAB, None, false), &mut ctx);
     assert_eq!(ex.focus, Focus::Tree, "then the navigation pane");
@@ -264,11 +264,11 @@ fn tab_walks_the_address_search_command_bar_and_navigation_pane_and_enter_opens_
     let l = ex.cmdbar_layout(sl.command, &ctx);
     let organize = l.items[0].main;
     ex.pointer(PointerInput::Motion { x: organize.x + 4, y: organize.y + 4 }, &mut ctx);
-    assert!(ex.cmdbar.hot.is_some(), "Organize lights under the pointer");
+    assert!(ex.cmdbar.hot.is_some());
     ex.pointer(PointerInput::Leave, &mut ctx);
     assert_eq!(ex.cmdbar.hot, None);
     press_at(&mut ex, organize.x + 4, organize.y + 4, &mut ctx);
-    assert!(ex.popup.is_some(), "a click opens Organize");
+    assert!(ex.popup.is_some());
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn layout_menu_bar_keeps_it_shown_and_persists() {
     assert!(shell(&ex, &ctx).menu.is_some(), "shown without Alt");
     alt_tap(&mut ex, &mut ctx);
     alt_tap(&mut ex, &mut ctx);
-    assert!(shell(&ex, &ctx).menu.is_some(), "Alt does not hide a kept bar");
+    assert!(shell(&ex, &ctx).menu.is_some());
     let saved = toml::to_string(&ex.settings).expect("serialize");
     let back: Settings = toml::from_str(&saved).expect("parse");
     assert!(back.menu_bar, "{saved}");
@@ -327,7 +327,7 @@ fn glass_layout_keys_do_not_follow_blue_folders_or_status_bar() {
         ex.run(cmd, &mut ctx);
     }
     assert_eq!(panes(&ex.settings), (false, true, true));
-    assert_eq!(shell(&ex, &ctx), before, "the shell layout reads none of them");
+    assert_eq!(shell(&ex, &ctx), before);
     ex.run(Command::ToggleLayout(LayoutPart::NavPane), &mut ctx);
     ex.run(Command::ToggleLayout(LayoutPart::DetailsPane), &mut ctx);
     assert_eq!(panes(&ex.settings), (false, false, false));
@@ -374,13 +374,13 @@ fn the_clear_button_empties_search_and_restores_the_folder() {
     let clear = reprisekit::controls::searchfield::clear_rect(sl.row.search, ctx.theme.text);
     let (cx, cy) = (clear.x + clear.width / 2, clear.y + clear.height / 2);
     press_at(&mut ex, sl.row.search.x + 20, cy, &mut ctx);
-    assert_eq!(ex.focus, Focus::Search, "a click in the field takes the keyboard");
+    assert_eq!(ex.focus, Focus::Search);
     ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1, "the hit alone");
     press_at(&mut ex, cx, cy, &mut ctx);
     assert_eq!(ex.navrow.search.text(), "");
-    assert_eq!(ex.search.caption(&[]), None, "the search is over");
+    assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(ex.items.len(), 2, "the folder is back");
     assert_eq!(ex.place, place);
 }
@@ -422,15 +422,15 @@ fn a_look_switch_with_a_crumb_menu_open_closes_it_and_swaps_layout() {
 
     ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
     ex.pointer(PointerInput::Motion { x: 400, y: 300 }, &mut ctx);
-    assert!(ex.popup.is_none(), "the menu closes");
+    assert!(ex.popup.is_none());
     assert!(!ex.bar.is_active());
-    assert_eq!(ex.focus, Focus::View, "the keyboard lands in the view");
+    assert_eq!(ex.focus, Focus::View);
     assert!(ex.shell_layout(&ctx).is_none());
     assert!(ex.layout(&ctx).toolbar.is_some(), "Blue's rebar whole");
     assert!(ex.bar.banded);
     let mut c = Canvas::new(792, 573);
     window::draw(&ex, &mut c, &ctx);
-    assert_eq!(c.take_glass_top(), 0, "nothing left on glass");
+    assert_eq!(c.take_glass_top(), 0);
 
     ctx = glass(false);
     ex.pointer(PointerInput::Motion { x: 400, y: 300 }, &mut ctx);
@@ -542,7 +542,7 @@ fn escape_in_the_address_edit_returns_to_the_crumbs_and_the_view() {
     assert!(ex.navrow.crumbs.editing(), "Alt+D edits the address");
     ex.key(key(keysym::ESCAPE, None, false), &mut ctx);
     assert_eq!(ex.focus, Focus::View);
-    assert!(!ex.navrow.crumbs.editing(), "the crumbs are back");
+    assert!(!ex.navrow.crumbs.editing());
 }
 
 #[test]
@@ -609,8 +609,8 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
-    assert!(a.join("f.txt").exists() && !file.exists(), "moved into a");
-    assert_eq!(ex.navrow.crumbs.hot, None, "the segment goes dark");
+    assert!(a.join("f.txt").exists() && !file.exists());
+    assert_eq!(ex.navrow.crumbs.hot, None);
 }
 
 #[test]
@@ -725,7 +725,7 @@ fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
     press_at(&mut ex, 791, 2, &mut ctx);
     drag(&mut ex, x, x - 50, y, &mut ctx);
     assert_eq!(ex.settings.search_width, 159);
-    assert!(ex.settings_dirty, "the width is saved");
+    assert!(ex.settings_dirty);
     let sl = shell(&ex, &ctx);
     assert_eq!((sl.row.search.x, sl.row.search.width), (631, 159));
     assert_eq!(sl.row.address.right(), sl.row.splitter.expect("the gap").x);
@@ -862,11 +862,11 @@ fn space_selects_the_focused_item_before_it_previews_it() {
     assert_eq!((sel.focus, sel.picked()), (Some(0), None));
     let space = || Event::Key(key(keysym::SPACE, Some(" "), false));
     ex.event(MAIN, space(), &mut ctx);
-    assert_eq!(ex.sv.selection.picked(), Some(0), "Space selects it");
-    assert!(ex.preview.is_none(), "and opens no preview");
+    assert_eq!(ex.sv.selection.picked(), Some(0));
+    assert!(ex.preview.is_none());
     ex.event(MAIN, space(), &mut ctx);
     assert_eq!(ex.sv.selection.picked(), Some(0));
-    assert!(ex.preview.is_some(), "a second Space previews it");
+    assert!(ex.preview.is_some());
     ex.sv.selection.focus = Some(1);
     let mut shift_space = key(keysym::SPACE, Some(" "), false);
     shift_space.mods.shift = true;

@@ -46,7 +46,7 @@ fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
     assert_eq!(ex.place, Place::Archive(zip.clone(), PathBuf::new()));
     ex.run(Command::Up, &mut ctx);
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
-    assert_eq!(ex.selected_paths(), [zip], "the archive is selected on the way out");
+    assert_eq!(ex.selected_paths(), [zip]);
 }
 
 /// `outer.zip` in a fresh folder, holding `docs/pack.zip` ([`pack`]).
@@ -91,8 +91,8 @@ fn a_zip_opened_from_inside_a_zip_shows_its_place_in_it_and_up_goes_back_there()
     wake_until(&mut ex, &mut ctx, |ex| ex.place != top);
     assert_eq!(ex.place, docs);
     let inner = ex.index_of(&outer.join("docs/pack.zip"));
-    assert!(inner.is_some(), "the inner zip is listed");
-    assert_eq!(ex.sv.selection.single(), inner, "the inner zip is selected on the way out");
+    assert!(inner.is_some());
+    assert_eq!(ex.sv.selection.single(), inner);
 }
 
 #[test]
@@ -161,8 +161,8 @@ fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
     ex.select_paths(std::slice::from_ref(&zip));
     ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
     assert_eq!(names(&ex), ["docs", "top.txt"]);
-    assert_eq!(ex.sv.selection.focus, Some(0), "the first entry has the focus");
-    assert!(ex.sv.selection.is_empty(), "nothing is selected");
+    assert_eq!(ex.sv.selection.focus, Some(0));
+    assert!(ex.sv.selection.is_empty());
     ex.event(crate::MAIN, Event::KeyUp(key_in(keysym::RETURN)), &mut ctx);
     ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
     assert_eq!(ex.place, Place::Archive(zip, "docs".into()));
@@ -184,7 +184,7 @@ fn inside_a_compressed_folder_the_tree_picks_its_node() {
         node.map_or_else(Vec::new, |n| n.children.iter().map(|c| c.label.clone()).collect())
     };
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
-    assert_eq!(kids(&ex), ["pack.zip"], "the folder holds the compressed folder's node");
+    assert_eq!(kids(&ex), ["pack.zip"]);
 
     ex.select_paths(std::slice::from_ref(&zip));
     ex.open_selected(&mut ctx);
@@ -267,7 +267,7 @@ fn zips_in_a_zip_open_in_tabs_beside_it_and_the_files_after_them_still_open() {
         spawned.extend(ex.wake(&mut ctx).spawn);
         ex.opening.is_empty()
     });
-    assert_eq!(ex.place, top, "this tab stays");
+    assert_eq!(ex.place, top);
     let mut tabs: Vec<_> = (ex.tabs.list.iter().skip(1))
         .map(|t| match &t.place {
             Place::Archive(file, inner) => {
@@ -412,11 +412,8 @@ fn a_damaged_archive_says_why_it_does_not_open() {
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     assert!(names(&ex).is_empty());
-    assert!(
-        matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. })
-            if text.starts_with("Cannot open broken.zip: ")),
-        "an error box names the archive"
-    );
+    assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. })
+            if text.starts_with("Cannot open broken.zip: ")));
 }
 
 #[test]
@@ -425,11 +422,8 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
     let to = dir.folder("to");
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Archive(zip.clone(), "docs".into()));
     ex.run(Command::ExtractAll, &mut ctx);
-    assert!(
-        matches!(ex.dialog(), Some(crate::dialogs::Dialog::Browse(b))
-            if b.pick == crate::browse::Pick::Extract && b.items == [zip.clone()]),
-        "the picker asks where the whole archive goes"
-    );
+    assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Browse(b))
+            if b.pick == crate::browse::Pick::Extract && b.items == [zip.clone()]));
     ex.extract_into(vec![zip], to.clone(), &ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert_eq!(std::fs::read_to_string(to.join("pack/docs/a.txt")).expect("extracted"), "inside");
@@ -555,9 +549,9 @@ fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_el
     assert!(to.join("pack").exists(), "nothing goes before the answer");
     ex.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(!to.join("pack").exists(), "Undo takes the extracted folder back");
+    assert!(!to.join("pack").exists());
     assert_eq!(std::fs::read_to_string(to.join("kept.txt")).expect("kept"), "kept");
-    assert!(zip.is_file(), "the archive stays");
+    assert!(zip.is_file());
 }
 
 #[test]
@@ -1079,8 +1073,7 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
     let entry = listed.iter().find(|e| e.path == Path::new("docs/a.txt"));
     assert_eq!(
         std::fs::metadata(&out).expect("put").mtime(),
-        entry.and_then(|e| e.modified).expect("a date"),
-        "the file keeps the entry's date"
+        entry.and_then(|e| e.modified).expect("a date")
     );
 }
 
@@ -1193,10 +1186,7 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
     ex.address_event(reprisekit::controls::addressbar::Event::Navigate(typed), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| password_box(ex).is_some());
     assert!(names(&ex).is_empty());
-    assert!(
-        matches!(password_box(&ex), Some((s, Unlocks::Open(z))) if s.is_empty() && *z == zip),
-        "the password box is up"
-    );
+    assert!(matches!(password_box(&ex), Some((s, Unlocks::Open(z))) if s.is_empty() && *z == zip));
     assert_eq!(ex.focus, Focus::View, "the address was read");
     give_password(&mut ex, "nope", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
@@ -1204,7 +1194,7 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
     });
     give_password(&mut ex, "pw", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| names(ex) == ["a.txt"]);
-    assert!(ex.dialog().is_none(), "the box went");
+    assert!(ex.dialog().is_none());
     assert!(!ex.menu_state().into_zip, "an opened password zip takes no pastes");
 
     ex.app_index = opener_index();
@@ -1219,7 +1209,7 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
     ex.run(Command::Up, &mut ctx);
     ex.go(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     assert_eq!(names(&ex), ["a.txt"]);
-    assert!(ex.dialog().is_none(), "the window asks once");
+    assert!(ex.dialog().is_none());
 }
 
 #[test]
@@ -1243,7 +1233,7 @@ fn delete_in_an_opened_password_zip_says_it_is_password_protected() {
         }
         ex.dismiss_up(&mut ctx);
     }
-    assert_eq!(std::fs::read(&zip).expect("read"), before, "the zip as it was");
+    assert_eq!(std::fs::read(&zip).expect("read"), before);
 }
 
 #[test]
@@ -1253,7 +1243,7 @@ fn the_password_box_waits_for_the_window_to_first_hold_the_keyboard() {
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     assert!(ex.dialog().is_none(), "no box while another window has the keyboard");
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
-    assert!(password_box(&ex).is_some(), "the box comes up with the keyboard");
+    assert!(password_box(&ex).is_some());
 }
 
 #[test]
@@ -1265,7 +1255,7 @@ fn a_cancel_during_the_check_lets_its_answer_go() {
     give_password(&mut ex, "pw", &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
-    assert!(names(&ex).is_empty(), "the zip stays unlisted");
+    assert!(names(&ex).is_empty());
     assert!(ex.archives.wants_key(&zip), "the window keeps no password");
 }
 
@@ -1288,7 +1278,7 @@ fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
     assert_eq!(note.text, "No items match your search.");
 
     ex.event(crate::MAIN, alt('c'), &mut ctx);
-    assert!(password_box(&ex).is_none(), "no password box");
+    assert!(password_box(&ex).is_none());
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
     assert_eq!(ex.place, Place::Folder(PathBuf::from("/")));
     assert_eq!(names(&ex), ["abc.txt"]);
@@ -1302,7 +1292,7 @@ fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     assert!(password_box(&ex).is_some());
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
-    assert!(ex.dialog().is_none(), "no box over the window");
+    assert!(ex.dialog().is_none());
     let note = ex.sv.note.as_ref().expect("the view's note");
     assert_eq!(note.text, "This folder is password-protected.");
     assert_eq!(note.labels, ["Enter &Password..."]);
@@ -1312,17 +1302,17 @@ fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
     crate::window::access(&ex, &mut tree, &ctx);
     let id = (tree.find(Role::Button, "Enter Password...")).expect("a reader hears the button");
     let node = tree.get(id).unwrap();
-    assert!(node.supports_action(Action::Click), "a reader can press it");
+    assert!(node.supports_action(Action::Click));
     let b = node.bounds().unwrap();
     let (x, y) = (((b.x0 + b.x1) / 2.0) as i32, ((b.y0 + b.y1) / 2.0) as i32);
     ex.event(crate::MAIN, press_at(x, y, 5000), &mut ctx);
     assert!(password_box(&ex).is_none(), "the button acts on its release");
     ex.event(crate::MAIN, release_at(x, y), &mut ctx);
-    assert!(password_box(&ex).is_some(), "the button asks again");
+    assert!(password_box(&ex).is_some());
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     ex.focus = crate::Focus::View;
     ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
-    assert!(password_box(&ex).is_some(), "Enter on the view asks again");
+    assert!(password_box(&ex).is_some());
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     ex.event(crate::MAIN, alt('e'), &mut ctx);
     assert!(password_box(&ex).is_none(), "Alt+E is the Edit menu's");
@@ -1435,14 +1425,13 @@ fn add_a_password_refuses_two_that_differ_then_encrypts_the_zip_with_the_one_typ
     let mut ex = adding_password(&zip, &mut ctx);
     give_twice(&mut ex, "pw", "px", &mut ctx);
     assert!(
-        password_box(&ex).is_some_and(|(s, _)| s == "The passwords do not match. Type them again."),
-        "the box says they differ"
+        password_box(&ex).is_some_and(|(s, _)| s == "The passwords do not match. Type them again.")
     );
-    assert!(ex.extracting.is_none(), "no job started");
+    assert!(ex.extracting.is_none());
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 
     give_twice(&mut ex, "pw", "pw", &mut ctx);
-    assert!(ex.dialog().is_none(), "the box went");
+    assert!(ex.dialog().is_none());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert!(reprisefs::archive::zip_encrypted(&zip));
     let out = std::process::Command::new("bsdtar")
@@ -1452,7 +1441,7 @@ fn add_a_password_refuses_two_that_differ_then_encrypts_the_zip_with_the_one_typ
         .output()
         .expect("bsdtar runs");
     assert!(out.status.success());
-    assert_eq!(out.stdout, b"top", "the password typed twice opens it");
+    assert_eq!(out.stdout, b"top");
 }
 
 #[test]
@@ -1463,7 +1452,7 @@ fn a_cancelled_add_a_password_writes_nothing_and_a_zip_with_one_says_so() {
     let mut ex = adding_password(&zip, &mut ctx);
     type_in(&mut ex, "pw", &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
-    assert!(ex.dialog().is_none() && ex.extracting.is_none(), "Cancel starts no job");
+    assert!(ex.dialog().is_none() && ex.extracting.is_none());
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 
     let (_dir, locked) = locked();
@@ -1489,7 +1478,7 @@ fn add_a_password_refuses_a_zip_with_nothing_to_protect_before_asking_for_one() 
             "Cannot add a password to Empty.zip: it holds no files with anything in them for a password to protect."
         ))
     );
-    assert!(ex.extracting.is_none(), "no job started");
+    assert!(ex.extracting.is_none());
 }
 
 #[test]
@@ -1501,12 +1490,12 @@ fn remove_password_asks_until_the_old_one_opens_the_zip_then_writes_it_plain() {
     old_key_box(&mut ex, &zip, "", &mut ctx);
     give_password(&mut ex, "nope", &mut ctx);
     old_key_box(&mut ex, &zip, "The password is not correct.", &mut ctx);
-    assert!(ex.extracting.is_none(), "no job started");
+    assert!(ex.extracting.is_none());
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 
     give_password(&mut ex, "pw", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
-    assert!(ex.dialog().is_none(), "the box went");
+    assert!(ex.dialog().is_none());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert!(!reprisefs::archive::zip_encrypted(&zip));
     assert!(opens_with(&zip, None, "a.txt", b"secret"));
@@ -1556,7 +1545,7 @@ fn change_password_asks_the_old_one_then_the_new_one_twice() {
         matches!(password_box(ex), Some((_, Unlocks::NewKey { old: Some(_), .. })))
     });
     give_twice(&mut ex, "new", "new", &mut ctx);
-    assert!(ex.dialog().is_none(), "the box went");
+    assert!(ex.dialog().is_none());
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     assert!(opens_with(&zip, Some("new"), "a.txt", b"secret"));
     assert!(!opens_with(&zip, Some("pw"), "a.txt", b"secret"));
@@ -1609,11 +1598,11 @@ fn a_cancelled_old_password_check_never_acts_on_the_box_opened_after_it() {
     old_key_box(&mut ex, &zip, "", &mut ctx);
     give_password(&mut ex, "pw", &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
-    assert!(ex.dialog().is_none(), "Cancel took the box down");
+    assert!(ex.dialog().is_none());
     ex.run(Command::Password(Rekey::Remove), &mut ctx);
     old_key_box(&mut ex, &zip, "", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
     old_key_box(&mut ex, &zip, "", &mut ctx);
-    assert!(ex.extracting.is_none(), "no job started");
+    assert!(ex.extracting.is_none());
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 }

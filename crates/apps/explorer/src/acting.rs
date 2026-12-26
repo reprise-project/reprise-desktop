@@ -211,7 +211,7 @@ pub(crate) mod tests {
         let (mut ctx, mut ex) = folder_window(dir.path());
         let closed = Held::reads(&mut ex);
         rename(&mut ex, "two.txt", &mut ctx);
-        assert!(dir.path().join("one.txt").exists(), "nothing renamed yet");
+        assert!(dir.path().join("one.txt").exists());
         assert!(ex.busy(), "a close waits for the rename");
 
         closed.let_go(&mut ex);
@@ -238,7 +238,7 @@ pub(crate) mod tests {
 
         closed.run_out(&mut ex);
         ex.wake(&mut ctx);
-        assert!(dir.path().join("one.txt").exists(), "the late answer is dropped");
+        assert!(dir.path().join("one.txt").exists());
         assert!(!dir.path().join("two.txt").exists());
     }
 
@@ -303,7 +303,7 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(Label::Rename));
         ex.run(crate::commands::Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&from).is_some());
-        assert!(!to.exists(), "the late rename is taken back");
+        assert!(!to.exists());
     }
 
     #[test]
@@ -333,7 +333,7 @@ pub(crate) mod tests {
         let (mut ctx, mut ex) = folder_window(dir.path());
         let closed = Held::reads(&mut ex);
         ex.open_properties(&file, "one.txt", "one.txt", &mut ctx);
-        assert!(ex.props.is_none(), "no sheet before the read lands");
+        assert!(ex.props.is_none());
 
         closed.let_go(&mut ex);
         wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());

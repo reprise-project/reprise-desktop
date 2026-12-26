@@ -133,8 +133,8 @@ fn undo_reverses_a_rename() {
     assert!(dir.path().join("a.txt").is_file());
     assert!(!dir.path().join("b.txt").exists());
     let a = ex.index_of(&dir.path().join("a.txt"));
-    assert_eq!(ex.sv.selection.focus, a, "a.txt has the focus");
-    assert_eq!(ex.sv.selection.set, a.into_iter().collect(), "a.txt is the selection");
+    assert_eq!(ex.sv.selection.focus, a);
+    assert_eq!(ex.sv.selection.set, a.into_iter().collect());
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn a_refresh_keeps_an_open_rename_box() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.run(Command::NewFolder, &mut ctx);
-    assert!(ex.sv.edit.is_some(), "the rename box opened");
+    assert!(ex.sv.edit.is_some());
 
     dir.file("a.txt", "1");
     ex.refresh(&mut ctx);
@@ -160,7 +160,7 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     repriseapp::fake_clipboard(|c| c.image = true);
 
     let reply = ex.begin_paste(false);
-    assert!(reply.paste_image && !reply.paste_files, "the picture is read");
+    assert!(reply.paste_image && !reply.paste_files);
     let png =
         reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast))
             .expect("a PNG");
@@ -216,7 +216,7 @@ fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
     ex.new_shortcut_answered(form::Event::Pressed(wizard::NEXT), &mut ctx);
     let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else { panic!("the wizard stays up") };
     assert_eq!(w.wizard.page, Page::Target);
-    assert!(!dir.path().read_dir().expect("list").any(|_| true), "nothing written");
+    assert!(!dir.path().read_dir().expect("list").any(|_| true));
 }
 
 #[test]

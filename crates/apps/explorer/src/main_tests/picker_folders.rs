@@ -40,7 +40,7 @@ fn the_pickers_rename_box_blinks_its_caret_alone() {
     let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
-    assert!(picker_pick(&ex).1.is_some(), "the box is open");
+    assert!(picker_pick(&ex).1.is_some());
     ctx.size = ex.children()[0].size;
     let mut app = window(ex);
     let (whole, blink) = repriseapp::check_blink_for_tests(&mut app, dialogs::DIALOG, &mut ctx);
@@ -72,7 +72,7 @@ fn the_pickers_new_folder_is_named_in_place() {
     );
     assert_eq!(picker_pick(&ex).1, None, "the box is closed under it");
     answer_error(&mut ex, Event::Key(key_in(keysym::RETURN)));
-    assert_eq!(picker_error(&ex), None, "OK closes it");
+    assert_eq!(picker_error(&ex), None);
     assert_eq!(
         picker_pick(&ex).1.as_deref(),
         Some("New Folder"),
@@ -82,17 +82,17 @@ fn the_pickers_new_folder_is_named_in_place() {
     type_in(&mut ex, "Photos", &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
     let photos = dir.path().join("Photos");
-    assert!(photos.is_dir() && !made.exists(), "renamed on disk");
+    assert!(photos.is_dir() && !made.exists());
     assert_eq!(
         picker_pick(&ex),
         (Some(Place::Folder(photos.clone())), None),
         "the renamed folder stays the pick"
     );
-    assert!(ex.dialog().is_some(), "Enter left the picker up");
+    assert!(ex.dialog().is_some());
     ex.finish_puts(&mut ctx);
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(made.is_dir() && !photos.exists(), "Undo takes the name back");
+    assert!(made.is_dir() && !photos.exists());
 }
 
 /// Home has a node under the Desktop and one under Computer.
@@ -164,12 +164,8 @@ fn the_pickers_new_folder_and_rename_on_a_folder_that_answers_late_land_on_a_lat
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| !picker_making(ex));
     let photos = dir.path().join("Photos");
-    assert!(photos.is_dir() && !made.exists(), "renamed on disk");
-    assert_eq!(
-        picker_pick(&ex),
-        (Some(Place::Folder(photos)), None),
-        "the renamed folder is the pick"
-    );
+    assert!(photos.is_dir() && !made.exists());
+    assert_eq!(picker_pick(&ex), (Some(Place::Folder(photos)), None));
 }
 
 #[test]
@@ -181,7 +177,7 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     let closed = Held::reads(&mut ex);
     click_at(&mut ex, 60, 328, &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
-    assert!(ex.dialog().is_none(), "Cancel closes the picker");
+    assert!(ex.dialog().is_none());
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
     assert!(made.is_dir());
@@ -195,7 +191,7 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     let closed = Held::reads(&mut ex);
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
-    assert!(ex.dialog().is_none(), "Cancel closes the picker");
+    assert!(ex.dialog().is_none());
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Rename));
     assert!(dir.path().join("Photos").is_dir() && !second.exists());
@@ -208,7 +204,7 @@ fn a_pickers_new_folder_landing_after_its_close_box_keeps_its_undo() {
     let closed = Held::reads(&mut ex);
     click_at(&mut ex, 60, 328, &mut ctx);
     ex.event(crate::DIALOG, Event::CloseRequest, &mut ctx);
-    assert!(ex.dialog().is_none(), "the close box closes the picker");
+    assert!(ex.dialog().is_none());
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
     assert!(dir.path().join("New Folder").is_dir());
@@ -224,8 +220,8 @@ fn closing_waits_for_a_pickers_rename_left_by_cancel() {
     let closed = Held::reads(&mut ex);
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
-    assert!(ex.dialog().is_none(), "Cancel closes the picker");
-    assert!(!ex.close(&mut ctx).quit, "the window waits for the rename");
+    assert!(ex.dialog().is_none());
+    assert!(!ex.close(&mut ctx).quit);
 
     closed.let_go(&mut ex);
     until("the window quits once the rename lands", || ex.wake(&mut ctx).quit);
@@ -245,7 +241,7 @@ fn a_pickers_rename_refused_late_shows_the_error_box() {
     type_in(&mut ex, "sub", &mut ctx);
     let closed = Held::reads(&mut ex);
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
-    assert_eq!(picker_error(&ex), None, "no box before the answer");
+    assert_eq!(picker_error(&ex), None);
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| !picker_making(ex));
     assert!(dir.path().join("New Folder").is_dir());
@@ -283,14 +279,14 @@ fn a_click_on_move_names_the_new_folder_and_moves() {
 
     type_in(&mut ex, "sub", &mut ctx);
     click_at(&mut ex, x, y, &mut ctx);
-    assert!(picker_error(&ex).is_some(), "the error box is up");
+    assert!(picker_error(&ex).is_some());
     assert!(ex.put.is_none(), "a refused name moves nothing");
     answer_error(&mut ex, Event::CloseRequest);
     assert_eq!(picker_pick(&ex).1.as_deref(), Some("New Folder"), "reopened");
 
     type_in(&mut ex, "Photos", &mut ctx);
     click_at(&mut ex, x, y, &mut ctx);
-    assert!(ex.dialog().is_none(), "the click went on to Move");
+    assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     assert!(dir.path().join("Photos/a.txt").exists());
     assert!(!dir.path().join("New Folder").exists());
@@ -342,12 +338,12 @@ fn the_pickers_buttons_act_on_the_release() {
     let (lay, _) = browse_state(&ex, &ctx);
     let (x, y) = (lay.cancel.x + 10, lay.cancel.y + 10);
     ex.dialog_event(press_at(x, y, 5000), &mut ctx);
-    assert!(ex.dialog().is_some(), "the press leaves it up");
+    assert!(ex.dialog().is_some());
     ex.dialog_event(Event::Pointer(PointerInput::Motion { x: 5, y: 5 }), &mut ctx);
     ex.dialog_event(release_at(5, 5), &mut ctx);
     assert!(ex.dialog().is_some(), "a release off Cancel too");
     click_at(&mut ex, x, y, &mut ctx);
-    assert!(ex.dialog().is_none(), "a release on it closes it");
+    assert!(ex.dialog().is_none());
 }
 
 #[test]
@@ -368,7 +364,7 @@ fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
     }
     let (x, y) = (body.x + 20, body.y + 20);
     ex.dialog_event(Event::Pointer(PointerInput::Scroll { x, y, rows: 3 }), &mut ctx);
-    assert_eq!(top(&ex), 3, "the wheel moved the tree three rows");
+    assert_eq!(top(&ex), 3);
 
     let (lay, tree) = browse_state(&ex, &ctx);
     let sb = lay.tree.scrollbar.expect("the tree overflows its box");
@@ -386,10 +382,10 @@ fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
     ex.dialog_event(press_at(tx, ty, 5000), &mut ctx);
     ex.dialog_event(Event::Pointer(PointerInput::Motion { x: tx, y: ty + 30 }), &mut ctx);
     let dragged = top(&ex);
-    assert!(dragged > 3, "the tree follows the thumb");
+    assert!(dragged > 3);
     ex.dialog_event(release_at(tx, ty + 30), &mut ctx);
     ex.dialog_event(Event::Pointer(PointerInput::Motion { x: tx, y: ty + 90 }), &mut ctx);
-    assert_eq!(top(&ex), dragged, "a released thumb stays put");
+    assert_eq!(top(&ex), dragged);
 }
 
 #[test]
@@ -421,11 +417,8 @@ fn a_click_on_a_picker_row_opens_it() {
     let Some(Dialog::Browse(b)) = ex.dialog() else {
         panic!("the picker is up");
     };
-    assert_eq!(b.bf.tree.selected, Some(sub_path.clone()), "picked");
-    assert!(
-        b.bf.tree.node(&sub_path).is_some_and(|n| n.expanded && n.children.len() == 1),
-        "opened and filled"
-    );
+    assert_eq!(b.bf.tree.selected, Some(sub_path.clone()));
+    assert!(b.bf.tree.node(&sub_path).is_some_and(|n| n.expanded && n.children.len() == 1));
 }
 
 #[test]
@@ -457,7 +450,7 @@ fn a_double_click_on_a_picker_plus_box_turns_it_once() {
     let t = 5000;
     ex.dialog_event(press_at(x, y, t), &mut ctx);
     ex.dialog_event(press_at(x, y, t + 100), &mut ctx);
-    assert!(open(&ex), "a double click turns it once");
+    assert!(open(&ex));
     ex.dialog_event(press_at(x, y, t + 1000), &mut ctx);
     ex.dialog_event(press_at(x, y, t + 2000), &mut ctx);
     assert!(open(&ex), "two clicks turn it twice");
@@ -470,13 +463,13 @@ fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
         .expect("a dangling link where the new folder would go");
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
-    assert!(matches!(ex.dialog(), Some(Dialog::Browse(_))), "the picker stays up");
+    assert!(matches!(ex.dialog(), Some(Dialog::Browse(_))));
     let (title, text) = picker_error(&ex).expect("the error box over the picker");
     assert_eq!(title, "Error Creating Folder");
     assert!(text.starts_with("Cannot create New Folder: "), "{text}");
 
     answer_error(&mut ex, Event::Key(key_in(keysym::RETURN)));
-    assert_eq!(picker_error(&ex), None, "OK closes the error box");
+    assert_eq!(picker_error(&ex), None);
     assert_eq!(picker_pick(&ex).1, None, "no rename box opens");
 
     click_at(&mut ex, 60, 328, &mut ctx);

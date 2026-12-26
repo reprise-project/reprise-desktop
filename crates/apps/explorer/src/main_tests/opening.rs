@@ -129,7 +129,7 @@ fn opening_a_script_that_may_not_run_opens_notepad() {
     ex.app_index = apps.into();
     ex.sv.selection.set_only(Some(0));
     let reply = ex.open_selected(&mut ctx);
-    assert!(ex.dialog().is_none(), "no box");
+    assert!(ex.dialog().is_none());
     let argv = ["reprise-notepad".into(), script.into_os_string()];
     assert_eq!(reply.spawn, [argv]);
 }
@@ -152,9 +152,9 @@ fn opening_an_executable_script_asks_before_it_runs() {
 
     ex.sv.selection.set_only(Some(0));
     let reply = ex.open_selected(&mut ctx);
-    assert!(reply.spawn.is_empty() && reply.handoffs == 0, "nothing starts before the answer");
+    assert!(reply.spawn.is_empty() && reply.handoffs == 0);
     assert!(ex.launches.is_empty(), "nor waits to");
-    assert!(asked(&ex), "the question is up");
+    assert!(asked(&ex));
 
     let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[2]), &mut ctx);
     assert!(ex.dialog().is_none());
@@ -172,7 +172,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
 
     ex.open_selected(&mut ctx);
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
-    assert!(ex.dialog().is_none(), "Enter closes it");
+    assert!(ex.dialog().is_none());
     assert_eq!(reply.handoffs, 0, "Enter cancels");
 
     ex.open_selected(&mut ctx);
@@ -228,12 +228,12 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     ex.sv.selection.set_only(Some(0));
     let open = |ex: &mut Explorer, ctx: &mut Ctx| {
         let reply = ex.open_selected(ctx);
-        assert!(reply.spawn.is_empty(), "nothing opens before the answer");
+        assert!(reply.spawn.is_empty());
         assert_eq!(
             question(ex).expect("the launcher box is up"),
             ["Allow &Launching", "Open as &Text", "Cancel"]
         );
-        assert!(ex.box_form(ctx.size).unwrap().is_consent(), "a consent box");
+        assert!(ex.box_form(ctx.size).unwrap().is_consent());
         assert!(counts_the_click_that_raises_it(ex));
     };
     let text = |ex: &Explorer| match ex.dialog() {
@@ -266,7 +266,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     open(&mut ex, &mut ctx);
     std::fs::write(&path, entry("ruin")).expect("write");
     let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing launches");
+    assert!(reply.spawn.is_empty());
     assert!(text(&ex).contains("ruin"), "asked again: {}", text(&ex));
     assert!(
         text(&ex).starts_with("This file changed after Reprise showed it."),
@@ -316,7 +316,7 @@ fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
     let (command, enabled) = row(&mut ex, &mut ctx).expect("Allow Launching is offered");
     assert!(enabled);
     let reply = ex.run(command.clone(), &mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing launches before the answer");
+    assert!(reply.spawn.is_empty());
     assert_eq!(
         question(&ex).expect("the launcher box is up"),
         ["Allow &Launching", "Open as &Text", "Cancel"]
@@ -383,7 +383,7 @@ fn opening_an_elf_file_asks_run_or_cancel() {
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.open_selected(&mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing spawns before the answer");
+    assert!(reply.spawn.is_empty());
     assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
     ex.dialog_outcome(Event::Default, &mut ctx);
     assert!(ex.dialog().is_none(), "Cancel, the default, closes it");
@@ -436,12 +436,12 @@ fn of_several_files_opened_together_the_documents_wait_for_the_question_about_a_
     ex.sv.selection.set = (0..3).collect();
 
     let reply = ex.open_selected(&mut ctx);
-    assert!(question(&ex).is_some(), "the question is up");
-    assert!(reply.spawn.is_empty(), "nothing opens over it");
+    assert!(question(&ex).is_some());
+    assert!(reply.spawn.is_empty());
     ex.dialog_outcome(Event::Default, &mut ctx);
     let reply = ex.event(repriseapp::MAIN, repriseapp::Event::Wake, &mut ctx);
     assert_eq!(opened_names(&reply), ["a.txt", "z.txt"]);
-    assert!(!ex.busy(), "none is left to open");
+    assert!(!ex.busy());
 }
 
 #[test]
@@ -495,7 +495,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.open_selected(&mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing opens before the answer");
+    assert!(reply.spawn.is_empty());
     assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
     assert!(reply.spawn.is_empty() && ex.dialog().is_none(), "Cancel, the default, opens nothing");
@@ -518,7 +518,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
         other => panic!("no box: {:?}", other.is_some()),
     }
     ex.dialog_outcome(Event::Default, &mut ctx);
-    assert!(!ran.exists(), "nothing started");
+    assert!(!ran.exists());
 
     run(&mut ex, &mut ctx);
     hand(&mut ex, Some("run"), &mut ctx);
@@ -678,23 +678,20 @@ fn opening_a_file_whose_program_is_a_wine_association_asks_and_enter_cancels() {
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.open_selected(&mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing opens first");
+    assert!(reply.spawn.is_empty());
     assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question is up");
     };
     assert_eq!(c.default_button(), 1, "Cancel is the default");
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
-    assert!(
-        reply.spawn.is_empty() && reply.handoffs == 0 && ex.dialog().is_none(),
-        "Enter cancels"
-    );
+    assert!(reply.spawn.is_empty() && reply.handoffs == 0 && ex.dialog().is_none());
 
     ex.app_index = index("pad.desktop", "pad %f");
     let reply = ex.open_selected(&mut ctx);
     assert!(question(&ex).is_none(), "an editor opens it unasked");
     assert_eq!(reply.spawn.len(), 1);
-    assert_eq!(reply.spawn[0].last(), Some(&js.into_os_string()), "opened");
+    assert_eq!(reply.spawn[0].last(), Some(&js.into_os_string()));
 }
 
 #[test]
@@ -710,7 +707,7 @@ fn opening_a_file_no_program_takes_asks_open_with() {
     match ex.dialog() {
         Some(crate::dialogs::Dialog::ChooseProgram(c)) => {
             assert_eq!(c.path, data);
-            assert!(!c.ow.always.on, "Always use starts unticked");
+            assert!(!c.ow.always.on);
         }
         _ => panic!("Open With is up"),
     }
@@ -829,7 +826,7 @@ fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
 
     let closed = Held::reads(&mut ex);
     assert_eq!(hand(&mut ex, Some("late"), &mut ctx), Reply::none());
-    assert!(ex.dialog().is_none(), "no box before the answer");
+    assert!(ex.dialog().is_none());
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.take_up().expect("the error box is up") {

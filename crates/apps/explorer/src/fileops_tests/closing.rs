@@ -15,7 +15,7 @@ fn close_waits_for_a_copy_in_flight() {
     assert!(ex.put.is_some());
 
     let reply = ex.run(Command::Close, &mut ctx);
-    assert!(!reply.quit, "the copy is still out");
+    assert!(!reply.quit);
     assert!(ex.closing);
 
     until("the wake after the copy quits", || ex.wake(&mut ctx).quit);
@@ -107,10 +107,10 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
         _ => panic!("the give-up box is up"),
     }
     ex.take_up();
-    assert!(!ex.close(&mut ctx).quit, "the stuck call is still out");
+    assert!(!ex.close(&mut ctx).quit);
     release.send(()).expect("release");
     wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
-    assert!(ex.wake(&mut ctx).quit, "the window quits once the call returns");
+    assert!(ex.wake(&mut ctx).quit);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_
         !app.inner.as_ref().is_some_and(|ex| ex.dialog().is_none())
     });
     let win = app.inner.as_ref().expect("the window").dialog_win();
-    assert!(app.children(&ctx).iter().any(|c| c.id == win), "the box shows");
+    assert!(app.children(&ctx).iter().any(|c| c.id == win));
     assert_eq!(app.caption(win), Caption::Fixed, "with a task button");
     assert!(!app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx).quit);
     assert!(app.event(win, key_event_escape(), &mut ctx).quit);
@@ -166,7 +166,7 @@ fn a_properties_sheet_outlives_its_folder_window() {
     std::fs::set_permissions(&file, PermissionsExt::from_mode(0o644)).expect("chmod");
     let mut ctx = test_ctx();
     let mut app = closed_with_sheet(dir.path(), &file, &mut ctx);
-    assert!(app.hidden(), "the folder window is gone");
+    assert!(app.hidden());
     assert!(app.children(&ctx).iter().any(|c| c.id == PROPS));
 
     let ex = app.inner.as_mut().expect("the process");
@@ -222,9 +222,9 @@ fn a_window_closed_with_a_sheet_up_stops_watching_and_listing() {
     let mut ctx = test_ctx();
     let mut app = closed_with_sheet(dir.path(), &file, &mut ctx);
     let ex = app.inner.as_mut().expect("the process");
-    assert!(ex.watch.is_none(), "the folder watch is dropped");
+    assert!(ex.watch.is_none());
 
     dir.file("n2.txt", "2");
     ex.refresh(&mut ctx);
-    assert!(ex.items.iter().all(|it| it.name != "n2.txt"), "the hidden view is not listed again");
+    assert!(ex.items.iter().all(|it| it.name != "n2.txt"));
 }

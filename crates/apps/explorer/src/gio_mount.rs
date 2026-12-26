@@ -310,7 +310,7 @@ mod tests {
                 })
             })
             .unwrap();
-        assert!(weak.upgrade().is_none(), "the operation is freed");
+        assert!(weak.upgrade().is_none());
         assert_eq!(*replies.borrow(), [R::Handled]);
         assert_eq!(posted, 1);
     }

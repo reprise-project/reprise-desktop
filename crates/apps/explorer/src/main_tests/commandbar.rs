@@ -68,7 +68,7 @@ fn a_file_selected_offers_open_with_its_drop() {
     assert_eq!(rows(popup).last().map(String::as_str), Some("Choose Program..."));
     let l = ex.cmdbar_layout(BAR, &ctx);
     let drop = l.items[1].drop.expect("a drop part");
-    assert_eq!(popup.origin(), (drop.x, drop.bottom()), "under the drop part");
+    assert_eq!(popup.origin(), (drop.x, drop.bottom()));
     assert_eq!(ex.cmdbar_shown().pressed, Some(Hit::ItemDrop(1)), "held while open");
     ex.popup = None;
     assert_eq!(ex.cmdbar_shown().pressed, None);
@@ -138,7 +138,7 @@ fn computer_offers_system_properties() {
     ex.refresh_chrome(&mut ctx);
     let acts: Vec<&Command> = ex.cmdbar_acts.iter().map(|a| &a.run).collect();
     assert!(acts.contains(&&Command::SystemInformation));
-    assert!(acts.contains(&&Command::Settings), "Open Settings");
+    assert!(acts.contains(&&Command::Settings));
     assert!(!acts.contains(&&Command::NewFolder));
     let no_gio = BarFacts { can_connect: false, ..facts(BarPlace::Computer, Picked::Nothing) };
     assert_eq!(
@@ -239,12 +239,12 @@ fn the_more_menu_holds_the_folded_commands() {
     let narrow = Rect::new(0, 60, 230, 31);
     let l = ex.cmdbar_layout(narrow, &ctx);
     let folded = ex.cmdbar.folded(&l);
-    assert!(!folded.is_empty(), "a narrow bar folds commands");
+    assert!(!folded.is_empty());
     ex.command_bar_press(Hit::More, narrow, false, &mut ctx);
     let popup = ex.popup.as_ref().expect("» opens");
     let want: Vec<String> =
         ex.cmdbar.left[folded.clone()].iter().map(|i| i.label.clone()).collect();
     assert_eq!(rows(popup), want);
     let last = folded.len() - 1;
-    assert_eq!(popup.command(&[last]), Command::NewFolder, "a folded command runs");
+    assert_eq!(popup.command(&[last]), Command::NewFolder);
 }

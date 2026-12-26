@@ -20,16 +20,16 @@ fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
     let (mut ctx, mut ex) = folder_window(dir.path());
 
     repriseapp::fake_clipboard(|c| c.files = true);
-    assert!(ex.menu_state().can_paste, "files on the clipboard: Paste is live");
+    assert!(ex.menu_state().can_paste);
     repriseapp::fake_clipboard(|c| c.files = false);
-    assert!(!ex.menu_state().can_paste, "no files on the clipboard: Paste greys");
+    assert!(!ex.menu_state().can_paste);
 
     let ctrl_v = repriseapp::KeyInput::pressed(
         'v' as u32,
         None,
         repriseapp::Mods { ctrl: true, shift: false, alt: false },
     );
-    assert!(ex.key_inner(ctrl_v, &mut ctx).paste_files, "Ctrl+V asks the clipboard anyway");
+    assert!(ex.key_inner(ctrl_v, &mut ctx).paste_files);
 
     ex.pasted(FileClip::default(), &mut ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })), "a box says none came");
@@ -147,7 +147,7 @@ fn moving_out_the_only_subfolder_of_an_unopened_folder_takes_its_plus_away() {
     assert_eq!(plus(&ex), Some((true, 0)), "src shows a + and is not opened");
 
     paste_to_its_end(&mut ex, vec![src.join("merge")], true, |_, _| {}, &mut ctx);
-    assert!(dest.join("merge").is_dir(), "merge moved");
+    assert!(dest.join("merge").is_dir());
     crate::tests::wake_until_seen(
         &mut ex,
         &mut ctx,
@@ -208,7 +208,7 @@ fn a_cut_whose_every_item_fails_or_is_refused_stays_on_the_clipboard() {
         matches!(ex.dialog(), Some(Dialog::Message { .. })),
         "a folder pasted into its own tree is refused with a box"
     );
-    assert_eq!(refused, (false, None), "and keeps the cut");
+    assert_eq!(refused, (false, None));
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn a_paste_that_arrives_after_navigating_away_is_dropped() {
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
     let reply = ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
     assert_eq!(reply, Reply::none());
-    assert!(ex.put.is_none(), "nothing was started");
+    assert!(ex.put.is_none());
     assert!(!dir.path().join("Copy of a.txt").exists());
     assert!(!ex.run(Command::Paste, &mut ctx).paste_files);
 }
@@ -322,7 +322,7 @@ fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
     ex.pasted(FileClip { cut: false, paths: vec![reports.clone()] }, &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    assert!(ex.put.is_none(), "no job started");
+    assert!(ex.put.is_none());
     let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
         panic!("a message box with OK alone");
     };
@@ -380,7 +380,7 @@ fn skipping_a_failed_file_pastes_the_rest() {
         .expect("the failure box is up");
     assert!(text.starts_with("Cannot copy 'gone.txt': "), "{text}");
     assert!(dir.join("b.txt").is_file(), "Skip goes on to the next file");
-    assert!(ex.dialog().is_none(), "and no error box follows");
+    assert!(ex.dialog().is_none());
 }
 
 /// Skip All goes on past every later failure of its paste, an unreadable file inside a folder too,
@@ -424,7 +424,7 @@ fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
         assert!(text.lines().any(|l| l == line), "{line}: {text}");
     }
     ex.event(ex.dialog_win(), key_event_escape(), &mut ctx);
-    assert!(ex.dialog().is_none(), "Escape closes it");
+    assert!(ex.dialog().is_none());
 
     paste(&mut ex, &mut ctx, &["gone4", "gone5"]);
     assert!(ex.holds_a_job(), "another paste asks again");
@@ -509,12 +509,12 @@ fn closing_the_failure_box_ends_its_paste() {
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
-    assert!(ex.holds_a_job(), "the paste holds on the failure box");
+    assert!(ex.holds_a_job());
 
     ex.dialog_event(repriseapp::Event::CloseRequest, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
-    assert!(ex.dialog().is_none(), "no box follows");
-    assert!(!dir.join("b.txt").exists(), "the paste ended at gone.txt");
+    assert!(ex.dialog().is_none());
+    assert!(!dir.join("b.txt").exists());
 }
 
 /// A paste cancelled from its progress window, by its X or its Cancel, while it holds on a failed
@@ -584,7 +584,7 @@ fn a_file_pasted_onto_a_folders_name_lands_numbered() {
     let (mut ctx, mut ex) = folder_window(&dir);
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(FileClip { cut: false, paths: vec![from.join("b.txt")] }, &mut ctx);
-    assert!(ex.dialog().is_none(), "nothing to ask");
+    assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     assert!(dir.join("b.txt").is_dir());
     assert_eq!(std::fs::read_to_string(dir.join("b (2).txt")).expect("read"), "b");
@@ -681,7 +681,7 @@ fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
     let (undo, running) = other.take().expect("the other window's undo");
 
     ex.sync_undo();
-    assert_eq!(ex.undo, None, "greyed");
+    assert_eq!(ex.undo, None);
     ex.run(Command::Undo, &mut ctx);
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => assert_eq!(text, "Another undo is still running."),
@@ -794,7 +794,7 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
         }
         _ => panic!("a message box"),
     }
-    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move), "the batch stays for a retry");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move));
     assert!(dir.join("a.txt").is_file() && dir.join("b.txt").is_file());
 
     ex.take_up();
@@ -843,7 +843,7 @@ fn undo_of_a_move_runs_on_a_job_after_the_handler_returns() {
         std::thread::sleep(std::time::Duration::from_millis(2));
         ex.poll_jobs(&mut ctx);
     }
-    assert_eq!(ex.undo, None, "its entry left the stack");
+    assert_eq!(ex.undo, None);
     let progress = &ex.removing.as_ref().expect("the undo's job").progress;
     assert_eq!(
         (progress.kind, &*progress.from, &*progress.to),
@@ -917,7 +917,7 @@ fn cancel_drops_the_pastes_waiting_behind_the_running_one() {
     assert!(ex.put_queue.is_empty());
     ex.finish_puts(&mut ctx);
 
-    assert!(!dir.path().join("Copy of b.txt").exists(), "the waiting paste never runs");
+    assert!(!dir.path().join("Copy of b.txt").exists());
 }
 
 /// Paste on a folder entry copies the clipboard's files into that folder, even after the window
@@ -980,7 +980,7 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
         ]
     );
     assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("editor"));
-    assert!(ex.put.is_none(), "nothing is copied");
+    assert!(ex.put.is_none());
     assert!(dir.path().join("a.txt").exists(), "a cut file stays put");
 
     let reply = ex.run(Command::Paste, &mut ctx);
@@ -1147,7 +1147,7 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
 
     ex.poll_put(&mut ctx);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    assert!(ex.put.is_none(), "the put ended");
+    assert!(ex.put.is_none());
     assert!(!ex.holds_a_job(), "nothing asks about a job that ended");
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => assert!(text.contains("a.txt"), "{text}"),
@@ -1207,7 +1207,7 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
     let landed = dir.join("calc.desktop");
     let mode = std::fs::metadata(&landed).expect("landed").permissions().mode();
     assert_ne!(mode & 0o111, 0, "expected executable, mode {mode:o}");
-    assert!(reprisefs::apps::read_trusted(&landed).is_some(), "expected trusted");
+    assert!(reprisefs::apps::read_trusted(&landed).is_some());
 }
 
 #[test]

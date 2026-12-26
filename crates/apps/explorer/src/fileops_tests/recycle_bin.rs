@@ -53,15 +53,15 @@ fn restore_puts_the_selection_back_then_everything() {
     ex.finish_puts(&mut ctx);
 
     assert_eq!(std::fs::read_to_string(dir.join("b.txt")).expect("b"), "b.txt");
-    assert!(!dir.join("a.txt").exists(), "only the selection came back");
+    assert!(!dir.join("a.txt").exists());
     assert_eq!(ex.items.len(), 1, "the bin re-listed without it");
     let left = ex.items[0].path.clone();
-    assert_eq!(ex.selection_paths(), [left], "the item left is selected");
+    assert_eq!(ex.selection_paths(), [left]);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "Undo Restore asks nothing");
+    assert!(ex.dialog().is_none());
     assert!(!dir.join("b.txt").exists(), "Undo sent b back to the bin");
     assert_eq!(ex.items.len(), 2);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete), "a's delete is still undoable");
@@ -75,7 +75,7 @@ fn restore_puts_the_selection_back_then_everything() {
     }
     assert!(ex.items.is_empty());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
-    assert!(ex.dialog().is_none(), "no error box");
+    assert!(ex.dialog().is_none());
 }
 
 /// Cut in the Recycle Bin and Paste in a folder puts the item in that folder without its record;
@@ -109,7 +109,7 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
     assert!(!dir.join("a.txt").exists());
     assert!(bin_bodies(home.path()).is_empty());
     let records = std::fs::read_dir(home.path().join("Trash/info")).expect("the records");
-    assert_eq!(records.count(), 0, "no record stays behind");
+    assert_eq!(records.count(), 0);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 
     ex.run(Command::Undo, &mut ctx);
@@ -173,7 +173,7 @@ fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
     let (_, text) =
         (ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx)).expect("a failure box");
     assert!(text.starts_with("Cannot restore 'a.txt': "), "{text:?}");
-    assert!(!letters.join("a.txt").exists(), "nothing restored");
+    assert!(!letters.join("a.txt").exists());
     assert_eq!(bin_bodies(home.path()), ["other"]);
 }
 
@@ -206,7 +206,7 @@ fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
     repriseapp::fake_clipboard(|c| c.own_files = false);
     ex.pasted(clip, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "no failure box");
+    assert!(ex.dialog().is_none());
     assert_eq!(read(&letters.join("a.txt")), "a");
     assert!(bin_bodies(home.path()).is_empty());
 }
@@ -270,14 +270,14 @@ fn a_put_move_of_a_bin_item_restores_it() {
         _ => String::new(),
     };
     assert!(text.contains("Cannot paste a.txt into a folder of the Recycle Bin"), "{text:?}");
-    assert!(bin.join("info/a.txt.trashinfo").exists(), "it stays in the bin");
+    assert!(bin.join("info/a.txt.trashinfo").exists());
 
     let mut ex = crate::tests::test_explorer(Place::Folder(desk.clone()), &mut ctx);
     ex.put_paths(DropOp::Move, std::slice::from_ref(&numbered), &desk, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(read(&desk.join("a.txt")), "new");
     assert!(!numbered.exists() && !desk.join("a.2.txt").exists());
-    assert!(!bin.join("info/a.2.txt.trashinfo").exists(), "no record stays behind");
+    assert!(!bin.join("info/a.2.txt.trashinfo").exists());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 }
 
@@ -290,7 +290,7 @@ fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
     let mut ctx = test_ctx();
     let (_, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old")], &mut ctx);
     let entry = home.path().join("Trash/files/a.txt");
-    assert!(ex.arm_drag(0, crate::BTN_LEFT, 0, 0).is_some(), "the bin arms a drag");
+    assert!(ex.arm_drag(0, crate::BTN_LEFT, 0, 0).is_some());
     let reply = ex.drag_motion(40, 40, &mut ctx);
     let out = reply.start_drag.expect("the drag started");
     assert_eq!(out.paths, std::slice::from_ref(&entry));
@@ -304,8 +304,8 @@ fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
     ex.drop_into(std::slice::from_ref(&entry), &desk, DropOp::Move, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(read(&desk.join("a.txt")), "old");
-    assert!(!entry.exists(), "it left the bin");
-    assert!(!home.path().join("Trash/info/a.txt.trashinfo").exists(), "no record stays behind");
+    assert!(!entry.exists());
+    assert!(!home.path().join("Trash/info/a.txt.trashinfo").exists());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 }
 
@@ -352,7 +352,7 @@ fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
             dir.display()
         );
     }
-    assert_eq!(read(&item), "x", "it stays in the bin");
+    assert_eq!(read(&item), "x");
     assert!(bin.join("info/x.2.txt.trashinfo").exists());
 }
 
@@ -380,7 +380,7 @@ fn the_recycle_bin_holds_every_drives_trash() {
 
     ex.delete_now(&[dir.join("h.txt"), drive.join("d.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(drive_files.join("d.txt").exists(), "on the drive's trash");
+    assert!(drive_files.join("d.txt").exists());
     assert!(home.path().join("Trash/files/h.txt").exists());
 
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
@@ -400,7 +400,7 @@ fn the_recycle_bin_holds_every_drives_trash() {
     ex.finish_puts(&mut ctx);
     assert!(ex.items.is_empty());
     assert_eq!(std::fs::read_dir(&drive_files).expect("files").count(), 0);
-    assert!(ex.dialog().is_none(), "no error box");
+    assert!(ex.dialog().is_none());
 }
 
 #[test]
@@ -570,7 +570,7 @@ fn the_bin_shows_origins_and_deletes_for_good() {
     let Some(Dialog::Confirm(c)) = ex.take_up() else {
         panic!("Delete asks first");
     };
-    assert!(c.erase, "the bin's Delete is for good");
+    assert!(c.erase);
     assert_eq!(c.title, "Confirm File Delete");
     assert!(c.text.contains("delete 'b.txt'?"), "{}", c.text);
     let items = c.bin.expect("raised in the bin, it keeps the items as listed");
@@ -583,7 +583,7 @@ fn the_bin_shows_origins_and_deletes_for_good() {
     assert!(!dir.join("b.txt").exists());
     assert!(ex.items.is_empty());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore), "only a's Restore is left to undo");
-    assert!(ex.dialog().is_none(), "no error box");
+    assert!(ex.dialog().is_none());
 }
 
 /// An item replaced in the bin under the same name since it was listed is left alone: Yes on the prompt
@@ -641,7 +641,7 @@ fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
     ex.run(Command::Sort(4), &mut ctx);
     assert_eq!(ex.sv.sort, Some((4, true)), "the bin sorts by Type");
     assert_eq!(ex.settings.columns, columns, "folder widths kept");
-    assert_eq!(ex.settings.sort, sort, "folder sort kept");
+    assert_eq!(ex.settings.sort, sort);
 
     ex.run(Command::GoTo(Place::Folder(dir)), &mut ctx);
     assert_eq!(ex.sv.columns.len(), 4);
@@ -649,12 +649,8 @@ fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
     ex.sv.columns[1].width = 120;
     release(&mut ex, &mut ctx);
     ex.run(Command::Sort(2), &mut ctx);
-    assert_eq!(
-        ex.settings.width(reprisekit::controls::shellview::Field::Size),
-        Some(120),
-        "a folder saves its widths"
-    );
-    assert_eq!(ex.settings.folder_sort(), (2, true), "a folder saves its sort");
+    assert_eq!(ex.settings.width(reprisekit::controls::shellview::Field::Size), Some(120));
+    assert_eq!(ex.settings.folder_sort(), (2, true));
 }
 
 /// Emptying the Recycle Bin drops the undos that would have restored a trashed file and keeps every
@@ -777,7 +773,7 @@ fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
         ex.finish_puts(ctx);
     });
     assert_eq!((files, info), (vec!["late.txt".into()], vec!["late.txt.trashinfo".into()]));
-    assert!(ex.dialog().is_none(), "no error box");
+    assert!(ex.dialog().is_none());
     assert_eq!(ex.items.len(), 1, "the window lists it");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
     ex.run(Command::Undo, &mut ctx);
@@ -799,7 +795,7 @@ fn an_item_restored_and_deleted_again_while_the_empty_question_stands_stays() {
         reprisefs::trash::trash(&a).expect("trash");
     });
     assert_eq!((files, info), (vec!["a.txt".into()], vec!["a.txt.trashinfo".into()]));
-    assert!(ex.dialog().is_none(), "no error box");
+    assert!(ex.dialog().is_none());
 }
 
 #[test]
@@ -1339,7 +1335,7 @@ fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_d
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    assert!(ex.dialog().is_none(), "nothing to report");
+    assert!(ex.dialog().is_none());
     assert_eq!(read(&dir.join("D/r.txt")), "new r");
     assert_eq!(read(&dir.join("D/s.txt")), "new s");
     assert!(!dir.join("D/only.txt").exists());
@@ -1364,13 +1360,13 @@ fn undoing_a_whole_restore_merge_leaves_no_undo_delete_of_the_folder() {
         ex.dialog_event(alt('y'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
-    assert!(!bin_d.exists(), "the merge took all of it");
+    assert!(!bin_d.exists());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    assert!(ex.dialog().is_none(), "nothing to report");
+    assert!(ex.dialog().is_none());
     assert_eq!(read(&dir.join("D/r.txt")), "new r");
     assert_eq!(read(&bin_d.join("r.txt")), "old r");
     assert_eq!(ex.undo, None);
@@ -1428,7 +1424,7 @@ fn a_restore_over_files_no_bin_takes_says_they_are_deleted_for_good_and_goes_on(
     ex.dialog_event(alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    assert!(ex.dialog().is_none(), "nothing failed");
+    assert!(ex.dialog().is_none());
     assert_eq!(read(&dir.join("D/r.txt")), "old r");
     assert_eq!(read(&dir.join("a.txt")), "old a");
     assert!(bin_bodies(home.path()).is_empty());
@@ -1451,7 +1447,7 @@ fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
 
     assert_eq!(read(&dir.join("a.txt")), "saved again since");
     assert_eq!(read(&dir.join("a (2).txt")), "old a");
-    assert!(bin_bodies(home.path()).is_empty(), "nothing went to the bin");
+    assert!(bin_bodies(home.path()).is_empty());
     assert_eq!(
         ex.undo,
         Some(reprisefs::undo::Label::Restore),

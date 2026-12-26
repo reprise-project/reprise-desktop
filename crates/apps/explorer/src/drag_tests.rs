@@ -158,7 +158,7 @@ fn a_covered_window_ends_an_armed_drag_with_no_drop() {
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     ex.cancel_pointer();
     let r = motion(&mut ex, &mut ctx, (at.0 + 40, at.1));
-    assert!(r.start_drag.is_none(), "no drag starts");
+    assert!(r.start_drag.is_none());
     assert!(ex.drag.is_none());
 }
 
@@ -178,7 +178,7 @@ fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
     let at = centre(&ex, &ctx, file);
     let r = ex.drag_over(at.0, at.1, &ctx);
     assert!(r.drag_accept.flatten().is_some(), "a file's row takes it for the folder shown");
-    assert_eq!(ex.sv.drop_target, None, "and lights nothing");
+    assert_eq!(ex.sv.drop_target, None);
 
     let at = centre(&ex, &ctx, crate_);
     let r = ex.drag_over(at.0, at.1, &ctx);
@@ -190,7 +190,7 @@ fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
     let at = background(&ex, &ctx);
     let r = ex.drag_over(at.0, at.1, &ctx);
     assert!(r.drag_accept.flatten().is_some(), "the folder shown takes it");
-    assert_eq!(ex.sv.drop_target, None, "and lights nothing");
+    assert_eq!(ex.sv.drop_target, None);
 
     ex.drag_leave();
     assert!(ex.incoming.is_none() && ex.sv.drop_target.is_none());
@@ -274,10 +274,10 @@ fn a_move_onto_a_folder_moves_the_file() {
 
     drag_onto(&mut ex, &mut ctx, "a.txt", "Box", DragAction::Move);
 
-    assert!(dir.path().join("Box/a.txt").is_file(), "it moved in");
-    assert!(!dir.path().join("a.txt").exists(), "and left the folder");
+    assert!(dir.path().join("Box/a.txt").is_file());
+    assert!(!dir.path().join("a.txt").exists());
     assert!(ex.drag.is_none() && ex.sv.drop_target.is_none());
-    assert!(ex.dialog().is_none(), "nothing went wrong");
+    assert!(ex.dialog().is_none());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move));
     assert!(!ex.items.iter().any(|it| it.name == "a.txt"));
 }
@@ -289,7 +289,7 @@ fn a_copy_onto_a_folder_leaves_the_original() {
     drag_onto(&mut ex, &mut ctx, "a.txt", "Box", DragAction::Copy);
 
     assert!(dir.path().join("Box/a.txt").is_file());
-    assert!(dir.path().join("a.txt").is_file(), "the original stays");
+    assert!(dir.path().join("a.txt").is_file());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
@@ -369,11 +369,11 @@ fn files_dropped_on_a_launcher_open_in_its_program() {
     let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let accept = r.drag_accept.flatten().expect("the launcher takes files");
     assert_eq!(accept.actions, Actions { copy: true, move_: false, ask: false });
-    assert_eq!(ex.sv.drop_target, Some(launcher), "the launcher is lit");
+    assert_eq!(ex.sv.drop_target, Some(launcher));
     let reply = drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
     let argv: Vec<std::ffi::OsString> = vec![editor.into(), src.clone().into()];
     assert_eq!(reply.spawn, [argv]);
-    assert!(!dir.path().join("far.txt").exists(), "nothing is copied");
+    assert!(!dir.path().join("far.txt").exists());
     assert!(src.exists());
 
     for name in ["clock.desktop", "paint.desktop"] {
@@ -467,7 +467,7 @@ fn a_drop_onto_a_name_already_taken_asks_to_replace() {
 
     assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Replace(_))));
     let kept = std::fs::read_to_string(dir.path().join("Box/a.txt")).expect("read");
-    assert_eq!(kept, "older", "nothing written yet");
+    assert_eq!(kept, "older");
 }
 
 /// The replace prompt a drop raises asks for the keyboard, which is on the drag's source window.
@@ -490,10 +490,10 @@ fn the_replace_prompt_of_a_drop_asks_to_come_up() {
     let finished = ex.finish_puts(&mut ctx);
     assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Replace(_))));
     let win = ex.dialog_win();
-    assert!([dropped.raise, finished.raise].contains(&Some(win)), "the prompt asks to come up");
+    assert!([dropped.raise, finished.raise].contains(&Some(win)));
     assert!(ex.dropped_at.is_none(), "the drop's ask is spent");
     let kept = std::fs::read_to_string(dir.path().join("a.txt")).expect("read");
-    assert_eq!(kept, "hello", "nothing written yet");
+    assert_eq!(kept, "hello");
 }
 
 #[test]
@@ -506,7 +506,7 @@ fn dropping_a_folder_into_its_own_subtree_is_refused_with_an_ok_box() {
 
     ex.finish_puts(&mut ctx);
 
-    assert!(ex.put.is_none(), "no job started");
+    assert!(ex.put.is_none());
     let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
         panic!("a message box with OK alone");
     };
@@ -543,7 +543,7 @@ fn our_right_drag_asks_with_the_plain_op_first() {
     let paths = vec![dir.path().join("a.txt")];
     drop_at(&mut ex, &mut ctx, onto, paths.clone(), DragAction::Ask);
 
-    assert!(ex.popup.is_some(), "the drop menu is up");
+    assert!(ex.popup.is_some());
     assert_eq!(
         ex.pending_drop,
         Some(PendingDrop {
@@ -553,7 +553,7 @@ fn our_right_drag_asks_with_the_plain_op_first() {
             source: Actions::ALL,
         })
     );
-    assert!(dir.path().join("a.txt").is_file(), "nothing yet");
+    assert!(dir.path().join("a.txt").is_file());
 
     let r = ex.run(Command::Drop(DropOp::Copy), &mut ctx);
     assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
@@ -641,7 +641,7 @@ fn enter_on_the_drop_menu_runs_the_bold_row() {
     ex.drag_enter(onto.0, onto.1, FILES, true, &ctx);
     let paths = vec![dir.path().join("a.txt")];
     drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
-    assert!(ex.popup.is_some(), "the drop menu is up");
+    assert!(ex.popup.is_some());
 
     let r = ex.key(crate::tests::key_in(reprisekit::textedit::keysym::RETURN), &mut ctx);
     assert_eq!(r.answer_drop, Some(Some(DragAction::Move)));
@@ -662,7 +662,7 @@ fn the_drop_menu_takes_the_keyboard_and_outlives_the_pointer_leaving() {
     assert_eq!(r.raise, Some(crate::MAIN));
     ex.event(crate::MAIN, repriseapp::Event::Focus(true), &mut ctx);
     ex.pointer(PointerInput::Leave, &mut ctx);
-    assert!(ex.popup.is_some(), "the menu stays up");
+    assert!(ex.popup.is_some());
     assert!(ex.settle_drop(Reply::none()).answer_drop.is_none());
 
     let r = ex.event(crate::MAIN, repriseapp::Event::Focus(false), &mut ctx);
@@ -707,7 +707,7 @@ fn a_drop_menu_outlives_the_pointer_leaving_before_the_raise_lands() {
     drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
     let asked = ex.drop_asked.expect("the menu asked for the keyboard");
     ex.pointer(PointerInput::Leave, &mut ctx);
-    assert!(ex.popup.is_some(), "the leave alone closes nothing");
+    assert!(ex.popup.is_some());
     ex.event(crate::MAIN, repriseapp::Event::Focus(true), &mut ctx);
     let past = asked + crate::drag::DROP_MENU_GRACE;
     assert_eq!(ex.drop_left_tick(past), (false, false));
@@ -728,7 +728,7 @@ fn a_drop_menu_closed_without_a_row_cancels_the_drop() {
 
     drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
     let r = ex.settle_drop(Reply::none());
-    assert!(r.answer_drop.is_none(), "the menu is still up");
+    assert!(r.answer_drop.is_none());
     ex.popup = None;
     let r = ex.settle_drop(Reply::none());
     assert_eq!(r.answer_drop, Some(None));
@@ -820,7 +820,7 @@ fn a_dropped_link_becomes_a_link_file() {
     let text = std::fs::read_to_string(dir.path().join("Example Page.desktop")).expect("read");
     assert!(text.contains("Type=Link\n") && text.contains("URL=https://example.org/page\n"));
     assert!(dir.path().join("Example Page (2).desktop").is_file());
-    assert!(dir.path().join("far.txt").is_file(), "the file came too");
+    assert!(dir.path().join("far.txt").is_file());
     assert!(ex.items.iter().any(|it| it.name == "Example Page.desktop"));
 }
 
@@ -844,8 +844,8 @@ fn a_browsers_link_to_a_file_is_only_copied() {
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
-    assert!(dir.path().join("far.txt").is_file(), "it came");
-    assert!(far.is_file(), "and stayed where it was");
+    assert!(dir.path().join("far.txt").is_file());
+    assert!(far.is_file());
 
     ex.drag_enter(bg.0, bg.1, link, false, &ctx);
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
@@ -897,7 +897,7 @@ fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
     let count = || std::fs::read_dir(dir.path()).expect("list").count();
     let before = count();
     drop(&mut ex, Vec::new());
-    assert!(ex.dialog().is_some(), "a box says the drop brought nothing");
+    assert!(ex.dialog().is_some());
     assert_eq!(count(), before);
 }
 
@@ -930,8 +930,8 @@ fn undo_after_a_dropped_picture_and_link_takes_them_and_not_the_move_before() {
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(made.iter().all(|p| !p.exists()), "one undo takes both");
-    assert!(moved.is_file(), "the move stays");
+    assert!(made.iter().all(|p| !p.exists()));
+    assert!(moved.is_file());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
 }
 
@@ -1111,7 +1111,7 @@ fn the_drag_image_draws_again_at_another_scale() {
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     let started = motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1));
-    assert!(started.start_drag.is_some(), "the drag started");
+    assert!(started.start_drag.is_some());
     let (one, grab) = ex.drag_image(&mut ctx, 1).expect("an image");
     let (two, grab2) = ex.drag_image(&mut ctx, 2).expect("an image at scale 2");
 
@@ -1363,7 +1363,7 @@ fn a_right_press_without_a_drag_still_opens_the_item_menu() {
     press(&mut ex, &mut ctx, at, BTN_RIGHT);
     release(&mut ex, &mut ctx, at, BTN_RIGHT, SeatMods::default());
 
-    assert!(ex.popup.is_some(), "the item menu opened on the release");
+    assert!(ex.popup.is_some());
     assert!(ex.drag.is_none());
     assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [file]);
 }
@@ -1373,7 +1373,7 @@ fn a_right_press_without_a_drag_still_opens_the_item_menu() {
 fn a_right_click_in_a_read_only_place_opens_the_item_menu() {
     let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.sv.mode = Mode::Icons;
-    assert!(!ex.items.is_empty(), "Computer lists something");
+    assert!(!ex.items.is_empty());
     let at = centre(&ex, &ctx, 0);
 
     press(&mut ex, &mut ctx, at, BTN_RIGHT);
@@ -1404,7 +1404,7 @@ fn a_right_click_in_a_read_only_place_opens_the_menu_past_a_stale_drag() {
     press(&mut ex, &mut ctx, at, BTN_RIGHT);
 
     assert!(ex.popup.is_some(), "the drive's menu opened on the press");
-    assert!(ex.drag.is_none(), "the stale drag is gone");
+    assert!(ex.drag.is_none());
 }
 
 /// In a place that arms no drag, a press on an entry of a multi-selection applies its click at
@@ -1462,7 +1462,7 @@ fn a_press_that_arms_no_drag_applies_its_click_at_once() {
 fn a_read_only_place_is_no_drop_target() {
     let (ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.sv.mode = Mode::Icons;
-    assert!(!ex.items.is_empty(), "Computer lists something");
+    assert!(!ex.items.is_empty());
     assert!(ex.items[0].is_dir, "and its first entry looks like a folder");
     let at = centre(&ex, &ctx, 0);
     assert_eq!(ex.drag_target(at.0, at.1, &[], &ctx), None);
@@ -1482,7 +1482,7 @@ fn a_drop_on_the_address_bar_goes_into_its_field() {
     assert!(ex.address.combo.drop_x.is_some(), "the drop caret shows");
     ex.address.combo.edit = Some(reprisekit::textedit::TextEdit::new("", false));
     ex.drag_landed(at.0, at.1, DropId(0), &ctx);
-    assert!(ex.address.combo.drop_x.is_none(), "the landing ends the drag");
+    assert!(ex.address.combo.drop_x.is_none());
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     ex.drag_gone(None, &mut ctx);
@@ -1527,7 +1527,7 @@ fn a_drop_on_a_closed_tab_lands_in_its_folder() {
     let r = ex.drag_enter(at.0, at.1, FILES, true, &ctx);
     let a = r.drag_accept.flatten().expect("the tab's folder takes it");
     assert_eq!(a.preferred, Some(DragAction::Move), "a move inside a drive");
-    assert_eq!(ex.tabs.strip.lit_tab(), Some(1), "the tab lights");
+    assert_eq!(ex.tabs.strip.lit_tab(), Some(1));
 
     let computer = tab_centre(&ex, &ctx, 2);
     let r = ex.drag_over(computer.0, computer.1, &ctx);
@@ -1537,7 +1537,7 @@ fn a_drop_on_a_closed_tab_lands_in_its_folder() {
     ex.drag_over(at.0, at.1, &ctx);
     drop_at(&mut ex, &mut ctx, at, paths, DragAction::Move);
     ex.drag_ended();
-    assert!(dir.path().join("Box/a.txt").exists(), "the file moved into Box");
+    assert!(dir.path().join("Box/a.txt").exists());
     assert!(!dir.path().join("a.txt").exists());
     assert_eq!(ex.tabs.strip.open, 0, "the window stays on its tab");
     assert_eq!(ex.tabs.strip.lit_tab(), None);
@@ -1602,7 +1602,7 @@ fn a_drag_resting_on_a_closed_tab_opens_it() {
     assert_eq!(ex.tabs.strip.open, 0);
 
     let r = ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
-    assert_eq!(ex.tabs.strip.open, 1, "the tab opened");
+    assert_eq!(ex.tabs.strip.open, 1);
     assert_eq!(ex.place, Place::Folder(boxed.clone()));
     assert!(ex.resting.is_none() && !r.tick);
     assert!(r.drag_accept.flatten().is_some(), "the drag is answered for the folder it opened");
@@ -1611,7 +1611,7 @@ fn a_drag_resting_on_a_closed_tab_opens_it() {
     let bg = background(&ex, &ctx);
     drop_at(&mut ex, &mut ctx, bg, paths, DragAction::Move);
     ex.drag_ended();
-    assert!(boxed.join("a.txt").exists(), "the drop landed in the opened tab's folder");
+    assert!(boxed.join("a.txt").exists());
 }
 
 #[test]
@@ -1626,7 +1626,7 @@ fn a_drag_moving_off_a_tab_stops_its_wait() {
     assert!(ex.resting.is_none() && ex.tabs.strip.lit_tab().is_none());
     let r = ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert!(!r.tick);
-    assert_eq!(ex.tabs.strip.open, 0, "no tab opened");
+    assert_eq!(ex.tabs.strip.open, 0);
 
     ex.drag_over(at.0, at.1, &ctx);
     ex.drag_leave();
@@ -1646,7 +1646,7 @@ fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
     ex.close_tab(1, &mut ctx);
     ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
     assert_eq!(ex.tabs.strip.open, 1);
-    assert_eq!(ex.place, Place::Folder(crate_dir), "the tab rested on opened");
+    assert_eq!(ex.place, Place::Folder(crate_dir));
 }
 
 #[test]
@@ -1661,7 +1661,7 @@ fn a_drop_on_a_closed_tab_whose_folder_is_gone_says_so_and_keeps_the_file() {
     drop_at(&mut ex, &mut ctx, at, paths, DragAction::Move);
     ex.finish_puts(&mut ctx);
     ex.drag_ended();
-    assert!(dir.path().join("a.txt").exists(), "the file stayed");
+    assert!(dir.path().join("a.txt").exists());
     assert!(!dir.path().join("Gone").exists());
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the move says why it stopped");
@@ -1683,7 +1683,7 @@ fn a_drag_keeps_its_image_when_another_tab_opens_under_it() {
     assert_eq!(ex.tabs.strip.open, 1);
     let (again, grab_again) = ex.drag_image(&mut ctx, 1).expect("still an image");
     assert_eq!(grab_again, grab);
-    assert_eq!(again.pixels, image.pixels, "the image of the files dragged");
+    assert_eq!(again.pixels, image.pixels);
 }
 
 /// The red of the reddest pixel: the drag image's text is black, so only the icon carries red.
@@ -1744,7 +1744,7 @@ fn a_details_drag_with_the_name_column_scrolled_out_still_carries_its_rows() {
     let body = ex.layout(&ctx).view;
     let at = (body.x + body.width / 2, row.y + row.height / 2);
     press(&mut ex, &mut ctx, at, BTN_LEFT);
-    assert!(ex.drag.is_some(), "a press on the row arms a drag");
+    assert!(ex.drag.is_some());
     let (img, grab) = ex.drag_image(&mut ctx, 1).expect("an image");
     assert!(img.width > 0 && img.height > 0, "got {}x{}", img.width, img.height);
     assert!(
@@ -1833,7 +1833,7 @@ fn a_right_press_in_the_rename_box_keeps_it_and_one_in_the_address_field_focuses
     let r = shellview::label_rect(&ex.sv, &sl, a, &ctx.text, px);
     press(&mut ex, &mut ctx, (r.x + 2, r.y + r.height / 2), BTN_RIGHT);
     let (_, ed) = ex.sv.edit.clone().expect("the box stays up for its edit menu");
-    assert_eq!(ed.selection(), 0.."a".len(), "the selection stays for the menu");
+    assert_eq!(ed.selection(), 0.."a".len());
 
     let band = ex.layout(&ctx).address.expect("the address bar shows");
     let al = addressbar::layout(&ex.address, &ctx.text, px, band, &ctx.theme.controls());
@@ -1861,7 +1861,7 @@ fn a_right_press_in_the_rename_box_past_its_selection_moves_the_caret_there() {
     press(&mut ex, &mut ctx, (r.right() - 1, r.y + r.height / 2), BTN_RIGHT);
     let (_, ed) = ex.sv.edit.clone().expect("the box stays up for its edit menu");
     assert!(!ed.has_selection(), "the stem's selection is dropped");
-    assert_eq!(ed.caret(), "a.txt".len(), "the caret is at the press");
+    assert_eq!(ed.caret(), "a.txt".len());
 }
 
 /// A left press at `at` with `time`, its release, then whatever the caller does next.
@@ -1980,7 +1980,7 @@ fn a_paste_asked_in_the_address_field_lands_there_after_a_click_and_f2_open_a_re
     let at = centre(&ex, &ctx, a);
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     ex.key(f2(), &mut ctx);
-    assert!(ex.sv.edit.is_some(), "F2 opened the rename box");
+    assert!(ex.sv.edit.is_some());
 
     ex.event(repriseapp::MAIN, repriseapp::Event::Pasted("XPASTE".into()), &mut ctx);
     let (_, ed) = ex.sv.edit.clone().expect("the box is still up");
@@ -1999,7 +1999,7 @@ fn a_rename_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_add
     ex.key(end, &mut ctx);
     let up = repriseapp::Event::KeyUp(bare(keysym::SHIFT_L));
     let r = ex.event(repriseapp::MAIN, up, &mut ctx);
-    assert_eq!(r.copy_primary.as_deref(), Some("a.txt"), "letting Shift go offers the pick");
+    assert_eq!(r.copy_primary.as_deref(), Some("a.txt"));
     ex.key(bare(keysym::ESCAPE), &mut ctx);
     assert!(ex.sv.edit.is_none());
 
@@ -2025,10 +2025,10 @@ fn a_middle_click_in_a_folders_rename_box_pastes_at_the_press_and_opens_no_tab()
     let r = reprisekit::controls::shellview::rename_rect(&ex.sv, &sl, i, &ctx.text, px)
         .expect("the rename box is up");
     let at = (r.x + 1, r.y + r.height / 2);
-    assert!(cell(&ex, &ctx, i).contains(at.0, at.1), "the box sits over the folder");
+    assert!(cell(&ex, &ctx, i).contains(at.0, at.1));
     press(&mut ex, &mut ctx, at, crate::tabs::BTN_MIDDLE);
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
-    assert_eq!(ex.tabs.strip.labels.len(), 1, "no tab opened behind");
+    assert_eq!(ex.tabs.strip.labels.len(), 1);
     let pasted = repriseapp::Event::PastedPrimary("X".into());
     ex.event(repriseapp::MAIN, pasted, &mut ctx);
     assert_eq!(ex.sv.edit.as_ref().map(|(_, e)| e.text()), Some("XBox"));
@@ -2147,8 +2147,8 @@ fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
         ex.poll_put(&mut ctx);
         !ex.busy() || ex.dialog().is_some()
     });
-    assert!(ex.dialog().is_none(), "no box comes up");
-    assert!(a.is_file(), "a.txt stays where it was");
+    assert!(ex.dialog().is_none());
+    assert!(a.is_file());
 }
 
 #[test]
@@ -2293,7 +2293,7 @@ fn single_click_opens_on_a_release_without_a_drag() {
     ex.folders.single_click = true;
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
-    assert_eq!(selected(&ex), ["Box"], "the press selects");
+    assert_eq!(selected(&ex), ["Box"]);
     let r = motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1));
     assert!(r.start_drag.is_some());
     ex.drag_ended();
@@ -2330,7 +2330,7 @@ fn a_press_beside_an_icon_draws_a_selection_box_and_opens_the_folders_menu() {
     release(&mut ex, &mut ctx, over, BTN_LEFT, SeatMods::default());
 
     press(&mut ex, &mut ctx, at, BTN_RIGHT);
-    assert!(ex.popup.is_some(), "the folder's menu opens on the press");
+    assert!(ex.popup.is_some());
     assert_eq!(selected(&ex), [""; 0]);
 }
 
@@ -2455,7 +2455,7 @@ fn a_drag_shows_the_item_pressed_after_the_rows_move() {
     assert_eq!((rows(&ex), index_of(&ex, "Box")), (vec![2], 2));
     ex.sv.sort = Some((0, false));
     ex.resort();
-    assert_eq!((rows(&ex), index_of(&ex, "Box")), (vec![3], 3), "sorted");
+    assert_eq!((rows(&ex), index_of(&ex, "Box")), (vec![3], 3));
     let r = motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1));
     let drag = r.start_drag.expect("started");
     assert_eq!(drag.paths, [dir.path().join("Box")]);
@@ -2470,7 +2470,7 @@ fn a_folder_opens_in_a_window_of_its_own_under_new_window() {
     let argv: Vec<std::ffi::OsString> =
         vec!["reprise-explorer".into(), dir.path().join("Box").into()];
     assert_eq!(r.spawn, [argv]);
-    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()), "this window stays");
+    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
 }
 
 /// The data of a drop that comes after the window opened another folder goes where the drop
@@ -2496,7 +2496,7 @@ fn a_slow_drop_lands_in_the_folder_under_the_drop() {
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
-    assert!(dir.path().join("far.txt").is_file(), "the copy is in the folder dropped on");
+    assert!(dir.path().join("far.txt").is_file());
     assert!(!dir.path().join("Box/far.txt").exists(), "Box, opened since, has none");
 }
 
@@ -2525,8 +2525,8 @@ fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
-    assert!(dir.path().join("Box/far.txt").is_file(), "the copy is in Box");
-    assert!(!dir.path().join("Aardvark/far.txt").exists(), "none in Aardvark");
+    assert!(dir.path().join("Box/far.txt").is_file());
+    assert!(!dir.path().join("Aardvark/far.txt").exists());
 }
 
 /// Drops whose data is still on its way each go where they landed, whatever other drags pass
@@ -2566,10 +2566,10 @@ fn overlapping_slow_drops_each_land_where_they_were_dropped() {
         ex.address.combo.drop_x.is_some() && ex.incoming.is_some(),
         "the third drag still rests on the address field"
     );
-    assert!(dir.path().join("Box/one.txt").is_file(), "one is in Box");
-    assert!(dir.path().join("two.txt").is_file(), "two is in the folder");
-    assert!(!dir.path().join("one.txt").exists(), "one is only in Box");
-    assert!(!dir.path().join("Box/two.txt").exists(), "two is not in Box");
+    assert!(dir.path().join("Box/one.txt").is_file());
+    assert!(dir.path().join("two.txt").is_file());
+    assert!(!dir.path().join("one.txt").exists());
+    assert!(!dir.path().join("Box/two.txt").exists());
     assert!(ex.landed.is_empty(), "both drops are done");
 }
 
@@ -2591,7 +2591,7 @@ fn a_drop_whose_data_failed_is_forgotten() {
     let data = Dropped::Files(vec![far]);
     ex.drag_drop(bg, data, DragAction::Copy, Actions::ALL, DropId(3), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(!dir.path().join("far.txt").exists(), "nothing was copied");
+    assert!(!dir.path().join("far.txt").exists());
 }
 
 /// `pack.tar.gz` holding `a.txt`, open as a compressed folder in Icons view, with the point
@@ -2672,7 +2672,7 @@ fn a_drag_out_of_a_compressed_folder_ended_while_copying_stops_and_sends_nothing
     let (read, fd) = drop_pipe();
     staged.send(fd, b"x".as_slice().into(), true);
     staged.end(false);
-    assert_eq!(read_all(read), "", "the target gets nothing");
+    assert_eq!(read_all(read), "");
     wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
     wake_until(&mut ex, &mut ctx, |_| !out.paths[0].parent().unwrap().exists());
 }
@@ -2729,8 +2729,8 @@ fn a_drag_out_of_a_compressed_folder_past_its_most_sends_nothing_and_says_what_t
         "{:?}",
         ex.dialog().map(|_| ())
     );
-    assert_eq!(read_all(read), "", "the target gets nothing");
-    assert!(!out.paths[0].exists(), "nothing came out");
+    assert_eq!(read_all(read), "");
+    assert!(!out.paths[0].exists());
     staged.end(false);
     wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
 }
@@ -2769,7 +2769,7 @@ fn closing_during_a_drag_copy_out_keeps_the_program_until_its_target_took_the_co
     staged.send(fd, uri.as_bytes().into(), true);
     assert!(!ex.close(&mut ctx).quit, "the copy is still coming out");
     wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
-    assert_eq!(read_all(read), uri, "the drop's read got the copies");
+    assert_eq!(read_all(read), uri);
     assert!(!ex.wake(&mut ctx).quit, "the drag has not ended");
     staged.end(true);
     assert!(ex.wake(&mut ctx).quit, "the drag ended, nothing holds the window");
@@ -2825,19 +2825,19 @@ fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
     let (at, _) = tree_point(&mut ex, &ctx, &boxed);
     let node = ex.tree_path_of(&boxed).expect("Box's node");
     let expanded = |ex: &Explorer| ex.tree.node(&node).expect("Box's node").expanded;
-    assert!(!expanded(&ex), "Box starts collapsed");
+    assert!(!expanded(&ex));
 
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let (_, since) = ex.resting.clone().expect("resting on Box");
     ex.drag_leave();
     ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
-    assert!(!expanded(&ex), "a drag that left expands nothing");
+    assert!(!expanded(&ex));
 
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let (_, since) = ex.resting.clone().expect("resting on Box");
     ex.tree.node_mut(&node).expect("Box's node").expanded = true;
     ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
-    assert!(expanded(&ex), "a node opened while the drag rested stays open");
+    assert!(expanded(&ex));
     ex.tree.node_mut(&node).expect("Box's node").expanded = false;
     ex.drag_leave();
 
@@ -2847,7 +2847,7 @@ fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
     let r = ex.rest_tick(since + TAB_OPENS_AFTER / 2, &mut ctx);
     assert!(r.tick && !expanded(&ex), "still waiting");
     let r = ex.rest_tick(since + TAB_OPENS_AFTER, &mut ctx);
-    assert!(expanded(&ex), "Box expanded");
+    assert!(expanded(&ex));
     assert!(r.redraw, "the pane shows Box's folders");
     let (at, _) = tree_point(&mut ex, &ctx, &boxed);
     ex.drag_over(at.0, at.1, &ctx);
@@ -2899,11 +2899,11 @@ fn bin_items_dropped_on_the_trees_recycle_bin_are_refused() {
 
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let r = ex.drag_files(vec![entry.clone()], &ctx);
-    assert_eq!(r.drag_accept, Some(None), "the bin takes none of its own");
+    assert_eq!(r.drag_accept, Some(None));
     assert_eq!(ex.tree.drop_hilight, None);
 
     drop_at(&mut ex, &mut ctx, at, vec![entry], DragAction::Move);
-    assert!(ex.dialog().is_none(), "no delete question");
+    assert!(ex.dialog().is_none());
 }
 
 #[test]

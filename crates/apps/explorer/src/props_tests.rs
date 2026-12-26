@@ -234,7 +234,7 @@ fn a_places_own_sheet_is_titled_by_its_shell_name_or_refused() {
     }
     ex.place = Place::Computer;
     assert_eq!(ex.properties(&mut ctx), repriseapp::Reply::none());
-    assert!(ex.props.is_none(), "Computer opened a sheet anyway");
+    assert!(ex.props.is_none());
 }
 
 fn row_value(ex: &crate::Explorer, id: &str) -> String {
@@ -331,9 +331,9 @@ fn the_tree_attribute_write_reaches_the_subfolders_and_closes_the_sheet() {
         AttrConfirm { set: None, new_name: None, attrs: RO_TRUE, hidden: None, close: true, form };
     ex.attrs_confirmed(a, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.props.is_none(), "OK closes the sheet once the write is done");
+    assert!(ex.props.is_none());
     let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode();
-    assert_eq!(mode(&full.join("2026")) & 0o222, 0, "the subfolder is read-only");
+    assert_eq!(mode(&full.join("2026")) & 0o222, 0);
     for p in [full.join("2026"), full.clone()] {
         std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).expect("chmod back");
     }
@@ -370,7 +370,7 @@ fn a_folders_hidden_asks_first_and_lists_its_tree() {
     assert_eq!(label(&ex), "hide");
     assert!(full.exists(), "nothing is written before the answer");
     ex.dialog_event(repriseapp::Event::CloseRequest, &mut ctx);
-    assert!(ex.dialog().is_none(), "the close box closes the question");
+    assert!(ex.dialog().is_none());
     assert!(!filesheet::hidden(ex.props.as_ref().unwrap().sheet.open()));
 
     tick(&mut ex, true, &mut ctx);
@@ -484,7 +484,7 @@ fn the_sheets_rename_refuses_a_taken_name() {
         }
         _ => panic!("a refusal box is up"),
     }
-    assert!(ex.props.is_some(), "the sheet stays up");
+    assert!(ex.props.is_some());
     assert_eq!(std::fs::read_to_string(&notes).ok().as_deref(), Some("notes"));
     assert_eq!(
         std::fs::read_to_string(dir.path().join("report.txt")).ok().as_deref(),
@@ -605,7 +605,7 @@ fn the_shown_folder_renamed_through_its_sheet_keeps_its_place_in_the_history() {
     assert_eq!(ex.place, done);
     ex.run(crate::commands::Command::Back, &mut ctx);
     ex.run(crate::commands::Command::Forward, &mut ctx);
-    assert_eq!(ex.place, done, "Forward lands on the new name");
+    assert_eq!(ex.place, done);
 }
 
 /// A folder renamed through the sheet's OK relabels its row in the Folders
@@ -645,10 +645,10 @@ fn the_sheets_rename_relabels_a_folders_row_in_the_tree() {
         &mut ctx,
     );
 
-    assert!(dir.path().join("renamed").is_dir(), "the rename was written");
-    assert!(ex.props.is_none(), "OK closes the sheet");
+    assert!(dir.path().join("renamed").is_dir());
+    assert!(ex.props.is_none());
     let node = ex.tree_path_of(&here).expect("this folder's node");
-    assert_eq!(labels(&ex, &node), ["renamed"], "the row follows the name");
+    assert_eq!(labels(&ex, &node), ["renamed"]);
     let mut child = node.clone();
     child.push(0);
     assert_eq!(ex.place_of(&child), Some(Place::Folder(dir.path().join("renamed"))));
@@ -789,7 +789,7 @@ fn read_only_on_an_empty_folder_is_written_without_a_question() {
     ex.props.as_mut().expect("the sheet").sheet.open_mut().set_check(READ_ONLY, true);
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "no question");
+    assert!(ex.dialog().is_none());
     assert!(std::fs::metadata(&empty).expect("stat").permissions().readonly());
 }
 
@@ -886,7 +886,7 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     ex.dialog_event(press(x, y), &mut ctx);
     ex.dialog_event(release(x, y), &mut ctx);
     assert!(ex.dialog_event(Event::Pointer(PointerInput::Leave), &mut ctx).redraw);
-    assert_eq!(form(&ex).lit(only, Light::Body), Interaction::Idle, "nothing stays lit");
+    assert_eq!(form(&ex).lit(only, Light::Body), Interaction::Idle);
     ex.dialog_event(press(cr.x + 5, cr.y + 5), &mut ctx);
     assert_eq!(form(&ex).lit(cancel, Light::Body), Interaction::Pressed);
     ex.dialog_event(Event::Pointer(PointerInput::Motion { x: 2, y: 2 }), &mut ctx);
@@ -974,11 +974,11 @@ fn hidden_over_a_set_renames_each_item() {
     assert!(p.dirty());
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.props.is_none(), "OK closes the sheet");
+    assert!(ex.props.is_none());
     for f in [".a.txt", ".b.txt"] {
         assert!(dir.path().join(f).exists(), "{f}");
     }
-    assert_eq!(ex.sv.selection.len(), n, "they stay picked");
+    assert_eq!(ex.sv.selection.len(), n);
 }
 
 /// A folder's sheet has Sharing after General; a file and a shortcut together
@@ -1034,11 +1034,11 @@ fn advanced_attributes_hands_the_archive_box_to_apply() {
     form.key(reprisekit::controls::form::Key::Space);
     let Some(crate::dialogs::Dialog::Advanced { form, .. }) = ex.take_up() else { unreachable!() };
     ex.advanced_chosen(&form);
-    assert!(ex.props.as_ref().is_some_and(|p| p.dirty()), "Apply lights");
+    assert!(ex.props.as_ref().is_some_and(|p| p.dirty()));
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(reprisefs::meta::robots(&f, reprisefs::meta::BACKUP), Some(false));
-    assert!(!ex.props.as_ref().is_some_and(|p| p.dirty()), "written");
+    assert!(!ex.props.as_ref().is_some_and(|p| p.dirty()));
 }
 
 /// A file's Summary tab opens on what the file says about itself; a typed
@@ -1067,7 +1067,7 @@ fn a_files_summary_writes_its_fields() {
         reprisefs::meta::get(&f, reprisefs::meta::TITLE).expect("read"),
         Some("Q".to_string())
     );
-    assert!(!ex.props.as_ref().is_some_and(|p| p.dirty()), "written");
+    assert!(!ex.props.as_ref().is_some_and(|p| p.dirty()));
 }
 
 #[test]
@@ -1088,10 +1088,9 @@ fn a_summary_the_file_refuses_keeps_the_sheet_and_says_so() {
     ex.finish_puts(&mut ctx);
     mode(0o755).expect("chmod");
     assert!(
-        matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. }) if text.starts_with("Cannot change a.txt")),
-        "the error box is up"
+        matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. }) if text.starts_with("Cannot change a.txt"))
     );
-    assert!(ex.props.is_some(), "the sheet stays open");
+    assert!(ex.props.is_some());
 }
 
 /// Ctrl+V asks for the clipboard and lands in the focused Comments memo;
@@ -1122,7 +1121,7 @@ fn the_sheets_fields_take_the_clipboard() {
     };
     assert!(clip(&mut ex, &mut ctx, u32::from(b'v')).paste);
     ex.props_event(repriseapp::Event::Pasted("one\ntwo".into()), &mut ctx);
-    assert!(ex.props.as_ref().is_some_and(|p| p.dirty()), "Apply lights");
+    assert!(ex.props.as_ref().is_some_and(|p| p.dirty()));
     assert_eq!(comments(&ex).as_deref(), Some(""), "nothing selected");
     ex.props
         .as_mut()
@@ -1162,10 +1161,10 @@ fn a_late_paste_lands_in_the_name_field_its_ctrl_v_was_pressed_in_after_a_tab() 
     assert!(repriseapp::keys::take_clipboard_for_tests().paste);
     ex.props_event(key(keysym::TAB, false), &mut ctx);
     let tabbed = sheet(&ex).open().focus();
-    assert_ne!(tabbed, sheet(&ex).open().index_of(NAME), "Tab left the name field");
+    assert_ne!(tabbed, sheet(&ex).open().index_of(NAME));
     ex.props_event(repriseapp::Event::Pasted("XPASTE".into()), &mut ctx);
     assert_eq!(sheet(&ex).pages[0].edit_text(NAME), "XPASTE");
-    assert_eq!(sheet(&ex).open().focus(), tabbed, "the paste moves no focus");
+    assert_eq!(sheet(&ex).open().focus(), tabbed);
 }
 
 /// Change Icon... opens on the folder's icon; its OK hands the pick to the
@@ -1190,7 +1189,7 @@ fn change_icon_gives_a_folder_its_own_icon() {
     ));
     ex.take_up();
     ex.icon_chosen(Some("folder-music".to_string()), &mut ctx);
-    assert!(ex.props.as_ref().is_some_and(|p| p.dirty()), "Apply lights");
+    assert!(ex.props.as_ref().is_some_and(|p| p.dirty()));
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(reprisefs::meta::folder_icon(&sub).as_deref(), Some("folder-music"));
@@ -1302,7 +1301,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     let page = p.sheet.open_mut();
     page.focus_id(SHORTCUT_IDS[1]);
     type_into(page, "/tmp");
-    assert!(p.dirty(), "Apply lights");
+    assert!(p.dirty());
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(
@@ -1316,7 +1315,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
         reply.spawn,
         [vec![std::ffi::OsString::from("reprise-explorer"), "--select".into(), "/bin/sh".into()]]
     );
-    assert!(ex.props.is_some(), "the sheet stays up");
+    assert!(ex.props.is_some());
 
     ex.props_outcome(on_page(form::Event::Pressed(CHANGE_ICON)), &mut ctx);
     let Some(crate::dialogs::Dialog::ChangeIcon { form, .. }) = ex.dialog() else {
@@ -1327,7 +1326,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     ex.icon_chosen(Some("utilities-terminal".to_string()), &mut ctx);
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.props.is_none(), "OK closed the sheet");
+    assert!(ex.props.is_none());
     let text = std::fs::read_to_string(&path).expect("read");
     assert!(text.ends_with("Path=/tmp\nIcon=utilities-terminal\n"), "{text}");
 }
@@ -1405,8 +1404,8 @@ fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     let on_page = |ev| reprisekit::controls::propsheet::Event::Page(1, ev);
     ex.props_outcome(on_page(form::Event::Pressed(CHANGE_ICON)), &mut ctx);
     ex.dialog_outcome(form::Event::Pressed(CHANGE_ICON_BROWSE), &mut ctx);
-    assert!(ex.picture_browse().is_some(), "the file dialog is up");
-    assert_eq!(ex.parent_of(PICTURE_BROWSE), ex.dialog_win(), "over the box");
+    assert!(ex.picture_browse().is_some());
+    assert_eq!(ex.parent_of(PICTURE_BROWSE), ex.dialog_win());
     ex.picture_browse_event(repriseapp::Event::CloseRequest, &mut ctx);
 
     let is_box = |ex: &crate::Explorer| matches!(ex.dialog(), Some(Dialog::ChangeIcon { .. }));
@@ -1438,7 +1437,7 @@ fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     assert!(written.ends_with(&format!("Icon={}\n", icon.display())), "{written}");
     let png = std::fs::read(&icon).expect("the picture is in its place");
     let own = reprisekit::icontheme::png_to_canvas(&png, 1024).expect("a PNG");
-    assert_eq!((own.width, own.height), (256, 256), "small and square");
+    assert_eq!((own.width, own.height), (256, 256));
     assert_eq!((own.pixels[0], own.pixels[128 * 256]), (0, 0xFF20_4060));
 
     ex.open_properties(&path, "Tool", "Tool", &mut ctx);
@@ -1490,10 +1489,10 @@ fn a_symlinks_shortcut_tab_points_it_elsewhere() {
     page.focus_id(SHORTCUT_IDS[0]);
     page.key(form::Key::Edit(reprisekit::textedit::EditKey::SelectAll));
     type_into(page, "Music");
-    assert!(p.dirty(), "Apply lights");
+    assert!(p.dirty());
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.props.is_none(), "OK closed the sheet");
+    assert!(ex.props.is_none());
     assert_eq!(std::fs::read_link(&link).expect("still a link"), std::path::PathBuf::from("Music"));
 }
 
@@ -1520,7 +1519,7 @@ fn a_web_links_web_document_tab_writes_its_url() {
     type_into(page, "news");
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.props.is_none(), "OK closed the sheet");
+    assert!(ex.props.is_none());
     assert_eq!(
         std::fs::read_to_string(&path).expect("read"),
         text.replace("URL=https://example.org/", "URL=https://example.org/news")
@@ -1558,7 +1557,7 @@ fn find_target_answering_late_selects_it_on_a_later_wake() {
     std::os::unix::fs::symlink("Documents", &link).expect("symlink");
     let (mut ctx, mut ex) = crate::tests::folder_window(real.clone());
     ex.open_properties(&link, "Docs", "Docs", &mut ctx);
-    assert!(ex.props.is_some(), "the sheet");
+    assert!(ex.props.is_some());
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
@@ -1604,8 +1603,8 @@ fn closing_the_sheet_under_its_attribute_question_writes_nothing_and_leaves_no_b
 
     ex.event(PROPS, repriseapp::Event::CloseRequest, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.props.is_none(), "the sheet closes");
-    assert!(ex.dialogs.is_empty(), "no box is left");
+    assert!(ex.props.is_none());
+    assert!(ex.dialogs.is_empty());
     assert!(full.exists(), "the folder is not hidden");
 }
 
@@ -1654,7 +1653,7 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
     let writing = gate.write().expect("lock");
     ex.held = Some(gate.clone());
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
-    assert!(ex.props.is_some(), "the sheet stays until the write lands");
+    assert!(ex.props.is_some());
     let form = attr_form(
         &AttrMoves::default(),
         Some(true),
@@ -1678,7 +1677,7 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
 
     ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(ATTR_OK), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialogs.is_empty(), "no box is left");
+    assert!(ex.dialogs.is_empty());
     assert!(paths.iter().all(|p| p.exists()), "nothing is hidden");
 }
 
@@ -1753,10 +1752,9 @@ fn a_failed_attribute_write_covers_the_sheet_read_again_after_it() {
     let sheet = ex.props.as_ref().expect("the sheet").id;
     ex.attrs_written(Err(gone), &f, false, sheet, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.props.is_some(), "the sheet stays up");
+    assert!(ex.props.is_some());
     assert!(
-        matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text.starts_with("Cannot change a.txt")),
-        "the error box is up"
+        matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text.starts_with("Cannot change a.txt"))
     );
     assert_eq!(ex.parent_of(ex.dialog_win()), PROPS);
 }
@@ -1965,13 +1963,12 @@ fn a_failure_landing_after_its_sheet_was_replaced_covers_the_folder_window() {
     drop(writing);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert!(
-        matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text.starts_with("Cannot change Reports")),
-        "the write's failure is up"
+        matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text.starts_with("Cannot change Reports"))
     );
     assert_eq!(ex.parent_of(ex.dialog_win()), repriseapp::MAIN);
     assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), Some(b));
     ex.props_event(repriseapp::Event::CloseRequest, &mut ctx);
-    assert!(ex.dialog().is_some(), "the failure stays up");
+    assert!(ex.dialog().is_some());
 }
 
 /// An error a sheet raised while another file's sheet was being read stays up to be read once
@@ -1999,8 +1996,7 @@ fn an_error_raised_just_before_another_files_sheet_goes_up_stays_over_the_folder
         ex.props.as_ref().is_some_and(|p| p.info.path == b)
     });
     assert!(
-        matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text == "Cannot change a.txt"),
-        "a's error is up"
+        matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text == "Cannot change a.txt")
     );
     assert_eq!(ex.dialogs.len(), 1, "Advanced left with a's sheet");
     assert_eq!(ex.parent_of(ex.dialog_win()), repriseapp::MAIN);
@@ -2142,7 +2138,7 @@ fn a_rename_landing_after_the_same_files_sheet_was_opened_again_moves_the_new_sh
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
         ex.acting.is_empty() && ex.props_due.is_none()
     });
-    assert!(b.exists(), "the rename landed");
+    assert!(b.exists());
     let p = ex.props.as_ref().expect("the reopened sheet stays up");
     assert_eq!(p.id, reopened);
     assert_eq!(p.info.path, b);
@@ -2193,7 +2189,7 @@ fn a_question_due_after_its_sheet_closed_is_not_asked_and_nothing_it_held_is_wri
     ex.props_event(repriseapp::Event::CloseRequest, &mut ctx);
     drop(writing);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
-    assert!(ex.dialog().is_none(), "nothing is asked");
+    assert!(ex.dialog().is_none());
     assert!(full.exists(), "Reports keeps its name");
     assert!(!dir.path().join("Done").exists());
     let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode();
@@ -2264,14 +2260,14 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
 
     let page = |ev| reprisekit::controls::propsheet::Event::Page(2, ev);
     ex.props_outcome(page(form::Event::Pressed(CHOOSE_PICTURE)), &mut ctx);
-    assert!(ex.picture_browse().is_some(), "the file dialog is up");
+    assert!(ex.picture_browse().is_some());
     assert!(ex.children().iter().any(|c| c.id == PICTURE_BROWSE && c.modal));
-    assert_eq!(ex.parent_of(PICTURE_BROWSE), PROPS, "over the sheet");
+    assert_eq!(ex.parent_of(PICTURE_BROWSE), PROPS);
     ex.picture_browse_event(repriseapp::Event::CloseRequest, &mut ctx);
-    assert!(ex.picture_browse().is_none(), "its close box cancels it");
+    assert!(ex.picture_browse().is_none());
 
     ex.picture_chosen(Some(sub.join("pics/cover.png")), &mut ctx);
-    assert!(ex.props.as_ref().is_some_and(|p| p.dirty()), "Apply lights");
+    assert!(ex.props.as_ref().is_some_and(|p| p.dirty()));
     assert!(enabled(&ex, RESTORE_PICTURE));
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -2303,15 +2299,12 @@ fn a_folder_without_write_access_says_so_and_keeps_its_picture() {
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
     std::fs::set_permissions(&sub, PermissionsExt::from_mode(0o755)).expect("chmod");
-    assert!(
-        matches!(
-            ex.dialog(),
-            Some(crate::dialogs::Dialog::Message { text, .. })
-                if text == "You do not have permission to change the picture of sub."
-        ),
-        "the error box is up"
-    );
-    assert!(ex.props.is_some(), "the sheet stays open");
+    assert!(matches!(
+        ex.dialog(),
+        Some(crate::dialogs::Dialog::Message { text, .. })
+            if text == "You do not have permission to change the picture of sub."
+    ));
+    assert!(ex.props.is_some());
     assert_eq!(std::fs::read_to_string(sub.join(".directory")).expect("kept"), entry);
 }
 
@@ -2399,7 +2392,7 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
         "no space read off an unmounted file system"
     );
     let page = p.general();
-    assert!(page.item("pie").is_none(), "no pie");
+    assert!(page.item("pie").is_none());
     assert!(page.item(filesheet::EJECT).is_some(), "Eject on a removable drive");
     assert_eq!(p.volume.as_ref(), Some(&stick));
     assert_eq!(p.new_name(), Ok(None), "nothing renames the device file");
@@ -2418,7 +2411,7 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
     ex.sv.selection.set_only(Some(i));
     ex.properties(&mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.props.is_some(), "the sheet again");
+    assert!(ex.props.is_some());
     ex.volumes_changed(snap(Vec::new()), &mut ctx);
     assert!(ex.props.is_none(), "a volume pulled out closes its sheet");
 }
@@ -2493,10 +2486,7 @@ fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
     let page = p.general();
     assert!(page.item("v_fs").is_some() && page.item("v_capacity").is_some());
     assert!(page.item("v_has").is_none(), "no Contains row");
-    assert!(
-        matches!(page.item(NAME).map(|i| &i.control), Some(Control::Label { .. })),
-        "the name is no field"
-    );
+    assert!(matches!(page.item(NAME).map(|i| &i.control), Some(Control::Label { .. })));
     assert!(page.item(filesheet::EJECT).is_none(), "no Eject on a fixed disk");
     assert_eq!(p.drive.as_ref().map(|d| d.mount.as_path()), Some(Path::new("/")));
     assert_eq!(p.info.contains, None, "no walk ran");
@@ -2545,7 +2535,7 @@ fn a_drive_sheet_moves_its_label_and_never_renames_its_mount() {
 
     type_name(&mut p, "PHOTOS");
     assert_eq!(p.label_move().as_deref(), Some("PHOTOS"));
-    assert!(p.dirty(), "Apply lights");
+    assert!(p.dirty());
     assert_eq!(p.new_name(), Ok(None), "the mount folder keeps its name");
     p.labelling = true;
     assert_eq!(p.label_move(), None, "nothing to apply while a label is written");
@@ -2795,7 +2785,7 @@ fn a_change_undo_has_no_room_for_asks_first_and_then_goes_without() {
             panic!("a question");
         };
         assert_eq!(c.default_button(), 1, "No");
-        assert_eq!(modes(), [0o700, 0o600], "nothing is changed yet");
+        assert_eq!(modes(), [0o700, 0o600]);
         ex.dialog_outcome(form::Event::Pressed(dlgtemplate::BUTTON_IDS[button]), ctx);
         ex.finish_puts(ctx);
         assert!(ex.dialog().is_none());

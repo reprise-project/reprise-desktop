@@ -123,7 +123,7 @@ fn space_previews_the_one_selected_file_and_closes_it_again() {
     );
 
     ex.key(press_space(), &mut ctx);
-    assert!(ex.preview.is_none(), "Space in the view closes it");
+    assert!(ex.preview.is_none());
     assert!(ex.children().iter().all(|c| c.id != PREVIEW));
 }
 
@@ -190,8 +190,8 @@ fn escape_closes_and_enter_opens_the_file_and_closes() {
 
     ex.key(press_space(), &mut ctx);
     let reply = ex.preview_event(key(keysym::RETURN), &mut ctx);
-    assert!(ex.preview.is_none(), "Enter closes the preview");
-    assert_eq!(reply.spawn.len(), 1, "and opens the file in its program");
+    assert!(ex.preview.is_none());
+    assert_eq!(reply.spawn.len(), 1);
 }
 
 fn relist(ex: &mut Explorer, n: usize, ctx: &mut Ctx) {
@@ -214,7 +214,7 @@ fn preview_follows_the_selection_and_enter_opens_what_it_shows() {
     assert_eq!(shown(&ex).as_deref(), Some("a.txt"));
 
     ex.event(MAIN, key(keysym::DOWN), &mut ctx);
-    assert_eq!(shown(&ex).as_deref(), Some("b.txt"), "the preview follows");
+    assert_eq!(shown(&ex).as_deref(), Some("b.txt"));
     let reply = ex.event(PREVIEW, key(keysym::RETURN), &mut ctx);
     assert!(
         opened(&reply).is_some_and(|p| p.ends_with("b.txt")),
@@ -226,7 +226,7 @@ fn preview_follows_the_selection_and_enter_opens_what_it_shows() {
     std::fs::remove_file(dir.path().join("a.txt")).expect("remove");
     relist(&mut ex, 1, &mut ctx);
     assert_eq!(ex.sv.selection.single(), Some(0), "b.txt stays selected, now first");
-    assert_eq!(shown(&ex).as_deref(), Some("b.txt"), "the preview keeps b.txt");
+    assert_eq!(shown(&ex).as_deref(), Some("b.txt"));
     let reply = ex.event(PREVIEW, key(keysym::RETURN), &mut ctx);
     assert!(
         opened(&reply).is_some_and(|p| p.ends_with("b.txt")),
@@ -237,7 +237,7 @@ fn preview_follows_the_selection_and_enter_opens_what_it_shows() {
     ex.key(press_space(), &mut ctx);
     std::fs::remove_file(dir.path().join("b.txt")).expect("remove");
     relist(&mut ex, 0, &mut ctx);
-    assert!(ex.preview.is_none(), "a listing without b.txt closes it");
+    assert!(ex.preview.is_none());
 }
 
 /// The text the preview window shows.

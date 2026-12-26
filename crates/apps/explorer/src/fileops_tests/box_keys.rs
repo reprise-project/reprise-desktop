@@ -82,7 +82,7 @@ fn a_three_button_question_keeps_the_focus_its_keys_move_and_escape_cancels() {
     key(&mut ex, right(), &mut ctx);
     assert_eq!(focused(&ex), Some(msgbox::button_id(1)), "Right: No");
     key(&mut ex, key_event_escape(), &mut ctx);
-    assert!(ex.dialog().is_none() && ex.connection.is_none(), "Escape cancels the connection");
+    assert!(ex.dialog().is_none() && ex.connection.is_none());
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
     assert_eq!(focused(&ex), Some(replacebox::NO), "Tab twice: Skip");
     key(&mut ex, space(), &mut ctx);
     assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
-    assert_eq!(focused(&ex), yes, "the next clash opens on Yes");
+    assert_eq!(focused(&ex), yes);
     for _ in 0..2 {
         key(&mut ex, right(), &mut ctx);
     }
@@ -195,7 +195,7 @@ fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
     assert_eq!(title(&ex).as_deref(), Some("Second"), "Escape closes the first box");
     let second = win(&ex);
     ex.event(second, pointer_release(ok), &mut ctx);
-    assert_eq!(title(&ex).as_deref(), Some("Second"), "the release answers nothing");
+    assert_eq!(title(&ex).as_deref(), Some("Second"));
 }
 
 #[test]
@@ -265,5 +265,5 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
         let name = format!("file {n}");
         assert!(copied.lines().any(|l| l == name), "{name} in {copied}");
     }
-    assert!(ex.dialog().is_some(), "the box stays");
+    assert!(ex.dialog().is_some());
 }

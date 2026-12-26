@@ -669,7 +669,7 @@ mod tests {
         ex.key_inner(key(keysym::ESCAPE, None, false, false, false), &mut ctx);
         ex.key_inner(key(keysym::ESCAPE, None, false, false, false), &mut ctx);
         ex.key_inner(key(0x0062, Some("b"), false, false, false), &mut ctx);
-        assert!(ex.bar_state.is_none(), "closed, the next key lets it go");
+        assert!(ex.bar_state.is_none());
         assert_eq!(ex.bar_command(0, &[0]), menus::command_for(0, &[0], &ex.menu_state()));
     }
 
@@ -693,7 +693,7 @@ mod tests {
 
         // F2, then type a new stem over the selected one.
         ex.key_inner(key(keysym::F2, None, false, false, false), &mut ctx);
-        assert!(ex.sv.edit.is_some(), "the box is open");
+        assert!(ex.sv.edit.is_some());
         for ch in ["b", "b"] {
             ex.key_inner(
                 key(ch.bytes().next().unwrap() as u32, Some(ch), false, false, false),
@@ -702,14 +702,14 @@ mod tests {
         }
 
         ex.key_inner(key(keysym::TAB, None, false, false, false), &mut ctx);
-        assert!(ex.sv.edit.is_none(), "Tab closed the box");
-        assert!(dir.path().join("bb.txt").exists(), "and wrote the name");
+        assert!(ex.sv.edit.is_none());
+        assert!(dir.path().join("bb.txt").exists());
         assert!(!dir.path().join("a.txt").exists());
-        assert_eq!(ex.focus, Focus::View, "the focus stayed in the view");
+        assert_eq!(ex.focus, Focus::View);
 
         // The next key is the view's again, not the vanished box's.
         ex.key_inner(key(0x0062, Some("b"), false, false, false), &mut ctx);
-        assert!(ex.sv.edit.is_none(), "a letter type-aheads, it does not edit");
+        assert!(ex.sv.edit.is_none());
 
         // Shift+Tab commits too.
         ex.sv.selection.set_only(Some(0));
@@ -736,13 +736,13 @@ mod tests {
         tab(&mut ex, &mut ctx, false);
         assert_eq!(ex.focus, Focus::Tasks);
         let first = ex.taskpane.stops()[0];
-        assert_eq!(ex.taskpane.focus, Some(first), "the first stop takes the keyboard");
+        assert_eq!(ex.taskpane.focus, Some(first));
         let stops = ex.taskpane.stops().len();
         for _ in 0..stops {
             tab(&mut ex, &mut ctx, false);
         }
         assert_eq!(ex.focus, Focus::View, "past the last stop Tab goes on to the view");
-        assert_eq!(ex.taskpane.focus, None, "the pane lets go of its focus rectangle");
+        assert_eq!(ex.taskpane.focus, None);
         tab(&mut ex, &mut ctx, true);
         assert_eq!(ex.focus, Focus::Tasks);
         assert_eq!(ex.taskpane.focus, ex.taskpane.stops().last().copied());
@@ -800,13 +800,13 @@ mod tests {
 
         ex.key_inner(key(ALT_L, None, false, false, true), &mut ctx);
         let reply = ex.key_inner(key(keysym::RETURN, None, false, false, true), &mut ctx);
-        assert!(reply.spawn.is_empty(), "Alt+Enter launches nothing");
-        assert!(ex.props.is_some(), "Alt+Enter put up the sheet");
+        assert!(reply.spawn.is_empty());
+        assert!(ex.props.is_some());
 
         ex.props = None;
         let reply = ex.key_inner(key(keysym::RETURN, None, false, false, false), &mut ctx);
-        assert!(ex.props.is_none(), "a bare Enter puts up no sheet");
-        assert_eq!(reply.spawn.len(), 1, "a bare Enter opens the file");
+        assert!(ex.props.is_none());
+        assert_eq!(reply.spawn.len(), 1);
     }
 
     #[test]
@@ -844,7 +844,7 @@ mod tests {
         let reply = ex.key_inner(key('C' as u32, Some("C"), true, true, false), &mut ctx);
         let d = dir.path().display();
         assert_eq!(reply.copy, Some(format!("'{d}/a b.txt' {d}/c.txt")));
-        assert!(reply.copy_files.is_none(), "the files themselves are not copied");
+        assert!(reply.copy_files.is_none());
 
         ex.sv.selection.clear();
         let reply = ex.key_inner(key('C' as u32, Some("C"), true, true, false), &mut ctx);

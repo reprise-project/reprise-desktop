@@ -126,7 +126,7 @@ mod tests {
             _ => panic!("Type has a width"),
         };
         ex.choose_details_answered(form::Event::Pressed(OK), &mut ctx);
-        assert!(ex.dialogs.up().is_none(), "OK closes it");
+        assert!(ex.dialogs.up().is_none());
         assert_eq!(ex.sv.fields, [Field::Name, Field::Modified, Field::Kind]);
         assert_eq!(ex.sv.columns[2].width, kind_w);
         assert_eq!(ex.settings.width(Field::Kind), Some(kind_w));

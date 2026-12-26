@@ -260,7 +260,7 @@ mod tests {
         assert!(meter.cancel.load(Ordering::Relaxed));
         drop(std::fs::OpenOptions::new().write(true).open(&fifo));
         reprisebus::testbus::until("the freed read stops", || Arc::strong_count(&meter) <= 1);
-        assert_eq!(meter.done.load(Ordering::Relaxed), 0, "nothing was read");
+        assert_eq!(meter.done.load(Ordering::Relaxed), 0);
     }
 
     #[test]

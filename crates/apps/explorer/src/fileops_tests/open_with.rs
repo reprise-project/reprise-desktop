@@ -58,8 +58,8 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
 
     let held = Held::reads(&mut ex);
     let start = Instant::now();
-    assert_eq!(rows(&mut ex, &mut ctx), 1, "the last lists stand");
-    assert!(ex.defaults_read.is_some(), "the read is kept");
+    assert_eq!(rows(&mut ex, &mut ctx), 1);
+    assert!(ex.defaults_read.is_some());
     assert_eq!(rows(&mut ex, &mut ctx), 1);
     assert!(start.elapsed() < Duration::from_secs(5), "a menu waited");
     assert!(Arc::ptr_eq(&first, &ex.defaults));
@@ -98,7 +98,7 @@ fn open_with_builds_while_the_programs_scan_has_not_landed() {
     go.send(()).expect("release the scan");
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.app_index.is_scanning());
     let rows = ex.build_open_with(0, &mut Default::default(), &mut ctx).len();
-    assert_eq!(rows, 1, "the scanned program is offered");
+    assert_eq!(rows, 1);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn open_with_at_the_start_lists_the_installed_programs() {
         Row::Item { data, .. } => data.name == "Editor",
         Row::Group(_) => false,
     });
-    assert!(listed, "the chooser lists Editor");
+    assert!(listed);
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn chooser_ok_runs_the_program_on_release() {
     let argv = reply.spawn.first().expect("the release runs the program");
     assert_eq!(argv.last(), Some(&path.clone().into_os_string()));
     assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("editor"));
-    assert!(ex.dialog().is_none(), "the chooser closes");
+    assert!(ex.dialog().is_none());
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn browse_opens_the_program_picker_over_the_chooser() {
         kids.iter().any(|k| k.id == crate::dialogs::PROGRAM_BROWSE && k.modal),
         "the picker is a modal child"
     );
-    assert!(kids.iter().any(|k| k.id == crate::dialogs::DIALOG), "the chooser stays up under it");
+    assert!(kids.iter().any(|k| k.id == crate::dialogs::DIALOG));
     assert_eq!(ex.caption(crate::dialogs::DIALOG), repriseapp::Caption::Help);
     assert_eq!(ex.caption(crate::dialogs::PROGRAM_BROWSE), repriseapp::Caption::Window);
 }
@@ -481,7 +481,7 @@ fn undo_during_a_rotate_waits_for_it_and_takes_it_back() {
     ex.run(Command::Rotate(true), &mut ctx);
     ex.run(Command::Undo, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() && !ex.busy());
-    assert!(a.exists() && !old.exists(), "the rename stays");
+    assert!(a.exists() && !old.exists());
 }
 
 /// An explorer on a folder with a.jpg, renamed from old.jpg as its history's one entry, and b.jpg,
@@ -525,7 +525,7 @@ fn cancel_drops_the_undo_waiting_for_a_rotate() {
     assert_eq!(ex.waiting_undo, None);
     wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
-    assert!(dir.path().join("a.jpg").exists(), "the rename stays");
+    assert!(dir.path().join("a.jpg").exists());
 }
 
 #[test]
@@ -762,10 +762,7 @@ fn the_player_starts_once_on_the_folders_or_the_picked_songs_in_the_shown_order(
     ex.resort();
     assert_eq!(ex.taskpane.sections[0].title, "Music Tasks");
     assert_eq!(ex.pane_cmds[0], [Command::PlayAll]);
-    assert!(
-        (ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlayAll),
-        "the command bar's Play all"
-    );
+    assert!((ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlayAll));
     let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
     player.exec_line = "/bin/sh --enqueue %U".into();
     ex.app_index = vec![player].into();
@@ -866,7 +863,7 @@ fn a_music_folder_without_songs_greys_play_all_and_leaves_it_off_the_command_bar
     let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
         panic!("links");
     };
-    assert!(!rows[0].enabled, "greyed");
+    assert!(!rows[0].enabled);
     assert!(!(ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlayAll));
     assert!(ex.run(Command::PlayAll, &mut ctx).spawn.is_empty());
 }
@@ -972,11 +969,8 @@ fn play_all_in_a_music_folder_of_albums_plays_the_songs_below_by_path() {
     let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
         panic!("links");
     };
-    assert!(rows[0].enabled, "Play all is live");
-    assert!(
-        (ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlayAll),
-        "the command bar's Play all"
-    );
+    assert!(rows[0].enabled);
+    assert!((ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlayAll));
     let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
     player.exec_line = "/bin/sh %F".into();
     ex.app_index = vec![player].into();
@@ -1409,8 +1403,8 @@ fn play_selection_shows_only_while_two_songs_are_picked() {
         panic!("links");
     };
     assert_eq!(rows[1].text, "Play selection");
-    assert!(rows[1].enabled, "live");
-    assert!(on_bar(&ex), "on the command bar");
+    assert!(rows[1].enabled);
+    assert!(on_bar(&ex));
 }
 
 #[test]
@@ -1465,10 +1459,10 @@ fn the_menu_plays_picked_songs_in_any_folder_and_adds_them_only_where_the_player
         .collect();
     assert!(uris.iter().any(|u| u.ends_with("/-b%20one.mp3")));
     let play = ex.run(Command::PlaySelection, &mut ctx);
-    assert_eq!(play.spawn.len(), 1, "one start");
+    assert_eq!(play.spawn.len(), 1);
     assert_eq!(args(&play.spawn[0]), uris);
     let add = ex.run(Command::AddToPlaylist, &mut ctx);
-    assert_eq!(add.spawn.len(), 1, "one start");
+    assert_eq!(add.spawn.len(), 1);
     assert_eq!(args(&add.spawn[0])[0], "--enqueue");
     assert_eq!(args(&add.spawn[0])[1..], uris);
 

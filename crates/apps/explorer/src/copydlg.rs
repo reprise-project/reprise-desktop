@@ -487,31 +487,31 @@ mod tests {
     fn a_paused_jobs_window_stops_ticking_once_the_job_holds_and_resume_sets_it_going() {
         let (home, mut ctx, mut ex) = paused_past_its_box();
         let resumed = ex.event(COPY, alt('r'), &mut ctx);
-        assert!(resumed.tick, "Resume sets the window ticking");
+        assert!(resumed.tick);
         ex.finish_puts(&mut ctx);
-        assert!(home.path().join("inbox/b.txt").exists(), "the paste went on");
+        assert!(home.path().join("inbox/b.txt").exists());
     }
 
     #[test]
     fn cancel_on_a_paused_jobs_window_sets_it_ticking_and_ends_the_job() {
         let (home, mut ctx, mut ex) = paused_past_its_box();
         let cancelled = ex.event(COPY, press(keysym::ESCAPE), &mut ctx);
-        assert!(cancelled.tick || cancelled.tick_wins == [COPY], "Cancel sets the window ticking");
+        assert!(cancelled.tick || cancelled.tick_wins == [COPY]);
         ex.finish_puts(&mut ctx);
-        assert!(ex.put.is_none(), "the paste ended");
-        assert!(!home.path().join("inbox/b.txt").exists(), "nothing more was pasted");
+        assert!(ex.put.is_none());
+        assert!(!home.path().join("inbox/b.txt").exists());
     }
 
     #[test]
     fn a_progress_window_stops_ticking_while_its_job_waits_on_its_failure_box() {
         let (_home, mut ctx, mut ex) = held_on_its_failure_box();
         let tick = ex.event(COPY, Event::Tick, &mut ctx);
-        assert!(!tick.tick, "no tick while the box waits");
+        assert!(!tick.tick);
 
         let skipped = ex.event(ex.dialog_win(), press(keysym::RETURN), &mut ctx);
-        assert_eq!(skipped.tick_wins, [COPY], "Skip sets the window ticking");
+        assert_eq!(skipped.tick_wins, [COPY]);
         let tick = ex.event(COPY, Event::Tick, &mut ctx);
-        assert!(tick.tick, "ticking again once the job goes on");
+        assert!(tick.tick);
     }
 
     #[test]

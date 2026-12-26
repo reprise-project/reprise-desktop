@@ -462,7 +462,7 @@ mod tests {
             }
             _ => panic!("a message box is up"),
         }
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), big, "left as it was");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), big);
     }
 
     #[test]
@@ -554,13 +554,13 @@ mod tests {
         ex.wake(&mut ctx);
         let mut want = before.clone();
         want.push("Pinned".into());
-        assert_eq!(rows(&ex), want, "the pinned folder is listed last");
+        assert_eq!(rows(&ex), want);
 
         ex.tree.selected = Some(vec![0, before.len()]);
         std::fs::write(&file, "").unwrap();
         until("the favorites are read", || ex.favorites().is_empty());
         ex.wake(&mut ctx);
-        assert_eq!(rows(&ex), before, "the unpinned folder is gone");
+        assert_eq!(rows(&ex), before);
         assert_eq!(
             ex.tree.selected,
             Some(vec![2]),

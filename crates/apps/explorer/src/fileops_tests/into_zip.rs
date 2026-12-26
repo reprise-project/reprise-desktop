@@ -94,7 +94,7 @@ fn a_zip_takes_no_drop_until_the_mime_apps_lists_are_read() {
         let _ = ex.item_menu_state(i, &mut Default::default(), &mut ctx);
         ex.entry_dir(i).is_some()
     });
-    assert_eq!(ex.entry_dir(i), Some(zip), "the zip takes a drop");
+    assert_eq!(ex.entry_dir(i), Some(zip));
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn a_file_dropped_on_a_zip_goes_into_it_as_a_copy() {
     let (_t, zip, mut ex) = zip_beside(&[("kept.txt", "kept")], &[("new.txt", "new")], &mut ctx);
     let new = zip.with_file_name("new.txt");
     let i = ex.index_of(&zip).expect("the zip is listed");
-    assert_eq!(ex.entry_dir(i), Some(zip.clone()), "the zip takes a drop");
+    assert_eq!(ex.entry_dir(i), Some(zip.clone()));
 
     ex.drop_into(std::slice::from_ref(&new), &zip, DropOp::Move, &mut ctx);
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
@@ -136,8 +136,8 @@ fn a_file_dropped_on_a_zip_goes_into_it_as_a_copy() {
         zip_holds(&zip),
         [("kept.txt".into(), "kept".into()), ("new.txt".into(), "new".into())]
     );
-    assert!(new.exists(), "the file dropped stays where it was");
-    assert_eq!(ex.selected_paths(), [zip], "the zip is selected");
+    assert!(new.exists());
+    assert_eq!(ex.selected_paths(), [zip]);
 }
 
 /// Takes the flag that a name is UTF-8 off each name of `zip`, as a Mac leaves it out.
@@ -317,7 +317,7 @@ fn no_on_the_prompt_adds_nothing_and_leaves_the_zip_as_it_was() {
     ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
-    assert!(ex.extracting.is_none(), "no job starts");
+    assert!(ex.extracting.is_none());
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 }
 
@@ -500,7 +500,7 @@ fn a_drag_onto_a_compressed_folders_folder_is_taken_and_lands_in_it() {
     let files = Offered { files: true, link: false, text: true };
     ex.drag_enter(bg.0, bg.1, files, false, &ctx);
     let r = ex.drag_files(vec![more.clone()], &ctx);
-    assert!(r.drag_accept.flatten().is_some(), "the zip's folder takes it");
+    assert!(r.drag_accept.flatten().is_some());
 
     ex.drag_landed(bg.0, bg.1, repriseapp::DropId(0), &ctx);
     ex.drag_drop(
@@ -605,8 +605,8 @@ fn undo_after_a_paste_into_a_compressed_folder_takes_out_what_it_added_and_nothi
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "the undo ran without a box");
-    assert_eq!(zip_holds(&zip), before, "the zip is back as it was");
+    assert!(ex.dialog().is_none());
+    assert_eq!(zip_holds(&zip), before);
     assert!(sub.join("in.txt").is_file() && zip.with_file_name("new.txt").is_file());
     assert!(earlier.is_dir(), "the earlier action is left alone");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New), "the earlier entry is next");
@@ -656,7 +656,7 @@ fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
         ex.event(crate::DIALOG, key_event_escape(), &mut ctx);
     }
     assert_eq!(ex.undo, None);
-    assert_eq!(zip_holds(&zip), held, "the zip is left as it was");
+    assert_eq!(zip_holds(&zip), held);
 }
 
 #[test]
@@ -679,7 +679,7 @@ fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
     let note = progress.end_note("e.zip", 1, None).expect("a balloon");
     assert_eq!(note, ("Deleted 1 item".into(), "From e.zip".into()), "not the zip itself");
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "the undo ran without a box");
+    assert!(ex.dialog().is_none());
     assert_eq!(std::fs::read(&zip).expect("read"), reprisefs::zipwrite::EMPTY_ZIP);
 }
 
@@ -734,8 +734,8 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "the undo ran without a box");
-    assert_eq!(zip_holds(&zip), before, "the entry is back");
+    assert!(ex.dialog().is_none());
+    assert_eq!(zip_holds(&zip), before);
 }
 
 #[test]
@@ -880,7 +880,7 @@ fn a_zip_deletes_undo_outlives_a_permanent_delete_of_an_unrelated_file() {
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "the undo ran without a box");
+    assert!(ex.dialog().is_none());
     assert_eq!(zip_holds(&zip), before, "its kept copy put the entry back");
 }
 
@@ -895,7 +895,7 @@ fn a_delete_in_a_compressed_folder_whose_copy_cannot_be_kept_asks_again_to_delet
     select_in(&mut ex, &zip.join("docs"), &mut ctx);
     ex.run(Command::Delete { erase: false }, &mut ctx);
     answer_yes(&mut ex, &mut ctx);
-    assert_eq!(zip_holds(&zip), before, "nothing was deleted");
+    assert_eq!(zip_holds(&zip), before);
     match ex.dialog() {
         Some(Dialog::Confirm(c)) => {
             assert_eq!(c.title, "Confirm Folder Delete");
@@ -941,12 +941,12 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
     let renamed = zip.join("\u{107}.txt");
     wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&renamed).is_some());
-    assert_eq!(ex.sv.selection.single(), ex.index_of(&renamed), "it alone is selected");
+    assert_eq!(ex.sv.selection.single(), ex.index_of(&renamed));
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(ex.dialog().is_none(), "the undo ran without a box");
-    assert_eq!(zip_holds(&zip), before, "the name is back");
+    assert!(ex.dialog().is_none());
+    assert_eq!(zip_holds(&zip), before);
 }
 
 #[test]

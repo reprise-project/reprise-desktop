@@ -54,16 +54,16 @@ fn a_search_shows_one_segment_behind_the_magnifier_and_back_leaves_it() {
 
     let (x, y) = crumb_at(&ex, 0, &ctx);
     click(&mut ex, x, y, &mut ctx);
-    assert!(ex.search.shown().is_some(), "the segment searches again");
+    assert!(ex.search.shown().is_some());
     assert_eq!(ex.items.len(), 1);
 
     ex.event(MAIN, Event::Key(key(keysym::LEFT, None, true)), &mut ctx);
-    assert_eq!(ex.search.caption(&[]), None, "Back leaves the search");
+    assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(ex.items.len(), 2, "the folder is back");
     assert_eq!(ex.focus, Focus::View, "not the field, which would open its list of terms");
     assert_eq!(ex.place, Place::Folder(dir.path().join("Documents")));
     assert!(!ex.navrow.crumbs.searching);
-    assert_eq!(labels(&ex).last(), Some(&"Documents"), "the folder's crumbs");
+    assert_eq!(labels(&ex).last(), Some(&"Documents"));
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn open_on_the_searched_folders_tree_node_keeps_the_search() {
     ex.tree_places[id] = ex.place.clone();
     ex.tree.selected = Some(at);
     ex.run(Command::OpenNode, &mut ctx);
-    assert!(ex.search.shown().is_some(), "the search stays");
+    assert!(ex.search.shown().is_some());
     assert_eq!(ex.items.len(), 1, "the hit alone");
 }
 

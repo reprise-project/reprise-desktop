@@ -1618,8 +1618,7 @@ mod tests {
         let zips = tree_subfolders(&listed, &mounts, |it| it.name.ends_with(".zip"));
         assert_eq!(
             zips.last(),
-            Some(&("a.zip".to_string(), Place::Archive("/a.zip".into(), PathBuf::new()))),
-            "a compressed folder is a node"
+            Some(&("a.zip".to_string(), Place::Archive("/a.zip".into(), PathBuf::new())))
         );
     }
 
@@ -1946,8 +1945,8 @@ mod tests {
             Some(("/dev/sdb1", "/stick")),
             "an unmounted drive can be ejected again from its row in Computer"
         );
-        assert!(eject_target(&snap, &fixed).is_none(), "a fixed disk has no Eject");
-        assert!(eject_target(&snap, &folder).is_none(), "a plain folder has no Eject");
+        assert!(eject_target(&snap, &fixed).is_none());
+        assert!(eject_target(&snap, &folder).is_none());
         assert_eq!(
             eject_target_at(&snap, Path::new("/run/media/u/CARD")).map(|(v, _)| v.device.as_str()),
             Some("/dev/sdc1"),
@@ -2015,16 +2014,13 @@ mod tests {
         assert_eq!(row.path, PathBuf::from("mtp://Google_Pixel_7_2A0F/"));
         assert!(row.mount_root, "a device is never read into while listing");
         assert_eq!(row_device(&[phone()], row), Some(&phone()));
-        assert_eq!(row_share(&[share()], row), None, "a device is no share");
-        assert!(
-            computer_tree_children(&listed).iter().any(|(n, p, _)| n == "Pixel 7"
-                && *p
-                    == Place::Device {
-                        uri: "mtp://Google_Pixel_7_2A0F/".into(),
-                        name: DeviceName("Pixel 7".into())
-                    }),
-            "the tree's node is the device at its address"
-        );
+        assert_eq!(row_share(&[share()], row), None);
+        assert!(computer_tree_children(&listed).iter().any(|(n, p, _)| n == "Pixel 7"
+            && *p
+                == Place::Device {
+                    uri: "mtp://Google_Pixel_7_2A0F/".into(),
+                    name: DeviceName("Pixel 7".into())
+                }));
     }
 
     #[test]

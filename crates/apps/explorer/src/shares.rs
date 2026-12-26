@@ -731,10 +731,10 @@ pub(crate) mod tests {
         tx.send(Step::Login(login(false))).unwrap();
         ex.poll_connection(&mut ctx);
         ex.message_box("Error Compressing", "The disk is full.", &mut ctx);
-        assert!(matches!(ex.dialog(), Some(Dialog::Login(_))), "the password box stays up");
+        assert!(matches!(ex.dialog(), Some(Dialog::Login(_))));
 
         ex.event(ex.dialog_win(), Event::CloseRequest, &mut ctx);
-        assert!(ex.connection.is_none(), "the connection is cancelled");
+        assert!(ex.connection.is_none());
         assert!(
             matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text == "The disk is full."),
             "the error box comes up after"
@@ -749,7 +749,7 @@ pub(crate) mod tests {
         let win = ex.dialog_win();
         ex.poll_connection(&mut ctx);
         assert!(ex.connection.is_none());
-        assert_eq!(ex.dialog_win(), win, "in the window it was in");
+        assert_eq!(ex.dialog_win(), win);
         let Some(Dialog::Connect(b)) = ex.dialog() else {
             panic!("Connect to Server stays up");
         };

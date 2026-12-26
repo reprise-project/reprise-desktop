@@ -564,7 +564,7 @@ mod tests {
         let argv: Vec<OsString> =
             vec!["reprise-explorer".into(), crate::NEW_WINDOW.into(), one.clone().into()];
         assert_eq!(r.spawn, [argv]);
-        assert_eq!(ex.place, Place::Folder(one), "this window stays");
+        assert_eq!(ex.place, Place::Folder(one));
         ex.go(Place::Computer, &mut ctx);
         let r = ex.run(Command::NewWindow, &mut ctx);
         let argv: Vec<OsString> =
@@ -582,7 +582,7 @@ mod tests {
         let (_dir, [one, ..]) = folders();
         let (mut ctx, mut ex) = folder_window(&one);
         assert_eq!(labels(&ex), ["one"]);
-        assert!(ex.layout(&ctx).tabs.is_none(), "one tab shows no strip");
+        assert!(ex.layout(&ctx).tabs.is_none());
         ex.run(Command::NewTab, &mut ctx);
         assert_eq!(labels(&ex), ["one", "one"]);
         assert_eq!(ex.tabs.strip.open, 1);
@@ -640,7 +640,7 @@ mod tests {
         let i = ex.index_of(&two).expect("two is listed");
         ex.sv.selection.set_only(Some(i));
         ex.run(Command::OpenInNewTab, &mut ctx);
-        assert_eq!(ex.tabs.strip.open, 0, "the new tab opens behind");
+        assert_eq!(ex.tabs.strip.open, 0);
         assert_eq!(ex.place, Place::Folder(_dir.path().to_path_buf()));
         assert_eq!(labels(&ex)[1], "two");
 
@@ -692,7 +692,7 @@ mod tests {
         ex.open_in_new_tab(Place::Computer, &mut ctx);
         let sizes: Vec<_> =
             (ex.tabs.strip.icons.iter()).map(|i| i.as_ref().map(|i| (i.width, i.height))).collect();
-        assert_eq!(sizes, [Some((16, 16)); 2], "a 16 px icon per tab");
+        assert_eq!(sizes, [Some((16, 16)); 2]);
         let icons = &ex.tabs.strip.icons;
         assert_ne!(icons[0], icons[1], "the folder and Computer wear their own icons");
         let computer = icons[1].clone();
@@ -713,7 +713,7 @@ mod tests {
         ex.pointer_inner(press, &mut ctx);
         ex.pointer_inner(repriseapp::PointerInput::Motion { x: b.x + b.width - 5, y }, &mut ctx);
         assert_eq!(labels(&ex), ["two", "one"]);
-        assert_eq!(ex.tabs.strip.open, 1, "the dragged tab stays open");
+        assert_eq!(ex.tabs.strip.open, 1);
         ex.pointer_inner(crate::tests::release_input(b.x + b.width - 5, y), &mut ctx);
         assert!(ex.tabs.strip.dragging.is_none());
     }

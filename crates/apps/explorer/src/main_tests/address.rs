@@ -54,7 +54,7 @@ fn a_place_landed_while_the_address_drop_is_open_refills_it_once_it_closes() {
     ex.build_address(&mut ctx, false);
     ex.focus = Focus::View;
     ex.key(key_in(reprisekit::textedit::keysym::F4), &mut ctx);
-    assert!(ex.address.combo.open.is_some(), "F4 opens the list");
+    assert!(ex.address.combo.open.is_some());
 
     ex.run(Command::GoTo(Place::Computer), &mut ctx);
     assert!(
@@ -63,7 +63,7 @@ fn a_place_landed_while_the_address_drop_is_open_refills_it_once_it_closes() {
     );
     let escape = Event::Key(key_in(reprisekit::textedit::keysym::ESCAPE));
     ex.event(crate::MAIN, escape, &mut ctx);
-    assert!(ex.address.combo.open.is_none(), "Escape closes the list");
+    assert!(ex.address.combo.open.is_none());
     assert!(!ex.address_places.contains(&Place::Folder(sub)));
     let computer = (ex.address_places.iter()).position(|p| *p == Place::Computer);
     assert_eq!(Some(ex.address.combo.selected), computer, "Computer is lit");
@@ -177,12 +177,12 @@ fn up_and_back_select_the_folder_the_window_came_from() {
     ex.run(Command::GoTo(Place::Folder(dir.path().join("b"))), &mut ctx);
     ex.run(Command::Up, &mut ctx);
     assert_eq!(ex.place, top);
-    assert_eq!(ex.selected_paths(), [dir.path().join("b")], "Up selects b");
+    assert_eq!(ex.selected_paths(), [dir.path().join("b")]);
 
     ex.run(Command::GoTo(Place::Folder(dir.path().join("c"))), &mut ctx);
     ex.run(Command::Back, &mut ctx);
     assert_eq!(ex.place, top);
-    assert_eq!(ex.selected_paths(), [dir.path().join("c")], "Back selects c");
+    assert_eq!(ex.selected_paths(), [dir.path().join("c")]);
 }
 
 #[test]
@@ -199,10 +199,7 @@ fn a_blink_redraws_only_while_the_address_field_has_the_caret() {
     let (whole, blink) = repriseapp::check_blink_for_tests(&mut app, MAIN, &mut ctx);
     assert!(blink * 50 < whole, "{blink} of {whole} px");
     let _ = app.event(MAIN, Event::Focus(false), &mut ctx);
-    assert!(
-        !app.event(MAIN, Event::Blink, &mut ctx).redraw,
-        "nor while the window is without the keyboard"
-    );
+    assert!(!app.event(MAIN, Event::Blink, &mut ctx).redraw);
 }
 
 #[test]
@@ -219,10 +216,10 @@ fn the_wheel_under_the_open_address_list_leaves_the_view() {
         y: view.y + 20,
         rows: reprisekit::pointer::WHEEL_ROWS,
     };
-    assert!(ex.address.combo.toggle(), "the list opens");
+    assert!(ex.address.combo.toggle());
     ex.pointer(wheel, &mut ctx);
-    assert_eq!(ex.sv.top, 0, "the view stays under the open list");
-    assert!(ex.address.combo.open.is_some(), "the list stays open");
+    assert_eq!(ex.sv.top, 0);
+    assert!(ex.address.combo.open.is_some());
     ex.address.combo.toggle();
     ex.pointer(wheel, &mut ctx);
     assert!(ex.sv.top > 0, "closed, the notch scrolls the view");
@@ -267,31 +264,31 @@ fn the_open_address_list_closes_on_escape_and_on_a_press_elsewhere() {
     let here = ex.address.text().to_string();
 
     ex.pointer(press(drop.0, drop.1, crate::BTN_LEFT), &mut ctx);
-    assert!(ex.address.combo.open.is_some(), "the drop arrow opens the list");
+    assert!(ex.address.combo.open.is_some());
     ex.key(key_in(reprisekit::textedit::keysym::DOWN), &mut ctx);
     ex.key(key_in(reprisekit::textedit::keysym::ESCAPE), &mut ctx);
-    assert_eq!(ex.address.combo.open, None, "Escape closes the list");
-    assert_eq!(ex.address.text(), here, "the field shows where we are again");
-    assert_eq!(ex.focus, Focus::Address, "the field keeps the focus");
+    assert_eq!(ex.address.combo.open, None);
+    assert_eq!(ex.address.text(), here);
+    assert_eq!(ex.focus, Focus::Address);
 
     ex.key(key_in(reprisekit::textedit::keysym::F4), &mut ctx);
-    assert!(ex.address.combo.open.is_some(), "F4 opens the list");
+    assert!(ex.address.combo.open.is_some());
     let (_, rows, _) = address_spots(&ex, &ctx);
     let below = (view.x + 5, view.bottom() - 5);
     assert!(rows.iter().all(|r| r.1 + 20 < below.1), "the press lands clear of the list");
     ex.pointer(press(below.0, below.1, crate::BTN_LEFT), &mut ctx);
-    assert_eq!(ex.address.combo.open, None, "a press in the view closes the list");
+    assert_eq!(ex.address.combo.open, None);
 
     ex.pointer(press(drop.0, drop.1, crate::BTN_LEFT), &mut ctx);
     ex.pointer(press(below.0, below.1, crate::BTN_RIGHT), &mut ctx);
-    assert_eq!(ex.address.combo.open, None, "a right press closes the list");
-    assert!(ex.popup.is_none(), "and opens no menu");
+    assert_eq!(ex.address.combo.open, None);
+    assert!(ex.popup.is_none());
 }
 
 #[test]
 fn the_open_address_list_lights_the_row_under_the_pointer_and_enter_takes_it() {
     let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
-    assert!(ex.address.combo.toggle(), "the list opens");
+    assert!(ex.address.combo.toggle());
     let (_, rows, _) = address_spots(&ex, &ctx);
     let documents = ex
         .address_places
@@ -300,14 +297,14 @@ fn the_open_address_list_lights_the_row_under_the_pointer_and_enter_takes_it() {
         .expect("Documents in the list");
     let (x, y) = rows[documents];
     ex.pointer(PointerInput::Motion { x, y }, &mut ctx);
-    assert_eq!(ex.address.combo.open, Some(documents), "the row under the pointer lights");
+    assert_eq!(ex.address.combo.open, Some(documents));
 
     ex.key(key_in(reprisekit::textedit::keysym::DOWN), &mut ctx);
-    assert_eq!(ex.address.combo.open, Some(documents + 1), "Down moves the highlight");
+    assert_eq!(ex.address.combo.open, Some(documents + 1));
     ex.key(key_in(reprisekit::textedit::keysym::UP), &mut ctx);
     ex.key(key_in(reprisekit::textedit::keysym::RETURN), &mut ctx);
-    assert_eq!(ex.address.combo.open, None, "Enter closes the list");
-    assert_eq!(ex.place, Place::Documents, "and goes to the lit row");
+    assert_eq!(ex.address.combo.open, None);
+    assert_eq!(ex.place, Place::Documents);
 }
 
 fn completion_rows(ex: &Explorer) -> &[String] {
@@ -344,16 +341,13 @@ fn a_press_on_a_file_closes_the_address_completion_and_selects_the_file() {
     let px = ctx.theme.fonts.size_px;
     let r = ex.layout(&ctx).address.expect("the address bar");
     let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
-    assert!(
-        !al.complete.is_some_and(|l| l.list.contains(x, y)),
-        "the press lands clear of the list"
-    );
+    assert!(!al.complete.is_some_and(|l| l.list.contains(x, y)));
     let press = press_input(x, y, 0);
     assert!(ex.pointer(press, &mut ctx).redraw);
-    assert!(!ex.address.combo.completing(), "the list closed");
-    assert_eq!(ex.sv.selection.single(), Some(a), "the press selected a.txt");
+    assert!(!ex.address.combo.completing());
+    assert_eq!(ex.sv.selection.single(), Some(a));
     ex.key(key_in(reprisekit::textedit::keysym::F2), &mut ctx);
-    assert_eq!(ex.sv.edit.as_ref().map(|e| e.0), Some(a), "F2 renames a.txt");
+    assert_eq!(ex.sv.edit.as_ref().map(|e| e.0), Some(a));
 }
 
 fn completion_row_at(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
@@ -483,14 +477,14 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
         vec![Entry { name: "sub".into(), dir: true }, Entry { name: "a.txt".into(), dir: false }];
     let (pc, edit) = ex.address.combo.completion_mut().expect("the address field");
     pc.set_listing(edit, &want, entries);
-    assert!(!ex.address.combo.completing(), "the listing that lands leaves the list shut");
+    assert!(!ex.address.combo.completing());
 
     ex.focus = Focus::Address;
     ex.key(
         repriseapp::KeyInput::pressed('s' as u32, Some("s"), repriseapp::Mods::default()),
         &mut ctx,
     );
-    assert_eq!(completion_rows(&ex), ["sub/"], "the next key opens the list");
+    assert_eq!(completion_rows(&ex), ["sub/"]);
 }
 
 #[test]
@@ -507,7 +501,7 @@ fn ctrl_l_focuses_the_address_with_its_text_selected() {
     );
     assert_eq!(ex.focus, Focus::Address);
     let edit = ex.address.combo.edit.as_ref().expect("the field's edit");
-    assert_eq!(edit.selection(), 0..ex.address.text().len(), "the whole path");
+    assert_eq!(edit.selection(), 0..ex.address.text().len());
 }
 
 #[test]
@@ -533,7 +527,7 @@ fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
     dir.file("new.txt", "x");
     ex.refresh(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
-    assert!(ex.items.iter().any(|it| it.name == "new.txt"), "the relist landed");
+    assert!(ex.items.iter().any(|it| it.name == "new.txt"));
     type_in(&mut ex, &mut ctx, tail);
 
     assert_eq!(ex.focus, Focus::Address);
@@ -609,12 +603,11 @@ fn a_typed_folder_that_is_not_there_leaves_its_text_selected() {
     assert_eq!(edit.selection(), typed.len()..typed.len(), "typed, nothing selected");
     navigate(&mut ex, &typed, &mut ctx);
     assert!(
-        matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. }) if text.starts_with("Cannot find")),
-        "the Cannot find box"
+        matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. }) if text.starts_with("Cannot find"))
     );
     assert_eq!(ex.address.text(), typed);
     let edit = ex.address.combo.edit.as_ref().expect("the field's edit");
-    assert_eq!(edit.selection(), 0..typed.len(), "the whole typed text");
+    assert_eq!(edit.selection(), 0..typed.len());
 }
 
 #[test]
@@ -689,7 +682,7 @@ fn a_chevron_menu_on_a_dead_mount_says_that_it_reads_and_does_not_block() {
     let closed = Held::reads(&mut ex);
     let started = std::time::Instant::now();
     ex.open_crumb_menu(last, (10, 30), &mut ctx);
-    assert!(started.elapsed() < std::time::Duration::from_secs(1), "no wait on the read");
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
     let rows = |ex: &Explorer| -> Vec<String> {
         let p = ex.popup.as_ref().expect("the menu is open");
         (p.menu().items().iter())
