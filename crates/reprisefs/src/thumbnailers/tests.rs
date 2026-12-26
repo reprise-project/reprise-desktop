@@ -216,27 +216,6 @@ fn with_every_slot_taken_nothing_runs() {
     assert!(ran.exists(), "it runs once a slot frees");
 }
 
-/// Confined as in a session. None where bubblewrap or a systemd user manager cannot run.
-fn jailed(dir: &Path, deadline: Duration) -> Option<Runner> {
-    let jail = Jail::find(std::env::var_os("PATH").as_deref())?;
-    let Jail::Bwrap { bwrap, systemd_run } = &jail else {
-        return None;
-    };
-    let runs = |argv: &[&std::ffi::OsStr]| {
-        Command::new(argv[0])
-            .args(&argv[1..])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    };
-    let bw = [bwrap.as_os_str(), "--ro-bind".as_ref(), "/".as_ref(), "/".as_ref()];
-    let scope = [systemd_run.as_os_str(), "--user".as_ref(), "--scope".as_ref()];
-    let ok = runs(&[&bw[..], &["--unshare-all".as_ref(), "/usr/bin/true".as_ref()]].concat())
-        && runs(&[&scope[..], &["--quiet".as_ref(), "/usr/bin/true".as_ref()]].concat());
-    ok.then(|| Runner::new(dir, deadline, jail))
-}
-
 #[test]
 fn without_bubblewrap_there_is_no_jail() {
     let dir = tempfile::tempdir().unwrap();
@@ -249,10 +228,8 @@ fn without_bubblewrap_there_is_no_jail() {
 #[test]
 fn a_jailed_thumbnailer_sees_only_its_input_and_output_and_no_network() {
     let dir = tempfile::tempdir().unwrap();
-    let Some(r) = jailed(dir.path(), PLENTY) else {
-        eprintln!("SKIPPED: bubblewrap or a systemd user manager cannot run here");
-        return;
-    };
+    let Some(jail) = bwrap_jail(dir.path()) else { return };
+    let r = Runner::new(dir.path(), PLENTY, jail);
     let host_net = std::fs::read_link("/proc/self/ns/net").unwrap();
     let secret = dir.path().join("secret");
     std::fs::write(&secret, "x").unwrap();
@@ -627,29 +604,29 @@ fn a_batch_starts_one_scope_described_by_its_program() {
     );
 }
 
-/// Without the scope, as a test session has no user bus. None where bubblewrap does not run.
+/// Without the scope, as a test session has no user bus. None, reported, where bubblewrap does
+/// not run.
 pub(crate) fn bwrap_jail(dir: &Path) -> Option<Jail> {
-    let Some(Jail::Bwrap { bwrap, .. }) = Jail::find(std::env::var_os("PATH").as_deref()) else {
+    let bwrap = resolve("bwrap", std::env::var_os("PATH").as_deref()).filter(|bwrap| {
+        Command::new(bwrap)
+            .args(["--ro-bind", "/", "/", "--unshare-all", "true"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    });
+    let Some(bwrap) = bwrap else {
+        reprisebus::testbus::skipped("bubblewrap does not run here");
         return None;
     };
-    let runs = Command::new(&bwrap)
-        .args(["--ro-bind", "/", "/", "--unshare-all", "true"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
     let skip = "while [ \"$1\" != -- ]; do shift; done; shift; exec \"$@\"";
-    let systemd_run = script(dir, "systemd-run", skip);
-    runs.then_some(Jail::Bwrap { bwrap, systemd_run })
+    Some(Jail::Bwrap { bwrap, systemd_run: script(dir, "systemd-run", skip) })
 }
 
 #[test]
 fn each_jail_of_a_batch_sees_only_its_own_input_and_a_fresh_scratch_folder() {
     let dir = tempfile::tempdir().unwrap();
-    let Some(jail) = bwrap_jail(dir.path()) else {
-        eprintln!("SKIPPED: bubblewrap does not run here");
-        return;
-    };
+    let Some(jail) = bwrap_jail(dir.path()) else { return };
     let music = dir.path().join("music");
     std::fs::create_dir(&music).unwrap();
     let (a, b, key, notes) =
@@ -685,10 +662,7 @@ fn each_jail_of_a_batch_sees_only_its_own_input_and_a_fresh_scratch_folder() {
 #[test]
 fn a_file_the_jail_cannot_bind_answers_for_itself_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let Some(jail) = bwrap_jail(dir.path()) else {
-        eprintln!("SKIPPED: bubblewrap does not run here");
-        return;
-    };
+    let Some(jail) = bwrap_jail(dir.path()) else { return };
     let (a, looped, b) =
         (dir.path().join("a.mp3"), dir.path().join("loop.mp3"), dir.path().join("b.mp3"));
     std::fs::write(&a, "A").unwrap();

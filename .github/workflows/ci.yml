@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-79c797d61eb0
+      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-5eff9fc99354
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     container:
-      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-79c797d61eb0
+      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-5eff9fc99354
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -95,15 +95,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-79c797d61eb0
+      image: ghcr.io/reprise-project/reprise-ci:2026-12-09-5eff9fc99354
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-      # FUSE in a user namespace: SYS_ADMIN opens seccomp to unshare and mount, docker-default AppArmor
-      # denies mount, MAC_ADMIN and a writable /proc/sys let the first step lift Ubuntu's userns limit.
+      # FUSE and bubblewrap in a user namespace: docker's seccomp denies pivot_root and its AppArmor
+      # mount, MAC_ADMIN and a writable /proc/sys let the first step lift Ubuntu's userns limit.
       options: >-
         --device /dev/fuse
-        --cap-add SYS_ADMIN --cap-add MAC_ADMIN
+        --cap-add SYS_ADMIN --cap-add MAC_ADMIN --security-opt seccomp=unconfined
         --security-opt apparmor=unconfined --security-opt systempaths=unconfined
     env:
       CARGO_HOME: /home/builder/.cargo

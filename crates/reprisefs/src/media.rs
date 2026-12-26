@@ -260,10 +260,7 @@ mod tests {
         use crate::thumbnailers::tests::{PLENTY, bwrap_jail};
         use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().unwrap();
-        let Some(jail) = bwrap_jail(dir.path()) else {
-            eprintln!("SKIPPED: bubblewrap does not run here");
-            return;
-        };
+        let Some(jail) = bwrap_jail(dir.path()) else { return };
         let mut runner = Runner::new(dir.path(), PLENTY, jail);
         runner.short = Some(("hang.mp3", Duration::from_millis(500)));
         runner.lanes = 2;

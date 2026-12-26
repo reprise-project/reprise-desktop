@@ -334,10 +334,11 @@ mod tests {
     const BLUE: [u8; 4] = [20, 60, 200, 255];
     const NO_HURRY: Duration = Duration::from_secs(60);
 
-    /// False, saying so, without libde265.
+    /// False without libde265, which `REPRISE_TEST_STRICT` does not allow.
     fn loaded() -> bool {
         let got = load();
         if let Err(e) = &got {
+            assert!(std::env::var_os("REPRISE_TEST_STRICT").is_none(), "{e}");
             eprintln!("{e}; skipped");
         }
         got.is_ok()

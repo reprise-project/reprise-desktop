@@ -12,7 +12,7 @@ See [docs/install.md](docs/install.md) for requirements and how to build and run
     cargo clippy --workspace --all-targets -- -D warnings
     scripts/pin-env cargo nextest run --workspace
 
-`scripts/pin-env` sets up the fonts and environment the [pixel tests](#run-pixel-and-ui-checks) need. Its first run downloads the fonts.
+`scripts/pin-env` sets up the fonts and environment the [pixel tests](#run-pixel-and-ui-checks) need. Its first run downloads the fonts. Under it, the tests of the thumbnail jail and of HEIC pictures fail without `bubblewrap` and `libde265`.
 
 `cargo nextest` ([cargo-nextest](https://nexte.st) 0.9.149+) reads `.config/nextest.toml` and runs each test in its own process. `scripts/pin-env cargo test --workspace` runs the same tests without it.
 
