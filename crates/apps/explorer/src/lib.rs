@@ -294,6 +294,8 @@ pub(crate) struct Reading {
     /// The read started after its work was set: the work runs when it lands, whatever relist
     /// joined it, so a run of relists defers it at most once.
     fresh: bool,
+    /// Not only a watch wants it ([`Explorer::unasked`]).
+    asked: bool,
 }
 
 /// Work that waits on a place's listing ([`Explorer::once_listed`]).
@@ -2247,7 +2249,10 @@ impl Explorer {
             return Reply::none();
         }
         let here = self.place.clone();
-        self.refill_tree_node(&here, ctx);
+        // An archive's node is read once its listing is, as one that fails would empty it.
+        if !matches!(here, Place::Archive(..)) {
+            self.refill_tree_node(&here, ctx);
+        }
         if let Some(reply) = self.search_again(ctx) {
             return reply;
         }
@@ -2382,11 +2387,11 @@ impl Explorer {
             let i = self.left.iter().position(|r| r.key == key)?;
             Some(self.left.swap_remove(i))
         });
+        let asked = self.wait_end.is_none() || joined.as_ref().is_some_and(|r| r.asked);
         // What waits on the read runs from `take_read`, once the listing is shown and outside any
         // `keeping_view` of this relist.
-        if let Some(mut r) = joined.take_if(|r| !r.after.is_empty()) {
-            r.again = true;
-            self.reading = Some(r);
+        if let Some(r) = joined.take_if(|r| !r.after.is_empty()) {
+            self.reading = Some(Reading { again: true, asked, ..r });
             return Reply::none();
         }
         let (begun, job, again) = match joined {
@@ -2397,12 +2402,13 @@ impl Explorer {
             }
         };
         if !carried.is_empty() {
-            self.reading = Some(Reading { key, job, begun, again, after: carried, fresh: !again });
+            let (after, fresh) = (carried, !again);
+            self.reading = Some(Reading { key, job, begun, again, after, fresh, asked });
             return Reply::none();
         }
         match job.wait(self.list_wait()) {
             Some(read) => {
-                let reply = self.show_read(read, ctx);
+                let reply = self.show_landed(read, asked, ctx);
                 self.departures.landed(begun);
                 if again {
                     self.read_again(ctx);
@@ -2410,8 +2416,8 @@ impl Explorer {
                 reply
             }
             None => {
-                self.reading =
-                    Some(Reading { key, job, begun, again, after: Vec::new(), fresh: false });
+                let (after, fresh) = (Vec::new(), false);
+                self.reading = Some(Reading { key, job, begun, again, after, fresh, asked });
                 Reply::none()
             }
         }
@@ -2439,6 +2445,7 @@ impl Explorer {
             again: false,
             after: Vec::new(),
             fresh: false,
+            asked: false,
         });
     }
 
@@ -2496,10 +2503,10 @@ impl Explorer {
     /// Shows a place read late ([`Explorer::show`]), keeping the view when it is the one shown.
     pub(crate) fn take_read(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let read = self.reading.as_ref()?.job.take()?;
-        let Reading { begun, again, after, fresh, .. } = self.reading.take()?;
+        let Reading { begun, again, after, fresh, asked, .. } = self.reading.take()?;
         self.departures.landed(begun);
         let reply = if read.place == self.place {
-            self.keeping_view(ctx, |ex, ctx| ex.show_read(read, ctx))
+            self.keeping_view(ctx, |ex, ctx| ex.show_landed(read, asked, ctx))
         } else {
             self.show_read(read, ctx)
         };
@@ -2521,6 +2528,16 @@ impl Explorer {
         };
         self.follow_tab_view(ctx);
         Some(reply)
+    }
+
+    /// An archive that a program is still writing does not read for a moment: what stands stays,
+    /// without a box, unless the read was `asked` for. The next change reads it again.
+    fn show_landed(&mut self, read: Read, asked: bool, ctx: &mut Ctx) -> Reply {
+        let failed = matches!(read.listed.error, Some(place::Unread::Why(_)));
+        if failed && !asked && read.place == self.place {
+            return Reply::none();
+        }
+        self.show_read(read, ctx)
     }
 
     fn show_read(&mut self, read: Read, ctx: &mut Ctx) -> Reply {
@@ -2629,6 +2646,9 @@ impl Explorer {
         // whose drive was ejected, the window goes on ([`Explorer::follow_gone`]); one that is still
         // there stays shown.
         if !matches!(self.unread, Some(place::Unread::Failed)) {
+            if relisted && self.unread.is_none() && matches!(place, Place::Archive(..)) {
+                self.refill_tree_node(&place, ctx);
+            }
             self.tree_follow(&place, ctx);
             // An empty drive's node lost its + as it opened, and only its own read gives it back.
             let node = self.tree_path_of(&place).and_then(|p| self.tree.node(&p));
@@ -2658,16 +2678,22 @@ impl Explorer {
             _ => Reply::none(),
         };
         if let Some(w) = self.watch.as_mut() {
-            match place.path() {
-                Some(_) if place == Place::RecycleBin => {
+            match (&place, place.path()) {
+                (Place::RecycleBin, Some(_)) => {
                     let add = w.watch_all_later();
                     drop(Job::spawn(None, move || add.run(&place::bin_watches())));
                 }
-                Some(dir) => {
+                (Place::Archive(file, _), _) => {
+                    let add = w.watch_written_later();
+                    let dir = file.parent().unwrap_or(file).to_path_buf();
+                    let named = [(dir, file.file_name().map(std::ffi::OsString::from))];
+                    drop(Job::spawn(None, move || add.run(&named)));
+                }
+                (_, Some(dir)) => {
                     let add = w.watch(&dir);
                     drop(Job::spawn(None, move || add.run()));
                 }
-                None => w.clear(),
+                (_, None) => w.clear(),
             }
         }
         Reply { redraw: true, ..closed.and(failed) }

@@ -48,6 +48,7 @@ fn a_rename_whose_relist_lands_late_keeps_the_renamed_item_selected() {
         again: false,
         after: Vec::new(),
         fresh: false,
+        asked: true,
     });
 
     ex.held = Some(Arc::default());

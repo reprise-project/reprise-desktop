@@ -1089,6 +1089,7 @@ pub(crate) mod tests {
             again: false,
             after: Vec::new(),
             fresh: false,
+            asked: true,
         });
         assert!(!ex.awaits_server(&go), "its shares are being read");
 
@@ -1145,6 +1146,7 @@ pub(crate) mod tests {
                 again: false,
                 after: Vec::new(),
                 fresh: false,
+                asked: true,
             });
             ex.once_listed(place.clone(), AfterRead::LeaveAddress, &mut ctx);
             assert!(ex.focus == Focus::Address, "till the folder is listed");

@@ -281,7 +281,15 @@ impl Watch {
             generation: lock(&self.shared).generation,
             changed: Arc::downgrade(&self.changed),
             wake: self.wake.clone(),
+            mask: mask() | WatchMask::MOVE_SELF | WatchMask::DELETE_SELF,
         }
+    }
+
+    /// [`Watch::watch_all_later`] for files read whole: one written or put in place counts, one
+    /// that leaves its name does not.
+    pub fn watch_written_later(&mut self) -> AllAdder {
+        let mask = WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO;
+        AllAdder { mask, ..self.watch_all_later() }
     }
 
     /// Stop watching anything.
@@ -311,11 +319,12 @@ impl Watch {
         gone
     }
 
-    /// Whether the [`Adder`] of the last [`Watch::watch`] has run to its end, for tests in other
-    /// crates to change the folder only once it is watched.
+    /// Whether the [`Adder`] of the last [`Watch::watch`] has run to its end, or an [`AllAdder`]
+    /// added a folder, for tests in other crates to change one only once it is watched.
     #[doc(hidden)]
     pub fn added(&self) -> bool {
-        lock(&self.shared).shown.as_ref().is_some_and(|s| s.added)
+        let shared = lock(&self.shared);
+        shared.shown.as_ref().map_or(!shared.wds.is_empty(), |s| s.added)
     }
 
     #[cfg(test)]
@@ -449,6 +458,7 @@ pub struct AllAdder {
     generation: u64,
     changed: std::sync::Weak<AtomicBool>,
     wake: Wake,
+    mask: WatchMask,
 }
 
 impl AllAdder {
@@ -475,10 +485,7 @@ impl AllAdder {
             if lock(&self.shared).generation != self.generation {
                 return;
             }
-            let added = self.watches.add(
-                dir,
-                mask() | WatchMask::MOVE_SELF | WatchMask::DELETE_SELF | WatchMask::MASK_ADD,
-            );
+            let added = self.watches.add(dir, self.mask | WatchMask::MASK_ADD);
             let mut shared = lock(&self.shared);
             match added {
                 Ok(wd) if shared.generation != self.generation => {
@@ -600,6 +607,22 @@ mod tests {
         std::fs::create_dir(dir.path().join("Trash")).expect("mkdir");
         watch.sync();
         assert!(watch.take_changed(), "the named entry is");
+    }
+
+    #[test]
+    fn a_file_watched_for_what_is_written_counts_a_new_one_and_not_its_leaving() {
+        let mut watch = Watch::new(|| {}).expect("inotify");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [zip, new] = ["pack.zip", "new"].map(|n| dir.path().join(n));
+        std::fs::write(&zip, "old").expect("write");
+        watch.watch_written_later().run(&[(dir.path().to_path_buf(), Some("pack.zip".into()))]);
+        std::fs::remove_file(&zip).expect("remove");
+        watch.sync();
+        assert!(!watch.take_changed(), "it left");
+
+        std::fs::write(&new, "new").expect("write");
+        std::fs::rename(&new, &zip).expect("rename");
+        assert!(changes_soon(&mut watch), "another took its name");
     }
 
     #[test]
