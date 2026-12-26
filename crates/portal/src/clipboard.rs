@@ -160,7 +160,7 @@ fn offerable(asked: Vec<String>) -> Vec<String> {
 }
 
 pub(crate) fn reprise_mark(mime: &str) -> bool {
-    mime.starts_with("application/x-reprise-")
+    mime.strip_prefix("application/").unwrap_or(mime).starts_with("x-reprise-")
 }
 
 /// Pass what comes from `from` to `to` once `go` agrees: at most [`MAX_PASTE_BYTES`], read within
@@ -439,7 +439,8 @@ mod tests {
 
     #[test]
     fn a_password_copy_shows_no_types_and_reprise_marks_never_show() {
-        let copy = strings(&["text/plain", "application/x-reprise-sandboxed", "image/png"]);
+        let marks = ["application/x-reprise-sandboxed", "x-reprise-rdp-1-0"];
+        let copy = strings(&["text/plain", marks[0], "image/png", marks[1]]);
         assert_eq!(shown(&copy), strings(&["text/plain", "image/png"]));
         let secret = strings(&["text/plain", SECRET_HINT]);
         assert!(shown(&secret).is_empty());
