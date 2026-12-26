@@ -188,8 +188,7 @@ fn a_kept_pin_that_activated_is_answered_again_after_the_modem_relocks() {
     let nm = saved(&w, sim_kept(), Fake::default());
     assert_eq!(texts(reply(&ask_pin(&w, sim_kept(), USER_ASKS)), GSM)["pin"], "1111");
     nm.set(ACTIVATED);
-    // The follow reads the activation every 250 ms; an ask before it saw ACTIVATED would count.
-    std::thread::sleep(Duration::from_secs(1));
+    until_taken(&w, &sim_kept(), GSM, "pin");
     let rx = ask_pin(&w, sim_kept(), USER_ASKS);
     assert_eq!(texts(reply(&rx), GSM)["pin"], "1111", "from the keyring, no box");
     assert_eq!(items(&w), 1);
