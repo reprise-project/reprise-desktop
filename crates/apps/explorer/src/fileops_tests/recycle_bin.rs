@@ -224,7 +224,10 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(clip.clone(), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.job.is_some()), "the failure asks");
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Confirm(c)) if matches!(c.asks, crate::dialogs::Asks::Failed(_))),
+        "the failure asks"
+    );
     let abort = reprisekit::controls::dlgtemplate::BUTTON_IDS[3];
     let end = ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(abort), &mut ctx);
     let end = end.and(ex.finish_puts(&mut ctx));
@@ -547,10 +550,12 @@ fn the_bin_shows_origins_and_deletes_for_good() {
     let Some(Dialog::Confirm(c)) = ex.take_up() else {
         panic!("Delete asks first");
     };
-    assert!(c.erase);
+    assert!(c.asks.erases());
     assert_eq!(c.title, "Confirm File Delete");
     assert!(c.text.contains("delete 'b.txt'?"), "{}", c.text);
-    let items = c.bin.expect("raised in the bin, it keeps the items as listed");
+    let crate::dialogs::Asks::EraseFromBin(items) = c.asks else {
+        panic!("raised in the bin, it keeps the items as listed");
+    };
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].0, ex.bin_item(b).expect("b"));
     assert!(items[0].1.is_some());

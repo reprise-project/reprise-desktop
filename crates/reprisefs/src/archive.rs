@@ -1299,7 +1299,7 @@ impl Flight {
 #[derive(Debug)]
 pub struct Opened(PathBuf, Stamp, Key);
 
-/// Whether `key` opens `archive` ([`try_key`]), Some when it does.
+/// None when `key` is not its password ([`try_key`]).
 pub fn check_key(archive: &Path, key: Key, m: &Meter) -> Result<Option<Opened>, String> {
     let stamp = Stamp::of(archive).ok_or_else(|| tr!("archive-missing"))?;
     let opens = try_key(archive, &key, m)?;

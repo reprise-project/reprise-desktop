@@ -293,7 +293,7 @@ fn an_appimage_start_asks_as_a_double_click_does_and_cancel_runs_nothing() {
         let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
             panic!("the question is up");
         };
-        assert!(c.script.is_some(), "the run question");
+        assert!(matches!(c.asks, crate::dialogs::Asks::Run { .. }), "the run question");
         assert_eq!(c.buttons(), buttons, "{mode:o}");
         let reply = ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert_eq!(reply.handoffs, 0, "Enter runs nothing");

@@ -157,8 +157,8 @@ fn a_typed_launcher_runs_and_a_typed_disk_image_asks_to_mount() {
     navigate(&mut ex, &image.display().to_string(), &mut ctx);
     match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c)) => {
-            assert!(c.mount, "the mount question");
-            assert_eq!(c.paths, [image]);
+            assert!(matches!(c.asks, crate::dialogs::Asks::Mount(_)), "the mount question");
+            assert_eq!(c.paths(), [image]);
         }
         _ => panic!("the mount question is up"),
     }

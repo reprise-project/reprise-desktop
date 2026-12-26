@@ -145,7 +145,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
         Some(crate::dialogs::Dialog::Confirm(c)) => {
             assert_eq!(c.title, "Open File");
             assert_eq!(c.buttons(), ["&Run", "Run in &Terminal", "Open in &Notepad", "Cancel"]);
-            c.script.is_some()
+            matches!(c.asks, crate::dialogs::Asks::Run { .. })
         }
         _ => false,
     };
@@ -365,7 +365,12 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
 
 fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
     match ex.dialog() {
-        Some(crate::dialogs::Dialog::Confirm(c)) if c.script.is_some() || c.launcher.is_some() => {
+        Some(crate::dialogs::Dialog::Confirm(c))
+            if matches!(
+                c.asks,
+                crate::dialogs::Asks::Run { .. } | crate::dialogs::Asks::Launcher { .. }
+            ) =>
+        {
             assert_eq!(c.title, "Open File");
             Some(c.buttons())
         }
@@ -758,10 +763,12 @@ fn asks_then_opens(ex: &mut Explorer, image: &std::path::Path, docs: &[&PathBuf]
         panic!("the AppImage's question is up");
     };
     assert!(c.text.contains("cad.AppImage"), "{}", c.text);
-    assert_eq!(c.paths[0], image);
-    assert_eq!(c.paths[1..].iter().collect::<Vec<_>>(), docs);
-    let question = c.script.clone().expect("a run question").1;
-    let docs = c.paths[1..].to_vec();
+    let crate::dialogs::Asks::Run { path, docs: asked, question, .. } = &c.asks else {
+        panic!("a run question");
+    };
+    assert_eq!(path, image);
+    assert_eq!(asked.iter().collect::<Vec<_>>(), docs);
+    let (question, docs) = (question.clone(), asked.clone());
     ex.dismiss_up(ctx);
     assert!(ex.launches.is_empty(), "Cancel starts nothing");
     ex.open_in_image(image.into(), docs.clone(), question.answered(), ctx);

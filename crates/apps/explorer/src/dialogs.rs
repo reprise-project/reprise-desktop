@@ -46,50 +46,55 @@ pub const PROGRAM_BROWSE: WinId = WinId::named("program browse");
 
 pub use reprisefs::bincap::ConfirmKind;
 
+/// What a question box asks, with what its answers act on.
+pub(crate) enum Asks {
+    /// Yes erases each path marked and sends the others to their Recycle Bin.
+    Delete { paths: Vec<PathBuf>, erase: Vec<bool> },
+    /// Yes erases what the Recycle Bin's Empty task counted.
+    EmptyBin(reprisefs::trash::Counted),
+    /// Yes erases these items of the Recycle Bin, as they were when the box went up.
+    EraseFromBin(Vec<crate::fileops::AskedItem>),
+    /// Yes deletes `paths`, entries of `zip`; `for_good` when Undo cannot take that back.
+    InZip { zip: PathBuf, paths: Vec<PathBuf>, for_good: bool },
+    /// Yes erases an item too big for its Recycle Bin, No leaves it; a batch adds Yes to All and
+    /// Cancel.
+    TooBig(reprisefs::bincap::TooBig),
+    /// Yes undoes `entry` while it is the one Undo reverses next, erasing what its Recycle Bin
+    /// refuses with `erase`. Asked before an Undo, or once one stopped at such an item.
+    Undo { entry: reprisefs::undo::EntryId, erase: bool },
+    /// Run runs a script as `open` says, or an AppImage with `docs`; Allow and Run sets its execute
+    /// bit first, Open in Notepad opens it there.
+    Run {
+        path: PathBuf,
+        docs: Vec<PathBuf>,
+        open: reprisefs::program::ScriptOpen,
+        question: reprisefs::program::Question,
+    },
+    /// Mount mounts this disk image.
+    Mount(PathBuf),
+    /// An item of a job failed and the job holds for the answer: Skip, Skip All, Retry or
+    /// Cancel ([`reprisefs::progress::Decision`]).
+    Failed(reprisefs::progress::Asked),
+    /// Allow Launching marks and launches the launcher at `path` while it holds the bytes `ask`
+    /// read ([`Explorer::ask_launcher`]).
+    Launcher { path: PathBuf, ask: Box<reprisefs::program::LauncherAsk> },
+    /// Yes runs a job too large for Undo ([`Explorer::ask_without_undo`]).
+    NoUndo(Box<crate::removing::PendingRemoval>),
+}
+
 pub struct Confirm {
     pub title: String,
     pub text: String,
     pub min_text_h: Option<i32>,
     pub template: Template,
     pub icon: IconSlot,
-    pub paths: Vec<PathBuf>,
-    pub erase: bool,
-    /// Per path of a Delete: Yes erases it rather than sending it to its Recycle Bin.
-    pub erase_each: Vec<bool>,
-    /// The Recycle Bin's Empty task raised it: Yes erases what it counted
-    /// rather than deleting `paths`.
-    pub empty_bin: Option<reprisefs::trash::Counted>,
-    /// Raised in the Recycle Bin: Yes deletes these items for good, as
-    /// they were when the prompt went up.
-    pub bin: Option<Vec<crate::fileops::AskedItem>>,
+    pub(crate) asks: Asks,
     /// The button Tab and the arrows moved the focus to, which each
     /// event's new form gets back; `None` ([`Confirm::default_button`]) when the prompt opens.
     pub focus: Option<&'static str>,
-    /// The question is about an item too big for its Recycle Bin: Yes erases it, No leaves it,
-    /// and a batch adds Yes to All and Cancel.
-    pub too_big: Option<reprisefs::bincap::TooBig>,
-    /// Yes undoes this entry while it is the one Undo reverses next, erasing what its Recycle Bin
-    /// refuses when the bool is set. Asked before an Undo, or once one stopped at such an item.
-    pub undo: Option<(reprisefs::undo::EntryId, bool)>,
-    /// The question before running `paths[0]`: Run runs a script as the `ScriptOpen` says, Allow
-    /// and Run sets its execute bit first, Open in Notepad opens it there.
-    pub script: Option<(reprisefs::program::ScriptOpen, reprisefs::program::Question)>,
-    /// The question before mounting the disk image `paths[0]`: Mount mounts it.
-    pub mount: bool,
-    /// An item of a job failed and the job holds for the answer: Skip, Skip All, Retry or
-    /// Cancel ([`reprisefs::progress::Decision`]).
-    pub job: Option<reprisefs::progress::Asked>,
-    /// Raised in a compressed folder of this zip: Yes deletes `paths`, the entries' paths in it,
-    /// for good when the bool is set.
-    pub in_zip: Option<(PathBuf, bool)>,
     /// A consent box ([`Form::set_consent`]) holds keys and presses back until this wait passes;
     /// kept here, as the box's form is built again for each draw and key.
     pub consent: Option<form::Arm>,
-    /// The question before the launcher `paths[0]`, not allowed to launch yet, opens, as read:
-    /// Allow Launching marks and launches it while it holds these bytes ([`Explorer::ask_launcher`]).
-    pub launcher: Option<Box<reprisefs::program::LauncherAsk>>,
-    /// The question before a job too large for Undo: Yes runs it ([`Explorer::ask_without_undo`]).
-    pub(crate) no_undo: Option<Box<crate::removing::PendingRemoval>>,
 }
 
 /// The buttons of the box a failed item raises, in [`Explorer::ask_failed`]'s order.
@@ -102,6 +107,14 @@ pub(crate) fn failed_buttons() -> [String; 4] {
     ]
 }
 
+fn in_notepad(path: &std::path::Path) -> Reply {
+    Reply {
+        spawn: vec![reprisefs::program::notepad_argv(path)],
+        spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),
+        ..Reply::default()
+    }
+}
+
 /// How long after a drop a box it raises asks to come up with the keyboard: the compositor
 /// trusts a drop target's activation for as long.
 pub(crate) const DROP_RAISE: std::time::Duration = std::time::Duration::from_secs(3);
@@ -109,64 +122,98 @@ pub(crate) const DROP_RAISE: std::time::Duration = std::time::Duration::from_sec
 pub(crate) use repriseapp::ERROR_ICON;
 pub(crate) const TRASH_ICON: &[&str] = &["user-trash-full"];
 
+impl Asks {
+    /// Whether Yes erases anything rather than sending it to the Recycle Bin.
+    pub(crate) fn erases(&self) -> bool {
+        match self {
+            Asks::Delete { erase, .. } => erase.contains(&true),
+            Asks::Undo { erase, .. } => *erase,
+            Asks::EmptyBin(_) | Asks::EraseFromBin(_) | Asks::InZip { .. } | Asks::TooBig(_) => {
+                true
+            }
+            Asks::Run { .. }
+            | Asks::Mount(_)
+            | Asks::Failed(_)
+            | Asks::Launcher { .. }
+            | Asks::NoUndo(_) => false,
+        }
+    }
+}
+
 impl Confirm {
-    /// With nothing more set, Yes deletes `paths`.
-    pub(crate) fn new(title: String, text: String, icon: IconSlot, paths: Vec<PathBuf>) -> Confirm {
+    pub(crate) fn asking(title: String, text: String, icon: IconSlot, asks: Asks) -> Confirm {
         Confirm {
             title,
             text,
             min_text_h: None,
             template: Template::MessageBox,
             icon,
-            paths,
-            erase: false,
-            erase_each: Vec::new(),
-            empty_bin: None,
-            bin: None,
+            asks,
             focus: None,
-            too_big: None,
-            undo: None,
-            script: None,
-            mount: false,
-            job: None,
-            in_zip: None,
             consent: None,
-            launcher: None,
-            no_undo: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn paths(&self) -> &[PathBuf] {
+        match &self.asks {
+            Asks::Delete { paths, .. } | Asks::InZip { paths, .. } => paths,
+            Asks::Run { path, .. } | Asks::Mount(path) | Asks::Launcher { path, .. } => {
+                std::slice::from_ref(path)
+            }
+            _ => &[],
         }
     }
 
     pub(crate) fn buttons(&self) -> Vec<String> {
-        if let Some(ask) = &self.launcher {
-            return ask.buttons().iter().map(|b| b.label()).collect();
-        }
-        if let Some((open, q)) = &self.script {
-            return RunButton::labels(&q.asked.buttons(*open));
-        }
-        if self.mount {
-            return reprisefs::udisks::mount_buttons().to_vec();
-        }
-        let labels: Vec<String> = match &self.too_big {
-            _ if self.job.is_some() => failed_buttons().to_vec(),
-            Some(q) if q.many() => vec![
+        match &self.asks {
+            Asks::Launcher { ask, .. } => ask.buttons().iter().map(|b| b.label()).collect(),
+            Asks::Run { open, question, .. } => RunButton::labels(&question.asked.buttons(*open)),
+            Asks::Mount(_) => reprisefs::udisks::mount_buttons().to_vec(),
+            Asks::Failed(_) => failed_buttons().to_vec(),
+            Asks::TooBig(q) if q.many() => vec![
                 dlgtemplate::yes(),
                 reprisekit::kit_tr!("yes-to-all"),
                 dlgtemplate::no(),
                 reprisekit::kit_tr!("cancel"),
             ],
-            _ => vec![dlgtemplate::yes(), dlgtemplate::no()],
-        };
-        labels
+            Asks::TooBig(_)
+            | Asks::Delete { .. }
+            | Asks::EmptyBin(_)
+            | Asks::EraseFromBin(_)
+            | Asks::InZip { .. }
+            | Asks::Undo { .. }
+            | Asks::NoUndo(_) => vec![dlgtemplate::yes(), dlgtemplate::no()],
+        }
     }
 
     /// The button Enter presses when the box opens: No on a delete that erases, Cancel on the
     /// mount, run and launcher questions.
     pub(crate) fn default_button(&self) -> usize {
-        let holds_back = self.mount || self.no_undo.is_some();
-        if self.script.is_some() || holds_back || self.launcher.is_some() {
-            return self.buttons().len() - 1;
+        let buttons = self.buttons();
+        match &self.asks {
+            Asks::Failed(_) => 0,
+            Asks::Run { .. } | Asks::Mount(_) | Asks::Launcher { .. } | Asks::NoUndo(_) => {
+                buttons.len() - 1
+            }
+            asks @ (Asks::Delete { .. }
+            | Asks::EmptyBin(_)
+            | Asks::EraseFromBin(_)
+            | Asks::InZip { .. }
+            | Asks::TooBig(_)
+            | Asks::Undo { .. }) => dlgtemplate::delete_default_index(&buttons, asks.erases()),
         }
-        dlgtemplate::delete_default_index(&self.buttons(), self.erase)
+    }
+
+    /// The place among [`Confirm::buttons`] of the button `out` presses.
+    fn pressed(&self, out: &form::Event) -> Option<usize> {
+        match out {
+            form::Event::Default => Some(self.default_button()),
+            form::Event::Pressed(id) => {
+                (dlgtemplate::BUTTON_IDS.iter().take(self.buttons().len())).position(|b| b == id)
+            }
+            _ => None,
+        }
     }
 
     /// The box's client layout for text `text` sets at `px`, which grows by `u`, within the
@@ -189,7 +236,7 @@ impl Confirm {
                 text_h: self.min_text_h,
                 max_w: repriseapp::dialog_max_w(),
                 // What a run question starts is read whole, however tall that makes the box.
-                max_h: match self.consent.is_some() || self.script.is_some() {
+                max_h: match self.consent.is_some() || matches!(self.asks, Asks::Run { .. }) {
                     true => 0,
                     false => repriseapp::dialog_max_h(),
                 },
@@ -197,23 +244,6 @@ impl Confirm {
             u,
             1,
         )
-    }
-
-    fn too_big_answer(&self, out: &form::Event) -> Option<reprisefs::bincap::Answer> {
-        use reprisefs::bincap::Answer;
-        let many = self.too_big.as_ref()?.many();
-        let answers: &[Answer] = match many {
-            true => &[Answer::Yes, Answer::YesToAll, Answer::No, Answer::Cancel],
-            false => &[Answer::Yes, Answer::No],
-        };
-        match out {
-            form::Event::Default => Some(Answer::Yes),
-            form::Event::Pressed(id) => dlgtemplate::BUTTON_IDS
-                .iter()
-                .position(|b| b == id)
-                .and_then(|i| answers.get(i).copied()),
-            _ => None,
-        }
     }
 }
 
@@ -353,7 +383,7 @@ impl Dialog {
     /// The running job that holds for the answer.
     pub(crate) fn job(&self) -> Option<&reprisefs::progress::Asked> {
         match self {
-            Dialog::Confirm(c) => c.job.as_ref(),
+            Dialog::Confirm(Confirm { asks: Asks::Failed(job), .. }) => Some(job),
             Dialog::Unlock(_, crate::zipkey::Unlocks::Extract(asked)) => Some(asked),
             _ => None,
         }
@@ -847,38 +877,32 @@ impl Explorer {
         &self,
         kind: ConfirmKind,
         name: &str,
-        paths: Vec<PathBuf>,
-        erase: bool,
+        count: usize,
         no_bin: reprisefs::bincap::BinLack,
         icon: IconSlot,
-        empty_bin: Option<reprisefs::trash::Counted>,
-        bin: Option<Vec<crate::fileops::AskedItem>>,
+        asks: Asks,
     ) -> Confirm {
-        let count = empty_bin.as_ref().map_or(paths.len(), |c| c.count());
-        let (title, text) = reprisefs::bincap::delete_prompt(kind, name, count, erase, no_bin);
-        let min_text_h = (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H);
+        let (title, text) =
+            reprisefs::bincap::delete_prompt(kind, name, count, asks.erases(), no_bin);
         Confirm {
-            min_text_h,
+            min_text_h: (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H),
             template: match kind {
                 ConfirmKind::Multiple => Template::MultiDelete,
                 ConfirmKind::File | ConfirmKind::Folder => Template::MessageBox,
             },
-            erase_each: vec![erase; paths.len()],
-            erase,
-            empty_bin,
-            bin,
-            ..Confirm::new(title, text, icon, paths)
+            ..Confirm::asking(title, text, icon, asks)
         }
     }
 
     #[cfg(test)]
     pub(crate) fn holds_a_job(&self) -> bool {
-        matches!(self.dialogs.up(), Some(Dialog::Confirm(c)) if c.job.is_some())
+        matches!(self.dialogs.up(), Some(Dialog::Confirm(Confirm { asks: Asks::Failed(_), .. })))
     }
 
     #[cfg(test)]
     pub(crate) fn job_waits_behind(&self) -> bool {
-        (self.dialogs.iter().skip(1)).any(|d| matches!(d, Dialog::Confirm(c) if c.job.is_some()))
+        (self.dialogs.iter().skip(1))
+            .any(|d| matches!(d, Dialog::Confirm(Confirm { asks: Asks::Failed(_), .. })))
     }
 
     /// Asks what the job held on a failed item does next; Skip All also skips its later failures.
@@ -893,47 +917,32 @@ impl Explorer {
             return Reply::none();
         }
         repriseapp::sound::event(repriseapp::sound::Event::Error);
-        self.raise(Dialog::Confirm(Confirm {
-            job: Some(asked),
-            ..Confirm::new(
-                title.to_string(),
-                text,
-                IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32),
-                Vec::new(),
-            )
-        }))
+        let icon = IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32);
+        let c = Confirm::asking(title.to_string(), text, icon, Asks::Failed(asked));
+        self.raise(Dialog::Confirm(c))
     }
 
-    fn failed_answered(&mut self, out: form::Event) -> Reply {
+    /// `pick` is the button's place in [`failed_buttons`].
+    fn failed_answered(&mut self, asked: reprisefs::progress::Asked, pick: usize) -> Reply {
         use reprisefs::progress::Decision;
-        let (decision, all) = match out {
-            form::Event::Default => (Decision::Skip, false),
-            form::Event::Pressed(id) => match dlgtemplate::BUTTON_IDS.iter().position(|&b| b == id)
-            {
-                Some(0) => (Decision::Skip, false),
-                Some(1) => (Decision::Skip, true),
-                Some(2) => (Decision::Retry, false),
-                Some(_) => (Decision::Abort, false),
-                None => return Reply::redraw(),
-            },
-            form::Event::None => return Reply::none(),
-            _ => return Reply::redraw(),
-        };
-        if let Some(Dialog::Confirm(Confirm { job: Some(m), .. })) = self.take_up() {
-            match all {
-                true => {
-                    if let Some(told) = self.told_of(&m) {
-                        told.skipped_all();
-                    }
-                    m.skip_all();
+        let decision = match pick {
+            0 => Decision::Skip,
+            1 => {
+                if let Some(told) = self.told_of(&asked) {
+                    told.skipped_all();
                 }
-                false => m.answer(decision),
+                asked.skip_all();
+                self.show_progress_dialogs();
+                return Reply::none();
             }
-        }
+            2 => Decision::Retry,
+            _ => Decision::Abort,
+        };
+        asked.answer(decision);
         if decision != Decision::Abort {
             self.show_progress_dialogs();
         }
-        Reply::redraw_all()
+        Reply::none()
     }
 
     /// What the end of the job `asked` is about tells.
@@ -953,15 +962,11 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let text = ask.text.clone();
+        let icon = IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32);
+        let asks = Asks::Launcher { path: path.to_path_buf(), ask: Box::new(ask) };
         self.raise(Dialog::Confirm(Confirm {
             consent: Some(form::Arm::prompt(std::time::Instant::now())),
-            launcher: Some(Box::new(ask)),
-            ..Confirm::new(
-                reprisefs::program::ask_title(),
-                text,
-                IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
-                vec![path.to_path_buf()],
-            )
+            ..Confirm::asking(reprisefs::program::ask_title(), text, icon, asks)
         }))
     }
 
@@ -971,44 +976,28 @@ impl Explorer {
         job: crate::removing::PendingRemoval,
         ctx: &mut Ctx,
     ) -> Reply {
-        self.raise(Dialog::Confirm(Confirm {
-            no_undo: Some(Box::new(job)),
-            ..Confirm::new(
-                tr!("removing-no-undo-title"),
-                tr!("removing-no-undo"),
-                IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
-                Vec::new(),
-            )
-        }))
+        self.raise(Dialog::Confirm(Confirm::asking(
+            tr!("removing-no-undo-title"),
+            tr!("removing-no-undo"),
+            IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
+            Asks::NoUndo(Box::new(job)),
+        )))
     }
 
-    /// `out` names its button by its place in [`reprisefs::program::launcher_buttons`].
-    fn launcher_answered(&mut self, out: form::Event, ctx: &mut Ctx) -> Reply {
+    /// `pick` is the button's place in [`reprisefs::program::launcher_buttons`].
+    fn launcher_answered(
+        &mut self,
+        path: &std::path::Path,
+        ask: reprisefs::program::LauncherAsk,
+        pick: usize,
+        ctx: &mut Ctx,
+    ) -> Reply {
         use reprisefs::program::LauncherButton;
-        let pick = match out {
-            form::Event::Pressed(id) => dlgtemplate::BUTTON_IDS.iter().position(|&b| b == id),
-            form::Event::Default => None,
-            form::Event::None => return Reply::none(),
-            _ => return Reply::redraw(),
-        };
-        let Some(Dialog::Confirm(Confirm { launcher: Some(ask), mut paths, .. })) = self.take_up()
-        else {
-            return Reply::none();
-        };
-        let Some(path) = paths.pop() else {
-            return Reply::redraw_all();
-        };
-        let pick = pick.and_then(|i| ask.buttons().get(i));
-        let reply = match pick {
-            Some(LauncherButton::Allow) => self.allow_shown(&path, *ask, ctx),
-            Some(LauncherButton::AsText) => Reply {
-                spawn: vec![reprisefs::program::notepad_argv(&path)],
-                spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),
-                ..Reply::default()
-            },
+        match ask.buttons().get(pick) {
+            Some(LauncherButton::Allow) => self.allow_shown(path, ask, ctx),
+            Some(LauncherButton::AsText) => in_notepad(path),
             _ => Reply::none(),
-        };
-        Reply { redraw_all: true, ..reply }
+        }
     }
 
     /// Asks whether to run the file at `path`, a script as `open` says. One that lacks the execute
@@ -1029,62 +1018,101 @@ impl Explorer {
         }
         let consent =
             (question.asked == Asked::Allow).then(|| form::Arm::prompt(std::time::Instant::now()));
+        let icon = IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32);
+        let asks = Asks::Run { path: path.to_path_buf(), docs, open, question };
         self.raise(Dialog::Confirm(Confirm {
-            script: Some((open, question)),
             consent,
-            ..Confirm::new(
-                reprisefs::program::ask_title(),
-                text,
-                IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
-                std::iter::once(path.to_path_buf()).chain(docs).collect(),
-            )
+            ..Confirm::asking(reprisefs::program::ask_title(), text, icon, asks)
         }))
     }
 
-    /// `out` names its button by its place in [`reprisefs::program::Asked::buttons`].
-    fn script_answered(&mut self, out: form::Event, ctx: &mut Ctx) -> Reply {
-        let default = match self.dialogs.up() {
-            Some(Dialog::Confirm(c)) => c.default_button(),
-            _ => 0,
-        };
-        let pick = match out {
-            form::Event::Default => default,
-            form::Event::Pressed(id) => match dlgtemplate::BUTTON_IDS.iter().position(|&b| b == id)
-            {
-                Some(i) => i,
-                None => return Reply::redraw(),
-            },
-            form::Event::None => return Reply::none(),
-            _ => return Reply::redraw(),
-        };
-        let Some(Dialog::Confirm(Confirm { script: Some((open, question)), mut paths, .. })) =
-            self.take_up()
-        else {
-            return Reply::none();
-        };
-        if paths.is_empty() {
-            return Reply::redraw_all();
-        }
-        let path = paths.remove(0);
-        let reply = match question.asked.buttons(open).get(pick) {
-            Some(RunButton::Allow) if !paths.is_empty() => {
-                self.allow_and_open_in(path, paths, question.shown(), ctx)
+    /// `pick` is the button's place in [`reprisefs::program::Asked::buttons`].
+    fn run_answered(
+        &mut self,
+        path: PathBuf,
+        docs: Vec<PathBuf>,
+        open: reprisefs::program::ScriptOpen,
+        question: reprisefs::program::Question,
+        pick: usize,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        match question.asked.buttons(open).get(pick) {
+            Some(RunButton::Allow) if !docs.is_empty() => {
+                self.allow_and_open_in(path, docs, question.shown(), ctx)
             }
-            Some(RunButton::Run(_)) if !paths.is_empty() => {
-                self.open_in_image(path, paths, question.answered(), ctx)
+            Some(RunButton::Run(_)) if !docs.is_empty() => {
+                self.open_in_image(path, docs, question.answered(), ctx)
             }
             Some(RunButton::Allow) => self.allow_and_run(path, open, question.shown(), ctx),
             Some(RunButton::Run(open)) => {
                 self.open_file(&path, true, *open, question.answered(), crate::Follow::Here, ctx)
             }
-            Some(RunButton::Notepad) => Reply {
-                spawn: vec![reprisefs::program::notepad_argv(&path)],
-                spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),
-                ..Reply::default()
-            },
+            Some(RunButton::Notepad) => in_notepad(&path),
             _ => Reply::none(),
+        }
+    }
+
+    /// Acts on button `pick` of the question box up.
+    fn confirm_answered(&mut self, pick: usize, ctx: &mut Ctx) -> Reply {
+        let Some(Dialog::Confirm(c)) = self.take_up() else {
+            return Reply::none();
+        };
+        let reply = match (c.asks, pick) {
+            (Asks::Failed(asked), _) => self.failed_answered(asked, pick),
+            (Asks::Launcher { path, ask }, _) => self.launcher_answered(&path, *ask, pick, ctx),
+            (Asks::Run { path, docs, open, question }, _) => {
+                self.run_answered(path, docs, open, question, pick, ctx)
+            }
+            (Asks::TooBig(mut asker), _) => {
+                use reprisefs::bincap::Answer;
+                asker.answer(match (asker.many(), pick) {
+                    (_, 0) => Answer::Yes,
+                    (true, 1) => Answer::YesToAll,
+                    (true, 3) => Answer::Cancel,
+                    _ => Answer::No,
+                });
+                self.too_big_step(asker, ctx)
+            }
+            (Asks::Delete { paths, erase }, 0) => self.delete_answered(&paths, &erase, ctx),
+            (Asks::EmptyBin(counted), 0) => self.empty_bin_now(&counted, ctx),
+            (Asks::EraseFromBin(items), 0) => self.erase_from_bin(items, ctx),
+            (Asks::InZip { zip, paths, for_good }, 0) => {
+                self.delete_in_zip(zip, paths, for_good, ctx)
+            }
+            (Asks::Undo { entry, erase }, 0) => self.reverse_entry(entry, erase, false, ctx),
+            (Asks::Mount(image), 0) => self.mount_image_at(image, ctx),
+            (Asks::NoUndo(job), 0) => {
+                self.remove(*job, ctx);
+                Reply::none()
+            }
+            (
+                Asks::Delete { .. }
+                | Asks::EmptyBin(_)
+                | Asks::EraseFromBin(_)
+                | Asks::InZip { .. }
+                | Asks::Undo { .. }
+                | Asks::Mount(_)
+                | Asks::NoUndo(_),
+                _,
+            ) => Reply::none(),
         };
         Reply { redraw_all: true, ..reply }
+    }
+
+    fn delete_answered(&mut self, paths: &[PathBuf], erase: &[bool], ctx: &mut Ctx) -> Reply {
+        // The folder shown goes, from its Folders node: the keyboard leaves the tree for a view
+        // with nothing selected, so a held Delete finds nothing more to take.
+        let shown = match &self.place {
+            place::Place::Archive(file, _) => Some(file.clone()),
+            place => place.path(),
+        };
+        let goes = shown.is_some_and(|dir| paths.iter().any(|p| dir.starts_with(p)));
+        if self.focus == crate::Focus::Tree && goes {
+            self.focus = crate::Focus::View;
+            self.sv.selection.clear();
+            self.refresh_chrome(ctx);
+        }
+        self.delete_now(paths, erase, ctx)
     }
 
     fn box_fields(&self) -> Option<msgbox::Fields> {
@@ -1156,7 +1184,7 @@ impl Explorer {
                 if c.consent.is_some() {
                     f.set_consent();
                 }
-                if c.mount && !self.is_admin() {
+                if matches!(c.asks, Asks::Mount(_)) && !self.is_admin() {
                     f.set_shield(dlgtemplate::BUTTON_IDS[0], true);
                 }
                 f
@@ -1590,31 +1618,12 @@ impl Explorer {
                 form::Event::Pressed(id) if id == msgbox::OK => Answer::Close,
                 _ => Answer::Stay,
             },
-            Dialog::Confirm(c) if c.launcher.is_some() => return self.launcher_answered(out, ctx),
-            Dialog::Confirm(c) if c.script.is_some() => return self.script_answered(out, ctx),
-            Dialog::Confirm(c) if c.job.is_some() => return self.failed_answered(out),
-            Dialog::Confirm(c) if c.too_big.is_some() => {
-                return match c.too_big_answer(&out) {
-                    Some(a) => {
-                        let Some(Dialog::Confirm(c)) = self.take_up() else {
-                            return Reply::none();
-                        };
-                        let mut asker = c.too_big.expect("a question about an item too big");
-                        asker.answer(a);
-                        let reply = self.too_big_step(asker, ctx);
-                        Reply { redraw_all: true, ..reply }
-                    }
-                    None if out == form::Event::None => Reply::none(),
-                    None => Reply::redraw(),
+            Dialog::Confirm(c) => {
+                return match c.pressed(&out) {
+                    Some(pick) => self.confirm_answered(pick, ctx),
+                    None => Reply::redraw_if(out != form::Event::None),
                 };
             }
-            Dialog::Confirm(c) => match out {
-                form::Event::Pressed(id) if id == msgbox::button_id(1) => Answer::Close,
-                form::Event::Default if c.mount || c.no_undo.is_some() => Answer::Close,
-                form::Event::Default => Answer::Accept,
-                form::Event::Pressed(id) if id == msgbox::button_id(0) => Answer::Accept,
-                _ => Answer::Stay,
-            },
             Dialog::About(..) => match out {
                 form::Event::Default => Answer::Close,
                 form::Event::Pressed(id) if id == form::OK => Answer::Close,
@@ -1663,42 +1672,6 @@ impl Explorer {
             Answer::Stay => Reply::redraw(),
             Answer::Close => self.dismiss_up(ctx),
             Answer::Accept => match self.take_up() {
-                Some(Dialog::Confirm(Confirm { empty_bin: Some(counted), .. })) => {
-                    self.empty_bin_now(&counted, ctx)
-                }
-                Some(Dialog::Confirm(c)) if c.mount => match c.paths.first() {
-                    Some(path) => self.mount_image_at(path.clone(), ctx),
-                    None => Reply::redraw_all(),
-                },
-                Some(Dialog::Confirm(Confirm { no_undo: Some(job), .. })) => {
-                    self.remove(*job, ctx);
-                    Reply::redraw_all()
-                }
-                Some(Dialog::Confirm(Confirm { undo: Some((entry, erase)), .. })) => {
-                    self.reverse_entry(entry, erase, false, ctx)
-                }
-                Some(Dialog::Confirm(Confirm { bin: Some(items), .. })) => {
-                    self.erase_from_bin(items, ctx)
-                }
-                Some(Dialog::Confirm(Confirm { in_zip: Some((zip, for_good)), paths, .. })) => {
-                    self.delete_in_zip(zip, paths, for_good, ctx)
-                }
-                Some(Dialog::Confirm(c)) => {
-                    // The folder shown goes, from its Folders node: the keyboard leaves the tree
-                    // for a view with nothing selected, so a held Delete finds nothing more to
-                    // take.
-                    let shown = match &self.place {
-                        place::Place::Archive(file, _) => Some(file.clone()),
-                        place => place.path(),
-                    };
-                    let goes = shown.is_some_and(|dir| c.paths.iter().any(|p| dir.starts_with(p)));
-                    if self.focus == crate::Focus::Tree && goes {
-                        self.focus = crate::Focus::View;
-                        self.sv.selection.clear();
-                        self.refresh_chrome(ctx);
-                    }
-                    self.delete_now(&c.paths, &c.erase_each, ctx)
-                }
                 Some(Dialog::AttrConfirm(a)) => self.attrs_confirmed(a, ctx),
                 Some(Dialog::Advanced { form, .. }) => self.advanced_chosen(&form),
                 Some(Dialog::ChangeIcon { form, .. }) => {
@@ -1730,18 +1703,25 @@ impl Explorer {
     pub(crate) fn dismiss(&mut self, d: Dialog, ctx: &mut Ctx) -> Reply {
         use reprisefs::progress::Decision;
         let reply = match d {
-            Dialog::Confirm(c) => {
-                if let Some(job) = c.job {
+            Dialog::Confirm(c) => match c.asks {
+                Asks::Failed(job) => {
                     job.answer(Decision::Abort);
+                    Reply::none()
                 }
-                match c.too_big {
-                    Some(mut asker) => {
-                        asker.answer(reprisefs::bincap::Answer::Cancel);
-                        self.too_big_step(asker, ctx)
-                    }
-                    None => Reply::none(),
+                Asks::TooBig(mut asker) => {
+                    asker.answer(reprisefs::bincap::Answer::Cancel);
+                    self.too_big_step(asker, ctx)
                 }
-            }
+                Asks::Delete { .. }
+                | Asks::EmptyBin(_)
+                | Asks::EraseFromBin(_)
+                | Asks::InZip { .. }
+                | Asks::Undo { .. }
+                | Asks::Run { .. }
+                | Asks::Mount(_)
+                | Asks::Launcher { .. }
+                | Asks::NoUndo(_) => Reply::none(),
+            },
             Dialog::Replace(r) => {
                 self.end_look();
                 self.paste_dismissed(r.pending, r.asker, ctx)
@@ -1822,7 +1802,7 @@ impl Explorer {
         meter: &std::sync::Arc<reprisefs::progress::Meter>,
         ctx: &mut Ctx,
     ) {
-        let ours = |d: &Dialog| matches!(d, Dialog::Confirm(Confirm { job: Some(j), .. }) if j.is_for(meter));
+        let ours = |d: &Dialog| matches!(d, Dialog::Confirm(Confirm { asks: Asks::Failed(j), .. }) if j.is_for(meter));
         for d in self.dialogs.withdraw(ours) {
             self.dismiss(d, ctx);
         }

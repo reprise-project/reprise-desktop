@@ -518,7 +518,7 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
                 &mut ctx,
             );
             let holds = |ex: &Explorer| {
-                (ex.dialogs.iter()).any(|d| matches!(d, Dialog::Confirm(c) if c.job.is_some()))
+                (ex.dialogs.iter()).any(|d| matches!(d, Dialog::Confirm(c) if matches!(c.asks, crate::dialogs::Asks::Failed(_))))
             };
             wake_until(&mut ex, &mut ctx, holds);
             ex.put.as_mut().expect("the paste").progress.show_unwatched();
@@ -553,7 +553,7 @@ fn a_delete_question_waits_behind_a_failed_items_box() {
 
     ex.event(crate::DIALOG, alt('s'), &mut ctx);
     match ex.dialog() {
-        Some(Dialog::Confirm(c)) => assert_eq!(c.paths, vec![dir.join("x.txt")]),
+        Some(Dialog::Confirm(c)) => assert_eq!(c.paths(), vec![dir.join("x.txt")]),
         _ => panic!("the delete asks next"),
     }
 }

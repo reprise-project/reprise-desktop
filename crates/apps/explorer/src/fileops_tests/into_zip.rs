@@ -712,7 +712,7 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
         Some(Dialog::Confirm(c)) => {
             assert_eq!(c.title, "Confirm File Delete");
             assert_eq!(c.text, "Are you sure you want to delete 'old.txt'?");
-            assert_eq!(c.paths, [PathBuf::from("docs/old.txt")]);
+            assert_eq!(c.paths(), [PathBuf::from("docs/old.txt")]);
         }
         _ => panic!("the Confirm box"),
     }
