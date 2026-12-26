@@ -113,7 +113,8 @@ impl State {
     fn window_menu_state(&self, w: WindowId, from_taskbar: bool) -> Option<WindowMenuState> {
         let win = self.win(w)?;
         Some(WindowMenuState {
-            maximized: win.maximized,
+            // Both fill the screen and leave it by Restore.
+            maximized: win.maximized || win.fullscreen,
             minimized: win.minimized,
             snapped: win.snapped.is_some(),
             from_taskbar,
@@ -167,11 +168,13 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        let (minimized, maximized) = (win.minimized, win.maximized);
+        let (minimized, maximized, fullscreen) = (win.minimized, win.maximized, win.fullscreen);
         match row {
             WindowMenuRow::Restore => {
                 if minimized {
                     self.set_minimized(w, false);
+                } else if fullscreen {
+                    self.set_fullscreen(w, false);
                 } else if maximized {
                     self.set_maximized(w, false);
                 } else {

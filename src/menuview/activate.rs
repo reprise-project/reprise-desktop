@@ -172,7 +172,8 @@ impl State {
         let mut wins: Vec<WindowId> = self
             .task_windows()
             .into_iter()
-            .filter(|&w| self.win(w).is_some_and(|x| !x.hidden()) && self.fit_output(w) == out)
+            .filter(|&w| self.win(w).is_some_and(|x| !x.hidden() && !x.fullscreen))
+            .filter(|&w| self.fit_output(w) == out)
             .collect();
         wins.sort_by_key(|w| self.focus_order.iter().position(|f| f == w));
         let undo = match cmd {
@@ -684,6 +685,25 @@ mod tests {
         assert_eq!(row(&mut h), None, "the undo is spent");
         h.state.set_maximized(b.id, false);
         assert_eq!(asked(&h, b), None, "restored, b picks its size");
+    }
+
+    #[test]
+    fn a_full_screen_window_stays_as_it_is_when_the_others_are_cascaded() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let video = h.map_toplevel(&mut c, "test.video", 300, 200);
+        h.state.set_fullscreen(video.id, true);
+        h.roundtrip(&mut c);
+        let [a, _b] = ["test.a", "test.b"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
+        h.state.move_to(a.id, 40, 50);
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        assert_ne!(at(&h, a), Some((40, 50)));
+        assert!(h.state.win(video.id).is_some_and(|x| x.fullscreen));
+        assert_eq!(at(&h, video), Some((0, 0)));
+        assert_eq!(asked(&h, video), Some((1024, 768)));
+        assert_eq!(row(&mut h), Some(Undo::Cascade));
     }
 
     #[test]
