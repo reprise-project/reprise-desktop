@@ -56,6 +56,7 @@ pub mod interface;
 pub mod interfaces;
 pub mod ioerr;
 pub mod keycap;
+pub mod keys;
 pub mod locate;
 pub mod logon;
 pub mod look;
