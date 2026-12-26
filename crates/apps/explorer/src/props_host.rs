@@ -17,7 +17,7 @@ use reprisefs::ops::{LeftOut, on_a_line};
 use reprisefs::props::{Defaults, FileInfo, Inside, is_real_dir};
 use reprisefs::rights::Rights;
 use reprisefs::undo::Undoable;
-use reprisekit::controls::form::{self, Control, OK};
+use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::{filesheet, iconview};
@@ -367,26 +367,10 @@ impl Explorer {
         };
         if let Some(p) = &mut props {
             p.id = refresh.unwrap_or_else(|| self.next_sheet(PROPS));
-            // A sheet read again keeps the names it had.
-            if let (Some(was), Some(rights), Some(_)) = (&mut self.props, &rights, refresh) {
-                p.names = std::mem::take(&mut was.names);
-                let facts = rights_facts(rights, &p.names);
-                filesheet::fill_rights(p.general_mut(), &facts);
+            if let Some(was) = self.props.take().filter(|_| refresh.is_some()) {
+                p.keep_from(was, rights.as_ref());
             }
             p.start_rights();
-        }
-        // A sheet read again stays on the tab it was on, found by its label.
-        let was = self.props.as_ref().map(|p| &p.sheet);
-        if let (Some(p), Some(was), Some(_)) = (&mut props, was, refresh)
-            && let Some(i) =
-                (p.sheet.tabs.labels.iter()).position(|l| *l == was.tabs.labels[was.tabs.open])
-        {
-            p.sheet.tabs.open = i;
-            let page = p.sheet.open_mut();
-            // OK where the control that had the focus is greyed, as Apply is: in Name, which opens
-            // selected, the next letter typed would replace the file's name.
-            page.focus_id(OK);
-            page.carry_place(was.open());
         }
         self.props = props;
         self.walk_for_props(ctx);

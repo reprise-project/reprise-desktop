@@ -2158,7 +2158,9 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
 
     let page = |ev| reprisekit::controls::propsheet::Event::Page(2, ev);
     ex.props_outcome(page(form::Event::Pressed(CHOOSE_PICTURE)), &mut ctx);
-    assert!(ex.picture_browse().is_some());
+    ex.insides_written(std::slice::from_ref(&sub), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.picture_browse().is_some(), "over the sheet read again");
     assert!(ex.children().iter().any(|c| c.id == PICTURE_BROWSE && c.modal));
     assert_eq!(ex.parent_of(PICTURE_BROWSE), PROPS);
     ex.picture_browse_event(repriseapp::Event::CloseRequest, &mut ctx);
