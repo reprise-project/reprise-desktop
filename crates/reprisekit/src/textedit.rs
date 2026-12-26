@@ -1,6 +1,7 @@
 //! A single-line edit field's state and keys (text, caret, selection anchor), plus what edits share with an input method: [`Caret`], [`Preedit`], [`TextSpot`].
 
 use crate::pointer::{Click, DoubleClick};
+use crate::raster::Rect;
 use zeroize::Zeroize;
 pub(crate) mod mask;
 
@@ -1396,6 +1397,16 @@ impl FieldPress {
     /// The button is down on a sweep.
     pub fn holding(&self) -> bool {
         self.sweeping
+    }
+}
+
+/// The byte a sweep with the pointer at `x` runs to: `at` within the text's box `inner`, past either
+/// edge that end of the text.
+pub fn sweep_to(edit: &TextEdit, inner: Rect, x: i32, at: usize) -> usize {
+    match x {
+        _ if x < inner.x => 0,
+        _ if x >= inner.right() => edit.text.len(),
+        _ => at,
     }
 }
 

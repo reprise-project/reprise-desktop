@@ -551,11 +551,11 @@ fn a_press_on_an_open_combo_lists_thumb_keeps_the_list_open_through_the_release(
 }
 
 #[test]
-fn a_press_that_extends_keeps_the_selections_other_end() {
+fn a_shift_press_and_a_drag_keep_the_selections_other_end() {
     let number = Control::UpDown(UpDown::new(1234, 1, 9999));
     for (item, part) in [
         (
-            Item::edit("name", Rect::new(10, 10, 150, 21), "hello", true),
+            Item::edit("name", Rect::new(10, 10, 150, 21), "word", true),
             Part::Edit as fn(usize) -> Part,
         ),
         (Item::new("copies", Rect::new(10, 10, 50, 20), number), |at| {
@@ -576,6 +576,14 @@ fn a_press_that_extends_keeps_the_selections_other_end() {
         assert_eq!(press(1, 3000, true), 1..3);
         assert_eq!(press(4, 5000, true), 3..4, "the first press stays the end");
         assert_eq!(press(4, 7000, false), 4..4);
+        for (x, picked) in [(11, 0..4), (300, 4..4)] {
+            // Above the field, where a held sweep still follows the pointer's x.
+            f.motion(x, 2, f.hit(x, 2, &tr(), PX));
+            match f.focused_edit() {
+                Some(FocusedEdit::Line(e)) => assert_eq!(e.selection(), picked, "{x}"),
+                _ => unreachable!(),
+            }
+        }
     }
 }
 

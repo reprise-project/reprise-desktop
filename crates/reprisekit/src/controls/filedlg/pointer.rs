@@ -18,6 +18,7 @@ use crate::pointer::{Axis, Nav, Shape};
 use crate::raster::Rect;
 use crate::selection::Mods;
 use crate::text::TextRenderer;
+use crate::textedit::sweep_to;
 
 impl FileDlg {
     pub fn shape(&self, hit: Option<Hit>) -> Shape {
@@ -755,6 +756,7 @@ impl FileDlg {
     fn release_fields(&mut self) {
         self.name_press.release();
         self.rename_press.release();
+        self.chrome.nav.end_sweep();
     }
 
     /// Ends the presses the dialog tracks: a scrollbar thumb's drag, a sweep in a text field, a
@@ -832,8 +834,8 @@ impl FileDlg {
         }
     }
 
-    /// A sweep in the rename box or File name follows the pointer to (`x`, `y`), past either edge
-    /// of File name to that end of the name: whether its selection moved. `None` with none held.
+    /// A sweep in a text field follows the pointer to (`x`, `y`), past either edge of a field but the
+    /// rename box to that end of its text: whether its selection moved. `None` with none held.
     fn sweep_field(
         &mut self,
         text: &TextRenderer,
@@ -849,15 +851,19 @@ impl FileDlg {
             let (_, ed) = self.shell.edit.as_mut()?;
             return Some(self.rename_press.motion(ed, at));
         }
+        let nav = &self.chrome.nav;
+        if nav.search.press.holding() || nav.crumbs.edit.press.holding() {
+            let cm = self.drawn.controls.get();
+            let lay = self.chrome_parts(text, px, r, &cm).nav;
+            let nav = &mut self.chrome.nav;
+            let (search, address) = (&mut nav.search, &mut nav.crumbs.edit);
+            return navrow::sweep(search, address, x, &lay, text, px, &cm);
+        }
         if !self.name_press.holding() {
             return None;
         }
         let field = self.layout(text, px, r, &self.drawn.controls.get()).filename;
-        let at = match x {
-            _ if x < field.x => 0,
-            _ if x >= field.right() => self.filename.text().len(),
-            _ => self.name_at(text, px, r, x),
-        };
+        let at = sweep_to(&self.filename, field, x, self.name_at(text, px, r, x));
         Some(self.name_press.motion(&mut self.filename, at))
     }
 

@@ -518,7 +518,8 @@ impl PropSheet {
         if l.row.is_some_and(|r| r.row.contains(x, y)) {
             return Some(Hit::Row);
         }
-        if let Some(field) = l.search.filter(|f| f.contains(x, y)) {
+        let swept = self.row.search.press.holding();
+        if let Some(field) = l.search.filter(|f| swept || f.contains(x, y)) {
             let font = text.dialog(self.font);
             let inner = searchfield::inner(field, 1);
             return Some(Hit::Search(self.row.search.caret_at(inner, x, font, px)));
@@ -636,10 +637,6 @@ impl PropSheet {
 
     /// A press off a dropped list or colour popup only closes it.
     pub fn click(&mut self, hit: Option<Hit>) -> Event {
-        self.click_now(hit, false)
-    }
-
-    fn click_now(&mut self, hit: Option<Hit>, extend: bool) -> Event {
         let hit = self.past_popup(hit);
         match hit {
             Some(Hit::Tab(i)) => {
@@ -652,7 +649,7 @@ impl PropSheet {
             Some(Hit::Link(k)) => return self.link_click(k),
             Some(Hit::Search(i)) => {
                 self.take_search();
-                self.row.search.edit.place(i, extend);
+                self.row.search.edit.place(i, false);
                 return Event::Redraw;
             }
             Some(Hit::Row) => return Event::None,
@@ -680,8 +677,14 @@ impl PropSheet {
     /// Pairs presses on a field's text into double clicks ([`Form::press`](form::Form::press)).
     /// `extend` (Shift held) extends a field's selection to the press, the search field's too.
     pub fn press(&mut self, hit: Option<Hit>, at: Click, extend: bool) -> Event {
+        if let Some(Hit::Search(i)) = self.past_popup(hit) {
+            self.take_search();
+            let search = &mut self.row.search;
+            search.press.press(&mut search.edit, i, at, extend);
+            return Event::Redraw;
+        }
         let Some(Hit::Control(h)) = hit else {
-            return self.click_now(hit, extend);
+            return self.click(hit);
         };
         let i = self.tabs.open;
         let ev = self.pages[i].press(Some(h), at, extend);
@@ -718,6 +721,13 @@ impl PropSheet {
     /// While the page's dropped list or colour popup is open only that lights.
     pub fn motion(&mut self, x: i32, y: i32, hit: Option<Hit>) -> Event {
         let hit = self.past_popup(hit);
+        if let (true, Some(Hit::Search(at))) = (self.row.search.press.holding(), hit) {
+            let search = &mut self.row.search;
+            return match search.press.motion(&mut search.edit, at) {
+                true => Event::Redraw,
+                false => Event::None,
+            };
+        }
         let bar = match hit {
             Some(Hit::ListBar(b)) => Some(b),
             _ => None,
@@ -805,6 +815,7 @@ impl PropSheet {
     }
 
     pub fn release(&mut self) -> Event {
+        self.row.end_sweep();
         let bar = match &mut self.nav {
             Nav::List(list) => list.bar_release(),
             Nav::Tabs => false,
@@ -820,6 +831,7 @@ impl PropSheet {
 
     /// For a host whose window will not see the release.
     pub fn cancel_pointer(&mut self) {
+        self.row.end_sweep();
         if let Nav::List(list) = &mut self.nav {
             list.bar_release();
         }

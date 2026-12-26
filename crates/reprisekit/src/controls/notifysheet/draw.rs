@@ -1,14 +1,14 @@
 //! Drawing a sheet: icons, text, pills, close and reply field.
 
-use crate::classic::widgets::edit_first_visible;
-use crate::controls::tooltip::{NOTIFY_MORE, NotifyHit};
+use crate::controls::form::scroll_to_caret;
+use crate::controls::tooltip::{NOTIFY_MORE, NotifyHit, ReplyField};
 use crate::look::widgets::draw_edit;
 use crate::paint::Paint;
 use crate::raster::{Canvas, Rect, fit_size, grown_size};
 use crate::shape::{pack, rounded, scale, unpack};
 use crate::style::{NotifyLook, SQUIRCLE_ROUND, SheetShape, State, Well};
 use crate::text::{Align, TextRenderer};
-use crate::textedit::{Caret, Preedit, TextEdit};
+use crate::textedit::{Caret, Preedit};
 use crate::theme::Theme;
 
 use super::SheetLayout;
@@ -97,7 +97,7 @@ pub(super) fn draw_parts(
     icons: SheetIcons,
     pushed: Option<NotifyHit>,
     hot: Option<NotifyHit>,
-    reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
+    reply: Option<(&ReplyField, Caret, Option<&Preedit>)>,
 ) {
     let s = theme.scale;
 
@@ -146,8 +146,9 @@ pub(super) fn draw_parts(
         text.draw(c, r, line, false, inks.text, left, lay.body_px);
     }
 
-    let none = TextEdit::default();
-    let (edit, caret, preedit) = reply.unwrap_or((&none, Caret::Unfocused, None));
+    let none = ReplyField::default();
+    let (field, caret, preedit) = reply.unwrap_or((&none, Caret::Unfocused, None));
+    let edit = &field.edit;
     c.set_preedit(preedit.cloned());
     if let (Some(f), Some(inner)) = (lay.parts.field, field_text(lay, s)) {
         let face = (look.pill)(look, (f.width / s, f.height / s), State::Pressed, s);
@@ -161,7 +162,7 @@ pub(super) fn draw_parts(
             let shown = text.ellipsize(&lay.parts.placeholder, inner.width, false, px);
             text.draw(c, inner, &shown, false, inks.app, left, px);
         }
-        let first = edit_first_visible(text, edit, inner.width, px, 0);
+        let first = scroll_to_caret(edit, &field.first, text, inner.width, px);
         draw_edit(c, text, edit, inner, px, p, caret, first);
     }
 
@@ -286,7 +287,8 @@ pub(super) fn relight(
 }
 
 /// The reply field's text stands in from its rounded ends by half its height.
-pub(super) fn field_text(lay: &SheetLayout, s: i32) -> Option<Rect> {
+/// The reply field's text box.
+pub fn field_text(lay: &SheetLayout, s: i32) -> Option<Rect> {
     lay.parts.field.map(|f| {
         let d = f.height / s / 2 * s;
         Rect::new(f.x + d, f.y, f.width - 2 * d, f.height)

@@ -392,8 +392,9 @@ impl State {
             Hit::Projector { tile } => crate::projectorview::press(self, tile, button),
             Hit::Security { part } => crate::securityview::press(self, part, button),
             Hit::Notification => {
-                if crate::notifyview::press(self, pos.x, pos.y, button) {
-                    self.interaction = Interaction::NotifyPress;
+                let time = time.millis();
+                if let Some(held) = crate::notifyview::press(self, pos.x, pos.y, button, time) {
+                    self.interaction = held;
                 }
             }
             Hit::NotifyCenter => {

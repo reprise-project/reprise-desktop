@@ -7,6 +7,7 @@ use crate::controls::searchfield;
 use crate::glass;
 use crate::interface::Interface;
 use crate::interfaces::theme_with;
+use crate::pointer::Click;
 use crate::textedit::keysym;
 
 fn glass_theme(mode: glass::Mode) -> Theme {
@@ -135,7 +136,7 @@ fn back_pressed_and_released_over_itself_turns_the_page() {
     let back = row(&s, &text).buttons.back;
     let (x, y) = (back.x + back.width / 2, back.y + back.height / 2);
     assert_eq!(s.hit(x, y, &text, 11), Some(Hit::Row));
-    let (ev, _) = s.row_pointer(RowPointer::Press(x, y, false), &text, 11);
+    let (ev, _) = s.row_pointer(RowPointer::Press(Click::single(x, y), false), &text, 11);
     assert_eq!(ev, Some(Event::Redraw));
     assert_eq!(s.row.buttons.pressed, Some(navbuttons::Hit::Back));
     let (ev, _) = s.row_pointer(RowPointer::Release(x, y), &text, 11);
@@ -154,13 +155,14 @@ fn a_click_names_its_crumb_and_a_chevron_asks_for_its_menu() {
     let bl = s.row.crumbs_layout(&lay, &text, 11, &theme.controls());
     let seg = bl.segments.iter().find(|g| g.crumb == 1).expect("Look shows");
     let (x, y) = (seg.button.x + 2, seg.button.y + seg.button.height / 2);
-    s.row_pointer(RowPointer::Press(x, y, false), &text, 11);
+    s.row_pointer(RowPointer::Press(Click::single(x, y), false), &text, 11);
     let (ev, _) = s.row_pointer(RowPointer::Release(x, y), &text, 11);
     assert_eq!(ev, Some(Event::Row));
     assert_eq!(s.take_row(), Some(RowAsk::Crumb(1)));
     assert_eq!(s.take_row(), None);
     let c = seg.chevron;
-    let (ev, _) = s.row_pointer(RowPointer::Press(c.x + 2, c.y + 4, false), &text, 11);
+    let (ev, _) =
+        s.row_pointer(RowPointer::Press(Click::single(c.x + 2, c.y + 4), false), &text, 11);
     assert_eq!(ev, Some(Event::Row));
     assert_eq!(s.take_row(), Some(RowAsk::Menu(RowMenu::Chevron(1), c)));
     s.menu_closed();
@@ -413,7 +415,7 @@ fn a_press_that_extends_selects_in_the_search_and_the_address() {
     s.set_search("mouse");
     let f = row(&s, &text).search;
     let press = |s: &mut PropSheet, x, y, extend| {
-        let (ev, _) = s.row_pointer(RowPointer::Press(x, y, extend), &text, 11);
+        let (ev, _) = s.row_pointer(RowPointer::Press(Click::single(x, y), extend), &text, 11);
         assert_eq!(ev, Some(Event::Redraw));
         match s.focused_edit() {
             Some(form::FocusedEdit::Line(e)) => e.selected_text().to_string(),
@@ -423,6 +425,15 @@ fn a_press_that_extends_selects_in_the_search_and_the_address() {
     let y = f.y + f.height / 2;
     assert_eq!(press(&mut s, f.x + 1, y, false), "");
     assert_eq!(press(&mut s, f.x + f.width / 2, y, true), "mouse");
+    let drag = |s: &mut PropSheet, x, y| {
+        let (ev, _) = s.row_pointer(RowPointer::Motion(x, y), &text, 11);
+        (ev, s.settle_pick())
+    };
+    let moved = |t: &str| (Some(Event::Redraw), Some(t.to_string()));
+    assert_eq!(press(&mut s, f.x + 1, y, false), "");
+    assert_eq!(drag(&mut s, f.right() + 90, y + 40), moved("mouse"), "past the field's edge");
+    s.row_pointer(RowPointer::Release(f.x, y), &text, 11);
+    assert_eq!(drag(&mut s, f.x + 1, y).0, None, "the button is up");
 
     s.edit_address();
     let edit = &s.row.crumbs.edit;
@@ -432,4 +443,6 @@ fn a_press_that_extends_selects_in_the_search_and_the_address() {
     let y = t.y + t.height / 2;
     assert_eq!(press(&mut s, t.x + 1, y, false), "");
     assert_eq!(press(&mut s, t.right() - 2, y, true), all);
+    assert_eq!(press(&mut s, t.right() - 2, y, false), "");
+    assert_eq!(drag(&mut s, t.x - 1, y), moved(&all));
 }

@@ -1,7 +1,7 @@
 //! A Droplet opening: layers painted ahead, here or on a worker, and blended per frame.
 
 use crate::backdrop::corner_radius;
-use crate::controls::tooltip::{NotifyHit, NotifyParts};
+use crate::controls::tooltip::{NotifyHit, NotifyParts, ReplyField};
 use crate::raster::{Canvas, Rect};
 use crate::shape::{mix, over, pack, rounded, unpack};
 use crate::style::NotifyLook;
@@ -78,7 +78,7 @@ impl OpeningKey {
         expanded: &SheetLayout,
         icons: SheetIcons,
         tint: Option<Color>,
-        reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
+        reply: Option<(&ReplyField, Caret, Option<&Preedit>)>,
     ) -> OpeningKey {
         let bare = |lay: &SheetLayout| SheetLayout { app_line: String::new(), ..lay.clone() };
         OpeningKey {
@@ -90,7 +90,7 @@ impl OpeningKey {
             picture: icons.picture.cloned(),
             actions: icons.actions.to_vec(),
             tint,
-            reply: reply.map(|(e, c, p)| (e.clone(), c, p.cloned())),
+            reply: reply.map(|(f, c, p)| (f.edit.clone(), c, p.cloned())),
         }
     }
 
@@ -128,7 +128,7 @@ impl SheetOpening {
         expanded: &SheetLayout,
         icons: SheetIcons,
         tint: Option<Color>,
-        reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
+        reply: Option<(&ReplyField, Caret, Option<&Preedit>)>,
         lit: bool,
     ) -> bool {
         let Some(look) = notify_look(theme) else {
@@ -234,7 +234,7 @@ impl SheetOpening {
         tint: Option<Color>,
         pushed: Option<NotifyHit>,
         hot: Option<NotifyHit>,
-        reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
+        reply: Option<(&ReplyField, Caret, Option<&Preedit>)>,
     ) -> Canvas {
         let open = open_layout(collapsed, expanded, t);
         let Some(look) = notify_look(theme) else {
@@ -275,7 +275,7 @@ impl SheetOpening {
             }
         };
         let mut open_parts = layers.open_parts[i].1.clone();
-        let edit_empty = reply.is_none_or(|(e, ..)| e.text().trim().is_empty());
+        let edit_empty = reply.is_none_or(|(f, ..)| f.to_send().is_none());
         relight(&mut open_parts, text, &look, &open, icons.actions, edit_empty, pushed, hot, s);
         let r = f64::from(corner_radius((look.corner)(open.shape))) * f64::from(s);
         let mut c =
@@ -300,7 +300,7 @@ impl Layers {
         text: &TextRenderer,
         look: &NotifyLook,
         icons: SheetIcons,
-        reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
+        reply: Option<(&ReplyField, Caret, Option<&Preedit>)>,
     ) -> Layers {
         let (c, e) = (&key.collapsed, &key.expanded);
         let clear =

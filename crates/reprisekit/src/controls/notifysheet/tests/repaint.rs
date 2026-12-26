@@ -28,9 +28,10 @@ fn a_sheet_on_kept_glass_matches_one_drawn_whole() {
 fn a_caret_blink_or_an_age_tick_paints_no_glass_and_a_resize_paints_one() {
     let (theme, t) = (glass(false, 2), text());
     let edit = TextEdit::new("On my way", false);
+    let field = ReplyField { edit, ..Default::default() };
     let mut kept = SheetGlass::default();
     let mut draw = |lay: &SheetLayout, shown: bool| {
-        let reply = Some((&edit, Caret::new(true, shown), None));
+        let reply = Some((&field, Caret::new(true, shown), None));
         kept.draw(&theme, &t, lay, SheetIcons::default(), None, None, None, reply);
         kept.builds()
     };

@@ -2,7 +2,8 @@
 //! tray's notification balloon, with the placement that keeps them on screen. The host decides when
 //! to show one.
 
-use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, FIELD_PAD, edit_first_visible};
+use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, FIELD_PAD};
+use crate::controls::form::{index_under, scroll_to_caret, visible_from};
 use crate::look::styled;
 use crate::look::widgets::{
     ICON_BUTTON_W, draw_button, draw_edit, draw_edit_field, draw_icon_button, tooltip,
@@ -12,7 +13,7 @@ use crate::raster::{Canvas, Insets, Rect, rounded_border, rounded_fill};
 use crate::style::{BalloonLook, BalloonShadow};
 use crate::taskbar::Edge;
 use crate::text::{Align, TextRenderer, wrap, wrap_capped};
-use crate::textedit::{Caret, EditKey, Preedit, TextEdit, field_index_at};
+use crate::textedit::{Caret, EditKey, FieldPress, Preedit, TextEdit};
 use crate::theme::Theme;
 
 /// In device px; [`INFO_LINE_H`] grown as the text outgrows its 100% line.
@@ -807,7 +808,7 @@ pub fn draw_notify_balloon(
     actions: &[Option<Canvas>],
     pushed: Option<NotifyHit>,
     hot: Option<NotifyHit>,
-    reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
+    reply: Option<(&ReplyField, Caret, Option<&Preedit>)>,
 ) -> Canvas {
     let p = &theme.paint();
     let (cs, s) = (p.cs, p.s);
@@ -872,8 +873,9 @@ pub fn draw_notify_balloon(
         text.draw(&mut c, r, line, false, ink, Align::Left, size);
         y += lay.line_h;
     }
-    let none = TextEdit::default();
-    let (edit, caret, preedit) = reply.unwrap_or((&none, Caret::Unfocused, None));
+    let none = ReplyField::default();
+    let (field, caret, preedit) = reply.unwrap_or((&none, Caret::Unfocused, None));
+    let edit = &field.edit;
     c.set_preedit(preedit.cloned());
     if let Some(f) = lay.parts.field {
         let ptr = if hot == Some(NotifyHit::Field) { Interaction::Hot } else { Interaction::Idle };
@@ -884,7 +886,7 @@ pub fn draw_notify_balloon(
             let shown = text.ellipsize(&lay.parts.placeholder, hint.width, false, size);
             text.draw(&mut c, hint, &shown, false, cs.gray_text, Align::Left, size);
         }
-        let first = edit_first_visible(text, edit, inner.width, size, 0);
+        let first = scroll_to_caret(edit, &field.first, text, inner.width, size);
         draw_edit(&mut c, text, edit, inner, size, p, caret, first);
     }
     let ptr = |hit: NotifyHit, enabled: bool| {
@@ -940,11 +942,14 @@ pub fn draw_notify_picture(theme: &Theme, lay: &NotifyLayout, c: &mut Canvas, pi
     }
 }
 
-/// The field takes the keyboard only from a click ([`ReplyField::click_in`]).
+/// The field takes the keyboard only from a click.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReplyField {
     pub edit: TextEdit,
     pub focused: bool,
+    pub press: FieldPress,
+    /// The leftmost byte the last draw showed.
+    pub first: std::cell::Cell<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -985,35 +990,16 @@ impl ReplyField {
         self.edit.paste(text, &[])
     }
 
-    /// The caret goes to the character boundary nearest to `x`, in device px.
-    pub fn click_in(&mut self, theme: &Theme, text: &TextRenderer, field: Option<Rect>, x: i32) {
-        let s = theme.scale;
-        let inner = field
-            .map(|f| Rect::new(f.x + FIELD_PAD * s, f.y, f.width - 2 * FIELD_PAD * s, f.height));
-        self.click_text(text, inner, theme.fonts.size_px, x);
+    /// The byte nearest to `x` in the field's text box `inner`, or where a sweep there runs to.
+    pub fn index_at(&self, text: &TextRenderer, inner: Rect, px: u32, x: i32) -> usize {
+        index_under(&self.edit, &self.first, &self.press, text, inner, px, x)
     }
+}
 
-    /// A right press ahead of the edit menu: `press` places the caret as a left press would, and a
-    /// press inside the selection keeps it.
-    pub fn press_for_menu(&mut self, press: impl FnOnce(&mut ReplyField)) {
-        let (sel, caret) = (self.edit.selection(), self.edit.caret());
-        let anchor = if caret == sel.start { sel.end } else { sel.start };
-        press(self);
-        let at = self.edit.caret();
-        self.edit.set_selection(anchor, caret);
-        self.edit.press_for_menu(at);
-    }
-
-    /// `inner` is the field's text box; `x` is in device px.
-    pub fn click_text(&mut self, text: &TextRenderer, inner: Option<Rect>, px: u32, x: i32) {
-        self.focused = true;
-        let Some(inner) = inner else {
-            return;
-        };
-        let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        let at = field_index_at(text, self.edit.text(), first, x - inner.x, px);
-        self.edit.place(at, false);
-    }
+/// The reply field's text box in a balloon.
+pub fn field_text(lay: &NotifyLayout, s: i32) -> Option<Rect> {
+    let pad = FIELD_PAD * s;
+    (lay.parts.field).map(|f| Rect::new(f.x + pad, f.y, f.width - 2 * pad, f.height))
 }
 
 /// In the corner of `usable` (the output less the taskbar) nearest the tray, and kept inside it.
@@ -1108,7 +1094,7 @@ pub fn access_parts(
     }
     let mut focus = id;
     if let (Some(f), Some(field)) = (p.field, reply) {
-        let first = edit_first_visible(text, &field.edit, f.width - 2 * FIELD_PAD, px, 0);
+        let first = visible_from(&field.edit, &field.first);
         let fid = crate::classic::widgets::access_edit(
             &field.edit,
             first,

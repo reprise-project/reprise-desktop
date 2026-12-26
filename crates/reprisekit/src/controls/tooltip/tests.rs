@@ -22,7 +22,7 @@ fn render_tooltip() {
     let reply = NotifyReply { placeholder: "Write a reply", send: "Send" };
     let lay =
         notify_layout(&theme, &text, "Ana", "Lunch on Friday?", &["Reply"], &[], Some(reply), true);
-    let typed = TextEdit::new("Sounds good", false);
+    let typed = ReplyField { edit: TextEdit::new("Sounds good", false), ..Default::default() };
     let c = draw_notify_balloon(
         &theme,
         &text,
@@ -598,7 +598,7 @@ fn the_reply_field_shows_the_preedit_and_reports_its_spot() {
     let ink = theme.colors.button_text.argb();
     let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY), true);
     let field = lay.parts.field.unwrap();
-    let typed = TextEdit::new("ok", false);
+    let typed = ReplyField { edit: TextEdit::new("ok", false), ..Default::default() };
     let preedit = Preedit::new("nihao".into(), 5, 5);
     let draw = |caret| {
         draw_notify_balloon(
@@ -636,7 +636,7 @@ fn the_reply_field_shows_the_preedit_and_reports_its_spot() {
     );
     assert!(idle.pixels == plain.pixels, "and draws no preedit");
 
-    let empty = TextEdit::default();
+    let empty = ReplyField::default();
     let first = draw_notify_balloon(
         &theme,
         &t,
@@ -666,7 +666,8 @@ fn reply_row_pins() {
             let lay =
                 notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY), true);
             for (state, edit) in &states {
-                let reply = Some((edit, Caret::Shown, None));
+                let field = ReplyField { edit: edit.clone(), ..Default::default() };
+                let reply = Some((&field, Caret::Shown, None));
                 let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, reply);
                 got.push((format!("{i:?} {state} x{s}"), fnv(&c)));
             }
@@ -685,43 +686,6 @@ fn enter_sends_the_trimmed_reply_and_escape_collapses() {
     assert_eq!(f.edit.text(), "  on my way");
     assert_eq!(f.key(ReplyKey::Enter), ReplyEvent::Send("on my way".into()));
     assert_eq!(f.key(ReplyKey::Escape), ReplyEvent::Collapse);
-}
-
-#[test]
-fn a_click_on_the_field_focuses_it_and_places_the_caret() {
-    let t = TextRenderer::load(&FontConfig::default());
-    let theme = Theme::default();
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY), true);
-    let field = lay.parts.field.unwrap();
-    let mut f = ReplyField { edit: TextEdit::new("Sure thing", false), focused: false };
-    f.click_in(&theme, &t, lay.parts.field, field.x + 1);
-    assert!(f.focused);
-    assert_eq!(f.edit.caret(), 0);
-    f.click_in(&theme, &t, lay.parts.field, field.right() - 2);
-    assert_eq!(f.edit.caret(), "Sure thing".len());
-    let w = t.measure("Sure", false, theme.fonts.size_px);
-    f.click_in(&theme, &t, lay.parts.field, field.x + FIELD_PAD + w);
-    assert_eq!(f.edit.caret(), 4);
-}
-
-#[test]
-fn a_right_press_keeps_the_selection_under_it_and_moves_the_caret_elsewhere() {
-    let t = TextRenderer::load(&FontConfig::default());
-    let theme = Theme::default();
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY), true);
-    let field = lay.parts.field.unwrap();
-    let mut f = ReplyField { edit: TextEdit::new("Sure thing", false), focused: false };
-    f.edit.set_selection(0, 4);
-    let w = t.measure("Su", false, theme.fonts.size_px);
-    f.press_for_menu(|f| f.click_in(&theme, &t, lay.parts.field, field.x + FIELD_PAD + w));
-    assert!(f.focused);
-    assert_eq!(f.edit.selection(), 0..4, "a press on \"Sure\" keeps it");
-    f.press_for_menu(|f| f.click_in(&theme, &t, lay.parts.field, field.right() - 2));
-    assert_eq!(
-        (f.edit.selection(), f.edit.caret()),
-        (10..10, 10),
-        "a press past it moves the caret to the end"
-    );
 }
 
 use crate::access::ROOT;

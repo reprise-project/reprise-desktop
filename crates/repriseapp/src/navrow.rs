@@ -15,7 +15,7 @@ use reprisekit::controls::navrow::{self, Focus, Hit, Layout, NavRow};
 use reprisekit::controls::propsheet::RowMenu;
 use reprisekit::controls::searchfield;
 use reprisekit::icontheme::IconCache;
-use reprisekit::pointer::Shape;
+use reprisekit::pointer::{Click, Shape};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{Caret, TextEdit, keysym};
 use reprisekit::theme::TextUnits;
@@ -168,17 +168,23 @@ impl Nav {
         let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
         match *p {
             PointerInput::Motion { x, y } => {
+                let row = &mut self.row;
+                let (search, address) = (&mut row.search, &mut row.crumbs.edit);
+                if let Some(moved) = navrow::sweep(search, address, x, l, text, px, &cm) {
+                    return (Some(if moved { Out::Redraw } else { Out::None }), false);
+                }
                 let editing = self.row.crumbs.editing();
                 (None, self.row.hover(l, editing, text, px, &cm, x, y))
             }
             PointerInput::Leave => (None, self.row.leave()),
-            PointerInput::Press { x, y, button: BTN_LEFT, mods, .. } => {
+            PointerInput::Press { x, y, button: BTN_LEFT, time, mods } => {
                 let Some(hit) = navrow::hit(&self.row, l, self.field(), text, px, &cm, x, y) else {
                     let had = self.focus.is_some();
                     self.blur();
                     return (None, had);
                 };
-                (Some(self.press(hit, x, mods.shift, l, ctx)), false)
+                let at = ctx.theme.metrics.click(x, y, time);
+                (Some(self.press(hit, at, mods.shift, l, ctx)), false)
             }
             PointerInput::Press { x, y, button: BTN_MIDDLE, .. } => {
                 let hit = navrow::hit(&self.row, l, self.field(), text, px, &cm, x, y);
@@ -199,7 +205,7 @@ impl Nav {
     /// Takes the keyboard to the field and asks for the primary selection's text at the press.
     fn middle_press(&mut self, hit: Hit, x: i32, l: &Layout, ctx: &Ctx) -> Option<Out> {
         let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
-        // Focusing the search selects all it holds, so it comes before the press places the caret.
+        // As in [`Nav::press`].
         if hit == Hit::Search(searchfield::Hit::Field) {
             self.set_focus(Some(Focus::Search));
         }
@@ -226,12 +232,12 @@ impl Nav {
         }
     }
 
-    fn press(&mut self, hit: Hit, x: i32, extend: bool, l: &Layout, ctx: &Ctx) -> Out {
+    fn press(&mut self, hit: Hit, at: Click, extend: bool, l: &Layout, ctx: &Ctx) -> Out {
         let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
         if let Hit::Field(h) = hit {
             let edit = &mut self.row.crumbs.edit;
             let al = addressbar::field_layout(edit, l.address, &cm);
-            return match edit.click(h, x, extend, &al, text, px) {
+            return match edit.click(h, at, extend, &al, text, px) {
                 addressbar::Event::Navigate(t) => {
                     self.blur();
                     Out::Go(t)
@@ -240,9 +246,13 @@ impl Nav {
                 _ => Out::Redraw,
             };
         }
-        let ev = self.row.press(hit, x, extend, l, text, px, &cm);
+        // Focusing the search selects all it holds, so it comes before the press places the caret.
+        if hit == Hit::Search(searchfield::Hit::Field) {
+            self.set_focus(Some(Focus::Search));
+        }
+        let ev = self.row.press(hit, at, extend, l, text, px, &cm);
         match ev {
-            navrow::Event::SearchFocus => self.set_focus(Some(Focus::Search)),
+            navrow::Event::SearchFocus => {}
             navrow::Event::EditAddress | navrow::Event::Crumb(breadcrumb::Event::OpenHistory) => {
                 self.set_focus(Some(Focus::Address))
             }

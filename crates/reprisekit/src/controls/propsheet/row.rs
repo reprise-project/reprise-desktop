@@ -7,7 +7,7 @@ use crate::controls::hosted::Hosted;
 use crate::controls::navrow::{self, Hit};
 use crate::controls::pagelist::Pick;
 use crate::history::History;
-use crate::pointer::Shape;
+use crate::pointer::{Click, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::textedit::keysym;
@@ -41,7 +41,7 @@ pub enum RowAsk {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowPointer {
     /// With whether Shift extends a field's selection to it.
-    Press(i32, i32, bool),
+    Press(Click, bool),
     Release(i32, i32),
     Motion(i32, i32),
     Leave,
@@ -256,22 +256,28 @@ impl PropSheet {
         match p {
             RowPointer::Motion(x, y) => {
                 let editing = self.editing_address();
-                (None, self.row.hover(&lay, editing, text, px, &cm, x, y))
+                let row = &mut self.row;
+                let (search, address) = (&mut row.search, &mut row.crumbs.edit);
+                match navrow::sweep(search, address, x, &lay, text, px, &cm) {
+                    Some(moved) => (Some(if moved { Event::Redraw } else { Event::None }), false),
+                    None => (None, row.hover(&lay, editing, text, px, &cm, x, y)),
+                }
             }
             RowPointer::Leave => (None, self.row.leave()),
             RowPointer::Release(x, y) => match self.row.release(&lay, text, px, &cm, x, y) {
                 Some(ev) => (Some(self.row_event(ev, &lay, text, px)), false),
                 None => (None, false),
             },
-            RowPointer::Press(x, y, extend) => {
+            RowPointer::Press(at, extend) => {
                 let field = self.address_field();
-                let Some(hit) = navrow::hit(&self.row, &lay, field, text, px, &cm, x, y) else {
+                let hit = navrow::hit(&self.row, &lay, field, text, px, &cm, at.x, at.y);
+                let Some(hit) = hit else {
                     return (None, self.leave_address());
                 };
                 if let Hit::Field(h) = hit {
                     let edit = &mut self.row.crumbs.edit;
                     let al = addressbar::field_layout(edit, lay.address, &cm);
-                    let ev = match edit.click(h, x, extend, &al, text, px) {
+                    let ev = match edit.click(h, at, extend, &al, text, px) {
                         addressbar::Event::Navigate(t) => {
                             self.leave_address();
                             self.ask(RowAsk::Go(t))
@@ -281,7 +287,7 @@ impl PropSheet {
                     };
                     return (Some(ev), false);
                 }
-                let ev = self.row.press(hit, x, extend, &lay, text, px, &cm);
+                let ev = self.row.press(hit, at, extend, &lay, text, px, &cm);
                 match ev {
                     navrow::Event::EditAddress => self.edit_address(),
                     navrow::Event::SearchFocus => {

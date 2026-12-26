@@ -1,7 +1,8 @@
-use reprisekit::controls::notifysheet::{opening_shows_close, sheet_click};
-use reprisekit::controls::tooltip::{NOTIFY_BUTTONS, NotifyHit, ReplyField};
+use reprisekit::controls::notifysheet::{self, opening_shows_close};
+use reprisekit::controls::tooltip::{self, NOTIFY_BUTTONS, NotifyHit, ReplyField};
 use std::time::Instant;
 
+use crate::caret::Editor;
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Hit, Interaction};
 use crate::raster::Rect;
@@ -16,7 +17,7 @@ use super::stack::{Item, display_next};
 use super::{Balloon, NotifyView, REASON_DISMISSED, close, invoke, replying, sheets};
 
 /// At a layout point: the balloon's index, its layout, the part hit and its device x in the canvas.
-fn stack_hit(state: &State, x: f64, y: f64) -> Option<(usize, Drawn, NotifyHit, i32)> {
+pub(super) fn stack_hit(state: &State, x: f64, y: f64) -> Option<(usize, Drawn, NotifyHit, i32)> {
     let now = Instant::now();
     hit_in(&state.notify, x, y, |b| b.hit_at(now))
 }
@@ -30,9 +31,9 @@ fn hit_in(
 ) -> Option<(usize, Drawn, NotifyHit, i32)> {
     v.stack.iter().enumerate().find_map(|(i, b)| {
         let drawn = b.drawn.as_ref()?;
-        let (ox, oy) = drawn.origin();
+        let oy = drawn.origin().1;
         let (ax, ay) = place(b);
-        let lx = ((x - f64::from(ax)) * f64::from(b.target.scale())).floor() as i32 + ox;
+        let lx = canvas_x(b, drawn, x, ax);
         let ly = ((y - f64::from(ay)) * f64::from(b.target.scale())).floor() as i32 + oy;
         let (w, h) = drawn.size();
         if !(0..w).contains(&lx) || !(0..h).contains(&ly) {
@@ -50,10 +51,10 @@ fn chip_hit(v: &NotifyView, x: f64, y: f64) -> Option<Rect> {
     r.contains(x.floor() as i32, y.floor() as i32).then_some(r)
 }
 
-/// At a layout point; true when the pointer now holds a button. Any button but the left dismisses a
+/// At a layout point; `Some` when the pointer now holds a button or the reply field. Any button but the left dismisses a
 /// balloon, except on the reply field, where the right opens its edit menu and the middle pastes
 /// the primary selection.
-pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
+pub fn press(state: &mut State, x: f64, y: f64, button: u32, time: u32) -> Option<Interaction> {
     let target = press_target(&mut state.notify, x, y, Instant::now());
     if hold_clocks(state) {
         rearm(state);
@@ -64,19 +65,19 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
         {
             crate::notifycenter::toggle(state, &output, cell);
         }
-        return false;
+        return None;
     };
     reply_touched(state);
     if button == BTN_RIGHT && hit == NotifyHit::Field {
-        field_press(state, i, &drawn, lx, true);
+        field_press(state, i, &drawn, lx, |f, at| _ = f.edit.press_for_menu(at));
         state.open_edit_menu(Some((x as i32, y as i32)));
-        return false;
+        return None;
     }
     if button == BTN_MIDDLE && hit == NotifyHit::Field {
         let serial = state.notify.stack[i].serial;
-        field_press(state, i, &drawn, lx, false);
+        field_press(state, i, &drawn, lx, |f, at| _ = f.edit.press_middle(at));
         state.clip_paste_primary(crate::clipboard::PasteTarget::NotifyReply(serial));
-        return false;
+        return None;
     }
     let hit = if button == BTN_LEFT { hit } else { NotifyHit::Close };
     let n = match state.notify.stack[i].item.clone() {
@@ -89,7 +90,7 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
                 paint(state);
                 crate::notifycenter::reveal(state, &burst.key);
             }
-            return false;
+            return None;
         }
         Item::Note(n) => n,
     };
@@ -106,33 +107,60 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
         NotifyHit::Button(_) | NotifyHit::Send => {
             state.notify.stack[i].held = Some((hit, true));
             paint(state);
-            return true;
+            return Some(Interaction::NotifyPress);
         }
-        NotifyHit::Field => field_press(state, i, &drawn, lx, false),
+        NotifyHit::Field => {
+            let shift = state.keyboard().modifier_state().shift;
+            let click = state.config.theme.metrics.click(x as i32, y as i32, time);
+            field_press(state, i, &drawn, lx, |f, at| {
+                f.press.press(&mut f.edit, at, click, shift);
+            });
+            return Some(Interaction::FieldDrag { editor: Editor::NotifyReply });
+        }
         NotifyHit::More => open_more_menu(state, id),
     }
-    false
+    None
 }
 
-/// `lx` is a canvas x. The caret stays when `for_menu` and the press is inside the selection.
-fn field_press(state: &mut State, i: usize, drawn: &Drawn, lx: i32, for_menu: bool) {
+/// `press` gets the reply field and the byte at canvas x `lx`.
+fn field_press(
+    state: &mut State,
+    i: usize,
+    drawn: &Drawn,
+    lx: i32,
+    press: impl FnOnce(&mut ReplyField, usize),
+) {
     let theme = state.config.theme.scaled(lay_scale(state));
-    let text = &state.text;
-    if let Some(field) = state.notify.stack[i].reply.as_mut() {
-        let press = |field: &mut ReplyField| match drawn {
-            Drawn::Balloon(lay) => {
-                field.click_in(&theme, text.for_output(theme.scale), lay.parts.field, lx)
-            }
-            Drawn::Sheet(lay) => sheet_click(lay, &theme, text.for_output(theme.scale), field, lx),
-        };
-        if for_menu {
-            field.press_for_menu(press);
-        } else {
-            press(field);
-        }
+    let text = state.text.for_output(theme.scale);
+    let (inner, px) = match drawn {
+        Drawn::Balloon(lay) => (tooltip::field_text(lay, theme.scale), theme.fonts.size_px),
+        Drawn::Sheet(lay) => (notifysheet::field_text(lay, theme.scale), lay.body_px),
+    };
+    if let (Some(field), Some(inner)) = (state.notify.stack[i].reply.as_mut(), inner) {
+        field.focused = true;
+        let at = field.index_at(text, inner, px, lx);
+        press(field, at);
     }
     state.restart_caret();
     paint(state);
+}
+
+/// The button is held since a press in the reply field; `x` is a layout point's.
+pub fn sweep(state: &mut State, x: f64) {
+    let Some(i) = replying(&state.notify) else {
+        return;
+    };
+    let b = &state.notify.stack[i];
+    let Some(drawn) = b.drawn.clone() else {
+        return;
+    };
+    let lx = canvas_x(b, &drawn, x, b.hit_at(Instant::now()).0);
+    field_press(state, i, &drawn, lx, |f, at| _ = f.press.motion(&mut f.edit, at));
+}
+
+/// Of `x`, logical, in the drawing of `b` standing at `left`.
+fn canvas_x(b: &Balloon, drawn: &Drawn, x: f64, left: i32) -> i32 {
+    ((x - f64::from(left)) * f64::from(b.target.scale())).floor() as i32 + drawn.origin().0
 }
 
 fn lay_scale(state: &State) -> i32 {

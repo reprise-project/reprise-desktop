@@ -255,12 +255,12 @@ pub fn sheet_fed(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propshe
             sheet_middle_press(sheet, *x, *y, ctx, px).then_some(propsheet::Event::Redraw)?
         }
         Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, mods }) => {
-            let row = sheet.row_pointer(RowPointer::Press(*x, *y, mods.shift), &ctx.text, px);
+            let at = ctx.theme.metrics.click(*x, *y, *time);
+            let row = sheet.row_pointer(RowPointer::Press(at, mods.shift), &ctx.text, px);
             if let (Some(ev), _) = row {
                 return Some(ev);
             }
             let hit = sheet.hit(*x, *y, &ctx.text, px);
-            let at = ctx.theme.metrics.click(*x, *y, *time);
             sheet.press(hit, at, mods.shift)
         }
         Event::Pointer(PointerInput::Press { button, .. }) if nav_button(*button).is_some() => {
@@ -274,7 +274,11 @@ pub fn sheet_fed(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propshe
             }
         }
         Event::Pointer(PointerInput::Motion { x, y }) => {
-            let (_, lit) = sheet.row_pointer(RowPointer::Motion(*x, *y), &ctx.text, px);
+            let (swept, lit) = sheet.row_pointer(RowPointer::Motion(*x, *y), &ctx.text, px);
+            if swept.is_some() {
+                note_pointer(Shape::Text);
+                return swept;
+            }
             let hit = sheet.hit(*x, *y, &ctx.text, px);
             let row = sheet.row_shape(*x, *y, &ctx.text, px);
             note_pointer(row.unwrap_or_else(|| sheet.shape(hit)));

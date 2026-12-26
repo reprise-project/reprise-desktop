@@ -507,7 +507,8 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
         Some(tooltip::NotifyReply { placeholder: "Write a reply", send: "Send" }),
         true,
     );
-    let typed = reprisekit::textedit::TextEdit::new("Sounds good", false);
+    let edit = reprisekit::textedit::TextEdit::new("Sounds good", false);
+    let typed = tooltip::ReplyField { edit, ..Default::default() };
     let caret = reprisekit::textedit::Caret::Shown;
     let open = tooltip::draw_notify_balloon(
         theme,

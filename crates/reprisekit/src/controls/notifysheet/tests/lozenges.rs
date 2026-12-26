@@ -177,20 +177,18 @@ fn without_its_picture_the_app_icon_fills_the_slot_unbadged() {
 
 #[test]
 fn a_click_in_the_reply_field_places_the_caret() {
-    let (theme, t) = (theme_for(Interface::Glass), text());
+    let t = text();
     let acts = ["Reply"];
     let c = SheetContent { actions: &acts, reply: Some(REPLY), ..content("Chat", "Ana", "Lunch?") };
     let lay = lozenge(&c, true);
     let f = lay.parts.field.unwrap();
-    let mut reply = ReplyField { edit: TextEdit::new("Sure thing", false), focused: false };
-    sheet_click(&lay, &theme, &t, &mut reply, f.x + 2);
-    assert!(reply.focused);
-    assert_eq!(reply.edit.caret(), 0);
-    sheet_click(&lay, &theme, &t, &mut reply, f.right() - 2);
-    assert_eq!(reply.edit.caret(), "Sure thing".len());
+    let reply = ReplyField { edit: TextEdit::new("Sure thing", false), ..ReplyField::default() };
+    let inner = field_text(&lay, 1).unwrap();
+    let at = |x| reply.index_at(&t, inner, lay.body_px, x);
+    assert_eq!(at(f.x + 2), 0);
+    assert_eq!(at(f.right() - 2), "Sure thing".len());
     let sure = t.measure("Sure", false, lay.body_px);
-    sheet_click(&lay, &theme, &t, &mut reply, f.x + 13 + sure);
-    assert_eq!(reply.edit.caret(), 4, "14 px text from inside the rounded end");
+    assert_eq!(at(f.x + 13 + sure), 4, "14 px text from inside the rounded end");
 }
 
 #[test]

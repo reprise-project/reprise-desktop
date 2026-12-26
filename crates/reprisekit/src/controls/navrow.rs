@@ -171,14 +171,14 @@ impl NavRow {
         breadcrumb::layout(&self.crumbs, lay.address, text, px, cm)
     }
 
-    /// A press on what [`hit`] returned at `x`; a press on [`Hit::Field`] is the host's and
+    /// A press on what [`hit`] returned; a press on [`Hit::Field`] is the host's and
     /// one on [`Hit::Splitter`] goes to [`NavRow::press_splitter`], both giving [`Event::None`].
     /// `extend` (Shift held) extends the search field's selection to the press.
     #[expect(clippy::too_many_arguments)]
     pub fn press(
         &mut self,
         hit: Hit,
-        x: i32,
+        at: Click,
         extend: bool,
         lay: &Layout,
         text: &TextRenderer,
@@ -196,13 +196,13 @@ impl NavRow {
             }
             Hit::Search(searchfield::Hit::Field) => {
                 let inner = searchfield::nav_text(lay.search, cm.text);
-                self.search.click(inner, x, extend, text, px);
+                self.search.click(inner, at, extend, text, px);
                 Event::SearchFocus
             }
             Hit::Crumbs(breadcrumb::Hit::Icon | breadcrumb::Hit::Empty) => Event::EditAddress,
             Hit::Crumbs(h) => {
                 let bl = self.crumbs_layout(lay, text, px, cm);
-                Event::Crumb(self.crumbs.press(h, x, extend, &bl, text, px))
+                Event::Crumb(self.crumbs.press(h, at, extend, &bl, text, px))
             }
             Hit::Field(_) | Hit::Splitter | Hit::Row => Event::None,
         }
@@ -248,6 +248,7 @@ impl NavRow {
         x: i32,
         y: i32,
     ) -> Option<Event> {
+        self.end_sweep();
         match self.held()? {
             Held::Splitter => {
                 self.splitting = None;
@@ -299,8 +300,15 @@ impl NavRow {
         lit
     }
 
+    /// The button came up, or its release will not be seen: the row's own fields end their sweep.
+    pub fn end_sweep(&mut self) {
+        self.crumbs.edit.press.release();
+        self.search.press.release();
+    }
+
     /// True when a part went out.
     pub fn leave(&mut self) -> bool {
+        self.end_sweep();
         let mut lit = self.buttons.leave();
         lit |= self.search.hover(None);
         lit | self.crumbs.leave()
@@ -377,6 +385,23 @@ pub fn press_middle(
         }
         _ => None,
     }
+}
+
+/// The pointer at `x` while a press on the address `field` or the search field is held, whether the
+/// selection moved with it. `None` when none is.
+#[allow(clippy::too_many_arguments)]
+pub fn sweep(
+    search: &mut SearchField,
+    field: &mut AddressBar,
+    x: i32,
+    lay: &Layout,
+    text: &TextRenderer,
+    px: u32,
+    cm: &ControlMetrics,
+) -> Option<bool> {
+    let al = addressbar::field_layout(field, lay.address, cm);
+    (field.sweep(x, &al, text, px))
+        .or_else(|| search.sweep(searchfield::nav_text(lay.search, cm.text), x, text, px))
 }
 
 /// `None` off the row.

@@ -2104,17 +2104,23 @@ fn a_middle_click_in_a_folders_rename_box_pastes_at_the_press_and_opens_no_tab()
     assert_eq!(ex.sv.edit.as_ref().map(|(_, e)| e.text()), Some("XBox"));
 }
 
+/// With "mouse" in the search field, of the nav row when `shell`, else of the toolbar.
+fn mouse_searched(shell: bool) -> (tempfile::TempDir, Explorer, Ctx) {
+    let mut ctx = test_ctx();
+    if shell {
+        let (i, g) = (reprisekit::interface::Interface::Glass, Default::default());
+        ctx.theme = reprisekit::interfaces::theme_with(i, Default::default(), false, &g);
+        ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+    }
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.navrow.search.edit.paste("mouse", &[]);
+    (dir, ex, ctx)
+}
+
 #[test]
 fn a_middle_click_in_the_search_field_pastes_at_the_press_in_the_toolbar_and_the_nav_row() {
     for shell in [false, true] {
-        let mut ctx = test_ctx();
-        if shell {
-            let (i, g) = (reprisekit::interface::Interface::Glass, Default::default());
-            ctx.theme = reprisekit::interfaces::theme_with(i, Default::default(), false, &g);
-            ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
-        }
-        let (_dir, mut ex) = explorer(&mut ctx);
-        ex.navrow.search.edit.paste("mouse", &[]);
+        let (_dir, mut ex, mut ctx) = mouse_searched(shell);
         let f = match ex.shell_layout(&ctx) {
             Some(sl) => sl.row.search,
             None => crate::window::search_field(&ex, &ctx).expect("the toolbar's search field"),
@@ -2126,6 +2132,37 @@ fn a_middle_click_in_the_search_field_pastes_at_the_press_in_the_toolbar_and_the
         let pasted = repriseapp::Event::PastedPrimary("x".into());
         ex.event(repriseapp::MAIN, pasted, &mut ctx);
         assert_eq!(ex.navrow.search.text(), "xmouse", "shell {shell}");
+    }
+}
+
+#[test]
+fn a_drag_selects_in_the_address_and_the_search_field_of_the_toolbars_and_the_nav_row() {
+    use reprisekit::textedit::TextEdit;
+    for shell in [false, true] {
+        let (_dir, mut ex, mut ctx) = mouse_searched(shell);
+        ex.run(Command::AddressFocus, &mut ctx);
+        let address = ex.address_layout(&ctx).expect("the address field").combo.text;
+        let search = match ex.shell_layout(&ctx) {
+            Some(sl) => reprisekit::controls::searchfield::nav_text(
+                sl.row.search,
+                ctx.theme.controls().text,
+            ),
+            None => crate::window::search_field(&ex, &ctx).expect("the toolbar's search field"),
+        };
+        let place = ex.address.text().to_string();
+        for (r, all) in [(address, place.as_str()), (search, "mouse")] {
+            let picked = |ex: &mut Explorer| {
+                ex.text_field_mut().map(|e: &mut TextEdit| e.selected_text().to_string())
+            };
+            press(&mut ex, &mut ctx, (r.x + 1, r.y + r.height / 2), crate::BTN_LEFT);
+            assert_eq!(picked(&mut ex).as_deref(), Some(""));
+            let over = |x| PointerInput::Motion { x, y: r.bottom() + 90 };
+            assert!(ex.pointer_inner(over(r.right() + 5), &mut ctx).redraw);
+            assert_eq!(picked(&mut ex).as_deref(), Some(all), "shell {shell}");
+            ex.pointer_inner(PointerInput::Leave, &mut ctx);
+            ex.pointer_inner(over(r.x + 1), &mut ctx);
+            assert_eq!(picked(&mut ex).as_deref(), Some(all), "the pointer left");
+        }
     }
 }
 

@@ -274,7 +274,7 @@ fn paint_one(
     let reply = b
         .reply
         .as_ref()
-        .map(|r| (&r.edit, Caret::new(r.focused && keyed, state.caret.on), preedit.as_ref()));
+        .map(|r| (r, Caret::new(r.focused && keyed, state.caret.on), preedit.as_ref()));
     let (mut canvas, pane) = match &drawn {
         Drawn::Balloon(lay) => {
             let canvas = fresh.then(|| {

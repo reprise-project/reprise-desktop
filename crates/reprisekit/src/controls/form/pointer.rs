@@ -232,7 +232,8 @@ impl Form {
             return None;
         }
         self.control_hit(x, r.y + r.height / 2, text, px)
-            .filter(|h| h.item == i && matches!(h.part, Part::Edit(_)))
+            .filter(|h| h.item == i)
+            .filter(|h| matches!(h.part, Part::Edit(_) | Part::UpDown(updown::Hit::Edit(_))))
     }
 
     /// A host asks this before its own parts: the open list or popup lies over whatever it draws
@@ -744,6 +745,7 @@ impl Form {
                     updown::Hit::Down => u.step(-1),
                     updown::Hit::Edit(at) => {
                         u.place(at, extend);
+                        self.drag = Some(Drag::Edit(i));
                         false
                     }
                 };
@@ -849,7 +851,7 @@ impl Form {
                 // in `over`; past either edge the sweep runs to that end of the value.
                 let to = match over {
                     Some(h) if h.item == i => match h.part {
-                        Part::Edit(at) => at,
+                        Part::Edit(at) | Part::UpDown(updown::Hit::Edit(at)) => at,
                         _ => return lit,
                     },
                     _ if x < rect.x => 0,
@@ -1102,6 +1104,7 @@ pub(super) fn line_edit_mut(control: &mut Control) -> Option<&mut crate::textedi
     match control {
         Control::Edit { edit, .. } => Some(edit),
         Control::Combo(c) => c.edit.as_mut(),
+        Control::UpDown(u) => u.open_edit_mut(),
         _ => None,
     }
 }

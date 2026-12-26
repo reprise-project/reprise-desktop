@@ -3,16 +3,18 @@
 
 use crate::access::{Tree, accesskit};
 use crate::classic::widgets::access_edit;
+use crate::controls::form::{index_under, scroll_to_caret, visible_from};
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
 use crate::look::widgets::{draw_edit, draw_edit_field};
-use crate::pointer::Interaction;
+use crate::pointer::{Click, Interaction};
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
 use crate::text::{Align, TextRenderer};
-use crate::textedit::{Caret, EditKey, TextEdit, Took, edit_first_visible, field_index_at};
+use crate::textedit::{Caret, EditKey, FieldPress, TextEdit, Took};
 use crate::theme::TextUnits;
 use accesskit::NodeId;
+use std::cell::Cell;
 
 pub fn cue() -> String {
     tr!("searchfield-cue")
@@ -43,13 +45,23 @@ pub struct SearchField {
     pub hot: Option<Hit>,
     /// The clear button is held down.
     pub clearing: bool,
+    pub press: FieldPress,
+    /// The leftmost byte the last draw showed.
+    first: Cell<usize>,
 }
 
 impl Default for SearchField {
     fn default() -> SearchField {
         let mut edit = TextEdit::new("", false);
         edit.set_cue(cue());
-        SearchField { edit, folder_cue: None, hot: None, clearing: false }
+        SearchField {
+            edit,
+            folder_cue: None,
+            hot: None,
+            clearing: false,
+            press: FieldPress::default(),
+            first: Cell::new(0),
+        }
     }
 }
 
@@ -100,17 +112,22 @@ impl SearchField {
         self.edit.key(EditKey::Delete { word: false });
     }
 
-    /// A press at `x` places the caret; `extend` (Shift held) keeps the selection's other end.
-    /// `inner` is where the text stands: [`inner`] of the field, [`nav_text`] in the nav row.
-    pub fn click(&mut self, inner: Rect, x: i32, extend: bool, text: &TextRenderer, px: u32) {
-        let i = self.caret_at(inner, x, text, px);
-        self.edit.place(i, extend);
+    /// `extend` (Shift held) keeps the selection's other end. `inner` is where the text stands:
+    /// [`inner`] of the field, [`nav_text`] in the nav row.
+    pub fn click(&mut self, inner: Rect, at: Click, extend: bool, text: &TextRenderer, px: u32) {
+        let i = self.caret_at(inner, at.x, text, px);
+        self.press.press(&mut self.edit, i, at, extend);
     }
 
-    /// The byte [`SearchField::click`] puts the caret at.
+    /// [`AddressBar::sweep`](crate::controls::addressbar::AddressBar::sweep) of this field.
+    pub fn sweep(&mut self, inner: Rect, x: i32, text: &TextRenderer, px: u32) -> Option<bool> {
+        let to = self.press.holding().then(|| self.caret_at(inner, x, text, px))?;
+        Some(self.press.motion(&mut self.edit, to))
+    }
+
+    /// The byte [`SearchField::click`] puts the caret at, or a sweep takes it to.
     pub fn caret_at(&self, inner: Rect, x: i32, text: &TextRenderer, px: u32) -> usize {
-        let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        field_index_at(text, self.edit.text(), first, x - inner.x, px)
+        index_under(&self.edit, &self.first, &self.press, text, inner, px, x)
     }
 }
 
@@ -140,7 +157,7 @@ pub fn clear_rect(field: Rect, u: TextUnits) -> Rect {
     Rect::new(field.right() - 1 - w, field.y + 1, w, field.height - 2)
 }
 
-pub(crate) fn nav_text(field: Rect, u: TextUnits) -> Rect {
+pub fn nav_text(field: Rect, u: TextUnits) -> Rect {
     let b = clear_rect(field, u);
     let x = u.len(NAV_TEXT_X);
     Rect::new(field.x + x, field.y + 2, b.x - field.x - x, field.height - 4)
@@ -195,7 +212,7 @@ pub fn draw_nav(
     } else {
         let mut edit = sf.edit.clone();
         edit.set_cue("");
-        let first = edit_first_visible(text, &edit, inner.width, px, 0);
+        let first = scroll_to_caret(&sf.edit, &sf.first, text, inner.width, px);
         draw_edit(c, text, &edit, inner, px, p, caret, first);
     }
     let b = clear_rect(field, p.text);
@@ -231,7 +248,7 @@ pub fn draw(
     let r = field.scaled(p.s);
     let inner = draw_edit_field(c, p, r, p.cs.window, focused, Interaction::Idle);
     c.fill_rect(inner, p.cs.window);
-    let first = edit_first_visible(text, &sf.edit, inner.width, px, 0);
+    let first = scroll_to_caret(&sf.edit, &sf.first, text, inner.width, px);
     draw_edit(c, text, &sf.edit, inner, px, p, caret, first);
 }
 
@@ -244,7 +261,8 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    let id = access_edit(&sf.edit, 0, false, field, true, text, px, tree, parent, key);
+    let first = visible_from(&sf.edit, &sf.first);
+    let id = access_edit(&sf.edit, first, false, field, true, text, px, tree, parent, key);
     if let Some(n) = tree.get_mut(id) {
         // The cue is the field's name; a reader would say it twice as the placeholder too.
         n.set_label(sf.cue_label());
@@ -384,13 +402,35 @@ mod tests {
         let mut sf = SearchField::default();
         sf.key(EditKey::Insert("report".into()));
         let f = Rect::new(608, 31, 180, 22);
-        sf.click(inner(f, 1), f.x + 2, false, &text, 11);
+        sf.click(inner(f, 1), Click::single(f.x + 2, 0), false, &text, 11);
         assert_eq!(sf.edit.caret(), 0);
-        sf.click(inner(f, 1), f.right() - 3, false, &text, 11);
+        sf.click(inner(f, 1), Click::single(f.right() - 3, 0), false, &text, 11);
         assert_eq!(sf.edit.caret(), "report".len());
         assert_eq!(sf.edit.selected_text(), "");
-        sf.click(inner(f, 1), f.x + 2, true, &text, 11);
+        sf.click(inner(f, 1), Click::single(f.x + 2, 0), true, &text, 11);
         assert_eq!(sf.edit.selected_text(), "report");
+    }
+
+    #[test]
+    fn a_long_query_stays_put_under_a_press() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let mut sf = SearchField::default();
+        sf.key(EditKey::Insert("0123456789".repeat(8)));
+        let f = Rect::new(0, 0, 180, 22);
+        let draw_it = |sf: &SearchField| {
+            let mut c = Canvas::new(180, 22);
+            let p = classic_paint(&theme.colors, 1);
+            draw(&mut c, &text, &p, sf, f, true, Caret::Shown, 11);
+        };
+        draw_it(&sf);
+        let mid = Click::single(90, 0);
+        sf.click(inner(f, 1), mid, false, &text, 11);
+        let at = sf.edit.caret();
+        assert!(at < 80);
+        draw_it(&sf);
+        assert_eq!(sf.sweep(inner(f, 1), 90, &text, 11), Some(false));
+        assert_eq!(sf.edit.caret(), at, "the text under a still pointer is the same");
     }
 
     #[test]

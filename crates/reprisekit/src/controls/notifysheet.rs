@@ -29,7 +29,7 @@ use crate::theme::Theme;
 use super::tooltip::{
     NotifyHit, NotifyParts, NotifyReply, NotifySays, ReplyField, access_parts, parts_hit,
 };
-use draw::field_text;
+pub use draw::field_text;
 
 pub fn notify_look(theme: &Theme) -> Option<NotifyLook> {
     theme.look.style().and_then(|st| st.notify)
@@ -82,17 +82,6 @@ pub struct SheetLayout {
     pub labels: Vec<Option<String>>,
     line_h: i32,
     pill_px: u32,
-}
-
-/// The reply field takes the keyboard, its caret nearest canvas x `x`.
-pub fn sheet_click(
-    lay: &SheetLayout,
-    theme: &Theme,
-    text: &TextRenderer,
-    reply: &mut ReplyField,
-    x: i32,
-) {
-    reply.click_text(text, field_text(lay, theme.scale), lay.body_px, x);
 }
 
 /// `None` on the shadow margin and beside a well standing out of the sheet. The close spot
