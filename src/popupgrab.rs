@@ -80,8 +80,13 @@ impl<G: Popups> Held<G> {
         self.0 = Some((grab, serial));
     }
 
+    /// While its popups are open.
+    pub fn grab(&self) -> Option<&G> {
+        self.0.as_ref().map(|(g, _)| g).filter(|g| !g.has_ended())
+    }
+
     pub fn is_open(&self) -> bool {
-        self.0.as_ref().is_some_and(|(g, _)| !g.has_ended())
+        self.grab().is_some()
     }
 
     /// False when none are open.
@@ -106,8 +111,8 @@ pub fn open(state: &State) -> bool {
     holding(&state.pointer()).is_some() || state.dnd.holds_popup()
 }
 
-/// As a press outside the client popups would: the keyboard goes back to the surface they opened
-/// on, and a drag that holds their grab drops it. False when no client popup holds the seat.
+/// As a press outside the client popups would: the keyboard goes [`home`], and a drag that holds
+/// their grab drops it. False when no client popup holds the seat.
 pub fn dismiss(state: &mut State) -> bool {
     let pointer = state.pointer();
     let Some(mut popup) = holding(&pointer) else {
@@ -119,6 +124,29 @@ pub fn dismiss(state: &mut State) -> bool {
     // Unsetting the pointer grab ends the keyboard grab with it.
     pointer.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
     true
+}
+
+/// The surface `popup` and those below it opened on.
+fn root_of(popup: &PopupGrab<State>) -> Option<WlSurface> {
+    popup.keyboard_grab_start_data().focus.clone()
+}
+
+/// The keyboard moves to `to`: a menu open on another surface closes, as its grab would keep the
+/// keys whichever window is focused.
+pub fn keyboard_moves(state: &mut State, to: Option<&WlSurface>) {
+    let menu = holding(&state.pointer()).or_else(|| state.dnd.held_popup());
+    if menu.is_some_and(|m| root_of(&m).as_ref() != to) {
+        dismiss(state);
+    }
+}
+
+/// Who has the keyboard once the menus on `root` are gone: `root`, or the focused window in place
+/// of a window that is not focused or a bar that takes no keys.
+fn home(state: &State, root: &WlSurface) -> WlSurface {
+    let focused = state.focused.and_then(|w| state.win(w)).filter(|w| !w.shaded);
+    let passes_on = !crate::layer::holds_keyboard(state)
+        && (state.window_for_surface(root).is_some() || crate::layer::takes_no_keys(state, root));
+    focused.filter(|_| passes_on).map_or_else(|| root.clone(), |w| w.wl_surface().clone())
 }
 
 /// Tells the client to close the xdg popups on `root` that `which` takes; an input method's stay.
@@ -150,9 +178,8 @@ fn takes_input(surface: &WlSurface) -> bool {
     })
 }
 
-/// A client destroyed popup `gone`: the keyboard moves now, not on the next key, to the popup
-/// below it or, once none is left, to `root`; under the desktop's lock or to a surface under the
-/// console's lock in lock mode, to no client.
+/// The keyboard leaves destroyed popup `gone` now, not on the next key: for the popup below it or
+/// [`home`], or under the desktop's lock, or the console's in lock mode, for no client.
 pub fn popup_gone(state: &mut State, gone: &WlSurface, root: &WlSurface) {
     let (keyboard, pointer) = (state.keyboard(), state.pointer());
     state.popups.cleanup();
@@ -160,7 +187,7 @@ pub fn popup_gone(state: &mut State, gone: &WlSurface, root: &WlSurface) {
         pointer.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
     }
     if keyboard.current_focus().as_ref() == Some(gone) {
-        let to = holding(&pointer).map_or_else(|| Some(root.clone()), |g| g.current_grab());
+        let to = holding(&pointer).map_or_else(|| Some(home(state, root)), |g| g.current_grab());
         let to =
             to.filter(|s| !(state.desktop_locked() || crate::layer::under_console_lock(state, s)));
         // Smithay reports no focus change to nothing.
@@ -336,8 +363,19 @@ impl PointerGrab<State> for PopupPointer {
 
     /// The popup's keyboard grab goes too, unless the grab only passed to its own copy.
     fn unset(&mut self, data: &mut State) {
-        if !self.rekeying {
-            self.inner.unset(data);
+        if self.rekeying {
+            return;
+        }
+        self.inner.unset(data);
+        // Smithay gave the keyboard to the root.
+        let keyboard = data.keyboard();
+        let at = |root: &WlSurface| keyboard.current_focus().as_ref() == Some(root);
+        // A submenu's grab takes the place of its menu's, which has not ended.
+        if self.popup.has_ended()
+            && let Some(root) = root_of(&self.popup).filter(at)
+        {
+            let to = home(data, &root);
+            keyboard.set_focus(data, Some(to), SERIAL_COUNTER.next_serial());
         }
     }
 }
@@ -430,6 +468,61 @@ mod tests {
     }
 
     #[test]
+    fn a_click_on_another_window_closes_the_menu_and_that_window_hears_the_keys() {
+        // A click on the menu's own window is its program's to answer.
+        let rows = [
+            ("its own window", true, true),
+            ("another window of its program", false, true),
+            ("another program's window", false, false),
+        ];
+        for ((what, own, same_program), title) in
+            rows.into_iter().flat_map(|r| [(r, false), (r, true)])
+        {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let (mut c, mut o) = (h.connect(), h.connect());
+            let theirs = if same_program { &mut c } else { &mut o };
+            let other = h.map_toplevel(theirs, "test.app", 300, 200);
+            h.state.move_to(other.id, 500, 400);
+            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            h.state.move_to(t.id, 20, 20);
+            h.roundtrip(&mut c);
+            let menu = h.map_popup(&mut c, t, 100, 80);
+            assert_eq!(c.side.keyboard_focus.as_ref(), Some(&menu.surface));
+
+            let on = if own { t } else { other };
+            let w = h.state.win(on.id).expect("the window");
+            let r = if title { w.geom.caption } else { w.geom.client };
+            h.click(f64::from(w.x + r.x + r.width / 2), f64::from(w.y + r.y + r.height - 5));
+            h.roundtrip(&mut c);
+            h.roundtrip(&mut o);
+            let what = format!("{what}, its title: {title}");
+            assert_eq!(h.state.focused, Some(on.id), "{what}");
+            let stays = own && !title;
+            assert_eq!(c.side.popups_done.is_empty(), stays, "{what}");
+            let side = if same_program { &c.side } else { &o.side };
+            let window = &side.shells[on.shell].surface;
+            let hears = if stays { &menu.surface } else { window };
+            assert_eq!(side.keyboard_focus.as_ref(), Some(hears), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_desktop_closes_the_menu_and_takes_the_keyboard_from_its_window() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.state.move_to(t.id, 20, 20);
+        let menu = h.map_popup(&mut c, t, 100, 80);
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&menu.surface));
+        h.click(800.0, 600.0);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.popups_done, [menu.popup]);
+        assert_eq!((h.state.focused, c.side.keyboard_focus), (None, None));
+    }
+
+    #[test]
     fn a_menu_its_client_hides_on_escape_gives_the_keyboard_back_to_its_window() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -499,9 +592,36 @@ mod tests {
         h.roundtrip(&mut bar);
         h.roundtrip(&mut c);
         assert_eq!(h.state.focused, Some(t.id), "the panel takes no focus");
+        let press = bar.side.button_serial;
         let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
         assert!(bar.side.popups_done.is_empty());
         assert_eq!(bar.side.keyboard_focus.as_ref(), Some(&menu.surface));
+        let root = root_of(&holding(&h.state.pointer()).expect("the menu's grab")).unwrap();
+
+        h.roundtrip(&mut c);
+        let enters = c.side.enters;
+        // One that opens under the pointer names the press that opened its menu.
+        let submenu = bar.popup_on(&menu.xdg);
+        submenu.popup.grab(bar.side.seat.as_ref().expect("wl_seat"), press);
+        submenu.surface.commit();
+        h.roundtrip(&mut bar);
+        h.roundtrip(&mut c);
+        assert!(bar.side.popups_done.is_empty());
+        assert_eq!(c.side.enters, enters, "the window gets no keyboard while a menu is open");
+        bar.hide_popup(&submenu);
+        bar.hide_popup(&menu);
+        h.roundtrip(&mut bar);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&c.side.shells[t.shell].surface));
+
+        let window = h.state.win(t.id).unwrap().wl_surface().clone();
+        assert_eq!(home(&h.state, &root), window);
+        h.state.win_mut(t.id).unwrap().shaded = true;
+        assert_eq!(home(&h.state, &root), root, "a rolled up window takes no keys");
+        h.state.win_mut(t.id).unwrap().shaded = false;
+        let mut launcher = h.connect();
+        let _flyout = h.map_flyout(&mut launcher);
+        assert_eq!(home(&h.state, &root), root, "nor does one under a launcher");
     }
 
     #[test]
@@ -527,7 +647,7 @@ mod tests {
 
     #[test]
     fn a_window_a_drag_was_dropped_on_opens_its_drop_menu_without_the_keyboard() {
-        let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b();
+        let (mut h, mut a, mut b, target) = crate::harness::drop_from_a_onto_b();
         let menu = h.map_popup(&mut b, target, 100, 80);
         assert!(
             b.side.popups_done.is_empty(),
@@ -535,6 +655,11 @@ mod tests {
             b.side.popups_done
         );
         assert_eq!(b.side.keyboard_focus.as_ref(), Some(&menu.surface));
+        b.hide_popup(&menu);
+        h.roundtrip(&mut b);
+        h.roundtrip(&mut a);
+        assert_eq!(b.side.keyboard_focus, None, "the active window has it again");
+        assert!(a.side.keyboard_focus.is_some());
     }
 
     #[test]

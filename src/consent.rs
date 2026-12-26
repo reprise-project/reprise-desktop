@@ -74,14 +74,6 @@ impl State {
             .is_some_and(|(p, c)| self.program_of(&c).same_program(&self.program_of(&p.id())))
     }
 
-    /// Closes another program's menu as window `w` takes the keyboard, if `w` is a prompt: Smithay
-    /// leaves the keyboard on a menu that grabs it, whichever window is focused.
-    pub(crate) fn close_menu_under_prompt(&mut self, w: WindowId) {
-        if self.prompt_window(w) && !self.is_prompts_program(w, self.keyboard_client()) {
-            crate::popupgrab::dismiss(self);
-        }
-    }
-
     /// Whether the press or key routed to `route` (the client with the keyboard when
     /// `Client`) is for a prompt that waits for the picture after a wake, or that only outputs
     /// a client keeps switched off show.
