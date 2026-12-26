@@ -330,12 +330,13 @@ fn program_rows(p: &StartPanel) -> (Vec<Rect>, Option<Rect>) {
     let mut rows = Vec::new();
     let mut rule = None;
     for i in 0..p.pinned.len() + p.frequent.len() {
-        if i == p.pinned.len() && g > 0 {
-            rule = Some(Rect::new(LEFT_RULE_X, y + at.pin_rule_down, LEFT_RULE_W - shift, RULE_H));
-            y += at.pin_rule_h;
-        }
-        if y + PROGRAM_H > bottom {
+        let pin_rule = if i == p.pinned.len() { pin_rule(p) } else { 0 };
+        if y + pin_rule + PROGRAM_H > bottom {
             break;
+        }
+        if pin_rule > 0 {
+            rule = Some(Rect::new(LEFT_RULE_X, y + at.pin_rule_down, LEFT_RULE_W - shift, RULE_H));
+            y += pin_rule;
         }
         rows.push(Rect::new(ROW_X, y, ROW_W - shift, PROGRAM_H));
         y += PROGRAM_H;
@@ -704,6 +705,17 @@ mod tests {
 
         p.room = Some((1024, 10));
         assert_eq!(programs_shown(&p), 1, "one row always stays");
+
+        for shape in [Shape::Glass, Shape::Onyx] {
+            let mut p = onyx(2, 12);
+            p.shape = shape;
+            let whole = layout(&p);
+            p.room = Some((1024, whole.panel.height - 1));
+            let l = layout(&p);
+            assert!(l.panel.height < whole.panel.height);
+            assert_eq!(l.rules[0], whole.rules[0], "{shape:?}: the pinned rule stays");
+            assert_eq!(l.rect(Spot::Program(2)), whole.rect(Spot::Program(2)), "{shape:?}");
+        }
     }
 
     fn ten_places() -> Vec<crate::startpanel::PlaceRow> {
