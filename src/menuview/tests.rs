@@ -1040,6 +1040,27 @@ fn a_start_folder_too_wide_for_columns_scrolls_by_keys_wheel_and_arrows() {
 }
 
 #[test]
+fn restore_in_the_window_menu_leaves_full_screen_for_what_the_window_was_before() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.video", 300, 200).id;
+    for maximized in [false, true] {
+        h.state.set_maximized(w, maximized);
+        h.state.set_fullscreen(w, true);
+        h.roundtrip(&mut c);
+        h.state.open_window_menu(w, (100, 100), false);
+        let enabled: Vec<bool> = (h.state.menus[0].items[..5].iter())
+            .map(|i| matches!(i, MenuItem::Entry { enabled: true, .. }))
+            .collect();
+        assert_eq!(enabled, [true, false, false, true, false], "Restore and Minimize");
+        h.state.menu_activate(0, 0);
+        let win = h.state.win(w).unwrap();
+        assert_eq!((win.fullscreen, win.maximized), (false, maximized));
+    }
+}
+
+#[test]
 fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
     use crate::winmenu::{OpenHereState, TabRows, WindowMenuState};
     let arrows = |items: &[MenuItem]| -> Vec<bool> {
