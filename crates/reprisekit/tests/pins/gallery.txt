@@ -2,7 +2,7 @@ reprisekit-gallery@1 c128ad8829122194
 file-dialog-glass b0d04008acfff817 2c2b224abd7ed9c0
 file-dialog-onyx a386be37ef1b06ba 0de38637f5f06ce4
 tray-arrow-blue-schemes d359da4c1f2a2ef8 16f3ad2866d5f157
-tray-drag b07c57b50c0eae1d 3b6564b193968b85
+tray-drag b07c57b50c0eae1d 7ec0389c803cc824
 taskbar-rows 05513bef0f264dba 79a02be567ccd6ad
 orb-glow-glass deca0713667a934f da9de15c753f1546
 glass-tray bc39a9f43029a05c 203ef8a3840e4e46
@@ -123,18 +123,18 @@ bin-sheet@1 178eddbe3a19acc9
 folder-sheet@1 8592a5069d44b48b
 import-sheet@1 59950a2e504b371a
 stats-panel@1 ea449f000d4dc793
-glass@1 55b38b1139cb6258
+glass@1 472e5b5caf30a98f
 glass-dark@1 775de42a4677170d
-glass-scale2@1 8f71bc469e822a28
+glass-scale2@1 4e10f0b000efdf0a
 glass-contrast-controls@1 3b04ad8836951aa1
 show-desktop@1 220bb86b64aaafa4
 taskbar-top@1 9ff4ae702aa555cf
 taskbar-edges@1 07f04f2eae6e8cbb
 taskbar-clock-off@1 bb01016fe342f6b4
 taskbar-drag@1 ffdf34c7a8a3595d
-taskbar-cells@1 5c4f525573357d59
+taskbar-cells@1 9ca670a8a407591a
 taskbar-keys@1 aa7faa93a166903f
-quick-more@1 f834f595ebe8d0b7
+quick-more@1 786243188dba71b2
 tray-arrow@1 481f0950f1e41c8b
 glass-preview@1 f254b7e849c7ad2d
 glass-switcher@1 c172ca0ab5ae9197
