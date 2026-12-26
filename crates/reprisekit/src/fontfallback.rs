@@ -49,12 +49,13 @@ impl Lang {
     /// The first kana sets Japanese, the first Hangul Korean; Han alone leaves the order to the
     /// user's locale. U+30FB and U+30FC set nothing, as Chinese text uses them too.
     pub(crate) fn guess(text: &str) -> Option<Lang> {
+        if !may_hold_cjk(text) {
+            return None;
+        }
         text.chars().find_map(|ch| match ch as u32 {
             0x3040..=0x30FA | 0x30FD..=0x30FF | 0x31F0..=0x31FF => Some(Lang::Ja),
             0xFF66..=0xFF9F | 0x1B000..=0x1B16F => Some(Lang::Ja),
-            0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7FF => Some(Lang::Ko),
-            0xFFA0..=0xFFDC => Some(Lang::Ko),
-            _ => None,
+            _ => hangul(ch).then_some(Lang::Ko),
         })
     }
 
@@ -79,6 +80,23 @@ pub(crate) fn cjk(ch: char) -> bool {
             | 0xFF00..=0xFFEF
             | 0x1B000..=0x1B16F
             | 0x20000..=0x3FFFF
+    )
+}
+
+/// False when `text` has no [`cjk`] character, told from its bytes alone: a character from U+1000
+/// on starts with 0xE1 or more.
+pub(crate) fn may_hold_cjk(text: &str) -> bool {
+    text.bytes().max() >= Some(0xE1)
+}
+
+pub(crate) fn hangul(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x1100..=0x11FF
+            | 0x3130..=0x318F
+            | 0xA960..=0xA97F
+            | 0xAC00..=0xD7FF
+            | 0xFFA0..=0xFFDC
     )
 }
 

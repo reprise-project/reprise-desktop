@@ -875,6 +875,48 @@ fn wrap_chars_breaks_a_long_word_after_its_last_separator_that_fits() {
 }
 
 #[test]
+fn a_line_breaks_beside_chinese_and_japanese_but_not_at_their_marks() {
+    for (a, b, want) in [
+        ("明", "天", true),
+        ("明", "a", true),
+        ("a", "明", true),
+        ("，", "明", true),
+        ("明", "（", true),
+        ("か\u{3099}", "き", true),
+        ("a", "b", false),
+        ("明", "，", false),
+        ("明", "!", false),
+        ("明", "”", false),
+        ("か", "っ", false),
+        ("ス", "ー", false),
+        ("好", "～", false),
+        ("（", "明", false),
+        ("“", "明", false),
+        ("\"", "明", false),
+        ("明", "\"", false),
+        ("￥", "1", false),
+        ("明", "\u{a0}", false),
+        ("\u{a0}", "明", false),
+        ("한", "국", false),
+        ("」", "은", false),
+    ] {
+        assert_eq!(may_break(a, b), want, "{a:?} {b:?}");
+    }
+}
+
+#[test]
+fn wrap_fills_lines_with_chinese_and_measures_it_in_the_body_s_language() {
+    assert_eq!(
+        wrap_chars("小明: 明天我们一起去看电影吧，然后吃饭", 15),
+        ["小明: 明天我们一起去看电影", "吧，然后吃饭"]
+    );
+    // 漢 and 字 are 9 px wide alone and 12 px beside kana.
+    let r = TextRenderer::cjk_stub(9, 12);
+    assert_eq!(wrap(&r, "漢字漢の", 27, 11), ["漢字", "漢の"]);
+    assert_eq!(wrap_capped(&r, "漢字漢の", 27, 11, false, 2), ["漢字", "漢の"]);
+}
+
+#[test]
 fn wrap_breaks_a_word_wider_than_the_line_at_the_widest_prefix() {
     let r = renderer();
     let word = "ProjectArchiveWithoutAnySpacesInItsName";
