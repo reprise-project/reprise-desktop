@@ -1,8 +1,6 @@
 //! A WireGuard connection as the editor holds it, with the wg-quick `.conf` reader and the
 //! NetworkManager settings it becomes. Nothing here touches the bus.
 
-mod x25519;
-
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 
@@ -10,6 +8,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD as STANDARD;
 use reprisebus::prop;
 use reprisekit::tr;
+use x25519_dalek::{X25519_BASEPOINT_BYTES, x25519};
 use zbus::Variant;
 use zeroize::Zeroizing;
 
@@ -167,7 +166,7 @@ pub fn generate_key() -> Option<Psk> {
 }
 
 pub fn public_key(private: &str) -> Option<String> {
-    decode_key(private).map(|k| STANDARD.encode(x25519::public_key(&k)))
+    decode_key(private).map(|k| STANDARD.encode(x25519(*k, X25519_BASEPOINT_BYTES)))
 }
 
 const HOOKS: [&str; 4] = ["PreUp", "PostUp", "PreDown", "PostDown"];
@@ -736,10 +735,21 @@ mod tests {
 
     #[test]
     fn the_public_key_follows_from_the_private_one() {
-        assert_eq!(
-            public_key(KEY_A).as_deref(),
-            Some("HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=")
-        );
+        // By `wg pubkey` of wireguard-tools 1.0.20250521; the first is not clamped, as a key from
+        // another program may be.
+        for (private, public) in [
+            (
+                "BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA=",
+                "L+V9o0fNYkMVKNqsX7spBzD/9oSvxM/C7ZCZX1jLO3Q=",
+            ),
+            (
+                "gP7FGvcYDiYe6Y/uDSkC1pjSOAk4cwFN7Ej5yXCESVY=",
+                "UYLb6w13p1m6g0ZY4eQZRZXhrlihVKdSWUjDBsHlHXE=",
+            ),
+            (KEY_A, "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw="),
+        ] {
+            assert_eq!(public_key(private).as_deref(), Some(public));
+        }
         assert_eq!(public_key("not a key"), None);
     }
 
