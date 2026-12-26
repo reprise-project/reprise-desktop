@@ -150,7 +150,8 @@ pub struct Backend {
     pub uploads: crate::dmaupload::Uploads,
     driver_cache: drivercache::DriverCache,
     /// None before the first frame.
-    pub warm: Option<crate::shaders::Warm>,
+    /// The effect shaders' warm-up was scheduled.
+    pub warmed: bool,
 }
 
 struct Device {
@@ -638,7 +639,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         shm_textures,
         uploads,
         driver_cache: drivercache::DriverCache::new(&state.env.gl_renderer),
-        warm: None,
+        warmed: false,
     });
     let others = secondaries(state.config.all_gpus, &seat_gpus, node);
     if !plan.scan_now {
@@ -899,16 +900,6 @@ impl Backend {
         if let Err(e) = self.session.change_vt(vt) {
             log::warn!("switch to VT {vt}: {e}");
         }
-    }
-
-    /// Whether a lit output is `shaders::busy`.
-    pub fn drawing(&self, now: std::time::Instant, quiet: std::time::Duration) -> bool {
-        self.session.is_active()
-            && self.surfaces.values().any(|s| {
-                let asked = s.pending.asked.redraw || s.idle_scheduled || s.flight.is_some();
-                let next = s.frame_timer.as_ref().map(|(_, at, _)| *at);
-                !s.hw.off && crate::shaders::busy(asked, next, s.last_flip, now, quiet)
-            })
     }
 }
 
