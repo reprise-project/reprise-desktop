@@ -80,7 +80,7 @@ drives c88464a208df2169 c586069ce813b0fa
 grouped-views 03f79c713c2f4043 6cf9a5cb38e1d8cc
 view-note 9c089edc0b3e3916 c12ce76e7d53dc8f
 locate-pointer 54e4e048544c8fd2 ef81570a9df738d0
-windowed-dialog 1773579d7f38dc81 43b3e960d01dc856
+windowed-dialog d6878bb55796841c e92c72f57e9a1810
 label-ellipsis a843cc3de61050b3 46329ab52edd297f
 desktop-labels 81da69ea075ac7f4 de7ec1e61da384ce
 blue-start-menu 91ccc5deca768555 3eecac86babf042e
@@ -150,10 +150,10 @@ now-playing@1 b3c168cf6b925def
 preview-media@1 2bb701b9ddce7167
 tray-customize@1 00424748caf4dafa
 system-icons@1 1cf8cd0383bff535
-backgrounds@1 9665a250ddc420f7
+backgrounds@1 0339b027d6c47c8c
 screensavers@1 8d88a2963b942665
-caption-tabs@1 66b8cbb13fa3450d
-blue-variants@1 099808de73c702eb
-blue-variants-dark@1 3f7cfb9895ba7703
+caption-tabs@1 16673fa762f10dc1
+blue-variants@1 000f7df684c4a79b
+blue-variants-dark@1 ee5f967d386f0e53
 blue-dark-surfaces@1 2024f8ca1425d791
 file-dialog-blue-dark@1 77d1afcfa216557c

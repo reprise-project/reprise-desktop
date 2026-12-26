@@ -52,11 +52,10 @@ pub(in crate::blue) fn metrics() -> ToolbarMetrics {
     }
 }
 
-/// Held label, greyed label etched over a white copy, greyed drop arrow.
-pub(in crate::blue) fn inks(v: Tone) -> [(Part, State, Color); 3] {
+/// Greyed label etched over a white copy, greyed drop arrow.
+pub(in crate::blue) fn inks(v: Tone) -> [(Part, State, Color); 2] {
     let k = &v.scheme().inks;
     [
-        (Part::ToolbarButton, State::Pressed, k.toolbar_pressed),
         (Part::ToolbarButton, State::Disabled, k.toolbar_disabled),
         (Part::ToolbarDrop, State::Disabled, k.toolbar_drop_disabled),
     ]

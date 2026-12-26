@@ -600,7 +600,6 @@ fn darken(s: &Scheme, k: Tuning) -> Scheme {
             bar_text: d.ink(i.bar_text),
             task_normal: d.ink(i.task_normal),
             calendar_letters: title.ink(i.calendar_letters),
-            toolbar_pressed: lit(i.toolbar_pressed, t),
             greyed_label: ink(i.greyed_label),
             group_label: ink(i.group_label),
             toolbar_disabled: ink(i.toolbar_disabled),
