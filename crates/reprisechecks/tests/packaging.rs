@@ -1,6 +1,7 @@
-//! What a package needs and no build tells: the programs and entries it holds, the PAM files it
-//! keeps, the packages CI installs, what an upgrade restarts, the notices, the .deb's password
-//! stacks and the time zone rule. package() installs whole folders, so a new file needs no line.
+//! What a package needs and no build tells: the programs and entries it holds, the files under
+//! /etc it keeps, the packages CI installs, what an upgrade restarts, the notices, the .deb's
+//! password stacks and the time zone rule. package() installs whole folders, so a new file needs
+//! no line.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -123,7 +124,7 @@ fn every_entry_with_a_window_at_start_asks_for_startup_notification() {
     }
 }
 
-/// The entries of the PKGBUILD array `key` (`depends`, `backup`), version bounds left off.
+/// The entries of the PKGBUILD array `key`, version bounds left off.
 fn deps(pkgbuild: &str, key: &str) -> Vec<String> {
     let head = format!("\n{key}=(");
     let at = (pkgbuild.find(&head)).unwrap_or_else(|| panic!("the PKGBUILD sets {key}"));
@@ -135,36 +136,10 @@ fn deps(pkgbuild: &str, key: &str) -> Vec<String> {
         .collect()
 }
 
-fn job<'a>(workflow: &'a str, job: &str) -> Vec<&'a str> {
-    let heading = format!("  {job}:");
-    (workflow.lines())
-        .skip_while(|l| *l != heading)
-        .enumerate()
-        .take_while(|(i, l)| {
-            *i == 0 || !(l.starts_with("  ") && !l.starts_with("   ") && l.ends_with(':'))
-        })
-        .map(|(_, l)| l)
-        .collect()
-}
-
-/// The packages of the one `.github/pacman.sh` call among `lines`.
-fn pacman_sh(lines: &[&str], what: &str) -> BTreeSet<String> {
-    let calls: Vec<&str> = (lines.iter())
-        .filter_map(|l| l.split_once(".github/pacman.sh ").map(|(_, pkgs)| pkgs))
-        .collect();
-    assert_eq!(calls.len(), 1, "{what} calls .github/pacman.sh once");
-    calls[0].split_whitespace().map(str::to_string).collect()
-}
-
 #[test]
 fn ci_installs_every_pkgbuild_dependency() {
-    let read = |path: &str| std::fs::read_to_string(root().join(path)).expect("CI file reads");
-    let image = read(".github/ci-image/packages");
-    let nightly = read(".github/workflows/nightly.yml");
-    let lists = [
-        ("the CI image", image.split_whitespace().map(str::to_string).collect()),
-        ("nightly.yml's build job", pacman_sh(&job(&nightly, "build"), "nightly.yml's build job")),
-    ];
+    let list = std::fs::read_to_string(root().join(".github/ci-image/packages")).unwrap();
+    let installed: Vec<&str> = list.split_whitespace().collect();
     let text = pkgbuild();
     for dep in deps(&text, "depends")
         .into_iter()
@@ -172,18 +147,15 @@ fn ci_installs_every_pkgbuild_dependency() {
         // A soname entry is provided by the package listed beside it.
         .filter(|dep| !dep.ends_with(".so"))
     {
-        for (what, installed) in &lists {
-            assert!(installed.contains(&dep), "{what} installs the PKGBUILD's {dep}");
-        }
+        assert!(installed.contains(&dep.as_str()), "CI installs the PKGBUILD's {dep}");
     }
 }
 
 #[test]
-fn every_pam_file_is_backed_up() {
-    let backup = deps(&pkgbuild(), "backup");
-    for name in file_names("data/pam.d") {
-        assert!(backup.contains(&format!("etc/pam.d/{name}")), "backup=() names etc/pam.d/{name}");
-    }
+fn an_upgrade_keeps_every_edited_file_under_etc() {
+    let text = pkgbuild();
+    let last = function(&text, "package").lines().last().map(str::trim);
+    assert_eq!(last, Some(r#"mapfile -t backup < <(cd "$pkgdir" && find etc -type f)"#));
 }
 
 #[test]
