@@ -12,7 +12,7 @@ use crate::output::HeadRequest;
 
 fn screen(h: &HeadState, home: Home) -> Screen {
     let o = &h.output;
-    let at = o.current_location();
+    let at = crate::output::placed_rect(o).loc;
     Screen {
         name: o.name(),
         modes: (h.modes.iter())
@@ -183,17 +183,20 @@ mod tests {
 
     #[test]
     fn extend_after_duplicate_puts_each_display_back_at_its_place_and_scale() {
-        let (mut h, a, b) = pair((1920, 1080));
-        assert!(h.state.apply_head(&a, &head_at((0, 0), 2.0)));
-        assert!(h.state.apply_head(&b, &head_at((0, 540), 1.0)));
-        h.state.update_layout();
-        project(&mut h, Projection::Duplicate);
-        assert_eq!(b.current_scale().fractional_scale(), 2.0, "the primary's scale");
-        project(&mut h, Projection::Extend);
-        assert_eq!(h.state.projection().0, Projection::Extend);
-        assert_eq!((b.current_location().x, b.current_location().y), (0, 540));
-        assert_eq!(b.current_scale().fractional_scale(), 1.0);
-        assert_eq!(a.current_scale().fractional_scale(), 2.0);
+        for (at, shown) in [((0, 540), [(0, 0), (0, 540)]), ((-1920, 0), [(1920, 0), (0, 0)])] {
+            let (mut h, a, b) = pair((1920, 1080));
+            assert!(h.state.apply_head(&a, &head_at((0, 0), 2.0)));
+            assert!(h.state.apply_head(&b, &head_at(at, 1.0)));
+            h.state.update_layout();
+            project(&mut h, Projection::Duplicate);
+            assert_eq!([&a, &b].map(|o| o.current_location()), [(0, 0).into(); 2], "{at:?}");
+            assert_eq!(b.current_scale().fractional_scale(), 2.0, "the primary's scale");
+            project(&mut h, Projection::Extend);
+            assert_eq!(h.state.projection().0, Projection::Extend);
+            assert_eq!([&a, &b].map(|o| o.current_location()), shown.map(Into::into), "{at:?}");
+            assert_eq!(b.current_scale().fractional_scale(), 1.0);
+            assert_eq!(a.current_scale().fractional_scale(), 2.0);
+        }
     }
 
     #[test]

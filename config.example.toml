@@ -355,7 +355,8 @@ suspend_after = 1200
 #                            # monitors, which wins when that set connects again; an edit here while Reprise is not
 #                            # running wins over the saved layouts
 # name = "DP-1"              # the connector
-# position = [1920, 0]       # top-left in the layout, in logical pixels; left out, right of the rightmost placed one
+# position = [1920, 0]       # top-left in the layout, in logical pixels; left out, right of the rightmost placed one.
+#                            # With one below 0 all are shown further right or down, the leftmost and topmost at 0
 # primary = true             # desktop icons, notification balloons and the media keys' panel go here; the first
 #                            # output when none is marked
 # scale = 1.5                # 1 to 4 in steps of 0.25; with no mode beside it, 1 when under 800x600 would remain. Left
