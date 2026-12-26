@@ -127,29 +127,24 @@ impl UpDown {
     }
 
     /// Digits go in at the caret and the value follows, clamped. They drop the leading zeros (a
-    /// lone 0 stays), which a deletion leaves until then. `None` for a key the field does not take,
-    /// which the form reads as a dialog key; `Some(changed)` says whether the value changed.
-    pub fn key(&mut self, key: &EditKey) -> Option<bool> {
+    /// lone 0 stays), which a deletion leaves until then. Whether the value changed.
+    pub fn key(&mut self, key: &EditKey) -> bool {
         if self.blank {
-            return match key {
-                EditKey::Insert(s) if !all_digits(s) => None,
-                EditKey::DeleteSurrounding { .. } => None,
-                _ => Some(false),
-            };
+            return false;
         }
         let digits = self.digits();
         let edit = self.edit_mut();
         match key {
             EditKey::Insert(s) => {
                 if !all_digits(s) {
-                    return None;
+                    return false;
                 }
                 let sel = edit.selection();
                 let typed = format!("{}{s}{}", &edit.text()[..sel.start], &edit.text()[sel.end..]);
                 let zeros = typed.bytes().take_while(|&b| b == b'0').count();
                 let zeros = zeros.min(typed.len() - 1);
                 if typed.len() - zeros > digits {
-                    return Some(false);
+                    return false;
                 }
                 if zeros > 0 {
                     let caret = (sel.start + s.len()).saturating_sub(zeros);
@@ -157,7 +152,7 @@ impl UpDown {
                     edit.set_selection(0, all);
                     edit.key(EditKey::Insert(typed[zeros..].to_string()));
                     edit.set_selection(caret, caret);
-                    return Some(self.follow());
+                    return self.follow();
                 }
             }
             EditKey::Backspace { .. }
@@ -171,11 +166,10 @@ impl UpDown {
             | EditKey::Undo
             | EditKey::Redo => {}
             // The host copies the selection and pastes through `paste`.
-            EditKey::Copy | EditKey::Paste => return Some(false),
-            EditKey::DeleteSurrounding { .. } => return None,
+            EditKey::Copy | EditKey::Paste | EditKey::DeleteSurrounding { .. } => return false,
         }
         edit.key(key.clone());
-        Some(self.follow())
+        self.follow()
     }
 
     /// Take the edited digits' value, clamped, or `min` for an empty field. Whether it changed.
@@ -193,7 +187,7 @@ impl UpDown {
         let t = text.trim();
         !t.is_empty()
             && t.bytes().all(|b| b.is_ascii_digit())
-            && self.key(&EditKey::Insert(t.to_string())) == Some(true)
+            && self.key(&EditKey::Insert(t.to_string()))
     }
 
     pub fn edit(&self) -> Option<&TextEdit> {
@@ -483,11 +477,11 @@ mod tests {
 
     impl UpDown {
         fn digit(&mut self, d: char) -> bool {
-            self.key(&EditKey::Insert(d.into())) == Some(true)
+            self.key(&EditKey::Insert(d.into()))
         }
 
         fn backspace(&mut self) -> bool {
-            self.key(&EditKey::Backspace { word: false }) == Some(true)
+            self.key(&EditKey::Backspace { word: false })
         }
     }
 
@@ -563,9 +557,8 @@ mod tests {
         ud.place(1, false);
         assert!(ud.digit('5'));
         assert_eq!((ud.value(), ud.shown().as_str()), (350, "350"));
-        assert!(ud.key(&EditKey::Home { select: false }) == Some(false));
+        assert!(!ud.key(&EditKey::Home { select: false }));
         assert!(ud.digit('1') && ud.value() == 999, "1350 is four digits, clamped");
-        assert_eq!(ud.key(&EditKey::Insert("a".into())), None, "a letter is not taken");
     }
 
     #[test]
@@ -573,7 +566,7 @@ mod tests {
         let mut ud = UpDown::new(0, 0, 99999);
         ud.enter();
         ud.place(1, false);
-        assert_eq!(ud.key(&EditKey::Insert("1047".into())), Some(true));
+        assert!(ud.key(&EditKey::Insert("1047".into())));
         assert_eq!((ud.value(), ud.shown().as_str()), (1047, "1047"));
         assert!(ud.digit('9'), "the zero took no digit of the five");
         assert_eq!((ud.value(), ud.shown().as_str()), (10479, "10479"));
@@ -919,8 +912,7 @@ mod tests {
         ud.press_for_menu(0);
         assert!(!ud.step(1));
         assert!(!ud.editing(), "no edit opens on a blank field");
-        assert_eq!(ud.key(&EditKey::Insert("7".into())), Some(false));
-        assert_eq!(ud.key(&EditKey::Insert("a".into())), None, "a dialog key");
+        assert!(!ud.key(&EditKey::Insert("7".into())));
         assert!(!ud.paste("12"));
         assert_eq!((ud.shown(), ud.value()), (String::new(), 1));
     }
@@ -941,7 +933,7 @@ mod tests {
             });
             let mut ud = UpDown::new(0, 0, 99999);
             ud.enter();
-            assert_eq!(ud.key(&EditKey::Insert("21047".into())), Some(true));
+            assert!(ud.key(&EditKey::Insert("21047".into())));
             assert_eq!(ud.shown(), "21047");
             let (tr, _) = text_rect(&ud, l.edit, 1);
             let wide = text.measure("21047", false, 11);

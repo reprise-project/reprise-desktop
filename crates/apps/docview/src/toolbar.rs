@@ -394,7 +394,8 @@ impl Viewer {
         if (k.mods.ctrl && !caret) || k.mods.alt {
             return None;
         }
-        self.field.key(edit).map(|_| Reply::redraw())
+        self.field.key(edit);
+        Some(Reply::redraw())
     }
 }
 
