@@ -116,12 +116,7 @@ where
                 width,
                 height,
                 output,
-            } => (
-                frame,
-                overlay_cursor,
-                output,
-                Some(Rectangle::new((x, y).into(), (width, height).into())),
-            ),
+            } => (frame, overlay_cursor, output, Some((x, y, width, height))),
             zwlr_screencopy_manager_v1::Request::Destroy => return,
             _ => unreachable!(),
         };
@@ -131,6 +126,13 @@ where
         let Some(output) = Output::from_resource(&output) else {
             return failed(frame, data_init);
         };
+        let region = match region {
+            Some((x, y, w, h)) if w > 0 && h > 0 => {
+                Some(Rectangle::new((x, y).into(), (w, h).into()))
+            }
+            Some(_) => return failed(frame, data_init),
+            None => None,
+        };
         let mode = reprisescene::mode(&output);
         let (region_loc, buffer_size) = match region {
             None => (Point::from((0, 0)), mode.size),
@@ -138,10 +140,8 @@ where
                 let transform = output.current_transform();
                 let full = transform.transform_size(mode.size);
                 let scale = output.current_scale().fractional_scale();
-                let Some(clamped) = (rect.size.w > 0 && rect.size.h > 0)
-                    .then(|| rect.to_physical_precise_round(scale))
-                    .and_then(|r| r.intersection(Rectangle::from_size(full)))
-                else {
+                let physical = rect.to_physical_precise_round(scale);
+                let Some(clamped) = physical.intersection(Rectangle::from_size(full)) else {
                     return failed(frame, data_init);
                 };
                 let size = transform.invert().transform_rect_in(clamped, &full).size;
