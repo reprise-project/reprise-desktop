@@ -897,6 +897,8 @@ pub(crate) enum FlushFault {
     Eio,
     /// The flush of one file fails with EPERM, as sshfs answers whatever its server could not do.
     Denied,
+    /// A write that failed shows only as the file is closed, as on sshfs.
+    AtClose,
     /// Waits at this barrier before flushing, as on a drive that stops answering.
     Hang(&'static std::sync::Barrier),
 }
@@ -916,7 +918,7 @@ pub(crate) fn sync_fs(file: &std::fs::File) -> std::io::Result<()> {
         Some(FlushFault::Hang(b)) => {
             b.wait();
         }
-        Some(FlushFault::Denied) | None => {}
+        Some(FlushFault::Denied | FlushFault::AtClose) | None => {}
     }
     // SAFETY: the fd is open for the call.
     os_result(unsafe { libc::syncfs(file.as_raw_fd()) })
