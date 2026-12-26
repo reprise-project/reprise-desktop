@@ -329,21 +329,9 @@ mod tests {
 
     fn entry(id: &str, exec: &str, icon: &str, class: Option<&str>) -> AppEntry {
         AppEntry {
-            plain_name: None,
-            name: id.into(),
-            exec_line: exec.into(),
-            terminal: false,
-            id: format!("{id}.desktop").parse().unwrap(),
             icon: Some(icon.into()),
             startup_wm_class: class.map(str::to_string),
-            categories: Vec::new(),
-            mime_types: Vec::new(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..AppEntry::new(format!("{id}.desktop").parse().unwrap(), id, exec)
         }
     }
 

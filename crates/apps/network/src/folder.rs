@@ -956,8 +956,7 @@ mod tests {
             uuid: "uuid-7".into(),
             name: "Work VPN".into(),
             kind: "openvpn".into(),
-            iface: String::new(),
-            state: nm::VpnState::Down,
+            ..nm::Vpn::default()
         }
     }
 

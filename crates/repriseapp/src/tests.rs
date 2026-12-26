@@ -1025,6 +1025,22 @@ fn a_configure_at_a_new_size_moves_the_flyouts_anchor_for_the_program() {
     assert_eq!(ctx.anchor(), (767, 517), "the size the program is handed moves it");
 }
 
+/// A window at its pick, before any configure.
+fn fit_at(pick: (i32, i32)) -> Fit {
+    Fit {
+        size: pick,
+        picked: pick,
+        bounds: None,
+        asked: (None, None),
+        own: false,
+        left: None,
+        given: None,
+        held: (true, true),
+        stated: false,
+        text: 100,
+    }
+}
+
 #[test]
 fn a_size_the_program_asks_leaves_none_to_come_back_and_outlasts_repeated_asks() {
     let opened = explorer_opened();
@@ -1045,15 +1061,10 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     let ask = |w, h| (Some(w), Some(h));
     let at100 = Fit {
         size: (996, 576),
-        picked: (948, 532),
         bounds: Some((1904, 1002)),
         asked: ask(996, 576),
-        own: false,
-        left: None,
-        given: None,
         held: (false, false),
-        stated: false,
-        text: 100,
+        ..fit_at((948, 532))
     };
     let at200 = at100.refitted(min200, None, Some((1088, 1056)), 200);
     assert_eq!(at200.size, (1088, 1002));
@@ -1082,18 +1093,7 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
 #[test]
 fn a_size_the_compositor_gave_scales_with_the_text_size_and_comes_back() {
     // The compositor kept 784x458 for a program that picks 792x470.
-    let opened = Fit {
-        size: (792, 470),
-        picked: (792, 470),
-        bounds: None,
-        asked: (None, None),
-        own: false,
-        left: None,
-        given: None,
-        held: (true, true),
-        stated: false,
-        text: 100,
-    };
+    let opened = fit_at((792, 470));
     let kept = opened.configured((Some(784), Some(458)), Some((1904, 1002)), false, false);
     assert!(!kept.at_pick());
     let min = (313, 1);
@@ -1113,15 +1113,10 @@ fn a_size_another_text_size_left_alone_is_still_the_one_given_at_the_first() {
     // The hand-made size is larger than the picks at 100% and at 150%.
     let given = Fit {
         size: (953, 639),
-        picked: (568, 328),
         bounds: Some((1520, 780)),
         asked: (Some(953), Some(639)),
-        own: false,
-        left: None,
-        given: None,
         held: (false, false),
-        stated: false,
-        text: 100,
+        ..fit_at((568, 328))
     };
     let at150 = given.refitted((1, 1), None, Some((852, 492)), 150);
     assert_eq!(at150.size, (953, 639));
@@ -1136,15 +1131,10 @@ fn a_given_size_that_scales_onto_the_pick_still_comes_back() {
     // A size made by hand scales to 834x765, which is also the pick.
     let given = Fit {
         size: (559, 562),
-        picked: (834, 765),
         bounds: Some((1520, 786)),
         asked: (Some(559), Some(562)),
-        own: false,
-        left: None,
-        given: None,
         held: (false, false),
-        stated: false,
-        text: 100,
+        ..fit_at((834, 765))
     };
     let bounds = Some((1520, 765));
     let at150 = given.refitted((834, 786), None, Some((834, 786)), 150);
@@ -1160,15 +1150,10 @@ fn a_side_left_at_its_pick_keeps_its_scaled_length_under_new_bounds() {
     // Made taller by hand, at its pick across; at 150% the taller taskbar changes the bounds.
     let given = Fit {
         size: (568, 639),
-        picked: (568, 328),
         bounds: Some((1520, 786)),
         asked: (Some(568), Some(639)),
-        own: false,
-        left: None,
-        given: None,
         held: (true, false),
-        stated: false,
-        text: 100,
+        ..fit_at((568, 328))
     };
     let at150 = given.refitted((1, 1), None, Some((852, 492)), 150);
     assert_eq!(at150.size, (852, 639));
@@ -1182,20 +1167,8 @@ fn a_side_left_at_its_pick_keeps_its_scaled_length_under_new_bounds() {
 const SCALE1: Option<(i32, i32)> = Some((1904, 1002));
 const SCALE2: Option<(i32, i32)> = Some((944, 462));
 
-/// Before any configure.
 fn explorer_opened() -> Fit {
-    Fit {
-        size: (1912, 1016),
-        picked: (1912, 1016),
-        bounds: None,
-        asked: (None, None),
-        own: false,
-        left: None,
-        given: None,
-        held: (true, true),
-        stated: false,
-        text: 100,
-    }
+    fit_at((1912, 1016))
 }
 
 #[test]
@@ -1307,19 +1280,7 @@ fn a_new_pick_cut_by_the_bounds_is_held() {
     // A fixed window, so larger bounds give it all of the new pick.
     let ask = |w, h| (Some(w), Some(h));
     let cut = (680, 465);
-    let given = Fit {
-        size: (800, 680),
-        picked: (800, 680),
-        bounds: None,
-        asked: (None, None),
-        own: false,
-        left: None,
-        given: None,
-        held: (true, true),
-        stated: false,
-        text: 100,
-    }
-    .configured(ask(600, 400), Some(cut), false, false);
+    let given = fit_at((800, 680)).configured(ask(600, 400), Some(cut), false, false);
     assert!(!given.at_pick());
     let barred = given.refitted(cut, Some(cut), Some((817, 700)), 100);
     assert_eq!(barred.size, cut);
@@ -1343,15 +1304,11 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
     // The compositor composes a configure from the size it last saw, which can be the old one.
     let grown = Fit {
         size: (1912, 1000),
-        picked: (1920, 1000),
         bounds: Some((1912, 1026)),
         asked: (Some(952), Some(486)),
         own: true,
         left: Some((960, 500)),
-        given: None,
-        held: (true, true),
-        stated: false,
-        text: 100,
+        ..fit_at((1920, 1000))
     };
     let fit = grown.configured((Some(960), Some(500)), Some((1912, 1000)), false, false);
     assert_eq!(fit.size, (1912, 1000), "200% keeps its grown size");
@@ -1359,16 +1316,11 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
     assert_eq!(fit.size, (1912, 1000));
 
     let shrunk = Fit {
-        size: (960, 500),
-        picked: (960, 500),
         bounds: Some((1912, 1000)),
         asked: (Some(952), Some(460)),
         own: true,
         left: Some((1912, 1000)),
-        given: None,
-        held: (true, true),
-        stated: false,
-        text: 100,
+        ..fit_at((960, 500))
     };
     let fit = shrunk.configured((Some(1912), Some(1000)), Some((1912, 1026)), false, false);
     assert_eq!(fit.size, (960, 500), "100% keeps its shrunk size");
@@ -1385,15 +1337,11 @@ fn a_configure_asking_the_size_the_window_left_inside_new_bounds_keeps_its_new_s
     // The taller caption shrinks the bounds while the sheet grows for 150%.
     let grown = Fit {
         size: (584, 478),
-        picked: (584, 723),
         bounds: Some((954, 478)),
-        asked: (None, None),
         own: true,
         left: Some((378, 478)),
-        given: None,
-        held: (true, true),
-        stated: false,
         text: 150,
+        ..fit_at((584, 723))
     };
     let fit = grown.configured((Some(378), Some(464)), Some((954, 464)), false, false);
     assert_eq!(fit.size, (584, 464));
@@ -1403,15 +1351,11 @@ fn a_configure_asking_the_size_the_window_left_inside_new_bounds_keeps_its_new_s
 fn a_maximize_same_bounds_or_a_later_configure_asking_the_size_the_window_left_takes_it() {
     let grown = Fit {
         size: (584, 478),
-        picked: (584, 723),
         bounds: Some((954, 478)),
-        asked: (None, None),
         own: true,
         left: Some((378, 478)),
-        given: None,
-        held: (true, true),
-        stated: false,
         text: 150,
+        ..fit_at((584, 723))
     };
     let maxed = grown.configured((Some(378), Some(464)), Some((954, 464)), false, true);
     assert_eq!(maxed.size, (378, 464), "a maximize");
@@ -1432,18 +1376,7 @@ const GLASS: (i32, i32) = (944, 462);
 /// The compositor asks the remembered width and as much height as the bounds hold.
 fn settings_opened(bounds: (i32, i32)) -> Fit {
     let pick = (552, 532);
-    let fit = Fit {
-        size: pick,
-        picked: pick,
-        bounds: None,
-        asked: (None, None),
-        own: false,
-        left: None,
-        given: None,
-        held: (true, true),
-        stated: false,
-        text: 100,
-    };
+    let fit = fit_at(pick);
     fit.configured((Some(568), Some(bounds.1)), Some(bounds), false, false)
 }
 
@@ -1476,19 +1409,7 @@ fn an_interface_switch_leaves_a_window_held_by_its_bounds_at_the_size_a_fresh_op
 #[test]
 fn an_interface_switch_leaves_a_window_inside_its_bounds_at_its_size() {
     let (classic, glass) = ((1912, 1016), (1904, 992));
-    let fit = Fit {
-        size: (552, 532),
-        picked: (552, 532),
-        bounds: None,
-        asked: (None, None),
-        own: false,
-        left: None,
-        given: None,
-        held: (true, true),
-        stated: false,
-        text: 100,
-    }
-    .configured((None, None), Some(classic), false, false);
+    let fit = fit_at((552, 532)).configured((None, None), Some(classic), false, false);
     assert_eq!(fit.configured((None, None), Some(glass), false, false).size, (552, 532));
 }
 
@@ -1784,18 +1705,7 @@ fn only_a_window_without_a_caption_asks_for_no_frame() {
 fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
     let ask = |w, h| (Some(w), Some(h));
     let (cut, big) = ((680, 465), Some((1904, 1002)));
-    let opened = Fit {
-        size: (800, 680),
-        picked: (800, 680),
-        bounds: None,
-        asked: (None, None),
-        own: false,
-        left: None,
-        given: None,
-        held: (true, true),
-        stated: false,
-        text: 100,
-    };
+    let opened = fit_at((800, 680));
     let opened = opened.configured(ask(680, 465), Some(cut), false, false);
     assert_eq!(opened.size, cut);
     let sheet = (817, 680);
@@ -1808,15 +1718,10 @@ fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
 
     let sized = Fit {
         size: (600, 400),
-        picked: (948, 532),
         bounds: Some(cut),
         asked: ask(600, 400),
-        own: false,
-        left: None,
-        given: None,
         held: (false, false),
-        stated: false,
-        text: 100,
+        ..fit_at((948, 532))
     };
     let sized = sized.refitted((544, 300), None, Some((948, 532)), 100);
     assert_eq!(sized.configured(ask(600, 400), big, false, false).size, (600, 400));

@@ -1193,17 +1193,7 @@ mod tests {
     use reprisekit::theme::{FontConfig, Theme};
 
     fn dev(id: u32, name: &str, label: &str, volume: f64, mute: bool, card: Option<u32>) -> Device {
-        Device {
-            id,
-            name: name.into(),
-            serial: Some(id.into()),
-            label: label.into(),
-            volume,
-            mute,
-            card,
-            channels: Default::default(),
-            route: None,
-        }
+        Device { label: label.into(), volume, mute, card, ..crate::tests::device(id, name) }
     }
 
     fn card(id: u32, label: &str, off: bool) -> Card {
@@ -1230,10 +1220,8 @@ mod tests {
             sources: vec![dev(60, "mic", "Built-in Microphone", 0.8, true, Some(40))],
             default_sink: Some("speaker".into()),
             default_source: Some("mic".into()),
-            configured_sink: None,
-            configured_source: None,
             cards: vec![card(40, "Built-in Audio", false), card(41, "USB Headset", true)],
-            apps: Vec::new(),
+            ..Snapshot::default()
         }
     }
 

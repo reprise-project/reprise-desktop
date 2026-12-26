@@ -1013,7 +1013,7 @@ mod tests {
         assert_eq!(program(&sheet::Change::Volume(40, 0.5)), "wpctl");
     }
 
-    fn device(id: u32, name: &str) -> pipewire::Device {
+    pub(crate) fn device(id: u32, name: &str) -> pipewire::Device {
         pipewire::Device {
             id,
             name: name.into(),
@@ -1024,6 +1024,18 @@ mod tests {
             card: None,
             channels: Default::default(),
             route: None,
+        }
+    }
+
+    fn open(popup: VolumePopup) -> Open {
+        Open {
+            at: (400, 600),
+            edge: Edge::Bottom,
+            popup,
+            tips: Tips::default(),
+            framed: false,
+            panel: None,
+            by_key: false,
         }
     }
 
@@ -1047,10 +1059,8 @@ mod tests {
             sources: vec![device(50, "mic")],
             default_sink: Some("speakers".into()),
             default_source: Some("mic".into()),
-            configured_sink: None,
-            configured_source: None,
-            cards: vec![],
             apps: vec![app("firefox", &[90, 91], 0.8), app("mpv", &[92], 0.5)],
+            ..pipewire::Snapshot::default()
         }
     }
 
@@ -1382,18 +1392,7 @@ mod tests {
         let mut snap = snap();
         snap.apps[0].media = Some("A song title far too long for any column".into());
         let popup = VolumePopup::new(&mix(&snap, &BTreeMap::new(), false));
-        let mut app = Sound {
-            flyout: Some(Open {
-                at: (400, 600),
-                edge: Edge::Bottom,
-                popup,
-                tips: Tips::default(),
-                framed: false,
-                panel: None,
-                by_key: false,
-            }),
-            ..Sound::default()
-        };
+        let mut app = Sound { flyout: Some(open(popup)), ..Sound::default() };
         let lay = flyout_layout(app.flyout.as_ref().unwrap(), &ctx);
         let name = lay.columns[1].as_ref().unwrap().label;
         let (x, y) = (name.x + name.width / 2, name.y + name.height / 2);
@@ -1468,19 +1467,7 @@ mod tests {
             metered: true,
             ..mix(&snap, &BTreeMap::new(), false)
         });
-        let mut s = Sound {
-            snapshot: snap.clone(),
-            flyout: Some(Open {
-                at: (400, 600),
-                edge: Edge::Bottom,
-                popup,
-                tips: Tips::default(),
-                framed: false,
-                panel: None,
-                by_key: false,
-            }),
-            ..Sound::default()
-        };
+        let mut s = Sound { snapshot: snap.clone(), flyout: Some(open(popup)), ..Sound::default() };
         let speakers = pipewire::meters::Target::monitor(&snap, &snap.sinks[1]).unwrap();
         let stream = |a: usize, i: usize| {
             pipewire::meters::Target::stream(&snap, &snap.apps[a].streams[i]).unwrap()

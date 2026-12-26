@@ -958,7 +958,7 @@ mod tests {
         .with_size((300, 300))
     }
 
-    fn device(id: u32, name: &str) -> repriseaudio::Device {
+    pub(crate) fn device(id: u32, name: &str) -> repriseaudio::Device {
         repriseaudio::Device {
             id,
             name: name.into(),
