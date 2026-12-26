@@ -162,6 +162,8 @@ menu-open = &Open
 print-no-default = There is no default printer. Set one in Printers.
 print-no-printer = There is no printer. Add one in Printers.
 print-why-cups = { $file } did not print: { $why }
+# why says that the file may have been printed all the same.
+print-why-unanswered = { $file }: { $why }
 menu-item-extract = E&xtract
 # $folder is the name of the folder the items picked in a compressed folder come out into.
 menu-item-extract-to = E&xtract to { $folder }

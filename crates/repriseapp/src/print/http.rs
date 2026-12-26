@@ -25,6 +25,8 @@ pub enum Error {
     Status(u16),
     /// Not HTTP, or longer than [`MAX_REPLY`].
     BadReply(&'static str),
+    /// The whole request went out, then the answer failed: it may have been carried out.
+    Unanswered(Box<Error>),
 }
 
 pub struct Reply {
@@ -155,7 +157,10 @@ pub fn post_read(
         return Err(refused);
     }
     sent?;
-    read_reply(&mut s)
+    read_reply(&mut s).map_err(|e| match e {
+        Error::Io(_) | Error::TimedOut(_) | Error::BadReply(_) => Error::Unanswered(Box::new(e)),
+        refused => refused,
+    })
 }
 
 fn send(from: &mut dyn Read, len: u64, to: &mut dyn Stream) -> Result<(), Error> {
@@ -267,7 +272,9 @@ fn read_body(r: &mut BufReader<Take<impl Read>>, h: Head) -> Result<Reply, Error
 /// Without its line end.
 fn line(r: &mut impl BufRead) -> Result<String, Error> {
     let mut l = Vec::new();
-    r.read_until(b'\n', &mut l).map_err(io)?;
+    if r.read_until(b'\n', &mut l).map_err(io)? == 0 {
+        return Err(Error::Io("closed".into()));
+    }
     let l = l.strip_suffix(b"\r\n").ok_or(Error::BadReply("cut off"))?;
     Ok(String::from_utf8_lossy(l).into_owned())
 }
@@ -280,7 +287,7 @@ fn part(r: &mut impl Read, n: u64, body: &mut Vec<u8>) -> Result<(), Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -302,7 +309,10 @@ mod tests {
 
     /// What `ask` makes of a server that reads one whole request and sends `reply`, and what the
     /// server read.
-    fn served<T>(reply: &'static str, ask: impl FnOnce(&Server) -> T) -> (T, Vec<u8>) {
+    pub(in crate::print) fn served<T>(
+        reply: &'static str,
+        ask: impl FnOnce(&Server) -> T,
+    ) -> (T, Vec<u8>) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cups.sock");
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
@@ -377,10 +387,12 @@ mod tests {
     }
 
     #[test]
-    fn a_server_that_asks_for_encryption_is_told_apart_from_one_that_refuses() {
+    fn an_answer_that_fails_after_the_whole_request_is_not_a_refusal() {
         let answer = |reply| {
             served(reply, |s| post_read(s, "/", b"IPP", &mut &b"pages"[..], 5, "", TIMEOUT)).0.err()
         };
+        let lost = Error::Unanswered(Box::new(Error::Io("closed".into())));
+        assert_eq!(answer(""), Some(lost));
         assert_eq!(answer("HTTP/1.1 403 Forbidden\r\n\r\n"), Some(Error::Denied));
         assert_eq!(answer("HTTP/1.1 426 Upgrade Required\r\n\r\n"), Some(Error::Encrypted));
     }
@@ -401,7 +413,7 @@ mod tests {
             })
         });
         assert_eq!(post(Some("Required")), Some(Error::Encrypted));
-        assert!(matches!(post(None), Some(Error::Io(_) | Error::BadReply(_))));
+        assert!(matches!(post(None), Some(Error::Io(_) | Error::Unanswered(_))));
         assert_eq!(reads.join().unwrap(), [0, 4], "bytes sent with encryption and without");
         assert!(matches!(post(Some("Required")), Some(Error::Unreachable(_))));
     }
@@ -489,8 +501,8 @@ mod tests {
         let (mut ours, cupsd) = UnixStream::pair().unwrap();
         cupsd.shutdown(std::net::Shutdown::Both).unwrap();
         assert!(
-            matches!(read_reply(&mut ours), Err(Error::BadReply(_))),
-            "a closed socket with no reply reads as no reply"
+            matches!(read_reply(&mut ours), Err(Error::Io(_))),
+            "a closed socket with no reply reads as a break"
         );
     }
 
