@@ -402,9 +402,8 @@ impl PendingRemoval {
             .unzip();
         let title = |p: &std::path::Path| p.parent().map(|d| Place::from_path(d).title_in(shares));
         let (kind, from, to) = match undo.steps().first() {
-            Some(Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. }) => {
-                (Kind::Move, title(to), title(from))
-            }
+            Some(Undoable::Move { from, to, .. }) => (Kind::Move, title(to), title(from)),
+            Some(Undoable::Rename { to, .. }) => (Kind::Rename, title(to), title(to)),
             Some(Undoable::Turned { path, .. }) => (Kind::Rotate, title(path), None),
             Some(Undoable::Allowed { path, .. }) => (Kind::Rights, title(path), None),
             Some(Undoable::Trash(t) | Undoable::Binned { old: t, .. }) => {
