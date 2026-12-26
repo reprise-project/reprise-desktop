@@ -961,15 +961,20 @@ fn a_refusal_says_what_was_refused_and_an_edits_whether_the_files_changed() {
     for (update, want) in [
         (
             Update::Refused(Cmd::Run("backup.service".into()), why()),
-            "backup.service did not start: Access denied",
+            "'Copy the photos' did not start: Access denied",
         ),
-        (Update::Refused(edit, why()), "reprise-task-back-up.timer was not changed: Access denied"),
+        (Update::Refused(edit, why()), "'Back up' was not changed: Access denied"),
+        (
+            Update::Refused(Cmd::Delete("gone.timer".into()), why()),
+            "'gone.timer' was not deleted: Access denied",
+        ),
         (
             Update::Unloaded(timer, why()),
-            "reprise-task-back-up.timer was changed, but the service manager has not taken the change: Access denied",
+            "'Back up' was changed, but the service manager has not taken the change: Access denied",
         ),
     ] {
         let mut w = window();
+        w.tell(Update::Tasks(Ok(vec![backup(), made()])));
         w.tell(update);
         assert_eq!(w.app.note.shown().expect("a box").fields.text, want);
     }
