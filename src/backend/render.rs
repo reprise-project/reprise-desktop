@@ -517,7 +517,7 @@ pub(super) fn pointer_frame(
     let b = backend.as_mut()?;
     let quiet = b.quiet();
     let s = b.surfaces.get_mut(&head)?;
-    if magnifier.zooms(output) || s.callback_timer.is_some() || s.scene_seen != scene.changes() {
+    if magnifier.zooms(output) || s.scene_seen != scene.changes() {
         return None;
     }
     let drew = if s.pending.captures_owed { Drew::Scene } else { Drew::Pointer };
