@@ -240,20 +240,22 @@ impl HotKey {
                 return Took::Pass;
             }
             keysym::BACKSPACE | keysym::DELETE | keysym::KP_DELETE | 0x20 if !mods.any() => {
-                self.keyed = true;
-                return if self.value.take().is_some() { Took::Changed } else { Took::Redraw };
+                return self.record(None);
             }
             _ => {}
         }
-        self.keyed = true;
-        self.refused = None;
         // Without a modifier but Shift a character key would bind a typed key, so it gets Super.
         let mods = Mods { logo: mods.logo || (only_shift && is_character(sym)), ..mods };
-        let chord = Chord { mods, key: name.to_string() };
-        if self.value.as_ref() == Some(&chord) {
+        self.record(Some(Chord { mods, key: name.to_string() }))
+    }
+
+    fn record(&mut self, value: Option<Chord>) -> Took {
+        self.keyed = true;
+        let told = self.refused.take().is_some();
+        if self.value == value && !told {
             return Took::Redraw;
         }
-        self.value = Some(chord);
+        self.value = value;
         Took::Changed
     }
 
@@ -287,14 +289,7 @@ impl HotKey {
         } else if !mods.any() {
             Refused::NoModifier
         } else {
-            self.keyed = true;
-            self.refused = None;
-            let chord = Chord { mods, key: trigger.name() };
-            if self.value.as_ref() == Some(&chord) {
-                return Took::Redraw;
-            }
-            self.value = Some(chord);
-            return Took::Changed;
+            return self.record(Some(Chord { mods, key: trigger.name() }));
         };
         self.keyed = true;
         self.refused = Some(refused);
@@ -318,7 +313,6 @@ impl HotKey {
         };
         let mut took = Took::Redraw;
         if !self.keyed {
-            self.keyed = true;
             let value = match self.down.split_last() {
                 Some((last, rest)) if !rest.is_empty() => Some(Chord {
                     mods: rest.iter().fold(Mods::default(), |a, (k, _)| a.union(k.mods())),
@@ -326,10 +320,7 @@ impl HotKey {
                 }),
                 _ => None,
             };
-            if value != self.value {
-                self.value = value;
-                took = Took::Changed;
-            }
+            took = self.record(value);
         }
         self.down.remove(at);
         took
@@ -602,6 +593,28 @@ mod tests {
         assert_eq!(hk.mouse(MouseInput::Wheel(0, -15), ctrl), Took::Redraw);
         assert_eq!(hk.mouse(MouseInput::Wheel(0, 60), ctrl), Took::Changed);
         assert_eq!(hk.keys(), "Ctrl+WheelDown");
+    }
+
+    #[test]
+    fn what_empties_or_records_the_field_ends_a_refusal_and_says_so() {
+        type Step = fn(&mut HotKey) -> Took;
+        let steps: [(&str, Step); 3] = [
+            ("Backspace", |hk| press(hk, keysym::BACKSPACE, "BackSpace", Mods::default())),
+            ("the chord it holds", |hk| {
+                press(hk, 'k' as u32, "k", Mods { ctrl: true, ..Mods::default() })
+            }),
+            ("two modifiers let go", |hk| {
+                hk.key(keysym::SHIFT_L, "Shift_L", Mods::default(), true);
+                hk.key(keysym::ALT_L, "Alt_L", Mods::default(), true);
+                release(hk, keysym::ALT_L)
+            }),
+        ];
+        for (what, step) in steps {
+            let mut hk = HotKey::from_keys("Ctrl+k");
+            hk.mouse(MouseInput::Wheel(0, 120), Mods::default());
+            assert!(hk.refused.is_some());
+            assert_eq!((step(&mut hk), hk.refused), (Took::Changed, None), "{what}");
+        }
     }
 
     #[test]
