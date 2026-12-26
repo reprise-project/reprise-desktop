@@ -146,6 +146,12 @@ impl MenuPopups {
         self.levels.iter().any(|l| l.popup.wl_surface() == surface)
     }
 
+    /// Whether a press on window `on` closes the menu. The grab sends the program the presses on
+    /// all its windows, and the menu's model hears only those on its owner.
+    fn ends_at(&self, on: WinId) -> bool {
+        self.owner != on
+    }
+
     fn spots(&self) -> Vec<Spot> {
         self.levels.iter().map(|l| l.spot).collect()
     }
@@ -450,6 +456,24 @@ impl Host {
 }
 
 impl Host {
+    pub(crate) fn press_off_menu(&mut self, on: WinId) {
+        if self.menu_popups.as_ref().is_some_and(|m| m.ends_at(on)) {
+            self.dismiss_menu();
+        }
+    }
+
+    fn dismiss_menu(&mut self) {
+        let Some(owner) = self.menu_popups.take().map(|m| m.owner) else {
+            return;
+        };
+        if let Some((_, mut h)) =
+            hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &[owner])
+        {
+            h.dismiss();
+        }
+        self.mark_dirty(owner);
+    }
+
     /// The look changed: every level draws again.
     pub(crate) fn menu_relooked(&mut self) {
         for l in self.menu_popups.iter_mut().flat_map(|m| m.levels.iter_mut()) {
@@ -480,21 +504,10 @@ impl PopupHandler for Host {
     }
 
     fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup) {
-        let Some(owner) = self
-            .menu_popups
-            .as_ref()
-            .filter(|m| m.levels.iter().any(|l| &l.popup == popup))
-            .map(|m| m.owner)
-        else {
-            return;
-        };
-        self.menu_popups = None;
-        if let Some((_, mut h)) =
-            hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &[owner])
-        {
-            h.dismiss();
+        let ours = |m: &MenuPopups| m.levels.iter().any(|l| &l.popup == popup);
+        if self.menu_popups.as_ref().is_some_and(ours) {
+            self.dismiss_menu();
         }
-        self.mark_dirty(owner);
     }
 }
 
@@ -548,6 +561,15 @@ mod tests {
         let asked = [(0, false), (1, false), (0, true), (1, true)];
         let got = asked.map(|(level, under_typing)| grabs(level, under_typing));
         assert_eq!(got, [true, false, false, false]);
+    }
+
+    #[test]
+    fn a_press_on_the_window_behind_a_dialog_ends_the_dialogs_menu() {
+        let dialog = WinId::named("open");
+        let menu = MenuPopups { owner: dialog, levels: Vec::new() };
+        for (on, ends) in [(crate::MAIN, true), (dialog, false)] {
+            assert_eq!(menu.ends_at(on), ends, "{on:?}");
+        }
     }
 
     #[test]
