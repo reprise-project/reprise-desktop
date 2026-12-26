@@ -492,7 +492,9 @@ pub fn draw_caption_tab(
     s: i32,
 ) {
     use crate::pointer::Interaction;
-    let (_, _, ink) = caption_colors(cs, window_active);
+    let (ground, _, ink) = caption_colors(cs, window_active);
+    // The caption's ramp ends too light for the title.
+    c.fill_rect(r, ground);
     if tab.ghost {
         draw_focus_ring(c, r, s, ink);
     } else if tab.selected {

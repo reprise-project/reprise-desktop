@@ -10,7 +10,7 @@ about-system-200 925eec157706aeef
 glass-launcher-200 96ad258111af5ff7
 glass-clock-popup-200 ea65eed7ecfc794e
 launcher-200 1f1ed000dbd98a94
-caption-tabs-200 95222d9eadc1e764
+caption-tabs-200 3c2fa5b9b94bbe18
 popups-text-size-200 ebf903b117618b99
 start-panel-200 af8cc63d3959a8dd
 blue-start-menu-200 657c9c0a906c0614

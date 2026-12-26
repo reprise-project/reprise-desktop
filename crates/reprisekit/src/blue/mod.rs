@@ -276,7 +276,7 @@ fn caption_tabs(title: &crate::style::TextSpec) -> crate::style::CaptionTabLook 
         rest: (wash, 0),
         ghost: (wash, a[2]),
         close_hot: (wash, a[3]),
-        other_ink: (title.inactive, title.inactive),
+        other_ink: (title.color, title.inactive),
     }
 }
 

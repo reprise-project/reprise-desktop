@@ -158,7 +158,7 @@ impl State {
         let place_px = lists::place_px(&model, scale);
         let (rows, places) = self.start_places(model.shape, place_px, &user);
         model.places = rows;
-        model.user_picture = self.start_user_picture(px);
+        model.user_picture = Some(self.start_user_picture(px));
         let opening = self.config.menu_opening();
         let reclaimed = crate::popupfade::reclaim(self, &PopupKey::StartPanel(output.clone()))
             .filter(|_| opening != MenuAnimation::None);

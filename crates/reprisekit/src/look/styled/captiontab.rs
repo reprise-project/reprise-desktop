@@ -5,7 +5,7 @@
 use crate::frame::CaptionTab;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
-use crate::style::{SHADOW_OFF, Style};
+use crate::style::{GlowMask, SHADOW_OFF, Style};
 use crate::text::TextRenderer;
 use crate::theme::Color;
 
@@ -60,6 +60,23 @@ pub fn draw_caption_tab(
     let bold = spec.bold && tab.selected;
     let title = text.ellipsize(tab.title, room.width, bold, size);
     if let Some(baseline) = text.baseline(room, bold, size) {
+        // The title's own glow, for a tab's wash is too thin to part it from every backdrop.
+        if let Some(glow) = st.caption_title.glow.filter(|_| room.width > 0) {
+            let (w, h) = (r.width as usize, r.height as usize);
+            let coverage = Canvas::new(w as u32, h as u32).ink_coverage(|m, white| {
+                let at = Rect::new(room.x - r.x, 0, room.width, r.height);
+                text.inked().draw_run(m, at.x, baseline - r.y, at, &title, bold, white, size);
+            });
+            let alpha = (glow.alpha)(&GlowMask {
+                coverage: &coverage,
+                width: w,
+                height: h,
+                rows: (0, h),
+                active: window_active,
+                scale: s,
+            });
+            c.blit_mask(r.x, r.y, w, h, &alpha, glow.color, true, r);
+        }
         if let Some(shadow) = spec.shadow.filter(|_| tab.selected && window_active) {
             let clip = Rect::new(
                 room.x + SHADOW_OFF * s,
@@ -157,6 +174,68 @@ fn draw_cross(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tabs_title_reads_at_4_5_to_1_where_the_band_is_lightest_and_over_any_backdrop() {
+        use crate::controls::captiontabs::{self, CaptionTabs, TabEntry};
+        use crate::frame::{Chrome, FrameGeometry, FrameState, Glow};
+        use crate::glass::{Material, Mode, Settings};
+        use crate::interfaces::{blue_theme, theme_with};
+        use crate::theme::{FontConfig, Theme, packed};
+        let mut looks = vec![Theme::default(), blue_theme(crate::blue::Variant::Silver)];
+        for mode in [Mode::Light, Mode::Dark] {
+            for material in [Material::Frosted, Material::Smoked, Material::Molten] {
+                let s = Settings { mode, material, ..Default::default() };
+                let glass = crate::interface::Interface::Glass;
+                looks.push(theme_with(glass, Default::default(), false, &s));
+            }
+        }
+        let text = TextRenderer::load(&FontConfig::default());
+        for (i, theme) in looks.iter().enumerate() {
+            let glass = i > 1;
+            let style = theme.look.style().map(|st| st.caption_text.font());
+            let caption_text = TextRenderer::load(&style.unwrap_or_default());
+            for (active, maximized) in [(true, false), (true, true), (false, false), (false, true)]
+            {
+                if !active && !glass {
+                    continue;
+                }
+                let g = FrameGeometry::layout(&theme.metrics, 500, 40, maximized, Chrome::WINDOW);
+                let st = FrameState {
+                    title: "",
+                    active,
+                    maximized,
+                    pressed: None,
+                    glow: Glow::lit(None),
+                    icon: None,
+                    tabbed: true,
+                };
+                let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+                crate::look::draw_frame(&mut c, theme, &text, &caption_text, &g, &st);
+                let tabs = CaptionTabs {
+                    tabs: (0..4).map(|_| TabEntry { title: "l l l l l l", icon: None }).collect(),
+                    selected: 2,
+                    ..Default::default()
+                };
+                captiontabs::draw(&mut c, theme, &text, &caption_text, &g, &tabs, active);
+                for (n, r) in captiontabs::layout(theme, &g, 4).tabs.iter().enumerate() {
+                    for back in [0, 255] {
+                        // Ink and ground, along the letters' middle.
+                        let row = (r.x + 6..r.x + 24).map(|x| {
+                            let px = c.get(x, r.y + r.height / 2);
+                            let under = back * (255 - (px >> 24)) / 255;
+                            packed(px + under * 0x01_01_01).luminance()
+                        });
+                        let (dark, light) =
+                            row.fold((1.0, 0.0), |(d, l), v| (f64::min(d, v), f64::max(l, v)));
+                        let reads = crate::theme::contrast_of(dark, light);
+                        let at = format!("look {i} active {active} maximized {maximized} tab {n}");
+                        assert!(reads >= 4.5, "{at} over {back}: {reads:.2}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_radius_of_2_cuts_the_corner_pixel_alone() {
