@@ -11,8 +11,8 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
         _ => "dawn",
     };
     let p = variant(var, seed);
-    let img = draw(w, h, &p, seed);
-    quantise_grain(&img.px, w, p.grain, seed)
+    let grain = p.grain;
+    quantise_grain(&draw(w, h, p, seed).px, w, grain, seed)
 }
 
 struct Tarn {
@@ -201,7 +201,11 @@ fn variant(var: &str, seed: u32) -> Tarn {
     }
 }
 
-fn draw(w: usize, h: usize, p: &Tarn, seed: u32) -> Img {
+fn draw(w: usize, h: usize, mut p: Tarn, seed: u32) -> Img {
+    // Nearer the middle on a screen narrower than 0.94:1, so that the summit and the glow show.
+    let k = ((w as f32 / h as f32 * 0.5 - 0.05) / 0.42).min(1.0);
+    p.sky.sun[0] *= k;
+    let peak_u = -0.3f32 * k;
     let mut img = Img::new(w, h);
     let hf = h as f32;
     let uv = |x: usize, y: usize| ((x as f32 + 0.5 - w as f32 * 0.5) / hf, (y as f32 + 0.5) / hf);
@@ -209,7 +213,6 @@ fn draw(w: usize, h: usize, p: &Tarn, seed: u32) -> Img {
     let v0 = 0.585f32;
     let y0 = v0 * hf;
     let sf = p.sky.fields(&img);
-    let peak_u = -0.3f32;
     let mtn_far = tops_for(w, h, |u| {
         let r = ridged(u * 2.8 + 1.7, 0.5, 7, seed + 200);
         let wd = if u < peak_u { 0.2 } else { 0.42 };

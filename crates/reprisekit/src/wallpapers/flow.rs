@@ -102,7 +102,8 @@ fn draw(w: usize, h: usize, pal: &FlowPalette, seed: u32) -> Vec<u32> {
     let aspect = w as f32 / h as f32;
     let (hw, hh) = (aspect * 0.5 + 0.02, 0.52);
     let s = seed;
-    let (cx, cy, cr) = (0.42, -0.08, 0.25);
+    // Nearer the middle on a screen narrower than 5:4, so that most of the disc is on it.
+    let (cx, cy, cr) = ((aspect * 0.5 - 0.2).min(0.42), -0.08, 0.25);
     let angle = Field::build((-hw, -hh), (hw, hh), 1.0 / 200.0, |x, y| {
         let n = fbm(x * 0.95 + 4.0, y * 0.95 - 2.0, 3, s ^ 71);
         -0.2 + 0.35 * y + 2.3 * n

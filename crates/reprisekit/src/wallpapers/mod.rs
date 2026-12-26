@@ -20,7 +20,7 @@ pub const SEED: u32 = 7;
 
 /// Bump when any design draws different pixels for the same inputs, so cached pictures are drawn
 /// again.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 pub const SCHEME: &str = "reprise:";
 
