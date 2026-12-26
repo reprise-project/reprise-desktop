@@ -1344,7 +1344,7 @@ fn rewrite_watched(
     }
     let ours = out.metadata().map_err(io)?;
     replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
-    m.flush_wait(|| crate::ops::sync_renamed(zip)).map_err(io)?;
+    m.flush_wait(|| crate::ops::sync_renamed(zip, zip)).map_err(io)?;
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = m.flush_wait(|| d.sync_all());
     }

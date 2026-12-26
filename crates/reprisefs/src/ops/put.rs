@@ -1178,6 +1178,9 @@ thread_local! {
     /// Tests: how many files and file systems this thread's puts and moves flushed, but for the
     /// folder a new name is in.
     pub(crate) static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Tests: the items and folders this thread's [`sync_renamed`] flushed, in their order.
+    pub(crate) static SYNCED: std::cell::RefCell<Vec<PathBuf>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Flushes what a move built at `path` in `dir`; the caller flushes `dir` after the rename. `dir`
@@ -1194,10 +1197,11 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
     sync_tree(path, stop)
 }
 
-/// Flushes `item` once it was renamed, before its folder is flushed. FAT writes the place and size
-/// of an item's data with the item: till then its name leads to nothing, or to the file replaced.
-pub(crate) fn sync_renamed(item: &Path) -> io::Result<()> {
-    if !item.parent().is_some_and(on_fat) {
+/// Flushes a rename on FAT, which writes the place and size of an item's data with the item, not
+/// its folder. The item is first, the folder it left last: in another order it is nowhere a while.
+pub(crate) fn sync_renamed(from: &Path, to: &Path) -> io::Result<()> {
+    let (old, new) = (from.parent(), to.parent());
+    if !new.is_some_and(on_fat) {
         return Ok(());
     }
     count_flush();
@@ -1205,7 +1209,12 @@ pub(crate) fn sync_renamed(item: &Path) -> io::Result<()> {
     if let Some(crate::progress::FlushFault::Eio) = crate::progress::FLUSH_FAULT.get() {
         return Err(io::Error::from_raw_os_error(libc::EIO));
     }
-    crate::progress::flushing(|| std::fs::File::open(item)?.sync_all())
+    for path in [Some(to), new, old.filter(|_| old != new)].into_iter().flatten() {
+        #[cfg(test)]
+        SYNCED.with_borrow_mut(|synced| synced.push(path.to_path_buf()));
+        crate::progress::flushing(|| std::fs::File::open(path)?.sync_all())?;
+    }
+    Ok(())
 }
 
 fn count_flush() {
@@ -2256,7 +2265,8 @@ pub(super) fn replace_file(
         return Ok((swap, LeftOut::default()));
     };
     // The new name is on the disk before the original goes.
-    let flushed = sync_renamed(dest).and_then(|()| crate::progress::flushing(|| held.sync_all()));
+    let flushed =
+        sync_renamed(dest, dest).and_then(|()| crate::progress::flushing(|| held.sync_all()));
     let left = match flushed {
         Ok(()) => remove_moved(src, read.get()),
         Err(e) => kept_whole(src, e),

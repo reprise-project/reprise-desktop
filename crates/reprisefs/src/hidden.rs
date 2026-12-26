@@ -71,7 +71,7 @@ pub fn unlist(path: &Path) -> std::io::Result<()> {
 /// A list that cannot be written is only logged: the item moved.
 pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     rename_unflushed(from, to)?;
-    crate::ops::sync_renamed(to)
+    crate::ops::sync_renamed(from, to)
 }
 
 /// [`rename`] as one of many, for [`crate::jobs::Renames`] to flush.

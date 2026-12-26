@@ -96,7 +96,7 @@ impl Trashing {
         let filled = (self.filled).get_or_insert_with(|| bins.history.hold_bins());
         let trashed = bins.trash_only(path, known)?;
         filled.deleted(&trashed.files);
-        crate::ops::sync_renamed(&trashed.files).map(|()| trashed)
+        crate::ops::sync_renamed(&trashed.original, &trashed.files).map(|()| trashed)
     }
 }
 
@@ -423,8 +423,9 @@ impl Bins {
         let mut filled = self.history.hold_bins();
         let t = self.trash_only(path, known)?;
         filled.deleted(&t.files);
+        let synced = crate::ops::sync_renamed(&t.original, &t.files);
         self.history.make_room(self, filled);
-        crate::ops::sync_renamed(&t.files).map(|()| t)
+        synced.map(|()| t)
     }
 
     /// [`Bins::trash`] erasing nothing to make room: the bin may be over its limit until
@@ -1835,8 +1836,8 @@ fn copy_then_remove(
         return Ok(LeftOut::whole(Why::Stopped));
     }
     // The new name is on the disk before the original goes.
-    let flushed =
-        crate::ops::sync_renamed(to).and_then(|()| crate::progress::flushing(|| dir.sync_all()));
+    let flushed = crate::ops::sync_renamed(to, to)
+        .and_then(|()| crate::progress::flushing(|| dir.sync_all()));
     if let Err(e) = flushed {
         return Ok(LeftOut::whole(stuck(e)));
     }
@@ -5439,21 +5440,35 @@ mod tests {
     }
 
     #[test]
-    fn one_rename_or_delete_on_fat_waits_for_the_item_under_its_new_name() {
+    fn one_rename_or_delete_on_fat_waits_for_the_item_and_then_for_the_folder_it_left() {
         type Way = fn(&Path, Bins) -> bool;
-        let ways: [(&str, Way); 3] = [
-            ("rename", |at, _| crate::hidden::rename(at, &at.with_file_name("new")).is_ok()),
-            ("delete", |at, bins| bins.trash(at, None).is_ok()),
-            ("delete of several", |at, bins| Trashing::into(Some(bins)).trash(at, None).is_ok()),
+        let binned = &["Trash/files/a.txt", "Trash/files", ""];
+        let ways: [(&str, Way, &[&str]); 3] = [
+            (
+                "rename",
+                |at, _| crate::hidden::rename(at, &at.with_file_name("new")).is_ok(),
+                &["new", ""],
+            ),
+            ("delete", |at, bins| bins.trash(at, None).is_ok(), binned),
+            (
+                "delete of several",
+                |at, bins| Trashing::into(Some(bins)).trash(at, None).is_ok(),
+                binned,
+            ),
         ];
-        for (way, run) in ways {
+        for (way, run, order) in ways {
             for (fs, passes) in [(0x4d44, false), (0xef53, true)] {
                 let t = tempfile::tempdir().unwrap();
                 let at = t.path().join("a.txt");
+                let bins = || Bins::new(t.path().join("Trash"), Vec::new());
                 std::fs::write(&at, "a").unwrap();
-                let bins = Bins::new(t.path().join("Trash"), Vec::new());
-                let done = crate::testfs::unflushable(fs, || run(&at, bins));
+                let done = crate::testfs::unflushable(fs, || run(&at, bins()));
                 assert_eq!((done, at.exists()), (passes, false), "{way} {fs:x}");
+                std::fs::remove_dir_all(t.path().join("Trash")).ok();
+                std::fs::remove_file(t.path().join("new")).ok();
+                std::fs::write(&at, "a").unwrap();
+                let synced = crate::testfs::synced(fs, t.path(), || assert!(run(&at, bins())));
+                assert_eq!(synced, if passes { &[] } else { order }, "{way} {fs:x}");
             }
         }
     }
