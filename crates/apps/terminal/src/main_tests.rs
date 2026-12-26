@@ -1145,6 +1145,45 @@ fn a_selection_copies_to_primary_and_shift_overrides_mouse_mode() {
 }
 
 #[test]
+fn a_drag_past_the_grid_scrolls_under_the_selection_and_shift_click_extends_it() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["sh", "-c", "seq -f 'row %03g' 200; exec sleep 600"]);
+    t.follow_scale(MAIN, 1, &mut ctx);
+    let ((_, rows), _) = t.w.fitted.unwrap();
+    until("the last row shows", || (0..rows).any(|r| row_text(&t, r) == "row 200"));
+    let grid = chrome::grid_rect(&ctx, false);
+    let from = cell_point(&mut t, &ctx, 0, 0, false);
+    let held = |t: &mut Terminal, ctx: &mut Ctx, to: i32| {
+        let (x, y) = from;
+        let mods = Mods::default();
+        pointer(t, ctx, PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods });
+        assert!(!pointer(t, ctx, PointerInput::Motion { x, y: y + 1 }).tick, "in the grid");
+        assert!(pointer(t, ctx, PointerInput::Motion { x, y: to }).tick, "past the grid");
+        let ticks = (1..500).find(|_| !t.event(MAIN, Event::Tick, ctx).tick).expect("an end");
+        let release = PointerInput::Release { x, y: to, button: BTN_LEFT, mods };
+        (ticks, pointer(t, ctx, release).copy_primary.unwrap_or_default())
+    };
+    let above = row_text(&t, 0);
+    let (slow, picked) = held(&mut t, &mut ctx, grid.y - 1);
+    assert!(picked.starts_with("row 001\n"), "up to the first row, from {above}: {picked}");
+    assert_eq!(row_text(&t, 0), "row 001");
+    let (fast, picked) = held(&mut t, &mut ctx, grid.bottom() + 200);
+    assert!(picked.starts_with("row 001\n") && picked.contains("row 200"), "{picked}");
+    assert!(fast < slow, "farther out is faster: {fast} and {slow} ticks");
+
+    let click = |t: &mut Terminal, ctx: &mut Ctx, (x, y), mods| {
+        pointer(t, ctx, PointerInput::Press { x, y, button: BTN_LEFT, time: 9000, mods });
+        pointer(t, ctx, PointerInput::Release { x, y, button: BTN_LEFT, mods }).copy_primary
+    };
+    assert_eq!(click(&mut t, &mut ctx, from, Mods::default()), None);
+    t.w.tabs.current().unwrap().scroll(Scroll::Top);
+    let picked = click(&mut t, &mut ctx, from, Mods::SHIFT).unwrap_or_default();
+    assert!(picked.starts_with("row 001\n"), "{picked}");
+    let clicked: usize = above["row ".len()..].parse().unwrap();
+    assert_eq!(picked.lines().count(), clicked - 1, "up to the row of the first click: {picked}");
+}
+
+#[test]
 fn middle_click_pastes_the_primary_selection() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);

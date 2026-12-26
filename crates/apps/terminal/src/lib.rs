@@ -1546,7 +1546,10 @@ impl Terminal {
                 self.chrome_changed()
             }
             Event::Blink if self.w.focused && self.settings.blink => Reply::redraw(),
-            Event::Tick => self.bar_tick().and(self.tip_tick()).and(self.fg_tick()),
+            Event::Tick => {
+                let held = self.bar_tick().and(self.select_tick(ctx));
+                held.and(self.tip_tick()).and(self.fg_tick())
+            }
             Event::CloseRequest => self.close_window(),
             Event::StartFailed { title, text } => self.tell(title, text),
             Event::Resized => {
