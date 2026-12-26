@@ -430,11 +430,7 @@ fn reason(why: &str) -> Result<String, Bad> {
 }
 
 pub(crate) fn cut(s: &str, max: usize) -> &str {
-    let mut end = s.len().min(max);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
+    &s[..s.floor_char_boundary(max)]
 }
 
 #[cfg(test)]

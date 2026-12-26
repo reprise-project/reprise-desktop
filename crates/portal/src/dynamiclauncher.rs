@@ -137,11 +137,8 @@ fn address(target: &str) -> Option<String> {
     if !(lower.starts_with("https://") || lower.starts_with("http://")) {
         return None;
     }
-    let format = |c: char| {
-        matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{2069}' | '\u{feff}')
-    };
-    if target.chars().any(|c| c.is_control() || c.is_whitespace() || format(c)) {
+    let hidden = reprisefs::names::invisible;
+    if target.chars().any(|c| c.is_control() || c.is_whitespace() || hidden(c)) {
         return None;
     }
     if target.chars().count() <= ADDRESS_CHARS {

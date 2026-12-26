@@ -8,11 +8,7 @@ pub(crate) const TEXT_MAX: usize = 1024;
 /// char boundary.
 pub(crate) fn text(s: &str) -> &str {
     let s = &s[..s.find('\0').unwrap_or(s.len())];
-    let mut end = s.len().min(TEXT_MAX);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
+    &s[..s.floor_char_boundary(TEXT_MAX)]
 }
 
 /// Drops a token longer than [`TEXT_MAX`], as a cut one is useless.

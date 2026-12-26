@@ -383,11 +383,7 @@ fn scheme_name(s: &str) -> Result<&str, String> {
 
 /// Cut at a character boundary, for a warning.
 fn shown(s: &str) -> &str {
-    let mut end = s.len().min(MAX_SCHEME_NAME);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
+    &s[..s.floor_char_boundary(MAX_SCHEME_NAME)]
 }
 
 impl LoginConfig {

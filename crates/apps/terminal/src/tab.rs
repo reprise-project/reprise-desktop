@@ -121,8 +121,7 @@ pub const TITLE_MAX: usize = 256;
 
 /// Cut at [`TITLE_MAX`] chars, without control, bidi or zero-width characters.
 fn shown_title(t: &str) -> String {
-    let format = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-    t.chars().filter(|&c| !c.is_control() && !format(c)).take(TITLE_MAX).collect()
+    reprisefs::names::shown_line(t, TITLE_MAX)
 }
 
 /// By its file name.

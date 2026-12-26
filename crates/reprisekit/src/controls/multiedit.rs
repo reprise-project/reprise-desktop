@@ -127,11 +127,7 @@ fn replace_in(line: &str, query: &str, with: &str, o: &FindOpts) -> Option<(Stri
 /// The 1-based character column of byte offset `col`, for the status bar.
 /// A tab counts as one character: `ab` + Tab + `c` is Col 5.
 pub fn char_col(line: &str, col: usize) -> usize {
-    let mut end = col.min(line.len());
-    while end > 0 && !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    line[..end].chars().count() + 1
+    line[..line.floor_char_boundary(col)].chars().count() + 1
 }
 
 /// A key the multi-line edit takes: the single-line keys, plus the vertical moves and the line
