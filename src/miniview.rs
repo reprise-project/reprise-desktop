@@ -292,14 +292,18 @@ pub fn hit(state: &State, id: u64, x: f64, y: f64) -> Option<Part> {
 
 /// The view under the pointer shows its close box.
 pub fn hover(state: &mut State, id: Option<u64>) {
-    let changed: Vec<u64> = (state.mini_views.minis.iter_mut())
+    let changed: Vec<(TreeId, Option<BufferId>, bool)> = (state.mini_views.minis.iter_mut())
         .filter_map(|m| {
             let hot = Some(m.id) == id;
-            (std::mem::replace(&mut m.hot, hot) != hot).then_some(m.id)
+            (std::mem::replace(&mut m.hot, hot) != hot).then_some((m.tree, m.controls, hot))
         })
         .collect();
-    for c in changed {
-        draw(state, c);
+    for (tree, controls, hot) in changed {
+        if let Some(controls) = controls {
+            state.scene.set_enabled(controls, hot);
+        }
+        let was = state.scene.outputs_of(tree);
+        state.redraw_nodes(was, &[tree.into()]);
         crate::access::touch(state);
     }
 }
@@ -320,8 +324,9 @@ pub fn press(state: &mut State, id: u64, part: Option<Part>, at: (f64, f64), tim
     match part {
         Some(Part::Close) => close(state, id),
         Some(Part::Grip) => {
+            let (cx, cy) = at;
             state.interaction =
-                crate::input::Interaction::MiniResize { id, start: rect, cx: at.0, cy: at.1 };
+                crate::input::Interaction::MiniResize { id, start: rect, cx, cy, owed: None };
         }
         Some(Part::Body) => {
             let click = (state.config.theme.metrics).click(at.0 as i32, at.1 as i32, time);
@@ -593,6 +598,31 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(c.side.shells[t.shell].configures, before);
         assert!(!suspended(&h, t));
+    }
+
+    #[test]
+    fn a_mini_view_sized_by_its_grip_is_drawn_once_per_frame() {
+        let mut h = Harness::new();
+        let o = crate::input::tests::captured_screen(&mut h);
+        let mut c = h.connect();
+        let t = h.map_titled(&mut c, "foot", "top", (800, 600));
+        let id = open(&mut h, t);
+        let drawn = |h: &Harness| h.state.mini_views.get(id).map(|m| (m.frame, m.rect));
+        let r = h.state.mini_views.rect(id).unwrap();
+        let grip = |by: i32| (f64::from(r.right() - 2 - by), f64::from(r.bottom() - 2 - by));
+        h.pointer_to(grip(0).0, grip(0).1);
+        h.button(crate::harness::LEFT, true);
+        let mut before = drawn(&h);
+        for by in 1..=20 {
+            h.pointer_to(grip(by).0, grip(by).1);
+        }
+        assert!(drawn(&h) == before, "held for the frame");
+        crate::virtualout::tick_now(&mut h.state, &o);
+        assert!(drawn(&h) != before, "the frame draws the last one");
+        before = drawn(&h);
+        h.pointer_to(grip(40).0, grip(40).1);
+        h.button(crate::harness::LEFT, false);
+        assert!(drawn(&h) != before, "the release too");
     }
 
     #[test]

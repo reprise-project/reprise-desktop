@@ -450,12 +450,16 @@ impl State {
     /// The next frame sends the size, or this does when none will come. A keyboard resize sends
     /// each step at once: its next side starts from the size the client drew.
     pub(super) fn owe_resize(&mut self, pos: Point<f64, Logical>) {
-        let Interaction::Resize { owed, keyboard, .. } = &mut self.interaction else {
-            return;
-        };
-        *owed = Some((pos.x, pos.y));
-        if keyboard.is_some() {
-            return self.settle_resize();
+        match &mut self.interaction {
+            Interaction::Resize { owed, keyboard, .. } => {
+                *owed = Some((pos.x, pos.y));
+                if keyboard.is_some() {
+                    return self.settle_resize();
+                }
+            }
+            Interaction::MiniResize { owed, .. } => *owed = Some((pos.x, pos.y)),
+            Interaction::BarSize { owed, .. } => *owed = true,
+            _ => return,
         }
         let output = (self.output_at(pos.x, pos.y))
             .filter(|o| crate::backend::draws_pointer_frames(self, o));
@@ -467,15 +471,30 @@ impl State {
 
     /// If one is still owed.
     pub(crate) fn settle_resize(&mut self) {
-        let Interaction::Resize { window, edges, start, cx, cy, owed, .. } = &mut self.interaction
-        else {
-            return;
-        };
-        let Some(to) = owed.take() else {
-            return;
-        };
-        let (window, edges, start, from) = (*window, *edges, *start, (*cx, *cy));
-        self.drag_resize(window, edges, start, from, to);
+        match &mut self.interaction {
+            Interaction::Resize { window, edges, start, cx, cy, owed, .. } => {
+                let Some(to) = owed.take() else {
+                    return;
+                };
+                let (window, edges, start, from) = (*window, *edges, *start, (*cx, *cy));
+                self.drag_resize(window, edges, start, from, to);
+            }
+            Interaction::MiniResize { id, start, cx, cy, owed } => {
+                let Some(to) = owed.take() else {
+                    return;
+                };
+                let (id, start, by) = (*id, *start, (to.0 - *cx, to.1 - *cy));
+                crate::miniview::size_to(self, id, start, by);
+            }
+            Interaction::BarSize { bar, grab, owed } => {
+                if !std::mem::take(owed) {
+                    return;
+                }
+                let (bar, grab) = (*bar, *grab);
+                self.bar_size_moved(bar, grab);
+            }
+            _ => {}
+        }
     }
 
     pub(super) fn drag_resize(

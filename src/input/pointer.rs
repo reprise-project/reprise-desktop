@@ -515,7 +515,8 @@ impl State {
             | Interaction::ArrowPress { .. }
             | Interaction::TrayPress { .. }
             | Interaction::Band { .. } => self.taskbar_press_moved(),
-            Interaction::BarMove { .. } | Interaction::BarSize { .. } => self.bar_drag_moved(),
+            Interaction::BarMove { bar, p0, target } => self.bar_move_moved(bar, p0, target),
+            Interaction::BarSize { .. } | Interaction::MiniResize { .. } => self.owe_resize(pos),
             Interaction::Drag { .. } => self.drag_view_motion(pos),
             Interaction::StartRowDrag { .. } => self.start_row_drag_motion(pos),
             Interaction::Marquee => self.drag_marquee(pos.x, pos.y),
@@ -532,9 +533,6 @@ impl State {
                 | crate::caret::Editor::EmojiView => self.search_field_sweep(editor, pos.x),
             },
             Interaction::MiniMove { .. } => crate::miniview::drag_to(self, pos.x, pos.y),
-            Interaction::MiniResize { id, start, cx, cy } => {
-                crate::miniview::size_to(self, id, start, (pos.x - cx, pos.y - cy))
-            }
             Interaction::DialogMove { index, dx, dy } => {
                 self.move_dialog(index, (pos.x - dx) as i32, (pos.y - dy) as i32)
             }

@@ -280,6 +280,8 @@ pub enum Interaction {
     BarSize {
         bar: TreeId,
         grab: i32,
+        /// The pointer moved since the last frame ([`State::settle_resize`]).
+        owed: bool,
     },
     /// A button held on desktop icons or a Start menu program (`dragview`): past `desktop::DRAG_PX`
     /// from the press at (`x0`, `y0`) the drag has `started`; a right press that stays put opens
@@ -344,6 +346,8 @@ pub enum Interaction {
         start: Rect,
         cx: f64,
         cy: f64,
+        /// As [`Interaction::Resize`]'s.
+        owed: Option<(f64, f64)>,
     },
 }
 
