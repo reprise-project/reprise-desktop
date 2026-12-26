@@ -321,7 +321,6 @@ fn pick(input: Input, out: Arc<Mutex<Output>>) -> Pick {
         accept_label: input.accept_label.clone(),
         filters: type_rows(&input),
         mode,
-        multiple: input.multiple,
     };
     let forms = repriseapp::start_forms();
     host.set_forms(forms.clone());
@@ -336,6 +335,7 @@ fn pick(input: Input, out: Arc<Mutex<Output>>) -> Pick {
     if kind == Kind::SaveFiles {
         dlg.set_saves();
     }
+    dlg.multiple = input.multiple;
     dlg.set_file_name(&input.name);
     if let Some(raw) = &input.name_raw {
         host.alias(input.name.clone(), OsStr::from_bytes(raw).to_os_string());
@@ -380,7 +380,6 @@ mod tests {
             accept_label: "Save".into(),
             filters,
             mode: DlgMode::Save,
-            multiple: false,
         };
         FileDlg::new(fields, Vec::new())
     }
@@ -454,7 +453,6 @@ mod tests {
             accept_label: String::new(),
             filters: vec!["All Files".into()],
             mode: DlgMode::Save,
-            multiple: false,
         };
         let mut dlg = host.open(t, fields, forms.text);
         dlg.set_file_name("new.txt");
@@ -494,7 +492,6 @@ mod tests {
             accept_label: String::new(),
             filters: vec!["All Files".into()],
             mode: DlgMode::Open,
-            multiple: false,
         };
         let dir = tmp();
         let dlg = host.open(dir.path(), fields, forms.text);
@@ -548,7 +545,6 @@ mod tests {
             accept_label: String::new(),
             filters: vec!["All Files".into()],
             mode: DlgMode::Open,
-            multiple: false,
         };
         let dir = tmp();
         let dlg = host.open(dir.path(), fields, forms.text);
@@ -696,11 +692,13 @@ mod tests {
             start: dir.path().as_os_str().as_bytes().to_vec(),
             name: "typed.pdf".into(),
             refused: "the drive is full.".into(),
+            multiple: true,
             ..Default::default()
         };
         let p = pick(input, Default::default());
         assert_eq!(p.host.asking().map(|m| &*m.fields.text), Some("the drive is full."));
         assert_eq!(p.dlg.file_name(), "typed.pdf");
+        assert!(p.dlg.multiple, "asked for several files");
     }
 
     #[test]
@@ -787,7 +785,6 @@ mod tests {
                         "All Files".into(),
                     ],
                     mode: DlgMode::Save,
-                    multiple: false,
                 },
                 repriseapp::filedlg::places(),
             );

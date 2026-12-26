@@ -90,7 +90,6 @@ impl Explorer {
                     accept_label: reprisekit::kit_tr!("open"),
                     filters: vec![tr!("new-shortcut-answered-all-files")],
                     mode: DlgMode::Open,
-                    multiple: false,
                 };
                 let dlg = host.open(&dir, fields, self.forms.text);
                 if let Some(Dialog::NewShortcut(w)) = self.dialogs.up_mut() {

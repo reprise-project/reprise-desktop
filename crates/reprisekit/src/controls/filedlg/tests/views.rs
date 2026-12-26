@@ -468,13 +468,7 @@ fn edit_arrow_keys_walk_the_icon_view() {
 fn the_wheel_scrolls_the_view_and_an_open_list() {
     let filters: Vec<String> = (0..40).map(|i| format!("Type {i}")).collect();
     let mut d = FileDlg::new(
-        Fields {
-            title: "Open".into(),
-            accept_label: "Open".into(),
-            filters,
-            mode: DlgMode::Open,
-            multiple: false,
-        },
+        Fields { title: "Open".into(), accept_label: "Open".into(), filters, mode: DlgMode::Open },
         vec![],
     );
     let names: Vec<String> = (0..60).map(|i| format!("f{i:02}.txt")).collect();

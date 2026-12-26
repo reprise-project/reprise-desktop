@@ -552,7 +552,6 @@ fn the_file_dialogs_file_name_completes_from_its_folder_on_a_popup() {
             accept_label: "Open".into(),
             filters: vec!["All Files (*.*)".into()],
             mode: DlgMode::Open,
-            multiple: false,
         },
         vec![Place { label: "My Computer".into(), icon: None, enabled: true, pinned: false }],
     );

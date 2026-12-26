@@ -362,7 +362,6 @@ fn long_inputs(mode: DlgMode, accept: &str, label: &str, filters: &[&str]) -> Fi
             accept_label: accept.into(),
             filters: filters.iter().map(|f| f.to_string()).collect(),
             mode,
-            multiple: false,
         },
         places
             .iter()

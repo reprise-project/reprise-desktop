@@ -24,7 +24,6 @@ impl Viewer {
             title: tr!("title-save-copy"),
             accept_label: reprisekit::kit_tr!("save"),
             mode: DlgMode::Save,
-            multiple: false,
             filters: vec![tr!("filter-pdf")],
         };
         let units = repriseapp::start_forms().text;

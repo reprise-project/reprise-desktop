@@ -122,7 +122,6 @@ impl Paint {
             title,
             accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
-            multiple: false,
             filters: vec![
                 tr!("filter-pictures"),
                 saveas::filter(&Still::Png(PngLevel::Default)),
@@ -140,7 +139,6 @@ impl Paint {
             title: reprisekit::kit_tr!("save-as"),
             accept_label: tr!("menu-save"),
             mode: DlgMode::Save,
-            multiple: false,
             filters: saveas::filters(),
         });
         saveas::add_quality_row(&mut dlg, self.quality);
@@ -160,7 +158,6 @@ impl Paint {
             title: tr!("title-copy-to"),
             accept_label: tr!("menu-save"),
             mode: DlgMode::Save,
-            multiple: false,
             filters: saveas::filters(),
         });
         saveas::add_quality_row(&mut dlg, self.quality);

@@ -112,7 +112,6 @@ impl Explorer {
             accept_label: reprisekit::kit_tr!("open"),
             filters: filters(),
             mode: DlgMode::Open,
-            multiple: false,
         };
         let dlg = host.open(dir, fields, self.forms.text);
         if let Some(p) = self.props.as_mut() {

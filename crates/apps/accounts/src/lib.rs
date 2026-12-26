@@ -1172,7 +1172,6 @@ impl AccountsApp {
             title: tr!("accounts-browse-title"),
             accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
-            multiple: false,
             filters: vec![kit_tr!("filter-pictures"), kit_tr!("filter-all-files")],
         };
         self.browse_host.first_view = Some(Mode::Thumbnails);

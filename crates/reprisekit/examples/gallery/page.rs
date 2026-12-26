@@ -575,7 +575,6 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             title: "Open".into(),
             accept_label: "Open".into(),
             mode: filedlg::DlgMode::Open,
-            multiple: false,
             filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
         },
         ["Recent Items", "user's Home", "Desktop", "Documents", "Downloads", "Computer"]
@@ -639,10 +638,10 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 accept_label: accept.into(),
                 filters: if folders_only { vec![] } else { vec!["All Files".into()] },
                 mode,
-                multiple,
             },
             vec![],
         );
+        d.multiple = multiple;
         let mut entries = vec![shellview::Entry {
             id: 2,
             name: "Pictures".into(),

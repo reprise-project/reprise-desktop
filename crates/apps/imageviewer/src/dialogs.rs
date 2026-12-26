@@ -160,7 +160,6 @@ impl Viewer {
             title: tr!("title-open"),
             accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
-            multiple: false,
             filters: filters(),
         };
         let units = repriseapp::start_forms().text;

@@ -591,7 +591,6 @@ impl NetApp {
                 title: tr!("network-import-title"),
                 accept_label: reprisekit::kit_tr!("open"),
                 mode: DlgMode::Open,
-                multiple: false,
                 filters: vec![tr!("network-filter-vpn"), kit_tr!("filter-all-files")],
             },
             u,
@@ -617,7 +616,6 @@ impl NetApp {
             title: tr!("network-choose-file-title"),
             accept_label: reprisekit::kit_tr!("open"),
             mode: DlgMode::Open,
-            multiple: false,
             filters: vec![tr!("network-filter-keys"), kit_tr!("filter-all-files")],
         };
         let dlg = self.import_host.open_at(start.as_deref(), home_dir, fields, u);
