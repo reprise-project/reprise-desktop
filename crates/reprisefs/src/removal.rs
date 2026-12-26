@@ -214,7 +214,7 @@ impl Removal {
                         filled.deleted(&trashed.files);
                         trashed
                     }
-                    None => bins.trash_measured(path, *known)?.0,
+                    None => bins.trash(path, *known)?,
                 };
                 Ok(Removed::Trashed { trashed })
             }
@@ -977,7 +977,7 @@ mod tests {
             let x = t.path().join("x.txt");
             std::fs::write(&x, "old").unwrap();
             let bins = Bins::new(t.path().join("Trash"), Vec::new());
-            let (put, _) = bins.trash(&x).unwrap();
+            let put = bins.trash(&x, None).unwrap();
             std::fs::write(&x, "new").unwrap();
             let restore = Removal::Restore {
                 files: put.files.clone(),
@@ -1425,10 +1425,10 @@ mod tests {
             std::fs::File::create(&p).unwrap().set_len(cap * twentieths / 20).unwrap();
             p
         };
-        let (old, _) = bins.trash(&sized("old", 15)).unwrap();
+        let old = bins.trash(&sized("old", 15), None).unwrap();
         let mut items = Vec::new();
         for name in ["a", "b"] {
-            let (put, _) = bins.trash(&sized(name, 2)).unwrap();
+            let put = bins.trash(&sized(name, 2), None).unwrap();
             let over = Replacing {
                 seen: crate::replace::Seen::of(&sized(name, 6)).unwrap(),
                 files: Default::default(),
@@ -1465,8 +1465,7 @@ mod tests {
             assert_eq!(len, cap * 2 / 20);
         }
         assert!(crate::bincap::used(&bins.home) > cap);
-        let (_, purged) = bins.trash(&sized("next", 1)).unwrap();
-        assert!(!purged.is_empty());
+        bins.trash(&sized("next", 1), None).unwrap();
         assert!(crate::bincap::used(&bins.home) <= cap);
     }
 
@@ -1501,11 +1500,11 @@ mod tests {
             panic!("{events:?}");
         };
         let filled = job.filled().expect("a Delete holds the bins");
-        let (b, purged) = bins.trash(&sized("b")).unwrap();
-        assert!(purged.is_empty() && trashed.files.exists() && b.files.exists());
+        let b = bins.trash(&sized("b"), None).unwrap();
+        assert!(trashed.files.exists() && b.files.exists());
         ours.push(Undoable::Trash(trashed.clone()));
-        assert_eq!(ours.make_room(&bins, filled), [b.files], "all but its own file");
-        assert!(trashed.files.exists());
+        ours.make_room(&bins, filled);
+        assert!(trashed.files.exists() && !b.files.exists(), "all but its own file");
         assert!(ours.label().is_some());
     }
 

@@ -663,7 +663,7 @@ fn the_bin_acts_only_on_the_item_it_listed() {
     ex.run(Command::Delete { erase: false }, &mut ctx);
 
     reprisefs::trash::restore_free(&listed).expect("put back");
-    reprisefs::trash::trash(&two.join("a.txt"), None).expect("trash two");
+    reprisefs::trash::trash(&two.join("a.txt")).expect("trash two");
     ex.dialog_event(key_event_alt('y'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(listed.files.exists(), "the new item stays");
@@ -856,7 +856,7 @@ fn what_another_program_deletes_while_the_empty_question_stands_stays() {
     let late = home.path().join("late.txt");
     std::fs::write(&late, "late").expect("write");
     let (ex, [files, info]) = emptied_after(home.path(), &mut ctx, |_, _| {
-        reprisefs::trash::trash(&late, None).expect("trash");
+        reprisefs::trash::trash(&late).expect("trash");
     });
     assert_eq!((files, info), (vec!["late.txt".into()], vec!["late.txt.trashinfo".into()]));
     assert!(ex.dialog().is_none(), "no error box");
@@ -894,7 +894,7 @@ fn an_item_restored_and_deleted_again_while_the_empty_question_stands_stays() {
     let (ex, [files, info]) = emptied_after(home.path(), &mut ctx, |_, _| {
         let listed = reprisefs::trash::trashed(&entry).expect("a record");
         reprisefs::trash::restore_free(&listed).expect("put back");
-        reprisefs::trash::trash(&a, None).expect("trash");
+        reprisefs::trash::trash(&a).expect("trash");
     });
     assert_eq!((files, info), (vec!["a.txt".into()], vec!["a.txt.trashinfo".into()]));
     assert!(ex.dialog().is_none(), "no error box");
@@ -973,7 +973,7 @@ fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_und
     }
     std::thread::sleep(std::time::Duration::from_millis(100));
     std::fs::write(&a, "new").expect("write");
-    let (again, _) = reprisefs::trash::trash(&a, None).expect("trash");
+    let again = reprisefs::trash::trash(&a).expect("trash");
     ex.undos.push(Undoable::Trash(again));
     ex.finish_puts(&mut ctx);
 
@@ -1072,7 +1072,7 @@ fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_ite
     assert_eq!(text.replace('\n', " "), left_out);
 
     std::fs::write(home.path().join("a.txt"), "a").expect("write");
-    reprisefs::trash::trash(&home.path().join("a.txt"), None).expect("trash");
+    reprisefs::trash::trash(&home.path().join("a.txt")).expect("trash");
     ex.run(Command::EmptyRecycleBin, &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else {
@@ -1094,7 +1094,7 @@ fn the_empty_question_counts_hidden_items_too() {
     let _data_home = DataHome::set(home.path());
     for name in [".hidden", "seen"] {
         std::fs::write(home.path().join(name), "x").expect("write");
-        reprisefs::trash::trash(&home.path().join(name), None).expect("trash");
+        reprisefs::trash::trash(&home.path().join(name)).expect("trash");
     }
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);

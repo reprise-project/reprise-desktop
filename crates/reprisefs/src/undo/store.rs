@@ -394,9 +394,9 @@ impl SharedUndo {
         Filled { hold, ..Filled::default() }
     }
 
-    /// Cuts the bins of `filled` back to their limits, oldest first; returns what went. While
-    /// another job runs nothing goes, and the bin waits for the next Delete.
-    pub fn make_room(&self, bins: &Bins, filled: Filled) -> Vec<PathBuf> {
+    /// Cuts the bins of `filled` back to their limits, oldest first. While another
+    /// job runs nothing goes, and the bin waits for the next Delete.
+    pub fn make_room(&self, bins: &Bins, filled: Filled) {
         let Filled { items, bins: filled, hold } = filled;
         // What a later job sends to one bin while another is erased is not this job's to take.
         let mut filled: Vec<_> =
@@ -404,19 +404,17 @@ impl SharedUndo {
         drop(hold);
         // A drive may have stopped answering.
         filled.sort_by_key(|(root, ..)| **root != bins.home);
-        let mut purged = Vec::new();
         for (root, last, seen) in filled {
             // The process's own history does not know what other jobs need.
             if self.file.is_none() && last.is_none() {
                 continue;
             }
-            match self.cut_back(bins, (root, seen), last.as_deref(), &items) {
-                Ok(went) => purged.extend(went),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => self.warn("left a bin over its limit", &e),
+            if let Err(e) = self.cut_back(bins, (root, seen), last.as_deref(), &items)
+                && e.kind() != io::ErrorKind::NotFound
+            {
+                self.warn("left a bin over its limit", &e);
             }
         }
-        purged
     }
 
     /// After a Delete all but its `last` item may go; after any other job what it sent there, the
@@ -427,10 +425,10 @@ impl SharedUndo {
         (root, seen): (&Path, Option<crate::bincap::Stamp>),
         last: Option<&OsStr>,
         items: &HashSet<PathBuf>,
-    ) -> io::Result<Vec<PathBuf>> {
+    ) -> io::Result<()> {
         let bin = BinDir::open(root)?;
         let Some(left) = self.alone(|| bin.left_aside()) else {
-            return Ok(Vec::new());
+            return Ok(());
         };
         for aside in left {
             if let Err(e) = bin.erase_aside(&aside) {
@@ -442,7 +440,7 @@ impl SharedUndo {
         self.needs(&mut needed, Path::new(""));
         let cap = bins.limit(root).unwrap_or(u64::MAX);
         let keep = last.unwrap_or_default();
-        Ok(crate::bincap::make_room((root, &bin), seen, cap, keep, |room| {
+        crate::bincap::make_room((root, &bin), seen, cap, keep, |room| {
             let looked = self.alone(|| {
                 let (mut gone, more) = take_some(room, |files| {
                     last.is_some() || !(items.contains(files) || self.needs(&mut needed, files))
@@ -453,7 +451,8 @@ impl SharedUndo {
                 more
             });
             looked.unwrap_or(false)
-        }))
+        });
+        Ok(())
     }
 
     /// Whether an entry puts the bin item `files` back; yes when the history cannot be read. `known`
@@ -1595,10 +1594,9 @@ mod tests {
         let old = crate::trash::trashed(&t.path().join("Trash/files/older")).unwrap();
         a.push(Undoable::Trash(old));
         let (undo, running) = a.take().unwrap();
-        let (deleted, purged) = bin.bins.trash(&bin.file("deleted")).unwrap();
-        assert!(purged.is_empty(), "{purged:?}");
+        let deleted = bin.bins.trash(&bin.file("deleted"), None).unwrap();
         assert_eq!(bin.names(), ["deleted", "older"]);
-        bin.bins.trash(&bin.file("next")).unwrap();
+        bin.bins.trash(&bin.file("next"), None).unwrap();
         let (done, error, reversed) = undo.reverse(Some(&bin.bins), false);
         assert!(error.is_none(), "{error:?}");
         assert!(t.path().join("older").exists());
@@ -1608,8 +1606,7 @@ mod tests {
         assert_eq!(bin.names(), ["deleted", "next"]);
         a.make_room(&bin.bins, undone);
         assert_eq!(bin.names(), ["deleted", "next"], "the history needs the oldest");
-        let (_, purged) = bin.bins.trash(&bin.file("last")).unwrap();
-        assert_eq!(purged.len(), 2);
+        bin.bins.trash(&bin.file("last"), None).unwrap();
         assert_eq!(bin.names(), ["last"], "a Delete that runs alone makes its room");
         assert_eq!(b.label(), None, "and what it took leaves the history");
     }
@@ -1645,7 +1642,7 @@ mod tests {
         let child = Paused::fork();
         // The child's copy of the open file keeps the lock.
         drop(other);
-        let (deleted, _) = bin.bins.trash(&bin.file("deleted")).unwrap();
+        let deleted = bin.bins.trash(&bin.file("deleted"), None).unwrap();
         assert_eq!(bin.names(), ["deleted", "older"], "the child still runs");
         drop(child);
         // A child that another test forked meanwhile may hold the lock a little longer.

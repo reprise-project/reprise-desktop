@@ -2402,8 +2402,8 @@ mod tests {
             };
             let u = SharedUndo::at(t.path().join("history"));
             let there = |n: &str| t.path().join("Trash/files").join(n).exists();
-            bins.trash(&item("a")).unwrap();
-            let (b, _) = bins.trash(&item("b")).unwrap();
+            bins.trash(&item("a"), None).unwrap();
+            let b = bins.trash(&item("b"), None).unwrap();
             u.push(entry(b.clone()));
             for (n, why) in [("c", "a made room"), ("d", "Undo still needs b")] {
                 let copy = item(n);
@@ -2434,7 +2434,7 @@ mod tests {
             let is = |n: &&str| fs::metadata(t.path().join(n)).is_ok_and(|m| m.len() == len);
             names.iter().all(is)
         };
-        bins.trash(&item("older", cap / 4)).unwrap();
+        bins.trash(&item("older", cap / 4), None).unwrap();
         // Bin dates hold whole seconds, and the oldest goes first.
         let info = t.path().join("Trash/info/older.trashinfo");
         let dated = fs::read_to_string(&info).unwrap();
@@ -4013,7 +4013,7 @@ mod tests {
         for p in [&deleted, &copied, &made] {
             fs::write(p, "x").unwrap();
         }
-        let trashed = bins.trash(&deleted).unwrap().0;
+        let trashed = bins.trash(&deleted, None).unwrap();
         let mut u = UndoStack::default();
         for (entry, label) in [
             (Undoable::Trash(trashed), Label::Delete),
@@ -4042,7 +4042,7 @@ mod tests {
         let x = t.path().join("x.txt");
         fs::write(&x, "x").unwrap();
         let mut u = UndoStack::default();
-        u.push(Undoable::Trash(bins.trash(&x).unwrap().0));
+        u.push(Undoable::Trash(bins.trash(&x, None).unwrap()));
         u.undo_in(Some(&bins), false).unwrap().unwrap();
         bins.policy.global.remove_immediately = true;
 
@@ -4060,7 +4060,7 @@ mod tests {
         let x = t.path().join("x.txt");
         fs::write(&x, "x").unwrap();
         let mut u = UndoStack::default();
-        u.push(Undoable::Trash(bins.trash(&x).unwrap().0));
+        u.push(Undoable::Trash(bins.trash(&x, None).unwrap()));
         u.undo_in(Some(&bins), false).unwrap().unwrap();
         fs::write(&x, "edited").unwrap();
 
