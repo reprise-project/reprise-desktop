@@ -6,7 +6,7 @@ use crate::commands::{Command, KEYS, LayoutPart, Menu};
 use crate::favorites::RowIcon;
 use crate::place::Place;
 use repriseapp::headermenu::{self, HeaderAct, HeaderRow};
-use reprisefs::itemmenu::{self, Verb};
+use reprisefs::itemmenu::{self, Facts, Verb};
 use reprisefs::ops::DropOp;
 use reprisefs::program::ScriptOpen;
 use reprisefs::undo::Label;
@@ -68,8 +68,6 @@ pub struct MenuState {
     pub bin: Option<usize>,
     pub can_back: bool,
     pub can_forward: bool,
-    /// The selection is archives: the item menu's Extract to row names this folder.
-    pub extract: Option<String>,
     /// The place is a compressed folder: the item menu holds only Open, Copy, Extract and
     /// Extract All, and Delete and Rename with `into_zip`.
     pub archive: bool,
@@ -79,42 +77,15 @@ pub struct MenuState {
     /// The place is a folder whose sheet has a Customize page: not a drive's top.
     pub customize: bool,
     pub local_paths: bool,
-    /// The zip the item menu's Compress to row makes; `None` hides the row.
-    pub compress: Option<String>,
-    pub no_bsdtar: bool,
-    pub cannot_extract: bool,
-    pub disk_image: bool,
-    /// The selection plays ([`Explorer::picked_plays`]), or is a folder in Music: the menu has Play.
-    pub play: bool,
-    /// And their default player adds files to its playlist: the menu has Add to Playlist.
-    pub enqueue: bool,
-    /// The item a menu is opened on is a local text, image or PDF file and CUPS is installed
-    /// (`lp`, as the desktop asks): the menu has Print.
-    pub print: bool,
-    /// The item is a local file with an editor ([`reprisefs::props::editor`]): the menu has Edit.
-    pub edit: bool,
-    /// Every item picked is a local picture, a JPEG or PNG among them: the menu has Rotate Clockwise and
-    /// Rotate Counterclockwise.
-    pub rotate: bool,
-    /// The selection holds photos, or is a folder of them, to sort by date
-    /// ([`Explorer::offers_sort_photos`]).
-    pub sort_photos: bool,
     /// The folder shown holds a photo to sort, which its own menu offers.
     pub sort_photos_here: bool,
     /// The folder shown holds any file to sort, by the date it was changed, which Tools and Organize
     /// offer.
     pub sort_files_here: bool,
-    /// The item is a lone local picture the desktop shows: the menu has Set as Desktop
-    /// Background.
-    pub background: bool,
-    pub allow_launching: bool,
-    /// The item is a lone AppImage, and whether it is in the Start menu.
-    pub start_menu: Option<bool>,
+    /// What the item menu's item is; [`item_facts`] adds what the rest of the state says.
+    pub facts: Facts,
     /// The item is a zip that pasted files go into: its menu has Paste.
     pub paste_into_zip: bool,
-    /// The selection is one zip that takes writes, and whether it has a password: its menu has
-    /// Add a Password..., or Remove Password... and Change Password...
-    pub zip_password: Option<bool>,
     /// The listing is a folder's, whose Details columns View > Choose Details... picks.
     pub choose_details: bool,
     /// The compressed folder shown is a zip that takes files: Paste and New put them into it,
@@ -122,9 +93,6 @@ pub struct MenuState {
     pub into_zip: bool,
     /// The selection is one drive whose label Rename sets.
     pub relabel: bool,
-    /// A lone folder under the item menu: whether it is pinned (Unpin from Places) or not (Pin
-    /// to Places).
-    pub pinned: Option<bool>,
     /// The selection is one removable drive, disk image, phone or network share: File and the
     /// item menu show Eject.
     pub eject: bool,
@@ -258,32 +226,17 @@ impl Default for MenuState {
             bin: None,
             can_back: false,
             can_forward: false,
-            extract: None,
             archive: false,
             extract_entries: None,
             customize: false,
             local_paths: false,
-            compress: None,
-            no_bsdtar: false,
-            cannot_extract: false,
-            disk_image: false,
-            play: false,
-            enqueue: false,
-            print: false,
-            edit: false,
-            rotate: false,
-            sort_photos: false,
             sort_photos_here: false,
             sort_files_here: false,
-            background: false,
-            allow_launching: false,
-            start_menu: None,
+            facts: Facts::new(itemmenu::Kind::File),
             paste_into_zip: false,
-            zip_password: None,
             choose_details: false,
             into_zip: false,
             relabel: false,
-            pinned: None,
             eject: false,
             share: false,
             can_connect: true,
@@ -800,7 +753,7 @@ pub fn item_menu(
         return archive_item_menu(state.extract_entries.as_deref(), state.into_zip);
     }
     let mut m = Menu::default();
-    let facts = itemmenu::Facts { send_to: !send_to.is_empty(), ..item_facts(state, kind) };
+    let facts = Facts { send_to: !send_to.is_empty(), ..item_facts(state, kind) };
     push_item_rows(&mut m, itemmenu::rows(&facts), open_with, send_to);
     m
 }
@@ -808,8 +761,7 @@ pub fn item_menu(
 /// File's head for a selection: the item menu's rows down to Copy as Path, less Cut, Copy and
 /// Paste, which Edit holds. The rows below them are File's own.
 fn item_head(m: &mut Menu, state: &MenuState, item: &ItemRows) {
-    let facts =
-        itemmenu::Facts { send_to: !item.send_to.is_empty(), ..item_facts(state, item.kind) };
+    let facts = Facts { send_to: !item.send_to.is_empty(), ..item_facts(state, item.kind) };
     let mut rows: Vec<_> = (itemmenu::rows(&facts).into_iter())
         .take_while(|(_, verb)| *verb != Some(Verb::CreateShortcut))
         .filter(|(_, verb)| !matches!(verb, Some(Verb::Cut | Verb::Copy | Verb::Paste)))
@@ -840,7 +792,7 @@ fn push_item_rows(
     }
 }
 
-fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
+fn item_facts(state: &MenuState, kind: ItemKind) -> Facts {
     let writable = !state.read_only;
     let paste = match kind {
         ItemKind::Folder => Some((state.can_paste || state.can_paste_image) && writable),
@@ -848,7 +800,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         ItemKind::File if state.paste_into_zip => Some(state.can_paste && writable),
         ItemKind::File | ItemKind::Script(_) => None,
     };
-    itemmenu::Facts {
+    Facts {
         kind: match kind {
             ItemKind::Folder => itemmenu::Kind::Folder,
             ItemKind::File => itemmenu::Kind::File,
@@ -860,22 +812,9 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         tabs: true,
         terminal: writable,
         disk_usage: !state.no_usage,
-        pinned: state.pinned,
-        disk_image: state.disk_image,
-        play: state.play,
-        enqueue: state.enqueue,
-        print: state.print,
-        edit: state.edit,
-        rotate: state.rotate && kind == ItemKind::File,
-        sort_photos: state.sort_photos,
-        background: state.background,
-        extract: state.extract.clone().filter(|_| kind == ItemKind::File),
-        zip_password: state.zip_password.filter(|_| kind == ItemKind::File),
-        allow_launching: state.allow_launching,
-        start_menu: state.start_menu,
-        compress: state.compress.clone(),
-        no_bsdtar: state.no_bsdtar,
-        cannot_extract: state.cannot_extract,
+        rotate: state.facts.rotate && kind == ItemKind::File,
+        extract: state.facts.extract.clone().filter(|_| kind == ItemKind::File),
+        zip_password: state.facts.zip_password.filter(|_| kind == ItemKind::File),
         send_to: true,
         eject: state.eject.then_some(state.share),
         paste,
@@ -883,6 +822,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         copy: !state.no_copy,
         relabel: state.relabel,
         properties: !state.sheetless,
+        ..state.facts.clone()
     }
 }
 
@@ -1093,7 +1033,7 @@ pub fn tree_folder_menu(
 ) -> Menu {
     let mut m = Menu::default();
     m.row(row(expand_label(expanded), has_children).bold(true), Command::ToggleNode);
-    let facts = itemmenu::Facts {
+    let facts = Facts {
         send_to: !send_to.is_empty(),
         // A drive's node has [`tree_menu`].
         eject: None,

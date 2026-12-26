@@ -966,7 +966,7 @@ pub(crate) mod tests {
         assert_eq!(written, "smb://nas/public\n");
         let mut waits = repriseapp::iconjobs::IconWaits::default();
         let menu = ex.item_menu_state(0, &mut waits, &mut ctx);
-        assert_eq!(menu.pinned, Some(true));
+        assert_eq!(menu.facts.pinned, Some(true));
     }
 
     /// Disk Usage on a share that is not connected connects first and opens on the share's folder,
