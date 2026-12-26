@@ -1124,37 +1124,17 @@ fn launcher_sample() -> launcher::Launcher {
     small.fill_rect(Rect::new(1, 1, 14, 14), Color::rgb(40, 120, 220));
     let mut l = launcher::Launcher::new();
     l.key(launcher::Key::Char(EditKey::Insert("no".into())));
-    l.set_calc(Some(launcher::Row { name: "= 14".to_string(), icon: Some(small.clone()) }));
-    l.set_settings(
-        vec![launcher::FoundRow {
-            name: "Notifications".to_string(),
-            detail: "notes".to_string(),
-            icon: Some(small.clone()),
-        }],
-        false,
-    );
-    l.set_rows(vec![
-        launcher::FoundRow {
-            name: "Notepad".to_string(),
-            detail: String::new(),
-            icon: Some(small.clone()),
-        },
-        launcher::FoundRow {
-            name: "Notes".to_string(),
-            detail: String::new(),
-            icon: Some(small.clone()),
-        },
-        launcher::FoundRow {
-            name: "Notes".to_string(),
-            detail: "Sticky notes".to_string(),
-            icon: Some(small.clone()),
-        },
-    ]);
-    let row = |name: &str, folder: &str| launcher::FoundRow {
+    let row = |name: &str, detail: &str| launcher::Row {
         name: name.to_string(),
-        detail: folder.to_string(),
+        detail: detail.to_string(),
         icon: Some(small.clone()),
     };
+    l.set_matches(launcher::Matches {
+        calc: Some(row("= 14", "")),
+        settings: vec![row("Notifications", "notes")],
+        apps: vec![row("Notepad", ""), row("Notes", ""), row("Notes", "Sticky notes")],
+        ..Default::default()
+    });
     l.set_found(vec![
         launcher::Section {
             heading: "Files".to_string(),
@@ -1210,7 +1190,7 @@ pub fn render_launchers(pct: u32) -> Canvas {
     let l = launcher_sample();
     let mut none = launcher::Launcher::new();
     none.key(launcher::Key::Char(EditKey::Insert("zzqx".into())));
-    none.set_rows(Vec::new());
+    none.set_matches(Default::default());
     let mut icon = Canvas::new(32, 32);
     icon.fill_rect(Rect::new(4, 6, 24, 20), Color::rgb(80, 193, 255));
     let draw = |i: Interface, l: &launcher::Launcher| {

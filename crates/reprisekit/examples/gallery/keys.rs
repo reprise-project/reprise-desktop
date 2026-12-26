@@ -2,7 +2,7 @@
 
 use crate::interfaces::{glass, theme_for};
 use reprisekit::controls::keysheet::{self, Binding, Group, KeySheet};
-use reprisekit::controls::launcher::{self, FoundRow, Key, Launcher, Row};
+use reprisekit::controls::launcher::{self, Key, Launcher, Matches, Row};
 use reprisekit::glass::{Mode, Settings};
 use reprisekit::interface::Interface;
 use reprisekit::look::panel;
@@ -24,13 +24,13 @@ fn windows_first(scale: i32) -> Launcher {
     let mut l = Launcher::new();
     l.key(Key::Char(EditKey::Insert("fire".into())));
     let icon = Some(square(16 * scale, Color::rgb(230, 120, 30)));
-    let row = |name: &str| Row { name: name.into(), icon: icon.clone() };
-    l.set_windows(vec![row("Start Page - Firefox")], true);
-    l.set_rows(vec![FoundRow {
-        name: "Firefox".into(),
-        detail: String::new(),
-        icon: icon.clone(),
-    }]);
+    let row = |name: &str| Row { name: name.into(), icon: icon.clone(), ..Row::default() };
+    l.set_matches(Matches {
+        windows: vec![row("Start Page - Firefox")],
+        windows_first: true,
+        apps: vec![row("Firefox")],
+        ..Matches::default()
+    });
     l
 }
 

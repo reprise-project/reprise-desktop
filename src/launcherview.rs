@@ -9,7 +9,9 @@
 use reprisekit::tr;
 use std::path::Path;
 
-use reprisekit::controls::launcher::{self, Event, Hit, Key, Launcher, Pick, Row, Section};
+use reprisekit::controls::launcher::{
+    self, Event, Hit, Key, Launcher, Matches, Pick, Row, Section,
+};
 use reprisekit::look::panel;
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::output::Output;
@@ -360,10 +362,6 @@ impl State {
         }
     }
 
-    fn launcher_row_icon_px(&self) -> i32 {
-        launcher::row_icon_px(&self.config.theme) * self.launcher_scale()
-    }
-
     fn launcher_scale(&self) -> i32 {
         let Some(area) = self.launcher.as_ref().map(|v| v.area) else {
             return 1;
@@ -381,17 +379,14 @@ impl State {
         }
     }
 
-    /// The icons are loaded at the scale of the panel's output; a scale change mid-typing is picked
-    /// up by the next key.
     fn rerank_launcher(&mut self) {
-        let px = self.launcher_row_icon_px();
         let candidates = if self.config.launcher_windows {
             self.launcher_window_candidates()
         } else {
             Vec::new()
         };
         let acts = self.offered_acts();
-        let State { launcher, app_index, app_files, icons, windows, .. } = self;
+        let State { launcher, app_index, app_files, windows, .. } = self;
         let Some(v) = launcher.as_mut() else {
             return;
         };
@@ -405,78 +400,49 @@ impl State {
             })
             .collect();
         let found = rank_windows(&query, &names, launcher::MAX_WINDOWS);
-        let calc = calc_row(&query);
-        v.model.set_calc(
-            calc.as_ref().map(|(name, _)| Row { name: name.clone(), icon: calc_icon(icons, px) }),
-        );
-        v.answer = calc.map(|(_, answer)| answer);
-        let matches = rank_apps(&query, app_index, app_files, launcher::MAX_ROWS);
-        let best_app = (matches.first()).and_then(|&i| {
+        let (calc, answer) = calc_row(&query).unzip();
+        v.answer = answer;
+        v.matches = rank_apps(&query, app_index, app_files, launcher::MAX_ROWS);
+        let best_app = (v.matches.first()).and_then(|&i| {
             (app_index[i].search_names()).filter_map(|n| name_tier(&query, n)).max()
         });
-        let first = windows_first(found.first().map(|h| h.1), best_app);
         v.windows = found.iter().map(|&(i, _)| candidates[i]).collect();
-        let window_rows = (found.iter())
-            .map(|&(i, _)| Row {
-                name: names[i].title.clone(),
-                icon: (windows.iter().find(|w| w.id == candidates[i]))
-                    .and_then(|w| crate::icon::window_icon(icons, app_index, w, px))
-                    .map(std::sync::Arc::unwrap_or_clone),
-            })
-            .collect();
-        v.model.set_windows(window_rows, first);
-        v.settings = found_settings(&query, app_index, &matches, launcher::MAX_SETTINGS, &acts);
-        let settings = v
-            .settings
-            .iter()
-            .map(|s| launcher::FoundRow {
-                name: s.name(app_index),
-                detail: s.detail(&query, app_index).unwrap_or_default(),
-                icon: s.icon(app_index).and_then(|n| unread(icons, &n, px)),
-            })
-            .collect();
-        let first = settings_first(&query, app_index, &matches, &v.settings);
-        v.model.set_settings(settings, first);
-        let names = reprisefs::apps::shown_names(app_index, &matches);
-        let rows: Vec<launcher::FoundRow> = (matches.iter().zip(names))
-            .map(|(&ai, name)| {
-                let a = &app_index[ai];
-                launcher::FoundRow {
-                    name,
-                    detail: String::new(),
-                    icon: unread(icons, a.listed_icon(), px),
-                }
-            })
-            .collect();
-        let loose = only_loose(&query, app_index, app_files, &matches);
-        v.model.set_loose(loose);
-        v.matches = matches;
-        v.model.set_rows(rows);
+        v.settings = found_settings(&query, app_index, &v.matches, launcher::MAX_SETTINGS, &acts);
+        let row = |name: String| Row { name, ..Row::default() };
+        let setting = |s: &Setting| Row {
+            detail: s.detail(&query, app_index).unwrap_or_default(),
+            ..row(s.name(app_index))
+        };
+        v.model.set_matches(Matches {
+            calc: calc.map(row),
+            windows: found.iter().map(|&(i, _)| row(names[i].title.clone())).collect(),
+            windows_first: windows_first(found.first().map(|h| h.1), best_app),
+            apps: reprisefs::apps::shown_names(app_index, &v.matches)
+                .into_iter()
+                .map(row)
+                .collect(),
+            loose: only_loose(&query, app_index, app_files, &v.matches),
+            settings: v.settings.iter().map(setting).collect(),
+            settings_first: settings_first(&query, app_index, &v.matches, &v.settings),
+        });
+        self.load_launcher_icons();
     }
 
     /// Also when names turned out to decode at no size: a file row then picks its name again.
     pub(crate) fn launcher_icons_landed(&mut self) {
-        let px = self.launcher_row_icon_px();
+        if self.load_launcher_icons() || self.launcher.as_ref().is_some_and(|v| v.picked_waits) {
+            self.redraw_launcher();
+        }
+    }
+
+    /// At the scale of the panel's output; a scale change mid-typing is picked up by the next key.
+    /// True when one changed.
+    fn load_launcher_icons(&mut self) -> bool {
+        let px = launcher::row_icon_px(&self.config.theme) * self.launcher_scale();
         let State { launcher, app_index, icons, windows, desktop, .. } = self;
         let Some(v) = launcher.as_mut() else {
-            return;
+            return false;
         };
-        let windows = (v.windows.iter())
-            .map(|id| {
-                (windows.iter().find(|w| w.id == *id))
-                    .and_then(|w| crate::icon::window_icon(icons, app_index, w, px))
-                    .map(std::sync::Arc::unwrap_or_clone)
-            })
-            .collect();
-        let apps = (v.matches.iter())
-            .map(|&i| {
-                let name = app_index.get(i).map(reprisefs::apps::AppEntry::listed_icon);
-                name.and_then(|n| unread(icons, n, px))
-            })
-            .collect();
-        let settings = (v.settings.iter())
-            .map(|s| s.icon(app_index).and_then(|n| unread(icons, &n, px)))
-            .collect();
         let empty;
         let mime = match desktop.as_ref() {
             Some(d) => &d.mime,
@@ -485,21 +451,18 @@ impl State {
                 &empty
             }
         };
-        let found = (v.search.sections())
-            .map(|(source, rows)| {
-                (rows.iter()).map(|f| v.search.icon(source, f, mime, icons, px)).collect()
-            })
-            .collect();
-        let refill = launcher::Refill {
-            calc: (v.answer.as_ref()).and_then(|_| calc_icon(icons, px)),
-            windows,
-            apps,
-            settings,
-            found,
-        };
-        if v.model.refill_icons(refill) || v.picked_waits {
-            self.redraw_launcher();
-        }
+        v.model.refill_icons(|p| match p {
+            Pick::Calc => calc_icon(icons, px),
+            Pick::Window(i) => (windows.iter().find(|w| Some(&w.id) == v.windows.get(i)))
+                .and_then(|w| crate::icon::window_icon(icons, app_index, w, px))
+                .map(std::sync::Arc::unwrap_or_clone),
+            Pick::App(i) => unread(icons, app_index.get(*v.matches.get(i)?)?.listed_icon(), px),
+            Pick::Setting(i) => unread(icons, &v.settings.get(i)?.icon(app_index)?, px),
+            Pick::Found(s, i) => {
+                let (source, rows) = v.search.sections().nth(s)?;
+                v.search.icon(source, rows.get(i)?, mime, icons, px)
+            }
+        })
     }
 
     fn launcher_query_changed(&mut self) {
@@ -512,28 +475,19 @@ impl State {
     }
 
     pub(crate) fn show_launcher_found(&mut self) {
-        let px = self.launcher_row_icon_px();
-        let State { launcher, icons, desktop, recent, .. } = self;
-        let Some(v) = launcher.as_mut() else {
+        let Some(v) = self.launcher.as_mut() else {
             return;
         };
-        let empty;
-        let mime = match desktop.as_ref() {
-            Some(d) => &d.mime,
-            None => {
-                empty = reprisefs::apps::MimeDb::empty();
-                &empty
-            }
-        };
+        let dirs = self.recent.user_dirs();
+        let row = |f| Row { name: v.search.name(f), detail: f.detail(dirs), icon: None };
         let found = (v.search.sections())
             .map(|(source, rows)| Section {
                 heading: source.heading().to_string(),
-                rows: (rows.iter())
-                    .map(|f| v.search.row(source, f, recent.user_dirs(), mime, icons, px))
-                    .collect(),
+                rows: rows.iter().map(row).collect(),
             })
             .collect();
         v.model.set_found(found);
+        self.load_launcher_icons();
     }
 
     pub fn redraw_launcher(&mut self) {
@@ -991,7 +945,7 @@ mod tests {
                 h.state.toggle_launcher();
                 typed(&mut h, "notes");
                 let rows = (0..8)
-                    .map(|i| launcher::FoundRow {
+                    .map(|i| Row {
                         name: format!("notes {i}.txt"),
                         detail: "~/Documents".into(),
                         icon: None,

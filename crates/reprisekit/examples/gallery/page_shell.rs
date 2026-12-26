@@ -132,14 +132,11 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     {
         let mut l = launcher::Launcher::new();
         l.key(launcher::Key::Char(EditKey::Insert("no".into())));
-        l.set_rows(vec![launcher::FoundRow {
-            name: "Notepad".to_string(),
-            detail: String::new(),
-            icon: None,
-        }]);
+        let apps = vec![launcher::Row { name: "Notepad".to_string(), ..Default::default() }];
+        l.set_matches(launcher::Matches { apps, ..Default::default() });
         l.set_found(vec![launcher::Section {
             heading: "Files".to_string(),
-            rows: vec![launcher::FoundRow {
+            rows: vec![launcher::Row {
                 name: "notes.txt".to_string(),
                 detail: "~/Documents".to_string(),
                 icon: None,
