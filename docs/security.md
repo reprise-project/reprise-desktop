@@ -276,7 +276,7 @@ A remote login of a user without a session starts a locked one on the first free
 
 - **User names.** NLA packets before a login can show whether a user name has a Remote Desktop password, never the password.
 - **VT rule.** `50-reprise-login.rules` applies to the whole system, also under other display managers.
-- **Old hashes.** A user's NT hash stays on the disk after they leave the group, until it is cleared.
+- **Old hashes.** A user's NT hash stays on the disk after they leave the group, until it is cleared. It also stays when the package is removed: only `apt purge` deletes the hashes and the server's key ([install.md](install.md#remove-the-package)).
 - **`pam_faillock`.** On Arch, wrong passwords at `account.sock` or in an administrator box count toward it. A login cancelled or timed out at its first question does not, unless the fingerprint reader reported an error first. The `.deb` counts none ([install.md](install.md#install-on-ubuntu-2604)).
 - **polkit.** A background session gets what polkit grants inactive sessions (`allow_inactive`), or active ones (`allow_active`) if the user is active elsewhere, such as over SSH.
 - **Denial of service.** 10 failed logins pause remote logins for 10 minutes. Several addresses can keep every login place taken by reconnecting before each 70 s limit. Repeated failures grow the journal.

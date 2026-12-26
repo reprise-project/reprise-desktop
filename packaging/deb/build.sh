@@ -63,6 +63,6 @@ Description: Retro Wayland desktop in the style of Windows 95, XP and 7
  Explorer and a settings sheet.
 EOF
 (cd "$root" && find etc -type f | sed 's|^|/|') >"$root/DEBIAN/conffiles"
-install -m755 -t "$root/DEBIAN" "$here/postinst" "$here/postrm"
+install -m755 -t "$root/DEBIAN" "$here/postinst" "$here/prerm" "$here/postrm"
 
 dpkg-deb --root-owner-group --build "$root" "$out"
