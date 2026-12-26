@@ -1544,8 +1544,18 @@ mod tests {
         Radio { iface: iface.into(), mac: None }
     }
 
-    fn props(entries: Vec<(&str, Variant<'static>)>) -> Props {
+    pub(super) fn props(entries: Vec<(&str, Variant<'static>)>) -> Props {
         entries.into_iter().map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap())).collect()
+    }
+
+    /// Each key stands behind its group and a dot.
+    pub(super) fn profile(keys: Vec<(&str, Variant<'static>)>) -> HashMap<String, Props> {
+        let mut groups = HashMap::<String, Props>::new();
+        for (key, value) in keys {
+            let (group, key) = key.split_once('.').unwrap();
+            groups.entry(group.into()).or_default().extend(props(vec![(key, value)]));
+        }
+        groups
     }
 
     #[test]
@@ -1774,28 +1784,17 @@ mod tests {
     }
 
     fn client(ssid: &str, autoconnect: bool, psk_flags: Option<u32>) -> HashMap<String, Props> {
-        let mut s = HashMap::from([
-            (
-                "connection".to_string(),
-                props(vec![
-                    ("type", Variant::from("802-11-wireless")),
-                    ("id", Variant::from(ssid.to_string())),
-                    ("autoconnect", Variant::from(autoconnect)),
-                ]),
-            ),
-            (
-                "802-11-wireless".to_string(),
-                props(vec![("ssid", Variant::from(ssid.as_bytes().to_vec()))]),
-            ),
+        let mut s = profile(vec![
+            ("connection.type", "802-11-wireless".into()),
+            ("connection.id", ssid.to_string().into()),
+            ("connection.autoconnect", autoconnect.into()),
+            ("802-11-wireless.ssid", ssid.as_bytes().to_vec().into()),
         ]);
         if let Some(flags) = psk_flags {
-            s.insert(
-                "802-11-wireless-security".to_string(),
-                props(vec![
-                    ("key-mgmt", Variant::from("wpa-psk")),
-                    ("psk-flags", Variant::from(flags)),
-                ]),
-            );
+            s.extend(profile(vec![
+                ("802-11-wireless-security.key-mgmt", "wpa-psk".into()),
+                ("802-11-wireless-security.psk-flags", flags.into()),
+            ]));
         }
         s
     }
@@ -1828,96 +1827,53 @@ mod tests {
         let saved = vec![
             (
                 "/Settings/1".to_string(),
-                HashMap::from([
-                    (
-                        "connection".to_string(),
-                        props(vec![
-                            ("type", Variant::from("802-11-wireless")),
-                            ("id", Variant::from("Intrepid 5")),
-                            ("uuid", Variant::from("uuid-1")),
-                        ]),
-                    ),
-                    (
-                        "802-11-wireless".to_string(),
-                        props(vec![("ssid", Variant::from(b"Intrepid 5".to_vec()))]),
-                    ),
-                    (
-                        "802-11-wireless-security".to_string(),
-                        props(vec![
-                            ("key-mgmt", Variant::from("wpa-psk")),
-                            ("psk-flags", Variant::from(0u32)),
-                        ]),
-                    ),
+                profile(vec![
+                    ("connection.type", "802-11-wireless".into()),
+                    ("connection.id", "Intrepid 5".into()),
+                    ("connection.uuid", "uuid-1".into()),
+                    ("802-11-wireless.ssid", b"Intrepid 5".to_vec().into()),
+                    ("802-11-wireless-security.key-mgmt", "wpa-psk".into()),
+                    ("802-11-wireless-security.psk-flags", 0u32.into()),
                 ]),
             ),
             (
                 // Another desktop's profile: its applet keeps the key in
                 // a wallet and NetworkManager never sees it.
                 "/Settings/6".to_string(),
-                HashMap::from([
-                    (
-                        "connection".to_string(),
-                        props(vec![
-                            ("type", Variant::from("802-11-wireless")),
-                            ("id", Variant::from("Office")),
-                            ("uuid", Variant::from("uuid-6")),
-                            ("autoconnect", Variant::from(false)),
-                        ]),
-                    ),
-                    (
-                        "802-11-wireless".to_string(),
-                        props(vec![("ssid", Variant::from(b"Office".to_vec()))]),
-                    ),
-                    (
-                        "802-11-wireless-security".to_string(),
-                        props(vec![
-                            ("key-mgmt", Variant::from("wpa-psk")),
-                            ("psk-flags", Variant::from(1u32)),
-                        ]),
-                    ),
+                profile(vec![
+                    ("connection.type", "802-11-wireless".into()),
+                    ("connection.id", "Office".into()),
+                    ("connection.uuid", "uuid-6".into()),
+                    ("connection.autoconnect", false.into()),
+                    ("802-11-wireless.ssid", b"Office".to_vec().into()),
+                    ("802-11-wireless-security.key-mgmt", "wpa-psk".into()),
+                    ("802-11-wireless-security.psk-flags", 1u32.into()),
                 ]),
             ),
             (
                 "/Settings/2".to_string(),
-                HashMap::from([(
-                    "connection".to_string(),
-                    props(vec![("type", Variant::from("802-11-wireless"))]),
-                )]),
+                profile(vec![("connection.type", "802-11-wireless".into())]),
             ),
             (
                 "/Settings/3".to_string(),
-                HashMap::from([
-                    (
-                        "connection".to_string(),
-                        props(vec![("type", Variant::from("vpn")), ("id", Variant::from("Work"))]),
-                    ),
-                    (
-                        "vpn".to_string(),
-                        props(vec![(
-                            "service-type",
-                            Variant::from("org.freedesktop.NetworkManager.openvpn"),
-                        )]),
-                    ),
+                profile(vec![
+                    ("connection.type", "vpn".into()),
+                    ("connection.id", "Work".into()),
+                    ("vpn.service-type", "org.freedesktop.NetworkManager.openvpn".into()),
                 ]),
             ),
             (
                 "/Settings/4".to_string(),
-                HashMap::from([(
-                    "connection".to_string(),
-                    props(vec![
-                        ("type", Variant::from("wireguard")),
-                        ("id", Variant::from("Away")),
-                        ("uuid", Variant::from("uuid-4")),
-                        ("interface-name", Variant::from("wg0")),
-                    ]),
-                )]),
+                profile(vec![
+                    ("connection.type", "wireguard".into()),
+                    ("connection.id", "Away".into()),
+                    ("connection.uuid", "uuid-4".into()),
+                    ("connection.interface-name", "wg0".into()),
+                ]),
             ),
             (
                 "/Settings/5".to_string(),
-                HashMap::from([(
-                    "connection".to_string(),
-                    props(vec![("type", Variant::from("802-3-ethernet"))]),
-                )]),
+                profile(vec![("connection.type", "802-3-ethernet".into())]),
             ),
         ];
         assert_eq!(
@@ -1985,7 +1941,6 @@ mod tests {
 
     #[test]
     fn a_wpa_or_leap_key_can_be_left_to_an_agent() {
-        let security = |entries: Vec<(&str, Variant<'static>)>| props(entries);
         let cases = [
             ("wpa-psk", "", "psk-flags"),
             ("sae", "", "psk-flags"),
@@ -1993,7 +1948,7 @@ mod tests {
         ];
         for (mgmt, alg, key) in cases {
             for (flags, held) in [(0u32, false), (1, true), (2, true)] {
-                let s = security(vec![
+                let s = props(vec![
                     ("key-mgmt", Variant::from(mgmt)),
                     ("auth-alg", Variant::from(alg)),
                     (key, Variant::from(flags)),
@@ -2001,10 +1956,8 @@ mod tests {
                 assert_eq!(agent_key(&s), held, "{mgmt} {key} {flags}");
             }
         }
-        let eap = security(vec![
-            ("key-mgmt", Variant::from("wpa-eap")),
-            ("psk-flags", Variant::from(2u32)),
-        ]);
+        let eap =
+            props(vec![("key-mgmt", Variant::from("wpa-eap")), ("psk-flags", Variant::from(2u32))]);
         assert!(!agent_key(&eap), "an 802.1X password is not a Wi-Fi key");
     }
 
@@ -2028,45 +1981,31 @@ mod tests {
 
     #[test]
     fn a_profile_leaves_a_login_vpn_or_wireguard_secret_to_the_agent_by_its_flags() {
-        let group = |name: &str, entries: Vec<(&str, Variant<'static>)>| {
-            HashMap::from([(name.to_string(), props(entries))])
-        };
         let dot1x = |eap: &str, key: &str, flags: u32| {
-            group(
-                "802-1x",
-                vec![("eap", Variant::from(vec![eap.to_string()])), (key, Variant::from(flags))],
-            )
+            let key = format!("802-1x.{key}");
+            profile(vec![("802-1x.eap", vec![eap.to_string()].into()), (&key, flags.into())])
         };
         let login = dot1x("peap", "password-flags", 2);
         assert!(agent_login(&login["802-1x"]));
         assert!(!agent_login(&dot1x("tls", "password-flags", 2)["802-1x"]));
         assert!(agent_login(&dot1x("tls", "private-key-password-flags", 1)["802-1x"]));
         assert!(!agent_login(&dot1x("peap", "password-flags", 0)["802-1x"]));
-        let inner_tls = group(
-            "802-1x",
-            vec![
-                ("eap", Variant::from(vec!["ttls".to_string()])),
-                ("phase2-autheap", Variant::from("tls")),
-                ("phase2-private-key-password-flags", Variant::from(1u32)),
-            ],
-        );
+        let inner_tls = profile(vec![
+            ("802-1x.eap", vec!["ttls"].into()),
+            ("802-1x.phase2-autheap", "tls".into()),
+            ("802-1x.phase2-private-key-password-flags", 1u32.into()),
+        ]);
         assert!(agent_login(&inner_tls["802-1x"]), "a phase 2 TLS key's password");
         let openvpn = |ty: &str, flags: &str| {
-            let mut s = group("connection", vec![("type", Variant::from("vpn"))]);
-            s.extend(group(
-                "vpn",
-                vec![
-                    ("service-type", Variant::from("org.freedesktop.NetworkManager.openvpn")),
-                    (
-                        "data",
-                        Variant::from(HashMap::from([
-                            ("connection-type".to_string(), ty.to_string()),
-                            ("password-flags".to_string(), flags.to_string()),
-                        ])),
-                    ),
-                ],
-            ));
-            s
+            let data = HashMap::from([
+                ("connection-type".to_string(), ty.to_string()),
+                ("password-flags".to_string(), flags.to_string()),
+            ]);
+            profile(vec![
+                ("connection.type", "vpn".into()),
+                ("vpn.service-type", "org.freedesktop.NetworkManager.openvpn".into()),
+                ("vpn.data", data.into()),
+            ])
         };
         assert!(vpn_agent_secret(&openvpn("password", "1")));
         assert!(vpn_agent_secret(&openvpn("password", "2")));
@@ -2082,16 +2021,12 @@ mod tests {
         vpn.insert("data".into(), Variant::from(data).try_into().unwrap());
         assert!(vpn_agent_secret(&vpnc), "another plugin's secret by its flags");
         let wireguard = |key: u32, psk: u32| {
-            let mut s = group("connection", vec![("type", Variant::from("wireguard"))]);
             let peer = HashMap::from([("preshared-key-flags".to_string(), Variant::from(psk))]);
-            s.extend(group(
-                "wireguard",
-                vec![
-                    ("private-key-flags", Variant::from(key)),
-                    ("peers", Variant::from(vec![peer])),
-                ],
-            ));
-            s
+            profile(vec![
+                ("connection.type", "wireguard".into()),
+                ("wireguard.private-key-flags", key.into()),
+                ("wireguard.peers", vec![peer].into()),
+            ])
         };
         assert!(!wireguard_agent_key(&wireguard(0, 4)));
         assert!(wireguard_agent_key(&wireguard(1, 4)));
@@ -2112,13 +2047,10 @@ mod tests {
     #[test]
     fn hotspot_profiles_are_the_access_point_ones() {
         let wifi = |mode: &str, ssid: &str| {
-            HashMap::from([(
-                "802-11-wireless".to_string(),
-                props(vec![
-                    ("mode", Variant::from(mode.to_string())),
-                    ("ssid", Variant::from(ssid.as_bytes().to_vec())),
-                ]),
-            )])
+            profile(vec![
+                ("802-11-wireless.mode", mode.to_string().into()),
+                ("802-11-wireless.ssid", ssid.as_bytes().to_vec().into()),
+            ])
         };
         let saved = vec![
             ("/Settings/1".to_string(), wifi("infrastructure", "Home")),
@@ -2133,21 +2065,11 @@ mod tests {
     #[test]
     fn a_hotspot_or_a_profile_bound_to_another_radio_is_no_known_network_on_a_radio() {
         let wifi = |iface: &str, mode: &str, ssid: &str| {
-            HashMap::from([
-                (
-                    "connection".to_string(),
-                    props(vec![
-                        ("type", Variant::from("802-11-wireless")),
-                        ("interface-name", Variant::from(iface.to_string())),
-                    ]),
-                ),
-                (
-                    "802-11-wireless".to_string(),
-                    props(vec![
-                        ("mode", Variant::from(mode.to_string())),
-                        ("ssid", Variant::from(ssid.as_bytes().to_vec())),
-                    ]),
-                ),
+            profile(vec![
+                ("connection.type", "802-11-wireless".into()),
+                ("connection.interface-name", iface.to_string().into()),
+                ("802-11-wireless.mode", mode.to_string().into()),
+                ("802-11-wireless.ssid", ssid.as_bytes().to_vec().into()),
             ])
         };
         let saved = vec![
@@ -2178,12 +2100,10 @@ mod tests {
         let wlan0 = [2, 0, 0, 0, 0, 0];
         let wlan1 = [2, 0, 0, 0, 1, 0];
         let wifi = |ssid: &str, key: &str, value: Variant<'static>| {
-            HashMap::from([
-                ("connection".to_string(), props(vec![("type", Variant::from("802-11-wireless"))])),
-                (
-                    "802-11-wireless".to_string(),
-                    props(vec![("ssid", Variant::from(ssid.as_bytes().to_vec())), (key, value)]),
-                ),
+            profile(vec![
+                ("connection.type", "802-11-wireless".into()),
+                ("802-11-wireless.ssid", ssid.as_bytes().to_vec().into()),
+                (&format!("802-11-wireless.{key}"), value),
             ])
         };
         let saved = vec![
@@ -2239,16 +2159,13 @@ mod tests {
     }
 
     fn wired_saved(path: &str, id: &str) -> (String, HashMap<String, Props>) {
-        let connection = props(vec![
-            ("id", Variant::from(id.to_string())),
-            ("uuid", Variant::from(path.replace("/S/", "uuid-"))),
-            ("type", Variant::from("802-3-ethernet")),
+        let saved = profile(vec![
+            ("connection.id", id.to_string().into()),
+            ("connection.uuid", path.replace("/S/", "uuid-").into()),
+            ("connection.type", "802-3-ethernet".into()),
+            ("ipv4.method", "auto".into()),
         ]);
-        let ipv4 = props(vec![("method", Variant::from("auto"))]);
-        (
-            path.to_string(),
-            HashMap::from([("connection".to_string(), connection), ("ipv4".to_string(), ipv4)]),
-        )
+        (path.to_string(), saved)
     }
 
     #[test]
@@ -2335,18 +2252,15 @@ mod tests {
             ("prefix", Variant::from(24u32)),
         ]);
         let ns = |a: [u8; 4]| u32::from_ne_bytes(a);
-        s.insert(
-            "ipv4".into(),
-            props(vec![
-                ("method", Variant::from("manual")),
-                ("address-data", Variant::from(vec![addr])),
-                ("addresses", Variant::from(vec![vec![1u32, 24, 2]])),
-                ("gateway", Variant::from("192.168.1.1")),
-                ("dns", Variant::from(vec![ns([192, 168, 1, 1]), ns([9, 9, 9, 9])])),
-                ("dns-data", Variant::from(vec!["192.168.1.1", "9.9.9.9"])),
-                ("route-metric", Variant::from(100i64)),
-            ]),
-        );
+        s.extend(profile(vec![
+            ("ipv4.method", "manual".into()),
+            ("ipv4.address-data", vec![addr].into()),
+            ("ipv4.addresses", vec![vec![1u32, 24, 2]].into()),
+            ("ipv4.gateway", "192.168.1.1".into()),
+            ("ipv4.dns", vec![ns([192, 168, 1, 1]), ns([9, 9, 9, 9])].into()),
+            ("ipv4.dns-data", vec!["192.168.1.1", "9.9.9.9"].into()),
+            ("ipv4.route-metric", 100i64.into()),
+        ]));
         s
     }
 
@@ -2366,17 +2280,14 @@ mod tests {
         let (_, dhcp) = wired_saved("/S/1", "Office");
         assert_eq!(ProfileIp4::read(&dhcp), Some(ProfileIp4::default()));
         let mut shared = dhcp.clone();
-        shared.insert("ipv4".into(), props(vec![("method", Variant::from("shared"))]));
+        shared.extend(profile(vec![("ipv4.method", "shared".into())]));
         assert_eq!(ProfileIp4::read(&shared), None, "shared is not edited");
         let mut ignoring = dhcp;
-        ignoring.insert(
-            "ipv4".into(),
-            props(vec![
-                ("method", Variant::from("auto")),
-                ("ignore-auto-dns", Variant::from(true)),
-                ("dns-data", Variant::from(vec!["1.1.1.1"])),
-            ]),
-        );
+        ignoring.extend(profile(vec![
+            ("ipv4.method", "auto".into()),
+            ("ipv4.ignore-auto-dns", true.into()),
+            ("ipv4.dns-data", vec!["1.1.1.1"].into()),
+        ]));
         let read = ProfileIp4::read(&ignoring).unwrap();
         assert!(read.own_dns && !read.manual);
         assert_eq!(read.dns, ["1.1.1.1"], "dns-data stands in for dns");
@@ -2467,14 +2378,11 @@ mod tests {
         let (_, mut current) = wired_saved("/S/1", "Office");
         let extra =
             props(vec![("address", Variant::from("10.1.1.1")), ("prefix", Variant::from(24u32))]);
-        current.insert(
-            "ipv4".into(),
-            props(vec![
-                ("method", Variant::from("auto")),
-                ("address-data", Variant::from(vec![extra])),
-                ("gateway", Variant::from("10.1.1.254")),
-            ]),
-        );
+        current.extend(profile(vec![
+            ("ipv4.method", "auto".into()),
+            ("ipv4.address-data", vec![extra].into()),
+            ("ipv4.gateway", "10.1.1.254".into()),
+        ]));
         let read = ProfileIp4::read(&current).unwrap();
         assert_eq!(read, ProfileIp4::default(), "the sheet shows DHCP");
         let mut ip4 = read.clone();
@@ -2522,18 +2430,11 @@ mod tests {
             ("remote".to_string(), "vpn.example.org".to_string()),
             ("dev".to_string(), "tun".to_string()),
         ]);
-        let current = HashMap::from([
-            (
-                "connection".to_string(),
-                props(vec![("id", Variant::from("Work")), ("uuid", Variant::from("abcd"))]),
-            ),
-            (
-                "vpn".to_string(),
-                props(vec![
-                    ("service-type", Variant::from("org.freedesktop.NetworkManager.openvpn")),
-                    ("data", Variant::from(data)),
-                ]),
-            ),
+        let current = profile(vec![
+            ("connection.id", "Work".into()),
+            ("connection.uuid", "abcd".into()),
+            ("vpn.service-type", "org.freedesktop.NetworkManager.openvpn".into()),
+            ("vpn.data", data.into()),
         ]);
         assert_eq!(
             plugin_vpn(&current),
@@ -2581,9 +2482,7 @@ mod tests {
             ("http-proxy-password-flags", "1"),
             ("tls-key-flags", "4"),
         ]);
-        let current = || {
-            HashMap::from([("vpn".to_string(), props(vec![("data", Variant::from(was.clone()))]))])
-        };
+        let current = || profile(vec![("vpn.data", was.clone().into())]);
         let edited = [
             ("remote", "vpn.example.org"),
             ("cert-pass-flags", "0"),
@@ -2645,10 +2544,7 @@ mod tests {
             ("proxy-password-flags".to_string(), "5".to_string()),
         ];
         let kept = vpn_in_profile(data, &["password", "proxy-password"]);
-        let current = HashMap::from([(
-            "vpn".to_string(),
-            props(vec![("data", Variant::from(entries(&[("remote", "old")])))]),
-        )]);
+        let current = profile(vec![("vpn.data", entries(&[("remote", "old")]).into())]);
         let secrets = HashMap::from([
             ("password".to_string(), "typed".to_string()),
             ("cert-pass".to_string(), "held".to_string()),
