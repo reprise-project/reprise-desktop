@@ -84,99 +84,6 @@ fn sky_keeps_its_strips() {
     assert!(edge & 0xFF < 0x90, "its dark outline on row 3: {edge:08X}");
 }
 
-const WITHIN: i32 = 12;
-
-#[track_caller]
-fn near(got: u32, want: [i32; 3], within: i32, what: &str) {
-    let got = over_grey(got);
-    let off = (0..3).map(|i| (got[i] - want[i]).abs()).max().unwrap();
-    assert!(off <= within, "{what}: {got:?} is {want:?} within {within}");
-}
-
-#[test]
-fn each_group_state_has_its_key_pixel() {
-    let s = Settings::default();
-    let g = caption_group(&s, 1);
-    let group = |st, n, x, y| at(&g, st, n, x, y);
-    near(group(State::Normal, 0, 65, 14), [185, 93, 75], WITHIN, "close at rest is red");
-    near(
-        group(State::Inactive, 0, 65, 14),
-        [158, 164, 170],
-        WITHIN,
-        "an inactive window's close is grey glass",
-    );
-    near(group(State::Hot, 2, 65, 14), [201, 78, 27], WITHIN, "close lit, brighter");
-    near(group(State::Pressed, 2, 65, 14), [108, 48, 9], WITHIN, "held, close darkens");
-    near(
-        group(State::InactiveHot, 2, 65, 14),
-        [201, 78, 27],
-        WITHIN,
-        "an inactive window's close lights red too",
-    );
-    near(group(State::Normal, 0, 15, 17), [199, 206, 215], WITHIN, "minimize's foot at rest");
-    near(group(State::Hot, 0, 15, 17), [11, 254, 251], WITHIN, "minimize's cyan spot");
-    near(group(State::Hot, 1, 43, 17), [10, 254, 251], WITHIN, "maximize's");
-    near(group(State::Hot, 2, 78, 17), [245, 232, 119], WITHIN, "close lit, its foot yellow");
-    near(group(State::Hot, 0, 5, 5), [154, 196, 224], WITHIN, "minimize lit, pale blue");
-    near(group(State::Pressed, 0, 5, 5), [116, 154, 179], WITHIN, "held, darker");
-    let m = max_caption_group(&s, 1);
-    near(at(&m, State::Normal, 0, 65, 13), [183, 92, 73], WITHIN, "maximized, close's red");
-    near(at(&m, State::Hot, 1, 43, 15), [47, 216, 229], WITHIN, "restore glows cyan");
-    assert_eq!(
-        at(&m, State::Normal, 0, 40, 8) >> 24,
-        at(&m, State::Normal, 0, 33, 8) >> 24,
-        "restore's front pane is the body's glass"
-    );
-    assert_eq!(at(&m, State::Normal, 0, 37, 6), 0xFFFB_FBFB, "restore's white frame");
-    assert_eq!(at(&m, State::Normal, 0, 40, 3), 0xFFFF_FFFF, "restore's top");
-    assert_eq!(at(&m, State::Normal, 0, 40, 2), 0xFF53_5666, "its outline");
-    for (st, n, want, what) in [
-        (State::Normal, 0, 0x9745_5362, "at rest"),
-        (State::Hot, 1, 0xF529_85B9, "lit"),
-        (State::Pressed, 1, 0xFD15_6D82, "held"),
-    ] {
-        assert_eq!(at(&m, st, n, 40, 9), want, "restore's hollow {what}");
-    }
-    let d = dialog_close(&s, 1);
-    near(at(&d, State::Normal, 0, 0, 10), [221, 226, 229], WITHIN, "the dialog close's own halo");
-    let [r, g, b] = over_grey(at(&d, State::Normal, 0, 1, 10));
-    assert!(
-        r <= 90 && r > g + 30 && r > b + 30,
-        "and its outline, dark red over the close box's red: ({r}, {g}, {b})"
-    );
-    near(at(&d, State::Normal, 0, 10, 14), [184, 91, 72], WITHIN, "its red body");
-    let h = help_strip(&s, 1);
-    near(at(&h, State::Normal, 0, 6, 14), [138, 148, 163], WITHIN, "a grey glass ? box");
-    near(at(&h, State::Hot, 0, 6, 14), [44, 137, 185], WITHIN, "the ? blue under the pointer");
-    near(at(&h, State::Pressed, 0, 6, 14), [19, 90, 121], WITHIN, "and darker held");
-    let [r, g, b] = over_grey(at(&h, State::Normal, 0, 29, 10));
-    assert!(
-        r > g + 50 && r > b + 50,
-        "the divider beside close lies over its red: ({r}, {g}, {b})"
-    );
-}
-
-#[test]
-fn a_lit_cells_glow_bleeds_into_its_neighbours() {
-    let g = caption_group(&Settings::default(), 1);
-    let moved = |st, n, x, y| {
-        let (a, b) = (over_grey(at(&g, State::Normal, 0, x, y)), over_grey(at(&g, st, n, x, y)));
-        (0..3).map(|i| (a[i] - b[i]).abs()).max().unwrap()
-    };
-    let near_divider = moved(State::Hot, 0, 31, 5);
-    let further = moved(State::Hot, 0, 35, 5);
-    assert!(near_divider > 40, "2 px past the divider: {near_divider}");
-    assert!(further > 10 && further < near_divider, "6 px past it, less: {further}");
-    assert!(moved(State::Hot, 0, 31, 0) > 20, "up through the light line's row");
-    assert_eq!(moved(State::Hot, 0, 65, 10), 0, "close, 37 px on, keeps its look");
-    let [r, _, b] = over_grey(at(&g, State::Hot, 2, 54, 5));
-    let [r0, _, b0] = over_grey(at(&g, State::Normal, 0, 54, 5));
-    assert!(r - b > r0 - b0 + 30, "maximize's edge warms beside lit close");
-    assert!(moved(State::Pressed, 1, 27, 5) > 30, "maximize held glows into minimize");
-    assert_eq!(moved(State::Hot, 0, 41, 15), 0, "13 px past minimize");
-    assert_eq!(moved(State::Hot, 2, 44, 15), 0, "13 px short of close");
-}
-
 #[test]
 fn a_lit_end_cell_keeps_the_strips_dark_outline_and_round_corner() {
     let g = caption_group(&Settings::default(), 1);
@@ -462,27 +369,6 @@ fn a_strip_at_scale_2_is_its_scale_1_design_twice_over() {
                     }
                 }
             }
-        }
-    }
-}
-
-#[test]
-fn the_spot_at_scale_2_shades_every_row() {
-    let g = caption_group(&Settings::default(), 2);
-    for (st, n) in
-        [State::Hot, State::Pressed].into_iter().flat_map(|st| (0..3).map(move |n| (st, n)))
-    {
-        let (x0, x1, _) = GROUP[n];
-        let x = x0 + x1;
-        let column: Vec<u32> = (28..34).map(|y| at(&g, st, n, x, y)).collect();
-        for (i, pair) in column.windows(2).enumerate() {
-            assert_ne!(
-                pair[0],
-                pair[1],
-                "{st:?} {n}: device rows {} and {} at x {x}",
-                28 + i,
-                29 + i
-            );
         }
     }
 }

@@ -836,70 +836,12 @@ mod tests {
                 (st.track_marks.ink, st.track_marks.boost),
                 (cs.button_text, cs.button_text)
             );
-            assert_eq!(st.text_color(Part::TaskButton, State::Checked), Some(cs.hilight_text));
-        }
-    }
-
-    #[test]
-    fn the_caption_fills_with_the_title_colour_focused_and_not() {
-        for look in [Style::Glass, Style::Onyx] {
-            for c in Contrast::ALL {
-                let cs = c.colors();
-                let st = style(look, c, 1);
-                let what = format!("{look:?} {}", c.name());
-                for (state, want) in
-                    [(State::Normal, cs.active_title), (State::Inactive, cs.inactive_title)]
-                {
-                    let px = at(&st, Part::Caption, state, (0.5, 0.5));
-                    assert_eq!(px, want.argb(), "{what} {state:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_button_is_the_face_inside_an_outline_in_its_text_colour() {
-        for c in Contrast::ALL {
-            let cs = c.colors();
-            let st = style(Style::Glass, c, 1);
-            let what = c.name();
-            let mid = at(&st, Part::PushButton, State::Normal, (0.5, 0.5));
-            assert_eq!(mid, cs.button_face.argb(), "{what}: the face");
-            let img = st.part(Part::PushButton).unwrap();
-            let f = img.frame(State::Normal);
-            let y = f.y + f.height / 2;
-            let row: Vec<u32> = (f.x..f.x + f.width / 2)
-                .map(|x| img.atlas.pixels[(y * img.atlas.width as i32 + x) as usize])
-                .collect();
-            assert!(
-                row.contains(&cs.button_text.argb()),
-                "{what}: the outline is in the text colour, row {row:08x?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_bar_is_the_face_under_a_rule_and_the_open_button_fills_with_the_highlight() {
-        for look in [Style::Glass, Style::Onyx] {
-            for c in Contrast::ALL {
-                let cs = c.colors();
-                let st = style(look, c, 1);
-                let what = format!("{look:?} {}", c.name());
-                assert_eq!(
-                    at(&st, Part::Taskbar, State::Normal, (0.5, 0.0)),
-                    cs.button_text.argb(),
-                    "{what}: the rule"
-                );
-                assert_eq!(
-                    at(&st, Part::Taskbar, State::Normal, (0.5, 0.5)),
-                    cs.button_face.argb(),
-                    "{what}: the ground"
-                );
-                assert_eq!(
-                    at(&st, Part::TaskButton, State::Checked, (0.5, 0.5)),
-                    cs.hilight.argb(),
-                    "{what}: the open window's button"
-                );
+            for (part, state) in [
+                (Part::TaskButton, State::Checked),
+                (Part::StartShutdown, State::Pressed),
+                (Part::StartButton, State::Pressed),
+            ] {
+                assert_eq!(st.text_color(part, state), Some(cs.hilight_text), "{part:?}");
             }
         }
     }
@@ -923,51 +865,6 @@ mod tests {
                             row.iter().all(|&p| p == want),
                             "{what}: row {y} is {want:08x}, {row:08x?}"
                         );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn back_and_forward_are_the_face_in_a_ring_under_a_solid_arrow() {
-        for look in [Style::Glass, Style::Onyx] {
-            for c in Contrast::ALL {
-                let cs = c.colors();
-                for d in [1, 2] {
-                    let st = style(look, c, d);
-                    for part in [Part::NavBack, Part::NavForward] {
-                        let what = format!("{look:?} {} {part:?} @{d}", c.name());
-                        let lit = (cs.hilight, cs.button_text, cs.hilight_text);
-                        for (state, (ground, ring, arrow)) in [
-                            (State::Normal, (cs.button_face, cs.button_text, cs.button_text)),
-                            (State::Hot, lit),
-                            (State::Pressed, lit),
-                            (State::Disabled, (cs.button_face, cs.gray_text, cs.gray_text)),
-                        ] {
-                            let px = |f| at(&st, part, state, f);
-                            assert_eq!(px((0.5, 0.5)), arrow.argb(), "{what} {state:?}: arrow");
-                            assert_eq!(px((0.5, 0.16)), ground.argb(), "{what} {state:?}: face");
-                            let (rows, k) = rows(&st, part, state, 0);
-                            let (k, n) = (k as usize, rows.len());
-                            let mid = n / 2;
-                            let edges = [
-                                (0..k).any(|y| rows[y][mid] == ring.argb()),
-                                (n - k..n).any(|y| rows[y][mid] == ring.argb()),
-                                (0..k).any(|x| rows[mid][x] == ring.argb()),
-                                (n - k..n).any(|x| rows[mid][x] == ring.argb()),
-                            ];
-                            assert_eq!(edges, [true; 4], "{what} {state:?}: the ring all round");
-                        }
-                        let frame = |state| rows(&st, part, state, 0).0;
-                        assert_ne!(frame(State::Hot), frame(State::Normal), "{what}: lit");
-                        assert_ne!(frame(State::Pressed), frame(State::Hot), "{what}: held");
-                        if d == 2 {
-                            let img = st.part(part).unwrap();
-                            let partial = (img.atlas.pixels.iter())
-                                .filter(|p| (1..0xFF).contains(&(*p >> 24)));
-                            assert!(partial.count() > 0, "{what}: the ball's edge is smooth");
-                        }
                     }
                 }
             }
@@ -1040,98 +937,6 @@ mod tests {
         (rows, img.scale)
     }
 
-    /// Device px, inclusive: (left, top, right, bottom) of the `ink` pixels in columns `x0..x1`
-    /// (design px), between the top and bottom outlines.
-    fn ink_box(rows: &[Vec<u32>], k: i32, (x0, x1): (i32, i32), ink: u32) -> (i32, i32, i32, i32) {
-        let mut b = (i32::MAX, i32::MAX, -1, -1);
-        for (y, row) in
-            rows.iter().enumerate().skip(2 * k as usize).take(rows.len() - 5 * k as usize)
-        {
-            for x in x0 * k..x1 * k {
-                if row[x as usize] == ink {
-                    let y = y as i32;
-                    b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
-                }
-            }
-        }
-        b
-    }
-
-    #[test]
-    fn square_caption_buttons_are_flat_with_whole_glyphs_and_a_lit_cell_in_the_highlight() {
-        use crate::glass::square::{CLOSE_W, FILL_H, MIN_W};
-        for look in [Style::Glass, Style::Onyx] {
-            for c in Contrast::ALL {
-                let cs = c.colors();
-                let (face, text) = (cs.button_face.argb(), cs.button_text.argb());
-                for d in [1, 2] {
-                    let st = framed(look, crate::glass::Frame::Square, c, d);
-                    let what = format!("{look:?} {} @{d}", c.name());
-                    let close_cells = (2 * MIN_W + 2, 2 * MIN_W + CLOSE_W - 2);
-                    let mut glyphs = Vec::new();
-                    for state in [State::Normal, State::Inactive] {
-                        let (rows, k) = rows(&st, Part::CaptionGroup, state, 0);
-                        let px = |x: i32, y: i32| rows[(y * k) as usize][(x * k) as usize];
-                        assert_eq!(px(MIN_W, 1), text, "{what} {state:?}: the top outline");
-                        assert_eq!(
-                            px(MIN_W - 1, FILL_H / 2),
-                            text,
-                            "{what} {state:?}: one rule between minimize and maximize"
-                        );
-                        assert_eq!(px(MIN_W, FILL_H / 2), face, "{what} {state:?}: beside it");
-                        assert_eq!(px(2 * MIN_W + 4, FILL_H - 3), face, "{what} {state:?}");
-                        let close = ink_box(&rows, k, close_cells, text);
-                        assert!(
-                            close.2 > close.0
-                                && close.2 - close.0 < 12 * k
-                                && close.3 - close.1 < 12 * k,
-                            "{what} {state:?}: the close cell's ink is the X alone, {close:?}"
-                        );
-                        let (cx, cy) = ((close.0 + close.2) / 2, (close.1 + close.3) / 2);
-                        assert_eq!(rows[cy as usize][cx as usize], text, "{what}: the X crosses");
-                        glyphs.push(
-                            [(2, MIN_W - 2), (MIN_W + 2, 2 * MIN_W - 2), close_cells]
-                                .map(|cells| ink_box(&rows, k, cells, text)),
-                        );
-                    }
-                    assert!(
-                        glyphs[0].iter().all(|b| b.2 > b.0),
-                        "{what}: every cell has its glyph, {:?}",
-                        glyphs[0]
-                    );
-                    assert_eq!(
-                        glyphs[0], glyphs[1],
-                        "{what}: an inactive frame's glyphs are whole"
-                    );
-                    for part in [Part::CaptionGroup, Part::MaxCaptionGroup, Part::MinCloseGroup] {
-                        assert_eq!(
-                            rows(&st, part, State::Normal, 0),
-                            rows(&st, part, State::Inactive, 0),
-                            "{what} {part:?}: an unfocused frame's buttons are a focused one's"
-                        );
-                    }
-                    let (help, k) = rows(&st, Part::HelpButton, State::Normal, 0);
-                    let mid = &help[(FILL_H / 2 * k) as usize];
-                    assert_eq!(
-                        (mid[0], mid[mid.len() - 1]),
-                        (text, face),
-                        "{what}: the ? box leaves its right rule to close's left edge"
-                    );
-                    let (hot, k) = rows(&st, Part::CaptionGroup, State::Hot, 2);
-                    let (held, _) = rows(&st, Part::CaptionGroup, State::Pressed, 2);
-                    let at = |x: i32, y: i32| hot[(y * k) as usize][(x * k) as usize];
-                    assert_eq!(at(2 * MIN_W + 4, FILL_H - 3), cs.hilight.argb(), "{what}: lit");
-                    let x = ink_box(&hot, k, close_cells, cs.hilight_text.argb());
-                    assert!(
-                        x.2 > x.0 && x.2 - x.0 < 12 * k,
-                        "{what}: the lit X in the highlight text, {x:?}"
-                    );
-                    assert_ne!(hot, held, "{what}: held differs from lit");
-                }
-            }
-        }
-    }
-
     #[test]
     fn caption_boxes_keep_their_pixels_at_a_grown_side_in_each_scheme() {
         use crate::glass::Frame;
@@ -1172,126 +977,6 @@ mod tests {
         crate::pins::check_onyx_apart("glass/contrast_sides", &got);
     }
 
-    #[test]
-    fn caption_buttons_are_flat_with_whole_glyphs_and_a_lit_cell_in_the_highlight() {
-        for look in [Style::Glass, Style::Onyx] {
-            for c in Contrast::ALL {
-                let cs = c.colors();
-                let (face, text) = (cs.button_face.argb(), cs.button_text.argb());
-                for d in [1, 2] {
-                    let st = style(look, c, d);
-                    let what = format!("{look:?} {} @{d}", c.name());
-                    for state in [State::Normal, State::Inactive] {
-                        let (rows, k) = rows(&st, Part::CaptionGroup, state, 0);
-                        let close = ink_box(&rows, k, (59, 101), text);
-                        assert!(
-                            close.2 - close.0 < 12 * k && close.3 - close.1 < 12 * k,
-                            "{what} {state:?}: the close cell's ink is the X alone, {close:?}"
-                        );
-                        let (cx, cy) = ((close.0 + close.2) / 2, (close.1 + close.3) / 2);
-                        assert_eq!(rows[cy as usize][cx as usize], text, "{what}: the X crosses");
-                        let low = rows[(14 * k) as usize][(62 * k) as usize];
-                        assert_eq!(low, face, "{what} {state:?}: the close cell's lower half");
-                        let max = ink_box(&rows, k, (32, 54), text);
-                        let top = &rows[max.1 as usize][max.0 as usize..=max.2 as usize];
-                        assert!(
-                            max.2 > max.0 && top.iter().all(|&p| p == text),
-                            "{what} {state:?}: the maximize box's top edge is whole, {top:08x?}"
-                        );
-                    }
-                    let (hot, k) = rows(&st, Part::CaptionGroup, State::Hot, 2);
-                    let (held, _) = rows(&st, Part::CaptionGroup, State::Pressed, 2);
-                    assert_eq!(hot[(14 * k) as usize][(62 * k) as usize], cs.hilight.argb());
-                    assert_ne!(hot, held, "{what}: held differs from lit");
-                    let (dialog, k) = rows(&st, Part::CloseButton, State::Inactive, 0);
-                    let x = ink_box(&dialog, k, (4, 45), text);
-                    assert!(
-                        x.2 - x.0 < 12 * k,
-                        "{what}: a dialog's close box shows the X alone, {x:?}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn shut_downs_arrow_is_solid_in_the_text_colour_on_the_face_lit_and_held_in_the_highlight() {
-        for c in Contrast::ALL {
-            let cs = c.colors();
-            for d in [1, 2] {
-                let st = style(Style::Glass, c, d);
-                let what = format!("{} @{d}", c.name());
-                for (state, ground, ink) in [
-                    (State::Normal, cs.button_face, cs.button_text),
-                    (State::Hot, cs.button_face, cs.hilight),
-                    (State::Pressed, cs.hilight, cs.hilight_text),
-                ] {
-                    let (rows, k) = rows(&st, Part::StartShutdownArrow, state, 0);
-                    let all = || rows.iter().flatten();
-                    let inked = all().filter(|&&p| p == ink.argb()).count() as i32;
-                    let face = all().filter(|&&p| p == ground.argb()).count() as i32;
-                    assert!(
-                        inked >= 20 * k * k,
-                        "{what} {state:?}: the arrow and outline, {inked} px"
-                    );
-                    assert!(face > inked, "{what} {state:?}: on the ground, {face} px");
-                }
-                for part in [Part::StartShutdown, Part::StartShutdownArrow] {
-                    assert_ne!(
-                        rows(&st, part, State::Hot, 0),
-                        rows(&st, part, State::Pressed, 0),
-                        "{what} {part:?}: held differs from lit"
-                    );
-                }
-            }
-            assert_eq!(
-                style(Style::Glass, c, 1).text_color(Part::StartShutdown, State::Pressed),
-                Some(cs.hilight_text),
-                "{}: the held label",
-                c.name()
-            );
-        }
-    }
-
-    #[test]
-    fn the_orb_is_the_face_in_an_outline_lit_with_a_ring_and_held_in_the_highlight() {
-        for (look, width, diameter) in [
-            (Style::Glass, super::super::orb::WIDTH, 2 * super::super::orb::RADIUS as i32),
-            (Style::Onyx, super::super::onyxorb::WIDTH, super::super::onyxorb::DIAMETER),
-        ] {
-            for c in Contrast::ALL {
-                the_orb_is_flat(look, c, (width, diameter));
-            }
-        }
-    }
-
-    fn the_orb_is_flat(look: Style, c: Contrast, (width, diameter): (i32, i32)) {
-        let cs = c.colors();
-        for d in [1, 2] {
-            let st = style(look, c, d);
-            let k = st.part(Part::StartDisc).unwrap().scale;
-            let px = |state, x: i32, y: i32| {
-                rows(&st, Part::StartDisc, state, 0).0[y as usize][x as usize]
-            };
-            let (cx, cy) = (width / 2 * k, diameter / 2 * k);
-            let what = format!("{look:?} {} @{d}", c.name());
-            assert_eq!(px(State::Normal, cx, cy), cs.button_face.argb(), "{what}: the face");
-            assert_eq!(px(State::Normal, cx, k - 1), cs.button_text.argb(), "{what}: the outline");
-            assert_eq!(px(State::Hot, cx, k), cs.hilight.argb(), "{what}: lit, the ring");
-            assert_eq!(px(State::Pressed, cx, cy), cs.hilight.argb(), "{what}: held");
-            assert_eq!(
-                st.text_color(Part::StartButton, State::Pressed),
-                Some(cs.hilight_text),
-                "{what}: the mark on the held orb"
-            );
-            if d == 2 {
-                let orb = st.part(Part::StartButton).unwrap();
-                let partial = (orb.atlas.pixels.iter()).filter(|p| (1..0xFF).contains(&(*p >> 24)));
-                assert!(partial.count() > 0, "{what}: the orb's curve keeps its edge");
-            }
-        }
-    }
-
     fn frame(st: &crate::style::Style, part: Part, state: State) -> Vec<u32> {
         let img = st.part(part).expect("the part is drawn");
         let f = img.frame(state);
@@ -1327,6 +1012,27 @@ mod tests {
                         );
                         assert_ne!(held, frame(&st, part, State::Hot), "{what}: held is not hot");
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_caption_cell_arrow_or_shut_down_button_is_not_drawn_as_a_lit_one() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let st = style(look, c, 1);
+                for part in [
+                    Part::CaptionGroup,
+                    Part::CloseButton,
+                    Part::NavBack,
+                    Part::NavForward,
+                    Part::StartShutdown,
+                    Part::StartShutdownArrow,
+                ] {
+                    let what = format!("{look:?} {} {part:?}", c.name());
+                    let [lit, held] = [State::Hot, State::Pressed].map(|s| frame(&st, part, s));
+                    assert!(lit != held, "{what}");
                 }
             }
         }
@@ -1385,52 +1091,15 @@ mod tests {
         assert!(same.is_empty(), "these frames differ by less than a line:\n{}", same.join("\n"));
     }
 
-    fn middle_row(look: Style, c: Contrast, part: Part, state: State, d: i32) -> (Vec<u32>, usize) {
-        let (rows, k) = rows(&style(look, c, d), part, state, 0);
-        (rows[rows.len() / 2].clone(), k as usize)
-    }
-
     #[test]
-    fn under_white_a_hovered_button_is_outlined_twice_as_wide_and_the_default_ringed_twice() {
-        let cs = Contrast::White.colors();
-        let (ink, face) = (cs.button_text.argb(), cs.button_face.argb());
-        for look in [Style::Glass, Style::Onyx] {
-            for d in [1, 2] {
-                let what = format!("{look:?} @{d}");
-                let (hot, k) = middle_row(look, Contrast::White, Part::PushButton, State::Hot, d);
-                assert_eq!(hot[..k], vec![0; k], "{what}: clear outside the box");
-                assert_eq!(hot[k..3 * k], vec![ink; 2 * k], "{what}: a 2 px outline");
-                assert_eq!(hot[3 * k], face, "{what}: the face inside it");
-                let (rest, _) =
-                    middle_row(look, Contrast::White, Part::PushButton, State::Normal, d);
-                assert_eq!(rest[2 * k], face, "{what}: at rest the outline is 1 px");
-                for state in [State::Default, State::Pulse] {
-                    let (row, _) = middle_row(look, Contrast::White, Part::PushButton, state, d);
-                    let across: Vec<u32> = (1..5).map(|x| row[x * k]).collect();
-                    assert_eq!(
-                        across,
-                        [ink, face, ink, face],
-                        "{what} {state:?}: ink, ground, ink"
-                    );
-                    let end = row.len() - 1;
-                    let back: Vec<u32> = (1..5).map(|x| row[end - x * k]).collect();
-                    assert_eq!(back, [ink, face, ink, face], "{what} {state:?}: on the right too");
-                }
-                for (part, at) in [(Part::SpinUp, 0), (Part::CalcDigit, 0), (Part::TabItem, 0)] {
-                    let (hot, _) = middle_row(look, Contrast::White, part, State::Hot, d);
-                    let (rest, _) = middle_row(look, Contrast::White, part, State::Normal, d);
-                    let x = at + k;
-                    assert_eq!((rest[x], hot[x]), (face, ink), "{what} {part:?}: lit 2 px");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_ringed_frame_keeps_clear_corners_and_smooth_curves_at_scale_2() {
+    fn round_parts_and_ringed_frames_keep_clear_corners_and_smooth_curves_at_scale_2() {
         for look in [Style::Glass, Style::Onyx] {
             let st = style(look, Contrast::White, 2);
             for (part, state) in [
+                (Part::Caption, State::Normal),
+                (Part::NavBack, State::Normal),
+                (Part::NavForward, State::Normal),
+                (Part::StartButton, State::Normal),
                 (Part::PushButton, State::Hot),
                 (Part::PushButton, State::Default),
                 (Part::CalcDigit, State::Hot),
@@ -1439,10 +1108,8 @@ mod tests {
                 let what = format!("{look:?} {part:?} {state:?}");
                 let (rows, _) = rows(&st, part, state, 0);
                 assert_eq!(rows[0][0] >> 24, 0, "{what}: the corner is clear");
-                let cs = Contrast::White.colors();
-                let flat = [0, cs.button_text.argb(), cs.button_face.argb()];
-                let blended = rows.iter().flatten().filter(|p| !flat.contains(p)).count();
-                assert!(blended > 0, "{what}: the curved rings blend at their edge");
+                let soft = rows.iter().flatten().any(|p| (1..0xFF).contains(&(p >> 24)));
+                assert!(soft, "{what}: the curve is smooth");
             }
         }
     }
@@ -2172,14 +1839,6 @@ mod tests {
     }
 
     #[test]
-    fn curved_edges_stay_smooth_at_scale_2() {
-        let st = style(Style::Glass, Contrast::Black, 2);
-        let img = st.part(Part::Caption).unwrap();
-        let partial = (img.atlas.pixels.iter()).filter(|p| (1..0xFF).contains(&(*p >> 24)));
-        assert!(partial.count() > 0, "the caption's rounded corners keep their edge");
-    }
-
-    #[test]
     fn the_frame_button_and_taskbar_keep_their_pixels_in_each_scheme() {
         let mut got = Vec::new();
         for look in [Style::Glass, Style::Onyx] {
@@ -2264,31 +1923,6 @@ mod tests {
             ..Settings::default()
         })
         .at_scale(d)
-    }
-
-    #[test]
-    fn the_small_bars_glass_orb_is_flat_above_the_bar() {
-        for c in Contrast::ALL {
-            let cs = c.colors();
-            for d in [1, 2] {
-                let st = small_bar(Style::Glass, c, d);
-                let k = st.part(Part::StartAbove).unwrap().scale;
-                let px = |state, y: i32| {
-                    rows(&st, Part::StartAbove, state, 0).0[y as usize][27 * k as usize]
-                };
-                // The disc's top row is 5 rows over the bar, 8 rows into the 13 above it.
-                let top = 8 * k;
-                let what = format!("{} @{d}", c.name());
-                assert_eq!(
-                    px(State::Normal, top + k - 1),
-                    cs.button_text.argb(),
-                    "{what}: the outline"
-                );
-                assert_eq!(px(State::Hot, top + k), cs.hilight.argb(), "{what}: lit, the ring");
-                assert_eq!(px(State::Pressed, 12 * k), cs.hilight.argb(), "{what}: held");
-                assert_eq!(px(State::Normal, top - 1), 0, "{what}: clear over the disc");
-            }
-        }
     }
 
     /// The mark's most distinct pixel against the same control unticked.

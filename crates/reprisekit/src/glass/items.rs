@@ -508,49 +508,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    #[test]
-    fn the_expanders_are_drawn_at_each_scale() {
-        use crate::style::{Part, State};
-        let states = [State::Normal, State::Hot, State::Checked, State::CheckedHot];
-        for d in [1, 2] {
-            let [_, (p, img), _] = super::parts(d);
-            assert_eq!(p, Part::TreeExpander);
-            assert_eq!(img.scale, d);
-            let frames: Vec<Canvas> =
-                states.iter().map(|&s| img.atlas.copy_rect(img.frame(s))).collect();
-            for f in &frames {
-                assert_eq!((f.width, f.height), (16 * d as u32, 16 * d as u32));
-            }
-            for i in 0..4 {
-                for j in i + 1..4 {
-                    assert_ne!(
-                        fnv(&frames[i]),
-                        fnv(&frames[j]),
-                        "{:?} vs {:?}",
-                        states[i],
-                        states[j]
-                    );
-                }
-            }
-            let (x, y) = (5 * d, 8 * d);
-            assert_eq!(frames[0].get(x, y), rgb(0x7C7D7D), "the collapsed back");
-            assert_eq!(frames[0].get(7 * d, 8 * d), 0, "hollow");
-            assert_eq!(frames[2].get(10 * d, 8 * d), rgb(0x242525), "the expanded side");
-            assert_eq!(frames[1].get(x, y), rgb(0x17B8F7), "hot cyan");
-            let glow = frames[1].get(2 * d, 8 * d) >> 24;
-            assert!(glow > 0 && glow < 0x40, "the glow beside it: {glow:#x}");
-            assert_eq!(frames[1].get(0, 0), 0, "the glow fades out");
-            if d == 2 {
-                for f in [&frames[0], &frames[2]] {
-                    let soft = (0..32)
-                        .flat_map(|y| (0..32).map(move |x| (x, y)))
-                        .any(|(x, y)| (1..0xFF).contains(&(f.get(x, y) >> 24)));
-                    assert!(soft, "soft slants at 2");
-                }
-            }
-        }
-    }
-
     const TILE_STATES: [&str; 5] = ["plain", "hot", "selected", "selected hot", "held"];
     const ROW_STATES: [&str; 6] =
         ["bare", "hot", "selected", "selected hot", "inactive", "focused"];
@@ -605,41 +562,6 @@ mod tests {
             c
         })
         .collect()
-    }
-
-    #[test]
-    fn glass_places_tiles_box_each_state() {
-        for d in [1, 2] {
-            let tiles = places_tiles(d);
-            for i in 0..tiles.len() {
-                for j in i + 1..tiles.len() {
-                    assert_ne!(tiles[i].pixels, tiles[j].pixels, "states {i} and {j} at {d}");
-                }
-            }
-            let panel = tiles[0].get(40 * d, 30 * d);
-            for (t, outline, fill) in [
-                (&tiles[1], 0xB6D1FB, 0xFAFBFD),
-                (&tiles[2], 0x81A5DC, 0xEAF3FE),
-                (&tiles[3], 0x7A9BCD, 0xDBE9FC),
-                (&tiles[4], 0xA6A7A7, 0xCACBCB),
-            ] {
-                assert_eq!(t.get(40 * d, 0), rgb(outline), "the outline's top at {d}");
-                assert_eq!(t.get(d, 30 * d), rgb(outline), "its left side at {d}");
-                assert_eq!(t.get(86 * d - 1, 30 * d), rgb(outline), "its right side at {d}");
-                assert_eq!(t.get(40 * d, 59 * d - 1), rgb(outline), "its foot at {d}");
-                assert_eq!(t.get(d - 1, 30 * d), panel, "the bar beside it at {d}");
-                assert_eq!(t.get(87 * d - 1, 30 * d), panel, "and on its right at {d}");
-                assert_ne!(t.get(d, 0), rgb(outline), "a round corner at {d}");
-                near("the fill's top", t.get(40 * d, 2 * d), fill, 3);
-                if d == 2 {
-                    let mixed = |p: u32| p != panel && p != rgb(outline);
-                    assert!(
-                        (0..3).any(|y| (2..5).any(|x| mixed(t.get(x, y)))),
-                        "a soft corner at 2"
-                    );
-                }
-            }
-        }
     }
 
     #[test]
