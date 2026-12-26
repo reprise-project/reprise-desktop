@@ -598,6 +598,40 @@ pub fn drive_root(dir: &Path) -> Option<PathBuf> {
     (at.into_iter().find(|d| crate::listing::is_mount_root(d))).map(Path::to_path_buf)
 }
 
+/// The name of the drive that holds folder `dir`, once it was pulled out or the folder that udisks
+/// mounted it on is gone.
+pub(crate) fn drive_away(dir: &Path) -> Option<String> {
+    let near = dir.ancestors().find(|a| a.is_dir())?;
+    let top = near.ancestors().take_while(|a| pulled(a)).last().or_else(|| {
+        // The folder udisks mounts a drive on goes with it.
+        let on = drive_folders(dir).into_iter().next()?;
+        (!near.starts_with(on) && !crate::listing::is_mount_root(near)).then_some(on)
+    })?;
+    Some(crate::trash::drive_name(top))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the top of a drive that was pulled out and is still mounted.
+    pub(crate) static PULLED: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Whether folder `dir` is on a drive that was pulled out. Its mount stays for a moment, and FAT
+/// then finds nothing where it cannot read.
+fn pulled(dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    #[cfg(test)]
+    if PULLED.with_borrow(|p| p.as_ref().is_some_and(|p| dir.starts_with(p))) {
+        return true;
+    }
+    std::fs::metadata(dir).is_ok_and(|m| {
+        let (major, minor) = (libc::major(m.dev()), libc::minor(m.dev()));
+        // Major 0: no block device, as for a share or btrfs.
+        major != 0 && !Path::new(&format!("/sys/dev/block/{major}:{minor}")).exists()
+    })
+}
+
 /// The folders at and above `dir` that udisks may have mounted a drive on, innermost first.
 fn drive_folders(dir: &Path) -> Vec<&Path> {
     let media = |d: &Path| d == Path::new("/run/media") || d == Path::new("/media");

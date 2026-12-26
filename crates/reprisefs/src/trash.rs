@@ -713,7 +713,7 @@ impl Bins {
 type ReadBin = (io::Result<CountedBin>, Option<(u64, u64)>);
 
 /// The drive mounted at `top` as a text names it.
-fn drive_name(top: &Path) -> String {
+pub(crate) fn drive_name(top: &Path) -> String {
     let name = top.file_name().unwrap_or(top.as_os_str());
     name.to_string_lossy().into_owned()
 }
