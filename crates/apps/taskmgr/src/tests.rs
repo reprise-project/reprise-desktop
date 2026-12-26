@@ -4071,7 +4071,7 @@ fn the_headers_carry_the_machines_totals_and_the_summary_counts_programs_and_pro
 }
 
 #[test]
-fn end_process_tree_asks_once_for_the_process_and_those_under_it() {
+fn end_process_tree_asks_once_and_says_whose_processes_stay() {
     let mut ctx = ctx();
     let mut t = mgr();
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
@@ -4085,12 +4085,28 @@ fn end_process_tree_asks_once_for_the_process_and_those_under_it() {
         "a process row's menu, its file rows grey"
     );
     t.popup = None;
-    t.ask_end_tree();
-    let Some((_, Ask::EndProcess { procs, .. })) = t.asks.up() else {
-        panic!("End Process Tree asks first");
-    };
-    let pids: Vec<i32> = procs.iter().map(|h| h.pid).collect();
-    assert_eq!(pids, [41, 42], "ark and its helper");
+    // sudo under the helper, as a terminal's shell has it.
+    let mut s = with_others(snapshot());
+    s.procs.push(ProcRow { ppid: 42, ..proc(43, "sudo", 0, 0.0, 2_048) });
+    s.scopes[0].pids.push(43);
+    t.take(s, &mut ctx);
+    for (admin, held, left) in [(false, &[41, 42][..], true), (true, &[41, 42, 43], false)] {
+        t.admin = admin;
+        t.ask_end_tree();
+        let Some((b, Ask::EndProcess { procs, .. })) = t.asks.up() else {
+            panic!("End Process Tree asks first");
+        };
+        let pids: Vec<i32> = procs.iter().map(|h| h.pid).collect();
+        assert_eq!(pids, held, "administrator: {admin}");
+        let said = b.fields.text.contains("Another user's process under it keeps running.");
+        assert_eq!(said, left, "administrator: {admin}");
+        t.asks.close();
+    }
+    for k in [keysym::RIGHT, keysym::DOWN, keysym::RIGHT, keysym::DOWN] {
+        t.event(MAIN, key(k), &mut ctx);
+    }
+    assert_eq!(t.selected_proc().map(|p| p.pid), Some(43));
+    assert!(app_live_rows(&t).contains(&Some(Act::EndProcessTree)), "for an administrator");
 }
 
 /// A process End Process holds, by a pidfd of the test itself, which no test signals.
