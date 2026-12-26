@@ -539,9 +539,8 @@ mod tests {
         NonDumpable,
     }
 
-    /// A stream accepted from a child process doing `how`, and the child's pid. None when another
-    /// test's reaper took a `Zombie` first.
-    fn from_child(how: Child) -> Option<(UnixStream, i32)> {
+    /// A stream accepted from a child process doing `how`, and the child's pid.
+    fn from_child(how: Child) -> (UnixStream, i32) {
         use std::os::unix::ffi::OsStrExt;
         static CHILDREN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = CHILDREN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -582,18 +581,16 @@ mod tests {
         if flags != 0 {
             // SAFETY: an all-zero siginfo_t is valid for waitid to fill.
             let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-            // SAFETY: `info` is live; ECHILD means another reaper took the child first.
+            // SAFETY: `info` is live and the child the test's own.
             let r = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) };
-            if r != 0 && matches!(how, Child::Zombie) {
-                return None;
-            }
+            assert_eq!(r, 0, "waitid: {}", std::io::Error::last_os_error());
         }
-        Some((listener.accept().unwrap().0, pid))
+        (listener.accept().unwrap().0, pid)
     }
 
     #[test]
     fn a_peer_gone_before_its_accept_is_sandboxed() {
-        let (stream, _) = from_child(Child::Reaped).unwrap();
+        let (stream, _) = from_child(Child::Reaped);
         let s = ClientSandbox::of_stream(&stream, None);
         assert!(s.pid.is_some(), "the kernel still names the peer's pid");
         assert!(s.sandboxed(), "a reaped peer can't be inspected");
@@ -602,19 +599,16 @@ mod tests {
 
     #[test]
     fn a_peer_that_exited_unreaped_is_sandboxed() {
-        let Some((stream, pid)) = from_child(Child::Zombie) else {
-            eprintln!("skipped: another test's reaper took the child before it could be a zombie");
-            return;
-        };
+        let (stream, pid) = from_child(Child::Zombie);
         let s = ClientSandbox::of_stream(&stream, None);
         assert!(s.sandboxed(), "a zombie's root can't be inspected");
-        // SAFETY: reaps the test's own child; ECHILD if a reaper took it already.
+        // SAFETY: reaps the test's own child.
         unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
     }
 
     #[test]
     fn a_client_keeps_the_command_name_it_connected_with_after_its_process_exits() {
-        let (stream, pid) = from_child(Child::NonDumpable).unwrap();
+        let (stream, pid) = from_child(Child::NonDumpable);
         let running = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap();
         let s = ClientSandbox::of_stream(&stream, None);
         // SAFETY: kills and reaps the test's own child.
@@ -624,7 +618,7 @@ mod tests {
         }
         assert_eq!(s.process, Process::Host, "a live peer that cannot be dumped");
         assert_eq!(s.comm.as_deref(), Some(running.trim_end()));
-        let (stream, _) = from_child(Child::Reaped).unwrap();
+        let (stream, _) = from_child(Child::Reaped);
         assert_eq!(ClientSandbox::of_stream(&stream, None).comm, None);
     }
 
@@ -644,27 +638,75 @@ mod tests {
         }
     }
 
+    /// What a sandboxed program may be offered. `zwp_linux_dmabuf_v1` and
+    /// `wp_linux_drm_syncobj_manager_v1` come only with a GPU, so nothing here looks at them.
+    const SANDBOX_GLOBALS: &[&str] = &[
+        "ext_background_effect_manager_v1",
+        "org_kde_kwin_server_decoration_manager",
+        "reprise_tabs_v1",
+        "wl_compositor",
+        "wl_data_device_manager",
+        "wl_output",
+        "wl_seat",
+        "wl_shm",
+        "wl_subcompositor",
+        "wp_alpha_modifier_v1",
+        "wp_commit_timing_manager_v1",
+        "wp_content_type_manager_v1",
+        "wp_cursor_shape_manager_v1",
+        "wp_fifo_manager_v1",
+        "wp_fractional_scale_manager_v1",
+        "wp_pointer_warp_v1",
+        "wp_presentation",
+        "wp_single_pixel_buffer_manager_v1",
+        "wp_viewporter",
+        "xdg_activation_v1",
+        "xdg_system_bell_v1",
+        "xdg_toplevel_drag_manager_v1",
+        "xdg_toplevel_icon_manager_v1",
+        "xdg_toplevel_tag_manager_v1",
+        "xdg_wm_base",
+        "xdg_wm_dialog_v1",
+        "zwp_idle_inhibit_manager_v1",
+        "zwp_keyboard_shortcuts_inhibit_manager_v1",
+        "zwp_pointer_constraints_v1",
+        "zwp_pointer_gestures_v1",
+        "zwp_primary_selection_device_manager_v1",
+        "zwp_relative_pointer_manager_v1",
+        "zwp_tablet_manager_v2",
+        "zwp_text_input_manager_v3",
+        "zxdg_decoration_manager_v1",
+        "zxdg_exporter_v1",
+        "zxdg_exporter_v2",
+        "zxdg_importer_v1",
+        "zxdg_importer_v2",
+        "zxdg_output_manager_v1",
+    ];
+
     #[test]
-    fn a_flatpak_app_is_offered_no_privileged_global_on_either_socket() {
+    fn a_sandboxed_client_is_offered_only_the_listed_globals() {
+        use std::collections::BTreeSet;
+
         let mut h = crate::harness::Harness::new();
-        let mut clients =
-            [h.connect(), h.connect_sandboxed(), h.connect_in_flatpak("org.example.App")];
+        h.output("TEST-1", 1024, 768);
+        let mut clients = [
+            h.connect(),
+            h.connect_sandboxed(),
+            h.connect_in_flatpak("org.example.App"),
+            h.connect_in_snap("example_app"),
+        ];
         for c in &mut clients {
             h.roundtrip(c);
         }
-        let [host, plain, context] = clients;
-        // Also by name, for one that leaves the list.
-        let ours = [
-            "reprise_window_v1",
-            "reprise_focus_v1",
-            "ext_idle_notifier_v1",
-            "zwlr_output_manager_v1",
-            "reprise_output_trial_manager_v1",
-        ];
-        for name in PRIVILEGED_GLOBALS.iter().chain(&ours) {
-            assert_eq!(host.offered(name), *name != PORTAL_GLOBAL, "{name} outside");
-            assert!(!plain.offered(name) && !context.offered(name), "{name} inside");
+        let [host, sandboxed @ ..] = &clients;
+        let open: BTreeSet<&str> = SANDBOX_GLOBALS.iter().copied().collect();
+        let sides = "may a sandboxed program have the new one? SANDBOX_GLOBALS, else a filter \
+                     and PRIVILEGED_GLOBALS";
+        for c in sandboxed {
+            assert_eq!(c.offered(), open, "{sides}");
         }
+        let private = PRIVILEGED_GLOBALS.iter().copied().filter(|n| *n != PORTAL_GLOBAL);
+        assert_eq!(host.offered(), open.into_iter().chain(private).collect(), "{sides}");
     }
 
     #[test]
