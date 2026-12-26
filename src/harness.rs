@@ -257,18 +257,6 @@ pub fn scratch_dir(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// How long a test that [`in_child`] reruns may take before it counts as hung.
-pub const HANG: std::time::Duration = std::time::Duration::from_secs(30);
-
-const CHILD: &str = "REPRISE_TEST_CHILD";
-
-/// Set (to anything but 0) where the host allows an unprivileged user namespace and FUSE: a
-/// [`StoppedMount`] test fails there instead of skipping.
-const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
-
-/// A child's exit status when it found no FUSE mount (automake's "skipped").
-const SKIPPED: i32 = 77;
-
 /// Makes client `d` stand for process `pid`, held by a pidfd when a process has that pid.
 fn stand_for(d: &mut ClientState, pid: i32) {
     d.pid = Some(pid);
@@ -283,13 +271,6 @@ pub fn skipped(why: &str) {
     let _ = writeln!(std::io::stderr(), "{} skipped: {why}", thread.name().unwrap_or_default());
 }
 
-/// [`skipped`], but fails the test where [`REQUIRE_MOUNTS`] is set.
-fn no_mounts(why: &str) {
-    let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
-    assert!(!required, "{why}, and {REQUIRE_MOUNTS} is set");
-    skipped(why);
-}
-
 /// The render node `renderer` draws on; None, reported as [`skipped`], without one.
 pub fn render_node(renderer: &GlesRenderer) -> Option<std::path::PathBuf> {
     let node = EGLDevice::device_for_display(renderer.egl_context().display())
@@ -302,130 +283,13 @@ pub fn render_node(renderer: &GlesRenderer) -> Option<std::path::PathBuf> {
     node
 }
 
-/// In the child, true. In the parent, reruns test `name` in a child process, whose test session
-/// gives it a home of its own; fails it if it runs past [`HANG`], and returns false.
-pub fn in_child(name: &str) -> bool {
-    rerun(name, &[])
-}
-
-/// [`in_child`] with the child in a user and mount namespace of its own, for a
-/// [`StoppedMount`]; false without a child where the host allows none, or after a child that
-/// found no FUSE mount, each reported as [`skipped`].
-pub fn in_child_with_mounts(name: &str) -> bool {
-    const UNSHARE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
-    if std::env::var_os(CHILD).is_none() {
-        let probe = std::process::Command::new(UNSHARE[0]).args(&UNSHARE[1..]).arg("true").status();
-        if !probe.is_ok_and(|s| s.success()) {
-            no_mounts("no user and mount namespace here");
-            return false;
-        }
-    }
-    rerun(name, &UNSHARE)
-}
-
-fn rerun(name: &str, wrap: &[&str]) -> bool {
-    if std::env::var_os(CHILD).is_some() {
-        return true;
-    }
-    let out = scratch().join(format!("{name}.out"));
-    let exe = std::env::current_exe().expect("this test");
-    let mut command = match wrap.split_first() {
-        Some((program, args)) => {
-            let mut c = std::process::Command::new(program);
-            c.args(args).arg(exe);
-            c
-        }
-        None => std::process::Command::new(exe),
-    };
-    let mut child = command
-        .args(["--exact", name, "--test-threads=1"])
-        .env(CHILD, "1")
-        .stdout(std::fs::File::create(&out).expect("the child's output"))
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("rerun the test");
-    let until = std::time::Instant::now() + HANG;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("wait") {
-            break status;
-        }
-        if std::time::Instant::now() > until {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("{name} hung on the stopped home");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
-    if status.code() == Some(SKIPPED) {
-        no_mounts("no FUSE mount here");
-        return false;
-    }
-    let printed = std::fs::read_to_string(&out).unwrap_or_default();
-    assert!(status.success(), "the child failed:\n{printed}");
-    assert!(printed.contains("1 passed"), "the child ran the test");
-    false
-}
-
-/// A FUSE file system mounted over a folder that never answers, as a network mount that stopped
-/// answering: a call under it blocks until the mount is dropped, which unmounts it and lets the
-/// blocked calls fail with `ENOTCONN`.
-pub struct StoppedMount {
-    dir: std::ffi::CString,
-    device: Option<std::fs::File>,
-}
-
-impl StoppedMount {
-    /// Mounts over `dir`, in the child of [`in_child_with_mounts`]. Where the host allows no FUSE
-    /// mount the child ends with [`SKIPPED`].
-    pub fn over(dir: &std::path::Path) -> StoppedMount {
-        assert!(
-            std::env::var_os(CHILD).is_some(),
-            "a stopped mount is made in the child of in_child_with_mounts"
-        );
-        StoppedMount::try_over(dir).unwrap_or_else(|| std::process::exit(SKIPPED))
-    }
-
-    fn try_over(dir: &std::path::Path) -> Option<StoppedMount> {
-        use std::os::fd::AsRawFd;
-        use std::os::unix::ffi::OsStrExt;
-        let device = (std::fs::OpenOptions::new().read(true).write(true)).open("/dev/fuse").ok()?;
-        let target = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-        let fd = device.as_raw_fd();
-        let options = format!("fd={fd},rootmode=40000,user_id=0,group_id=0\0");
-        // SAFETY: every pointer is a NUL-terminated string that outlives the call.
-        let mounted = unsafe {
-            libc::mount(
-                c"stopped".as_ptr(),
-                target.as_ptr(),
-                c"fuse".as_ptr(),
-                0,
-                options.as_ptr().cast(),
-            )
-        };
-        (mounted == 0).then(|| StoppedMount { dir: target, device: Some(device) })
-    }
-}
-
-impl Drop for StoppedMount {
-    fn drop(&mut self) {
-        // MNT_FORCE, as a child waiting on its exec may hold a copy of the device.
-        // SAFETY: `dir` is a NUL-terminated path that outlives the call.
-        unsafe { libc::umount2(self.dir.as_ptr(), libc::MNT_FORCE | libc::MNT_DETACH) };
-        drop(self.device.take());
-    }
-}
-
 /// Puts an `xdg-open` that does nothing first on the process's `PATH`, once, so a document
 /// shortcut plans on a machine without xdg-utils.
 pub fn stand_in_xdg_open() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        use std::os::unix::fs::PermissionsExt;
-        let bin = scratch().join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let open = bin.join("xdg-open");
-        std::fs::write(&open, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = scratch_dir("bin");
+        reprisebus::testbus::script(&bin, "xdg-open", "");
         let path = std::env::var_os("PATH").unwrap_or_default();
         let dirs = std::iter::once(bin).chain(std::env::split_paths(&path));
         let path = std::env::join_paths(dirs).unwrap();

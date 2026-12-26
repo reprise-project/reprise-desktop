@@ -5713,13 +5713,10 @@ mod tests {
     /// A portal serving `end` on `bus`, owning the frontend's name too, so an ending query goes
     /// ahead.
     async fn fake_portal(bus: &reprisebus::testbus::Bus, end: ClosingEnd) -> zbus::Connection {
-        zbus::connection::Builder::address(bus.1.as_str())
-            .name(PORTAL)
-            .name(FRONTEND)
-            .serve_at(PORTAL_PATH, end)
-            .build()
-            .await
-            .expect("the fake portal")
+        reprisebus::testbus::service(&bus.1, PORTAL, |b| {
+            b.name(FRONTEND).serve_at(PORTAL_PATH, end)
+        })
+        .await
     }
 
     #[test]
@@ -5990,12 +5987,8 @@ mod tests {
 
     impl Logind {
         async fn on(self, bus: &reprisebus::testbus::Bus) -> zbus::Connection {
-            zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(LOGIN1_PATH, self)
-                .name(LOGIN1_NAME)
-                .build()
+            reprisebus::testbus::service(&bus.1, LOGIN1_NAME, |b| b.serve_at(LOGIN1_PATH, self))
                 .await
-                .unwrap()
         }
 
         fn asks(&self, hdr: &zbus::message::Header<'_>, password: bool) -> zbus::fdo::Result<()> {

@@ -269,14 +269,12 @@ mod tests {
 
     #[test]
     fn a_session_starts_with_its_applications_folder_on_a_stopped_mount() {
-        if !crate::harness::in_child_with_mounts(
-            "appindex::tests::a_session_starts_with_its_applications_folder_on_a_stopped_mount",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let apps = reprisexdg::data_home().expect("a data home").join("applications");
         std::fs::create_dir_all(&apps).expect("mkdir");
-        let stopped = crate::harness::StoppedMount::over(&apps);
+        let stopped = reprisebus::testsession::StoppedMount::over(&apps);
         let config = crate::config::Config::default();
         let h = crate::harness::Harness::with_host(config, crate::compositor::Host::Session);
         assert!(h.state.app_index.is_empty());
@@ -286,9 +284,7 @@ mod tests {
 
     #[test]
     fn a_stopped_folder_linked_into_the_applications_folder_holds_only_itself() {
-        if !crate::harness::in_child_with_mounts(
-            "appindex::tests::a_stopped_folder_linked_into_the_applications_folder_holds_only_itself",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let entry =
@@ -299,39 +295,24 @@ mod tests {
         std::fs::create_dir_all(&remote).expect("mkdir");
         std::fs::write(remote.join("jukebox.desktop"), entry("Jukebox")).expect("write");
         std::os::unix::fs::symlink(&remote, apps.join("remote")).expect("link");
-        let stopped = crate::harness::StoppedMount::over(&remote);
+        let stopped = reprisebus::testsession::StoppedMount::over(&remote);
         std::fs::write(apps.join("fresh.desktop"), entry("Fresh Player")).expect("write");
 
         let mut h = crate::harness::Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.state.apps_watch = AppIndexWatch::new(true);
         setup(&mut h.state);
-        let indexed = |h: &crate::harness::Harness, id: &str| {
-            h.state.app_index.iter().any(|a| a.id.as_str() == id)
-        };
-        let until = |h: &mut crate::harness::Harness, id: &str| {
-            let end = std::time::Instant::now() + Duration::from_secs(10);
-            while !indexed(h, id) && std::time::Instant::now() < end {
-                h.run_for(20);
-            }
-        };
-        until(&mut h, "fresh.desktop");
-        assert!(indexed(&h, "fresh.desktop"), "the program beside the stopped folder is indexed");
-        assert!(!indexed(&h, "remote-jukebox.desktop"));
+        let indexed = |s: &State, id: &str| s.app_index.iter().any(|a| a.id.as_str() == id);
+        h.until("the program beside the stopped folder", |s| indexed(s, "fresh.desktop"));
+        assert!(!indexed(&h.state, "remote-jukebox.desktop"));
 
         drop(stopped);
-        until(&mut h, "remote-jukebox.desktop");
-        assert!(
-            indexed(&h, "remote-jukebox.desktop"),
-            "the linked folder's program is indexed once it answers"
-        );
+        h.until("the linked folder's program", |s| indexed(s, "remote-jukebox.desktop"));
     }
 
     #[test]
     fn a_linked_folder_that_answered_then_stopped_never_holds_a_walk() {
-        if !crate::harness::in_child_with_mounts(
-            "appindex::tests::a_linked_folder_that_answered_then_stopped_never_holds_a_walk",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let base = crate::harness::scratch().join("appindex-late");
@@ -357,13 +338,13 @@ mod tests {
             apps.iter().any(|a| a.id.as_str() == "remote-jukebox.desktop")
         };
 
-        let late = crate::harness::StoppedMount::over(&remote);
+        let late = reprisebus::testsession::StoppedMount::over(&remote);
         assert!(!listed(), "a walk goes on without the late folder");
         drop(late);
         answered.recv_timeout(Duration::from_secs(60)).expect("the late answer runs the hooks");
         assert!(listed(), "a walk lists it again once it answers");
 
-        let stopped = crate::harness::StoppedMount::over(&remote);
+        let stopped = reprisebus::testsession::StoppedMount::over(&remote);
         let started = std::time::Instant::now();
         assert!(listed(), "a walk takes the last answer");
         assert!(listed(), "so does the next");

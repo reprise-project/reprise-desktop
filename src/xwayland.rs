@@ -2717,15 +2717,9 @@ mod tests {
 
     /// The owner of `selection` once there is one.
     fn owner_of(conn: &x11rb::rust_connection::RustConnection, selection: u32) -> u32 {
-        let end = Instant::now() + Duration::from_secs(60);
-        loop {
-            let owner = owner_now(conn, selection);
-            if owner != x11rb::NONE {
-                return owner;
-            }
-            assert!(Instant::now() < end, "the selection gets an owner");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let owned = || owner_now(conn, selection) != x11rb::NONE;
+        reprisebus::testbus::until("the selection gets an owner", owned);
+        owner_now(conn, selection)
     }
 
     /// A round trip: every request sent before it reached the server.
@@ -2739,11 +2733,7 @@ mod tests {
 
     /// `thread`'s result, the loop turning while it runs.
     fn join_turning<T>(h: &mut crate::harness::Harness, thread: std::thread::JoinHandle<T>) -> T {
-        let end = Instant::now() + crate::harness::CEILING;
-        while !thread.is_finished() {
-            assert!(Instant::now() < end, "the X11 client is done in time");
-            h.wait_out(5);
-        }
+        h.until("the X11 client is done", |_| thread.is_finished());
         thread.join().expect("the X11 client")
     }
 
@@ -2875,12 +2865,7 @@ mod tests {
                 }
             }
         });
-        let end = Instant::now() + crate::harness::CEILING;
-        while !reading.is_finished() {
-            assert!(Instant::now() < end, "every chunk comes in time");
-            h.roundtrip(&mut holder);
-            h.wait_out(5);
-        }
+        h.until_heard(&mut holder, "every chunk comes", |_, _| reading.is_finished());
         let got = reading.join().expect("the X11 reader");
         assert!(got == copied, "the {} bytes read are the copy", got.len());
     }
@@ -2983,11 +2968,7 @@ mod tests {
                 let _ = conn.flush();
             }
         });
-        let end = Instant::now() + crate::harness::CEILING;
-        while owner_took.try_recv().is_err() {
-            assert!(Instant::now() < end, "the X11 owner takes the clipboard");
-            h.wait_out(5);
-        }
+        h.until("the X11 owner takes the clipboard", |_| owner_took.try_recv().is_ok());
         owner
     }
 

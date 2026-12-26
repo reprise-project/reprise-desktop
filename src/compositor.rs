@@ -1865,16 +1865,14 @@ mod tests {
     /// mount that stopped answering, the text measures without a fallback face.
     #[test]
     fn a_fallback_char_never_waits_on_a_stopped_fontconfig_folder() {
-        if !crate::harness::in_child_with_mounts(
-            "compositor::tests::a_fallback_char_never_waits_on_a_stopped_fontconfig_folder",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let conf = reprisexdg::config_home().expect("a config home").join("fontconfig");
         std::fs::create_dir_all(&conf).expect("mkdir");
         // SAFETY: set before fontconfig starts, in a child running this test alone.
         unsafe { std::env::set_var("FONTCONFIG_FILE", conf.join("fonts.conf")) };
-        let stopped = crate::harness::StoppedMount::over(&conf);
+        let stopped = reprisebus::testsession::StoppedMount::over(&conf);
         let text = reprisekit::text::TextRenderer::load(&Default::default());
         assert!(text.measure("\u{4E2D}", false, 11) > 0, "the char takes a box");
         drop(stopped);
@@ -1884,9 +1882,7 @@ mod tests {
     /// font scan leaves that folder out and writes no cache.
     #[test]
     fn a_session_starts_with_its_font_folder_on_a_stopped_mount() {
-        if !crate::harness::in_child_with_mounts(
-            "compositor::tests::a_session_starts_with_its_font_folder_on_a_stopped_mount",
-        ) {
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let fonts = reprisexdg::data_home().expect("a data home").join("fonts");
@@ -1896,7 +1892,7 @@ mod tests {
         std::fs::create_dir_all(&conf).expect("mkdir");
         let text = format!("<fontconfig><dir>{}</dir></fontconfig>\n", fonts.display());
         std::fs::write(conf.join("fonts.conf"), text).expect("write");
-        let stopped = crate::harness::StoppedMount::over(&fonts);
+        let stopped = reprisebus::testsession::StoppedMount::over(&fonts);
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         assert!(!reprisekit::text::families().is_empty(), "the system's fonts");

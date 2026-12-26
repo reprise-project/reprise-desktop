@@ -1,5 +1,5 @@
 use super::*;
-use reprisebus::testbus::{bus, connect, may_ask};
+use reprisebus::testbus::{bus, connect, may_ask, mkfifo, service};
 use std::sync::{Arc, Mutex};
 
 /// Answers logind's restart-into calls, keeps every target it is asked to set, and holds the
@@ -113,12 +113,7 @@ fn serve(
     };
     let address = bus.1.clone();
     let (server, client) = zbus::block_on(async {
-        let server = zbus::connection::Builder::address(address.as_str())
-            .name(LOGIN1_NAME)
-            .serve_at(LOGIN1_PATH, fake)
-            .build()
-            .await
-            .expect("the fake logind");
+        let server = service(&address, LOGIN1_NAME, |b| b.serve_at(LOGIN1_PATH, fake)).await;
         (server, connect(&address).await)
     });
     Fake { _bus: bus, _server: server, client, set, held }
@@ -166,10 +161,7 @@ fn a_title_is_read_from_a_regular_file_and_its_first_64_kib_only() {
     let roots = std::slice::from_ref(&root);
     let dir = root.join("loader/entries");
     std::fs::create_dir_all(&dir).unwrap();
-    let pipe =
-        std::ffi::CString::new(dir.join("pipe.conf").as_os_str().as_encoded_bytes()).unwrap();
-    // SAFETY: `pipe` is a valid NUL-terminated path for the call's duration.
-    assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+    mkfifo(&dir.join("pipe.conf"));
     assert_eq!(title_under(roots, "pipe.conf"), None, "no reader blocks on it");
     let late = format!("{}\ntitle Late\n", "#".repeat(64 * 1024));
     std::fs::write(dir.join("late.conf"), late).unwrap();

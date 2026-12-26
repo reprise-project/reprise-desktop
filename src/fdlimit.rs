@@ -69,16 +69,7 @@ mod tests {
     #[test]
     fn raise_lifts_the_soft_limit_to_the_hard_one_and_repeats_harmlessly() {
         // Lowering the limit would starve the other tests of descriptors: run alone.
-        const ALONE: &str = "REPRISE_FDLIMIT_TEST_ALONE";
-        if std::env::var_os(ALONE).is_none() {
-            let name =
-                "fdlimit::tests::raise_lifts_the_soft_limit_to_the_hard_one_and_repeats_harmlessly";
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", name, "--quiet", "--test-threads=1"])
-                .env(ALONE, "1")
-                .status()
-                .unwrap();
-            assert!(status.success(), "the test passes in a process of its own");
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let hard = nofile().rlim_max;

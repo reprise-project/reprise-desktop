@@ -16,7 +16,7 @@ use crate::tray::{
 use repriseaudio::sounds::Sound;
 use reprisebus::launcher;
 use reprisebus::peer::AppIdentity;
-use reprisebus::testbus::until_async;
+use reprisebus::testbus::{connect, until_async};
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
 use std::collections::HashMap;
@@ -1240,7 +1240,7 @@ fn a_session_deferring_to_another_takes_only_free_names_and_replaces_none() {
 /// On a private bus, hosted as the compositor does.
 async fn screensaver_on(bus: &str) -> (Loop, Connection) {
     let (tx, _events) = test_events();
-    let conn = zbus::connection::Builder::address(bus).build().await.unwrap();
+    let conn = connect(bus).await;
     let lp = test_loop(conn.clone(), tx);
     host_screensaver(&conn, &lp.kept).await.unwrap();
     (lp, conn)
@@ -1284,7 +1284,7 @@ fn a_later_session_takes_the_screensaver_name_and_hands_it_back_when_it_leaves()
 fn a_session_gets_the_screensaver_name_once_a_holder_allowing_no_replacement_leaves() {
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
-        let holder = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
+        let holder = connect(&bus.1).await;
         own(&holder, SCREENSAVER_NAME, name_flags(true)).await.unwrap();
         let (_lp, ours) = screensaver_on(&bus.1).await;
         assert!(screensaver_owned_by(&ours, &holder).await);
@@ -1298,7 +1298,7 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let (mut lp, ours) = screensaver_on(&bus.1).await;
-        let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
+        let other = connect(&bus.1).await;
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .interface(SCREENSAVER_NAME)
@@ -1346,10 +1346,10 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let (tx, events) = test_events();
-        let ours = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
+        let ours = connect(&bus.1).await;
         let mut lp = test_loop(ours.clone(), tx);
         view::host(&ours, lp.kept.clone(), "reprise.view.session7").await.unwrap();
-        let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
+        let other = connect(&bus.1).await;
         let owner = reprisebus::name_owner(&other, "reprise.view.session7").await;
         assert_eq!(owner.as_deref(), ours.unique_name().map(|n| n.as_str()));
         let owner = owner.unwrap();
@@ -1399,7 +1399,7 @@ fn get_active_reads_locked_before_the_first_lock_report() {
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let (_lp, ours) = screensaver_on(&bus.1).await;
-        let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
+        let other = connect(&bus.1).await;
         let reply = other
             .call_method(
                 Some(ours.unique_name().unwrap().as_str()),
@@ -1489,10 +1489,10 @@ fn names_a_starting_session_took_and_let_go_come_back_to_the_running_tray() {
     let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     zbus::block_on(async {
-        let watching = observer(&bus).await;
+        let watching = connect(&bus.1).await;
         let ours = owner_of(&watching, NOTIFY_NAME).await;
         assert!(ours.is_some(), "the tray hosts {NOTIFY_NAME}");
-        let taker = observer(&bus).await;
+        let taker = connect(&bus.1).await;
         let theirs = taker.unique_name().map(|n| n.to_string());
         for name in [NOTIFY_NAME, WATCHER_NAME] {
             own(&taker, name, name_flags(false)).await.unwrap();
@@ -1515,7 +1515,7 @@ fn a_name_held_at_log_on_is_taken_once_free_but_for_the_notifications_or_when_th
     for defers in [false, true] {
         let bus = reprisebus::testbus::bus_with_no_services();
         zbus::block_on(async {
-            let holder = observer(&bus).await;
+            let holder = connect(&bus.1).await;
             let watcher = Watcher {
                 items: Arc::default(),
                 registrations: async_channel::unbounded().0,
@@ -1532,7 +1532,7 @@ fn a_name_held_at_log_on_is_taken_once_free_but_for_the_notifications_or_when_th
             let tray = setup(&kept, Some(&bus.1)).await.unwrap();
             let ours = tray.conn.unique_name().map(|n| n.to_string());
             let script = async {
-                let server = observer(&bus).await;
+                let server = connect(&bus.1).await;
                 for (name, want) in
                     [(NOTIFY_NAME, None), (WATCHER_NAME, ours.clone().filter(|_| !defers))]
                 {
@@ -1708,10 +1708,10 @@ fn of_two_calls_for_one_notification_sent_at_once_the_later_one_holds() {
     let bus = reprisebus::testbus::bus_with_no_services();
     let (tx, events) = test_events();
     let shown = zbus::block_on(async {
-        let server = observer(&bus).await;
+        let server = connect(&bus.1).await;
         let notes = test_notes(&Arc::new(test_kept(tx)));
         reprisebus::testbus::serve(&server, NOTIFY_PATH, notes).await;
-        let client = observer(&bus).await;
+        let client = connect(&bus.1).await;
         let to = server.unique_name().unwrap().to_string();
         let notify = async |replaces: u32, summary: &str, cover: Option<&std::path::Path>| {
             let cover = cover.map(|c| ("image-path", Variant::from(c.display().to_string())));
@@ -1780,10 +1780,8 @@ fn a_host_senders_notification_keeps_the_app_it_names() {
 
 #[test]
 fn a_notifications_desktop_entry_never_waits_on_a_stopped_applications_folder() {
-    use crate::harness::{StoppedMount, in_child_with_mounts};
-    if !in_child_with_mounts(
-        "tray::dbus::tests::a_notifications_desktop_entry_never_waits_on_a_stopped_applications_folder",
-    ) {
+    use reprisebus::testsession::StoppedMount;
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let bus = reprisebus::testbus::bus();
@@ -2439,7 +2437,7 @@ impl Relayed {
         // A cut before setup ends fails the first connection, which serve never retries, and a
         // peer acting on the first name it sees can beat setup to the later ones.
         let tray = zbus::block_on(async {
-            let observer = observer(bus).await;
+            let observer = connect(&bus.1).await;
             let rule = zbus::MatchRule::builder()
                 .msg_type(zbus::message::Type::Signal)
                 .interface(WATCHER_IFACE)
@@ -2467,10 +2465,6 @@ impl Relayed {
     }
 }
 
-async fn observer(bus: &reprisebus::testbus::Bus) -> Connection {
-    zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap()
-}
-
 /// Waits for an owner other than `not`.
 async fn new_owner(observer: &Connection, name: &str, not: Option<&str>) -> Option<String> {
     let mut owner = None;
@@ -2487,7 +2481,7 @@ fn a_tray_dropped_by_the_bus_connects_again_and_takes_its_names_back() {
     let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     let (first, again) = zbus::block_on(async {
-        let observer = observer(&bus).await;
+        let observer = connect(&bus.1).await;
         let first = new_owner(&observer, NOTIFY_NAME, None).await;
         tray.relay.cut();
         let again = new_owner(&observer, NOTIFY_NAME, first.as_deref()).await;
@@ -2504,7 +2498,7 @@ fn a_sandboxed_program_naming_another_on_the_taskbar_counts_for_itself() {
     let proc = flatpak_proc("badge", "org.example.Mail");
     let tray = Relayed::seeing(&bus, Identities::under(&proc));
     let app = zbus::block_on(async {
-        let peer = observer(&bus).await;
+        let peer = connect(&bus.1).await;
         let keys = HashMap::from([("count", Variant::from(99i64))]);
         let body = ("application://org.mozilla.firefox.desktop", keys);
         peer.emit_signal(None::<&str>, "/", launcher::IFACE, "Update", &body).await.unwrap();
@@ -2524,9 +2518,9 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
     let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     let gone = zbus::block_on(async {
-        let observer = observer(&bus).await;
+        let observer = connect(&bus.1).await;
         let first = new_owner(&observer, NOTIFY_NAME, None).await;
-        let peer = self::observer(&bus).await;
+        let peer = self::connect(&bus.1).await;
         let holder = peer.unique_name().unwrap().to_string();
         let path = SCREENSAVER_PATHS[0];
         let inhibit = ("mpv", "video");
@@ -2545,7 +2539,7 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
             .await
             .unwrap();
         // Known to the tray by its progress alone.
-        let copier = self::observer(&bus).await;
+        let copier = self::connect(&bus.1).await;
         let keys = HashMap::from([("progress", Variant::from(0.5))]);
         let body = ("application://mail.desktop", keys);
         let sent = copier.emit_signal(None::<&str>, "/", launcher::IFACE, "Update", &body);
@@ -2598,7 +2592,7 @@ fn the_remote_desktop_server_is_told_as_it_takes_its_name_and_lets_it_go() {
             }
         };
         assert!(!told().await, "none runs at the start");
-        let server = observer(&bus).await;
+        let server = connect(&bus.1).await;
         server.request_name(reprisebus::remote::NAME).await.unwrap();
         assert!(told().await);
         server.release_name(reprisebus::remote::NAME).await.unwrap();
@@ -2612,7 +2606,7 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
     let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     let back = zbus::block_on(async {
-        let observer = observer(&bus).await;
+        let observer = connect(&bus.1).await;
         let first = new_owner(&observer, NOTIFY_NAME, None).await;
         let dbus = zbus::fdo::DBusProxy::new(&observer).await.unwrap();
         let mut notify_owners =

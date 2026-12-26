@@ -396,9 +396,7 @@ mod tests {
     #[test]
     fn a_sandbox_that_ends_while_its_accepts_fail_loses_its_socket() {
         // The accepts fail for want of descriptors, which would starve the other tests.
-        if !crate::harness::in_child(
-            "accept::tests::a_sandbox_that_ends_while_its_accepts_fail_loses_its_socket",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let mut h = Harness::new();

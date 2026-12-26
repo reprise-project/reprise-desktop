@@ -257,13 +257,9 @@ mod tests {
     #[test]
     fn the_login_screen_starts_its_reader_with_one_wayland_connection_and_stops_it() {
         let dir = crate::harness::scratch_dir("greeter-reader");
-        let reader = dir.join("reader");
-        std::fs::write(
-            &reader,
-            "#!/bin/sh\nreadlink /proc/$$/fd/$WAYLAND_SOCKET > \"$0.fd\"\nenv > \"$0.env\"\nexec sleep 30\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&reader, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let body =
+            "readlink /proc/$$/fd/$WAYLAND_SOCKET > \"$0.fd\"\nenv > \"$0.env\"\nexec sleep 30";
+        let reader = reprisebus::testbus::script(&dir, "reader", body);
         let mut h = crate::harness::Harness::with_host(Default::default(), Host::Greeter);
         h.output("TEST-1", 1024, 768);
 

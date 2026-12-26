@@ -292,11 +292,8 @@ mod tests {
     }
 
     fn until_ended(child: &mut std::process::Child) {
-        let end = Instant::now() + Duration::from_secs(20);
-        while child.try_wait().expect("wait").is_none() {
-            assert!(Instant::now() < end, "the wait ends the server");
-            std::thread::sleep(MS * 5);
-        }
+        let ended = || child.try_wait().expect("wait").is_some();
+        reprisebus::testbus::until("the wait ends the server", ended);
     }
 
     #[test]

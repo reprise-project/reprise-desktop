@@ -524,8 +524,9 @@ fn open_quick_overflow(h: &mut crate::harness::Harness) {
 
 /// Every icon the open menu waits on.
 fn land_menu_icons(h: &mut crate::harness::Harness) {
-    crate::icon::land_until(h, |h| {
-        h.state.icon_jobs.decoding.is_empty() && h.state.menus[0].icons.waits.is_empty()
+    h.dispatch();
+    h.until("the icons land", |s| {
+        s.icon_jobs.decoding.is_empty() && s.menus[0].icons.waits.is_empty()
     });
 }
 
@@ -1454,9 +1455,7 @@ fn resting_on_a_submenus_frame_keeps_it_open_with_its_lead_row_lit() {
 /// button back.
 #[test]
 fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
-    if !crate::harness::in_child(
-        "menuview::tests::quick_launch_pins_and_unpins_land_in_the_order_asked",
-    ) {
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
     let apps = reprisefs::apps::user_applications_dir().expect("a data home");

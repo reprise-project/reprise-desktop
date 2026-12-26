@@ -1440,9 +1440,7 @@ mod tests {
     fn scan_shows_a_fifo_and_an_oversized_launcher_as_plain_files() {
         let dir = fixture("fifo");
         let fifo = dir.join("pipe.desktop");
-        let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path that outlives the call.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o755) }, 0);
+        reprisebus::testbus::mkfifo(&fifo);
         chmod_exec(&fifo);
         let big = format!(
             "[Desktop Entry]\nType=Application\nName=Big\nExec=big\n#{}\n",

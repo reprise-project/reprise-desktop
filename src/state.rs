@@ -474,10 +474,8 @@ mod tests {
 
     #[test]
     fn a_flush_gives_up_on_a_writer_that_finishes_nothing_for_its_wait() {
-        use crate::harness::{StoppedMount, in_child_with_mounts};
-        if !in_child_with_mounts(
-            "state::tests::a_flush_gives_up_on_a_writer_that_finishes_nothing_for_its_wait",
-        ) {
+        use reprisebus::testsession::StoppedMount;
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let dir = scratch("stuck-writer");
@@ -502,9 +500,7 @@ mod tests {
     #[test]
     fn a_flush_waits_on_a_slow_writer_while_it_finishes_writes() {
         use std::sync::Arc;
-        if !crate::harness::in_child(
-            "state::tests::a_flush_waits_on_a_slow_writer_while_it_finishes_writes",
-        ) {
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let (idle, step) = (Duration::from_secs(1), Duration::from_millis(300));

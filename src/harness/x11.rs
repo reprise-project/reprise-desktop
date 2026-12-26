@@ -180,14 +180,7 @@ impl Harness {
             let connecting = std::thread::spawn(move || {
                 crate::xwayland::connect(display, cookie).map_err(|e| e.to_string())
             });
-            while !connecting.is_finished() {
-                assert!(
-                    std::time::Instant::now() < end,
-                    "Xwayland answers within {:?}",
-                    super::CEILING
-                );
-                self.run_for(5);
-            }
+            self.until("Xwayland answers", |_| connecting.is_finished());
             let why = match connecting.join().expect("connect") {
                 Ok(conn) => break conn,
                 Err(why) => why,

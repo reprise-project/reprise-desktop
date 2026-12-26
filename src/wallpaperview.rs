@@ -3224,11 +3224,9 @@ mod tests {
 
     #[test]
     fn a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs() {
-        use crate::harness::{Harness, StoppedMount, in_child_with_mounts, scratch};
-        if !in_child_with_mounts(
-            "wallpaperview::tests::\
-             a_background_on_a_drive_that_stopped_answering_holds_up_neither_the_next_nor_file_jobs",
-        ) {
+        use crate::harness::{Harness, scratch};
+        use reprisebus::testsession::StoppedMount;
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let (drive, _) = slides(&scratch(), "stopped-drive", &[]);

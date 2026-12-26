@@ -510,20 +510,8 @@ pub(crate) fn two_outputs(style: &str, root: &std::path::Path) -> crate::harness
 /// Until no icon decodes.
 #[cfg(test)]
 pub(crate) fn land(h: &mut crate::harness::Harness) {
-    land_until(h, |h| h.state.icon_jobs.decoding.is_empty());
-}
-
-#[cfg(test)]
-pub(crate) fn land_until(
-    h: &mut crate::harness::Harness,
-    done: impl Fn(&crate::harness::Harness) -> bool,
-) {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     h.dispatch();
-    while !done(h) {
-        assert!(std::time::Instant::now() < end, "the icons never landed");
-        h.run_for(5);
-    }
+    h.until("the icons land", |s| s.icon_jobs.decoding.is_empty());
 }
 
 #[cfg(test)]

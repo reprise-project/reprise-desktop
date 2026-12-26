@@ -479,6 +479,7 @@ fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Cut) -> Loaded {
 mod tests {
     use super::*;
     use crate::theme::Color;
+    use reprisebus::testbus::TURNED;
 
     #[test]
     fn an_oversized_header_is_refused_before_decoding() {
@@ -712,32 +713,9 @@ mod tests {
         );
     }
 
-    /// An 8x4 JPEG, red left and blue right, tagged Exif orientation 6: shown 4x8, red on top.
-    fn written_turned(name: &str) -> std::path::PathBuf {
-        use image::ImageEncoder as _;
-        let img = image::RgbImage::from_fn(8, 4, |x, _| {
-            image::Rgb(if x < 4 { [255, 0, 0] } else { [0, 0, 255] })
-        });
-        // A big-endian TIFF header and one IFD0 entry: Orientation (0x0112), SHORT, 1, value 6.
-        let exif = [
-            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
-            0,
-        ];
-        let mut bytes = Vec::new();
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
-        enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8).unwrap();
-        let path = std::env::temp_dir().join(format!("reprise-turn-{}-{name}", std::process::id()));
-        std::fs::write(&path, bytes).unwrap();
-        path
-    }
-
     /// An 8x4 RGB picture decodes into 96 bytes; a quarter turn copies them once more.
     #[test]
     fn a_quarter_turn_counts_its_copy_against_the_decode_cap() {
-        let path = written_turned("cap.jpg");
-        let turned = std::fs::read(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
         let mut plain = Vec::new();
         image::RgbImage::new(8, 4)
             .write_to(&mut std::io::Cursor::new(&mut plain), image::ImageFormat::Jpeg)
@@ -748,10 +726,10 @@ mod tests {
         };
         assert_eq!(decode(&plain, 150).ok(), Some((8, 4)));
         assert!(
-            matches!(decode(&turned, 150), Err(image::ImageError::Limits(_))),
+            matches!(decode(TURNED, 150), Err(image::ImageError::Limits(_))),
             "the turned copy passes 150 bytes"
         );
-        assert_eq!(decode(&turned, 200).ok(), Some((4, 8)));
+        assert_eq!(decode(TURNED, 200).ok(), Some((4, 8)));
     }
 
     /// Only the PNG decoder reads RGB there, and only it keeps to a memory limit.
@@ -800,7 +778,8 @@ mod tests {
 
     #[test]
     fn a_jpeg_shows_upright_by_its_exif_orientation_under_every_position() {
-        let path = written_turned("turned.jpg");
+        let path = std::env::temp_dir().join("wallpaper-turned.jpg");
+        std::fs::write(&path, TURNED).unwrap();
         let cut = |position| Cut { position, w: 4, h: 8 };
         let mut shown = Vec::new();
         for position in [Position::Stretch, Position::Fill, Position::Center] {
@@ -845,17 +824,12 @@ mod tests {
     /// A reprise-decode stand-in in `dir` that leaves `ran` behind and runs `body` after reading
     /// its request.
     fn fake_helper(dir: &Path, body: &str, budget: u64) -> Helper {
-        use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("reprise-decode");
         let ran = dir.join("ran");
         // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
-        let script = format!(
-            "#!/bin/sh\nprlimit --core=1 --pid $$\ncat >/dev/null\ntouch '{}'\n{body}\n",
-            ran.display()
-        );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Helper { program: Some(path), budget }
+        let script =
+            format!("prlimit --core=1 --pid $$\ncat >/dev/null\ntouch '{}'\n{body}", ran.display());
+        let program = reprisebus::testbus::script(dir, "reprise-decode", &script);
+        Helper { program: Some(program), budget }
     }
 
     /// Larger than any picture here, so none is reduced.

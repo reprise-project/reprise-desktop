@@ -270,15 +270,7 @@ mod tests {
     #[test]
     fn a_made_effect_leaves_no_compiler_tables_in_the_heap() {
         // The heap's size is the whole process's.
-        const ALONE: &str = "REPRISE_COMPILER_TEST_ALONE";
-        if std::env::var_os(ALONE).is_none() {
-            let name = "shaders::tests::a_made_effect_leaves_no_compiler_tables_in_the_heap";
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", name, "--quiet"])
-                .env(ALONE, "1")
-                .status()
-                .unwrap();
-            assert!(status.success(), "the test passes in a process of its own");
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         const TABLES: usize = 3 << 20;

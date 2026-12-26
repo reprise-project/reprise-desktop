@@ -369,17 +369,13 @@ mod tests {
     /// A harness whose `reprise-portal` is a script in folder `name` that notes its start in
     /// the file returned, then sleeps.
     fn sleeping_portal(name: &str) -> (Harness, std::path::PathBuf, std::path::PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
         let mut h = Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.output("o", 1024, 768);
         let dir = crate::harness::scratch_dir(name);
         let started = dir.join("started");
-        let _ = std::fs::remove_file(&started);
-        let portal = dir.join("reprise-portal");
-        let script = format!("#!/bin/sh\necho $$ >> '{}'\nexec sleep 30\n", started.display());
-        std::fs::write(&portal, script).unwrap();
-        std::fs::set_permissions(&portal, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let body = format!("echo $$ >> '{}'\nexec sleep 30", started.display());
+        reprisebus::testbus::script(&dir, "reprise-portal", &body);
         let path = std::env::var("PATH").unwrap_or_default();
         (h.state.env.login).push(("PATH", format!("{}:{path}", dir.display())));
         (h, dir, started)

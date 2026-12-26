@@ -2360,9 +2360,7 @@ fn a_found_files_row_opens_the_file_menu() {
 /// program's launcher lands on the desktop.
 #[test]
 fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
-    if !crate::harness::in_child_with_mounts(
-        "startpanelview::tests::add_to_desktop_never_waits_on_a_stopped_applications_folder",
-    ) {
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let apps = reprisefs::apps::user_applications_dir().expect("a data home");
@@ -2380,7 +2378,7 @@ fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
         reprisefs::apps::scan_files(std::slice::from_ref(&apps));
     let add = || crate::startmenu::StartRow::AddToDesktop("writer.desktop".into());
 
-    let stopped = crate::harness::StoppedMount::over(&apps);
+    let stopped = reprisebus::testsession::StoppedMount::over(&apps);
     h.state.start_row(add());
     drop(stopped);
 
@@ -2391,19 +2389,12 @@ fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
             .flatten()
             .any(|e| e.path().extension().is_some_and(|x| x == "desktop"))
     };
-    let until = std::time::Instant::now() + crate::harness::HANG / 2;
-    while !landed() {
-        assert!(std::time::Instant::now() < until, "the launcher never landed");
-        h.dispatch();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    h.until("the launcher lands", |_| landed());
 }
 
 #[test]
 fn add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them() {
-    if !crate::harness::in_child(
-        "startpanelview::tests::add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them",
-    ) {
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
     let apps = reprisefs::apps::user_applications_dir().expect("a data home");
@@ -2429,16 +2420,7 @@ fn add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them() {
         h.state.start_row(crate::startmenu::StartRow::AddToDesktop(id.into()));
         let name = format!("\nName={}\n", shown.last().expect("a name"));
         let read = || std::fs::read_to_string(desk.join(id)).unwrap_or_default();
-        let until = std::time::Instant::now() + crate::harness::HANG / 2;
-        while !read().contains(&name) {
-            assert!(
-                std::time::Instant::now() < until,
-                "{id} lands named{name}but reads:\n{}",
-                read()
-            );
-            h.dispatch();
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        h.until(&format!("{id} lands named{name}"), |_| read().contains(&name));
         let text = read();
         let tag = (shown.last().expect("a name"))
             .strip_prefix("VLC media player")
@@ -2457,9 +2439,7 @@ fn add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them() {
 /// and Uninstall rows all return at once.
 #[test]
 fn program_rows_never_wait_on_a_stopped_applications_folder() {
-    if !crate::harness::in_child_with_mounts(
-        "startpanelview::tests::program_rows_never_wait_on_a_stopped_applications_folder",
-    ) {
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let apps = reprisefs::apps::user_applications_dir().expect("a data home");
@@ -2480,7 +2460,7 @@ fn program_rows_never_wait_on_a_stopped_applications_folder() {
     h.state.launches.pin(&id);
     let row = || "writer.desktop".to_string();
 
-    let stopped = crate::harness::StoppedMount::over(&apps);
+    let stopped = reprisebus::testsession::StoppedMount::over(&apps);
     h.state.toggle_start(h.state.bars[0].tree);
     let v = h.state.start_panel.as_ref().expect("Start opened");
     assert_eq!(
@@ -2502,9 +2482,7 @@ fn program_rows_never_wait_on_a_stopped_applications_folder() {
 /// Start, its search, the launcher and Documents write folders by what the last check read of it.
 #[test]
 fn lists_name_folders_without_waiting_on_a_stopped_home() {
-    if !crate::harness::in_child(
-        "startpanelview::tests::lists_name_folders_without_waiting_on_a_stopped_home",
-    ) {
+    if !reprisebus::testsession::alone(|_| ()) {
         return;
     }
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
@@ -2558,8 +2536,7 @@ fn lists_name_folders_without_waiting_on_a_stopped_home() {
     h.state.toggle_launcher();
 
     std::fs::remove_file(&user_dirs).expect("remove");
-    let made = std::process::Command::new("mkfifo").arg(&user_dirs).status();
-    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    reprisebus::testbus::mkfifo(&user_dirs);
 
     h.state.toggle_start(h.state.bars[0].tree);
     for sym in [keys::KEY_Down, keys::KEY_Right] {
@@ -2619,9 +2596,7 @@ fn lists_name_folders_without_waiting_on_a_stopped_home() {
 /// with that folder on a mount that stopped answering, the row returns at once.
 #[test]
 fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
-    if !crate::harness::in_child_with_mounts(
-        "startpanelview::tests::unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder",
-    ) {
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let apps = reprisefs::apps::user_applications_dir().expect("a data home");
@@ -2639,7 +2614,7 @@ fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
     let quick = reprisefs::quicklaunch::dir().expect("a config home");
 
     crate::fsjobs::setup(&mut h.state);
-    let stopped = crate::harness::StoppedMount::over(&quick);
+    let stopped = reprisebus::testsession::StoppedMount::over(&quick);
     h.state.start_row(crate::startmenu::StartRow::UnpinTaskbar(row()));
     drop(stopped);
 }

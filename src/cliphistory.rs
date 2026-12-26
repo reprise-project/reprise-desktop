@@ -1026,15 +1026,9 @@ mod tests {
     }
 
     fn read_over(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient) {
-        let end = std::time::Instant::now() + Duration::from_secs(60);
-        loop {
-            h.roundtrip(c);
-            h.run_for(5);
-            if !c.side.source_sends.is_empty() && h.state.panels.history.capture.is_none() {
-                return;
-            }
-            assert!(std::time::Instant::now() < end, "the read never ended");
-        }
+        h.until_heard(c, "the read ends", |s, c| {
+            !c.side.source_sends.is_empty() && s.panels.history.capture.is_none()
+        });
     }
 
     #[test]
