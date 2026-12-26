@@ -492,6 +492,23 @@ impl Combo {
         }
     }
 
+    /// The text of the lit row, which leaves the open list; `None` while that is closed. The next
+    /// row is lit, and goes into the field when that held the one that left.
+    pub fn remove_lit(&mut self) -> Option<String> {
+        let at = self.open?;
+        let held = self.matching() == Some(at);
+        let gone = self.items.remove(at);
+        let next = at.min(self.items.len().saturating_sub(1));
+        self.selected = next;
+        self.open = (!self.items.is_empty()).then_some(next);
+        self.top = self.top.min(self.items.len().saturating_sub(self.visible()));
+        self.list_at = None;
+        if held && let Some(edit) = self.edit.as_mut() {
+            edit.set_selected(self.items.get(next).map_or("", |it| &it.text));
+        }
+        Some(gone.text)
+    }
+
     /// A reader asked to see row `i` of the open list: it scrolls in and the highlight stays.
     /// True when it moved.
     pub fn reveal(&mut self, i: usize) -> bool {

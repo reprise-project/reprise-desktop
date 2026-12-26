@@ -253,6 +253,12 @@ pub fn forget_window_frames() -> zbus::Result<()> {
     Ok(())
 }
 
+/// Forgets the lines typed in Run.
+pub fn clear_run_history() -> zbus::Result<()> {
+    call("ClearRunHistory", &())?;
+    Ok(())
+}
+
 /// Has the compositor reread `windows.toml` and `filedialog.toml`, after Settings imported them.
 pub fn reload_remembered() -> zbus::Result<()> {
     call("ReloadRemembered", &())?;

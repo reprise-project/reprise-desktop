@@ -269,8 +269,9 @@ impl State {
         );
     }
 
-    /// Also the places programs keep for recent files.
+    /// Also the places programs keep for recent files, and the lines typed in Run.
     pub fn clear_recent(&mut self) {
+        self.clear_run_history();
         self.edit_recent(repriseconf::statefile::clear_recent, |why| {
             tr!("start-recent-not-cleared", why = why)
         });

@@ -1285,7 +1285,7 @@ fn recent_items_narrows_to_the_room_beside_its_row() {
 }
 
 #[test]
-fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
+fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel_and_runs_history() {
     let dir = crate::harness::scratch_dir("recent-items-clear");
     let [a, b] = ["a.txt", "b.txt"].map(|n| dir.join(n));
     let xbel = dir.join("recently-used.xbel");
@@ -1301,6 +1301,11 @@ fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
     );
     h.output("TEST-1", 1920, 1080);
     h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
+    let state = dir.file("state.toml", "run_history = [\"mysql -psecret\"]\n");
+    crate::state::OWN_PATH.set(Some(state.clone()));
+    h.state.persisted = Some(crate::state::load_from(&state));
+    crate::dialogview::setup(&mut h.state);
+    assert_eq!(h.state.dialogs.run_history, ["mysql -psecret"]);
     let labels = |h: &mut crate::harness::Harness| -> Vec<(String, bool)> {
         let bar = h.state.bars[0].tree;
         if h.state.start_panel.is_none() {
@@ -1340,6 +1345,12 @@ fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
     let text = std::fs::read_to_string(&xbel).unwrap();
     assert!(!text.contains("<bookmark "), "the xbel holds no bookmark: {text}");
     assert_eq!(labels(&mut h), [("(Empty)".to_string(), false)]);
+    assert!(h.state.dialogs.run_history.is_empty());
+    crate::state::flush();
+    assert!(crate::state::load_from(&state).run_history.is_empty());
+    h.state.dialogs.run_history = vec!["true".into()];
+    let clear = ("Clear Recent Items".to_string(), true);
+    assert_eq!(labels(&mut h), [("(Empty)".to_string(), false), clear], "Run's lines alone");
 }
 
 /// A Glass harness reading `xbel` with Recent Items open.

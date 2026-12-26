@@ -1041,3 +1041,23 @@ fn a_closed_editable_combo_selects_no_row_for_a_reader() {
     assert!(c.toggle());
     assert_eq!(selected(&c), Some(true), "open, the pick is selected");
 }
+
+#[test]
+fn a_row_taken_out_of_the_open_list_lights_the_next_and_leaves_typed_text() {
+    let mut c = Combo::new(&["a", "b", "c", "d"], 0, 2);
+    c.edit = Some(TextEdit::new("d", false));
+    assert_eq!(c.remove_lit(), None, "closed");
+    c.toggle();
+    assert_eq!((c.open, c.top), (Some(3), 2));
+    assert_eq!(c.remove_lit().as_deref(), Some("d"));
+    assert_eq!((c.open, c.top, c.text()), (Some(2), 1, "c"), "no empty row under the last");
+    c.hover(1);
+    assert_eq!(c.remove_lit().as_deref(), Some("b"), "the row under the pointer");
+    assert_eq!((c.open, c.text()), (Some(1), "c"));
+    c.set_text("typed");
+    assert_eq!(c.remove_lit().as_deref(), Some("c"));
+    assert_eq!((c.open, c.text()), (Some(0), "typed"));
+    c.set_text("a");
+    assert_eq!(c.remove_lit().as_deref(), Some("a"));
+    assert_eq!((c.open, c.text()), (None, ""));
+}

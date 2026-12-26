@@ -176,12 +176,24 @@ pub fn take_saved(state: &mut State, p: &crate::state::Persisted) {
     for cmd in p.run_history.iter().rev() {
         crate::dialog::remember(&mut history, cmd);
     }
-    if history != p.run_history
-        && let Some(read) = state.state_read()
-    {
-        crate::state::save_dialogs(read, &history);
+    match history == p.run_history {
+        true => state.dialogs.run_history = history,
+        false => state.keep_run_history(history),
     }
-    state.dialogs.run_history = history;
+}
+
+impl State {
+    /// `history` is Run's from here on, in the state file too.
+    pub(crate) fn keep_run_history(&mut self, history: Vec<String>) {
+        self.dialogs.run_history = history;
+        if let Some(read) = self.state_read() {
+            crate::state::save_dialogs(read, &self.dialogs.run_history);
+        }
+    }
+
+    pub fn clear_run_history(&mut self) {
+        self.keep_run_history(Vec::new());
+    }
 }
 
 /// Hides the underlines of every dialog but the one at stack index `keyboard`; whether any were

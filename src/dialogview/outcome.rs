@@ -13,6 +13,7 @@ impl Outcome {
                 | Outcome::Location { .. }
                 | Outcome::RestartInto { .. }
                 | Outcome::Notice(_)
+                | Outcome::ForgetLine(_)
                 | Outcome::Run(_)
                 | Outcome::BrowseRun
                 | Outcome::TraySystemIcons
@@ -56,6 +57,12 @@ impl State {
                 }
             }
             Outcome::Notice(d) => self.open_dialog_over(*d),
+            Outcome::ForgetLine(line) => {
+                let mut history = std::mem::take(&mut self.dialogs.run_history);
+                history.retain(|l| *l != line);
+                self.keep_run_history(history);
+                self.redraw_top_dialog();
+            }
             Outcome::Run(cmd) => {
                 if let Some(from) = self.dialogs.views.last().map(|v| v.id) {
                     self.run_line_activated(&cmd, from);
