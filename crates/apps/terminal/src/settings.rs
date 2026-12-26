@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use reprisekit::theme::TextUnits;
 use reprisekit::{ioerr, tr};
 use serde::{Deserialize, Serialize};
 use toml_edit::{ArrayOfTables, Table, Value, value};
@@ -268,11 +269,13 @@ fn table(s: &Settings) -> toml::Table {
 }
 
 /// What the window keeps between runs, in `$XDG_STATE_HOME/reprise/terminal.toml`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
     /// Logical px; none until the window was sized by hand.
     pub window: Option<(i32, i32)>,
+    /// Percent: the text size `window` was given at.
+    pub text_size: u32,
 }
 
 pub fn state_path() -> PathBuf {
@@ -286,7 +289,13 @@ impl State {
             window: state
                 .window
                 .map(|(w, h)| (w.max(repriseapp::MIN_SIZE.0), h.max(repriseapp::MIN_SIZE.1))),
+            ..state
         }
+    }
+
+    /// `window` grown to the text size `percent`, as the cells are.
+    pub fn window_at(self, percent: u32) -> Option<(i32, i32)> {
+        Some(TextUnits::new(percent, self.text_size).size(self.window?))
     }
 
     pub fn save(&self, path: &Path) {
@@ -409,9 +418,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("reprise").join("terminal.toml");
         assert_eq!(State::load(&p), State::default(), "no file, no size");
-        State { window: Some((900, 500)) }.save(&p);
-        assert_eq!(State::load(&p).window, Some((900, 500)));
-        State { window: Some((3, 3)) }.save(&p);
+        let sized = State { window: Some((900, 500)), text_size: 200 };
+        sized.save(&p);
+        assert_eq!(State::load(&p), sized);
+        State { window: Some((3, 3)), ..sized }.save(&p);
         assert_eq!(State::load(&p).window, Some(repriseapp::MIN_SIZE));
     }
 
