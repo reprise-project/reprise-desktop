@@ -577,7 +577,6 @@ struct SettingsApp {
     /// (app id, title), being asked of the compositor for the rule dialog.
     open_windows: Option<Receiver<Vec<(String, String)>>>,
     saver_preview: Option<(saverpage::Preview, std::time::Instant)>,
-    saver_ticking: bool,
     /// Paired ones, listed each time the Screen Saver and Lock page opens.
     away_devices: Vec<reprisebus::bluez::Device>,
     away_fresh: bool,
@@ -660,6 +659,8 @@ struct SettingsApp {
     saved_page: Option<Page>,
     window: (i32, i32),
     window_dirty: bool,
+    /// Nothing of the main window shows.
+    suspended: bool,
     units: TextUnits,
     text_size: u32,
     /// [`SettingsApp::take_pending_focus`] gives it the keyboard and keeps it in view; a key, a
@@ -1018,7 +1019,6 @@ impl SettingsApp {
             rule_dlg: None,
             open_windows: None,
             saver_preview: None,
-            saver_ticking: false,
             away_devices: Vec::new(),
             away_fresh: false,
             away_reading: None,
@@ -1084,6 +1084,7 @@ impl SettingsApp {
             saved_page: None,
             window: Area::MIN.sheet_size(pages::LIST_ADVANCE),
             window_dirty: false,
+            suspended: false,
             units: TextUnits::ONE,
             text_size: 100,
             pending_focus: None,
@@ -1286,6 +1287,7 @@ impl App for SettingsApp {
                 self.window_dirty = true;
             }
             Event::Focus(false) if main => self.save_window(),
+            Event::Suspended(on) if main => self.suspended = on,
             Event::Key(_)
             | Event::Pointer(
                 PointerInput::Press { .. }
@@ -1327,13 +1329,8 @@ impl App for SettingsApp {
         self.ensure_display();
         self.ensure_thunderbolt();
         self.ensure_login();
-        if win == repriseapp::MAIN
-            && !self.saver_ticking
-            && self.sheet.tabs.open == Page::ScreenSaverLock.index()
-        {
-            self.saver_ticking = true;
-            reply.tick = true;
-        }
+        reply.tick |=
+            main && !self.suspended && registry::open(&self.sheet) == Page::ScreenSaverLock;
         reply.redraw |= self.ensure_pads();
         reply.redraw |= self.ensure_notify_programs();
         reply.redraw |= self.ensure_clip_apps();

@@ -339,10 +339,17 @@ pub fn pick_photo(
     None
 }
 
-pub fn show(form: &mut Form, frame: Canvas) {
-    if let Some(Control::Monitor(on)) = form.item_mut(MONITOR).map(|i| &mut i.control) {
-        *on = Screen::Picture(frame);
+/// The monitor's place in the window, or None when it showed `frame` already.
+pub fn show(form: &mut Form, frame: Canvas) -> Option<Rect> {
+    let Control::Monitor(on) = &mut form.item_mut(MONITOR)?.control else {
+        return None;
+    };
+    let frame = Screen::Picture(frame);
+    if *on == frame {
+        return None;
     }
+    *on = frame;
+    form.rect(MONITOR)
 }
 
 #[cfg(test)]
