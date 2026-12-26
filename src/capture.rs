@@ -3245,9 +3245,13 @@ mod tests {
                 h.rescale(&out, scale);
                 let buffer = client.argb_buffer();
                 client.ext_frame_into(&mut h, &mut s, &buffer);
-                land(&mut h);
-                client.roundtrip(&mut h);
-                assert!(client.ext_ready(&s).is_some(), "told at {from}, drawn at {scale}");
+                // `land` counts no capture of the pointer.
+                let end = std::time::Instant::now() + crate::harness::CEILING;
+                while client.ext_ready(&s).is_none() {
+                    assert!(std::time::Instant::now() < end, "told at {from}, drawn at {scale}");
+                    h.run_for(5);
+                    client.roundtrip(&mut h);
+                }
             }
         }
     }
