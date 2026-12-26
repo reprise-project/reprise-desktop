@@ -42,10 +42,11 @@ impl Scale {
     pub fn volume(self, pos: usize) -> f64 {
         pos.min(self.last()) as f64 / self.per_full as f64
     }
+}
 
-    pub fn percent(self, pos: usize) -> usize {
-        (pos.min(self.last()) * 100 + self.per_full / 2) / self.per_full
-    }
+/// As a person reads `volume`, whatever step a slider shows it at.
+pub fn percent(volume: f64) -> u32 {
+    (volume * 100.0).round() as u32
 }
 
 pub fn stepped(v: f64, delta: f64, boost: bool) -> f64 {
@@ -72,11 +73,9 @@ mod tests {
         assert_eq!(s.pos(1.25), 25);
         assert_eq!(s.pos(2.0), 30, "louder than the top sits at the top");
         assert_eq!(s.volume(24), 1.2);
-        assert_eq!(s.percent(30), 150);
         let plain = Scale::new(20, false);
         assert_eq!(plain.pos(1.3), 20, "without boost 130 % shows at the top");
         assert_eq!(plain.volume(30), 1.0);
-        assert_eq!(Scale::new(60, false).percent(31), 52);
     }
 
     #[test]

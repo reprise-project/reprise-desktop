@@ -122,10 +122,10 @@ pub fn no_device() -> String {
     tr!("volumepopup-no-device")
 }
 
-/// `pos` is a trackbar position.
+/// `percent` is the true level; the slider stands at its nearest step.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Level {
-    pub pos: usize,
+    pub percent: u32,
     pub mute: bool,
     /// False with no device.
     pub live: bool,
@@ -140,7 +140,7 @@ pub struct AppLevel {
     pub label: String,
     /// [`icon_px`] a side.
     pub icon: Option<Canvas>,
-    pub pos: usize,
+    pub percent: u32,
     pub mute: bool,
     /// An index into [`Mix::outputs`]; `None` follows the default.
     pub output: Option<usize>,
@@ -200,6 +200,7 @@ pub struct Column {
     pub label: String,
     pub icon: Option<Canvas>,
     pub volume: TrackBar,
+    percent: u32,
     pub mute: bool,
     /// A program's, with two outputs or more to pick from.
     pub output: Option<Combo>,
@@ -214,20 +215,32 @@ pub enum Pick {
     App(usize),
 }
 
-fn volume_bar(pos: usize, boost: bool) -> TrackBar {
+fn volume_bar(percent: u32, boost: bool) -> TrackBar {
     let count = if boost { BOOST_STEPS } else { STEPS };
-    TrackBar::new(pos, count).paged(4, 2).untick().boosted(boost.then_some(STEPS - 1))
+    TrackBar::new((percent as usize * (STEPS - 1) + 50) / 100, count)
+        .paged(4, 2)
+        .untick()
+        .boosted(boost.then_some(STEPS - 1))
 }
 
 impl Column {
+    /// The true level until the person moves the slider off its step.
+    fn shown_percent(&self) -> u32 {
+        match volume_bar(self.percent, self.volume.full_at.is_some()).pos == self.volume.pos {
+            true => self.percent,
+            false => (self.volume.pos * 100 / (STEPS - 1)) as u32,
+        }
+    }
+
     fn master(level: &Level, boost: bool) -> Column {
-        let mut volume = volume_bar(level.pos, boost);
+        let mut volume = volume_bar(level.percent, boost);
         volume.enabled = level.live;
         Column {
             key: None,
             label: self::volume(),
             icon: level.icon.clone(),
             volume,
+            percent: level.percent,
             mute: level.mute,
             output: None,
             meter: None,
@@ -239,7 +252,8 @@ impl Column {
             key: Some(a.key.clone()),
             label: a.label.clone(),
             icon: a.icon.clone(),
-            volume: volume_bar(a.pos, mix.boost),
+            volume: volume_bar(a.percent, mix.boost),
+            percent: a.percent,
             mute: a.mute,
             output: (mix.outputs.len() > 1)
                 .then(|| Combo::names(&app_outputs(mix), Some(app_output(a)), LIST_ROWS)),

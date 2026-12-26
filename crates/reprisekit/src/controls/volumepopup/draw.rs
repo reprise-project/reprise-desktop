@@ -16,7 +16,7 @@ use crate::theme::Theme;
 
 use super::layout::{ColumnLayout, Layout, StripLayout};
 use super::{
-    Column, Dir, Focus, METER_FRAME, NAME_PAD, NowPlaying, Part, Pick, SPEAKER, STEPS, Transport,
+    Column, Dir, Focus, METER_FRAME, NAME_PAD, NowPlaying, Part, Pick, SPEAKER, Transport,
     VolumePopup, input, output, settings,
 };
 
@@ -150,8 +150,7 @@ pub fn cut_name(
 }
 
 pub(super) fn level_text(col: &Column) -> String {
-    let percent = (col.volume.pos * 100 / (STEPS - 1)) as i64;
-    tr!("percent", percent = percent)
+    tr!("percent", percent = col.shown_percent())
 }
 
 /// `name` is a live program's, cut to its row.

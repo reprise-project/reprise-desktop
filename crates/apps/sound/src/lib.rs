@@ -202,10 +202,9 @@ fn mix(
     icons: &BTreeMap<String, appicons::AppIcon>,
     boost: bool,
 ) -> volumepopup::Mix {
-    let track_pos = |v| scale(boost).pos(v);
     let output = pipewire::named_index(&snap.sinks, snap.default_sink.as_deref());
     let master = output.map_or_else(Default::default, |i| volumepopup::Level {
-        pos: track_pos(snap.sinks[i].volume),
+        percent: pipewire::percent(snap.sinks[i].volume),
         mute: snap.sinks[i].mute,
         live: true,
         icon: None,
@@ -227,7 +226,7 @@ fn mix(
                 key: a.key.clone(),
                 label: app_name(a),
                 icon: icons.get(&a.key).and_then(|i| i.large.clone()),
-                pos: track_pos(a.volume),
+                percent: pipewire::percent(a.volume),
                 mute: a.mute,
                 output: snap.output_of(a),
             })
@@ -289,18 +288,17 @@ impl Sound {
     /// The snapshot's mix with each channel's unsettled write over its volume.
     fn popup_mix(&self) -> volumepopup::Mix {
         let mut m = mix(&self.snapshot, &self.icons, self.boost);
-        let track_pos = |v| scale(self.boost).pos(v);
         m.master.icon = self.speaker.clone();
         m.playing = self.playing.as_ref().map(|(_, np)| np.clone());
         m.metered = self.meters.as_ref().is_some_and(|m| !m.missing());
         if m.master.live
             && let Some(v) = self.written(&self.nodes(&volumepopup::Channel::Master))
         {
-            m.master.pos = track_pos(v);
+            m.master.percent = pipewire::percent(v);
         }
         for a in &mut m.apps {
             if let Some(v) = self.written(&self.nodes(&volumepopup::Channel::App(a.key.clone()))) {
-                a.pos = track_pos(v);
+                a.percent = pipewire::percent(v);
             }
         }
         m
@@ -1101,9 +1099,12 @@ mod tests {
         assert_eq!(m.outputs, ["HDMI", "SPEAKERS"]);
         assert_eq!(m.output, Some(1));
         assert_eq!(m.input, Some(0));
-        assert_eq!(m.master, volumepopup::Level { pos: 10, mute: false, live: true, icon: None });
-        let keys: Vec<_> = m.apps.iter().map(|a| (a.key.as_str(), a.pos)).collect();
-        assert_eq!(keys, [("firefox", 16), ("mpv", 10)]);
+        assert_eq!(
+            m.master,
+            volumepopup::Level { percent: 50, mute: false, live: true, icon: None }
+        );
+        let keys: Vec<_> = m.apps.iter().map(|a| (a.key.as_str(), a.percent)).collect();
+        assert_eq!(keys, [("firefox", 80), ("mpv", 50)]);
     }
 
     #[test]
@@ -1167,16 +1168,14 @@ mod tests {
     }
 
     #[test]
-    fn master_carries_the_sinks_mute_and_clamps_its_volume() {
+    fn master_carries_the_sinks_mute_and_its_true_volume() {
         let mut s = snap();
         s.sinks[1].mute = true;
-        s.sinks[1].volume = 1.4;
+        s.sinks[1].volume = 1.43;
         let m = mix(&s, &BTreeMap::new(), false);
         assert!(m.master.mute);
-        assert_eq!(m.master.pos, volumepopup::STEPS - 1, "clamped to the top");
-        let m = mix(&s, &BTreeMap::new(), true);
-        assert!(m.boost);
-        assert_eq!(m.master.pos, 28, "140 % with boost on");
+        assert_eq!(m.master.percent, 143);
+        assert!(mix(&s, &BTreeMap::new(), true).boost);
     }
 
     #[test]
@@ -1233,10 +1232,10 @@ mod tests {
     fn a_recent_write_stands_in_for_a_lagging_snapshot() {
         let mut s = Sound { snapshot: snap(), ..Default::default() };
         s.recent.note(92, 0.7, Instant::now());
-        assert_eq!(s.popup_mix().apps[1].pos, 14);
+        assert_eq!(s.popup_mix().apps[1].percent, 70);
         s.recent = Default::default();
         s.recent.note(92, 0.7, Instant::now() - pipewire::SETTLE);
-        assert_eq!(s.popup_mix().apps[1].pos, 10, "a stale write is forgotten");
+        assert_eq!(s.popup_mix().apps[1].percent, 50, "a stale write is forgotten");
     }
 
     #[test]
@@ -1256,7 +1255,7 @@ mod tests {
         assert_eq!(s.note_volume(&Channel::App("firefox".into()), 0.3), [90, 91]);
         assert_eq!(s.note_volume(&Channel::Master, 0.15), [41]);
         let m = s.popup_mix();
-        assert_eq!((m.master.pos, m.apps[0].pos), (3, 6));
+        assert_eq!((m.master.percent, m.apps[0].percent), (15, 30));
     }
 
     fn percent(w: Option<(u32, f64)>) -> Option<(u32, i32)> {
@@ -1274,7 +1273,7 @@ mod tests {
             "the wheel starts from the popup's write, not the sink's 50 %"
         );
         s.recent.note(41, 0.75, Instant::now());
-        assert_eq!(s.popup_mix().master.pos, 15, "the popup shows the wheel's");
+        assert_eq!(s.popup_mix().master.percent, 75, "the popup shows the wheel's");
     }
 
     #[test]
@@ -1283,7 +1282,7 @@ mod tests {
         let mut s = Sound { snapshot: snap(), ..Default::default() };
         s.note_volume(&Channel::Master, 0.15);
         s.snapshot.default_sink = Some("hdmi".into());
-        assert_eq!(s.popup_mix().master.pos, 10, "hdmi's own volume");
+        assert_eq!(s.popup_mix().master.percent, 50, "hdmi's own volume");
         assert_eq!(percent(s.wheel_volume(-2)), Some((40, 40)));
     }
 
