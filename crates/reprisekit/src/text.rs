@@ -889,9 +889,10 @@ pub struct TextRenderer {
     /// takes the UI font's, so both sit on one baseline.
     line_faces: Option<(Face, Face)>,
     lead: i32,
-    fallback: RefCell<FallbackCache<FaceFile, Face>>,
-    fallback_mono: RefCell<FallbackCache<FaceFile, Face>>,
-    fallback_lib: std::cell::OnceCell<Option<Library>>,
+    /// Shared, with the two below, by every copy ([`TextRenderer::copy_with`]).
+    fallback: Rc<RefCell<FallbackCache<FaceFile, Face>>>,
+    fallback_mono: Rc<RefCell<FallbackCache<FaceFile, Face>>>,
+    fallback_lib: Rc<OnceCell<Option<Library>>>,
     /// What [`TextRenderer::italic`] loads slanted.
     config: Option<FontConfig>,
     /// The italic of a family without one ([`Glyph::sheared`]).
@@ -1023,9 +1024,9 @@ impl TextRenderer {
             metrics: RefCell::default(),
             line_faces: None,
             lead: 0,
-            fallback: RefCell::new(FallbackCache::default()),
-            fallback_mono: RefCell::new(FallbackCache::default()),
-            fallback_lib: std::cell::OnceCell::new(),
+            fallback: Rc::default(),
+            fallback_mono: Rc::default(),
+            fallback_lib: Rc::default(),
             config: None,
             sheared: false,
             italic: std::cell::OnceCell::new(),
@@ -1092,7 +1093,7 @@ impl TextRenderer {
         self.contrast.unwrap_or_else(current_contrast)
     }
 
-    /// With empty caches, the second dialog font copied alike, then `set`.
+    /// With empty glyph caches, the second dialog font copied alike, then `set`.
     fn copy_with(&self, set: &impl Fn(&mut TextRenderer)) -> TextRenderer {
         let faces = self.faces();
         let mut t = TextRenderer::with_faces(None, None, self.antialias);
@@ -1104,6 +1105,9 @@ impl TextRenderer {
         });
         t.line_faces = self.line_faces.clone();
         t.lead = self.lead;
+        t.fallback = Rc::clone(&self.fallback);
+        t.fallback_mono = Rc::clone(&self.fallback_mono);
+        t.fallback_lib = Rc::clone(&self.fallback_lib);
         t.config = self.config.clone();
         t.sheared = self.sheared;
         t.prescaled = self.prescaled;

@@ -1,16 +1,19 @@
 //! The faces UI text falls back to for a char its own face lacks (e.g.
 //! CJK), found through fontconfig and kept per block of code points.
 
+use fontconfig_sys::{FcConfig, FcFontSet, FcPattern};
+use reprisexdg::mutex::lock;
 use reprisexdg::worker::{Answer, WAIT, Worker};
 use std::collections::HashMap;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::ptr::null_mut;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
-/// A face found for one char of a block is tried first for the rest of it, so a line of Han asks
-/// fontconfig once.
+/// A face found for one char of a block is tried first for the rest of it. A line of Han spans
+/// about as many blocks as it has chars.
 const BLOCK_BITS: u32 = 7;
 
 /// Clients pick the text (window titles), so past this many the record of chars no face draws is
@@ -121,11 +124,8 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
         self.pick_keyed(ch, bold, None, has, find, open).map(|(_, f)| f)
     }
 
-    /// A face the char's block already used when `has` says it has `ch`, else what `find` names for
-    /// it, opened by `open` unless an earlier find opened the same. `None` when no face has it, or
-    /// `find` or `open` had [`NoAnswer`], which is not remembered: the next pick asks again. Each
-    /// `lang` keeps its own blocks and misses, so a `ja` run never takes the face an unhinted run
-    /// found.
+    /// `None` when no face has `ch`, not even the one `find` names, or on [`NoAnswer`], after which
+    /// the next pick asks again.
     pub fn pick_keyed(
         &mut self,
         ch: char,
@@ -167,6 +167,9 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
                     self.faces.len() - 1
                 }
             };
+            if !has(&self.faces[i].1, ch) {
+                return Ok(None);
+            }
             let used = self.blocks.entry(block).or_default();
             if !used.contains(&i) {
                 used.push(i);
@@ -190,6 +193,7 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
 #[cfg(test)]
 thread_local! {
     pub(crate) static FONTCONFIG_ASKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SORTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// fontconfig did not answer in time, so nothing is known about the char.
@@ -264,27 +268,82 @@ pub fn system_face(q: &FaceQuery) -> Option<(PathBuf, u32)> {
     sorted_face(q, false)
 }
 
+/// Counted, so that no later configuration takes the address while this one is kept.
+#[derive(PartialEq)]
+struct Config(*mut FcConfig);
+
+// SAFETY: fontconfig counts and frees a configuration under its own locks, from any thread.
+unsafe impl Send for Config {}
+
+impl Drop for Config {
+    fn drop(&mut self) {
+        // SAFETY: the reference is this value's own.
+        unsafe { fontconfig_sys::FcConfigDestroy(self.0) }
+    }
+}
+
+/// What the sorts under one configuration named: the outline face and the bitmap one.
+struct Sorts {
+    config: Config,
+    named: HashMap<SortKey, [Option<FaceFile>; 2]>,
+}
+
+/// A [`FaceQuery`] with the faces that have its char, by index in the configuration's fonts, in the
+/// char's place: a sort ranks two chars alike when the same faces have them.
+type SortKey = (CString, Option<CString>, bool, Option<bool>, Vec<usize>);
+
 fn sorted_face(q: &FaceQuery, bitmap: bool) -> Option<FaceFile> {
-    use fontconfig_sys::constants::{
-        FC_CHARSET, FC_FAMILY, FC_LANG, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_ROMAN, FC_WEIGHT,
-        FC_WEIGHT_BOLD, FC_WEIGHT_REGULAR,
-    };
     use fontconfig_sys::*;
-    use std::ptr::null_mut;
-    let (ch, bold) = (q.ch, q.bold);
-    // SAFETY: every object made here is destroyed before the return; the
-    // strings and charsets read from the sorted set's patterns are only
-    // read while the set lives.
-    unsafe {
+    static SORTS: Mutex<Option<Sorts>> = Mutex::new(None);
+    // SAFETY: plain calls; the reference taken is the value's own.
+    let config = unsafe {
         if FcInit() == 0 {
             return None;
         }
         // Rereads the configuration and font folders when they changed since the last rescan
         // interval, so a font installed this session is found.
         FcInitBringUptoDate();
+        Config(FcConfigReference(null_mut()))
+    };
+    named_face(&mut lock(&SORTS), config, q, bitmap)
+}
+
+fn named_face(
+    sorts: &mut Option<Sorts>,
+    config: Config,
+    q: &FaceQuery,
+    bitmap: bool,
+) -> Option<FaceFile> {
+    use fontconfig_sys::{FcConfigGetFonts, FcSetSystem};
+    sorts.take_if(|s| s.config != config);
+    let sorts = sorts.get_or_insert_with(|| Sorts { config, named: HashMap::new() });
+    let config = sorts.config.0;
+    // SAFETY: `sorts` holds the configuration, which owns its fonts.
+    let having = unsafe {
+        let fonts = patterns(FcConfigGetFonts(config, FcSetSystem)).iter().enumerate();
+        fonts.filter(|&(_, &font)| has_char(font, q.ch)).map(|(i, _)| i).collect()
+    };
+    let key = (q.family.into(), q.lang.map(CString::from), q.bold, q.italic, having);
+    sorts.named.entry(key).or_insert_with(|| sort(config, q))[usize::from(bitmap)].clone()
+}
+
+/// The first outline and the first bitmap face of `config`'s fonts sorted for `q`.
+fn sort(config: *mut FcConfig, q: &FaceQuery) -> [Option<FaceFile>; 2] {
+    use fontconfig_sys::constants::{
+        FC_CHARSET, FC_FAMILY, FC_LANG, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_ROMAN, FC_WEIGHT,
+        FC_WEIGHT_BOLD, FC_WEIGHT_REGULAR,
+    };
+    use fontconfig_sys::*;
+    #[cfg(test)]
+    SORTED.set(SORTED.get() + 1);
+    let (ch, bold) = (q.ch, q.bold);
+    // SAFETY: the caller holds `config`; every object made here is destroyed before the return;
+    // the strings and charsets read from the sorted set's patterns are only read while the set
+    // lives.
+    unsafe {
         let pat = FcPatternCreate();
         if pat.is_null() {
-            return None;
+            return [None, None];
         }
         FcPatternAddString(pat, FC_FAMILY.as_ptr(), q.family.as_ptr().cast());
         if let Some(italic) = q.italic {
@@ -304,21 +363,16 @@ fn sorted_face(q: &FaceQuery, bitmap: bool) -> Option<FaceFile> {
         let want = FcCharSetCreate();
         if want.is_null() {
             FcPatternDestroy(pat);
-            return None;
+            return [None, None];
         }
         FcCharSetAddChar(want, ch as FcChar32);
         FcPatternAddCharSet(pat, FC_CHARSET.as_ptr(), want);
-        FcConfigSubstitute(null_mut(), pat, FcMatchPattern);
+        FcConfigSubstitute(config, pat, FcMatchPattern);
         FcDefaultSubstitute(pat);
         let mut result = 0;
-        let set = FcFontSort(null_mut(), pat, 1, null_mut(), &mut result);
-        let mut out = None;
+        let set = FcFontSort(config, pat, 1, null_mut(), &mut result);
+        let out = [false, true].map(|bitmap| first_with(patterns(set), ch, bitmap));
         if !set.is_null() {
-            let (fonts, n) = ((*set).fonts, (*set).nfont);
-            // An empty set may hold a null `fonts`.
-            if n > 0 && !fonts.is_null() {
-                out = first_with(std::slice::from_raw_parts(fonts, n as usize), ch, bitmap);
-            }
             FcFontSetDestroy(set);
         }
         FcCharSetDestroy(want);
@@ -327,31 +381,49 @@ fn sorted_face(q: &FaceQuery, bitmap: bool) -> Option<FaceFile> {
     }
 }
 
+/// # Safety
+/// `set` is null or live for `'a`.
+unsafe fn patterns<'a>(set: *const FcFontSet) -> &'a [*mut FcPattern] {
+    // SAFETY: the caller's contract. An empty set may hold a null `fonts`.
+    unsafe {
+        match set.as_ref() {
+            Some(set) if set.nfont > 0 && !set.fonts.is_null() => {
+                std::slice::from_raw_parts(set.fonts, set.nfont as usize)
+            }
+            _ => &[],
+        }
+    }
+}
+
+/// # Safety
+/// `font` is live.
+unsafe fn has_char(font: *mut FcPattern, ch: char) -> bool {
+    use fontconfig_sys::{FcCharSetHasChar, FcPatternGetCharSet, constants::FC_CHARSET};
+    let mut cs = null_mut();
+    // SAFETY: the caller's contract; `font` owns the charset.
+    unsafe {
+        FcPatternGetCharSet(font, FC_CHARSET.as_ptr(), 0, &mut cs) == 0
+            && FcCharSetHasChar(cs, ch as u32) != 0
+    }
+}
+
 /// The first of `fonts` that has `ch` and is an outline face, or a bitmap face with `bitmap`, and
 /// not a colour face.
 ///
 /// # Safety
 /// Every pattern in `fonts` is live for the call.
-unsafe fn first_with(
-    fonts: &[*mut fontconfig_sys::FcPattern],
-    ch: char,
-    bitmap: bool,
-) -> Option<FaceFile> {
-    use fontconfig_sys::constants::{FC_CHARSET, FC_COLOR, FC_FILE, FC_INDEX, FC_SCALABLE};
+unsafe fn first_with(fonts: &[*mut FcPattern], ch: char, bitmap: bool) -> Option<FaceFile> {
+    use fontconfig_sys::constants::{FC_COLOR, FC_FILE, FC_INDEX, FC_SCALABLE};
     use fontconfig_sys::*;
-    use std::ptr::null_mut;
     for &font in fonts {
-        // SAFETY: `font` is live (the caller's contract); the charset and file string it hands
-        // out are owned by it and read before the return.
+        // SAFETY: `font` is live (the caller's contract); the file string it hands out is owned
+        // by it and read before the return.
         unsafe {
-            let mut cs = null_mut();
-            let has = FcPatternGetCharSet(font, FC_CHARSET.as_ptr(), 0, &mut cs) == 0
-                && FcCharSetHasChar(cs, ch as FcChar32) != 0;
             let flag = |name: &CStr| {
                 let mut b = 0;
                 FcPatternGetBool(font, name.as_ptr(), 0, &mut b) == 0 && b != 0
             };
-            if !has || flag(FC_SCALABLE) == bitmap || flag(FC_COLOR) {
+            if !has_char(font, ch) || flag(FC_SCALABLE) == bitmap || flag(FC_COLOR) {
                 continue;
             }
             let mut file = null_mut();
@@ -426,16 +498,22 @@ mod tests {
         let opened = Cell::new(0);
         let open = |_: &u32| {
             opened.set(opened.get() + 1);
-            Some("中")
+            Some("中一")
         };
         c.pick('中', false, has, |_, _| Some(1), open);
         // `丁` shares `中`'s block but not its face: a second face.
         let got = c.pick('丁', false, has, |_, _| Some(2), |_| Some("丁"));
         assert_eq!(got, Some(&"丁"));
-        // A char neither has that fontconfig names the first face for
-        // reuses it.
-        let got = c.pick('丂', false, |_, _| false, |_, _| Some(1), open);
-        assert_eq!(got, Some(&"中"));
+        let asked = Cell::new(0);
+        let find = |_: char, _: bool| {
+            asked.set(asked.get() + 1);
+            Some(1)
+        };
+        for _ in 0..2 {
+            assert_eq!(c.pick('丂', false, has, find, open), None);
+        }
+        assert_eq!(asked.get(), 1, "a char the named face lacks is a miss");
+        assert_eq!(c.pick('一', false, has, find, open), Some(&"中一"));
         assert_eq!(opened.get(), 1, "face 1 opened once");
     }
 
@@ -653,6 +731,29 @@ mod tests {
             None,
             "no face has Han"
         );
+    }
+
+    #[test]
+    fn chars_the_same_faces_have_take_one_sort_per_weight_until_the_fonts_change() {
+        // SAFETY: plain calls; the reference taken is the value's own.
+        let [now, later] =
+            [(); 2].map(|_| Config(unsafe { fontconfig_sys::FcInitLoadConfigAndFonts() }));
+        let mut sorts = None;
+        let mut sorted = |config: &Config| {
+            let before = SORTED.get();
+            for ch in "漢書中文件夹名称电脑".chars() {
+                for bold in [false, true] {
+                    // SAFETY: `config` is live.
+                    let held = Config(unsafe { fontconfig_sys::FcConfigReference(config.0) });
+                    named_face(&mut sorts, held, &fallback_query(ch, bold, None), false);
+                }
+            }
+            SORTED.get() - before
+        };
+        let first = sorted(&now);
+        assert!(first <= 2, "{first}");
+        assert_eq!(sorted(&now), 0);
+        assert_eq!(sorted(&later), first, "a font installed since is found");
     }
 
     #[test]
