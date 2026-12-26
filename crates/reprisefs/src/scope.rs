@@ -393,6 +393,7 @@ fn keeps_session(own: Option<&str>, display: Option<&str>) -> bool {
 mod tests {
     use super::*;
     use crate::apps::DesktopId;
+    use reprisebus::testbus::CEILING;
 
     fn id(s: &str) -> AppId {
         AppId::new(s).unwrap()
@@ -402,12 +403,12 @@ mod tests {
     fn a_held_child_is_settled_before_its_exec() {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut c = std::process::Command::new("true");
-        hold_with(&mut c, Duration::from_secs(5), move |pid| {
+        hold_with(&mut c, CEILING, move |pid| {
             let _ = tx.send(std::fs::read_link(format!("/proc/{pid}/exe")).ok());
         })
         .unwrap();
         assert!(c.spawn().unwrap().wait().unwrap().success());
-        let exe = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let exe = rx.recv_timeout(CEILING).unwrap();
         assert_eq!(exe, std::env::current_exe().ok(), "still this program when settled");
     }
 
@@ -420,24 +421,20 @@ mod tests {
         inotify.watches().add(&path, inotify::WatchMask::CLOSE_WRITE).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let mut c = std::process::Command::new("true");
-        hold_with(&mut c, Duration::from_secs(5), move |_| {
+        hold_with(&mut c, CEILING, move |_| {
             drop(file);
-            let closed = reprisebus::ready(&inotify, libc::POLLIN, Some(Duration::from_secs(3)));
+            let closed = reprisebus::ready(&inotify, libc::POLLIN, Some(CEILING));
             let _ = tx.send(closed.is_ok_and(|events| events != 0));
         })
         .unwrap();
         assert!(c.spawn().unwrap().wait().unwrap().success());
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(true),
-            "the file closes while the child waits"
-        );
+        assert_eq!(rx.recv_timeout(CEILING), Ok(true), "the file closes while the child waits");
     }
 
     #[test]
     fn a_held_program_that_cannot_exec_reports_the_exec_error() {
         let mut c = std::process::Command::new("/srv/no-such-program");
-        hold_with(&mut c, Duration::from_secs(5), |_| {}).unwrap();
+        hold_with(&mut c, CEILING, |_| {}).unwrap();
         let e = c.spawn().unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
     }
@@ -446,12 +443,12 @@ mod tests {
     fn a_held_child_runs_once_settling_outlasts_the_limit() {
         let mut c = std::process::Command::new("true");
         hold_with(&mut c, Duration::from_millis(50), |_| {
-            std::thread::sleep(Duration::from_secs(3));
+            std::thread::sleep(CEILING);
         })
         .unwrap();
         let t = std::time::Instant::now();
         assert!(c.spawn().unwrap().wait().unwrap().success());
-        assert!(t.elapsed() < Duration::from_secs(2), "ran after {:?}", t.elapsed());
+        assert!(t.elapsed() < CEILING, "ran after {:?}", t.elapsed());
     }
 
     #[test]

@@ -412,6 +412,7 @@ pub fn read_bounded(fd: &OwnedFd, max: usize, timeout: Duration) -> std::io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::{CEILING, until};
     use std::io::Read;
 
     fn pipe() -> (OwnedFd, OwnedFd) {
@@ -581,13 +582,10 @@ mod tests {
         let (other, write) = pipe();
         let small: Arc<[u8]> = vec![b'o'; 1000].into();
         write_detached(write, small.clone());
-        let got = reprisebus::ready(&other, libc::POLLIN, Some(Duration::from_secs(5)));
-        assert_ne!(got.unwrap(), 0, "the other reader gets its bytes within 5 s");
+        let got = reprisebus::ready(&other, libc::POLLIN, Some(CEILING));
+        assert_ne!(got.unwrap(), 0, "the other reader gets its bytes");
         assert_eq!(read_all(other), &small[..], "the other reader gets them all");
-        assert!(
-            hung_up(&read, Duration::from_secs(5)),
-            "the stalled reader is closed at its deadline"
-        );
+        assert!(hung_up(&read, CEILING), "the stalled reader is closed at its deadline");
     }
 
     /// A file next to the test binary in `target/`, so it sits on a disk file system rather
@@ -603,11 +601,9 @@ mod tests {
         let fd = OwnedFd::from(file.reopen().unwrap());
         let bytes: Arc<[u8]> = (0..1 << 20).map(|i| i as u8).collect::<Vec<_>>().into();
         write_detached(fd, bytes.clone());
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while std::fs::metadata(file.path()).unwrap().len() < bytes.len() as u64 {
-            assert!(Instant::now() < deadline, "the file gets 1 MiB within 5 s");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        until("the file gets 1 MiB", || {
+            std::fs::metadata(file.path()).unwrap().len() >= bytes.len() as u64
+        });
         assert_eq!(std::fs::read(file.path()).unwrap(), &bytes[..]);
     }
 

@@ -2948,8 +2948,8 @@ pub(crate) mod tests {
         );
         drop(job);
         assert!(
-            crate::testfs::released(&woke, std::time::Duration::from_secs(5)),
-            "the extraction's thread ends within 5 s"
+            crate::testfs::released(&woke, reprisebus::testbus::CEILING),
+            "the extraction's thread ends"
         );
         assert!(meter.cancelled(), "the extraction is cancelled");
         let left: Vec<_> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect();

@@ -286,6 +286,15 @@ pub(crate) mod testfs {
         rx.recv_timeout(std::time::Duration::from_secs(5)).expect("returns without blocking")
     }
 
+    /// The wake a job sends, and where it lands.
+    pub fn waker() -> (impl Fn() + Send + Sync + 'static, std::sync::mpsc::Receiver<()>) {
+        let (tx, woke) = std::sync::mpsc::channel();
+        let wake = move || {
+            let _ = tx.send(());
+        };
+        (wake, woke)
+    }
+
     /// Whether every sender of `rx` is dropped within `bound`: a job's threads have all returned.
     pub fn released(rx: &std::sync::mpsc::Receiver<()>, bound: std::time::Duration) -> bool {
         use std::sync::mpsc::RecvTimeoutError;

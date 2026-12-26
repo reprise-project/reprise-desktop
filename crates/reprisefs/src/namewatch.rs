@@ -114,6 +114,7 @@ pub fn watch(file: &OsStr, folders: &[PathBuf], wake: impl Fn() -> bool + Send +
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::CEILING;
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
@@ -126,7 +127,7 @@ mod tests {
         let folders = [user.clone(), etc.clone()];
         assert!(watch("lpoptions".as_ref(), &folders, move || tx.send(()).is_ok()));
         let woke = || {
-            let r = rx.recv_timeout(Duration::from_secs(2)).is_ok();
+            let r = rx.recv_timeout(CEILING).is_ok();
             while rx.try_recv().is_ok() {}
             r
         };
@@ -163,7 +164,7 @@ mod tests {
         let cups = dir.path().join("cups");
         let folders = std::slice::from_ref(&cups);
         assert!(watch("cups.sock".as_ref(), folders, move || tx.send(()).is_ok()));
-        let woke = || rx.recv_timeout(Duration::from_secs(2));
+        let woke = || rx.recv_timeout(CEILING);
         std::fs::create_dir(&cups).unwrap();
         assert!(woke().is_ok(), "its folder made");
         let _socket = std::os::unix::net::UnixListener::bind(cups.join("cups.sock")).unwrap();

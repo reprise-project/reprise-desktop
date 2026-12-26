@@ -225,6 +225,7 @@ fn watch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::CEILING;
     use std::sync::mpsc;
     use std::time::Instant;
 
@@ -274,7 +275,7 @@ mod tests {
         std::thread::spawn(move || tx.send(wait(&dirs, Duration::ZERO, &stopped).unwrap()));
         drop(stop);
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(2)),
+            rx.recv_timeout(CEILING),
             Ok(Woke::Stopped),
             "a stopped wait returns though no directory changed"
         );
@@ -290,7 +291,7 @@ mod tests {
             tx.send(woke.unwrap())
         });
         drop(read);
-        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(Woke::Changed));
+        assert_eq!(rx.recv_timeout(CEILING), Ok(Woke::Changed));
 
         let dir = tempfile::tempdir().unwrap();
         let dirs = vec![dir.path().to_path_buf()];
@@ -308,7 +309,7 @@ mod tests {
             "the wait goes on for the directories"
         );
         drop(stop);
-        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(Woke::Stopped));
+        assert_eq!(rx.recv_timeout(CEILING), Ok(Woke::Stopped));
     }
 
     #[test]
@@ -325,7 +326,7 @@ mod tests {
         armed(dir.path());
         std::fs::write(dir.path().join("a.png"), b"").unwrap();
         drop(read);
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Woke::Changed));
+        assert_eq!(rx.recv_timeout(CEILING), Ok(Woke::Changed));
     }
 
     #[test]
@@ -349,7 +350,7 @@ mod tests {
             "entries beside the path do not end the wait"
         );
         std::fs::create_dir(&icons).unwrap();
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Woke::Changed));
+        assert_eq!(rx.recv_timeout(CEILING), Ok(Woke::Changed));
         drop(stop);
     }
 

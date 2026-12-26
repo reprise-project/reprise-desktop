@@ -824,6 +824,8 @@ fn existing_names(dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testfs::waker;
+    use reprisebus::testbus::{CEILING, until};
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
@@ -853,11 +855,7 @@ mod tests {
             into(b.clone(), "2024"),
             into(t.path().join("gone.jpg"), "2023"),
         ];
-        let (tx, woke) = channel();
-        let job = PutJob::start(items, t.path().into(), move || {
-            let _ = tx.send(());
-        });
-        let got = run(job, woke);
+        let got = put(items, t.path().into());
         let id = crate::undo::file_id(&t.path().join("2024")).unwrap();
         assert!(
             matches!(&got[0], PutEvent::Made { sub, id: made } if sub == "2024" && *made == id),
@@ -869,6 +867,11 @@ mod tests {
         assert!(matches!(got[3], PutEvent::Failed { index: 2, .. }), "{got:?}");
         assert!(!a.exists() && t.path().join("2024/b.jpg").exists());
         assert!(!t.path().join("2023").exists(), "nothing landed there");
+    }
+
+    fn put(items: Vec<PutItem>, dest: PathBuf) -> Vec<PutEvent> {
+        let (wake, woke) = waker();
+        run(PutJob::start(items, dest, wake), woke)
     }
 
     fn run(job: PutJob, woke: Receiver<()>) -> Vec<PutEvent> {
@@ -883,7 +886,7 @@ mod tests {
         clock: &Clock,
         stuck: impl Fn(&Meter, &[PutEvent]) -> bool,
     ) -> Vec<PutEvent> {
-        let until = std::time::Instant::now() + Duration::from_secs(60);
+        let until = std::time::Instant::now() + CEILING;
         let mut all = Vec::new();
         while !job.is_finished() {
             assert!(std::time::Instant::now() < until, "the job finishes: {all:?}");
@@ -919,15 +922,10 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(src.join("a.txt"), "a").unwrap();
         std::fs::write(src.join("b.txt"), "b").unwrap();
-        let (wtx, woke) = channel();
-        let job = PutJob::start(
+        let got = put(
             vec![item(src.join("a.txt"), DropOp::Copy), item(src.join("b.txt"), DropOp::Move)],
             dest.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
         );
-        let got = run(job, woke);
         assert!(
             matches!(
                 got.as_slice(),
@@ -954,12 +952,7 @@ mod tests {
             std::fs::write(src.join(format!("copy/f{i}")), "x").unwrap();
         }
         crate::testfs::slow::set(&dest, Duration::ZERO);
-        let (wtx, woke) = channel();
-        let job =
-            PutJob::start(vec![item(src.join("copy"), DropOp::Copy)], dest.clone(), move || {
-                let _ = wtx.send(());
-            });
-        let got = run(job, woke);
+        let got = put(vec![item(src.join("copy"), DropOp::Copy)], dest.clone());
         let stirs = crate::testfs::slow::clear(&dest);
         assert!(
             matches!(
@@ -995,18 +988,13 @@ mod tests {
             }),
             ..item(src, op)
         };
-        let (wtx, woke) = channel();
-        let job = PutJob::start(
+        let got = put(
             vec![
                 replacing(one.join("x.txt"), DropOp::Move),
                 replacing(two.join("x.txt"), DropOp::Move),
             ],
             dest.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
         );
-        let got = run(job, woke);
         assert!(
             matches!(
                 got.as_slice(),
@@ -1028,31 +1016,37 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("ok.txt"), "").unwrap();
-        let (wtx, woke) = channel();
-        let job = PutJob::start(
+        let got = put(
             vec![
                 item(t.path().join("missing.txt"), DropOp::Copy),
                 item(t.path().join("ok.txt"), DropOp::Copy),
             ],
             dest.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
         );
-        let got = run(job, woke);
         assert!(matches!(got[0], PutEvent::Failed { index: 0, .. }));
         assert!(matches!(got[1], PutEvent::Finished));
         assert!(!dest.join("ok.txt").exists());
     }
 
-    /// The events of `job` with `pick` answered on each failure.
-    fn run_deciding(mut job: PutJob, woke: Receiver<()>, pick: Decision) -> Vec<PutEvent> {
+    /// Waits for the wake that comes as the thread of `job` returns.
+    fn returned(job: &PutJob, woke: &Receiver<()>) {
+        while !job.settled() {
+            woke.recv_timeout(CEILING).expect("a wake as the thread returns");
+        }
+    }
+
+    /// The events of `job`, with `answer` called on each failure.
+    fn run_deciding(
+        mut job: PutJob,
+        woke: Receiver<()>,
+        mut answer: impl FnMut(&PutJob),
+    ) -> Vec<PutEvent> {
         let mut all = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
+            woke.recv_timeout(CEILING).expect("a wake");
             for ev in job.poll() {
                 if matches!(ev, PutEvent::Failed { .. }) {
-                    job.meter().decide(pick);
+                    answer(&job);
                 }
                 all.push(ev);
             }
@@ -1066,7 +1060,7 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("ok.txt"), "ok").unwrap();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = PutJob::start_asking(
             vec![
                 item(t.path().join("missing.txt"), DropOp::Copy),
@@ -1074,11 +1068,9 @@ mod tests {
             ],
             dest.clone(),
             ACTION_DEADLINE,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
-        let got = run_deciding(job, woke, Decision::Skip);
+        let got = run_deciding(job, woke, |job| job.meter().decide(Decision::Skip));
         assert!(
             matches!(
                 got.as_slice(),
@@ -1134,11 +1126,7 @@ mod tests {
             }
             items.push(it);
         }
-        let (wtx, woke) = channel();
-        let job = PutJob::start(items, dest.clone(), move || {
-            let _ = wtx.send(());
-        });
-        let got = run(job, woke);
+        let got = put(items, dest.clone());
         let told: Vec<_> = (got.iter())
             .filter_map(|ev| match ev {
                 PutEvent::Beside { path, name } => Some((path.clone(), name.to_str().unwrap())),
@@ -1169,10 +1157,8 @@ mod tests {
                 history: Some(SharedUndo::at(t.path().join("history"))),
                 ..vec![item(from.join("a"), DropOp::Copy)].into()
             };
-            let (tx, woke) = channel();
-            let mut job = PutJob::start_asking(batch, dest, ACTION_DEADLINE, move || {
-                let _ = tx.send(());
-            });
+            let (wake, woke) = waker();
+            let mut job = PutJob::start_asking(batch, dest, ACTION_DEADLINE, wake);
             end(&mut job, &woke);
             assert_eq!(job.filled().is_some(), holds, "{}", from.display());
         }
@@ -1216,10 +1202,8 @@ mod tests {
                     bins: Some(bins.clone()),
                     history: Some(history.clone()),
                 };
-                let (wtx, woke) = channel();
-                let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
-                    let _ = wtx.send(());
-                });
+                let (wake, woke) = waker();
+                let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, wake);
                 let record = |steps| {
                     if remembered {
                         history.push_all(steps);
@@ -1287,10 +1271,7 @@ mod tests {
         };
         let batch = Batch { items: vec![it], bins: Some(bins), history: None };
         crate::testfs::slow::set(&files, Duration::ZERO);
-        let (wtx, woke) = channel();
-        let wake = move || {
-            let _ = wtx.send(());
-        };
+        let (wake, woke) = waker();
         let (meter, clock) = (Arc::default(), Clock::Real);
         let job = PutJob::start_until(batch, p("dest"), meter, ACTION_DEADLINE, clock, wake);
         ops::AFTER_SWAP.set(None);
@@ -1315,11 +1296,7 @@ mod tests {
                 std::fs::write(dest.join(i.to_string()), "").unwrap();
             }
             crate::testfs::slow::set(&dest, Duration::ZERO);
-            let (wtx, woke) = channel();
-            let job = PutJob::start(vec![item(src, op)], dest.clone(), move || {
-                let _ = wtx.send(());
-            });
-            let got = run(job, woke);
+            let got = put(vec![item(src, op)], dest.clone());
             let stirs = crate::testfs::slow::clear(&dest);
             assert!(matches!(got[0], PutEvent::Landed { .. }), "{got:?}");
             assert_eq!(stirs.len(), 5 + 1, "{op:?}: the entries, then what landed");
@@ -1335,7 +1312,7 @@ mod tests {
     fn end(job: &mut PutJob, woke: &Receiver<()>) -> Vec<Undoable> {
         let mut steps = Vec::new();
         while !(job.is_finished() && job.settled()) {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
+            woke.recv_timeout(CEILING).expect("a wake");
             for ev in job.poll() {
                 if let PutEvent::Landed { over, .. } = ev {
                     steps.extend(over.steps);
@@ -1391,10 +1368,8 @@ mod tests {
                     history: Some(window()),
                 };
                 dead::hold("landed", &at);
-                let (wtx, woke) = channel();
-                let job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
-                    let _ = wtx.send(());
-                });
+                let (wake, woke) = waker();
+                let job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, wake);
                 dead::reached_soon("landed", &at);
                 (at, job, woke)
             });
@@ -1450,31 +1425,23 @@ mod tests {
                 bins: Some(Bins::new(p("Trash"), Vec::new())),
                 history: None,
             };
-            let (wtx, woke) = channel();
-            let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
-                let _ = wtx.send(());
-            });
+            let (wake, woke) = waker();
+            let job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, wake);
             ops::AFTER_SWAP.set(None);
             let last = files[files.len() - 1];
             let read = |n: &str| std::fs::read_to_string(p(n)).unwrap();
-            let mut got = Vec::new();
-            while !job.is_finished() {
-                woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
-                for ev in job.poll() {
-                    if let PutEvent::Failed { error, .. } = &ev {
-                        assert_eq!(read(&format!("dest/{last}")), "old", "it is back");
-                        assert!(
-                            error.to_string().ends_with(
-                                "the existing file could not go to the Recycle Bin and is still \
-                                 there: the bin refuses"
-                            ),
-                            "{error}"
-                        );
-                        job.meter().decide(Decision::Retry);
-                    }
-                    got.push(ev);
-                }
-            }
+            let got = run_deciding(job, woke, |job| {
+                assert_eq!(read(&format!("dest/{last}")), "old", "it is back");
+                job.meter().decide(Decision::Retry);
+            });
+            let PutEvent::Failed { error, .. } = &got[0] else { panic!("{got:?}") };
+            assert!(
+                error.to_string().ends_with(
+                    "the existing file could not go to the Recycle Bin and is still there: the bin \
+                     refuses"
+                ),
+                "{error}"
+            );
             assert!(
                 matches!(
                     got.as_slice(),
@@ -1528,21 +1495,14 @@ mod tests {
                     bins: Some(Bins::new(p("Trash"), Vec::new())),
                     history: None,
                 };
-                let (wtx, woke) = channel();
-                let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
-                    let _ = wtx.send(());
-                });
+                let (wake, woke) = waker();
+                let job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, wake);
                 ops::NO_EXCHANGE.set(false);
                 ops::AFTER_SWAP.set(None);
                 let mut told = ops::Told::default();
-                while !job.is_finished() {
-                    woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
-                    for ev in job.poll() {
-                        match ev {
-                            PutEvent::Failed { .. } => job.meter().decide(Decision::Skip),
-                            PutEvent::OldBeside { path, name } => told.old_beside(&path, &name),
-                            _ => {}
-                        }
+                for ev in run_deciding(job, woke, |job| job.meter().decide(Decision::Skip)) {
+                    if let PutEvent::OldBeside { path, name } = ev {
+                        told.old_beside(&path, &name);
                     }
                 }
                 let at = p("dest").join(file);
@@ -1569,26 +1529,17 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         let late = t.path().join("late.txt");
-        let (wtx, woke) = channel();
-        let mut job = PutJob::start_asking(
+        let (wake, woke) = waker();
+        let job = PutJob::start_asking(
             vec![item(late.clone(), DropOp::Copy)],
             dest.clone(),
             ACTION_DEADLINE,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
-        let mut got = Vec::new();
-        while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
-            for ev in job.poll() {
-                if matches!(ev, PutEvent::Failed { .. }) {
-                    std::fs::write(&late, "now").unwrap();
-                    job.meter().decide(Decision::Retry);
-                }
-                got.push(ev);
-            }
-        }
+        let got = run_deciding(job, woke, |job| {
+            std::fs::write(&late, "now").unwrap();
+            job.meter().decide(Decision::Retry);
+        });
         assert!(
             matches!(
                 got.as_slice(),
@@ -1616,12 +1567,9 @@ mod tests {
         let locked = src.join("sub/b.txt");
         let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m));
         mode(0o000).unwrap();
-        let (wtx, woke) = channel();
-        let job =
-            PutJob::start_asking(vec![item(src, DropOp::Copy)], dest, ACTION_DEADLINE, move || {
-                let _ = wtx.send(());
-            });
-        let got = run_deciding(job, woke, pick);
+        let (wake, woke) = waker();
+        let job = PutJob::start_asking(vec![item(src, DropOp::Copy)], dest, ACTION_DEADLINE, wake);
+        let got = run_deciding(job, woke, |job| job.meter().decide(pick));
         mode(0o644).unwrap();
         got
     }
@@ -1664,18 +1612,16 @@ mod tests {
         std::fs::create_dir(&src).unwrap();
         std::fs::create_dir(&dest).unwrap();
         std::fs::write(src.join("big.bin"), vec![7; 2 << 20]).unwrap();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         ops::LOST.set(true);
         let job = PutJob::start_asking(
             vec![item(src, DropOp::Copy)],
             dest.clone(),
             ACTION_DEADLINE,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         ops::LOST.set(false);
-        let got = run_deciding(job, woke, Decision::Abort);
+        let got = run_deciding(job, woke, |job| job.meter().decide(Decision::Abort));
         let [PutEvent::Failed { index: 0, .. }, PutEvent::Unfinished { paths }, PutEvent::Finished] =
             got.as_slice()
         else {
@@ -1695,11 +1641,9 @@ mod tests {
             for name in ["a.txt", "b.txt"] {
                 std::fs::write(src.join(name), name).unwrap();
             }
-            let (wtx, woke) = channel();
+            let (wake, woke) = waker();
             ops::TIMES_FAIL.set(errno);
-            let job = PutJob::start(vec![item(src, DropOp::Copy)], dest.clone(), move || {
-                let _ = wtx.send(());
-            });
+            let job = PutJob::start(vec![item(src, DropOp::Copy)], dest.clone(), wake);
             ops::TIMES_FAIL.set(None);
             let got = run(job, woke);
             assert!(matches!(got[0], PutEvent::Landed { .. }), "{got:?}");
@@ -1767,25 +1711,14 @@ mod tests {
         std::fs::write(shm.join(".hidden"), "src\n").unwrap();
         let locked = src.join("sub/b.txt");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let (wtx, woke) = channel();
-        let mut job = PutJob::start_asking(
+        let (wake, woke) = waker();
+        let job = PutJob::start_asking(
             vec![item(src.clone(), DropOp::Move)],
             dest.clone(),
             ACTION_DEADLINE,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
-        let mut got = Vec::new();
-        while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
-            for ev in job.poll() {
-                if matches!(ev, PutEvent::Failed { .. }) {
-                    answer(&job);
-                }
-                got.push(ev);
-            }
-        }
+        let got = run_deciding(job, woke, answer);
         Some((got, src, dest))
     }
 
@@ -1818,20 +1751,9 @@ mod tests {
             }),
             ..item(src.clone(), DropOp::Copy)
         };
-        let (wtx, woke) = channel();
-        let mut job = PutJob::start_asking(vec![it], dest.clone(), ACTION_DEADLINE, move || {
-            let _ = wtx.send(());
-        });
-        let mut got = Vec::new();
-        while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
-            for ev in job.poll() {
-                if matches!(ev, PutEvent::Failed { .. }) {
-                    answer(&job);
-                }
-                got.push(ev);
-            }
-        }
+        let (wake, woke) = waker();
+        let job = PutJob::start_asking(vec![it], dest.clone(), ACTION_DEADLINE, wake);
+        let got = run_deciding(job, woke, answer);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
         (got, src, dest.join("src"))
     }
@@ -1987,11 +1909,7 @@ mod tests {
                 }),
                 ..item(src.clone(), DropOp::Copy)
             };
-            let (wtx, woke) = channel();
-            let job = PutJob::start(vec![it], dest.clone(), move || {
-                let _ = wtx.send(());
-            });
-            let got = run(job, woke);
+            let got = put(vec![it], dest.clone());
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
             let merged = match got.as_slice() {
                 [PutEvent::Failed { index: 0, merged: false, .. }, PutEvent::Finished] => false,
@@ -2034,28 +1952,22 @@ mod tests {
         let (give_up, merged) = (progress::give_up_key(&meter), dest.join("src/a.txt"));
         crate::testfs::dead::hold("give up", &give_up);
         crate::testfs::dead::hold("rename", &merged);
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let mut job = PutJob::start_until(
             vec![it],
             dest.clone(),
             meter,
             Duration::from_millis(300),
             Clock::Real,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         crate::testfs::dead::reached_soon("give up", &give_up);
         crate::testfs::dead::let_go("rename", &merged);
-        let until = std::time::Instant::now() + Duration::from_secs(60);
-        while !job.settled() {
-            let left = until.saturating_duration_since(std::time::Instant::now());
-            woke.recv_timeout(left).expect("a wake as the thread returns");
-        }
+        returned(&job, &woke);
         crate::testfs::dead::let_go("give up", &give_up);
         let mut got = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
+            woke.recv_timeout(CEILING).expect("a wake");
             got.extend(job.poll());
         }
         got.extend(job.late());
@@ -2175,13 +2087,11 @@ mod tests {
         std::fs::write(src.join("a"), vec![1; 3000]).unwrap();
         std::fs::write(src.join("sub/b"), vec![2; 5000]).unwrap();
         std::fs::write(t.path().join("c"), vec![3; 2_500_000]).unwrap();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = PutJob::start(
             vec![item(src.clone(), DropOp::Copy), item(t.path().join("c"), DropOp::Copy)],
             dest.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let meter = job.meter.clone();
         run(job, woke);
@@ -2203,12 +2113,7 @@ mod tests {
             std::fs::create_dir_all(&dest).unwrap();
             std::fs::write(t.path().join("a"), "a").unwrap();
             crate::places::PULLED.set(pulled.then(|| dest.clone()));
-            let (wtx, woke) = channel();
-            let job =
-                PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest, move || {
-                    let _ = wtx.send(());
-                });
-            let got = run(job, woke);
+            let got = put(vec![item(t.path().join("a"), DropOp::Copy)], dest);
             crate::places::PULLED.set(None);
             assert!(
                 matches!(
@@ -2248,16 +2153,14 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("a"), "a").unwrap();
         let clock = Clock::held();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = PutJob::start_until(
             vec![item(t.path().join("a"), DropOp::Copy)],
             dest,
             Arc::default(),
             Duration::from_millis(100),
             clock.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let got = run_held(job, woke, &clock, |m, _| m.stirring().1 == progress::Rest::Flushing);
         release.wait();
@@ -2283,12 +2186,7 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("a"), "a").unwrap();
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o300)).unwrap();
-        let (wtx, woke) = channel();
-        let job =
-            PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone(), move || {
-                let _ = wtx.send(());
-            });
-        let got = run(job, woke);
+        let got = put(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone());
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(
             matches!(got.as_slice(), [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]),
@@ -2303,11 +2201,8 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("a"), "a").unwrap();
-        let (wtx, woke) = channel();
-        let job =
-            PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone(), move || {
-                let _ = wtx.send(());
-            });
+        let (wake, woke) = waker();
+        let job = PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest.clone(), wake);
         let meter = job.meter.clone();
         run(job, woke);
         assert_eq!(meter.snapshot().phase, Phase::Copying);
@@ -2371,10 +2266,7 @@ mod tests {
                 ops::put_in(&src, "big", false, &to, DropOp::Copy, &[], &|_| None)
             })
         });
-        let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        while meter.snapshot().bytes == 0 && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        until("the copy reads", || meter.snapshot().bytes > 0);
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(meter.snapshot().bytes, 1 << 20, "held after the first chunk");
         let names = || -> Vec<String> {
@@ -2397,14 +2289,9 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(t.path().join("a.txt"), "").unwrap();
-        let (wtx, woke) = channel();
-        let job = PutJob::start(
-            vec![item(t.path().join("a.txt"), DropOp::Copy)],
-            dest.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
-        );
+        let (wake, woke) = waker();
+        let job =
+            PutJob::start(vec![item(t.path().join("a.txt"), DropOp::Copy)], dest.clone(), wake);
         job.meter().cancel();
         let got = run(job, woke);
         assert!(matches!(got.last(), Some(PutEvent::Finished)));
@@ -2431,16 +2318,14 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         let (release, gate) = channel();
         let clock = Clock::held();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = PutJob::start_until(
             vec![item(t.path().join("a.txt"), DropOp::Copy), stuck(t.path().join("a.txt"), gate)],
             dest,
             Arc::default(),
             Duration::from_millis(300),
             clock.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let meter = job.meter().clone();
         let got = run_held(job, woke, &clock, |m, got| {
@@ -2468,28 +2353,22 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         let (release, gate) = channel();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let mut job = PutJob::start_until(
             vec![stuck(t.path().join("a.txt"), gate)],
             dest,
             Arc::default(),
             Duration::from_millis(300),
             Clock::Real,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
+            woke.recv_timeout(CEILING).expect("a wake");
             job.poll();
         }
         assert!(!job.settled(), "the stuck call is still out");
         release.send(()).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        while !job.settled() {
-            woke.recv_timeout(deadline - std::time::Instant::now())
-                .expect("a wake as the thread returns");
-        }
+        returned(&job, &woke);
     }
 
     #[test]
@@ -2499,27 +2378,21 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         let (release, gate) = channel();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let mut job = PutJob::start_until(
             vec![stuck(t.path().join("a.txt"), gate)],
             dest.clone(),
             Arc::default(),
             Duration::from_millis(300),
             Clock::Real,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
+            woke.recv_timeout(CEILING).expect("a wake");
             job.poll();
         }
         release.send(()).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        while !job.settled() {
-            woke.recv_timeout(deadline - std::time::Instant::now())
-                .expect("a wake as the thread returns");
-        }
+        returned(&job, &woke);
         let landed: Vec<_> = std::fs::read_dir(&dest).unwrap().flatten().collect();
         assert!(landed.is_empty(), "no shortcut lands: {landed:?}");
     }
@@ -2540,20 +2413,18 @@ mod tests {
         meanwhile: impl FnOnce(),
     ) -> PutJob {
         crate::testfs::dead::hold(step, at);
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let mut job = PutJob::start_until(
             items,
             dest.to_path_buf(),
             Arc::default(),
             Duration::from_millis(300),
             Clock::Real,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let mut got = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
+            woke.recv_timeout(CEILING).expect("a wake");
             got.extend(job.poll());
         }
         assert!(
@@ -2568,11 +2439,7 @@ mod tests {
         );
         meanwhile();
         crate::testfs::dead::let_go(step, at);
-        let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        while !job.settled() {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            woke.recv_timeout(left).expect("a wake as the thread returns");
-        }
+        returned(&job, &woke);
         job
     }
 
@@ -2773,12 +2640,9 @@ mod tests {
         std::fs::write(&src, "old").unwrap();
         let at = other.path().join("x.txt");
         crate::testfs::dead::hold("rename", &at);
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         crate::trash::CROSS_MOUNTS.set(true);
-        let job =
-            PutJob::start(vec![item(src.clone(), DropOp::Move)], other.path().into(), move || {
-                let _ = wtx.send(());
-            });
+        let job = PutJob::start(vec![item(src.clone(), DropOp::Move)], other.path().into(), wake);
         crate::trash::CROSS_MOUNTS.set(false);
         crate::testfs::dead::reached_soon("rename", &at);
         std::fs::write(&src, "newer and longer").unwrap();
@@ -2825,16 +2689,14 @@ mod tests {
         let link = desktop.join("Sub");
         std::os::unix::fs::symlink(mount.join("sub"), &link).unwrap();
         dead::stop(&mount);
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = PutJob::start_until(
             vec![item(link.clone(), DropOp::Move)],
             dest.clone(),
             Arc::default(),
             Duration::from_millis(300),
             Clock::held(),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let got = run(job, woke);
         dead::resume(&mount);
@@ -2853,7 +2715,7 @@ mod tests {
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
         let (release, gate) = channel();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);
         let clock = Clock::held();
@@ -2864,16 +2726,10 @@ mod tests {
             meter,
             deadline,
             clock.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         release.send(()).unwrap();
-        let until = std::time::Instant::now() + Duration::from_secs(60);
-        while !job.meter().parked() {
-            assert!(std::time::Instant::now() < until, "the job parks in the pause");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        until("the job parks in the pause", || job.meter().parked());
         clock.advance(deadline * 3);
         std::thread::sleep(deadline * 3);
         job.meter().set_paused(false);
@@ -2898,7 +2754,7 @@ mod tests {
         std::fs::write(t.path().join("a.txt"), "a").unwrap();
         let dest = t.path().join("dest");
         std::fs::create_dir_all(&dest).unwrap();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);
         let job = PutJob::start_until(
@@ -2907,20 +2763,11 @@ mod tests {
             meter.clone(),
             ACTION_DEADLINE,
             Clock::Real,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
-        let until = std::time::Instant::now() + Duration::from_secs(60);
-        while !meter.parked() {
-            assert!(std::time::Instant::now() < until, "the paused put parks");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        until("the paused put parks", || meter.parked());
         drop(job);
-        assert!(
-            crate::testfs::released(&woke, Duration::from_secs(60)),
-            "the put's thread and its watch end"
-        );
+        assert!(crate::testfs::released(&woke, CEILING), "the put's thread and its watch end");
         assert!(meter.cancelled(), "the put is cancelled");
         assert!(!dest.join("a.txt").exists(), "nothing lands");
     }

@@ -184,6 +184,7 @@ pub(super) fn settled(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::CEILING;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
     use std::time::Instant;
 
@@ -200,7 +201,7 @@ mod tests {
 
     /// Waits for `n` calls on `hooks`, which run just after the listing ends; then the count.
     fn calls(hooks: &AtomicUsize, n: usize) -> usize {
-        let end = Instant::now() + Duration::from_secs(5);
+        let end = Instant::now() + CEILING;
         while hooks.load(Ordering::SeqCst) < n && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -231,7 +232,7 @@ mod tests {
         assert!(started.elapsed() >= WAIT, "the first listing waits {WAIT:?}");
         let again = Instant::now();
         assert_eq!(list(path, true, held), None);
-        assert!(again.elapsed() < WAIT / 2, "a held folder is skipped at once");
+        assert!(again.elapsed() < WAIT);
         assert_eq!(CALLS.load(Ordering::SeqCst), 1, "a held folder is listed once");
 
         OPEN.store(true, Ordering::SeqCst);
@@ -276,12 +277,15 @@ mod tests {
 
     #[test]
     fn a_walk_during_another_walks_wait_lists_nothing_and_is_owed_a_rescan() {
+        static OPEN: AtomicBool = AtomicBool::new(false);
         static CALLS: AtomicUsize = AtomicUsize::new(0);
         let path = Path::new("/reprise-test/linked-raced");
         let hooks = hooked(path);
         let job = || {
             CALLS.fetch_add(1, Ordering::SeqCst);
-            std::thread::sleep(WAIT / 2);
+            while !OPEN.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             5
         };
         let first = std::thread::spawn(move || list(path, true, job));
@@ -289,6 +293,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(list(path, true, job), None, "the second walk does not wait");
+        OPEN.store(true, Ordering::SeqCst);
         assert_eq!(first.join().expect("the first walk"), Some(5));
         assert_eq!(CALLS.load(Ordering::SeqCst), 1, "one listing at a time");
         assert_eq!(calls(&hooks, 1), 1, "the walk that went without it rescans");

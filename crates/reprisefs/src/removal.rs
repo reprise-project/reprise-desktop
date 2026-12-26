@@ -587,7 +587,8 @@ impl Drop for RemoveJob {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testfs::dead;
+    use crate::testfs::{dead, waker};
+    use reprisebus::testbus::{CEILING, until};
     use std::path::Path;
     use std::sync::mpsc::channel;
     use std::time::Duration;
@@ -601,11 +602,9 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let gvfs = &crate::netshare::silent::ROOT;
         gvfs.set(Some(t.path().to_path_buf()));
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let file = t.path().join("sftp:host=nas/music/a.txt");
-        let job = RemoveJob::start(vec![Removal::Erase(file)], None, move || {
-            let _ = wtx.send(());
-        });
+        let job = RemoveJob::start(vec![Removal::Erase(file)], None, wake);
         gvfs.set(None);
         let got = run(job, woke);
         let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
@@ -669,13 +668,11 @@ mod tests {
         let (a, b) = (t.path().join("a"), t.path().join("b.txt"));
         tree(&a, 30);
         std::fs::write(&b, "b").unwrap();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = RemoveJob::start(
             vec![Removal::Erase(a.clone()), Removal::Erase(b.clone())],
             None,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let meter = job.meter().clone();
         let got = run(job, woke);
@@ -710,11 +707,7 @@ mod tests {
             Clock::Real,
             || {},
         );
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while meter.snapshot().phase != Phase::Copying {
-            assert!(std::time::Instant::now() < deadline, "the walk ends");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        until("the walk ends", || meter.snapshot().phase == Phase::Copying);
         meter.cancel();
         meter.set_paused(false);
         let (wtx, woke) = channel::<()>();
@@ -744,7 +737,7 @@ mod tests {
         // Trashing b.txt waits on this lock as a call on a drive that stopped answering waits.
         let stall = crate::bincap::stall_totals();
         let clock = Clock::held();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let mut job = RemoveJob::start_metered(
             vec![Removal::Erase(a.clone()), Removal::Trash { path: b.clone(), known: None }],
             (
@@ -754,9 +747,7 @@ mod tests {
             Arc::new(Meter::default()),
             Duration::from_millis(300),
             clock.clone(),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let meter = job.meter().clone();
         let got = run_held(&mut job, &woke, &clock, |m, got| {
@@ -919,16 +910,14 @@ mod tests {
         let root = t.path().join("Trash");
         std::fs::create_dir_all(root.join("files")).unwrap();
         crate::testfs::slow::set(&copy, Duration::ZERO);
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job =
             RemoveJob::start(
                 vec![Removal::Undo(Box::new(crate::undo::Step::alone(
                     crate::undo::Undoable::Landed(copy.clone(), landed, crate::undo::Label::Copy),
                 )))],
                 Some(Bins::new(root, Vec::new())),
-                move || {
-                    let _ = wtx.send(());
-                },
+                wake,
             );
         let got = run(job, woke);
         let stirs = crate::testfs::slow::clear(&copy);
@@ -960,7 +949,7 @@ mod tests {
         std::fs::create_dir_all(root.join("files")).unwrap();
         crate::testfs::slow::set(&copy, Duration::from_millis(1));
         let m = Arc::new(Meter::default());
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job =
             RemoveJob::start_metered(
                 vec![Removal::Undo(Box::new(crate::undo::Step::alone(
@@ -970,9 +959,7 @@ mod tests {
                 m.clone(),
                 Duration::from_secs(30),
                 Clock::Real,
-                move || {
-                    let _ = wtx.send(());
-                },
+                wake,
             );
         while m.phase() != Phase::Copying {
             std::thread::sleep(Duration::from_millis(1));
@@ -1063,10 +1050,8 @@ mod tests {
         let items = (undo.steps().iter().cloned())
             .map(|step| Removal::Undo(Box::new(crate::undo::Step::alone(step))))
             .collect();
-        let (wtx, woke) = channel();
-        let job = RemoveJob::start(items, None, move || {
-            let _ = wtx.send(());
-        });
+        let (wake, woke) = waker();
+        let job = RemoveJob::start(items, None, wake);
         let got = run(job, woke);
         let error = match got.as_slice() {
             [
@@ -1103,7 +1088,7 @@ mod tests {
         tree(&gone, 9);
         let kept = trash::trash_in(&root, &keep).unwrap();
         trash::trash_in(&root, &gone).unwrap();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = RemoveJob::start(
             vec![
                 Removal::Restore {
@@ -1115,9 +1100,7 @@ mod tests {
                 Removal::Empty(Bins::new(root.clone(), Vec::new()).counted().bins()[0].clone()),
             ],
             None,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let got = run(job, woke);
         assert!(
@@ -1211,7 +1194,7 @@ mod tests {
             ..Default::default()
         };
         let bins = Bins::new(root.clone(), Vec::new());
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = RemoveJob::start(
             vec![Removal::Restore {
                 files: put.files.clone(),
@@ -1220,9 +1203,7 @@ mod tests {
                 into: None,
             }],
             Some(bins.clone()),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let got = run(job, woke);
         let [
@@ -1252,7 +1233,7 @@ mod tests {
 
     /// The error of one Restore of the bin item `put`, as `over` and `into` say.
     fn restore_error(put: &Trashed, over: Option<Replacing>, into: Option<PathBuf>) -> io::Error {
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = RemoveJob::start(
             vec![Removal::Restore {
                 files: put.files.clone(),
@@ -1261,9 +1242,7 @@ mod tests {
                 into,
             }],
             Some(Bins::new(put.files.parent().unwrap().parent().unwrap().into(), Vec::new())),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let mut got = run(job, woke).into_iter();
         match got.next() {
@@ -1341,10 +1320,8 @@ mod tests {
             });
         }
         std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).unwrap();
-        let (wtx, woke) = channel();
-        let mut job = RemoveJob::start_asking(items, None, SharedUndo::default(), move || {
-            let _ = wtx.send(());
-        });
+        let (wake, woke) = waker();
+        let mut job = RemoveJob::start_asking(items, None, SharedUndo::default(), wake);
         let until = std::time::Instant::now() + Duration::from_secs(30);
         let mut covered = Vec::new();
         while !job.is_finished() {
@@ -1377,12 +1354,10 @@ mod tests {
                 false => std::fs::remove_file(&put.info).unwrap(),
             }
             let restore = |into| {
-                let (tx, woke) = channel();
+                let (wake, woke) = waker();
                 let item =
                     Removal::Restore { files: put.files.clone(), record: None, over: None, into };
-                let job = RemoveJob::start(vec![item], Some(bins.clone()), move || {
-                    let _ = tx.send(());
-                });
+                let job = RemoveJob::start(vec![item], Some(bins.clone()), wake);
                 run(job, woke)
             };
             let refused = restore(None);
@@ -1412,7 +1387,7 @@ mod tests {
         std::fs::write(&x, "x").unwrap();
         let put = trash::trash_in(&root, &x).unwrap();
         let bins = Bins::new(root.clone(), Vec::new());
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = RemoveJob::start(
             vec![Removal::Restore {
                 files: put.files.clone(),
@@ -1421,9 +1396,7 @@ mod tests {
                 into: Some(letters.clone()),
             }],
             Some(bins.clone()),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let got = run(job, woke);
         let [
@@ -1465,7 +1438,7 @@ mod tests {
         let put = trash::trash_in(&root, &x).unwrap();
         std::fs::write(&x, "new").unwrap();
         let bins = Bins::new(root.clone(), Vec::new());
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = RemoveJob::start(
             vec![Removal::Restore {
                 files: put.files.clone(),
@@ -1474,9 +1447,7 @@ mod tests {
                 into: None,
             }],
             Some(bins.clone()),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let got = run(job, woke);
         let [
@@ -1535,7 +1506,7 @@ mod tests {
             ..Default::default()
         };
         let bins = Bins::new(root.clone(), Vec::new());
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let job = RemoveJob::start(
             vec![Removal::Restore {
                 files: put.files.clone(),
@@ -1544,9 +1515,7 @@ mod tests {
                 into: None,
             }],
             Some(bins.clone()),
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
         let got = run(job, woke);
         let [
@@ -1607,10 +1576,8 @@ mod tests {
             });
         }
 
-        let (wtx, woke) = channel();
-        let job = RemoveJob::start(items, Some(bins.clone()), move || {
-            let _ = wtx.send(());
-        });
+        let (wake, woke) = waker();
+        let job = RemoveJob::start(items, Some(bins.clone()), wake);
         let got = run(job, woke);
 
         assert!(
@@ -1651,10 +1618,8 @@ mod tests {
             path
         };
         let items = vec![Removal::Trash { path: sized("a"), known: None }];
-        let (tx, woke) = mpsc::channel();
-        let job = RemoveJob::start_asking(items, Some(bins.clone()), ours.clone(), move || {
-            let _ = tx.send(());
-        });
+        let (wake, woke) = waker();
+        let job = RemoveJob::start_asking(items, Some(bins.clone()), ours.clone(), wake);
         let mut job = job;
         let mut events = Vec::new();
         while !job.is_finished() {
@@ -1678,7 +1643,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let a = t.path().join("a.txt");
         std::fs::write(&a, "a").unwrap();
-        let (wtx, woke) = channel();
+        let (wake, woke) = waker();
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);
         let job = RemoveJob::start_metered(
@@ -1687,20 +1652,11 @@ mod tests {
             meter.clone(),
             ACTION_DEADLINE,
             Clock::Real,
-            move || {
-                let _ = wtx.send(());
-            },
+            wake,
         );
-        let until = std::time::Instant::now() + Duration::from_secs(5);
-        while !meter.parked() {
-            assert!(std::time::Instant::now() < until, "the paused removal parks");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        until("the paused removal parks", || meter.parked());
         drop(job);
-        assert!(
-            crate::testfs::released(&woke, Duration::from_secs(5)),
-            "the removal's thread and its watch end within 5 s"
-        );
+        assert!(crate::testfs::released(&woke, CEILING), "the removal's thread and its watch end");
         assert!(meter.cancelled(), "the removal is cancelled");
         assert!(a.exists(), "nothing is removed");
     }
