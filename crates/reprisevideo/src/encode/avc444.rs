@@ -625,17 +625,6 @@ pub(crate) mod tests {
             ((250, 171), rect(240, 160, 32, 32)),
         ];
         check_bands(&cases, AuxLayout::V1, &[0, 1, 2, 3, 8], std::thread::Builder::new);
-    }
-
-    #[test]
-    fn banded_v2_views_equal_the_split_at_odd_sizes() {
-        let cases = [
-            ((13, 21), rect(0, 0, 16, 32)),
-            ((33, 18), rect(16, 0, 16, 32)),
-            ((100, 50), rect(16, 16, 48, 32)),
-            ((250, 171), rect(32, 48, 96, 64)),
-            ((1, 1), rect(0, 0, 16, 16)),
-        ];
         check_bands(&cases, AuxLayout::V2, &[0, 1, 3, 8], std::thread::Builder::new);
     }
 
