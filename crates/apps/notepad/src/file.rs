@@ -35,7 +35,9 @@ impl Notepad {
                 .map(|p| vec!["reprise-notepad".into(), p.into()]);
             return Reply { spawn: argv.into_iter().collect(), ..Reply::redraw_all() };
         }
-        let ok = self.save_in(self.format, Some(seen.map(Stamp::from)));
+        // The question whether to save in UTF-8 may follow, and checks against it too.
+        self.stamp = seen.map(Stamp::from);
+        let ok = self.save();
         self.after_save(ok)
     }
 
@@ -289,7 +291,7 @@ impl Notepad {
                 if let Some(path) = &self.path {
                     self.pending.becomes_utf8(path);
                 }
-                let ok = self.save_in(utf8, None);
+                let ok = self.save_in(utf8, Some(self.stamp));
                 self.after_save(ok)
             }
             (Some(_), _) => Reply::redraw_all(),

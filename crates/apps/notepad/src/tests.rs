@@ -3265,6 +3265,25 @@ fn a_save_over_a_file_changed_on_disk_asks_first() {
 }
 
 #[test]
+fn yes_to_utf8_over_a_file_changed_under_the_box_asks_before_replacing_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.file("l.txt", b"caf\xe9");
+    let mut np = Notepad::new(Some(path.clone()));
+    np.edit = MultiEdit::new("\u{151}");
+    np.edit.mark_unsaved();
+    assert!(!np.save());
+    std::fs::write(&path, "theirs").expect("write");
+    np.answer_box(Some(0));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Changed(Some(_))))));
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "theirs");
+
+    np.answer_box(Some(0));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Unheld(None)))));
+    np.answer_box(Some(0));
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "\u{151}");
+}
+
+#[test]
 fn yes_over_a_changed_file_asks_again_when_it_changed_under_the_box() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.file("list.txt", "milk");
