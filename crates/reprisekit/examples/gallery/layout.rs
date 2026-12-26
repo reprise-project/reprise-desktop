@@ -11,9 +11,7 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 
 /// `w` x `h` device px of a flat desktop, a ground for [`grid`] as [`blurred_stripes`] is.
 pub fn desktop(w: i32, h: i32) -> Canvas {
-    let mut c = Canvas::new(w as u32, h as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    c
+    Canvas::new(w as u32, h as u32).filled(Color::rgb(58, 110, 165))
 }
 
 /// `rows` of pictures `gap` device px apart, each column as wide as its widest picture.
@@ -107,8 +105,7 @@ pub fn dialog(
     draw: impl FnOnce(&mut Canvas, &Paint, u32),
 ) -> Canvas {
     let s = theme.scale;
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(theme.colors.button_face);
     draw(&mut c, &theme.paint(), theme.fonts.size_px);
     c
 }

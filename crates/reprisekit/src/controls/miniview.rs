@@ -148,8 +148,7 @@ pub fn draw_frame(theme: &Theme, l: &Layout) -> Canvas {
     if let Some((style, spec)) = panel::glass(theme) {
         return panel::draw(style, spec, w, h, s, |_| {});
     }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), p.cs.button_face);
+    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(p.cs.button_face);
     c.edge_t(c.bounds(), EdgeStyle::WindowRaised, p.cs, s);
     c.fill_rect(pic, LETTERBOX);
     c

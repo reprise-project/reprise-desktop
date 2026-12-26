@@ -1758,11 +1758,7 @@ impl State {
         let (key, size) = self.still_key(out, w, h);
         let (w, h) = key.size;
         let bg = key.bg;
-        let fill = || {
-            let mut c = Canvas::new(w, h);
-            c.fill_rect(c.bounds(), bg);
-            Rc::new(c)
-        };
+        let fill = || Rc::new(Canvas::new(w, h).filled(bg));
         let Some(wp) = self.wallpaper.as_mut() else {
             return fill();
         };

@@ -29,14 +29,14 @@ pub fn render_monitors() -> Canvas {
     let mut c = Canvas::new(
         (themes.len() as i32 * col + 10 + m.left + m.right) as u32,
         (2 * wh + 30) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    )
+    .filled(Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let text = TextRenderer::load(&theme.fonts);
         let (p, px) = (theme.paint(), theme.fonts.size_px);
         let x = 10 + i as i32 * col;
-        let mut face = Canvas::new((ww + 20) as u32, (2 * wh + 30) as u32);
-        face.fill_rect(face.bounds(), theme.colors.button_face);
+        let mut face =
+            Canvas::new((ww + 20) as u32, (2 * wh + 30) as u32).filled(theme.colors.button_face);
         let mut a = Arrange::new(tiles.clone(), 1);
         let well = Rect::new(10, 10, ww, wh);
         arrange::draw(&mut face, &text, &p, &a, &arrange::layout(well, &a), true, px);
@@ -482,8 +482,8 @@ pub fn render_label_ellipsis(scale: i32) -> Canvas {
     let mut c = Canvas::new((w * looks.len() as i32 * scale) as u32, (h * scale) as u32);
     for (i, theme) in looks.iter().enumerate() {
         let theme = theme.scaled(scale);
-        let mut cell = Canvas::new((w * scale) as u32, (h * scale) as u32);
-        cell.fill_rect(cell.bounds(), theme.colors.button_face);
+        let mut cell =
+            Canvas::new((w * scale) as u32, (h * scale) as u32).filled(theme.colors.button_face);
         let model = "HP LaserJet 4250 PostScript Printer Driver";
         let mut f = Form::new(vec![
             Item::label_at("model_label", 10, 10, 50, "Model:"),
@@ -533,8 +533,8 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
     let mut c = Canvas::new(
         ((states.len() as i32 * cell.0 + 20) * scale) as u32,
         ((looks.len() as i32 * cell.1 + 20) * scale) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    )
+    .filled(Color::rgb(58, 110, 165));
     for (row, theme) in looks.iter().enumerate() {
         let g = FrameGeometry::layout(&theme.metrics, cw, ch, false, Chrome::WINDOWED_DIALOG)
             .scaled(scale);
@@ -678,8 +678,7 @@ fn render_file_dialog_in(theme: &Theme) -> Canvas {
     }
     let mut dc = Canvas::new(w as u32, h as u32);
     d.draw(&mut dc, &text, &theme.paint(), r, theme.fonts.size_px);
-    let mut c = Canvas::new(w as u32 + 20, h as u32 + 20);
-    c.fill_rect(c.bounds(), theme.colors.background);
+    let mut c = Canvas::new(w as u32 + 20, h as u32 + 20).filled(theme.colors.background);
     c.blit_canvas(10, 10, &dc);
     c
 }
@@ -689,8 +688,8 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
     let text = TextRenderer::load(&FontConfig::default());
     let modes = [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark];
     let (w, h) = filedlg::SHELL_CLIENT;
-    let mut c = Canvas::with_scale((2 * w + 30) as u32, (h + 20) as u32, scale);
-    c.fill_rect(c.bounds(), Color::rgb(0x23, 0x60, 0x9C));
+    let mut c = Canvas::with_scale((2 * w + 30) as u32, (h + 20) as u32, scale)
+        .filled(Color::rgb(0x23, 0x60, 0x9C));
     for (i, mode) in modes.into_iter().enumerate() {
         let g = reprisekit::glass::Settings { mode, style, ..Default::default() };
         let theme = interfaces::glass(&g);
@@ -856,8 +855,7 @@ pub fn render_print_dialogs(scale: i32) -> Canvas {
 pub fn render_print_preview(scale: i32) -> Canvas {
     let a4 = (21000, 29700);
     let (w, h) = printpreview::CLIENT;
-    let mut page = Canvas::new(2480, 3508);
-    page.fill_rect(page.bounds(), Color::rgb(255, 255, 255));
+    let mut page = Canvas::new(2480, 3508).filled(Color::rgb(255, 255, 255));
     let ink = Color::rgb(0, 0, 0);
     page.fill_rect(Rect::new(1040, 110, 400, 40), ink);
     for row in 0..44 {
@@ -880,8 +878,7 @@ pub fn render_print_preview(scale: i32) -> Canvas {
             pv.show(n, printpreview::sheet(&page, at, a4, size));
         }
         let lay = printpreview::layout(&pv, r, scale, units, &theme.controls());
-        let mut win = Canvas::with_scale(w as u32, h as u32, scale);
-        win.fill_rect(win.bounds(), p.cs.button_face);
+        let mut win = Canvas::with_scale(w as u32, h as u32, scale).filled(p.cs.button_face);
         printpreview::draw(&mut win, &text, &p, &pv, &lay, theme.fonts.size_px);
         win
     });

@@ -17,11 +17,9 @@ pub fn render_backgrounds() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::classic());
     let px = theme.fonts.size_px;
-    let mut c = Canvas::new(1487, 396);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(1487, 396).filled(theme.colors.button_face);
     // Red left half, white right half, a black band along the top.
-    let mut pic = Canvas::new(64, 48);
-    pic.fill_rect(pic.bounds(), Color::rgb(255, 255, 255));
+    let mut pic = Canvas::new(64, 48).filled(Color::rgb(255, 255, 255));
     pic.fill_rect(Rect::new(0, 0, 32, 48), Color::rgb(200, 30, 30));
     pic.fill_rect(Rect::new(0, 0, 64, 4), Color::rgb(0, 0, 0));
     let teal = Color::rgb(0, 128, 128);
@@ -92,10 +90,8 @@ pub fn render_savers() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::classic());
     let (_, _, sw, sh) = reprisekit::classic::assets::MONITOR_SCREEN;
-    let mut c = Canvas::new(10 + 211 * 4, 188);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
-    let mut pic = Canvas::new(64, 48);
-    pic.fill_rect(pic.bounds(), Color::rgb(255, 255, 255));
+    let mut c = Canvas::new(10 + 211 * 4, 188).filled(theme.colors.button_face);
+    let mut pic = Canvas::new(64, 48).filled(Color::rgb(255, 255, 255));
     pic.fill_rect(Rect::new(0, 0, 32, 48), Color::rgb(200, 30, 30));
     let mut items = Vec::new();
     let kinds = [Kind::Starfield, Kind::Mystify, Kind::Logo, Kind::Photos];
@@ -165,8 +161,8 @@ pub fn render_file_preview(scale: i32) -> Canvas {
     use reprisekit::controls::multiedit::{Metrics, MultiEdit};
     let text = TextRenderer::load(&FontConfig::default());
     let (cell_w, cell_h) = (380, 220);
-    let mut out = Canvas::with_scale(3 * cell_w as u32, 3 * cell_h as u32, scale);
-    out.fill_rect(out.bounds(), Color::rgb(0x40, 0x40, 0x40));
+    let mut out = Canvas::with_scale(3 * cell_w as u32, 3 * cell_h as u32, scale)
+        .filled(Color::rgb(0x40, 0x40, 0x40));
     for (row, i) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
         let mut theme = interfaces::theme_for(i);
@@ -208,8 +204,8 @@ pub fn render_image_view(scale: i32) -> Canvas {
     use reprisekit::controls::imageview::{self, ImageView, Source, Zoom};
     use reprisekit::textedit::keysym;
     let (cell_w, cell_h) = (260, 200);
-    let mut out = Canvas::with_scale(4 * cell_w as u32, 3 * cell_h as u32, scale);
-    out.fill_rect(out.bounds(), Color::rgb(0x40, 0x40, 0x40));
+    let mut out = Canvas::with_scale(4 * cell_w as u32, 3 * cell_h as u32, scale)
+        .filled(Color::rgb(0x40, 0x40, 0x40));
     let (pw, ph) = (480u32, 320u32);
     let pixels = (0..pw * ph)
         .map(|k| {
@@ -377,8 +373,8 @@ pub fn render_termgrid(scale: i32) -> Canvas {
         (Interface::Glass, back, Some((ScrollHit::Thumb, Interaction::Pressed))),
         (Interface::Classic, Scrollback { history: 0, offset: 0, rows }, None),
     ];
-    let mut out = Canvas::with_scale((w + 40) as u32, (bars.len() as i32 * (h + 8)) as u32, scale);
-    out.fill_rect(out.bounds(), Color::rgb(0x40, 0x40, 0x40));
+    let mut out = Canvas::with_scale((w + 40) as u32, (bars.len() as i32 * (h + 8)) as u32, scale)
+        .filled(Color::rgb(0x40, 0x40, 0x40));
     for (i, (look, sb, lit)) in bars.into_iter().enumerate() {
         let mut theme = interfaces::theme_for(look);
         theme.look = theme.look.at_scale(scale);
@@ -397,8 +393,7 @@ pub fn render_termgrid(scale: i32) -> Canvas {
 pub fn render_grid_drag(scale: i32) -> Canvas {
     let theme = cued(interfaces::classic()).scaled(scale);
     let text = TextRenderer::load(&theme.fonts);
-    let mut c = Canvas::new((600 * scale) as u32, (330 * scale) as u32);
-    c.fill_rect(c.bounds(), theme.colors.window);
+    let mut c = Canvas::new((600 * scale) as u32, (330 * scale) as u32).filled(theme.colors.window);
     let mut x = 10;
     for (mode, px) in [(shellview::Mode::Tiles, 48), (shellview::Mode::Thumbnails, 80)] {
         let sv = shellview::sample(mode, false);

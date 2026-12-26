@@ -22,8 +22,7 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
     let px = theme.fonts.size_px;
-    let mut c = Canvas::new(950, 160);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(950, 160).filled(theme.colors.button_face);
     let (idle, hot, held) = (Interaction::Idle, Interaction::Hot, Interaction::Pressed);
     for (i, (label, default, ptr, enabled, focus)) in [
         ("Normal", false, idle, true, false),
@@ -219,8 +218,8 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
     };
     let row_h = reprisekit::controls::navrow::height(&Theme::default().controls());
     let (w, h) = (544 + 10, 424 + row_h + 10);
-    let mut c = Canvas::new((2 * w * scale) as u32, (h * scale) as u32);
-    c.fill_rect(c.bounds(), Theme::default().colors.background);
+    let mut c = Canvas::new((2 * w * scale) as u32, (h * scale) as u32)
+        .filled(Theme::default().colors.background);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
         let g = Settings { mode, style, ..Settings::default() };
         let theme = cued(interfaces::glass(&g)).scaled(scale);
@@ -281,8 +280,8 @@ fn render_list_sheets_at(
             Item::push_button("button", 291, 96, "Ad&vanced..."),
         ])
     };
-    let mut c = Canvas::new((564 * scale) as u32, (1312 * scale) as u32);
-    c.fill_rect(c.bounds(), Theme::default().colors.background);
+    let mut c = Canvas::new((564 * scale) as u32, (1312 * scale) as u32)
+        .filled(Theme::default().colors.background);
     let mut y = 10;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = cued(interfaces::theme_for(i)).scaled(scale);
@@ -387,8 +386,7 @@ fn tray_dialogs(
     let glass_y = (20 + top_h).max(411);
     let w = (10 + top_w).max(20 + pages[2].width as i32).max(1204);
     let h = (glass_y + pages[2].height as i32 + 10).max(1033);
-    let mut c = Canvas::new(w as u32, h as u32);
-    c.fill_rect(c.bounds(), Theme::default().colors.background);
+    let mut c = Canvas::new(w as u32, h as u32).filled(Theme::default().colors.background);
     let mut x = 10;
     for page in &pages[..2] {
         c.blit_canvas(x, 10, page);
@@ -420,8 +418,8 @@ pub fn render_customize_page(scale: i32) -> Canvas {
             );
             sheet.open_tab(1);
             if picture {
-                let mut photo = Canvas::new((PREVIEW_PX * scale) as u32, (72 * scale) as u32);
-                photo.fill_rect(photo.bounds(), Color::rgb(40, 120, 200));
+                let mut photo = Canvas::new((PREVIEW_PX * scale) as u32, (72 * scale) as u32)
+                    .filled(Color::rgb(40, 120, 200));
                 photo.fill_rect(
                     Rect::new(0, 40 * scale, PREVIEW_PX * scale, 32 * scale),
                     Color::rgb(230, 200, 90),

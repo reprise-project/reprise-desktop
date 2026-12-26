@@ -463,8 +463,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         for (x, is_dir) in [(10, true), (400, false)] {
             let subject = filesheet::Subject::single(is_dir);
             let (w, h) = filesheet::advanced_size(subject);
-            let mut adv_c = Canvas::new(w as u32, h as u32);
-            adv_c.fill_rect(adv_c.bounds(), cs.button_face);
+            let mut adv_c = Canvas::new(w as u32, h as u32).filled(cs.button_face);
             let robots = is_dir.then_some([
                 reprisekit::classic::widgets::CheckState::Mixed,
                 reprisekit::classic::widgets::CheckState::On,

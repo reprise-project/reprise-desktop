@@ -39,8 +39,8 @@ pub fn render(s: i32) -> Canvas {
         .unwrap_or(0);
     let row_h = 160;
     let w = LABEL_W + box_w + LINKS.0 + PANE.0 + BAR_W + 4 * GAP;
-    let mut c = Canvas::new((w * s) as u32, (looks.len() as i32 * row_h * s) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0x40, 0x40, 0x40));
+    let mut c = Canvas::new((w * s) as u32, (looks.len() as i32 * row_h * s) as u32)
+        .filled(Color::rgb(0x40, 0x40, 0x40));
     for (i, (name, base)) in looks.iter().enumerate() {
         let y = i as i32 * row_h;
         label(&mut c, s, Rect::new(4, y + 4, LABEL_W - 8, 16), name);
@@ -50,8 +50,7 @@ pub fn render(s: i32) -> Canvas {
 
         let f = delete_account();
         let (bw, bh) = msgbox::client(&f, &text, px, theme.text);
-        let mut b = Canvas::new((bw * s) as u32, (bh * s) as u32);
-        b.fill_rect(b.bounds(), theme.colors.button_face);
+        let mut b = Canvas::new((bw * s) as u32, (bh * s) as u32).filled(theme.colors.button_face);
         let built = msgbox::form(&f, &text, px, theme.text);
         form::draw(&mut b, &text, &p, &built, false, px);
         c.blit_canvas(LABEL_W * s, (y + 4) * s, &b);

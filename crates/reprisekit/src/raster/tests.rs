@@ -369,10 +369,8 @@ fn a_scroll_moves_its_area_and_leaves_what_came_from_outside() {
 
 #[test]
 fn copy_from_replaces_only_the_pixels_inside_the_clip() {
-    let mut src = Canvas::with_scale(6, 4, 2);
-    src.fill_rect(src.bounds(), Color::rgb(255, 0, 0));
-    let mut c = Canvas::with_scale(6, 4, 2);
-    c.fill_rect(c.bounds(), Color::rgb(0, 0, 255));
+    let src = Canvas::with_scale(6, 4, 2).filled(Color::rgb(255, 0, 0));
+    let mut c = Canvas::with_scale(6, 4, 2).filled(Color::rgb(0, 0, 255));
     c.with_clip(Rect::new(1, 1, 2, 2), |c| c.copy_from(&src));
     let red: Vec<(i32, i32)> = (0..8)
         .flat_map(|y| (0..12).map(move |x| (x, y)))
@@ -528,8 +526,7 @@ fn mirrored_flips_each_row() {
 fn rows_flipped_land_drawing_upside_down_and_keep_what_lay_under() {
     let (one, two) = (Color::rgb(0, 0, 1), Color::rgb(0, 0, 2));
     let (under, mark) = (Color::rgb(0, 0, 3), Color::rgb(0, 0, 4));
-    let mut c = Canvas::with_scale(4, 6, 2);
-    c.fill_rect(c.bounds(), under);
+    let mut c = Canvas::with_scale(4, 6, 2).filled(under);
     c.put(1, 2, mark);
     let r = Rect::new(1, 1, 2, 4);
     c.with_rows_flipped(r, |c| {
@@ -557,8 +554,7 @@ fn blit_over_faded_matches_a_faded_copy_blitted_over() {
         let a = (i as u32 * 37) & 0xFF;
         *p = (a << 24) | ((a * 3 / 4) << 16) | ((a / 2) << 8) | (a / 5);
     }
-    let mut dst = Canvas::new(10, 10);
-    dst.fill_rect(dst.bounds(), Color::rgb(200, 120, 40));
+    let mut dst = Canvas::new(10, 10).filled(Color::rgb(200, 120, 40));
     let mut want = dst.clone();
     let mut faded = src.clone();
     faded.fade(1, 2);
@@ -597,8 +593,7 @@ fn over_px_of_an_opaque_or_clear_source_or_onto_a_clear_pixel_is_the_blend() {
 
 #[test]
 fn blit_over_clipped_touches_only_the_clip() {
-    let mut src = Canvas::new(6, 6);
-    src.fill_rect(src.bounds(), Color::rgb(200, 10, 20));
+    let src = Canvas::new(6, 6).filled(Color::rgb(200, 10, 20));
     let mut full = Canvas::new(10, 10);
     full.blit_over(2, 2, &src);
     let clip = Rect::new(3, 4, 3, 2);
@@ -1202,8 +1197,7 @@ fn blit_alpha_inks_each_device_pixel_of_the_source_at_its_alpha() {
     let mut glyph = Canvas::with_scale(2, 1, 2);
     glyph.pixels[1] = 0xFFFF_FFFF;
     glyph.pixels[2] = 0x8080_8080;
-    let mut c = Canvas::new(6, 4);
-    c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
+    let mut c = Canvas::new(6, 4).filled(Color::rgb(0, 0, 0));
     c.blit_alpha(1, 1, &glyph, Color::rgb(0xFF, 0, 0));
     assert_eq!(c.get(1, 1), 0xFF00_0000, "zero alpha leaves the pixel");
     assert_eq!(c.get(2, 1), 0xFFFF_0000, "full alpha is the ink");
@@ -1273,8 +1267,7 @@ fn mix_shifted_moves_whole_logical_pixels_at_scale_two() {
 
 #[test]
 fn pixels_compose_over_in_device_px_inside_the_clip() {
-    let mut c = Canvas::with_scale(2, 2, 2);
-    c.fill_rect(c.bounds(), Color::rgb(0, 0, 0xFF));
+    let mut c = Canvas::with_scale(2, 2, 2).filled(Color::rgb(0, 0, 0xFF));
     let half_red = 0x8080_0000;
     c.blit_pixels_over(1, 1, 3, 1, &[half_red, 0, 0xFF00_FF00], Rect::new(0, 0, 1, 2));
     let (w, _) = c.device_size();
@@ -1290,8 +1283,7 @@ fn rows_compose_as_device_pixels_do_asking_one_colour_a_row() {
         |y: i32| [0xFF10_2030, 0x8040_4040, 0x0000_0000, 0xFF00_0000 | y as u32][y as usize % 4];
     for scale in [1, 2] {
         for to in [Rect::new(2, 1, 30, 9), Rect::new(-3, -2, 90, 90), Rect::new(50, 0, 4, 4)] {
-            let mut rows = Canvas::with_scale(40, 12, scale);
-            rows.fill_rect(rows.bounds(), Color::rgb(0x90, 0xA0, 0xB0));
+            let mut rows = Canvas::with_scale(40, 12, scale).filled(Color::rgb(0x90, 0xA0, 0xB0));
             let mut pixels = rows.clone();
             let asked = std::cell::Cell::new(0);
             let clip = Rect::new(1, 1, 30, 10);

@@ -133,8 +133,7 @@ fn panel_with(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canva
             body(c, p, text, px, theme.text, osd, icon, true)
         });
     }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(cs.button_face);
     c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
     body(&mut c, p, text, px, theme.text, osd, icon, false);
     c
@@ -341,8 +340,7 @@ pub fn draw_lines(theme: &Theme, text: &TextRenderer, lines: &Lines) -> Canvas {
             lines_body(c, p, text, theme.fonts.size_px, theme.text, lines, true)
         });
     }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(cs.button_face);
     c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
     lines_body(&mut c, p, text, theme.fonts.size_px, theme.text, lines, false);
     c

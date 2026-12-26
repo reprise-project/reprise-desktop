@@ -251,8 +251,7 @@ mod tests {
         for w in [60, 30, 12] {
             let r = Rect::new(40, 0, w, 60);
             let lay = layout(&eb, r, &CM);
-            let mut c = Canvas::new(160, 60);
-            c.fill_rect(c.bounds(), sentinel);
+            let mut c = Canvas::new(160, 60).filled(sentinel);
             draw(&mut c, &text, &classic_paint(cs, 1), &eb, &lay, theme.fonts.size_px);
             for y in 0..60 {
                 for x in (0..40).chain(r.right()..160) {
@@ -346,8 +345,8 @@ mod tests {
             let close = layout(&bar(), Rect::new(0, 0, 204, 120), &two.controls()).close;
             let p = two.paint();
             for ptr in [Interaction::Idle, Interaction::Hot] {
-                let mut c = Canvas::new(close.width as u32, close.height as u32);
-                c.fill_rect(c.bounds(), two.colors.button_face);
+                let mut c = Canvas::new(close.width as u32, close.height as u32)
+                    .filled(two.colors.button_face);
                 let box_ = Rect::new(0, 0, close.width, close.height);
                 look::draw_close(&mut c, &p, box_, ptr);
                 got.push((format!("{i:?} {ptr:?}"), crate::pins::fnv(&c)));
@@ -355,8 +354,7 @@ mod tests {
         }
         let cs = Theme::default().colors;
         let ink = |k: i32| {
-            let mut c = Canvas::new(32, 28);
-            c.fill_rect(c.bounds(), cs.button_face);
+            let mut c = Canvas::new(32, 28).filled(cs.button_face);
             look::draw_close(
                 &mut c,
                 &classic_paint(&cs, 1),
@@ -386,8 +384,8 @@ mod tests {
                 for (x, y) in [(r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
                     assert_eq!(hit(&lay, x, y), Hit::Close, "{at}: ({x}, {y})");
                 }
-                let mut c = Canvas::new(r.width as u32, r.height as u32);
-                c.fill_rect(c.bounds(), theme.colors.button_face);
+                let mut c =
+                    Canvas::new(r.width as u32, r.height as u32).filled(theme.colors.button_face);
                 let face = c.get(0, 0);
                 let all = Rect::new(0, 0, r.width, r.height);
                 look::draw_close(&mut c, &theme.paint(), all, Interaction::Idle);
@@ -459,8 +457,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let eb = bar();
         let lay = layout(&eb, Rect::new(0, 0, 210, 30), &CM);
-        let mut c = Canvas::new(210, 30);
-        c.fill_rect(c.bounds(), theme.colors.window);
+        let mut c = Canvas::new(210, 30).filled(theme.colors.window);
         draw(&mut c, &text, &classic_paint(&theme.colors, 1), &eb, &lay, theme.fonts.size_px);
         crate::raster::write_preview(&c, "explorerbar-preview.png");
     }

@@ -81,8 +81,8 @@ pub fn render_text_size(pct: u32) -> Canvas {
     let mut c = Canvas::new(
         (themes.len() as i32 * col + 10) as u32,
         (bars_top + themes.len() as i32 * (bar_h + 10)) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    )
+    .filled(Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
@@ -150,8 +150,7 @@ fn text_size_views(theme: &Theme, text: &TextRenderer) -> Canvas {
     let cm = theme.controls();
     let u = theme.text;
     let (w, h) = u.size(TEXT_SIZE_VIEWS);
-    let mut c = Canvas::new(w as u32, h as u32);
-    c.fill_rect(c.bounds(), theme.colors.button_face);
+    let mut c = Canvas::new(w as u32, h as u32).filled(theme.colors.button_face);
     let p = theme.paint();
     let labelled = |id, label: &str| toolbar::Item::DropButton {
         id,
@@ -322,8 +321,8 @@ pub fn render_menu_icons(pct: u32) -> Canvas {
     use reprisekit::controls::menu::{ContextBitmaps, MenuLayout, MenuStyle, draw_menu_at};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let (cell_w, cell_h) = (330, 160);
-    let mut c = Canvas::new((6 * cell_w) as u32, (looks.len() as i32 * cell_h * 2) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut c = Canvas::new((6 * cell_w) as u32, (looks.len() as i32 * cell_h * 2) as u32)
+        .filled(Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = interfaces::theme_for(look).with_text_size(pct);
         let text = TextRenderer::load(&base.fonts);
@@ -361,8 +360,8 @@ pub fn render_menu_columns(pct: u32) -> Canvas {
     use reprisekit::controls::menu::{MenuStyle, draw_menu_at};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let room = (720, 410);
-    let mut c = Canvas::new((room.0 + 20) as u32, (looks.len() as i32 * (room.1 + 10) + 10) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut c = Canvas::new((room.0 + 20) as u32, (looks.len() as i32 * (room.1 + 10) + 10) as u32)
+        .filled(Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let theme = interfaces::theme_for(look).with_text_size(pct);
         let text = TextRenderer::load(&theme.fonts);
@@ -409,8 +408,7 @@ pub fn render_menu_scroll(pct: u32) -> Canvas {
         drawn.push((x, theme, text, l, items, lit));
         x += drawn.last().map_or(0, |d| d.3.width) + 10;
     }
-    let mut c = Canvas::new(x as u32, (room.1 + 20) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut c = Canvas::new(x as u32, (room.1 + 20) as u32).filled(Color::rgb(58, 110, 165));
     for (x, theme, text, l, items, lit) in &drawn {
         draw_menu_at(&mut c, (*x, 10), theme, text, l, items, *lit, "", false);
     }
@@ -422,8 +420,8 @@ pub fn render_menu_scroll(pct: u32) -> Canvas {
 pub fn render_list_icons(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let (cell_w, cell_h) = (480, 140);
-    let mut c = Canvas::new((6 * cell_w) as u32, (looks.len() as i32 * cell_h) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut c = Canvas::new((6 * cell_w) as u32, (looks.len() as i32 * cell_h) as u32)
+        .filled(Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = interfaces::theme_for(look).with_text_size(pct);
         let text = TextRenderer::load(&base.fonts);
@@ -476,8 +474,8 @@ pub fn render_list_tree(pct: u32) -> Canvas {
         .map(|&i| frame(&interfaces::theme_for(i).with_text_size(pct).controls()))
         .fold(Rect::new(0, 0, 0, 0), |a, f| a.union(&f));
     let (cell_w, cell_h) = (most.width + 20, 2 * most.height + 20);
-    let mut c = Canvas::new((3 * cell_w) as u32, (looks.len() as i32 * cell_h) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut c = Canvas::new((3 * cell_w) as u32, (looks.len() as i32 * cell_h) as u32)
+        .filled(Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = interfaces::theme_for(look).with_text_size(pct);
         let cm = base.controls();
@@ -509,8 +507,8 @@ pub fn render_taskpane_icons(pct: u32) -> Canvas {
     use reprisekit::controls::taskpane::{self, Row, Section, TaskPane};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let (cell_w, cell_h) = (440, 300);
-    let mut c = Canvas::new((3 * cell_w) as u32, (looks.len() as i32 * cell_h * 2) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut c = Canvas::new((3 * cell_w) as u32, (looks.len() as i32 * cell_h * 2) as u32)
+        .filled(Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = interfaces::theme_for(look).with_text_size(pct);
         let text = TextRenderer::load(&base.fonts);
@@ -700,8 +698,8 @@ pub fn render_trackbars(pct: u32) -> Canvas {
             ];
             for (lay, enabled, focused) in lays {
                 let (pw, ph) = (lay.bounds.width + 8, lay.bounds.height + 8);
-                let mut part = Canvas::new((pw * s) as u32, (ph * s) as u32);
-                part.fill_rect(part.bounds(), theme.colors.button_face);
+                let mut part =
+                    Canvas::new((pw * s) as u32, (ph * s) as u32).filled(theme.colors.button_face);
                 draw_trackbar(&mut part, &theme.paint(), &lay, enabled, focused, Interaction::Idle);
                 parts.push(part);
             }
@@ -717,8 +715,8 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let cell_h = 280;
     let pane_w = Theme::default().with_text_size(pct).text.len(180);
-    let mut c = Canvas::new((3 * pane_w + 30) as u32, (looks.len() as i32 * cell_h * 2) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut c = Canvas::new((3 * pane_w + 30) as u32, (looks.len() as i32 * cell_h * 2) as u32)
+        .filled(Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = cued(interfaces::theme_for(look)).with_text_size(pct);
         let text = TextRenderer::load(&base.fonts);
@@ -728,8 +726,8 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
             let theme = base.scaled(s);
             let text = text.for_output(s);
             let (w, h) = (u.len(180), cell_h - 20);
-            let mut cell = Canvas::new((w * s) as u32, (h * s) as u32);
-            cell.fill_rect(cell.bounds(), base.colors.button_face);
+            let mut cell =
+                Canvas::new((w * s) as u32, (h * s) as u32).filled(base.colors.button_face);
             let tb = toolbar::ToolBar {
                 items: vec![toolbar::Item::DropButton {
                     id: toolbar::VIEWS,

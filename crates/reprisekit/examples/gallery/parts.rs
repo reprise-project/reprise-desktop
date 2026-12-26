@@ -118,8 +118,7 @@ fn page(st: &Style, back: Color, ink: Color, n: i32) -> Canvas {
         }
         y += row_h.max(STATE_H) + 2 * GAP;
     }
-    let mut c = Canvas::new((PAGE_W * n) as u32, (y * n) as u32);
-    c.fill_rect(c.bounds(), back);
+    let mut c = Canvas::new((PAGE_W * n) as u32, (y * n) as u32).filled(back);
     for (label, r, f) in placed {
         let s = |v: i32| v * n;
         match f {

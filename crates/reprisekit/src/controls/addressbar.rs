@@ -487,9 +487,7 @@ mod tests {
     const EXPECTED_ROW1_HL: Rect = Rect::new(82, 99, 72, 15);
 
     fn icon(w: u32, h: u32, colour: Color) -> Canvas {
-        let mut c = Canvas::new(w, h);
-        c.fill_rect(c.bounds(), colour);
-        c
+        Canvas::new(w, h).filled(colour)
     }
 
     fn places() -> Vec<ListItem> {
@@ -523,8 +521,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let px = theme.fonts.size_px;
         let lay = layout(ab, &text, px, BAND, &theme.look.controls_at_100());
-        let mut c = Canvas::new(792, 300);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
+        let mut c = Canvas::new(792, 300).filled(theme.colors.button_face);
         draw_label_and_go(&mut c, &text, &classic_paint(&theme.colors, 1), ab, &lay, None, px);
         draw_field(
             &mut c,
@@ -583,8 +580,8 @@ mod tests {
                         let mut ab = AddressBar::new(places(), 1, icon);
                         ab.go_hot = hot;
                         let lay = layout(&ab, &text, theme.fonts.size_px, band, &cm);
-                        let mut c = Canvas::new((200 * d) as u32, (HEIGHT * d) as u32);
-                        c.fill_rect(c.bounds(), ground);
+                        let mut c =
+                            Canvas::new((200 * d) as u32, (HEIGHT * d) as u32).filled(ground);
                         draw_label_and_go(&mut c, &text, &p, &ab, &lay, glass_ink, 11);
                         c
                     };
@@ -617,8 +614,7 @@ mod tests {
             let theme = crate::interfaces::blue_theme(v);
             let p = theme.paint();
             let lay = layout(&ab, &text, 11, BAND, &theme.look.controls_at_100());
-            let mut c = Canvas::new(792, 90);
-            c.fill_rect(c.bounds(), p.cs.button_face);
+            let mut c = Canvas::new(792, 90).filled(p.cs.button_face);
             draw_label_and_go(&mut c, &text, &p, &ab, &lay, None, 11);
             draw_field(&mut c, &text, &p, &ab, &lay, false, Caret::Unfocused, 11);
             let label = Rect::new(0, 59, 48, 22);
@@ -753,8 +749,7 @@ mod tests {
         assert_eq!((field.width, field.height), (32, 32));
         assert_eq!(field.y - band.y, (band.height - 32) / 2, "centred down the band");
         assert!(lay.combo.text.x >= field.right(), "the path starts past the icon");
-        let mut c = Canvas::new(900, band.height as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
+        let mut c = Canvas::new(900, band.height as u32).filled(theme.colors.button_face);
         draw_label_and_go(&mut c, &text, &theme.paint(), &ab, &lay, None, px);
         draw_field(&mut c, &text, &theme.paint(), &ab, &lay, false, Caret::new(false, true), px);
         let spans = |colour: Color, r: Rect| {
@@ -975,8 +970,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let cs = &theme.colors;
         let px = theme.fonts.size_px;
-        let mut c = Canvas::new(792, 380);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(792, 380).filled(cs.button_face);
         let ab = bar();
         for (i, caret) in [false, true].into_iter().enumerate() {
             let band = Rect::new(0, 10 + i as i32 * 32, 792, 22);

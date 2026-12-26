@@ -304,8 +304,8 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     let stills: Vec<Canvas> = pictures
         .iter()
         .map(|r| {
-            let mut s = Canvas::new(r.width as u32, r.height as u32);
-            s.fill_rect(s.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+            let mut s =
+                Canvas::new(r.width as u32, r.height as u32).filled(Color::rgb(0xFF, 0xFF, 0xFF));
             s.fill_rect(Rect::new(0, 0, r.width, 12), Color::rgb(0xDD, 0xE6, 0xF2));
             s
         })
@@ -515,8 +515,8 @@ fn render_glass_client_glass(theme: &Theme) -> Canvas {
     for (i, active) in [true, false].into_iter().enumerate() {
         let g = FrameGeometry::layout(&theme.metrics, 424, 50, false, Chrome::WINDOW);
         let themed = Theme { active, access_keys: false, ..theme.clone() };
-        let mut client = Canvas::new(g.client.width as u32, g.client.height as u32);
-        client.fill_rect(client.bounds(), theme.colors.button_face);
+        let mut client = Canvas::new(g.client.width as u32, g.client.height as u32)
+            .filled(theme.colors.button_face);
         let lay = bar.layout(&text, theme.fonts.size_px, client.bounds(), &theme.controls());
         client.clear_rect(lay.bar);
         bar.draw_titles_on_glass(&mut client, &text, &themed, &lay);
@@ -558,8 +558,8 @@ fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
     for (i, (active, open, hot)) in states.into_iter().enumerate() {
         let g = FrameGeometry::layout(&theme.metrics, 220 * n, 50 * n, false, Chrome::WINDOW);
         let themed = Theme { active, access_keys: false, ..theme.clone() };
-        let mut client = Canvas::new(g.client.width as u32, g.client.height as u32);
-        client.fill_rect(client.bounds(), theme.colors.window);
+        let mut client =
+            Canvas::new(g.client.width as u32, g.client.height as u32).filled(theme.colors.window);
         let cm = theme.controls();
         let px = theme.fonts.size_px;
         let lay = menubar::Layout::compute(&text, px, client.bounds(), &titles, &cm.menubar.plain);
@@ -962,8 +962,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
             ..Default::default()
         };
         let (w, h) = msgbox::client(&f, &text, px, theme.text);
-        let mut c = Canvas::with_scale(w as u32, h as u32, n);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::with_scale(w as u32, h as u32, n).filled(cs.button_face);
         let built = msgbox::form(&f, &text, px, theme.text);
         form::draw(&mut c, &text, &p, &built, true, px);
         all.blit_canvas(520, y0 + 10, &c);
@@ -975,8 +974,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
         let rows =
             [("Headphones", "Connected"), ("Keyboard", "Paired"), ("Phone", "Not connected")];
         let r = Rect::new(4, 4, 300, 3 * TILE_H + 31 + 4);
-        let mut c = Canvas::with_scale(308, r.height as u32 + 8, n);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::with_scale(308, r.height as u32 + 8, n).filled(cs.button_face);
         let lay = tilelist::layout(&list, r, &theme.look.controls_at_100());
         tilelist::draw(&mut c, &text, &p, &list, &lay, px, |c, rr, i, sel| {
             let (title, caption) = rows[i];

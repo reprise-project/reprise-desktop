@@ -87,8 +87,7 @@ pub fn calculator(s: i32) -> Canvas {
         let mut x = label_w;
         for ((calc, history), cw) in shown.iter().zip(&widths) {
             let f = calculator::form(calc, *history);
-            let mut d = Canvas::new((cw * s) as u32, (ch * s) as u32);
-            d.fill_rect(d.bounds(), p.cs.button_face);
+            let mut d = Canvas::new((cw * s) as u32, (ch * s) as u32).filled(p.cs.button_face);
             calculator::draw(&mut d, &text, &p, &f, calc, theme.fonts.size_px);
             c.blit_canvas(x * s, y * s, &d);
             x += cw + 10;
@@ -121,8 +120,7 @@ pub fn charmap(s: i32) -> Canvas {
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
-        let mut d = Canvas::new((cw * s) as u32, (ch * s) as u32);
-        d.fill_rect(d.bounds(), p.cs.button_face);
+        let mut d = Canvas::new((cw * s) as u32, (ch * s) as u32).filled(p.cs.button_face);
         charmap::draw_window(&mut d, &text, &text, &p, &f, &map, true, theme.fonts.size_px);
         c.blit_canvas((x + label_w) * s, y * s, &d);
     }

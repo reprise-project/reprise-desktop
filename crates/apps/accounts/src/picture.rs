@@ -31,8 +31,7 @@ pub fn square(c: &Canvas) -> Canvas {
         side as i32,
     );
     let cut = c.copy_rect(r);
-    let mut out = Canvas::new(side, side);
-    out.fill_rect(out.bounds(), Color::rgb(0xff, 0xff, 0xff));
+    let mut out = Canvas::new(side, side).filled(Color::rgb(0xff, 0xff, 0xff));
     out.blit_over(0, 0, &cut);
     out
 }

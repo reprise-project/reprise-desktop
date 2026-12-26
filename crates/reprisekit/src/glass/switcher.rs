@@ -380,8 +380,7 @@ mod tests {
         l.gliding = gliding(&l);
         assert_eq!((l.rect.x, l.rect.y), PANEL_AT);
         let a = l.canvas();
-        let mut c = Canvas::new(a.width as u32, a.height as u32);
-        c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
+        let mut c = Canvas::new(a.width as u32, a.height as u32).filled(Color::rgb(128, 128, 128));
         // The backdrop's streaks lie inside the panel only.
         for y in 0..l.rect.height {
             for x in 0..l.rect.width {
@@ -513,11 +512,7 @@ mod tests {
                 got.push((format!("{n}-cell panel of {name}"), crate::pins::fnv(&c)));
             }
         }
-        let red = {
-            let mut c = Canvas::new(32, 32);
-            c.fill_rect(c.bounds(), Color::rgb(255, 0, 0));
-            &*Box::leak(Box::new(c))
-        };
+        let red = { &*Box::leak(Box::new(Canvas::new(32, 32).filled(Color::rgb(255, 0, 0)))) };
         for (name, icon, picture) in [
             ("empty well", None, None),
             ("icon in the well", Some(red), None),
@@ -548,8 +543,8 @@ mod tests {
         let cells2 = [ThumbCell { picture: Some(pic.scaled(2)), ..cells[0] }, cells[1]];
         let draw_at = |st: &Style, l: &SwitcherLayout, cells: &[ThumbCell]| {
             let a = l.canvas();
-            let mut c = Canvas::new(a.width as u32, a.height as u32);
-            c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
+            let mut c =
+                Canvas::new(a.width as u32, a.height as u32).filled(Color::rgb(128, 128, 128));
             draw(&mut c, st, l, cells, None, 1, Some(0));
             c
         };
@@ -636,8 +631,7 @@ mod tests {
         let a = l.canvas();
         for back in [Color::rgb(250, 250, 250), Color::rgb(16, 20, 28)] {
             let paint = |selected: usize, hot: Option<usize>| {
-                let mut c = Canvas::new(a.width as u32, a.height as u32);
-                c.fill_rect(c.bounds(), back);
+                let mut c = Canvas::new(a.width as u32, a.height as u32).filled(back);
                 draw(&mut c, &style, &l, &[], None, selected, hot);
                 c
             };
@@ -691,8 +685,8 @@ mod tests {
         let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), GRID);
         let a = l.canvas();
         let paint = |selected: usize| {
-            let mut c = Canvas::new(a.width as u32, a.height as u32);
-            c.fill_rect(c.bounds(), Color::rgb(64, 96, 160));
+            let mut c =
+                Canvas::new(a.width as u32, a.height as u32).filled(Color::rgb(64, 96, 160));
             draw(&mut c, &style, &l, &[], None, selected, None);
             c
         };

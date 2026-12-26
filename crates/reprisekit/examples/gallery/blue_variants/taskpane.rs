@@ -8,11 +8,7 @@ pub const HEIGHT: i32 = 170;
 pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let px = theme.fonts.size_px;
     let p = theme.paint();
-    let icon = |colour: Color| {
-        let mut i = Canvas::new(16, 16);
-        i.fill_rect(i.bounds(), colour);
-        Some(i)
-    };
+    let icon = |colour: Color| Some(Canvas::new(16, 16).filled(colour));
     let mut folded = Section::lines("Details", vec![("Notes".into(), true)]);
     folded.open = false;
     let mut tp = TaskPane {

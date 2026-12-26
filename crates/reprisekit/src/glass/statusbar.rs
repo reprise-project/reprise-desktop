@@ -28,8 +28,7 @@ const DARK_GRIP_LIGHT: Color = Color::rgb(0xB4, 0xB5, 0xB5);
 const DARK_GRIP_SHADE: Color = Color::rgb(0x76, 0x77, 0x77);
 
 pub fn parts(d: i32) -> [(Part, PartImage); 3] {
-    let mut a = Canvas::new(BAR_W as u32, BAR_H as u32);
-    a.fill_rect(a.bounds(), WHITE);
+    let mut a = Canvas::new(BAR_W as u32, BAR_H as u32).filled(WHITE);
     a.fill_rect(Rect::new(0, 0, BAR_W, 1), BAR_LINE);
     a.fill_rect(Rect::new(1, 2, 1, BAR_H - 3), BAR_FACE);
     let bar = PartImage::new(a, &[State::Normal], 1).sizing(Insets::new(1, 2, 1, 1));

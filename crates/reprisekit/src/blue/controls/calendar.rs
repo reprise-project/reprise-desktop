@@ -7,10 +7,8 @@ use crate::raster::Canvas;
 use crate::style::{Part, PartImage, State};
 
 pub(super) fn parts(v: Tone) -> Vec<(Part, PartImage)> {
-    let states = [State::Normal, State::Disabled];
-    let mut a = Canvas::new(1, states.len() as u32);
-    a.fill_rect(a.bounds(), v.scheme().system.inactive_title);
-    vec![(Part::CalendarBand, PartImage::new(a, &states, 1))]
+    let band = Canvas::new(1, 2).filled(v.scheme().system.inactive_title);
+    vec![(Part::CalendarBand, PartImage::new(band, &[State::Normal, State::Disabled], 1))]
 }
 
 #[cfg(test)]

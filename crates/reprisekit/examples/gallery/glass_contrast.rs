@@ -49,8 +49,7 @@ fn held_parts(theme: &Theme) -> Canvas {
     use reprisekit::raster::Rect;
     use reprisekit::style::{Part, State};
     let st = theme.look.style().expect("Glass is styled");
-    let mut row = Canvas::new(W as u32, 60);
-    row.fill_rect(row.bounds(), theme.colors.button_face);
+    let mut row = Canvas::new(W as u32, 60).filled(theme.colors.button_face);
     let parts = [
         (Part::PushButton, 50),
         (Part::ComboList, 50),
@@ -93,8 +92,7 @@ fn lit_parts(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let st = theme.look.style().expect("Glass is styled");
     let p = theme.paint();
-    let mut row = Canvas::new((LIT_W * n) as u32, (36 * n) as u32);
-    row.fill_rect(row.bounds(), theme.colors.button_face);
+    let mut row = Canvas::new((LIT_W * n) as u32, (36 * n) as u32).filled(theme.colors.button_face);
     let at = |x: i32, w: i32| Rect::new(x * n, 6 * n, w * n, 23 * n);
     let (idle, hot, held) = (Interaction::Idle, Interaction::Hot, Interaction::Pressed);
     let buttons = [
@@ -141,8 +139,7 @@ fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
     let theme = theme(style, c).scaled(n);
     let st = theme.look.style().expect("Glass is styled");
     let caption_text = TextRenderer::load(&st.caption_text.font());
-    let mut row = Canvas::with_scale(W as u32, 200, n);
-    row.fill_rect(row.bounds(), theme.colors.background);
+    let mut row = Canvas::with_scale(W as u32, 200, n).filled(theme.colors.background);
     let frame = |active: bool, lit: Option<CaptionButton>| {
         let g = FrameGeometry::layout(&theme.metrics, 280, 90, false, Chrome::WINDOW);
         let mut f = Canvas::with_scale(g.total.0 as u32, g.total.1 as u32, n);

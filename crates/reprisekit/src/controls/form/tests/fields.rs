@@ -335,8 +335,7 @@ fn a_read_only_field_pixels() {
     let t = tr();
     let cs = &Theme::default().colors;
     let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 40);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(200, 40).filled(cs.button_face);
         draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
         c
     };
@@ -393,8 +392,7 @@ fn the_drop_caret_is_a_bar_where_the_text_would_land() {
     let inner_x = 80 + crate::classic::widgets::FIELD_PAD;
     let x = inner_x + t.measure("hello", false, PX);
     let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 40);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(200, 40).filled(cs.button_face);
         draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
         c
     };
@@ -426,8 +424,7 @@ fn typing_past_the_right_edge_scrolls_the_value_into_view() {
     };
     assert_eq!(first(&f), 0, "nothing has drawn yet");
 
-    let mut c = Canvas::new(200, 80);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new(200, 80).filled(cs.button_face);
     draw(&mut c, &t, &classic_paint(cs, 1), &f, true, PX);
     let from = first(&f);
     assert!(from > 0, "the value scrolled to follow the caret");
@@ -510,8 +507,7 @@ fn a_shown_secret_draws_its_value_and_stays_secret() {
         f
     };
     let shot = |f: &Form| {
-        let mut c = Canvas::new(200, 80);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(200, 80).filled(cs.button_face);
         draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
         c
     };
@@ -640,8 +636,7 @@ fn a_focused_field_hides_its_selection_and_caret_while_its_window_is_inactive() 
     f.paste("found");
     f.key(Key::Edit(EditKey::SelectAll));
     let shot = |f: &Form, active: bool| {
-        let mut c = Canvas::new(200, 40);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(200, 40).filled(cs.button_face);
         let p = Paint { active, ..classic_paint(cs, 1) };
         draw(&mut c, &t, &p, f, false, PX);
         c

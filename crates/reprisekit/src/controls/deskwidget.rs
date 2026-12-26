@@ -267,8 +267,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, content: &Content) -> Canvas {
     if let Some((style, spec)) = panel::glass(theme) {
         return panel::draw(style, spec, w, h, s, |c| body(c, theme, p, text, content, true));
     }
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new((w * s) as u32, (h * s) as u32).filled(cs.button_face);
     c.edge_t(c.bounds(), EdgeStyle::WindowRaised, cs, s);
     body(&mut c, theme, p, text, content, false);
     c
@@ -415,8 +414,7 @@ fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
             shape::scale(shape::premul(Color::rgb(0, 0, 0), GLASS_WELL), edge)
         })
     } else {
-        let mut w = Canvas::new(dev.width as u32, dev.height as u32);
-        w.fill_rect(w.bounds(), cs.window);
+        let mut w = Canvas::new(dev.width as u32, dev.height as u32).filled(cs.window);
         w.edge_t(w.bounds(), EdgeStyle::ButtonSunken, cs, s);
         w
     };

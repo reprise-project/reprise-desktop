@@ -216,8 +216,7 @@ fn start_panels(
     let text = interfaces::start_panel_text();
     let tall = if onyx { 560 } else { 540 };
     let (cell_w, cell_h) = (u.len(520) * n, u.len(tall) * n);
-    let mut c = Canvas::new(3 * cell_w as u32, 2 * cell_h as u32);
-    c.fill_rect(c.bounds(), Color::rgb(67, 149, 209));
+    let mut c = Canvas::new(3 * cell_w as u32, 2 * cell_h as u32).filled(Color::rgb(67, 149, 209));
     let search_keyed = {
         let mut p = search.clone();
         p.focus_on(Spot::Shutdown);
@@ -332,8 +331,7 @@ pub fn render_blue_start_panel(n: i32, pct: u32) -> Canvas {
         (lit(Spot::Place(1)), dark, None),
     ];
     let (cell_w, cell_h) = (u.len(400) * n, u.len(500) * n);
-    let mut c = Canvas::new(3 * cell_w as u32, 3 * cell_h as u32);
-    c.fill_rect(c.bounds(), Color::rgb(67, 149, 209));
+    let mut c = Canvas::new(3 * cell_w as u32, 3 * cell_h as u32).filled(Color::rgb(67, 149, 209));
     for (k, (p, tone, pressed)) in panels.iter().enumerate() {
         let mut p = p.clone();
         let g = sp::search::Grow { s: n, u };
@@ -381,8 +379,8 @@ pub fn render_blue_start_menus(n: i32) -> Canvas {
     let menus =
         [(&programs[..], 0, &accessories[..]), (&programs[..], 4, none), (&empty[..], 0, none)];
     let (cell_w, cell_h) = (440, 200);
-    let mut c = Canvas::new((4 * cell_w * n) as u32, (3 * cell_h * n) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(67, 149, 209));
+    let mut c = Canvas::new((4 * cell_w * n) as u32, (3 * cell_h * n) as u32)
+        .filled(Color::rgb(67, 149, 209));
     let base = interfaces::theme_for(Interface::Classic);
     let usable = Rect::new(0, 0, 4 * cell_w, 3 * cell_h);
     for (col, v) in [
@@ -449,8 +447,8 @@ pub fn render_start_menu_edits(n: i32) -> Canvas {
     ];
     let edit = TextEdit::new("My Documents", false);
     let (cell_w, cell_h) = (200, 150);
-    let mut c = Canvas::new((2 * cell_w * n) as u32, (2 * cell_h * n) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0, 128, 128));
+    let mut c = Canvas::new((2 * cell_w * n) as u32, (2 * cell_h * n) as u32)
+        .filled(Color::rgb(0, 128, 128));
     for (col, look) in [Interface::Classic, Interface::Glass].into_iter().enumerate() {
         let one = interfaces::theme_for(look);
         let theme = one.scaled(n);

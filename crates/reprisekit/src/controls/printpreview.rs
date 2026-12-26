@@ -353,8 +353,7 @@ pub fn sheet_size(paper: (i32, i32), zoom: Zoom, room: Rect, s: i32) -> (u32, u3
 /// What a host hands [`Preview::show`]: `drawn` placed at `at` on white `paper` (both in hundredths
 /// of a millimetre), `size` device px.
 pub fn sheet(drawn: &Canvas, at: Rect, paper: (i32, i32), size: (u32, u32)) -> Canvas {
-    let mut c = Canvas::new(size.0.max(1), size.1.max(1));
-    c.fill_rect(c.bounds(), SHEET);
+    let mut c = Canvas::new(size.0.max(1), size.1.max(1)).filled(SHEET);
     let along = |v: i32, of: i32, len: u32| (v as i64 * len as i64 / of.max(1) as i64) as i32;
     let x0 = along(at.x, paper.0, size.0);
     let y0 = along(at.y, paper.1, size.1);

@@ -176,13 +176,8 @@ mod tests {
         Theme { access_keys: true, ..theme_for(Interface::Blue) }
     }
 
-    fn filled(mut c: Canvas, bg: Color) -> Canvas {
-        c.fill_rect(Rect::new(0, 0, c.width as i32, c.height as i32), bg);
-        c
-    }
-
     fn dialog(w: u32, h: u32) -> Canvas {
-        filled(Canvas::new(w, h), blue().colors.button_face)
+        Canvas::new(w, h).filled(blue().colors.button_face)
     }
 
     fn button_on(size: (i32, i32), label: &str, flags: Flags) -> Canvas {
@@ -262,7 +257,7 @@ mod tests {
         assert!(ink.luminance() > super::LIGHT_INK, "dark Blue's label is light");
         let text = TextRenderer::load(&theme.fonts);
         let draw = |focus| {
-            let mut c = filled(Canvas::new(75, 23), theme.colors.button_face);
+            let mut c = Canvas::new(75, 23).filled(theme.colors.button_face);
             let r = Rect::new(0, 0, 75, 23);
             let (p, px) = (theme.paint(), theme.fonts.size_px);
             draw_button(&mut c, &text, &p, r, "", false, Interaction::Idle, true, focus, px);

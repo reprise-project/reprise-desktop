@@ -143,8 +143,8 @@ pub fn render(scale: i32) -> Canvas {
         .collect();
     let rows = (screens.len() as i32 + COLS - 1) / COLS;
     let at = |i: i32, n: i32| (GAP + i * (n + GAP)) * scale;
-    let mut c = Canvas::new(at(COLS, OUTPUT.width) as u32, at(rows, OUTPUT.height) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
+    let mut c = Canvas::new(at(COLS, OUTPUT.width) as u32, at(rows, OUTPUT.height) as u32)
+        .filled(Color::rgb(0x60, 0x60, 0x60));
     for (i, (m, v, picture, contrast)) in screens.iter().enumerate() {
         let g = reprisekit::glass::Settings { contrast: *contrast, ..Default::default() };
         let theme = theme_with(m.interface, v.variant, v.dark, &g).scaled(scale);
@@ -152,11 +152,7 @@ pub fn render(scale: i32) -> Canvas {
         let l = logon_layout(m, &theme, &text, OUTPUT);
         let (w, h) = ((OUTPUT.width * scale) as u32, (OUTPUT.height * scale) as u32);
         let mut screen = match default_wallpaper(m.interface) {
-            _ if contrast.is_some() => {
-                let mut c = Canvas::new(w, h);
-                c.fill_rect(c.bounds(), theme.colors.background);
-                c
-            }
+            _ if contrast.is_some() => Canvas::new(w, h).filled(theme.colors.background),
             Some(b) if m.interface == Interface::Glass => wallpapers::render(b, w, h, 0),
             _ => Canvas::new(w, h),
         };

@@ -81,8 +81,7 @@ fn render_onyx_panes(n: i32) -> Canvas {
     ];
     let w = pages.iter().map(|p| p.width).max().unwrap_or(0);
     let h = pages.iter().map(|p| p.height).sum::<u32>();
-    let mut c = Canvas::new(w, h);
-    c.fill_rect(c.bounds(), Color::rgb(0x80, 0x80, 0x80));
+    let mut c = Canvas::new(w, h).filled(Color::rgb(0x80, 0x80, 0x80));
     let mut y = 0;
     for p in &pages {
         c.blit_over(0, y, p);

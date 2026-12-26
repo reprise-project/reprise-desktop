@@ -64,8 +64,8 @@ pub fn render(scale: i32) -> Canvas {
     let mut c = Canvas::new(
         ((cols * (w + GAP) + GAP) * scale) as u32,
         ((rows * (h + GAP) + GAP) * scale) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
+    )
+    .filled(Color::rgb(0x60, 0x60, 0x60));
     for (row, (v, cancel)) in schemes.into_iter().enumerate() {
         for (col, (p, lit, cues)) in cases.iter().enumerate() {
             let lay = layout(p, theme.text);

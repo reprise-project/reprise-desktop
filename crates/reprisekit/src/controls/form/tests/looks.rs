@@ -13,8 +13,7 @@ fn a_greyed_blue_edit_shows_the_page_or_the_face_behind_it() {
     let high = Rect::new(33, 100, 185, 23);
     let low = Rect::new(24, 512, 173, 20);
     let form = Form::new(vec![greyed("high", high), greyed("low", low)]);
-    let mut bare = Canvas::new(400, 560);
-    bare.fill_rect(bare.bounds(), face);
+    let mut bare = Canvas::new(400, 560).filled(face);
     crate::look::widgets::draw_page(&mut bare, &p, page);
     let mut c = bare.clone();
     draw(&mut c, &text, &p.on_page(page), &form, false, px);
@@ -34,8 +33,7 @@ fn a_greyed_blue_edit_shows_the_page_or_the_face_behind_it() {
             "{r:?}: the field's line"
         );
     }
-    let mut dialog = Canvas::new(400, 560);
-    dialog.fill_rect(dialog.bounds(), face);
+    let mut dialog = Canvas::new(400, 560).filled(face);
     draw(&mut dialog, &text, &p, &form, false, px);
     let inside = high.inset(1);
     for y in inside.y..inside.bottom() {
@@ -57,8 +55,7 @@ fn a_check_box_and_radio_share_a_column_in_blue_and_glass() {
     for i in [Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(i);
         let cs = &theme.colors;
-        let mut c = Canvas::new(100, 60);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(100, 60).filled(cs.button_face);
         draw(&mut c, &text, &theme.paint(), &form, false, theme.fonts.size_px);
         let ink = |rows: std::ops::Range<i32>| {
             (24..60).find(|&x| rows.clone().any(|y| c.get(x, y) == cs.button_text.argb()))
@@ -92,8 +89,7 @@ fn greyed_labels_are_etched_and_those_of_blue_and_glass_choices_flat() {
         (Glass, &radio, 26, glass),
     ] {
         let theme = crate::interfaces::theme_for(look);
-        let mut c = Canvas::new(100, 40);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
+        let mut c = Canvas::new(100, 40).filled(theme.colors.button_face);
         draw(&mut c, &text, &theme.paint(), &Form::new(vec![item.clone()]), false, PX);
         let inked = |ink: Color| (8..26).any(|y| (x..x + 70).any(|x| c.get(x, y) == ink.argb()));
         let grey = flat.unwrap_or(theme.colors.button_shadow);
@@ -128,8 +124,7 @@ fn a_blue_radio_label_sits_on_the_check_box_labels_row() {
     let cs = &blue.colors;
     let form =
         Form::new(vec![Item::check("c", 10, 10, "&Up"), Item::radio("r", 10, 40, "&Up", "g")]);
-    let mut c = Canvas::new(100, 70);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new(100, 70).filled(cs.button_face);
     draw(&mut c, &text, &blue.paint(), &form, false, PX);
     let last_ink = |top: i32| {
         (top..top + 20)
@@ -178,8 +173,7 @@ fn monitor_and_sample_render_once_per_input() {
     let t = tr();
     let theme = Theme::default();
     let cs = &theme.colors;
-    let mut pic = Canvas::new(40, 30);
-    pic.fill_rect(pic.bounds(), Color::rgb(0, 128, 0));
+    let pic = Canvas::new(40, 30).filled(Color::rgb(0, 128, 0));
     let mut f = Form::new(vec![
         Item::new("monitor", Rect::new(0, 0, 191, 168), Control::Monitor(Screen::Picture(pic))),
         Item::new(
@@ -189,8 +183,7 @@ fn monitor_and_sample_render_once_per_input() {
         ),
     ]);
     let shot = |f: &Form, s: i32| {
-        let mut c = Canvas::new(560 * s as u32, 190 * s as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
+        let mut c = Canvas::new(560 * s as u32, 190 * s as u32).filled(cs.button_face);
         draw(&mut c, &t, &classic_paint(cs, s), f, false, PX);
         c
     };
@@ -222,8 +215,7 @@ fn a_greyed_focused_button_shows_no_ring_until_it_lights_again() {
         let text = TextRenderer::load(&theme.fonts);
         let (p, px) = (theme.paint(), theme.fonts.size_px);
         let shot = |f: &Form| {
-            let mut c = Canvas::new(180, 45);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
+            let mut c = Canvas::new(180, 45).filled(theme.colors.button_face);
             draw(&mut c, &text, &p, f, true, px);
             c
         };
@@ -259,8 +251,7 @@ fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
         Item::aligned("on", Rect::new(10, 20, 120, 13), "Budapest", Align::Center).on_window(),
         Item::aligned("off", Rect::new(10, 60, 120, 13), "Budapest", Align::Center),
     ]);
-    let mut c = Canvas::new(140, 80);
-    c.fill_rect(c.bounds(), cs.button_face);
+    let mut c = Canvas::new(140, 80).filled(cs.button_face);
     draw(&mut c, &text, &theme.paint(), &form, false, theme.fonts.size_px);
     assert_eq!(c.get(13, 13), cs.window.argb(), "the well's inside");
     let inked = |r: Rect, ink: Color| {
@@ -290,8 +281,7 @@ fn a_focused_task_on_an_onyx_pane_rings_in_the_task_ink() {
         let mut form = Form::new(vec![Item::task_at("task", 10, 10, 120, "Change a name")]);
         form.focus = Some(0);
         let shot = |cues| {
-            let mut c = Canvas::new(150, 40);
-            c.fill_rect(c.bounds(), inks.pane[0]);
+            let mut c = Canvas::new(150, 40).filled(inks.pane[0]);
             draw(&mut c, &text, &p, &form, cues, theme.fonts.size_px);
             c
         };
@@ -316,8 +306,7 @@ fn a_running_glass_form_bar_glints() {
     let bar = |running: bool| {
         let item = Item::progress("bar", Rect::new(5, 5, 150, 15), 3, 5);
         let form = Form::new(vec![if running { item.running() } else { item }]);
-        let mut c = Canvas::new(160, 25);
-        c.fill_rect(c.bounds(), glass.colors.button_face);
+        let mut c = Canvas::new(160, 25).filled(glass.colors.button_face);
         c.set_clock(Some(crate::anim::GLINT_SWEEP / 2));
         draw(&mut c, &text, &glass.paint(), &form, false, PX);
         c
@@ -349,8 +338,8 @@ fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
                 form.set_enabled("add", enabled);
                 let tall = if shield { crate::art::shield::H } else { LINE_H };
                 assert_eq!(form.rect("add").map(|r| r.height), Some(tall));
-                let mut c = Canvas::new((200 * s) as u32, (40 * s) as u32);
-                c.fill_rect(c.bounds(), theme.colors.button_face);
+                let mut c =
+                    Canvas::new((200 * s) as u32, (40 * s) as u32).filled(theme.colors.button_face);
                 draw(&mut c, &text, &p, &form, false, theme.fonts.size_px);
                 c
             };

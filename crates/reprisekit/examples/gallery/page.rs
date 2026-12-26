@@ -632,8 +632,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         Some(filedlg::Hit::LookIn(combo::Hit::Drop)),
         Default::default(),
     );
-    let mut filedlg_c = Canvas::new(dw as u32, dh as u32);
-    filedlg_c.fill_rect(filedlg_c.bounds(), cs.button_face);
+    let mut filedlg_c = Canvas::new(dw as u32, dh as u32).filled(cs.button_face);
     filedlg.draw(&mut filedlg_c, text, &p, Rect::new(0, 0, dw, dh), px);
     c.blit_canvas(10, 1185, &filedlg_c);
 
@@ -675,8 +674,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     };
     let draw_dialog = |c: &mut Canvas, d: &filedlg::FileDlg, y: i32| {
         let (w, h) = d.client();
-        let mut dc = Canvas::new(w as u32, h as u32);
-        dc.fill_rect(dc.bounds(), cs.button_face);
+        let mut dc = Canvas::new(w as u32, h as u32).filled(cs.button_face);
         d.draw(&mut dc, text, &p, Rect::new(0, 0, w, h), px);
         c.blit_canvas(10, y, &dc);
     };
@@ -790,11 +788,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         tilelist::draw_blank(&mut c, text, &p, cut, &cm, long, px);
     }
 
-    let swatch = |w: u32, h: u32, colour: Color| {
-        let mut i = Canvas::new(w, h);
-        i.fill_rect(i.bounds(), colour);
-        i
-    };
+    let swatch = |w: u32, h: u32, colour: Color| Canvas::new(w, h).filled(colour);
     let folder = Color::rgb(255, 255, 153);
     let places: Vec<combo::ListItem> = [
         ("Desktop", 0),
@@ -838,11 +832,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let lay = explorerbar::layout(&eb, r, &theme.look.controls_at_100());
         explorerbar::draw(&mut c, text, &p, &eb, &lay, px);
     }
-    let icon = |colour: Color| {
-        let mut i = Canvas::new(16, 16);
-        i.fill_rect(i.bounds(), colour);
-        Some(i)
-    };
+    let icon = |colour: Color| Some(Canvas::new(16, 16).filled(colour));
     let tp = taskpane::TaskPane {
         sections: vec![
             taskpane::Section::links(

@@ -320,8 +320,7 @@ mod tests {
             ..ListView::default()
         };
         set(&mut lv);
-        let mut c = Canvas::new(280, 170);
-        c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+        let mut c = Canvas::new(280, 170).filled(Color::rgb(0xFF, 0xFF, 0xFF));
         let lay = listview::layout(&lv, Rect::new(10, 10, 260, 150), &theme.look.controls_at_100());
         let px = theme.fonts.size_px;
         listview::draw(&mut c, &text, &theme.paint(), &lv, &lay, lv.bars.lit(), px);
@@ -351,8 +350,7 @@ mod tests {
             &theme.look.controls_at_100(),
         );
         set(&mut tv, &lay);
-        let mut c = Canvas::new(200, 140);
-        c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+        let mut c = Canvas::new(200, 140).filled(Color::rgb(0xFF, 0xFF, 0xFF));
         treeview::draw(&mut c, &text, &theme.paint(), &tv, &lay, tv.bars.lit(), px);
         (c, lay)
     }
@@ -429,8 +427,11 @@ mod tests {
     fn desk_cell(theme: &Theme, bg: u32, mark: Mark, d: i32) -> Canvas {
         thread_local!(static TEXT: TextRenderer = text());
         let theme = theme.scaled(d);
-        let mut c = Canvas::new(80 * d as u32, 80 * d as u32);
-        c.fill_rect(c.bounds(), Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8));
+        let mut c = Canvas::new(80 * d as u32, 80 * d as u32).filled(Color::rgb(
+            (bg >> 16) as u8,
+            (bg >> 8) as u8,
+            bg as u8,
+        ));
         TEXT.with(|text| {
             iconview::draw_cell_at(
                 &mut c,
@@ -824,8 +825,7 @@ mod tests {
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_items_preview() {
         let theme = theme_for(Interface::Glass);
-        let mut out = Canvas::new(600, 340);
-        out.fill_rect(out.bounds(), Color::rgb(0xEF, 0xEE, 0xEF));
+        let mut out = Canvas::new(600, 340).filled(Color::rgb(0xEF, 0xEE, 0xEF));
         let (a, _, _) = list(&theme, |lv| {
             lv.selection.set.extend([0, 2, 3]);
             lv.selection.focus = Some(3);
@@ -846,8 +846,11 @@ mod tests {
         });
         out.blit_over(0, 175, &t);
         for (i, bg) in [0x000000u32, 0xFFFFFF].iter().enumerate() {
-            let mut d = Canvas::new(90, 90);
-            d.fill_rect(d.bounds(), Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, *bg as u8));
+            let mut d = Canvas::new(90, 90).filled(Color::rgb(
+                (bg >> 16) as u8,
+                (bg >> 8) as u8,
+                *bg as u8,
+            ));
             let pick = CellMark::selected(false, (0, 0));
             iconview::draw_cell_at(
                 &mut d,
