@@ -225,7 +225,6 @@ mod lockpower;
 mod lockview;
 mod magnifier;
 mod mapfocus;
-mod migrate;
 mod mirror;
 mod osdview;
 mod output;
@@ -421,7 +420,7 @@ fn main() {
     // Absolute, since children get it as REPRISE_CONFIG and may start in another directory.
     let config_path = std::path::absolute(&config_path).unwrap_or(config_path);
     reprisefs::configfile::set_path(Some(config_path.clone()));
-    let first_login = startread::migrate(&config_path, cli.after_crash.is_none());
+    let first_login = cli.after_crash.is_none() && startread::first_login(&config_path);
     let config_stamp = configwatch::stamp(&config_path);
     let (config, config_notice, config_file) = config::Config::load(cli.config.as_deref());
     config.warn_retired();

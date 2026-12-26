@@ -46,18 +46,6 @@ impl Kind {
     }
 }
 
-/// Every system icon's name, which keyed its saved cell before [`Kind::system_key`], with that
-/// key: listed in `system_icons` or not.
-pub fn old_system_keys() -> [(String, String); 4] {
-    let place = |p: Place| (p.key(), Kind::Place(p).system_key().unwrap_or_default());
-    [
-        place(Place::Documents),
-        place(Place::Computer),
-        place(Place::Home),
-        ("Recycle Bin".into(), Kind::RecycleBin.system_key().unwrap_or_default()),
-    ]
-}
-
 reprisexdg::names! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum Place {

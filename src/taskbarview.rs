@@ -282,12 +282,10 @@ fn to_next_minute() -> Duration {
     Duration::from_millis(((60 - tm.tm_sec.clamp(0, 60)) * 1000 + 100) as u64)
 }
 
-/// Seeds the folder on a first login. An order file the folder lacks is written from the seed or
-/// the state file's older `legacy` order. Err when the folder or its order file is there and does
+/// Seeds the folder on a first login, and writes the order file from the seed. Err when the folder or its order file is there and does
 /// not read.
 pub fn load_quicklaunch(
     config: &crate::config::Config,
-    legacy: impl FnOnce() -> Option<Vec<String>>,
 ) -> std::io::Result<crate::quicklaunch::Scan> {
     use std::io::ErrorKind::NotFound;
     let Some(dir) = reprisefs::quicklaunch::dir() else {
@@ -300,7 +298,7 @@ pub fn load_quicklaunch(
         found => found.map(|_| None)?,
     };
     let stored = reprisefs::quicklaunch::read_order(&dir)?;
-    let order = seeded.or(stored.clone()).or_else(legacy);
+    let order = seeded.or(stored.clone());
     let mut scan = match crate::quicklaunch::try_scan(&dir, &config.terminal) {
         Err(e) if e.kind() == NotFound => Default::default(),
         scanned => scanned?,

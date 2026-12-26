@@ -13,51 +13,24 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use toml::Value;
 
-/// From before `[recycle_bin]`: moved once into `config.toml` (`dialogview::take_saved`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct OldBinSettings {
-    pub no_bin: bool,
-    pub no_confirm: bool,
-}
-
-impl OldBinSettings {
-    pub fn policy(self) -> reprisefs::bincap::Policy {
-        let mut p = reprisefs::bincap::Policy { confirm: !self.no_confirm, ..Default::default() };
-        p.global.remove_immediately = self.no_bin;
-        p
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Persisted {
     /// Absent means locked, the default.
     pub taskbar_locked: Option<bool>,
-    /// An older session's order, read once into `reprisefs::quicklaunch::ORDER` and no longer
-    /// written.
-    pub quicklaunch: Vec<String>,
     pub bands: Bands,
     /// Toolbars > Quick Launch; absent means shown.
     pub quicklaunch_shown: Option<bool>,
     pub auto_arrange: bool,
     pub desktop_sort: crate::desktop::ArrangeBy,
-    /// Desktop icon file name (a system icon's default label) to its grid cell (column, row), for
-    /// icons dragged somewhere. Absent until the first desktop layout converts `desktop_positions`.
-    pub desktop_cells: Option<BTreeMap<String, (i32, i32)>>,
-    /// The [`positions_stamp`] `desktop_cells` was converted from. Another stamp means an older
-    /// build moved icons since: they convert again.
-    pub desktop_cells_from: Option<String>,
-    /// Older builds' cells, of the 100% grid. Never written, so an older build still finds them as
-    /// they stood at the update.
-    pub desktop_positions: BTreeMap<String, (i32, i32)>,
+    /// Desktop icon file name, or `desktop::Kind::system_key`, to its grid cell (column, row).
+    pub desktop_cells: BTreeMap<String, (i32, i32)>,
     /// Keyed as `desktop_cells`; an icon absent stands on the primary output.
     pub desktop_screens: BTreeMap<String, crate::outputset::MonitorId>,
     /// Commands typed into Run, newest first.
     pub run_history: Vec<String>,
     /// Labels after an F2 rename, by `system_icons` name; absent means the default label.
     pub system_icon_names: BTreeMap<String, String>,
-    pub bin: Option<OldBinSettings>,
     /// The apps open when the last session ended, started again at login.
     pub session: Vec<crate::session::SavedApp>,
     pub session_tabs: Vec<crate::session::SavedTabs>,
@@ -139,19 +112,6 @@ impl Persisted {
                 self.system_icon_names.insert(name.to_string(), label);
             }
         }
-        for (old, new) in [
-            ("My Documents", Some("Documents")),
-            ("My Computer", Some("Computer")),
-            ("My Network Places", None),
-        ] {
-            for cells in (self.desktop_cells.iter_mut()).chain([&mut self.desktop_positions]) {
-                if let Some(cell) = cells.remove(old)
-                    && let Some(new) = new
-                {
-                    cells.entry(new.to_string()).or_insert(cell);
-                }
-            }
-        }
     }
 }
 
@@ -178,7 +138,7 @@ fn read_from(path: &Path) -> std::io::Result<Persisted> {
 
 /// Where and why a state file is not TOML, with none of its text, which can hold window titles of
 /// an older session.
-pub(crate) fn not_toml(text: &str) -> String {
+fn not_toml(text: &str) -> String {
     let e = crate::config::parse_error(text, "");
     let (line, column) = e.at.unwrap_or_default();
     format!("line {line}, column {column}: {}", e.message)
@@ -226,19 +186,16 @@ fn save<const N: usize>(keys: [(&str, Result<Value, toml::ser::Error>); N]) {
     }
 }
 
-/// `from` is the stamp of the `desktop_positions` the cells came from.
 pub fn save_desktop(
     (auto_arrange, sort): (bool, crate::desktop::ArrangeBy),
     positions: &BTreeMap<String, (i32, i32)>,
     screens: &BTreeMap<String, crate::outputset::MonitorId>,
-    from: &str,
 ) {
     save([
         ("auto_arrange", Ok(auto_arrange.into())),
         ("desktop_sort", Value::try_from(sort)),
         ("desktop_cells", Value::try_from(positions)),
         ("desktop_screens", Value::try_from(screens)),
-        ("desktop_cells_from", Ok(from.into())),
     ]);
 }
 
@@ -294,7 +251,6 @@ fn unpatch(path: &Path, name: &str) {
         if table.remove(name).is_none() {
             return Ok(text.to_string());
         }
-        drop_unread(&mut table);
         toml::to_string(&table).map_err(|e| log::warn!("state: could not serialize: {e}"))
     });
     if let Err(e) = edited {
@@ -329,33 +285,12 @@ pub fn save_system_names(names: &BTreeMap<String, String>) {
     save([("system_icon_names", Value::try_from(names))]);
 }
 
-/// The same in every build: FNV-1a over the entries in key order, in hex.
-pub fn positions_stamp(positions: &BTreeMap<String, (i32, i32)>) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for (name, (c, r)) in positions {
-        for b in name.bytes().chain([0]).chain(c.to_le_bytes()).chain(r.to_le_bytes()) {
-            h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-        }
-    }
-    format!("{h:016x}")
-}
-
 impl Persisted {
     pub fn session_lists(&self) -> crate::session::Lists {
         crate::session::Lists {
             apps: self.session.clone(),
             tabs: self.session_tabs.clone(),
             snaps: self.session_snaps.clone(),
-        }
-    }
-
-    /// The desktop icons' cells to start from, and whether they are `desktop_positions`' and still
-    /// to convert.
-    pub fn desktop_cells_or_old(&mut self) -> (BTreeMap<String, (i32, i32)>, bool) {
-        let stamp = positions_stamp(&self.desktop_positions);
-        match self.desktop_cells.take() {
-            Some(cells) if self.desktop_cells_from.as_deref() == Some(&stamp) => (cells, false),
-            _ => (self.desktop_positions.clone(), true),
         }
     }
 }
@@ -398,17 +333,11 @@ fn patch(path: &Path, keys: toml::Table) {
     let edited = repriseconf::edit_or_reset(path, |text| {
         let mut table: toml::Table = toml::from_str(text).unwrap_or_default();
         table.extend(keys);
-        drop_unread(&mut table);
         toml::to_string(&table).map_err(|e| log::warn!("state: could not serialize: {e}"))
     });
     if let Err(e) = edited {
         log::warn!("state: could not write {}: {e}", path.display());
     }
-}
-
-/// An older build's window places, which `windows.toml` (`keptframes`) holds.
-fn drop_unread(table: &mut toml::Table) {
-    table.remove("window_geometry");
 }
 
 enum Job {
@@ -544,15 +473,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_old_state_file_settings_become_a_policy_for_every_drive() {
-        let p = OldBinSettings { no_bin: true, no_confirm: true }.policy();
-        assert!(!p.confirm && !p.independent);
-        assert!(p.global.remove_immediately);
-        assert_eq!(p.global.max_percent, 10);
-        assert_eq!(OldBinSettings::default().policy(), reprisefs::bincap::Policy::default());
-    }
-
-    #[test]
     fn a_flush_gives_up_on_a_writer_that_finishes_nothing_for_its_wait() {
         use crate::harness::{StoppedMount, in_child_with_mounts};
         if !in_child_with_mounts(
@@ -610,10 +530,10 @@ mod tests {
         let dir = scratch("bad");
         let path = dir.join("state.toml");
         let text = "auto_arrange = \"yes\"\n\
-                    [desktop_positions]\n\"Reports\" = [2, 1]\n\"Notes\" = \"oops\"\n";
+                    [desktop_cells]\n\"Reports\" = [2, 1]\n\"Notes\" = \"oops\"\n";
         std::fs::write(&path, text).unwrap();
         let p = load_from(&path);
-        assert_eq!(p.desktop_positions, BTreeMap::from([("Reports".to_string(), (2, 1))]));
+        assert_eq!(p.desktop_cells, BTreeMap::from([("Reports".to_string(), (2, 1))]));
         assert!(!p.auto_arrange);
         assert_eq!(std::fs::read_to_string(dir.join("state.toml.bad")).unwrap(), text);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -639,17 +559,11 @@ mod tests {
     }
 
     #[test]
-    fn an_older_files_place_icons_load_under_their_current_names() {
+    fn an_older_files_place_labels_load_under_their_current_names() {
         let mut p = Persisted {
             system_icon_names: BTreeMap::from([
                 ("my-documents".to_string(), "Docs".to_string()),
                 ("my-network-places".to_string(), "LAN".to_string()),
-            ]),
-            desktop_positions: BTreeMap::from([
-                ("My Computer".to_string(), (0, 2)),
-                ("My Network Places".to_string(), (0, 3)),
-                ("My Documents".to_string(), (1, 0)),
-                ("Documents".to_string(), (4, 4)),
             ]),
             ..Persisted::default()
         };
@@ -657,11 +571,6 @@ mod tests {
         assert_eq!(
             p.system_icon_names,
             BTreeMap::from([("documents".to_string(), "Docs".to_string())])
-        );
-        assert_eq!(
-            p.desktop_positions,
-            BTreeMap::from([("Computer".to_string(), (0, 2)), ("Documents".to_string(), (4, 4)),]),
-            "a cell already kept under the new label stays"
         );
     }
 
@@ -830,35 +739,34 @@ title = "secret page"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Also keys this build does not read.
+    /// Also keys this build does not read, over the file a build of 1 December 2026 wrote.
     #[test]
     fn a_desktop_save_keeps_the_other_keys() {
         let dir = scratch("patch");
         let path = dir.join("state.toml");
         std::fs::write(
             &path,
-            "taskbar_locked = false\nrun_history = [\"calc\"]\n\
-             [desktop_positions]\n\"Old\" = [9, 9]\n",
+            "desktop_cells_from = \"1059e4e9340c49f8\"\nrun_history = [\"calc\"]\n\
+             taskbar_locked = false\n\n[desktop_cells]\nNotes = [4, 0]\n\n\
+             [desktop_positions]\nNotes = [6, 0]\n",
         )
         .unwrap();
+        let old = load_from(&path);
+        let cells = BTreeMap::from([("Notes".to_string(), (4, 0))]);
+        assert_eq!((old.desktop_cells, old.desktop_screens), (cells, BTreeMap::new()));
         let cells = BTreeMap::from([("Reports".to_string(), (2, 1))]);
         let sort = crate::desktop::ArrangeBy::Modified;
         let screens = BTreeMap::from([("Reports".to_string(), "Reprise|Test|7".into())]);
         OWN_PATH.set(Some(path.clone()));
-        save_desktop((true, sort), &cells, &screens, "0");
+        save_desktop((true, sort), &cells, &screens);
         let names = BTreeMap::from([("documents".to_string(), "Papers".to_string())]);
         save_system_names(&names);
         flush();
         let back = load_from(&path);
         assert!(back.auto_arrange);
         assert_eq!(back.desktop_sort, crate::desktop::ArrangeBy::Modified);
-        assert_eq!(back.desktop_cells, Some(cells));
+        assert_eq!(back.desktop_cells, cells);
         assert_eq!(back.desktop_screens, screens);
-        assert_eq!(
-            back.desktop_positions,
-            BTreeMap::from([("Old".to_string(), (9, 9))]),
-            "the older builds' cells stay for a downgrade"
-        );
         assert_eq!(back.system_icon_names, names, "a renamed place is kept");
         let table: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(table["taskbar_locked"], toml::Value::Boolean(false));
@@ -867,70 +775,18 @@ title = "secret page"
     }
 
     #[test]
-    fn the_next_write_drops_the_old_window_places_and_keeps_every_other_key() {
-        let dir = scratch("window-places");
+    fn a_key_taken_out_leaves_every_other_and_an_absent_one_writes_nothing() {
+        let dir = scratch("taken-out");
         let path = dir.join("state.toml");
-        let old = "run_history = [\"calc\"]\nnot_known_here = 7\nslideshow_picture = \"/p/a.png\"\n\
-                   [window_geometry.\"org.example.A\"]\nx = 1\ny = 2\n\
-                   [desktop_positions]\n\"Old\" = [9, 9]\n";
-        let read = || std::fs::read_to_string(&path).unwrap();
-        let mut want: toml::Table = toml::from_str(old).unwrap();
-        want.remove("window_geometry");
-
+        let old =
+            "run_history = [\"calc\"]\nnot_known_here = 7\nslideshow_picture = \"/p/a.png\"\n";
         std::fs::write(&path, old).unwrap();
         unpatch(&path, "absent");
-        assert_eq!(read(), old, "nothing to take out writes nothing");
-        patch(&path, toml::Table::from_iter([("screen_locked".to_string(), true.into())]));
-        want.insert("screen_locked".into(), true.into());
-        assert_eq!(toml::from_str::<toml::Table>(&read()).unwrap(), want);
-
-        std::fs::write(&path, old).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
         unpatch(&path, "slideshow_picture");
-        want.remove("screen_locked");
-        want.remove("slideshow_picture");
-        assert_eq!(toml::from_str::<toml::Table>(&read()).unwrap(), want);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// A downgrade that moved an icon makes the cells saved before it stale.
-    #[test]
-    fn desktop_cells_hold_only_while_the_old_key_is_as_they_were_converted_from() {
-        let old = BTreeMap::from([("a.txt".to_string(), (6, 0))]);
-        let cells = BTreeMap::from([("a.txt".to_string(), (4, 0))]);
-        let mut p = Persisted {
-            desktop_positions: old.clone(),
-            desktop_cells: Some(cells.clone()),
-            desktop_cells_from: Some(positions_stamp(&old)),
-            ..Persisted::default()
-        };
-        assert_eq!(p.clone().desktop_cells_or_old(), (cells.clone(), false));
-        p.desktop_positions.insert("a.txt".into(), (9, 2));
-        assert_eq!(
-            p.clone().desktop_cells_or_old(),
-            (p.desktop_positions.clone(), true),
-            "an older build moved a.txt since"
-        );
-        p.desktop_cells_from = None;
-        p.desktop_positions = old.clone();
-        assert_eq!(p.desktop_cells_or_old(), (old, true), "no stamp, convert");
-        assert_eq!(positions_stamp(&BTreeMap::new()), "cbf29ce484222325");
-    }
-
-    #[test]
-    fn the_old_bin_key_loads_and_drops_alone() {
-        let dir = scratch("bin");
-        let path = dir.join("state.toml");
-        std::fs::write(
-            &path,
-            "run_history = [\"calc\"]\n[bin]\nno_bin = true\nno_confirm = false\n",
-        )
-        .unwrap();
-        let back = load_from(&path);
-        assert_eq!(back.bin, Some(OldBinSettings { no_bin: true, no_confirm: false }));
-        unpatch(&path, "bin");
-        let back = load_from(&path);
-        assert_eq!(back.bin, None);
-        assert_eq!(back.run_history, ["calc"]);
+        let left = "run_history = [\"calc\"]\nnot_known_here = 7\n";
+        let table = |text: &str| toml::from_str::<toml::Table>(text).unwrap();
+        assert_eq!(table(&std::fs::read_to_string(&path).unwrap()), table(left));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

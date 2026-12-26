@@ -206,15 +206,6 @@ impl State {
         if let Some(under) = under {
             view.settle_primary(under);
         }
-        // The icons' laid cells settle the conversion, so it waits for the first read.
-        if let Some(primary) = desks.first()
-            && view.unconverted
-            && view.icons_read
-        {
-            let keys: Vec<String> = (view.entries.iter()).map(|e| e.cell_key().into()).collect();
-            let names: Vec<&str> = keys.iter().map(String::as_str).collect();
-            view.convert_old_cells(grid, primary.area, &names, &blocked[0]);
-        }
         let order = desktop::arrange_order(&view.entries, view.sort);
         let on: Vec<Option<(usize, bool)>> = (view.entries.iter())
             .map(|e| desks::desk_of(&desks, view.screens.get(e.cell_key().as_ref())))
@@ -279,7 +270,7 @@ impl State {
                     carried.push(i);
                 } else {
                     let flowed = inside && guests.contains(&i) && at_home(i);
-                    if flowed && !view.auto_arrange && !view.unconverted {
+                    if flowed && !view.auto_arrange {
                         let screen = Some(desk.screen.clone());
                         let cell = desktop::cell_at(grid, desk.area, r.x, r.y);
                         let name = view.entries[i].cell_key().into();
@@ -529,7 +520,6 @@ impl State {
     /// Remember the cell `at` for the icon called `name` and save it, without redrawing. Under
     /// Auto Arrange only its output is kept.
     pub(crate) fn pin_icon(&mut self, name: &str, at: DeskCell) {
-        let grid = self.desktop_grid();
         let desks = self.desks();
         let primary = desks.first().map(|d| d.screen.clone());
         let Some(view) = self.desktop.as_mut() else {
@@ -544,13 +534,6 @@ impl State {
             view.save();
             return;
         }
-        // Before the first read converts the older build's cells, the cell joins them as one: the
-        // conversion maps it back, and each of them compares as the cell it converts into.
-        let unconverted = view.unconverted;
-        let held = |c: (i32, i32)| match unconverted {
-            true => desktop::from_saved(grid, c),
-            false => c,
-        };
         // One icon per cell: whoever held it before falls back into the flow.
         let screens = &view.screens;
         let on = |n: &str| screens.get(n).or(primary.as_ref());
@@ -558,12 +541,8 @@ impl State {
             (Some(a), Some(b)) => desks::same_screen(&desks, a, b),
             (a, b) => a == b,
         };
-        (view.positions).retain(|n, c| !here(n) || held(*c) != at.cell);
-        let saved = match unconverted {
-            true => desktop::to_saved(grid, at.cell),
-            false => at.cell,
-        };
-        view.positions.insert(name.to_string(), saved);
+        (view.positions).retain(|n, c| !here(n) || *c != at.cell);
+        view.positions.insert(name.to_string(), at.cell);
         view.save();
     }
 

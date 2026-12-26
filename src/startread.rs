@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-/// The state folder's reads, in order behind its migration.
+/// The state folder's reads, in order behind the first login's mark.
 static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("state file"));
 static QUICK: LazyLock<Worker> = LazyLock::new(|| Worker::new("quick launch"));
 
@@ -187,17 +187,14 @@ impl Late for Quick {
     }
 
     fn read(config: &Config) -> impl FnOnce() -> io::Result<Quick> + Send + 'static {
-        let (state, config) = (crate::state::path(), config.clone());
-        move || {
-            let legacy = || legacy_order(&state);
-            match crate::taskbarview::load_quicklaunch(&config, legacy) {
-                Ok(scan) => Ok(Quick(Some(scan))),
-                Err(e) if lasts(&e) => {
-                    log::warn!("quick launch: {e}; the bar stays empty");
-                    Ok(Quick(None))
-                }
-                Err(e) => Err(e),
+        let config = config.clone();
+        move || match crate::taskbarview::load_quicklaunch(&config) {
+            Ok(scan) => Ok(Quick(Some(scan))),
+            Err(e) if lasts(&e) => {
+                log::warn!("quick launch: {e}; the bar stays empty");
+                Ok(Quick(None))
             }
+            Err(e) => Err(e),
         }
     }
 
@@ -285,13 +282,6 @@ pub fn quick_unkeyed(state: &mut State) {
     });
 }
 
-fn legacy_order(state: &Path) -> Option<Vec<String>> {
-    let text = std::fs::read_to_string(state).ok()?;
-    let table: toml::Table = toml::from_str(&text).ok()?;
-    let order = table.get("quicklaunch")?.as_array()?;
-    Some(order.iter().filter_map(|v| Some(v.as_str()?.to_string())).collect())
-}
-
 /// Until someone fixes the file or folder.
 fn lasts(e: &io::Error) -> bool {
     use io::ErrorKind::{IsADirectory, NotADirectory, PermissionDenied};
@@ -310,20 +300,17 @@ pub fn read_shader_index_ahead() {
 
 /// Whether this start marked a first login within [`WAIT`]. Past it the job goes on, and the reads
 /// wait behind it.
-pub fn migrate(config: &Path, first_login: bool) -> bool {
+pub fn first_login(config: &Path) -> bool {
     let (config, state) = (config.to_path_buf(), crate::state::path());
-    let job = move || {
-        crate::migrate::run(&config, &state);
-        first_login && repriseconf::welcome::mark_first_login(&config, &state)
-    };
+    let job = move || repriseconf::welcome::mark_first_login(&config, &state);
     let marked = READS.ask(WAIT, job);
     if marked.is_none() {
-        log::warn!("state file: home does not answer; its migration waits");
+        log::warn!("state file: home does not answer; a first login's mark waits");
     }
     marked == Some(true)
 }
 
-/// Whether Welcome has to show at this login, asked behind [`migrate`]'s mark; also when `state`
+/// Whether Welcome has to show at this login, asked behind [`first_login`]'s mark; also when `state`
 /// does not read or answer within [`WAIT`], as Welcome looks itself.
 pub fn welcome_due(state: PathBuf) -> bool {
     let due = READS.ask(WAIT, move || repriseconf::welcome::pending(&state));
@@ -757,17 +744,6 @@ mod tests {
         assert!(or_lasting::<Persisted>(&path, Err(refused)).is_err());
         assert!(path.exists(), "the file stays");
         assert!(!path.with_extension("toml.bad").exists());
-    }
-
-    #[test]
-    fn the_older_quick_launch_order_comes_only_from_a_state_file_read() {
-        let path =
-            own_state("state-legacy", Some("quicklaunch = [\"b.desktop\", \"a.desktop\"]\n"));
-        assert_eq!(legacy_order(&path).expect("the order"), ["b.desktop", "a.desktop"]);
-        std::fs::write(&path, "run_history = []\n").expect("write");
-        assert_eq!(legacy_order(&path), None, "a file without the key");
-        let missing = own_state("state-legacy-unread", None);
-        assert_eq!(legacy_order(&missing), None, "a file that does not read");
     }
 
     #[test]

@@ -130,18 +130,10 @@ pub struct DesktopView {
     area_timer: Option<RegistrationToken>,
     /// The notice about icons past the edge was shown and not all fit since.
     told_full: bool,
-    /// `positions` and `parked` still hold an older build's 100% cells: the first layout with an
-    /// output after the first read converts them, and nothing is saved before it.
-    pub(crate) unconverted: bool,
-    /// The stamp of the older build's cells `positions` came from ([`crate::state::positions_stamp`]).
-    cells_from: String,
     /// Saved cells of files gone from the folder this session, by name, never written
     /// ([`scan::keep_cells`]).
     pub(crate) parked: HashMap<String, (i32, i32)>,
     pub(crate) parked_screens: HashMap<String, crate::outputset::MonitorId>,
-    /// The first whole listing checked the start's cells for an older build's system-icon name keys
-    /// ([`scan::migrate_system_keys`]); a name key saved since is a file's.
-    system_keys_checked: bool,
     pub auto_arrange: bool,
     pub(crate) sort: desktop::ArrangeBy,
     pub(crate) system_names: BTreeMap<String, String>,
@@ -176,33 +168,10 @@ pub struct DesktopView {
 const AREA_SETTLE: Duration = Duration::from_secs(2);
 
 impl DesktopView {
-    /// Queue a write of the icons' cells and Auto Arrange; none before the old cells are converted
-    /// ([`DesktopView::convert_old_cells`]).
+    /// Queue a write of the icons' cells and Auto Arrange.
     pub(crate) fn save(&self) {
-        if !self.unconverted {
-            let arrange = (self.auto_arrange, self.sort);
-            crate::state::save_desktop(arrange, &self.positions, &self.screens, &self.cells_from);
-        }
-    }
-
-    /// Turns an older build's saved 100% cells into the cells the icons `names` showed in at this
-    /// session's text size ([`desktop::convert_saved`]), and saves them under the new key. Once per
-    /// view.
-    pub(crate) fn convert_old_cells(
-        &mut self,
-        grid: desktop::Cell,
-        area: Rect,
-        names: &[&str],
-        blocked: &std::collections::HashSet<(i32, i32)>,
-    ) {
-        if !std::mem::take(&mut self.unconverted) {
-            return;
-        }
-        desktop::convert_saved(grid, area, names, &mut self.positions, blocked);
-        for c in self.parked.values_mut() {
-            *c = desktop::from_saved(grid, *c);
-        }
-        self.save();
+        let arrange = (self.auto_arrange, self.sort);
+        crate::state::save_desktop(arrange, &self.positions, &self.screens);
     }
 
     /// Notes the `areas` the icons are laid out in at `now`; how long until they have held for
@@ -361,11 +330,10 @@ pub(crate) fn create(
 fn create_with(
     state: &mut State,
     dir: PathBuf,
-    mut persisted: crate::state::Persisted,
+    persisted: crate::state::Persisted,
     watch: Option<DirWatch>,
     mime: apps::MimeDb,
 ) {
-    let (positions, unconverted) = persisted.desktop_cells_or_old();
     let tree = state.scene.tree_create(state.layers.background);
     state.scene.set_data(tree, Some(SceneOwner::Desktop));
     let widget = (state.scene.children(state.layers.background).iter().copied())
@@ -415,17 +383,10 @@ fn create_with(
         told_full: false,
         drawn: Vec::new(),
         drawn_theme: None,
-        unconverted,
-        positions,
-        // Cells an older build saved all stand on the primary output.
-        screens: match unconverted {
-            true => BTreeMap::new(),
-            false => std::mem::take(&mut persisted.desktop_screens),
-        },
-        cells_from: crate::state::positions_stamp(&persisted.desktop_positions),
+        positions: persisted.desktop_cells,
+        screens: persisted.desktop_screens,
         parked: HashMap::new(),
         parked_screens: HashMap::new(),
-        system_keys_checked: false,
         auto_arrange: persisted.auto_arrange,
         sort: persisted.desktop_sort,
         system_names: persisted.system_icon_names,

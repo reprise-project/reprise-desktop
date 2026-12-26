@@ -24,8 +24,7 @@ fn two_screens(
     screens: BTreeMap<String, MonitorId>,
 ) -> (Harness, PathBuf, Output, Output) {
     let persisted = crate::state::Persisted {
-        desktop_cells: Some(cells),
-        desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
+        desktop_cells: cells,
         desktop_screens: screens,
         ..Default::default()
     };
@@ -243,11 +242,7 @@ fn an_icon_saved_over_another_on_a_full_primary_stands_on_the_next_output_and_ke
         .collect();
     cells.insert("f00b.txt".into(), (0, 0));
     let files: Vec<&str> = cells.keys().map(String::as_str).collect();
-    let persisted = crate::state::Persisted {
-        desktop_cells: Some(cells.clone()),
-        desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
-        ..Default::default()
-    };
+    let persisted = crate::state::Persisted { desktop_cells: cells.clone(), ..Default::default() };
     let (h, _, one, two) = desktop_of("desks-stacked", &files, persisted, (300, 300));
     let (over, under): (Vec<&str>, Vec<&str>) =
         (files.iter()).partition(|f| cell_on(&h, &two, f).is_some());
@@ -568,17 +563,6 @@ fn cells_saved_before_the_desktop_spanned_outputs_stand_on_the_primary() {
     let (h, _, one, _) = two_screens("desks-old", &["a.txt", "b.txt"], cells, BTreeMap::new());
     assert_eq!(cell_on(&h, &one, "b.txt"), Some((2, 1)));
     assert_eq!(saved(&h, "b.txt"), (Some((2, 1)), None), "left as it was saved");
-
-    // Cells an older build moved since are all its one output's: their outputs are dropped.
-    let persisted = crate::state::Persisted {
-        desktop_positions: BTreeMap::from([("b.txt".to_string(), (1, 1))]),
-        desktop_cells: Some(BTreeMap::from([("b.txt".to_string(), (2, 1))])),
-        desktop_cells_from: Some("an older build's".into()),
-        desktop_screens: BTreeMap::from([("b.txt".to_string(), TWO.into())]),
-        ..Default::default()
-    };
-    let (h, _, one, _) = desktop_of("desks-older", &["a.txt", "b.txt"], persisted, (1024, 768));
-    assert_eq!(cell_on(&h, &one, "b.txt"), Some((1, 1)));
 }
 
 #[test]
