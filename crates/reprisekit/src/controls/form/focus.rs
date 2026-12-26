@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use crate::controls::updown::UpDown;
 
+use super::pointer::line_edit_mut;
 use super::{Control, Event, Form, Item};
 
 impl Form {
@@ -81,10 +82,10 @@ impl Form {
         }
     }
 
-    /// As Tab or an access key does: an edit arriving selects all of its text.
+    /// As Tab or an access key does: a line of text arriving selects all of it.
     pub(super) fn focus_by_key(&mut self, i: usize) {
         self.set_focus(Some(i));
-        if let Some(Control::Edit { edit, .. }) = self.items.get_mut(i).map(|it| &mut it.control) {
+        if let Some(edit) = line_edit_mut(&mut self.items[i].control) {
             edit.select_all();
         }
     }

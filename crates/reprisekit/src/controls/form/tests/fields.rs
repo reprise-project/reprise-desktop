@@ -85,24 +85,32 @@ fn an_access_key_skips_a_focused_edit() {
 
 #[test]
 fn tab_or_an_access_key_into_a_field_selects_its_text_so_typing_replaces_it() {
-    let mut f = edit_form();
-    f.key(Key::Edit(EditKey::Insert('x'.into())));
-    f.key(Key::Edit(EditKey::Insert('y'.into())));
-    f.key(Key::Tab { back: false });
-    assert_eq!(f.focus, f.index_of("ok"));
-    f.key(Key::Tab { back: false });
-    assert_eq!(f.focus, f.index_of("find"));
-    let all =
-        |f: &Form| matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.all_selected());
-    assert!(all(&f), "Tab selects all of \"xy\"");
-    f.key(Key::Edit(EditKey::Insert('1'.into())));
-    assert_eq!(f.edit_text("find"), "1");
-    f.key(Key::Tab { back: false });
-    assert_eq!(f.key(Key::Access('n')), Event::Redraw);
-    assert_eq!(f.focus, f.index_of("find"));
-    assert!(all(&f), "Alt+N through the label selects all of \"1\"");
-    f.key(Key::Edit(EditKey::Insert('2'.into())));
-    assert_eq!(f.edit_text("find"), "2");
+    let field = |f: &Form| match &f.items[1].control {
+        Control::Edit { edit, .. } => edit.clone(),
+        Control::Combo(c) => c.edit.clone().expect("one that takes text"),
+        c => panic!("{c:?}"),
+    };
+    let edit = Some(TextEdit::new("", false));
+    let combo = Control::Combo(Combo { edit, ..Combo::new(&["24", "36"], 0, 8) });
+    for control in [edit_form().items.swap_remove(1).control, combo] {
+        let mut f = edit_form();
+        f.items[1].control = control;
+        f.key(Key::Edit(EditKey::Insert('x'.into())));
+        f.key(Key::Edit(EditKey::Insert('y'.into())));
+        f.key(Key::Tab { back: false });
+        assert_eq!(f.focus, f.index_of("ok"));
+        f.key(Key::Tab { back: false });
+        assert_eq!(f.focus, f.index_of("find"));
+        assert!(field(&f).all_selected(), "Tab selects all of \"xy\"");
+        f.key(Key::Edit(EditKey::Insert('1'.into())));
+        assert_eq!(field(&f).text(), "1");
+        f.key(Key::Tab { back: false });
+        assert_eq!(f.key(Key::Access('n')), Event::Redraw);
+        assert_eq!(f.focus, f.index_of("find"));
+        assert!(field(&f).all_selected(), "Alt+N through the label selects all of \"1\"");
+        f.key(Key::Edit(EditKey::Insert('2'.into())));
+        assert_eq!(field(&f).text(), "2");
+    }
 }
 
 #[test]
