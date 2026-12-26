@@ -335,6 +335,21 @@ impl<M> Poster<M> {
     }
 }
 
+/// Whether a screen reader's Focus on the button `name` of window `win` gives it the keyboard.
+pub fn reader_focus_for_tests(app: &mut dyn crate::App, win: WinId, name: &str, ctx: &Ctx) -> bool {
+    use reprisekit::access::{Tree, accesskit::Role};
+    let read = |app: &mut dyn crate::App| {
+        let mut tree = Tree::window("T", ctx.size);
+        crate::access_window(app, win, &mut tree, ctx);
+        tree
+    };
+    let tree = read(app);
+    let id = tree.find(Role::Button, name).unwrap_or_else(|| panic!("no button {name}"));
+    let b = tree.get(id).and_then(|n| n.bounds()).expect("bounds");
+    let at = ((b.x0 + b.x1) as i32 / 2, (b.y0 + b.y1) as i32 / 2);
+    app.reader(win, crate::Reader::Focus(at), ctx) && read(app).focus() == id
+}
+
 /// Presses the scroll arrow at (`x`, `y`) of window `win` and ticks as the run loop does, until
 /// what `pos` reads moves on past the press. Panics when `app` asks for no more ticks before.
 pub fn hold_arrow_for_tests<A: crate::App, T: PartialEq>(

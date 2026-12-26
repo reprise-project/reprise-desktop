@@ -2,7 +2,7 @@
 //! lacks; a stop that goes away hands the keyboard on. Turning the page hands it to the list unless
 //! the strip holds it.
 
-use repriseapp::{Ctx, KeyInput, Reply};
+use repriseapp::{Ctx, KeyInput, Reader, Reply, formscroll};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::keysym;
 
@@ -160,6 +160,27 @@ impl TaskMgr {
     pub(crate) fn form_took_focus(&mut self) {
         if self.form.focus().is_some() && self.keys != Stop::Form {
             self.focus(Stop::Form);
+        }
+    }
+
+    pub(crate) fn main_reader(&mut self, act: Reader, ctx: &Ctx) -> bool {
+        pages::follow_form(self, ctx);
+        let lay = pages::layout(self, ctx);
+        let sensors = lay.perf.as_ref().and_then(|perf| perf.sensors);
+        match act {
+            Reader::Reveal { row, view: false, .. } if let Some(r) = lay.list => {
+                on_list!(self, |l| l.reveal(row, r, ctx)).unwrap_or(false)
+            }
+            Reader::Reveal { at: (x, y), row, view: false, .. }
+                if let Some(r) = sensors.filter(|r| r.contains(x, y)) =>
+            {
+                self.perf.sensors.reveal(row, r, ctx)
+            }
+            _ => {
+                let changed = formscroll::reader(None, &mut self.form, act, ctx);
+                self.form_took_focus();
+                changed
+            }
         }
     }
 

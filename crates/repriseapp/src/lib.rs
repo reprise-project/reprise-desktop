@@ -144,7 +144,7 @@ pub use app::{
 pub use clipboard::{CopyLater, CutId, CutMoved, clipboard, fake_clipboard};
 pub use ctx::{
     Ctx, ERROR_ICON, INFO_ICON, Poster, QUESTION_ICON, WARNING_ICON, Waker, hold_arrow_for_tests,
-    waker,
+    reader_focus_for_tests, waker,
 };
 pub use deliver::{TICK_MS, fake_focus_cues, focus_cues, reaches};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};

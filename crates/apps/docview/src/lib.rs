@@ -50,11 +50,14 @@ use repriseapp::about::AboutBox;
 use repriseapp::asks::Asks;
 use repriseapp::ctxmenu::Popup;
 use repriseapp::filedlg::Host;
+use repriseapp::formscroll;
 use repriseapp::keys::AltArm;
 use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
-use repriseapp::{App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Waker, WinId};
+use repriseapp::{
+    App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reader, Reply, Waker, WinId,
+};
 use reprisekit::access::Tree;
 use reprisekit::controls::explorerbar::ExplorerBar;
 use reprisekit::controls::filedlg::{CLIENT, FileDlg};
@@ -750,6 +753,19 @@ impl Extended for Viewer {
             return None;
         }
         Some(FileDrop { dlg: self.open.as_mut()?, host: &mut self.host })
+    }
+
+    fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        let form = match (win, act) {
+            (FIND, _) => self.find.as_mut(),
+            (PASSWORD, _) => self.lock.unlock.as_mut().map(|u| &mut u.form),
+            (MAIN, Reader::Reveal { row, view: false, .. }) => {
+                let bookmarks = self.outline_layout(ctx);
+                return bookmarks.is_some_and(|lay| self.outline.reveal(row, &lay));
+            }
+            _ => return repriseapp::reader_forms(self, win, act, ctx),
+        };
+        form.is_some_and(|form| formscroll::reader(None, form, act, ctx))
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {

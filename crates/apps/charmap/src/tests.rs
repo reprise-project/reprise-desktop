@@ -189,3 +189,11 @@ fn a_held_scroll_arrow_goes_on_until_the_release() {
     w.event(MAIN, Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods }), &mut ctx);
     assert!(!w.event(MAIN, Event::Tick, &mut ctx).tick);
 }
+
+#[test]
+fn a_reader_moves_the_keyboard_from_the_grid_to_a_button() {
+    let (mut w, mut ctx) = (window(), test_ctx());
+    w.event(MAIN, Event::Resized, &mut ctx);
+    assert!(w.grid_focus);
+    assert!(repriseapp::reader_focus_for_tests(&mut w, MAIN, "Select", &ctx));
+}

@@ -3,9 +3,12 @@ reprisebus::test_session!();
 
 reprisekit::strings!("charmap");
 
+use repriseapp::formscroll;
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::listjob::Job;
-use repriseapp::{App, BTN_LEFT, Ctx, Event, Extended, KeyInput, PointerInput, Reply, WinId};
+use repriseapp::{
+    App, BTN_LEFT, Ctx, Event, Extended, KeyInput, PointerInput, Reader, Reply, WinId,
+};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::charmap::{self, CharMap, Hit};
 use reprisekit::controls::form::{self, Form};
@@ -334,6 +337,12 @@ impl Extended for CharMapWindow {
 
     fn fixed(&self) -> bool {
         true
+    }
+
+    fn reader(&mut self, _win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        let changed = formscroll::reader(None, &mut self.form, act, ctx);
+        self.grid_focus &= self.form.focus().is_none();
+        changed
     }
 
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
