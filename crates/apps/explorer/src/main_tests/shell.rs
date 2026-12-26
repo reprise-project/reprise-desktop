@@ -353,8 +353,7 @@ fn the_search_cue_names_the_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let reports = dir.path().join("Reports");
     std::fs::create_dir(&reports).expect("mkdir");
-    let mut ctx = glass(false);
-    let mut ex = test_explorer(Place::Folder(reports.clone()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(glass(false), Place::Folder(reports.clone()));
     assert_eq!(ex.navrow.search.cue_label(), "Search Reports");
     ex.run(Command::GoTo(Place::Folder(dir.path().to_path_buf())), &mut ctx);
     let name = Place::Folder(dir.path().to_path_buf()).title();

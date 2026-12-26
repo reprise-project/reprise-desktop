@@ -317,8 +317,7 @@ fn a_window_heads_for_a_folder_whose_listing_is_still_read() {
     let next = Place::Folder(dir.path().join("next"));
     std::fs::create_dir(dir.path().join("next")).expect("mkdir");
     let here = Place::Folder(dir.path().to_path_buf());
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(here.clone(), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), here.clone());
     assert_eq!(ex.heading(), &here);
     let closed = Held::listings(&mut ex);
     ex.run(Command::GoTo(next.clone()), &mut ctx);
@@ -522,8 +521,7 @@ fn a_tab_whose_drive_went_leaves_the_folders_pane_as_it_was() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let shown = dir.path().join("media/usb/photos");
     std::fs::create_dir_all(&shown).expect("mkdir");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.watch = None;
     let open = |ex: &Explorer| crate::foldertree::expanded_dirs(&ex.tree, &ex.tree_places);
     let before = open(&ex);
@@ -795,8 +793,7 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
         std::fs::create_dir(top.path().join(format!("z{i:02}"))).expect("mkdir");
     }
     let here = Place::Folder(shown);
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(here.clone(), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), here.clone());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.show(here.clone(), &mut ctx);
@@ -1607,8 +1604,7 @@ fn an_empty_folder_says_so() {
 fn a_folder_that_cannot_be_read_does_not_say_it_is_empty() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let gone = test_explorer(Place::Folder(dir.path().join("gone")), &mut ctx);
+    let (mut ctx, gone) = folder_window(dir.path().join("gone"));
     assert_eq!(gone.sv.note.as_ref().map(|n| n.text.as_str()), Some("This folder can't be read."));
     let u = ctx.theme.text;
     assert_eq!(gone.facts_for(&mut ctx.icons, u).subtitle, "", "the details pane gives no count");

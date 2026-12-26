@@ -261,7 +261,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{test_ctx, test_explorer};
+    use crate::tests::{test_ctx, test_explorer, window_at};
     use reprisebus::testbus::until;
     use reprisekit::controls::form::Control;
     use std::path::Path;
@@ -388,8 +388,7 @@ mod tests {
 
     #[test]
     fn add_to_favorites_is_greyed_off_a_folder() {
-        let mut ctx = test_ctx();
-        let ex = test_explorer(Place::Computer, &mut ctx);
+        let (_, ex) = window_at(test_ctx(), Place::Computer);
         assert_eq!(ex.favorite_dir(), None);
     }
 

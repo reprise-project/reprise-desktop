@@ -360,8 +360,7 @@ fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
     assert!(bare.alone.is_none(), "--undo names its entry");
     let dir = tempfile::tempdir().expect("a temp dir");
     let [first, second] = ["first", "second"].map(|n| dir.path().join(n));
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(dir.path());
     let push = |ex: &mut Explorer, p: &std::path::Path| {
         std::fs::create_dir(p).expect("mkdir");
         ex.undos.push(Undoable::New(p.to_path_buf(), item_id(p)));

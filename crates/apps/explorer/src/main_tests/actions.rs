@@ -403,8 +403,7 @@ fn every_navigation_from_search_results_empties_the_search_field() {
     std::fs::create_dir_all(b.join("reports")).expect("mkdir");
     std::fs::write(b.join("report.txt"), "x").expect("write");
     let places = [dir.path(), &a, &b].map(|p| Place::Folder(p.to_path_buf()));
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(places[0].clone(), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), places[0].clone());
     ex.search_run = find_search;
     ex.run(Command::GoTo(places[1].clone()), &mut ctx);
     ex.run(Command::GoTo(places[2].clone()), &mut ctx);
@@ -789,8 +788,7 @@ fn a_file_dialog_shows_the_pins_explorer_reads() {
     let work = dir.path().join("Work");
     std::fs::create_dir(&work).expect("mkdir");
     reprisefs::pins::edit_at(&file, |b| b.pin(&work)).expect("pin");
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (_, mut ex) = window_at(test_ctx(), Place::Computer);
     let pins = reprisefs::pins::Pins::start_at(file, || {});
     pins.wait_first(std::time::Duration::from_secs(5));
     ex.pins = Some(pins);

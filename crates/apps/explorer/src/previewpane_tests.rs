@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::{Command, LayoutPart};
 use crate::place::Place;
-use crate::tests::{glass, test_explorer, wake_until};
+use crate::tests::{glass, test_explorer, wake_until, window_at};
 use reprisekit::controls::commandbar::Hit;
 use reprisekit::interface::Interface;
 use std::sync::Arc;
@@ -328,8 +328,7 @@ fn a_compressed_folders_text_entry_shows_wrapped() {
         .expect("bsdtar runs");
     assert!(made.success());
     let zip = dir.path().join("pack.zip");
-    let mut ctx = glass(false);
-    let mut ex = test_explorer(Place::Archive(zip, "docs".into()), &mut ctx);
+    let (mut ctx, mut ex) = window_at(glass(false), Place::Archive(zip, "docs".into()));
     ex.run(Command::ToggleLayout(LayoutPart::PreviewPane), &mut ctx);
 
     pick(&mut ex, &["long.txt"], &mut ctx);

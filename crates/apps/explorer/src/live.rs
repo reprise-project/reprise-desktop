@@ -990,16 +990,16 @@ pub(crate) mod tests {
     use std::sync::atomic::Ordering;
 
     /// One image (by name; nothing decodes it), one text file and one subfolder, in Thumbnails.
-    fn explorer(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+    fn explorer(mut ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.png"), "not really a png").expect("write");
         std::fs::write(dir.path().join("b.txt"), "text").expect("write");
         std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.sv.mode = Mode::Thumbnails;
-        ex.request_thumbs(ctx);
+        ex.request_thumbs(&ctx);
         ex.keyboard = true;
-        (dir, ex)
+        (ctx, dir, ex)
     }
 
     fn index_of(ex: &Explorer, name: &str) -> usize {
@@ -1024,8 +1024,7 @@ pub(crate) mod tests {
 
     #[test]
     fn single_click_selects_the_entry_the_pointer_rests_on_and_tips_off_show_none() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         ex.folders.single_click = true;
         ex.folders.tips = false;
         let i = index_of(&ex, "b.txt");
@@ -1043,8 +1042,7 @@ pub(crate) mod tests {
 
     #[test]
     fn only_a_file_with_an_image_mime_is_worth_decoding() {
-        let mut ctx = test_ctx();
-        let (_dir, ex) = explorer(&mut ctx);
+        let (_, _dir, ex) = explorer(test_ctx());
         let by = |name: &str| &ex.items[index_of(&ex, name)];
         assert!(by("a.png").is_image());
         assert!(!by("b.txt").is_image());
@@ -1060,8 +1058,7 @@ pub(crate) mod tests {
     #[test]
     fn a_hover_shows_the_tip_after_900_ms() {
         const EXPECTED_HOVER_MS: u64 = 900;
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let i = index_of(&ex, "b.txt");
 
         hover(&mut ex, &ctx, i);
@@ -1085,8 +1082,7 @@ pub(crate) mod tests {
 
     #[test]
     fn moving_off_the_entry_or_pressing_a_key_drops_the_tip() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let (a, i) = (index_of(&ex, "a.png"), index_of(&ex, "b.txt"));
 
         hover(&mut ex, &ctx, a);
@@ -1114,8 +1110,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_without_the_keyboard_drops_its_tip_and_arms_none() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let i = index_of(&ex, "b.txt");
         hover(&mut ex, &ctx, i);
         settle(&mut ex, &mut ctx);
@@ -1138,8 +1133,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_folder_tip_lists_the_folder_once_its_job_answers() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         std::fs::write(dir.path().join("sub").join("inner.txt"), "1234").expect("write");
         let i = index_of(&ex, "sub");
 
@@ -1158,8 +1152,7 @@ pub(crate) mod tests {
     /// Past the name in Details (the Size column) arms nothing.
     #[test]
     fn the_tip_shows_in_icons_list_and_details() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let i = index_of(&ex, "b.txt");
         for mode in [Mode::Icons, Mode::List, Mode::Details] {
             ex.sv.set_mode(mode);
@@ -1184,12 +1177,12 @@ pub(crate) mod tests {
         "a rather long file name for wrapping tests at large text and a few words more.txt";
 
     /// An explorer on a folder holding [`LONG`] next to the usual files.
-    fn with_long_name(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
-        let (dir, _) = explorer(ctx);
+    fn with_long_name() -> (Ctx, tempfile::TempDir, Explorer) {
+        let (mut ctx, dir, _) = explorer(test_ctx());
         std::fs::write(dir.path().join(LONG), "text").expect("write");
-        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.keyboard = true;
-        (dir, ex)
+        (ctx, dir, ex)
     }
 
     /// The tip's lines once the pointer has rested on `name`'s label, if one shows.
@@ -1206,8 +1199,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_name_the_view_cuts_short_leads_its_tip_whole() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = with_long_name(&mut ctx);
+        let (mut ctx, _dir, mut ex) = with_long_name();
         for pct in [100, 150] {
             ctx.theme = reprisekit::theme::Theme::default().with_text_size(pct);
             for mode in [Mode::Icons, Mode::List, Mode::Details, Mode::Tiles, Mode::Thumbnails] {
@@ -1227,8 +1219,7 @@ pub(crate) mod tests {
 
     #[test]
     fn with_tips_off_a_cut_name_still_shows_whole_and_alone() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = with_long_name(&mut ctx);
+        let (mut ctx, _dir, mut ex) = with_long_name();
         ex.folders.tips = false;
         ex.sv.set_mode(Mode::List);
         assert_eq!(tip_on_label(&mut ex, &mut ctx, LONG), Some(vec![LONG.to_string()]));
@@ -1289,8 +1280,7 @@ pub(crate) mod tests {
     /// greyed ones included.
     #[test]
     fn the_standard_buttons_show_their_tips() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let r = ex.layout(&ctx).toolbar.expect("the toolbar");
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
         let rects = toolbar::layout(&ex.toolbar, &ctx.text, px, r, &cm);
@@ -1301,8 +1291,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_place_link_in_the_pane_shows_its_tip() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         ex.settings.folders = false;
         ex.build_taskpane(&mut ctx);
         let lay = ex.layout(&ctx);
@@ -1329,8 +1318,7 @@ pub(crate) mod tests {
     /// One walk at a time, only after the rest; a walk still out never holds the window open on close.
     #[test]
     fn a_folder_tip_walk_waits_for_the_rest_and_stops_when_left() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let (sub, txt) = (index_of(&ex, "sub"), index_of(&ex, "b.txt"));
 
         hover(&mut ex, &ctx, sub);
@@ -1362,8 +1350,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_thumbnail_arriving_rewrites_the_tip_under_the_pointer() {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         let i = index_of(&ex, "a.png");
         let path = ex.items[i].path.clone();
 
@@ -1392,8 +1379,7 @@ pub(crate) mod tests {
     /// Outside Thumbnails and Tiles the size comes from the file header.
     #[test]
     fn list_view_reads_an_images_size_from_its_header() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
         png.extend(800u32.to_be_bytes());
         png.extend(600u32.to_be_bytes());
@@ -1449,8 +1435,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_title_typed_on_the_summary_page_shows_in_the_panes_and_the_tip() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let path = dir.path().join("a.png");
         let key = reprisefs::meta::TITLE;
         reprisefs::meta::set(&path, key, Some("Lake\nat dawn")).unwrap();
@@ -1481,8 +1466,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_fifo_named_like_an_image_neither_hangs_its_size_read_nor_holds_a_close() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let fifo = dir.path().join("x.png");
         let made = std::process::Command::new("mkfifo").arg(&fifo).status();
         assert!(made.is_ok_and(|s| s.success()), "mkfifo x.png");
@@ -1500,8 +1484,7 @@ pub(crate) mod tests {
 
     #[test]
     fn closing_the_sheet_stops_its_folder_walk() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let sub = dir.path().join("sub");
         for n in 0..50 {
             std::fs::write(sub.join(format!("{n}.txt")), "x").expect("write");
@@ -1522,8 +1505,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_thumbnail_arriving_after_a_sort_lands_on_its_entry() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let before = index_of(&ex, "a.png");
         // By Size: b.txt (4 bytes) moves ahead of a.png (16).
         ex.sv.sort = Some((1, true));
@@ -1588,8 +1570,7 @@ pub(crate) mod tests {
 
     #[test]
     fn large_thumbnails_ask_for_larger_pictures_and_icons_and_the_choice_is_kept() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let path = dir.path().join("a.png");
         let run = |ex: &mut Explorer, ctx: &mut Ctx, mode: Mode| {
             ex.run(crate::commands::Command::Mode(mode), ctx);
@@ -1620,8 +1601,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_new_draw_scale_asks_again_and_keeps_the_old_thumbnail_until_then() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let path = dir.path().join("a.png");
         let deliver = |ex: &mut Explorer, ctx: &mut Ctx, scale: i32| {
             ex.thumbs.deliver(Done {
@@ -1742,8 +1722,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_details_pane_draws_a_picked_pictures_thumbnail() {
-        let mut ctx = glass_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(glass_ctx());
         ex.follow_scale(1, &mut ctx);
         ex.run(crate::commands::Command::Mode(Mode::Details), &mut ctx);
         let i = index_of(&ex, "a.png");
@@ -1770,8 +1749,7 @@ pub(crate) mod tests {
 
     #[test]
     fn moving_the_selection_drops_the_last_ones_thumbnail_and_request() {
-        let mut ctx = glass_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(glass_ctx());
         for name in ["b.png", "c.png"] {
             std::fs::write(dir.path().join(name), "not really a png").expect("write");
         }
@@ -1804,8 +1782,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_thumbnail_answering_after_the_selection_left_its_picture_is_dropped() {
-        let mut ctx = glass_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(glass_ctx());
         ex.run(crate::commands::Command::Mode(Mode::Details), &mut ctx);
         let a = index_of(&ex, "a.png");
         ex.sv.selection.set = [a].into();
@@ -2157,7 +2134,7 @@ pub(crate) mod tests {
         let art = tempfile::tempdir().expect("a temp dir");
         let mut ctx = test_ctx();
         ctx.icons = chrome_theme(art.path());
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(ctx);
         ex.follow_scale(1, &mut ctx);
         let at_1 = chrome_scales(&ex);
         assert!(at_1.len() > 15, "the chrome wears {} icons", at_1.len());
@@ -2179,8 +2156,7 @@ pub(crate) mod tests {
     /// and shows once the read answers.
     #[test]
     fn a_late_listing_lands_and_the_one_before_stays_until_then() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let sub = dir.path().join("sub");
         std::fs::write(sub.join("inner.txt"), "x").expect("write");
         let place = Place::Folder(sub);
@@ -2213,8 +2189,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_visit_back_to_a_folder_left_mid_read_joins_that_read() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let home = ex.place.clone();
         let place = Place::Folder(dir.path().join("sub"));
         let before = ex.reader(place.clone(), &ctx)();
@@ -2251,8 +2226,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_refresh_of_a_folder_being_read_waits_on_that_read_then_reads_it_once_more() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let place = ex.place.clone();
         let before = ex.reader(place.clone(), &ctx)();
         ex.reading = Some(crate::Reading {
@@ -2388,8 +2362,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_refresh_keeps_the_thumbnails_of_unchanged_images() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         std::fs::write(dir.path().join("c.png"), "not a png either").expect("write");
         ex.refresh(&mut ctx);
         for name in ["a.png", "c.png"] {
@@ -2421,8 +2394,7 @@ pub(crate) mod tests {
     /// again, and asks for its thumbnail anew.
     #[test]
     fn a_picture_written_over_with_its_size_and_date_loses_its_thumbnail() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let path = dir.path().join("a.png");
         ex.thumbs.deliver(picture_done(&ex, &path));
         ex.wake(&mut ctx);
@@ -2500,8 +2472,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_frame_for_a_part_of_the_window_asks_for_no_thumbnails() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (ctx, dir, mut ex) = explorer(test_ctx());
         ex.thumbs.cancel_all(ex.generation);
         let path = dir.path().join("a.png");
         let mut app = crate::tests::window(ex);
@@ -2521,8 +2492,7 @@ pub(crate) mod tests {
 
     #[test]
     fn tiles_keep_a_pictures_size_and_no_thumbnail() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         ex.show_mode(Mode::Tiles, &mut ctx);
         let path = dir.path().join("a.png");
         assert!(ex.thumbs.asked(&path, 1));
@@ -2578,8 +2548,7 @@ pub(crate) mod tests {
 
     #[test]
     fn leaving_thumbnails_forgets_its_requests() {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let path = dir.path().join("a.png");
         assert!(ex.thumbs.asked(&path, 1));
         ex.show_mode(Mode::Details, &mut ctx);
@@ -2588,8 +2557,7 @@ pub(crate) mod tests {
 
     #[test]
     fn tiles_keep_the_thumbnail_of_the_picture_picked_in_thumbnails() {
-        let mut ctx = glass_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(glass_ctx());
         ex.refresh_chrome(&mut ctx);
         let path = dir.path().join("a.png");
         ex.thumbs.deliver(picture_done(&ex, &path));

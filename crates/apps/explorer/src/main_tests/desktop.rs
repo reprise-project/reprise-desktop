@@ -8,8 +8,7 @@ fn row_of(ex: &Explorer, place: &Place) -> usize {
 
 #[test]
 fn the_desktop_view_lists_what_its_tree_node_holds() {
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Desktop, &mut ctx);
+    let (_, ex) = window_at(test_ctx(), Place::Desktop);
     let rows: Vec<Place> = (0..ex.items.len()).map_while(|i| ex.shell_row(i)).collect();
     assert_eq!(rows, place::desktop_places(), "the rows lead, in the tree's order");
     let names: Vec<&str> = ex.sv.entries[..5].iter().map(|e| e.name.as_str()).collect();
@@ -28,8 +27,7 @@ fn the_desktop_view_lists_what_its_tree_node_holds() {
 
 #[test]
 fn a_desktop_row_opens_its_place_and_up_selects_it_again() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Desktop, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Desktop);
     for place in [Place::Computer, Place::RecycleBin] {
         ex.sv.selection.set_only(Some(row_of(&ex, &place)));
         ex.open_selected(&mut ctx);

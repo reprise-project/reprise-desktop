@@ -56,8 +56,7 @@ fn nothing_selected_in_a_writable_folder_offers_new_folder() {
 
 #[test]
 fn a_file_selected_offers_open_with_its_drop() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.refresh_chrome(&mut ctx);
     assert_eq!(labels(&ex), ["Organize", "Open", "New folder"]);
     assert_eq!(ex.cmdbar.left[1].drop, Drop::Split);
@@ -135,8 +134,7 @@ fn a_removable_drive_offers_eject() {
 
 #[test]
 fn computer_offers_system_properties() {
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     ex.sv.selection.set_only(None);
     ex.refresh_chrome(&mut ctx);
     let acts: Vec<&Command> = ex.cmdbar_acts.iter().map(|a| &a.run).collect();
@@ -237,8 +235,7 @@ fn views_click_cycles_and_its_arrow_opens_the_list_and_help_does_nothing() {
 
 #[test]
 fn the_more_menu_holds_the_folded_commands() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.refresh_chrome(&mut ctx);
     let narrow = Rect::new(0, 60, 230, 31);
     let l = ex.cmdbar_layout(narrow, &ctx);

@@ -526,8 +526,7 @@ fn the_arrows_move_nothing_under_the_tree_rename_box() {
         std::fs::create_dir(dir.path().join(name)).expect("mkdir");
     }
     let b = Place::Folder(dir.path().join("B"));
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(b.clone(), &mut ctx);
+    let (mut ctx, mut ex) = window_at(test_ctx(), b.clone());
     ex.folders.show_hidden = true;
     ex.build_tree(&mut ctx);
     ex.show(b.clone(), &mut ctx);

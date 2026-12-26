@@ -11,15 +11,15 @@ use reprisebus::testbus::until;
 use reprisekit::controls::addressbar;
 
 /// A folder with a file and two subfolders, shown in Icons.
-fn explorer(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+fn explorer(mut ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "hello").expect("write");
     std::fs::create_dir(dir.path().join("Box")).expect("mkdir");
     std::fs::create_dir(dir.path().join("Crate")).expect("mkdir");
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.mode = Mode::Icons;
-    ex.draw_list_icons(ctx);
-    (dir, ex)
+    ex.draw_list_icons(&mut ctx);
+    (ctx, dir, ex)
 }
 
 fn index_of(ex: &Explorer, name: &str) -> usize {
@@ -110,8 +110,7 @@ fn drag_onto(ex: &mut Explorer, ctx: &mut Ctx, from: &str, onto: &str, action: D
 /// the selection's paths and an image held where the press landed.
 #[test]
 fn the_threshold_hands_the_drag_to_the_compositor() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let file = index_of(&ex, "a.txt");
     let at = centre(&ex, &ctx, file);
 
@@ -140,13 +139,12 @@ fn the_threshold_hands_the_drag_to_the_compositor() {
 /// The compositor taking the pointer as the drag starts doesn't end it; before the threshold it disarms.
 #[test]
 fn only_an_unstarted_drag_ends_when_the_pointer_leaves() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
     ex.pointer(PointerInput::Leave, &mut ctx);
     assert!(ex.drag.as_ref().is_some_and(|d| d.started));
 
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(ctx);
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     ex.pointer(PointerInput::Leave, &mut ctx);
@@ -155,8 +153,7 @@ fn only_an_unstarted_drag_ends_when_the_pointer_leaves() {
 
 #[test]
 fn a_covered_window_ends_an_armed_drag_with_no_drop() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     ex.cancel_pointer();
@@ -169,8 +166,7 @@ fn a_covered_window_ends_an_armed_drag_with_no_drop() {
 /// target, and the background takes the drag for the folder shown.
 #[test]
 fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let (file, box_, crate_) =
         (index_of(&ex, "a.txt"), index_of(&ex, "Box"), index_of(&ex, "Crate"));
     start(&mut ex, &mut ctx, "Box", BTN_LEFT);
@@ -203,8 +199,7 @@ fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
 /// Another program's drag is a copy until its files are known, then by where they live; plain text is refused.
 #[test]
 fn another_programs_drag_is_answered_once_its_files_arrive() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (ctx, dir, mut ex) = explorer(test_ctx());
     let at = background(&ex, &ctx);
     let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let a = r.drag_accept.flatten().expect("taken");
@@ -276,8 +271,7 @@ fn a_plain_drop_moves_only_when_every_file_is_on_the_drive() {
 
 #[test]
 fn a_move_onto_a_folder_moves_the_file() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
 
     drag_onto(&mut ex, &mut ctx, "a.txt", "Box", DragAction::Move);
 
@@ -291,8 +285,7 @@ fn a_move_onto_a_folder_moves_the_file() {
 
 #[test]
 fn a_copy_onto_a_folder_leaves_the_original() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
 
     drag_onto(&mut ex, &mut ctx, "a.txt", "Box", DragAction::Copy);
 
@@ -304,8 +297,7 @@ fn a_copy_onto_a_folder_leaves_the_original() {
 /// Dropped on its own folder, a move does nothing and a copy lands beside the original.
 #[test]
 fn only_a_move_into_the_folder_it_came_from_does_nothing() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let bg = background(&ex, &ctx);
     let paths = vec![dir.path().join("a.txt")];
     drop_at(&mut ex, &mut ctx, bg, paths.clone(), DragAction::Move);
@@ -328,8 +320,7 @@ fn only_a_move_into_the_folder_it_came_from_does_nothing() {
 #[test]
 fn a_drop_beside_the_folders_lands_in_the_folder_shown_selected() {
     for (name, action) in [("the background", DragAction::Copy), ("a.txt", DragAction::Move)] {
-        let mut ctx = test_ctx();
-        let (dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let other = tempfile::tempdir().expect("a temp dir");
         let src = other.path().join("far.txt");
         std::fs::write(&src, "x").expect("write");
@@ -475,8 +466,7 @@ fn a_launcher_dropped_on_itself_through_a_link_opens_only_the_other_files() {
 /// A drop goes through Paste's path: a taken name asks with the replace prompt first.
 #[test]
 fn a_drop_onto_a_name_already_taken_asks_to_replace() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     std::fs::write(dir.path().join("Box/a.txt"), "older").expect("write");
 
     drag_onto(&mut ex, &mut ctx, "a.txt", "Box", DragAction::Copy);
@@ -489,8 +479,7 @@ fn a_drop_onto_a_name_already_taken_asks_to_replace() {
 /// The replace prompt a drop raises asks for the keyboard, which is on the drag's source window.
 #[test]
 fn the_replace_prompt_of_a_drop_asks_to_come_up() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
     let src = other.path().join("a.txt");
     std::fs::write(&src, "newer").expect("write");
@@ -516,8 +505,7 @@ fn the_replace_prompt_of_a_drop_asks_to_come_up() {
 
 #[test]
 fn dropping_a_folder_into_its_own_subtree_is_refused_with_an_ok_box() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let box_ = dir.path().join("Box");
     let inner = box_.join("Inner");
     std::fs::create_dir(&inner).expect("mkdir");
@@ -541,8 +529,7 @@ fn dropping_a_folder_into_its_own_subtree_is_refused_with_an_ok_box() {
 /// Escape disarms a drag not yet started, and the following release is no click.
 #[test]
 fn escape_disarms_a_drag_before_it_starts() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     select(&mut ex, &["a.txt", "Crate"]);
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
@@ -556,8 +543,7 @@ fn escape_disarms_a_drag_before_it_starts() {
 /// Our own right drag asks with the plain drop's op as default; the picked row settles the drop at the source.
 #[test]
 fn our_right_drag_asks_with_the_plain_op_first() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let r = start(&mut ex, &mut ctx, "a.txt", BTN_RIGHT);
     assert!(r.start_drag.is_some() && ex.popup.is_none());
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
@@ -589,8 +575,7 @@ fn our_right_drag_asks_with_the_plain_op_first() {
 /// file deleted after a drag that copied it hands its place on.
 #[test]
 fn nothing_is_selected_once_a_drag_took_the_selection_away() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     for name in ["b.txt", "c.txt", "d.txt"] {
         std::fs::write(dir.path().join(name), "x").expect("write");
     }
@@ -637,8 +622,7 @@ fn nothing_is_selected_once_a_drag_took_the_selection_away() {
 /// drag, leading with the plain op; Create Shortcuts Here answers as a copy.
 #[test]
 fn another_programs_ask_leads_with_the_plain_op() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     let paths = vec![dir.path().join("a.txt")];
     drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
@@ -659,8 +643,7 @@ fn another_programs_ask_leads_with_the_plain_op() {
 /// Enter with no row highlighted runs the bold row: Move Here for a same-device drop.
 #[test]
 fn enter_on_the_drop_menu_runs_the_bold_row() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     start(&mut ex, &mut ctx, "a.txt", BTN_RIGHT);
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     ex.drag_enter(onto.0, onto.1, FILES, true, &ctx);
@@ -680,8 +663,7 @@ fn enter_on_the_drop_menu_runs_the_bold_row() {
 /// the window for the menu, and closes, cancelling at the source, once the keyboard goes elsewhere.
 #[test]
 fn the_drop_menu_takes_the_keyboard_and_outlives_the_pointer_leaving() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     let paths = vec![dir.path().join("a.txt")];
     let r = drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
@@ -700,8 +682,7 @@ fn the_drop_menu_takes_the_keyboard_and_outlives_the_pointer_leaving() {
 /// the window and the menu past the grace closes it and cancels the drop at the source.
 #[test]
 fn a_drop_menu_without_the_keyboard_closes_when_the_pointer_stays_off() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     let paths = vec![dir.path().join("a.txt")];
     ex.event(crate::MAIN, repriseapp::Event::Focus(false), &mut ctx);
@@ -727,8 +708,7 @@ fn a_drop_menu_without_the_keyboard_closes_when_the_pointer_stays_off() {
 /// stays up and takes the keyboard when it comes.
 #[test]
 fn a_drop_menu_outlives_the_pointer_leaving_before_the_raise_lands() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     let paths = vec![dir.path().join("a.txt")];
     ex.event(crate::MAIN, repriseapp::Event::Focus(false), &mut ctx);
@@ -746,8 +726,7 @@ fn a_drop_menu_outlives_the_pointer_leaving_before_the_raise_lands() {
 /// Cancel, or the menu closing without a row, cancels the drop at the source.
 #[test]
 fn a_drop_menu_closed_without_a_row_cancels_the_drop() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     let paths = vec![dir.path().join("a.txt")];
 
@@ -820,8 +799,7 @@ fn the_drop_menus_rows() {
 /// title, numbered past an existing one; the files of a mixed drop land too.
 #[test]
 fn a_dropped_link_becomes_a_link_file() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
@@ -858,8 +836,7 @@ fn a_dropped_link_becomes_a_link_file() {
 /// A local file a browser's link names is copied, never moved; the drop menu greys Move Here for it.
 #[test]
 fn a_browsers_link_to_a_file_is_only_copied() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir_in(dir.path()).expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
@@ -897,8 +874,7 @@ fn a_browsers_link_to_a_file_is_only_copied() {
 /// A drag dropped elsewhere and still awaiting its finish lends its files to no other drag.
 #[test]
 fn another_drag_does_not_take_our_dropped_drags_files() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     start(&mut ex, &mut ctx, "Box", BTN_LEFT);
     let at = background(&ex, &ctx);
     let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
@@ -911,8 +887,7 @@ fn another_drag_does_not_take_our_dropped_drags_files() {
 /// link that is no web address makes no file, and a box says so.
 #[test]
 fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     std::fs::write(dir.path().join("cat.png"), "mine").expect("write");
     let bg = background(&ex, &ctx);
     let mut drop = |ex: &mut Explorer, items: Vec<Uri>| {
@@ -939,8 +914,7 @@ fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
 #[test]
 fn undo_after_a_dropped_picture_and_link_takes_them_and_not_the_move_before() {
     let _home = crate::fileops::tests::OwnBin::new();
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let moved = dir.path().join("Box/a.txt");
     std::fs::rename(dir.path().join("a.txt"), &moved).expect("move");
     ex.undos.push(Undoable::Rename {
@@ -973,8 +947,7 @@ fn undo_after_a_dropped_picture_and_link_takes_them_and_not_the_move_before() {
 
 #[test]
 fn a_failed_drag_out_of_another_windows_compressed_folder_raises_no_second_box() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let bg = background(&ex, &ctx);
     let copies = reprisexdg::cache_home().expect("the session's").join("reprise/archives/1/a.txt");
     for (named, boxed) in [(copies, false), (PathBuf::from("/tmp/a.txt"), true)] {
@@ -997,8 +970,7 @@ fn a_failed_drag_out_of_another_windows_compressed_folder_raises_no_second_box()
 
 #[test]
 fn a_move_only_source_writes_no_link() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let bg = background(&ex, &ctx);
     let move_only = Actions { copy: false, move_: true, ask: true };
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
@@ -1056,8 +1028,7 @@ fn write_links_keeps_going_past_a_failure() {
 #[test]
 fn the_drag_image_stacks_every_dragged_icon() {
     for mode in [Mode::Icons, Mode::Tiles] {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         ex.sv.mode = mode;
         // The test theme has no 48 px icons; a tile draws only the icon it wears.
         for e in &mut ex.sv.entries {
@@ -1144,7 +1115,7 @@ fn the_drag_image_draws_again_at_another_scale() {
         "flat",
         &[themes.path().to_path_buf()],
     ));
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(ctx);
     select(&mut ex, &["Box"]);
     let c = cell(&ex, &ctx, index_of(&ex, "Box"));
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
@@ -1237,8 +1208,7 @@ fn a_dragged_icon_file_is_decoded_again_at_another_scale() {
 #[test]
 fn a_thumbnails_drag_image_carries_the_picture() {
     const PICTURE: u32 = 0xFF20_8040;
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     ex.sv.mode = Mode::Thumbnails;
     let i = index_of(&ex, "a.txt");
     ex.sv.entries[i].thumb = Some(Canvas::from_pixels(60, 40, vec![PICTURE; 60 * 40]).into());
@@ -1267,7 +1237,7 @@ fn the_drag_image_grows_with_the_text_size() {
             ctx.theme = reprisekit::theme::Theme::default().with_text_size(pct);
             // Room for the grown Folders bar and the view's cells beside it.
             ctx.size = (1600, 900);
-            let (_dir, mut ex) = explorer(&mut ctx);
+            let (mut ctx, _dir, mut ex) = explorer(ctx);
             ex.sv.mode = mode;
             select(&mut ex, &["a.txt", "Box", "Crate"]);
             let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
@@ -1303,7 +1273,7 @@ fn a_rows_drag_image_carries_every_dragged_row() {
         for mode in [Mode::List, Mode::Details] {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::theme::Theme::default().with_text_size(pct);
-            let (_dir, mut ex) = explorer(&mut ctx);
+            let (mut ctx, _dir, mut ex) = explorer(ctx);
             ex.sv.mode = mode;
             let rows: Vec<Rect> = ["Box", "Crate", "a.txt"]
                 .iter()
@@ -1332,8 +1302,7 @@ fn a_rows_drag_image_carries_every_dragged_row() {
 /// The press's selection change is held back over an already selected entry, so dragging one of several carries all.
 #[test]
 fn a_press_on_a_selected_entry_drags_the_whole_selection() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     select(&mut ex, &["a.txt", "Crate"]);
 
     let r = start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
@@ -1345,8 +1314,7 @@ fn a_press_on_a_selected_entry_drags_the_whole_selection() {
 /// The same press released without a drag is a plain click collapsing the selection to the entry.
 #[test]
 fn a_release_without_a_drag_applies_the_click_the_press_held_back() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     select(&mut ex, &["a.txt", "Crate"]);
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
 
@@ -1360,8 +1328,7 @@ fn a_release_without_a_drag_applies_the_click_the_press_held_back() {
 /// A Ctrl-press on a selected entry doesn't deselect it under the drag; the toggle waits for a release without drag.
 #[test]
 fn ctrl_on_a_selected_entry_drags_it_and_only_toggles_on_a_click() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     select(&mut ex, &["a.txt", "Crate"]);
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
     press_with(&mut ex, &mut ctx, at, BTN_LEFT, ctrl());
@@ -1372,8 +1339,7 @@ fn ctrl_on_a_selected_entry_drags_it_and_only_toggles_on_a_click() {
     assert_eq!(r.start_drag.expect("started").paths.len(), 2);
 
     // Ctrl-press and release without travelling does toggle the entry out.
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     select(&mut ex, &["a.txt", "Crate"]);
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
     press_with(&mut ex, &mut ctx, at, BTN_LEFT, ctrl());
@@ -1386,8 +1352,7 @@ fn ctrl_on_a_selected_entry_drags_it_and_only_toggles_on_a_click() {
 /// A Ctrl-press outside the selection adds it at once and drags the larger selection.
 #[test]
 fn ctrl_on_an_unselected_entry_adds_it_and_drags_both() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     select(&mut ex, &["Crate"]);
     let at = centre(&ex, &ctx, index_of(&ex, "a.txt"));
 
@@ -1402,8 +1367,7 @@ fn ctrl_on_an_unselected_entry_adds_it_and_drags_both() {
 /// A right press that never travels is a plain right click: the release opens the context menu.
 #[test]
 fn a_right_press_without_a_drag_still_opens_the_item_menu() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let file = index_of(&ex, "a.txt");
     let at = centre(&ex, &ctx, file);
 
@@ -1418,8 +1382,7 @@ fn a_right_press_without_a_drag_still_opens_the_item_menu() {
 /// A read-only place arms no drag, so its entries' menu opens on the press.
 #[test]
 fn a_right_click_in_a_read_only_place_opens_the_item_menu() {
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.sv.mode = Mode::Icons;
     assert!(!ex.items.is_empty(), "Computer lists something");
     let at = centre(&ex, &ctx, 0);
@@ -1434,8 +1397,7 @@ fn a_right_click_in_a_read_only_place_opens_the_item_menu() {
 /// A drag left armed by a press whose release never came holds no menu back.
 #[test]
 fn a_right_click_in_a_read_only_place_opens_the_menu_past_a_stale_drag() {
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.sv.mode = Mode::Icons;
     ex.drag = Some(Drag {
         button: BTN_LEFT,
@@ -1472,8 +1434,7 @@ fn a_press_that_arms_no_drag_applies_its_click_at_once() {
     let plain = SeatMods::default();
     let shift = SeatMods { shift: true, ..plain };
     let click = |place: Option<&Place>, mods: SeatMods, release_too: bool| {
-        let mut ctx = test_ctx();
-        let (_dir, mut ex) = explorer(&mut ctx);
+        let (mut ctx, _dir, mut ex) = explorer(test_ctx());
         if let Some(place) = place {
             ex.place = place.clone();
         }
@@ -1510,8 +1471,7 @@ fn a_press_that_arms_no_drag_applies_its_click_at_once() {
 /// alone would light it as a drop target; its place is read-only, so neither it nor its background is one.
 #[test]
 fn a_read_only_place_is_no_drop_target() {
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let (ctx, mut ex) = crate::tests::window_at(test_ctx(), Place::Computer);
     ex.sv.mode = Mode::Icons;
     assert!(!ex.items.is_empty(), "Computer lists something");
     assert!(ex.items[0].is_dir, "and its first entry looks like a folder");
@@ -1523,8 +1483,7 @@ fn a_read_only_place_is_no_drop_target() {
 
 #[test]
 fn a_drop_on_the_address_bar_goes_into_its_field() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let r = ex.layout(&ctx).address.expect("the address bar shows");
     let text = Offered { files: false, link: false, text: true };
     let at = (r.x + r.width / 2, r.y + r.height / 2);
@@ -1569,8 +1528,7 @@ fn tab_centre(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
 
 #[test]
 fn a_drop_on_a_closed_tab_lands_in_its_folder() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
     ex.open_in_new_tab(Place::Computer, &mut ctx);
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
@@ -1637,8 +1595,7 @@ fn a_drag_resting_near_the_end_scrolls_to_a_folder_out_of_view() {
 
 #[test]
 fn a_drag_resting_on_a_closed_tab_opens_it() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let boxed = dir.path().join("Box");
     ex.open_in_new_tab(Place::Folder(boxed.clone()), &mut ctx);
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
@@ -1670,8 +1627,7 @@ fn a_drag_resting_on_a_closed_tab_opens_it() {
 
 #[test]
 fn a_drag_moving_off_a_tab_stops_its_wait() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
     let at = tab_centre(&ex, &ctx, 1);
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
@@ -1690,8 +1646,7 @@ fn a_drag_moving_off_a_tab_stops_its_wait() {
 
 #[test]
 fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let crate_dir = dir.path().join("Crate");
     ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
     ex.open_in_new_tab(Place::Folder(crate_dir.clone()), &mut ctx);
@@ -1707,8 +1662,7 @@ fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
 
 #[test]
 fn a_drop_on_a_closed_tab_whose_folder_is_gone_says_so_and_keeps_the_file() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.open_in_new_tab(Place::Folder(dir.path().join("Gone")), &mut ctx);
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
     let paths = ex.drag.as_ref().expect("dragging").paths.clone();
@@ -1728,8 +1682,7 @@ fn a_drop_on_a_closed_tab_whose_folder_is_gone_says_so_and_keeps_the_file() {
 
 #[test]
 fn a_drag_keeps_its_image_when_another_tab_opens_under_it() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
     let (image, grab) = ex.drag_image(&mut ctx, 1).expect("an image");
@@ -1758,8 +1711,7 @@ fn reddest(img: &Canvas) -> u32 {
 fn a_cut_rows_drag_image_fades_its_icon_as_the_view_does() {
     for mode in [Mode::List, Mode::Details, Mode::Icons] {
         let red = |cut: bool| {
-            let mut ctx = test_ctx();
-            let (_dir, mut ex) = explorer(&mut ctx);
+            let (mut ctx, _dir, mut ex) = explorer(test_ctx());
             ex.sv.mode = mode;
             let i = index_of(&ex, "a.txt");
             let px = if mode == Mode::Icons { 32 } else { 16 };
@@ -1790,8 +1742,7 @@ fn a_cut_rows_drag_image_fades_its_icon_as_the_view_does() {
 /// drawn at the body's left edge, instead of an empty image.
 #[test]
 fn a_details_drag_with_the_name_column_scrolled_out_still_carries_its_rows() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     ex.sv.mode = Mode::Details;
     for col in ex.sv.columns.iter_mut().skip(1) {
         col.width = 2000;
@@ -1816,8 +1767,7 @@ fn a_details_drag_with_the_name_column_scrolled_out_still_carries_its_rows() {
 
 #[test]
 fn a_drag_whose_files_answer_late_offers_copy_until_they_do() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir_in(dir.path()).expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
@@ -1836,8 +1786,7 @@ fn a_drag_whose_files_answer_late_offers_copy_until_they_do() {
 
 #[test]
 fn a_link_drop_past_its_deadline_writes_nothing() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.action_deadline = std::time::Duration::from_millis(20);
     let closed = Held::reads(&mut ex);
     let link =
@@ -1868,8 +1817,7 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
 
 #[test]
 fn a_right_press_on_the_rename_boxs_frame_keeps_it_in_every_mode() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let a = index_of(&ex, "a.txt");
     let px = ctx.theme.fonts.size_px;
     for mode in [Mode::List, Mode::Details, Mode::Tiles, Mode::Icons] {
@@ -1888,8 +1836,7 @@ fn a_right_press_on_the_rename_boxs_frame_keeps_it_in_every_mode() {
 
 #[test]
 fn a_right_press_in_the_rename_box_keeps_it_and_one_in_the_address_field_focuses_it() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let a = index_of(&ex, "a.txt");
     ex.sv.selection.set_only(Some(a));
     ex.run(crate::commands::Command::Rename, &mut ctx);
@@ -1916,8 +1863,7 @@ fn a_right_press_in_the_rename_box_keeps_it_and_one_in_the_address_field_focuses
 
 #[test]
 fn a_right_press_in_the_rename_box_past_its_selection_moves_the_caret_there() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let a = index_of(&ex, "a.txt");
     ex.sv.selection.set_only(Some(a));
     ex.run(crate::commands::Command::Rename, &mut ctx);
@@ -1997,8 +1943,7 @@ fn a_left_press_in_the_rename_box_places_the_caret_and_a_drag_or_double_click_se
 
 #[test]
 fn the_address_field_and_the_rename_box_copy_and_paste_text() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let ctrl = |ch: u8| {
         repriseapp::KeyInput::pressed(
             u32::from(ch),
@@ -2039,8 +1984,7 @@ fn f2() -> repriseapp::KeyInput {
 
 #[test]
 fn a_paste_asked_in_the_address_field_lands_there_after_a_click_and_f2_open_a_rename_box() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     ex.focus = crate::Focus::Address;
     ex.address.set_place("/srv/data", None);
     assert!(ex.key(ctrl_v(), &mut ctx).paste);
@@ -2059,8 +2003,7 @@ fn a_paste_asked_in_the_address_field_lands_there_after_a_click_and_f2_open_a_re
 #[test]
 fn a_rename_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_address() {
     use reprisekit::textedit::keysym;
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     ex.sv.selection.set_only(Some(index_of(&ex, "a.txt")));
     ex.key(f2(), &mut ctx);
     let shift = SeatMods { shift: true, ..SeatMods::default() };
@@ -2085,8 +2028,7 @@ fn a_rename_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_add
 
 #[test]
 fn a_middle_click_in_a_folders_rename_box_pastes_at_the_press_and_opens_no_tab() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let i = index_of(&ex, "Box");
     ex.sv.selection.set_only(Some(i));
     ex.key(f2(), &mut ctx);
@@ -2112,7 +2054,7 @@ fn mouse_searched(shell: bool) -> (tempfile::TempDir, Explorer, Ctx) {
         ctx.theme = reprisekit::interfaces::theme_with(i, Default::default(), false, &g);
         ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
     }
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (ctx, dir, mut ex) = explorer(ctx);
     ex.navrow.search.edit.paste("mouse", &[]);
     (dir, ex, ctx)
 }
@@ -2168,8 +2110,7 @@ fn a_drag_selects_in_the_address_and_the_search_field_of_the_toolbars_and_the_na
 
 #[test]
 fn a_paste_asked_in_a_rename_box_since_closed_reaches_neither_the_next_box_nor_the_address() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let place = ex.address.text().to_string();
     ex.sv.selection.set_only(Some(index_of(&ex, "a.txt")));
     ex.key(f2(), &mut ctx);
@@ -2185,8 +2126,7 @@ fn a_paste_asked_in_a_rename_box_since_closed_reaches_neither_the_next_box_nor_t
 
 #[test]
 fn a_paste_asked_in_the_address_field_is_dropped_once_escape_puts_the_place_back() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let place = ex.address.text().to_string();
     ex.focus = crate::Focus::Address;
     assert!(ex.key(ctrl_v(), &mut ctx).paste);
@@ -2199,8 +2139,7 @@ fn a_paste_asked_in_the_address_field_is_dropped_once_escape_puts_the_place_back
 
 #[test]
 fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let a = dir.path().join("a.txt");
     let closed = Held::reads(&mut ex);
     let bg = background(&ex, &ctx);
@@ -2226,8 +2165,7 @@ fn a_move_onto_the_files_own_folder_before_their_facts_answer_moves_nothing() {
 
 #[test]
 fn a_folder_on_the_files_disk_moves_while_another_folders_facts_are_out() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir_in(dir.path()).expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
@@ -2280,7 +2218,7 @@ fn a_rows_drag_image_wears_the_grown_icon_at_200_percent() {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::theme::Theme::default().with_text_size(pct);
             ctx.size = (1600, 900);
-            let (_dir, mut ex) = explorer(&mut ctx);
+            let (mut ctx, _dir, mut ex) = explorer(ctx);
             ex.sv.mode = mode;
             let square = |n: u32, argb: u32| {
                 std::rc::Rc::new(Canvas::from_pixels(n, n, vec![argb; (n * n) as usize]))
@@ -2365,8 +2303,7 @@ fn a_rows_dragged_icon_file_is_decoded_at_the_grown_column() {
 
 #[test]
 fn single_click_opens_on_a_release_without_a_drag() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.folders.single_click = true;
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
@@ -2394,8 +2331,7 @@ fn beside(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
 
 #[test]
 fn a_press_beside_an_icon_draws_a_selection_box_and_opens_the_folders_menu() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     let at = beside(&ex, &ctx, index_of(&ex, "Crate"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     let r = motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1 + THRESHOLD + 1));
@@ -2414,8 +2350,7 @@ fn a_press_beside_an_icon_draws_a_selection_box_and_opens_the_folders_menu() {
 
 #[test]
 fn a_drop_beside_a_folders_icon_goes_into_the_folder() {
-    let mut ctx = test_ctx();
-    let (_dir, ex) = explorer(&mut ctx);
+    let (ctx, _dir, ex) = explorer(test_ctx());
     let folder = index_of(&ex, "Box");
     let (x, y) = beside(&ex, &ctx, folder);
     let paths = [PathBuf::from("/elsewhere/far.txt")];
@@ -2431,8 +2366,7 @@ fn land_above(ex: &mut Explorer, ctx: &mut Ctx, dir: &tempfile::TempDir, name: &
 
 #[test]
 fn a_second_press_on_another_item_at_the_same_row_opens_nothing() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let here = Place::Folder(dir.path().to_path_buf());
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
@@ -2449,8 +2383,7 @@ fn a_second_press_on_another_item_at_the_same_row_opens_nothing() {
 
 #[test]
 fn a_single_click_opens_the_item_pressed_after_the_rows_move() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.folders.single_click = true;
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
@@ -2461,8 +2394,7 @@ fn a_single_click_opens_the_item_pressed_after_the_rows_move() {
 
 #[test]
 fn a_single_click_on_an_item_gone_by_the_release_opens_nothing() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.folders.single_click = true;
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
@@ -2474,8 +2406,7 @@ fn a_single_click_on_an_item_gone_by_the_release_opens_nothing() {
 
 #[test]
 fn a_held_back_click_picks_the_item_pressed_after_the_rows_move() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     select(&mut ex, &["Box", "Crate"]);
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
@@ -2494,8 +2425,7 @@ fn a_held_back_click_picks_the_item_pressed_after_the_rows_move() {
 
 #[test]
 fn a_right_click_opens_the_menu_of_the_item_pressed_after_the_rows_move() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_RIGHT);
     land_above(&mut ex, &mut ctx, &dir, "Able");
@@ -2514,8 +2444,7 @@ fn a_right_click_opens_the_menu_of_the_item_pressed_after_the_rows_move() {
 
 #[test]
 fn a_ctrl_marquee_keeps_the_items_the_press_found_after_the_rows_move() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     select(&mut ex, &["Box"]);
     let at = background(&ex, &ctx);
     press_with(&mut ex, &mut ctx, at, BTN_LEFT, ctrl());
@@ -2528,8 +2457,7 @@ fn a_ctrl_marquee_keeps_the_items_the_press_found_after_the_rows_move() {
 
 #[test]
 fn a_drag_shows_the_item_pressed_after_the_rows_move() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let at = centre(&ex, &ctx, index_of(&ex, "Box"));
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     land_above(&mut ex, &mut ctx, &dir, "Able");
@@ -2549,8 +2477,7 @@ fn a_drag_shows_the_item_pressed_after_the_rows_move() {
 
 #[test]
 fn a_folder_opens_in_a_window_of_its_own_under_new_window() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.folders.new_window = true;
     ex.sv.selection.set_only(Some(index_of(&ex, "Box")));
     let r = ex.open_selected(&mut ctx);
@@ -2564,8 +2491,7 @@ fn a_folder_opens_in_a_window_of_its_own_under_new_window() {
 /// landed.
 #[test]
 fn a_slow_drop_lands_in_the_folder_under_the_drop() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
@@ -2592,8 +2518,7 @@ fn a_slow_drop_lands_in_the_folder_under_the_drop() {
 /// A drop on a folder's icon goes into that folder when the listing moved before its data came.
 #[test]
 fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
@@ -2624,8 +2549,7 @@ fn a_slow_drop_on_a_folder_follows_it_through_a_relist() {
 /// over the window or land in the meantime.
 #[test]
 fn overlapping_slow_drops_each_land_where_they_were_dropped() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
     let (one, two) = (other.path().join("one.txt"), other.path().join("two.txt"));
     std::fs::write(&one, "1").expect("write");
@@ -2668,8 +2592,7 @@ fn overlapping_slow_drops_each_land_where_they_were_dropped() {
 /// A drop whose data does not come is forgotten, and a late copy of it is refused.
 #[test]
 fn a_drop_whose_data_failed_is_forgotten() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     let other = tempfile::tempdir().expect("a temp dir");
     let far = other.path().join("far.txt");
     std::fs::write(&far, "x").expect("write");
@@ -2910,8 +2833,7 @@ fn tree_point(ex: &mut Explorer, ctx: &Ctx, place: &Place) -> ((i32, i32), usize
 /// tab waits to open; a drag moving on before then expands nothing.
 #[test]
 fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     std::fs::create_dir(dir.path().join("Box/inner")).expect("mkdir");
     // The temp dir's name starts with a dot.
     ex.folders.show_hidden = true;
@@ -2956,8 +2878,7 @@ fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
 fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
     use crate::dialogs::Dialog;
     let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, dir, mut ex) = explorer(test_ctx());
     ex.build_tree(&mut ctx);
     let (at, row) = tree_point(&mut ex, &ctx, &Place::RecycleBin);
     let file = dir.path().join("a.txt");
@@ -2988,8 +2909,7 @@ fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
 #[test]
 fn bin_items_dropped_on_the_trees_recycle_bin_are_refused() {
     let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = explorer(&mut ctx);
+    let (mut ctx, _dir, mut ex) = explorer(test_ctx());
     ex.build_tree(&mut ctx);
     let (at, _) = tree_point(&mut ex, &ctx, &Place::RecycleBin);
     let bin = reprisefs::trash::Bins::system().expect("a bin").home;

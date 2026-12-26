@@ -199,7 +199,7 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use crate::place::Place;
-    use crate::tests::{folder_window, test_ctx, test_explorer, wake_until};
+    use crate::tests::{folder_window, test_ctx, test_explorer, wake_until, window_at};
     use reprisefs::listing::Item;
     use reprisefs::places::DriveKind;
     use reprisekit::controls::detailspane;
@@ -346,8 +346,7 @@ mod tests {
 
     #[test]
     fn a_drive_shows_free_space_in_the_details_pane() {
-        let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
         let mut disk = item("Data", true, 0, None);
         disk.drive = Some(DriveKind::Local);
         disk.kind = "Local Disk".into();
@@ -420,8 +419,7 @@ mod tests {
 
     #[test]
     fn the_nav_pane_lists_favorites_computer_network_and_recycle_bin() {
-        let mut ctx = glass_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
         ex.build_tree(&mut ctx);
         assert_eq!(ex.tree.style, Style::Nav);
         let roots: Vec<String> = ex.tree.roots.iter().map(|n| n.label.clone()).collect();
@@ -446,8 +444,7 @@ mod tests {
 
     #[test]
     fn the_current_place_is_selected_in_the_nav_pane() {
-        let mut ctx = glass_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
         ex.build_tree(&mut ctx);
         for (place, path) in
             [(Place::Computer, vec![2]), (Place::RecycleBin, vec![4]), (Place::Desktop, vec![0, 0])]
@@ -461,8 +458,7 @@ mod tests {
 
     #[test]
     fn the_expanders_fade_out_once_the_view_takes_the_keyboard() {
-        let mut ctx = glass_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
         ex.build_tree(&mut ctx);
         ex.focus = crate::Focus::Tree;
         assert_eq!(ex.nav_fade(), (false, true), "fading in");
@@ -476,8 +472,7 @@ mod tests {
     #[test]
     fn a_blink_leaves_the_expanders_fade_to_the_ticks() {
         use repriseapp::{Event, MAIN};
-        let mut ctx = glass_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
         ex.build_tree(&mut ctx);
         ex.focus = crate::Focus::Tree;
         ex.event(MAIN, Event::Tick, &mut ctx);
@@ -493,8 +488,7 @@ mod tests {
 
     #[test]
     fn a_switch_away_from_glass_brings_the_folders_tree_back() {
-        let mut ctx = glass_ctx();
-        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (mut ctx, mut ex) = window_at(glass_ctx(), Place::Computer);
         ex.build_tree(&mut ctx);
         assert_eq!(ex.tree.style, Style::Nav);
         ctx.theme = theme_for(Interface::Blue);

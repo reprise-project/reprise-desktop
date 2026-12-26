@@ -629,8 +629,7 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
     std::fs::write(from.join("a.txt"), "a").expect("write");
     std::fs::write(dir.join("b.txt"), "b").expect("write");
     let history = home.path().join("reprise-undo");
-    let mut ctx = test_ctx();
-    let mut copier = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let (mut ctx, mut copier) = crate::tests::folder_window(dir.clone());
     let mut renamer = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
     copier.undos = reprisefs::undo::SharedUndo::at(history.clone());
     renamer.undos = reprisefs::undo::SharedUndo::at(history);
@@ -670,8 +669,7 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
 fn the_undo_row_takes_only_the_entry_it_named() {
     use reprisefs::undo::{Undoable, item_id};
     let home = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(home.path());
     let [named, later] = ["named", "later"].map(|n| home.path().join(n));
     let push = |ex: &Explorer, p: &std::path::Path| {
         std::fs::create_dir(p).expect("mkdir");
@@ -888,8 +886,7 @@ fn undo_of_a_move_runs_on_a_job_after_the_handler_returns() {
 fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
     use reprisefs::undo::{SharedUndo, Undoable};
     let home = tempfile::tempdir().expect("a temp dir");
-    let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (mut ctx, mut ex) = crate::tests::folder_window(home.path());
     ex.undos = SharedUndo::at(home.path().join("reprise-undo"));
     // Their folder is gone, so both moves stay to try again.
     let moves = ["a.txt", "b.txt"].map(|n| {

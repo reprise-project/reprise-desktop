@@ -198,10 +198,13 @@ pub(crate) fn test_explorer(start: Place, ctx: &mut Ctx) -> Explorer {
     Explorer::with_settings(start, Settings::default(), Vec::new().into(), None, ctx)
 }
 
-pub(crate) fn folder_window(at: impl Into<PathBuf>) -> (Ctx, Explorer) {
-    let mut ctx = test_ctx();
-    let ex = test_explorer(Place::Folder(at.into()), &mut ctx);
+pub(crate) fn window_at(mut ctx: Ctx, start: Place) -> (Ctx, Explorer) {
+    let ex = test_explorer(start, &mut ctx);
     (ctx, ex)
+}
+
+pub(crate) fn folder_window(at: impl Into<PathBuf>) -> (Ctx, Explorer) {
+    window_at(test_ctx(), Place::Folder(at.into()))
 }
 
 /// Two folders of one temp dir, each with its files as (name, text).
@@ -334,15 +337,15 @@ pub(crate) fn key_in(sym: u32) -> repriseapp::KeyInput {
 
 /// A temp folder holding `a.txt`, selected, and the folder `sub`. `tempdir` names start with a dot,
 /// so hidden entries show.
-fn browse_fixture(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+fn browse_fixture(mut ctx: Ctx) -> (Ctx, tempfile::TempDir, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.folders.show_hidden = true;
     let a = ex.items.iter().position(|it| it.name == "a.txt").expect("a.txt");
     ex.sv.selection.set_only(Some(a));
-    (dir, ex)
+    (ctx, dir, ex)
 }
 
 fn browse_state(

@@ -37,8 +37,7 @@ fn answer_error(ex: &mut Explorer, ev: Event) {
 
 #[test]
 fn the_pickers_rename_box_blinks_its_caret_alone() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     assert!(picker_pick(&ex).1.is_some(), "the box is open");
@@ -50,8 +49,7 @@ fn the_pickers_rename_box_blinks_its_caret_alone() {
 
 #[test]
 fn the_pickers_new_folder_is_named_in_place() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     let made = dir.path().join("New Folder");
@@ -100,8 +98,7 @@ fn the_pickers_new_folder_is_named_in_place() {
 /// Home has a node under the Desktop and one under Computer.
 #[test]
 fn the_pickers_new_folder_and_rename_refill_the_folders_other_node() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     let here = Place::Folder(dir.path().to_path_buf());
     let twin = {
@@ -138,8 +135,7 @@ fn picker_making(ex: &Explorer) -> bool {
 
 #[test]
 fn the_pickers_new_folder_and_rename_on_a_folder_that_answers_late_land_on_a_later_wake() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     let here = Some(Place::Folder(dir.path().to_path_buf()));
     let made = dir.path().join("New Folder");
@@ -178,8 +174,7 @@ fn the_pickers_new_folder_and_rename_on_a_folder_that_answers_late_land_on_a_lat
 
 #[test]
 fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     let made = dir.path().join("New Folder");
 
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
@@ -208,8 +203,7 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
 
 #[test]
 fn a_pickers_new_folder_landing_after_its_close_box_keeps_its_undo() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     let closed = Held::reads(&mut ex);
     click_at(&mut ex, 60, 328, &mut ctx);
@@ -223,8 +217,7 @@ fn a_pickers_new_folder_landing_after_its_close_box_keeps_its_undo() {
 
 #[test]
 fn closing_waits_for_a_pickers_rename_left_by_cancel() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     type_in(&mut ex, "Photos", &mut ctx);
@@ -246,8 +239,7 @@ fn closing_waits_for_a_pickers_rename_left_by_cancel() {
 
 #[test]
 fn a_pickers_rename_refused_late_shows_the_error_box() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     type_in(&mut ex, "sub", &mut ctx);
@@ -267,8 +259,7 @@ fn a_pickers_rename_refused_late_shows_the_error_box() {
 
 #[test]
 fn a_click_on_move_names_the_new_folder_and_moves() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     let (lay, _) = browse_state(&ex, &ctx);
@@ -291,8 +282,7 @@ fn a_click_on_move_names_the_new_folder_and_moves() {
 
 #[test]
 fn the_pickers_new_folder_has_no_plus_box() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
@@ -319,8 +309,7 @@ fn the_pickers_new_folder_has_no_plus_box() {
 
 #[test]
 fn the_pickers_folder_holding_only_a_compressed_folder_has_no_plus_box() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     std::fs::write(dir.path().join("sub/pack.zip"), "").expect("write");
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     let (_, tree) = browse_state(&ex, &ctx);
@@ -333,8 +322,7 @@ fn the_pickers_folder_holding_only_a_compressed_folder_has_no_plus_box() {
 #[test]
 fn the_pickers_buttons_act_on_the_release() {
     use repriseapp::PointerInput;
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let (lay, _) = browse_state(&ex, &ctx);
     let (x, y) = (lay.cancel.x + 10, lay.cancel.y + 10);
@@ -350,8 +338,7 @@ fn the_pickers_buttons_act_on_the_release() {
 #[test]
 fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
     use repriseapp::PointerInput;
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     for i in 0..20 {
         std::fs::create_dir(dir.path().join(format!("folder {i:02}"))).expect("mkdir");
     }
@@ -393,8 +380,7 @@ fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
 
 #[test]
 fn a_click_on_a_picker_row_opens_it() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     std::fs::create_dir(dir.path().join("sub/inner")).expect("mkdir");
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let sub = Place::Folder(dir.path().join("sub"));
@@ -430,8 +416,7 @@ fn a_click_on_a_picker_row_opens_it() {
 
 #[test]
 fn a_double_click_on_a_picker_plus_box_turns_it_once() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     std::fs::create_dir(dir.path().join("sub/inner")).expect("mkdir");
     ex.open_browse(crate::browse::Pick::Move, &mut ctx);
     let sub = Place::Folder(dir.path().join("sub"));
@@ -466,8 +451,7 @@ fn a_double_click_on_a_picker_plus_box_turns_it_once() {
 
 #[test]
 fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, dir, mut ex) = browse_fixture(test_ctx());
     std::os::unix::fs::symlink(dir.path().join("gone"), dir.path().join("New Folder"))
         .expect("a dangling link where the new folder would go");
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
@@ -497,8 +481,7 @@ fn edit_key(sym: u32, ctrl: bool, shift: bool) -> Event {
 
 #[test]
 fn the_pickers_rename_box_takes_ctrl_c_v_a_pick_and_a_middle_press_pastes_at_the_press() {
-    let mut ctx = test_ctx();
-    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
     let typed = |ex: &Explorer| picker_pick(ex).1;
