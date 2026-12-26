@@ -26,9 +26,11 @@ use repriseapp::formscroll;
 use repriseapp::keys::{
     dialog_input, dialog_key, form_input, has_password_field, sheet_dialog_input,
 };
+use repriseapp::listjob::thread;
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
-    App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reader, Reply, WinId,
+    App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Poster, Reader,
+    Reply, WinId,
 };
 use reprisebus::fprint::Adding;
 use reprisekit::access::Tree;
@@ -117,7 +119,6 @@ struct AccountsApp {
     told: Option<Receiver<acct::Told>>,
     /// An account was added or deleted while a job was out: read the list again after it.
     reread: bool,
-    waker: Option<repriseapp::Waker>,
     /// The file dialog's icons were fetched at the current text size.
     primed: bool,
     /// The forms theme at the last event, which a worker's answer lays the pictures out with.
@@ -161,7 +162,6 @@ impl AccountsApp {
             mode_read: None,
             told: None,
             reread: false,
-            waker: None,
             primed: false,
             forms: Theme::default(),
             remote: remote::Remote::default(),
@@ -191,19 +191,12 @@ impl AccountsApp {
 
     /// Tests run `job` at once.
     fn spawn<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
-        let (tx, rx) = channel();
         if cfg!(test) {
+            let (tx, rx) = channel();
             let _ = tx.send(job());
             return rx;
         }
-        let waker = self.waker.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(job());
-            if let Some(w) = waker {
-                w.wake();
-            }
-        });
-        rx
+        thread("accounts-job", Some(&repriseapp::waker()), job)
     }
 
     /// `wait` comes first.
@@ -405,23 +398,12 @@ impl AccountsApp {
             self.fingers.queued = Some((from, finger));
             return;
         }
-        let (tx, rx) = channel();
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let (stop, stopped) = reprisebus::fprint::Stop::new();
-        let waker = self.waker.clone();
-        let wake = move || {
-            if let Some(w) = &waker {
-                w.wake();
-            }
-        };
         let add = self.finger_sources.add;
         std::thread::spawn(move || {
-            let step = tx.clone();
-            let ended = add(finger.key(), stopped, &mut |a| {
-                let _ = step.send(fingers::Msg::Step(a));
-                wake();
-            });
-            let _ = tx.send(fingers::Msg::Ended(ended));
-            wake();
+            let ended = add(finger.key(), stopped, &mut |a| poster.post(fingers::Msg::Step(a)));
+            poster.post(fingers::Msg::Ended(ended));
         });
         self.fingers.add = Some(fingers::Add { from, rx, stop });
         self.show_fingers();
@@ -1221,10 +1203,9 @@ impl App for AccountsApp {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        let (tx, rx) = channel();
-        acct::follow(tx, waker.clone());
+        let (told, rx) = Poster::channel(waker);
+        acct::follow(told);
         self.told = Some(rx);
-        self.waker = Some(waker);
         self.run(Vec::new(), After::Read);
         self.read_remote(Duration::ZERO);
         repriseapp::Start::Continue

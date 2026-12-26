@@ -45,7 +45,7 @@ use repriseapp::keys::{AltArm, dialog_input, form_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::tip::Rest;
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
+    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Poster, Reply, WinId,
 };
 use reprisebus::instance::{self, Claim};
 use reprisebus::services::Verb;
@@ -350,7 +350,7 @@ pub(crate) enum Reach {
 type Started = Result<elevated::Helper, elevated::Failure>;
 
 /// Signals other users' processes through the helper ([`elevated::end_all`]).
-type EndElevated = fn(u64, Vec<(i32, u64)>, i32, Sender<elevated::Signalled>, repriseapp::Waker);
+type EndElevated = fn(u64, Vec<(i32, u64)>, i32, Poster<elevated::Signalled>);
 
 /// One End Process's processes the helper was asked to end, until it answers.
 struct EndingElevated {
@@ -441,13 +441,12 @@ pub struct TaskMgr {
     /// Whether polkit counts the user as an administrator ([`reprisebus::polkit::is_admin`]).
     admin: bool,
     all_details: AllDetails,
-    start_details: fn(Sender<Started>, repriseapp::Waker),
-    started: (Sender<Started>, Receiver<Started>),
+    start_details: fn(Poster<Started>),
+    started: (Poster<Started>, Receiver<Started>),
     end_elevated: EndElevated,
-    signalled: (Sender<elevated::Signalled>, Receiver<elevated::Signalled>),
+    signalled: (Poster<elevated::Signalled>, Receiver<elevated::Signalled>),
     ending_elevated: Vec<EndingElevated>,
     next_call: u64,
-    waker: repriseapp::Waker,
 }
 
 /// A column width from the state file, held to what a list can lay out and sum.
@@ -528,18 +527,16 @@ impl TaskMgr {
             windows_opened: 0,
             admin: false,
             all_details: AllDetails::Off,
-            start_details: |tx, wake| {
+            start_details: |told| {
                 std::thread::spawn(move || {
-                    let _ = tx.send(elevated::Helper::start(elevated::Run::Inspect));
-                    wake.wake();
+                    told.post(elevated::Helper::start(elevated::Run::Inspect));
                 });
             },
-            started: channel(),
+            started: Poster::channel(repriseapp::waker()),
             end_elevated: elevated::end_all,
-            signalled: channel(),
+            signalled: Poster::channel(repriseapp::waker()),
             ending_elevated: Vec::new(),
             next_call: 0,
-            waker: repriseapp::Waker::noop(),
         };
         t.show_columns();
         t.show_app_columns();
@@ -788,7 +785,7 @@ impl TaskMgr {
             Act::OnTop(on) => self.on_top = on,
             Act::AllDetails(true) => {
                 self.all_details = AllDetails::Starting;
-                (self.start_details)(self.started.0.clone(), self.waker.clone());
+                (self.start_details)(self.started.0.clone());
             }
             Act::AllDetails(false) => {
                 self.all_details = AllDetails::Off;
@@ -810,8 +807,8 @@ impl TaskMgr {
             Act::Maximize => return self.on_app_window(WindowAct::Maximize),
             Act::EndTask => return self.end_task(),
             Act::GoToProcess => return self.go_to_process(ctx),
-            Act::Service(verb) => return self.service_verb(verb, ctx),
-            Act::OpenLog => return self.open_log(ctx),
+            Act::Service(verb) => return self.service_verb(verb),
+            Act::OpenLog => return self.open_log(),
             Act::Header(h) => return self.header_act(h, ctx),
         }
         self.set_menus();
@@ -1597,7 +1594,7 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    fn answered(&mut self, ask: Ask, button: Option<usize>, ctx: &Ctx) -> Reply {
+    fn answered(&mut self, ask: Ask, button: Option<usize>) -> Reply {
         // Answered either way, End Now ends the wait, and with it the pidfds it holds.
         if let Ask::EndNow(t) = &ask {
             self.ending.retain(|e| &e.target != t);
@@ -1649,8 +1646,8 @@ impl TaskMgr {
                     self.signal_elevated(others, SIGKILL);
                 }
             }
-            Ask::StopService(job) => self.run_service_job(job, ctx),
-            Ask::LogOff(job) => self.run_user_job(job, ctx),
+            Ask::StopService(job) => self.run_service_job(job),
+            Ask::LogOff(job) => self.run_user_job(job),
         }
         Reply::redraw_all()
     }
@@ -1660,7 +1657,7 @@ impl TaskMgr {
         let call = self.next_call;
         self.next_call += 1;
         let told = self.signalled.0.clone();
-        (self.end_elevated)(call, procs, sig, told, self.waker.clone());
+        (self.end_elevated)(call, procs, sig, told);
         call
     }
 
@@ -1706,7 +1703,7 @@ impl TaskMgr {
         match self.asks.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
-            Answer::Closed(ask, button) => self.answered(ask, button, ctx),
+            Answer::Closed(ask, button) => self.answered(ask, button),
         }
     }
 
@@ -1731,19 +1728,17 @@ impl TaskMgr {
                 self.refresh_procs();
                 Reply::redraw()
             }
-            form::Event::Pressed(pages::START) => self.service_verb(Verb::Start, ctx),
-            form::Event::Pressed(pages::STOP) => self.service_verb(Verb::Stop, ctx),
-            form::Event::Pressed(pages::RESTART) => self.service_verb(Verb::Restart, ctx),
+            form::Event::Pressed(pages::START) => self.service_verb(Verb::Start),
+            form::Event::Pressed(pages::STOP) => self.service_verb(Verb::Stop),
+            form::Event::Pressed(pages::RESTART) => self.service_verb(Verb::Restart),
             form::Event::Changed(pages::FILTER | pages::FAILED) => {
                 let text = self.form.edit_text(pages::FILTER).to_string();
                 let failed = self.form.checked(pages::FAILED).unwrap_or(false);
                 self.filter_services(&text, failed);
                 Reply::redraw()
             }
-            form::Event::Pressed(pages::LOG_OFF) => self.session_verb(users::Verb::LogOff, ctx),
-            form::Event::Pressed(pages::DISCONNECT) => {
-                self.session_verb(users::Verb::Disconnect, ctx)
-            }
+            form::Event::Pressed(pages::LOG_OFF) => self.session_verb(users::Verb::LogOff),
+            form::Event::Pressed(pages::DISCONNECT) => self.session_verb(users::Verb::Disconnect),
             form::Event::Changed(pages::HIDE_LISTENING | pages::HIDE_LOOPBACK | pages::GROUP) => {
                 let on = |id| self.form.checked(id).unwrap_or(false);
                 self.set_net_options(netpage::Options {
@@ -1828,7 +1823,7 @@ impl TaskMgr {
             return match press {
                 Press::Activate(i) if page == Page::Applications => self.activate(i, ctx),
                 Press::Row(_) if button == BTN_RIGHT => self.open_menu(x, y, ctx, false),
-                Press::Activate(_) if page == Page::Services => self.open_log(ctx),
+                Press::Activate(_) if page == Page::Services => self.open_log(),
                 Press::None => Reply::none(),
                 _ => Reply::redraw(),
             };
@@ -2013,7 +2008,7 @@ impl TaskMgr {
                 Some(i) => self.activate(i, ctx),
                 None => Reply::none(),
             },
-            (keysym::RETURN | keysym::KP_ENTER, Page::Services) => self.open_log(ctx),
+            (keysym::RETURN | keysym::KP_ENTER, Page::Services) => self.open_log(),
             _ => Reply::none(),
         }
     }
@@ -2341,22 +2336,17 @@ impl App for TaskMgr {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        self.waker = waker.clone();
         if let Some(r) = &self.requests {
-            let w = waker.clone();
-            r.wake_with(move || w.wake());
+            r.wake_with(waker.waking());
             waker.wake();
         }
-        let post = services::Post { tx: self.svc.tx.clone(), wake: waker.clone() };
-        self.svc.reader = Some(services::spawn(post.clone()));
-        self.svc.post = Some(post);
-        let post = users::Post { tx: self.users.tx.clone(), wake: waker.clone() };
+        self.svc.reader = Some(services::spawn(self.svc.post.clone()));
+        self.svc.follow = Some(services::follow);
         self.users.own = own_session();
-        self.users.reader = Some(users::spawn(post.clone(), self.users.own.clone()));
-        self.users.post = Some(post);
+        self.users.reader = Some(users::spawn(self.users.post.clone(), self.users.own.clone()));
+        self.users.follow = Some(users::follow);
         self.services_shown();
         self.users_shown();
-        self.net.hosts.wake = Some(waker.clone());
         if let Some(mut s) = self.sampler.take() {
             let apps = self.page() == Page::Applications;
             s.disk = apps || self.columns.order.iter().any(|c| c.reads_disk());
@@ -2365,7 +2355,7 @@ impl App for TaskMgr {
             if let Some(d) = s.devices.as_mut() {
                 d.proc_gpu = apps || self.columns.order.iter().any(|c| c.reads_drm());
             }
-            let w = worker::spawn(s, move || waker.wake());
+            let w = worker::spawn(s, waker.waking());
             if self.speed == Speed::Paused {
                 // A CPU share needs two readings.
                 let _ = w.tx.send(worker::Cmd::Now);

@@ -23,17 +23,16 @@ fn list(
 ) {
     let rows = users::rows(s, full_name, None, None);
     let may = May { log_off: may, lock: may };
-    (t.users.tx.send(users::Msg::Listed { rows, may })).unwrap();
+    t.users.post.post(users::Msg::Listed { rows, may });
     t.event(MAIN, Event::Wake, ctx);
 }
 
 /// A read of the sessions with no bus to ask.
 fn unread(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let post = users::Post { tx, wake: repriseapp::Waker::noop() };
+    let (post, rx) = repriseapp::Poster::channel(repriseapp::waker());
     users::spawn(post, None).send(()).unwrap();
     let got = rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
-    t.users.tx.send(got).unwrap();
+    t.users.post.post(got);
     t.event(MAIN, Event::Wake, ctx);
 }
 
@@ -41,7 +40,6 @@ fn users_mgr(ctx: &mut repriseapp::Ctx, may_manage: bool) -> TaskMgr {
     let mut t = loaded(ctx);
     t.users.own = Some("2".into());
     t.users.run_job = |job, _| JOBS.with_borrow_mut(|j| j.push(job));
-    t.users.follow = |_| {};
     open(&mut t, ctx, Page::Users);
     list_users(&mut t, ctx, may_manage);
     t
@@ -95,13 +93,13 @@ fn log_off_asks_first_and_disconnect_runs_at_once() {
     let asked = asked.clone();
     assert_eq!(asked, job(Verb::LogOff, "5", "Emma Kid (emma)", Route::Logind));
     t.asks.close();
-    t.answered(Ask::LogOff(asked.clone()), Some(1), &ctx);
+    t.answered(Ask::LogOff(asked.clone()), Some(1));
     assert!(JOBS.take().is_empty(), "No logs no one off");
-    t.answered(Ask::LogOff(asked.clone()), Some(0), &ctx);
+    t.answered(Ask::LogOff(asked.clone()), Some(0));
     assert_eq!(JOBS.take(), std::slice::from_ref(&asked));
     pages::follow_form(&mut t, &ctx);
     assert!(!enabled(&t, pages::LOG_OFF), "a session a job is under way on takes no other");
-    (t.users.tx.send(users::Msg::Done(asked, Ok(())))).unwrap();
+    t.users.post.post(users::Msg::Done(asked, Ok(())));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert!(t.users.busy.is_empty());
 
@@ -120,11 +118,11 @@ fn a_failed_log_off_says_why_and_a_dismissed_prompt_says_nothing() {
     let mut t = users_mgr(&mut ctx, true);
     let asked = job(Verb::LogOff, "5", "Emma Kid (emma)", Route::Logind);
     t.users.busy.insert("5".into());
-    (t.users.tx.send(users::Msg::Done(asked.clone(), Err(None)))).unwrap();
+    t.users.post.post(users::Msg::Done(asked.clone(), Err(None)));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert!(!t.errors.is_shown(), "dismissed");
     let told = reprisebus::polkit::Told::NotAllowed;
-    (t.users.tx.send(users::Msg::Done(asked, Err(Some(told))))).unwrap();
+    t.users.post.post(users::Msg::Done(asked, Err(Some(told))));
     t.event(MAIN, Event::Wake, &mut ctx);
     let text = t.errors.shown().map(|b| b.fields.text.clone()).unwrap();
     assert!(text.starts_with("Emma Kid (emma) could not be logged off."), "{text}");

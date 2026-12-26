@@ -568,11 +568,7 @@ impl Explorer {
             Stale::None => None,
             Stale::Now => self.search_again(ctx),
             Stale::WakeAt(at) => {
-                let wake = ctx.wake.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(at.saturating_duration_since(Instant::now()));
-                    wake.wake();
-                });
+                ctx.wake.wake_after(at.saturating_duration_since(Instant::now()));
                 None
             }
         }

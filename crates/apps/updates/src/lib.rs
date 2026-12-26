@@ -486,8 +486,7 @@ impl App for UpdatesApp {
             Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
-        let w = waker.clone();
-        self.config = repriseconf::watch(move || w.wake());
+        self.config = repriseconf::watch(waker.waking());
         let (rx, jobs) = worker::start(waker, !self.hidden);
         self.worker = Some(rx);
         self.jobs = Some(jobs);

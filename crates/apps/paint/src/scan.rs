@@ -102,12 +102,11 @@ pub(crate) struct Scan {
     pub preview: Option<Canvas>,
     job: Option<Job>,
     backend: Backend,
-    waker: Option<Waker>,
 }
 
 impl Scan {
     /// Starts looking for scanners.
-    pub fn open(backend: Backend, waker: Option<Waker>) -> Scan {
+    pub fn open(backend: Backend) -> Scan {
         let mut s = Scan {
             devices: Vec::new(),
             cameras: Vec::new(),
@@ -117,7 +116,6 @@ impl Scan {
             preview: None,
             job: None,
             backend,
-            waker,
         };
         s.start(Phase::Looking, move |b, out, _| {
             let found = (b.list)();
@@ -135,7 +133,7 @@ impl Scan {
         phase: Phase,
         run: impl FnOnce(Backend, &Poster<Landed>, &AtomicBool) + Send + 'static,
     ) {
-        let waker = self.waker.clone().unwrap_or_else(Waker::noop);
+        let waker = repriseapp::waker();
         let (out, rx) = Poster::channel(waker.clone());
         let cancel = Arc::new(AtomicBool::new(false));
         let (b, stop) = (self.backend, cancel.clone());
@@ -385,7 +383,7 @@ pub fn form() -> Form {
 impl Paint {
     pub(crate) fn open_scan(&mut self) {
         let mut f = form();
-        let scan = Scan::open(self.scan_backend, self.waker.clone());
+        let scan = Scan::open(self.scan_backend);
         scan.sync(&mut f);
         self.dialog = Some((dialogs::Kind::Scan, f));
         self.scan = Some(scan);

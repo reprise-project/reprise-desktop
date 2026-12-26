@@ -180,13 +180,7 @@ impl Paint {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Answer<T> {
-        let wake = self.home_wake.clone();
-        let worker = Worker::waking("paint-job", move || {
-            if let Some(w) = wake.get() {
-                w.wake();
-            }
-        });
-        worker.send(work)
+        Worker::waking("paint-job", repriseapp::waker().waking()).send(work)
     }
 
     /// With the job's [`ended`] when that comes within [`Paint::wait`].

@@ -5,7 +5,8 @@ use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{TextUnits, Theme};
-use smithay_client_toolkit::reexports::calloop::ping::{Ping, make_ping};
+use smithay_client_toolkit::reexports::calloop::ping::{Ping, PingSource, make_ping};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -232,9 +233,56 @@ impl Waker {
         });
     }
 
+    /// [`Waker::wake`] for what takes a closure.
+    pub fn waking(&self) -> impl Fn() + Send + Sync + 'static {
+        let waker = self.clone();
+        move || waker.wake()
+    }
+
     pub fn noop() -> Waker {
-        let (ping, _source) = make_ping().expect("ping");
-        Waker(Arc::new(ping))
+        Waker::pair().0
+    }
+
+    fn pair() -> (Waker, PingSource) {
+        let (ping, source) = make_ping().expect("ping");
+        (Waker(Arc::new(ping)), source)
+    }
+}
+
+thread_local! {
+    /// The source is gone once the loop has it.
+    static LOOP: RefCell<Option<(Waker, Option<PingSource>)>> = const { RefCell::new(None) };
+}
+
+/// The waker of the loop this thread runs or will run. A wake sent before the loop starts is
+/// delivered at its first turn.
+pub fn waker() -> Waker {
+    LOOP.with_borrow_mut(|l| {
+        let (waker, _) = l.get_or_insert_with(|| {
+            let (waker, source) = Waker::pair();
+            (waker, Some(source))
+        });
+        waker.clone()
+    })
+}
+
+/// [`waker`] and its source, for the loop that starts on this thread.
+pub(crate) fn loop_ping() -> (Waker, PingSource) {
+    LOOP.with_borrow_mut(|l| {
+        let (waker, source) = match l.take() {
+            Some((waker, Some(source))) => (waker, source),
+            _ => Waker::pair(),
+        };
+        *l = Some((waker.clone(), None));
+        (waker, source)
+    })
+}
+
+pub(crate) struct WakeOnDrop(pub Waker);
+
+impl Drop for WakeOnDrop {
+    fn drop(&mut self) {
+        self.0.wake();
     }
 }
 
@@ -258,8 +306,15 @@ impl<M> Poster<M> {
     }
 
     pub fn post(&self, m: M) {
-        if self.tx.send(m).is_ok() {
+        self.send(m);
+    }
+
+    /// False once the receiver is gone.
+    pub fn send(&self, m: M) -> bool {
+        let kept = self.tx.send(m).is_ok();
+        if kept {
             self.waker.wake();
         }
+        kept
     }
 }

@@ -371,7 +371,6 @@ impl Paint {
             return;
         };
         let names = (names::of(&path), names::of(&zip));
-        let wake = self.waker.clone();
         let undo = match cfg!(test) {
             true => reprisefs::undo::SharedUndo::default(),
             false => reprisefs::undo::SharedUndo::session(),
@@ -382,14 +381,10 @@ impl Paint {
             bytes,
             Some(path),
             undo,
-            move || {
-                if let Some(w) = &wake {
-                    w.wake();
-                }
-            },
+            repriseapp::waker().waking(),
         );
         let kind = reprisekit::controls::copyprogress::Kind::Compress;
-        if self.zip_save.start(job, kind, names, self.waker.as_ref()) {
+        if self.zip_save.start(job, kind, names) {
             self.zip_then = then;
         }
     }

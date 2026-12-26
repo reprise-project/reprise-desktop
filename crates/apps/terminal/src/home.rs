@@ -7,7 +7,7 @@ use reprisebus::mutex::lock;
 use reprisekit::ioerr;
 use reprisexdg::worker::Worker;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 pub(crate) const WAIT: Duration =
@@ -34,7 +34,6 @@ pub(crate) enum Write {
 
 pub(crate) struct Home {
     worker: Worker,
-    wake: Arc<OnceLock<repriseapp::Waker>>,
     late: Arc<Mutex<Option<Read>>>,
     failed: Arc<Mutex<Vec<(Change, String)>>>,
     /// Terminal's own writes so far: a read asked before the last one is older than the settings in
@@ -72,26 +71,11 @@ fn written(
 
 impl Home {
     pub(crate) fn new() -> Home {
-        let wake: Arc<OnceLock<repriseapp::Waker>> = Arc::default();
-        let waker = wake.clone();
         Home {
-            worker: Worker::waking("terminal-home", move || {
-                if let Some(w) = waker.get() {
-                    w.wake();
-                }
-            }),
-            wake,
+            worker: Worker::waking("terminal-home", repriseapp::waker().waking()),
             late: Arc::default(),
             failed: Arc::default(),
             writes: 0,
-        }
-    }
-
-    /// Also wakes the loop for a read that landed before it ran.
-    pub(crate) fn start(&self, waker: &repriseapp::Waker) {
-        let _ = self.wake.set(waker.clone());
-        if lock(&self.late).is_some() {
-            waker.wake();
         }
     }
 

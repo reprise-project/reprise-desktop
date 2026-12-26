@@ -10,6 +10,7 @@
 //! Typed text answers a prompt only when the box showed that prompt while it was typed ([`Tag`]).
 //! When PAM asks something else, the text is wiped and the box asks PAM's prompt.
 
+use repriseapp::Poster;
 use reprisebus::mutex::lock;
 use repriselogin::is_login_prompt;
 use std::cell::{Cell, RefCell};
@@ -379,14 +380,8 @@ fn connect_at(socket: &Path, user: &str, cookie: &str) -> std::io::Result<UnixSt
 }
 
 /// Start a conversation for `user` on its own thread: connect, converse,
-/// send every `Report` down `tx` and wake the app after each. None when
-/// the thread could not start.
-pub fn authenticate(
-    user: String,
-    cookie: String,
-    tx: Sender<Report>,
-    waker: repriseapp::Waker,
-) -> Option<Session> {
+/// post every `Report`. None when the thread could not start.
+pub fn authenticate(user: String, cookie: String, poster: Poster<Report>) -> Option<Session> {
     authenticate_at(
         PathBuf::from(SOCKET),
         crate::agent::current_user,
@@ -394,8 +389,7 @@ pub fn authenticate(
         &FAILURES,
         user,
         cookie,
-        tx,
-        Box::new(move || waker.wake()),
+        poster,
     )
 }
 
@@ -517,19 +511,14 @@ fn authenticate_at(
     failures: &'static Failures,
     user: String,
     cookie: String,
-    tx: Sender<Report>,
-    wake: Box<dyn Fn() + Send>,
+    poster: Poster<Report>,
 ) -> Option<Session> {
     let (password_tx, password_rx) = mpsc::channel::<Answer>();
     let stop = Arc::new(Stop::default());
     let thread_stop = stop.clone();
     let spawned =
         std::thread::Builder::new().name("reprise-polkit-helper".into()).spawn(move || {
-            let mut report = |r: Report| {
-                if tx.send(r).is_ok() {
-                    wake();
-                }
-            };
+            let mut report = |r: Report| poster.post(r);
             // fprintd asks polkit before it answers about another user's
             // fingers, and that question would come back to this agent.
             let own = session_user().as_deref() == Some(user.as_str());
@@ -945,7 +934,7 @@ mod tests {
             // Returns once the agent hangs up.
             let _ = std::io::Read::read_to_end(&mut r, &mut rest);
         });
-        let (tx, rx) = mpsc::channel();
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let session = authenticate_at(
             sock,
             || Some("alice".into()),
@@ -953,8 +942,7 @@ mod tests {
             failures(),
             "alice".into(),
             "c-5".into(),
-            tx,
-            Box::new(|| {}),
+            poster,
         )
         .expect("the thread starts");
         accepted.recv_timeout(Duration::from_secs(5)).expect("the thread connects");
@@ -994,7 +982,7 @@ mod tests {
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         listener.set_nonblocking(true).unwrap();
-        let start = |tx| {
+        let start = |poster| {
             authenticate_at(
                 sock.clone(),
                 || Some("alice".into()),
@@ -1002,14 +990,13 @@ mod tests {
                 failures(),
                 "alice".into(),
                 "c-8".into(),
-                tx,
-                Box::new(|| {}),
+                poster,
             )
             .expect("the thread starts")
         };
 
-        let (tx, rx) = mpsc::channel();
-        let session = start(tx);
+        let (poster, rx) = Poster::channel(repriseapp::waker());
+        let session = start(poster);
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(
             listener.accept().map(|_| ()).map_err(|e| e.kind()),
@@ -1028,8 +1015,8 @@ mod tests {
             "no connection after the drop"
         );
 
-        let (tx, rx) = mpsc::channel();
-        let session = start(tx);
+        let (poster, rx) = Poster::channel(repriseapp::waker());
+        let session = start(poster);
         assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
         listener.set_nonblocking(false).unwrap();
         let (conn, _) = listener.accept().unwrap();
@@ -1064,7 +1051,7 @@ mod tests {
         static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let dir = scratch("other-user");
         for user in ["bob", "alice"] {
-            let (tx, rx) = mpsc::channel();
+            let (poster, rx) = Poster::channel(repriseapp::waker());
             let session = authenticate_at(
                 dir.join("agent-helper.socket"),
                 || Some("alice".into()),
@@ -1075,8 +1062,7 @@ mod tests {
                 failures(),
                 user.into(),
                 "c-12".into(),
-                tx,
-                Box::new(|| {}),
+                poster,
             )
             .expect("the thread starts");
             drop(session);
@@ -1171,7 +1157,7 @@ mod tests {
             };
             let (helper, go) =
                 prompting_helper(dir.join("agent-helper.socket"), prompts, &["424242", "hunter2"]);
-            let (tx, rx) = mpsc::channel();
+            let (poster, rx) = Poster::channel(repriseapp::waker());
             let session = authenticate_at(
                 dir.join("agent-helper.socket"),
                 || Some("alice".into()),
@@ -1179,8 +1165,7 @@ mod tests {
                 failures(),
                 "alice".into(),
                 "c-10".into(),
-                tx,
-                Box::new(|| {}),
+                poster,
             )
             .expect("the thread starts");
             assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
@@ -1222,7 +1207,7 @@ mod tests {
     fn remembered_code_answers_it(echo: bool, line: &'static [&'static str]) {
         let dir = scratch(&format!("remembered-{echo}"));
         let (helper, go) = prompting_helper(dir.join("agent-helper.socket"), line, &["424242"]);
-        let (tx, rx) = mpsc::channel();
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let session = authenticate_at(
             dir.join("agent-helper.socket"),
             || Some("alice".into()),
@@ -1230,8 +1215,7 @@ mod tests {
             failures(),
             "alice".into(),
             "c-11".into(),
-            tx,
-            Box::new(|| {}),
+            poster,
         )
         .expect("the thread starts");
         assert!(
@@ -1255,7 +1239,7 @@ mod tests {
             &["PAM_PROMPT_ECHO_OFF Password: ", "PAM_PROMPT_ECHO_OFF Password: "],
             &["first", "second"],
         );
-        let (tx, rx) = mpsc::channel();
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let session = authenticate_at(
             dir.join("agent-helper.socket"),
             || Some("alice".into()),
@@ -1263,8 +1247,7 @@ mod tests {
             failures(),
             "alice".into(),
             "c-12".into(),
-            tx,
-            Box::new(|| {}),
+            poster,
         )
         .expect("the thread starts");
         let pw = |s: &str| Zeroizing::new(s.to_string());
@@ -1450,7 +1433,7 @@ mod tests {
         let dir = scratch("late-success");
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
-        let (tx, rx) = mpsc::channel();
+        let (poster, rx) = Poster::channel(repriseapp::waker());
         let session = authenticate_at(
             sock,
             || Some("alice".into()),
@@ -1458,8 +1441,7 @@ mod tests {
             failures(),
             "alice".into(),
             "c-15".into(),
-            tx,
-            Box::new(|| {}),
+            poster,
         )
         .expect("the thread starts");
         let mut helper = accept(&listener);
@@ -1479,7 +1461,7 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         let failures = failures();
         let start = || {
-            let (tx, rx) = mpsc::channel();
+            let (poster, rx) = Poster::channel(repriseapp::waker());
             let session = authenticate_at(
                 sock.clone(),
                 || Some("alice".into()),
@@ -1487,8 +1469,7 @@ mod tests {
                 failures,
                 "alice".into(),
                 "c-16".into(),
-                tx,
-                Box::new(|| {}),
+                poster,
             );
             (session.expect("the thread starts"), rx)
         };
@@ -1554,7 +1535,7 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         let failures = failures();
         let start = || {
-            let (tx, rx) = mpsc::channel();
+            let (poster, rx) = Poster::channel(repriseapp::waker());
             let session = authenticate_at(
                 sock.clone(),
                 || Some("alice".into()),
@@ -1562,8 +1543,7 @@ mod tests {
                 failures,
                 "alice".into(),
                 "c-18".into(),
-                tx,
-                Box::new(|| {}),
+                poster,
             );
             (session.expect("the thread starts"), rx)
         };
@@ -1598,7 +1578,7 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         let failures = failures();
         let start = || {
-            let (tx, rx) = mpsc::channel();
+            let (poster, rx) = Poster::channel(repriseapp::waker());
             let session = authenticate_at(
                 sock.clone(),
                 || Some("alice".into()),
@@ -1606,8 +1586,7 @@ mod tests {
                 failures,
                 "alice".into(),
                 "c-17".into(),
-                tx,
-                Box::new(|| {}),
+                poster,
             );
             (session.expect("the thread starts"), rx)
         };

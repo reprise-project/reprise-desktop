@@ -20,6 +20,7 @@ mod upower;
 
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::keys::sheet_input;
+use repriseapp::listjob::thread;
 use repriseapp::navrow::{PlaceIcon, panel};
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::{App, Child, Ctx, Event, PointerInput, Reply, WinId};
@@ -505,28 +506,13 @@ impl PowerApp {
             }
             return Reply::redraw();
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let waker = self.waker.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(toggle(&device, on));
-            if let Some(w) = waker {
-                w.wake();
-            }
-        });
-        self.charging = Some(rx);
+        let work = move || toggle(&device, on);
+        self.charging = Some(thread("power-charge", self.waker.as_ref(), work));
         Reply::redraw()
     }
 
     fn ask_sleeps(&mut self) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let waker = self.waker.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(logind::sleeps());
-            if let Some(w) = waker {
-                w.wake();
-            }
-        });
-        self.asked_sleeps = Some(rx);
+        self.asked_sleeps = Some(thread("power-sleeps", self.waker.as_ref(), logind::sleeps));
     }
 
     fn take_sleeps(&mut self) {

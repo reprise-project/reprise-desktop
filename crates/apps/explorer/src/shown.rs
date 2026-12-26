@@ -4,11 +4,11 @@
 //! same window. Compressed folders and unmounted devices answer for nothing.
 
 use crate::place::Place;
+use repriseapp::listjob::Job;
 use reprisebus::instance::{Handoff, Requests, Shown, claim_shown};
 use reprisebus::mutex::lock;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -42,28 +42,12 @@ fn fnv1a(bytes: &[u8]) -> u64 {
         .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// Whether a resolve's thread is still out, blocked on a dead mount past [`RESOLVE_WAIT`].
-static RESOLVING: AtomicBool = AtomicBool::new(false);
-
-/// `p` with its symlinks resolved, read on a thread of its own; `p` tidied of `.` and trailing
-/// slashes when that fails or takes over [`RESOLVE_WAIT`], or while an earlier read is still out,
-/// so a dead mount holds at most one thread.
+/// `p` with its symlinks resolved; `p` tidied of `.` and trailing slashes when that fails or takes
+/// over [`RESOLVE_WAIT`].
 fn resolve(p: PathBuf) -> PathBuf {
     let tidy: PathBuf = p.components().collect();
-    if RESOLVING.swap(true, Ordering::AcqRel) {
-        return tidy;
-    }
-    let (tx, rx) = channel();
-    let spawned = std::thread::Builder::new().name("shown-path".into()).spawn(move || {
-        let real = std::fs::canonicalize(&p);
-        RESOLVING.store(false, Ordering::Release);
-        drop(tx.send(real));
-    });
-    if spawned.is_err() {
-        RESOLVING.store(false, Ordering::Release);
-        return tidy;
-    }
-    (rx.recv_timeout(RESOLVE_WAIT).ok()).and_then(Result::ok).unwrap_or(tidy)
+    let real = Job::spawn(None, move || std::fs::canonicalize(&p));
+    real.wait(RESOLVE_WAIT).and_then(Result::ok).unwrap_or(tidy)
 }
 
 /// The process's folder window on the bus: one per process.
@@ -97,8 +81,7 @@ impl Link {
 
     fn wake(&self) {
         if let (Some(requests), Some(waker)) = (&self.requests, &self.waker) {
-            let waker = waker.clone();
-            requests.wake_with(move || waker.wake());
+            requests.wake_with(waker.waking());
         }
     }
 }

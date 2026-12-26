@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
 use crate::Waker;
+use crate::ctx::WakeOnDrop;
 use crate::pool::Pool;
 
 /// How long a loop waits for a listing before it goes on showing the old one.
@@ -16,18 +17,11 @@ pub const MOST: usize = 32;
 pub struct Job<T>(Receiver<T>);
 
 impl<T: Send + 'static> Job<T> {
-    /// Runs `read` on a listing thread that fires `wake`, if given, once it answers. While no
+    /// Runs `read` on a listing thread that fires `wake`, if given, once it ends. While no
     /// thread is free it waits for one: its [`Job::wait`] gives up as on a dead mount.
     pub fn spawn(wake: Option<&Waker>, read: impl FnOnce() -> T + Send + 'static) -> Job<T> {
-        let (tx, rx) = channel();
-        let wake = wake.cloned();
-        POOL.run(Box::new(move || {
-            if tx.send(read()).is_ok()
-                && let Some(w) = wake
-            {
-                w.wake();
-            }
-        }));
+        let (run, rx) = answering(wake, read);
+        POOL.run(Box::new(run));
         Job(rx)
     }
 
@@ -51,6 +45,33 @@ impl<T: Send + 'static> Job<T> {
     }
 }
 static POOL: Pool = Pool::new("listing", MOST);
+
+/// Runs `work` on a thread of its own, for a bus call or another program. `wake` fires once it
+/// ends; the receiver is `Disconnected` when it panicked or no thread started.
+pub fn thread<T: Send + 'static>(
+    name: &str,
+    wake: Option<&Waker>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Receiver<T> {
+    let (run, rx) = answering(wake, work);
+    reprisebus::thread::start(name, run);
+    rx
+}
+
+fn answering<T: Send + 'static>(
+    wake: Option<&Waker>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> (impl FnOnce() + Send + 'static, Receiver<T>) {
+    let (tx, rx) = channel();
+    let wake = wake.cloned().map(WakeOnDrop);
+    let run = move || {
+        // Dropped last: the answer is in, or the sender gone, before the loop looks.
+        let _wake = wake;
+        let tx = tx;
+        let _ = tx.send(work());
+    };
+    (run, rx)
+}
 
 #[cfg(test)]
 mod tests {

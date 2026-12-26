@@ -3,10 +3,10 @@
 //! them.
 //!
 //! The File menu lists what the session's file holds, read on the worker thread that records:
-//! after each record, on [`Recent::reread`] and, once the program's loop runs, whenever the file
+//! after each record, on [`Recent::reread`] and, after [`Recent::start`], whenever the file
 //! changes. The program takes the read on its loop's `Event::Wake` through [`Recent::wake`].
 
-use crate::Waker;
+use crate::Poster;
 use reprisefs::apps::{AppEntry, DesktopId};
 use reprisefs::folderwatch::{AllAdder, Watch};
 use reprisefs::recent::RecentFiles;
@@ -14,7 +14,7 @@ use reprisekit::controls::menu::{MenuItem, MenuTree};
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::mpsc;
 use std::time::Duration;
 
 /// Records and reads on one worker thread, started at the first record or reread. Dropping it
@@ -25,10 +25,8 @@ pub struct Recent {
     /// None records nothing.
     xbel: Option<PathBuf>,
     worker: Option<Worker>,
-    reads: (mpsc::Sender<Vec<PathBuf>>, mpsc::Receiver<Vec<PathBuf>>),
+    reads: (Poster<Vec<PathBuf>>, mpsc::Receiver<Vec<PathBuf>>),
     files: Vec<PathBuf>,
-    /// Set once the program's loop runs.
-    waker: Arc<OnceLock<Waker>>,
     watch: Option<Watch>,
 }
 
@@ -72,27 +70,18 @@ impl Recent {
             desktop,
             xbel,
             worker: None,
-            reads: mpsc::channel(),
+            reads: Poster::channel(crate::waker()),
             files: Vec::new(),
-            waker: Arc::default(),
             watch: None,
         }
     }
 
-    /// Wake the program's loop with each read from now on, read, and read again whenever the
-    /// session's file changes. Nothing without a file.
-    pub fn start(&mut self, waker: Waker) {
-        let _ = self.waker.set(waker);
+    /// Read, and read again whenever the session's file changes. Nothing without a file.
+    pub fn start(&mut self) {
         if self.xbel.is_none() {
             return;
         }
-        let wake = self.waker.clone();
-        let watch = Watch::new(move || {
-            if let Some(w) = wake.get() {
-                w.wake();
-            }
-        });
-        match watch {
+        match Watch::new(crate::waker().waking()) {
             Ok(mut w) => {
                 self.send(Job::Watch(w.watch_all_later()));
                 self.watch = Some(w);
@@ -140,8 +129,7 @@ impl Recent {
             return;
         };
         if self.worker.is_none() {
-            let to = (self.reads.0.clone(), self.waker.clone());
-            self.worker = spawn(xbel.clone(), self.desktop.clone(), to);
+            self.worker = spawn(xbel.clone(), self.desktop.clone(), self.reads.0.clone());
         }
         if let Some(w) = &self.worker
             && w.jobs.send(job).is_err()
@@ -247,10 +235,7 @@ impl Drop for Recent {
     }
 }
 
-/// Where the worker sends each read: the program's channel and its loop's waker.
-type ReadsTo = (mpsc::Sender<Vec<PathBuf>>, Arc<OnceLock<Waker>>);
-
-fn spawn(xbel: PathBuf, desktop: DesktopId, (reads, waker): ReadsTo) -> Option<Worker> {
+fn spawn(xbel: PathBuf, desktop: DesktopId, reads: Poster<Vec<PathBuf>>) -> Option<Worker> {
     let (jobs, queued) = mpsc::channel::<Job>();
     let (ended, done) = mpsc::channel::<()>();
     let spawned = std::thread::Builder::new().name("recent files".into()).spawn(move || {
@@ -288,11 +273,7 @@ fn spawn(xbel: PathBuf, desktop: DesktopId, (reads, waker): ReadsTo) -> Option<W
                 true => list.for_app(MENU_FILES, &entry),
                 false => Vec::new(),
             };
-            if reads.send(files).is_ok()
-                && let Some(w) = waker.get()
-            {
-                w.wake();
-            }
+            reads.post(files);
         }
     });
     match spawned {
@@ -410,7 +391,7 @@ mod tests {
         let xbel = dir.path().join("recently-used.xbel");
         let mut recent = Recent::at("reprise-notepad.desktop", Some(xbel.clone()));
         recorded(&mut recent, dir.path(), &["a.txt"]);
-        recent.start(Waker::noop());
+        recent.start();
         recent.settle();
         assert_eq!(recent.files().len(), 1);
         reprisefs::recent::clear_at(&xbel).unwrap();

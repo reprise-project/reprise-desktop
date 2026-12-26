@@ -389,7 +389,7 @@ fn end_process_asks_first_and_offers_end_now_once_it_outlives_the_wait() {
     ));
     t.asks.close();
     let target = Target::Processes(vec![held(42, 142)]);
-    t.answered(Ask::EndNow(target), Some(1), &ctx);
+    t.answered(Ask::EndNow(target), Some(1));
     assert!(t.ending.is_empty(), "Cancel stops waiting");
     let mut s = snapshot();
     s.procs[3].start = 999;
@@ -1362,7 +1362,7 @@ fn end_now_on_a_window_in_no_app_scope_signals_the_client_first_seen_through_a_p
     let ask = end_now_on_calculator(&mut t, &mut ctx, WindowAct::EndTask, (900, 900))
         .expect("End Now after the wait");
     t.asks.close();
-    t.answered(ask, Some(0), &ctx);
+    t.answered(ask, Some(0));
     assert_eq!(
         OPENED.take(),
         [(LONE_PID as i32, 900)],
@@ -1497,7 +1497,7 @@ fn end_now_goes_once_the_program_answers_and_is_looked_at_each_second_until_then
         t.take(Snapshot { windows, ..snapshot() }, &mut ctx);
         assert_eq!(end_now_up(&t), stays, "{case}");
         let (ask, _) = (Ask::EndNow(t.ending[0].target.clone()), t.asks.close());
-        t.answered(ask, None, &ctx);
+        t.answered(ask, None);
         assert_eq!(sent(&cmds).last(), Some(&Sent::Every(None)), "{case}: paused again");
     }
 }
@@ -1935,7 +1935,7 @@ fn end_now_lets_go_of_the_processes_it_ended_at_once() {
     let fd = Rc::new(OwnedFd::from(std::fs::File::open("/dev/null").unwrap()));
     let held = Held { pid: 42, start: 0, fd: fd.clone() };
     t.wait_for(Target::Processes(vec![held.clone()]), "helper".into());
-    t.answered(Ask::EndNow(Target::Processes(vec![held])), Some(0), &ctx);
+    t.answered(Ask::EndNow(Target::Processes(vec![held])), Some(0));
     assert!(t.ending.is_empty(), "nothing waits on it");
     assert_eq!(
         Rc::strong_count(&fd),
@@ -2837,7 +2837,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
         }
         t.svc.read_log = |_, _, _| {};
-        t.open_log(&ctx);
+        t.open_log();
         let log = t.svc.log.as_mut().unwrap();
         // An entry's time follows the local time zone, which the pin environment leaves alone.
         log.show(Err("No journal files were found.".into()));
@@ -3336,10 +3336,7 @@ fn service_rows() -> Vec<services::Service> {
 }
 
 fn list_services(t: &mut TaskMgr, ctx: &mut Ctx, rows: Vec<services::Service>, manage: bool) {
-    t.svc
-        .tx
-        .send(services::Msg::Listed { rows, system: t.svc.system, manage_system: manage })
-        .unwrap();
+    t.svc.post.post(services::Msg::Listed { rows, system: t.svc.system, manage_system: manage });
     t.event(MAIN, Event::Wake, ctx);
 }
 
@@ -3419,10 +3416,7 @@ fn start_and_restart_run_at_once_and_stop_asks_first() {
     assert_eq!(JOBS.take(), [job(Manager::User, "sync.service", Verb::Start)]);
     pages::follow_form(&mut t, &ctx);
     assert!(!enabled(&t, pages::START), "a service a job is under way on takes no other");
-    t.svc
-        .tx
-        .send(services::Msg::Done(job(Manager::User, "sync.service", Verb::Start), Ok(())))
-        .unwrap();
+    t.svc.post.post(services::Msg::Done(job(Manager::User, "sync.service", Verb::Start), Ok(())));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert!(t.svc.busy.is_empty());
 
@@ -3438,9 +3432,9 @@ fn start_and_restart_run_at_once_and_stop_asks_first() {
     assert_eq!(*asked, job(Manager::User, "pipewire.service", Verb::Stop));
     let asked = asked.clone();
     t.asks.close();
-    t.answered(Ask::StopService(asked.clone()), Some(1), &ctx);
+    t.answered(Ask::StopService(asked.clone()), Some(1));
     assert!(JOBS.take().is_empty(), "No stops nothing");
-    t.answered(Ask::StopService(asked.clone()), Some(0), &ctx);
+    t.answered(Ask::StopService(asked.clone()), Some(0));
     assert_eq!(JOBS.take(), [asked]);
 }
 
@@ -3575,11 +3569,11 @@ fn a_failed_job_says_why_and_a_dismissed_prompt_says_nothing() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     let done = |r| services::Msg::Done(job(Manager::System, "sshd.service", Verb::Start), r);
-    t.svc.tx.send(done(Err(Failed::Dismissed))).unwrap();
+    t.svc.post.post(done(Err(Failed::Dismissed)));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert!(!t.errors.is_shown(), "a dismissed prompt is no failure");
     let why = reprisebus::polkit::Told::Text("Access denied".into());
-    t.svc.tx.send(done(Err(Failed::Told(why)))).unwrap();
+    t.svc.post.post(done(Err(Failed::Told(why))));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
         t.errors.shown().map(|b| b.fields.text.as_str()),
@@ -3592,7 +3586,7 @@ fn turning_off_start_at_login_for_a_service_every_user_starts_says_why() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     let off = job(Manager::User, "pipewire.service", Verb::Disable);
-    t.svc.tx.send(services::Msg::Done(off, Err(Failed::Unchanged))).unwrap();
+    t.svc.post.post(services::Msg::Done(off, Err(Failed::Unchanged)));
     t.event(MAIN, Event::Wake, &mut ctx);
     let text = t.errors.shown().map(|b| b.fields.text.clone()).unwrap();
     assert!(
@@ -3614,12 +3608,11 @@ fn turning_off_start_at_login_for_a_service_every_user_starts_says_why() {
 fn a_list_that_could_not_be_read_says_so_until_a_read_answers() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
-    t.svc.follow = |_| {};
     open(&mut t, &mut ctx, Page::Services);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let reader = services::spawn(services::Post { tx, wake: repriseapp::Waker::noop() });
+    let (post, rx) = repriseapp::Poster::channel(repriseapp::waker());
+    let reader = services::spawn(post);
     reader.send(services::Read { system: false, files: true }).unwrap();
-    t.svc.tx.send(rx.recv_timeout(Duration::from_secs(60)).unwrap()).unwrap();
+    t.svc.post.post(rx.recv_timeout(Duration::from_secs(60)).unwrap());
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(t.svc.list.view.note, Some(tr!("services-unread")));
     list_services(&mut t, &mut ctx, service_rows(), true);
@@ -3631,10 +3624,11 @@ fn a_list_read_before_the_box_changed_is_dropped() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     t.set_system_services(false);
-    t.svc
-        .tx
-        .send(services::Msg::Listed { rows: service_rows(), system: true, manage_system: true })
-        .unwrap();
+    t.svc.post.post(services::Msg::Listed {
+        rows: service_rows(),
+        system: true,
+        manage_system: true,
+    });
     t.event(MAIN, Event::Wake, &mut ctx);
     assert!(
         (t.svc.rows.iter()).all(|s| s.manager == Manager::User),
@@ -3668,21 +3662,21 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
         name: name.into(),
         read,
     };
-    t.svc.tx.send(post("other.service", Ok("x".into()))).unwrap();
-    t.svc.tx.send(post("pipewire.service", Ok(json.clone()))).unwrap();
+    t.svc.post.post(post("other.service", Ok("x".into())));
+    t.svc.post.post(post("pipewire.service", Ok(json.clone())));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
         t.svc.log.as_ref().unwrap().text(),
         format!("{when} one\n{when} two"),
         "each entry as its time and message"
     );
-    t.svc.tx.send(post("pipewire.service", Ok(String::new()))).unwrap();
+    t.svc.post.post(post("pipewire.service", Ok(String::new())));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
         t.svc.log.as_ref().unwrap().text(),
         "The journal holds no lines for this service that you may read."
     );
-    t.svc.tx.send(post("pipewire.service", Err("No journal files were found.".into()))).unwrap();
+    t.svc.post.post(post("pipewire.service", Err("No journal files were found.".into())));
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(
         t.svc.log.as_ref().unwrap().text(),
@@ -3710,10 +3704,9 @@ fn a_manager_change_reads_the_services_again_while_the_page_shows() {
     let mut t = loaded(&mut ctx);
     let (reads, asked) = std::sync::mpsc::channel();
     t.svc.reader = Some(reads);
-    t.svc.post = Some(services::Post { tx: t.svc.tx.clone(), wake: repriseapp::Waker::noop() });
-    t.svc.follow = |_| FOLLOWS.set(FOLLOWS.get() + 1);
+    t.svc.follow = Some(|_| FOLLOWS.set(FOLLOWS.get() + 1));
     let reread = |t: &mut TaskMgr, ctx: &mut Ctx, r| {
-        t.svc.tx.send(services::Msg::Reread(r)).unwrap();
+        t.svc.post.post(services::Msg::Reread(r));
         t.event(MAIN, Event::Wake, ctx);
     };
     reread(&mut t, &mut ctx, Reread::Files);
@@ -3729,7 +3722,7 @@ fn a_manager_change_reads_the_services_again_while_the_page_shows() {
     };
     assert_eq!(files(&asked), [false], "a unit loaded: the loaded units");
     for r in [Reread::Loaded, Reread::Files, Reread::Loaded] {
-        t.svc.tx.send(services::Msg::Reread(r)).unwrap();
+        t.svc.post.post(services::Msg::Reread(r));
     }
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(files(&asked), [true], "a reload: one read with the files");
@@ -4304,7 +4297,7 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
     let (_, ask) = t.asks.up().expect("End Process Tree asks first");
     let ask = ask.clone();
     t.asks.close();
-    t.answered(ask, Some(0), &ctx);
+    t.answered(ask, Some(0));
     assert_eq!(root.wait().unwrap().signal(), Some(libc::SIGTERM));
     t.take(with(vec![row(sp, 1, stub_start)]), &mut ctx);
     assert_eq!(t.ending.len(), 1, "a child outlived the root");
@@ -4316,7 +4309,7 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
     assert_eq!(b.title, "End Program - stub", "the root is gone");
     let ask = ask.clone();
     t.asks.close();
-    t.answered(ask, Some(0), &ctx);
+    t.answered(ask, Some(0));
     assert_eq!(stub.wait().unwrap().signal(), Some(libc::SIGKILL));
 }
 
@@ -4482,16 +4475,16 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     t.admin = true;
-    t.start_details = |tx, _| {
-        let _ = tx.send(Err(elevated::Failure::Dismissed));
+    t.start_details = |told| {
+        told.post(Err(elevated::Failure::Dismissed));
     };
     t.act(Act::AllDetails(true), &mut ctx);
     assert_eq!(t.all_details, AllDetails::Starting, "checked while the prompt is up");
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(t.all_details, AllDetails::Off, "a dismissed prompt unchecks it");
     assert!(t.errors.shown().is_none(), "and says nothing");
-    t.start_details = |tx, _| {
-        let _ = tx.send(Ok(elevated::tests::served(std::path::Path::new("/proc"))));
+    t.start_details = |told| {
+        told.post(Ok(elevated::tests::served(std::path::Path::new("/proc"))));
     };
     t.act(Act::AllDetails(true), &mut ctx);
     t.event(MAIN, Event::Wake, &mut ctx);
@@ -4549,36 +4542,35 @@ fn end_process_on_another_users_process_goes_through_the_helper_for_an_administr
     click_row(&mut t, &mut ctx, i);
     // Init's pidfd: the test may not signal it, as it may not signal root's sshd.
     t.open_process = |_, _| reprisebus::pidfd::open(1);
-    t.end_elevated = |_, procs, sig, _, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
+    t.end_elevated = |_, procs, sig, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let Some((_, ask)) = t.asks.up() else {
         panic!("End Process asks first");
     };
     let ask = ask.clone();
     t.asks.close();
-    t.answered(ask, Some(0), &ctx);
+    t.answered(ask, Some(0));
     assert_eq!(END_ELEVATED.take(), [(vec![(300, 400)], libc::SIGTERM)]);
     assert!(t.ending.is_empty(), "nothing is waited on until the prompt is answered");
-    t.signalled.0.send((0, vec![(300, 400)])).unwrap();
+    t.signalled.0.post((0, vec![(300, 400)]));
     t.take_signalled();
     assert_eq!(t.ending.len(), 1, "once signalled, End Now is offered if it outlives the wait");
 }
 
 #[test]
 fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
-    let ctx = ctx();
     let mut t = mgr();
     t.admin = true;
-    t.end_elevated = |_, procs, sig, _, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
+    t.end_elevated = |_, procs, sig, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
     // Init's pidfd: the test may not signal it, as it may not signal root's processes.
     let root = |pid, start| Held { pid, start, fd: Rc::new(reprisebus::pidfd::open(1).unwrap()) };
     let tree = vec![root(300, 400), root(301, 401)];
-    t.answered(Ask::EndProcess { name: "sshd".into(), procs: tree.clone() }, Some(0), &ctx);
+    t.answered(Ask::EndProcess { name: "sshd".into(), procs: tree.clone() }, Some(0));
     assert_eq!(END_ELEVATED.take(), [(vec![(300, 400), (301, 401)], libc::SIGTERM)]);
-    t.signalled.0.send((7, vec![(301, 401)])).unwrap();
+    t.signalled.0.post((7, vec![(301, 401)]));
     t.take_signalled();
     assert!(t.ending.is_empty(), "another call's report is none of this End's");
-    t.signalled.0.send((0, vec![(300, 400), (301, 401)])).unwrap();
+    t.signalled.0.post((0, vec![(300, 400), (301, 401)]));
     t.take_signalled();
     assert_eq!(
         (t.ending.iter().map(|e| &e.target)).collect::<Vec<_>>(),
@@ -4595,7 +4587,7 @@ fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
         own: own.clone(),
         others: vec![root(300, 400), root(301, 401)],
     });
-    t.signalled.0.send((1, vec![(301, 401)])).unwrap();
+    t.signalled.0.post((1, vec![(301, 401)]));
     t.take_signalled();
     assert_eq!(
         (t.ending.iter().map(|e| &e.target)).collect::<Vec<_>>(),
@@ -4618,21 +4610,21 @@ fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
     let i = t.proc_rows.iter().position(|p| p.pid == 300).unwrap();
     click_row(&mut t, &mut ctx, i);
     t.open_process = |_, _| reprisebus::pidfd::open(1);
-    t.end_elevated = |_, _, _, _, _| {};
+    t.end_elevated = |_, _, _, _| {};
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let Some((_, ask)) = t.asks.up() else {
         panic!("End Process asks first");
     };
     let ask = ask.clone();
     t.asks.close();
-    t.answered(ask, Some(0), &ctx);
+    t.answered(ask, Some(0));
     // The password prompt stays up past the wait.
     for e in &mut t.ending {
         e.since -= END_WAIT;
     }
     t.take(s.clone(), &mut ctx);
     assert!(!end_now_up(&t), "no End Now while the password prompt is up");
-    t.signalled.0.send((0, Vec::new())).unwrap();
+    t.signalled.0.post((0, Vec::new()));
     t.take_signalled();
     assert!(t.ending.is_empty() && t.ending_elevated.is_empty());
     t.take(s, &mut ctx);

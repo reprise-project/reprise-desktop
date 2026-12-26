@@ -2,7 +2,7 @@
 //! over its window once the job has run [`SHOW_AFTER`], with Pause and Cancel, and its close box
 //! cancels. The program takes no input in any of its other windows while [`JobBox::running`].
 
-use crate::{Child, Ctx, Event, PointerInput, Reply, Waker, WinId};
+use crate::{Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::{Phase as JobPhase, Snapshot};
 use reprisekit::access::Tree;
@@ -96,27 +96,12 @@ pub fn status(s: Snapshot, waiting: usize) -> Status {
 }
 
 impl JobBox {
-    /// `wake` brings the box up on time. Refused, the job let go, while another runs.
-    pub fn start(
-        &mut self,
-        job: ArchiveJob,
-        kind: Kind,
-        (from, to): (String, String),
-        wake: Option<&Waker>,
-    ) -> bool {
+    /// Refused, the job let go, while another runs.
+    pub fn start(&mut self, job: ArchiveJob, kind: Kind, (from, to): (String, String)) -> bool {
         if self.running() {
             return false;
         }
-        if let Some(wake) = wake.cloned() {
-            let later = wake.clone();
-            let spawned = std::thread::Builder::new().name("jobbox-show".into()).spawn(move || {
-                std::thread::sleep(SHOW_AFTER);
-                later.wake();
-            });
-            if spawned.is_err() {
-                wake.wake();
-            }
-        }
+        crate::waker().wake_after(SHOW_AFTER);
         self.0 = Some(Running {
             job,
             kind,

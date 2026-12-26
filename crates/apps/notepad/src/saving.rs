@@ -166,14 +166,8 @@ impl Notepad {
 
     /// Runs the saves in order, waking the loop after each.
     fn saves(&mut self) -> &Worker {
-        let wake = self.home_wake.clone();
-        self.saves.get_or_insert_with(|| {
-            Worker::waking("notepad-save", move || {
-                if let Some(w) = wake.get() {
-                    w.wake();
-                }
-            })
-        })
+        self.saves
+            .get_or_insert_with(|| Worker::waking("notepad-save", repriseapp::waker().waking()))
     }
 
     /// Past [`SAVE_WAIT`] a box with Cancel comes up over `over`, and the save lands on the wake

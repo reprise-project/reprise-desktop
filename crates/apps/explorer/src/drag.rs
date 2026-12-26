@@ -482,15 +482,12 @@ impl Explorer {
         let paths = (picks.picked.iter())
             .filter_map(|p| Some(scratch.path().join(p.file_name()?)))
             .collect();
-        let wake = ctx.wake.clone();
-        let staged = Staged::new(move || wake.wake());
-        let wake = ctx.wake.clone();
+        let staged = Staged::new(ctx.wake.waking());
         let crate::extracting::Picks { archive, key, entries, picked, links } = picks;
         let to = (scratch.clone(), None);
         let most = Some(self.drag_most);
-        let wake = move || wake.wake();
         let from = (archive.clone(), key);
-        let job = reprisefs::archive::copy_job(from, entries, picked, to, most, wake);
+        let job = reprisefs::archive::copy_job(from, entries, picked, to, most, ctx.wake.waking());
         self.drag_copies.push(DragCopy {
             job,
             staged: staged.clone(),

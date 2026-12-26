@@ -30,7 +30,6 @@ pub struct Hosts {
     round: Arc<AtomicU64>,
     answers: (Sender<Answer>, Receiver<Answer>),
     lookup: fn(IpAddr) -> Option<String>,
-    pub wake: Option<repriseapp::Waker>,
 }
 
 impl Hosts {
@@ -42,7 +41,6 @@ impl Hosts {
             round: Arc::new(AtomicU64::new(0)),
             answers: channel(),
             lookup,
-            wake: None,
         }
     }
 
@@ -71,7 +69,7 @@ impl Hosts {
             let (tx, rx) = sync_channel(QUEUE);
             let out = self.answers.0.clone();
             let (lookup, round) = (self.lookup, self.round.clone());
-            let wake = self.wake.clone();
+            let wake = repriseapp::waker();
             std::thread::spawn(move || resolver(&rx, &out, lookup, &round, wake));
             tx
         });
@@ -111,7 +109,7 @@ fn resolver(
     out: &Sender<Answer>,
     lookup: fn(IpAddr) -> Option<String>,
     round: &AtomicU64,
-    wake: Option<repriseapp::Waker>,
+    wake: repriseapp::Waker,
 ) {
     let mut posted = false;
     let mut woke = Instant::now();
@@ -125,9 +123,7 @@ fn resolver(
         }
         next = rx.try_recv().ok();
         if posted && (next.is_none() || woke.elapsed() >= WAKE_EVERY) {
-            if let Some(w) = &wake {
-                w.wake();
-            }
+            wake.wake();
             (posted, woke) = (false, Instant::now());
         }
         if next.is_none() {
@@ -263,7 +259,7 @@ mod tests {
         h.stop();
         assert!(h.asked.is_empty(), "asked again once the column shows");
         h.queue = None;
-        resolver(&rx, &h.answers.0, h.lookup, &h.round, None);
+        resolver(&rx, &h.answers.0, h.lookup, &h.round, repriseapp::waker());
         assert!(!h.take(Instant::now()), "nothing answered");
     }
 

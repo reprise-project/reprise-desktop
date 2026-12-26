@@ -5,14 +5,13 @@
 use crate::SettingsApp;
 use crate::registry::{Page, ThemeRow};
 use crate::winstate;
-use repriseapp::Waker;
 use repriseaudio::sounds::EventSounds;
 use reprisebus::mutex::lock;
 use reprisexdg::worker::{Answer, Worker};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 /// How long the loop waits for a read under home. Tests wait as long as it takes.
 pub(crate) const HOME_WAIT: std::time::Duration =
@@ -144,18 +143,9 @@ impl Themes {
     }
 }
 
-/// Wakes the loop through `wake` after each job, once the loop set it.
-pub(crate) fn worker(wake: &Arc<OnceLock<Waker>>) -> Worker {
-    waking("settings-home", wake)
-}
-
-fn waking(name: &'static str, wake: &Arc<OnceLock<Waker>>) -> Worker {
-    let wake = wake.clone();
-    Worker::waking(name, move || {
-        if let Some(w) = wake.get() {
-            w.wake();
-        }
-    })
+/// Wakes the loop after each job.
+pub(crate) fn worker() -> Worker {
+    Worker::waking("settings-home", repriseapp::waker().waking())
 }
 
 /// Past `wait` None, and [`SettingsApp::take_late_reads`] hands the answer to `land`; one in time
@@ -336,16 +326,15 @@ impl SettingsApp {
         }
     }
 
-    /// Wakes the loop after each job once the loop runs.
     pub(crate) fn home(&mut self) -> &Worker {
-        let wake = self.home_wake.clone();
-        self.home.get_or_insert_with(|| worker(&wake))
+        self.home.get_or_insert_with(worker)
     }
 
     /// No write and no close waits on it.
     pub(crate) fn programs(&mut self) -> &Worker {
-        let wake = self.home_wake.clone();
-        (self.programs).get_or_insert_with(|| waking("settings-programs", &wake))
+        self.programs.get_or_insert_with(|| {
+            Worker::waking("settings-programs", repriseapp::waker().waking())
+        })
     }
 
     /// [`ask`] on [`SettingsApp::home`] for [`HOME_WAIT`]. While home is stuck a later ask with the

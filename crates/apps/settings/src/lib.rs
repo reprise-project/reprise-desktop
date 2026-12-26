@@ -453,7 +453,6 @@ struct SettingsApp {
     home: Option<reprisexdg::worker::Worker>,
     /// Looks for the Startup entries' programs ([`SettingsApp::programs`]).
     programs: Option<reprisexdg::worker::Worker>,
-    home_wake: Arc<std::sync::OnceLock<Waker>>,
     /// It did not answer at the start and has not been read since: the sheet shows the defaults.
     config_unread: bool,
     late: homeread::LateReads,
@@ -838,19 +837,12 @@ impl SettingsApp {
 
     /// The app on the config at `path`; `env_layout` is `XKB_DEFAULT_LAYOUT`.
     fn open(path: PathBuf, env_layout: String) -> SettingsApp {
-        let home_wake = Arc::default();
-        SettingsApp::open_on(homeread::worker(&home_wake), home_wake, path, env_layout)
+        SettingsApp::open_on(homeread::worker(), path, env_layout)
     }
 
-    /// Reads the files under home on `home`, which wakes the loop through `home_wake`. Past
-    /// [`homeread::HOME_WAIT`] the sheet opens on the defaults and no themes, and takes them in as
-    /// they land.
-    fn open_on(
-        home: reprisexdg::worker::Worker,
-        home_wake: Arc<std::sync::OnceLock<Waker>>,
-        path: PathBuf,
-        env_layout: String,
-    ) -> SettingsApp {
+    /// Reads the files under home on `home`. Past [`homeread::HOME_WAIT`] the sheet opens on the
+    /// defaults and no themes, and takes them in as they land.
+    fn open_on(home: reprisexdg::worker::Worker, path: PathBuf, env_layout: String) -> SettingsApp {
         let system_layout = pages::system_layout(Some(&env_layout), None);
         let late = homeread::LateReads::default();
         let config = {
@@ -943,7 +935,6 @@ impl SettingsApp {
             defaults: None,
             home: Some(home),
             programs: None,
-            home_wake,
             late,
             config_unread,
             defaults_asked: false,
@@ -1367,32 +1358,22 @@ impl App for SettingsApp {
 
     fn start(&mut self, waker: Waker) -> repriseapp::Start {
         if let Some(r) = &self.requests {
-            let w = waker.clone();
-            r.wake_with(move || w.wake());
+            r.wake_with(waker.waking());
             // For a request that came before the loop ran.
             waker.wake();
         }
-        let w = waker.clone();
         let touched = self.config_touched.clone();
-        configwatch::spawn("reprise-settings-config", &self.path, touched, move || w.wake());
-        let w = waker.clone();
+        configwatch::spawn("reprise-settings-config", &self.path, touched, waker.waking());
         let touched = self.layouts_touched.clone();
         let layouts = &self.display.layouts;
-        configwatch::spawn("reprise-settings-layouts", layouts, touched, move || w.wake());
+        configwatch::spawn("reprise-settings-layouts", layouts, touched, waker.waking());
         if let Some(path) = &self.compositor_state {
-            let w = waker.clone();
             let moved = self.slide_moved.clone();
-            configwatch::spawn("reprise-settings-state", path, moved, move || w.wake());
+            configwatch::spawn("reprise-settings-state", path, moved, waker.waking());
         }
-        let w = waker.clone();
-        match configwatch::FolderWatch::spawn(self.slides_touched.clone(), move || w.wake()) {
+        match configwatch::FolderWatch::spawn(self.slides_touched.clone(), waker.waking()) {
             Ok(watch) => self.folder_watch = Some(watch),
             Err(e) => log::warn!("the slideshow folder is not watched: {e}"),
-        }
-        let _ = self.home_wake.set(waker.clone());
-        if self.home.is_some() {
-            // For a read on home that landed before the loop ran.
-            waker.wake();
         }
         self.waker = Some(waker);
         self.units_reading = Some(self.spawn(reprisebus::units::session_programs));

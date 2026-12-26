@@ -296,9 +296,9 @@ impl SettingsApp {
         let Some(waker) = self.waker.clone() else {
             return;
         };
-        let (touched, w) = (self.permissions_touched.clone(), waker.clone());
+        let touched = self.permissions_touched.clone();
         let name = "reprise-settings-location";
-        crate::configwatch::spawn(name, &self.location_file, touched, move || w.wake());
+        crate::configwatch::spawn(name, &self.location_file, touched, waker.waking());
         let touched = self.permissions_touched.clone();
         std::thread::spawn(move || {
             let changed = || {

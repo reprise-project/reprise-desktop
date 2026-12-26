@@ -2,7 +2,6 @@
 //! folder listings and the search Enter runs below the folder shown. Folder ids are handles in the
 //! program's `FolderTable`.
 
-use reprisebus::mutex::lock;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -21,7 +20,6 @@ use reprisekit::raster::Rect;
 use reprisekit::selection::Mods;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
-use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 
 use crate::asks::{self, Asks};
@@ -760,10 +758,8 @@ pub struct Host {
     user_dirs: UserDirs,
     /// The folder read File name's completion asked for.
     completing: crate::pathjob::PathJob,
-    /// The pinned folders, read off the loop, or the owner's ([`Host::share_pins`]); the Host's own
-    /// wake through `pins_wake`, filled once the loop's waker is known.
+    /// The pinned folders, read off the loop, or the owner's ([`Host::share_pins`]).
     pins: Option<Pins>,
-    pins_wake: Arc<Mutex<Option<crate::Waker>>>,
     /// The pinned folders the dialog's tiles show.
     shown_pins: Arc<Vec<Pin>>,
     /// The bookmarks file a test reads instead of the user's; this crate's tests without one
@@ -996,12 +992,7 @@ impl Host {
                     return;
                 }
                 let file = self.pins_file();
-                let slot = self.pins_wake.clone();
-                let p = Pins::start_at(file, move || {
-                    if let Some(w) = lock(&slot).as_ref() {
-                        w.wake();
-                    }
-                });
+                let p = Pins::start_at(file, crate::waker().waking());
                 p.wait_first(PINS_WAIT);
                 self.pins = Some(p);
             }
@@ -1026,15 +1017,8 @@ impl Host {
         if cfg!(test) {
             return;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let slot = self.pins_wake.clone();
-        reprisefs::netshare::follow(move |snap| {
-            let kept = tx.send(snap).is_ok();
-            if kept && let Some(w) = lock(&slot).as_ref() {
-                w.wake();
-            }
-            kept
-        });
+        let (poster, rx) = crate::Poster::channel(crate::waker());
+        reprisefs::netshare::follow(move |snap| poster.send(snap));
         if let Ok(snap) = rx.recv_timeout(PINS_WAIT) {
             self.keep_shares(snap);
         }
@@ -1298,16 +1282,9 @@ impl Host {
     /// fires as they arrive and [`Host::take_thumbs`] shows them.
     fn thumbs_on(&mut self, wake: &crate::Waker) {
         self.wake.get_or_insert_with(|| wake.clone());
-        let mut slot = lock(&self.pins_wake);
-        slot.get_or_insert_with(|| wake.clone());
-        drop(slot);
-        self.relist.get_or_insert_with(|| {
-            let wake = wake.clone();
-            reprisefs::listing::Relist::new(move || wake.wake())
-        });
+        self.relist.get_or_insert_with(|| reprisefs::listing::Relist::new(wake.waking()));
         if self.watch.is_none() {
-            let wake = wake.clone();
-            match reprisefs::folderwatch::Watch::new(move || wake.wake()) {
+            match reprisefs::folderwatch::Watch::new(wake.waking()) {
                 Ok(w) => self.watch = Some(w),
                 Err(e) => log::warn!("file dialog: no folder watch: {e}"),
             }

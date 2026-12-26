@@ -5,6 +5,7 @@
 //! [`MAX_STUCK_PER_MOUNT`] such reads on one mount, files there are not tried until one returns.
 
 use crate::Waker;
+use crate::ctx::WakeOnDrop;
 use crate::decode::Decoders;
 use reprisebus::mutex::lock;
 use reprisefs::apps::MimeGlobs;
@@ -87,15 +88,6 @@ pub struct Thumbs {
     wake: Waker,
     /// For [`Thumbs::follow_thumbnailers`].
     thumbnailers: Option<reprisefs::thumbnailers::HomeReadWait>,
-}
-
-/// Handed to a read under home that ends late.
-struct WakeOnDrop(Waker);
-
-impl Drop for WakeOnDrop {
-    fn drop(&mut self) {
-        self.0.wake();
-    }
 }
 
 impl Thumbs {

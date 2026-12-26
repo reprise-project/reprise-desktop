@@ -11,7 +11,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,7 @@ use reprise_taskmgr_helper::procread::socket_inode;
 use reprise_taskmgr_helper::proto::{
     self, Ended, FactsReply, Fields, GREETING, Io, Request, Signal, SocketOwner,
 };
+use repriseapp::Poster;
 use reprisefs::pkexec;
 
 use crate::details::read::{Got, OpenFile, Reading, fd_kind, printable};
@@ -501,14 +502,8 @@ pub type Signalled = (u64, Vec<Key>);
 
 /// Signals `procs` off the event loop, with one helper and password prompt per [`MAX_TARGETS`], and
 /// reports to `told` once, at the end. A dismissed prompt leaves the rest unsignalled.
-pub fn end_all(
-    call: u64,
-    procs: Vec<Key>,
-    sig: i32,
-    told: Sender<Signalled>,
-    wake: repriseapp::Waker,
-) {
-    end_all_with(PathBuf::from("/proc"), call, procs, sig, told, wake, end_set);
+pub fn end_all(call: u64, procs: Vec<Key>, sig: i32, told: Poster<Signalled>) {
+    end_all_with(PathBuf::from("/proc"), call, procs, sig, told, end_set);
 }
 
 /// `end_set` answers whether each was signalled, or None when its prompt was dismissed. A pid the
@@ -518,8 +513,7 @@ fn end_all_with(
     call: u64,
     procs: Vec<Key>,
     sig: i32,
-    told: Sender<Signalled>,
-    wake: repriseapp::Waker,
+    told: Poster<Signalled>,
     end_set: fn(&Ends) -> Option<Vec<bool>>,
 ) -> Option<std::thread::JoinHandle<()>> {
     let signal = Signal::of(sig)?;
@@ -543,8 +537,7 @@ fn end_all_with(
             let Some(each) = end_set(&ends) else { break };
             signalled.extend(set.into_iter().zip(each).filter_map(|(key, s)| s.then_some(key)));
         }
-        let _ = told.send((call, signalled));
-        wake.wake();
+        told.post((call, signalled));
     }))
 }
 
@@ -964,7 +957,7 @@ pub(crate) mod tests {
 
     #[test]
     fn one_prompt_ends_up_to_sixteen_running_and_a_dismissed_one_leaves_the_rest_unsignalled() {
-        let (told, reports) = std::sync::mpsc::channel();
+        let (told, reports) = Poster::channel(repriseapp::waker());
         let mut procs: Vec<Key> = (100..140).map(|pid| (pid, 7)).collect();
         procs.insert(3, (1, 10));
         procs.insert(5, (101, 8));
@@ -982,15 +975,8 @@ pub(crate) mod tests {
             ended.push(pids.clone());
             (!pids.contains(&130)).then(|| pids.iter().map(|p| p % 2 == 0).collect())
         };
-        let thread = end_all_with(
-            root.path().to_owned(),
-            3,
-            procs.clone(),
-            libc::SIGTERM,
-            told,
-            repriseapp::Waker::noop(),
-            end_set,
-        );
+        let thread =
+            end_all_with(root.path().to_owned(), 3, procs.clone(), libc::SIGTERM, told, end_set);
         thread.unwrap().join().unwrap();
         let sets = ENDED.lock().unwrap().clone();
         let lens: Vec<usize> = sets.iter().map(Vec::len).collect();

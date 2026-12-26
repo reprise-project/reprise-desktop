@@ -377,10 +377,9 @@ impl Explorer {
             return;
         }
         if self.tree_watch.is_none() && !dirs.is_empty() {
-            let wake = ctx.wake.clone();
             let globs = self.globs.clone();
             let zips = move |name: &std::ffi::OsStr| foldertree::compressed_name(&globs, name);
-            match SubfolderWatch::new(zips, move || wake.wake()) {
+            match SubfolderWatch::new(zips, ctx.wake.waking()) {
                 Ok(w) => self.tree_watch = Some(w),
                 Err(e) => log::warn!("no Folders tree watch: {e}"),
             }

@@ -15,14 +15,14 @@ mod view;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use reprise_sound::appicons::Resolver;
 use repriseapp::about::{ABOUT, AboutBox, HELP_ABOUT, help_menu};
 use repriseapp::keys::{AltArm, dialog_input};
 use repriseapp::tip::Rest;
-use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
+use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, KeyInput, PointerInput, Poster, Reply, WinId};
 use repriseaudio::Snapshot;
 use repriseaudio::meters::{Meters, Target};
 use reprisekit::access::{ROOT, Tree};
@@ -121,10 +121,8 @@ struct Volume {
     props: Option<dialogs::Props>,
     advanced: Option<Form>,
     about: AboutBox,
-    waker: Option<repriseapp::Waker>,
     /// A refused Select or Mute: the boxes go back to the snapshot at once, as no update will come.
-    refused: Receiver<()>,
-    refused_tx: Sender<()>,
+    refused: (Poster<()>, Receiver<()>),
     state_path: Option<PathBuf>,
     /// What the file held when it was last read or written.
     saved: State,
@@ -161,7 +159,6 @@ impl Volume {
             ..Options::new(view)
         };
         let lines = view::lines(&snapshot, &opts, &Recent::default());
-        let (refused_tx, refused) = mpsc::channel();
         let mixer = Mixer::new(&lines, opts.advanced);
         let main_size = fit::window(&mixer, &Theme::default(), None, &view.title());
         Volume {
@@ -176,9 +173,7 @@ impl Volume {
             props: None,
             advanced: None,
             about: AboutBox::default(),
-            waker: None,
-            refused,
-            refused_tx,
+            refused: Poster::channel(repriseapp::waker()),
             state_path: None,
             saved,
             room: None,
@@ -423,7 +418,7 @@ impl Volume {
                 fresh = Some(s);
             }
         }
-        let refused = self.refused.try_iter().count() > 0;
+        let refused = self.refused.1.try_iter().count() > 0;
         let edited = self.config.as_mut().is_some_and(|w| w.take_changed());
         let landed = self.app_icons.take_landed();
         let moved = fresh.is_some() || edited;
@@ -500,14 +495,10 @@ impl Volume {
     }
 
     fn on_refusal(&self) -> impl FnOnce(bool) + Send + 'static {
-        let tx = self.refused_tx.clone();
-        let waker = self.waker.clone();
+        let refused = self.refused.0.clone();
         move |took| {
-            if !took
-                && tx.send(()).is_ok()
-                && let Some(w) = waker
-            {
-                w.wake();
+            if !took {
+                refused.post(());
             }
         }
     }
@@ -843,13 +834,9 @@ impl App for Volume {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        self.waker = Some(waker.clone());
-        self.app_icons.set_waker(waker.clone());
-        let w = waker.clone();
-        self.meters = Some(Meters::default().waking(move || w.wake()));
-        let w = waker.clone();
-        self.config = repriseconf::watch(move || w.wake());
-        self.snapshots = Some(repriseaudio::watch(move || waker.wake()));
+        self.meters = Some(Meters::default().waking(waker.waking()));
+        self.config = repriseconf::watch(waker.waking());
+        self.snapshots = Some(repriseaudio::watch(waker.waking()));
         repriseapp::Start::Continue
     }
 
@@ -1060,7 +1047,7 @@ mod tests {
             mixer::Event::Check(view::source_key("mic"), true)
         );
         assert!(v.mixer.columns[0].checked, "the box ticks when pressed");
-        v.refused_tx.send(()).unwrap();
+        v.refused.0.post(());
         v.wake(&ctx);
         let ticked: Vec<bool> = v.mixer.columns.iter().map(|c| c.checked).collect();
         assert_eq!(ticked, [false, true], "the default source keeps Select");

@@ -144,11 +144,7 @@ fn moved_whole(op: DropOp, left: &reprisefs::ops::LeftOut) -> bool {
 
 /// Wake the window once a job just started may have run long enough to show its dialog.
 pub(crate) fn wake_to_show(ctx: &Ctx) {
-    let wake = ctx.wake.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(reprisekit::controls::copyprogress::SHOW_AFTER);
-        wake.wake();
-    });
+    ctx.wake.wake_after(reprisekit::controls::copyprogress::SHOW_AFTER);
 }
 
 /// What File > New makes.
@@ -1209,8 +1205,7 @@ impl Explorer {
             // Behind a batch still being checked, so the prompts come in the order pasted.
             repriseapp::listjob::Job::spawn(Some(&ctx.wake), check)
         };
-        let wake = ctx.wake.clone();
-        look.give_up_after(self.action_deadline, move || wake.wake());
+        look.give_up_after(self.action_deadline, ctx.wake.waking());
         self.clashing.push_back(Clashing {
             dir: dir.to_path_buf(),
             job,

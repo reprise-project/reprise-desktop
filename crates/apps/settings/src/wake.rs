@@ -9,7 +9,8 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 
-use repriseapp::{Reply, Waker};
+use repriseapp::Reply;
+use repriseapp::listjob::thread;
 
 /// Tests wait as long as it takes; one that checks a close past the wait moves `close_by` to now.
 const CLOSE_WAIT: std::time::Duration =
@@ -32,25 +33,7 @@ impl SettingsApp {
         &self,
         job: impl FnOnce() -> T + Send + 'static,
     ) -> Receiver<T> {
-        /// Wakes the loop on drop, so a panicking job wakes it too.
-        struct WakeOnDrop(Option<Waker>);
-        impl Drop for WakeOnDrop {
-            fn drop(&mut self) {
-                if let Some(w) = &self.0 {
-                    w.wake();
-                }
-            }
-        }
-        let (tx, rx) = channel();
-        let wake = WakeOnDrop(self.waker.clone());
-        std::thread::spawn(move || {
-            // Declared first, dropped last: the result is sent, or the
-            // sender gone, before the loop looks.
-            let _wake = wake;
-            let tx = tx;
-            let _ = tx.send(job());
-        });
-        rx
+        thread("settings-job", self.waker.as_ref(), job)
     }
 
     /// [`Self::spawn`] for a job that reaches a bus, `/proc` or another program. None under test: a

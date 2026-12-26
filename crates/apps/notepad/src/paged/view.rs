@@ -335,12 +335,7 @@ impl Notepad {
         let Some(p) = self.paged.as_ref() else {
             return false;
         };
-        let waker = self.waker.clone();
-        let wake = move || {
-            if let Some(w) = &waker {
-                w.wake();
-            }
-        };
+        let wake = repriseapp::waker().waking();
         #[cfg(test)]
         let started = match self.walk_gate.take() {
             Some(gate) => Walk::gated(p, task, gate, wake),
