@@ -533,7 +533,7 @@ pub fn draw_only(
                     Screen::Color(col) => c.fill_rect(area, *col),
                     Screen::Picture(_) => c.blit_canvas(area.x, area.y, &pics[0]),
                 }
-                crate::classic::assets::with_monitor(cs, s, |m| c.blit_over(r.x, r.y, m));
+                c.blit_over(r.x, r.y, &crate::classic::assets::monitor(cs, s));
             }
             Control::Sample { theme, desktop } => {
                 let size = (placed.width - 4, placed.height - 4);
