@@ -434,17 +434,14 @@ pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
 
 /// At most [`KEPT_MAX`], also from a pipe.
 pub fn read(path: &Path) -> Result<Bundle, String> {
-    let read = || {
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)?.take(KEPT_MAX + 1).read_to_end(&mut bytes)?;
-        match bytes.len() as u64 > KEPT_MAX {
-            true => Err(std::io::ErrorKind::FileTooLarge.into()),
-            false => Ok(bytes),
-        }
-    };
-    let bytes = read().map_err(|e: std::io::Error| {
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(KEPT_MAX + 1).read_to_end(&mut bytes));
+    read.map_err(|e| {
         tr!("backup-cannot-read", path = path.display().to_string(), why = ioerr::why(&e))
     })?;
+    if bytes.len() as u64 > KEPT_MAX {
+        return Err(tr!("backup-not-a-settings-file"));
+    }
     let text = String::from_utf8(bytes).map_err(|_| tr!("backup-not-a-settings-file"))?;
     Bundle::parse(&text)
 }
@@ -786,6 +783,6 @@ mod tests {
         }
         let image = tempfile::NamedTempFile::new().unwrap();
         image.as_file().set_len(KEPT_MAX + 1).unwrap();
-        assert!(read(image.path()).is_err_and(|why| why.contains("too large")));
+        assert_eq!(read(image.path()).err(), Some(tr!("backup-not-a-settings-file")));
     }
 }
