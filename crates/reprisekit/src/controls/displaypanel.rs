@@ -7,6 +7,7 @@ use crate::flyout;
 use crate::keys::Key;
 use crate::look::widgets::{
     Interaction, draw_checkbox, draw_checkbox_disabled, draw_focus_ring, draw_link, draw_trackbar,
+    item,
 };
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
@@ -419,16 +420,16 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
     c.etched_divider_t(sep.x, sep.right() - s, sep.y, cs, s);
     let night = &panel.night;
     let b = lay.night_box.scaled(s);
-    let night_ink = if night.enabled {
+    let (night_ink, state_ink) = if night.enabled {
         let ptr = if panel.hot == Hit::Night { Interaction::Hot } else { Interaction::Idle };
         draw_checkbox(&mut c, p, b, night.on, ptr);
-        cs.button_text
+        (cs.button_text, item::note_ink(p, cs.button_face, cs.button_text))
     } else {
         draw_checkbox_disabled(&mut c, p, b, night.on);
-        cs.gray_text
+        (cs.gray_text, cs.gray_text)
     };
     put(&mut c, lay.night_label, &night_light(), night_ink, false);
-    put(&mut c, lay.night_state, &night.state, cs.gray_text, true);
+    put(&mut c, lay.night_state, &night.state, state_ink, true);
     let link = fit(lay.settings, &settings(), true);
     draw_link(&mut c, text, p, link, &settings(), true, px);
     if panel.cues {

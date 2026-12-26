@@ -2028,7 +2028,8 @@ fn a_detail_draws_dimmed_after_its_label_and_widens_the_menu() {
                 let label_end = r.x
                     + layout.style.text_x
                     + text.measure("notes.txt", false, theme.fonts.size_px);
-                let grey = theme.colors.gray_text.argb();
+                let (p, cs) = (theme.paint(), &theme.colors);
+                let grey = crate::look::widgets::item::note_ink(&p, cs.menu, cs.menu_text).argb();
                 let greyed: Vec<i32> = (r.x..r.right())
                     .filter(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) == grey))
                     .collect();

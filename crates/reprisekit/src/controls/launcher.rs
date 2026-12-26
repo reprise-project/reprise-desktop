@@ -277,7 +277,7 @@ impl Launcher {
     /// Highlights row `keep` if it is still a row, else the first.
     fn rebuild(&mut self, keep: Option<usize>) {
         let lines = self.lines();
-        let (mut items, mut icons, mut greyed, mut detail) = (vec![], vec![], vec![], vec![]);
+        let (mut items, mut icons, mut detail) = (vec![], vec![], vec![]);
         for line in &lines {
             let row = match line {
                 Line::Heading(title, _) => Row { name: title.clone(), ..Row::default() },
@@ -286,13 +286,13 @@ impl Launcher {
             };
             items.push(row.name);
             icons.push(row.icon);
-            greyed.push(!matches!(line, Line::Row(_)));
             detail.push(row.detail);
         }
         let first = lines.iter().position(|l| matches!(l, Line::Row(_)));
         let selected = keep.filter(|&i| self.pick(i).is_some()).or(first);
         self.list = ListBox::new(items, selected);
-        self.list.greyed = greyed;
+        self.list.greyed = lines.iter().map(|l| matches!(l, Line::NoMatch)).collect();
+        self.list.notes = lines.iter().map(|l| matches!(l, Line::Heading(..))).collect();
         self.list.detail = detail;
         self.icons = icons;
         self.reveal = true;
@@ -1607,7 +1607,7 @@ mod tests {
         show(&mut l, &["Notepad"]);
         set_files(&mut l, files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]));
         assert_eq!(l.list.items, ["Notepad", FILES, "notes.txt", "nothing.md"]);
-        assert_eq!(l.list.greyed, [false, true, false, false]);
+        assert_eq!(l.list.notes, [false, true, false, false]);
         assert_eq!(l.list.detail[2], "~/Documents");
         assert_eq!(l.picked(), Some(Pick::App(0)), "files keep the app highlight");
         l.key(Key::Down);
@@ -1643,7 +1643,7 @@ mod tests {
             l.list.items,
             ["Notepad", FILES, "notes.txt", CONTENTS, "minutes.pdf", "plan.odt"]
         );
-        assert_eq!(l.list.greyed, [false, true, false, true, false, false]);
+        assert_eq!(l.list.notes, [false, true, false, true, false, false]);
         assert_eq!(l.list.detail[4], "~/Documents");
         l.key(Key::Down);
         l.key(Key::Down);
@@ -1946,7 +1946,7 @@ mod tests {
             l.list.items,
             ["= 14", "2048", &settings_heading(), "Mouse", FILES, "2+3*4.txt"]
         );
-        assert_eq!(l.list.greyed, [false, false, true, false, true, false]);
+        assert_eq!(l.list.notes, [false, false, true, false, true, false]);
         assert_eq!(l.picked(), Some(Pick::Calc), "the answer is highlighted");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Calc));
         assert_eq!(l.edit().text(), "2+3*4", "no completion under the answer");
@@ -1975,7 +1975,7 @@ mod tests {
             l.list.items,
             [&windows_heading(), "Mozilla Firefox", &programs_heading(), "Firefox"]
         );
-        assert_eq!(l.list.greyed, [true, false, true, false]);
+        assert_eq!(l.list.notes, [true, false, true, false]);
         assert_eq!(l.picked(), Some(Pick::Window(0)));
         assert_eq!(l.edit().text(), "fire", "no completion while a window leads");
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Window(0)));
@@ -2117,9 +2117,10 @@ mod tests {
             assert_eq!(c.get(x0, rule_y + 1), cs.button_hilight.argb());
             assert_eq!(c.get(x0 - 1, rule_y), cs.window.argb(), "6 px past the label");
             let heading = Rect::new(text_x, inner.1 + 2 * row_h, label_w, row_h);
+            let ink = crate::look::widgets::item::note_ink(&p, cs.window, cs.window_text).argb();
             let inks = (heading.y..heading.bottom())
-                .any(|y| (heading.x..heading.right()).any(|x| c.get(x, y) == cs.gray_text.argb()));
-            assert!(inks, "the heading inks in gray_text");
+                .any(|y| (heading.x..heading.right()).any(|x| c.get(x, y) == ink));
+            assert!(inks, "the heading inks as a note");
             let hit_row = |k: i32| hit(&l, list.x + 30, inner.1 + k * row_h + 3, theme);
             assert_eq!(hit_row(0), Hit::Row(Pick::Calc));
             assert_eq!(hit_row(2), Hit::Panel, "the heading");

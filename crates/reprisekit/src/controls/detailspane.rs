@@ -8,6 +8,7 @@ use crate::access::{self, Tree};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::shellview::fit_thumb;
 use crate::look::Paint;
+use crate::look::widgets::item;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::TextUnits;
@@ -128,7 +129,7 @@ pub fn layout(
     Layout { frame: r, icon, title, subtitle, rows }
 }
 
-/// The subtitle and names take the look's label ink (grey text without one), the values its value
+/// The subtitle and names take the look's label ink (a note's without one), the values its value
 /// ink (window text without one).
 pub fn draw(
     c: &mut Canvas,
@@ -148,7 +149,8 @@ pub fn draw(
             c.fill_rect(Rect::new(frame.x, frame.y, frame.width, s), crate::schemes::line(cs));
         }
     }
-    let label = panes.map_or(cs.gray_text, |pl| pl.details_label);
+    let label = panes
+        .map_or_else(|| item::note_ink(p, cs.button_face, cs.button_text), |pl| pl.details_label);
     let value = panes.map_or(cs.window_text, |pl| pl.details_value);
     let f = &dp.facts;
     c.with_clip(frame, |c| {

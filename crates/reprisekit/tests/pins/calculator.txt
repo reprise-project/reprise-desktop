@@ -1,9 +1,9 @@
-Classic standard 6008e17cda84703b b290fe34bbbac61b
-Classic scientific with history 5abb55cb17bc2f1a 0b47b0b9e3b0bd80
+Classic standard 80ef00165434dafb 30474a6740d43b8b
+Classic scientific with history eb8227e5167e958a ef7f6240234a54c0
 Classic error 23c4ac4a5c5fb5f2 2764eb8a7dd398b3
 Classic long number a8029da05ab4b0b2 ed49576936ac66ca
-Blue standard f41bd25555e7cf3a b794e4ef034f376f
-Blue scientific with history c051af34745c1821 42ef669b113d7fb3
+Blue standard b8cf428fdb5ff512 9847ba09ad62cf95
+Blue scientific with history 74e1480f00f6495f e0b48d997f5b87a7
 Blue error 1ed30a8fc35613cf 98f8dadfa777c4d6
 Blue long number b2a84328e3ac295f d87060b67ee1b21b
 Glass Light standard bdf055e535290737 32727f71ac09a51c

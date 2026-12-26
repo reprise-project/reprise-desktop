@@ -7,7 +7,7 @@ use crate::controls::form::{self, CANCEL, Form, Item};
 use crate::copyart::{End, Flight, Graph, GraphLook, STRIP_H, Stage};
 use crate::look::Paint;
 use crate::look::widgets::{
-    draw_copy_flight, draw_copy_graph, draw_progress, draw_running_progress,
+    draw_copy_flight, draw_copy_graph, draw_progress, draw_running_progress, item,
 };
 use crate::raster::{Canvas, Rect};
 use crate::shape;
@@ -659,7 +659,8 @@ impl CopyProgress {
         let r = line(LEFT_Y);
         text.draw(c, r, &self.remaining(), false, ink, Align::Left, px);
         if let Some(more) = self.waiting_line() {
-            text.draw(c, r, &more, false, cs.gray_text, Align::Right, px);
+            let ink = item::note_ink(p, cs.button_face, cs.button_text);
+            text.draw(c, r, &more, false, ink, Align::Right, px);
         }
     }
 

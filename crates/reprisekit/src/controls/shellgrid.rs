@@ -275,7 +275,7 @@ pub(crate) fn draw_tile(
         let fg = match (lit, k) {
             (Some((_, ink)), _) => ink,
             (None, 0) => cs.window_text,
-            (None, _) => cs.gray_text,
+            (None, _) => item::note_ink(p, cs.window, cs.window_text),
         };
         let shown = text.ellipsize(line, avail, false, px);
         let r = text.ink_box(r, &shown, false, px, c.scale());

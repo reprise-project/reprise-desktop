@@ -44,6 +44,8 @@ pub struct ListBox {
     pub greyed: Vec<bool>,
     /// A greyed row is unavailable: a reader hears it disabled.
     pub greyed_unavailable: bool,
+    /// Parallel to `items`: a row of less weight than the others, its label in [`item::note_ink`].
+    pub notes: Vec<bool>,
     /// Parallel to `items`: a dimmed text after the label.
     pub detail: Vec<String>,
     /// Parallel to `items`: the tip of a resting pointer. Without one only a cut label tips, whole.
@@ -89,6 +91,7 @@ impl ListBox {
             top: 0,
             greyed: Vec::new(),
             greyed_unavailable: false,
+            notes: Vec::new(),
             detail: Vec::new(),
             tips: Vec::new(),
             checks: Vec::new(),
@@ -559,7 +562,8 @@ fn draw_heading_row(
     let label = text.ellipsize(&lb.items[i], row.right() - 2 * s - x, false, px);
     let tw = text.measure(&label, false, px);
     let tr = Rect::new(x, row.y, row.right() - x, row.height);
-    text.draw_clipped(c, tr, row.intersect(&inner), &label, false, cs.gray_text, Align::Left, px);
+    let ink = item::note_ink(p, cs.window, cs.window_text);
+    text.draw_clipped(c, tr, row.intersect(&inner), &label, false, ink, Align::Left, px);
     let (x0, x1) = (x + tw + RULE_GAP * s, row.right() - RULE_GAP * s);
     if x0 < x1 {
         let y = row.y + (row.height / s / 2 - 1) * s;
@@ -693,6 +697,8 @@ pub fn draw_focused<I: Borrow<Canvas>>(
             (cs.hilight_text, Some(cs.hilight))
         } else if greyed && !mark.selected {
             (cs.gray_text, None)
+        } else if lb.notes.get(i) == Some(&true) {
+            (item::note_ink(p, cs.window, cs.window_text), None)
         } else {
             (cs.button_text, None)
         };
@@ -729,7 +735,8 @@ pub fn draw_focused<I: Borrow<Canvas>>(
             let dr = Rect::new(dx, dy, dw, line_h);
             let ink = match boxed && mark.selected {
                 true => item::dimmed_on_selection(p),
-                false => cs.gray_text,
+                false if greyed => cs.gray_text,
+                false => item::note_ink(p, cs.window, cs.window_text),
             };
             text.draw_clipped(c, dr, row, &shown, false, ink, Align::Left, px);
         }

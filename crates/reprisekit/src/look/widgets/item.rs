@@ -17,6 +17,23 @@ pub fn dimmed_on_selection(p: &Paint) -> Color {
     (p.look.style()).and_then(|st| st.dimmed_on_selection).unwrap_or(p.cs.gray_text)
 }
 
+/// Text of less weight than `main` on `ground`, such as a size, a time or a list's heading: greyed
+/// text is too pale to read. A look that boxes its items keeps its own grey.
+pub fn note_ink(p: &Paint, ground: Color, main: Color) -> Color {
+    let grey = p.cs.gray_text;
+    if crate::schemes::is_high_contrast(p.cs) {
+        return main;
+    }
+    if boxed(p) {
+        return grey;
+    }
+    (0..=240)
+        .step_by(16)
+        .map(|n| grey.toward(main, n))
+        .find(|ink| ink.contrast(ground) >= 4.5)
+        .unwrap_or(main)
+}
+
 /// True when the look boxes its items, whether or not `m` draws anything. A selection greys with
 /// `m.dim` or in an inactive window; `r` is device px.
 pub fn draw_item(c: &mut Canvas, p: &Paint, r: Rect, m: Mark) -> bool {
@@ -67,5 +84,38 @@ pub fn draw_expander(c: &mut Canvas, p: &Paint, at: (i32, i32), expanded: bool, 
 pub fn draw_expander_or_box(c: &mut Canvas, p: &Paint, at: (i32, i32), expanded: bool, g: i32) {
     if !draw_expander(c, p, at, expanded, false) {
         crate::classic::widgets::draw_tree_box(c, p.cs, at, g, expanded);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interface::Interface;
+    use crate::interfaces::theme_for;
+
+    #[test]
+    fn a_note_reads_at_4_5_to_1_and_stays_lighter_than_the_text_beside_it() {
+        let classic = theme_for(Interface::Classic);
+        let schemes = crate::schemes::SCHEMES.iter().map(|(name, cs)| (name.to_string(), cs));
+        let blue = crate::blue::Tone::ALL
+            .map(|v| (format!("Blue {:?} dark {}", v.variant, v.dark), &v.scheme().system));
+        for (name, cs) in schemes.chain(blue) {
+            let p = Paint { cs, ..classic.paint() };
+            for (on, ground, main) in [
+                ("window", cs.window, cs.window_text),
+                ("face", cs.button_face, cs.button_text),
+                ("menu", cs.menu, cs.menu_text),
+            ] {
+                let ink = note_ink(&p, ground, main);
+                let (was, is) = (cs.gray_text.contrast(ground), ink.contrast(ground));
+                println!("| {name} | {on} | {was:.2} | {is:.2} | {:.2} |", main.contrast(ground));
+                assert!(is >= 4.5, "{name}: {ink:?} on its {on} is {is:.2}:1");
+                let full = crate::schemes::is_high_contrast(cs);
+                assert_eq!(ink == main, full, "{name}: {ink:?} beside {main:?} on its {on}");
+            }
+        }
+        let glass = theme_for(Interface::Glass);
+        let cs = &glass.colors;
+        assert_eq!(note_ink(&glass.paint(), cs.window, cs.window_text), cs.gray_text);
     }
 }
