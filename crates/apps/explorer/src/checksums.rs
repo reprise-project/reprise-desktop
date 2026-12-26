@@ -182,6 +182,7 @@ fn show_verdict(p: &mut crate::props_dialog::Props) {
 mod tests {
     use super::*;
     use crate::place::Place;
+    use reprisebus::testsession::TestDir as _;
     use reprisekit::controls::propsheet;
 
     fn sheet_on(path: &std::path::Path, ctx: &mut Ctx) -> Explorer {
@@ -225,6 +226,37 @@ mod tests {
         let p = ex.props.as_mut().unwrap();
         let page = filesheet::checksums_of(&mut p.sheet.pages).unwrap();
         assert_eq!(page.label("sums_verdict"), Some("Matches MD5"));
+    }
+
+    #[test]
+    fn apply_keeps_the_checksums_and_the_text_to_compare_until_the_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.file("abc.txt", "abc");
+        let mut ctx = crate::tests::test_ctx();
+        let mut ex = sheet_on(&f, &mut ctx);
+        ex.checksums_opened(&mut ctx);
+        wait_for_sums(&mut ex);
+        let p = ex.props.as_mut().unwrap();
+        let page = filesheet::checksums_of(&mut p.sheet.pages).unwrap();
+        page.show_edit_text(filesheet::SUMS_COMPARE, "900150983cd24fb0d6963f7d28e17f72");
+        page_event(&mut ex, form::Event::Changed(filesheet::SUMS_COMPARE), &mut ctx);
+        for (changed, verdict) in [(false, "Matches MD5"), (true, "")] {
+            if changed {
+                dir.file("abc.txt", "abcd");
+            }
+            let p = ex.props.as_mut().unwrap();
+            let executable = filesheet::executable(p.general()).unwrap();
+            p.general_mut().set_check(filesheet::EXECUTABLE, !executable);
+            p.sheet.set_apply_enabled(true);
+            ex.props_outcome(propsheet::Event::Apply, &mut ctx);
+            ex.finish_puts(&mut ctx);
+            let p = ex.props.as_mut().unwrap();
+            assert_eq!(p.info.executable, !executable, "read again");
+            assert_eq!(p.checksums.sums.is_some(), !changed);
+            let page = filesheet::checksums_of(&mut p.sheet.pages).unwrap();
+            assert_eq!(page.label("sums_verdict"), Some(verdict));
+            assert_eq!(page.enabled(propsheet::APPLY), Some(false));
+        }
     }
 
     #[test]

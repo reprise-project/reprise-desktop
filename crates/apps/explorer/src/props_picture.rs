@@ -37,6 +37,11 @@ impl PicturePick {
         (self.icons.iter()).find(|(p, _)| Some(p.icon()) == icon).map(|(p, _)| p.clone())
     }
 
+    /// What was picked on the sheet `was` before it was read again, and the file dialog up over it.
+    pub(crate) fn keep_from(&mut self, was: PicturePick) {
+        (self.browse, self.icons, self.icon_job) = (was.browse, was.icons, was.icon_job);
+    }
+
     /// Nothing is written before OK or Apply, so the box and the sheet find the pictures picked in
     /// the cache.
     pub(crate) fn put_icons(&self, ctx: &mut Ctx) {

@@ -15,7 +15,7 @@ pub use reprisekit::controls::filesheet::{
     ADV_CANCEL, ADV_OK, ADVANCED, ATTR_CANCEL, ATTR_OK, ATTR_SIZE, BIN_SHEET_H, CHANGE, Facts,
     ICON_PX, READ_ONLY, RESTORE, SHEET_W, attr_tree_picked, bin_page, calculating, general_page,
 };
-use reprisekit::controls::form::Form;
+use reprisekit::controls::form::{Form, OK};
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::text::{TextRenderer, escape_mnemonic};
 use reprisekit::theme::TextUnits;
@@ -300,6 +300,35 @@ impl Props {
             names: Default::default(),
             asked: Default::default(),
             id: crate::dialogs::SheetId { win: PROPS, opened: 0 },
+        }
+    }
+
+    /// Takes over what is open on `was`, this sheet until it was read again: the tab, the file
+    /// dialog, the names read for `rights`, and the checksums unless the file changed.
+    pub(crate) fn keep_from(&mut self, mut was: Props, rights: Option<&Rights>) {
+        if let Some(rights) = rights {
+            self.names = was.names;
+            let facts = rights_facts(rights, &self.names);
+            filesheet::fill_rights(self.general_mut(), &facts);
+        }
+        let tab = &was.sheet.tabs.labels[was.sheet.tabs.open];
+        if let Some(i) = self.sheet.tabs.labels.iter().position(|l| l == tab) {
+            self.sheet.tabs.open = i;
+            let page = self.sheet.open_mut();
+            // OK where the control that had the focus is greyed, as Apply is: in Name, which opens
+            // selected, the next letter typed would replace the file's name.
+            page.focus_id(OK);
+            page.carry_place(was.sheet.open());
+        }
+        self.picks.picture.keep_from(was.picks.picture);
+        let pages = (&mut self.sheet.pages, &mut was.sheet.pages);
+        if (self.info.size, self.info.modified) == (was.info.size, was.info.modified)
+            && let (Some(page), Some(old)) =
+                (filesheet::checksums_of(pages.0), filesheet::checksums_of(pages.1))
+        {
+            std::mem::swap(page, old);
+            self.checksums = was.checksums;
+            self.sheet.set_apply_enabled(false);
         }
     }
 
