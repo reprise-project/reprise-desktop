@@ -2412,6 +2412,19 @@ fn icon(h: &crate::harness::Harness, name: &str) -> usize {
 }
 
 #[test]
+fn an_icons_menu_closes_when_another_program_takes_its_file() {
+    let (mut h, desk) = desktop_in("desktop-menu-gone", &["a.txt", "b.txt"]);
+    let at = icon(&h, "a.txt");
+    h.state.open_icon_menu(at, (50, 50));
+    for (gone, open) in [("b.txt", true), ("a.txt", false)] {
+        std::fs::remove_file(desk.join(gone)).unwrap();
+        h.state.rescan_desktop();
+        h.until(gone, |s| !listed_on(s, gone));
+        assert_eq!(!h.state.menus.is_empty(), open, "{gone}");
+    }
+}
+
+#[test]
 fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
     let (mut h, desk) = desktop_in("desktop-arrivals", &["later.txt", "todo.txt"]);
     let cell = |h: &crate::harness::Harness, name: &str| {

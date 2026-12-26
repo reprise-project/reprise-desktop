@@ -1306,6 +1306,12 @@ impl Explorer {
         self.shell_layout(ctx).is_none_or(|sl| sl.menu.is_some())
     }
 
+    /// A menu goes with what it opened on: its rows act on the selection, by then another or none.
+    pub(crate) fn close_menus(&mut self) {
+        self.popup = None;
+        self.bar.close();
+    }
+
     /// A new look: one that swaps the layout closes every menu and list and takes the edit out
     /// of the fields, so nothing from the old layout's rects stays up, and puts the keyboard in
     /// the view.
@@ -1322,8 +1328,7 @@ impl Explorer {
             return;
         }
         self.shell_on = shell;
-        self.popup = None;
-        self.bar.close();
+        self.close_menus();
         self.close_drop_menu();
         self.address.combo.close_completion();
         self.address.combo.open = None;
@@ -2067,6 +2072,13 @@ impl Explorer {
         }
         reply = reply.and(self.sync_preview(ctx));
         self.sync_tree_watch(ctx);
+        if self.node_subject.is_some() && self.subject_node().is_none() {
+            self.node_subject = None;
+            if self.focus == Focus::Tree {
+                self.close_menus();
+                reply.redraw = true;
+            }
+        }
         reply.redraw |= self.sync_search_crumb();
         reply.redraw |= self.sync_address_rows(ctx);
         reply.redraw |= self.sync_view_keyboard();

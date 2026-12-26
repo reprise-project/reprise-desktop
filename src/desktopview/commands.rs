@@ -872,14 +872,11 @@ impl State {
         }
     }
 
-    /// `aim` is the icon it was aimed at, which may have gone since.
+    /// `aim` is the icon it was aimed at: a menu closes once its icon is gone.
     pub fn desktop_command(&mut self, cmd: DesktopCommand, aim: Option<IconId>) {
         use DesktopCommand as Dc;
-        let find = |id| self.desktop.as_ref().and_then(|v| desktop::find(&v.entries, id));
-        let target = aim.as_ref().and_then(find);
-        if aim.is_some() && target.is_none() {
-            return;
-        }
+        let find = |id| self.desktop.as_ref().and_then(|v| desktop::find(&v.entries, &id));
+        let target = aim.and_then(find);
         match cmd {
             Dc::Refresh => self.rescan_desktop(),
             Dc::Undo(entry) => self.undo_icons(entry),

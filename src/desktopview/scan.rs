@@ -18,6 +18,7 @@ use crate::{
     compositor::State,
     desktop::{self, DesktopEntry, ICON_PX, Target},
     dirwatch::{self, Want},
+    menuview::MenuKind,
     outputset::MonitorId,
 };
 
@@ -544,6 +545,12 @@ impl State {
         let typing = view.rename.is_some();
         let rename = made.flatten().filter(|_| !typing);
         let again = std::mem::take(&mut view.rescan_again);
+        if let Some(MenuKind::Desktop { target: Some(id), .. }) =
+            self.menus.first().map(|m| &m.kind)
+            && desktop::find(&view.entries, id).is_none()
+        {
+            self.close_menu();
+        }
         self.land_job_icons(&fresh, present.as_ref());
         self.relayout_desktop();
         self.ask_desktop_pictures();

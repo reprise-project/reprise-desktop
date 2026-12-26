@@ -48,8 +48,11 @@ fn folders(
 fn an_entry_another_program_removed_leaves_nothing_for_a_key_to_act_on() {
     let mut ctx = test_ctx();
     let (_top, dir, mut ex) = folders(&["Apple", "Box", "Crate"], &["Box"], &mut ctx);
+    ex.context_menu_key(&mut ctx);
+    assert!(ex.popup.is_some());
     std::fs::remove_dir(dir.join("Box")).expect("rmdir");
     ex.refresh(&mut ctx);
+    assert!(ex.popup.is_none(), "no row acts on nothing");
     assert_eq!(picked(&ex), [""; 0]);
     let near = ex.sv.selection.focus.map(|i| ex.items[i].name.as_str());
     assert_eq!(near, Some("Crate"), "the keyboard stays near");
@@ -86,9 +89,11 @@ fn the_rest_of_a_selection_stays_when_another_program_removes_one_of_it() {
     let mut ctx = test_ctx();
     let names = ["Apple", "Box", "Crate"];
     let (_top, dir, mut ex) = folders(&names, &["Apple", "Box"], &mut ctx);
+    ex.context_menu_key(&mut ctx);
     std::fs::remove_dir(dir.join("Box")).expect("rmdir");
     ex.refresh(&mut ctx);
     assert_eq!(picked(&ex), ["Apple"]);
+    assert!(ex.popup.is_some(), "its menu stays");
 }
 
 #[test]
@@ -633,9 +638,13 @@ fn the_shown_folder_is_followed_when_renamed_and_left_for_its_parent_when_delete
     assert_eq!(ex.items.len(), 1);
     assert!(!ex.history.can_back(), "the new name takes the old one's place");
 
+    ex.select_paths(&[new.join("a.txt")]);
+    ex.context_menu_key(&mut ctx);
+    assert!(ex.popup.is_some());
     std::fs::remove_dir_all(&new).expect("rm");
     left(&mut ex, &mut ctx, &new);
     assert_eq!(ex.place, Place::Folder(top.path().to_path_buf()));
+    assert!(ex.popup.is_none(), "the menu of its file went with it");
     assert!(!ex.history.can_back());
 }
 
@@ -914,8 +923,12 @@ fn a_subfolder_or_compressed_folder_made_outside_shows_under_its_expanded_tree_n
 
     std::fs::create_dir(a.join("new")).expect("mkdir");
     woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new", "old"]);
+    ex.tree.selected = ex.tree_path_of(&Place::Folder(a.join("old")));
+    ex.focus = Focus::Tree;
+    ex.open_node_menu((10, 10), false, &mut ctx);
     std::fs::remove_dir(a.join("old")).expect("rmdir");
     woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new"]);
+    assert!(ex.popup.is_none(), "the menu of its node went with it");
     a.file("pack.zip", "zip");
     woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new", "pack.zip"]);
 
