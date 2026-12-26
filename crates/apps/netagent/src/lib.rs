@@ -288,20 +288,10 @@ impl repriseapp::Extended for NetAgent {
     }
 }
 
-/// A crash leaves no core, which would hold the keys typed into the box. Not `PR_SET_DUMPABLE`:
-/// that hides `/proc/<pid>/exe`, which the compositor reads to know its own programs.
-fn no_core_dumps() {
-    let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-    // SAFETY: setrlimit reads the struct it is given and nothing else.
-    if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) } != 0 {
-        log::warn!("cannot turn off core dumps: {}", std::io::Error::last_os_error());
-    }
-}
-
 pub fn main(_args: Vec<std::ffi::OsString>) {
     repriseapp::resident();
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    no_core_dumps();
+    reprisebus::coredump::off();
     let ran = {
         let _dialogs = vpn::dialog::KillLive;
         repriseapp::run(Box::new(NetAgent::default()))

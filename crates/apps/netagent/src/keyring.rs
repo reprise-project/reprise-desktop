@@ -384,10 +384,8 @@ pub struct Lookup {
     pub values: Vec<Option<Zeroizing<String>>>,
 }
 
-/// `bound` is the profile's [`binding`], `now` the one it has when others may change it. `slots`
-/// name one setting. Only unlocked items are read, unless `unlock` is given: then a keyring
-/// holding only locked ones shows its prompt, which `unlock` ends early. No values once `due`
-/// passes; the session is then closed in the background.
+/// `now` is the [`binding`] as of a shared profile, and `slots` name one setting. With `unlock`,
+/// which ends it early, a keyring of only locked items shows its prompt. Empty past `due`.
 pub async fn lookup(
     conn: &zbus::Connection,
     (uuid, bound, now): (&str, &[Attribute], &[Attribute]),

@@ -352,6 +352,9 @@ pub fn find_program(name: &str, path: &str) -> Option<PathBuf> {
 
 /// Returns the worker's exit status.
 pub fn worker_main(mode: Mode, mut sock: UnixStream) -> i32 {
+    repriseconfine::no_dumps();
+    // Holds where a PAM module that takes the user's ids for a moment ended that.
+    reprisebus::coredump::off();
     if let Err(e) = lead_session() {
         log::error!("worker: its own session: {e}");
         return 1;
@@ -371,7 +374,14 @@ pub fn worker_main(mode: Mode, mut sock: UnixStream) -> i32 {
     }
     match login(mode, &mut sock, &STOP, Pam::start, users::lookup, &mut Console) {
         Login::Done(status) => status,
-        Login::Opened(session) => run_session(session, mode, &mut sock),
+        Login::Opened(session) => {
+            // The session's programs inherit the limit. No module holds the password any more.
+            if let Err(e) = reprisebus::coredump::restore() {
+                log::warn!("the session's programs leave no core dumps: {e}");
+            }
+            repriseconfine::no_dumps();
+            run_session(session, mode, &mut sock)
+        }
     }
 }
 

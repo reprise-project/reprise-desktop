@@ -21,6 +21,7 @@ pub mod bounded;
 pub mod charge;
 pub mod cmdline;
 pub mod colord;
+pub mod coredump;
 pub mod eds;
 pub mod error;
 pub mod filemanager1;

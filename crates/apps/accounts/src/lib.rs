@@ -1467,6 +1467,8 @@ fn others_text(others: &Others) -> Option<String> {
 /// `--remote-password` opens your Properties on Password alone, and Accounts ends with it.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
+    // `pkexec` and `passwd` get the limit too, as they get the passwords.
+    reprisebus::coredump::off();
     let mut app = AccountsApp::new();
     app.admin = reprisebus::polkit::is_admin();
     app.users.shield_tasks(!app.admin);

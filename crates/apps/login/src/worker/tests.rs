@@ -1056,3 +1056,17 @@ fn a_resume_or_remote_check_reports_an_expired_password_and_a_new_login_changes_
         );
     }
 }
+
+#[test]
+fn a_worker_that_crashes_leaves_no_dump() {
+    // The limit and the flag are the whole process's.
+    if !reprisebus::testsession::alone(|_| ()) {
+        return;
+    }
+    let (daemon, ours) = UnixStream::pair().unwrap();
+    drop(daemon);
+    assert_eq!(worker_main(Mode::Login, ours), 1);
+    use rustix::process::{DumpableBehavior, Resource, dumpable_behavior, getrlimit};
+    assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::NotDumpable);
+    assert_eq!(getrlimit(Resource::Core).current, Some(1));
+}
