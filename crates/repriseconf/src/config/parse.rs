@@ -820,9 +820,6 @@ impl Config {
             }
         }
         let display = file.display.unwrap_or_default();
-        if let Some(all) = display.all_gpus {
-            cfg.all_gpus = all;
-        }
         if let Some(on) = display.auto_rotate {
             cfg.auto_rotate = on;
         }

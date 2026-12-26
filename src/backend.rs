@@ -1,7 +1,6 @@
 //! The DRM backend: a libseat session, GPUs via udev (`devices`), one KMS output per connected
 //! connector with hotplug, a GLES renderer and libinput. One GPU (`[display] gpu`, else the seat's
-//! primary) renders and drives monitors; the connectors of the others (`[display] all_gpus`) are
-//! scanned and parked. No leases, no multi-GPU copies.
+//! primary) renders and drives monitors; the others stay closed. No leases, no multi-GPU copies.
 //!
 //! A frame is drawn only when asked for (`schedule`), at most one per vblank. `output` decides
 //! which connectors are driven or parked. Main renders; each output's commit thread (`commit`) runs
@@ -79,7 +78,7 @@ use smithay_drm_extras::drm_scanner::DrmScanner;
 
 use crate::compositor::State;
 
-use devices::{DeviceSet, Head, pick_gpu, secondaries};
+use devices::{DeviceSet, Head, pick_gpu};
 use gamma::{Gamma, Lut, write_gamma};
 pub use gamma::{gamma_size, set_gamma};
 use links::LINK_GOOD;
@@ -88,7 +87,7 @@ pub use outputs::{
     Enable, HeadState, VrrSet, disable, enable, heads, output_power, retry_mode, set_mode,
     set_output_power, set_vrr, try_vrr, vrr_of,
 };
-use outputs::{Probe, asks_scan, connector_disconnected, scan_connectors};
+use outputs::{Probe, asks_scan, scan_connectors};
 pub(crate) use render::{advance, send_frame_callbacks};
 pub use render::{answer_frames, take_stats};
 use render::{committed, retired, vblank};
@@ -126,7 +125,6 @@ pub struct Backend {
     gpus: usize,
     render_formats: Vec<DrmFormat>,
     replies: Sender<(Head, commit::Reply<Out>)>,
-    device_replies: Sender<(DrmNode, commit::Reply<()>)>,
     /// Disabled outputs whose threads still hold their compositors.
     retiring: HashMap<Head, std::thread::JoinHandle<()>>,
     /// Heads refused while retiring or not quiet, enabled again once quiet (`on_quiet`).
@@ -143,8 +141,6 @@ pub struct Backend {
     parked: HashMap<Head, Parked>,
     /// A connector scan is putting its screens into the layout.
     scanning: bool,
-    /// Left closed by an inactive start, opened after the first activation's scan.
-    late_secondaries: Vec<DrmNode>,
     pub dmabuf: Option<(DmabufState, DmabufGlobal)>,
     /// Of the dma-buf global: the render device's formats.
     default_feedback: DmabufFeedback,
@@ -169,9 +165,6 @@ struct Device {
     /// Set until the first reset: the device runs on the state it opened with.
     inherited: Option<inherit::Inherited>,
     reset: DeviceThread,
-    /// A secondary's fd, closed through the session when the device goes; the device works on a
-    /// dup. None on the primary, whose fd lasts the session.
-    seat_fd: Option<std::os::fd::OwnedFd>,
     /// A hotplug asked for a connector scan, run once quiet and the session is here.
     rescan: bool,
     /// The scan under way, one connector per loop turn (`on_quiet`).
@@ -542,7 +535,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .map_err(|e| e.error)?;
-    let reset = reset_thread(&drm, node, device_replies.clone())?;
+    let reset = reset_thread(&drm, node, device_replies)?;
     let udev = MonitorBuilder::new()?.match_subsystem("drm")?.listen()?;
     state.handle.insert_source(
         Generic::new(udev, Interest::READ, Mode::Level),
@@ -608,7 +601,6 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
                 back: reset::Return::default(),
                 inherited,
                 reset,
-                seat_fd: None,
                 rescan: !active,
                 probe: None,
             },
@@ -616,7 +608,6 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         gpus: count_gpus(),
         render_formats,
         replies,
-        device_replies,
         retiring: HashMap::new(),
         reenable: Default::default(),
         delay: std::env::var(commit::Delay::VAR).ok(),
@@ -626,7 +617,6 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         surfaces: HashMap::new(),
         parked: HashMap::new(),
         scanning: false,
-        late_secondaries: Vec::new(),
         dmabuf: Some((dmabuf_state, dmabuf_global)),
         default_feedback: feedback,
         shm_textures,
@@ -634,18 +624,11 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         driver_cache: drivercache::DriverCache::new(&state.env.gl_renderer),
         warmed: false,
     });
-    let others = secondaries(state.config.all_gpus, &seat_gpus, node);
     if !active {
-        if let Some(b) = state.backend.as_mut() {
-            b.late_secondaries = others;
-        }
         return Ok(());
     }
     scan_connectors(state, node, &HashMap::new());
     outputs::clear_unclaimed(state, node);
-    for other in others {
-        device_added(state, other);
-    }
     if state.scene.outputs().is_empty() {
         log::warn!("no connected output on {}", path.display());
     }
@@ -664,8 +647,7 @@ fn reset_thread(
     })
 }
 
-/// Read errors that keep coming end the session on the primary (`drm_error`) and drop a secondary
-/// (`device_removed`).
+/// Read errors that keep coming end the session (`drm_error`).
 fn watch_device(
     state: &mut State,
     node: DrmNode,
@@ -678,124 +660,11 @@ fn watch_device(
             vblank(state, Head { node, crtc }, meta.as_ref());
         }
         DrmEvent::Error(e) => {
-            let b = state.backend.as_ref();
-            if b.is_none_or(|b| b.devices.is_primary(node)) {
-                let token = b.and_then(|b| b.devices.primary().events);
-                drm_error(state, &errors, token, &e);
-            } else if count_error(&errors, &e) {
-                log::error!(
-                    "drm {node}: {e}; {DRM_ERRORS_GONE} errors in a row, the device is gone"
-                );
-                device_removed(state, node);
-            }
+            let token = state.backend.as_ref().and_then(|b| b.devices.primary().events);
+            drm_error(state, &errors, token, &e);
         }
     })?;
     Ok(token)
-}
-
-/// Opens `node` beside the primary (`[display] all_gpus`). Only the primary draws, so its
-/// connectors are scanned and parked.
-fn device_added(state: &mut State, node: DrmNode) {
-    if state.backend.as_ref().is_none_or(|b| b.devices.contains(node)) {
-        return;
-    }
-    let device = match open_secondary(state, node) {
-        Ok(d) => d,
-        Err(e) => {
-            log::warn!("GPU {node}: {e}; left alone");
-            return;
-        }
-    };
-    if let Some(b) = state.backend.as_mut() {
-        b.devices.add(node, device);
-    }
-    scan_connectors(state, node, &HashMap::new());
-}
-
-/// A device that fails to come up is closed again.
-fn open_secondary(state: &mut State, node: DrmNode) -> Result<Device, Box<dyn std::error::Error>> {
-    let b = state.backend.as_mut().ok_or("no backend")?;
-    let path = node.dev_path().ok_or("no device file")?;
-    let seat_fd = b
-        .session
-        .open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)?;
-    let made = (seat_fd.try_clone().map_err(Into::into))
-        .and_then(|fd| secondary_device(state, node, &path, fd));
-    let Some(b) = state.backend.as_mut() else {
-        return made;
-    };
-    match made {
-        Ok(mut device) => {
-            device.seat_fd = Some(seat_fd);
-            Ok(device)
-        }
-        Err(e) => {
-            let _ = b.session.close(seat_fd);
-            Err(e)
-        }
-    }
-}
-
-fn secondary_device(
-    state: &mut State,
-    node: DrmNode,
-    path: &std::path::Path,
-    fd: std::os::fd::OwnedFd,
-) -> Result<Device, Box<dyn std::error::Error>> {
-    let b = state.backend.as_mut().ok_or("no backend")?;
-    let fd = DrmDeviceFd::new(DeviceFd::from(fd));
-    let (drm, notifier) = DrmDevice::new(fd.clone(), true)?;
-    let gbm = GbmDevice::new(fd)?;
-    let reset = reset_thread(&drm, node, b.device_replies.clone())?;
-    let render = (node.node_with_type(NodeType::Render)).and_then(Result::ok).unwrap_or(node);
-    let allocator =
-        GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
-    let exporter = GbmFramebufferExporter::new(gbm.clone(), Some(render).into());
-    let events = watch_device(state, node, notifier)?;
-    log::info!(
-        "GPU {}: its monitors stay off; only the GPU that renders drives monitors",
-        path.display()
-    );
-    Ok(Device {
-        drm,
-        allocator,
-        exporter,
-        gbm,
-        scanner: DrmScanner::new(),
-        events: Some(events),
-        dead: false,
-        back: reset::Return::default(),
-        inherited: None,
-        reset,
-        seat_fd: None,
-        rescan: false,
-        probe: None,
-    })
-}
-
-fn device_removed(state: &mut State, node: DrmNode) {
-    let Some(b) = state.backend.as_mut() else {
-        return;
-    };
-    let held: Vec<Head> = b.surfaces.keys().chain(b.parked.keys()).copied().collect();
-    let devices::Removed::Secondary(mut device, heads) = b.devices.remove(node, held) else {
-        return;
-    };
-    b.reenable.retain(|h| h.node != node);
-    drop(device.reset.thread.exit());
-    if let Some(fd) = device.seat_fd.take()
-        && let Err(e) = b.session.close(fd)
-    {
-        log::warn!("GPU {node}: close: {e}");
-    }
-    if let Some(t) = device.events.take() {
-        state.handle.remove(t);
-    }
-    let mut changes = crate::outputlayouts::ConnectorChanges::default();
-    for head in heads {
-        connector_disconnected(state, head, &mut changes);
-    }
-    state.connectors_changed(changes);
 }
 
 /// `path` may name a card, its render node or a `/dev/dri/by-path` link.
@@ -810,16 +679,6 @@ fn card_node(path: &std::path::Path) -> Option<DrmNode> {
 /// would otherwise fail on every loop turn.
 const DRM_ERRORS_GONE: u32 = 10;
 
-/// True on the `DRM_ERRORS_GONE`th in a row.
-fn count_error(errors: &std::cell::Cell<u32>, e: &smithay::backend::drm::DrmError) -> bool {
-    let n = errors.get() + 1;
-    errors.set(n);
-    if n < DRM_ERRORS_GONE {
-        log::error!("drm: {e}");
-    }
-    n == DRM_ERRORS_GONE
-}
-
 /// Once `DRM_ERRORS_GONE` come in a row, rendering stops and the session ends as on SIGTERM.
 fn drm_error(
     state: &mut State,
@@ -827,7 +686,12 @@ fn drm_error(
     token: Option<RegistrationToken>,
     e: &smithay::backend::drm::DrmError,
 ) {
-    if !count_error(errors, e) {
+    let n = errors.get() + 1;
+    errors.set(n);
+    if n < DRM_ERRORS_GONE {
+        log::error!("drm: {e}");
+    }
+    if n != DRM_ERRORS_GONE {
         return;
     }
     log::error!(
