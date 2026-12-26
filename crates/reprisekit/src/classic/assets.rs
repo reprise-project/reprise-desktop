@@ -2,29 +2,10 @@
 
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::theme::{Color, ColorScheme};
-use std::cell::RefCell;
 
 pub const MONITOR_SIZE: (i32, i32) = (191, 168);
 pub const MONITOR_SCREEN: (i32, i32, i32, i32) = (25, 24, 152, 112);
 pub const SPECTRUM_SIZE: (i32, i32) = (153, 13);
-
-/// The last monitor drawn is kept for the next call.
-pub fn with_monitor<R>(cs: &ColorScheme, s: i32, f: impl FnOnce(&Canvas) -> R) -> R {
-    thread_local! {
-        static LAST: RefCell<Option<(ColorScheme, i32, Canvas)>> = const { RefCell::new(None) };
-    }
-    LAST.with_borrow_mut(|last| {
-        let (_, _, c) = match last.take() {
-            Some(m) if m.0 == *cs && m.1 == s => last.insert(m),
-            _ => {
-                let c = draw_monitor(cs);
-                let c = c.resample_box(c.width * s as u32, c.height * s as u32);
-                last.insert((cs.clone(), s, c))
-            }
-        };
-        f(c)
-    })
-}
 
 pub fn spectrum(s: i32) -> Canvas {
     let (w, h) = (SPECTRUM_SIZE.0 * s, SPECTRUM_SIZE.1 * s);
@@ -35,7 +16,7 @@ pub fn spectrum(s: i32) -> Canvas {
     c
 }
 
-fn draw_monitor(cs: &ColorScheme) -> Canvas {
+pub fn monitor(cs: &ColorScheme, s: i32) -> Canvas {
     let (w, h) = MONITOR_SIZE;
     let (sx, sy, sw, sh) = MONITOR_SCREEN;
     let mut c = Canvas::new(w as u32, h as u32);
@@ -51,7 +32,7 @@ fn draw_monitor(cs: &ColorScheme) -> Canvas {
     c.fill_rect(foot, cs.button_face);
     c.edge_t(foot, EdgeStyle::ButtonRaised, cs, 1);
     c.clear_rect(Rect::new(sx, sy, sw, sh));
-    c
+    c.resample_box((w * s) as u32, (h * s) as u32)
 }
 
 fn hue(deg: i32) -> Color {
@@ -78,7 +59,7 @@ mod tests {
         let mut got = Vec::new();
         for (name, cs) in [("light", ColorScheme::default()), ("dark", dark)] {
             for s in [1, 2] {
-                let hash = with_monitor(&cs, s, crate::pins::fnv);
+                let hash = crate::pins::fnv(&monitor(&cs, s));
                 got.push((format!("monitor, {name} {s}"), hash));
             }
         }
