@@ -142,11 +142,11 @@ desk-displays-window = Displays
 desk-display-switcher-window = Display switcher
 
 ## Desktop widgets
-desk-widget-analog = &Analog
-desk-widget-digital = &Digital
+desk-widget-analog = A&nalog Clock
+desk-widget-digital = &Digital Clock
 desk-widget-show-seconds = Show &Seconds
-desk-widget-bars = &Bars
-desk-widget-graph = &Graph
+desk-widget-bars = Meter as &Bars
+desk-widget-graph = Meter as &Graph
 desk-widget-remove = &Remove
 desk-widgets-pane = Desktop widgets
 
