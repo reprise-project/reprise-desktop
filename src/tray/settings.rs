@@ -266,11 +266,7 @@ fn opens_in_sandbox(file: &Path, dirs: &[PathBuf]) -> bool {
 
 /// Whether a sandbox opens a family's face, as the fontconfig worker answers it.
 enum SandboxCheck {
-    /// Queued; `waited` once the loop has waited for it, after which it only takes the answer.
-    Asked {
-        answer: Answer<bool>,
-        waited: bool,
-    },
+    Asked(Answer<bool>),
     Known(bool),
 }
 
@@ -300,22 +296,19 @@ fn ask_sandbox(family: &str) -> SandboxCheck {
         }
         _ => true,
     });
-    SandboxCheck::Asked { answer, waited: false }
+    SandboxCheck::Asked(answer)
 }
 
-/// The loop waits [`WAIT`] once for the worker's answer and takes a later one at a later call;
-/// until then, and when fontconfig has no face for it, the family is kept.
+/// The loop waits [`WAIT`] once for all the families and takes a late answer at a later call; until
+/// then, and when fontconfig has no face for it, the family is kept.
 fn family_opens_in_sandbox(family: &str) -> bool {
     let check = lock(&SANDBOX_CHECKS).get_or_insert_default().remove(family);
     let (opens, check) = match check.unwrap_or_else(|| ask_sandbox(family)) {
         SandboxCheck::Known(opens) => (opens, SandboxCheck::Known(opens)),
-        SandboxCheck::Asked { answer, waited } => {
-            let got = if waited { answer.take() } else { answer.wait(WAIT) };
-            match got {
-                Some(opens) => (opens, SandboxCheck::Known(opens)),
-                None => (true, SandboxCheck::Asked { answer, waited: true }),
-            }
-        }
+        SandboxCheck::Asked(answer) => match answer.wait_unless_stuck(WAIT) {
+            Some(opens) => (opens, SandboxCheck::Known(opens)),
+            None => (true, SandboxCheck::Asked(answer)),
+        },
     };
     lock(&SANDBOX_CHECKS).get_or_insert_default().insert(family.to_string(), check);
     opens
@@ -329,12 +322,12 @@ enum PortalError {
     NotFound(String),
 }
 
-/// `prefix*` is a glob; no patterns at all means every namespace.
+/// `prefix*` is a glob; no patterns at all, or an empty one, means every namespace.
 fn matches(patterns: &[String], namespace: &str) -> bool {
     patterns.is_empty()
         || patterns.iter().any(|p| match p.strip_suffix('*') {
             Some(prefix) => namespace.starts_with(prefix),
-            None => p == namespace,
+            None => p.is_empty() || p == namespace,
         })
 }
 
@@ -457,9 +450,25 @@ mod tests {
     #[test]
     fn namespace_patterns() {
         assert!(matches(&[], NAMESPACE));
+        assert!(matches(&["".into()], NAMESPACE));
         assert!(matches(&["org.freedesktop.*".into()], NAMESPACE));
         assert!(matches(&[NAMESPACE.into()], NAMESPACE));
         assert!(!matches(&["org.gnome.*".into()], NAMESPACE));
+    }
+
+    #[test]
+    fn a_font_check_behind_a_hung_one_is_kept_without_a_wait_and_read_later() {
+        let worker = reprisexdg::worker::Worker::new("test-fonts");
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let hung = worker.send(move || held.recv().is_ok());
+        assert_eq!(hung.wait(std::time::Duration::ZERO), None);
+        let check = SandboxCheck::Asked(worker.send(|| false));
+        lock(&SANDBOX_CHECKS).get_or_insert_default().insert("Behind".into(), check);
+        let start = std::time::Instant::now();
+        assert!(family_opens_in_sandbox("Behind"));
+        assert!(start.elapsed() < WAIT);
+        drop(release);
+        reprisebus::testbus::until("the late answer", || !family_opens_in_sandbox("Behind"));
     }
 
     #[test]

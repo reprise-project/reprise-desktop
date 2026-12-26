@@ -18,9 +18,11 @@ pub const GTK_SLOTS: [&str; 2] = ["Reprise", "Reprise-alt"];
 /// In the order `QT_QPA_PLATFORMTHEME` prefers them.
 const QT_TOOLS: [&str; 2] = ["qt6ct", "qt5ct"];
 
-/// What has been written this session.
+/// What has been written this session, and told to programs.
 #[derive(Debug, Default)]
 pub struct Generated {
+    /// [`State::toolkit_rgba_order`](crate::compositor::State::toolkit_rgba_order) as last told.
+    pub told_order: Option<&'static str>,
     gtk: Option<usize>,
     gtk_css: String,
     qt: Option<&'static str>,

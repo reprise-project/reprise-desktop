@@ -592,6 +592,7 @@ pub fn setup(state: &mut State) {
         Err(e) => return log::warn!("no way to wake the loop: {e}; tray disabled"),
     };
     let appearance = settings::Appearance::live(state);
+    state.toolkits.told_order = Some(appearance.rgba_order);
     let icon_theme = state.icons.theme();
     let pads = state.devices.pads.shared();
     let sizes = drawn_sizes(state);
@@ -717,6 +718,13 @@ pub(crate) fn publish_view(state: &mut State) {
     if tray.view.replace(view) != Some(view) {
         tray.send(TrayCommand::View(view));
     }
+}
+
+/// Tells programs the look: X11 ones by XSETTINGS, the others by the settings portal.
+pub(crate) fn send_look(state: &mut State, appearance: settings::Appearance) {
+    state.toolkits.told_order = Some(appearance.rgba_order);
+    state.sync_x11_look(&appearance);
+    send(state, TrayCommand::Appearance(Box::new(appearance)));
 }
 
 /// Queue a command for the D-Bus thread, if the tray is up. A click or a
