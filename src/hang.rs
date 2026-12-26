@@ -4,7 +4,7 @@
 //! time, timed by `PING_TIMEOUT`. A ping no longer out that never timed out was answered.
 
 use std::collections::HashMap;
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::{
@@ -174,13 +174,7 @@ fn sigkill_pending(status: &str) -> bool {
 
 /// Turns readable once every thread of the process has exited.
 pub(crate) fn process_pidfd(pid: i32) -> std::io::Result<OwnedFd> {
-    // SAFETY: pidfd_open takes a pid and flags, no pointers.
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: pidfd_open just returned `fd`; nothing else owns it.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
+    reprisebus::pidfd::open(pid.cast_unsigned())
 }
 
 /// Its desktop entry's, else the id.
@@ -976,7 +970,7 @@ fn end_now(pid: i32, fd: &OwnedFd, claims: Vec<Option<i32>>) -> Ended {
     if forwards {
         return Ended::Forwards;
     }
-    match crate::screenrecord::signal(fd, libc::SIGKILL) {
+    match reprisebus::pidfd::signal(fd, libc::SIGKILL) {
         Ok(()) => Ended::Killed,
         Err(e) if e.raw_os_error() == Some(libc::ESRCH) => Ended::Gone,
         Err(e) => Ended::Failed(e),

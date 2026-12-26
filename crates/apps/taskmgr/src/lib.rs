@@ -1583,7 +1583,7 @@ impl TaskMgr {
             Ask::EndProcess { name, procs } => {
                 let (mut own, mut others) = (Vec::new(), Vec::new());
                 for h in procs {
-                    match worker::signal(&h.fd, SIGTERM) {
+                    match reprisebus::pidfd::signal(&h.fd, SIGTERM) {
                         Ok(()) => own.push(h),
                         Err(e) if self.denied(&e) => others.push(h),
                         Err(e) => log::info!("end process {}: {e}", h.pid),
@@ -1599,7 +1599,9 @@ impl TaskMgr {
                 }
             }
             Ask::EndNow(Target::Client { window, pid, start }) => {
-                match (self.open_process)(pid, start).and_then(|fd| worker::signal(&fd, SIGKILL)) {
+                match (self.open_process)(pid, start)
+                    .and_then(|fd| reprisebus::pidfd::signal(&fd, SIGKILL))
+                {
                     Ok(()) => {}
                     Err(e) => log::info!("end window {window} now: pid {pid}: {e}"),
                 }
@@ -1610,7 +1612,7 @@ impl TaskMgr {
             Ask::EndNow(Target::Processes(procs)) => {
                 let mut others = Vec::new();
                 for h in &procs {
-                    match worker::signal(&h.fd, SIGKILL) {
+                    match reprisebus::pidfd::signal(&h.fd, SIGKILL) {
                         Err(e) if self.denied(&e) => others.push((h.pid, h.start)),
                         Err(e) if e.raw_os_error() != Some(libc::ESRCH) => {
                             log::warn!("end process {} now: {e}", h.pid);

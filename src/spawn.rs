@@ -1466,7 +1466,7 @@ impl Leftovers {
                 let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
                 let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
                 within_cgroup(path, scope).then_some(())?;
-                crate::screenrecord::signal(&fd, libc::SIGTERM).ok()?;
+                reprisebus::pidfd::signal(&fd, libc::SIGTERM).ok()?;
                 Some(fd)
             })
             .collect();
@@ -1486,7 +1486,7 @@ impl Leftovers {
             log::warn!("killing {} leftover processes that outlived SIGTERM", self.fds.len());
         }
         for fd in &self.fds {
-            let _ = crate::screenrecord::signal(fd, libc::SIGKILL);
+            let _ = reprisebus::pidfd::signal(fd, libc::SIGKILL);
         }
     }
 }

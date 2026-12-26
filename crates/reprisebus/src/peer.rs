@@ -279,17 +279,7 @@ fn read_at(dir: &impl AsRawFd, name: &std::ffi::CStr) -> Option<String> {
 
 /// Whether the process `pidfd` names has not been reaped.
 fn alive(pidfd: BorrowedFd<'_>) -> bool {
-    // SAFETY: signal 0 through a pidfd only checks that the process exists.
-    let r = unsafe {
-        libc::syscall(
-            libc::SYS_pidfd_send_signal,
-            pidfd.as_raw_fd(),
-            0,
-            std::ptr::null::<libc::siginfo_t>(),
-            0,
-        )
-    };
-    r == 0
+    crate::pidfd::signal(&pidfd, 0).is_ok()
 }
 
 pub fn app_of_flatpak_info(info: &str) -> Option<String> {
