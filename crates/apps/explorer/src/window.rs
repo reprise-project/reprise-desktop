@@ -30,7 +30,6 @@ use reprisekit::{
     controls::shellview, controls::statusbar, controls::taskpane, controls::toolbar,
 };
 use reprisekit::{controls::menu, controls::tooltip, controls::treeview};
-use std::rc::Rc;
 
 /// The task pane's width and its gap to the view at 100% text; both grow with the text.
 const TASK_W: i32 = 200;
@@ -276,54 +275,19 @@ pub fn bar_max_w(client_w: i32, u: TextUnits) -> i32 {
     client_w - explorerbar::SPLITTER_W - u.len(MIN_VIEW_W)
 }
 
-/// Kept, as [`Explorer::follow_look`] asks on every pointer motion and frame.
-#[derive(Default)]
-pub struct MenuMinW {
-    key: Option<MenuKey>,
-    pub w: i32,
-}
-
-/// The menu band spans the client whatever bands the settings show, so they are no part of it.
-struct MenuKey {
-    cm: ControlMetrics,
+/// The width that shows the menu bar's titles whole. The menu band spans the client whatever bands
+/// the settings show.
+pub fn menu_min_w(
+    settings: &Settings,
+    bar: &menubar::Bar,
+    text: &TextRenderer,
     px: u32,
-    text: Rc<TextRenderer>,
-    banded: bool,
-    titles: Vec<menubar::Title>,
-}
-
-impl MenuMinW {
-    /// Measures the titles again only when the metrics, font, banding or titles changed.
-    pub fn follow(
-        &mut self,
-        settings: &Settings,
-        bar: &menubar::Bar,
-        text: &Rc<TextRenderer>,
-        px: u32,
-        cm: &ControlMetrics,
-    ) {
-        let same = self.key.as_ref().is_some_and(|k| {
-            k.cm == *cm
-                && k.px == px
-                && Rc::ptr_eq(&k.text, text)
-                && k.banded == bar.banded
-                && k.titles == bar.titles
-        });
-        if same {
-            return;
-        }
-        const WIDE: i32 = 4096;
-        let menu = layout((WIDE, WIDE), settings, 0, 0, 0, cm).menu;
-        let titles = bar.layout(text, px, menu, cm);
-        self.w = titles.frames.last().map_or(0, |f| f.right() + WIDE - menu.right());
-        self.key = Some(MenuKey {
-            cm: *cm,
-            px,
-            text: text.clone(),
-            banded: bar.banded,
-            titles: bar.titles.clone(),
-        });
-    }
+    cm: &ControlMetrics,
+) -> i32 {
+    const WIDE: i32 = 4096;
+    let menu = layout((WIDE, WIDE), settings, 0, 0, 0, cm).menu;
+    let titles = bar.layout(text, px, menu, cm);
+    titles.frames.last().map_or(0, |f| f.right() + WIDE - menu.right())
 }
 
 /// `menu_w` is the width that shows the menu bar's titles whole.

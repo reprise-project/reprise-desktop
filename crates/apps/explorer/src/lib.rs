@@ -429,7 +429,7 @@ pub struct Explorer {
     /// The narrowest client the shell layout keeps its nav row whole in, at the last look.
     shell_min_w: i32,
     /// The narrowest client the rebar layout's menu bar shows every title in, at the last look.
-    menu_min_w: window::MenuMinW,
+    menu_min_w: i32,
     /// The folder read the address bar's completion asked for.
     address_job: repriseapp::pathjob::PathJob,
     pub address_places: Vec<Place>,
@@ -446,8 +446,6 @@ pub struct Explorer {
     pub(crate) narrow: search::Narrow,
     /// The Search field's terms list ([`Explorer::follow_terms`]).
     pub(crate) terms: reprisekit::controls::searchterms::SearchTerms,
-    /// What the terms list's width was last measured for: its rows, row height and fonts.
-    pub(crate) terms_measured: Option<(Vec<String>, i32, reprisekit::theme::FontConfig)>,
     /// The whole listing of the place shown while the Search field narrows it in memory
     /// ([`Explorer::renarrow`]); None otherwise, when `items` is the whole listing.
     pub(crate) whole: Option<Read>,
@@ -1296,7 +1294,7 @@ impl Explorer {
             details: Default::default(),
             shell_on: false,
             shell_min_w: 0,
-            menu_min_w: Default::default(),
+            menu_min_w: 0,
             address_job: Default::default(),
             address_places: Vec::new(),
             address_rows_for: None,
@@ -1306,7 +1304,6 @@ impl Explorer {
             folder_mode: None,
             narrow: search::Narrow::default(),
             terms: reprisekit::controls::searchterms::SearchTerms::new(search::term_keys()),
-            terms_measured: None,
             whole: None,
             unread: None,
             looks: ReadIcons::default(),
@@ -1591,7 +1588,7 @@ impl Explorer {
         if !shell {
             let px = ctx.theme.fonts.size_px;
             let cm = self.forms.controls();
-            self.menu_min_w.follow(&self.settings, &self.bar, &ctx.text, px, &cm);
+            self.menu_min_w = window::menu_min_w(&self.settings, &self.bar, &ctx.text, px, &cm);
         }
         if shell == self.shell_on {
             return;
