@@ -310,6 +310,7 @@ pub fn access(
         }
         o.set_selected(pb.selected == Some(i));
         let oid = tree.push(id, i, o);
+        tree.opens(oid);
         if keyed == Some(i) {
             focus = oid;
         }

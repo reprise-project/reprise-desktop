@@ -626,14 +626,17 @@ pub fn access(
                 n.set_position_in_set(place_in_set);
                 place_in_set += 1;
                 access::focusable(&mut n, enabled);
-                let node = Some(tree.push(id, i, n));
+                let node = tree.push(id, i, n);
+                if matches!(row, Row::Link(_)) {
+                    tree.opens(node);
+                }
                 let slot = match row {
                     Row::Link(k) => nodes.links.get_mut(*k),
                     Row::Page(k) => nodes.pages.get_mut(*k),
                     Row::Heading(_) => None,
                 };
                 if let Some(slot) = slot {
-                    *slot = node;
+                    *slot = Some(node);
                 }
             }
         }
