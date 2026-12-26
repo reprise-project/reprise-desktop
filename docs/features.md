@@ -1,6 +1,6 @@
 # Features
 
-Start > Help and Support opens this page. See [programs.md](programs.md) for bundled apps, [interfaces.md](interfaces.md) for Classic, Blue and Glass, [install.md](install.md) for optional programs and [configuration.md](configuration.md) for the settings file. Every default shortcut below can be rebound except the Super tap, `Super+Shift+Esc` and VT switches.
+Start > Help and Support opens this page. See [programs.md](programs.md) for bundled apps, [interfaces.md](interfaces.md) for Classic, Blue and Glass, [install.md](install.md) for optional programs and [configuration.md](configuration.md) for the settings file. Every default shortcut below can be rebound except the Super tap, `Super+Shift+Esc`, VT switches, `Super+Alt+H` and the key gestures of StickyKeys, SlowKeys, MouseKeys and the pointer locator, which `[accessibility]` turns on and off.
 
 ## Taskbar
 
@@ -88,7 +88,7 @@ Lock the computer with `Super+L`, Lock in the Log Off box, or Lock under Glass's
 
 `Ctrl+Alt+Delete` (the `security` bind) opens the security page, drawn like the lock screen: Lock, Switch User, Log Off..., Change a Password... and Task Manager, Cancel, and the power button with the lock's Stand By, Restart and Turn Off. It does not lock the session. Switch User is greyed without `reprise-login` or a display manager that can switch users (GDM has no such interface), Change a Password... without `reprise-accounts` and `passwd`. `Escape` and Cancel close it. From a Remote Desktop client, `Ctrl+Alt+End` opens it too, and where [Disconnect](remote-desktop.md#disconnecting) is offered it replaces Switch User.
 
-Configure idle timeouts for screen saver, lock, screen off and suspend separately for AC and battery. The screen always locks before suspend. Set a Bluetooth phone in Settings > Screen Saver and Lock to lock when you walk away ([configuration.md](configuration.md#lock-when-away)).
+Configure idle timeouts for screen saver, lock, screen off and suspend separately for AC and battery. The screen locks before the computer sleeps, unless you turn that off in Settings > Screen Saver and Lock (`[power] lock_on_sleep`). Set a Bluetooth phone in Settings > Screen Saver and Lock to lock when you walk away ([configuration.md](configuration.md#lock-when-away)).
 
 Power features include lid and button actions, clamshell mode, battery alarms, automatic low-battery power saver (`[power] low_battery_saver`) and UPower battery charge limits (Power Options > Power Meter). In the Turn Off dialog, hold `Shift` to change Stand By to Hibernate. Hibernate is offered only where logind can hibernate, or where `[power] hibernate` runs a program of its own. Under Classic, Turn Off Computer, Log Off and the login screen's Turn off open a Shut Down Reprise or Log Off Reprise box instead: pick from the list (Hibernate is its own row) and press OK. Blue and Glass keep their panels.
 
@@ -128,7 +128,7 @@ Other tools: magnifier from 1x to 8x (`Super+=` and `Super+-`; Magnifier under A
 
 Built on PipeWire, NetworkManager, BlueZ, UPower and systemd-logind:
 
-- **Audio.** Tray volume mixer per app, Volume Control (balance, bass, treble) and XDG event sounds (`[sounds] events`). The volume and mic panels name the device, and the volume panel pops up when the default output moves to another device.
+- **Audio.** Tray volume mixer per app, Volume Control (balance) and XDG event sounds (`[sounds] events`). The volume and mic panels name the device, and the volume panel pops up when the default output moves to another device.
 - **Network.** Wi-Fi, wired, WireGuard, OpenVPN, hotspots, speed meter, airplane mode and manual/PAC proxy settings.
 - **Bluetooth and phone.** Pairing, device batteries, file receive and KDE Connect tray integration (battery, ring, send files).
 - **Storage.** Auto-mount (including encrypted drives), MTP/PTP portable devices, Thunderbolt/USB4 authorization, gvfs network shares (`smb://`, `\\server\share`), read-only `.iso`/`.img` mounting and [Disk Usage](programs.md#disk-usage).
