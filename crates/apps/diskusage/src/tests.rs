@@ -548,6 +548,25 @@ fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
 }
 
 #[test]
+fn a_close_waits_for_the_removal_and_a_part_that_failed_brings_the_window_back() {
+    use repriseapp::Extended;
+    let t = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    for (left, failed) in [(None, false), (Some(reprisefs::cleanup::Uncleaned::Held), true)] {
+        let mut d = counted(t.path());
+        let (done, cleaning) = std::sync::mpsc::channel();
+        d.cleaning = Some(cleaning);
+        d.sync();
+        assert!(status_line(&d).contains("Removing files..."));
+        assert!(!d.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+        assert!(d.hidden() && !d.event(MAIN, Event::Wake, &mut ctx).quit);
+        done.send(vec![Cleaned { part: Part::Packages, freed: 0, left }]).unwrap();
+        assert_eq!(d.event(MAIN, Event::Wake, &mut ctx).quit, !failed, "failed: {failed}");
+        assert_eq!(!d.hidden() && d.cleaned_box.up().is_some(), failed, "failed: {failed}");
+    }
+}
+
+#[test]
 fn the_box_after_a_removal_names_the_parts_that_failed() {
     let t = tempfile::tempdir().unwrap();
     let data = t.folder("data");
