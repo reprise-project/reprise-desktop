@@ -35,6 +35,13 @@ run-failed-not-a-program = It is not a program this computer can run.
 run-failed-changed = The file changed after Reprise asked about it. Open it again.
 run-failed-timed-out = It did not start in time.
 
+## Opening many items at once
+open-many-title = Open
+# $count is more than ten.
+open-many = This opens { $count } items at once, each in a program, tab or window of its own.
+
+    Do you want to open them all?
+
 ## Mounting a disk image
 mount-image-title = Mount Disk Image
 mount-image-mount = &Mount

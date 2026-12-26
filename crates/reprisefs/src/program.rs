@@ -812,6 +812,17 @@ pub fn ask_title() -> String {
     tr!("open-file-title")
 }
 
+/// The most items one Open starts before a host asks ([`open_many_text`]).
+pub const OPEN_UNASKED: usize = 10;
+
+pub fn open_many_title() -> String {
+    tr!("open-many-title")
+}
+
+pub fn open_many_text(count: usize) -> String {
+    tr!("open-many", count = count)
+}
+
 pub fn notepad_argv(path: &Path) -> Vec<OsString> {
     vec!["reprise-notepad".into(), path.into()]
 }

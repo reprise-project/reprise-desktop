@@ -520,6 +520,13 @@ pub enum Outcome {
         path: std::path::PathBuf,
         typed: String,
     },
+    /// Yes to opening this many at once ([`Dialog::ask_open_many`]): each opens as a double-click
+    /// would, a script as `open` says, `run` unasked.
+    OpenIcons {
+        icons: Vec<crate::desktop::IconId>,
+        open: reprisefs::program::ScriptOpen,
+        run: Option<crate::desktop::IconId>,
+    },
     /// The Mount Disk Image question's Mount for the disk image at this path.
     MountImage(std::path::PathBuf),
     /// Remove, for the Start menu entry of the AppImage at this path, which is gone.
