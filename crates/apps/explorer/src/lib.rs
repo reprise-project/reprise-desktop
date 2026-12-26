@@ -2633,10 +2633,10 @@ impl repriseapp::Extended for Lazy {
     }
 
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
-        if win == MAIN
-            && let Some(ex) = &mut self.inner
-        {
-            ex.follow_scale(scale, ctx);
+        match (win, &mut self.inner) {
+            (MAIN, Some(ex)) => ex.follow_scale(scale, ctx),
+            (PROPS, Some(ex)) => ex.follow_sheet_icons(ctx),
+            _ => {}
         }
     }
 
