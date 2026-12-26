@@ -645,6 +645,29 @@ mod tests {
     }
 
     #[test]
+    fn a_flatpak_app_is_offered_no_privileged_global_on_either_socket() {
+        let mut h = crate::harness::Harness::new();
+        let mut clients =
+            [h.connect(), h.connect_sandboxed(), h.connect_in_flatpak("org.example.App")];
+        for c in &mut clients {
+            h.roundtrip(c);
+        }
+        let [host, plain, context] = clients;
+        // Also by name, for one that leaves the list.
+        let ours = [
+            "reprise_window_v1",
+            "reprise_focus_v1",
+            "ext_idle_notifier_v1",
+            "zwlr_output_manager_v1",
+            "reprise_output_trial_manager_v1",
+        ];
+        for name in PRIVILEGED_GLOBALS.iter().chain(&ours) {
+            assert_eq!(host.offered(name), !PORTAL_GLOBALS.contains(name), "{name} outside");
+            assert!(!plain.offered(name) && !context.offered(name), "{name} inside");
+        }
+    }
+
+    #[test]
     fn a_flatpak_without_a_context_is_sandboxed_too() {
         let s = ClientSandbox { process: Process::Flatpak, ..ClientSandbox::default() };
         assert!(!visible("ext_image_copy_capture_manager_v1", &s, &[], || false));

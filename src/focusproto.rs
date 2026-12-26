@@ -563,16 +563,4 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(c.side.focus_follow, [0, 1, 0, 1, 0], "pointer only asks for none");
     }
-
-    #[test]
-    fn a_sandboxed_client_is_not_offered_the_global() {
-        let mut h = Harness::new();
-        let offered = |c: &crate::harness::TestClient| c.offered("reprise_focus_v1");
-        let mut host = h.connect();
-        h.roundtrip(&mut host);
-        assert!(offered(&host), "a program outside a sandbox gets it");
-        let mut boxed = h.connect_sandboxed();
-        h.roundtrip(&mut boxed);
-        assert!(!offered(&boxed), "a Flatpak app does not");
-    }
 }

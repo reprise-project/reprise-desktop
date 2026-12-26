@@ -1298,17 +1298,6 @@ mod tests {
         }
 
         #[test]
-        fn a_sandboxed_client_is_not_offered_the_idle_notifier() {
-            let mut h = Harness::new();
-            let mut host = h.connect();
-            h.roundtrip(&mut host);
-            assert!(host.offered("ext_idle_notifier_v1"));
-            let mut boxed = h.connect_sandboxed();
-            h.roundtrip(&mut boxed);
-            assert!(!boxed.offered("ext_idle_notifier_v1"));
-        }
-
-        #[test]
         fn a_notification_idles_its_timeout_after_the_last_input_and_input_resumes_it() {
             let mut h = Harness::new();
             let mut c = h.connect();
@@ -1381,20 +1370,12 @@ mod tests {
         }
 
         #[test]
-        fn an_inactive_session_never_suspends_on_idle() {
-            let mut h = laptop(0);
-            crate::idle::notify_activity(&mut h.state);
-            crate::backend::pause_session(&mut h.state);
-            idle(&mut h, 3500);
-            assert!(!h.state.idle.steps.suspended, "no standby off the seat");
-        }
-
-        #[test]
         fn a_return_to_the_seat_restarts_the_idle_countdown() {
             let mut h = laptop(0);
             crate::idle::notify_activity(&mut h.state);
             crate::backend::pause_session(&mut h.state);
             idle(&mut h, 3500);
+            assert!(!h.state.idle.steps.suspended, "no standby off the seat");
             crate::backend::activate_session(&mut h.state);
             crate::idle::config_changed(&mut h.state);
             h.run_for(100);

@@ -260,21 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_client_is_not_offered_the_global() {
-        let mut h = Harness::new();
-        let offered = |c: &TestClient| c.offered("reprise_window_v1");
-        let mut host = h.connect();
-        h.roundtrip(&mut host);
-        assert!(offered(&host), "a program outside a sandbox gets it");
-        let mut boxed = h.connect_sandboxed();
-        h.roundtrip(&mut boxed);
-        assert!(!offered(&boxed), "a Flatpak app does not");
-        let mut ctx = h.connect_in_flatpak("org.example.App");
-        h.roundtrip(&mut ctx);
-        assert!(!offered(&ctx), "nor one on a security context's socket");
-    }
-
-    #[test]
     fn a_consent_prompt_stays_above_an_on_top_window() {
         let mut h = Harness::new();
         h.output("o", 800, 600);
