@@ -49,10 +49,12 @@ impl Email {
         options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<(u32, crate::Results)> {
         self.frontend.check(&hdr).await?;
-        let mail = Mail::from_options(&options).map_err(|e| {
+        let refuse = |e: String| {
             log::info!("ComposeEmail for {app_id:?} refused: {e}");
             zbus::fdo::Error::InvalidArgs(e)
-        })?;
+        };
+        let mail = Mail::from_options(&options).map_err(refuse)?;
+        let mail = blocking::unblock(move || mail.unlinked()).await.map_err(refuse)?;
         let token = activation_token(&options);
         let id = app_id.clone();
         match blocking::unblock(move || compose(&mail, token.as_deref())).await {
@@ -129,6 +131,15 @@ impl Mail {
             return Err("the subject is more than one line".into());
         }
         Ok(mail)
+    }
+
+    /// The mail program opens each attachment by its path, where the app may have put a link to a
+    /// file it cannot read. One put there after this is followed.
+    fn unlinked(self) -> Result<Mail, String> {
+        match self.attachments.iter().any(|p| reprisefs::dropdata::behind_link(p)) {
+            true => Err("a link lies on the way to an attachment".into()),
+            false => Ok(self),
+        }
     }
 }
 
@@ -407,6 +418,32 @@ mod tests {
     fn a_subject_of_two_lines_is_refused() {
         let two = options(&[("subject", Variant::from("Hi\nBcc: eve@x.org"))]);
         assert!(Mail::from_options(&two).is_err());
+    }
+
+    #[test]
+    fn a_mail_whose_attachment_became_a_link_is_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let (own, secret) = (t.path().join("log.txt"), t.path().join("key"));
+        std::fs::write(&secret, "secret").unwrap();
+        std::fs::write(&own, "mine").unwrap();
+        let attached = strings(&[own.to_str().unwrap()]);
+        let sent = Mail::from_options(&options(&[("attachments", attached)])).unwrap();
+        let sent = sent.unlinked().expect("a file of its own");
+        std::fs::remove_file(&own).unwrap();
+        std::os::unix::fs::symlink(&secret, &own).unwrap();
+        assert!(sent.unlinked().is_err());
+        let bus = crate::lockmode::tests::bus();
+        let refused = zbus::block_on(async {
+            let serve = |frontend| Email { frontend, balloons: Balloons::default() };
+            let (client, portal) = crate::tests::portal_with(&bus, serve).await;
+            let handle = format!("{}1_1/mail", crate::REQUEST_PREFIX);
+            let handle = ObjectPath::try_from(handle.as_str()).unwrap();
+            let mail = options(&[("attachments", strings(&[own.to_str().unwrap()]))]);
+            let body = (handle, "org.example.App", "", mail);
+            crate::tests::call_portal(&client, &portal, "Email", "ComposeEmail", &body).await
+        });
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains("InvalidArgs"), "{refused}");
     }
 
     #[test]

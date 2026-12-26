@@ -269,11 +269,22 @@ pub fn keyed(path: &Path) -> bool {
 /// Where the way to `path` starts to follow no link: a sandboxed program that named it may put one
 /// in place of a folder it can write to at any time. None for a path that no such program named.
 pub(crate) fn unlinked_root(path: &Path) -> Option<PathBuf> {
+    (path.starts_with(document_root()) || keyed(path)).then(|| named_root(path))
+}
+
+/// [`unlinked_root`] of a path that a sandboxed program did name.
+fn named_root(path: &Path) -> PathBuf {
     let documents = document_root();
-    if path.starts_with(&documents) {
-        return Some(documents);
+    match path.starts_with(&documents) {
+        true => documents,
+        false => keyed_root(std::env::var_os("HOME").map(PathBuf::from), path),
     }
-    keyed(path).then(|| keyed_root(std::env::var_os("HOME").map(PathBuf::from), path))
+}
+
+/// Whether a link lies on the way to `path`, which a sandboxed program named, at this moment.
+pub fn behind_link(path: &Path) -> bool {
+    let opened = open_unlinked_below(&named_root(path), path, libc::O_PATH);
+    opened.is_err_and(|e| e.raw_os_error() == Some(libc::ELOOP))
 }
 
 /// The portal names a file of the sandbox's own folders below `home` as the session has it, which
@@ -297,11 +308,7 @@ fn traded(portal: &FileTransfer, bytes: &[u8]) -> io::Result<Vec<PathBuf>> {
         return Err(io::Error::other("the file transfer brought no files"));
     }
     keep_keyed(&files);
-    let linked = |f: &PathBuf| {
-        let opened = crate::ops::open_source(f, libc::O_PATH);
-        opened.is_err_and(|e| e.raw_os_error() == Some(libc::ELOOP))
-    };
-    match files.iter().any(linked) {
+    match files.iter().any(|f| behind_link(f)) {
         true => Err(io::Error::other("a link lies on the way to a file of the transfer")),
         false => Ok(files),
     }
