@@ -644,7 +644,7 @@ mod tests {
     use crate::pointer::Interaction;
     use crate::testink::dark_box;
     use crate::text::Align;
-    use crate::theme::{Color, FontConfig, Theme};
+    use crate::theme::{Color, FontConfig, Theme, packed};
 
     #[test]
     fn tabs_abut_and_the_open_one_grows() {
@@ -738,8 +738,7 @@ mod tests {
     }
 
     /// Two tabs over their page, the first open; returns its rect.
-    fn strip_in(i: Interface, s: i32, focused: bool, cues: bool) -> (Canvas, Rect) {
-        let one = interfaces::theme_for(i);
+    fn strip_in(one: &Theme, s: i32, focused: bool, cues: bool) -> (Canvas, Rect) {
         let mut strip = TabStrip::new(&["Themes", "Desktop"], 0);
         strip.focused = focused;
         let tabs = layout(
@@ -774,8 +773,10 @@ mod tests {
     #[test]
     fn the_ring_at_paint_scale_2_is_its_scale_1_ring_doubled() {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let one = diff(&strip_in(i, 1, false, true).0, &strip_in(i, 1, true, true).0);
-            let two = diff(&strip_in(i, 2, false, true).0, &strip_in(i, 2, true, true).0);
+            let theme = interfaces::theme_for(i);
+            let rung =
+                |s| diff(&strip_in(&theme, s, false, true).0, &strip_in(&theme, s, true, true).0);
+            let (one, two) = (rung(1), rung(2));
             let mut doubled: Vec<(i32, i32)> = one
                 .iter()
                 .flat_map(|&(x, y)| {
@@ -784,6 +785,30 @@ mod tests {
                 .collect();
             doubled.sort_by_key(|&(x, y)| (y, x));
             assert_eq!(two, doubled, "{i:?}: every dot doubles");
+        }
+    }
+
+    #[test]
+    fn the_rings_dots_read_on_the_open_tab_light_and_dark() {
+        use crate::glass::Mode;
+        let blue = |dark| interfaces::blue_theme_in(crate::blue::Variant::Blue, dark);
+        for (name, theme) in [
+            ("Blue", blue(false)),
+            ("dark Blue", blue(true)),
+            ("Glass", interfaces::glass_theme(Mode::Light)),
+            ("dark Glass", interfaces::glass_theme(Mode::Dark)),
+            ("Onyx", onyx(Mode::Light)),
+            ("dark Onyx", onyx(Mode::Dark)),
+        ] {
+            let (plain, _) = strip_in(&theme, 1, false, true);
+            let (rung, _) = strip_in(&theme, 1, true, true);
+            let dots = diff(&plain, &rung);
+            assert!(!dots.is_empty(), "{name}: the ring draws");
+            for (x, y) in dots {
+                let [under, dot] = [&plain, &rung].map(|c| packed(c.get(x, y)));
+                let ratio = dot.contrast(under);
+                assert!(ratio >= 3.0, "{name}: {dot:?} on {under:?} is {ratio:.2}:1");
+            }
         }
     }
 
