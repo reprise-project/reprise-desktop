@@ -179,8 +179,8 @@ impl State {
         m.layout.rename_index_at(*row, edit, &self.text, px, x)
     }
 
-    /// Whether the press was on the row that holds the box, which takes a left one; the drag that
-    /// follows ([`State::start_rename_drag`]) selects.
+    /// Whether the press was on the row that holds the box. The drag that follows a left one
+    /// ([`State::start_rename_drag`]) selects.
     pub(crate) fn start_rename_press(
         &mut self,
         (depth, row): (usize, Option<usize>),
@@ -192,15 +192,26 @@ impl State {
             return false;
         }
         let pos = self.pointer_location();
-        if button == crate::input::BTN_LEFT
-            && let Some(i) = self.start_rename_index_at(pos)
-        {
-            let shift = self.keyboard().modifier_state().shift;
-            let click = self.config.theme.metrics.click(pos.x as i32, pos.y as i32, time);
-            let mut held = self.start_rename_held;
-            self.start_rename_edit(|e| held.press(e, i, click, shift));
-            self.start_rename_held = held;
-            self.interaction = Interaction::FieldDrag { editor: crate::caret::Editor::StartRename };
+        let Some(i) = self.start_rename_index_at(pos) else {
+            return true;
+        };
+        match button {
+            crate::input::BTN_LEFT => {
+                let shift = self.keyboard().modifier_state().shift;
+                let click = self.config.theme.metrics.click(pos.x as i32, pos.y as i32, time);
+                let mut held = self.start_rename_held;
+                self.start_rename_edit(|e| held.press(e, i, click, shift));
+                self.start_rename_held = held;
+                let editor = crate::caret::Editor::StartRename;
+                self.interaction = Interaction::FieldDrag { editor };
+            }
+            crate::input::BTN_MIDDLE => {
+                self.start_rename_edit(|e| _ = e.press_middle(i));
+                if let Some(target) = self.focused_paste_target() {
+                    self.clip_paste_primary(target);
+                }
+            }
+            _ => {}
         }
         true
     }
@@ -739,6 +750,12 @@ mod tests {
             h.button(LEFT, down);
         }
         assert_eq!(edit(&h).selected_text(), "Help ", "a double click takes the word");
+        h.state.clip_offer_primary("My ");
+        h.pointer_to(f64::from(x + 6), f64::from(y));
+        for down in [true, false] {
+            h.button(crate::input::BTN_MIDDLE, down);
+        }
+        assert_eq!(edit(&h).text(), "My &Help and Support", "a middle click pastes");
         assert_eq!(h.state.start_renaming(), Some(0));
     }
 
