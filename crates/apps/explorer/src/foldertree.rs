@@ -211,11 +211,16 @@ impl Own {
     /// `place`'s own icon, an icon file decoded at `art` (logical px, scale), else its icon among
     /// `specials`. A drive or other mount point is [`Own::Mount`], unread: the mount may never
     /// answer.
-    fn read(place: &Place, inp: &Inputs, art: (i32, i32), specials: &[(PathBuf, &str)]) -> Own {
+    fn read(
+        place: &Place,
+        mounts: &[PathBuf],
+        art: (i32, i32),
+        specials: &[(PathBuf, &str)],
+    ) -> Own {
         let Place::Folder(dir) = place else {
             return Own::None;
         };
-        if inp.drive_mounts.contains(dir) || reprisefs::listing::is_mount_root(dir) {
+        if mounts.contains(dir) || reprisefs::listing::is_mount_root(dir) {
             return Own::Mount;
         }
         let special = special(dir, specials);
@@ -285,12 +290,14 @@ pub fn refetch_icons(
     tree: &mut TreeView,
     places: &mut Places,
     icons: &mut IconCache,
-    inp: &Inputs,
+    mounts: &[PathBuf],
     art: (i32, i32),
     specials: &[(PathBuf, &str)],
 ) {
     places.waiting.clear();
-    walk_icons(&mut tree.roots, places, icons, &mut |p| Some(special_read(p, inp, art, specials)));
+    walk_icons(&mut tree.roots, places, icons, &mut |p| {
+        Some(special_read(p, mounts, art, specials))
+    });
     land_heading(tree, places, icons, true);
 }
 
@@ -380,14 +387,14 @@ pub fn build_nav(
     icons: &mut IconCache,
     favorites: Named,
     groups: Named,
-    inp: &Inputs,
+    mounts: &[PathBuf],
     art: (i32, i32),
     specials: &[(PathBuf, &str)],
 ) {
     *places = Places { px: places.px, ..Places::default() };
     let kids = (favorites.into_iter())
         .map(|(label, p)| {
-            let own = special_read(&p, inp, art, specials);
+            let own = special_read(&p, mounts, art, specials);
             tree_node(places, &label, p, false, &own, icons)
         })
         .collect();
@@ -415,17 +422,17 @@ pub fn refill_favorites(
     places: &mut Places,
     icons: &mut IconCache,
     favorites: Named,
-    inp: &Inputs,
+    mounts: &[PathBuf],
     art: (i32, i32),
     specials: &[(PathBuf, &str)],
 ) {
     let kids = (favorites.into_iter())
         .map(|(label, p)| {
-            let own = special_read(&p, inp, art, specials);
+            let own = special_read(&p, mounts, art, specials);
             (label, p, Some(false), own)
         })
         .collect();
-    fill_with(tree, places, vec![0], kids, inp, icons);
+    fill_with(tree, places, vec![0], kids, icons);
 }
 
 /// `dir`'s icon among `specials` (Downloads wears `folder-download`).
@@ -436,10 +443,15 @@ fn special(dir: &Path, specials: &[(PathBuf, &str)]) -> Option<String> {
 /// A special folder's own icon or its icon among `specials`, read as [`Own::read`] reads a
 /// node's; [`Own::Unread`] for any other place. Only a special folder is read: another may sit on
 /// a mount that never answers.
-fn special_read(place: &Place, inp: &Inputs, art: (i32, i32), specials: &[(PathBuf, &str)]) -> Own {
+fn special_read(
+    place: &Place,
+    mounts: &[PathBuf],
+    art: (i32, i32),
+    specials: &[(PathBuf, &str)],
+) -> Own {
     match place {
         Place::Folder(dir) if special(dir, specials).is_some() => {
-            Own::read(place, inp, art, specials)
+            Own::read(place, mounts, art, specials)
         }
         _ => Own::Unread,
     }
@@ -452,26 +464,6 @@ fn heading_icon(n: &mut Node, places: &mut Places, icons: &mut IconCache) -> boo
     let changed = n.icon != icon;
     (n.icon, n.open_icon) = (icon.clone(), icon);
     changed
-}
-
-/// The Desktop holds its shell-place rows ([`place::desktop_places`]), then its own subfolders;
-/// Computer the rows its view lists. A child that was there before keeps its node, and a selection
-/// below the node follows its child to the new row, or lands on the node when that child is gone.
-pub fn fill(
-    tree: &mut TreeView,
-    places: &mut Places,
-    path: Vec<usize>,
-    inp: &Inputs,
-    icons: &mut IconCache,
-) -> bool {
-    let Some(node) = tree.node(&path) else {
-        return false;
-    };
-    let held: Vec<(&Place, Held)> = held_children(node, places).collect();
-    let specials = crate::place::user_dirs().special_folders();
-    let kids =
-        read_kids(&places[node.id as usize], inp, &held, (places.px, icons.scale()), &specials);
-    fill_with(tree, places, path, kids, inp, icons)
 }
 
 /// What a node shows of a child it holds, for [`read_kids`].
@@ -500,7 +492,7 @@ pub fn held_children<'a>(
     })
 }
 
-/// The children of the places a walk fills ([`to_fill`]), read ahead for [`follow_with`].
+/// The children of the places a walk fills ([`to_fill`]), read ahead for [`follow_read`].
 pub type Chain = Vec<(Place, Kids)>;
 
 /// A node's children as [`read_kids`] read them: label, place, whether the child opens (`None`
@@ -508,8 +500,8 @@ pub type Chain = Vec<(Place, Kids)>;
 /// and its own icon.
 pub type Kids = Vec<(String, Place, Option<bool>, Own)>;
 
-/// The file system half of [`fill`], for a host's thread. `held` is from [`held_children`]: a mount
-/// point that shows no + there keeps none and is not read. `art` is in logical px, with the scale.
+/// For a host's thread. A mount point that shows no + in `held` ([`held_children`]) keeps none and
+/// is not read. `art` is in logical px, with the scale.
 pub fn read_kids(
     place: &Place,
     inp: &Inputs,
@@ -546,7 +538,7 @@ pub fn read_kids(
                     let opens = holders.contains(&inner);
                     let p = Place::Archive(file.clone(), inner);
                     let opens = (!read.contains(&p)).then_some(opens);
-                    let own = Own::read(&p, inp, art, specials);
+                    let own = Own::read(&p, inp.drive_mounts, art, specials);
                     (name, p, opens, own)
                 })
                 .collect();
@@ -563,7 +555,7 @@ pub fn read_kids(
             };
             let own = match drive {
                 Some(k) => Own::Named(vec![k.icon().to_string()]),
-                None => Own::read(&p, inp, art, specials),
+                None => Own::read(&p, inp.drive_mounts, art, specials),
             };
             (label, p, opens, own)
         })
@@ -599,14 +591,13 @@ pub fn follow_rename(places: &mut Places, from: &Path, to: &Path) -> bool {
     moved
 }
 
-/// [`fill`] with the node's children already read: true when one wears its own or a
-/// special-folder icon, which a new scale reads again.
+/// A child that was there before keeps its node. True when one wears its own or a special-folder
+/// icon, which a new scale reads again.
 pub fn fill_with(
     tree: &mut TreeView,
     places: &mut Places,
     path: Vec<usize>,
     kids: Kids,
-    inp: &Inputs,
     icons: &mut IconCache,
 ) -> bool {
     let mut kids = kids;
@@ -643,8 +634,8 @@ pub fn fill_with(
                 Node { label, icon, open_icon, has_children, ..n }
             }
             None => {
-                let expandable = opened.unwrap_or_else(|| opens(&p, inp));
-                tree_node(places, &label, p, expandable, &own, icons)
+                // A node that went since the read had children then; opening an empty one drops its +.
+                tree_node(places, &label, p, opened.unwrap_or(true), &own, icons)
             }
         })
         .collect();
@@ -887,7 +878,7 @@ pub(crate) fn subfolders_worn(place: &Place, world: &World) -> Vec<(String, Plac
     let art = (world.px, world.scale);
     (subfolders(place, &inp).into_iter())
         .map(|(name, p)| {
-            let own = Own::read(&p, &inp, art, &world.specials);
+            let own = Own::read(&p, inp.drive_mounts, art, &world.specials);
             (name, p, own)
         })
         .collect()
@@ -972,7 +963,7 @@ pub fn refilled(tree: &TreeView, places: &[Place], place: &Place) -> Vec<NodeRef
     out
 }
 
-/// The places whose nodes [`follow_with`] fills on its way to `place`: from the first one not yet
+/// The places whose nodes [`follow_read`] fills on its way to `place`: from the first one not yet
 /// read, every place left on the chain.
 pub fn to_fill(tree: &TreeView, places: &[Place], place: &Place, mounts: &[PathBuf]) -> Vec<Place> {
     let chain = chain(tree, place, mounts);
@@ -993,64 +984,30 @@ pub fn to_fill(tree: &TreeView, places: &[Place], place: &Place, mounts: &[PathB
     Vec::new()
 }
 
-/// Walk the tree down to `place`, expanding and filling what it takes, and select it; with no
-/// node to start from, nothing is selected. A selected node standing for `place`, or its ancestor
-/// that does, is opened instead. A node whose place `read` holds ([`read_kids`] of it) fills from
-/// there; any other is read here. Gives the places filled, each with [`fill_with`]'s answer. The
-/// caller scrolls the selection into view.
-pub fn follow_with(
-    tree: &mut TreeView,
-    places: &mut Places,
-    place: &Place,
-    inp: &Inputs,
-    icons: &mut IconCache,
-    read: Chain,
-) -> Vec<(Place, bool)> {
-    walk(tree, places, place, inp, icons, read, true).0
-}
-
-/// [`follow_with`] that reads nothing here: the walk stops at the first node to fill, selects it
-/// unfilled, and gives its path beside the places filled.
+/// Opens and selects the way down to `place`, filled from `read` ([`to_fill`]). Gives the places
+/// filled, each with [`fill_with`]'s answer, and the node it stopped at for want of its children.
 pub fn follow_read(
     tree: &mut TreeView,
     places: &mut Places,
     place: &Place,
-    inp: &Inputs,
-    icons: &mut IconCache,
-) -> (Vec<(Place, bool)>, Option<Vec<usize>>) {
-    walk(tree, places, place, inp, icons, Chain::new(), false)
-}
-
-fn walk(
-    tree: &mut TreeView,
-    places: &mut Places,
-    place: &Place,
-    inp: &Inputs,
+    mounts: &[PathBuf],
     icons: &mut IconCache,
     mut read: Chain,
-    read_here: bool,
 ) -> (Vec<(Place, bool)>, Option<Vec<usize>>) {
     let mut filled = Vec::new();
     let mut unread = None;
     // False when the walk stops at `path`, unread.
     let mut open = |tree: &mut TreeView, places: &mut Places, path: &[usize], want: &Place| {
-        let empty = tree.node(path).is_some_and(|n| n.has_children && n.children.is_empty());
-        let kids = (read.iter().position(|(p, _)| p == want))
-            .filter(|_| empty)
-            .map(|k| read.swap_remove(k).1);
-        if empty && kids.is_none() && !read_here {
-            unread = Some(path.to_vec());
-            return false;
+        if tree.node(path).is_some_and(|n| n.has_children && n.children.is_empty()) {
+            let Some(k) = read.iter().position(|(p, _)| p == want) else {
+                unread = Some(path.to_vec());
+                return false;
+            };
+            let kids = read.swap_remove(k).1;
+            filled.push((want.clone(), fill_with(tree, places, path.to_vec(), kids, icons)));
         }
         if let Some(n) = tree.node_mut(path).filter(|n| n.has_children) {
             n.expanded = true;
-        }
-        if empty {
-            let art = match kids {
-                Some(kids) => fill_with(tree, places, path.to_vec(), kids, inp, icons),
-                None => fill(tree, places, path.to_vec(), inp, icons),
-            };
-            filled.push((want.clone(), art));
         }
         true
     };
@@ -1067,7 +1024,7 @@ fn walk(
         tree.selected = Some(path);
         return (filled, unread);
     }
-    let chain = chain(tree, place, inp.drive_mounts);
+    let chain = chain(tree, place, mounts);
     let Some((mut path, first)) = start(tree, places, &chain) else {
         tree.selected = None;
         return (filled, unread);
@@ -1094,6 +1051,38 @@ mod tests {
     use super::*;
     use reprisefs::places::Drive;
     use reprisefs::udisks::Snapshot;
+
+    /// Fills the node at `path` from a read here.
+    fn fill(
+        tree: &mut TreeView,
+        places: &mut Places,
+        path: Vec<usize>,
+        inp: &Inputs,
+        icons: &mut IconCache,
+    ) {
+        let node = tree.node(&path).expect("a node");
+        let held: Vec<(&Place, Held)> = held_children(node, places).collect();
+        let place = &places[node.id as usize];
+        let kids = read_kids(place, inp, &held, (places.px, icons.scale()), &[]);
+        fill_with(tree, places, path, kids, icons);
+    }
+
+    /// [`follow_read`] with every folder on the way read here.
+    fn follow(
+        tree: &mut TreeView,
+        places: &mut Places,
+        place: &Place,
+        inp: &Inputs,
+        icons: &mut IconCache,
+    ) {
+        let read = (to_fill(tree, places, place, inp.drive_mounts).into_iter())
+            .map(|p| {
+                let kids = read_kids(&p, inp, &[], (places.px, icons.scale()), &[]);
+                (p, kids)
+            })
+            .collect();
+        follow_read(tree, places, place, inp.drive_mounts, icons, read);
+    }
 
     #[test]
     fn cheap_subfolders_match_the_view_and_open_no_file() {
@@ -1213,16 +1202,6 @@ mod tests {
         std::fs::write(documents.join(".directory"), entry).expect("write");
         let specials =
             [(downloads.clone(), "folder-download"), (documents.clone(), "folder-documents")];
-        let volumes = Snapshot::default();
-        let inp = Inputs {
-            show_hidden: true,
-            drives: &[],
-            volumes: &volumes,
-            shares: &[],
-            drive_mounts: &[],
-            portable: &[],
-            archives: None,
-        };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load(
             "t",
             &[root.path().to_path_buf()],
@@ -1237,7 +1216,7 @@ mod tests {
             &mut icons,
             favorites,
             Vec::new(),
-            &inp,
+            &[],
             (16, 1),
             &specials,
         );
@@ -1249,7 +1228,7 @@ mod tests {
         assert_eq!(worn(&tree, 1), Some(0xff40_5060), "a folder's own icon wins");
         let plain = reprisekit::art::standin::draw(&["folder"], 16, 1).get(8, 8);
         assert_eq!(worn(&tree, 2), Some(plain), "a plain folder");
-        refetch_icons(&mut tree, &mut places, &mut icons, &inp, (16, 1), &specials);
+        refetch_icons(&mut tree, &mut places, &mut icons, &[], (16, 1), &specials);
         assert_eq!(worn(&tree, 0), Some(0xff20_8040), "a rescale keeps the special icon");
         assert_eq!(worn(&tree, 1), Some(0xff40_5060), "and a folder's own");
     }
@@ -1402,7 +1381,7 @@ mod tests {
         let mut places = Places::default();
         build(&mut tree, &mut places, &mut icons);
         let c = Place::Folder(home.path().join("b/c"));
-        follow_with(&mut tree, &mut places, &c, &inp, &mut icons, Vec::new());
+        follow(&mut tree, &mut places, &c, &inp, &mut icons);
 
         std::fs::create_dir(home.path().join("a")).expect("mkdir a");
         let here = Place::Folder(home.path().to_path_buf());
@@ -1516,7 +1495,7 @@ mod tests {
     }
 
     #[test]
-    fn follow_with_fills_from_children_read_beforehand() {
+    fn a_walk_fills_from_children_read_beforehand() {
         let home = tempfile::tempdir().expect("a temp home");
         std::fs::create_dir_all(home.path().join("a/b/c")).expect("mkdir a/b/c");
         let root_drive = Drive {
@@ -1555,7 +1534,7 @@ mod tests {
         assert!(read.iter().any(|(p, _)| *p == target), "the target is read");
         std::fs::remove_dir_all(home.path().join("a")).expect("rm a");
 
-        follow_with(&mut tree, &mut places, &target, &inp, &mut icons, read);
+        follow_read(&mut tree, &mut places, &target, &mounts, &mut icons, read);
         let selected = tree.selected.as_deref().expect("a selection");
         assert_eq!(place_of(&tree, &places, selected), Some(target));
         assert!(tree.node(selected).is_some_and(|n| n.children.len() == 1), "b holds c as read");
@@ -1594,7 +1573,7 @@ mod tests {
         build(&mut tree, &mut places, &mut icons);
 
         let target = Place::Folder(home.path().join("a/b"));
-        follow_with(&mut tree, &mut places, &target, &inp, &mut icons, Vec::new());
+        follow(&mut tree, &mut places, &target, &inp, &mut icons);
 
         assert_eq!(
             tree.selected.as_deref().and_then(|p| place_of(&tree, &places, p)),
@@ -1639,7 +1618,8 @@ mod tests {
             portable: &[],
             archives: None,
         };
-        let own = |dir: &Path| Own::read(&Place::Folder(dir.into()), &inp, (16, 1), &[]);
+        let own =
+            |dir: &Path| Own::read(&Place::Folder(dir.into()), inp.drive_mounts, (16, 1), &[]);
         // procfs is mounted on /proc on every Linux system.
         assert_eq!(own(Path::new("/proc")), Own::Mount);
         assert_eq!(own(plain.path()), Own::None);
@@ -1647,28 +1627,18 @@ mod tests {
 
     #[test]
     fn a_favorites_refill_keeps_the_mount_mark_a_read_set_on_a_pinned_folder() {
-        let volumes = Snapshot::default();
-        let inp = Inputs {
-            show_hidden: true,
-            drives: &[],
-            volumes: &volumes,
-            shares: &[],
-            drive_mounts: &[],
-            portable: &[],
-            archives: None,
-        };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut places = Places::default();
         let mut tree = TreeView::new(Vec::new(), treeview::Style::Nav);
         let share = Place::Folder("/srv/share".into());
         let pinned = || vec![(String::new(), share.clone())];
         let srv = vec![(String::new(), Place::Folder("/srv".into()))];
-        build_nav(&mut tree, &mut places, &mut icons, pinned(), srv, &inp, (16, 1), &[]);
+        build_nav(&mut tree, &mut places, &mut icons, pinned(), srv, &[], (16, 1), &[]);
         let kids = vec![(String::new(), share.clone(), Some(false), Own::Mount)];
-        fill_with(&mut tree, &mut places, vec![1], kids, &inp, &mut icons);
+        fill_with(&mut tree, &mut places, vec![1], kids, &mut icons);
         assert!(places.is_mount(&share), "the read marks the mount point");
 
-        refill_favorites(&mut tree, &mut places, &mut icons, pinned(), &inp, (16, 1), &[]);
+        refill_favorites(&mut tree, &mut places, &mut icons, pinned(), &[], (16, 1), &[]);
         assert!(places.is_mount(&share));
     }
 

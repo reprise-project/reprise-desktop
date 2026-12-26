@@ -206,7 +206,7 @@ impl Explorer {
             &mut self.tree,
             &mut self.tree_places,
             &mut ctx.icons,
-            &world.inputs(),
+            &world.drive_mounts,
             (world.px, world.scale),
             &world.specials,
         );

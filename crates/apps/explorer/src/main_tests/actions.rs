@@ -1000,9 +1000,8 @@ fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
     let parent = ex.tree_path_of(&here).expect("the folder's node");
     let read_as = |ex: &mut Explorer, ctx: &mut Ctx, own: Own| {
         let kids = vec![("Reports".into(), Place::Folder(sub.clone()), Some(false), own)];
-        let world = ex.tree_world();
         let (tree, places) = (&mut ex.tree, &mut ex.tree_places);
-        foldertree::fill_with(tree, places, parent.clone(), kids, &world.inputs(), &mut ctx.icons);
+        foldertree::fill_with(tree, places, parent.clone(), kids, &mut ctx.icons);
         ex.tree.selected = ex.tree_path_of(&Place::Folder(sub.clone()));
         ex.focus = Focus::Tree;
         ex.open_node_menu((10, 10), false, ctx);
