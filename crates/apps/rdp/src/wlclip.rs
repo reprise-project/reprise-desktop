@@ -9,7 +9,7 @@ use reprisefs::pipe::{PASTE_TIMEOUT, read_bounded, write_detached};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
@@ -230,7 +230,7 @@ fn connect(mailbox: Mailbox) -> Result<(Connection, EventQueue<App>, Wl), String
         .map_err(|_| "the compositor offers no ext_data_control_manager_v1".to_string())?;
     let seat: WlSeat = (globals.bind(&qh, 1..=1, ())).map_err(|_| "no seat".to_string())?;
     let device = manager.get_data_device(&seat, &qh, ());
-    let wl = Wl { manager, device, qh, mailbox, offer: None, source: None, echoes: 0 };
+    let wl = Wl { manager, device, qh, mailbox, offer: None, source: None, awaited: None };
     Ok((conn, queue, wl))
 }
 
@@ -347,8 +347,8 @@ impl App {
     }
 
     fn selection(&mut self, offer: Option<ExtDataControlOfferV1>) {
-        if self.wl.echoes > 0 {
-            self.wl.echoes -= 1;
+        let mimes = mimes_of(offer.as_ref());
+        if !others_copy(&mut self.wl.awaited, &mimes) {
             if let Some(o) = offer {
                 o.destroy();
             }
@@ -360,12 +360,34 @@ impl App {
         if let Some(old) = self.wl.offer.take() {
             old.destroy();
         }
-        let mimes = mimes_of(offer.as_ref());
         self.wl.offer = offer;
         if self.started {
             self.model.desktop_copied(mimes);
         }
     }
+}
+
+/// The `selection` event that this connection's newest `set_selection` request brings.
+#[derive(Debug)]
+enum Echo {
+    /// A copy with this type, which only that request's source offers.
+    Mark(String),
+    /// No copy.
+    Empty,
+}
+
+/// Whether a selection of `mimes` is a copy that somebody else made. All that comes before the
+/// `awaited` echo is older than the request, which has replaced it.
+fn others_copy(awaited: &mut Option<Echo>, mimes: &[String]) -> bool {
+    let came = match awaited {
+        None => return true,
+        Some(Echo::Mark(mark)) => mimes.contains(mark),
+        Some(Echo::Empty) => mimes.is_empty(),
+    };
+    if came {
+        *awaited = None;
+    }
+    false
 }
 
 fn mimes_of(offer: Option<&ExtDataControlOfferV1>) -> Vec<String> {
@@ -383,20 +405,25 @@ struct Wl {
     offer: Option<ExtDataControlOfferV1>,
     /// The client's copy, while it holds the clipboard.
     source: Option<ExtDataControlSourceV1>,
-    /// `selection` events still to come for this connection's own `set_selection` requests.
-    echoes: usize,
+    awaited: Option<Echo>,
 }
 
 impl Desktop for Wl {
     type Sink = OwnedFd;
 
     fn offer(&mut self, mimes: &[&'static str]) {
+        // One count for all connections, which see each other's copies.
+        static COPIES: AtomicU64 = AtomicU64::new(0);
+        let copy = COPIES.fetch_add(1, Ordering::Relaxed);
+        // The clipboard history reads no type without a slash.
+        let mark = format!("x-reprise-rdp-{}-{copy}", std::process::id());
         let source = self.manager.create_data_source(&self.qh, ());
         for m in mimes {
             source.offer(m.to_string());
         }
+        source.offer(mark.clone());
         self.device.set_selection(Some(&source));
-        self.echoes += 1;
+        self.awaited = Some(Echo::Mark(mark));
         if let Some(old) = self.source.replace(source) {
             old.destroy();
         }
@@ -408,7 +435,7 @@ impl Desktop for Wl {
     fn clear(&mut self) {
         if let Some(source) = self.source.take() {
             self.device.set_selection(None);
-            self.echoes += 1;
+            self.awaited = Some(Echo::Empty);
             source.destroy();
         }
     }
@@ -551,6 +578,27 @@ delegate_noop!(App: ignore WlSeat);
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_copy_is_told_from_the_echo_of_a_request_by_its_mark() {
+        let mimes = |list: &[&str]| -> Vec<String> { list.iter().map(|m| m.to_string()).collect() };
+        let text = mimes(&["UTF8_STRING"]);
+        let own = mimes(&["UTF8_STRING", "x-reprise-rdp-1-1"]);
+        let older = mimes(&["UTF8_STRING", "x-reprise-rdp-1-0"]);
+        for (awaited, events) in [
+            (
+                Some(Echo::Mark("x-reprise-rdp-1-1".into())),
+                &[(&text, false), (&older, false), (&own, false), (&text, true)][..],
+            ),
+            (Some(Echo::Empty), &[(&own, false), (&mimes(&[]), false), (&mimes(&[]), true)][..]),
+        ] {
+            let what = format!("{awaited:?}");
+            let mut awaited = awaited;
+            for (i, (mimes, others)) in events.iter().enumerate() {
+                assert_eq!(others_copy(&mut awaited, mimes), *others, "{what}, event {i}");
+            }
+        }
+    }
 
     fn answered(
         rdp: &mut tokio::sync::mpsc::UnboundedReceiver<ServerEvent>,
