@@ -215,6 +215,8 @@ impl SettingsApp {
         // A reload or an opened page may have rebuilt the Screen Capture page.
         self.show_capture();
         let mut reply = Reply::redraw_if(changed);
+        // A box that is up shows what changed too.
+        reply.redraw_all = changed && self.dialog_up().is_some();
         reply.activate = activate;
         reply.quit = quit;
         reply

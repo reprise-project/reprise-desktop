@@ -86,15 +86,22 @@ fn the_shortcut_box_writes_the_entry_it_opened_on_and_says_when_the_file_lost_it
         let own = a.want.shortcuts.iter().filter(|b| b.keys.starts_with("Super+F"));
         own.map(|b| b.keys.clone()).collect()
     };
-    // Opens the box on `row`, has the file changed to `file` and enters `keys`.
-    let change = |a: &mut SettingsApp, row: usize, file: String, keys: &str| {
-        a.shortcuts.selection.set_only(Some(row));
-        a.edit_shortcut();
-        std::fs::write(&path, file).unwrap();
-        assert!(a.config_changed());
+    // Opens the box on `row`, enters `keys` and has the file changed to `file`. No `row` is Add.
+    let change = |a: &mut SettingsApp, row: Option<usize>, file: String, keys: &str| {
+        a.shortcuts.selection.set_only(row);
+        match row {
+            Some(_) => a.edit_shortcut(),
+            None => a.sheet_event(propsheet::Event::Page(
+                Page::Shortcuts.index(),
+                form::Event::Pressed(pages::SC_ADD),
+            )),
+        };
         let form = &mut a.shortcut.as_mut().expect("the box is up").0.form;
         form.item_mut(shortcutdlg::KEYS).unwrap().control =
             form::Control::HotKey(reprisekit::controls::hotkey::HotKey::from_keys(keys));
+        std::fs::write(&path, file).unwrap();
+        a.config_touched.store(true, std::sync::atomic::Ordering::Release);
+        assert!(a.wake().redraw_all, "the box too");
         a.shortcut_event(Event::Key(key_input(keysym::RETURN, Mods::default(), None)), &ctx);
         let said = a.error.shown().map(|b| b.fields.text.clone());
         a.error.close();
@@ -102,12 +109,12 @@ fn the_shortcut_box_writes_the_entry_it_opened_on_and_says_when_the_file_lost_it
     };
 
     let row = row_of(&a, "Super+F8");
-    let said = change(&mut a, row, file_of(&["Super+F8"], &program("b")), "Super+F9");
+    let said = change(&mut a, Some(row), file_of(&["Super+F8"], &program("b")), "Super+F9");
     assert_eq!((said, added(&a)), (None, vec!["Super+F9".to_string()]), "a row up now");
     assert!(a.apply());
 
     let row = row_of(&a, "Super+F9");
-    let said = change(&mut a, row, file_of(&["Super+F7"], &program("b")), "Super+F10");
+    let said = change(&mut a, Some(row), file_of(&["Super+F7"], &program("b")), "Super+F10");
     assert!(said.is_some_and(|s| s.contains("changed or removed")));
     assert_eq!(added(&a), ["Super+F7"], "another entry stands in its row");
     a.shortcut_event(Event::Key(key_input(keysym::RETURN, Mods::default(), None)), &ctx);
@@ -116,10 +123,18 @@ fn the_shortcut_box_writes_the_entry_it_opened_on_and_says_when_the_file_lost_it
 
     let row = a.want.shortcuts.len();
     let binds = ["Super+F7", "Super+F10"];
-    let said = change(&mut a, row, file_of(&binds, &program("c")), "Scroll_Lock");
+    let said = change(&mut a, Some(row), file_of(&binds, &program("c")), "Scroll_Lock");
     assert!(said.is_some_and(|s| s.contains("program no longer has")));
     assert_eq!(a.want.programs[0].keys, "Pause", "another program's");
     assert!(a.shortcut.is_some());
+
+    a.shortcut = None;
+    let binds = ["Super+F7", "Super+F10", "Super+F6"];
+    let said = change(&mut a, None, file_of(&binds, &program("c")), "Super+F6");
+    assert_eq!((said, added(&a)), (None, binds.map(String::from).to_vec()), "Add on taken keys");
+    let form = &a.shortcut.as_ref().expect("Add stays up").0.form;
+    assert_eq!(form.enabled(form::OK), Some(false));
+    assert_eq!(form.lines("note").unwrap()[0], "Super+F6 is already used for");
 }
 
 #[test]

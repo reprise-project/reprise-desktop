@@ -39,6 +39,13 @@ impl SettingsApp {
             names.get(app).cloned().unwrap_or_else(|| app.to_string())
         });
         pages::show_keys(&mut self.sheet, &self.want.shortcuts);
+        // The file may hold the keys typed into the open box by now.
+        if let Some((mut dialog, row)) = self.shortcut.take() {
+            let rows = model::rows(&self.want);
+            let at = row.as_ref().and_then(|r| rows.iter().position(|o| o == r));
+            dialog.set_others(self.taken_keys(at));
+            self.shortcut = Some((dialog, row));
+        }
     }
 
     /// The desktop takes these before any bind, each under the text that names it.
