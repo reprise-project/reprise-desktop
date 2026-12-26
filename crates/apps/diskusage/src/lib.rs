@@ -1104,9 +1104,9 @@ impl repriseapp::Extended for DiskUsage {
         self.clean_ask.parent(win).or(Some(MAIN))
     }
 
-    fn popup(&mut self, win: WinId, _ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+    fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
         if win != MAIN {
-            return None;
+            return repriseapp::reader_popup(self, win, ctx);
         }
         self.popup.as_ref()?;
         Some(Box::new(&mut self.popup))

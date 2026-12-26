@@ -634,6 +634,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     );
     let mut filedlg_c = Canvas::new(dw as u32, dh as u32).filled(cs.button_face);
     filedlg.draw(&mut filedlg_c, text, &p, Rect::new(0, 0, dw, dh), px);
+    crate::dialogs::draw_file_dialog_popup(&mut filedlg, &mut filedlg_c, theme);
     c.blit_canvas(10, 1185, &filedlg_c);
 
     let dialog_in = |mode: filedlg::DlgMode, accept: &str, multiple: bool, folders_only: bool| {

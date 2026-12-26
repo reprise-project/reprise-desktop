@@ -255,13 +255,13 @@ fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
     let mut got = Vec::new();
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     for (i, s) in looks.into_iter().flat_map(|i| [(i, 1), (i, 2)]) {
-        let theme = crate::interfaces::theme_for(i).scaled(s);
-        let text = TextRenderer::load(&theme.fonts);
+        let theme = crate::interfaces::theme_for(i);
+        let text = Rc::new(TextRenderer::load(&theme.fonts));
         let p = theme.paint();
         let solid = |side: i32, colour| {
             let mut c = Canvas::new((side * s) as u32, (side * s) as u32);
             c.fill_rect(c.bounds(), colour);
-            c
+            c.at_scale(s)
         };
         let mut d = bookmarked();
         let tile_icon = solid(32, Color::rgb(0x40, 0x80, 0xC0));
@@ -273,8 +273,9 @@ fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
         if !d.has_chrome() {
             d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
         }
-        let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
+        let mut c = Canvas::with_scale(CLIENT.0 as u32, CLIENT.1 as u32, s);
         d.draw(&mut c, &text, &p, R, theme.fonts.size_px);
+        draw_popup(&mut d, &mut c, &text, &theme);
         got.push((format!("{i:?} @{s}"), crate::pins::fnv(&c)));
     }
     crate::pins::check("filedlg_pinned_folders", &got);

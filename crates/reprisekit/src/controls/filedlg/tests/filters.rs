@@ -38,19 +38,6 @@ fn the_picked_type_gives_its_pattern() {
 }
 
 #[test]
-fn the_files_of_type_list_opens_above_when_it_would_pass_the_bottom() {
-    let mut d = multi(DlgMode::Open, false);
-    let t = text();
-    let field = d.layout(&t, 11, R, &ControlMetrics::CLASSIC).filetype.field;
-    d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
-    let list = d.layout(&t, 11, R, &ControlMetrics::CLASSIC).filetype.list;
-    assert!(list.bottom() <= R.bottom(), "the list ends inside the client");
-    assert_eq!(list.bottom(), field.y, "it sits right on top of the field");
-    let hit = d.hit(&t, 11, R, list.x + 10, list.y + 3);
-    assert_eq!(hit, Some(Hit::FileType(combo::Hit::Row(0))), "its first row takes the click");
-}
-
-#[test]
 fn a_typed_pattern_filters_instead_of_accepting() {
     let mut d = multi(DlgMode::Open, false);
     d.type_file_name("*");
@@ -107,7 +94,7 @@ fn a_listed_name_or_folder_mode_takes_no_pattern() {
 }
 
 #[test]
-fn many_filters_open_a_list_that_stays_inside_the_top() {
+fn many_filters_open_a_list_no_taller_than_the_room_over_the_field() {
     let filters: Vec<String> = (0..40).map(|i| format!("Type {i}")).collect();
     let mut d = FileDlg::new(
         Fields {
@@ -120,9 +107,8 @@ fn many_filters_open_a_list_that_stays_inside_the_top() {
         vec![],
     );
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
-    let list = d.layout(&text(), 11, R, &ControlMetrics::CLASSIC).filetype.list;
-    assert!(list.y >= 0, "the list starts at y {} inside the client", list.y);
-    assert!(list.bottom() <= R.bottom());
+    let l = d.layout(&text(), 11, R, &ControlMetrics::CLASSIC).filetype;
+    assert!(l.list.height <= l.field.y, "{:?}", l.list);
 }
 
 #[test]

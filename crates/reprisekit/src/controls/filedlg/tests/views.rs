@@ -15,7 +15,6 @@ fn the_views_menu_hangs_under_its_pressed_button_and_lights_under_the_pointer() 
     assert!(matches!(d.click(R, views, Mods::default()), Event::Redraw));
     let c = d.context.as_ref().expect("the menu opens");
     assert_eq!((c.at, c.hot[0]), ((button.x, button.bottom()), None));
-    d.hosted = true;
     assert_ne!(shot(&d).get(button.x, button.y), closed.get(button.x, button.y), "held down");
     let level = d.context_levels(&text, 11, R, TextUnits::ONE).swap_remove(0);
     let third = level.layout.rows[2];
@@ -86,7 +85,7 @@ fn the_glass_views_menu_is_drawn_as_pinned() {
     let mut got = Vec::new();
     for (pct, s) in [(100, 1), (100, 2), (200, 1), (200, 2)] {
         let theme = crate::interfaces::theme_for(Interface::Glass).with_form_text(pct);
-        let text = TextRenderer::load(&theme.fonts);
+        let text = Rc::new(TextRenderer::load(&theme.fonts));
         let mut d = sample();
         d.set_text(theme.text);
         d.follow_look(&theme.paint());
@@ -103,21 +102,15 @@ fn the_glass_views_menu_is_drawn_as_pinned() {
         d.press_with(&text, theme.fonts.size_px, r, hit, press_at(at), false);
         assert_eq!(d.context.as_ref().and_then(|c| c.menu), Some(chrome::Menu::Views));
         d.draw(&mut c, &text, &theme.paint(), r, theme.fonts.size_px);
+        draw_popup(&mut d, &mut c, &text, &theme);
         got.push((format!("{pct}% @{s}"), crate::pins::fnv(&c)));
     }
     crate::pins::check("filedlg_views_menu", &got);
 }
 
 #[test]
-fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put() {
+fn an_open_list_or_views_menu_is_hit_where_it_was_put() {
     let text = Rc::new(text());
-    let theme = Theme::default();
-    let paint = classic_paint(&theme.colors, 1);
-    let shot = |d: &FileDlg| {
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        d.draw(&mut c, &text, &paint, R, 11);
-        c
-    };
     let opens = [
         Hit::LookIn(combo::Hit::Drop),
         Hit::FileType(combo::Hit::Drop),
@@ -133,37 +126,12 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
         };
         assert!(popped(&mut d).is_empty(), "{open:?}: nothing while closed");
         d.click(R, Some(open), Mods::default());
-        let whole = shot(&d);
-        let a = popped(&mut d)[0].rect;
         let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
-        let mut own = Canvas::new(a.width as u32, a.height as u32);
-        p.draw_level(0, &mut own, (-a.x, -a.y), &theme, &text);
-        for y in 0..a.height {
-            for x in 0..a.width {
-                assert_eq!(own.get(x, y), whole.get(a.x + x, a.y + y), "{open:?} ({x}, {y})");
-            }
-        }
-        p.host();
         let spot = p.spots()[0];
-        let b = spot.rect;
-        assert_eq!((b.width, b.height), (a.width, a.height), "{open:?}");
-        let home = match spot.anchor {
-            Anchor::Below(under) => (under.x, under.bottom()),
-            // The dialog slides a menu it draws itself inside the client.
-            Anchor::Point(..) => (a.x, a.y),
-            Anchor::Beside { .. } => panic!("{open:?}: a root level"),
-        };
-        assert_eq!((b.x, b.y), home, "{open:?}");
-        match open {
-            Hit::FileType(_) => assert!(b.y > a.y, "{open:?}: under the field, not over it"),
-            _ => assert_eq!(b, a, "{open:?}: where the dialog showed it"),
+        if let Anchor::Below(under) = spot.anchor {
+            assert_eq!((spot.rect.x, spot.rect.y), (under.x, under.bottom()), "{open:?}");
         }
         p.place(0, (900, 700));
-        let bare = shot(&d);
-        assert!(
-            (0..a.height).any(|y| bare.get(a.x + 4, a.y + y) != whole.get(a.x + 4, a.y + y)),
-            "{open:?}: the dialog leaves it out"
-        );
         let (at, want) = match open {
             Hit::LookIn(_) => ((905, 702), Hit::LookIn(combo::Hit::Row(0))),
             Hit::FileType(_) => (

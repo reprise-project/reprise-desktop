@@ -298,12 +298,14 @@ fn a_hosted_menu_and_its_submenu_open_where_the_dialog_shows_them() {
 #[test]
 fn the_menus_and_the_rename_box_are_drawn_as_pinned() {
     crate::pins::fonts();
-    let text = text();
+    let text = Rc::new(text());
+    let theme = Theme { access_keys: true, ..Theme::default() };
     let mut got = Vec::new();
     for s in [1, 2] {
-        let shot = |d: &FileDlg| {
-            let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-            d.draw(&mut c, &text, &classic_paint(&ColorScheme::default(), s), R, 11);
+        let shot = |d: &mut FileDlg| {
+            let mut c = Canvas::with_scale(CLIENT.0 as u32, CLIENT.1 as u32, s);
+            d.draw(&mut c, &text, &classic_paint(&theme.colors, 1), R, 11);
+            draw_popup(d, &mut c, &text, &theme);
             c
         };
         let mut d = multi(DlgMode::Open, false);
@@ -311,15 +313,15 @@ fn the_menus_and_the_rename_box_are_drawn_as_pinned() {
         d.click(R, entry_hit(1), Mods::default());
         d.hold_list_keys();
         d.shortcut(R, keysym::MENU, false, false, false);
-        got.push((format!("item menu {s}"), fnv(&shot(&d))));
+        got.push((format!("item menu {s}"), fnv(&shot(&mut d))));
         d.right_click(&text, 11, R, Some(Hit::Shell(shellview::Hit::Background)), (300, 200));
         d.key(R, form::Key::Down, None, Mods::default());
         d.key(R, form::Key::Right, None, Mods::default());
-        got.push((format!("view submenu {s}"), fnv(&shot(&d))));
+        got.push((format!("view submenu {s}"), fnv(&shot(&mut d))));
         d.context = None;
         d.click(R, entry_hit(1), Mods::default());
         d.shortcut(R, keysym::F2, false, false, false);
-        got.push((format!("rename box {s}"), fnv(&shot(&d))));
+        got.push((format!("rename box {s}"), fnv(&shot(&mut d))));
     }
     crate::pins::check("filedlg_menu", &got);
 }

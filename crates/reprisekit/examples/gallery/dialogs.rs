@@ -757,10 +757,19 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
             let click = theme.metrics.click(at.0, at.1, 0);
             d.press_with(&text, theme.fonts.size_px, r, hit, click, false);
             d.draw(&mut dc, &text, &theme.paint(), r, theme.fonts.size_px);
+            draw_file_dialog_popup(&mut d, &mut dc, &theme);
         }
         c.blit_over(10 + i as i32 * (w + 10), 10, &dc);
     }
     c
+}
+
+/// `d`'s open list or menu, over the dialog drawn at (0, 0) of `c`.
+pub fn draw_file_dialog_popup(d: &mut filedlg::FileDlg, c: &mut Canvas, theme: &Theme) {
+    use reprisekit::controls::hosted::Hosted;
+    let text = std::rc::Rc::new(TextRenderer::load(&FontConfig::default()));
+    let p = filedlg::Popped { dlg: d, text: text.clone(), px: theme.fonts.size_px };
+    (0..p.spots().len()).for_each(|level| p.draw_level(level, c, (0, 0), theme, &text));
 }
 
 /// A point over Organize on the Glass dialog's command bar.

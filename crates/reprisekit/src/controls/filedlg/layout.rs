@@ -229,9 +229,7 @@ impl FileDlg {
         }
     }
 
-    /// The list hangs under the field, where a host shows it on a popup. One the dialog draws
-    /// itself opens above the field when it would pass the client's bottom, where it could not be
-    /// clicked.
+    /// The list hangs under the field.
     pub(super) fn filetype_layout(
         &self,
         field: Rect,
@@ -244,10 +242,6 @@ impl FileDlg {
         let mut filetype = combo::layout(&self.filetype, field, cm);
         move_list(&mut filetype, (field.x, field.bottom()));
         combo::widen_list(&self.filetype, &mut filetype, text, px, list_right);
-        if !self.hosted && filetype.list.bottom() > client.bottom() {
-            let to = (filetype.list.x, filetype.field.y - filetype.list.height);
-            move_list(&mut filetype, to);
-        }
         if let Some(at) = self.filetype.list_at {
             move_list(&mut filetype, at);
         }
