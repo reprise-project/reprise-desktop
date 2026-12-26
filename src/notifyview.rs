@@ -49,7 +49,7 @@ use layout::{Drawn, Painted, sheet_tint};
 use motion::{Motion, destroy, drop_leaving, leave};
 pub(crate) use paint::icons_landed;
 use paint::paint;
-use reply::start_reply;
+use reply::{collapse_idle, start_reply};
 use stack::{
     Arrivals, Item, close_dropped, display_next, enqueue, fold, foldable, in_burst, slot_of,
     take_all,
@@ -347,9 +347,11 @@ pub fn suppress_changed(state: &mut State) {
         }
         return;
     }
+    let mut dropped = Vec::new();
     for n in state.notify.log.release() {
-        enqueue(&mut state.notify.queue, Item::Note(n));
+        dropped.extend(enqueue(&mut state.notify.queue, Item::Note(n)));
     }
+    close_dropped(state, dropped);
     display_next(state);
     changed(state);
 }
@@ -828,13 +830,16 @@ pub fn set_dnd_until(state: &mut State, on: bool, until: Option<i64>) {
     state.notify.log.dnd_until = until.filter(|_| on);
     arm_dnd_timer(state);
     if on {
-        let v = &mut state.notify;
-        v.log.held.clear();
         let manual = Suppress { manual: true, ..Suppress::default() };
         let held = |item: &Item| match item {
             Item::Burst(_) => true,
             Item::Note(n) => !shows_balloon(n, manual, true) && !n.transient,
         };
+        if replying(&state.notify).is_some_and(|i| held(&state.notify.stack[i].item)) {
+            collapse_idle(state);
+        }
+        let v = &mut state.notify;
+        v.log.held.clear();
         v.queue.retain(|q| !held(q));
         let (gone, kept): (Vec<Balloon>, Vec<Balloon>) =
             std::mem::take(&mut v.stack).into_iter().partition(|b| held(&b.item));
@@ -872,6 +877,7 @@ fn arm_dnd_timer(state: &mut State) {
 
 /// Every balloon and sheet comes down at once with the chip, no exit motion; returns their items.
 fn take_down(state: &mut State) -> Vec<Item> {
+    collapse_idle(state);
     let v = &mut state.notify;
     let all = take_all(&mut v.stack, &mut v.leaving);
     let mut items = Vec::with_capacity(all.len());

@@ -890,6 +890,55 @@ fn signals_to(heard: &async_channel::Receiver<crate::tray::TrayCommand>, id: u32
 }
 
 #[test]
+fn a_half_typed_reply_comes_back_whatever_took_its_balloon_down() {
+    const A: u32 = 30;
+    type Down = fn(&mut crate::harness::Harness, &smithay::output::Output);
+    let ways: [(&str, Down); 3] = [
+        ("the history", |h, o| {
+            crate::notifycenter::toggle(&mut h.state, o, Rect::new(900, 740, 16, 28))
+        }),
+        ("Do Not Disturb", |h, _| set_dnd(&mut h.state, true)),
+        ("the last monitor", |h, o| {
+            h.state.scene.remove_output(o);
+            h.state.output_removed(o);
+            h.dispatch();
+            h.output("TEST-2", 1024, 768);
+        }),
+    ];
+    for (way, down) in ways {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        show(&mut h.state, reply_note(1, "Chat"));
+        invoke(&mut h.state, 1, INLINE_REPLY);
+        h.key(A, true);
+        h.key(A, false);
+        down(&mut h, &o);
+        assert!(!balloon_up(&h.state), "{way}");
+        invoke(&mut h.state, 1, INLINE_REPLY);
+        assert_eq!(reply_edit(&h.state).map(|e| e.text()), Some("a"), "{way}");
+    }
+}
+
+#[test]
+fn a_transient_balloon_pushed_out_as_the_held_ones_come_back_closes_for_its_sender() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let (_, heard) = crate::tray::headless(&mut h.state);
+    let mut c = h.connect();
+    let paint = h.map_toplevel(&mut c, "paint", 400, 300);
+    let other = h.map_toplevel(&mut c, "notepad", 300, 200);
+    show(&mut h.state, note(1, "Shot"));
+    h.map_modal(&mut c, "paint", paint, (300, 200));
+    show(&mut h.state, Notification { transient: true, ..note(2, "Volume") });
+    for id in 3..11 {
+        show(&mut h.state, note(id, "Mail"));
+    }
+    assert!(signals_to(&heard, 2).is_empty(), "it waits its turn");
+    h.state.focus_window(other.id);
+    assert_eq!(signals_to(&heard, 2), [format!("closed {REASON_UNDEFINED}")]);
+}
+
+#[test]
 fn a_reply_queued_behind_a_balloon_opens_its_field_and_sends_once_shown() {
     const A: u32 = 30;
     const ENTER: u32 = 28;
