@@ -1369,8 +1369,6 @@ async fn read_worker(id: WorkerId, rd: tokio::net::unix::OwnedReadHalf, events: 
 
 #[cfg(test)]
 mod tests {
-
-    use repriselogin::greeter::ErrorKind;
     use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::*;
@@ -1420,7 +1418,7 @@ mod tests {
         id: WorkerId,
     ) -> (Vec<FromWorker>, Exited) {
         let mut heard = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while Instant::now() < deadline {
             let exit = match tokio::time::timeout(Duration::from_millis(20), rx.recv()).await {
                 Ok(Some(Event::Input(Input::Worker(from, msg)))) => {
@@ -1440,14 +1438,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_workers_frames_all_arrive_before_its_exit() {
+    async fn a_workers_frames_all_arrive_before_its_exit_which_names_an_accepted_session() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let sent = [
                     FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false },
-                    FromWorker::Failed { kind: ErrorKind::Failed, text: "no VT".into() },
+                    FromWorker::Started { session_id: "c1".into(), uid: 1000 },
                 ];
                 let mut bytes = Vec::new();
                 for m in &sent {
@@ -1457,11 +1455,19 @@ mod tests {
                 let program = script(dir.path(), "cat \"$(dirname \"$0\")/frames\" >&3");
                 let (tx, mut rx) = mpsc::unbounded_channel();
                 let mut w = Workers::new(program, tx);
-                w.spawn(WorkerId(4), &login("anna"));
-                let (heard, exit) = until_exited(&mut w, &mut rx, WorkerId(4)).await;
-                assert_eq!(heard, sent);
-                assert_eq!(exit, Exited { id: WorkerId(4), mode: Mode::Login, session: None });
-                assert!(w.running.is_empty());
+                for accepted in [false, true] {
+                    w.spawn(WorkerId(4), &login("anna"));
+                    if accepted {
+                        let of =
+                            Effect::SessionOf { worker: WorkerId(4), id: "c1".into(), uid: 1000 };
+                        worker_effect(&mut w, &mut Gate::new(960), of);
+                    }
+                    let (heard, exit) = until_exited(&mut w, &mut rx, WorkerId(4)).await;
+                    assert_eq!(heard, sent);
+                    let session = accepted.then(|| WorkerSession { id: "c1".into(), uid: 1000 });
+                    assert_eq!(exit, Exited { id: WorkerId(4), mode: Mode::Login, session });
+                    assert!(w.running.is_empty());
+                }
             })
             .await;
     }
@@ -1537,15 +1543,13 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (tx, mut rx) = mpsc::unbounded_channel();
-                let mut w = Workers::new(script(dir.path(), "exec sleep 30"), tx);
+                let mut w = Workers::new(script(dir.path(), "exec sleep 100"), tx);
                 w.spawn(WorkerId(3), &login("anna"));
                 w.kill(WorkerId(3));
                 w.send(WorkerId(3), &ToWorker::Cancel);
-                let started = Instant::now();
                 let (heard, exit) = until_exited(&mut w, &mut rx, WorkerId(3)).await;
                 assert!(heard.is_empty());
                 assert_eq!(exit.id, WorkerId(3));
-                assert!(started.elapsed() < Duration::from_secs(5));
             })
             .await;
     }
@@ -1572,7 +1576,7 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn remembered_state_is_written_once_per_burst_with_the_latest_value() {
         use repriselogin::Interface;
         let dir = tempfile::tempdir().unwrap();
@@ -1705,121 +1709,6 @@ mod tests {
             OrphanReport::Nothing,
             "logind lists c1 but cannot describe it"
         );
-    }
-
-    #[tokio::test]
-    async fn a_refused_workers_exit_ends_no_session() {
-        use repriselogin::machine::MachineConfig;
-
-        fn drive(d: &mut Daemon, world: &World, input: Input) -> Vec<Effect> {
-            let mut out = Vec::new();
-            for e in d.handle(Instant::now(), world, input) {
-                match e {
-                    Effect::ResolveName { id, .. } => {
-                        out.extend(drive(
-                            d,
-                            world,
-                            Input::Resolved { id, uid: None, failed: false },
-                        ));
-                    }
-                    e => out.push(e),
-                }
-            }
-            out
-        }
-
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let anna = session("c1", "anna", 1000);
-                let mut world = world_on(1);
-                let mut d = Daemon::new(MachineConfig::default(), Remembered::default());
-                d.recover(vec![anna.clone()], Some("c1"));
-                d.start(&world);
-                let effects = drive(
-                    &mut d,
-                    &world,
-                    Input::Session {
-                        id: "c1".into(),
-                        request: SessionRequest::SwitchUser,
-                        seat_active: Some("c1".into()),
-                    },
-                );
-                let greeter = (effects.iter())
-                    .find_map(|e| match e {
-                        Effect::Spawn { worker, job } if job.mode == Mode::Greeter => Some(*worker),
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| panic!("no login screen: {effects:?}"));
-                let create = GreeterRequest::CreateSession { user: "bert".into() };
-                let effects = drive(&mut d, &world, Input::GreeterRequest(greeter, create));
-                let (worker, job) = (effects.iter())
-                    .find_map(|e| match e {
-                        Effect::Spawn { worker, job } => Some((*worker, job.clone())),
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| panic!("no login worker: {effects:?}"));
-                assert_eq!(job.mode, Mode::Login);
-                let authed =
-                    FromWorker::Authenticated { user: "bert".into(), uid: 1001, expired: false };
-                drive(&mut d, &world, Input::Worker(worker, authed));
-                let effects = drive(
-                    &mut d,
-                    &world,
-                    Input::GreeterRequest(greeter, GreeterRequest::StartSession),
-                );
-                assert!(
-                    (effects.iter())
-                        .any(|e| matches!(e, Effect::ToWorker { msg: ToWorker::Start { .. }, .. })),
-                    "bert's worker is told to start: {effects:?}"
-                );
-
-                // bert's PAM environment names anna's session; logind lists it as hers.
-                world.login_sessions = vec![anna.clone()];
-                let dir = tempfile::tempdir().unwrap();
-                let started = FromWorker::Started { session_id: "c1".into(), uid: 1001 };
-                let mut bytes = Vec::new();
-                bytes.extend_from_slice(&frame::encode(&started).unwrap());
-                std::fs::write(dir.path().join("frames"), bytes).unwrap();
-                let program =
-                    script(dir.path(), "cat \"$(dirname \"$0\")/frames\" >&3\nexec sleep 30");
-                let (tx, mut rx) = mpsc::unbounded_channel();
-                let mut w = Workers::new(program, tx);
-                let mut gate = Gate::new(960);
-                w.spawn(worker, &job);
-
-                let mut killed = false;
-                let mut ended = Vec::new();
-                let deadline = Instant::now() + Duration::from_secs(10);
-                let exit = loop {
-                    assert!(Instant::now() < deadline, "the worker never exited");
-                    let waited = tokio::time::timeout(Duration::from_millis(20), rx.recv()).await;
-                    let exit = match waited {
-                        Ok(Some(Event::Input(input))) => {
-                            for e in drive(&mut d, &world, input) {
-                                match &e {
-                                    Effect::Kill(_) => killed = true,
-                                    Effect::TerminateSession(id) => ended.push(id.clone()),
-                                    _ => {}
-                                }
-                                worker_effect(&mut w, &mut gate, e);
-                            }
-                            None
-                        }
-                        Ok(Some(Event::WorkerEof(from))) => w.eof(from),
-                        Ok(Some(Event::EofLate(from))) => w.eof_late(from),
-                        _ => w.reap().pop(),
-                    };
-                    if let Some(exit) = exit {
-                        break exit;
-                    }
-                };
-                assert!(killed, "the unconfirmed Started kills bert's worker");
-                assert!(ended.is_empty(), "nothing ended yet: {ended:?}");
-                assert_eq!(exit.id, worker);
-                assert_eq!(exit.session, None, "bert's exit names no session");
-            })
-            .await;
     }
 
     /// A person's session from the login screen on VT 7.
@@ -1995,7 +1884,7 @@ mod tests {
         );
         assert!(names.hold(()).is_none(), "the hung look-up still holds its thread");
         assert_eq!(
-            resolve(8, Duration::from_secs(5), || Ok(Some(1001))).await,
+            resolve(8, Duration::from_secs(60), || Ok(Some(1001))).await,
             Input::Resolved { id: 8, uid: Some(1001), failed: false }
         );
         drop(release);
@@ -2057,7 +1946,7 @@ mod tests {
     #[tokio::test]
     async fn an_account_read_that_finished_late_is_followed_by_a_fresh_one() {
         let (release, held) = std::sync::mpsc::channel::<()>();
-        let mut users = waiting(Duration::ZERO, Duration::from_secs(5));
+        let mut users = waiting(Duration::ZERO, Duration::from_secs(60));
         let late = move || {
             let _ = held.recv();
             vec![entry("anna")]

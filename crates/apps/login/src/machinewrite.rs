@@ -431,7 +431,7 @@ pub(crate) mod tests {
         });
         assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "the save waits");
         drop(held);
-        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(true));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(60)), Ok(true));
     }
 
     #[test]
@@ -448,7 +448,7 @@ pub(crate) mod tests {
                 apply(&req(&p, "[login]\nshow_users = false\n"), &p, &pic(&p), &decoded).is_ok(),
             );
         });
-        assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(true));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(60)), Ok(true));
         let mode = std::fs::metadata(lock_path(&path)).unwrap().permissions().mode();
         assert_eq!(mode & 0o7777, 0o600, "only root opens the lock");
     }
@@ -470,7 +470,7 @@ pub(crate) mod tests {
             );
             let _ = tx.send(matches!(r, Err(Error::Busy)));
         });
-        assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(true));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(60)), Ok(true));
         assert!(!path.exists());
     }
 

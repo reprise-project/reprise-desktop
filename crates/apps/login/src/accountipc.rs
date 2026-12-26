@@ -250,7 +250,7 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_peer_with_no_account_is_refused_without_waiting_for_its_request() {
         let local = tokio::task::LocalSet::new();
         local
