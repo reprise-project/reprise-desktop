@@ -220,6 +220,7 @@ pub(crate) fn take_scanned() -> usize {
     SCANNED.with(|c| c.replace(0))
 }
 pub(crate) use shape::joins;
+pub(crate) use wrap::{may_break, part_len};
 pub use wrap::{wrap, wrap_bold, wrap_capped, wrap_chars};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
