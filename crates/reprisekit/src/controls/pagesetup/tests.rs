@@ -155,6 +155,7 @@ fn margins_read_in_millimetres_to_a_hundredth() {
 fn letter_is_the_paper_of_the_americas_and_a4_of_the_rest() {
     assert_eq!(paper_for_locale("en_US.UTF-8").media, "na_letter_8.5x11in");
     assert_eq!(paper_for_locale("fr_CA").media, "na_letter_8.5x11in");
+    assert_eq!(paper_for_locale("es_NI.UTF-8").media, "na_letter_8.5x11in");
     assert_eq!(paper_for_locale("de_DE.UTF-8@euro").media, "iso_a4_210x297mm");
     assert_eq!(paper_for_locale("C").media, "iso_a4_210x297mm");
 }
