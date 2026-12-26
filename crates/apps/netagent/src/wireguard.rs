@@ -1,8 +1,9 @@
 //! Which WireGuard keys a request asks for, ported from NetworkManager's need-secrets for the
-//! `wireguard` setting. NetworkManager never sends REQUEST_NEW for it, so the flag counts for
-//! nothing here. A peer without `preshared-key-flags` is NOT_REQUIRED, which is never asked. A
-//! request that may ask the user and wants nothing asks the private key and every preshared key
-//! left to an agent.
+//! `wireguard` setting (LGPL-2.1-or-later).
+//!
+//! NetworkManager never sends REQUEST_NEW for it, so the flag counts for nothing here. A peer
+//! without `preshared-key-flags` is NOT_REQUIRED, which is never asked. A request that may ask the
+//! user and wants nothing asks the private key and every preshared key left to an agent.
 
 use reprise_network::rules;
 

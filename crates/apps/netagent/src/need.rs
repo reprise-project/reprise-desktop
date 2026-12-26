@@ -1,19 +1,15 @@
-//! Which secret a request asks for, ported from NetworkManager's need-secrets for each method.
+//! Which secret a request asks for, ported from NetworkManager's need-secrets for each method
+//! (LGPL-2.1-or-later).
 //!
 //! A secret is wanted when its value fails the method's rule, under REQUEST_NEW, and when its flags
 //! are NOT_SAVED; NOT_REQUIRED is never asked. A request that may ask the user asks the method's
 //! secret even when nothing is wanted: NetworkManager calls only when it lacks one, and it strips
 //! system secrets from the dict for an agent that may not modify the profile.
 //!
-//! 802.1X stops at the first EAP method whose secret is wanted. Need-secrets leaves a TLS key
-//! password out under REQUEST_NEW alone (the agent still takes that as its refusal, see agent.rs),
-//! and its NOT_REQUIRED passes on to the next method. With nothing wanted, an interactive request
-//! asks a listed key password before the first method's secret, as a refused password would have
-//! been wanted. Hints name the secret whatever its value.
-//!
-//! GSM wants its SIM PIN only when NetworkManager hints it: while the modem is locked and the
-//! profile holds no PIN. A PIN the modem refuses outright fails the activation instead (agent.rs
-//! follows it).
+//! 802.1X stops at the first EAP method whose secret is wanted; a NOT_REQUIRED TLS key password
+//! passes on to the next. REQUEST_NEW alone never makes that password wanted, though the agent
+//! takes it as refused, so with nothing wanted an interactive request asks a listed key password
+//! before the first method's secret.
 
 use std::collections::HashMap;
 
@@ -63,6 +59,8 @@ pub enum Secret {
     AdslPassword,
     /// GSM or CDMA.
     MobilePassword,
+    /// Wanted only by NetworkManager's hint: the modem is locked and the profile holds no PIN. One
+    /// that the modem refuses fails the activation instead.
     SimPin,
     /// A MACsec pre-shared connectivity association key.
     MacsecCak,
