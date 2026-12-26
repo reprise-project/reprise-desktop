@@ -454,22 +454,6 @@ mod tests {
         assert_eq!(got, published(2, 2), "XSETTINGS says scale 2 at 192 dpi");
     }
 
-    /// `x` grabs the pointer on X window `xid`, confined to it when `confine` is set.
-    fn x_grab(h: &mut Harness, x: &X11Client, xid: u32, confine: bool) {
-        use x11rb::protocol::xproto::{EventMask, GrabMode, GrabStatus};
-        let confine_to = if confine { xid } else { x11rb::NONE };
-        let got = x_answer(h, x, &GrabStatus::SUCCESS, |c| {
-            let mask = EventMask::POINTER_MOTION;
-            let (mode, time) = (GrabMode::ASYNC, x11rb::CURRENT_TIME);
-            (c.grab_pointer(false, xid, mask, mode, mode, confine_to, x11rb::NONE, time))
-                .unwrap()
-                .reply()
-                .unwrap()
-                .status
-        });
-        assert_eq!(got, GrabStatus::SUCCESS);
-    }
-
     /// The cursor position hint of the pointer lock on `surface`, once it has one.
     fn lock_hint(s: &State, surface: &WlSurface) -> Option<Point<f64, Logical>> {
         use smithay::wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint};
@@ -492,7 +476,7 @@ mod tests {
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
         until_defined_cursor(&mut h);
-        x_grab(&mut h, &x, id, true);
+        h.x_grab(&x, id, true);
         let main = h.state.win(w).unwrap().wl_surface().clone();
         h.until("Xwayland confines the pointer", |s| {
             s.pointers.constrained.as_ref() == Some(&main)
