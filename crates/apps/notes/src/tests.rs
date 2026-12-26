@@ -1,6 +1,7 @@
 use super::*;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisebus::testbus::held;
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
 use reprisekit::text::TextRenderer;
@@ -323,9 +324,7 @@ fn the_colour_rows_mark_the_notes_colour_and_a_pick_recolours_it() {
     let menu = n.menu.as_ref().expect("a right-click opens the menu");
     let radios: Vec<Option<(String, bool)>> = (menu.tree().iter())
         .map(|item| match item {
-            reprisekit::controls::menu::MenuItem::Entry { label, checked, .. } => {
-                Some((label.replace('&', ""), *checked))
-            }
+            MenuItem::Entry { label, checked, .. } => Some((label.replace('&', ""), *checked)),
             _ => None,
         })
         .skip(10)
@@ -414,6 +413,13 @@ fn plus_opens_a_note_in_the_same_colour_and_ctrl_n_too() {
     assert_eq!(n.notes.len(), 2);
     assert_eq!(n.notes[1].colour, Colour::Pink);
     assert_eq!(handed.activate.map(|(w, _)| w), Some(n.notes[1].win));
+    n.event(win, press(60, 80, BTN_RIGHT), &mut ctx);
+    let menu = n.menu.take().expect("a right-click opens the menu");
+    let keys = menu.tree().iter().filter_map(|row| match row {
+        MenuItem::Entry { label, shortcut: Some(key), .. } => Some((&**label, &**key)),
+        _ => None,
+    });
+    assert_eq!(keys.collect::<Vec<_>>(), [("New Note", "Ctrl+N")]);
     n.event(
         win,
         Event::Key(KeyInput { sym: 0x6e, utf8: Some("n".into()), mods: Mods::CTRL, edit: None }),

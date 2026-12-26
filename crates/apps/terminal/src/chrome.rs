@@ -100,13 +100,14 @@ pub struct Layout {
     pub band: i32,
 }
 
-fn button_key(id: &str) -> Option<&'static str> {
+fn act_key(id: &str) -> Option<&'static str> {
     Some(match id {
         NEW => "Ctrl+Shift+T",
         COPY => "Ctrl+Shift+C",
         PASTE => "Ctrl+Shift+V",
         FIND => "Ctrl+Shift+F",
         SETTINGS => "Ctrl+Shift+,",
+        SELECT_ALL => "Ctrl+Shift+A",
         _ => return None,
     })
 }
@@ -387,7 +388,7 @@ impl Terminal {
             TipOn::Menu => (kit_tr!("tabstrip-new-tab-menu"), Some("Ctrl+Shift+Space")),
             TipOn::Button(i) => match self.w.chrome.bar.items.get(i)? {
                 Item::Button { id, label, .. } | Item::DropButton { id, label, .. } => {
-                    (label.clone()?, button_key(id))
+                    (label.clone()?, act_key(id))
                 }
                 _ => return None,
             },
@@ -526,7 +527,10 @@ impl Terminal {
             rows.push((ctxmenu::item(&tr!("link-copy"), true), Some(Pick::Copy(uri))));
             rows.push((MenuItem::Separator, None));
         }
-        let act = |label: String, on: bool, id| (ctxmenu::item(&label, on), Some(Pick::Act(id)));
+        let act = |label: String, on: bool, id| {
+            let key = act_key(id).map(str::to_string);
+            (ctxmenu::item(&label, on).shortcut(key), Some(Pick::Act(id)))
+        };
         rows.extend([
             act(tr!("menu-copy"), selected, COPY),
             act(tr!("menu-paste"), true, PASTE),

@@ -792,6 +792,10 @@ fn push_item_rows(
         match verb {
             Verb::OpenWith => m.sub(item, open_with_menu(open_with)),
             Verb::SendTo => m.sub(item, send_to_menu(send_to, Command::SendTo)),
+            Verb::CopyAsPath => {
+                let key = accel::shortcut(KEYS, Command::CopyAsPath);
+                m.row(item.shortcut(key), item_command(verb));
+            }
             Verb::Delete => m.row(item.shortcut(Some("Del".into())), item_command(verb)),
             Verb::Rename => m.row(item.shortcut(Some("F2".into())), item_command(verb)),
             Verb::Properties => m.row(item.shortcut(Some("Alt+Enter".into())), item_command(verb)),
