@@ -320,22 +320,32 @@ fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
 /// A PNG, JPEG or SVG at `px` square; XPM is not decoded. Sizes past [`MAX_ICON_DIMENSION`] are
 /// refused.
 pub fn decode(path: &Path, px: u32) -> Option<Canvas> {
-    if px == 0 || px > MAX_ICON_DIMENSION {
-        return None;
+    decode_at(path, &[px]).pop().flatten()
+}
+
+fn fits(px: &u32) -> bool {
+    (1..=MAX_ICON_DIMENSION).contains(px)
+}
+
+/// [`decode`] at each of `sizes`, with the file read and decoded once.
+fn decode_at(path: &Path, sizes: &[u32]) -> Vec<Option<Canvas>> {
+    let none = || vec![None; sizes.len()];
+    if !sizes.iter().any(fits) {
+        return none();
     }
     // Before opening: a client-supplied path like `/dev/zero` must not be read.
     if !is_icon_file(path) {
         log::debug!("icon {}: unsupported file type", path.display());
-        return None;
+        return none();
     }
     let bytes = match read_icon_file(path) {
         Ok(b) => b,
         Err(e) => {
             log::warn!("icon {}: {e}", path.display());
-            return None;
+            return none();
         }
     };
-    decode_bytes(path, &bytes, px)
+    decode_bytes_at(path, &bytes, sizes)
 }
 
 pub fn is_icon_file(path: &Path) -> bool {
@@ -350,7 +360,6 @@ pub fn decode_bytes(path: &Path, bytes: &[u8], px: u32) -> Option<Canvas> {
 
 /// Decoded once for all of `sizes`.
 pub fn decode_bytes_at(path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
-    let fits = |px: &u32| (1..=MAX_ICON_DIMENSION).contains(px);
     let fitting: Vec<u32> = sizes.iter().copied().filter(fits).collect();
     // Not the extension: themes ship PNGs named `.svg`.
     let raster = if bytes.starts_with(PNG_SIGNATURE) {
@@ -377,8 +386,15 @@ pub fn decode_bytes_at(path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<C
 /// As [`IconCache::get`](super::IconCache::get) loads it, for a host that reads files off its loop
 /// and hands them to [`IconCache::put_file`](super::IconCache::put_file).
 pub fn decode_file(path: &Path, px: i32, scale: i32) -> Option<Canvas> {
-    let dpx = u32::try_from(px.checked_mul(scale)?).ok()?;
-    decode(path, dpx).map(|c| c.at_scale(scale))
+    decode_file_at(path, &[px], scale).pop().flatten()
+}
+
+/// [`decode_file`] at each of `sizes`, with the file read and decoded once.
+pub fn decode_file_at(path: &Path, sizes: &[i32], scale: i32) -> Vec<Option<Canvas>> {
+    // 0 is a size that decodes to nothing.
+    let device = |px: &i32| px.checked_mul(scale).and_then(|px| px.try_into().ok()).unwrap_or(0);
+    let sizes: Vec<u32> = sizes.iter().map(device).collect();
+    (decode_at(path, &sizes).into_iter()).map(|c| c.map(|c| c.at_scale(scale))).collect()
 }
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
