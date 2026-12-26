@@ -5570,6 +5570,36 @@ fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original()
 }
 
 #[test]
+fn a_put_over_a_file_on_fat_flushes_the_old_one_in_the_bin_and_then_the_new_one_where_it_landed() {
+    let replaced = &["Trash/files/a.txt", "Trash/files", "dest/a.txt", "dest"][..];
+    let beside = &["dest/a (2).txt", "dest"][..];
+    for (op, far, saved, order) in [
+        (DropOp::Move, true, false, replaced),
+        (DropOp::Move, true, true, beside),
+        (DropOp::Move, false, false, replaced),
+        (DropOp::Copy, false, false, replaced),
+    ] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        if saved {
+            let at = b.p("dest/a.txt");
+            super::put::IN_FLUSH.set(Some(Box::new(move || {
+                fs::write(at, "saved").unwrap();
+                // The copy gets its name by a rename on its own drive.
+                crate::trash::CROSS_MOUNTS.set(false);
+            })));
+        }
+        crate::trash::CROSS_MOUNTS.set(far);
+        let synced = crate::testfs::synced(0x4d44, b.t.path(), || {
+            assert!(b.put("a.txt", op, &AtomicBool::new(false)).is_ok());
+        });
+        crate::trash::CROSS_MOUNTS.set(false);
+        assert_eq!(synced, order, "{op:?} far: {far} saved: {saved}");
+    }
+}
+
+#[test]
 fn a_move_to_another_drive_bins_what_it_replaces_after_its_copy() {
     let b = Binned::new();
     b.write("src/a.txt", "new");

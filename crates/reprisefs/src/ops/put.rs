@@ -152,6 +152,19 @@ impl Replace<'_> {
         Ok(())
     }
 
+    /// Flushes what `swap` renamed ([`sync_renamed`]). The files it sent to the bin, in `steps`, go
+    /// first: until the new file is on the disk its name still leads to the old one.
+    fn sync(&self, swap: &Swap, steps: &[Undoable]) -> io::Result<()> {
+        let put = match swap {
+            Swap::Numbered(name) => self.dest.with_file_name(name),
+            _ => self.dest.to_path_buf(),
+        };
+        (steps.iter().filter_map(Undoable::replaced))
+            .try_for_each(|old| sync_renamed(old, old))
+            .and_then(|()| sync_renamed(self.dest, &put))
+            .inspect_err(|e| log::warn!("reprisefs: flushing {}: {e}", put.display()))
+    }
+
     /// For a file system that can neither swap two files nor hold one by a second name: sends the
     /// file to its bin, while it is still the one asked about, then has `new` take the name, with
     /// nothing between the two renames. When another file held the name, or takes it in between,
@@ -2201,6 +2214,7 @@ pub(super) fn replace_file(
         return Err(PutError::SameFile);
     }
     let rewritten = link.is_some_and(Link::rewritten);
+    let steps = over.steps.len();
     if moving && rewritten {
         refuse_stuck_original(src)?;
     } else if moving {
@@ -2209,7 +2223,10 @@ pub(super) fn replace_file(
             Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EXDEV) => {
                 refuse_stuck_original(src)?;
             }
-            done => return done,
+            // The flush of the drive at the job's end tells of a failure.
+            done => {
+                return done.inspect(|(swap, _)| drop(there.sync(swap, &over.steps[steps..])));
+            }
         }
     }
     let dir = dest.parent().unwrap_or(Path::new("."));
@@ -2261,12 +2278,12 @@ pub(super) fn replace_file(
             return Err(e);
         }
     };
+    let synced = there.sync(&swap, &over.steps[steps..]);
     let Some(held) = held else {
         return Ok((swap, LeftOut::default()));
     };
     // The new name is on the disk before the original goes.
-    let flushed =
-        sync_renamed(dest, dest).and_then(|()| crate::progress::flushing(|| held.sync_all()));
+    let flushed = synced.and_then(|()| crate::progress::flushing(|| held.sync_all()));
     let left = match flushed {
         Ok(()) => remove_moved(src, read.get()),
         Err(e) => kept_whole(src, e),
