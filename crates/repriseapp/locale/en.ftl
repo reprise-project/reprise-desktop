@@ -32,6 +32,8 @@ system-displays =
     }
 system-session = Session:
 system-version-build = Version { $version } (build { $build })
+# The installed Reprise is newer than the one this session started; version is the older one's.
+system-version-running = Still running { $version } until you log off
 system-interface = { $interface } interface
 system-renderer = { $renderer } renderer
 # software is the software rasteriser drawing on the CPU (llvmpipe, softpipe).

@@ -42,6 +42,21 @@ pub fn log_panics() {
     }));
 }
 
+/// What a program's `--version` prints after its name. `build` is the binary's
+/// `option_env!("REPRISE_BUILD")`, so that a new one recompiles the binary alone.
+pub fn version_line(build: Option<&str>) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match build.filter(|b| !b.is_empty()) {
+        Some(b) => format!("{version} ({b})"),
+        None => version.to_string(),
+    }
+}
+
+/// Which build of a service the lines after this one come from.
+pub fn started(program: &str, build: Option<&str>) {
+    log::info!("{program} {}, process {}", version_line(build), std::process::id());
+}
+
 /// True when stderr is the journal stream `JOURNAL_STREAM` names.
 pub fn on_stream() -> bool {
     names(std::env::var("JOURNAL_STREAM").ok().as_deref(), std::io::stderr().as_fd())
@@ -156,6 +171,15 @@ mod tests {
         for dep in ["zbus::connection", "tracing::span"] {
             assert!(on(log::Level::Warn, dep), "{dep} logs warnings");
             assert!(!on(log::Level::Info, dep), "{dep} does not log at info");
+        }
+    }
+
+    #[test]
+    fn the_version_names_the_build_a_package_compiles_in() {
+        let version = env!("CARGO_PKG_VERSION");
+        assert_eq!(version_line(Some("c46251825")), format!("{version} (c46251825)"));
+        for plain in [None, Some("")] {
+            assert_eq!(version_line(plain), version, "a plain cargo build: {plain:?}");
         }
     }
 

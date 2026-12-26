@@ -2190,6 +2190,7 @@ fn main() {
             std::process::exit(owner::NOT_SERVING);
         }
     };
+    reprisebus::journal::started("reprise-portal", option_env!("REPRISE_BUILD"));
     log::info!("serving {BUS_NAME}");
     let link = inputlink::Link::start().unwrap_or_else(|e| {
         log::error!(

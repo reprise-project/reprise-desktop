@@ -95,10 +95,19 @@ struct AfterRender(bool);
 
 /// `GL_RENDERER`.
 pub fn renderer_name(renderer: &mut GlesRenderer) -> Option<String> {
+    gl_string(renderer, ffi::RENDERER)
+}
+
+/// `GL_VERSION`, which carries Mesa's own.
+pub fn driver_version(renderer: &mut GlesRenderer) -> Option<String> {
+    gl_string(renderer, ffi::VERSION)
+}
+
+fn gl_string(renderer: &mut GlesRenderer, what: ffi::types::GLenum) -> Option<String> {
     renderer
         .with_context(|gl| {
-            // SAFETY: the context is current inside `with_context`; GL_RENDERER is a static string.
-            let name = unsafe { gl.GetString(ffi::RENDERER) };
+            // SAFETY: the context is current inside `with_context`; the string is static.
+            let name = unsafe { gl.GetString(what) };
             // SAFETY: GL returns a NUL-terminated string it owns, or null.
             (!name.is_null())
                 .then(|| unsafe { std::ffi::CStr::from_ptr(name.cast()) })

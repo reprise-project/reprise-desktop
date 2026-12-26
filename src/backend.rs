@@ -462,8 +462,12 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .filter(|c| *c != Capability::Fencing);
     // SAFETY: as above.
     let mut renderer = unsafe { GlesRenderer::with_capabilities(context, capabilities)? };
-    log::info!("renderer: gles2 on {render_node}");
     state.env.gl_renderer = crate::readback::renderer_name(&mut renderer).unwrap_or_default();
+    log::info!(
+        "renderer: {} on {render_node}, {}",
+        state.env.gl_renderer,
+        crate::readback::driver_version(&mut renderer).unwrap_or_default()
+    );
     let mut uploads = crate::dmaupload::Uploads::new(
         render_node.dev_path().unwrap_or_else(|| path.clone()),
         &state.env.gl_renderer,

@@ -96,21 +96,25 @@ pub struct Pace {
 
 impl Pace {
     pub fn done(&mut self, shown: bool, now: Instant, interval: Duration) -> Done {
-        if shown {
-            self.lost = 0;
-        }
         let after_flip = std::mem::replace(&mut self.flipped, shown);
         done(shown, after_flip, self.last_done.map(|t| now.saturating_duration_since(t)), interval)
     }
 
-    /// The next frame waits one `interval`, after more lost ones in a row 1, 2 and 4 s.
-    pub fn lost(&mut self, now: Instant, interval: Duration) {
+    /// The next frame waits one `interval`, after more lost ones in a row 1, 2 and 4 s. True for
+    /// the first of them.
+    pub fn lost(&mut self, now: Instant, interval: Duration) -> bool {
         let wait = match self.lost {
             0 => interval,
             n => Duration::from_secs(1 << (n - 1).min(2)),
         };
         self.lost += 1;
         self.not_before = Some(now + wait);
+        self.lost == 1
+    }
+
+    /// A frame was queued; returns how many were lost before it.
+    pub fn recovered(&mut self) -> u32 {
+        std::mem::take(&mut self.lost)
     }
 }
 
@@ -163,15 +167,13 @@ mod tests {
     fn a_lost_frame_is_drawn_again_later_after_each_in_a_row() {
         let t = Instant::now();
         let mut p = Pace::default();
-        let waits = |p: &mut Pace| {
-            p.lost(t, HZ60);
-            p.not_before.map(|at| at - t)
-        };
-        for want in [HZ60, ms(1000), ms(2000), ms(4000), ms(4000)] {
-            assert_eq!(waits(&mut p), Some(want));
+        let lose = |p: &mut Pace| (p.lost(t, HZ60), p.not_before.map(|at| at - t));
+        assert_eq!(lose(&mut p), (true, Some(HZ60)));
+        for wait in [1000, 2000, 4000, 4000] {
+            assert_eq!(lose(&mut p), (false, Some(ms(wait))), "told once");
         }
-        p.done(true, t, HZ60);
-        assert_eq!(waits(&mut p), Some(HZ60), "a shown frame starts it over");
+        assert_eq!(p.recovered(), 5);
+        assert_eq!(lose(&mut p), (true, Some(HZ60)), "it starts over");
     }
 
     #[test]

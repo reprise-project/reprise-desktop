@@ -45,7 +45,7 @@ fn entry(program: &str) -> Option<fn(Vec<OsString>)> {
 
 fn version(program: &str, rest: &[OsString]) -> Option<String> {
     matches!(rest, [f] if f == "--version" || f == "-V")
-        .then(|| format!("{program} {}", env!("CARGO_PKG_VERSION")))
+        .then(|| format!("{program} {}", repriseapp::about::version()))
 }
 
 fn main() {
@@ -87,7 +87,8 @@ mod tests {
     #[test]
     fn a_lone_version_flag_prints_the_program_and_version() {
         let args = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();
-        let line = concat!("reprise-notepad ", env!("CARGO_PKG_VERSION"));
+        repriseapp::about::set_build(Some("a1b2c3d"));
+        let line = concat!("reprise-notepad ", env!("CARGO_PKG_VERSION"), " (a1b2c3d)");
         for flag in ["--version", "-V"] {
             assert_eq!(version("reprise-notepad", &args(&[flag])).as_deref(), Some(line));
         }

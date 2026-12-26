@@ -259,7 +259,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     let flags = frame_flags(shows_yuv(&mut b.renderer, &elements));
     let rendered = compositor.render_frame(&mut b.renderer, &elements, clear, flags);
     let modeset = compositor.surface().commit_pending();
-    let failed = rendered.is_err();
+    let failed = rendered.as_ref().err().map(|e| format!("render: {e:?}"));
     let mut feedback = None;
     let drawn = match rendered {
         Ok(r) => {
@@ -310,10 +310,7 @@ pub(super) fn render(state: &mut State, head: Head) {
                 true
             }
         }
-        Err(e) => {
-            log::warn!("{}: render: {e:?}", output.name());
-            false
-        }
+        Err(_) => false,
     };
     drop(compositor);
     drop(elements);
@@ -361,8 +358,8 @@ pub(super) fn render(state: &mut State, head: Head) {
     if !flipping && !asked {
         state.glass.output_stopped(&output);
     }
-    if failed {
-        lost(state, head);
+    if let Some(why) = failed {
+        lost(state, head, &why);
     }
     drivercache::drew(state);
     watch(state);
@@ -428,13 +425,10 @@ fn render_copy(
     let flags = frame_flags(shows_yuv(&mut b.renderer, &elements));
     let rendered = compositor.render_frame(&mut b.renderer, &elements, black, flags);
     let modeset = compositor.surface().commit_pending();
-    let failed = rendered.is_err();
+    let failed = rendered.as_ref().err().map(|e| format!("render: {e:?}"));
     let (drawn, empty) = match rendered {
         Ok(r) => (!r.is_empty, r.is_empty),
-        Err(e) => {
-            log::warn!("{}: render: {e:?}", output.name());
-            (false, false)
-        }
+        Err(_) => (false, false),
     };
     drop(compositor);
     drop(elements);
@@ -453,8 +447,8 @@ fn render_copy(
     if fade_next == crate::sessionfade::Next::Frame {
         schedule(state, output);
     }
-    if failed {
-        lost(state, head);
+    if let Some(why) = failed {
+        lost(state, head, &why);
     }
     drivercache::drew(state);
     watch(state);
@@ -633,8 +627,6 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
     let ok = done.result.is_ok();
     let name = s.output.name();
     match (&done.result, done.kind) {
-        (Err(e), commit::Kind::Flip { modeset: true }) => log::warn!("{name}: modeset: {e}"),
-        (Err(e), commit::Kind::Flip { .. }) => log::warn!("{name}: queue frame: {e}"),
         (Err(e), commit::Kind::Clear) => log::warn!("{name}: power off: {e}"),
         (Err(e), commit::Kind::Gamma) => log::warn!("{name}: set gamma: {e}"),
         (Err(e), commit::Kind::Retrain) => log::warn!("{name}: link retrain: {e}"),
@@ -649,7 +641,7 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
                 }
             }
         }
-        (Ok(_), _) => {}
+        (Ok(_), _) | (Err(_), commit::Kind::Flip { .. }) => {}
     }
     let gamma_failed = !ok && done.kind == commit::Kind::Gamma;
     let after = s.track.done(ok, std::time::Instant::now());
@@ -688,8 +680,10 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
     if ok && done.kind == commit::Kind::Retrain {
         crate::sessionfade::modeset(state, &output);
     }
-    if !ok && flipped_frame {
-        lost(state, head);
+    if let Err(e) = &done.result
+        && flipped_frame
+    {
+        lost(state, head, &format!("{:?}: {e}", done.kind));
     }
     match after.vblank {
         Some(flip) => flipped(state, head, flip),
@@ -707,12 +701,14 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
 }
 
 /// The screen still shows the frame before this one, which is drawn again.
-fn lost(state: &mut State, head: Head) {
+fn lost(state: &mut State, head: Head, why: &str) {
     let Some(s) = surface_mut(state, head) else {
         return;
     };
     let interval = crate::framepace::interval(reprisescene::mode(&s.output).refresh);
-    s.pace.lost(std::time::Instant::now(), interval);
+    if s.pace.lost(std::time::Instant::now(), interval) {
+        log::warn!("{}: {why}", s.output.name());
+    }
     s.pending.asked.add(Ask::Scene);
     queue_render(state, head);
     first_frame(state, head, First::Lost);
@@ -754,6 +750,9 @@ fn finish(
     let drawn = matches!(ended, Ended::Shown(_));
     let empty = matches!(ended, Ended::Empty(_));
     if let Some(s) = surface_mut(state, head) {
+        if drawn && let lost @ 1.. = s.pace.recovered() {
+            log::info!("{}: draws again after {lost} lost frames", output.name());
+        }
         let interval = crate::framepace::interval(reprisescene::mode(output).refresh);
         s.pace.not_before =
             crate::framepace::next_render(drawn, s.pending.asked.redraw, started, interval);

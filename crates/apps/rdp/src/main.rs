@@ -91,6 +91,7 @@ fn main() -> ExitCode {
         },
         _ => None,
     };
+    journal::started("reprise-rdp", option_env!("REPRISE_BUILD"));
     if hand_over.is_some() {
         wayland::hand_over_mode();
     }

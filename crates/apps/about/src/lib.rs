@@ -154,6 +154,7 @@ mod tests {
     fn the_system_view_fits_its_text() {
         let mut facts = SystemFacts {
             version: "0.1.0".into(),
+            running: Some("0.1.0 (c46251825)".into()),
             interface: "Classic".into(),
             renderer: Some("OpenGL ES".into()),
             software: Some("llvmpipe".into()),
