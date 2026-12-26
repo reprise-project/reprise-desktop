@@ -502,8 +502,8 @@ impl Place {
         here: Option<&Place>,
         shares: &[Share],
     ) -> Option<(Place, Option<PathBuf>)> {
-        let s = s.trim();
-        let lower = s.to_lowercase();
+        // A path keeps the blank that a folder's name may end in.
+        let lower = s.trim().to_lowercase();
         let scheme = (lower.split_once(':'))
             .filter(|(_, rest)| rest.bytes().all(|b| b == b'/'))
             .map(|(scheme, _)| scheme);
@@ -1629,12 +1629,13 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_path_drops_its_trailing_slash() {
+    fn a_typed_path_drops_its_trailing_slash_and_keeps_its_blank() {
         let shares = [share()];
         let docs = format!("{}/docs", share().path.display());
         for (typed, want) in [
             ("/tmp/", "/tmp"),
             ("/usr//share/./", "/usr/share"),
+            ("/tmp/Photos ", "/tmp/Photos "),
             ("public on nas/docs/", docs.as_str()),
         ] {
             let (place, dir) = Place::read_address(typed, None, &shares).expect(typed);

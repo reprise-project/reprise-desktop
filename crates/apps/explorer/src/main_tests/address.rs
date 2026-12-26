@@ -71,13 +71,15 @@ fn a_place_landed_while_the_address_drop_is_open_refills_it_once_it_closes() {
 #[test]
 fn navigating_to_the_current_address_re_lists_the_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("one.txt"), "1").expect("write");
+    let photos = dir.path().join("Photos ");
+    std::fs::create_dir(&photos).expect("mkdir");
+    std::fs::write(photos.join("one.txt"), "1").expect("write");
     let mut ctx = test_ctx();
-    let here = Place::Folder(dir.path().to_path_buf());
+    let here = Place::Folder(photos.clone());
     let mut ex = test_explorer(here.clone(), &mut ctx);
     assert_eq!(ex.items.len(), 1);
 
-    std::fs::write(dir.path().join("two.txt"), "2").expect("write");
+    std::fs::write(photos.join("two.txt"), "2").expect("write");
     let reply = navigate(&mut ex, &here.address_in(&[]), &mut ctx);
 
     assert!(reply.redraw);
@@ -697,7 +699,7 @@ fn crumbs_for_a_documents_subfolder_run_through_the_folder_holding_documents() {
 }
 
 #[test]
-fn a_chevron_menu_on_a_dead_mount_opens_empty_and_does_not_block() {
+fn a_chevron_menu_on_a_dead_mount_says_that_it_reads_and_does_not_block() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
     std::fs::create_dir(real.join("inner")).expect("mkdir");
@@ -720,7 +722,7 @@ fn a_chevron_menu_on_a_dead_mount_opens_empty_and_does_not_block() {
             })
             .collect()
     };
-    assert_eq!(rows(&ex), ["(Empty) false"], "open, empty, while the read is out");
+    assert_eq!(rows(&ex), ["Reading... false"]);
 
     closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| rows(ex) == ["inner true"]);

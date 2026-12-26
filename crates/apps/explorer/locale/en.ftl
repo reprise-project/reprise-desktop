@@ -460,6 +460,8 @@ shares-connect-answered-connecting = Connecting...
 chrome-build-toolbar-back = Back
 folders = Folders
 chrome-crumb-menu-empty = (Empty)
+# In place of the subfolders until they are listed
+chrome-crumb-menu-reading = Reading...
 
 removing-poll-removal-error-restoring-file-or-folder = Error Restoring File or Folder
 removing-poll-removal-cannot-restore-name-error = Cannot restore '{ $name }': { $error }.

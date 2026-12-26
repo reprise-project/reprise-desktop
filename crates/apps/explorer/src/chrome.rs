@@ -667,16 +667,17 @@ impl Explorer {
         self.chrome_waits.first(&mut ctx.icons, &names, px)
     }
 
-    /// A row per subfolder, `current` bold; one greyed row when there are none.
+    /// A row per subfolder, `current` bold; one greyed row when there are none or while they are
+    /// read (`None`).
     fn crumb_menu(
         &self,
-        rows: &[(String, Place, foldertree::Own)],
+        rows: Option<&[(String, Place, foldertree::Own)]>,
         current: Option<&Place>,
         ctx: &mut Ctx,
     ) -> Worn {
         let px = crate::fileops::menu_icon_px(&ctx.theme);
         let mut m = Worn::new();
-        for (name, place, own) in rows {
+        for (name, place, own) in rows.unwrap_or_default() {
             let item = MenuItem::entry(name.clone()).bold(current == Some(place));
             let mut names: Vec<String> =
                 (self.place_icon_names(place).into_iter().map(str::to_string)).collect();
@@ -690,9 +691,13 @@ impl Explorer {
             };
             m.row(item, Command::GoTo(place.clone()), (file, names), &mut ctx.icons, px);
         }
-        if rows.is_empty() {
-            let empty = MenuItem::entry(tr!("chrome-crumb-menu-empty")).enabled(false);
-            m.menu.row(empty, Command::Nothing);
+        let none = match rows {
+            None => Some(tr!("chrome-crumb-menu-reading")),
+            Some([]) => Some(tr!("chrome-crumb-menu-empty")),
+            Some(_) => None,
+        };
+        if let Some(text) = none {
+            m.menu.row(MenuItem::entry(text).enabled(false), Command::Nothing);
         }
         m
     }
@@ -749,9 +754,9 @@ impl Explorer {
         let read = move || foldertree::subfolders_worn(&place, &world);
         self.crumb_menu = None;
         let menu = match self.read_job(ctx, read) {
-            Ok(rows) => self.crumb_menu(&rows, current.as_ref(), ctx),
+            Ok(rows) => self.crumb_menu(Some(&rows), current.as_ref(), ctx),
             Err(job) => {
-                let shown = self.crumb_menu(&[], None, ctx);
+                let shown = self.crumb_menu(None, None, ctx);
                 self.crumb_menu = Some(CrumbMenu { shown: shown.menu.clone(), at, current, job });
                 shown
             }
@@ -771,7 +776,7 @@ impl Explorer {
         if !self.popup.as_ref().is_some_and(|p| *p.menu() == m.shown) {
             return false;
         }
-        let menu = self.crumb_menu(&rows, m.current.as_ref(), ctx);
+        let menu = self.crumb_menu(Some(&rows), m.current.as_ref(), ctx);
         self.popup = Some(menu.popup(m.at, ctx));
         true
     }

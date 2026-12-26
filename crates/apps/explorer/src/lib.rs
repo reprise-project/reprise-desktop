@@ -2033,7 +2033,10 @@ impl Explorer {
         is_dir: impl FnOnce(&Path) -> bool + Send + 'static,
         ctx: &mut Ctx,
     ) -> Reply {
-        let typed = text.trim();
+        let typed = match text == self.place.address_in(&self.shares.shares) {
+            true => text,
+            false => text.trim(),
+        };
         self.checking = None;
         let Some((place, dir)) = Place::read_address(typed, Some(&self.place), &self.shares.shares)
         else {
