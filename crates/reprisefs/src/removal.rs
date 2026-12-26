@@ -392,7 +392,8 @@ impl RemoveJob {
         #[cfg(test)]
         let drive = (crate::jobs::ONTO_A_DRIVE.get(), crate::ops::FS_TYPE.get());
         #[cfg(test)]
-        let flush_fault = progress::FLUSH_FAULT.get();
+        let (flush_fault, pulled) =
+            (progress::FLUSH_FAULT.get(), crate::places::PULLED.with_borrow(Clone::clone));
         reprisebus::thread::start("reprisefs-remove", move || {
             #[cfg(test)]
             crate::netshare::silent::ROOT.set(gvfs);
@@ -401,6 +402,7 @@ impl RemoveJob {
                 crate::jobs::ONTO_A_DRIVE.set(drive.0);
                 crate::ops::FS_TYPE.set(drive.1);
                 progress::FLUSH_FAULT.set(flush_fault);
+                crate::places::PULLED.set(pulled);
             }
             let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
                 .map(|undos| undos.hold_bins());
@@ -480,9 +482,10 @@ impl RemoveJob {
                     Err(e) if m.cancelled() && e.kind() != io::ErrorKind::TimedOut => break,
                     Err(e) => {
                         let error = match &places[index] {
-                            Some((path, folder, _)) => {
-                                crate::netshare::met(folder, crate::netshare::met(path, e))
-                            }
+                            Some((path, folder, _)) => crate::places::drive_away(folder)
+                                .unwrap_or_else(|| {
+                                    crate::netshare::met(folder, crate::netshare::met(path, e))
+                                }),
                             None => e,
                         };
                         RemoveEvent::Failed { index, error }
@@ -584,6 +587,21 @@ mod tests {
         };
         let why = reprisekit::ioerr::why(error);
         assert!(why.starts_with("The connection to nas was lost."), "{why}");
+    }
+
+    #[test]
+    fn a_delete_on_a_drive_that_was_pulled_out_names_the_drive() {
+        let t = tempfile::tempdir().unwrap();
+        let stick = t.path().join("STICK");
+        std::fs::create_dir(&stick).unwrap();
+        crate::places::PULLED.set(Some(stick.clone()));
+        let job = RemoveJob::start(vec![Removal::Erase(stick.join("a.txt"))], None, || {});
+        crate::places::PULLED.set(None);
+        let got = run(job, channel().1);
+        let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
+            panic!("{got:?}");
+        };
+        assert_eq!(error.to_string(), "the drive STICK is not connected");
     }
 
     /// Runs `job` to its end, moving `clock` an hour on at each turn once `stuck` holds, so only
