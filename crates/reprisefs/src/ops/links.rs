@@ -567,7 +567,7 @@ mod tests {
         assert_eq!((copied.as_str(), moved.as_str()), (said, said));
         assert_eq!(folder, format!("inner: {said}"));
         assert_eq!(fs::read_link(a.join("ln")).unwrap(), Path::new("file.txt"));
-        assert_eq!(fs::read_dir(&b).unwrap().count(), 0, "nothing landed");
+        assert_eq!(fs::read_dir(&b).unwrap().count(), 0);
         let e = io::Error::from_raw_os_error(libc::EPERM);
         let locked = refused(e, || false);
         assert_eq!(locked.raw_os_error(), Some(libc::EPERM), "a folder that refuses any file");
@@ -765,6 +765,6 @@ mod tests {
         assert_eq!(order, [2, 0, 1, 3]);
         let plain = items(&[a.join("file.txt"), a.join("sub")], DropOp::Copy);
         let order: Vec<_> = super::turns(&plain).iter().map(|t| t.index).collect();
-        assert_eq!(order, [0, 1], "other items keep their order");
+        assert_eq!(order, [0, 1]);
     }
 }

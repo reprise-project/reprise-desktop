@@ -1363,7 +1363,7 @@ mod tests {
                 (emitter.emit(server, "NotificationClosed", &(41u32, 2u32))).await.unwrap();
                 async_io::Timer::after(Duration::from_millis(10)).await;
             }
-            assert_eq!(desk.session(1), None, "the session ended");
+            assert_eq!(desk.session(1), None);
             assert_eq!(desk.session(3), None, "and every other session of the app");
             until_async("the grant goes", || desk.table.lock().unwrap().len() == 1).await;
             let left: Vec<String> =
@@ -2016,8 +2016,8 @@ mod tests {
             let desk = Desk::on(bus, noted_allowed, &[]).await;
             let (code, _, served) = start_closed_during_the_units(&desk, &UNITS, false).await;
             assert_eq!(code, RESPONSE_CANCELLED);
-            assert!(!ASKED_AFTER_UNITS.load(std::sync::atomic::Ordering::SeqCst), "no box");
-            assert!(!served, "no Request object stays behind");
+            assert!(!ASKED_AFTER_UNITS.load(std::sync::atomic::Ordering::SeqCst));
+            assert!(!served);
         });
     }
 
@@ -2037,7 +2037,7 @@ mod tests {
             assert_eq!(granted, Some((false, false)), "not granted, no keys object");
             assert_eq!(desk.start(2, OTHER, true).await, RESPONSE_OK);
             assert_eq!(desk.balloons(1).await, [controlled(OTHER)], "no balloon for the first");
-            assert!(!served, "no Request object stays behind");
+            assert!(!served);
         });
     }
 
@@ -2192,10 +2192,7 @@ mod tests {
             let ((code, _), closed) = futures_lite::future::zip(start, close).await;
             assert!(closed.is_ok(), "the Close is answered: {closed:?}");
             assert_eq!(code, RESPONSE_CANCELLED, "no share picker after the Close");
-            assert!(
-                !crate::tests::request_served(&desk.portal, request.as_str()).await,
-                "no Request object stays behind"
-            );
+            assert!(!crate::tests::request_served(&desk.portal, request.as_str()).await);
         });
     }
 
@@ -2323,10 +2320,7 @@ mod tests {
                 "the clipboard is asked for before Start"
             );
             desk.close(1).await;
-            assert!(
-                desk.set_selection(1, &["text/plain"]).await.is_err(),
-                "no clipboard once closed"
-            );
+            assert!(desk.set_selection(1, &["text/plain"]).await.is_err());
 
             assert_eq!(
                 desk.start_asking(2, APP, true).await,

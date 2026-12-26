@@ -131,7 +131,7 @@ mod tests {
         let entry = entry_of(&data, &allowed);
         assert_eq!((&*entry.exec_line, entry.icon.as_deref()), ("report %f", Some("pie")));
         assert!(entry.terminal);
-        assert!(entry.mime_types.is_empty(), "it opens no file type");
+        assert!(entry.mime_types.is_empty());
         assert_eq!(entry.origin, None, "nor says a key of the file's");
         assert_eq!(entry.added_from.as_ref(), Some(&allowed));
         assert!(listed(std::slice::from_ref(&entry), &allowed));

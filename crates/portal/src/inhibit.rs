@@ -1133,7 +1133,7 @@ mod tests {
             assert!(call.is_err(), "the call fails once its frontend is gone");
             assert!(shared.held.lock().unwrap().is_empty());
             let served = portal.object_server().interface::<_, InhibitRequest>(handle).await;
-            assert!(served.is_err(), "no Request object stays behind");
+            assert!(served.is_err());
             for _ in 0..100 {
                 if calls.lock().unwrap().len() == 2 {
                     break;
@@ -1202,10 +1202,10 @@ mod tests {
             close_request(&client, &portal, handle).await.unwrap();
             open.send(()).await.unwrap();
             let _ = asked.await;
-            assert!(shared.logout_holders().is_empty(), "no logout inhibitor");
+            assert!(shared.logout_holders().is_empty());
             assert!(shared.held.lock().unwrap().is_empty());
             let served = portal.object_server().interface::<_, InhibitRequest>(handle).await;
-            assert!(served.is_err(), "no Request object stays behind");
+            assert!(served.is_err());
             for _ in 0..100 {
                 if calls.lock().unwrap().len() == 2 {
                     break;
@@ -1637,10 +1637,7 @@ mod tests {
                 )
                 .await
                 .unwrap_err();
-            assert!(
-                matches!(zbus::fdo::Error::from(refused), zbus::fdo::Error::AccessDenied(_)),
-                "only the compositor's process may query the session end"
-            );
+            assert!(matches!(zbus::fdo::Error::from(refused), zbus::fdo::Error::AccessDenied(_)));
             let refused = connect(&bus.1)
                 .await
                 .call_method(
@@ -1652,10 +1649,7 @@ mod tests {
                 )
                 .await
                 .unwrap_err();
-            assert!(
-                matches!(zbus::fdo::Error::from(refused), zbus::fdo::Error::AccessDenied(_)),
-                "only the compositor's process may say the session is closing"
-            );
+            assert!(matches!(zbus::fdo::Error::from(refused), zbus::fdo::Error::AccessDenied(_)));
         });
     }
 

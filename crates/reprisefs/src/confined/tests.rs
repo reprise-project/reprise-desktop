@@ -105,7 +105,7 @@ fn a_fifo_is_never_opened_for_reading() {
     assert!(root_of(root.path()).read(Path::new("/fifo.png"), MAX).is_err());
     assert!(crate::ops::read_regular(&fifo, MAX).is_err());
     settle();
-    assert!(!opened.load(std::sync::atomic::Ordering::SeqCst), "the FIFO was opened");
+    assert!(!opened.load(std::sync::atomic::Ordering::SeqCst));
     let _r = fs::File::open(&fifo).unwrap();
     writer.join().unwrap();
 }

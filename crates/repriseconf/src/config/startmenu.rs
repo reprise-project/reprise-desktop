@@ -499,7 +499,7 @@ after = "gone"
         let defaults = default_startmenu_entries();
         let mut want = labels(&defaults);
         want.push("After gone");
-        assert_eq!(labels(&menu), want, "the row goes at the menu's end");
+        assert_eq!(labels(&menu), want);
     }
 
     #[test]
@@ -572,7 +572,7 @@ after = "gone"
         let mut unique = ids.clone();
         unique.sort();
         unique.dedup();
-        assert_eq!(unique.len(), ids.len(), "each id names one row");
+        assert_eq!(unique.len(), ids.len());
     }
 
     #[test]

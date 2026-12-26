@@ -471,7 +471,7 @@ mod tests {
         let mut ctx = crate::dialog::test_ctx(100);
         pick.event(MAIN, Event::Focus(true), &mut ctx);
         let early = pick.event(MAIN, Event::Key(key()), &mut ctx);
-        assert!(!early.quit, "Enter right after the dialog maps saves nothing");
+        assert!(!early.quit);
         assert!(pick.out.lock().unwrap().paths.is_empty());
         pick.event(MAIN, Event::KeyUp(key()), &mut ctx);
         pick.arm.focused(Instant::now() - form::CONSENT_ARM);

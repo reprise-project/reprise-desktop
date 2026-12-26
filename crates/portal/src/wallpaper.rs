@@ -374,7 +374,7 @@ mod tests {
         let reopened = std::fs::OpenOptions::new().write(true).open(&path);
         assert!(reopened.and_then(|mut f| f.write_all(b"other")).is_err());
         drop(file);
-        assert!(std::fs::read(&path).is_err(), "the preview goes with its file");
+        assert!(std::fs::read(&path).is_err());
     }
 
     #[test]
@@ -594,11 +594,8 @@ mod tests {
             assert!(closed.is_ok(), "the Close is answered: {closed:?}");
             READ.open();
             assert_eq!(set.await.unwrap(), crate::RESPONSE_CANCELLED);
-            assert!(
-                !crate::tests::request_served(&portal, &handle).await,
-                "no Request object stays behind"
-            );
-            assert!(!holds_the_memfd(&HELD), "the picture's memfd is closed");
+            assert!(!crate::tests::request_served(&portal, &handle).await);
+            assert!(!holds_the_memfd(&HELD));
         });
     }
 
@@ -695,7 +692,7 @@ mod tests {
         assert!(open.take("org.example.A").is_none(), "a second of A's waits for none");
         drop(first);
         let again = open.take("org.example.A");
-        assert!(again.is_some(), "A asks again once its first request ends");
+        assert!(again.is_some());
         let others: Vec<Turn> = ["B", "C", "D"]
             .iter()
             .map(|id| open.take(&format!("org.example.{id}")).unwrap())
@@ -757,7 +754,7 @@ mod tests {
             assert!(closed.is_ok(), "the Close is answered: {closed:?}");
             HELD_READ.open();
             assert_eq!(first.await.unwrap(), crate::RESPONSE_CANCELLED);
-            assert!(!holds_the_memfd(&HELD_OF_A), "the first call's memfd is closed");
+            assert!(!holds_the_memfd(&HELD_OF_A));
             let again = set_wallpaper_of(&client, &portal, &handle(4), a, other).await;
             assert_eq!(answer(again), crate::RESPONSE_OTHER);
             assert_eq!(OTHER_READS.load(SeqCst), 2, "A's next call is read");

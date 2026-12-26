@@ -1092,10 +1092,7 @@ mod tests {
             assert!(!root.join("files").join(name).exists());
             assert!(!root.join(format!("info/{name}.trashinfo")).exists());
         }
-        assert!(
-            !fs::read_to_string(root.join("directorysizes")).unwrap().contains("oldest"),
-            "the erased folder loses its line"
-        );
+        assert!(!fs::read_to_string(root.join("directorysizes")).unwrap().contains("oldest"));
         for name in ["undated", "newest", "new"] {
             assert!(root.join("files").join(name).exists());
         }

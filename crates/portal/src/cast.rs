@@ -1938,7 +1938,7 @@ mod tests {
         theirs.write_all(&crate::wayland::sync_done()).expect("write");
         assert!(readable(wl.fd()));
         assert_eq!(wake(&mut wl, false), Wake::Nothing);
-        assert!(!readable(wl.fd()), "the socket is read empty");
+        assert!(!readable(wl.fd()));
     }
 
     #[test]
@@ -1956,7 +1956,7 @@ mod tests {
         chunk.size = 4096;
         unfilled(&mut chunk, 64, 256);
         assert_eq!((chunk.offset, chunk.stride), (64, 256));
-        assert_eq!(chunk.size, 0, "a new buffer holds no bytes");
+        assert_eq!(chunk.size, 0);
         assert_ne!(
             chunk.flags & spa_sys::SPA_CHUNK_FLAG_CORRUPTED as i32,
             0,
@@ -1989,7 +1989,7 @@ mod tests {
         };
         // SAFETY: `sb` points at `metas`, which outlives both calls.
         let first = unsafe { find_meta(&mut sb, spa_sys::SPA_META_Cursor) };
-        assert_eq!(first, None, "a meta with null data is not found");
+        assert_eq!(first, None);
         sb.n_metas = 2;
         // SAFETY: as above.
         let second = unsafe { find_meta(&mut sb, spa_sys::SPA_META_Cursor) };
@@ -2144,7 +2144,7 @@ mod tests {
         let mut d = BufferDamage::default();
         assert_eq!(d.of(1, FHD), vec![rect(0, 0, 1920, 1080)]);
         d.filled(1, &[rect(0, 0, 1920, 1080)], FHD);
-        assert_eq!(d.of(2, FHD), vec![rect(0, 0, 1920, 1080)], "nor does buffer 2");
+        assert_eq!(d.of(2, FHD), vec![rect(0, 0, 1920, 1080)]);
         assert_eq!(d.of(1, FHD), Vec::new(), "buffer 1 holds the latest frame");
     }
 

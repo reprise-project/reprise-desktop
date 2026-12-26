@@ -684,7 +684,7 @@ pub(crate) mod tests {
             others: Vec::new(),
             on_change: None,
             job: Some(Job::new(move || {
-                assert_ne!(std::thread::current().id(), ui, "not on the UI thread");
+                assert_ne!(std::thread::current().id(), ui);
                 Box::new(|f: &mut Form| f.set_text("note", "done"))
             })),
             fit: None,
@@ -773,11 +773,11 @@ pub(crate) mod tests {
     #[test]
     fn prompt_lines_and_buttons_sit_on_the_shared_grid() {
         let [prompt, note] = header(391, "p".into(), "n".into());
-        assert_eq!(prompt.rect, Rect::new(54, 12, 326, 13), "prompt line");
-        assert_eq!(note.rect, Rect::new(54, 38, 326, 13), "note line");
+        assert_eq!(prompt.rect, Rect::new(54, 12, 326, 13));
+        assert_eq!(note.rect, Rect::new(54, 38, 326, 13));
         let [ok, cancel] = buttons(380, 97, ("ok", "OK"), ("cancel", "Cancel"));
-        assert_eq!(ok.rect, Rect::new(224, 97, 75, 23), "accept button");
-        assert_eq!(cancel.rect, Rect::new(305, 97, 75, 23), "cancel button");
+        assert_eq!(ok.rect, Rect::new(224, 97, 75, 23));
+        assert_eq!(cancel.rect, Rect::new(305, 97, 75, 23));
         assert!(matches!(ok.control, Control::Button { default: false, .. }));
         assert!(matches!(cancel.control, Control::Button { default: true, .. }));
     }
@@ -854,6 +854,6 @@ pub(crate) mod tests {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
-        assert_eq!(status.signal(), Some(libc::SIGTERM), "killed by SIGTERM");
+        assert_eq!(status.signal(), Some(libc::SIGTERM));
     }
 }

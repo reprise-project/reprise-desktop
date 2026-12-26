@@ -2462,7 +2462,7 @@ mod tests {
         let chosen = choose_from(Pick::All, SOURCE_MONITOR, &outputs, &[], None, no_dialog)
             .unwrap()
             .unwrap();
-        assert_eq!(chosen.remembered, None, "a trusted start remembers nothing");
+        assert_eq!(chosen.remembered, None);
         let streams: Vec<_> = (chosen.targets.iter().zip(1..))
             .map(|((t, info), node)| {
                 stream_for(node, u64::from(node), t, info.as_ref(), (2, 2), false)
@@ -2605,7 +2605,7 @@ mod tests {
         .unwrap()
         .unwrap();
         let both = [Target::Output("DP-1".into()), Target::Output("DP-2".into())];
-        assert_eq!(offered, both, "the dialog offers every screen");
+        assert_eq!(offered, both);
         assert_eq!(chosen.targets.len(), 1);
         assert_eq!(chosen.targets[0].0, Target::Output("DP-2".into()));
         assert_eq!(chosen.targets[0].1.as_ref().map(|o| (o.x, o.y)), Some((1920, 0)));
@@ -2901,9 +2901,9 @@ mod tests {
                 xdp.close().await.unwrap();
             };
             let (cancelled, ()) = futures_lite::future::zip(dialog, leave).await;
-            assert!(cancelled.unwrap(), "the dialog is cancelled");
+            assert!(cancelled.unwrap());
             let served = portal.object_server().interface::<_, Request>(&handle).await;
-            assert!(served.is_err(), "no Request object stays behind");
+            assert!(served.is_err());
             assert!(lock(&frontend.requests).open.is_empty());
         });
     }
@@ -3210,7 +3210,7 @@ mod tests {
             };
             let both = futures_lite::future::zip(dialog(1), dialog(2));
             let ((first, second), ()) = futures_lite::future::zip(both, close).await;
-            assert!(first && second, "both dialogs are cancelled");
+            assert!(first && second);
         });
     }
 

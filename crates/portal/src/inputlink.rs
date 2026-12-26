@@ -1506,10 +1506,7 @@ pub(crate) mod tests {
             "one past {SHORTCUTS} is refused"
         );
         held.pop();
-        assert!(
-            link.create_shortcuts("org.example.App").is_some(),
-            "a dropped object frees its place"
-        );
+        assert!(link.create_shortcuts("org.example.App").is_some());
     }
 
     #[test]
@@ -1520,7 +1517,7 @@ pub(crate) mod tests {
             .collect();
         assert!(link.create_capture().is_none(), "one past {CAPTURES} is refused");
         held.pop();
-        assert!(link.create_capture().is_some(), "a dropped capture frees its place");
+        assert!(link.create_capture().is_some());
     }
 
     #[test]
@@ -1566,8 +1563,8 @@ pub(crate) mod tests {
         );
         drop(handle);
         let (app_id, destroyed) = compositor.join().unwrap();
-        assert_eq!(app_id, "org.example.Player", "create_shortcuts carries the app id");
-        assert!(destroyed, "dropping the handle destroys the object");
+        assert_eq!(app_id, "org.example.Player");
+        assert!(destroyed);
     }
 
     #[test]
@@ -1986,7 +1983,7 @@ pub(crate) mod tests {
                 size_of::<libc::c_int>() as libc::socklen_t,
             )
         };
-        assert_eq!(set, 0, "SO_SNDBUF is set");
+        assert_eq!(set, 0);
         let (drain, drain_rx) = channel::<()>();
         let compositor = std::thread::spawn(move || {
             fake_compositor(&mut theirs, 2, 15);

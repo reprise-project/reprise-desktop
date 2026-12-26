@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(app.ow.chosen().map(|p| p.id.as_str()), Some("zed"));
         assert_eq!(app.input.choices, update.choices);
         assert_eq!(app.row_icons.len(), 5, "one icon slot per row");
-        assert!(app.pending.lock().unwrap().is_empty(), "the update is used up");
+        assert!(app.pending.lock().unwrap().is_empty());
     }
 
     #[test]

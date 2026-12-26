@@ -261,7 +261,7 @@ mod tests {
         let Control::Check { label, .. } = &f.item("choice0").unwrap().control else {
             panic!("a check box");
         };
-        assert_eq!(label.replacen('&', "", 1), words, "the check box's label keeps its whole text");
+        assert_eq!(label.replacen('&', "", 1), words);
         assert_eq!(f.item("choice0").unwrap().rect.width, 354, "the rect spans the room");
         let Control::Label { text: shown, .. } = &f.item("choice1-label").unwrap().control else {
             panic!("a label");

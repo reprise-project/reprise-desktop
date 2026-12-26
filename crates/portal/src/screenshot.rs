@@ -803,14 +803,8 @@ mod tests {
             assert!(closed.is_ok(), "the Close is answered: {closed:?}");
             FOCUSED.open();
             assert_eq!(shot.await.unwrap(), crate::RESPONSE_CANCELLED);
-            assert!(
-                !ASKED_AFTER_FOCUSED.load(std::sync::atomic::Ordering::SeqCst),
-                "no prompt comes up for the closed request"
-            );
-            assert!(
-                !crate::tests::request_served(&portal, &handle).await,
-                "no Request object stays behind"
-            );
+            assert!(!ASKED_AFTER_FOCUSED.load(std::sync::atomic::Ordering::SeqCst));
+            assert!(!crate::tests::request_served(&portal, &handle).await);
         });
         assert!(compositor.join().unwrap(), "the query is let go");
     }

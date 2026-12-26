@@ -210,7 +210,7 @@ mod tests {
             client.draw(&long, &[16], false),
             Ok(vec![Drawn::Refused(format!("an svg past {FILE_MAX} bytes"))])
         );
-        assert_eq!(client.pid(), None, "nothing was started");
+        assert_eq!(client.pid(), None);
         let Err(NoPicture::Broken(why)) = client.draw(b"<svg/>", &[16], false) else {
             panic!("no reprise-decode to start")
         };

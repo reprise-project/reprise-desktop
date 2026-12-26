@@ -237,7 +237,7 @@ mod tests {
 
         OPEN.store(true, Ordering::SeqCst);
         settled(path);
-        assert_eq!(calls(&hooks, 1), 1, "the hooks run once it answers");
+        assert_eq!(calls(&hooks, 1), 1);
         assert_eq!(list(path, true, held), Some(7));
     }
 

@@ -455,7 +455,7 @@ mod tests {
     #[test]
     fn a_call_without_filters_gets_no_filter_back() {
         let input = base_input(Kind::Open, "Open".into(), &HashMap::new());
-        assert!(input.filters.is_empty(), "no filter is made up");
+        assert!(input.filters.is_empty());
         let out = Output { paths: vec![b"/tmp/a".to_vec()], filter: Some(0), choices: vec![] };
         let (code, r) = reply(&out, &input.filters);
         assert_eq!(code, crate::RESPONSE_OK);

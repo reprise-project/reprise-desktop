@@ -546,7 +546,7 @@ mod tests {
             .err()
             .expect("a certificate that cannot be read is an error");
         assert_eq!(e.kind(), io::ErrorKind::IsADirectory);
-        assert_eq!(fs::read(dir.path().join(KEY)).unwrap(), key, "the key is kept");
+        assert_eq!(fs::read(dir.path().join(KEY)).unwrap(), key);
     }
 
     #[test]
@@ -562,7 +562,7 @@ mod tests {
         std::thread::spawn(move || {
             repriseconfine::no_new_privs().unwrap();
             landlock::restrict_self(landlock::Handled::all(landlock::abi())).unwrap();
-            assert_eq!(hostname(), node, "the host name is uname's node name");
+            assert_eq!(hostname(), node);
         })
         .join()
         .unwrap();

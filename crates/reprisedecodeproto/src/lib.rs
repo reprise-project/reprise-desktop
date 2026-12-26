@@ -318,7 +318,7 @@ mod tests {
             let profile = p.profile.clone().unwrap();
             let mut again = Vec::new();
             Reply::Picture(p).write_to(&mut again).unwrap();
-            assert!(again == bytes, "written as read");
+            assert!(again == bytes);
             (profile, bytes)
         };
         assert_eq!(read(b"icc").0, b"icc");

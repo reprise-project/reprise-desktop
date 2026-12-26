@@ -434,7 +434,7 @@ mod tests {
         let file = write(&dir, 42, "cat", "png", b"picture").unwrap();
         assert!(recycle(&file, "cat (recovered)").is_err());
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
-        assert_eq!(left, std::slice::from_ref(&file), "nothing but the recovery file");
+        assert_eq!(left, std::slice::from_ref(&file));
         assert_eq!(std::fs::read(&file).unwrap(), b"picture");
     }
 

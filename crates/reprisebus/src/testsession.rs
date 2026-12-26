@@ -344,7 +344,7 @@ mod tests {
             "the system data folder holds the mime database alone: {shared:?}"
         );
         let fixture = dir().join("share/icons").join(icons());
-        assert!(fixture.join("index.theme").is_file(), "the fixture theme is there");
+        assert!(fixture.join("index.theme").is_file());
         assert!(
             fixture.join("32x32/apps/system-run.png").is_file(),
             "the fixture icons reach reprisekit's art"
@@ -364,8 +364,8 @@ mod tests {
         for var in DROPPED {
             assert_eq!(std::env::var_os(var), None, "{var} is unset");
         }
-        assert!(zbus::block_on(zbus::Connection::system()).is_err(), "no system bus");
-        assert!(zbus::block_on(zbus::Connection::session()).is_err(), "no session bus");
+        assert!(zbus::block_on(zbus::Connection::system()).is_err());
+        assert!(zbus::block_on(zbus::Connection::session()).is_err());
     }
 
     #[test]
@@ -379,7 +379,7 @@ mod tests {
         }
         sweep(parent.path());
         let kept: Vec<bool> = names.iter().map(|n| parent.path().join(n).exists()).collect();
-        assert_eq!(kept, [false, true, true], "only the exited process's folder goes");
+        assert_eq!(kept, [false, true, true]);
     }
 
     #[test]

@@ -90,6 +90,6 @@ mod tests {
         let bus = crate::testbus::bus_with_services_in(services.path());
         let read = zbus::block_on(async { bitrate(&connect(&bus.1).await, "wlan0").await });
         assert!(read.is_err(), "no NetworkManager, no bitrate: {read:?}");
-        assert!(!started.exists(), "NetworkManager is not started");
+        assert!(!started.exists());
     }
 }

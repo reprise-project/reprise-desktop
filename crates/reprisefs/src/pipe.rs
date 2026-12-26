@@ -481,9 +481,9 @@ mod tests {
             .collect();
         let (other, write) = pipe();
         write_detached(write, big.clone());
-        assert_eq!(read_all(other).len(), big.len(), "another reader gets it all");
+        assert_eq!(read_all(other).len(), big.len());
         let last = stalled.into_iter().last().unwrap();
-        assert_eq!(read_all(last).len(), big.len(), "the 17th reader gets it all");
+        assert_eq!(read_all(last).len(), big.len());
     }
 
     #[test]
@@ -526,7 +526,7 @@ mod tests {
             .collect();
         jobs.swap(0, MAX_JOBS + 9);
         cap_jobs(&mut jobs);
-        assert_eq!(jobs.len(), MAX_JOBS, "the writer keeps MAX_JOBS readers");
+        assert_eq!(jobs.len(), MAX_JOBS);
         let oldest = start + Duration::from_millis(10);
         assert!(
             jobs.iter().all(|j| j.deadline >= oldest),
@@ -583,7 +583,7 @@ mod tests {
         write_detached(write, small.clone());
         let got = reprisebus::ready(&other, libc::POLLIN, Some(CEILING));
         assert_ne!(got.unwrap(), 0, "the other reader gets its bytes");
-        assert_eq!(read_all(other), &small[..], "the other reader gets them all");
+        assert_eq!(read_all(other), &small[..]);
         assert!(hung_up(&read, CEILING), "the stalled reader is closed at its deadline");
     }
 

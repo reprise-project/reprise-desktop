@@ -197,7 +197,7 @@ fn the_thumbnails_go_and_their_folder_stays() {
     p.empty(Part::Thumbnails).unwrap();
     assert!(cache.join("thumbnails").is_dir());
     assert_eq!(fs::read_dir(cache.join("thumbnails")).unwrap().count(), 0);
-    assert!(cache.join("loose").exists(), "the rest of the cache stays");
+    assert!(cache.join("loose").exists());
     assert_eq!(p.count(Part::Thumbnails).size, 0);
 }
 
@@ -719,9 +719,9 @@ fn a_read_only_folder_deep_in_the_thumbnails_keeps_its_files_and_the_rest_goes()
         told => panic!("{told:?}"),
     };
     assert_eq!(kind, io::ErrorKind::PermissionDenied);
-    assert_eq!(names, ["locked"], "every file next to the read-only folder goes");
+    assert_eq!(names, ["locked"]);
     assert!(locked.join("held.png").exists());
-    assert!(!cache.join("thumbnails/normal").exists(), "the other folders go");
+    assert!(!cache.join("thumbnails/normal").exists());
     let blocks = |p: &Path| fs::symlink_metadata(p).unwrap().blocks() * 512;
     assert_eq!(
         left,

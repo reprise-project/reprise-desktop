@@ -472,9 +472,9 @@ mod tests {
         assert!(stream.running, "its node runs");
         assert_eq!(Target::monitor(&snap, sink), Some(Target(Kind::Monitor(40))));
         assert_eq!(Target::stream(&snap, stream), Some(Target(Kind::Stream(60))));
-        assert_eq!(Target::monitor(&snap, source), None, "a source has no monitor");
+        assert_eq!(Target::monitor(&snap, source), None);
         assert_eq!(Target::source(&snap, source), Some(Target(Kind::Source(50))));
-        assert_eq!(Target::source(&snap, sink), None, "a sink is no source");
+        assert_eq!(Target::source(&snap, sink), None);
         let elsewhere = Snapshot::default();
         assert_eq!(Target::monitor(&elsewhere, sink), None, "not one of its sinks");
         assert_eq!(Target::stream(&elsewhere, stream), None, "not one of its streams");
@@ -640,7 +640,7 @@ mod tests {
         assert!(proc.exists(), "the recorder runs");
         m.keep(&[], now);
         assert_eq!(m.metered(), []);
-        assert!(!proc.exists(), "the recorder is gone");
+        assert!(!proc.exists());
     }
 
     #[test]

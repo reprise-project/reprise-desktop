@@ -302,7 +302,7 @@ mod tests {
         assert!(delete(vec![erase(&dir), erase(&link)]).is_ok());
         assert!(!dir.exists());
         assert!(std::fs::symlink_metadata(&link).is_err());
-        assert!(kept.join("b.txt").is_file(), "the link's folder stays");
+        assert!(kept.join("b.txt").is_file());
     }
 
     #[test]
@@ -313,7 +313,7 @@ mod tests {
         let plan = vec![(gone.clone(), bincap::Plan::Erase), (after.clone(), bincap::Plan::Erase)];
         let (path, e) = delete(plan).unwrap_err();
         assert_eq!(path, gone);
-        assert!(after.is_file(), "the item after the failure stays");
+        assert!(after.is_file());
         assert!(delete_failed_text(&path, &e).starts_with("Cannot delete 'gone.txt': "));
     }
 }

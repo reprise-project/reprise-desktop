@@ -509,13 +509,10 @@ mod tests {
                     Categories=Network;WebBrowser;\n";
         let entry =
             reprisefs::apps::parse_desktop(text, &"firefox.desktop".parse().unwrap()).unwrap();
-        assert!(
-            matches!(
-                compose_argv(&entry, &report(), "foot"),
-                Err(Failure::CannotAttach(name)) if name == "Firefox"
-            ),
-            "a mail with an attachment is refused"
-        );
+        assert!(matches!(
+            compose_argv(&entry, &report(), "foot"),
+            Err(Failure::CannotAttach(name)) if name == "Firefox"
+        ));
         let bare = Mail { attachments: Vec::new(), ..report() };
         assert!(compose_argv(&entry, &bare, "foot").is_ok());
     }

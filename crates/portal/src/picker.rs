@@ -545,10 +545,10 @@ mod tests {
             });
             until_waiting(&turns, 1);
             let early = now_up.recv_timeout(Duration::from_millis(100));
-            assert!(early.is_err(), "the second picker waits while the first is up");
+            assert!(early.is_err());
             drop(first);
             let late = now_up.recv_timeout(Duration::from_secs(60));
-            assert!(late.is_ok(), "the second picker opens once the first is answered");
+            assert!(late.is_ok());
         });
     }
 
@@ -1072,7 +1072,7 @@ mod tests {
         assert_eq!(selection(&rows(), &p.form), Some(1), "the last pick starts selected");
         let ev = p.form.key(form::Key::Enter);
         p.decide(ev);
-        assert_eq!(*chosen.lock().unwrap(), None, "Enter shares nothing");
+        assert_eq!(*chosen.lock().unwrap(), None);
         assert_eq!(p.form.default_button(), p.form.index_of("cancel"));
     }
 
@@ -1276,7 +1276,7 @@ mod tests {
         };
         let share = |p: &mut Prompt| p.decide(form::Event::Pressed("share"));
         let mut p = open();
-        assert!(p.decide(form::Event::Cancel).quit, "Cancel closes the picker");
+        assert!(p.decide(form::Event::Cancel).quit);
         assert!(!share(&mut p).quit, "a Share after it answers nothing");
         assert_eq!(*chosen.lock().unwrap(), None, "the Cancel stands");
         assert!(share(&mut open()).quit);

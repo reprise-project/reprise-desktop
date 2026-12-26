@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(renamed[0].name, "Renamed", "a signal reads the list again");
 
         crate::wait(d.release_name(NAME)).unwrap();
-        assert_eq!(next(), None, "kdeconnectd left the bus");
+        assert_eq!(next(), None);
     }
 
     #[test]

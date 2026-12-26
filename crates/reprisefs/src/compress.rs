@@ -571,7 +571,7 @@ pub(crate) mod tests {
             .arg("inner.txt")
             .status()
             .unwrap();
-        assert!(st.success(), "bsdtar made the tar");
+        assert!(st.success());
         d.file("@x", "at");
         let c = Compress { paths: vec![d.join("@x")], zip: d.join("@x.zip") };
         let got = events(&c, &Meter::default(), None);
@@ -581,7 +581,7 @@ pub(crate) mod tests {
         );
         let listed = crate::archive::list(&c.zip, &Meter::default()).unwrap();
         let listed: Vec<_> = (listed.iter()).map(|e| (e.path.clone(), e.size)).collect();
-        assert_eq!(listed, [(PathBuf::from("@x"), 2)], "the zip holds @x alone");
+        assert_eq!(listed, [(PathBuf::from("@x"), 2)]);
     }
 
     #[test]
@@ -974,7 +974,7 @@ pub(crate) mod tests {
             .arg("back\\slash.txt")
             .status()
             .unwrap();
-        assert!(st.success(), "bsdtar made the zip");
+        assert!(st.success());
         let listed = crate::archive::list(&zip, &Meter::default()).unwrap();
         let listed: Vec<_> = (listed.iter()).map(|e| e.path.clone()).collect();
         assert!(listed.contains(&PathBuf::from("back/slash.txt")), "{listed:?}");

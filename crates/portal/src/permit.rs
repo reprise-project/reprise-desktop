@@ -748,7 +748,7 @@ mod tests {
         let name = "\u{1F468}\u{200D}\u{1F469}".repeat(50);
         let cut = who(&name);
         assert!(cut.ends_with("..."), "{cut:?} ends in ...");
-        assert_eq!(reprisekit::text::first_graphemes(&cut, 40), cut, "40 characters");
+        assert_eq!(reprisekit::text::first_graphemes(&cut, 40), cut);
         assert!(cut.starts_with(reprisekit::text::first_graphemes(&name, 37)));
         assert_eq!(who("Chromium"), "Chromium", "a short name stays whole");
     }
@@ -871,7 +871,7 @@ mod tests {
             let kind = Kind::Shortcuts;
             let mut p = prompt(kind, deskflow(false), CLIENT, None, None, answer.clone());
             let [first, second] = events;
-            assert!(p.decide(first).quit, "the first answer closes the prompt");
+            assert!(p.decide(first).quit);
             assert!(!p.decide(second).quit, "a second answers nothing");
             answer.lock().unwrap().answer
         };
@@ -944,7 +944,7 @@ mod tests {
             panic!("ten lines are a list box");
         };
         assert_eq!(list.items, input.items);
-        assert_eq!(f.focus(), f.index_of("deny"), "Deny has the first focus");
+        assert_eq!(f.focus(), f.index_of("deny"));
         let mut tree = Tree::window("T", client_size(&input));
         let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
         repriseapp::oneshot::access_form(&f, &mut tree, &text, 11);
@@ -999,7 +999,7 @@ mod tests {
             };
             assert!(!p.event(MAIN, Event::Pointer(press), &mut ctx).quit);
         }
-        assert!(!p.answered, "the prompt stays open");
+        assert!(!p.answered);
     }
 
     #[test]

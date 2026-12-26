@@ -1627,7 +1627,7 @@ mod tests {
         let mut a = Asker::new(vec![None, c(Clash::File), c(Clash::File)]);
         assert_eq!(a.answer(Answer::Yes), a.step());
         assert_eq!(a.answer(Answer::Cancel), Step::Cancelled);
-        assert_eq!(a.answer(Answer::Yes), Step::Cancelled, "nothing after");
+        assert_eq!(a.answer(Answer::Yes), Step::Cancelled);
     }
 
     /// A file is still what was seen only unchanged; a folder stays the
@@ -1649,13 +1649,13 @@ mod tests {
         );
         assert!(!sd.renumbered().still(&d), "another folder");
         std::fs::write(&f, "two!").unwrap();
-        assert!(!sf.still(&f), "a rewritten file is not what was seen");
+        assert!(!sf.still(&f));
         assert!(!sf.renumbered().still(&f));
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::write(&d, "a file now").unwrap();
-        assert!(!sd.still(&d), "a file where the folder was is not the folder");
+        assert!(!sd.still(&d));
         std::fs::remove_file(&d).unwrap();
-        assert!(!sd.still(&d), "nothing there is not the folder");
+        assert!(!sd.still(&d));
     }
 
     #[test]

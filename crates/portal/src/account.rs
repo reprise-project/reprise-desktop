@@ -281,11 +281,8 @@ pub(crate) mod tests {
             WHOAMI.open();
             let (code, results) = asked.await.unwrap();
             assert_eq!(code, crate::RESPONSE_CANCELLED);
-            assert!(results.is_empty(), "nothing shared");
-            assert!(
-                !crate::tests::request_served(&portal, &handle).await,
-                "no Request object stays behind"
-            );
+            assert!(results.is_empty());
+            assert!(!crate::tests::request_served(&portal, &handle).await);
         });
     }
 }

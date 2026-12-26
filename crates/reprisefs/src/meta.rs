@@ -448,7 +448,7 @@ mod tests {
         let outside = t.path().join("Trip 2/a\\b\n.png\u{a0}");
         set(Some(&outside)).unwrap();
         assert_eq!(folder_look(&d).1, Some(outside), "escaped and read back");
-        assert!(!read().contains("a\\b\n"), "no raw newline or backslash");
+        assert!(!read().contains("a\\b\n"));
         set(None).unwrap();
         assert_eq!(folder_look(&d).1, None);
         assert!(!d.join(DIRECTORY_FILE).exists(), "nothing left, no file");
@@ -503,11 +503,7 @@ mod tests {
         assert_eq!(folder_icon(d).as_deref(), Some("folder-music"));
         set_folder_icon(d, None).unwrap();
         assert_eq!(folder_icon(d), None);
-        assert_eq!(
-            folder_look(d).1.as_deref(),
-            Some(Path::new("/srv/cover.png")),
-            "clearing the icon keeps the picture"
-        );
+        assert_eq!(folder_look(d).1.as_deref(), Some(Path::new("/srv/cover.png")));
     }
 
     #[test]

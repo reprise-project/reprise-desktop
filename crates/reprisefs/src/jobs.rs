@@ -873,7 +873,7 @@ mod tests {
         assert!(landed(&got[1], "2024/a.jpg") && landed(&got[2], "2024/b.jpg"), "{got:?}");
         assert!(matches!(got[3], PutEvent::Failed { index: 2, .. }), "{got:?}");
         assert!(!a.exists() && t.path().join("2024/b.jpg").exists());
-        assert!(!t.path().join("2023").exists(), "nothing landed there");
+        assert!(!t.path().join("2023").exists());
     }
 
     fn put(items: Vec<PutItem>, dest: PathBuf) -> Vec<PutEvent> {
@@ -1605,7 +1605,7 @@ mod tests {
             "{got:?}"
         );
         let left = std::fs::read_dir(t.path().join("dest")).unwrap().count();
-        assert_eq!(left, 0, "the part copied so far is removed");
+        assert_eq!(left, 0);
     }
 
     #[test]
@@ -1987,7 +1987,7 @@ mod tests {
             ),
             "only the watch's give-up is heard, saying part merged: {got:?}"
         );
-        assert_eq!(tree(&dest.join("src")), ["a.txt"], "what merged stays");
+        assert_eq!(tree(&dest.join("src")), ["a.txt"]);
     }
 
     /// The paths under `dir`, sorted, links not followed.
@@ -2032,7 +2032,7 @@ mod tests {
         assert_eq!(named, [("sub/b.txt".to_string(), ops::Why::Skipped)]);
         assert!(matches!(left.stayed, ops::Stayed::Part(_)), "{left:?}");
         assert!(copied.is_none(), "a move that left part of its folder is still a move");
-        assert_eq!(tree(&src), ["sub", "sub/b.txt"], "only the skipped file stays");
+        assert_eq!(tree(&src), ["sub", "sub/b.txt"]);
         assert_eq!(
             std::fs::read_to_string(shm.path().join(".hidden")).unwrap(),
             "src\n",
@@ -2041,11 +2041,7 @@ mod tests {
         let moved = dest.join("src");
         assert_eq!(tree(&moved), ["a.txt", "ln", "sub", "sub/c.txt"]);
         assert_eq!(std::fs::read_to_string(moved.join("sub/c.txt")).unwrap(), "sub/c.txt");
-        assert_eq!(
-            std::fs::read_link(moved.join("ln")).unwrap(),
-            Path::new("a.txt"),
-            "the link moves as a link"
-        );
+        assert_eq!(std::fs::read_link(moved.join("ln")).unwrap(), Path::new("a.txt"));
     }
 
     #[test]
@@ -2068,7 +2064,7 @@ mod tests {
                 "the answer ends the wait and the put: {got:?}"
             );
             assert_eq!(tree(&src), ["a.txt", "ln", "sub", "sub/b.txt", "sub/c.txt"]);
-            assert_eq!(tree(&dest), Vec::<String>::new(), "the part copied so far is removed");
+            assert_eq!(tree(&dest), Vec::<String>::new());
             let locked = src.join("sub/b.txt");
             std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o644)).unwrap();
             std::fs::remove_dir_all(&shm).unwrap();
@@ -2136,7 +2132,7 @@ mod tests {
             matches!(&got[0], PutEvent::Failed { index: 0, error, .. } if error.to_string() == eio),
             "a large file whose end is not on the drive is told by its name: {got:?}"
         );
-        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0, "and leaves no damaged copy");
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
     }
 
     #[test]
@@ -2271,8 +2267,8 @@ mod tests {
             "only a hidden part is there while paused, not big: {held:?}"
         );
         meter.cancel();
-        assert!(copy.join().unwrap().is_err(), "a cancelled copy fails");
-        assert!(names().is_empty(), "and leaves no part behind");
+        assert!(copy.join().unwrap().is_err());
+        assert!(names().is_empty());
     }
 
     #[test]
@@ -2552,7 +2548,7 @@ mod tests {
             assert!(job.late().is_empty(), "{name}: nothing landed late");
             assert!(names(&dest).is_empty(), "{name} is not in the destination");
         }
-        assert_eq!(names(&src), ["Photos", "x.txt"], "both are where they were");
+        assert_eq!(names(&src), ["Photos", "x.txt"]);
     }
 
     #[test]
@@ -2751,7 +2747,7 @@ mod tests {
         until("the paused put parks", || meter.parked());
         drop(job);
         assert!(crate::testfs::released(&woke, CEILING), "the put's thread and its watch end");
-        assert!(meter.cancelled(), "the put is cancelled");
-        assert!(!dest.join("a.txt").exists(), "nothing lands");
+        assert!(meter.cancelled());
+        assert!(!dest.join("a.txt").exists());
     }
 }

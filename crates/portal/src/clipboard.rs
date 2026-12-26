@@ -487,7 +487,7 @@ mod tests {
         assert!(places.iter().all(Option::is_some));
         assert!(t.run().is_none());
         drop(places);
-        assert!(t.run().is_some(), "an ended transfer gives its place back");
+        assert!(t.run().is_some());
     }
 
     #[test]

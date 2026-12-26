@@ -141,7 +141,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         if addr.is_ipv6() {
             let only_v6 = socket2::SockRef::from(&listener).only_v6().unwrap();
-            assert!(!only_v6, "IPV6_V6ONLY is off");
+            assert!(!only_v6);
         }
         let v4 = SocketAddr::from(([127, 0, 0, 1], addr.port()));
         let (client, accepted) = tokio::join!(TcpStream::connect(v4), listener.accept());

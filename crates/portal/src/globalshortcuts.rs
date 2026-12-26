@@ -671,7 +671,7 @@ mod tests {
     #[test]
     fn a_first_bind_of_nothing_asks_nothing() {
         let none = toml_edit::DocumentMut::new();
-        assert_eq!(step(&none, "t", false, &[]), Step::Nothing, "nothing to ask about");
+        assert_eq!(step(&none, "t", false, &[]), Step::Nothing);
         assert_eq!(
             step(&none, "t", false, &[w("talk", "")]),
             Step::Ask { first: true, new: vec!["talk (no key)".into()] }
@@ -938,8 +938,8 @@ mod tests {
     fn a_close_while_the_config_is_read_answers_cancelled_and_leaves_no_request() {
         let (code, results, served) = bind_closed_during_the_read(config_held_open, &CONFIG);
         assert_eq!(code, RESPONSE_CANCELLED);
-        assert!(results.is_empty(), "nothing bound");
-        assert!(!served, "no Request object stays behind");
+        assert!(results.is_empty());
+        assert!(!served);
     }
 
     #[test]
@@ -951,8 +951,8 @@ mod tests {
             bind_closed_during_the_read(bound_config_held_open, &BOUND_CONFIG);
         reprisefs::configfile::set_path(None);
         assert_eq!(code, RESPONSE_CANCELLED);
-        assert!(results.is_empty(), "nothing bound");
-        assert!(!config.exists(), "config.toml is not written");
-        assert!(!served, "no Request object stays behind");
+        assert!(results.is_empty());
+        assert!(!config.exists());
+        assert!(!served);
     }
 }

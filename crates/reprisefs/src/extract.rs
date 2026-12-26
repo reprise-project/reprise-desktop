@@ -2819,7 +2819,7 @@ pub(crate) mod tests {
             reported < files as u64 / 2,
             "bsdtar is stopped within a pipe's worth of entries of the 26th, not after all {files}: {reported}"
         );
-        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "nothing is left");
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
     }
 
     #[test]
@@ -2835,7 +2835,7 @@ pub(crate) mod tests {
             .expect("the listing ends while stderr holds more than a pipe buffer");
         match res {
             Err(Failure::Tool(said)) => {
-                assert_eq!(said.len(), STDERR_TAIL, "only the tail is kept")
+                assert_eq!(said.len(), STDERR_TAIL)
             }
             other => panic!("expected the tool's own message, got {other:?}"),
         }
@@ -2871,7 +2871,7 @@ pub(crate) mod tests {
             "{got:?}"
         );
         assert!(!t.path().join("evil").exists());
-        assert!(!t.path().join("evil (2)").exists(), "no folder is made");
+        assert!(!t.path().join("evil (2)").exists());
     }
 
     #[test]
@@ -2946,7 +2946,7 @@ pub(crate) mod tests {
             "{got:?}"
         );
         assert_eq!(std::fs::read_to_string(d.join("pack (2)/sub/b.txt")).unwrap(), "b");
-        assert!(!d.join("broken").exists(), "a failure leaves no folder");
+        assert!(!d.join("broken").exists());
     }
 
     #[test]
@@ -2975,9 +2975,9 @@ pub(crate) mod tests {
             crate::testfs::released(&woke, reprisebus::testbus::CEILING),
             "the extraction's thread ends"
         );
-        assert!(meter.cancelled(), "the extraction is cancelled");
+        assert!(meter.cancelled());
         let left: Vec<_> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(left, ["pack.tar"], "nothing is extracted");
+        assert_eq!(left, ["pack.tar"]);
     }
 
     #[test]
@@ -3007,7 +3007,7 @@ pub(crate) mod tests {
             "{got:?}"
         );
         let left: Vec<_> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(left, ["pack.tar"], "the half folder is removed");
+        assert_eq!(left, ["pack.tar"]);
     }
 
     fn only(src: &Path, here: bool) -> Vec<ArchiveEvent> {
@@ -3032,7 +3032,7 @@ pub(crate) mod tests {
             "{got:?}"
         );
         assert_eq!(names_in(&to.join("pack (2)")), ["a.txt"]);
-        assert_eq!(names_in(&d), ["pack.tar", "src"], "nothing lands beside it");
+        assert_eq!(names_in(&d), ["pack.tar", "src"]);
     }
 
     #[test]
@@ -3256,7 +3256,7 @@ pub(crate) mod tests {
                 if text.contains("linked")),
             "{got:?}"
         );
-        assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0, "nothing lands through the link");
+        assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0);
         assert_eq!(names_in(&d), ["linked", "one.tar", "real", "two.tar"]);
     }
 

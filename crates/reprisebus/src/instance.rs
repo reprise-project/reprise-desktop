@@ -796,7 +796,7 @@ mod tests {
         };
         let started = Instant::now();
         assert!(matches!(claim_on(name, None, Some(within), connect), Claim::Handed));
-        assert!(started.elapsed() < within / 2, "answered without waiting for the loop");
+        assert!(started.elapsed() < within / 2);
         requests.wake_with(|| {});
         assert_eq!(requests.next(), Some(Request::default()));
     }
@@ -1007,7 +1007,7 @@ mod tests {
             claim_in(name, action, None, connect.clone(), sandboxed.path()),
             Claim::Alone
         ));
-        assert_eq!(requests.next(), None, "the owner heard nothing");
+        assert_eq!(requests.next(), None);
         assert!(matches!(claim_on(name, None, None, connect), Claim::Handed));
         assert_eq!(requests.next(), Some(Request::default()));
     }
@@ -1112,7 +1112,7 @@ mod tests {
         let start = Instant::now();
         let (tokens, _) = handed(&bus, late, &[own()]);
         assert_eq!(tokens, [Some("own".into())], "minted too late");
-        assert!(start.elapsed() < MINT_WAIT * 2, "Activate answers within MINT_WAIT");
+        assert!(start.elapsed() < MINT_WAIT * 2);
     }
 
     #[test]

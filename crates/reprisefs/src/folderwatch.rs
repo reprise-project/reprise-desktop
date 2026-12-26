@@ -585,7 +585,7 @@ mod tests {
             f.write_all(&[0; 4096]).expect("write");
         }
         watch.sync();
-        assert!(!watch.take_changed(), "its writes are not");
+        assert!(!watch.take_changed());
         drop(f);
         changes_soon(&mut watch);
     }
@@ -623,7 +623,7 @@ mod tests {
         watch.watch_written_later().run(&[(dir.path().to_path_buf(), Some("pack.zip".into()))]);
         std::fs::remove_file(&zip).expect("remove");
         watch.sync();
-        assert!(!watch.take_changed(), "it left");
+        assert!(!watch.take_changed());
 
         std::fs::write(&new, "new").expect("write");
         std::fs::rename(&new, &zip).expect("rename");
@@ -695,13 +695,13 @@ mod tests {
         let late = watch.watch(left.path());
         watch.watch(shown.path()).run();
         late.run();
-        assert!(!watched(left.path()), "the folder left is not watched");
+        assert!(!watched(left.path()));
         left.file("a.txt", "x");
         watch.sync();
-        assert!(!watch.take_changed(), "the folder left is not a change");
+        assert!(!watch.take_changed());
         shown.file("b.txt", "x");
         watch.sync();
-        assert!(watch.take_changed(), "the folder shown is");
+        assert!(watch.take_changed());
 
         let late = watch.watch(left.path());
         watch.clear();
@@ -717,15 +717,15 @@ mod tests {
         let late = watch.watch_all_later();
         watch.watch(shown.path()).run();
         late.run(&[(bin.path().to_path_buf(), None)]);
-        assert!(!watched(bin.path()), "the bin left is not watched");
+        assert!(!watched(bin.path()));
         bin.file("a.txt", "x");
         watch.sync();
-        assert!(!watch.take_changed(), "the bin left is not a change");
+        assert!(!watch.take_changed());
 
         watch.watch_all_later().run(&[(bin.path().to_path_buf(), None)]);
         bin.file("b.txt", "x");
         watch.sync();
-        assert!(watch.take_changed(), "the bin shown is");
+        assert!(watch.take_changed());
     }
 
     #[test]
@@ -735,11 +735,7 @@ mod tests {
         assert!(lock(&watch.shared).wds.is_empty());
         let dir = tempfile::tempdir().expect("tempdir");
         watch.watch(dir.path()).run();
-        assert_eq!(
-            lock(&watch.shared).wds.len(),
-            dir.path().ancestors().count(),
-            "the folder and every folder above it"
-        );
+        assert_eq!(lock(&watch.shared).wds.len(), dir.path().ancestors().count());
         watch.clear();
         assert!(lock(&watch.shared).wds.is_empty());
     }

@@ -1164,7 +1164,7 @@ pub(crate) mod tests {
         encoder.set_avc444(true);
         let (main, _, regions) =
             views(encoder.encode(&frame(size, 2, vec![corner]), false).unwrap());
-        assert_eq!(regions, [Rect::full(size)], "the whole picture");
+        assert_eq!(regions, [Rect::full(size)]);
         let picture = Decoder::new().decode(&main);
         assert_eq!(
             picture.kind(),
@@ -1685,9 +1685,9 @@ pub(crate) mod tests {
         else {
             panic!("both views, the aux view an I picture");
         };
-        assert_eq!(regions, [Rect::full(size)], "over the whole picture");
+        assert_eq!(regions, [Rect::full(size)]);
         let main = decoder.decode(&main);
-        assert_eq!(main.kind(), ::ffmpeg::picture::Type::P, "the main view a P picture");
+        assert_eq!(main.kind(), ::ffmpeg::picture::Type::P);
         let main = nv12(&main);
         let closed = aux_off(&avc444::combine_v2(&main, &aux.unwrap()), &src);
         let decoded = decoder.decode(&fresh_aux);
@@ -1788,7 +1788,7 @@ pub(crate) mod tests {
         let Ok(Encoded::Avc444 { main, aux_refresh: true, .. }) = encoder.refresh(&frame) else {
             panic!("both views as a refresh");
         };
-        assert!(idr(&main), "the main view an IDR");
+        assert!(idr(&main));
         let (frame, _) = picture(size, busy(1));
         encoder.encode(&frame, false).unwrap();
         let Ok(Encoded::Avc444 { main, .. }) = encoder.refresh(&frame) else {

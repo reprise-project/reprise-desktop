@@ -1508,7 +1508,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         let t = tempfile::tempdir().unwrap();
         assert!(usable_drive(t.path()));
         let file = t.file("file", "");
-        assert!(!usable_drive(&file), "a file is no drive");
+        assert!(!usable_drive(&file));
         assert!(
             !usable_drive(Path::new("/usr")),
             "a root-owned 0755 folder has the owner's write bit but is not this user's"

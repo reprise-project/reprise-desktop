@@ -556,6 +556,6 @@ mod tests {
         let second = s.next(&list, Some(&first), 1).unwrap();
         assert_eq!(s.next(&[], Some(&second), 1), None);
         let third = s.next(&list, Some(&second), 1).unwrap();
-        assert!(third != first && third != second, "the round goes on");
+        assert!(third != first && third != second);
     }
 }

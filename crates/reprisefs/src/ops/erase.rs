@@ -607,7 +607,7 @@ mod tests {
         assert!(differs(Err(io::Error::from_raw_os_error(libc::ESTALE)), &id, &file));
         assert!(!differs(Err(io::Error::from(io::ErrorKind::NotFound)), &id, &file));
         std::fs::write(&file, "resaved").unwrap();
-        assert!(differs(st(), &id, &file), "resaved");
+        assert!(differs(st(), &id, &file));
     }
 
     /// `top` in `dir` with folders named `d` nested `depth` deep in it, past what a path can name.

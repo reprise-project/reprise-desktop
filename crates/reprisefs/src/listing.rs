@@ -903,7 +903,7 @@ mod tests {
         assert_eq!((items[0].0.program, &left), (None, &vec![run]), "no read past the wait");
         let relist = Relist::new(|| {});
         read_on(t.path(), left.clone()).expect("it is read after the listing").join().unwrap();
-        assert!(relist.take().contains(t.path()), "the folder is listed again");
+        assert!(relist.take().contains(t.path()));
         assert!(read_on(t.path(), left).is_none(), "once");
         programs(&mut items, Instant::now() + Duration::from_secs(60));
         assert_eq!(items[0].0.program, Some(crate::program::Program::Script));
@@ -1313,8 +1313,8 @@ mod tests {
         let items = listed(t.path(), waits_on_a_pipe, Duration::from_millis(200));
         let by = |n: &str| items.iter().find(|i| i.name == n).unwrap();
         assert!(!by("a dead").is_dir);
-        assert!(by("b live").is_dir, "b live opens as a folder");
-        assert!(by("c live").is_dir, "c live opens as a folder");
+        assert!(by("b live").is_dir);
+        assert!(by("c live").is_dir);
         unblock(&t.path().join("pipe"));
     }
 
@@ -1338,7 +1338,7 @@ mod tests {
             let live = items.iter().find(|i| i.name == "b live").unwrap();
             assert!(live.is_dir, "b live opens as a folder in listing {n}");
         }
-        assert_eq!(BLOCKED.load(Ordering::SeqCst), 1, "one follow stays blocked");
+        assert_eq!(BLOCKED.load(Ordering::SeqCst), 1);
         unblock(&t.path().join("pipe"));
     }
 
@@ -1677,7 +1677,7 @@ mod tests {
         t.file("file", "");
         let db = MimeDb::empty();
         let proc = item_at(Path::new("/proc"), &db);
-        assert!(proc.mount_root && proc.is_dir, "/proc is a mounted folder");
+        assert!(proc.mount_root && proc.is_dir);
         assert!(is_mount_root(Path::new("/proc")));
         assert!(!item_at(t.path(), &db).mount_root, "a plain folder");
         assert!(!item_at(&t.path().join("file"), &db).mount_root, "a file");

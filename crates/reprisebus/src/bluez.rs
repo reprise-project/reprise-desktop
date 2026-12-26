@@ -275,7 +275,7 @@ mod tests {
         let bus = crate::testbus::bus_with_services_in(services.path());
         let listed = zbus::block_on(async { objects(&connect(&bus.1).await).await });
         assert!(listed.is_err(), "no BlueZ, no objects: {listed:?}");
-        assert!(!started.exists(), "bluetoothd is not started");
+        assert!(!started.exists());
     }
 
     #[test]
@@ -402,18 +402,9 @@ mod tests {
         let added = Message::signal(ROOT, OBJECT_MANAGER, "InterfacesAdded")
             .build(&(OwnedObjectPath::try_from(HEADSET).unwrap(), HashMap::<String, Props>::new()))
             .unwrap();
-        assert!(
-            !stales_listing(&changed("RSSI", zbus::Variant::from(-60i16))),
-            "an RSSI update leaves the listing current"
-        );
-        assert!(
-            stales_listing(&changed("Connected", zbus::Variant::from(true))),
-            "a Connected change makes the listing stale"
-        );
-        assert!(
-            stales_listing(&Signal::Message(added)),
-            "an added interface makes the listing stale"
-        );
-        assert!(stales_listing(&Signal::OwnerChanged), "an owner change makes the listing stale");
+        assert!(!stales_listing(&changed("RSSI", zbus::Variant::from(-60i16))));
+        assert!(stales_listing(&changed("Connected", zbus::Variant::from(true))));
+        assert!(stales_listing(&Signal::Message(added)));
+        assert!(stales_listing(&Signal::OwnerChanged));
     }
 }

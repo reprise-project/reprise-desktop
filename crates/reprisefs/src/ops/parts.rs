@@ -618,19 +618,16 @@ mod tests {
         copy_into(t.path(), &usb);
         live.kill().unwrap();
         live.wait().unwrap();
-        assert!(!dead.exists(), "a dead pid's part is removed");
+        assert!(!dead.exists());
         assert!(
             unmade.join("sub/keep.txt").exists(),
             "an entry under a name whose record names no entry stays"
         );
-        assert!(!records.iter().any(|r| r.exists()), "the records of a dead pid go");
+        assert!(!records.iter().any(|r| r.exists()));
         assert!(!reused.exists(), "a reused pid's part is removed");
-        assert!(running.exists(), "a live program's part is kept");
+        assert!(running.exists());
         assert!(usb.join(".reprise.part").exists(), "a part with no owner is kept");
-        assert!(
-            !record_path(&usb.join(own())).exists(),
-            "the copy's own part is no longer recorded"
-        );
+        assert!(!record_path(&usb.join(own())).exists());
         fs::remove_file(record_path(&running)).unwrap();
     }
 
@@ -672,7 +669,7 @@ mod tests {
         part_in(&usb, gone, 3);
 
         copy_into(t.path(), &usb);
-        assert!(unrecorded.join("sub/keep.txt").exists(), "an unrecorded part stays");
+        assert!(unrecorded.join("sub/keep.txt").exists());
         assert!(elsewhere.join("sub/keep.txt").exists(), "a part another machine recorded stays");
         assert!(
             replaced.join("sub/keep.txt").exists(),
@@ -705,11 +702,7 @@ mod tests {
         super::super::erase::LISTED.set(None);
         let _ = fs::remove_file(record_path(&dead));
         assert!(swapped.get(), "the sweep walks the part by descriptor");
-        assert_eq!(
-            fs::read_to_string(outside.join("keep.txt")).unwrap(),
-            "mine",
-            "the file the link leads to stays"
-        );
+        assert_eq!(fs::read_to_string(outside.join("keep.txt")).unwrap(), "mine");
         assert!(
             moved.is_dir() && !moved.join("keep.txt").exists(),
             "the walk empties the folder it opened, wherever it went"
@@ -730,7 +723,7 @@ mod tests {
             "the record names the file before its data is copied"
         );
         drop(part);
-        assert!(!record.exists(), "a dropped part's record goes");
+        assert!(!record.exists());
     }
 
     #[test]
@@ -793,7 +786,7 @@ mod tests {
         super::super::LOST.set(true);
         stays.give_up();
         super::super::LOST.set(false);
-        assert!(path.exists() && kept.exists(), "the record of a part still there stays");
+        assert!(path.exists() && kept.exists());
         fs::remove_file(&kept).unwrap();
 
         let made = part_in("made");
@@ -801,7 +794,7 @@ mod tests {
         made.made();
         let (dropped, path) = (made.record.clone().unwrap(), made.to_path_buf());
         made.give_up();
-        assert!(!path.exists() && !dropped.exists(), "a part given up goes with its record");
+        assert!(!path.exists() && !dropped.exists());
 
         let gone = part_in("gone");
         fs::create_dir(&*gone).unwrap();
@@ -809,12 +802,12 @@ mod tests {
         fs::remove_dir(&*gone).unwrap();
         let dropped = gone.record.clone().unwrap();
         gone.give_up();
-        assert!(!dropped.exists(), "the record of a part already gone goes");
+        assert!(!dropped.exists());
 
         let unmade = part_in("unmade");
         let dropped = unmade.record.clone().unwrap();
         unmade.give_up();
-        assert!(!dropped.exists(), "the record of a part never made goes");
+        assert!(!dropped.exists());
     }
 
     #[test]
@@ -937,6 +930,6 @@ mod tests {
         record(&dead);
 
         copy_into(t.path(), &usb);
-        assert!(fs::symlink_metadata(&dead).is_err(), "the whole part is removed");
+        assert!(fs::symlink_metadata(&dead).is_err());
     }
 }

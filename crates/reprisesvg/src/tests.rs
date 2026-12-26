@@ -192,7 +192,7 @@ fn an_svg_decodes_only_the_pictures_it_draws() {
     };
     let (none, decoded, _) = spent(|| drawn(svg("").as_bytes(), 16, true));
     assert_eq!(none.map(|c| (c.get(4, 8), c.get(12, 8))), Some((0xFF00_00FF, 0)));
-    assert_eq!(decoded, 0, "no picture is drawn");
+    assert_eq!(decoded, 0);
     let one = svg(r##"<use xlink:href="#i7" x="8"/>"##);
     let (one, decoded, _) = spent(|| drawn(one.as_bytes(), 16, true));
     assert_eq!(one.map(|c| c.get(12, 8)), Some(0xFFFF_0000));
@@ -459,10 +459,7 @@ fn an_svg_of_two_hundred_clipped_layers_draws_smaller_at_96_px() {
     });
     let clipped = budget_tree(&groups.collect::<String>());
     assert_eq!(svg_side(&clipped, true, 48, SVG_MAX_WORK), Ok(48));
-    assert!(
-        svg_side(&clipped, true, 96, SVG_MAX_WORK).is_ok_and(|s| (24..96).contains(&s)),
-        "drawn between 24 and 95 px"
-    );
+    assert!(svg_side(&clipped, true, 96, SVG_MAX_WORK).is_ok_and(|s| (24..96).contains(&s)));
 }
 
 #[test]
@@ -1471,8 +1468,8 @@ fn parse_xml_refuses_references_nested_too_deep() {
         budget_svg(&format!("<style>{css}</style><g>{s}</g>"))
     }
     let accepted = |svg: &str| parse_xml(svg, SVG_MAX_WORK).is_ok();
-    assert!(!accepted(&patterns(600, 0)), "600 patterns are refused");
-    assert!(!accepted(&clips(2_500)), "2500 clip paths are refused");
+    assert!(!accepted(&patterns(600, 0)));
+    assert!(!accepted(&clips(2_500)));
     assert!(!accepted(&patterns(32, 58)), "32 patterns nested 58 deep are refused");
     assert!(!accepted(&styled(60, "", "")), "60 patterns a style chains are refused");
     assert!(
@@ -1510,8 +1507,8 @@ fn parse_xml_refuses_references_nested_too_deep() {
         !accepted(&budget_svg(&context)),
         "a marker's context paint beside a pattern is refused"
     );
-    assert!(accepted(&patterns(10, 0)), "10 patterns are accepted");
-    assert!(accepted(&clips(10)), "10 clip paths are accepted");
+    assert!(accepted(&patterns(10, 0)));
+    assert!(accepted(&clips(10)));
     assert!(accepted(&patterns(2, 58)), "2 patterns nested 58 deep are accepted");
     assert!(accepted(&styled(6, "", "")), "6 patterns a style chains are accepted");
     assert!(accepted(&gradients(30)), "30 gradients a style names are accepted");

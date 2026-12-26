@@ -948,7 +948,7 @@ mod tests {
             crate::testfs::slow::each_stirred(&stirs),
             "each entry the walk reads moves the job's step count: {stirs:?}"
         );
-        assert!(!copy.exists(), "the copy went to the bin");
+        assert!(!copy.exists());
     }
 
     #[test]
@@ -982,7 +982,7 @@ mod tests {
             matches!(got.as_slice(), [RemoveEvent::Finished]),
             "a cancelled Undo undoes nothing: {got:?}"
         );
-        assert!(copy.exists(), "the copy stays");
+        assert!(copy.exists());
     }
 
     /// A Cancel as the new file has left its name waits for the old one to take it.
@@ -1462,7 +1462,7 @@ mod tests {
         u.push_all(vec![(**undo).clone()]);
         assert_eq!(u.label(), Some(Label::Restore));
         u.undo_in(Some(&bins), false).unwrap().unwrap();
-        assert!(!beside.exists(), "the restored file went back to the bin");
+        assert!(!beside.exists());
         assert_eq!(read(&x), "new", "the file holding the name stays");
         let binned: Vec<String> = std::fs::read_dir(root.join("files"))
             .unwrap()
@@ -1473,8 +1473,8 @@ mod tests {
         assert_eq!(u.redo_head().map(|(_, l)| l), Some(Label::Restore));
 
         u.redo_in(Some(&bins)).unwrap().unwrap();
-        assert_eq!(read(&beside), "old", "Redo restores it beside again");
-        assert_eq!(u.label(), Some(Label::Restore), "and is undone as a Restore");
+        assert_eq!(read(&beside), "old");
+        assert_eq!(u.label(), Some(Label::Restore));
     }
 
     /// A folder restored onto one of its name merges, here with No on `b.txt`: one Undo Restore
@@ -1651,7 +1651,7 @@ mod tests {
         until("the paused removal parks", || meter.parked());
         drop(job);
         assert!(crate::testfs::released(&woke, CEILING), "the removal's thread and its watch end");
-        assert!(meter.cancelled(), "the removal is cancelled");
-        assert!(a.exists(), "nothing is removed");
+        assert!(meter.cancelled());
+        assert!(a.exists());
     }
 }

@@ -274,7 +274,7 @@ fn a_jailed_thumbnailer_sees_only_its_input_and_output_and_no_network() {
     );
     let t = Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "j").unwrap();
     assert_eq!(r.run(&t, &input, 128), Ok(png(4, 4)));
-    assert!(!escaped.exists(), "nothing outside the output is written");
+    assert!(!escaped.exists());
 }
 
 /// A jail of shell scripts standing in for systemd-run and bubblewrap: bwrap fails on any
@@ -313,7 +313,7 @@ fn a_jail_probe_that_times_out_is_tried_again_at_the_next_run() {
     assert!(!ran.exists());
     r.deadline = PLENTY;
     assert!(matches!(r.run(&t, &input, 128), Err(RunError::Failed(_))));
-    assert!(ran.exists(), "the second run probes again and runs the thumbnailer");
+    assert!(ran.exists());
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn a_jail_that_does_not_start_runs_nothing_until_a_later_test_of_it_passes() {
     assert!(matches!(r.run(&t, &input, 128), Err(RunError::NoJail(_))));
     fake_jail(dir.path(), "unbindable");
     assert!(matches!(r.run(&t, &input, 128), Err(RunError::NoJail(_))));
-    assert!(!ran.exists(), "the thumbnailer never ran");
+    assert!(!ran.exists());
     if let Some(Err((at, _))) = r.starts.lock().unwrap().as_mut() {
         *at = at.checked_sub(TEST_AGAIN).unwrap();
     }

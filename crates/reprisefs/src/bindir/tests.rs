@@ -47,8 +47,8 @@ fn empty_never_walks_a_linked_files_or_info_and_removes_the_links() {
     symlink(&d.victim, d.root.join("info")).unwrap();
     let _ = trash::empty_in(&d.root);
     victim_whole(&d);
-    assert!(fs::symlink_metadata(d.root.join("files")).is_err(), "the files link goes");
-    assert!(fs::symlink_metadata(d.root.join("info")).is_err(), "the info link goes");
+    assert!(fs::symlink_metadata(d.root.join("files")).is_err());
+    assert!(fs::symlink_metadata(d.root.join("info")).is_err());
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn empty_refuses_a_shared_trash_without_the_sticky_bit() {
     assert!(own.join("files/keep.txt").exists());
 
     fs::set_permissions(&shared, fs::Permissions::from_mode(0o1777)).unwrap();
-    assert_eq!(trash::empty_in(&own).unwrap(), 1, "a sticky one empties");
+    assert_eq!(trash::empty_in(&own).unwrap(), 1);
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn a_drive_restore_never_follows_a_link_on_the_drive() {
     let e = trash::restore_free(&t).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::InvalidData);
     assert!(!d.victim.join("a.txt").exists());
-    assert!(files.exists(), "the item stays in the bin");
+    assert!(files.exists());
     assert!(t.info.exists());
 }
 
@@ -304,7 +304,7 @@ fn the_size_cache_is_never_read_or_written_through_a_link() {
     symlink(d.victim.join("keep.txt"), &sizes).unwrap();
     crate::bincap::used(&d.root);
     assert_eq!(fs::read_to_string(d.victim.join("keep.txt")).unwrap(), "mine");
-    assert!(fs::symlink_metadata(&sizes).unwrap().is_file(), "the cache replaces the link");
+    assert!(fs::symlink_metadata(&sizes).unwrap().is_file());
 
     fs::remove_file(&sizes).unwrap();
     reprisebus::testbus::mkfifo(&sizes);

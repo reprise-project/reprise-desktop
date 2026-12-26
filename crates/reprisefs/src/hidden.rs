@@ -339,7 +339,7 @@ mod tests {
         edit(t.path(), &[os("y")], &[]).unwrap();
         assert_eq!(read(t.path()), "x\ny\n");
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-        assert_eq!(mode & 0o7777, 0o644, "the rewritten list is 0o644");
+        assert_eq!(mode & 0o7777, 0o644);
     }
 
     #[test]
@@ -395,7 +395,7 @@ mod tests {
         assert_eq!(read(t.path()), "b\nA 2\n", "an unlisted rename lists nothing");
         rename(&t.path().join("b"), &sub.join("b")).unwrap();
         assert_eq!(read(t.path()), "A 2\n", "a move leaves the old list");
-        assert!(!sub.join(FILE).exists(), "and adds to no new one");
+        assert!(!sub.join(FILE).exists());
         assert!(rename(&t.path().join("gone"), &t.path().join("x")).is_err());
         assert_eq!(read(t.path()), "A 2\n", "a failed rename leaves the list");
     }

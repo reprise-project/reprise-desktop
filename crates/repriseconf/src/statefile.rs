@@ -165,7 +165,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("reprise").join("docview.toml");
         clear_recent_at(&dir.join("list.xbel"), &file).unwrap();
-        assert!(!file.exists(), "no file is made");
+        assert!(!file.exists());
         let view = "[view]\nstatus_bar = false\n";
         std::fs::write(&file, format!("{view}\n[[doc]]\npath = \"/a.pdf\"\n")).unwrap();
         for copy in ["docview.toml.bad", "docview.toml.bad-2"] {

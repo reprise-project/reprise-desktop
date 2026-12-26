@@ -711,7 +711,7 @@ mod tests {
             let mut forever: Until<'_> = pin!(std::future::pending());
             let _ = tx.send(crate::wait(secrets.prompt(&prompt_path(), Some(&mut forever))));
         });
-        assert_eq!(seen.recv_timeout(WAIT), Ok("shown"), "the prompt is up");
+        assert_eq!(seen.recv_timeout(WAIT), Ok("shown"));
         crate::wait(service.release_name(NAME)).unwrap();
         let answer = answered.recv_timeout(WAIT).expect("the wait ended");
         assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");

@@ -1202,7 +1202,7 @@ mod tests {
             plan(&at(&[("a", false), ("b", false)]), &[], &[], &replace("", "x", false, true));
         assert_eq!(news(&rows), ["a", "b"]);
         assert!(rows.iter().all(|r| r.problem.is_none()));
-        assert!(!ready(&rows), "nothing to rename");
+        assert!(!ready(&rows));
     }
 
     #[test]

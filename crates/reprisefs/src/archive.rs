@@ -2899,7 +2899,7 @@ pub(crate) mod tests {
         let into = t.folder("into");
         let lying = entry("big", Kind::File, 4);
         assert!(copy_out_within((&tar, None), &lying, &into, u64::MAX, &Meter::default()).is_err());
-        assert!(!into.join("big").exists(), "a refused copy leaves nothing");
+        assert!(!into.join("big").exists());
         let honest = entry("big", Kind::File, 10);
         assert!(copy_out_within((&tar, None), &honest, &into, 9, &Meter::default()).is_err());
         assert!(!into.join("big").exists());
@@ -3024,11 +3024,11 @@ pub(crate) mod tests {
         let tar = t.path().join("t.tar");
         let l = Listings::default();
         let one = l.entries(&tar).unwrap();
-        assert!(Arc::ptr_eq(&one, &l.clone().entries(&tar).unwrap()), "listed once");
+        assert!(Arc::ptr_eq(&one, &l.clone().entries(&tar).unwrap()));
         t.file("b", "b");
         bsdtar(t.path(), &["-rf", "t.tar", "b"]);
         let two = l.entries(&tar).unwrap();
-        assert_eq!(two.len(), 2, "a changed archive lists again");
+        assert_eq!(two.len(), 2);
     }
 
     #[test]
@@ -3076,12 +3076,9 @@ pub(crate) mod tests {
         let stamp = Stamp::of(&tar).unwrap();
         l.0.lock().unwrap().running = Some((tar.clone(), stamp, running.clone()));
         assert_eq!(l.entries_beside(&other).unwrap().len(), 1);
-        assert!(!running.meter.cancelled(), "the running listing goes on");
+        assert!(!running.meter.cancelled());
         let inner = l.0.lock().unwrap();
-        assert!(
-            !inner.listed.iter().any(|(p, ..)| *p == other),
-            "a listing beside is not kept with the view's"
-        );
+        assert!(!inner.listed.iter().any(|(p, ..)| *p == other));
     }
 
     #[test]
@@ -3092,10 +3089,10 @@ pub(crate) mod tests {
         let tar = t.path().join("t.tar");
         let l = Listings::default();
         let one = l.entries_beside(&tar).unwrap();
-        assert!(Arc::ptr_eq(&one, &l.clone().entries_beside(&tar).unwrap()), "listed once");
+        assert!(Arc::ptr_eq(&one, &l.clone().entries_beside(&tar).unwrap()));
         t.file("b", "b");
         bsdtar(t.path(), &["-rf", "t.tar", "b"]);
-        assert_eq!(l.entries_beside(&tar).unwrap().len(), 2, "a changed archive lists again");
+        assert_eq!(l.entries_beside(&tar).unwrap().len(), 2);
     }
 
     /// Listings whose listing of `held` waits until `go` is set or it is cancelled, and the
@@ -3161,7 +3158,7 @@ pub(crate) mod tests {
         go.store(true, SeqCst);
         let (one, two) = (first.recv_timeout(ANSWER), second.recv_timeout(ANSWER));
         assert!(Arc::ptr_eq(&one.unwrap().unwrap(), &two.unwrap().unwrap()));
-        assert_eq!(started.load(SeqCst), 1, "listed once");
+        assert_eq!(started.load(SeqCst), 1);
     }
 
     #[test]
@@ -3215,8 +3212,8 @@ pub(crate) mod tests {
         go.store(true, SeqCst);
         let beside = beside.recv_timeout(ANSWER).unwrap().unwrap();
         let view = view.recv_timeout(ANSWER).unwrap().unwrap();
-        assert!(Arc::ptr_eq(&view, &beside), "one listing for both");
-        assert_eq!(started.load(SeqCst), 1, "listed once");
+        assert!(Arc::ptr_eq(&view, &beside));
+        assert_eq!(started.load(SeqCst), 1);
         assert_eq!(kept_where(&l, &tar), (true, false), "kept once, for the view");
     }
 
@@ -3233,8 +3230,8 @@ pub(crate) mod tests {
         go.store(true, SeqCst);
         let view = view.recv_timeout(ANSWER).unwrap().unwrap();
         let beside = beside.recv_timeout(ANSWER).unwrap().unwrap();
-        assert!(Arc::ptr_eq(&view, &beside), "one listing for both");
-        assert_eq!(started.load(SeqCst), 1, "listed once");
+        assert!(Arc::ptr_eq(&view, &beside));
+        assert_eq!(started.load(SeqCst), 1);
         assert_eq!(kept_where(&l, &tar), (true, false));
     }
 
@@ -3246,7 +3243,7 @@ pub(crate) mod tests {
         let beside = l.entries_beside(&tar).unwrap();
         let view = l.entries(&tar).unwrap();
         assert!(Arc::ptr_eq(&beside, &view));
-        assert_eq!(started.load(SeqCst), 1, "listed once");
+        assert_eq!(started.load(SeqCst), 1);
         assert_eq!(kept_where(&l, &tar), (true, false));
     }
 
@@ -3281,7 +3278,7 @@ pub(crate) mod tests {
         l.cancel();
         let cancelled = Err(Failure::Cancelled.why());
         assert_eq!(view.recv_timeout(ANSWER).unwrap(), cancelled);
-        assert!(!flight.meter.cancelled(), "the listing beside goes on");
+        assert!(!flight.meter.cancelled());
         go.store(true, SeqCst);
         assert_eq!(beside.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
     }
@@ -3299,7 +3296,7 @@ pub(crate) mod tests {
         l.close_beside();
         let cancelled = Err(Failure::Cancelled.why());
         assert_eq!(beside.recv_timeout(ANSWER).unwrap(), cancelled);
-        assert!(!flight.meter.cancelled(), "the view's listing goes on");
+        assert!(!flight.meter.cancelled());
         go.store(true, SeqCst);
         assert_eq!(view.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
     }
@@ -3325,7 +3322,7 @@ pub(crate) mod tests {
         let a = vec![PathBuf::from("a.txt")];
         assert_eq!(names(beside.recv_timeout(ANSWER).unwrap()), a);
         assert_eq!(names(l.entries(&zip)), a);
-        assert_eq!(started.load(SeqCst), 2, "listed again with the password");
+        assert_eq!(started.load(SeqCst), 2);
     }
 
     #[test]
@@ -3422,7 +3419,7 @@ pub(crate) mod tests {
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
         std::fs::File::open(&one).unwrap().set_modified(old).unwrap();
         scratch_in(&base, 3600, &Store::Cache).unwrap();
-        assert!(!one.exists(), "an older folder goes");
+        assert!(!one.exists());
         assert!(two.exists());
     }
 
@@ -3721,16 +3718,12 @@ pub(crate) mod tests {
         let zip = d.join("odd.zip");
         let (any, names) = zip_locked(&zip, KEY_CHECKS).expect("a zip");
         assert!(any);
-        assert_eq!(names, [b"plain.txt".to_vec()], "the names that read back");
+        assert_eq!(names, [b"plain.txt".to_vec()]);
         assert_eq!(try_key(&zip, &key("pw"), &Meter::default()), Ok(true));
         assert_eq!(try_key(&zip, &key("nope"), &Meter::default()), Ok(false));
         let cancelled = Meter::default();
         cancelled.cancel();
-        assert_eq!(
-            try_key(&zip, &key("pw"), &cancelled),
-            Err(Failure::Cancelled.why()),
-            "a cancelled check says so"
-        );
+        assert_eq!(try_key(&zip, &key("pw"), &cancelled), Err(Failure::Cancelled.why()));
     }
 
     #[test]
@@ -3816,7 +3809,7 @@ pub(crate) mod tests {
             assert!(!zip_encrypted(&t.path().join("cut.zip")), "cut at {cut}");
         }
         reprisebus::testbus::mkfifo(&t.path().join("fifo.zip"));
-        assert!(!zip_encrypted(&t.path().join("fifo.zip")), "a FIFO is not read");
+        assert!(!zip_encrypted(&t.path().join("fifo.zip")));
     }
 
     #[test]
@@ -3979,12 +3972,12 @@ pub(crate) mod tests {
         let archive = t.path().join("old.zip");
         runs();
         let entries = listed(&archive);
-        assert_eq!(runs().len(), 1, "one bsdtar run");
+        assert_eq!(runs().len(), 1);
         assert_eq!(entries[0].modified, Some(old));
         let into = tempfile::tempdir().unwrap();
         let got = copy_out((&archive, None), &entries[0], into.path(), &Meter::default())
             .expect("copied");
-        assert_eq!(std::fs::metadata(&got).unwrap().mtime(), old, "the copy keeps the second");
+        assert_eq!(std::fs::metadata(&got).unwrap().mtime(), old);
         bsdtar(into.path(), &["-xf", archive.to_str().unwrap()]);
         let extracted = std::fs::metadata(into.path().join("old.txt")).unwrap();
         assert_eq!(extracted.mtime(), old, "Extract sets the same second");
@@ -4277,9 +4270,9 @@ pub(crate) mod tests {
         assert!(copy(&huge, "top.txt").unwrap_err().starts_with("it takes "));
         let short = [entry("top.txt", Kind::File, 2)];
         assert_eq!(copy(&short, "top.txt"), Err("it holds more than its listing says.".into()));
-        assert!(!into.join("top.txt").exists(), "a refused copy leaves nothing");
+        assert!(!into.join("top.txt").exists());
         m.cancel();
-        assert!(copy(&entries, "docs").is_err(), "a cancelled copy stops");
+        assert!(copy(&entries, "docs").is_err());
         assert!(!into.join("docs/a.txt").exists());
     }
 
@@ -4377,11 +4370,11 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(300));
         let held = size();
         std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(size(), held, "nothing is written while paused");
+        assert_eq!(size(), held);
         assert!(held < 64 << 20, "the file is not out yet");
         m.cancel();
         assert_eq!(copy.join().unwrap(), Err("the operation was canceled.".into()));
-        assert!(!into.join("big").exists(), "the part written is removed");
+        assert!(!into.join("big").exists());
     }
 
     #[test]
@@ -4425,12 +4418,9 @@ pub(crate) mod tests {
         drop(clone);
         assert!(dir.join("docs/a.txt").exists(), "the reader still holds it");
         drop(reader);
-        assert!(!dir.exists(), "the last holder's drop takes it away at once");
+        assert!(!dir.exists());
         until_gone(&base.join(format!("{}.gone", dir.file_name().unwrap().display())));
-        assert!(
-            Scratch::hold_in(&base, &dir.join("docs")).is_none(),
-            "a folder that went is not held again"
-        );
+        assert!(Scratch::hold_in(&base, &dir.join("docs")).is_none());
     }
 
     #[test]
@@ -4446,7 +4436,7 @@ pub(crate) mod tests {
         std::fs::File::open(&dir).unwrap().set_modified(day_ago).unwrap();
         owner.hand_over();
         drop(reader);
-        assert!(dir.join("a.txt").exists(), "no holder removes it");
+        assert!(dir.join("a.txt").exists());
         sweep_scratch(&base, 3600).unwrap();
         assert!(dir.exists(), "its age counts from the hand-over, not its last copy");
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
@@ -4455,7 +4445,7 @@ pub(crate) mod tests {
         assert!(dir.exists(), "nor does the sweep of folders nobody holds");
         std::fs::File::open(&dir).unwrap().set_modified(day_ago).unwrap();
         sweep_scratch(&base, 3600).unwrap();
-        assert!(!dir.exists(), "the age sweep takes it");
+        assert!(!dir.exists());
     }
 
     #[test]
@@ -4483,7 +4473,7 @@ pub(crate) mod tests {
         sweep_scratch(&base, 3600).unwrap();
         let left: Vec<_> = std::fs::read_dir(&base).unwrap().flatten().collect();
         assert!(left.is_empty(), "folders and records go: {left:?}");
-        assert!(!t.path().join("Trash/files").exists(), "nothing is binned");
+        assert!(!t.path().join("Trash/files").exists());
     }
 
     #[test]
@@ -4509,7 +4499,7 @@ pub(crate) mod tests {
             std::fs::File::open(d).unwrap().set_modified(old).unwrap();
         }
         sweep_scratch(&base, 3600).unwrap();
-        assert!(dir.exists(), "a held folder stays");
+        assert!(dir.exists());
         assert!(!crashed.exists(), "one whose holders died goes");
         assert!(fresh.exists(), "one being made is left to be locked");
         assert!(!left.exists(), "one a removal left goes at once");

@@ -430,7 +430,7 @@ mod tests {
         let path = marked(t.path());
         let ino = std::fs::metadata(&path).unwrap().ino();
         std::fs::write(&path, "[Desktop Entry]\nExec=false\n").unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().ino(), ino, "the same inode");
+        assert_eq!(std::fs::metadata(&path).unwrap().ino(), ino);
         assert!(!is_trusted(&path));
     }
 
@@ -535,7 +535,7 @@ mod tests {
         };
         put_raw(&path, &value(&key().unwrap(), &id));
         assert!(!is_trusted(&path));
-        assert!(set_trusted(&path).is_err(), "nor can it be marked");
+        assert!(set_trusted(&path).is_err());
     }
 
     #[test]

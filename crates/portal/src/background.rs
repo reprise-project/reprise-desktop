@@ -217,10 +217,7 @@ mod tests {
             assert_eq!(code, crate::RESPONSE_OK);
             let result = results.get("result").map(|v| u32::try_from(v).unwrap());
             assert_eq!(result, Some(RESULT_ALLOW));
-            assert!(
-                !crate::tests::request_served(&portal, &handle).await,
-                "no Request object stays behind"
-            );
+            assert!(!crate::tests::request_served(&portal, &handle).await);
         });
     }
 }
