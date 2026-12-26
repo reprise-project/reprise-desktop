@@ -553,7 +553,7 @@ fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
         let r = Rect::new(0, 0, 440, 40);
         let rects = toolbar::layout(&tb, &text, theme.fonts.size_px, r, &theme.controls());
         let mut strip = Canvas::new(r.width as u32, r.height as u32);
-        toolbar::draw_over_glass(&mut strip, &text, &p, &tb, r, &rects, ink, theme.fonts.size_px);
+        toolbar::draw(&mut strip, &text, &p, &tb, r, &rects, theme.fonts.size_px, Some(ink));
         look::glow_under(&mut strip, &theme.paint(), r);
         toolbar::draw_glass_separators(&mut strip, &p, &tb, &rects);
         c.blit_over(x, 5, &strip);

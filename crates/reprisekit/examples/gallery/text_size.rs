@@ -172,7 +172,7 @@ fn text_size_views(theme: &Theme, text: &TextRenderer) -> Canvas {
     };
     let strip = Rect::new(0, 0, w, toolbar::height(true, &cm));
     let rects = toolbar::layout(&tb, text, px, strip, &cm);
-    toolbar::draw(&mut c, text, &p, &tb, strip, &rects, px);
+    toolbar::draw(&mut c, text, &p, &tb, strip, &rects, px, None);
     let views = [
         (shellview::Mode::Icons, false),
         (shellview::Mode::Tiles, true),
@@ -726,7 +726,7 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
             };
             let strip = Rect::new(0, 0, w, toolbar::height(true, &cm));
             let rects = toolbar::layout(&tb, text, px, strip, &cm);
-            toolbar::draw(&mut cell, text, &theme.paint(), &tb, strip, &rects, px * s as u32);
+            toolbar::draw(&mut cell, text, &theme.paint(), &tb, strip, &rects, px * s as u32, None);
             let mut folded = Section::links("Other Places", vec![Row::new("Desktop", None)]);
             folded.open = false;
             let tp = TaskPane {

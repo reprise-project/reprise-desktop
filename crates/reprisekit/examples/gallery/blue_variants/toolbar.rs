@@ -81,7 +81,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         rebar::draw(c, &p, &one_band, rr);
         let band = rebar::layout(&one_band, rr, &cm.rebar)[0];
         let rects = toolbar::layout(tb, text, px, band, &cm);
-        toolbar::draw(c, text, &p, tb, band, &rects, px);
+        toolbar::draw(c, text, &p, tb, band, &rects, px, None);
     }
     let tb = ToolBar { more_hot: true, ..big(0, None) };
     let rr = Rect::new(r.x, r.y + 4 + 2 * (band_h + 4), 180, band_h);
@@ -92,5 +92,5 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let tb = small();
     let strip = Rect::new(r.x + 10, r.y + 12 + 3 * (band_h + 4), 200, toolbar::HEIGHT);
     let rects = toolbar::layout(&tb, text, px, strip, &cm);
-    toolbar::draw(c, text, &p, &tb, strip, &rects, px);
+    toolbar::draw(c, text, &p, &tb, strip, &rects, px, None);
 }

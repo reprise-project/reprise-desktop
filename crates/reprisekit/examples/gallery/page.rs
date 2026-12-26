@@ -494,7 +494,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let tb_r = Rect::new(10, 1100, 200, toolbar::HEIGHT);
     let cm = theme.look.controls_at_100();
     let tb_rects = toolbar::layout(&tb, text, px, tb_r, &cm);
-    toolbar::draw(&mut c, text, &p, &tb, tb_r, &tb_rects, px);
+    toolbar::draw(&mut c, text, &p, &tb, tb_r, &tb_rects, px, None);
 
     let rebar = [22, toolbar::height(true, &cm), 22];
     let rebar_r = Rect::new(240, 1095, 560, rebar::height(&rebar, &cm.rebar));
@@ -539,7 +539,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         more_held: false,
     };
     let big_rects = toolbar::layout(&big, text, px, bands[1], &cm);
-    toolbar::draw(&mut c, text, &p, &big, bands[1], &big_rects, px);
+    toolbar::draw(&mut c, text, &p, &big, bands[1], &big_rects, px, None);
 
     for (i, (mode, grouped)) in [
         (shellview::Mode::List, false),
