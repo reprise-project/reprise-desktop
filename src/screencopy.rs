@@ -35,16 +35,11 @@ fn shm_stride(size: Size<i32, Physical>) -> i32 {
     size.w * 4
 }
 
-pub struct ScreencopyManagerState;
-
-impl ScreencopyManagerState {
-    pub fn new<D>(display: &DisplayHandle) -> Self
-    where
-        D: GlobalDispatch<ZwlrScreencopyManagerV1, ManagerGlobal> + 'static,
-    {
-        display.create_global::<D, ZwlrScreencopyManagerV1, _>(VERSION, ManagerGlobal);
-        ScreencopyManagerState
-    }
+pub fn advertise<D>(display: &DisplayHandle)
+where
+    D: GlobalDispatch<ZwlrScreencopyManagerV1, ManagerGlobal> + 'static,
+{
+    display.create_global::<D, ZwlrScreencopyManagerV1, _>(VERSION, ManagerGlobal);
 }
 
 pub struct ManagerGlobal;

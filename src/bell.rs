@@ -19,13 +19,13 @@ const MIN_GAP: Duration = Duration::from_millis(100);
 const SOUND: &str = repriseaudio::sounds::Event::Bell.names()[0];
 
 pub struct Bell {
-    _global: XdgSystemBellState,
     last: Option<Instant>,
 }
 
 impl Bell {
     pub fn new(dh: &DisplayHandle) -> Self {
-        Self { _global: XdgSystemBellState::new::<State>(dh), last: None }
+        XdgSystemBellState::new::<State>(dh);
+        Self { last: None }
     }
 
     fn sounds(&mut self, now: Instant) -> bool {
@@ -56,7 +56,7 @@ impl State {
             self.redraw_taskbars();
         }
         self.flash_bell(ringing, now);
-        self.config.sounds.bell && self.globals.system_bell.sounds(now)
+        self.config.sounds.bell && self.bell.sounds(now)
     }
 
     /// From a Wayland client or an X11 program (`xwayland`).
@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn a_ring_within_the_gap_of_a_sounded_one_is_silent() {
         let mut h = Harness::new();
-        let bell = &mut h.state.globals.system_bell;
+        let bell = &mut h.state.bell;
         let t = Instant::now();
         assert!(bell.sounds(t), "the first ring sounds");
         assert!(!bell.sounds(t + MIN_GAP / 2), "inside the gap");

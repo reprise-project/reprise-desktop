@@ -24,10 +24,12 @@ use crate::raster::Canvas;
 use crate::window::{Window, WindowId};
 
 /// Asks for the caption's size at scales 1 to 3.
-pub fn manager(dh: &DisplayHandle) -> XdgToplevelIconManager {
-    let mut m = XdgToplevelIconManager::new::<State>(dh);
-    m.replace_icon_sizes([ICON_SIZE, 2 * ICON_SIZE, 3 * ICON_SIZE]);
-    m
+pub fn advertise(dh: &DisplayHandle) {
+    XdgToplevelIconManager::new::<State>(dh).replace_icon_sizes([
+        ICON_SIZE,
+        2 * ICON_SIZE,
+        3 * ICON_SIZE,
+    ]);
 }
 
 /// None draws the fallback glyph. Shared with the caches, so a redraw copies no pixels.

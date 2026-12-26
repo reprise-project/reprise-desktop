@@ -385,10 +385,8 @@ pub fn filter(name: &'static str) -> impl Fn(&Client) -> bool + Clone + Send + S
 
 /// wp-security-context-v1, offered to clients outside a sandbox only: a
 /// sandboxed client cannot open a sandbox of its own under another id.
-pub fn security_context_state(
-    dh: &smithay::reexports::wayland_server::DisplayHandle,
-) -> SecurityContextState {
-    SecurityContextState::new::<State, _>(dh, filter("wp_security_context_manager_v1"))
+pub fn advertise(dh: &smithay::reexports::wayland_server::DisplayHandle) {
+    SecurityContextState::new::<State, _>(dh, filter("wp_security_context_manager_v1"));
 }
 
 /// Every client on the sandbox's socket carries its context.

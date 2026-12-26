@@ -124,7 +124,6 @@ pub struct IdleState {
     pub notifier: IdleNotifierState<State>,
     notified_at: Option<Instant>,
     notify_timer: Option<RegistrationToken>,
-    _inhibit: IdleInhibitManagerState,
     pub output_power: OutputPowerState,
     timer: Option<RegistrationToken>,
     /// Live idle-inhibit-v1 inhibitors by surface: how many, and the hook that drops the entry
@@ -186,6 +185,7 @@ impl IdleState {
         dh: &DisplayHandle,
         handle: smithay::reexports::calloop::LoopHandle<'static, State>,
     ) -> IdleState {
+        IdleInhibitManagerState::new::<State>(dh);
         IdleState {
             notifier: IdleNotifierState::new_with_filter(
                 dh,
@@ -194,7 +194,6 @@ impl IdleState {
             ),
             notified_at: None,
             notify_timer: None,
-            _inhibit: IdleInhibitManagerState::new::<State>(dh),
             output_power: OutputPowerState::new(dh),
             timer: None,
             inhibitors: HashMap::new(),

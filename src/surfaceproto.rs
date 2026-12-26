@@ -53,22 +53,8 @@ use crate::compositor::State;
 use crate::constraint::root_of;
 
 pub struct SurfaceProtos {
-    #[allow(dead_code)]
-    viewporter: ViewporterState,
-    #[allow(dead_code)]
-    fractional_scale: FractionalScaleManagerState,
-    #[allow(dead_code)]
-    single_pixel_buffer: SinglePixelBufferState,
-    #[allow(dead_code)]
-    content_type: ContentTypeState,
-    #[allow(dead_code)]
-    alpha_modifier: AlphaModifierState,
     background_effect: BackgroundEffectState,
     syncobj: Option<DrmSyncobjState>,
-    #[allow(dead_code)]
-    fifo: FifoManagerState,
-    #[allow(dead_code)]
-    commit_timing: CommitTimingManagerState,
     waiting: Vec<Waiting>,
     /// Runs while `waiting` holds a surface; with its interval.
     tick: Option<(RegistrationToken, Duration)>,
@@ -78,16 +64,17 @@ pub struct SurfaceProtos {
 
 impl SurfaceProtos {
     pub fn new(dh: &DisplayHandle) -> SurfaceProtos {
+        // The display keeps a global whose state is dropped.
+        ViewporterState::new::<State>(dh);
+        FractionalScaleManagerState::new::<State>(dh);
+        SinglePixelBufferState::new::<State>(dh);
+        ContentTypeState::new::<State>(dh);
+        AlphaModifierState::new::<State>(dh);
+        FifoManagerState::new::<State>(dh);
+        CommitTimingManagerState::new::<State>(dh);
         SurfaceProtos {
-            viewporter: ViewporterState::new::<State>(dh),
-            fractional_scale: FractionalScaleManagerState::new::<State>(dh),
-            single_pixel_buffer: SinglePixelBufferState::new::<State>(dh),
-            content_type: ContentTypeState::new::<State>(dh),
-            alpha_modifier: AlphaModifierState::new::<State>(dh),
             background_effect: BackgroundEffectState::new::<State>(dh),
             syncobj: None,
-            fifo: FifoManagerState::new::<State>(dh),
-            commit_timing: CommitTimingManagerState::new::<State>(dh),
             waiting: Vec::new(),
             tick: None,
             hidden_due: Duration::ZERO,

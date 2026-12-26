@@ -29,13 +29,8 @@ use crate::{compositor::State, inputproto::InputSource};
 
 const VERSION: u32 = 2;
 
-pub struct VirtualPointerManagerState;
-
-impl VirtualPointerManagerState {
-    pub fn new(display: &DisplayHandle) -> Self {
-        display.create_global::<State, ZwlrVirtualPointerManagerV1, _>(VERSION, ManagerGlobal);
-        VirtualPointerManagerState
-    }
+pub fn advertise(display: &DisplayHandle) {
+    display.create_global::<State, ZwlrVirtualPointerManagerV1, _>(VERSION, ManagerGlobal);
 }
 
 pub struct ManagerGlobal;
