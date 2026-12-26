@@ -6,6 +6,9 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use reprise_taskmgr_helper::proto::{self, Ended, FactsReply, Fields, GREETING, Request};
+use repriseconfine::testing::bin_path;
+
+const PROGRAM: &str = "reprise-taskmgr-helper";
 
 struct Helper {
     child: Child,
@@ -38,24 +41,12 @@ fn helper_after(first: &str, args: &[&str]) -> Option<Helper> {
     Some(Helper { child, input, output })
 }
 
-/// cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
-/// unit reused from another checkout names that checkout.
-fn bin_path() -> std::path::PathBuf {
-    std::env::var_os("CARGO_BIN_EXE_reprise-taskmgr-helper")
-        .map(Into::into)
-        .or_else(|| {
-            let exe = std::env::current_exe().ok()?;
-            Some(exe.parent()?.parent()?.join("reprise-taskmgr-helper"))
-        })
-        .expect("the reprise-taskmgr-helper program path")
-}
-
 /// Runs the helper as root of a new user namespace, after the shell commands `first`.
 fn in_namespace(first: &str, args: &[&str], input: Stdio) -> std::io::Result<Child> {
     Command::new("unshare")
         .args(["--user", "--map-root-user", "sh", "-c"])
         .arg(format!("{first} exec \"$0\" \"$@\""))
-        .arg(bin_path())
+        .arg(bin_path(PROGRAM))
         .args(args)
         .stdin(input)
         .stdout(Stdio::piped())
@@ -260,7 +251,7 @@ fn end_process_with_a_command_line_out_of_place_ends_nothing() {
         &["--end-process", "TERM", &pid, &start, "x", "5"],
         &over_cap,
     ] {
-        let out = Command::new(bin_path()).args(args).stdin(Stdio::null()).output().unwrap();
+        let out = Command::new(bin_path(PROGRAM)).args(args).stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}: no greeting");
     }
@@ -298,7 +289,6 @@ fn the_fence_reads_beneath_proc_and_opens_nothing_outside_it() {
 
 /// How a forked child ends that installs the inspecting filter and asks for `clock` by a system
 /// call, as `Instant::now()` does where the vDSO cannot read the clocksource.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn clock_call_under_the_filter(clock: libc::clockid_t) -> std::process::ExitStatus {
     use reprise_taskmgr_helper::{filter, privs::Mode};
     let f = filter::filter(Mode::Inspect, 0);
@@ -325,7 +315,6 @@ fn clock_call_under_the_filter(clock: libc::clockid_t) -> std::process::ExitStat
     std::process::ExitStatus::from_raw(status)
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn the_inspecting_filter_lets_the_monotonic_clock_through_as_a_system_call() {
     let monotonic = clock_call_under_the_filter(libc::CLOCK_MONOTONIC);

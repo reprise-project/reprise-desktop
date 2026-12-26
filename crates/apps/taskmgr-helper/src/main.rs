@@ -39,7 +39,6 @@ use reprise_taskmgr_helper::privs::{self, Mode, Run};
 use reprise_taskmgr_helper::proto::GREETING;
 use reprise_taskmgr_helper::serve::{self, Stop};
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn confine(mode: Mode) -> std::io::Result<()> {
     use reprise_taskmgr_helper::fence;
     privs::drop_all_but(mode.kept())?;
@@ -57,11 +56,6 @@ fn confine(mode: Mode) -> std::io::Result<()> {
     let filter = reprise_taskmgr_helper::filter::filter(mode, std::process::id());
     repriseconfine::seccomp::install_on_every_thread(&filter)?;
     privs::confirm(mode)
-}
-
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn confine(_mode: Mode) -> std::io::Result<()> {
-    Err(std::io::Error::other("no seccomp filter for this architecture"))
 }
 
 fn main() -> ExitCode {
@@ -134,7 +128,6 @@ fn watchdog(on: bool) -> std::io::Result<()> {
 }
 
 /// An ignored or blocked signal carries over exec from whoever ran pkexec.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn alarm_ends_the_process() -> std::io::Result<()> {
     // SAFETY: sets one signal's disposition to its default; no handler is installed.
     if unsafe { libc::signal(libc::SIGALRM, libc::SIG_DFL) } == libc::SIG_ERR {

@@ -17,18 +17,32 @@ pub struct Limits {
     pub arenas: usize,
 }
 
-/// The layers [`confine`] applied beyond the ones every Linux has.
-#[derive(Clone, Copy, Debug)]
-pub struct Confined {
-    /// False without a filter, on an arch none is written for.
-    pub seccomp: bool,
-    /// The kernel's Landlock ABI, 0 without Landlock.
-    pub landlock: i64,
+/// The kernel's Landlock ABI, 0 without Landlock.
+pub type Landlock = i64;
+
+/// Makes the process the OOM killer's first pick, so it takes the helper rather than the program
+/// that asked. Raising one's own score needs no privilege.
+pub fn first_oom_pick() {
+    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+}
+
+/// Says on stderr what [`confine`] could not do. False when `program` may not read its input.
+#[must_use]
+pub fn entered(program: &str, confined: io::Result<Landlock>) -> bool {
+    match confined {
+        Ok(0) => eprintln!("{program}: the kernel has no Landlock"),
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("{program}: confinement: {e}");
+            return false;
+        }
+    }
+    true
 }
 
 /// Confines the calling process under `limits` and `filter`, refused once it has started a
 /// thread: Landlock binds only the calling thread.
-pub fn confine(limits: &Limits, filter: Option<&[libc::sock_filter]>) -> io::Result<Confined> {
+pub fn confine(limits: &Limits, filter: &[libc::sock_filter]) -> io::Result<Landlock> {
     let threads = threads()?;
     if threads != 1 {
         return Err(io::Error::other(format!(
@@ -62,14 +76,8 @@ pub fn confine(limits: &Limits, filter: Option<&[libc::sock_filter]>) -> io::Res
     if abi > 0 {
         landlock::restrict_self(Handled::all(abi))?;
     }
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    if let Some(f) = filter {
-        crate::seccomp::install_on_every_thread(f)?;
-    }
-    Ok(Confined {
-        seccomp: filter.is_some() && cfg!(any(target_arch = "x86_64", target_arch = "aarch64")),
-        landlock: abi,
-    })
+    crate::seccomp::install_on_every_thread(filter)?;
+    Ok(abi)
 }
 
 fn threads() -> io::Result<usize> {

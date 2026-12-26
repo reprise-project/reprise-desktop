@@ -30,19 +30,14 @@ pub fn filter(mode: Mode, pid: u32) -> Vec<libc::sock_filter> {
     }
     // std's debug checks that a descriptor is open (an `OwnedFd` or directory stream closing) read
     // its flags; no other fcntl is let through.
-    f.extend(s::allow_masked_in(
-        nr(libc::SYS_fcntl),
-        1,
-        u32::MAX,
-        &[libc::F_GETFD].map(|c| c as u32),
-    ));
+    f.extend(s::allow_words(nr(libc::SYS_fcntl), &[(s::arg(1), &[libc::F_GETFD as u32])]));
     if mode == Mode::Inspect {
         f.extend(s::allow_first_in(nr(libc::SYS_setitimer), &[libc::ITIMER_REAL as u32]));
         // `Instant::now()` makes this call where the vDSO cannot read the clocksource.
         f.extend(s::allow_first_in(nr(libc::SYS_clock_gettime), &[libc::CLOCK_MONOTONIC as u32]));
     }
     if mode == Mode::End {
-        f.extend(s::allow_masked_in(nr(libc::SYS_pidfd_open), 1, u32::MAX, &[0]));
+        f.extend(s::allow_words(nr(libc::SYS_pidfd_open), &[(s::arg(1), &[0])]));
         let signals = [libc::SIGTERM as u32, libc::SIGKILL as u32];
         // No siginfo and no flags: the signal goes to the pidfd's process alone.
         f.extend(s::allow_words(

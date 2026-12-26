@@ -8,40 +8,18 @@ use repriseconfine::landlock::{self, ACCESS_NET_BIND_TCP, ACCESS_NET_CONNECT_TCP
 /// The first Landlock ABI with TCP rules (Linux 6.7).
 const LANDLOCK_NET_ABI: i64 = 4;
 
-/// The layers [`confine`] applied; each is missing on some kernels or arches.
-#[derive(Clone, Copy, Debug)]
-pub struct Confined {
-    /// The seccomp filter against new IPv4 and IPv6 sockets, io_uring and Fast Open sends.
-    pub seccomp: bool,
-    /// The Landlock rules against TCP connects and binds.
-    pub landlock: bool,
-}
-
 /// Confines the calling thread and every thread it starts later, so it runs before the runtime
-/// starts any.
-pub fn confine() -> io::Result<Confined> {
+/// starts any. False when the kernel has no Landlock rules against TCP connects and binds.
+pub fn confine() -> io::Result<bool> {
     repriseconfine::no_new_privs()?;
-    let seccomp = seccomp()?;
-    let landlock = refuse_tcp_connects()?;
-    Ok(Confined { seccomp, landlock })
-}
-
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn seccomp() -> io::Result<bool> {
-    Ok(false)
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn seccomp() -> io::Result<bool> {
     repriseconfine::seccomp::install(&filter())?;
-    Ok(true)
+    refuse_tcp_connects()
 }
 
 /// New IPv4 and IPv6 sockets fail with EAFNOSUPPORT, as under `RestrictAddressFamilies`.
 /// io_uring fails with ENOSYS: its requests make sockets this filter never sees. A send
 /// with MSG_FASTOPEN fails with EPERM: it connects without `connect(2)`, and a Landlock
 /// without the 7.2 Fast Open fix lets it through.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn filter() -> Vec<libc::sock_filter> {
     use repriseconfine::seccomp::{NR, arg, jump, load, native, nr, refuse, ret_allow};
     let mut f = native(refuse(libc::ENOSYS));
@@ -149,29 +127,22 @@ mod tests {
         let daemon = UnixListener::bind(&link).unwrap();
 
         let front = std::thread::spawn(move || {
-            let Confined { seccomp, landlock } = confine().unwrap();
+            let landlock = confine().unwrap();
+            let refused = |e: io::Error| e.raw_os_error();
             assert_eq!(
-                seccomp,
-                cfg!(any(target_arch = "x86_64", target_arch = "aarch64")),
-                "the filter is in on the arches it is written for"
+                TcpStream::connect(elsewhere_addr).map_err(refused).err(),
+                Some(Some(libc::EAFNOSUPPORT)),
+                "no new IPv4 socket"
             );
-            if seccomp {
-                let refused = |e: io::Error| e.raw_os_error();
-                assert_eq!(
-                    TcpStream::connect(elsewhere_addr).map_err(refused).err(),
-                    Some(Some(libc::EAFNOSUPPORT)),
-                    "no new IPv4 socket"
-                );
-                assert_eq!(
-                    UdpSocket::bind("[::1]:0").map_err(refused).err(),
-                    Some(Some(libc::EAFNOSUPPORT)),
-                    "no new IPv6 socket"
-                );
-                let params = [0u8; 120];
-                // SAFETY: params is a live, zeroed io_uring_params.
-                let uring = unsafe { libc::syscall(libc::SYS_io_uring_setup, 1, params.as_ptr()) };
-                assert_eq!(errno(uring), Some(libc::ENOSYS), "no io_uring");
-            }
+            assert_eq!(
+                UdpSocket::bind("[::1]:0").map_err(refused).err(),
+                Some(Some(libc::EAFNOSUPPORT)),
+                "no new IPv6 socket"
+            );
+            let params = [0u8; 120];
+            // SAFETY: params is a live, zeroed io_uring_params.
+            let uring = unsafe { libc::syscall(libc::SYS_io_uring_setup, 1, params.as_ptr()) };
+            assert_eq!(errno(uring), Some(libc::ENOSYS), "no io_uring");
             UnixStream::connect(&link).expect("the link to reprise-login connects");
             let (conn, _) = served.accept().expect("the passed socket takes connections");
 
@@ -188,13 +159,11 @@ mod tests {
             let dropped = unsafe { libc::connect(fd, &unspec, len) };
             assert_eq!(dropped, 0, "{}", io::Error::last_os_error());
             let to = sockaddr(elsewhere_addr);
-            if seccomp {
-                assert_eq!(
-                    fast_open_sends(fd, &to),
-                    [Some(libc::EPERM); 3],
-                    "an accepted socket sends through Fast Open nowhere"
-                );
-            }
+            assert_eq!(
+                fast_open_sends(fd, &to),
+                [Some(libc::EPERM); 3],
+                "an accepted socket sends through Fast Open nowhere"
+            );
             if landlock {
                 assert_eq!(
                     connect(fd, &to),
@@ -202,10 +171,10 @@ mod tests {
                     "an accepted socket connects nowhere else"
                 );
             }
-            (seccomp, landlock)
+            landlock
         });
         let _client = TcpStream::connect(served_addr).unwrap();
-        let (seccomp, landlock) = front.join().unwrap();
+        let landlock = front.join().unwrap();
         daemon.set_nonblocking(true).unwrap();
         daemon.accept().expect("the link reached reprise-login");
         elsewhere.set_nonblocking(true).unwrap();
@@ -216,9 +185,6 @@ mod tests {
         );
         if !landlock {
             eprintln!("this kernel has no Landlock network rules; connects were not checked");
-        }
-        if !seccomp {
-            eprintln!("no seccomp filter on this arch; Fast Open sends were not checked");
         }
     }
 }
