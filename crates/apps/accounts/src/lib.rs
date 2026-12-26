@@ -600,8 +600,12 @@ impl AccountsApp {
         let Some((rx, after)) = &self.job else {
             return false;
         };
-        let Ok((done, read)) = rx.try_recv() else {
-            return false;
+        let (done, read) = match rx.try_recv() {
+            Ok(answer) => answer,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                (Err(acct::Failure::Dismissed), Err(zbus::Error::Failure("no answer".into())))
+            }
         };
         let after = *after;
         self.job = None;
@@ -2303,17 +2307,23 @@ mod tests {
 
     #[test]
     fn a_list_that_cannot_be_read_asks_for_the_package_only_when_the_service_is_missing() {
-        for (name, says) in
-            [("ServiceUnknown", tr!("accounts-unreadable")), ("NoReply", tr!("accounts-unread"))]
-        {
+        for (reply, says) in [
+            (Some("ServiceUnknown"), tr!("accounts-unreadable")),
+            (Some("NoReply"), tr!("accounts-unread")),
+            // The job panicked.
+            (None, tr!("accounts-unread")),
+        ] {
             let mut app = AccountsApp::new();
-            let name = format!("org.freedesktop.DBus.Error.{name}");
             let (tx, rx) = channel();
-            let failed = Err(reprisebus::error::reply(&name, "no answer"));
-            tx.send((Ok(()), failed)).unwrap();
+            if let Some(name) = reply {
+                let name = format!("org.freedesktop.DBus.Error.{name}");
+                let failed = Err(reprisebus::error::reply(&name, "no answer"));
+                tx.send((Ok(()), failed)).unwrap();
+            }
+            drop(tx);
             app.job = Some((rx, After::Read));
-            assert!(app.accounts_done());
-            assert_eq!(app.users.blank_text(), Some(says), "{name}");
+            assert!(app.accounts_done() && app.job.is_none());
+            assert_eq!(app.users.blank_text(), Some(says), "{reply:?}");
         }
     }
 
