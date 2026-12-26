@@ -999,5 +999,14 @@ mod harness_tests {
         h.roundtrip(&mut m);
         assert_eq!(query(&h), "a", "the key it sent back is typed");
         assert_eq!(m.side.ims[0].grab_keys.len(), 2, "and is not heard again");
+
+        let mut other = h.connect();
+        let french = other.virtual_keyboard_on("fr");
+        h.roundtrip(&mut other);
+        other.vk_key(french, KEY_A, true);
+        other.vk_key(french, KEY_A, false);
+        h.roundtrip(&mut other);
+        assert_eq!(query(&h), "aq", "another virtual keyboard types by its own keymap");
+        assert_eq!(m.side.ims[0].grab_keys.len(), 2, "past the grab");
     }
 }

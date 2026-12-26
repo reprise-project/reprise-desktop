@@ -898,9 +898,13 @@ fn vk_passes(state: &State, opcode: u16) -> bool {
     vk_request_passes(opcode, keys_shut(state))
 }
 
+/// Only the input method's keys: another client's are typed by its own keymap.
 fn vk_divert(state: &mut State, msg: &Message<ObjectId, std::os::fd::OwnedFd>) -> bool {
+    let im = state.ime.im.as_ref();
     match (msg.opcode, &msg.args[..]) {
-        (zwp_virtual_keyboard_v1::REQ_KEY_OPCODE, [_, Argument::Uint(key), Argument::Uint(st)]) => {
+        (zwp_virtual_keyboard_v1::REQ_KEY_OPCODE, [_, Argument::Uint(key), Argument::Uint(st)])
+            if im.is_some_and(|im| im.id().same_client_as(&msg.sender_id)) =>
+        {
             state.ime_field_key(*key, *st == 1)
         }
         _ => false,
@@ -2085,15 +2089,10 @@ mod harness_tests {
 
     #[test]
     fn a_virtual_keyboards_own_keymap_gives_way_to_the_seats_keys() {
-        use smithay::input::keyboard::xkb;
-        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let german = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", "de", "", None, 0)
-            .expect("the de layout")
-            .get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
         let (mut h, mut c, _) = focused_client();
         let seat = h.state.keymap_text();
         let mut v = h.connect();
-        let vk = v.virtual_keyboard_with(&german);
+        let vk = v.virtual_keyboard_on("de");
         h.roundtrip(&mut v);
         v.vk_key(vk, KEY_B, true);
         v.vk_key(vk, KEY_B, false);
@@ -2117,14 +2116,9 @@ mod harness_tests {
 
     #[test]
     fn the_seats_keymap_comes_back_on_the_layout_it_left() {
-        use smithay::input::keyboard::xkb;
-        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let french = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", "fr", "", None, 0)
-            .expect("the fr layout")
-            .get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
         let (mut h, mut c) = Harness::on_second_layout();
         let mut v = h.connect();
-        let vk = v.virtual_keyboard_with(&french);
+        let vk = v.virtual_keyboard_on("fr");
         h.roundtrip(&mut v);
         v.vk_key(vk, KEY_B, true);
         v.vk_key(vk, KEY_B, false);

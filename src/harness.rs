@@ -2148,8 +2148,13 @@ impl TestClient {
             )
     }
 
-    /// A virtual keyboard under keymap `text` (xkb text format); its index in `vks`.
-    pub fn virtual_keyboard_with(&mut self, text: &str) -> usize {
+    /// A virtual keyboard under a keymap of `layout` alone; its index in `vks`.
+    pub fn virtual_keyboard_on(&mut self, layout: &str) -> usize {
+        use smithay::input::keyboard::xkb;
+        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let text = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", layout, "", None, 0)
+            .expect("the layout")
+            .get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
         let qh = self.qh();
         let vk = (self.side.vk_manager.as_ref())
             .expect("zwp_virtual_keyboard_manager_v1")
