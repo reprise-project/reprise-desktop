@@ -16,7 +16,7 @@ fn every_variant_draws_its_pinned_picture() {
             (name, h)
         })
         .collect();
-    for name in ["flow/night", "tarn/blue"] {
+    for name in ["flow/night", "tarn/blue", "panes/sky"] {
         got.push((format!("{name} on its side"), fnv(&render(b(name), 90, 160, SEED))));
     }
     crate::pins::check("wallpapers/variants", &got);

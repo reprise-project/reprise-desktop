@@ -490,6 +490,8 @@ fn layout(seed: u32) -> [SlabSpec; 2] {
 
 pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
     let (hue, dark) = hue_of(v, &HUES);
+    // Both slabs move in from the right by what a picture narrower than 1.3:1 would cut off.
+    let in_by = (w as f32 / h as f32 * 0.5 - 0.65).min(0.0);
     let slabs = layout(seed)
         .iter()
         .map(|s| {
@@ -503,7 +505,7 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
             };
             let (a0, up, a2) = (rot([1.0, 0.0, 0.0]), rot([0.0, 1.0, 0.0]), rot([0.0, 0.0, 1.0]));
             let low = s.hw * a0[1].abs() + s.hh * up[1].abs() + s.ht * a2[1].abs();
-            let c = [s.x, EYE - low, s.z];
+            let c = [s.x + in_by * s.z / FOCAL, EYE - low, s.z];
             let tl = if dark { 0.80 } else { 0.88 };
             let tint = oklch(tl, 0.13, lit(hue, 12.0 * s.hue));
             let absorb = tint.map(|t| t.max(1e-3).ln() / REF);
