@@ -322,6 +322,9 @@ impl State {
             match a {
                 Action::Move(dx, dy) => {
                     let d: Point<f64, Logical> = (dx as f64, dy as f64).into();
+                    if !self.inputproto.of_a_remote_session() && self.capture_motion(d) {
+                        continue;
+                    }
                     self.pointer_moved(d, (d, d), time);
                 }
                 Action::Button(b, pressed) => {

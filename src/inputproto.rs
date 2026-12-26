@@ -135,7 +135,11 @@ impl InputProto {
     /// The input being handled goes to the capture's receiver, not to this desktop. RemoteDesktop
     /// input never does: a machine in a Deskflow chain is both a client and a server.
     pub fn gated(&self) -> bool {
-        self.captured() && !matches!(self.source, InputSource::Remote | InputSource::App)
+        self.captured() && !self.of_a_remote_session()
+    }
+
+    pub(crate) fn of_a_remote_session(&self) -> bool {
+        matches!(self.source, InputSource::Remote | InputSource::App)
     }
 }
 

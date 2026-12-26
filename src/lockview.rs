@@ -629,6 +629,7 @@ pub fn seal(state: &mut State, raise: impl FnOnce(&mut State)) {
     state.abort_interaction();
     state.release_all_buttons(InputTime::now());
     state.cancel_client_gesture();
+    state.tools_leave(InputTime::now());
     state.drop_kept_swipe();
     state.caption_clicks.reset();
     state.last_press.end();
