@@ -13,6 +13,12 @@ pub fn capitalised(text: &str) -> String {
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
+/// `text` of another program as a box shows it: a capital and a full stop, neither for an empty one.
+pub fn sentence(text: &str) -> String {
+    let s = capitalised(text.trim());
+    if s.is_empty() || s.ends_with(['.', '!', '?']) { s } else { s + "." }
+}
+
 /// By [`fold`], digit runs as numbers ("img9" before "img10"), then by accents, then by bytes, so
 /// the order is total. A sort takes [`natural_key`] once per name instead.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
@@ -271,6 +277,18 @@ pub struct NaturalKey(Vec<u8>, Vec<u8>, String);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_programs_words_read_as_a_sentence() {
+        for (text, shown) in [
+            (" printer not found\n", "Printer not found."),
+            ("énorme erreur", "Énorme erreur."),
+            ("Done!", "Done!"),
+            ("", ""),
+        ] {
+            assert_eq!(sentence(text), shown);
+        }
+    }
 
     #[test]
     fn names_sort_ignoring_case_with_numbers_by_value() {

@@ -246,15 +246,9 @@ pub fn without_userinfo(s: &str) -> String {
     out
 }
 
-/// cupsd's messages come lowercase and unpunctuated at times; a box shows a sentence.
+/// Without the user and password that an address in it holds.
 pub fn sentence(s: &str) -> String {
-    let s = without_userinfo(s.trim());
-    let mut out: String =
-        s.chars().take(1).flat_map(char::to_uppercase).chain(s.chars().skip(1)).collect();
-    if !out.ends_with(['.', '!', '?']) {
-        out.push('.');
-    }
-    out
+    reprisekit::names::sentence(&without_userinfo(s))
 }
 
 fn job_uri(id: i32) -> String {

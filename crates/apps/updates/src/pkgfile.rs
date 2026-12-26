@@ -2,6 +2,7 @@
 //! `dpkg-deb --field`), and an Arch package installed through `pkexec pacman -U`.
 
 use reprisefs::{pkexec, subprocess};
+use reprisekit::names::capitalised;
 use reprisekit::{kit_tr, tr};
 use std::ffi::OsStr;
 use std::io;
@@ -426,14 +427,6 @@ fn plain(line: &str) -> String {
     out
 }
 
-fn sentence(text: &str) -> String {
-    let mut s = text.trim().to_string();
-    if let Some(first) = s.get(..1) {
-        s.replace_range(..1, &first.to_uppercase());
-    }
-    s
-}
-
 /// `(2/3) rest` as 2, 3 and `rest`.
 fn counted(line: &str) -> Option<(usize, usize, &str)> {
     let (count, rest) = line.strip_prefix('(')?.split_once(") ")?;
@@ -492,7 +485,7 @@ impl PacmanFollow {
             None if line.starts_with("::") => return None,
             None => {
                 let step = line.strip_suffix("...")?;
-                Some(sentence(counted(step).map_or(step, |(_, _, rest)| rest)))
+                Some(capitalised(counted(step).map_or(step, |(_, _, rest)| rest).trim()))
             }
         };
         let doing = doing.filter(|d| self.shown.1.as_ref() != Some(d));
@@ -521,7 +514,7 @@ impl PacmanFollow {
                 let base = downloads + CHECK_SHARE;
                 advance(base + (1.0 - base) * ((k - 1) as f64 + here) / n as f64);
             }
-            return Some(sentence(what));
+            return Some(capitalised(what.trim()));
         }
         if !label.split_whitespace().any(|w| w.ends_with("/s")) {
             return None;

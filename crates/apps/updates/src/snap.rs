@@ -12,6 +12,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use reprisekit::names::sentence;
 use reprisekit::{kit_tr, tr};
 use serde::Deserialize;
 
@@ -126,17 +127,6 @@ fn is_error(body: &[u8], kind: &str) -> bool {
     serde_json::from_slice::<Envelope>(body).is_ok_and(|e| {
         e.kind == "error" && e.result.get("kind").and_then(|k| k.as_str()) == Some(kind)
     })
-}
-
-fn sentence(text: &str) -> String {
-    let mut s = text.trim().to_string();
-    if let Some(first) = s.get(..1) {
-        s.replace_range(..1, &first.to_uppercase());
-    }
-    if !s.is_empty() && !s.ends_with('.') {
-        s.push('.');
-    }
-    s
 }
 
 fn result<T: for<'de> Deserialize<'de>>(e: Envelope) -> Result<T, Failure> {

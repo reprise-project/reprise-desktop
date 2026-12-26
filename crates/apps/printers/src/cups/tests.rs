@@ -166,12 +166,6 @@ fn options_read_supported_and_default() {
 }
 
 #[test]
-fn messages_read_as_sentences() {
-    assert_eq!(sentence("printer not found"), "Printer not found.");
-    assert_eq!(sentence("Done!"), "Done!");
-}
-
-#[test]
 fn a_printer_address_loses_its_user_and_password_in_logs_and_messages() {
     for password in ["hunter2", "hunt/er2", "2#hunter", "hun'ter"] {
         let url = format!("smb://alice:{password}@srv/queue");
