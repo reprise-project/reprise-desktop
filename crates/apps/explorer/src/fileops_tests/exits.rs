@@ -101,9 +101,7 @@ fn raise(i: usize) -> Option<Raised> {
             );
             ex.raise(Dialog::AttrConfirm(crate::props_dialog::AttrConfirm {
                 set: None,
-                new_name: None,
-                attrs: Default::default(),
-                hidden: Some(true),
+                moves: crate::props_dialog::Moves { hidden: Some(true), ..Default::default() },
                 close: false,
                 form,
             }));

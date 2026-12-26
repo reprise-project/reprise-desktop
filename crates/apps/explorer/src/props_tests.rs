@@ -40,6 +40,10 @@ const RO_FALSE: reprisefs::props::AttrMoves = reprisefs::props::AttrMoves {
     allow: None,
 };
 
+fn read_only() -> Moves {
+    Moves { attrs: RO_TRUE, ..Moves::default() }
+}
+
 fn text() -> TextRenderer {
     TextRenderer::load(&FontConfig::default())
 }
@@ -317,8 +321,7 @@ fn the_tree_attribute_write_reaches_the_subfolders_and_closes_the_sheet() {
 
     let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ctx.base_px(), TextUnits::ONE);
     assert!(attr_tree_picked(&form));
-    let a =
-        AttrConfirm { set: None, new_name: None, attrs: RO_TRUE, hidden: None, close: true, form };
+    let a = AttrConfirm { set: None, moves: read_only(), close: true, form };
     ex.attrs_confirmed(a, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.props.is_none());
@@ -792,9 +795,7 @@ fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     let only = form.item(ATTR_ONLY).expect("the this-folder radio").rect;
     ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
         set: None,
-        new_name: None,
-        attrs: RO_TRUE,
-        hidden: None,
+        moves: read_only(),
         close: false,
         form,
     }));
@@ -823,9 +824,7 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     let (r, cr) = (form.items[only].rect, form.items[cancel].rect);
     ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
         set: None,
-        new_name: None,
-        attrs: RO_TRUE,
-        hidden: None,
+        moves: read_only(),
         close: false,
         form,
     }));
@@ -1597,9 +1596,7 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
     );
     ex.raise(Dialog::AttrConfirm(AttrConfirm {
         set: Some(paths.clone()),
-        new_name: None,
-        attrs: AttrMoves::default(),
-        hidden: Some(true),
+        moves: Moves { hidden: Some(true), ..Moves::default() },
         close: false,
         form,
     }));
@@ -2626,6 +2623,42 @@ fn a_folders_choice_goes_to_everything_inside_on_a_job_and_undo_takes_it_back() 
     ex.reverse_last(false, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(modes(), [0o700; 3]);
+}
+
+#[test]
+fn a_folders_new_icon_waits_for_the_question_which_an_empty_folder_does_not_bring() {
+    let icon = |d: &Path| reprisefs::meta::folder_icon(d);
+    for (names, full) in [(&["one"][..], true), (&["one"], false), (&["one", "two"], true)] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let dirs: Vec<_> = names.iter().map(|n| dir.folder(n)).collect();
+        for d in dirs.iter().filter(|_| full) {
+            d.file("in.txt", "x");
+        }
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.open_paths_properties(&dirs, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        ex.icon_chosen(Some("folder-music".into()), &mut ctx);
+        let backup = |ex: &mut crate::Explorer| {
+            ex.props.as_mut().unwrap().adv = Some([CheckState::Off, CheckState::On]);
+        };
+        backup(&mut ex);
+        ex.props_outcome(propsheet::Event::Apply, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(ex.dialog().is_some(), full, "{names:?}");
+        if full {
+            ex.dialog_event(repriseapp::Event::CloseRequest, &mut ctx);
+            ex.finish_puts(&mut ctx);
+            assert!(dirs.iter().all(|d| !d.join(".directory").exists()), "{names:?}");
+            backup(&mut ex);
+            send_inside(&mut ex, propsheet::Event::Apply, &mut ctx);
+            assert!(!ex.props.as_ref().unwrap().dirty(), "{names:?}");
+            ex.finish_puts(&mut ctx);
+        }
+        for d in &dirs {
+            assert_eq!(icon(d).as_deref(), Some("folder-music"), "{names:?}");
+            assert_eq!(reprisefs::meta::robots(d, reprisefs::meta::BACKUP), Some(false));
+        }
+    }
 }
 
 #[test]

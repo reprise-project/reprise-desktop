@@ -2,11 +2,11 @@
 //! write.
 
 use crate::Explorer;
-use crate::acting::Action;
+use crate::acting::{Action, Entries};
 use crate::dialogs::{Dialog, SheetId};
 use crate::props_dialog::{
-    ADVANCED, AttrConfirm, BIN_SHEET_H, CHANGE, ICON_PX, PROPS, Props, READ_ONLY, RESTORE, SHEET_W,
-    attr_form, attr_tree_picked, bin_facts, bin_page, folder_has_contents, general_page,
+    ADVANCED, AttrConfirm, BIN_SHEET_H, CHANGE, ICON_PX, Moves, PROPS, Props, READ_ONLY, RESTORE,
+    SHEET_W, attr_form, attr_tree_picked, bin_facts, bin_page, folder_has_contents, general_page,
     rights_facts, set_facts,
 };
 use repriseapp::iconjobs::IconWaits;
@@ -14,7 +14,7 @@ use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::deadline::Gate;
 use reprisefs::media::Probe;
 use reprisefs::ops::LeftOut;
-use reprisefs::props::{AttrMoves, Defaults, FileInfo, Inside};
+use reprisefs::props::{Defaults, FileInfo, Inside, is_real_dir};
 use reprisefs::rights::Rights;
 use reprisefs::undo::Undoable;
 use reprisekit::controls::form::{self, Control, OK};
@@ -978,33 +978,9 @@ impl Explorer {
             return self.relabel_from_sheet(picked, label, sheet, close, ctx);
         }
         if let Some(set) = &p.set {
-            let (paths, attrs, hidden) = (set.paths.clone(), p.attrs(), p.hidden());
-            let Some(icon) = p.icon_chosen.clone() else {
-                return self.apply_set_props(paths, attrs, hidden, close, sheet, ctx);
-            };
-            let dirs = paths.clone();
-            let work = move |gate: &Gate| {
-                if !dirs.first().is_some_and(|d| gate.change(d)) {
-                    return;
-                }
-                for dir in dirs.iter().filter(|d| reprisefs::props::is_real_dir(d)) {
-                    if let Err(e) = reprisefs::meta::set_folder_icon(dir, icon.as_deref()) {
-                        log::warn!("properties: could not set the icon of {}: {e}", dir.display());
-                    }
-                }
-            };
-            return self.act(
-                ctx,
-                Action::changes(tr!("props-title")).of(sheet),
-                work,
-                move |ex, (), ctx| {
-                    // A late answer leaves the rest to the next OK.
-                    if ex.late || attrs.is_empty() && hidden.is_none() {
-                        return ex.finish_set_props(paths, close, sheet, ctx);
-                    }
-                    ex.apply_set_props(paths, attrs, hidden, close, sheet, ctx)
-                },
-            );
+            let (attrs, hidden) = (p.attrs(), p.hidden());
+            let moves = Moves { icon: p.icon_chosen.clone(), attrs, hidden, ..Moves::default() };
+            return self.apply_set_props(set.paths.clone(), moves, close, sheet, ctx);
         }
         let new_name = match p.name_to_write(&self.globs) {
             Ok(name) => name,
@@ -1012,22 +988,19 @@ impl Explorer {
                 return self.message_over(Some(sheet), &tr!("rename-title"), text, ctx);
             }
         };
-        let (attrs, hidden) = (p.attrs(), p.hidden());
         let summary = p.summary_moves();
-        let folder_icon = p.folder_icon_move();
-        let picture = p.picture_move();
+        let moves = Moves {
+            icon: p.folder_icon_move(),
+            picture: p.picture_move(),
+            new_name,
+            attrs: p.attrs(),
+            hidden: p.hidden(),
+        };
         let (launcher, label) = (p.launcher_edits(), p.new_label());
         let own_icon =
             (p.icon_chosen.as_ref()).and_then(|icon| p.picks.picture.own_icon(icon.as_deref()));
-        if new_name.is_none()
-            && attrs.is_empty()
-            && hidden.is_none()
-            && summary.is_empty()
-            && folder_icon.is_none()
-            && picture.is_none()
-            && launcher.is_empty()
-            && label.is_none()
-        {
+        let rest = moves != Moves::default();
+        if !rest && summary.is_empty() && launcher.is_empty() && label.is_none() {
             if close {
                 return self.close_props(ctx);
             }
@@ -1035,11 +1008,11 @@ impl Explorer {
         }
         let info = p.info.clone();
         let (path, name) = (p.info.path.clone(), p.info.name.clone());
-        let look_inside = (attrs.boxes() || hidden.is_some()) && p.info.is_dir;
-        let (at, moves, undos) = (path.clone(), attrs.clone(), self.undos.clone());
+        let look_inside = (moves.attrs.boxes() || moves.hidden.is_some()) && p.info.is_dir;
+        let (at, attrs, undos) = (path.clone(), moves.attrs.clone(), self.undos.clone());
         let work = move |gate: &Gate| -> Result<bool, String> {
             // The write that follows says what another item under this name means.
-            if !gate.change(&at) || moves.check(&at).is_err() {
+            if !gate.change(&at) || attrs.check(&at).is_err() {
                 return Ok(false);
             }
             // The description goes first, while the file is where the sheet found it; the rest
@@ -1060,13 +1033,6 @@ impl Explorer {
                     e = reprisekit::ioerr::why(&e)
                 ));
             }
-            let look = reprisefs::meta::FolderLook {
-                icon: folder_icon.as_ref().map(|i| i.as_deref()),
-                picture: picture.as_ref().map(|p| p.as_deref()),
-            };
-            if let Err(e) = reprisefs::meta::set_folder_look(&at, look) {
-                return Err(look_failed_text(&name, picture.is_some(), &e));
-            }
             Ok(look_inside && folder_has_contents(&at))
         };
         self.act(ctx, Action::changes(tr!("props-title")).of(sheet), work, move |ex, pre, ctx| {
@@ -1077,19 +1043,19 @@ impl Explorer {
                     return ex.message_over(Some(sheet), &tr!("props-title"), text, ctx);
                 }
             };
-            if ex.late || new_name.is_none() && attrs.is_empty() && hidden.is_none() {
+            if ex.late || !rest {
                 return ex.finish_props(&path, close, sheet, ctx);
             }
             if !ask {
-                return ex.write_props(info, sheet, new_name, attrs, hidden, false, close, ctx);
+                return ex.write_props(info, sheet, moves, false, close, ctx);
             }
             // The question goes with its sheet ([`Explorer::close_props`]).
             if !ex.sheet_up(sheet) {
                 return ex.finish_props(&path, close, sheet, ctx);
             }
             let form = attr_form(
-                &attrs,
-                hidden,
+                &moves.attrs,
+                moves.hidden,
                 filesheet::Subject::Folder,
                 &ex.dialog_text,
                 ex.forms.fonts.size_px,
@@ -1097,9 +1063,7 @@ impl Explorer {
             );
             ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
                 set: None,
-                new_name,
-                attrs,
-                hidden,
+                moves,
                 close,
                 form,
             }))
@@ -1109,36 +1073,32 @@ impl Explorer {
     fn apply_set_props(
         &mut self,
         paths: Vec<PathBuf>,
-        attrs: AttrMoves,
-        hidden: Option<bool>,
+        moves: Moves,
         close: bool,
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> Reply {
-        if attrs.is_empty() && hidden.is_none() {
+        if moves == Moves::default() {
             if close {
                 return self.close_props(ctx);
             }
             return Reply::none();
         }
         let looked = paths.clone();
-        let asks = attrs.boxes() || hidden.is_some();
-        let work = move |_: &Gate| {
-            asks && looked
-                .iter()
-                .any(|p| reprisefs::props::is_real_dir(p) && folder_has_contents(p))
-        };
+        let asks = moves.attrs.boxes() || moves.hidden.is_some();
+        let work =
+            move |_: &Gate| asks && looked.iter().any(|p| is_real_dir(p) && folder_has_contents(p));
         self.act(ctx, Action::reads(tr!("props-title")).of(sheet), work, move |ex, ask, ctx| {
             if !ask {
-                return ex.write_set_props(paths, attrs, hidden, false, close, sheet, ctx);
+                return ex.write_set_props(paths, moves, false, close, sheet, ctx);
             }
             // The question goes with its sheet ([`Explorer::close_props`]).
             if !ex.sheet_up(sheet) {
                 return ex.finish_set_props(paths, close, sheet, ctx);
             }
             let form = attr_form(
-                &attrs,
-                hidden,
+                &moves.attrs,
+                moves.hidden,
                 filesheet::Subject::Set { has_dir: true },
                 &ex.dialog_text,
                 ex.forms.fonts.size_px,
@@ -1146,31 +1106,35 @@ impl Explorer {
             );
             ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
                 set: Some(paths),
-                new_name: None,
-                attrs,
-                hidden,
+                moves,
                 close,
                 form,
             }))
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn write_set_props(
         &mut self,
         paths: Vec<PathBuf>,
-        attrs: AttrMoves,
-        hidden: Option<bool>,
+        moves: Moves,
         tree: bool,
         close: bool,
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> Reply {
         let since = (self.selection_paths() == paths).then_some(self.touches);
-        let picked = attrs.allow.clone();
+        let picked = moves.attrs.allow.clone();
         let work = move |gate: &Gate| {
             if !paths.first().is_some_and(|p| gate.change(p)) {
                 return (None, Vec::new());
+            }
+            let Moves { icon, attrs, hidden, .. } = moves;
+            let wears = |d: &&PathBuf| is_real_dir(d) && attrs.check(d).is_ok();
+            for dir in paths.iter().filter(wears) {
+                let Some(icon) = &icon else { break };
+                if let Err(e) = reprisefs::meta::set_folder_icon(dir, icon.as_deref()) {
+                    log::warn!("properties: could not set the icon of {}: {e}", dir.display());
+                }
             }
             let mut w = reprisefs::props::write_set(paths, attrs, hidden, tree);
             let mut undos: Vec<_> = (w.renames.iter().cloned())
@@ -1284,36 +1248,43 @@ impl Explorer {
         )
     }
 
-    /// Writes the name and attributes sheet `sheet` asked for to `info`'s file.
-    #[allow(clippy::too_many_arguments)]
+    /// Writes what sheet `sheet` asked for to `info`'s file.
     fn write_props(
         &mut self,
         info: FileInfo,
         sheet: SheetId,
-        new_name: Option<std::ffi::OsString>,
-        attrs: AttrMoves,
-        hidden: Option<bool>,
+        moves: Moves,
         tree: bool,
         close: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        let old = info.file_name();
+        let (old, name) = (info.file_name(), info.name.clone());
         let since = (self.selection_paths() == [info.path.clone()]).then_some(self.touches);
+        let Moves { icon, picture, new_name, attrs, hidden } = moves;
         let to = new_name.map(|name| info.path.with_file_name(name));
         let from = info.path.clone();
         let picked = attrs.allow.clone();
-        let work = move |gate: &Gate| -> (Option<Result<_, String>>, crate::acting::Entries) {
+        let work = move |gate: &Gate| -> (Option<Result<_, (String, String)>>, Entries) {
             if !gate.change(&from) {
                 return (None, Vec::new());
             }
             if let Err(e) = attrs.check(&from) {
                 return (Some(Ok((None, from, Err(e), false, None))), Vec::new());
             }
+            let look = reprisefs::meta::FolderLook {
+                icon: icon.as_ref().map(|i| i.as_deref()),
+                picture: picture.as_ref().map(|p| p.as_deref()),
+            };
+            if let Err(e) = reprisefs::meta::set_folder_look(&from, look) {
+                let text = look_failed_text(&name, picture.is_some(), &e);
+                return (Some(Err((tr!("props-title"), text))), Vec::new());
+            }
             // Carries the item's `.hidden` line over to the new name.
             if let Some(to) = &to
                 && let Err(e) = reprisefs::hidden::rename(&from, to)
             {
-                return (Some(Err(reprisefs::names::failed_text(&old, &e))), Vec::new());
+                let text = reprisefs::names::failed_text(&old, &e);
+                return (Some(Err((tr!("rename-title"), text))), Vec::new());
             }
             let renamed = to.clone().map(|to| {
                 let id = reprisefs::undo::item_id(&to);
@@ -1341,8 +1312,8 @@ impl Explorer {
             move |ex, done, ctx| {
                 let (renamed, path, write, whole, inside) = match done {
                     None => return Reply::none(),
-                    Some(Err(text)) => {
-                        return ex.message_over(Some(sheet), &tr!("rename-title"), text, ctx);
+                    Some(Err((title, text))) => {
+                        return ex.message_over(Some(sheet), &title, text, ctx);
                     }
                     Some(Ok(done)) => done,
                 };
@@ -1418,10 +1389,9 @@ impl Explorer {
             return Reply::redraw_all();
         };
         if let Some(paths) = a.set {
-            return self.write_set_props(paths, a.attrs, a.hidden, tree, a.close, sheet, ctx);
+            return self.write_set_props(paths, a.moves, tree, a.close, sheet, ctx);
         }
-        let (new_name, attrs, hidden) = (a.new_name, a.attrs, a.hidden);
-        self.write_props(info, sheet, new_name, attrs, hidden, tree, a.close, ctx)
+        self.write_props(info, sheet, a.moves, tree, a.close, ctx)
     }
 
     /// The attribute write to `path`, which sheet `sheet` shows, landed.
