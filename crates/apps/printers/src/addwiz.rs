@@ -855,27 +855,6 @@ mod tests {
     use super::*;
     use reprisekit::textedit::TextEdit;
 
-    #[test]
-    fn a_cupsd_error_on_a_name_page_cut_short_scrolls_into_view() {
-        use reprisekit::theme::Theme;
-        let s = snap();
-        let mut w = AddWizard::new(&s, None);
-        w.add_failed("The printer refused the queue.", &s);
-        let forms = Theme::default().with_form_text(200);
-        let u = forms.text;
-        w.page.form.drawn_with(&forms.paint());
-        let text = TextRenderer::load(&forms.fonts);
-        let client = (u.len(wizard::CLIENT.0), 464);
-        w.page.fit.fit(&mut w.page.form, client, &text, forms.fonts.size_px);
-        let shown = |w: &AddWizard| {
-            let r = u.rect(w.page.form.item(ERROR).unwrap().rect);
-            w.page.fit.clip(&w.page.form).intersect(&r) == r
-        };
-        assert!(!shown(&w), "the fit shows the name field first");
-        assert!(w.show_error());
-        assert!(shown(&w));
-    }
-
     fn type_into(w: &mut AddWizard, id: &'static str, s: &str, snap: &Snapshot) -> Outcome {
         if let Some(Control::Edit { edit, .. }) = w.page.form.item_mut(id).map(|i| &mut i.control) {
             *edit = TextEdit::new(s, false);

@@ -196,12 +196,7 @@ mod tests {
         assert_eq!(nodes[2].label, "Mute");
         assert_eq!(nodes[2].toggle, Some(false));
         assert!(nodes[2].enabled);
-    }
-
-    #[test]
-    fn mute_row_follows_the_state() {
         assert_eq!(menu_nodes(true, true)[2].toggle, Some(true));
-        assert_eq!(menu_nodes(false, true)[2].toggle, Some(false));
     }
 
     #[test]
@@ -237,34 +232,21 @@ mod tests {
     }
 
     #[test]
-    fn a_second_press_cancels_the_popup() {
-        let t0 = Instant::now();
-        let mut g = ClickGate::default();
-        g.press(t0, (5, 6), MS500);
-        assert_eq!(g.press(t0 + MS500 / 2, (5, 6), MS500), Press::Double);
-        assert_eq!(g.due(t0 + MS500 * 2, MS500), None);
-    }
-
-    #[test]
-    fn a_late_second_press_starts_over() {
-        let t0 = Instant::now();
-        let mut g = ClickGate::default();
-        g.press(t0, (5, 6), MS500);
-        assert_eq!(g.press(t0 + MS500 * 2, (7, 8), MS500), Press::First);
-        assert_eq!(g.due(t0 + MS500 * 3, MS500), Some((7, 8)));
-    }
-
-    #[test]
-    fn a_second_press_past_the_slop_starts_over() {
-        let t0 = Instant::now();
-        let mut g = ClickGate::default();
-        g.press(t0, (5, 6), MS500);
+    fn a_second_press_is_a_double_click_only_soon_and_near() {
         let near = (5 + DOUBLE_CLICK_SLOP, 6 - DOUBLE_CLICK_SLOP);
-        assert_eq!(g.press(t0 + MS500 / 4, near, MS500), Press::Double);
-        g.press(t0 + MS500, (5, 6), MS500);
         let far = (5 + DOUBLE_CLICK_SLOP + 1, 6);
-        assert_eq!(g.press(t0 + MS500 * 5 / 4, far, MS500), Press::First);
-        assert_eq!(g.due(t0 + MS500 * 9 / 4, MS500), Some(far));
+        for (what, after, at, press, popup) in [
+            ("at once", MS500 / 2, (5, 6), Press::Double, None),
+            ("late", MS500 * 2, (7, 8), Press::First, Some((7, 8))),
+            ("near", MS500 / 4, near, Press::Double, None),
+            ("far", MS500 / 4, far, Press::First, Some(far)),
+        ] {
+            let t0 = Instant::now();
+            let mut g = ClickGate::default();
+            g.press(t0, (5, 6), MS500);
+            assert_eq!(g.press(t0 + after, at, MS500), press, "{what}");
+            assert_eq!(g.due(t0 + after + MS500, MS500), popup, "{what}");
+        }
     }
 
     #[test]

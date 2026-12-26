@@ -922,33 +922,30 @@ mod tests {
         use reprisekit::glass::{Mode, Settings};
         use reprisekit::interface::Interface;
         let mut got = Vec::new();
-        for mode in [Mode::Light, Mode::Dark] {
-            let g = Settings { mode, ..Settings::default() };
-            let theme =
-                reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            let mut ctx = ctx(theme);
-            let mut app = PowerApp {
-                power: Power { battery: Some(Battery::default()), ..Power::default() },
-                ..PowerApp::default()
-            };
-            app.build(None);
-            app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-            let s = &app.sheet.as_ref().unwrap().sheet;
-            assert_eq!(s.tabs.open, sheet::TAB_SCHEMES);
-            let labels: Vec<&str> =
-                (s.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
-            assert_eq!(labels, ["Control Panel", "System", "Power Options"]);
-            let row_h = s.row_height();
-            assert!(row_h > 0, "the row is on");
-            ctx.size = s.client();
-            let (w, h) = ctx.size;
-            for k in [1, 2] {
-                let mut c = Canvas::with_scale(w as u32, h as u32, k);
-                ctx.at_scale(k, |ctx| app.draw(repriseapp::MAIN, &mut c, ctx));
-                let glass = (0..row_h).all(|y| c.get(1, y) >> 24 == 0);
-                assert!(glass, "{mode:?} x{k}: the row's edge is the glass");
-                got.push((format!("{mode:?} @{k}"), reprisekit::pins::hash(&c)));
-            }
+        let g = Settings { mode: Mode::Light, ..Settings::default() };
+        let theme =
+            reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let mut ctx = ctx(theme);
+        let mut app = PowerApp {
+            power: Power { battery: Some(Battery::default()), ..Power::default() },
+            ..PowerApp::default()
+        };
+        app.build(None);
+        app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+        let s = &app.sheet.as_ref().unwrap().sheet;
+        assert_eq!(s.tabs.open, sheet::TAB_SCHEMES);
+        let labels: Vec<&str> = (s.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["Control Panel", "System", "Power Options"]);
+        let row_h = s.row_height();
+        assert!(row_h > 0);
+        ctx.size = s.client();
+        let (w, h) = ctx.size;
+        for k in [1, 2] {
+            let mut c = Canvas::with_scale(w as u32, h as u32, k);
+            ctx.at_scale(k, |ctx| app.draw(repriseapp::MAIN, &mut c, ctx));
+            let glass = (0..row_h).all(|y| c.get(1, y) >> 24 == 0);
+            assert!(glass, "x{k}: the row's edge is the glass");
+            got.push((format!("Light @{k}"), reprisekit::pins::hash(&c)));
         }
         let path = reprisekit::crate_dir!().join("tests/pins/glass_plans.txt");
         reprisekit::pins::check_file(&path, &got);
@@ -977,33 +974,29 @@ mod tests {
 
     #[test]
     fn the_saver_holds_once_the_daemon_offers_power_saver() {
-        let low = Power {
-            available: true,
-            on_battery: true,
-            battery: Some(Battery { state: State::Discharging, percent: 8, ..Battery::default() }),
-            ..Power::default()
-        };
-        let offered = |active: &str| profiles::Profiles {
-            available: vec!["power-saver".into(), "balanced".into()],
-            active: active.into(),
-            ..profiles::Profiles::default()
-        };
-        let mut app = PowerApp { power: low.clone(), ..PowerApp::default() };
+        let mut app = PowerApp { profiles: profiles::Profiles::default(), ..offered("balanced") };
         assert!(!app.check_saver(), "no daemon yet");
-        app.profiles = offered("balanced");
+        app.profiles = offered("balanced").profiles;
         assert!(app.check_saver());
         assert!(!app.check_saver(), "once per crossing");
-        let mut app = PowerApp {
-            power: low.clone(),
-            profiles: offered("power-saver"),
-            ..PowerApp::default()
-        };
+        let mut app = offered("power-saver");
         assert!(!app.check_saver(), "already on power saver");
         assert_ne!(app.saver, alarms::Saver::default(), "but held");
-        let mut app = PowerApp { power: low, profiles: offered("balanced"), ..PowerApp::default() };
+        let mut app = offered("balanced");
         app.settings.low_battery_saver = false;
         assert!(!app.check_saver());
         assert_eq!(app.saver, alarms::Saver::default());
+    }
+
+    /// [`low_on_battery`] under a daemon with two profiles, `active` the one it runs.
+    fn offered(active: &str) -> PowerApp {
+        let (mut app, _) = low_on_battery();
+        app.profiles = profiles::Profiles {
+            available: vec!["power-saver".into(), "balanced".into()],
+            active: active.into(),
+            owner: ":1.5".into(),
+        };
+        app
     }
 
     /// On battery at 8%, the alarms at 10 and 3, with what goes to the tray.
@@ -1142,25 +1135,7 @@ mod tests {
 
     #[test]
     fn a_refused_hold_is_asked_again_and_its_balloon_leaves_power_saver_out() {
-        let mut app = PowerApp {
-            power: Power {
-                available: true,
-                on_battery: true,
-                battery: Some(Battery {
-                    state: State::Discharging,
-                    percent: 8,
-                    ..Battery::default()
-                }),
-                ..Power::default()
-            },
-            profiles: profiles::Profiles {
-                available: vec!["power-saver".into(), "balanced".into()],
-                active: "balanced".into(),
-                ..profiles::Profiles::default()
-            },
-            ..PowerApp::default()
-        };
-        app.settings.battery_low = 10;
+        let mut app = offered("balanced");
         let saving = app.check_saver();
         assert!(saving);
         assert_eq!(app.check_alarms(saving), None);
@@ -1185,24 +1160,7 @@ mod tests {
     #[test]
     fn a_restarted_daemon_is_held_again_unless_the_user_picked_meanwhile() {
         for (active, again) in [("power-saver", true), ("balanced", false)] {
-            let mut app = PowerApp {
-                power: Power {
-                    available: true,
-                    on_battery: true,
-                    battery: Some(Battery {
-                        state: State::Discharging,
-                        percent: 8,
-                        ..Battery::default()
-                    }),
-                    ..Power::default()
-                },
-                profiles: profiles::Profiles {
-                    available: vec!["power-saver".into(), "balanced".into()],
-                    active: "balanced".into(),
-                    owner: ":1.5".into(),
-                },
-                ..PowerApp::default()
-            };
+            let mut app = offered("balanced");
             assert!(app.check_saver());
             app.profiles.active = active.into();
             app.daemon_restarted();

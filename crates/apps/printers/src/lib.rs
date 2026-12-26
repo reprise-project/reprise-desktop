@@ -1240,19 +1240,6 @@ mod tests {
     }
 
     #[test]
-    fn form_windows_open_at_the_text_size() {
-        let mut app = PrintersApp::default();
-        app.open_wizard();
-        app.snapshot.printers.push(cups::Printer { name: "Laser".into(), ..Default::default() });
-        let props = app.open_props("Laser", props::GENERAL).unwrap().id();
-        let mut ctx = test_ctx(folder::CLIENT).with_text_size(150);
-        app.event(repriseapp::MAIN, Event::Blink, &mut ctx);
-        let size = |id| app.children(&ctx).into_iter().find(|c| c.id == id).unwrap().size;
-        assert_eq!(size(WIZARD), (768, 556));
-        assert_eq!(size(props), (587, 680));
-    }
-
-    #[test]
     fn a_wizard_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_body() {
         let mut app = PrintersApp::default();
         app.open_wizard();
@@ -1387,17 +1374,25 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_and_the_queue_open_at_the_text_size() {
+    fn every_window_opens_at_the_text_size() {
         let ctx = test_ctx(folder::CLIENT);
         let mut app = PrintersApp::default();
         assert_eq!(app.initial_size(&ctx), folder::CLIENT);
-        let queue = app.open_queue("Laser").id();
+        app.open_wizard();
+        app.snapshot.printers.push(cups::Printer { name: "Laser".into(), ..Default::default() });
+        app.open_props("Laser", props::GENERAL).unwrap();
+        app.open_queue("Laser");
+        let sizes = |app: &PrintersApp, ctx: &Ctx| -> Vec<(WinId, (i32, i32))> {
+            app.children(ctx).into_iter().map(|c| (c.id, c.size)).collect()
+        };
+        let once = sizes(&app, &ctx);
+        assert_eq!(once.len(), 3);
         let mut ctx = test_ctx(folder::CLIENT).with_text_size(200);
         app.event(repriseapp::MAIN, Event::Blink, &mut ctx);
         let twice = |(w, h): (i32, i32)| (2 * w, 2 * h);
         assert_eq!(app.initial_size(&ctx), twice(folder::CLIENT));
-        let queue = app.children(&ctx).into_iter().find(|c| c.id == queue);
-        assert_eq!(queue.map(|c| c.size), Some(twice(queue::CLIENT)));
+        let want: Vec<_> = once.into_iter().map(|(id, size)| (id, twice(size))).collect();
+        assert_eq!(sizes(&app, &ctx), want);
     }
 
     #[test]
@@ -1627,18 +1622,6 @@ mod tests {
     }
 
     #[test]
-    fn two_printers_show_two_queues_and_two_property_sheets() {
-        let mut app = two_printers();
-        let ctx = test_ctx(folder::CLIENT);
-        for p in ["Laser", "Inkjet"] {
-            app.folder_outcome(folder::Outcome::Open(p.into()));
-            app.folder_outcome(folder::Outcome::Properties(p.into()));
-        }
-        let ids: HashSet<WinId> = app.children(&ctx).into_iter().map(|c| c.id).collect();
-        assert_eq!(ids.len(), 4, "every window has its own id");
-    }
-
-    #[test]
     fn a_scanner_s_properties_open_a_box_naming_it() {
         let mut app = two_printers();
         let ctx = test_ctx(folder::CLIENT);
@@ -1670,7 +1653,9 @@ mod tests {
         let sheet = app.props.of("Laser");
         let again = open(&mut app, folder::Outcome::Sharing("Laser".into()));
         assert_eq!(again, sheet);
-        assert_eq!(app.children(&ctx).len(), 3);
+        let ids: Vec<WinId> = app.children(&ctx).into_iter().map(|c| c.id).collect();
+        assert_eq!(ids.len(), 3);
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), 3, "every window has its own id");
     }
 
     #[test]

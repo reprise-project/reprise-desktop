@@ -1457,23 +1457,15 @@ mod tests {
     }
 
     #[test]
-    fn a_new_drive_balloon_asks_to_stay_up_for_30_seconds() {
+    fn a_balloon_with_a_question_asks_to_stay_up_for_30_seconds() {
         let (mut app, sent) = recorded();
         app.snapshot = Some(locked("A", None));
         app.ask(Arrival::Unlock("sdb1".into()));
         app.snapshot = Some(plain("A", None));
         app.ask(Arrival::Mount("sdb1".into()));
-        let expires: Vec<_> = sent.balloons().into_iter().map(|(_, e)| e).collect();
-        assert_eq!(expires, [Some(std::time::Duration::from_secs(30)); 2]);
-    }
-
-    #[test]
-    fn a_thunderbolt_balloon_asks_to_stay_up_for_30_seconds() {
-        let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = DrivesApp { tray: Some(tray), ..DrivesApp::default() };
         app.bolt_found(Some(Found { domains: 1, devices: vec![dock()] }));
         let expires: Vec<_> = sent.balloons().into_iter().map(|(_, e)| e).collect();
-        assert_eq!(expires, [Some(std::time::Duration::from_secs(30))]);
+        assert_eq!(expires, [Some(std::time::Duration::from_secs(30)); 3]);
     }
 
     #[test]
@@ -1627,7 +1619,7 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_opens_up_and_left_of_the_click() {
+    fn the_menu_opens_at_the_click_away_from_the_bar() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
         let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 1920, 1080) };
@@ -1635,9 +1627,18 @@ mod tests {
             MenuItem::entry("Safely remove Kingston DataTraveler - KINGSTON"),
             MenuItem::entry("Safely remove USB Mass Storage Device - VAULT"),
         ]);
-        let r = open_menu(&tree, (1849, 1050), Edge::Bottom, &cx).rect();
-        assert_eq!((r.right(), r.bottom()), (1849, 1050));
-        assert_eq!(r.height, 2 * 17 + 6, "two 17 px rows inside a 3 px border");
+        for (edge, click) in [
+            (Edge::Bottom, (1849, 1050)),
+            (Edge::Top, (1849, 30)),
+            (Edge::Left, (60, 1060)),
+            (Edge::Right, (1860, 1060)),
+        ] {
+            let r = open_menu(&tree, click, edge, &cx).rect();
+            let x = if edge == Edge::Left { r.x } else { r.right() };
+            let y = if edge == Edge::Top { r.y } else { r.bottom() };
+            assert_eq!((x, y), click, "{edge:?}");
+            assert_eq!(r.height, 2 * 17 + 6, "two 17 px rows inside a 3 px border");
+        }
     }
 
     #[test]
@@ -1653,39 +1654,6 @@ mod tests {
             panic!("an entry row");
         };
         assert_eq!((label.as_str(), *enabled), ("No drive or device to remove", false));
-    }
-
-    #[test]
-    fn a_one_row_menu_opens_up_from_a_bottom_bar() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 1920, 1080) };
-        let tree = MenuTree::flat(vec![MenuItem::entry("Safely remove TEST")]);
-        let r = open_menu(&tree, (1849, 1050), Edge::Bottom, &cx).rect();
-        assert_eq!((r.right(), r.bottom()), (1849, 1050));
-    }
-
-    #[test]
-    fn under_a_top_bar_the_menu_opens_down_and_left_of_the_click() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 1920, 1080) };
-        let tree =
-            MenuTree::flat(vec![MenuItem::entry("Safely remove Kingston DataTraveler - KINGSTON")]);
-        let r = open_menu(&tree, (1849, 30), Edge::Top, &cx).rect();
-        assert_eq!((r.right(), r.y), (1849, 30));
-    }
-
-    #[test]
-    fn beside_a_side_bar_the_menu_opens_away_from_it() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 1920, 1080) };
-        let tree = MenuTree::flat(vec![MenuItem::entry("Safely remove TEST")]);
-        let r = open_menu(&tree, (60, 1060), Edge::Left, &cx).rect();
-        assert_eq!((r.x, r.bottom()), (60, 1060));
-        let r = open_menu(&tree, (1860, 1060), Edge::Right, &cx).rect();
-        assert_eq!((r.right(), r.bottom()), (1860, 1060));
     }
 
     #[test]

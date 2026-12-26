@@ -1630,10 +1630,10 @@ mod tests {
         assert!(w.send(Key::Volume(51), path, volume("0.60")));
         assert!(w.send(Key::Mute(51), path, vec!["set-mute".into(), "51".into(), "1".into()]));
         assert!(w.send(Key::Volume(51), path, volume("0.65")));
+        assert!(w.send(Key::Mute(52), path, vec!["last".into()]));
         std::fs::write(&gate, "").unwrap();
-        wait_for(3);
-        std::thread::sleep(Duration::from_millis(400));
-        assert_eq!(lines(), ["set-volume 51 0.55", "set-mute 51 1", "set-volume 51 0.65"]);
+        until("the last write ran", || lines().last().is_some_and(|l| l == "last"));
+        assert_eq!(lines(), ["set-volume 51 0.55", "set-mute 51 1", "set-volume 51 0.65", "last"]);
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&log);
         let _ = std::fs::remove_file(&gate);
@@ -1681,17 +1681,16 @@ mod tests {
         );
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = watch_program(path, RESYNC_AFTER, || {});
+        let source = Some("alsa_input.platform-snd_aloop.0.analog-stereo".to_string());
+        let after_the_deletion = (None, source);
         let mut seen = Vec::new();
-        while let Ok(snap) = w.rx.recv_timeout(Duration::from_secs(2)) {
+        while seen.last() != Some(&after_the_deletion) {
+            let Ok(snap) = w.rx.recv_timeout(LONG) else {
+                panic!("(configured sink, configured source): {seen:?}");
+            };
             seen.push((snap.configured_sink.clone(), snap.configured_source.clone()));
         }
         let _ = std::fs::remove_file(&script);
-        let source = Some("alsa_input.platform-snd_aloop.0.analog-stereo".to_string());
-        assert_eq!(
-            seen.last(),
-            Some(&(None, source)),
-            "(configured sink, configured source) after the deletion, of {seen:?}"
-        );
     }
 
     #[test]
@@ -1769,6 +1768,7 @@ mod tests {
         assert_eq!(sink.label, "Dummy Output");
         assert_eq!(sink.volume, 1.0);
         assert!(!sink.mute);
+        assert_eq!(sink.card, None, "a node without a device");
 
         assert!(snap.sources.is_empty(), "the fixture has no capture node");
         assert_eq!(snap.default_sink.as_deref(), Some("auto_null"));
@@ -2352,11 +2352,6 @@ mod tests {
             .replace(r#""available": "unknown""#, r#""available": "no""#);
         store.apply(&json(&none_available));
         assert_eq!(store.snapshot().cards[0].best, Some(1));
-    }
-
-    #[test]
-    fn a_node_without_a_device_has_no_card() {
-        assert_eq!(loaded().snapshot().sinks[0].card, None);
     }
 
     fn stream(id: u32, props: &str, volumes: &str, mute: bool) -> String {

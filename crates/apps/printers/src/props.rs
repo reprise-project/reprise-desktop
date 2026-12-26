@@ -570,24 +570,29 @@ mod tests {
         p.read(id);
     }
 
+    /// One sheet for each state of its Device page.
+    fn sheets() -> [(&'static str, PropsSheet); 3] {
+        let mut filled = PropsSheet::new(&laser(), None);
+        let color = Setting {
+            choices: vec!["monochrome".into(), "color".into()],
+            default: Some("color".into()),
+        };
+        filled.set_options(Options { color, ..options() }, &laser());
+        filled.shield_apply(true);
+        let mut failed = PropsSheet::new(&laser(), None);
+        failed.options_failed("The printer did not answer.");
+        [("reading", PropsSheet::new(&laser(), None)), ("filled", filled), ("failed", failed)]
+    }
+
     #[test]
     fn every_page_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            let mut p = PropsSheet::new(&laser(), None);
-            p.shield_apply(true);
-            let reading = p.sheet.pages[DEVICE].clone();
-            let mut o = options();
-            o.color = Setting {
-                choices: vec!["monochrome".into(), "color".into()],
-                default: Some("color".into()),
-            };
-            p.set_options(o, &laser());
-            let mut failed = PropsSheet::new(&laser(), None);
-            failed.options_failed("The printer did not answer.");
-            let mut pages: Vec<(String, Form)> = tabs().into_iter().zip(p.sheet.pages).collect();
-            pages.push(("reading".into(), reading));
-            pages.push(("failed".into(), failed.sheet.pages.swap_remove(DEVICE)));
-            pages
+            (sheets().into_iter())
+                .flat_map(|(state, p)| {
+                    let names = tabs().into_iter().map(move |t| format!("{state} {t}"));
+                    names.zip(p.sheet.pages)
+                })
+                .collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -607,20 +612,12 @@ mod tests {
     }
 
     #[test]
-    fn every_control_on_every_page_has_a_name_read_filled_and_failed() {
-        use reprisekit::theme::Theme;
-        let theme = Theme::default();
+    fn every_control_on_every_page_has_a_name() {
+        let theme = reprisekit::theme::Theme::default();
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
-        let mut reading = PropsSheet::new(&laser(), None);
-        let mut filled = PropsSheet::new(&laser(), None);
-        filled.set_options(options(), &laser());
-        let mut failed = PropsSheet::new(&laser(), None);
-        failed.options_failed("The printer did not answer.");
         let mut found = Vec::new();
-        for (state, p) in
-            [("reading", &mut reading), ("filled", &mut filled), ("failed", &mut failed)]
-        {
+        for (state, mut p) in sheets() {
             for page in &p.sheet.pages {
                 page.drawn_with(&theme.paint());
             }

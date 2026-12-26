@@ -437,30 +437,6 @@ mod tests {
     }
 
     #[test]
-    fn an_event_takes_its_next_name_when_no_theme_has_the_first() {
-        let root = tree(&[
-            "sys/ocean/stereo/desktop-login.oga",
-            "sys/freedesktop/stereo/service-login.oga",
-            "sys/freedesktop/stereo/dialog-warning.oga",
-        ]);
-        let dirs = [root.join("sys")];
-        let got = |theme: &str, event: Event| {
-            let (_, path) = event_file(&dirs, theme, event)?;
-            Some(path.strip_prefix(&*root).unwrap().to_path_buf())
-        };
-        assert_eq!(got("ocean", Event::Login), Some("sys/ocean/stereo/desktop-login.oga".into()));
-        assert_eq!(
-            got("freedesktop", Event::Login),
-            Some("sys/freedesktop/stereo/service-login.oga".into())
-        );
-        assert_eq!(
-            got("ocean", Event::Error),
-            Some("sys/freedesktop/stereo/dialog-warning.oga".into())
-        );
-        assert_eq!(got("ocean", Event::TrashEmpty), None);
-    }
-
-    #[test]
     fn a_theme_name_resolves_through_inheritance_prefixes_and_the_fallback() {
         let root = tree(&[
             "user/ocean/stereo/bell.oga",

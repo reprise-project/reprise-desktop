@@ -1586,32 +1586,40 @@ mod tests {
 
     #[test]
     fn a_dismissed_prompt_has_no_message_box_and_a_refusal_has_one() {
-        let delete = Cmd::Delete("Office".into());
-        let about = printer(&delete, None);
-        assert!(failed(&delete, about, &cups::Error::Dismissed).is_none());
-        let Some(Msg::Failed { title, body, printer }) =
-            failed(&delete, about, &cups::Error::NotAuthorized)
-        else {
-            panic!("a refused password is told");
-        };
-        assert_eq!(title, "Could not delete the printer");
-        assert_eq!(body, cups::Error::NotAuthorized.text());
-        assert_eq!(printer.as_deref(), Some("Office"));
-    }
-
-    #[test]
-    fn a_test_page_cupsd_refuses_is_told_as_a_print_refusal() {
-        let test = Cmd::TestPage("Office".into());
-        let Some(Msg::Failed { title, body, .. }) =
-            failed(&test, Some("Office"), &cups::Error::Denied)
-        else {
-            panic!("a refused print is told");
-        };
-        assert_eq!(title, "Could not print a test page");
-        assert_eq!(
-            body,
-            "You are not allowed to print on this printer. An administrator decides who may print on it."
-        );
+        let refused = cups::Error::NotAuthorized.text();
+        for (cmd, error, about, title, body) in [
+            (
+                Cmd::Delete("Office".into()),
+                cups::Error::NotAuthorized,
+                Some("Office"),
+                "Could not delete the printer",
+                refused.as_str(),
+            ),
+            (
+                Cmd::TestPage("Office".into()),
+                cups::Error::Denied,
+                Some("Office"),
+                "Could not print a test page",
+                "You are not allowed to print on this printer. An administrator decides who may \
+                 print on it.",
+            ),
+            (
+                Cmd::Job { id: 7, op: JobOp::Cancel },
+                cups::Error::NeedsHelper,
+                None,
+                "Could not cancel the document",
+                "You are not allowed to change this document. Only the account that printed it or \
+                 an administrator can. Ask an administrator to make the change for you.",
+            ),
+        ] {
+            assert_eq!(printer(&cmd, None), about);
+            assert!(failed(&cmd, about, &cups::Error::Dismissed).is_none(), "{title}");
+            let Some(Msg::Failed { title: told, body: why, printer }) = failed(&cmd, about, &error)
+            else {
+                panic!("a refusal is told: {title}");
+            };
+            assert_eq!((told.as_str(), why.as_str(), printer.as_deref()), (title, body, about));
+        }
     }
 
     /// A worker talking to `client`, and what it posts.
@@ -1852,17 +1860,6 @@ mod tests {
             }
             assert_eq!(slow.requests(), prints, "{cancelled} 0x{status:04x}");
         }
-    }
-
-    #[test]
-    fn another_account_s_document_without_the_helper_names_the_document() {
-        let cancel = Cmd::Job { id: 7, op: JobOp::Cancel };
-        let Some(Msg::Failed { body, .. }) = failed(&cancel, None, &cups::Error::NeedsHelper)
-        else {
-            panic!("a refused cancel is told");
-        };
-        assert!(body.starts_with("You are not allowed to change this document."), "{body}");
-        assert!(body.ends_with("Ask an administrator to make the change for you."), "{body}");
     }
 
     #[test]

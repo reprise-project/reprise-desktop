@@ -1442,6 +1442,8 @@ mod tests {
         let sep = node_value(&Node::separator(3));
         assert_eq!(prop(&sep, "type"), Some(owned(Variant::from("separator"))));
         assert_eq!(prop(&sep, "label"), None);
+        let inert = node_props(&Node::inert(4, "Phone: 80%"));
+        assert_eq!(inert.get("enabled"), Some(&owned(Variant::from(false))));
     }
 
     #[test]
@@ -1459,18 +1461,5 @@ mod tests {
         assert_eq!(label(Node::row(1, "my_&vpn").marked()), Some(owned(Variant::from("my___vpn"))));
         let marked = Node::row(1, "E&xit").marked();
         assert_eq!((marked.label.as_str(), marked.mnemonic), ("Exit", Some(1)));
-    }
-
-    #[test]
-    fn group_properties_match_the_layout_row() {
-        let p = node_props(&Node::toggle(2, "Mute", true));
-        assert_eq!(p.get("label"), Some(&owned(Variant::from("Mute"))));
-        assert_eq!(p.get("toggle-state"), Some(&owned(Variant::from(1i32))));
-        assert_eq!(
-            node_props(&Node::separator(3)).get("type"),
-            Some(&owned(Variant::from("separator")))
-        );
-        let inert = node_props(&Node::inert(4, "Phone: 80%"));
-        assert_eq!(inert.get("enabled"), Some(&owned(Variant::from(false))));
     }
 }

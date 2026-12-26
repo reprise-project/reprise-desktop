@@ -252,28 +252,21 @@ mod tests {
     }
 
     #[test]
-    fn a_new_card_takes_playback_and_leaves_the_input() {
-        let t0 = Instant::now();
-        let mut a = settled(t0);
-        let sets = a.update(&headset(410, true), 1, OnConnect::Playback, NONE, later(t0, 0));
-        assert_eq!(sets, [SetDefault { direction: Direction::Output, name: "headset_out".into() }]);
-    }
-
-    #[test]
-    fn playback_and_recording_also_takes_the_input() {
-        let t0 = Instant::now();
-        let mut a = settled(t0);
-        let choice = OnConnect::PlaybackAndRecording;
-        let sets = a.update(&headset(410, true), 1, choice, NONE, later(t0, 0));
-        assert_eq!(names(&sets), ["headset_out", "headset_in"]);
-    }
-
-    #[test]
-    fn keep_sets_nothing() {
-        let t0 = Instant::now();
-        let mut a = settled(t0);
-        let sets = a.update(&headset(410, true), 1, OnConnect::Keep, NONE, later(t0, 0));
-        assert!(sets.is_empty());
+    fn a_new_card_takes_what_the_choice_says() {
+        use Direction::{Input, Output};
+        for (choice, want) in [
+            (OnConnect::Playback, &[(Output, "headset_out")][..]),
+            (OnConnect::PlaybackAndRecording, &[(Output, "headset_out"), (Input, "headset_in")]),
+            (OnConnect::Keep, &[]),
+        ] {
+            let t0 = Instant::now();
+            let mut a = settled(t0);
+            let sets = a.update(&headset(410, true), 1, choice, NONE, later(t0, 0));
+            let want: Vec<_> = (want.iter())
+                .map(|(direction, name)| SetDefault { direction: *direction, name: (*name).into() })
+                .collect();
+            assert_eq!(sets, want, "{choice:?}");
+        }
     }
 
     #[test]

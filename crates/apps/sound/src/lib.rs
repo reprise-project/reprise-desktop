@@ -1117,14 +1117,9 @@ mod tests {
         let m = mix(&s, &BTreeMap::new(), false);
         assert_eq!(m.output, Some(0));
         assert!(m.master.live);
-    }
-
-    #[test]
-    fn no_sinks_greys_master_and_output() {
-        let mut s = snap();
         s.sinks.clear();
         let m = mix(&s, &BTreeMap::new(), false);
-        assert_eq!(m.output, None);
+        assert_eq!(m.output, None, "none to fall back to");
         assert!(!m.master.live);
     }
 

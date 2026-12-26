@@ -375,8 +375,12 @@ mod tests {
     }
 
     #[test]
-    fn a_disk_image_explorer_set_up_is_no_arrival() {
+    fn hidden_and_system_volumes_and_a_disk_image_explorer_set_up_are_left_alone() {
         let before = snap(vec![], vec![]);
+        let mut ignored = fat("sdb1", "d", false);
+        ignored.ignore = true;
+        let mut system = fat("sdb2", "d", false);
+        system.system = true;
         let iso = Volume {
             disk: None,
             image: Some(reprisefs::udisks::Image {
@@ -385,19 +389,8 @@ mod tests {
             }),
             ..fat("loop0", "", false)
         };
-        let after = snap(vec![], vec![iso]);
-        assert!(arrivals(Some(&before), &after).is_empty());
-    }
-
-    #[test]
-    fn hidden_or_system_volumes_are_left_alone() {
-        let before = snap(vec![], vec![]);
-        let mut ignored = fat("sdb1", "d", false);
-        ignored.ignore = true;
-        let mut system = fat("sdb2", "d", false);
-        system.system = true;
-        let after = snap(vec![disk("d", true)], vec![ignored, system]);
-        assert!(arrivals(Some(&before), &after).is_empty());
+        let after = snap(vec![disk("d", true)], vec![ignored, system, iso]);
+        assert_eq!(arrivals(Some(&before), &after), []);
     }
 
     #[test]
@@ -453,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn a_device_that_will_not_eject_says_why_with_gios_words_last() {
+    fn a_device_that_will_not_eject_or_open_says_why_with_gios_words_last() {
         assert_eq!(
             eject_problem_balloon("Pixel 9", &Problem::NoAnswer),
             ("Problem Ejecting Pixel 9".into(), "'Pixel 9' did not answer.".into())
@@ -462,6 +455,10 @@ mod tests {
         assert_eq!(
             eject_problem_balloon("Pixel 9", &other).1,
             "Something went wrong with 'Pixel 9' (Input/output error)."
+        );
+        assert_eq!(
+            open_problem_balloon("Pixel 9", &Problem::NoFolder),
+            ("Could not open Pixel 9".into(), "Reprise could not open 'Pixel 9'.".into())
         );
     }
 
@@ -482,14 +479,6 @@ mod tests {
         assert_eq!(
             device_balloon("Pixel 9"),
             ("New device: Pixel 9".into(), "Click here to open it.".into())
-        );
-    }
-
-    #[test]
-    fn a_device_that_will_not_open_says_so_and_not_eject() {
-        assert_eq!(
-            open_problem_balloon("Pixel 9", &Problem::NoFolder),
-            ("Could not open Pixel 9".into(), "Reprise could not open 'Pixel 9'.".into())
         );
     }
 

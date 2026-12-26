@@ -1318,33 +1318,23 @@ mod tests {
     }
 
     #[test]
-    fn the_balance_speaker_loads_at_the_text_sizes_edge() {
+    fn the_icons_load_at_the_text_sizes_edge_and_the_columns_under_glass_alone() {
         let mut v = Volume::new(View::Playback, speakers(), State::default());
         let mut ctx = test_ctx();
-        for (pct, px) in [(200, 32), (100, 16)] {
-            ctx.theme = Theme::default().with_text_size(pct);
+        for (theme, pct, speaker, column) in [
+            (Theme::default(), 200, 32, 0),
+            (Theme::default(), 100, 16, 0),
+            (glass_ctx().theme, 200, 32, 64),
+            (glass_ctx().theme, 100, 16, 32),
+        ] {
+            ctx.theme = theme.with_text_size(pct);
             v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
-            assert_eq!(v.speaker_px, px, "{pct}%");
+            assert_eq!((v.speaker_px, v.icon_px), (speaker, column), "{pct}%");
         }
     }
 
     #[test]
-    fn glass_loads_the_column_icons_at_the_text_sizes_edge() {
-        let mut v = Volume::new(View::Playback, speakers(), State::default());
-        let mut ctx = test_ctx();
-        ctx.theme = Theme::default().with_text_size(200);
-        v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
-        assert_eq!(v.icon_px, 0, "Classic loads no column icons");
-        let glass = glass_ctx().theme;
-        for (pct, px) in [(200, 64), (100, 32)] {
-            ctx.theme = glass.clone().with_text_size(pct);
-            v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
-            assert_eq!(v.icon_px, px, "{pct}%");
-        }
-    }
-
-    #[test]
-    fn targets_are_empty_while_suspended() {
+    fn a_suspended_window_and_a_hidden_output_device_have_no_meter() {
         let mut v = Volume::new(View::Playback, speakers(), State::default());
         let mut ctx = glass_ctx();
         v.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
@@ -1354,14 +1344,8 @@ mod tests {
         assert_eq!(keys(&v), Vec::<String>::new());
         v.event(repriseapp::MAIN, Event::Suspended(false), &mut ctx);
         assert_eq!(keys(&v), [view::MASTER], "shown again");
-    }
-
-    #[test]
-    fn a_hidden_output_device_is_not_metered() {
-        let state = State { hidden: [view::MASTER.to_string()].into(), advanced: false };
-        let mut v = Volume::new(View::Playback, speakers(), state);
-        v.glass = true;
-        assert_eq!(v.targets(), []);
+        v.opts.hidden.insert(view::MASTER.to_string());
+        assert_eq!(keys(&v), Vec::<String>::new(), "hidden by the person");
     }
 
     #[test]
