@@ -243,17 +243,11 @@ pub fn save_desktop(
 }
 
 /// The apps, tab groups and snap groups the session ended with, and the salt of their title marks.
-pub fn save_session(
-    _: Read,
-    salt: crate::session::TitleSalt,
-    apps: &[crate::session::SavedApp],
-    tabs: &[crate::session::SavedTabs],
-    snaps: &[crate::sessionsnap::SavedSnap],
-) {
+pub fn save_session(_: Read, salt: crate::session::TitleSalt, lists: &crate::session::Lists) {
     save([
-        ("session", Value::try_from(apps)),
-        ("session_tabs", Value::try_from(tabs)),
-        ("session_snaps", Value::try_from(snaps)),
+        ("session", Value::try_from(&lists.apps)),
+        ("session_tabs", Value::try_from(&lists.tabs)),
+        ("session_snaps", Value::try_from(&lists.snaps)),
         ("session_salt", Ok(String::from(salt).into())),
     ]);
 }
@@ -347,6 +341,14 @@ pub fn positions_stamp(positions: &BTreeMap<String, (i32, i32)>) -> String {
 }
 
 impl Persisted {
+    pub fn session_lists(&self) -> crate::session::Lists {
+        crate::session::Lists {
+            apps: self.session.clone(),
+            tabs: self.session_tabs.clone(),
+            snaps: self.session_snaps.clone(),
+        }
+    }
+
     /// The desktop icons' cells to start from, and whether they are `desktop_positions`' and still
     /// to convert.
     pub fn desktop_cells_or_old(&mut self) -> (BTreeMap<String, (i32, i32)>, bool) {
@@ -778,12 +780,11 @@ mod tests {
             bands: vec![(2.0, 1), (1.0, 2)],
         }];
         OWN_PATH.set(Some(path.clone()));
-        save_session(Read(()), salt, &apps, &tabs, &snaps);
+        let lists = crate::session::Lists { apps, tabs, snaps };
+        save_session(Read(()), salt, &lists);
         flush();
         let back = load_from(&path);
-        assert_eq!(back.session, apps);
-        assert_eq!(back.session_tabs, tabs);
-        assert_eq!(back.session_snaps, snaps);
+        assert_eq!(back.session_lists(), lists);
         assert_eq!(back.session_salt, Some(salt));
         assert!(back.auto_arrange);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -829,7 +830,7 @@ title = "secret page"
         assert_eq!(old.session_salt, None);
         let salt = crate::session::TitleSalt::default();
         OWN_PATH.set(Some(path.clone()));
-        save_session(Read(()), salt, &old.session, &old.session_tabs, &old.session_snaps);
+        save_session(Read(()), salt, &old.session_lists());
         flush();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("secret"), "{text}");

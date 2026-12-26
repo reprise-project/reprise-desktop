@@ -3133,7 +3133,7 @@ mod tests {
     fn a_turn_off_command_that_turns_nothing_off_brings_the_desktop_back_with_a_box() {
         let mut h = fading();
         h.state.session.kept = true;
-        h.state.session.apps = vec![crate::session::SavedApp {
+        h.state.session.lists.apps = vec![crate::session::SavedApp {
             app_id: "foot".into(),
             entry: "foot.desktop".into(),
             windows: vec![Default::default()],
@@ -3163,7 +3163,7 @@ mod tests {
         assert_eq!(dialogs(&h), 1);
         assert!(!crate::crash::is_ending() && !h.state.session.kept);
         crate::session::save(&mut h.state);
-        assert_eq!(h.state.session.apps.len(), 1, "the empty desktop leaves the list");
+        assert_eq!(h.state.session.lists.apps.len(), 1, "the empty desktop leaves the list");
         assert!(sleeps(&mut h));
 
         let id = h.state.powering.begin();
@@ -4317,7 +4317,7 @@ mod tests {
         for _ in 0..2 {
             hear(&mut h.state, Vec::new());
         }
-        assert_eq!(h.state.session.apps.len(), 2, "both are kept for the login");
+        assert_eq!(h.state.session.lists.apps.len(), 2, "both are kept for the login");
         c[1].destroy(letter);
         h.roundtrip(&mut c[1]);
         crate::spawn::record();
@@ -4347,7 +4347,7 @@ mod tests {
             assert_eq!(started.len(), 1, "{way:?}: {started:?}");
             assert!(format!("{started:?}").contains("TextEditor"));
             assert!(h.state.session.returning.is_empty() && !h.state.session.kept);
-            assert_eq!(h.state.session.apps.len(), 2, "{way:?}: the list stands");
+            assert_eq!(h.state.session.lists.apps.len(), 2, "{way:?}: the list stands");
             assert!(!h.state.session.restore_marked, "a crash now still restores the session");
             assert!(h.state.win(bystander).is_some());
         }
@@ -4639,7 +4639,8 @@ mod tests {
         child.wait().unwrap();
         assert!(crate::spawn::recorded().is_empty(), "nothing starts now");
         crate::session::end(&mut h.state);
-        let kept: Vec<&str> = (h.state.session.apps.iter()).map(|a| a.app_id.as_str()).collect();
+        let kept: Vec<&str> =
+            (h.state.session.lists.apps.iter()).map(|a| a.app_id.as_str()).collect();
         assert_eq!(kept, ["org.gnome.TextEditor"]);
         crate::crash::not_ending();
     }
@@ -4774,7 +4775,7 @@ mod tests {
         let entry =
             reprisefs::apps::parse_desktop(&entry, &format!("{id}.desktop").parse().unwrap());
         h.state.app_index = vec![entry.unwrap()];
-        h.state.session.apps = vec![crate::session::SavedApp {
+        h.state.session.lists.apps = vec![crate::session::SavedApp {
             app_id: id.into(),
             entry: format!("{id}.desktop"),
             windows: vec![Default::default()],
