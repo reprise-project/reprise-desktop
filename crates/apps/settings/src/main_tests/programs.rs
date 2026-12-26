@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::form;
 
 #[test]
@@ -188,8 +189,7 @@ fn a_refused_export_says_why_over_its_dialog_and_keeps_the_name() {
     use std::os::unix::fs::PermissionsExt;
     let mut ctx = test_ctx();
     let (dir, mut a) = (tmp("export-refused-files"), app("export-refused"));
-    let old = dir.join("old.toml");
-    std::fs::write(&old, "old").unwrap();
+    let old = dir.file("old.toml", "old");
     std::fs::set_permissions(&old, PermissionsExt::from_mode(0o444)).unwrap();
     std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o555)).unwrap();
     let enter = || Event::Key(key_input(keysym::RETURN, Mods::default(), None));
@@ -271,13 +271,12 @@ fn a_double_click_on_a_shortcut_edits_it_like_enter() {
 #[test]
 fn a_program_row_edits_its_keys_and_delete_forgets_it() {
     let dir = tmp("programs");
-    std::fs::write(
-        dir.join("config.toml"),
+    dir.file(
+        "config.toml",
         "[[global_shortcuts]]\napp = \"org.example.NoSuchApp\"\nid = \"talk\"\n\
          description = \"Hold to talk\"\nkeys = \"Pause\"\n\
          [portal]\nshortcuts_denied = [\"org.example.NoSuchNotes\"]\n",
-    )
-    .unwrap();
+    );
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
     let n = app.want.shortcuts.len();
     assert_eq!(app.shortcuts.rows[n].cells, ["Pause", "org.example.NoSuchApp: Hold to talk"]);
@@ -310,7 +309,7 @@ fn a_program_row_edits_its_keys_and_delete_forgets_it() {
 #[test]
 fn a_rebound_zoom_key_rewrites_the_magnifier_note() {
     let dir = tmp("zoom-note");
-    std::fs::write(dir.join("config.toml"), "").unwrap();
+    dir.file("config.toml", "");
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
     let note = |app: &SettingsApp| match &app.sheet.pages[Page::MagnifierFilters.index()]
         .item("mag_note")
@@ -332,13 +331,12 @@ fn a_rebound_zoom_key_rewrites_the_magnifier_note() {
 #[test]
 fn a_programs_taken_keys_name_the_program() {
     let dir = tmp("program-taken");
-    std::fs::write(
-        dir.join("config.toml"),
+    dir.file(
+        "config.toml",
         "[[global_shortcuts]]\napp = \"org.example.NoSuchApp\"\nid = \"talk\"\n\
          description = \"Hold to talk\"\nkeys = \"Pause\"\n\
          [[global_shortcuts]]\napp = \"org.example.NoSuchApp\"\nid = \"mute\"\nkeys = \"F9\"\n",
-    )
-    .unwrap();
+    );
     let app = SettingsApp::open(dir.join("config.toml"), "us".into());
     let taken = app.taken_keys(None);
     let n = app.want.shortcuts.len();
@@ -351,7 +349,7 @@ fn the_high_contrast_shortcut_is_taken_while_it_is_on() {
     let dir = tmp("high-contrast-taken");
     let open = |on: bool| {
         let text = format!("[accessibility]\nhigh_contrast_shortcut = {on}\n");
-        std::fs::write(dir.join("config.toml"), text).unwrap();
+        dir.file("config.toml", text);
         SettingsApp::open(dir.join("config.toml"), "us".into())
     };
     let app = open(true);
@@ -372,7 +370,7 @@ fn the_mouse_keys_chord_is_taken_while_the_keyboard_shortcuts_are_on() {
     let dir = tmp("mouse-keys-taken");
     let open = |on: bool| {
         let text = format!("[accessibility]\nshortcuts = {on}\n");
-        std::fs::write(dir.join("config.toml"), text).unwrap();
+        dir.file("config.toml", text);
         SettingsApp::open(dir.join("config.toml"), "us".into())
     };
     let app = open(true);
@@ -438,11 +436,10 @@ fn audio_devices_greys_without_a_shown_sounds_entry() {
     let mut a = app("audio-devices");
     assert!(!enabled(&a), "greyed with no entry");
     let dir = tmp("audio-devices-apps");
-    std::fs::write(
-        dir.join("reprise-sound.desktop"),
+    dir.file(
+        "reprise-sound.desktop",
         "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
-    )
-    .unwrap();
+    );
     a.app_dirs = vec![dir];
     a.find_links();
     assert!(enabled(&a), "lit once the entry is shown");
@@ -453,16 +450,14 @@ fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
     use std::ffi::OsString;
     let mut a = app("open-program");
     let dir = tmp("open-program-apps");
-    std::fs::write(
-        dir.join("reprise-sound.desktop"),
+    dir.file(
+        "reprise-sound.desktop",
         "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("reprise-accounts.desktop"),
+    );
+    dir.file(
+        "reprise-accounts.desktop",
         "[Desktop Entry]\nType=Application\nName=User Accounts\nExec=reprise-accounts\n",
-    )
-    .unwrap();
+    );
     a.app_dirs = vec![dir];
     a.find_links();
     let r = a.open_program("reprise-sound.desktop", &[]);

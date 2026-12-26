@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 
 fn forget_enabled(app: &SettingsApp) -> bool {
     match &app.sheet.pages[Page::Privacy.index()].item(pages::FORGET).unwrap().control {
@@ -157,8 +158,7 @@ fn cells(app: &SettingsApp) -> Vec<Vec<String>> {
 #[test]
 fn the_permission_list_is_read_off_the_loop_once_the_privacy_page_shows() {
     let dir = tmp("location-lazy");
-    let file = dir.join("location.toml");
-    std::fs::write(&file, "[apps]\n\"org.example.NoSuchMaps\" = true\n").unwrap();
+    let file = dir.file("location.toml", "[apps]\n\"org.example.NoSuchMaps\" = true\n");
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
     app.location_file = file;
     assert!(app.permissions.rows.is_empty(), "opening reads no answers");
@@ -184,12 +184,10 @@ fn the_permission_list_is_read_off_the_loop_once_the_privacy_page_shows() {
 #[test]
 fn forget_drops_a_location_answer_from_the_file() {
     let dir = tmp("location");
-    let file = dir.join("location.toml");
-    std::fs::write(
-        &file,
+    let file = dir.file(
+        "location.toml",
         "[apps]\n\"org.example.NoSuchMaps\" = true\n\"org.example.NoSuchWeather\" = false\n",
-    )
-    .unwrap();
+    );
     let mut app = SettingsApp::open(dir.join("config.toml"), "us".into());
     app.location_file = file.clone();
     read_permissions_on_privacy(&mut app);
@@ -394,22 +392,17 @@ fn forget_saved_layouts_drops_the_file_and_greys_the_button() {
 fn the_clipboard_access_list_reads_the_installed_apps_and_ticks_into_trusted_apps() {
     let dir = tmp("clip-access");
     let install = dir.join("flatpak");
-    let active = install.join("app/org.example.Pass/current/active");
-    std::fs::create_dir_all(&active).unwrap();
-    std::fs::write(
-        active.join("metadata"),
+    let active = install.folder("app/org.example.Pass/current/active");
+    active.file(
+        "metadata",
         "[Application]\nname=org.example.Pass\n\n[Context]\nsockets=x11;wayland;\n",
-    )
-    .unwrap();
-    let exports = install.join("exports/share/applications");
-    std::fs::create_dir_all(&exports).unwrap();
-    std::fs::write(
-        exports.join("org.example.Pass.desktop"),
+    );
+    let exports = install.folder("exports/share/applications");
+    exports.file(
+        "org.example.Pass.desktop",
         "[Desktop Entry]\nType=Application\nName=Pass\nExec=pass\n",
-    )
-    .unwrap();
-    let config = dir.join("config.toml");
-    std::fs::write(&config, "[clipboard]\ntrusted_apps = [\"org.example.Gone\"]\n").unwrap();
+    );
+    let config = dir.file("config.toml", "[clipboard]\ntrusted_apps = [\"org.example.Gone\"]\n");
     let mut app = SettingsApp::open(config, "us".into());
     app.flatpak_installs = vec![install];
     let list = |app: &SettingsApp| match app.sheet.pages[Page::Privacy.index()]

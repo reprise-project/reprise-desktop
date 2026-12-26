@@ -1,14 +1,14 @@
 use super::*;
 use reprisebus::airplane::Mode;
 use reprisebus::bolt::{Device, Found, Status};
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::hosted::{Anchor, Hosted};
 use reprisekit::raster::Rect;
 
 #[test]
 fn the_drive_combo_shows_and_writes_on_insert() {
     let dir = tmp("drive-insert");
-    let path = dir.join("config.toml");
-    std::fs::write(&path, "[drives]\non_insert = \"mount\"\n").unwrap();
+    let path = dir.file("config.toml", "[drives]\non_insert = \"mount\"\n");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let dp = Page::DefaultPrograms.index();
     assert_eq!(a.sheet.pages[dp].combo_selected(defaultspage::DRIVE_INSERT), Some(1), "Mount it");
@@ -1481,8 +1481,7 @@ fn the_rule_dialog_writes_the_rule_it_opened_on_after_the_list_moves_under_it() 
 #[test]
 fn a_double_click_on_a_rule_edits_it() {
     let dir = tmp("window-rules-double-click");
-    let path = dir.join("config.toml");
-    std::fs::write(&path, "[[window_rules]]\napp_id = \"foot\"\n").unwrap();
+    let path = dir.file("config.toml", "[[window_rules]]\napp_id = \"foot\"\n");
     let mut a = SettingsApp::open(path, "us".into());
     let mut ctx = test_ctx();
     ctx.size = (1920, 1080);
@@ -1606,8 +1605,7 @@ fn pick_mode(a: &mut SettingsApp, row: usize) {
 fn the_dark_preview_draws_the_schemes_dark_face_and_changes_no_key() {
     for i in ["classic", "blue", "glass"] {
         let dir = tmp(&format!("face-preview-{i}"));
-        let path = dir.join("config.toml");
-        std::fs::write(&path, format!("[appearance]\ninterface = \"{i}\"\n")).unwrap();
+        let path = dir.file("config.toml", format!("[appearance]\ninterface = \"{i}\"\n"));
         let mut a = SettingsApp::open(path, "us".into());
         a.open_page(Page::Appearance, None);
         let light = crate::appearancepage::face_theme(&a.want, false).colors;
@@ -1910,16 +1908,12 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
     sample_startup(&mut a);
     // A bare Hidden=true file is all autostart has for Calculator: Startup lists nothing for it,
     // and a copy could not be written beside it.
-    std::fs::create_dir_all(dir.join("autostart")).expect("mkdir");
-    std::fs::write(dir.join("autostart/calc.desktop"), "[Desktop Entry]\nHidden=true\n")
-        .expect("write");
+    dir.file("autostart/calc.desktop", "[Desktop Entry]\nHidden=true\n");
     // A system entry starts Notepad.
-    std::fs::create_dir_all(dir.join("xdg/autostart")).expect("mkdir");
-    std::fs::write(
-        dir.join("xdg/autostart/notepad.desktop"),
+    dir.file(
+        "xdg/autostart/notepad.desktop",
         "[Desktop Entry]\nType=Application\nName=Notepad\nExec=notepad\n",
-    )
-    .expect("write");
+    );
     let add = point_in(&a, &ctx, pages::ADD, |_| true);
     click_at(&mut a, &mut ctx, add, 1000);
     assert_eq!(chooser_names(&a), ["Foo Tool"]);
@@ -1952,7 +1946,7 @@ fn startup_marks_an_entry_whose_program_is_gone() {
     std::fs::create_dir_all(dir.join("autostart")).expect("mkdir");
     for (name, exec) in [("Old Sync", "/opt/no-such-sync/sync --tray"), ("Shell", "sh")] {
         let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
-        std::fs::write(dir.join(format!("autostart/{name}.desktop")), text).expect("write");
+        dir.file(format!("autostart/{name}.desktop"), text);
     }
     a.rescan();
     wake_until(&mut a, "the list is read", |a| a.entries.len() == 2);
@@ -1973,7 +1967,7 @@ fn an_apply_startup_refuses_names_the_entries_and_why() {
     a.rescan();
     wake_until(&mut a, "the list is read", |a| a.entries.len() == 2);
     // A file in the place of the user's folder refuses root too.
-    std::fs::write(dir.join("autostart"), "").expect("write");
+    dir.file("autostart", "");
     a.list.checks = Some(vec![false; 2]);
     assert!(!a.apply());
     let folder = dir.join("autostart").display().to_string();
@@ -1999,7 +1993,7 @@ fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop
 fn startup_entry(dir: &Path, id: &str) {
     let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec=sh\n");
     std::fs::create_dir_all(dir.join("autostart")).expect("mkdir");
-    std::fs::write(dir.join(format!("autostart/{id}.desktop")), text).expect("write");
+    dir.file(format!("autostart/{id}.desktop"), text);
 }
 
 #[test]

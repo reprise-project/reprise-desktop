@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use std::collections::HashMap;
 
 /// With the noise programs leave beside what the account's owner changed.
@@ -312,16 +313,13 @@ fn scratch(tag: &str) -> PathBuf {
 #[test]
 fn checked_rows_land_in_the_config_file_and_quick_launch_and_the_rest_stays() {
     let dir = scratch("write");
-    let config = dir.join("config.toml");
-    std::fs::write(&config, "# mine\n[keyboard]\nrepeat_delay = 450\n").unwrap();
-    let quick = dir.join("quicklaunch");
-    std::fs::create_dir_all(&quick).unwrap();
+    let config = dir.file("config.toml", "# mine\n[keyboard]\nrepeat_delay = 450\n");
+    let quick = dir.folder("quicklaunch");
     let launcher = "[Desktop Entry]\nType=Application\nName=Ed\nExec=ed\n";
-    std::fs::write(quick.join("ed.desktop"), launcher).unwrap();
-    let apps = dir.join("applications");
-    std::fs::create_dir_all(&apps).unwrap();
+    quick.file("ed.desktop", launcher);
+    let apps = dir.folder("applications");
     let firefox = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\n";
-    std::fs::write(apps.join("firefox.desktop"), firefox).unwrap();
+    apps.file("firefox.desktop", firefox);
 
     let picked = [
         Write::Config(Setting::Natural(Device::Touchpad, true)),
@@ -469,8 +467,7 @@ fn a_plasma_account_becomes_reprise_changes() {
 #[test]
 fn a_wallpaper_package_shows_its_largest_picture() {
     let dir = scratch("package");
-    let images = dir.join("Next/contents/images");
-    std::fs::create_dir_all(&images).unwrap();
+    let images = dir.folder("Next/contents/images");
     for f in ["1280x1024.png", "5120x2880.png", "1920x1080.png"] {
         std::fs::write(images.join(f), "").unwrap();
     }
@@ -478,7 +475,7 @@ fn a_wallpaper_package_shows_its_largest_picture() {
         "[Containments][3][Wallpaper][org.kde.image][General]\nImage={}/Next/\n",
         dir.display()
     );
-    std::fs::write(dir.join("plasma-org.kde.plasma.desktop-appletsrc"), applets).unwrap();
+    dir.file("plasma-org.kde.plasma.desktop-appletsrc", applets);
     let found = plasma::settings(&dir, "/home/sam");
     assert_eq!(
         found.first(),
@@ -524,7 +521,7 @@ fn plasma_fill_modes_map_to_the_positions_alike() {
             "[Containments][1][Wallpaper][org.kde.image][General]\n{mode}\
              Image=file:///home/sam/a.png\n"
         );
-        std::fs::write(dir.join("plasma-org.kde.plasma.desktop-appletsrc"), applets).unwrap();
+        dir.file("plasma-org.kde.plasma.desktop-appletsrc", applets);
         assert_eq!(
             plasma::settings(&dir, "/home/sam").first(),
             Some(&Setting::Wallpaper { path: "/home/sam/a.png".into(), position }),
@@ -578,8 +575,7 @@ fn numbers_past_reprises_ranges_are_written_at_the_nearest_end() {
 #[test]
 fn a_program_that_cannot_be_read_writes_nothing() {
     let dir = scratch("missing");
-    let config = dir.join("config.toml");
-    std::fs::write(&config, "# mine\n").unwrap();
+    let config = dir.file("config.toml", "# mine\n");
     let quick = dir.join("quicklaunch");
     let picked = [
         Write::Config(Setting::Dark(true)),
@@ -616,8 +612,7 @@ fn gnome_settings_without_the_dconf_program_name_its_package() {
     let none = found(Err(Unread::NoProgram));
     assert!(none.desktops.is_empty());
     assert_eq!(none.dconf_missing, None, "an account GNOME never used");
-    std::fs::create_dir_all(dir.join("dconf")).unwrap();
-    std::fs::write(dir.join("dconf/user"), "GVariant").unwrap();
+    dir.file("dconf/user", "GVariant");
     let unread = found(Err(Unread::NoProgram));
     assert!(unread.desktops.is_empty());
     assert_eq!(unread.dconf_missing, Some("dconf-cli"));

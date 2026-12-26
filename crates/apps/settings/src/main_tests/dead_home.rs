@@ -3,6 +3,7 @@
 
 use super::*;
 use reprisebus::testbus::{CEILING, held};
+use reprisebus::testsession::TestDir as _;
 use reprisebus::testsession::alone;
 use std::time::Instant;
 
@@ -192,12 +193,7 @@ fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
     }
     let mut a = app("dead-home-startup");
     let dir = a.user_autostart();
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(
-        dir.join("late.desktop"),
-        "[Desktop Entry]\nType=Application\nName=Late\nExec=true\n",
-    )
-    .expect("write");
+    dir.file("late.desktop", "[Desktop Entry]\nType=Application\nName=Late\nExec=true\n");
     let go = held(a.home());
     let start = Instant::now();
     a.rescan();
@@ -215,12 +211,10 @@ fn a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_
     }
     let mut a = app("dead-program");
     let dir = a.user_autostart();
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    std::fs::write(
-        dir.join("old.desktop"),
+    dir.file(
+        "old.desktop",
         "[Desktop Entry]\nType=Application\nName=Old\nExec=/opt/no-such-program\n",
-    )
-    .expect("write");
+    );
     let go = held(a.programs());
     a.rescan();
     let row = |a: &SettingsApp| {
@@ -297,7 +291,7 @@ fn start_the_reader_at_logon_unticked_before_its_late_write_is_taken_in_ends_unt
 #[test]
 fn start_the_reader_at_logon_says_a_late_failure_once_it_lands() {
     let home = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(home.path().join("autostart"), "").expect("a file where the folder goes");
+    home.file("autostart", "");
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     assert!(!a.error.is_shown());
 
@@ -329,8 +323,7 @@ fn a_close_waits_for_start_the_reader_at_logon_out_on_a_stuck_home() {
 #[test]
 fn the_first_of_two_reader_at_logon_writes_landing_together_says_it_failed() {
     let home = tempfile::tempdir().expect("a temp dir");
-    let blocker = home.path().join("autostart");
-    std::fs::write(&blocker, "").expect("a file where the folder goes");
+    let blocker = home.file("autostart", "");
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     drop(a.home().send(move || std::fs::remove_file(&blocker)));
     set_reader_logon(&mut a, false);
@@ -368,22 +361,16 @@ fn start_the_reader_at_logon_keeps_the_last_choice_while_a_later_write_is_out() 
 #[test]
 fn start_the_reader_at_logon_unticked_writes_no_override_for_an_entry_a_session_unit_starts() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let bin = dir.path().join("bin");
-    std::fs::create_dir_all(&bin).expect("mkdir");
+    let bin = dir.folder("bin");
     let orca = bin.join(reprisefs::screenreader::PROGRAM);
     std::fs::write(&orca, "#!/bin/sh\n").expect("write");
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&orca, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let system = dir.path().join("xdg");
-    std::fs::create_dir_all(system.join("autostart")).expect("mkdir");
-    std::fs::write(
-        system.join("autostart/orca-autostart.desktop"),
-        format!(
+    system.file("autostart/orca-autostart.desktop", format!(
             "[Desktop Entry]\nType=Application\nName=Orca\nExec={}\nX-GNOME-HiddenUnderSystemd=true\n",
             orca.display()
-        ),
-    )
-    .expect("write");
+        ));
     let mut a = app("reader-logon-session-unit");
     a.autostart_home = dir.path().join("home");
     a.autostart_config_dirs = vec![system];
@@ -637,11 +624,10 @@ fn the_proxy_rows_stay_greyed_until_the_proxy_file_lands() {
 fn quick_launch_add_stays_greyed_until_the_folder_lands() {
     let mut a = app("dead-home-quick");
     let dir = tmp("dead-home-quick-dir");
-    std::fs::write(
-        dir.join("notes.desktop"),
+    dir.file(
+        "notes.desktop",
         "[Desktop Entry]\nType=Application\nName=Notes\nExec=reprise-notes\n",
-    )
-    .expect("write");
+    );
     a.quick_dir = Some(dir);
     let go = held(a.home());
     let start = Instant::now();
@@ -660,11 +646,10 @@ fn quick_launch_add_stays_greyed_until_the_folder_lands() {
 fn a_program_button_stays_greyed_until_its_entry_lands() {
     let mut a = app("dead-home-links");
     let dir = tmp("dead-home-links-apps");
-    std::fs::write(
-        dir.join("reprise-sound.desktop"),
+    dir.file(
+        "reprise-sound.desktop",
         "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
-    )
-    .expect("write");
+    );
     a.app_dirs = vec![dir];
     let go = held(a.home());
     let start = Instant::now();
@@ -682,9 +667,10 @@ fn a_program_button_stays_greyed_until_its_entry_lands() {
 fn a_program_button_starts_the_entry_read_off_the_loop_and_nothing_before_it_lands() {
     let mut a = app("dead-home-open");
     let dir = tmp("dead-home-open-apps");
-    let entry = dir.join("reprise-sound.desktop");
-    std::fs::write(&entry, "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n")
-        .expect("write");
+    let entry = dir.file(
+        "reprise-sound.desktop",
+        "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
+    );
     a.app_dirs = vec![dir];
     let go = held(a.home());
     a.find_links();
@@ -708,20 +694,17 @@ fn a_programs_name_shows_once_its_entry_lands() {
         return;
     }
     let data = reprisexdg::data_home().expect("a data home");
-    let apps = data.join("applications");
-    std::fs::create_dir_all(&apps).expect("mkdir");
-    std::fs::write(
-        apps.join("org.example.Talk.desktop"),
+    let apps = data.folder("applications");
+    apps.file(
+        "org.example.Talk.desktop",
         "[Desktop Entry]\nType=Application\nName=Talk\nExec=talk\n",
-    )
-    .expect("write");
+    );
     let dir = tmp("dead-home-names");
-    std::fs::write(
-        dir.join("config.toml"),
+    dir.file(
+        "config.toml",
         "[[global_shortcuts]]\napp = \"org.example.Talk\"\nid = \"talk\"\n\
          description = \"Hold to talk\"\nkeys = \"Pause\"\n",
-    )
-    .expect("write");
+    );
     let mut a = SettingsApp::open(dir.join("config.toml"), "us".into());
     a.app_names.clear();
     let go = held(a.home());
@@ -880,8 +863,7 @@ fn held_edit(
 fn a_press_committed_before_its_bound_lands_every_part_and_holds_the_close_until_then() {
     use crate::applyjob::{Pressed, Sent, Writes};
     let dir = tmp("dead-home-commit");
-    let path = dir.join("config.toml");
-    std::fs::write(&path, "").expect("write");
+    let path = dir.file("config.toml", "");
     let mut a = SettingsApp::open(path.clone(), "us".into());
     a.want.slow_keys = true;
     let (want, loaded) = (a.want.clone(), a.loaded.clone());
@@ -1073,7 +1055,7 @@ fn failure_during_a_held_close_shows_the_sheet(
 #[test]
 fn a_startup_add_failing_while_a_close_waits_shows_the_sheet_under_its_box() {
     let home = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(home.path().join("autostart"), "").expect("a file where the folder goes");
+    home.file("autostart", "");
     let (mut a, go) = startup_add_on_a_stuck_home(home.path());
     failure_during_a_held_close_shows_the_sheet(&mut a, go);
 }
@@ -1081,7 +1063,7 @@ fn a_startup_add_failing_while_a_close_waits_shows_the_sheet_under_its_box() {
 #[test]
 fn a_reader_at_logon_write_failing_while_a_close_waits_shows_the_sheet_under_its_box() {
     let home = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(home.path().join("autostart"), "").expect("a file where the folder goes");
+    home.file("autostart", "");
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     failure_during_a_held_close_shows_the_sheet(&mut a, go);
 }

@@ -1,4 +1,5 @@
 use super::*;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::form;
 
 #[test]
@@ -238,8 +239,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
 fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let dir = tmp(&format!("types-200-{}", i.name()));
-        let path = dir.join("config.toml");
-        std::fs::write(&path, format!("[appearance]\ninterface = \"{}\"\n", i.name())).unwrap();
+        let path = dir.file("config.toml", format!("[appearance]\ninterface = \"{}\"\n", i.name()));
         let mut app = SettingsApp::open(path, "us".into());
         app.defaults = Some(defaultspage::tests::defaults());
         app.refill_defaults();
@@ -329,8 +329,7 @@ fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_
             Chrome::WINDOW,
         );
         let dir = tmp(&format!("narrow-200-{}", i.name()));
-        let path = dir.join("config.toml");
-        std::fs::write(&path, format!("[appearance]\ninterface = \"{}\"\n", i.name())).unwrap();
+        let path = dir.file("config.toml", format!("[appearance]\ninterface = \"{}\"\n", i.name()));
         let mut app = SettingsApp::open(path, "us".into());
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(i);
@@ -460,18 +459,9 @@ fn the_page_scrollbar_over_the_side_list_scrolls_the_page() {
 fn the_quick_launch_rows_icons_load_at_the_text_size_and_again_when_it_changes() {
     let mut a = app("quick-icons");
     let root = tmp("quick-icons-theme");
-    let apps = root.join("hicolor/scalable/apps");
-    std::fs::create_dir_all(&apps).unwrap();
-    std::fs::write(
-        root.join("hicolor/index.theme"),
-        "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n",
-    )
-    .unwrap();
-    std::fs::write(
-        apps.join("application-x-executable.svg"),
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#,
-    )
-    .unwrap();
+    let apps = root.folder("hicolor/scalable/apps");
+    root.file("hicolor/index.theme", "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n");
+    apps.file("application-x-executable.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#);
     let mut ctx = test_ctx();
     ctx.icons = reprisekit::icontheme::IconCache::new(IconTheme::load("hicolor", &[root]));
     a.quick = vec![quickpage::Launcher {
@@ -499,13 +489,8 @@ fn the_quick_launch_rows_icons_load_at_the_text_size_and_again_when_it_changes()
 fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
     let mut a = app("click-test-icon");
     let root = tmp("click-test-theme");
-    let places = root.join("hicolor/scalable/places");
-    std::fs::create_dir_all(&places).unwrap();
-    std::fs::write(
-        root.join("hicolor/index.theme"),
-        "[Icon Theme]\nName=Hicolor\nDirectories=scalable/places\n\n[scalable/places]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n",
-    )
-    .unwrap();
+    let places = root.folder("hicolor/scalable/places");
+    root.file("hicolor/index.theme", "[Icon Theme]\nName=Hicolor\nDirectories=scalable/places\n\n[scalable/places]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n");
     let svg = |name: &str, fill: &str| {
         std::fs::write(
             places.join(format!("{name}.svg")),
@@ -571,19 +556,10 @@ fn the_mouse_test_folder_is_the_theme_folder_at_the_text_size_open_or_closed() {
 fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_text_size() {
     let mut a = app("tree-icons");
     let root = tmp("tree-icons-theme");
-    let apps = root.join("hicolor/scalable/apps");
-    std::fs::create_dir_all(&apps).unwrap();
-    std::fs::write(
-        root.join("hicolor/index.theme"),
-        "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n",
-    )
-    .unwrap();
+    let apps = root.folder("hicolor/scalable/apps");
+    root.file("hicolor/index.theme", "[Icon Theme]\nName=Hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=32\nMinSize=8\nMaxSize=256\nType=Scalable\n");
     for name in ["application-x-executable", "folder"] {
-        std::fs::write(
-            apps.join(format!("{name}.svg")),
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#,
-        )
-        .unwrap();
+        apps.file(format!("{name}.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#);
     }
     let mut ctx = test_ctx();
     ctx.icons = reprisekit::icontheme::IconCache::new(IconTheme::load("hicolor", &[root]));
@@ -699,8 +675,7 @@ fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
 /// Shorter than the sheet, so every page leaves the page scrollbar room. Drawn on page `pg`.
 fn narrowest_at_200(name: &str, pg: Page) -> (SettingsApp, Ctx) {
     let dir = tmp(name);
-    let path = dir.join("config.toml");
-    std::fs::write(&path, "[appearance]\ninterface = \"blue\"\n").unwrap();
+    let path = dir.file("config.toml", "[appearance]\ninterface = \"blue\"\n");
     let mut app = SettingsApp::open(path, "us".into());
     let mut ctx = test_ctx();
     ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
