@@ -9,7 +9,7 @@ use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::bincap::{self, Policy};
 use reprisefs::deadline::Gate;
 use reprisefs::trash::Bins;
-use reprisekit::controls::binsheet::{self, BinSheet, Drive, Outcome, Rule, Settings};
+use reprisekit::controls::binsheet::{BinSheet, Drive, Outcome};
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,8 +19,6 @@ pub const BIN_PROPS: WinId = WinId::named("bin-props");
 fn title() -> String {
     tr!("bin-props-title-recycle-bin-properties")
 }
-
-const _: () = assert!(binsheet::MAX_DAYS == bincap::MAX_DAYS);
 
 pub(crate) struct BinProps {
     pub(crate) sheet: BinSheet,
@@ -71,7 +69,7 @@ impl Explorer {
             let bins = Bins::system()?;
             let home = home_drive(&bins);
             let full = (bins.files_dirs().iter()).any(|f| !reprisefs::places::trash_empty(f));
-            Some((bins, Policy::file_is_blank(), home, full))
+            Some((bins, bincap::file_is_blank(), home, full))
         };
         self.act(ctx, Action::reads(title()), work, |ex, read, ctx| {
             // A second Properties pressed while the first read was out leaves the sheet up.
@@ -82,8 +80,7 @@ impl Explorer {
             if let Some(unread) = bins.unread.as_ref().filter(|_| !blank) {
                 return ex.message_box(&title(), unread.as_str(), ctx);
             }
-            let mut sheet =
-                BinSheet::new(settings_of(&bins.policy), home.iter().cloned().collect());
+            let mut sheet = BinSheet::new(bins.policy.clone(), home.iter().cloned().collect());
             sheet.sheet.fit_tabs(&ctx.text, ctx.forms().fonts.size_px);
             let id = ex.next_sheet(BIN_PROPS);
             ex.bin_props = Some(BinProps {
@@ -192,14 +189,14 @@ impl Explorer {
             return Reply::none();
         };
         let read = std::fs::read_to_string(&b.config).ok();
-        if let Some(p) = read.and_then(|text| Policy::parse(&text).ok()) {
-            b.sheet.saved_elsewhere(settings_of(&p));
+        if let Some(p) = read.and_then(|text| bincap::parse(&text).ok()) {
+            b.sheet.saved_elsewhere(p);
         }
         Reply::redraw_all()
     }
 
     /// OK closes the sheet first; a write that fails says so in a box.
-    fn save_bin_settings(&mut self, settings: &Settings, close: bool, ctx: &mut Ctx) -> Reply {
+    fn save_bin_settings(&mut self, settings: &Policy, close: bool, ctx: &mut Ctx) -> Reply {
         let Some((path, sheet)) = self.bin_props.as_ref().map(|b| (b.config.clone(), b.id)) else {
             return Reply::none();
         };
@@ -207,10 +204,10 @@ impl Explorer {
             true => self.close_bin_props(ctx),
             false => Reply::none(),
         };
-        let policy = policy_of(settings);
+        let policy = settings.clone();
         let turn = self.bin_saves.next();
         let action = Action::changes(title()).of(sheet);
-        let edit = move |text: &str| policy.write(text);
+        let edit = move |text: &str| bincap::write(&policy, text);
         let failed =
             |e| tr!("bin-props-save-bin-settings-cannot-save-the-recycle-bin-settings", e = e);
         let reply = self.save_config(turn, path, action, edit, failed, ctx);
@@ -245,34 +242,6 @@ impl Explorer {
                 ex.message_over(sheet, &title, failed(e), ctx)
             }
         })
-    }
-}
-
-fn rule_of(r: bincap::Rule) -> Rule {
-    Rule { remove_immediately: r.remove_immediately, max_percent: r.max_percent }
-}
-
-fn bincap_rule(r: Rule) -> bincap::Rule {
-    bincap::Rule { remove_immediately: r.remove_immediately, max_percent: r.max_percent }
-}
-
-pub(crate) fn settings_of(p: &Policy) -> Settings {
-    Settings {
-        confirm: p.confirm,
-        independent: p.independent,
-        global: rule_of(p.global),
-        drives: (p.drives.iter()).map(|(k, r)| (k.clone(), rule_of(*r))).collect(),
-        older_than_days: p.older_than_days,
-    }
-}
-
-pub(crate) fn policy_of(s: &Settings) -> Policy {
-    Policy {
-        confirm: s.confirm,
-        independent: s.independent,
-        global: bincap_rule(s.global),
-        drives: (s.drives.iter()).map(|(k, r)| (k.clone(), bincap_rule(*r))).collect(),
-        older_than_days: s.older_than_days,
     }
 }
 
@@ -365,7 +334,7 @@ mod tests {
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         let text = std::fs::read_to_string(&config).expect("read");
         assert!(text.starts_with(mine), "{text}");
-        let written = Policy::parse(&text).unwrap();
+        let written = bincap::parse(&text).unwrap();
         assert!(written.global.remove_immediately, "{text}");
         assert_eq!(written.older_than_days, 30, "what another sheet saved stays");
         assert!(ex.dialog().is_none());
@@ -400,7 +369,7 @@ mod tests {
         std::fs::write(&config, "[recycle_bin\n").expect("write");
         let mut ctx = test_ctx();
         let mut ex = sheet_up(&config, &mut ctx);
-        ex.save_bin_settings(&settings_of(&Policy::default()), false, &mut ctx);
+        ex.save_bin_settings(&Policy::default(), false, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         assert_eq!(ex.parent_of(ex.dialog_win()), BIN_PROPS);
         ex.message_box("Explorer", "about the folder", &mut ctx);
@@ -414,7 +383,7 @@ mod tests {
         ));
 
         let mut ex = sheet_up(&config, &mut ctx);
-        ex.save_bin_settings(&settings_of(&Policy::default()), true, &mut ctx);
+        ex.save_bin_settings(&Policy::default(), true, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         assert_eq!(ex.parent_of(ex.dialog_win()), repriseapp::MAIN);
     }
@@ -429,7 +398,7 @@ mod tests {
         let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
         let writing = gate.write().expect("lock");
         ex.held = Some(gate.clone());
-        ex.save_bin_settings(&settings_of(&Policy::default()), false, &mut ctx);
+        ex.save_bin_settings(&Policy::default(), false, &mut ctx);
         ex.held = None;
         ex.bin_props_event(Event::CloseRequest, &mut ctx);
         let _guard = reprisebus::mutex::lock(&TRASH_ENV);
@@ -453,13 +422,13 @@ mod tests {
         let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
         let writing = gate.write().expect("lock");
         ex.held = Some(gate.clone());
-        ex.save_bin_settings(&settings_of(&applied), false, &mut ctx);
+        ex.save_bin_settings(&applied, false, &mut ctx);
         ex.held = None;
-        ex.save_bin_settings(&settings_of(&Policy::default()), true, &mut ctx);
+        ex.save_bin_settings(&Policy::default(), true, &mut ctx);
         drop(writing);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         let text = std::fs::read_to_string(&config).expect("OK wrote");
-        let written = Policy::parse(&text).unwrap();
+        let written = bincap::parse(&text).unwrap();
         assert!(!written.global.remove_immediately, "{text}");
         assert!(ex.dialog().is_none());
     }
@@ -502,14 +471,5 @@ mod tests {
         assert!(tab.size > 0);
         assert_eq!(drive_tab(&bins, &shut), None, "SHUT cannot");
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    #[test]
-    fn the_settings_carry_every_field_of_the_policy() {
-        let mut p =
-            Policy { confirm: false, independent: true, older_than_days: 12, ..Policy::default() };
-        p.global.max_percent = 25;
-        p.drives.insert("5A1F".into(), bincap::Rule { remove_immediately: true, max_percent: 3 });
-        assert_eq!(policy_of(&settings_of(&p)), p);
     }
 }

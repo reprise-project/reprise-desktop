@@ -3,6 +3,7 @@
 use crate::bindir::BinDir;
 use crate::ops::{refuse_holding_mount, refuse_mount_point};
 use reprisebus::mutex::lock;
+pub use reprisekit::controls::binsheet::{MAX_DAYS, Policy, Rule};
 use reprisekit::tr;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -11,152 +12,94 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, TableLike, value};
 
-pub const DEFAULT_PERCENT: u8 = 10;
-
 pub const HOME: &str = "home";
 
-pub const MAX_DAYS: u16 = 3650;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rule {
-    pub remove_immediately: bool,
-    pub max_percent: u8,
-}
-
-impl Default for Rule {
-    fn default() -> Rule {
-        Rule { remove_immediately: false, max_percent: DEFAULT_PERCENT }
-    }
-}
-
-impl Rule {
-    pub fn cap(self, size: u64) -> u64 {
-        (u128::from(size) * u128::from(self.max_percent.min(100)) / 100) as u64
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Policy {
-    pub confirm: bool,
-    /// Each drive follows its entry in `drives`, or `global` where it has none.
-    pub independent: bool,
-    pub global: Rule,
-    /// By [`drive_key`], [`HOME`] for the home trash's drive. Kept while `independent` is off, so
-    /// turning it on again brings them back.
-    pub drives: BTreeMap<String, Rule>,
-    /// Items deleted longer ago are erased ([`crate::binage`]); 0 keeps them.
-    pub older_than_days: u16,
-}
-
-impl Default for Policy {
-    fn default() -> Policy {
-        Policy {
-            confirm: true,
-            independent: false,
-            global: Rule::default(),
-            drives: BTreeMap::new(),
-            older_than_days: 0,
+/// The settings a delete goes by: the defaults while config.toml's cannot be read, beside the
+/// sentence that says why.
+pub(crate) fn current() -> (Policy, Option<String>) {
+    match read(&crate::configfile::path()) {
+        Ok(p) => (p, None),
+        Err(why) => {
+            log::warn!("recycle bin: the settings can't be read: {why}");
+            let unread = tr!("bin-settings-unread", why = why.as_str());
+            (Policy::default(), Some(unread))
         }
     }
 }
 
-impl Policy {
-    pub fn rule(&self, key: &str) -> Rule {
-        match self.independent {
-            true => self.drives.get(key).copied().unwrap_or(self.global),
-            false => self.global,
+/// config.toml is there and empty: it holds nobody's settings to write over.
+pub fn file_is_blank() -> bool {
+    std::fs::read_to_string(crate::configfile::path()).is_ok_and(|t| t.trim().is_empty())
+}
+
+fn read(path: &Path) -> Result<Policy, String> {
+    let leads_nowhere = |p: &Path| p.is_symlink() && !p.exists();
+    match std::fs::read_to_string(path) {
+        // What a full drive or a crashed editor leaves of a file.
+        Ok(text) if text.trim().is_empty() => Err(tr!("bin-settings-empty")),
+        Ok(text) => parse(&text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !path.ancestors().any(leads_nowhere) => {
+            Ok(Policy::default())
+        }
+        Err(e) => Err(reprisekit::ioerr::why(&e)),
+    }
+}
+
+/// `Err`, why, also for a value of the wrong kind: its default could erase what the person
+/// meant to keep.
+pub fn parse(text: &str) -> Result<Policy, String> {
+    let doc = text.parse::<DocumentMut>().map_err(|e| {
+        let before = e.span().and_then(|at| text.get(..at.start));
+        let line = before.map_or(1, |b| b.matches('\n').count() + 1);
+        tr!("bin-settings-bad-line", line = line)
+    })?;
+    let mut p = Policy::default();
+    let Some(t) = doc.get("recycle_bin") else {
+        return Ok(p);
+    };
+    let t = table("recycle_bin", t)?;
+    p.confirm = typed(t, "confirm", Item::as_bool)?.unwrap_or(p.confirm);
+    p.independent = typed(t, "independent", Item::as_bool)?.unwrap_or(p.independent);
+    p.older_than_days = typed(t, "older_than_days", Item::as_integer)?
+        .map_or(0, |v| v.clamp(0, MAX_DAYS.into()) as u16);
+    p.global = rule_in(t, p.global)?;
+    if let Some(drives) = t.get("drives") {
+        for (key, d) in table("drives", drives)?.iter() {
+            let rule = rule_in(table(key, d)?, p.global)?;
+            p.drives.insert(key.to_string(), rule);
         }
     }
+    Ok(p)
+}
 
-    /// The settings a delete goes by: the defaults while config.toml's cannot be read, beside the
-    /// sentence that says why.
-    pub(crate) fn current() -> (Policy, Option<String>) {
-        match Policy::read(&crate::configfile::path()) {
-            Ok(p) => (p, None),
-            Err(why) => {
-                log::warn!("recycle bin: the settings can't be read: {why}");
-                let unread = tr!("bin-settings-unread", why = why.as_str());
-                (Policy::default(), Some(unread))
-            }
+pub fn write(policy: &Policy, text: &str) -> Result<String, String> {
+    let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+    let t = doc
+        .entry("recycle_bin")
+        .or_insert_with(toml_edit::table)
+        .as_table_mut()
+        .ok_or("recycle_bin is not a table")?;
+    let set_rule = |t: &mut Table, r: Rule| {
+        t["remove_immediately"] = value(r.remove_immediately);
+        t["max_percent"] = value(i64::from(r.max_percent));
+    };
+    t["confirm"] = value(policy.confirm);
+    t["independent"] = value(policy.independent);
+    t["older_than_days"] = value(i64::from(policy.older_than_days));
+    set_rule(t, policy.global);
+    if policy.drives.is_empty() {
+        t.remove("drives");
+    } else {
+        let mut drives = Table::new();
+        drives.set_implicit(true);
+        for (key, r) in &policy.drives {
+            let mut d = Table::new();
+            set_rule(&mut d, *r);
+            drives.insert(key, Item::Table(d));
         }
+        t.insert("drives", Item::Table(drives));
     }
-
-    /// config.toml is there and empty: it holds nobody's settings to write over.
-    pub fn file_is_blank() -> bool {
-        std::fs::read_to_string(crate::configfile::path()).is_ok_and(|t| t.trim().is_empty())
-    }
-
-    fn read(path: &Path) -> Result<Policy, String> {
-        let leads_nowhere = |p: &Path| p.is_symlink() && !p.exists();
-        match std::fs::read_to_string(path) {
-            // What a full drive or a crashed editor leaves of a file.
-            Ok(text) if text.trim().is_empty() => Err(tr!("bin-settings-empty")),
-            Ok(text) => Policy::parse(&text),
-            Err(e)
-                if e.kind() == io::ErrorKind::NotFound && !path.ancestors().any(leads_nowhere) =>
-            {
-                Ok(Policy::default())
-            }
-            Err(e) => Err(reprisekit::ioerr::why(&e)),
-        }
-    }
-
-    /// `Err`, why, also for a value of the wrong kind: its default could erase what the person
-    /// meant to keep.
-    pub fn parse(text: &str) -> Result<Policy, String> {
-        let doc = text.parse::<DocumentMut>().map_err(|e| {
-            let before = e.span().and_then(|at| text.get(..at.start));
-            let line = before.map_or(1, |b| b.matches('\n').count() + 1);
-            tr!("bin-settings-bad-line", line = line)
-        })?;
-        let mut p = Policy::default();
-        let Some(t) = doc.get("recycle_bin") else {
-            return Ok(p);
-        };
-        let t = table("recycle_bin", t)?;
-        p.confirm = typed(t, "confirm", Item::as_bool)?.unwrap_or(p.confirm);
-        p.independent = typed(t, "independent", Item::as_bool)?.unwrap_or(p.independent);
-        p.older_than_days = typed(t, "older_than_days", Item::as_integer)?
-            .map_or(0, |v| v.clamp(0, MAX_DAYS.into()) as u16);
-        p.global = rule_in(t, p.global)?;
-        if let Some(drives) = t.get("drives") {
-            for (key, d) in table("drives", drives)?.iter() {
-                let rule = rule_in(table(key, d)?, p.global)?;
-                p.drives.insert(key.to_string(), rule);
-            }
-        }
-        Ok(p)
-    }
-
-    pub fn write(&self, text: &str) -> Result<String, String> {
-        let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
-        let t = doc
-            .entry("recycle_bin")
-            .or_insert_with(toml_edit::table)
-            .as_table_mut()
-            .ok_or("recycle_bin is not a table")?;
-        let set_rule = |t: &mut Table, r: Rule| {
-            t["remove_immediately"] = value(r.remove_immediately);
-            t["max_percent"] = value(i64::from(r.max_percent));
-        };
-        t["confirm"] = value(self.confirm);
-        t["independent"] = value(self.independent);
-        t["older_than_days"] = value(i64::from(self.older_than_days));
-        set_rule(t, self.global);
-        if self.drives.is_empty() {
-            t.remove("drives");
-        } else {
-            let mut drives = Table::new();
-            drives.set_implicit(true);
-            for (key, r) in &self.drives {
-                let mut d = Table::new();
-                set_rule(&mut d, *r);
-                drives.insert(key, Item::Table(d));
-            }
-            t.insert("drives", Item::Table(drives));
-        }
-        Ok(doc.to_string())
-    }
+    Ok(doc.to_string())
 }
 
 /// Characters of a key a sentence shows. A drive's is a mount point or whatever the file says.
@@ -892,21 +835,21 @@ mod tests {
         p.global.max_percent = 7;
         p.drives.insert(HOME.into(), Rule::default());
         p.drives.insert("5A1F-33C2".into(), Rule { remove_immediately: true, max_percent: 1 });
-        let out = p.write(text).unwrap();
+        let out = write(&p, text).unwrap();
         assert!(out.starts_with(text), "{out}");
         assert!(out.contains("[recycle_bin.drives.home]"), "{out}");
         assert!(out.contains("[recycle_bin.drives.5A1F-33C2]"), "{out}");
-        assert_eq!(Policy::parse(&out).as_ref(), Ok(&p));
-        assert_eq!(p.write(&out).unwrap(), out);
+        assert_eq!(parse(&out).as_ref(), Ok(&p));
+        assert_eq!(write(&p, &out).unwrap(), out);
         p.drives.clear();
-        let out = p.write(&out).unwrap();
+        let out = write(&p, &out).unwrap();
         assert!(!out.contains("drives"), "{out}");
-        assert_eq!(Policy::parse(&out), Ok(p));
+        assert_eq!(parse(&out), Ok(p));
     }
 
     #[test]
     fn a_missing_key_keeps_its_default_and_a_wrong_value_is_refused() {
-        let read = |t: &str| Policy::parse(t).unwrap();
+        let read = |t: &str| parse(t).unwrap();
         assert_eq!(read(""), Policy::default());
         let p = read(
             "[recycle_bin]\nmax_percent = 400\n\
@@ -919,7 +862,7 @@ mod tests {
         assert_eq!(days("30").older_than_days, 30);
         assert_eq!(days("-4").older_than_days, 0);
         assert_eq!(days("99999").older_than_days, MAX_DAYS);
-        assert_eq!(read(&days("30").write("").unwrap()), days("30"));
+        assert_eq!(read(&write(&days("30"), "").unwrap()), days("30"));
         assert_eq!(
             p.drives[HOME],
             Rule { remove_immediately: true, max_percent: 100 },
@@ -933,7 +876,7 @@ mod tests {
             ("[recycle_bin]\nolder_than_days = 1.5", "the value of older_than_days is not valid"),
             ("[recycle_bin.drives]\nhome = 3", "the value of home is not valid"),
         ] {
-            assert_eq!(Policy::parse(text), Err(why.to_string()), "{text}");
+            assert_eq!(parse(text), Err(why.to_string()), "{text}");
         }
     }
 
@@ -950,23 +893,23 @@ mod tests {
             );
             (Policy::default(), Some(unread))
         };
-        assert_eq!(Policy::current(), (Policy::default(), None), "no file");
+        assert_eq!(current(), (Policy::default(), None), "no file");
         for (text, why) in [
             ("[recycle_bin\n", "line 1 is not valid"),
             ("", "the file is empty"),
             (" \n\n", "the file is empty"),
         ] {
             fs::write(&config, harsh).unwrap();
-            assert_eq!(Policy::current(), (Policy::parse(harsh).unwrap(), None));
+            assert_eq!(current(), (parse(harsh).unwrap(), None));
             fs::write(&config, text).unwrap();
-            assert_eq!(Policy::current(), unread(why), "{text:?}");
+            assert_eq!(current(), unread(why), "{text:?}");
         }
         fs::remove_file(&config).unwrap();
         fs::create_dir(&config).unwrap();
-        assert!(Policy::current().1.is_some(), "a folder");
+        assert!(current().1.is_some(), "a folder");
         fs::remove_dir(&config).unwrap();
         std::os::unix::fs::symlink(t.path().join("unplugged"), &config).unwrap();
-        assert!(Policy::current().1.is_some(), "a link that leads nowhere");
+        assert!(current().1.is_some(), "a link that leads nowhere");
     }
 
     #[test]
@@ -977,9 +920,9 @@ mod tests {
         let file = t.path().join("set.toml");
         fs::write(&file, "[recycle_bin]\nconfirm = false\n").unwrap();
         set_path(Some(file.clone()));
-        let (named, set) = (path(), Policy::current().0);
+        let (named, set) = (path(), current().0);
         set_path(Some(t.path().join("missing.toml")));
-        let missing = Policy::current().0;
+        let missing = current().0;
         set_path(None);
         assert_eq!(named, file);
         assert!(!set.confirm, "the set file's [recycle_bin]");

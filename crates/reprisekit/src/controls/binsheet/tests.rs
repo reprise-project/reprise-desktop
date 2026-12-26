@@ -5,8 +5,8 @@ use crate::raster::Canvas;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
-fn settings() -> Settings {
-    Settings {
+fn settings() -> Policy {
+    Policy {
         confirm: true,
         independent: false,
         global: Rule { remove_immediately: false, max_percent: 10 },
@@ -122,7 +122,7 @@ fn the_do_not_move_second_line_follows_the_label_in_every_look() {
 #[test]
 fn a_greyed_do_not_move_label_greys_both_lines_alike() {
     crate::pins::fonts();
-    let independent = Settings { independent: true, ..settings() };
+    let independent = Policy { independent: true, ..settings() };
     let page = BinSheet::new(independent, vec![drive("home", "Local Disk (/home)")]).page_global();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(i);
@@ -243,7 +243,7 @@ fn boxes_feed_the_settings_and_ok_applies_them() {
     let mut s = sheet();
     assert_eq!(press(&mut s, "no_bin", Key::Space), Outcome::Redraw);
     assert_eq!(press(&mut s, "confirm", Key::Space), Outcome::Redraw);
-    let mut want = Settings { confirm: false, ..settings() };
+    let mut want = Policy { confirm: false, ..settings() };
     want.global.remove_immediately = true;
     assert_eq!(s.pending, want);
     let page = s.sheet.open();
@@ -286,7 +286,7 @@ fn the_age_box_sets_the_days_old_items_are_kept() {
     let Outcome::Save { settings: saved, .. } = s.event(propsheet::Event::Ok) else { panic!() };
     assert_eq!(saved.older_than_days, 0);
 
-    let set = Settings { older_than_days: 7, ..settings() };
+    let set = Policy { older_than_days: 7, ..settings() };
     assert_eq!(days(&BinSheet::new(set, vec![])), (7, true));
 }
 
@@ -331,7 +331,7 @@ fn independent_drives_take_their_own_settings() {
 #[test]
 fn the_sheet_draws_its_pins() {
     let drives = vec![drive("home", "Local Disk (/home)"), drive("5A1F", "STICK")];
-    let independent = Settings { independent: true, ..settings() };
+    let independent = Policy { independent: true, ..settings() };
     let states = [
         ("global", BinSheet::new(settings(), drives.clone()), 0),
         ("drive", BinSheet::new(independent, drives), 2),

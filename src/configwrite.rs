@@ -125,7 +125,7 @@ pub fn set_recycle_bin(text: &str, policy: &reprisefs::bincap::Policy) -> Result
     let has = text.parse::<DocumentMut>().is_ok_and(|d| d.contains_key("recycle_bin"));
     match has {
         true => Ok(text.to_string()),
-        false => policy.write(text),
+        false => reprisefs::bincap::write(policy, text),
     }
 }
 
@@ -231,7 +231,7 @@ mod tests {
         p.global.max_percent = 1;
         let out = set_recycle_bin(text, &p).unwrap();
         assert!(out.starts_with(text), "{out}");
-        assert_eq!(Policy::parse(&out), Ok(p));
+        assert_eq!(reprisefs::bincap::parse(&out), Ok(p));
         Config::parse(&out).unwrap();
         let other = Policy { confirm: false, ..Policy::default() };
         assert_eq!(set_recycle_bin(&out, &other).unwrap(), out);

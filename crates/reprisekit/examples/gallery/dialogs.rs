@@ -152,20 +152,20 @@ pub fn render_install_sheet() -> Canvas {
 
 /// Recycle Bin Properties on Global, then on a drive's tab.
 pub fn render_bin_sheet() -> Canvas {
-    use reprisekit::controls::binsheet::{BinSheet, Drive, Rule, Settings};
+    use reprisekit::controls::binsheet::{BinSheet, Drive, Policy, Rule};
     let drives = vec![
         Drive { key: "home".into(), label: "Local Disk (/home)".into(), size: 21_365_735_424 },
         Drive { key: "5A1F".into(), label: "STICK".into(), size: 7_999_999_999 },
     ];
     let global = Rule { remove_immediately: false, max_percent: 10 };
-    let settings = Settings {
+    let settings = Policy {
         confirm: true,
         independent: false,
         global,
         drives: Default::default(),
         older_than_days: 0,
     };
-    let mut apart = Settings { independent: true, ..settings.clone() };
+    let mut apart = Policy { independent: true, ..settings.clone() };
     apart.drives.insert("5A1F".into(), Rule { remove_immediately: true, ..global });
     let mut on_drive = BinSheet::new(apart, drives.clone());
     on_drive.sheet.open_tab(2);
