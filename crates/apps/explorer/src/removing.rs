@@ -391,9 +391,8 @@ impl Explorer {
         }
     }
 
-    /// Cancel: the running removal stops at its next file, and the ones queued behind it and an
-    /// Undo or Redo waiting for a Rotate never start. An Undo or Redo in the queue is back in the
-    /// history before the running job's end is recorded there.
+    /// Cancel: the running removal stops at its next file and nothing queued behind it starts. A
+    /// queued Undo or Redo is back in the history before the running job's end is recorded there.
     pub(crate) fn cancel_removals(&mut self, ctx: &Ctx) {
         for u in std::mem::take(&mut self.remove_queue).into_iter().filter_map(|p| p.undo) {
             self.edit_undos(ctx, move |undos| {
