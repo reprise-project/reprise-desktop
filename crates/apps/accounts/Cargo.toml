@@ -15,6 +15,7 @@ repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
 reprisefs = { path = "../../reprisefs" }
 reprisebus = { path = "../../reprisebus" }
+reprisexdg = { path = "../../reprisexdg" }
 repriselogin = { path = "../../repriselogin" }
 reprise-accounts-helper = { path = "../accounts-helper" }
 zbus.workspace = true

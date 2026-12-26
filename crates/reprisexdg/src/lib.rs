@@ -78,6 +78,11 @@ pub fn state_home() -> Option<PathBuf> {
     home("XDG_STATE_HOME", ".local/state")
 }
 
+/// `$XDG_RUNTIME_DIR`; `None` when it is unset, empty or relative.
+pub fn runtime_dir() -> Option<PathBuf> {
+    home_from(std::env::var_os("XDG_RUNTIME_DIR"), None, "")
+}
+
 /// `$XDG_DATA_DIRS`, most important first, else `/usr/local/share` and `/usr/share`.
 pub fn data_dirs() -> Vec<PathBuf> {
     dirs_from(std::env::var_os("XDG_DATA_DIRS"), &["/usr/local/share", "/usr/share"])

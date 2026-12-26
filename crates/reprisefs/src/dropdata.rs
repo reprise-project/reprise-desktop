@@ -185,8 +185,7 @@ pub fn document_root() -> PathBuf {
     if let Some(root) = DOCUMENT_ROOT.with_borrow(Clone::clone) {
         return root;
     }
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
+    let runtime = reprisexdg::runtime_dir()
         .unwrap_or_else(|| format!("/run/user/{}", rustix::process::getuid().as_raw()).into());
     runtime.join("doc")
 }

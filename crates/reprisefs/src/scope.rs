@@ -369,8 +369,7 @@ fn suffix(session: Option<&str>, pid: u32, start: u64, n: u32) -> String {
 fn user_manager_running() -> bool {
     static UP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *UP.get_or_init(|| {
-        std::env::var_os("XDG_RUNTIME_DIR")
-            .is_some_and(|d| std::path::Path::new(&d).join("systemd/private").exists())
+        reprisexdg::runtime_dir().is_some_and(|d| d.join("systemd/private").exists())
     })
 }
 

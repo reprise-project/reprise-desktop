@@ -177,10 +177,7 @@ async fn locked(lock: &impl AsyncFn() -> Result<(), String>, quiet: bool) -> boo
 
 /// `$XDG_RUNTIME_DIR/reprise/rdp/logged-in`, the module doc's marker.
 pub fn marker_path() -> Option<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|d| d.is_absolute())
-        .map(|d| d.join("reprise/rdp/logged-in"))
+    Some(reprisexdg::runtime_dir()?.join("reprise/rdp/logged-in"))
 }
 
 fn mark(marker: &Path) {

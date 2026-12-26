@@ -286,9 +286,9 @@ impl World for Live {
     }
 
     fn accepts(&self, display: &str) -> bool {
-        let path = match std::env::var_os("XDG_RUNTIME_DIR") {
+        let path = match reprisexdg::runtime_dir() {
             _ if Path::new(display).is_absolute() => PathBuf::from(display),
-            Some(runtime) => Path::new(&runtime).join(display),
+            Some(runtime) => runtime.join(display),
             None => return true,
         };
         socket_accepts(&path)

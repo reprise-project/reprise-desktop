@@ -121,8 +121,7 @@ fn connect_to(name: &str) -> Result<Connection, String> {
 }
 
 fn runtime_dir() -> Result<PathBuf, String> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
-    Ok(PathBuf::from(runtime))
+    reprisexdg::runtime_dir().ok_or_else(|| "XDG_RUNTIME_DIR is not set".into())
 }
 
 /// Connects to the first display whose compositor runs in the session reprise-login opened: the

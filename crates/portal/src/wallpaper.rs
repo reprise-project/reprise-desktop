@@ -256,7 +256,7 @@ fn remembered_applies(real: &Path, folders: &[PathBuf]) -> bool {
 /// The folders a sandboxed `app_id` reads itself, resolved: the document portal's and its own
 /// data folder. None for an empty app id.
 fn app_folders(app_id: &str) -> Vec<PathBuf> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let runtime = reprisexdg::runtime_dir();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     app_folders_in(app_id, runtime.as_deref(), home.as_deref())
 }

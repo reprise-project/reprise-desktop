@@ -29,7 +29,7 @@ impl Confined {
     /// `/snap/<snap>`, `~/snap/<snap>` and `$XDG_RUNTIME_DIR/snap.<snap>`, those that exist.
     pub fn snap(snap: &str) -> Confined {
         let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("snap"));
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let runtime = reprisexdg::runtime_dir();
         let mounted = if Path::new(SNAPS).is_dir() { SNAPS } else { SNAPS_ELSEWHERE };
         Confined::snap_under(snap, Path::new(mounted), home.as_deref(), runtime.as_deref())
     }

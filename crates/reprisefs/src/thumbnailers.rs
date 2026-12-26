@@ -541,10 +541,7 @@ impl Runner {
     pub fn jailed() -> Option<Runner> {
         static STARTS: LazyLock<Starts> = LazyLock::new(Starts::default);
         let jail = Jail::find(std::env::var_os("PATH").as_deref())?;
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .unwrap_or_else(std::env::temp_dir);
+        let dir = reprisexdg::runtime_dir().unwrap_or_else(std::env::temp_dir);
         Some(Runner { starts: STARTS.clone(), ..Runner::new(&dir, DEADLINE, jail) })
     }
 

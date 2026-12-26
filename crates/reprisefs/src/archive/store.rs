@@ -75,8 +75,7 @@ fn cache_base() -> Option<PathBuf> {
 }
 
 pub(super) fn memory_base() -> Option<PathBuf> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)?;
-    runtime.is_absolute().then(|| runtime.join("reprise-archives"))
+    Some(reprisexdg::runtime_dir()?.join("reprise-archives"))
 }
 
 /// The folders scratch folders are in.

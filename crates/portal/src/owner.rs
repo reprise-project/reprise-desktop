@@ -19,7 +19,7 @@ pub const NOT_SERVING: i32 = 75;
 /// The pid of the compositor on `WAYLAND_DISPLAY`, whose binary has to be named `reprise`.
 pub fn compositor() -> Result<u32, String> {
     let display = std::env::var("WAYLAND_DISPLAY").map_err(|_| "no WAYLAND_DISPLAY")?;
-    let runtime = std::env::var("XDG_RUNTIME_DIR").ok();
+    let runtime = reprisexdg::runtime_dir();
     let path = socket_path(&display, runtime.as_deref())
         .ok_or_else(|| format!("no socket path for WAYLAND_DISPLAY={display}"))?;
     let stream = UnixStream::connect(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -33,14 +33,14 @@ pub fn compositor() -> Result<u32, String> {
     Ok(pid)
 }
 
-fn socket_path(display: &str, runtime_dir: Option<&str>) -> Option<PathBuf> {
+fn socket_path(display: &str, runtime_dir: Option<&Path>) -> Option<PathBuf> {
     if display.starts_with('/') {
         return Some(PathBuf::from(display));
     }
     if display.is_empty() {
         return None;
     }
-    Some(Path::new(runtime_dir.filter(|d| !d.is_empty())?).join(display))
+    Some(runtime_dir?.join(display))
 }
 
 /// Whether `exe`, a `/proc/<pid>/exe` link, is the compositor: named `reprise`
@@ -118,14 +118,14 @@ mod tests {
 
     #[test]
     fn wayland_display_names_a_socket_under_the_runtime_dir() {
+        let runtime = Some(Path::new("/run/user/1000"));
         assert_eq!(
-            socket_path("wayland-1", Some("/run/user/1000")),
+            socket_path("wayland-1", runtime),
             Some(PathBuf::from("/run/user/1000/wayland-1"))
         );
         assert_eq!(socket_path("/tmp/w/sock", None), Some(PathBuf::from("/tmp/w/sock")));
         assert_eq!(socket_path("wayland-1", None), None);
-        assert_eq!(socket_path("wayland-1", Some("")), None);
-        assert_eq!(socket_path("", Some("/run/user/1000")), None);
+        assert_eq!(socket_path("", runtime), None);
     }
 
     #[test]
