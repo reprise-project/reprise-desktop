@@ -19,7 +19,7 @@ pub type Log = Arc<Mutex<Vec<Heard>>>;
 impl TestClient {
     /// As the portal's Area target does.
     pub fn pick_area(&self, app: &str) -> (RepriseAreaPickV1, Log) {
-        let input: RepriseInputV1 = self.bind("reprise_input_v1", 13);
+        let input: RepriseInputV1 = self.bind("reprise_input_v1", 18);
         let heard = Log::default();
         let pick = input.pick_area(app.into(), &self.qh(), heard.clone());
         (pick, heard)

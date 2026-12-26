@@ -2,6 +2,7 @@
 //! the answer.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use crate::controls::askingapp::AskingApp;
 use crate::controls::form::{Event, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -19,14 +20,14 @@ pub fn title() -> String {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
-    pub program: String,
+    pub app: AskingApp,
     /// 32 px, the program's icon; `None` leaves the slot empty.
     pub icon: Option<Canvas>,
 }
 
 impl Fields {
     fn question(&self) -> String {
-        tr!("locationprompt-question", program = self.program.as_str())
+        tr!("locationprompt-question", program = self.app.said())
     }
 }
 
@@ -57,35 +58,18 @@ const MARGIN: i32 = 11;
 const GAP: i32 = 8;
 const BUTTON_GAP_Y: i32 = 14;
 
-struct Plan {
-    question: Vec<String>,
-    detail: Vec<String>,
-    detail_y: i32,
-    check_y: i32,
-    button_y: i32,
-}
-
-/// At 100%, for text at `px` that grows by `u`: a paragraph wraps at its grown column's width.
-fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
-    let col = u.len(W - TEXT_X - MARGIN);
-    let wrap = |body: &str| crate::text::wrap(text, body, col, px);
+/// A consent form ([`Form::set_consent`]) with the focus and the default on Deny, and its client's
+/// size at 100%, for text at `px` that grows by `u`: a long name wraps and makes it taller.
+pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (Form, (i32, i32)) {
+    let col = W - TEXT_X - MARGIN;
+    let wrap = |body: &str| crate::text::wrap(text, body, u.len(col), px);
     let question = wrap(&f.question());
-    let detail_y = TEXT_Y + question.len() as i32 * LINE_H + GAP;
     let detail = wrap(&tr!("locationprompt-detail-text"));
+    let under = TEXT_Y + question.len() as i32 * LINE_H;
+    let id = f.app.line(&question.join(" "), (TEXT_X, under), col);
+    let detail_y = id.as_ref().map_or(under, |it| it.rect.bottom()) + GAP;
     let check_y = (detail_y + detail.len() as i32 * LINE_H + GAP).max(ICON_XY.1 + ICON + GAP);
     let button_y = check_y + LINE_H + BUTTON_GAP_Y;
-    Plan { question, detail, detail_y, check_y, button_y }
-}
-
-/// A long program name wraps and makes the prompt taller.
-pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
-    (W, plan(f, text, px, u).button_y + BUTTON_H + MARGIN)
-}
-
-/// A consent form ([`Form::set_consent`]) with the focus and the default on Deny.
-pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
-    let p = plan(f, text, px, u);
-    let col = W - TEXT_X - MARGIN;
     let mut items = Vec::new();
     if let Some(icon) = &f.icon {
         items.push(Item::picture(
@@ -94,32 +78,34 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             Some(icon.clone()),
         ));
     }
-    let question: Vec<&str> = p.question.iter().map(String::as_str).collect();
+    let question: Vec<&str> = question.iter().map(String::as_str).collect();
     items.push(Item::lines_at(QUESTION, TEXT_X, TEXT_Y, col, &question));
-    let detail: Vec<&str> = p.detail.iter().map(String::as_str).collect();
-    items.push(Item::lines_at(DETAIL, TEXT_X, p.detail_y, col, &detail));
+    items.extend(id);
+    let detail: Vec<&str> = detail.iter().map(String::as_str).collect();
+    items.push(Item::lines_at(DETAIL, TEXT_X, detail_y, col, &detail));
     items.push(
         Item::check(
             REMEMBER,
             TEXT_X,
-            p.check_y,
+            check_y,
             &tr!("locationprompt-remember-my-choice-for-this-program"),
         )
         .checked(true),
     );
     let deny_x = W - MARGIN - BUTTON_W;
     let allow_x = deny_x - BUTTON_GAP - BUTTON_W;
-    items.push(Item::push_button(ALLOW, allow_x, p.button_y, &tr!("locationprompt-allow")));
-    items.push(Item::push_button(DENY, deny_x, p.button_y, &tr!("locationprompt-deny")).default());
+    items.push(Item::push_button(ALLOW, allow_x, button_y, &tr!("locationprompt-allow")));
+    items.push(Item::push_button(DENY, deny_x, button_y, &tr!("locationprompt-deny")).default());
     let mut form = Form::new(items);
     form.focus_id(DENY);
     form.set_consent();
-    form
+    (form, (W, button_y + BUTTON_H + MARGIN))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::askingapp::APP_ID;
     use crate::controls::form;
     use crate::theme::{FontConfig, Theme};
 
@@ -129,13 +115,18 @@ mod tests {
     }
 
     fn fields() -> Fields {
-        Fields { program: "Maps".into(), icon: None }
+        named("Maps")
+    }
+
+    fn named(name: &str) -> Fields {
+        let app = AskingApp { name: name.into(), id: "org.example.Maps".into() };
+        Fields { app, icon: None }
     }
 
     #[test]
     fn the_buttons_answer_and_closing_remembers_nothing() {
         let (text, px) = rend();
-        let mut f = form(&fields(), &text, px, TextUnits::ONE);
+        let (mut f, _) = form(&fields(), &text, px, TextUnits::ONE);
         assert_eq!(f.focus().map(|i| f.items[i].id), Some(DENY));
         assert_eq!(f.default_button().map(|i| f.items[i].id), Some(DENY));
         assert_eq!(f.checked(REMEMBER), Some(true), "remembering is the default");
@@ -154,14 +145,13 @@ mod tests {
     #[test]
     fn the_prompt_lays_out_on_its_grid() {
         let (text, px) = rend();
-        let fields = fields();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
+        let (f, (w, h)) = form(&fields(), &text, px, TextUnits::ONE);
         assert_eq!(w, 360);
-        let f = form(&fields, &text, px, TextUnits::ONE);
         let r = |id: &str| f.item(id).expect("the item exists").rect;
         assert_eq!(f.lines(QUESTION).unwrap(), ["Allow Maps to use your location?"]);
         assert_eq!((r(QUESTION).x, r(QUESTION).y), (62, 16));
-        assert_eq!(r(DETAIL).y, r(QUESTION).bottom() + 8);
+        assert_eq!(r(APP_ID).y, r(QUESTION).bottom());
+        assert_eq!(r(DETAIL).y, r(APP_ID).bottom() + 8);
         let check = r(REMEMBER);
         assert_eq!(check.x, 62);
         assert!(check.y >= 14 + 32 + 8, "the check box is under the picture");
@@ -175,12 +165,9 @@ mod tests {
     #[test]
     fn a_long_name_wraps_and_grows_the_prompt() {
         let (text, px) = rend();
-        let short = client(&fields(), &text, px, TextUnits::ONE);
-        let long = Fields {
-            program: "A Program With A Rather Long Name From Its Desktop Entry".into(),
-            icon: None,
-        };
-        let tall = client(&long, &text, px, TextUnits::ONE);
+        let (_, short) = form(&fields(), &text, px, TextUnits::ONE);
+        let long = named("A Program With A Rather Long Name From Its Desktop Entry");
+        let (_, tall) = form(&long, &text, px, TextUnits::ONE);
         assert_eq!(tall.0, short.0);
         assert!(tall.1 > short.1, "{tall:?} taller than {short:?}");
     }
@@ -190,16 +177,9 @@ mod tests {
     fn render_locationprompt() {
         let (text, px) = rend();
         let theme = Theme { access_keys: true, ..Theme::default() };
-        let fields = fields();
-        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
+        let (f, (w, h)) = form(&fields(), &text, px, TextUnits::ONE);
         let mut c = Canvas::new(w as u32, h as u32);
-        form::draw_on_face(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &form(&fields, &text, px, TextUnits::ONE),
-            px,
-        );
+        form::draw_on_face(&mut c, &text, &theme.paint(), &f, px);
         crate::raster::write_preview(&c, "locationprompt-preview.png");
     }
 }

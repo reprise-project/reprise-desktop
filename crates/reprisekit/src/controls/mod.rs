@@ -6,6 +6,7 @@ pub mod accel;
 pub mod addfinger;
 pub mod addressbar;
 pub mod arrange;
+pub mod askingapp;
 pub mod batchrename;
 pub mod binsheet;
 pub mod breadcrumb;

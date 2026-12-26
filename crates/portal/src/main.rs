@@ -52,6 +52,7 @@ use cast::Cast;
 use reprisebus::asker::Asker;
 use reprisebus::mutex::lock;
 use reprisebus::tray::AppWindow;
+use reprisekit::controls::askingapp::AskingApp;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1087,8 +1088,7 @@ pub(crate) enum Pick {
 
 /// What the share dialog offers besides the targets.
 pub(crate) struct Offer {
-    /// The name of the app that asks, empty for one without.
-    app: String,
+    app: AskingApp,
     remember: bool,
     /// The remembered target of a share the person stopped: picked, with Remember ticked, as the
     /// dialog opens.
@@ -1157,7 +1157,7 @@ impl Screens for LiveScreens {
         let picked = picker::pick(
             turn,
             picker::Purpose::Share,
-            &offer.app,
+            offer.app,
             asks,
             entries,
             preselect,
@@ -1270,14 +1270,15 @@ pub(crate) async fn pick_and_cast(
     let named = blocking::unblock(move || match program {
         Some(pid) => {
             let apps = || reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-            window_app_name(&windows.windows(), pid, apps).unwrap_or_default()
+            window_app(&windows.windows(), pid, apps).unwrap_or_default()
         }
-        None => crate::remotedesktop::display_name(&id),
+        None => crate::remotedesktop::asking(&id),
     });
-    let app_name = named.await;
+    let asking = named.await;
+    let app_name = asking.name.clone();
     let picking = screens.clone();
     let kept = kept.or_else(|| grant_target(&stops_link?.stops().held(kind, app_id)?));
-    let offer = Offer { app: app_name.clone(), kind, remember: persist_mode > 0, kept };
+    let offer = Offer { app: asking, kind, remember: persist_mode > 0, kept };
     let chosen = request.ask(session, move |cancel| {
         choose(&*picking, types, restore, &app, offer, parent, cancel, pick, desk, listed)
     });
@@ -1942,13 +1943,13 @@ fn is_web_app(entry: &reprisefs::apps::AppEntry) -> bool {
         .any(|arg| arg.starts_with("--app-id=") || arg.starts_with("--app="))
 }
 
-/// The desktop entry's name of the program `pid`, by the windows it shows: its own entry where it
+/// The program `pid` by its desktop entry, found by the windows it shows: its own entry where it
 /// is a browser that shows web apps too, None where it is not clear which one that is. Blocking.
-fn window_app_name(
+fn window_app(
     windows: &[AppWindow],
     pid: u32,
     apps: impl FnOnce() -> Vec<reprisefs::apps::AppEntry>,
-) -> Option<String> {
+) -> Option<AskingApp> {
     let mut ids: Vec<_> = (windows.iter().filter(|w| w.pid == pid))
         .filter_map(|w| reprisefs::apps::AppId::new(&w.app_id))
         .collect();
@@ -1967,7 +1968,7 @@ fn window_app_name(
         entries.retain(|e| !is_web_app(e));
     }
     match entries.as_slice() {
-        [only] => Some(only.name.clone()),
+        [only] => Some(AskingApp { name: only.name.clone(), id: only.id.stem().into() }),
         _ => None,
     }
 }
@@ -2355,7 +2356,7 @@ mod tests {
             app_window("", 41, "", ""),
             app_window("brave-browser", 41, "Meet", ""),
         ];
-        let name = |pid| window_app_name(&windows, pid, apps);
+        let name = |pid| Some(window_app(&windows, pid, apps)?.name);
         assert_eq!(name(41).as_deref(), Some("Brave"));
         assert_eq!(name(40), None, "no desktop entry");
         assert_eq!(name(42), None, "no window");
@@ -2380,11 +2381,12 @@ mod tests {
         };
         let name = |ids: &[&str]| {
             let windows: Vec<_> = ids.iter().map(|id| app_window(id, 41, "", "")).collect();
-            window_app_name(&windows, 41, apps)
+            window_app(&windows, 41, apps)
         };
         let (web, other) = ("brave-abc-Default", "brave-xyz-Default");
-        assert_eq!(name(&[web, "brave-browser", "Brave-browser"]).as_deref(), Some("Brave"));
-        assert_eq!(name(&[web, web]).as_deref(), Some("Your Bank"), "alone");
+        let app = |name: &str, id: &str| Some(AskingApp { name: name.into(), id: id.into() });
+        assert_eq!(name(&[web, "brave-browser", "Brave-browser"]), app("Brave", "brave-browser"));
+        assert_eq!(name(&[web, web]), app("Your Bank", web), "alone");
         assert_eq!(name(&[web, other]), None, "either may ask");
         assert_eq!(name(&[web, "brave-nightly"]), None, "a window of no entry");
         assert_eq!(name(&["writer", "calc"]), None, "two of its own");

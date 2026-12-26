@@ -425,8 +425,8 @@ fn a_welcome_panel_closes_when_any_output_comes_goes_or_rescales() {
 /// One box from each constructor in `dialog/build.rs`, named after it.
 fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
     use reprisefs::program::{Asked, Program, Question, ScriptOpen};
+    use reprisekit::controls::endsession;
     use reprisekit::controls::traycustomize::{TrayCustomize, Wording};
-    use reprisekit::controls::{endsession, locationprompt};
     let t = &h.state.config.theme;
     let ending = endsession::Fields {
         goal: endsession::Goal::LogOff,
@@ -437,13 +437,12 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         closed: endsession::Closed::None,
         room: None,
     };
-    let maps = locationprompt::Fields { program: "Maps".into(), icon: None };
     let tray =
         TrayCustomize::new(Wording::of(t), Vec::new(), Vec::new(), None, t.look.controls_at_100());
     let tool = std::path::PathBuf::from("/srv/tool");
     vec![
         ("end_session", Dialog::end_session(&ending)),
-        ("location_prompt", Dialog::location_prompt(&maps, MAPS.into())),
+        ("location_prompt", Dialog::location_prompt(&crate::location::tests::maps())),
         ("run", Dialog::run(&["notepad".into()])),
         ("new_task", Dialog::new_task(&["notepad".into()], Rect::new(100, 100, 600, 500))),
         ("rename_desktop", Dialog::rename_desktop(1, None)),
@@ -526,8 +525,6 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ("greeter_turn_off", Dialog::greeter_turn_off()),
     ]
 }
-
-const MAPS: &str = "org.example.Maps";
 
 pub(crate) fn calc_launcher() -> reprisefs::program::LauncherAsk {
     let id = reprisefs::apps::DesktopId::from_file_name("calc.desktop").unwrap();

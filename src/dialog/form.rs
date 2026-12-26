@@ -132,7 +132,8 @@ impl Measured {
                 (endsession::client(f, text, px, u), form)
             }
             Measured::Location(f) => {
-                (locationprompt::client(f, text, px, u), locationprompt::form(f, text, px, u))
+                let (form, size) = locationprompt::form(f, text, px, u);
+                (size, form)
             }
             Measured::Consent(f) => {
                 let mut form = msgbox::form(f, text, px, u);

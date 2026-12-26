@@ -142,16 +142,13 @@ impl Dialog {
         Dialog { icon: Some(icon.into()), ..Dialog::new(fields.title(), style, Placement::Center) }
     }
 
-    pub fn location_prompt(
-        fields: &reprisekit::controls::locationprompt::Fields,
-        desktop_id: String,
-    ) -> Dialog {
+    pub fn location_prompt(fields: &reprisekit::controls::locationprompt::Fields) -> Dialog {
         use reprisekit::controls::locationprompt;
         Dialog::new(
             locationprompt::title(),
             Style::Form(Box::new(FormDialog::unbuilt(
                 Measured::Location(fields.clone()),
-                FormKind::Location(desktop_id),
+                FormKind::Location(fields.app.id.clone()),
             ))),
             Placement::Center,
         )

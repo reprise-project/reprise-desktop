@@ -3,6 +3,7 @@
 //! xdg-desktop-portal writes the desktop file only after Install.
 
 use crate::access;
+use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::tr;
 use std::collections::HashMap;
 use zbus::{ObjectPath, Variant};
@@ -35,10 +36,7 @@ impl DynamicLauncher {
         let ask = Ask::from_call(name, &icon_v, &options);
         let (id, shown) = (app_id.clone(), ask.clone());
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let input = move |parent| {
-            let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-            input(&who, parent, &shown)
-        };
+        let input = move |parent| input(crate::remotedesktop::asking(&id), parent, &shown);
         let out = access::ask_leave(&request, &self.link, &app_id, &parent_window, input).await;
         request.end().await;
         let (code, results) = reply(&out, &ask, &icon_v);
@@ -134,9 +132,10 @@ fn address(target: &str) -> Option<String> {
     Some(crate::appchooser::middle_cut(target))
 }
 
-/// The Access prompt for `who` installing `ask`: the launcher's icon and name, a web app's address,
+/// The Access prompt for `app` installing `ask`: the launcher's icon and name, a web app's address,
 /// Install and Cancel.
-fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
+fn input(app: AskingApp, parent: Option<String>, ask: &Ask) -> access::Input {
+    let who = crate::permit::who(&app);
     let (title, subtitle) = if ask.webapp {
         (tr!("launcher-webapp-title"), tr!("launcher-webapp-prompt", who = who))
     } else {
@@ -151,6 +150,7 @@ fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
     body.push(tr!("launcher-uninstall"));
     access::Input {
         parent,
+        app,
         modal: ask.modal,
         title,
         subtitle,
@@ -236,9 +236,14 @@ mod tests {
         assert_eq!(icon_bytes(&themed), None, "only a bytes icon");
     }
 
+    fn named(name: &str) -> AskingApp {
+        AskingApp { name: name.into(), id: "org.example.App".into() }
+    }
+
     #[test]
     fn the_prompt_shows_the_launcher_and_a_web_apps_address() {
-        let i = input("Web", None, &maps());
+        let i = input(named("Web"), None, &maps());
+        assert_eq!(i.app, named("Web"));
         assert_eq!(i.title, "Install web app");
         assert_eq!(i.subtitle, "Web wants to add a web app to the Start menu.");
         assert_eq!(
@@ -252,7 +257,7 @@ mod tests {
         assert_eq!((l.name.as_str(), l.editable), ("Maps", true));
         assert_eq!(l.icon, b"\x89PNG");
         let app = Ask { webapp: false, ..maps() };
-        let i = input("Store", None, &app);
+        let i = input(named("Store"), None, &app);
         assert_eq!(i.subtitle, "Store wants to add a launcher to the Start menu.");
         assert!(!i.body.contains("opens"));
     }
@@ -261,7 +266,7 @@ mod tests {
     fn a_web_apps_address_shows_only_as_one_plain_url() {
         let body = |target: &str| {
             let ask = Ask { target: target.into(), ..maps() };
-            input("Web", None, &ask).body
+            input(named("Web"), None, &ask).body
         };
         let hint = "You can uninstall it from its right-click menu in All Programs.";
         for forged in [

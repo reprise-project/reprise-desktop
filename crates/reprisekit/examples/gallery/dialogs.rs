@@ -2,6 +2,7 @@ use super::blurred_stripes;
 use super::layout::{desktop, dialog, form_box, grid, look_columns, look_rows, property_sheet};
 use crate::interfaces;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
+use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::controls::form;
 use reprisekit::controls::{
     aboutbox, columnpick, endsession, favorites, filedlg, fontdlg, importsheet, installsheet,
@@ -243,13 +244,12 @@ pub fn render_import_sheet() -> Canvas {
 pub fn render_location_prompt() -> Canvas {
     let mut icon = Canvas::new(32, 32);
     icon.fill_rect(Rect::new(4, 4, 24, 24), Color::rgb(52, 160, 80));
-    let fields = locationprompt::Fields { program: "Maps".into(), icon: Some(icon) };
+    let app = AskingApp { name: "Maps".into(), id: "org.example.Maps".into() };
+    let fields = locationprompt::Fields { app, icon: Some(icon) };
     look_columns(&interfaces::three_looks(), |theme, text| {
         let (px, u) = (theme.fonts.size_px, TextUnits::ONE);
-        let f = locationprompt::form(&fields, text, px, u);
-        vec![dialog(theme, locationprompt::client(&fields, text, px, u), |c, p, px| {
-            form::draw_on_face(c, text, p, &f, px)
-        })]
+        let (f, size) = locationprompt::form(&fields, text, px, u);
+        vec![dialog(theme, size, |c, p, px| form::draw_on_face(c, text, p, &f, px))]
     })
 }
 

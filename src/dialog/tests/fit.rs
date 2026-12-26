@@ -17,7 +17,7 @@ fn measured_forms() -> Vec<Measured> {
             closed: endsession::Closed::None,
             room: None,
         }),
-        Measured::Location(locationprompt::Fields { program: "Maps".into(), icon: None }),
+        Measured::Location(crate::location::tests::maps()),
         Measured::Consent(reprisekit::controls::msgbox::Fields {
             text: crate::dialogview::tests::calc_launcher().text,
             icon: Some(crate::raster::Canvas::new(32, 32)),
@@ -392,9 +392,8 @@ fn prompts_and_form_dialogs_grow_with_the_text_size() {
     let icon = l.icon.unwrap();
     assert_eq!((icon.width, icon.height), (ICON_PX, ICON_PX));
 
-    let fields = locationprompt::Fields { program: "Maps".into(), icon: None };
     let at = |theme: &Theme| {
-        let mut d = Dialog::location_prompt(&fields, "maps.desktop".into());
+        let mut d = Dialog::location_prompt(&crate::location::tests::maps());
         d.fit(theme, &text, 1);
         let l = DialogLayout::compute(theme, &d);
         let deny = d.form().unwrap().open_page().rect(locationprompt::DENY);

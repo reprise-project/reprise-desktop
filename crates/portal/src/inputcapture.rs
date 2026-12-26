@@ -34,12 +34,12 @@ fn permit(
     use crate::permit::{Devices, Input, Kind};
     let input = Input {
         parent,
-        app: crate::remotedesktop::display_name(app_id),
+        app: crate::remotedesktop::asking(app_id),
         offer_remember,
         ..Default::default()
     };
     let kind = Kind::InputCapture(Devices::from_mask(caps));
-    crate::permit::ask_keeping(kind, STORE, app_id, sandboxed, &grant(caps), input, &cancel)
+    crate::permit::ask_keeping(kind, STORE, sandboxed, &grant(caps), input, &cancel)
 }
 
 /// The store's words for the devices in `caps`. A bare `yes` holds none, so it covers no session.

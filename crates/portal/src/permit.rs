@@ -7,6 +7,7 @@ use crate::inputlink::Asks;
 use repriseapp::decode::{Budget, Decoders};
 use reprisekit::classic::assets::MONITOR_SIZE;
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
+use reprisekit::controls::askingapp::AskingApp;
 use reprisekit::controls::form::{Control, Form, Item, Screen};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::listbox::{self, ListBox};
@@ -35,8 +36,6 @@ const ITEM_H: i32 = 16;
 /// The most lines listed as labels; more go into a list box of as many rows, `LIST_H` high.
 const MAX_ITEMS: usize = 6;
 const LIST_H: i32 = MAX_ITEMS as i32 * listbox::ROW_H + 4;
-/// The most characters of an app's name a prompt shows, "..." included.
-const WHO_CHARS: usize = 40;
 /// The first listed line: 8 px under the prompt's row, leaving 8 px over the moved note.
 const ITEMS_Y: i32 = 12 + LINE_H + 8;
 /// The space a preview takes: the monitor and a line's gap under it.
@@ -195,8 +194,7 @@ pub fn ask(
 ) -> Answer {
     let input = Input {
         parent,
-        app: crate::remotedesktop::display_name(app_id),
-        asker: app_id.into(),
+        app: crate::remotedesktop::asking(app_id),
         offer_remember,
         items,
         ..Default::default()
@@ -222,8 +220,7 @@ pub fn ask_remote(
 ) -> RemoteAnswer {
     let input = Input {
         parent,
-        app: crate::remotedesktop::display_name(app_id),
-        asker: app_id.into(),
+        app: crate::remotedesktop::asking(app_id),
         offer_remember: offers.remember.is_some(),
         remember: offers.remember == Some(true),
         offer_clipboard: offers.clipboard.is_some(),
@@ -234,14 +231,13 @@ pub fn ask_remote(
     run(kind, input, &cancel)
 }
 
-/// `ask` with the prompt's whole input, `app` being the name to show.
+/// `ask` with the prompt's whole input.
 pub fn ask_with(kind: Kind, input: Input, cancel: &AtomicBool) -> Answer {
     run(kind, input, cancel).answer
 }
 
-fn run(kind: Kind, mut input: Input, cancel: &AtomicBool) -> RemoteAnswer {
-    input.app = input.app.replace('\n', " ");
-    let asks = asks(kind, std::mem::take(&mut input.asker));
+fn run(kind: Kind, input: Input, cancel: &AtomicBool) -> RemoteAnswer {
+    let asks = asks(kind, input.app.id.clone());
     dialog::run_toml(&["--permit"], &Asked { kind, input }, Some(asks), cancel).unwrap_or_default()
 }
 
@@ -354,18 +350,16 @@ fn kept(
 }
 
 /// `ask_with`; true when allowed. An Allow with Remember, offered by `input.offer_remember`, is
-/// [`kept`] in `store`, a Deny never. Blocking.
+/// [`kept`] in `store` for the app id of `input`, a Deny never. Blocking.
 pub fn ask_keeping(
     kind: Kind,
     store: &str,
-    app_id: &str,
     sandboxed: bool,
     grant: &[&str],
-    mut input: Input,
+    input: Input,
     cancel: &AtomicBool,
 ) -> bool {
-    let offered = input.offer_remember;
-    input.asker = app_id.into();
+    let (offered, app_id) = (input.offer_remember, &*input.app.id.clone());
     match ask_with(kind, input, cancel) {
         Answer::Allow { remember: true } if offered => {
             let kept = kept(kind, grant, sandboxed, || stored(store, app_id)).and_then(|entry| {
@@ -385,10 +379,8 @@ pub fn ask_keeping(
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Input {
     pub parent: Option<String>,
-    pub app: String,
-    /// The app id of the app that asks, for the compositor alone; "" lets only the person answer.
-    #[serde(skip)]
-    pub asker: String,
+    /// Without an id only the person can answer.
+    pub app: AskingApp,
     pub offer_remember: bool,
     /// Remember starts ticked.
     pub remember: bool,
@@ -456,7 +448,7 @@ pub fn run_dialog() {
     let icon = dialog::icons().get(kind.icon(), dialog::ICON_PX);
     let forms = repriseapp::start_forms();
     let form = build_form(kind, &input, &TextRenderer::load(&forms.fonts), &forms);
-    let size = client_size(&input);
+    let size = client_size(&form);
     let mut p = prompt(kind, form, size, icon, input.parent, answer.clone());
     p.job = input.preview.map(|path| {
         dialog::Job::new(move || {
@@ -468,33 +460,34 @@ pub fn run_dialog() {
     dialog::answer(&*answer.lock().unwrap());
 }
 
-/// How a prompt names the asking app: its display name cut to `WHO_CHARS`, or "A program"
-/// for an unsandboxed client, which sends none.
-pub fn who(app: &str) -> String {
-    match app.is_empty() {
-        true => tr!("permit-unknown-app"),
-        false => reprisekit::elide::cut_to(app, WHO_CHARS).into(),
-    }
+/// How a prompt's sentence names `app`: "A program" where nothing names it.
+pub fn who(app: &AskingApp) -> String {
+    Some(app.said()).filter(|name| !name.is_empty()).unwrap_or_else(|| tr!("permit-unknown-app"))
 }
 
-/// The prompt line naming `who` in a client `w` wide, for text drawn with `text` at `forms`'
-/// size. When the line does not fit, the name is cut to end in "..." so the request's own words
-/// still show, and the whole line becomes its tip.
-fn prompt_line(kind: Kind, who: &str, w: i32, text: &TextRenderer, forms: &Theme) -> Item {
+/// The prompt line in a client `w` wide, and what it shows: where it does not fit, `who` is cut, so
+/// the request's own words still show, and the whole line becomes its tip.
+fn prompt_line(
+    kind: Kind,
+    who: &str,
+    w: i32,
+    text: &TextRenderer,
+    forms: &Theme,
+) -> (Item, String) {
     let whole = kind.prompt(who);
     let [line, _] = dialog::header(w, whole.clone(), String::new());
     let (room, px) = (forms.text.rect(line.rect).width, forms.fonts.size_px);
     let ink = |s: &str| text.ink_width(s, false, px);
     if ink(&whole) <= room {
-        return line;
+        return (line, whole);
     }
     let mut name_room = room - ink(&kind.prompt(""));
     loop {
         let shown = kind.prompt(&text.ellipsize(who, name_room, false, px));
         let over = ink(&shown) - room;
         if over <= 0 || name_room <= 0 {
-            let [line, _] = dialog::header(w, shown, String::new());
-            return line.tip(whole);
+            let [line, _] = dialog::header(w, shown.clone(), String::new());
+            return (line.tip(whole), shown);
         }
         name_room -= over;
     }
@@ -536,22 +529,21 @@ fn prompts_h(input: &Input) -> i32 {
     if input.offer_prompts { PROMPTS_H } else { 0 }
 }
 
-fn client_size(input: &Input) -> (i32, i32) {
-    let checks = clipboard_h(input) + prompts_h(input);
-    (CLIENT.0, CLIENT.1 + grown_h(input) + checks)
+fn client_size(form: &Form) -> (i32, i32) {
+    let buttons = form.item("deny").map_or(0, |it| it.rect.bottom());
+    (CLIENT.0, buttons + CLIENT.1 - BUTTON_Y - BUTTON_H)
 }
 
-/// Deny is the default button, so Enter never grants by accident. A consent form
-/// ([`Form::set_consent`]): a bare letter presses nothing. A preview starts black beside
-/// [`loading`], with Allow greyed until [`show_preview`] shows the picture.
+/// A consent form ([`Form::set_consent`]) with Deny the default, so Enter never grants by accident.
+/// Allow is greyed until [`show_preview`] shows a preview's picture.
 fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> Form {
     let (w, _) = CLIENT;
     let dy = grown_h(input);
-    let prompt = prompt_line(kind, &who(input.app.trim()), w, text, forms);
+    let (prompt, shown) = prompt_line(kind, &who(&input.app), w, text, forms);
+    let at = prompt.rect;
     let [_, mut note] = dialog::header(w, String::new(), kind.note());
     note.rect.y += dy;
-    let mut items = vec![prompt];
-    items.extend(listed(&input.items, w - TEXT_X - 11));
+    let mut items = listed(&input.items, w - TEXT_X - 11);
     if input.preview.is_some() {
         let (mw, mh) = MONITOR_SIZE;
         let at = Rect::new(TEXT_X, ITEMS_Y + list_h(input), mw, mh);
@@ -590,7 +582,11 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
         ("allow", &tr!("allow")),
         ("deny", &tr!("deny")),
     ));
-    let mut f = Form::new(items);
+    let id = input.app.line(&shown, (at.x, at.bottom()), at.width);
+    if let Some(id) = &id {
+        items.iter_mut().for_each(|it| it.rect.y += id.rect.height);
+    }
+    let mut f = Form::new([Some(prompt), id].into_iter().flatten().chain(items).collect());
     f.focus_id("deny");
     f.set_consent();
     if input.preview.is_some() {
@@ -616,8 +612,8 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
             _ => {}
         }
     }
-    let buttons = form.item("deny").map_or(0, |it| it.rect.bottom());
-    (CLIENT.0 - narrow, buttons + CLIENT.1 - BUTTON_Y - BUTTON_H)
+    let (w, h) = client_size(form);
+    (w - narrow, h)
 }
 
 /// The dialog window, `size` large and modal on `parent`: Allow records the
@@ -675,6 +671,7 @@ mod tests {
     use super::*;
     use crate::dialog::tests::drawn;
     use repriseapp::{App, MAIN};
+    use reprisekit::controls::askingapp::APP_ID;
     use reprisekit::controls::form::{Event, Key};
     use reprisekit::interface::Interface;
     use reprisekit::theme::FontConfig;
@@ -694,11 +691,20 @@ mod tests {
         Kind::Usb,
     ];
 
+    /// Without an id, so without its line.
+    fn named(name: &str) -> AskingApp {
+        AskingApp { name: name.into(), ..Default::default() }
+    }
+
+    fn deskflow_app() -> AskingApp {
+        AskingApp { id: "org.deskflow.deskflow".into(), ..named("Deskflow") }
+    }
+
     #[test]
     fn every_prompt_fits_its_text() {
         let input = Input {
             parent: None,
-            app: "Chromium".into(),
+            app: deskflow_app(),
             offer_remember: true,
             offer_clipboard: true,
             offer_prompts: true,
@@ -743,7 +749,7 @@ mod tests {
             "W".repeat(200),
         ];
         for name in names {
-            let input = Input { app: name.clone(), ..Default::default() };
+            let input = Input { app: named(&name), ..Default::default() };
             for kind in KINDS {
                 let marked = kind.prompt("\u{E000}");
                 let tail = marked.split('\u{E000}').next_back().unwrap();
@@ -760,7 +766,7 @@ mod tests {
                     };
                     assert!(text.ends_with(tail), "{kind:?}: {text:?} ends in {tail:?}");
                     assert!(text.contains("..."), "{kind:?}: {text:?} cuts the name");
-                    assert_eq!(it.tip, Some(kind.prompt(&who(&name))), "{kind:?}: the tip");
+                    assert_eq!(it.tip, Some(kind.prompt(&who(&named(&name)))), "{kind:?}: the tip");
                 }
             }
         }
@@ -769,16 +775,40 @@ mod tests {
     #[test]
     fn a_long_app_name_is_cut_to_forty_characters() {
         let name = "\u{1F468}\u{200D}\u{1F469}".repeat(50);
-        let cut = who(&name);
+        let cut = who(&named(&name));
         assert!(cut.ends_with("..."), "{cut:?} ends in ...");
         assert_eq!(reprisekit::text::first_graphemes(&cut, 40), cut);
         assert!(cut.starts_with(reprisekit::text::first_graphemes(&name, 37)));
-        assert_eq!(who("Chromium"), "Chromium", "a short name stays whole");
+        assert_eq!(who(&named("Chromium")), "Chromium", "a short name stays whole");
+    }
+
+    #[test]
+    fn the_app_id_stands_under_the_prompt_line_and_moves_the_rest_down() {
+        let kind = Kind::Shortcuts;
+        let bare = built(kind, &two_shortcuts());
+        let same = |id: &str| AskingApp { name: id.into(), id: id.into() };
+        let long = "org.example.Application.With.Many.Parts";
+        for (app, id) in [
+            (deskflow_app(), Some("org.deskflow.deskflow")),
+            (same("a.B"), None),
+            (same(long), Some(long)),
+        ] {
+            let f = built(kind, &Input { app, ..two_shortcuts() });
+            assert_eq!(f.label(APP_ID), id);
+            let down = if id.is_some() { LINE_H } else { 0 };
+            if let Some(it) = f.item(APP_ID) {
+                assert_eq!(it.rect, Rect { y: 12 + LINE_H, ..f.item("prompt").unwrap().rect });
+            }
+            for it in bare.items.iter().skip(1) {
+                assert_eq!(f.item(it.id).unwrap().rect.y, it.rect.y + down, "{}", it.id);
+            }
+            assert_eq!(client_size(&f).1, client_size(&bare).1 + down);
+        }
     }
 
     #[test]
     fn a_bare_letter_answers_no_permission_prompt() {
-        let input = Input { app: "Chromium".into(), offer_remember: true, ..Default::default() };
+        let input = Input { app: named("Chromium"), offer_remember: true, ..Default::default() };
         for kind in KINDS {
             let mut f = built(kind, &input);
             for ch in ['a', 'r', 'd'] {
@@ -802,14 +832,14 @@ mod tests {
 
     fn deskflow(offer_remember: bool) -> Form {
         let input =
-            Input { parent: None, app: "Deskflow".into(), offer_remember, ..Default::default() };
+            Input { parent: None, app: named("Deskflow"), offer_remember, ..Default::default() };
         built(Kind::RemoteControl(Devices::Both), &input)
     }
 
     #[test]
     fn a_preview_puts_a_monitor_under_the_file_name_and_moves_the_rows_under_it() {
         let input = Input {
-            app: "Wallpapers".into(),
+            app: named("Wallpapers"),
             items: vec!["dunes.jpg".into()],
             preview: Some("/pictures/dunes.jpg".into()),
             ..Default::default()
@@ -821,10 +851,10 @@ mod tests {
         assert_eq!(monitor.rect, Rect::new(TEXT_X, ITEMS_Y + ITEM_H, 191, 168));
         let dy = ITEM_H + PREVIEW_H;
         assert_eq!(f.item("allow").unwrap().rect.y, BUTTON_Y + dy);
-        assert_eq!(client_size(&input), (CLIENT.0, CLIENT.1 + dy));
+        assert_eq!(client_size(&f), (CLIENT.0, CLIENT.1 + dy));
         let bare = Input { preview: None, ..input };
         assert!(built(kind, &bare).item("preview").is_none());
-        assert_eq!(client_size(&bare), (CLIENT.0, CLIENT.1 + ITEM_H));
+        assert_eq!(client_size(&built(kind, &bare)), (CLIENT.0, CLIENT.1 + ITEM_H));
     }
 
     #[test]
@@ -922,7 +952,7 @@ mod tests {
     fn two_shortcuts() -> Input {
         Input {
             parent: None,
-            app: "Taltos".into(),
+            app: named("Taltos"),
             items: vec!["Pause: Hold to talk".into(), "Mute (no key)".into()],
             ..Default::default()
         }
@@ -932,7 +962,7 @@ mod tests {
     fn a_shortcuts_prompt_lists_each_shortcut_and_grows_to_fit() {
         let input = two_shortcuts();
         let f = built(Kind::Shortcuts, &input);
-        assert_eq!(client_size(&input), (391, 131 + 2 * ITEM_H));
+        assert_eq!(client_size(&f), (391, 131 + 2 * ITEM_H));
         let texts: Vec<&str> = f
             .items
             .iter()
@@ -949,7 +979,7 @@ mod tests {
     /// `n` lines to list, "s0: F0" on.
     fn listing(n: usize) -> Input {
         Input {
-            app: "Taltos".into(),
+            app: named("Taltos"),
             items: (0..n).map(|i| format!("s{i}: F{i}")).collect(),
             ..Default::default()
         }
@@ -963,7 +993,7 @@ mod tests {
         let list = f.list("items").unwrap();
         assert_eq!(list.items, input.items);
         assert_eq!(f.focus(), f.index_of("deny"));
-        let mut tree = Tree::window("T", client_size(&input));
+        let mut tree = Tree::window("T", client_size(&f));
         let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
         repriseapp::oneshot::access_form(&f, &mut tree, &text, 11);
         for line in &input.items {
@@ -980,7 +1010,7 @@ mod tests {
         let list = f.item("items").expect("a list box").rect;
         assert_eq!((list.x, list.y), (TEXT_X, ITEMS_Y));
         assert!(list.bottom() < f.item("note").unwrap().rect.y);
-        let past = client_size(&input).1 - f.item("deny").unwrap().rect.y;
+        let past = client_size(&f).1 - f.item("deny").unwrap().rect.y;
         assert_eq!(past, CLIENT.1 - BUTTON_Y, "the client ends under Deny");
         let over = crate::dialog::overflows(|theme, text| {
             build_form(Kind::Shortcuts, &input, text, theme)
@@ -993,7 +1023,7 @@ mod tests {
     fn waited(input: &Input, answer: &Arc<Mutex<RemoteAnswer>>) -> Prompt {
         let kind = Kind::Shortcuts;
         let f = built(kind, input);
-        let mut p = prompt(kind, f, client_size(input), None, None, answer.clone());
+        let mut p = prompt(kind, f, CLIENT, None, None, answer.clone());
         let armed = std::time::Instant::now().checked_sub(reprisekit::controls::form::CONSENT_ARM);
         p.form.consent_focused(armed.unwrap());
         p
@@ -1043,7 +1073,7 @@ mod tests {
                 continue;
             }
             for kind in KINDS {
-                for line in [kind.prompt(&who("")), kind.note()] {
+                for line in [kind.prompt(&who(&AskingApp::default())), kind.note()] {
                     let w = text.measure(&line, false, 11);
                     assert!(w <= column, "{line:?} is {w} px in {face}, the column {column} px");
                 }
@@ -1053,7 +1083,7 @@ mod tests {
 
     fn sharing(offer_remember: bool) -> (Input, Form) {
         let input = Input {
-            app: "Deskflow".into(),
+            app: named("Deskflow"),
             offer_remember,
             offer_clipboard: true,
             ..Default::default()
@@ -1065,13 +1095,13 @@ mod tests {
     #[test]
     fn the_clipboard_box_starts_off_above_remember_and_pushes_the_buttons_down() {
         assert_eq!(deskflow(true).checked("clipboard"), None, "offered only when asked");
-        let (input, f) = sharing(true);
+        let (_, f) = sharing(true);
         assert_eq!(f.checked("clipboard"), Some(false));
         let y = |id| f.item(id).unwrap().rect.y;
         assert_eq!(y("clipboard"), REMEMBER_Y);
         assert_eq!(y("remember"), REMEMBER_Y + CHECK_H);
         assert_eq!(y("allow"), BUTTON_Y + CHECK_H);
-        assert_eq!(client_size(&input), (CLIENT.0, CLIENT.1 + CHECK_H));
+        assert_eq!(client_size(&f), (CLIENT.0, CLIENT.1 + CHECK_H));
     }
 
     #[test]
@@ -1086,7 +1116,7 @@ mod tests {
         assert!(rows.is_sorted_by(|a, b| a < b), "{rows:?}");
         let note = f.lines("prompts-note").unwrap();
         assert!(note[0].contains("share your screen"), "{note:?}");
-        assert_eq!(client_size(&input).1, CLIENT.1 + CHECK_H + PROMPTS_H);
+        assert_eq!(client_size(&f).1, CLIENT.1 + CHECK_H + PROMPTS_H);
     }
 
     #[test]
@@ -1133,9 +1163,10 @@ mod tests {
                 let theme =
                     (reprisekit::interfaces::theme_for(i).with_form_text(pct)).scaled(scale);
                 let text = TextRenderer::load(&theme.fonts);
-                let input = Input { offer_prompts: true, ..sharing(true).0 };
+                let app = deskflow_app();
+                let input = Input { app, offer_prompts: true, ..sharing(true).0 };
                 let f = build_form(Kind::RemoteControl(Devices::Both), &input, &text, &theme);
-                let (w, h) = theme.text.size(client_size(&input));
+                let (w, h) = theme.text.size(client_size(&f));
                 let c = drawn(&f, (w * scale, h * scale), &text, &theme);
                 let hash = reprisekit::pins::fnv(&c);
                 got.push((format!("{}-{pct}-x{scale}", i.name()), hash));
@@ -1144,16 +1175,16 @@ mod tests {
         reprisekit::check_pins!("remote_prompt_prompts", &got);
     }
 
-    fn wallpaper() -> (Input, Form) {
+    fn wallpaper() -> Form {
+        let app = AskingApp { id: "org.example.Wallpapers".into(), ..named("Wallpapers") };
         let input = Input {
-            app: "Wallpapers".into(),
+            app,
             offer_remember: true,
             items: vec!["dunes.jxl".into()],
             preview: Some("/proc/1/fd/9".into()),
             ..Default::default()
         };
-        let f = built(Kind::Wallpaper, &input);
-        (input, f)
+        built(Kind::Wallpaper, &input)
     }
 
     fn allow_answers(f: Form) -> Answer {
@@ -1175,7 +1206,7 @@ mod tests {
 
     #[test]
     fn a_previewed_prompt_greys_allow_until_the_picture_shows() {
-        let (_, mut f) = wallpaper();
+        let mut f = wallpaper();
         assert_eq!(f.enabled("allow"), Some(false));
         assert_eq!(f.lines("status").unwrap(), [loading()]);
         assert_ne!(f.key(Key::Access('a')), Event::Pressed("allow"));
@@ -1217,7 +1248,7 @@ mod tests {
 
     #[test]
     fn a_picture_that_cannot_be_previewed_cannot_be_allowed() {
-        let (_, mut f) = wallpaper();
+        let mut f = wallpaper();
         show_preview(&mut f, None);
         assert_eq!(f.enabled("allow"), Some(false));
         assert_eq!(f.lines("status").unwrap(), [tr!("permit-preview-cannot-show")]);
@@ -1228,7 +1259,7 @@ mod tests {
 
     #[test]
     fn a_prompt_without_a_preview_allows_at_once() {
-        let input = Input { app: "Wallpapers".into(), ..Default::default() };
+        let input = Input { app: named("Wallpapers"), ..Default::default() };
         let f = built(Kind::Wallpaper, &input);
         assert_eq!(f.enabled("allow"), Some(true));
         assert!(f.item("status").is_none());
@@ -1243,13 +1274,13 @@ mod tests {
                 let theme = reprisekit::interfaces::theme_for(i).with_form_text(pct);
                 let text = TextRenderer::load(&theme.fonts);
                 for state in ["loading", "shown", "cannot-show"] {
-                    let (input, mut f) = wallpaper();
+                    let mut f = wallpaper();
                     match state {
                         "shown" => show_preview(&mut f, Some(picture())),
                         "cannot-show" => show_preview(&mut f, None),
                         _ => {}
                     }
-                    let (w, h) = theme.text.size(client_size(&input));
+                    let (w, h) = theme.text.size(client_size(&f));
                     let c = drawn(&f, (w, h), &text, &theme);
                     let hash = reprisekit::pins::fnv(&c);
                     got.push((format!("{}-{pct}-{state}", i.name()), hash));
@@ -1265,13 +1296,13 @@ mod tests {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
         for state in ["loading", "shown", "cannot-show"] {
-            let (input, mut f) = wallpaper();
+            let mut f = wallpaper();
             match state {
                 "shown" => show_preview(&mut f, Some(picture())),
                 "cannot-show" => show_preview(&mut f, None),
                 _ => {}
             }
-            let (w, h) = client_size(&input);
+            let (w, h) = client_size(&f);
             let c = drawn(&f, (w, h), &text, &theme);
             reprisekit::raster::write_preview(&c, &format!("permit-wallpaper-{state}.png"));
         }
@@ -1282,9 +1313,10 @@ mod tests {
     fn render_remote_prompts() {
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);
-        let input = Input { offer_prompts: true, ..sharing(true).0 };
+        let app = deskflow_app();
+        let input = Input { app, offer_prompts: true, ..sharing(true).0 };
         let f = build_form(Kind::RemoteControl(Devices::Both), &input, &text, &theme);
-        let (w, h) = client_size(&input);
+        let (w, h) = client_size(&f);
         let c = drawn(&f, (w, h), &text, &theme);
         reprisekit::raster::write_preview(&c, "permit-remote-prompts.png");
     }
@@ -1300,7 +1332,7 @@ mod tests {
             ..two_shortcuts()
         };
         let f = built(Kind::Shortcuts, &input);
-        let (w, h) = client_size(&input);
+        let (w, h) = client_size(&f);
         let c = drawn(&f, (w, h), &text, &theme);
         reprisekit::raster::write_preview(&c, "permit-shortcuts.png");
     }
