@@ -1621,12 +1621,7 @@ const SET_CAPTION_CHARS: usize = 24;
 /// A several-item sheet's caption: the first item's name, cut to [`SET_CAPTION_CHARS`], and
 /// a mark for the rest.
 pub(crate) fn set_caption(first: &str) -> String {
-    use reprisekit::text::first_graphemes;
-    let first = match first_graphemes(first, SET_CAPTION_CHARS).len() == first.len() {
-        true => first.to_string(),
-        false => format!("{}...", first_graphemes(first, SET_CAPTION_CHARS - 3).trim_end()),
-    };
-    tr!("props-set-caption", first = first)
+    tr!("props-set-caption", first = &*reprisekit::elide::cut_to(first, SET_CAPTION_CHARS))
 }
 
 fn shortcut_facts(info: &FileInfo, l: &reprisefs::launcher::Launcher) -> filesheet::ShortcutFacts {

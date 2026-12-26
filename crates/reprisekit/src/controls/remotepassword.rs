@@ -3,6 +3,7 @@
 
 use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::form::{Event, Item};
+use crate::elide::cut_to;
 use crate::raster::Rect;
 
 pub const CREATE: &str = "remote_create";
@@ -151,7 +152,7 @@ pub fn section(f: &Facts) -> Option<Section> {
         Access::Root => return shown(None, vec![(Action::Create, false)], Some(root())),
         Access::RemoteLoginsOff => Some(remote_off()),
         Access::NotInGroup(group) => {
-            Some(tr!("remotepassword-not-in-group", group = cut_short(group).as_ref()))
+            Some(tr!("remotepassword-not-in-group", group = cut_to(group, GROUP_CHARS).as_ref()))
         }
     };
     let set = why.is_none() && !f.busy;
@@ -175,14 +176,6 @@ pub fn section(f: &Facts) -> Option<Section> {
 
 /// The longest `groupadd` takes; a directory's longer name is cut, so the note keeps its lines.
 const GROUP_CHARS: usize = 32;
-
-fn cut_short(group: &str) -> std::borrow::Cow<'_, str> {
-    if group.chars().count() <= GROUP_CHARS {
-        return group.into();
-    }
-    let kept: String = group.chars().take(GROUP_CHARS - 3).collect();
-    format!("{kept}...").into()
-}
 
 pub fn action(ev: &Event) -> Option<Action> {
     match ev {

@@ -1,12 +1,24 @@
 //! Text cut to a number of chars for a title or a label.
 
+use crate::text::first_graphemes;
+use crate::textedit::words::cluster_floor;
+use std::borrow::Cow;
+
+/// `text` whole when it has at most `n` grapheme clusters, else fewer and "...", `n` in all.
+pub fn cut_to(text: &str, n: usize) -> Cow<'_, str> {
+    match first_graphemes(text, n).len() < text.len() {
+        true => format!("{}...", first_graphemes(text, n - 3).trim_end()).into(),
+        false => text.into(),
+    }
+}
+
 /// `s` cut to at most `max` chars, a cut one ending in "...". The cut falls before the word it
 /// would split, or mid-word when that word alone is longer than the room left.
 pub fn shorten(mut s: String, max: usize) -> String {
     if let Some((i, _)) = s.char_indices().nth(max) {
         let room = max.saturating_sub(3);
         let keep = s[..i].char_indices().nth_back(2).map_or(0, |(j, _)| j);
-        let keep = word_cut(&s, keep, room).unwrap_or(keep);
+        let keep = word_cut(&s, keep, room).unwrap_or_else(|| cluster_floor(&s, keep));
         s.truncate(keep);
         s.truncate(s.trim_end().len());
         s.push_str("...");
@@ -30,6 +42,22 @@ fn word_cut(s: &str, cut: usize, room: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_text_ends_in_dots_and_keeps_an_emoji_sequence_whole() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let three = family.repeat(3);
+        for (text, n, want) in [
+            ("abcdef", 6, "abcdef"),
+            ("abcdefg", 6, "abc..."),
+            ("ab cdefg", 6, "ab..."),
+            (&format!("ab{three}"), 5, &format!("ab{three}")),
+            (&format!("ab{three}xy"), 6, &format!("ab{family}...")),
+        ] {
+            assert_eq!(cut_to(text, n), want);
+        }
+        assert_eq!(shorten(three, 12), format!("{family}..."));
+    }
 
     #[test]
     fn shorten_releases_the_cut_off_capacity() {

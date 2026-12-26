@@ -3,6 +3,7 @@
 use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::form::{Control, Event, Form, Item};
 use crate::controls::listbox::{self, ListBox};
+use crate::elide::cut_to;
 use crate::raster::Rect;
 
 pub const INTRO: &str = "finger_intro";
@@ -232,14 +233,6 @@ const BUTTON_GAP: i32 = 6;
 /// Keeps the reader's name to one line.
 const NAME_CHARS: usize = 40;
 
-fn cut_short(name: &str) -> std::borrow::Cow<'_, str> {
-    if name.chars().count() <= NAME_CHARS {
-        return name.into();
-    }
-    let kept: String = name.chars().take(NAME_CHARS - 3).collect();
-    format!("{kept}...").into()
-}
-
 /// `s` laid out from `(x, y)`, `w` wide, as form items, and the bottom of the last.
 pub fn items(s: &Section, x: i32, y: i32, w: i32) -> (Vec<Item>, i32) {
     if !s.yours {
@@ -250,7 +243,7 @@ pub fn items(s: &Section, x: i32, y: i32, w: i32) -> (Vec<Item>, i32) {
     let mut out = vec![Item::lines(INTRO, Rect::new(x, y, w, ABOUT_LINES * LINE_H), &[&about()])];
     let mut cy = y + ABOUT_LINES * LINE_H + GAP;
     let reader = match &s.reader {
-        Some(name) => tr!("fingerprints-reader", name = cut_short(name)),
+        Some(name) => tr!("fingerprints-reader", name = cut_to(name, NAME_CHARS)),
         None => tr!("fingerprints-reader-none"),
     };
     out.push(Item::label_at(READER, x, cy, w, &reader).enabled(s.reader.is_some()));

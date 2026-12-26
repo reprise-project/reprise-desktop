@@ -82,26 +82,29 @@ pub fn invisible(c: char) -> bool {
     )
 }
 
+/// [`invisible`], a variation selector or a letter that draws nothing.
+pub(crate) fn blank(c: char) -> bool {
+    invisible(c)
+        || matches!(
+            c,
+            '\u{034f}'
+                | '\u{115f}'..='\u{1160}'
+                | '\u{17b4}'..='\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
+                | '\u{2065}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{ffa0}'
+                | '\u{e0100}'..='\u{e01ef}'
+        )
+}
+
 /// Writes every character a reader could miss as a `\u{...}` escape, so the result reads back to
 /// `text` exactly: controls, odd or trailing spaces, marks and letters that draw nothing, and a
 /// mark after two in a row (a stack that could draw over the next line).
 pub fn shown_exact(text: &str) -> String {
     use unicode_properties::{GeneralCategoryGroup as G, UnicodeGeneralCategory};
-    let blank = |c: char| {
-        invisible(c)
-            || matches!(
-                c,
-                '\u{034f}'
-                    | '\u{115f}'..='\u{1160}'
-                    | '\u{17b4}'..='\u{17b5}'
-                    | '\u{180b}'..='\u{180f}'
-                    | '\u{2800}'
-                    | '\u{3164}'
-                    | '\u{fe00}'..='\u{fe0f}'
-                    | '\u{ffa0}'
-                    | '\u{e0100}'..='\u{e01ef}'
-            )
-    };
     const MARKS_MAX: usize = 2;
     let mut out = String::with_capacity(text.len());
     let (mut after_space, mut marks) = (false, 0);

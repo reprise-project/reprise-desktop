@@ -21,38 +21,10 @@ pub fn printable(s: &str, max: usize) -> String {
             out.push_str("...");
             break;
         }
-        out.push(if c.is_control() || invisible(c) { '?' } else { c });
+        out.push(if c.is_control() || crate::text::blank(c) { '?' } else { c });
         count += 1;
     }
     out
-}
-
-/// Characters that would reorder, hide or fake the text around them: format characters, line
-/// separators, variation selectors and letters that draw blank.
-fn invisible(c: char) -> bool {
-    matches!(c,
-        '\u{AD}'
-        | '\u{34F}'
-        | '\u{600}'..='\u{605}'
-        | '\u{61C}'
-        | '\u{6DD}'
-        | '\u{70F}'
-        | '\u{115F}'..='\u{1160}'
-        | '\u{180B}'..='\u{180F}'
-        | '\u{200B}'..='\u{200F}'
-        | '\u{2028}'..='\u{202E}'
-        | '\u{2060}'..='\u{206F}'
-        | '\u{2800}'
-        | '\u{3164}'
-        | '\u{FE00}'..='\u{FE0F}'
-        | '\u{FEFF}'
-        | '\u{FFA0}'
-        | '\u{FFF9}'..='\u{FFFB}'
-        | '\u{13430}'..='\u{1343F}'
-        | '\u{1BCA0}'..='\u{1BCA3}'
-        | '\u{E0001}'
-        | '\u{E0020}'..='\u{E007F}'
-        | '\u{E0100}'..='\u{E01EF}')
 }
 
 /// The common blocks.
