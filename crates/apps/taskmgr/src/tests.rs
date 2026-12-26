@@ -3002,6 +3002,23 @@ fn the_cpu_graph_menu_picks_the_same_view_as_the_view_menu() {
 }
 
 #[test]
+fn alt_opens_the_menu_bar_but_not_after_a_switch_of_windows() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    for (switches, opens) in [(false, true), (true, false)] {
+        let alt = KeyInput { sym: keysym::ALT_L, utf8: None, mods: Mods::default(), edit: None };
+        t.event(MAIN, Event::Key(alt.clone()), &mut ctx);
+        if switches {
+            t.event(MAIN, Event::Focus(false), &mut ctx);
+            t.event(MAIN, Event::Focus(true), &mut ctx);
+        }
+        t.event(MAIN, Event::KeyUp(alt), &mut ctx);
+        assert_eq!(t.bar.is_active(), opens);
+        t.bar.close();
+    }
+}
+
+#[test]
 fn shift_f10_opens_the_graph_menu_and_f10_still_opens_the_menu_bar() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);

@@ -13,7 +13,7 @@ use cleanup::{Cleaned, Cleanup, First};
 use model::{Line, SHARE};
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::cmdbar::{self, Bar};
-use repriseapp::ctxmenu::{Popup, Step, item};
+use repriseapp::ctxmenu::{self, Menu, Popup, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
@@ -743,39 +743,6 @@ impl DiskUsage {
         Reply::redraw()
     }
 
-    fn popup_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<Reply> {
-        let popup = self.popup.as_mut()?;
-        let step = match ev {
-            Event::Pointer(PointerInput::Press { x, y, .. }) => popup.press(*x, *y, ctx),
-            Event::Pointer(PointerInput::Motion { x, y }) => {
-                return Some(match popup.motion(*x, *y, ctx) {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                });
-            }
-            Event::Key(k) => popup.key(k, ctx),
-            Event::Focus(false) => Step::Closed,
-            _ => return Some(Reply::none()),
-        };
-        Some(match step {
-            Step::Chosen(act) => {
-                self.popup = None;
-                self.cmdbar.menu_closed();
-                match act {
-                    Some(a) => self.act(a, ctx),
-                    None => Reply::redraw(),
-                }
-            }
-            Step::Closed => {
-                self.popup = None;
-                self.cmdbar.menu_closed();
-                Reply::redraw()
-            }
-            Step::Redraw => Reply::redraw(),
-            Step::None => Reply::none(),
-        })
-    }
-
     fn key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let r = self.list_rect(ctx);
         let alt = k.mods.alt;
@@ -869,8 +836,17 @@ impl DiskUsage {
     }
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if let Some(reply) = self.popup_event(&ev, ctx) {
-            return reply;
+        match ctxmenu::event(&mut self.popup, &ev, ctx) {
+            Menu::Passed => {}
+            Menu::Taken(reply) => return *reply,
+            Menu::Closed => {
+                self.cmdbar.menu_closed();
+                return Reply::redraw();
+            }
+            Menu::Chosen(act) => {
+                self.cmdbar.menu_closed();
+                return self.act(act, ctx);
+            }
         }
         // Each repeat would start one more program for the file.
         if self.enter.repeats(&ev) {

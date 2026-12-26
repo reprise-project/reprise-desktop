@@ -1,7 +1,7 @@
 //! User Accounts' nav row. Control Panel and System start Settings and leave the window open.
 
 use crate::AccountsApp;
-use repriseapp::ctxmenu::{Popup, Step};
+use repriseapp::ctxmenu::{self, Menu, Popup};
 use repriseapp::navrow as nav;
 use repriseapp::navrow::panel::{self, Opened};
 use repriseapp::{Ctx, Event, Reply};
@@ -54,19 +54,16 @@ impl AccountsApp {
         if self.users.row_height() == 0 {
             return (None, false);
         }
-        if let Some(menu) = self.nav_menu.as_mut() {
-            let step = match ev {
-                Event::Key(k) => Some(menu.key(k, ctx)),
-                Event::Pointer(repriseapp::PointerInput::Press { x, y, .. }) => {
-                    Some(menu.press(*x, *y, ctx))
-                }
-                Event::Pointer(repriseapp::PointerInput::Motion { x, y }) => {
-                    Some(if menu.motion(*x, *y, ctx) { Step::Redraw } else { Step::None })
-                }
-                _ => None,
-            };
-            if let Some(step) = step {
-                return (Some(self.menu_step(step)), false);
+        match ctxmenu::event(&mut self.nav_menu, ev, ctx) {
+            Menu::Passed => {}
+            Menu::Taken(reply) => return (Some(*reply), false),
+            Menu::Closed => {
+                self.users.nav.menu_closed();
+                return (Some(Reply::redraw()), false);
+            }
+            Menu::Chosen(argv) => {
+                self.users.nav.menu_closed();
+                return (Some(spawn(Some(argv))), false);
             }
         }
         let lay = self.users.nav.layout(ctx);
@@ -135,18 +132,6 @@ impl AccountsApp {
             nav::Out::Redraw | nav::Out::Back | nav::Out::Forward | nav::Out::Refresh => {
                 Reply::redraw()
             }
-        }
-    }
-
-    fn menu_step(&mut self, step: Step<Vec<OsString>>) -> Reply {
-        if matches!(step, Step::Chosen(_) | Step::Closed) {
-            self.nav_menu = None;
-            self.users.nav.menu_closed();
-        }
-        match step {
-            Step::Chosen(argv) => spawn(argv),
-            Step::Closed | Step::Redraw => Reply::redraw(),
-            Step::None => Reply::none(),
         }
     }
 }
