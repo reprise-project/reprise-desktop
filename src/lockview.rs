@@ -21,6 +21,7 @@ use smithay::{
 use reprisekit::interface::Interface;
 use reprisekit::logon::{Logon, LogonAction, LogonUser, Purpose, RemoteSince, UserNote};
 use reprisekit::tr;
+use repriselogin::throttle::{Attempt, Throttle};
 use reprisescene::{BufferId, TreeId};
 use zeroize::Zeroizing;
 
@@ -44,8 +45,8 @@ pub struct LockScreen {
     pub console: Option<Lock>,
     /// Lock mode's lock on the Remote outputs: the remote side's own screen and password check.
     pub remote: Option<Lock>,
-    /// The remote side's failed checks; it outlives each remote lock.
-    pub remote_backoff: lock::Backoff,
+    /// The remote side's failed checks (PAM throttles the console's); it outlives each remote lock.
+    pub remote_backoff: Throttle<()>,
     pub helpers: Helpers,
     /// The session is paused (another VT or user has the seat); the fingerprint reader is not its.
     pub seat_away: bool,
@@ -72,7 +73,7 @@ impl LockScreen {
             session: SessionLock::new(dh),
             console: None,
             remote: None,
-            remote_backoff: lock::Backoff::default(),
+            remote_backoff: Throttle::default(),
             helpers: Helpers::default(),
             seat_away: false,
             back: Default::default(),
@@ -230,6 +231,8 @@ pub struct Pending {
     helper: Helper,
     answer: lockfinger::PasswordAnswer,
     timer: Option<Source>,
+    /// The remote side's, which counts as failed until its password passes.
+    attempt: Option<Attempt>,
 }
 
 /// The check took `verify_timeout`: kill its child and let the screen take a password again.
@@ -409,14 +412,15 @@ fn on_result(state: &mut State, side: Side) -> PostAction {
         return PostAction::Continue;
     }
     // This callback's Remove takes the source down.
-    if let Some(mut p) = l.pending.take() {
+    let attempt = l.pending.take().and_then(|mut p| {
         p.helper.source.disarm();
-    }
+        p.attempt
+    });
     match verdict {
         Some(Ok(passed)) => {
             l.view.model.set_busy(false);
-            if side == Side::Remote {
-                state.lock.remote_backoff.succeeded();
+            if let Some(attempt) = attempt {
+                state.lock.remote_backoff.succeeded((), attempt, Instant::now());
             }
             unlock_side(state, side, true);
             if passed == lock::Passed::Expired {
@@ -1341,15 +1345,16 @@ fn submit(state: &mut State, side: Side) {
         update(state);
         return;
     }
+    let mut attempt = None;
     if side == Side::Remote {
         let now = Instant::now();
-        let wait = state.lock.remote_backoff.wait(now);
+        let wait = state.lock.remote_backoff.delay((), now);
         if !wait.is_zero() {
             drop(password);
             abort_verification(state, side, &lock::backoff_text(wait));
             return;
         }
-        state.lock.remote_backoff.failed(now);
+        attempt = Some(state.lock.remote_backoff.failed((), now));
     }
     let Some(l) = state.lock.on_mut(side) else {
         return;
@@ -1366,7 +1371,9 @@ fn submit(state: &mut State, side: Side) {
     let timer = helper.as_ref().map(|_| verify_timer(state, side));
     if let Some(l) = state.lock.on_mut(side) {
         match helper {
-            Some(helper) => l.pending = Some(Pending { helper, answer: Default::default(), timer }),
+            Some(helper) => {
+                l.pending = Some(Pending { helper, answer: Default::default(), timer, attempt })
+            }
             None => {
                 l.view.model.fail(lock::unavailable());
             }

@@ -54,15 +54,15 @@ pub struct Throttle(throttle::Throttle, Refusals, Arc<Notify>);
 
 impl Throttle {
     pub fn delay(&self, peer: IpAddr) -> Duration {
-        self.0.delay(peer, now())
+        self.0.delay(throttle::place(peer), now())
     }
 
     pub fn failed(&mut self, peer: IpAddr) -> Attempt {
-        self.0.failed(peer, now())
+        self.0.failed(throttle::place(peer), now())
     }
 
     pub fn succeeded(&mut self, peer: IpAddr, attempt: Attempt) {
-        self.0.succeeded(peer, attempt, now())
+        self.0.succeeded(throttle::place(peer), attempt, now())
     }
 
     /// Logs the start of each pause once.
@@ -100,7 +100,7 @@ impl Throttle {
 
     #[cfg(test)]
     pub fn failures(&self, peer: IpAddr) -> u32 {
-        self.0.failures(peer)
+        self.0.failures(throttle::place(peer))
     }
 }
 
@@ -914,6 +914,26 @@ pub(crate) mod tests {
             assert_eq!(started.elapsed(), REFUSE_DELAY, "{name} {password:?}");
         }
         assert_eq!(throttle.lock().unwrap().failures(A), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn guesses_from_new_addresses_of_one_ipv6_network_wait_like_one_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let throttle = Arc::<Mutex<Throttle>>::default();
+        let helper = helper(dir.path());
+        let at = |host: u16| IpAddr::from([0x2001, 0xdb8, 0, 1, 0, 0, 0, host]);
+        // The refusal's own 3 s outlast the first wait.
+        for host in 1..=FREE_FAILURES as u16 + 2 {
+            let peer = SocketAddr::new(at(host), 50000);
+            let check = PasswordCheck::new("alice".into(), &helper, peer, throttle.clone());
+            let _scripts = SCRIPTS.lock().await;
+            let decision = check.validate(&credentials("alice", "guess")).await.unwrap();
+            assert_eq!(decision, CredentialDecision::Reject);
+        }
+        let logins = PasswordLogins::sharing("alice".into(), throttle);
+        assert!(!logins.backoff(at(99)).is_zero(), "an address that never tried");
+        let elsewhere = IpAddr::from([0x2001, 0xdb8, 0, 2, 0, 0, 0, 1]);
+        assert_eq!(logins.backoff(elsewhere), Duration::ZERO);
     }
 
     #[tokio::test(start_paused = true)]

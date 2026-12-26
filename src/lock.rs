@@ -8,7 +8,7 @@ use repriselogin::is_login_prompt;
 use reprisepam::{Converse, Pam, PamError, ffi};
 use std::path::Path;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zeroize::Zeroizing;
 
 /// When PAM rejects the password without saying why.
@@ -71,47 +71,6 @@ pub trait Verifier {
 
 pub fn failure_text(notices: &[String]) -> String {
     if notices.is_empty() { incorrect() } else { notices.join("\n") }
-}
-
-/// Failed checks before the back-off starts, and how long after its last failure it is forgotten.
-const FREE_FAILURES: u32 = 3;
-const MAX_WAIT: Duration = Duration::from_secs(60);
-const FORGET: Duration = Duration::from_secs(1200);
-
-/// Failed remote unlock checks (the console's are PAM's to throttle): after the fourth each next
-/// check waits, from 2 s doubling up to `MAX_WAIT`. A check counts as failed from its start.
-#[derive(Debug, Default)]
-pub struct Backoff {
-    failures: u32,
-    last: Option<Instant>,
-}
-
-impl Backoff {
-    pub fn wait(&self, now: Instant) -> Duration {
-        let Some(last) = self.last.filter(|&l| now.duration_since(l) < FORGET) else {
-            return Duration::ZERO;
-        };
-        (last + wait_after(self.failures)).saturating_duration_since(now)
-    }
-
-    pub fn failed(&mut self, now: Instant) {
-        if self.last.is_none_or(|l| now.duration_since(l) >= FORGET) {
-            self.failures = 0;
-        }
-        self.failures += 1;
-        self.last = Some(now);
-    }
-
-    pub fn succeeded(&mut self) {
-        *self = Backoff::default();
-    }
-}
-
-fn wait_after(failures: u32) -> Duration {
-    match failures.checked_sub(FREE_FAILURES) {
-        None | Some(0) => Duration::ZERO,
-        Some(n) => Duration::from_secs(1u64 << n.min(6)).min(MAX_WAIT),
-    }
 }
 
 pub fn backoff_text(wait: Duration) -> String {
@@ -265,26 +224,6 @@ fn passwd_name() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_backoff_doubles_from_the_fourth_failure_to_a_minute_and_forgets_after_twenty_minutes() {
-        let t0 = Instant::now();
-        let mut b = Backoff::default();
-        let waits: Vec<u64> = (0..10)
-            .map(|_| {
-                b.failed(t0);
-                b.wait(t0).as_secs()
-            })
-            .collect();
-        assert_eq!(waits, [0, 0, 0, 2, 4, 8, 16, 32, 60, 60]);
-        assert_eq!(b.wait(t0 + Duration::from_secs(59)).as_secs(), 1);
-        let later = t0 + Duration::from_secs(1200);
-        assert_eq!(b.wait(later), Duration::ZERO);
-        b.failed(later);
-        assert_eq!(b.wait(later), Duration::ZERO, "the count starts over");
-        b.succeeded();
-        assert_eq!(b.failures, 0);
-    }
-
     #[test]
     fn the_backoff_text_rounds_up_to_whole_seconds() {
         assert_eq!(

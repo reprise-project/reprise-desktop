@@ -107,7 +107,7 @@ Passwords check against the `reprise-rdp` PAM service (`pam_unix` `auth` with `n
 
 `reprise-rdp` logs failed logins with client addresses and throttles them:
 
-- **Per address:** 3 free failures, then 2 s exponential backoff up to 60 s (connections close before TLS). Clears on success or after 20 minutes.
+- **Per IPv4 address or IPv6 `/64`:** 3 free failures, then 2 s exponential backoff up to 60 s (connections close before TLS). Clears on success or after 20 minutes.
 - **All addresses:** 10 failures in 10 minutes pause all logins for 10 minutes.
 
 Clients have 10 s for X.224 and TLS ClientHello, then 60 s to authenticate; a connection whose time runs out counts as a failed login, unless its password was checked or logins are paused. One that closes just before its deadline counts nothing, so a few addresses reconnecting that way can keep every place taken (an accepted denial of service). While logins are paused, new connections close before TLS. Up to `max_viewers` connections run concurrently (max 2 authenticating per IPv4 or IPv6 `/64`). With `second_client = "replace"`, one extra connection may authenticate before replacing existing viewers.

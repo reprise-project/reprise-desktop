@@ -1,7 +1,7 @@
 //! The connected viewers, each with a way to end it from this side.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use tokio::sync::oneshot;
 
 /// Connections from one address (an IPv6 /64) still logging in at once; xfreerdp3 opens two
@@ -29,7 +29,7 @@ pub enum Refused {
     LoggingIn(Place),
 }
 
-/// An IPv4 address, or an IPv6 /64, as connections logging in are counted.
+/// An IPv4 address, or an IPv6 /64, as connections logging in and failed logins are counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place(IpAddr);
 
@@ -145,13 +145,8 @@ impl Entry {
     }
 }
 
-/// What the logins in progress count `ip` as: itself for IPv4, its /64 for IPv6, which one host
-/// can fill with addresses.
-fn place(ip: IpAddr) -> Place {
-    Place(match ip.to_canonical() {
-        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
-        v4 => v4,
-    })
+pub fn place(ip: IpAddr) -> Place {
+    Place(repriselogin::throttle::place(ip))
 }
 
 #[cfg(test)]

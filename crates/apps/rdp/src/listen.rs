@@ -311,9 +311,9 @@ pub async fn serve<D, I, L>(
                 };
                 let backoff = logins.backoff(peer.ip());
                 if !backoff.is_zero() {
-                    let ip = peer.ip();
+                    let place = crate::viewers::place(peer.ip());
                     let left = backoff.as_secs_f32().ceil();
-                    logins.refused(Level::Info, peer, "backed off", format_args!("closed; {ip} has {left} s of back-off left after failed logins"));
+                    logins.refused(Level::Info, peer, "backed off", format_args!("closed; {place} has {left} s of back-off left after failed logins"));
                     shared.refused(peer, Refusal::BackedOff);
                     continue;
                 }
