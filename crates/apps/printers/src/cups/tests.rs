@@ -1284,7 +1284,7 @@ fn a_queue_holding_a_failed_document_is_not_renamed() {
     assert_eq!(
         rename(&cupsd.client(), "Laser", "Office", None, &s),
         Err(Error::Refused(
-            "Laser can be renamed once the documents that failed on it are restarted or cancelled."
+            "Laser can be renamed once the documents that failed on it are restarted or canceled."
                 .into()
         ))
     );
@@ -1437,7 +1437,7 @@ fn a_job_that_fails_during_a_rename_keeps_the_old_queue() {
     assert_eq!(
         rename_by_peer(&cupsd.client(), "Laser", "Office", None, &s, None, &[]),
         Err(Error::Refused(
-            "Laser can be renamed once the documents that failed on it are restarted or cancelled."
+            "Laser can be renamed once the documents that failed on it are restarted or canceled."
                 .into()
         ))
     );

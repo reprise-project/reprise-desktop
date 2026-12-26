@@ -74,7 +74,7 @@ extract-failed-many =
         [one] Cannot extract 1 item: { $why }
        *[other] Cannot extract { $count } items: { $why }
     }
-extract-cancelled = the operation was cancelled.
+extract-cancelled = the operation was canceled.
 extract-too-many = it holds { $entries } entries, more than the { $most } one extraction here takes.
 extract-no-room = it takes { $size } once extracted, and there is room for { $room } here.
 extract-lone-no-room = it takes more than { $room } once extracted, and there is no room for that here.
@@ -221,7 +221,7 @@ restore-failed-many =
     }
 # A flush of the written data failed after the items landed; $why is the error.
 put-unflushed = Some of the items may not have been written completely: { $why }
-copy-cancelled = The copy was cancelled.
+copy-cancelled = The copy was canceled.
 # This and the reasons below follow "Cannot copy NAME: " or "Cannot copy 3 items: ".
 # $kind is what has the name there already, file or folder.
 put-occupied = { $kind ->
@@ -291,7 +291,7 @@ landed-late =
         [link] The location answered again, and the shortcut { $name } was created after all.
        *[copy] The location answered again, and { $name } was copied after all.
     }
-operation-cancelled = The operation was cancelled.
+operation-cancelled = The operation was canceled.
 folder-too-deep = The folder is more than { $depth } levels deep.
 
 # Why a move to another drive is refused before it copies; each follows "Cannot move NAME: " or

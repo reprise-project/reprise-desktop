@@ -949,7 +949,7 @@ mod tests {
                 let asked = asked.expect("Cancel was offered").join().unwrap();
                 assert!(asked.is_ok(), "{asked:?}");
                 assert_eq!(shown, [Some(0.1)], "the download's progress showed");
-                assert_eq!(ended, Err(Error::Failed("The install was cancelled.".into())));
+                assert_eq!(ended, Err(Error::Failed("The install was canceled.".into())));
             });
         }
 

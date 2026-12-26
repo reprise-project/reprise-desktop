@@ -52,7 +52,7 @@ rename 281ef71e63378a8f 2b9417a735488dc3
 netconnect e4747f0c064f7d69 62cb00e957fae570
 welcome cdc7679b8259bd6c d3e154c2724f42ad
 remote-password a67ade4154477256 edb174df9c1a9f23
-fingerprints 86582162bb89072d 30a92abd9bc8255a
+fingerprints 775366027fa4904e 5d286db7eaeaf4e4
 checksums b143ef1e07f0b44d 5e4e55a3cf52adad
 mini-view 211d8e06c8512a19 00e3d3d306444480
 page-column 32443458a4f62c8b ae6ad9bac4a4b002
