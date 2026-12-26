@@ -3,4 +3,4 @@ own Blue 0f6c034c1440e60f
 own Glass f57a4970cb02519a
 small icons Classic dee0c98c1fba8b2c
 small icons Blue 30e208300fd2ac54
-small icons Glass 06d42713badfe674
+small icons Glass 2087717264b9df87

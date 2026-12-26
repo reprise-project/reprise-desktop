@@ -80,7 +80,7 @@ pub fn draw_spin_field(
     }
     let greyed_frame = !enabled && st.greyed_field_frame;
     if enabled || greyed_frame {
-        c.fill_rect(r, p.cs.window);
+        c.fill_rect(r, if enabled { p.cs.window } else { p.cs.button_face });
     }
     let state = if greyed_frame { State::Disabled } else { State::Normal };
     st.draw(c, r, Part::EditBorder, state, p.s);
@@ -124,11 +124,11 @@ pub fn draw_sunken_field(
 }
 
 /// Normal's line over what sits behind the field; in a style with [`Style::greyed_field_frame`],
-/// `window` and the Disabled line.
+/// `button_face` and the Disabled line.
 pub fn draw_disabled_field(st: &Style, c: &mut Canvas, p: &Paint, r: Rect) -> Option<Rect> {
     st.part(Part::EditBorder)?;
     if st.greyed_field_frame {
-        c.fill_rect(r, p.cs.window);
+        c.fill_rect(r, p.cs.button_face);
         st.draw(c, r, Part::EditBorder, State::Disabled, p.s);
     } else {
         p.fill_back(c, r);
