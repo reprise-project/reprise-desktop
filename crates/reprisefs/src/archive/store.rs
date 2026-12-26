@@ -478,7 +478,9 @@ mod tests {
             TMPFS.set(Some((base.clone(), half)));
             let files = [(&entries[0], to.clone())];
             let m = Default::default();
-            crate::archive::write_entries((&zip, None), &into, &files, |_| 0o600, &m, |_| {})
+            let argv = crate::archive::open_argv(&zip, &entries[0].path);
+            let run = (&argv[..], 1);
+            crate::archive::write_entries((&zip, None), run, &into, &files, |_| 0o600, &m, |_| {})
         };
         let why = copy(3).unwrap_err();
         assert!(why.contains("held in memory") && why.contains("Copy To Folder"), "{why}");

@@ -156,6 +156,11 @@ pub(crate) fn member(name: &[u8]) -> OsString {
     OsString::from_vec([b"./".as_slice(), &escaped(name), b"$"].concat())
 }
 
+/// The pattern bsdtar picks the folder `name` with all below it by.
+fn below(name: &[u8]) -> OsString {
+    OsString::from_vec([b"./".as_slice(), &escaped(name)].concat())
+}
+
 /// The `--exclude` pattern that leaves the entry `name` alone out: anchored at both ends.
 pub(crate) fn excluding(name: &[u8]) -> OsString {
     OsString::from_vec([b"^".as_slice(), &escaped(name), b"$"].concat())
@@ -178,9 +183,12 @@ pub(crate) fn escaped(name: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The most files one bsdtar run copies out, each run decompressing a compressed tar from its
-/// start: more names cost each entry more pattern matches.
-const BATCH_FILES: usize = 128;
+/// The most files one bsdtar run copies out by their names: each run decompresses a compressed tar
+/// from its start, and in each run every entry is held against every name.
+const BATCH_FILES: usize = 1024;
+
+/// The names bsdtar holds entries against in a CPU second, a third of what a fast machine does.
+const MATCHES_PER_SEC: u64 = 4_000_000;
 
 /// The most bytes of escaped names (each with its pointer) one bsdtar run's arguments hold:
 /// a quarter of what `ARG_MAX` leaves past the environment, between one name of the longest
@@ -1274,7 +1282,7 @@ struct ListingsInner {
     /// `listed` so they never push the view's out.
     beside: VecDeque<(PathBuf, Stamp, Listed)>,
     /// The links each archive last listed holds, oldest first ([`Listings::links_in`]).
-    links: VecDeque<(PathBuf, Vec<PathBuf>)>,
+    links: VecDeque<(PathBuf, Arc<Vec<PathBuf>>)>,
     /// Where the entries of each archive the view last showed may be copied, oldest first
     /// ([`Listings::store`]).
     stores: VecDeque<(PathBuf, Store)>,
@@ -1553,7 +1561,7 @@ impl Listings {
         if inner.links.len() >= 2 * KEPT_LISTINGS {
             inner.links.pop_front();
         }
-        inner.links.push_back((archive.to_path_buf(), links));
+        inner.links.push_back((archive.to_path_buf(), Arc::new(links)));
         Ok(Arc::new(entries))
     }
 
@@ -1580,9 +1588,13 @@ impl Listings {
     }
 
     fn count_links(&self, archive: &Path, counts: impl Fn(&Path) -> bool) -> usize {
+        self.links(archive).iter().filter(|p| counts(p)).count()
+    }
+
+    fn links(&self, archive: &Path) -> Arc<Vec<PathBuf>> {
         let state = lock(&self.0);
         let links = state.links.iter().find(|(p, _)| p == archive);
-        links.map_or(0, |(_, links)| links.iter().filter(|p| counts(p)).count())
+        links.map_or_else(Default::default, |(_, links)| links.clone())
     }
 
     #[cfg(test)]
@@ -2217,7 +2229,8 @@ pub fn copy_job(
         let to = (into, dest.as_deref());
         let key = archives.key(&archive);
         let from = (archive.as_path(), key.as_ref());
-        let copied = copy_tree_within(from, &entries, &picked, to, drag_most, m);
+        let held = (&entries[..], &archives.links(&archive)[..]);
+        let copied = copy_tree_within(from, held, &picked, to, drag_most, m);
         drop(key);
         // A folder that could not be told finished would be erased whole, edits and all.
         let copied = match copied {
@@ -2328,6 +2341,7 @@ fn copy_out_within(
     let mut done = Totals::default();
     write_entries(
         archive,
+        (&open_argv(archive.0, &entry.path), 1),
         into,
         &[(entry, to.clone())],
         |_| 0o400,
@@ -2349,10 +2363,11 @@ enum Put {
     Landed(usize),
 }
 
-/// Writes `files`, in archive order, to their new paths in the scratch folder `into`, telling
-/// `landed` as they grow. None is left when their sizes are not the listed ones or `m` stops it.
+/// Splits what `argv` makes bsdtar write, out of `among` entries, into `files` in archive order.
+/// None is left when their sizes are not the listed ones or `m` stops it.
 fn write_entries(
     (archive, key): (&Path, Option<&Key>),
+    (argv, among): (&[OsString], usize),
     into: &Path,
     files: &[(&Entry, PathBuf)],
     mode: fn(&Entry) -> u32,
@@ -2378,10 +2393,10 @@ fn write_entries(
     let made = to.made;
     let tool = |f: Failure| failed(made, f.why());
     let bytes = (files.iter()).fold(0u64, |n, (e, _)| n.saturating_add(e.size));
-    let budget = cpu_secs(archive_bytes(archive).saturating_add(bytes));
-    let argv = members_argv(archive, files.iter().map(|(e, _)| e.path.as_path()));
+    let budget = cpu_secs(archive_bytes(archive).saturating_add(bytes))
+        .saturating_add(among as u64 * argv.len() as u64 / MATCHES_PER_SEC);
     let keys = key.map_or(&[][..], std::slice::from_ref);
-    let mut child = spawn(&argv, budget, keys, None).map_err(tool)?;
+    let mut child = spawn(argv, budget, keys, None).map_err(tool)?;
     let out = child.stdout.take().ok_or_else(|| tool(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| tool(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -2504,9 +2519,8 @@ impl Landing<'_> {
     }
 }
 
-/// A name [`copy_tree_within`] makes: a folder, with its own entry when the archive lists one, or a
-/// file with its entry and that entry's index in the listing, and its own names in listing order
-/// (indices into [`TreePlan::nodes`]).
+/// `file` has the entry's index in the listing, `folder` an entry of its own if it has one; `kids`
+/// are indices into [`TreePlan::nodes`], in listing order.
 struct Node<'a> {
     name: &'a OsStr,
     file: Option<(usize, &'a Entry)>,
@@ -2514,12 +2528,13 @@ struct Node<'a> {
     kids: Vec<usize>,
 }
 
-/// What [`copy_tree_within`] makes under its folder (node 0), as the compressed folder shows it:
-/// each name keeps its first listing, a folder another entry implies included, and an entry
-/// under a name first listed as a file is left out.
+/// Node 0 is the folder it goes into. A name keeps its first listing, a folder that only a path
+/// below it implies counts as one, and what is listed below a file is left out.
 struct TreePlan<'a> {
     nodes: Vec<Node<'a>>,
     bytes: u64,
+    /// The picked names below which a file of the archive is left out.
+    passed: std::collections::HashSet<&'a OsStr>,
 }
 
 /// The [`TreePlan`] for the entries `picked` of the listing `entries`, each path under the
@@ -2542,6 +2557,7 @@ fn tree_plan<'a>(
     let mut nodes = vec![Node { name: OsStr::new(""), file: None, folder: None, kids: Vec::new() }];
     let mut named: HashMap<(usize, &OsStr), usize> = HashMap::new();
     let mut bytes = 0u64;
+    let mut passed = HashSet::new();
     for (i, e) in entries.iter().enumerate() {
         if i % 4096 == 0 && m.cancelled() {
             return Err(Failure::Cancelled.why());
@@ -2584,6 +2600,10 @@ fn tree_plan<'a>(
                 }
             };
         }
+        let made = nodes.last().and_then(|n| n.file).is_some_and(|(at, _)| at == i);
+        if e.kind == Kind::File && !made {
+            passed.extend(rest.iter().next());
+        }
     }
     for p in picked {
         let name = p.file_name().unwrap_or_default();
@@ -2591,7 +2611,7 @@ fn tree_plan<'a>(
             return Err(tr!("archive-not-held", name = name.to_string_lossy().into_owned()));
         }
     }
-    Ok(TreePlan { nodes, bytes })
+    Ok(TreePlan { nodes, bytes, passed })
 }
 
 /// The mode a copy out of an archive is made with, which the umask then narrows as it does an
@@ -2629,18 +2649,24 @@ fn same_device(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Copies the entries `picked` of `archive` (paths inside it, each a file or a folder with all
-/// that `entries` lists below it) into the empty private folder `into` under their own names,
-/// with their listed dates and modes ([`copied_mode`]), laid out as [`TreePlan`] says: the
-/// folders first, then the files in archive order, up to [`BATCH_FILES`] per [`write_entries`]
-/// and a name listed twice alone, then the folders' dates. Refused past
-/// [`extract::FREE_SHARE_PERCENT`] of the free space, [`MAX_ENTRIES`] or a path longer than the
-/// system takes. When the copies then go on to the folder `dest`, they must fit there too: twice
-/// over when it shares `into`'s file system, unless a put moves them on ([`Scratch::beside`]). Cancelling `m` stops it, part way through a file
-/// too. Returns each picked entry's copy.
+/// The arguments that have bsdtar pick all of the folder `picked` but the `links` in it, which hold
+/// no file and end a 7z's run in an error. None past `room` bytes, which they are taken off.
+fn whole_folder(picked: &Path, links: &[PathBuf], room: &mut usize) -> Option<Vec<OsString>> {
+    let mut args = Vec::new();
+    for link in links.iter().filter(|l| l.starts_with(picked)) {
+        args.extend(["--exclude".into(), excluding(link.as_os_str().as_bytes())]);
+    }
+    args.push(below(picked.as_os_str().as_bytes()));
+    let bytes: usize = args.iter().map(|a| a.len() + 8).sum();
+    *room = room.checked_sub(bytes)?;
+    Some(args)
+}
+
+/// They must also fit into `dest`, where they go on to: twice when it shares `into`'s file system,
+/// unless a put moves them ([`Scratch::beside`]). Returns each picked entry's copy.
 fn copy_tree_within(
     archive: (&Path, Option<&Key>),
-    entries: &[Entry],
+    (entries, links): (&[Entry], &[PathBuf]),
     picked: &[PathBuf],
     (into, dest): (&Path, Option<&Path>),
     drag_most: Option<u64>,
@@ -2650,7 +2676,7 @@ fn copy_tree_within(
     use std::os::unix::fs::DirBuilderExt;
     let room = (libc::PATH_MAX as usize).saturating_sub(into.as_os_str().len() + 2);
     let limits = store::limits(into);
-    let TreePlan { nodes, bytes } = tree_plan(entries, picked, room, limits.entries, m)?;
+    let TreePlan { nodes, bytes, passed } = tree_plan(entries, picked, room, limits.entries, m)?;
     if let Some(most) = drag_most.filter(|&most| bytes > most) {
         return Err(tr!(
             "archive-drag-too-large",
@@ -2675,6 +2701,8 @@ fn copy_tree_within(
     m.set_phase(Phase::Copying);
     let mut done = Totals::default();
     let mut files = Vec::new();
+    // Where the files of each picked name start.
+    let mut starts = Vec::new();
     let mut folders = Vec::new();
     let mut path = into.to_path_buf();
     // Each folder being filled, with the next of its names to make.
@@ -2688,6 +2716,9 @@ fn copy_tree_within(
             continue;
         };
         path.push(nodes[kid].name);
+        if n == 0 {
+            starts.push((files.len(), nodes[kid].name));
+        }
         if let Some((i, e)) = nodes[kid].file {
             files.push((i, (e, path.clone())));
             path.pop();
@@ -2705,33 +2736,27 @@ fn copy_tree_within(
         m.settle(done);
         open.push((kid, 0));
     }
-    // bsdtar writes the files it finds in archive order, the listing's.
-    files.sort_unstable_by_key(|&(i, _)| i);
-    let files: Vec<(&Entry, PathBuf)> = files.into_iter().map(|(_, f)| f).collect();
-    // With several names bsdtar goes on to the end of its last match, writing a later copy of a
-    // name it already matched too: a name listed twice gets a run of its own, which stops at its
-    // first copy.
-    let mut listed: std::collections::HashMap<&Path, bool> = Default::default();
-    for e in entries {
-        (listed.entry(&e.path)).and_modify(|twice| *twice = true).or_insert(false);
+    // A folder of more files than one run takes by name is one pattern, with others like it.
+    let (mut whole, mut args) = (Vec::new(), Vec::new());
+    let mut single = Vec::new();
+    let mut room = batch_name_bytes();
+    for (start, name) in starts.into_iter().rev() {
+        let mut own = files.split_off(start);
+        let large = own.len() > BATCH_FILES && !passed.contains(name);
+        let folder = large.then(|| picked.iter().find(|p| p.file_name() == Some(name))).flatten();
+        match folder.and_then(|p| whole_folder(p, links, &mut room)) {
+            Some(by) => {
+                args.extend(by);
+                whole.append(&mut own);
+            }
+            None => single.append(&mut own),
+        }
     }
-    let twice = |e: &Entry| listed.get(e.path.as_path()).copied().unwrap_or(false);
-    let most_names = batch_name_bytes();
-    let mut rest = files.as_slice();
-    while !rest.is_empty() {
+    let mut run = |argv: Vec<OsString>, batch: &[(&Entry, PathBuf)]| {
         if m.cancelled() {
             return Err(Failure::Cancelled.why());
         }
-        let mut names = 0;
-        let take = (rest.iter().take(BATCH_FILES))
-            .take_while(|(e, _)| {
-                names += 2 * e.path.as_os_str().len() + 3 + 8;
-                names <= most_names && !twice(e)
-            })
-            .count()
-            .max(1);
-        let (batch, after) = rest.split_at(take);
-        write_entries(archive, into, batch, copied_mode, m, |put| {
+        write_entries(archive, (&argv, entries.len()), into, batch, copied_mode, m, |put| {
             let k = match put {
                 Put::Wrote(k, n) => {
                     done.bytes = done.bytes.saturating_add(n);
@@ -2745,7 +2770,39 @@ fn copy_tree_within(
             let path = &batch[k].1;
             m.set_current(path.strip_prefix(into).unwrap_or(path).as_os_str());
             m.settle(done);
-        })?;
+        })
+    };
+    // bsdtar writes the files it finds in archive order, the listing's.
+    let sorted = |mut files: Vec<(usize, (_, _))>| {
+        files.sort_unstable_by_key(|&(i, _)| i);
+        files.into_iter().map(|(_, f)| f).collect::<Vec<(&Entry, PathBuf)>>()
+    };
+    if !whole.is_empty() {
+        let argv = ["bsdtar", "-xO", "-f"].map(OsString::from).into_iter();
+        run(argv.chain([archive.0.into()]).chain(args).collect(), &sorted(whole))?;
+    }
+    let single = sorted(single);
+    // With several names bsdtar goes on to the end of its last match, writing a later copy of a
+    // name it already matched too: a name listed twice gets a run of its own, which stops at its
+    // first copy.
+    let mut listed: std::collections::HashMap<&Path, bool> = Default::default();
+    for e in entries {
+        (listed.entry(&e.path)).and_modify(|twice| *twice = true).or_insert(false);
+    }
+    let twice = |e: &Entry| listed.get(e.path.as_path()).copied().unwrap_or(false);
+    let most_names = batch_name_bytes();
+    let mut rest = single.as_slice();
+    while !rest.is_empty() {
+        let mut names = 0;
+        let take = (rest.iter().take(BATCH_FILES))
+            .take_while(|(e, _)| {
+                names += 2 * e.path.as_os_str().len() + 3 + 8;
+                names <= most_names && !twice(e)
+            })
+            .count()
+            .max(1);
+        let (batch, after) = rest.split_at(take);
+        run(members_argv(archive.0, batch.iter().map(|(e, _)| e.path.as_path())), batch)?;
         rest = after;
     }
     if m.cancelled() {
@@ -4026,7 +4083,7 @@ pub(crate) mod tests {
         dest: Option<&Path>,
         m: &Meter,
     ) -> Result<Vec<PathBuf>, String> {
-        copy_tree_within((archive, None), entries, picked, (into, dest), None, m)
+        copy_tree_within((archive, None), (entries, &[]), picked, (into, dest), None, m)
     }
 
     /// `pack.tar.gz` in `dir` holding `docs/` (with an awkward name and a nested folder), a top
@@ -4428,6 +4485,56 @@ pub(crate) mod tests {
             assert_eq!(got, format!("{i}-").repeat(i % 4), "{name}");
         }
         assert_eq!(m.snapshot().items, 2 + names.len() as u64);
+    }
+
+    #[test]
+    fn a_large_folder_copies_out_in_one_run_with_links_and_beside_a_name_listed_twice() {
+        let t = tempfile::tempdir().unwrap();
+        let work = t.path().join("work");
+        let name = |i: usize| format!("big/{}/{i}", i % 3);
+        for dir in ["big/0", "big/1", "big/2", "big2"] {
+            std::fs::create_dir_all(work.join(dir)).unwrap();
+        }
+        for i in 0..BATCH_FILES + 1 {
+            std::fs::write(work.join(name(i)), format!("{i}-").repeat(i % 4)).unwrap();
+        }
+        std::fs::write(work.join("big2/beside"), "not picked").unwrap();
+        std::os::unix::fs::symlink("0/3", work.join("big/link")).unwrap();
+        for (archive, twice) in
+            [("a.tar", false), ("a.zip", false), ("a.7z", false), ("a.tar", true)]
+        {
+            if twice {
+                std::fs::write(work.join(name(1)), "later").unwrap();
+                bsdtar(&work, &["-rf", archive, &name(1)]);
+                std::fs::write(work.join(name(1)), "1-").unwrap();
+            } else {
+                bsdtar(&work, &["-acf", archive, "big2", "big"]);
+            }
+            let listings = Listings::default();
+            let zip = work.join(archive);
+            let entries = listings.entries(&zip).unwrap();
+            let into = t.path().join(format!("{archive}-{twice}"));
+            std::fs::create_dir(&into).unwrap();
+            runs();
+            let held = (&entries[..], &listings.links(&zip)[..]);
+            let (to, m) = ((into.as_path(), None), Meter::default());
+            let picked = [PathBuf::from("big"), "big2".into()];
+            copy_tree_within((&zip, None), held, &picked, to, None, &m).expect("copied");
+            let ran = runs();
+            let ran: Vec<_> = ran.iter().map(|a| (a[1].to_str().unwrap(), a.len())).collect();
+            match twice {
+                // Before it, alone, and after it.
+                true => assert!(ran.len() == 3 && ran.iter().all(|r| r.0 == "-xqO"), "{ran:?}"),
+                // The folder without its link, then the one beside by its file.
+                false => assert_eq!(ran, [("-xO", 7), ("-xqO", 5)], "{archive}"),
+            }
+            for i in 0..BATCH_FILES + 1 {
+                let got = std::fs::read_to_string(into.join(name(i))).unwrap();
+                assert_eq!(got, format!("{i}-").repeat(i % 4), "{archive} {i}");
+            }
+            assert_eq!(m.snapshot().items, 5 + BATCH_FILES as u64 + 2);
+            assert!(!into.join("big/link").exists());
+        }
     }
 
     #[test]
