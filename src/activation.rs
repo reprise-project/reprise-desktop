@@ -424,14 +424,9 @@ impl Turns {
 /// open a menu: the drop or the press is the user's intent, though the keyboard is elsewhere.
 pub(crate) const PICK_GRACE: Duration = Duration::from_secs(3);
 
-fn picked_trusted<C: PartialEq>(
-    picked: Option<&(C, Instant)>,
-    token_client: Option<&C>,
-    now: Instant,
-) -> bool {
-    picked.is_some_and(|(c, at)| {
-        Some(c) == token_client && now.saturating_duration_since(*at) < PICK_GRACE
-    })
+/// Whether `client` is `by`, whose drop or press came `at`, within [`PICK_GRACE`] before `now`.
+fn picked(by: &ClientId, at: Instant, client: Option<&ClientId>, now: Instant) -> bool {
+    Some(by) == client && now.saturating_duration_since(at) < PICK_GRACE
 }
 
 /// Trusted tokens one press may mint; a launcher may ask twice for one start.
@@ -469,7 +464,7 @@ struct TookDrop {
 impl TookDrop {
     /// Whether `client` took it within [`PICK_GRACE`] before `now`.
     fn fresh(&self, client: Option<&ClientId>, now: Instant) -> bool {
-        Some(&self.client) == client && now.saturating_duration_since(self.at) < PICK_GRACE
+        picked(&self.client, self.at, client, now)
     }
 }
 
@@ -574,9 +569,7 @@ impl LastPress {
     /// `serial` is its own or a later one (some toolkits name the release).
     pub fn heard_by(&self, client: &ClientId, serial: Serial, now: Instant) -> bool {
         (self.press.as_ref()).is_some_and(|p| {
-            &p.client == client
-                && serial.is_no_older_than(&p.serial)
-                && now.saturating_duration_since(p.at) < PICK_GRACE
+            picked(&p.client, p.at, Some(client), now) && serial.is_no_older_than(&p.serial)
         })
     }
 
@@ -586,8 +579,7 @@ impl LastPress {
         let Some(press) = self.press.as_mut() else {
             return false;
         };
-        let picked = (press.client.clone(), press.at);
-        if serial != Some(press.serial) || !picked_trusted(Some(&picked), client, now) {
+        if serial != Some(press.serial) || !picked(&press.client, press.at, client, now) {
             return false;
         }
         press.spent += 1;
@@ -1905,17 +1897,6 @@ pub(crate) mod tests {
         }
         h.roundtrip(&mut c);
         assert_eq!(h.state.activation.tokens().count(), TOKENS_PER_CLIENT);
-    }
-
-    #[test]
-    fn a_pressed_client_is_picked_only_within_the_grace() {
-        let at = Instant::now();
-        let picked = Some(&(1, at));
-        assert!(picked_trusted(picked, Some(&1), at + Duration::from_secs(1)));
-        assert!(!picked_trusted(picked, Some(&2), at), "another client");
-        assert!(!picked_trusted(picked, None, at), "no client");
-        assert!(!picked_trusted(picked, Some(&1), at + PICK_GRACE), "the moment has passed");
-        assert!(!picked_trusted::<i32>(None, Some(&1), at));
     }
 
     #[test]
@@ -4535,6 +4516,7 @@ pub(crate) mod tests {
         let now = Instant::now();
         let on = |s: u32| Some(Serial::from(s));
         assert!(!p.trusts(on(7), Some(&b), now), "another client");
+        assert!(!p.trusts(on(7), None, now), "no client");
         assert!(!p.trusts(on(8), Some(&a), now), "another serial");
         assert!(!p.trusts(on(7), Some(&a), now + PICK_GRACE), "too late");
         p.input_to(Some(&a));
