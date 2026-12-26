@@ -1,17 +1,24 @@
-//! The box for a program that ended with an error right after its start and showed no window. Only
-//! starts the user made say so ([`Launch::tells`]).
+//! The box for a program that ended with an error right after its start and showed no window, and
+//! the notice for one that crashed with a window open. Only starts the user made say so
+//! ([`Launch::tells`]).
 
 use crate::compositor::State;
 use crate::dialog::Dialog;
+use crate::notifyview::{Own, OwnAction};
 use crate::spawn::{Ended, Launch};
+use crate::window::WindowId;
 use reprisebus::mutex::lock;
+use reprisefs::apps::{AppId, DesktopId};
+use reprisefs::props::Opening;
 use reprisekit::tr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// An end this soon after the start counts as not having started.
+/// An end this soon after the start counts as not having started, and a crash this soon after a
+/// close as the quit it asked for.
 const SOON: Duration = Duration::from_secs(10);
 
 /// Characters of the program's output in the box.
@@ -35,11 +42,48 @@ const KEPT: usize = 64 * 1024;
 /// pkexec's exit code once its password prompt is cancelled.
 const CANCELLED: i32 = 126;
 
+/// The exit code of a Rust program that panicked.
+const PANICKED: i32 = 101;
+
+/// What the user is told of a start of theirs.
+#[derive(Clone, Debug)]
+pub struct Told {
+    pub name: String,
+    /// What Start Again does.
+    pub again: OwnAction,
+}
+
+impl Told {
+    /// Of a start of the program file `path`.
+    pub(crate) fn file(path: &Path) -> Told {
+        Told { name: file_name(path.as_os_str()), again: OwnAction::Open(path.to_path_buf()) }
+    }
+
+    /// The file name of the program Start Again runs.
+    fn program(&self) -> Option<&OsStr> {
+        match &self.again {
+            OwnAction::Start(o) => Path::new(o.argv.first()?).file_name(),
+            _ => None,
+        }
+    }
+}
+
+fn file_name(program: &OsStr) -> String {
+    let file = Path::new(program).file_name().unwrap_or_default();
+    crate::dialog::shown_program(&reprisefs::apps::shown_value(&file.to_string_lossy()))
+}
+
+/// A window that is open, or went as its process died.
+#[derive(Clone, Debug)]
+struct Open {
+    window: WindowId,
+    close_asked: Option<Instant>,
+}
+
 #[derive(Clone, Debug)]
 struct Watched {
     pid: u32,
-    /// For the box.
-    name: String,
+    told: Told,
     /// Its output's journal identifier, which is its app id.
     logs: Option<String>,
     /// Its app scope's cgroup, which holds every process it started.
@@ -48,45 +92,76 @@ struct Watched {
     since: SystemTime,
     /// The user's turn count at the start.
     turns: u64,
+    shown: bool,
+    windows: Vec<Open>,
+}
+
+impl Watched {
+    /// Whether `end` is a fault of its program: a signal, which Flatpak's launcher passes on as an
+    /// exit code, or a panic of one of Reprise's.
+    fn faulted(&self, end: &Ended) -> bool {
+        end.crashed()
+            || self.told.program().zip(end.code).is_some_and(|(program, code)| {
+                program == "flatpak" && crate::spawn::is_fault(code - 128)
+                    || code == PANICKED
+                        && reprisefs::multicall::PROGRAMS.iter().any(|p| program == *p)
+            })
+    }
 }
 
 static WATCHED: Mutex<Vec<Watched>> = Mutex::new(Vec::new());
 
 /// `logs` is the output's journal identifier. Call it before the child can be reaped.
 pub fn watch(pid: u32, launch: Option<&Launch>, logs: Option<&str>) {
-    let Some((name, turns)) = launch.and_then(|l| Some((l.tells.clone()?, l.turns))) else {
+    let Some((told, turns)) = launch.and_then(|l| Some((l.tells.clone()?, l.turns))) else {
         return;
     };
-    let mut watched = lock(&WATCHED);
-    let at = Instant::now();
-    watched.retain(|w| at.duration_since(w.at) < SOON);
-    watched.push(Watched {
+    lock(&WATCHED).push(Watched {
         pid,
-        name,
+        told,
         logs: logs.map(str::to_string),
         scope: None,
-        at,
+        at: Instant::now(),
         since: SystemTime::now(),
         turns,
+        shown: false,
+        windows: Vec::new(),
     });
 }
 
-/// Process `pid` mapped a window or a layer surface: the start it comes from showed itself, however
-/// it ends.
-pub fn showed(pid: i32) {
+/// Process `pid` mapped `window`, None for a layer surface: the start it comes from showed itself.
+pub fn showed(pid: i32, window: Option<WindowId>) {
     if lock(&WATCHED).is_empty() {
         return;
     }
     let (lineage, session) = crate::mapfocus::lineage(pid);
-    lock(&WATCHED).retain(|w| {
-        let start = i32::try_from(w.pid).ok();
-        start.is_none_or(|p| !lineage.contains(&p) && session != Some(p))
-    });
+    for w in lock(&WATCHED).iter_mut() {
+        if i32::try_from(w.pid).is_ok_and(|p| lineage.contains(&p) || session == Some(p)) {
+            w.shown = true;
+            w.windows.extend(window.map(|window| Open { window, close_asked: None }));
+        }
+    }
+}
+
+pub fn close_asked(window: WindowId) {
+    for open in lock(&WATCHED).iter_mut().flat_map(|w| &mut w.windows) {
+        if open.window == window {
+            open.close_asked = Some(Instant::now());
+        }
+    }
+}
+
+/// Its process, which still runs, closed `window`.
+pub fn closed(window: WindowId) {
+    for w in lock(&WATCHED).iter_mut() {
+        w.windows.retain(|open| open.window != window);
+    }
 }
 
 /// A child keeps its cgroup until it is reaped, so its scope is noted here.
 pub fn before_reap(pid: i32) {
-    if let Some(w) = (lock(&WATCHED).iter_mut()).find(|w| i32::try_from(w.pid) == Ok(pid)) {
+    let mut watched = lock(&WATCHED);
+    if let Some(w) = watched.iter_mut().find(|w| !w.shown && i32::try_from(w.pid) == Ok(pid)) {
         let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup"));
         w.scope = cgroup.ok().and_then(|c| scope_of(&c));
     }
@@ -100,6 +175,16 @@ fn scope_of(cgroup: &str) -> Option<PathBuf> {
         .then(|| Path::new("/sys/fs/cgroup").join(path))
 }
 
+/// The starts among `ended` that crashed with a window open. Many programs crash as they quit.
+fn crashed(watched: &[Watched], ended: &[Ended], now: Instant) -> Vec<Told> {
+    let quits = |open: &Open| open.close_asked.is_some_and(|at| now.duration_since(at) < SOON);
+    (watched.iter())
+        .filter(|w| ended.iter().any(|e| e.pid == w.pid && w.faulted(e)))
+        .filter(|w| !w.windows.iter().all(quits))
+        .map(|w| w.told.clone())
+        .collect()
+}
+
 /// Takes the watched starts among `ended`; returns those that failed.
 fn failed(watched: &mut Vec<Watched>, ended: &[Ended], now: Instant) -> Vec<Watched> {
     let end = |w: &Watched| ended.iter().find(|e| e.pid == w.pid);
@@ -107,7 +192,7 @@ fn failed(watched: &mut Vec<Watched>, ended: &[Ended], now: Instant) -> Vec<Watc
         .filter(|w| {
             end(w).is_some_and(|e| e.crashed() || e.code.is_some_and(|c| c != 0 && c != CANCELLED))
         })
-        .filter(|w| now.duration_since(w.at) < SOON)
+        .filter(|w| !w.shown && now.duration_since(w.at) < SOON)
         .cloned()
         .collect();
     watched.retain(|w| end(w).is_none());
@@ -184,10 +269,29 @@ fn output_of(w: &Watched) -> String {
 
 impl State {
     pub fn starts_ended(&mut self, ended: &[Ended]) {
-        let failed = failed(&mut lock(&WATCHED), ended, Instant::now());
+        let now = Instant::now();
+        let (crashed, failed) = {
+            let mut watched = lock(&WATCHED);
+            (crashed(&watched, ended, now), failed(&mut watched, ended, now))
+        };
         for w in failed {
             self.start_failed(w);
         }
+        if self.ending.is_none() {
+            for told in crashed {
+                self.tell_crashed(told);
+            }
+        }
+    }
+
+    fn tell_crashed(&mut self, told: Told) {
+        let summary = tr!("start-crashed", name = told.name);
+        let default = crate::tray::notify::DEFAULT_ACTION.to_string();
+        let actions = vec![
+            (default, String::new(), told.again.clone()),
+            ("again".to_string(), tr!("start-again"), told.again),
+        ];
+        crate::notifyview::notice_with_actions(self, Own::Crashed, &summary, "", actions);
     }
 
     /// Tells once nothing `w` started runs, unless its program shows something, as one it handed
@@ -204,8 +308,8 @@ impl State {
             return;
         }
         self.spawn_job(move || {
-            let text = text(&w.name, &output_of(&w));
-            Box::new(move |state: &mut State| state.tell_start_failed(&w.name, text, w.turns))
+            let text = text(&w.told.name, &output_of(&w));
+            Box::new(move |state: &mut State| state.tell_start_failed(&w.told.name, text, w.turns))
         });
     }
 
@@ -237,21 +341,27 @@ impl State {
         })
     }
 
-    /// The name of `app`'s entry, else the program's file name.
-    pub(crate) fn start_name(
-        &self,
-        app: Option<&reprisefs::apps::AppId>,
-        argv: &[std::ffi::OsString],
-    ) -> String {
-        let name = app
-            .and_then(|a| reprisefs::apps::entry_for_app_id(&self.app_index, a, |_| true))
-            .map(|e| e.name.clone())
-            .unwrap_or_else(|| {
-                let program = argv.first().map(std::path::Path::new);
-                let file = program.and_then(|p| p.file_name()).unwrap_or_default();
-                reprisefs::apps::shown_value(&file.to_string_lossy())
-            });
-        crate::dialog::shown_program(&name)
+    /// Of a start of `argv` in `dir`. The entry of `app` starts again without a file, a command
+    /// line without an entry as it is.
+    pub(crate) fn told(&self, app: Option<&AppId>, argv: &[OsString], dir: Option<&Path>) -> Told {
+        let entry =
+            app.and_then(|a| reprisefs::apps::entry_for_app_id(&self.app_index, a, |_| true));
+        let bare = entry.and_then(|e| {
+            let argv = reprisefs::apps::launch_argv(e, &self.config.terminal).ok()?;
+            Some(Opening::of(e, argv))
+        });
+        let again = bare.unwrap_or_else(|| Opening {
+            argv: argv.to_vec(),
+            app: app.and_then(|a| DesktopId::named(a.as_str())),
+            dir: dir.map(Path::to_path_buf),
+        });
+        Told {
+            name: match entry {
+                Some(e) => crate::dialog::shown_program(&e.name),
+                None => file_name(argv.first().map_or(OsStr::new(""), OsString::as_os_str)),
+            },
+            again: OwnAction::Start(again),
+        }
     }
 }
 
@@ -262,12 +372,14 @@ mod tests {
     fn watched(pid: u32, at: Instant) -> Watched {
         Watched {
             pid,
-            name: "Tool".into(),
+            told: Told::file(Path::new("Tool")),
             logs: None,
             scope: None,
             at,
             since: SystemTime::now(),
             turns: 0,
+            shown: false,
+            windows: Vec::new(),
         }
     }
 
@@ -275,9 +387,13 @@ mod tests {
         Ended { pid, clean: code == 0, code: Some(code), signal: None }
     }
 
+    fn killed(pid: u32, signal: i32) -> Ended {
+        Ended { pid, clean: false, code: None, signal: Some(signal) }
+    }
+
     fn start(pid: u32, name: &str, turns: u64) {
         let mut launch = Launch::bare(turns);
-        launch.tells = Some(name.into());
+        launch.tells = Some(Told::file(Path::new(name)));
         crate::mapfocus::grant_on(pid as i32, turns, None, None);
         watch(pid, Some(&launch), None);
     }
@@ -296,7 +412,6 @@ mod tests {
             watched(7, now),
             watched(8, late),
         ];
-        let killed = |pid, signal| Ended { pid, clean: false, code: None, signal: Some(signal) };
         let ended = [
             exited(1, 127),
             killed(2, libc::SIGTERM),
@@ -310,6 +425,101 @@ mod tests {
         let pids = |v: &[Watched]| v.iter().map(|w| w.pid).collect::<Vec<_>>();
         assert_eq!(pids(&failed(&mut all, &ended, now)), [1, 7]);
         assert_eq!(pids(&all), [4], "the ended ones are dropped");
+    }
+
+    #[test]
+    fn a_fault_with_a_window_open_is_a_crash() {
+        let now = Instant::now();
+        let ran = |program: &str| {
+            let argv = vec![OsString::from(program), "/t/a.txt".into()];
+            let again = OwnAction::Start(Opening { argv, app: None, dir: None });
+            Told { name: "Tool".into(), again }
+        };
+        let open = |close_asked| Open { window: WindowId::next(), close_asked };
+        let (tool, paint, flatpak) = (ran("tool"), ran("/usr/bin/reprise-paint"), ran("flatpak"));
+        let shown = vec![open(None)];
+        let late = now.checked_sub(SOON).unwrap();
+        for (told, windows, end, crash) in [
+            (&tool, shown.clone(), killed(1, libc::SIGSEGV), true),
+            (&tool, shown.clone(), killed(1, libc::SIGKILL), false),
+            (&tool, shown.clone(), exited(1, 128 + libc::SIGSEGV), false),
+            (&tool, shown.clone(), exited(1, PANICKED), false),
+            (&paint, shown.clone(), exited(1, PANICKED), true),
+            (&paint, shown.clone(), exited(1, 1), false),
+            (&flatpak, shown.clone(), exited(1, 128 + libc::SIGSEGV), true),
+            (&flatpak, shown.clone(), exited(1, 128 + libc::SIGTERM), false),
+            (&tool, vec![], killed(1, libc::SIGSEGV), false),
+            (&tool, vec![open(Some(now))], killed(1, libc::SIGSEGV), false),
+            (&tool, vec![open(Some(now)), open(None)], killed(1, libc::SIGSEGV), true),
+            (&tool, vec![open(Some(late))], killed(1, libc::SIGSEGV), true),
+        ] {
+            let w = Watched { told: told.clone(), windows: windows.clone(), ..watched(1, late) };
+            let row = format!("{told:?} {windows:?} {end:?}");
+            assert_eq!(crashed(&[w], &[end], now).len(), usize::from(crash), "{row}");
+        }
+    }
+
+    #[test]
+    fn a_program_that_crashes_with_a_window_open_is_offered_again() {
+        use crate::harness::{Harness, TestClient, Toplevel};
+        const PID: i32 = 172_000_051;
+        let notice = (tr!("start-crashed", name = "Tool"), String::new());
+        type Act = fn(&mut Harness, &mut TestClient, Toplevel);
+        let acts: [(&str, Act, bool); 4] = [
+            ("nothing before", |_, _, _| {}, true),
+            ("the user closes its window", |h, _, t| h.state.close(t.id), false),
+            ("it closes its window", |h, c, t| (c.destroy(t), h.roundtrip(c)).1, false),
+            (
+                "a log off",
+                |h, _, _| {
+                    use crate::{lockview::Origin, sessionend::begin};
+                    use reprisekit::controls::endsession::Goal;
+                    begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
+                    assert!(h.state.ending.is_some());
+                },
+                false,
+            ),
+        ];
+        for (case, act, tells) in acts {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let entry = crate::harness::app("tool.desktop", "Tool", "tool %f");
+            h.state.app_index = vec![entry.clone()];
+            crate::spawn::record_as(PID);
+            h.state.spawn_app_activated(&["tool", "/t/a.txt"], &entry.id.app_id(), None);
+            let mut c = h.connect_as(PID);
+            let t = h.map_toplevel(&mut c, "tool", 300, 200);
+            act(&mut h, &mut c, t);
+            drop(c);
+            h.dispatch();
+            assert!(h.state.win(t.id).is_none());
+            h.state.starts_ended(&[killed(PID as u32, libc::SIGSEGV)]);
+            let said = crate::notifyview::last_own_text(&h.state);
+            assert_eq!(said, tells.then(|| notice.clone()), "{case}");
+            if tells {
+                let id = crate::notifyview::last_own(&h.state);
+                crate::notifyview::invoke(&mut h.state, id, "again");
+                assert_eq!(crate::spawn::recorded(), ["tool", "tool"]);
+            }
+        }
+    }
+
+    #[test]
+    fn start_again_leaves_out_the_file_of_a_desktop_entrys_program_only() {
+        let mut h = crate::harness::Harness::new();
+        h.state.app_index = vec![crate::harness::app("tool.desktop", "Tool", "tool -x %f")];
+        let argv = |argv: &[&str]| argv.iter().map(OsString::from).collect::<Vec<_>>();
+        let started = argv(&["tool", "-x", "/t/a.txt"]);
+        let dir = Some(Path::new("/t"));
+        for (app, name, again, kept) in [
+            ("tool", "Tool", argv(&["tool", "-x"]), None),
+            ("other", "tool", started.clone(), dir.map(Path::to_path_buf)),
+        ] {
+            let told = h.state.told(AppId::new(app).as_ref(), &started, dir);
+            let app = DesktopId::named(app);
+            assert_eq!(told.again, OwnAction::Start(Opening { argv: again, app, dir: kept }));
+            assert_eq!(told.name, name);
+        }
     }
 
     #[test]
@@ -397,7 +607,7 @@ mod tests {
         watch(172_000_001, Some(&Launch::at_login()), None);
         watch(172_000_002, None, None);
         let mut launch = Launch::bare(1);
-        launch.tells = Some("Tool".into());
+        launch.tells = Some(Told::file(Path::new("Tool")));
         watch(172_000_003, Some(&launch), Some("tool"));
         let mine = |w: &&Watched| (172_000_001..=172_000_003).contains(&w.pid);
         let pids: Vec<u32> = lock(&WATCHED).iter().filter(mine).map(|w| w.pid).collect();

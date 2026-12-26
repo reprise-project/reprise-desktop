@@ -1533,9 +1533,8 @@ pub struct Launch {
     pub by_key: bool,
     pub turns: u64,
     pub output: Option<String>,
-    /// The program's name, for a start that tells the user when it ends with an error right away
-    /// (`startfail`).
-    pub tells: Option<String>,
+    /// For a start that tells the user when it fails or crashes (`startfail`).
+    pub tells: Option<crate::startfail::Told>,
 }
 
 impl Launch {
@@ -2023,20 +2022,20 @@ fn started(
     launch: Option<&Launch>,
     spawn: impl FnOnce() -> std::io::Result<u32>,
 ) -> std::io::Result<u32> {
-    let grant = |pid| {
+    let made = |pid: u32| {
+        crate::startfail::watch(pid, launch, name);
         if let Some(l) = launch {
-            crate::mapfocus::grant_on(pid, l.turns, l.output.clone(), l.token.clone());
+            crate::mapfocus::grant_on(pid as i32, l.turns, l.output.clone(), l.token.clone());
         }
     };
     #[cfg(test)]
     if RECORDED.with_borrow_mut(|r| r.as_mut().map(|r| r.push(what.to_string()))).is_some() {
-        let pid = RECORDED_PID.get();
-        grant(pid);
-        return Ok(pid as u32);
+        let pid = RECORDED_PID.get() as u32;
+        made(pid);
+        return Ok(pid);
     }
     let pid = spawn()?;
-    crate::startfail::watch(pid, launch, name);
-    grant(pid as i32);
+    made(pid);
     lock(&CHILDREN).push((pid as libc::pid_t, what.to_string()));
     raise_sigchld();
     log::info!("spawned {what:?}");
@@ -2234,21 +2233,23 @@ pub struct Ended {
 }
 
 impl Ended {
-    /// A signal of a fault in the program itself, none that another process asks it to end with.
     pub fn crashed(&self) -> bool {
-        self.signal.is_some_and(|s| {
-            [
-                libc::SIGSEGV,
-                libc::SIGABRT,
-                libc::SIGBUS,
-                libc::SIGILL,
-                libc::SIGFPE,
-                libc::SIGTRAP,
-                libc::SIGSYS,
-            ]
-            .contains(&s)
-        })
+        self.signal.is_some_and(is_fault)
     }
+}
+
+/// A signal of a fault in the program itself, none that another process asks it to end with.
+pub fn is_fault(signal: i32) -> bool {
+    [
+        libc::SIGSEGV,
+        libc::SIGABRT,
+        libc::SIGBUS,
+        libc::SIGILL,
+        libc::SIGFPE,
+        libc::SIGTRAP,
+        libc::SIGSYS,
+    ]
+    .contains(&signal)
 }
 
 /// Waits only on our own pids: `waitpid(-1, ..)` would steal the status of Xwayland, which is
