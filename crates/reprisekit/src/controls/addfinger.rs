@@ -48,37 +48,6 @@ reprisexdg::names! {
     }
 }
 
-/// Why the reader could not be used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// The password prompt was cancelled or refused.
-    NotAuthorized,
-    /// Another program holds the reader.
-    InUse,
-    /// The password prompt was open too long.
-    TimedOut,
-    Failed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
-    Add,
-    Delete,
-}
-
-impl Refusal {
-    pub fn text(self, action: Action) -> String {
-        match (self, action) {
-            (Refusal::NotAuthorized, Action::Add) => tr!("addfinger-refused-add"),
-            (Refusal::NotAuthorized, Action::Delete) => tr!("addfinger-refused-delete"),
-            (Refusal::InUse, _) => tr!("addfinger-in-use"),
-            (Refusal::TimedOut, _) => tr!("addfinger-timed-out"),
-            (Refusal::Failed, Action::Add) => tr!("addfinger-failed-add"),
-            (Refusal::Failed, Action::Delete) => tr!("addfinger-failed-delete"),
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     Pick,
@@ -332,12 +301,12 @@ impl AddFinger {
         self.go(Step::Failed(finger, why));
     }
 
-    pub fn refused(&mut self, r: Refusal) {
+    pub fn refused(&mut self, why: String) {
         let finger = match self.step {
             Step::Waiting(f) | Step::Scanning { finger: f, .. } => f,
             _ => return,
         };
-        self.fail(finger, r.text(Action::Add));
+        self.fail(finger, why);
     }
 }
 

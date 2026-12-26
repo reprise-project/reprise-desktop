@@ -2,7 +2,7 @@
 
 use crate::interfaces;
 use crate::layout::{form_box, named_rows};
-use reprisekit::controls::addfinger::{AddFinger, Refusal, Scan, Scanned};
+use reprisekit::controls::addfinger::{AddFinger, Scan, Scanned};
 use reprisekit::controls::fingerprints::{self, Facts, Finger, Reader};
 use reprisekit::controls::form::{Event, Form, Key};
 use reprisekit::raster::Canvas;
@@ -73,7 +73,7 @@ fn forms() -> Vec<(Form, (i32, i32))> {
     steps.push(added);
     let mut failed = dialog();
     failed.event(Event::Default);
-    failed.refused(Refusal::NotAuthorized);
+    failed.refused("You weren't allowed to add a fingerprint.".into());
     steps.push(failed);
     out.extend(steps.into_iter().map(|d| {
         let size = d.client();
