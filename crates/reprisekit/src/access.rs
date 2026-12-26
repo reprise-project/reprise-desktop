@@ -51,9 +51,8 @@ impl Tree {
         NodeId(h.finish())
     }
 
-    /// Add `node` as the last child of `parent`; a repeated key gets an id of its own, derived from
-    /// the first. A row or tab carrying a selected state, placed and not greyed, offers Focus and
-    /// Click. Panics if `parent` is not in the tree.
+    /// A repeated key gets an id of its own. A row's key tells its item: a reader is silent when
+    /// another one takes the focused node over. Panics if `parent` is not in the tree.
     pub fn push(&mut self, parent: NodeId, key: impl Hash, mut node: Node) -> NodeId {
         let greyed = node.is_disabled() || self.greyed.contains(&parent);
         if !greyed && node.bounds().is_some() {

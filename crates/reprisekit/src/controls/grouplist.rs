@@ -375,7 +375,7 @@ pub fn access<T>(
         let r = Rect::new(lay.inner.x, y, lay.inner.width, lay.row_h);
         o.set_bounds(access::row_bounds(shown, r));
         o.set_selected(list.selected == Some(i));
-        let oid = tree.push(id, i, o);
+        let oid = tree.push(id, (i, row.label()), o);
         if list.selected == Some(i) {
             focus = oid;
         }
@@ -391,13 +391,17 @@ mod tests {
 
     #[test]
     fn the_selected_row_has_the_focus() {
-        let l = list(3);
+        let mut l = list(3);
         let lay = layout(&l, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
         let mut t = crate::access::Tree::window("", (200, 100));
         let focus = access(&l, &lay, "List", &mut t, crate::access::ROOT, "list");
         let n = t.get(focus).unwrap();
         assert_eq!(n.is_selected(), Some(true));
         assert_eq!(n.label(), Some(l.rows[l.selected.unwrap()].label()));
+        l.rows.remove(l.selected.unwrap());
+        let mut t = crate::access::Tree::window("", (200, 100));
+        let next = access(&l, &lay, "List", &mut t, crate::access::ROOT, "list");
+        assert_ne!(next, focus, "the row that moved up takes the focus");
     }
 
     fn list(n: usize) -> GroupList<usize> {

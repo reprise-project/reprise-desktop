@@ -2231,7 +2231,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
                 access::expander(&self.rows.cell(i, 0), open, access::row_bounds(lay.body, cell))
             });
             o.set_bounds(access::row_bounds(lay.body, row));
-            let oid = tree.push(id, i, o);
+            let oid = tree.push(id, (i, self.rows.cell(i, 0)), o);
             if let Some(t) = expander {
                 tree.push(oid, "expander", t);
             }

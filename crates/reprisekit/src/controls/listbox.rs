@@ -791,7 +791,7 @@ pub fn access(
             // Its place in the list, which ScrollIntoView scrolls to, counts the headings.
             o.set_row_index(i);
         }
-        let oid = tree.push(id, i, o);
+        let oid = tree.push(id, (i, item), o);
         match groups.last_mut() {
             Some(g) => g.push(oid),
             None => top.push(oid),
@@ -1643,7 +1643,10 @@ mod tests {
         let mut tree = Tree::new(Node::new(Role::Window));
         let focus = access(&lb, &lay, &mut tree, access::ROOT, "list");
         let list = Tree::id_of(access::ROOT, "list");
-        let row = |i: usize| Tree::id_of(list, i);
+        let row = |i: usize| match lb.is_heading(i) {
+            true => Tree::id_of(list, i),
+            false => Tree::id_of(list, (i, &lb.items[i])),
+        };
         assert_eq!(focus, row(0));
         let children = |id| tree.get(id).unwrap().children().to_vec();
         assert_eq!(children(list), [row(0), row(1), row(4)]);
