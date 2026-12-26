@@ -80,7 +80,7 @@ use wayland_protocols_misc::{
 };
 
 use wayland_protocols_wlr::foreign_toplevel::v1::client::{
-    zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1,
+    zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
     zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{
@@ -1669,6 +1669,24 @@ impl TestClient {
         )
     }
 
+    /// The parent each manager of [`TestClient::watch_toplevels`] was last told for the window
+    /// `app_id`: its manager's place among them and its app id.
+    pub fn listed_parents(&self, app_id: &str) -> Vec<Option<(usize, String)>> {
+        let listed = &self.side.listed;
+        let mut managers = Vec::new();
+        for l in listed {
+            if !managers.contains(&&l.manager) {
+                managers.push(&l.manager);
+            }
+        }
+        (listed.iter().filter(|l| l.app_id == app_id))
+            .map(|l| {
+                let p = listed.iter().find(|p| Some(&p.toplevel) == l.parent.as_ref())?;
+                Some((managers.iter().position(|m| **m == p.manager)?, p.app_id.clone()))
+            })
+            .collect()
+    }
+
     /// The `wl_output`s bound when the client connected, in the registry's order.
     pub fn outputs(&self) -> &[WlOutput] {
         &self.side.outputs
@@ -2341,6 +2359,14 @@ impl InputMethod {
     }
 }
 
+/// A window as a foreign-toplevel manager was told of it.
+struct Listed {
+    toplevel: ZwlrForeignToplevelHandleV1,
+    manager: ZwlrForeignToplevelManagerV1,
+    app_id: String,
+    parent: Option<ZwlrForeignToplevelHandleV1>,
+}
+
 #[derive(Default)]
 pub struct ClientSide {
     registry: Option<wl_registry::WlRegistry>,
@@ -2411,6 +2437,7 @@ pub struct ClientSide {
     pub tokens: Vec<String>,
     /// Each `reprise_sandboxed_v1` event heard: an app id for `app`, `None` for `done`.
     pub sandboxed: Vec<Option<String>>,
+    listed: Vec<Listed>,
     /// Each `reprise_focus_v1.follow`, oldest first.
     pub focus_follow: Vec<u32>,
     /// How often `reprise_window_v1.keyboard_kept` came.
@@ -2719,13 +2746,17 @@ impl wc::Dispatch<wl_data_device::WlDataDevice, ()> for ClientSide {
 
 impl wc::Dispatch<ZwlrForeignToplevelManagerV1, ()> for ClientSide {
     fn event(
-        _: &mut Self,
-        _: &ZwlrForeignToplevelManagerV1,
-        _: zwlr_foreign_toplevel_manager_v1::Event,
+        state: &mut Self,
+        manager: &ZwlrForeignToplevelManagerV1,
+        event: zwlr_foreign_toplevel_manager_v1::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if let zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } = event {
+            let manager = manager.clone();
+            state.listed.push(Listed { toplevel, manager, app_id: String::new(), parent: None });
+        }
     }
 
     wc::event_created_child!(ClientSide, ZwlrForeignToplevelManagerV1, [
@@ -2781,7 +2812,26 @@ heard!(ClientSide, input_client::reprise_sandboxed_v1::RepriseSandboxedV1, |st, 
     });
 });
 
-wc::delegate_noop!(ClientSide: ignore ZwlrForeignToplevelHandleV1);
+impl wc::Dispatch<ZwlrForeignToplevelHandleV1, ()> for ClientSide {
+    fn event(
+        state: &mut Self,
+        handle: &ZwlrForeignToplevelHandleV1,
+        event: zwlr_foreign_toplevel_handle_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zwlr_foreign_toplevel_handle_v1::Event;
+        let Some(l) = state.listed.iter_mut().find(|l| l.toplevel == *handle) else {
+            return;
+        };
+        match event {
+            Event::AppId { app_id } => l.app_id = app_id,
+            Event::Parent { parent } => l.parent = parent,
+            _ => {}
+        }
+    }
+}
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::dialog::v1::client::xdg_dialog_v1::XdgDialogV1);
 wc::delegate_noop!(ClientSide: ignore WlCompositor);
