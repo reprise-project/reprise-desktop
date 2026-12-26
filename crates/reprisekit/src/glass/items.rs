@@ -253,9 +253,9 @@ mod tests {
     use crate::controls::listview::{self, Column, ListView, Row};
     use crate::controls::treeview::{self, Node, Style as TreeStyle, TreeView};
     use crate::interface::Interface;
+    use crate::interfaces::glass_theme;
     use crate::interfaces::theme_for;
     use crate::look::widgets::item::Mark;
-    use crate::pins::glass_theme;
     use crate::raster::{Canvas, Rect};
     use crate::text::TextRenderer;
     use crate::theme::{Color, FontConfig, Theme, packed};

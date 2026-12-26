@@ -5,7 +5,7 @@ use crate::controls::navbuttons;
 use crate::controls::navrow;
 use crate::controls::searchfield;
 use crate::glass;
-use crate::pins::glass_theme;
+use crate::interfaces::glass_theme;
 use crate::pointer::Click;
 use crate::textedit::keysym;
 

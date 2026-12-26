@@ -678,8 +678,8 @@ mod tests {
     }
 
     fn looks() -> [(&'static str, reprisekit::theme::Theme); 5] {
+        use reprisekit::interfaces::glass_theme;
         use reprisekit::interfaces::theme_for;
-        use reprisekit::pins::glass_theme;
         let contrast = Theme {
             colors: reprisekit::schemes::scheme("High Contrast Black").expect("the scheme"),
             ..Theme::default()

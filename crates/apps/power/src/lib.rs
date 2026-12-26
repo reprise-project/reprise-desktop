@@ -921,7 +921,7 @@ mod tests {
     fn under_glass_the_plans_page_pins_its_pixels() {
         use reprisekit::glass::Mode;
         let mut got = Vec::new();
-        let theme = reprisekit::pins::glass_theme(Mode::Light);
+        let theme = reprisekit::interfaces::glass_theme(Mode::Light);
         let mut ctx = ctx(theme);
         let mut app = PowerApp {
             power: Power { battery: Some(Battery::default()), ..Power::default() },

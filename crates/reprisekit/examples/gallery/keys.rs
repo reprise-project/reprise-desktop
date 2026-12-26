@@ -116,7 +116,7 @@ pub fn key_sheet(scale: i32) -> Canvas {
     let glass: Vec<(Canvas, i32, i32)> = [Mode::Light, Mode::Dark]
         .into_iter()
         .map(|mode| {
-            let g = reprisekit::pins::glass(mode);
+            let g = reprisekit::glass::in_mode(mode);
             let theme = glass(&g).scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
             let m = panel::margin(&theme);

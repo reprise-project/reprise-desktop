@@ -576,7 +576,7 @@ pub(crate) mod testing {
     }
 
     pub(crate) fn dark_themes() -> [(&'static str, crate::theme::Theme); 3] {
-        let dark = crate::pins::glass(crate::glass::Mode::Dark);
+        let dark = crate::glass::in_mode(crate::glass::Mode::Dark);
         [
             ("blue dark", crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true)),
             ("glass dark", crate::interfaces::glass(&dark)),

@@ -1,7 +1,7 @@
 use super::*;
 
 fn glass_text(pct: u32, scale: i32) -> Theme {
-    crate::pins::glass_theme(glass::Mode::Light).with_text_size(pct).scaled(scale)
+    crate::interfaces::glass_theme(glass::Mode::Light).with_text_size(pct).scaled(scale)
 }
 
 const CROWDED_TITLE: &str = "Your scheduled backup finished with warnings on two drives";

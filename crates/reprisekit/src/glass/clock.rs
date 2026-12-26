@@ -437,7 +437,7 @@ mod tests {
         use crate::raster::Rect;
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
-            let theme = crate::pins::glass_theme(mode);
+            let theme = crate::interfaces::glass_theme(mode);
             for d in [1, 2] {
                 let mut c = Canvas::new((132 * d) as u32, (100 * d) as u32);
                 let p = crate::look::Paint { s: d, ..theme.paint() };

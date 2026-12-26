@@ -4,7 +4,7 @@ use crate::controls::filedlg::context::Menu;
 use crate::controls::menu::MenuItem;
 use crate::controls::navrow;
 use crate::interface::Interface;
-use crate::pins::glass_theme;
+use crate::interfaces::glass_theme;
 
 const HOME: FolderId = 10;
 const DOCS: FolderId = 11;

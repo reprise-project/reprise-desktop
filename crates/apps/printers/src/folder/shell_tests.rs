@@ -10,7 +10,7 @@ use reprisekit::pins::fnv;
 use reprisekit::textedit::TextEdit;
 
 fn theme(mode: Mode) -> reprisekit::theme::Theme {
-    let g = reprisekit::pins::glass(mode);
+    let g = reprisekit::glass::in_mode(mode);
     let i = reprisekit::interface::Interface::Glass;
     reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
 }

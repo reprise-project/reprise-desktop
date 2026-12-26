@@ -86,7 +86,7 @@ mod tests {
     fn an_inked_panel_darkens_a_white_backdrop_round_its_ink_in_both_modes() {
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
             for s in [1, 2] {
-                let theme = crate::pins::glass_theme(mode).scaled(s);
+                let theme = crate::interfaces::glass_theme(mode).scaled(s);
                 let ink = |c: &mut Canvas, _| {
                     c.fill_rect(Rect::new(40 * s, 20 * s, 4 * s, 4 * s), INK);
                 };

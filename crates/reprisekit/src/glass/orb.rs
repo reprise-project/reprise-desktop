@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn the_orb_pins_at_scale_1_and_2() {
-        let dark = crate::pins::glass(Mode::Dark);
+        let dark = crate::glass::in_mode(Mode::Dark);
         let smoked = Settings { material: Material::Smoked, ..Settings::default() };
         let hashes = |s: &Settings| {
             let mut got = Vec::new();

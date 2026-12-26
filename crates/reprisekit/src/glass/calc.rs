@@ -166,7 +166,7 @@ mod tests {
     const KEYS: [Part; 3] = [Part::CalcDigit, Part::CalcOperator, Part::CalcMemory];
 
     fn frame(mode: Mode, part: Part, state: State, d: i32) -> Canvas {
-        let st = style(&crate::pins::glass(mode)).at_scale(d);
+        let st = style(&crate::glass::in_mode(mode)).at_scale(d);
         let img = st.part(part).expect("the part is built");
         let r = img.frame(state);
         let mut c = Canvas::new(r.width as u32, r.height as u32);

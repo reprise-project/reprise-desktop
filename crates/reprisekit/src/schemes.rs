@@ -1090,7 +1090,7 @@ mod tests {
     fn glass_text_and_links_are_4_5_to_1_on_their_fill_light_and_dark() {
         use crate::glass;
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let cs = crate::pins::glass_theme(mode).colors;
+            let cs = crate::interfaces::glass_theme(mode).colors;
             for (what, ratio) in text_pairs(&cs) {
                 assert!(
                     ratio >= 4.5,

@@ -1938,7 +1938,7 @@ fn glass_icon_rows_pin_in_light_and_dark_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for mode in crate::glass::Mode::ALL {
-        let base = crate::pins::glass_theme(mode);
+        let base = crate::interfaces::glass_theme(mode);
         let text = TextRenderer::load(&base.fonts);
         for s in [1, 2] {
             let theme = base.scaled(s);

@@ -796,9 +796,9 @@ fn fixed_parts(d: i32, mode: Mode) -> Vec<(Part, PartImage)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glass::in_mode;
     use crate::glass::panel::DENSE_CEILING;
     use crate::glass::{Material, SWATCHES, tint};
-    use crate::pins::glass;
     use crate::raster::Rect;
 
     use crate::pins::fnv;
@@ -990,7 +990,7 @@ mod tests {
 
     #[test]
     fn every_piece_at_scale_2_is_its_scale_1_design_twice_over() {
-        for s in [Settings::default(), glass(Mode::Dark)] {
+        for s in [Settings::default(), in_mode(Mode::Dark)] {
             twice_over(&s);
         }
     }
@@ -1085,7 +1085,7 @@ mod tests {
     fn dark_keeps_its_pieces_at_scale_1_and_2() {
         let mut got = Vec::new();
         for d in [1, 2] {
-            for (p, img) in parts(&glass(Mode::Dark), d) {
+            for (p, img) in parts(&in_mode(Mode::Dark), d) {
                 got.push((format!("{p:?} {d}"), fnv(&img.atlas)));
             }
         }
@@ -1095,7 +1095,7 @@ mod tests {
     #[test]
     fn dark_remaps_the_panes_pieces_and_keeps_the_glass_ones() {
         for d in [1, 2] {
-            let (light, dim) = (parts(&Settings::default(), d), parts(&glass(Mode::Dark), d));
+            let (light, dim) = (parts(&Settings::default(), d), parts(&in_mode(Mode::Dark), d));
             for p in [
                 Part::StartPane,
                 Part::StartJumpPane,
@@ -1121,8 +1121,8 @@ mod tests {
                 );
             }
         }
-        let window = crate::glass::style(&glass(Mode::Dark)).colors.window.argb();
-        let pane = find(&parts(&glass(Mode::Dark), 1), Part::StartPane).atlas.get(7, 5);
+        let window = crate::glass::style(&in_mode(Mode::Dark)).colors.window.argb();
+        let pane = find(&parts(&in_mode(Mode::Dark), 1), Part::StartPane).atlas.get(7, 5);
         assert_eq!(pane, window, "the pane is dark Glass's window");
     }
 
@@ -1135,7 +1135,7 @@ mod tests {
     #[test]
     fn dark_text_reads_on_the_pane_and_on_every_lit_box() {
         let inks = crate::glass::startpanel::pane_inks(Mode::Dark);
-        let all = parts(&glass(Mode::Dark), 1);
+        let all = parts(&in_mode(Mode::Dark), 1);
         let face = |p: Part, x: i32, y: i32| unpremultiplied(find(&all, p).atlas.get(x, y));
         let pane = face(Part::StartPane, 7, 5);
         let jump = face(Part::StartJumpPane, 5, 185);
@@ -1169,7 +1169,7 @@ mod tests {
 
     #[test]
     fn a_dark_lit_row_stands_off_the_pane() {
-        let all = parts(&glass(Mode::Dark), 1);
+        let all = parts(&in_mode(Mode::Dark), 1);
         let pane = unpremultiplied(find(&all, Part::StartPane).atlas.get(7, 5));
         for (p, h) in [
             (Part::StartHotLeft, 36),
@@ -1188,7 +1188,7 @@ mod tests {
     #[test]
     fn the_dark_light_button_reads_at_rest_and_keyed() {
         let inks = crate::glass::startpanel::pane_inks(Mode::Dark);
-        let all = parts(&glass(Mode::Dark), 1);
+        let all = parts(&in_mode(Mode::Dark), 1);
         let button = find(&all, Part::StartShutdownLight);
         let arrow = find(&all, Part::StartShutdownArrowLight);
         let at = |img: &PartImage, st: State, x: i32, y: i32| {
@@ -1217,7 +1217,7 @@ mod tests {
     fn dark_glyphs_are_light_to_their_edges() {
         // Edge pixels under 1/8 alpha round too coarsely to say.
         for d in [1, 2] {
-            let all = parts(&glass(Mode::Dark), d);
+            let all = parts(&in_mode(Mode::Dark), d);
             for p in [Part::StartTriangleRight, Part::StartTriangleLeft, Part::StartRowArrow] {
                 let img = find(&all, p);
                 let dark_px = img

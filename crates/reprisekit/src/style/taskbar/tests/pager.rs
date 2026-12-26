@@ -113,7 +113,7 @@ fn blue_ignores_the_pager_mark() {
 }
 
 fn glass_theme(mode: crate::glass::Mode, small: bool) -> Theme {
-    let g = crate::pins::glass(mode);
+    let g = crate::glass::in_mode(mode);
     let mut theme = crate::interfaces::glass(&g);
     if small {
         crate::interfaces::small_bar(&mut theme, &g);

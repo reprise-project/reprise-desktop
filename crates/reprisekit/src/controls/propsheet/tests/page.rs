@@ -8,7 +8,7 @@ fn glass_themes() -> [(&'static str, Theme); 2] {
             glass::Mode::Light => "light",
             glass::Mode::Dark => "dark",
         };
-        (name, crate::pins::glass_theme(mode))
+        (name, crate::interfaces::glass_theme(mode))
     })
 }
 

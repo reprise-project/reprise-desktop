@@ -110,8 +110,8 @@ pub(crate) fn four_looks() -> Vec<(String, Theme)> {
     vec![
         ("Classic".to_string(), Theme::default()),
         ("Blue".to_string(), theme_for(Interface::Blue)),
-        ("Glass Light".to_string(), crate::pins::glass_theme(glass::Mode::Light)),
-        ("Glass Dark".to_string(), crate::pins::glass_theme(glass::Mode::Dark)),
+        ("Glass Light".to_string(), glass_theme(glass::Mode::Light)),
+        ("Glass Dark".to_string(), glass_theme(glass::Mode::Dark)),
     ]
 }
 
@@ -134,11 +134,11 @@ pub fn theme_with(
 }
 
 pub fn glass(settings: &glass::Settings) -> Theme {
-    glass_theme(glass::style(settings))
+    Theme { fonts: glass::text_font(), ..styled(glass::style(settings)) }
 }
 
-fn glass_theme(s: Arc<Style>) -> Theme {
-    Theme { fonts: glass::text_font(), ..styled(s) }
+pub fn glass_theme(mode: glass::Mode) -> Theme {
+    glass(&glass::in_mode(mode))
 }
 
 pub fn blue_theme(v: blue::Variant) -> Theme {
@@ -1138,7 +1138,7 @@ mod tests {
         let mut got = Vec::new();
         let mut corners = Vec::new();
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let g = crate::pins::glass(mode);
+            let g = crate::glass::in_mode(mode);
             let dark = mode == glass::Mode::Dark;
             let desktop = resolve_wallpaper(tarn, &g);
             let t = sample_theme(Interface::Blue, "", dark, &g, None);

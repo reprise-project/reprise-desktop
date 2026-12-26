@@ -1347,7 +1347,7 @@ mod tests {
             looks.push((format!("Blue {v:?}"), interfaces::blue_theme(v), false));
         }
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let t = crate::pins::glass_theme(mode);
+            let t = crate::interfaces::glass_theme(mode);
             looks.push((format!("Glass {mode:?} on glass"), t.clone(), true));
             looks.push((format!("Glass {mode:?} on face"), t, false));
             looks.push((format!("Onyx {mode:?} on face"), onyx(mode), false));
@@ -1391,7 +1391,7 @@ mod tests {
     fn glass_label_looks() -> Vec<(String, Theme)> {
         let mut looks = Vec::new();
         for mode in crate::glass::Mode::ALL {
-            let glass = crate::pins::glass_theme(mode);
+            let glass = crate::interfaces::glass_theme(mode);
             looks.push((format!("Glass {mode:?}"), glass));
             looks.push((format!("Onyx {mode:?}"), onyx(mode)));
         }

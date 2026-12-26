@@ -935,7 +935,7 @@ mod tests {
     }
 
     fn glass_heading(mode: crate::glass::Mode, s: i32) -> Canvas {
-        let theme = crate::pins::glass_theme(mode);
+        let theme = crate::interfaces::glass_theme(mode);
         let mut sv = iconed(2, Mode::Tiles);
         sv.groups = vec![Group { title: "Hard Disk Drives".into(), first: 0 }];
         let r = Rect::new(0, 0, 500, 120);

@@ -582,7 +582,7 @@ fn access_names_each_part_by_its_role_and_state() {
 }
 
 fn looks() -> Vec<(&'static str, Theme)> {
-    let dark = crate::pins::glass(crate::glass::Mode::Dark);
+    let dark = crate::glass::in_mode(crate::glass::Mode::Dark);
     vec![
         ("classic", Theme::default()),
         ("glass", theme_for(Interface::Glass)),
