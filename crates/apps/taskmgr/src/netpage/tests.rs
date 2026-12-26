@@ -297,6 +297,25 @@ fn go_to_process_selects_the_socket_s_process_and_greys_for_an_unknown_one() {
 }
 
 #[test]
+fn another_user_s_socket_offers_its_process_and_go_to_process_shows_all_users() {
+    let (mut ctx, mut t) = loaded(ctx());
+    let mut s = with_net(crate::tests::snapshot());
+    let init = s.procs.iter().find(|p| p.pid == 1).map(|p| (p.pid, p.start));
+    s.net.as_mut().unwrap().conns[3].owner = init;
+    t.take(s, &mut ctx);
+    open(&mut t, &mut ctx, Page::Networking);
+    let row = t.net.rows.iter().position(|r| r.conn.owner == init).unwrap();
+    click_row(&mut t, &mut ctx, row);
+    t.act(crate::Act::Details, &mut ctx);
+    assert_eq!(t.details.iter().map(|s| s.key).next(), init);
+    assert!(!t.all_users, "Details leaves the list alone");
+    t.act(crate::Act::GoToProcess, &mut ctx);
+    assert_eq!(t.page(), Page::Processes);
+    assert!(t.all_users);
+    assert_eq!(t.selected_proc().map(|p| (p.pid, p.start)), init);
+}
+
+#[test]
 fn details_opens_the_sheet_of_the_socket_s_process() {
     let (mut ctx, mut t) = loaded(ctx());
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
