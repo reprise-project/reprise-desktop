@@ -919,6 +919,7 @@ fn take_queued(rx: &Receiver<Request>, queue: &mut VecDeque<Request>, newest: &m
 mod tests {
     use super::*;
     use reprisebus::testbus::until;
+    use reprisebus::testsession::TestDir as _;
 
     fn stub() -> (Sender<(u32, Done)>, Thumbs) {
         let (done_tx, rx) = channel();
@@ -1064,8 +1065,7 @@ mod tests {
     ) -> (tempfile::TempDir, PathBuf, Decoders, Arc<std::sync::atomic::AtomicUsize>, Thumbnails)
     {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.fake");
-        std::fs::write(&src, bytes).unwrap();
+        let src = dir.file("a.fake", bytes);
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let mut decoders = Decoders::default_set();
         decoders.register(Box::new(Counting(count.clone())));
@@ -1096,8 +1096,7 @@ mod tests {
     #[test]
     fn the_helper_answers_each_path_in_order() {
         let (dir, src, decoders, count, mut cache) = counted(b"FAKE picture");
-        let bad = dir.path().join("b.fake");
-        std::fs::write(&bad, b"FAKE BAD picture").unwrap();
+        let bad = dir.file("b.fake", b"FAKE BAD picture");
         let mut asked = Vec::new();
         for p in [&src, &bad, &src] {
             thumbpipe::write_request(&mut asked, p, 128).unwrap();
@@ -1183,8 +1182,7 @@ mod tests {
     fn cell_at_scale_2(edge: u32) -> (Canvas, reprisekit::raster::Rect) {
         use reprisekit::controls::shellview::{Entry, Mode, ShellView};
         let dir = tempfile::tempdir().unwrap();
-        let pic = dir.path().join("ramp.fake");
-        std::fs::write(&pic, b"RAMP").unwrap();
+        let pic = dir.file("ramp.fake", b"RAMP");
         let mut decoders = Decoders::default_set();
         decoders.register(Box::new(Ramp));
         let Made { thumb, dims, .. } =
@@ -1300,8 +1298,7 @@ mod tests {
         }
         let minute = Duration::from_secs(60);
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.fake");
-        std::fs::write(&src, b"FAKE picture").unwrap();
+        let src = dir.file("a.fake", b"FAKE picture");
         let ((has, decoding), (end, ends)) = (channel(), channel());
         let mut decoders = Decoders::default_set();
         decoders.register(Box::new(Blocks(has, Mutex::new(ends))));
@@ -1320,8 +1317,7 @@ mod tests {
     #[test]
     fn the_worker_skips_a_queued_request_the_window_let_go() {
         let (dir, src, decoders, count, _) = counted(b"FAKE picture");
-        let kept = dir.path().join("b.fake");
-        std::fs::write(&kept, b"FAKE picture").unwrap();
+        let kept = dir.file("b.fake", b"FAKE picture");
         let shared = Shared::new(crate::waker());
         lock(&shared.pending).insert((kept.clone(), 1, shellview::THUMB_INNER));
         let (tx, rx) = channel();
@@ -1381,7 +1377,7 @@ mod tests {
             std::fs::create_dir(m).unwrap();
             let fifo = m.join("hang.png");
             reprisebus::testbus::mkfifo(&fifo);
-            std::fs::write(m.join("there.png"), b"a picture").unwrap();
+            m.file("there.png", b"a picture");
         }
         let fs = fs_within(SHORT);
         let free = Deadlines { stuck: fs.stuck.clone(), ..fs_within(WITHIN) };
@@ -1487,17 +1483,16 @@ mod tests {
     /// `dir/runs`.
     fn with_thumbnailer<'a>(decoders: &'a Decoders, dir: &std::path::Path, body: &str) -> Make<'a> {
         let globs = "50:application/pdf:*.pdf\n50:image/heif:*.heic\n";
-        std::fs::write(dir.join("globs2"), globs).unwrap();
+        dir.file("globs2", globs);
         let runs = dir.join("runs");
         let body = format!("echo >> '{}'\n{body}", runs.display());
         let script = reprisebus::testbus::script(dir, "fake-thumbnailer", &body);
-        let folder = dir.join("thumbnailers");
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = dir.folder("thumbnailers");
         let entry = format!(
             "[Thumbnailer Entry]\nExec={} %i %o %s\nMimeType=application/pdf;image/heif;\n",
             script.display()
         );
-        std::fs::write(folder.join("fake.thumbnailer"), entry).unwrap();
+        folder.file("fake.thumbnailer", entry);
         let list = Arc::new(Thumbnailers::load(&[folder]));
         Make {
             decoders,
@@ -1530,13 +1525,11 @@ mod tests {
     #[test]
     fn a_document_gets_its_thumbnailers_picture_fitted_and_cached() {
         let dir = tempfile::tempdir().unwrap();
-        let page = dir.path().join("page.png");
-        std::fs::write(&page, png(300, 150)).unwrap();
+        let page = dir.file("page.png", png(300, 150));
         let decoders = Decoders::default_set();
         let body = format!("cp '{}' \"$2\"", page.display());
         let mut make = with_thumbnailer(&decoders, dir.path(), &body);
-        let doc = dir.path().join("report.pdf");
-        std::fs::write(&doc, b"%PDF-1.7").unwrap();
+        let doc = dir.file("report.pdf", b"%PDF-1.7");
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         let made = thumbnail(&mut make, 128, Some(&mut cache), &doc, &fs()).expect("made");
         assert_eq!(made.thumb.device_size(), (128, 64));
@@ -1551,13 +1544,11 @@ mod tests {
     #[test]
     fn the_helper_answers_a_document_without_a_picture_size() {
         let dir = tempfile::tempdir().unwrap();
-        let page = dir.path().join("page.png");
-        std::fs::write(&page, png(300, 150)).unwrap();
+        let page = dir.file("page.png", png(300, 150));
         let decoders = Decoders::default_set();
         let body = format!("cp '{}' \"$2\"", page.display());
         let mut make = with_thumbnailer(&decoders, dir.path(), &body);
-        let doc = dir.path().join("report.pdf");
-        std::fs::write(&doc, b"%PDF-1.7").unwrap();
+        let doc = dir.file("report.pdf", b"%PDF-1.7");
         let mut asked = Vec::new();
         thumbpipe::write_request(&mut asked, &doc, 128).unwrap();
         let mut answers = Vec::new();
@@ -1588,8 +1579,7 @@ mod tests {
         let locked = ["--options", "zip:encryption=zipcrypt", "--passphrase", "pw"];
         let dir = tempfile::tempdir().unwrap();
         let bytes = png(300, 150);
-        std::fs::create_dir(dir.path().join("trip")).unwrap();
-        std::fs::write(dir.path().join("trip/a.png"), &bytes).unwrap();
+        dir.file("trip/a.png", &bytes);
         let decoders = Decoders::default_set();
         let make = Make::new(&decoders, false);
         let listings = Listings::default();
@@ -1620,12 +1610,9 @@ mod tests {
     #[test]
     fn a_file_that_may_not_be_kept_leaves_nothing_in_the_cache_folder() {
         let (dir, src, decoders, _, mut cache) = counted(b"FAKE picture");
-        let doc = dir.path().join("report.pdf");
-        std::fs::write(&doc, b"%PDF").unwrap();
-        let broken = dir.path().join("broken.pdf");
-        std::fs::write(&broken, b"%PDF").unwrap();
-        let png_of = dir.path().join("page.png");
-        std::fs::write(&png_of, png(300, 150)).unwrap();
+        let doc = dir.file("report.pdf", b"%PDF");
+        let broken = dir.file("broken.pdf", b"%PDF");
+        let png_of = dir.file("page.png", png(300, 150));
         let body =
             format!("case \"$1\" in *broken*) exit 1;; esac\ncp '{}' \"$2\"", png_of.display());
         let mut make = with_thumbnailer(&decoders, dir.path(), &body);
@@ -1647,8 +1634,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let decoders = Decoders::default_set();
         let mut make = with_thumbnailer(&decoders, dir.path(), "exit 1");
-        let doc = dir.path().join("broken.pdf");
-        std::fs::write(&doc, b"%PDF").unwrap();
+        let doc = dir.file("broken.pdf", b"%PDF");
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         assert!(thumbnail(&mut make, 128, Some(&mut cache), &doc, &fs()).is_none());
         assert!(thumbnail(&mut make, 128, Some(&mut cache), &doc, &fs()).is_none());
@@ -1661,14 +1647,12 @@ mod tests {
     #[test]
     fn a_picture_nothing_could_read_is_tried_again_once_a_thumbnailer_takes_it() {
         let dir = tempfile::tempdir().unwrap();
-        let page = dir.path().join("page.png");
-        std::fs::write(&page, png(300, 150)).unwrap();
+        let page = dir.file("page.png", png(300, 150));
         let decoders = Decoders::default_set();
         let body = format!("cp '{}' \"$2\"", page.display());
         let mut make = with_thumbnailer(&decoders, dir.path(), &body);
         let installed = make.installed.take();
-        let photo = dir.path().join("a.heic");
-        std::fs::write(&photo, b"a picture of a kind no decoder here reads").unwrap();
+        let photo = dir.file("a.heic", b"a picture of a kind no decoder here reads");
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
         let meta = std::fs::metadata(&photo).unwrap();
@@ -1697,8 +1681,7 @@ mod tests {
         let decoders = Decoders::default_set();
         let mut make = with_thumbnailer(&decoders, dir.path(), "exec sleep 5");
         make.runner.as_mut().unwrap().deadline = Duration::from_millis(300);
-        let doc = dir.path().join("film.pdf");
-        std::fs::write(&doc, b"%PDF").unwrap();
+        let doc = dir.file("film.pdf", b"%PDF");
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         let ask = |make: &mut Make, cache: &mut Thumbnails| {
             // The runs file is written once the script starts, which idle priority can delay.
@@ -1720,8 +1703,7 @@ mod tests {
         let decoders = Decoders::default_set();
         let mut make = with_thumbnailer(&decoders, dir.path(), "exit 1");
         make.installed = None;
-        let doc = dir.path().join("report.pdf");
-        std::fs::write(&doc, b"%PDF").unwrap();
+        let doc = dir.file("report.pdf", b"%PDF");
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         assert!(thumbnail(&mut make, 128, Some(&mut cache), &doc, &fs()).is_none());
         assert_eq!(runs(dir.path()), 0);
@@ -1767,8 +1749,7 @@ mod tests {
     #[test]
     fn a_closed_window_leaves_no_picture_out_of_a_zip_unpacked() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("trip")).unwrap();
-        std::fs::write(dir.path().join("trip/a.jxl"), JXL_BYTES).unwrap();
+        dir.file("trip/a.jxl", JXL_BYTES);
         let held = Held {
             archive: zip_trip(dir.path(), "album.zip", &[]),
             entry: "trip/a.jxl".into(),
@@ -1835,8 +1816,7 @@ mod tests {
         let (mut make, in_process) = with_jxl_helper(&mut decoders, dir.path(), &body);
         make.installed = None;
         // A JPEG XL is told by its first bytes, whatever its name and size.
-        let photo = dir.path().join("photo.png");
-        std::fs::write(&photo, JXL_BYTES).unwrap();
+        let photo = dir.file("photo.png", JXL_BYTES);
         let file = std::fs::File::options().write(true).open(&photo).unwrap();
         file.set_len(crate::decode::Budget::THUMBNAIL.file + 1).unwrap();
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
@@ -1859,8 +1839,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let mut decoders = Decoders::default_set();
             let (mut make, in_process) = with_jxl_helper(&mut decoders, dir.path(), helper);
-            let photo = dir.path().join("photo.jxl");
-            std::fs::write(&photo, JXL_BYTES).unwrap();
+            let photo = dir.file("photo.jxl", JXL_BYTES);
             let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
             assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
             let meta = std::fs::metadata(&photo).unwrap();
@@ -1874,8 +1853,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut decoders = Decoders::default_set();
         let (mut make, in_process) = with_jxl_helper(&mut decoders, dir.path(), "exit 1");
-        let photo = dir.path().join("photo.jxl");
-        std::fs::write(&photo, JXL_BYTES).unwrap();
+        let photo = dir.file("photo.jxl", JXL_BYTES);
         let meta = std::fs::metadata(&photo).unwrap();
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         let refused = PathBuf::from("/bin/false");
@@ -1897,8 +1875,7 @@ mod tests {
     #[test]
     fn the_jpeg_xl_helper_writes_the_fitted_picture_with_its_size() {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.jxl");
-        std::fs::write(&src, JXL_BYTES).unwrap();
+        let src = dir.file("a.jxl", JXL_BYTES);
         let picture = r"printf '\000\050\000\000\000\036\000\000\000'; head -c 4800 /dev/zero";
         let decoder = crate::decode::helper::tests::fake_at(dir.path(), picture);
         let out = dir.path().join("out.png");
@@ -1922,16 +1899,14 @@ mod tests {
     #[test]
     fn an_apps_jpeg_xl_or_avif_decodes_only_by_the_jailed_helper_and_none_without_a_jail() {
         let dir = tempfile::tempdir().unwrap();
-        let wide = dir.path().join("wide.png");
-        std::fs::write(&wide, png(300, 150)).unwrap();
+        let wide = dir.file("wide.png", png(300, 150));
         let runs = dir.path().join("jxl-runs");
         let body = format!("echo \"$@\" >> '{}'\ncp '{}' \"$5\"", runs.display(), wide.display());
         let helper = reprisebus::testbus::script(dir.path(), "fake-helper", &body);
         let runner =
             Runner::new(dir.path(), Duration::from_secs(60), reprisefs::thumbnailers::Jail::Bare);
         for (n, bytes) in [JXL_BYTES, AVIF_BYTES].into_iter().enumerate() {
-            let photo = dir.path().join(format!("photo{n}"));
-            std::fs::write(&photo, bytes).unwrap();
+            let photo = dir.file(format!("photo{n}"), bytes);
             let c = picture_in(Some(&runner), &helper, &photo, (60, 60)).expect("the helper's");
             assert_eq!((c.width, c.height), (60, 30));
             let asked = std::fs::read_to_string(&runs).unwrap();

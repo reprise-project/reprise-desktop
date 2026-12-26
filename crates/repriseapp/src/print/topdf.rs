@@ -208,6 +208,7 @@ fn run(key: &str, path: &Path, handoff: &Handoff) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn text_doc() -> crate::print::Doc {
         crate::print::Doc::Text {
@@ -225,8 +226,7 @@ mod tests {
     fn a_failed_write_says_why_and_leaves_the_file_it_would_replace_as_it_was() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("report.pdf");
-        std::fs::write(&target, b"old").unwrap();
+        let target = dir.file("report.pdf", b"old");
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o444)).unwrap();
         let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
         assert!(write(&laid, Range::All, &target).is_err());
@@ -281,8 +281,7 @@ mod tests {
     #[test]
     fn a_name_as_long_as_a_name_may_be_saves() {
         let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join(format!("{}.pdf", "n".repeat(246)));
-        std::fs::write(&target, b"old").unwrap();
+        let target = dir.file(format!("{}.pdf", "n".repeat(246)), b"old");
         let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
         write(&laid, Range::All, &target).expect("the PDF is written");
         assert!(std::fs::read(&target).unwrap().starts_with(b"%PDF"));
@@ -291,8 +290,7 @@ mod tests {
     #[test]
     fn pictures_none_of_which_read_write_no_pdf_and_leave_the_file_there_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
-        let fake = dir.path().join("fake.jpg");
-        std::fs::write(&fake, b"not a picture").unwrap();
+        let fake = dir.file("fake.jpg", b"not a picture");
         let doc = crate::print::Doc::Files(vec![fake]);
         let laid = Laid::new(doc, crate::print::locale_setup(), "fake.jpg");
         let (kept, fresh) = (dir.path().join("kept.pdf"), dir.path().join("fresh.pdf"));

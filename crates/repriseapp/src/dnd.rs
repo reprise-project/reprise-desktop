@@ -412,6 +412,7 @@ impl std::fmt::Debug for Staged {
 mod tests {
     use super::*;
     use crate::GNOME_FILES;
+    use reprisebus::testsession::TestDir as _;
 
     fn mimes(m: &[&str]) -> Vec<String> {
         m.iter().map(|s| s.to_string()).collect()
@@ -638,12 +639,10 @@ mod tests {
     fn a_sandboxed_programs_uri_list_drops_only_documents_lent_to_it() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("doc");
-        let dir = root.join("abc/dir");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("x.png"), "png").unwrap();
+        let dir = root.folder("abc/dir");
+        dir.file("x.png", "png");
         std::os::unix::fs::symlink(t.path(), dir.join("link")).unwrap();
-        std::fs::create_dir_all(root.join("def")).unwrap();
-        std::fs::write(root.join("def/y.png"), "png").unwrap();
+        root.file("def/y.png", "png");
         let app = Some("org.example.App");
         std::fs::create_dir_all(root.join("by-app/org.example.App/abc")).unwrap();
         std::fs::create_dir_all(root.join("by-app/org.example.Other/def")).unwrap();
@@ -718,8 +717,7 @@ mod tests {
         assert_eq!(read(&boxed, b"\x7fELF", &local), None);
         std::fs::create_dir_all(t.path().join("abc")).unwrap();
         std::fs::create_dir_all(t.path().join("by-app").join(app).join("abc")).unwrap();
-        let lent = t.path().join("abc/cat.gif");
-        std::fs::write(&lent, gif).unwrap();
+        let lent = t.file("abc/cat.gif", gif);
         let lent = Dropped::Uris(vec![Uri::File(lent)]);
         assert_eq!(read(&boxed, gif, &lent), None, "a file lent to it");
     }

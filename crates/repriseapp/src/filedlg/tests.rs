@@ -1,6 +1,7 @@
 use super::*;
 use reprisebus::mutex::lock;
 use reprisebus::testbus;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filedlg::CLIENT;
 
 /// Folder `id` as [`Host::list`] lists it, read on the test's thread.
@@ -39,7 +40,7 @@ fn host_in(t: &Path) -> Host {
 fn tmp(tag: &str) -> PathBuf {
     let t = std::env::temp_dir().join(format!("repriseapp-host-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(t.join("sub")).unwrap();
-    std::fs::write(t.join("a.txt"), "").unwrap();
+    t.file("a.txt", "");
     t
 }
 
@@ -103,8 +104,7 @@ fn the_next_dialog_opens_in_the_view_and_sort_the_last_one_left() {
 fn ctrl_h_lists_hidden_entries_faded_and_the_next_dialog_opens_with_them() {
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("filedialog.toml");
-    let dir = t.path().join("docs");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = t.folder("docs");
     for n in ["a.txt", ".x"] {
         std::fs::write(dir.join(n), "").unwrap();
     }
@@ -166,8 +166,8 @@ fn each_app_opens_in_its_own_last_folder_and_view() {
     let (docs, music) = (t.path().join("docs"), t.path().join("music"));
     std::fs::create_dir_all(&docs).unwrap();
     std::fs::create_dir_all(&music).unwrap();
-    std::fs::write(docs.join("a.txt"), "").unwrap();
-    std::fs::write(music.join("b.ogg"), "").unwrap();
+    docs.file("a.txt", "");
+    music.file("b.ogg", "");
     let u = Theme::default().text;
 
     let mut editor = host_of(&file, "org.example.Editor");
@@ -646,8 +646,8 @@ fn a_filter_keeps_folders_and_folder_mode_keeps_only_folders() {
 #[test]
 fn the_picked_type_filters_the_listing() {
     let t = tmp("types");
-    std::fs::write(t.join("bash"), "").unwrap();
-    std::fs::write(t.join("b.conf"), "").unwrap();
+    t.file("bash", "");
+    t.file("b.conf", "");
     let mut h = host_in(&t);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = h.icons.dialog(Fields {
@@ -738,9 +738,9 @@ fn only_the_folder_shown_is_read_again() {
 fn a_typed_pattern_lists_through_it() {
     use reprisekit::controls::filedlg::Event as E;
     let t = tmp("wildcard");
-    std::fs::write(t.join("bash"), "").unwrap();
-    std::fs::write(t.join("sub/x.conf"), "").unwrap();
-    std::fs::write(t.join("sub/y.txt"), "").unwrap();
+    t.file("bash", "");
+    t.file("sub/x.conf", "");
+    t.file("sub/y.txt", "");
     let mut h = host_in(&t);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = h.icons.dialog(Fields {
@@ -806,8 +806,8 @@ fn place_icons_land_on_the_tiles_in_order() {
 fn a_listed_subfolder_carries_a_resolvable_id_and_hidden_entries_are_left_out() {
     let t = std::env::temp_dir().join(format!("repriseapp-filedlg-{}", std::process::id()));
     std::fs::create_dir_all(t.join("sub")).unwrap();
-    std::fs::write(t.join("a.txt"), "").unwrap();
-    std::fs::write(t.join(".hidden"), "").unwrap();
+    t.file("a.txt", "");
+    t.file(".hidden", "");
     let mut folders = FolderTable::default();
     let id = folders.id(&t);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -830,7 +830,7 @@ fn the_wheel_scrolls_the_view_under_the_pointer() {
     use reprisekit::pointer::WHEEL_ROWS;
     let t = tempfile::tempdir().unwrap();
     for i in 0..60 {
-        std::fs::write(t.path().join(format!("f{i:02}.txt")), "").unwrap();
+        t.file(format!("f{i:02}.txt"), "");
     }
     let mut h = host_in(t.path());
     let mut dlg = open_dlg(&mut h);
@@ -887,7 +887,7 @@ fn flat_icons(t: &Path) -> IconCache {
             png(&theme.join(d).join(format!("{name}.png")), px, px, argb);
         }
     }
-    std::fs::write(theme.join("index.theme"), index).unwrap();
+    theme.file("index.theme", index);
     IconCache::new(reprisekit::icontheme::IconTheme::load("flat", &[root]))
 }
 
@@ -896,7 +896,7 @@ fn pictures_folder() -> tempfile::TempDir {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path().join("list");
     std::fs::create_dir_all(dir.join("sub")).unwrap();
-    std::fs::write(dir.join("notes.txt"), [b'x'; 2048]).unwrap();
+    dir.file("notes.txt", [b'x'; 2048]);
     png(&dir.join("pic.png"), 40, 30, PIXELS);
     t
 }
@@ -995,18 +995,17 @@ fn with_exec_icon_every_file_with_an_execute_bit_wears_the_program_icon() {
 /// SVGs drawing `names` in flat colours, plus `folder-music`, which never decodes.
 fn svg_icons(t: &Path, names: &[(&str, u32)]) -> IconCache {
     let root = t.join("svgicons");
-    let dir = root.join("svg/scalable/places");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = root.folder("svg/scalable/places");
     let index = "[Icon Theme]\nName=Svg\nDirectories=scalable/places\n\n[scalable/places]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n";
-    std::fs::write(root.join("svg/index.theme"), index).unwrap();
+    root.file("svg/index.theme", index);
     for (name, argb) in names {
         let rgb = argb & 0xff_ffff;
         let svg = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\"><rect width=\"48\" height=\"48\" fill=\"#{rgb:06x}\"/></svg>"
         );
-        std::fs::write(dir.join(format!("{name}.svg")), svg).unwrap();
+        dir.file(format!("{name}.svg"), svg);
     }
-    std::fs::write(dir.join("folder-music.svg"), "<svg").unwrap();
+    dir.file("folder-music.svg", "<svg");
     IconCache::new(reprisekit::icontheme::IconTheme::load("svg", &[root]))
 }
 
@@ -1119,7 +1118,7 @@ fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
         png(&theme.join(d).join("folder.png"), px, px, PICTURE);
         png(&theme.join(d).join("folder-music.png"), px, px, TEXT);
     }
-    std::fs::write(theme.join("index.theme"), index).unwrap();
+    theme.file("index.theme", index);
     let mut dark = IconCache::new(reprisekit::icontheme::IconTheme::load("dark", &[other]));
     h.follow_scale(&mut dlg, 1, &mut dark, &wake);
     settle_thumbs(&mut h, &mut dlg, &mut dark);
@@ -1179,7 +1178,7 @@ fn a_relist_in_tiles_keeps_a_pictures_size() {
     view(&mut h, &mut dlg, Mode::Tiles);
     settle_thumbs(&mut h, &mut dlg, &mut icons);
 
-    std::fs::write(t.path().join("list/new.txt"), "").unwrap();
+    t.file("list/new.txt", "");
     let id = h.folder.unwrap();
     h.list(&mut dlg, id, &mut icons, &|_| true);
     assert!(has(&dlg, "new.txt"), "the folder is listed again");
@@ -1194,7 +1193,7 @@ fn thumbnail_requests_follow_the_dialogs_view() {
     const PICTURES: usize = 5000;
     let t = tempfile::tempdir().unwrap();
     for i in 0..PICTURES {
-        std::fs::write(t.path().join(format!("{i:04}.png")), "x").unwrap();
+        t.file(format!("{i:04}.png"), "x");
     }
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut h = host_in(t.path());
@@ -1394,11 +1393,10 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
 
     let other = t.path().join("other");
     let theme = other.join("dark");
-    let dir = theme.join("32x32/places");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = theme.folder("32x32/places");
     png(&dir.join("computer.png"), 32, 32, TEXT);
     let index = "[Icon Theme]\nName=Dark\nDirectories=32x32/places\n\n[32x32/places]\nSize=32\nType=Fixed\n";
-    std::fs::write(theme.join("index.theme"), index).unwrap();
+    theme.file("index.theme", index);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("dark", &[other]));
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
 
@@ -1429,7 +1427,7 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
     let own = t.path().join("own.png");
     png(&own, 96, 96, OWN);
     let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-    std::fs::write(dir.join("sub/.directory"), directory).unwrap();
+    dir.file("sub/.directory", directory);
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
@@ -1487,7 +1485,7 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     let own = t.path().join("own.png");
     png(&own, 96, 96, OWN);
     let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-    std::fs::write(dir.join("sub/.directory"), directory).unwrap();
+    dir.file("sub/.directory", directory);
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
@@ -1526,7 +1524,7 @@ fn a_late_listing_lands_with_the_icons_its_thread_read() {
     let own = t.path().join("own.png");
     png(&own, 96, 96, OWN);
     let directory = format!("[Desktop Entry]\nIcon={}\n", own.display());
-    std::fs::write(dir.join("sub/.directory"), directory).unwrap();
+    dir.file("sub/.directory", directory);
     let mut icons = flat_icons(t.path());
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
@@ -1572,7 +1570,7 @@ fn a_relist_of_a_folder_being_read_waits_on_that_read() {
     let names =
         |dlg: &FileDlg| -> Vec<String> { dlg.entries().iter().map(|e| e.name.clone()).collect() };
     in_flight(&mut h, ReadKey::of(&dlg, id, icons.scale()));
-    std::fs::write(t.join("late.txt"), "").unwrap();
+    t.file("late.txt", "");
 
     h.list(&mut dlg, id, &mut icons, &|_| true);
     assert_eq!(names(&dlg), ["sub", "a.txt"], "the read in flight answers");
@@ -1791,7 +1789,7 @@ fn has(dlg: &FileDlg, name: &str) -> bool {
 fn a_folder_made_or_removed_in_the_folder_shown_lists_without_a_refresh() {
     let t = tempfile::tempdir().unwrap();
     std::fs::create_dir(t.path().join("sub")).unwrap();
-    std::fs::write(t.path().join("a.txt"), "").unwrap();
+    t.file("a.txt", "");
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
@@ -1814,7 +1812,7 @@ fn a_folder_made_or_removed_in_the_folder_shown_lists_without_a_refresh() {
 #[test]
 fn a_press_before_and_one_after_a_new_listing_are_no_double_click() {
     let t = tempfile::tempdir().unwrap();
-    std::fs::write(t.path().join("m.txt"), "").unwrap();
+    t.file("m.txt", "");
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
@@ -1841,7 +1839,7 @@ fn a_press_before_and_one_after_a_new_listing_are_no_double_click() {
     send(&mut h, &mut dlg, &click);
     assert_eq!(picked(&dlg).as_deref(), Some("m.txt"));
 
-    std::fs::write(t.path().join("a.txt"), "").unwrap();
+    t.file("a.txt", "");
     let id = dlg.folder().unwrap();
     h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
     assert!(has(&dlg, "a.txt"));
@@ -1920,8 +1918,7 @@ struct FakeBins(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
 fn fake_bins(t: &Path, settings: &str) -> FakeBins {
     static HELD: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let held = lock(&HELD);
-    let config = t.join("config.toml");
-    std::fs::write(&config, format!("[recycle_bin]\n{settings}")).unwrap();
+    let config = t.file("config.toml", format!("[recycle_bin]\n{settings}"));
     reprisefs::configfile::set_path(Some(config));
     reprisefs::trash::set_mount_table(Some(PathBuf::from("/dev/null")));
     reprisefs::trash::set_home_trash(Some(t.join("trash")));
@@ -2004,9 +2001,8 @@ fn ok_box(text: &str) -> MsgBox {
 fn new_folder_rename_and_delete_work_on_the_folder_shown() {
     use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
-    let dir = t.path().join("docs");
-    std::fs::create_dir(&dir).unwrap();
-    std::fs::write(dir.join("a.txt"), "").unwrap();
+    let dir = t.folder("docs");
+    dir.file("a.txt", "");
     let _bins = fake_bins(t.path(), "");
     let mut h = host_in(&dir);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -2090,10 +2086,9 @@ fn delete_of_a_folder_says_whose_files_it_holds_and_that_the_settings_cannot_be_
 fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
-    let dir = t.path().join("docs");
-    std::fs::create_dir(&dir).unwrap();
-    std::fs::write(dir.join("a.txt"), "a").unwrap();
-    std::fs::write(dir.join("b.txt"), "b").unwrap();
+    let dir = t.folder("docs");
+    dir.file("a.txt", "a");
+    dir.file("b.txt", "b");
     let _bins = fake_bins(t.path(), "");
     let mut h = host_in(&dir);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -2143,8 +2138,8 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
 fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
     use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
-    std::fs::write(t.path().join("big.iso"), "big").unwrap();
-    std::fs::write(t.path().join("now.txt"), "now").unwrap();
+    t.file("big.iso", "big");
+    t.file("now.txt", "now");
     let _bins = fake_bins(t.path(), "confirm = false\nmax_percent = 0\n");
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -2174,8 +2169,7 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
     assert!(!t.path().join("big.iso").exists(), "Yes deletes it");
     assert!(!t.path().join("trash/files/big.iso").exists());
 
-    std::fs::write(t.path().join("config.toml"), "[recycle_bin]\nremove_immediately = true\n")
-        .unwrap();
+    t.file("config.toml", "[recycle_bin]\nremove_immediately = true\n");
     assert!(dlg.select_named("now.txt"));
     send(&mut h, &mut dlg, &delete);
     assert_eq!(
@@ -2278,12 +2272,12 @@ fn the_boxes_over_a_file_dialog_leave_with_it_and_stay_away_from_the_next() {
 fn f5_and_ctrl_r_read_the_folder_again_and_a_right_press_opens_the_list_menu() {
     use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
-    std::fs::write(t.path().join("a.txt"), "").unwrap();
+    t.file("a.txt", "");
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
-    std::fs::write(t.path().join("b.txt"), "").unwrap();
+    t.file("b.txt", "");
     for key in [press(keysym::F5, false, false, None), press('r' as u32, true, false, Some("r"))] {
         send(&mut h, &mut dlg, &key);
         assert!(h.reading.is_some(), "{key:?} reads the folder again");
@@ -2444,7 +2438,7 @@ fn pinned_folders_tile_after_the_built_in_places() {
 #[test]
 fn accept_on_a_typed_folder_lists_it_and_empties_the_name() {
     let t = tmp("accept-folder");
-    std::fs::write(t.join("sub/inner.txt"), "").unwrap();
+    t.file("sub/inner.txt", "");
     let mut h = host_in(&t);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = h.icons.dialog(open_fields());
@@ -2526,8 +2520,7 @@ fn save_refuses_a_name_the_types_extension_takes_past_the_disks_limit() {
 fn a_folder_that_cannot_be_read_says_why_and_leaves_the_one_shown() {
     use std::os::unix::fs::PermissionsExt;
     let t = tmp("unreadable");
-    let shut = t.join("shut");
-    std::fs::create_dir_all(&shut).unwrap();
+    let shut = t.folder("shut");
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut h = host_in(&t);
@@ -2550,9 +2543,8 @@ fn a_folder_that_cannot_be_read_says_why_and_leaves_the_one_shown() {
 fn a_dialog_opened_in_a_folder_that_cannot_be_read_says_so_once_and_lists_it_empty() {
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
-    let shut = t.path().join("shut");
-    std::fs::create_dir(&shut).unwrap();
-    std::fs::write(shut.join("a.txt"), "").unwrap();
+    let shut = t.folder("shut");
+    shut.file("a.txt", "");
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut h = host_in(&shut);
@@ -2621,7 +2613,7 @@ fn open_on_a_path_that_does_not_answer_says_so_without_waiting() {
 fn accept_in_folder_mode_picks_a_folder_and_closes_on_a_file() {
     let t = tmp("accept-folder-mode");
     std::fs::create_dir_all(t.join("sub")).unwrap();
-    std::fs::write(t.join("a.txt"), "").unwrap();
+    t.file("a.txt", "");
     let mut h = host_in(&t);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = h.icons.dialog(Fields { mode: DlgMode::Folder, ..open_fields() });
@@ -2811,8 +2803,7 @@ fn a_drop_on_the_list_is_forgotten_once_another_folder_or_dialog_opens() {
     for dir in ["docs", "other"] {
         std::fs::create_dir(t.path().join(dir)).unwrap();
     }
-    let file = t.path().join("docs/a.txt");
-    std::fs::write(&file, "a").unwrap();
+    let file = t.file("docs/a.txt", "a");
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut h = host_in(t.path());
     let mut dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
@@ -2919,8 +2910,7 @@ fn enter_search(
 #[test]
 fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
     let t = tmp("deep-search");
-    std::fs::create_dir_all(t.join("sub/deeper")).unwrap();
-    std::fs::write(t.join("sub/deeper/plan.txt"), "").unwrap();
+    t.file("sub/deeper/plan.txt", "");
     let asked = Arc::new(std::sync::Mutex::new(None));
     let seen = asked.clone();
     let found = t.join("sub/deeper/plan.txt");
@@ -3117,8 +3107,8 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     for d in [&first, &slow, &doc] {
         std::fs::create_dir_all(d).unwrap();
     }
-    std::fs::write(slow.join("slow.txt"), "").unwrap();
-    std::fs::write(doc.join("doc.txt"), "").unwrap();
+    slow.file("slow.txt", "");
+    doc.file("doc.txt", "");
     let u = Theme::default().text;
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut h = host_of(&file, "test.app");
