@@ -1132,8 +1132,6 @@ mod tests {
         Color::rgb(ch(16), ch(8), ch(0))
     }
 
-    /// Names 4.5:1; greyed text 4.5:1 on the pane and 3:1 on a lit result (a launcher row's
-    /// detail).
     #[test]
     fn dark_text_reads_on_the_pane_and_on_every_lit_box() {
         let inks = crate::glass::startpanel::pane_inks(Mode::Dark);
@@ -1215,9 +1213,9 @@ mod tests {
         }
     }
 
-    /// Edge pixels under 1/8 alpha round too coarsely to say.
     #[test]
     fn dark_glyphs_are_light_to_their_edges() {
+        // Edge pixels under 1/8 alpha round too coarsely to say.
         for d in [1, 2] {
             let all = parts(&glass(Mode::Dark), d);
             for p in [Part::StartTriangleRight, Part::StartTriangleLeft, Part::StartRowArrow] {

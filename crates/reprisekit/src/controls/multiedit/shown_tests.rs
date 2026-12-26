@@ -305,9 +305,9 @@ fn scripts(look: Interface, settings: &Settings) {
     }
 }
 
-/// Text far taller than its rows inks past the rows beside it, into the one typed in.
 #[test]
 fn ink_past_the_next_row_stays_when_the_row_after_it_changes() {
+    // Text far taller than its rows inks past the rows beside it, into the one typed in.
     let theme = &themes(Interface::Classic, &Settings::default())[0].1;
     let text = TextRenderer::load(&theme.fonts);
     let m = Metrics { font_px: 24, line_h: 6, ..Metrics::default() };

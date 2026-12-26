@@ -20,7 +20,6 @@ use crate::theme::Theme;
 use accesskit::{NodeId, Role};
 use std::time::Instant;
 
-/// The height of a window's own menu bar.
 pub fn bar_h(cm: &ControlMetrics) -> i32 {
     cm.menubar.plain.bar_h
 }

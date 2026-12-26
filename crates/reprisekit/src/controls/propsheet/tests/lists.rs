@@ -582,9 +582,9 @@ fn ctrl_tab_and_ctrl_page_keys_step_the_pages() {
     assert_eq!(page_step(u32::from(b'a'), true, false), None);
 }
 
-/// The blank breaks the Recycle Bin Global page's group line.
 #[test]
 fn a_blank_on_a_blue_page_shows_the_page() {
+    // The blank breaks the Recycle Bin Global page's group line.
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
     let text = TextRenderer::load(&theme.fonts);
     let px = theme.fonts.size_px;

@@ -404,7 +404,6 @@ mod tests {
         }
     }
 
-    /// Under every interface and text size, also with a failure shown.
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {
@@ -580,9 +579,9 @@ mod tests {
         }
     }
 
-    /// Broken means that it decodes at no size.
     #[test]
     fn a_cold_drive_icon_lands_and_a_broken_one_leaves_none() {
+        // Broken means that it decodes at no size.
         let themes = tempfile::tempdir().expect("tempdir");
         let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\"><rect width=\"48\" height=\"48\" fill=\"#2040c0\"/></svg>";
         let mut ctx = ctx_with_svg_drive(themes.path(), svg);
@@ -602,7 +601,6 @@ mod tests {
         assert_eq!(icon_mid(&d), None, "no icon");
     }
 
-    /// Classic and Blue keep one face.
     #[test]
     fn under_glass_the_buttons_sit_on_a_band() {
         use reprisekit::glass::Mode;

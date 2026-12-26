@@ -1,12 +1,11 @@
 //! The system font scan kept in `$XDG_CACHE_HOME/reprise/fonts`, read instead of every font
 //! file until a font directory, a fontconfig file or the environment naming them changes.
 //!
-//! Home can sit on a network mount that stopped answering, so everything read under it (the
-//! cache, the fontconfig config, the stamp's folders and the fonts in its own font folders) is
-//! read on a [`Worker`] for [`WAIT`]. Past it a program goes on with the fonts the system's own
-//! fontconfig files name and writes no cache from them; the worker finishes the scan, writes the
-//! cache and hands the program the fonts at its next lookup, so a home that is only slow costs
-//! one wait.
+//! Home can sit on a network mount that stopped answering, so everything read under it (the cache,
+//! the fontconfig config, the stamp's folders and the fonts in its own font folders) is read on a
+//! [`Worker`] for [`WAIT`]. Past it a program goes on with the fonts the system's own fontconfig
+//! files name and writes no cache from them; the worker finishes the scan, writes the cache and
+//! hands the program the fonts at its next lookup, so a home that is only slow costs one wait.
 
 use fontdb::{Database, FaceInfo, Family, Language, Source, Stretch, Style, Weight};
 use reprisexdg::mutex::lock;
@@ -485,8 +484,7 @@ fn build(generic: &[(String, String)], roots: &[Root]) -> Database {
     db
 }
 
-/// The fonts the fontconfig files outside home name; the read of home lands its fonts
-/// in `late`.
+/// The fonts the fontconfig files outside home name; the read of home lands its fonts in `late`.
 fn without_home(late: Late) -> (Database, Stamp) {
     log::warn!("font cache: home does not answer; its fonts are left out");
     let (generic, dirs) = system_fontconfig();

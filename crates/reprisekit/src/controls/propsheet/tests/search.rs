@@ -536,9 +536,9 @@ fn enter_on_a_found_page_goes_into_it_and_never_presses_ok() {
     assert!(!s.enter_goes_in(), "nothing shows, so no row holds the keyboard");
 }
 
-/// With the open page's row hidden, the list taking the keyboard would show no row selected.
 #[test]
 fn the_list_takes_the_keyboard_on_the_first_shown_row_when_the_open_page_hides() {
+    // With the open page's row hidden, the list taking the keyboard would show no row selected.
     let tab = form::Key::Tab { back: false };
     let mut s = filtered_link_sheet([false, false, true], [false, false]);
     s.focus_search();

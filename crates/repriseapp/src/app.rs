@@ -65,9 +65,8 @@ pub trait Extended {
     fn bare_caption(&self, _win: WinId, _theme: &reprisekit::theme::Theme) -> bool {
         false
     }
-    /// The smallest client size resizable window `win` can be dragged
-    /// to, read when its window is made; `None` keeps a child's wanted
-    /// size, or `MIN_SIZE` for the main window, as the floor.
+    /// The smallest client size resizable window `win` can be dragged to, read when its window is
+    /// made; `None` keeps a child's wanted size, or `MIN_SIZE` for the main window, as the floor.
     fn min_size(&self, _win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         None
     }
@@ -76,18 +75,16 @@ pub trait Extended {
     fn flyout(&self) -> Option<Flyout> {
         None
     }
-    /// Whether the main window has no surface at all (a program that lives
-    /// in the tray). The program answers a `CloseRequest` on `MAIN` with
-    /// `Reply::redraw()` and returns `true` again, rather than quitting.
-    /// While hidden, dialogs are ordinary windows, not children of a parent.
+    /// Whether the main window has no surface at all (a program that lives in the tray). The
+    /// program answers a `CloseRequest` on `MAIN` with `Reply::redraw()` and returns `true` again,
+    /// rather than quitting. While hidden, dialogs are ordinary windows, not children of a parent.
     fn hidden(&self) -> bool {
         false
     }
-    /// Another program's window this one's main window belongs to, as
-    /// the handle it exported through xdg-foreign (a portal's
-    /// `parent_window` without its `wayland:`). The compositor then
-    /// centres the main window on that one and keeps it off the taskbar.
-    /// A handle the compositor does not know leaves the window ownerless.
+    /// Another program's window this one's main window belongs to, as the handle it exported
+    /// through xdg-foreign (a portal's `parent_window` without its `wayland:`). The compositor then
+    /// centres the main window on that one and keeps it off the taskbar. A handle the compositor
+    /// does not know leaves the window ownerless.
     fn foreign_parent(&self) -> Option<String> {
         None
     }
@@ -96,12 +93,11 @@ pub trait Extended {
     fn modal(&self) -> bool {
         false
     }
-    /// The caption `win` wears: a window's by default, a prompt's for a
-    /// message box, a help dialog's for a sheet or chooser, a fixed dialog's
-    /// for a program that is one dialog, or none. Read after every event; the host
-    /// sends it through xdg-toplevel-tag and asks for the frame or none through xdg-decoration.
-    /// A child prompt that is not modal, such as a job's progress box, takes input beside a box
-    /// over another window of the program; only a box over it gates it.
+    /// The caption `win` wears: a window's by default, a prompt's for a message box, a help
+    /// dialog's for a sheet or chooser, a fixed dialog's for a program that is one dialog, or none.
+    /// Read after every event; the host sends it through xdg-toplevel-tag and asks for the frame or
+    /// none through xdg-decoration. A child prompt that is not modal, such as a job's progress box,
+    /// takes input beside a box over another window of the program; only a box over it gates it.
     fn caption(&self, _win: WinId) -> Caption {
         Caption::Window
     }
@@ -138,10 +134,9 @@ pub trait Extended {
     fn window_icon(&self, _win: WinId) -> Option<&'static str> {
         None
     }
-    /// The window that takes the compositor's shortcuts while it has the
-    /// keyboard (Super, Alt+Tab and every bind reach it as keys), such as
-    /// a dialog whose hot-key field has the focus. Read after every
-    /// event; the host holds a keyboard-shortcuts-inhibit on it.
+    /// The window that takes the compositor's shortcuts while it has the keyboard (Super, Alt+Tab
+    /// and every bind reach it as keys), such as a dialog whose hot-key field has the focus. Read
+    /// after every event; the host holds a keyboard-shortcuts-inhibit on it.
     fn shortcuts_inhibited(&self) -> Option<WinId> {
         None
     }
@@ -218,10 +213,9 @@ pub trait Extended {
     fn keeps_canvas(&self, _win: WinId) -> bool {
         false
     }
-    /// Window `win`'s accessibility tree, from the state `draw` last drew:
-    /// hang the controls' `access` parts under `reprisekit::access::ROOT` and
-    /// set the focus. Called only while a screen reader listens. Without it
-    /// the window is an empty, titled one.
+    /// Window `win`'s accessibility tree, from the state `draw` last drew: hang the controls'
+    /// `access` parts under `reprisekit::access::ROOT` and set the focus. Called only while a
+    /// screen reader listens. Without it the window is an empty, titled one.
     fn access(&mut self, _win: WinId, _tree: &mut Tree, _ctx: &Ctx) {}
     /// The form in window `win` whose single-line edit fields take a drag of text or files
     /// ([`fielddrop`](crate::fielddrop)); its drags then never reach `event`. None (the default)
@@ -443,8 +437,7 @@ pub struct Child {
     pub id: WinId,
     pub title: String,
     pub size: (i32, i32),
-    /// Fixed size: min and max are pinned to `size`, so the compositor
-    /// gives it no resize band.
+    /// Fixed size: min and max are pinned to `size`, so the compositor gives it no resize band.
     pub fixed: bool,
     pub modal: bool,
 }
@@ -464,15 +457,13 @@ impl Child {
     }
 }
 
-/// A panel popped up over everything at a point on screen: the tray's
-/// flyout. `at` is in global layout coordinates (what an SNI `Activate`
-/// carries). The host gives it an overlay layer surface covering the
-/// whole output that holds `at`, taskbar included, with the keyboard; the
-/// program draws its panel into that canvas from `Ctx::anchor`, `at` in the
-/// canvas's coordinates, and leaves the rest transparent, so a press there
-/// is a click outside. An `at` on no output, such as
-/// [`Flyout::UNDER_POINTER`], leaves the output to the compositor, which
-/// takes the one under the pointer.
+/// A panel popped up over everything at a point on screen: the tray's flyout. `at` is in global
+/// layout coordinates (what an SNI `Activate` carries). The host gives it an overlay layer surface
+/// covering the whole output that holds `at`, taskbar included, with the keyboard; the program
+/// draws its panel into that canvas from `Ctx::anchor`, `at` in the canvas's coordinates, and
+/// leaves the rest transparent, so a press there is a click outside. An `at` on no output, such as
+/// [`Flyout::UNDER_POINTER`], leaves the output to the compositor, which takes the one under the
+/// pointer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Flyout {
     pub id: WinId,

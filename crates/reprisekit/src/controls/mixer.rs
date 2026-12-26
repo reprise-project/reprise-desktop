@@ -73,8 +73,7 @@ const TRACK_Y: i32 = 117;
 const TRACK_H: i32 = 75;
 const MIN_TRACK_H: i32 = 40;
 const CHANNEL_W: i32 = 4;
-/// From the channel's bottom to the check box, and from the check row to
-/// the body's bottom.
+/// From the channel's bottom to the check box, and from the check row to the body's bottom.
 const CHECK_GAP: i32 = 11;
 const BOTTOM: i32 = 9;
 const ADVANCED_GAP: i32 = 8;

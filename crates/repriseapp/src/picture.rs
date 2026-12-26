@@ -251,8 +251,7 @@ fn gauss_sigma(radius: u32) -> f32 {
     0.3 * (radius as f32 - 1.0) + 0.8
 }
 
-/// Three box passes each way whose combined spread is `sigma` (Kovesi's widths), edges
-/// replicated.
+/// Three box passes each way whose combined spread is `sigma` (Kovesi's widths), edges replicated.
 fn box_blurred(img: &Rgba32FImage, sigma: f32) -> Rgba32FImage {
     let (w, h) = (img.width() as usize, img.height() as usize);
     if w == 0 || h == 0 {

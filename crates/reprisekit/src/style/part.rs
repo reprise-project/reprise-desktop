@@ -26,8 +26,7 @@ pub enum Part {
     MaxButton,
     RestoreButton,
     CloseButton,
-    /// A state one button takes has one whole-strip frame per button, in
-    /// button order.
+    /// A state one button takes has one whole-strip frame per button, in button order.
     CaptionGroup,
     MaxCaptionGroup,
     /// A windowed dialog's minimize and close boxes joined, framed as [`Part::CaptionGroup`]'s

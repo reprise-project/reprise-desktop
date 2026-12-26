@@ -56,10 +56,9 @@ fn a_cjk_line_without_kana_draws_and_measures_in_its_label_s_language() {
     assert_eq!(over, boxed.overflows(text.pinned(Some(Ja)), 11));
 }
 
-/// "漢字漢字" inks 28 px unhinted and 37 px in Japanese, against a 30 px column.
-/// "漢字漢字" runs 36 px unhinted and 48 px in Japanese, against a 40 px rect.
 #[test]
 fn a_greyed_note_is_drawn_grey_and_rewraps() {
+    // "漢字漢字" inks 28 px unhinted and 37 px in Japanese, against a 30 px column.
     crate::pins::fonts();
     let text = tr();
     let theme = Theme::default();
@@ -373,9 +372,9 @@ fn a_check_boxs_label_starts_five_px_past_the_box() {
     assert_eq!(form.check_state("ro"), Some(CheckState::Mixed));
 }
 
-/// A Blue circle's first column is a pixel left of the item; Classic's circle leaves it empty.
 #[test]
 fn a_form_hits_its_radios_at_its_last_draws_sizes() {
+    // A Blue circle's first column is a pixel left of the item; Classic's circle leaves it empty.
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
     let f = radio_form();
     let up = f.index_of("up");

@@ -267,9 +267,9 @@ fn a_crumbs_menu_of_many_folders_stays_on_the_output_and_every_row_can_be_reache
     }
 }
 
-/// The host's first folder has id 0.
 #[test]
 fn a_chevron_row_and_a_folded_crumb_go_to_the_folder_with_id_zero() {
+    // The host's first folder has id 0.
     const START: FolderId = 0;
     let (mut d, _, text) = glass(DlgMode::Open);
     d.set_listing(Folder {
@@ -322,9 +322,9 @@ fn f4_drops_the_type_list_and_edits_the_address_elsewhere() {
     assert!(d.chrome.nav.crumbs.editing());
 }
 
-/// Blue and Classic have no search field to clear a filter with.
 #[test]
 fn leaving_the_chrome_ends_a_search() {
+    // Blue and Classic have no search field to clear a filter with.
     let (mut d, _, _) = glass(DlgMode::Open);
     d.shortcut(client(&d), u32::from('e'), true, false, false);
     typed(&mut d, "RE");

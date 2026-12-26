@@ -102,9 +102,9 @@ mod tests {
         super::super::style(&Settings::default())
     }
 
-    /// Settings' strip: no tile, however thin, draws as an oval.
     #[test]
     fn a_previews_small_tiles_keep_straight_sides_at_both_scales() {
+        // Settings' strip: no tile, however thin, draws as an oval.
         use crate::snaplayouts::{PICKER_SPECS, ZoneLayout};
         let layouts: Vec<_> =
             (PICKER_SPECS.iter()).map(|s| ZoneLayout::parse(s).unwrap()).collect();

@@ -1363,9 +1363,9 @@ mod tests {
         assert_eq!(count.load(Ordering::SeqCst), 2);
     }
 
-    /// A named pipe without a writer stands for a dead mount.
     #[test]
     fn a_read_that_hangs_is_given_up_and_bounded_per_mount() {
+        // A named pipe without a writer stands for a dead mount.
         const SHORT: Duration = Duration::from_millis(50);
         let dir = tempfile::tempdir().unwrap();
         let mounts: Vec<PathBuf> = (0..4).map(|i| dir.path().join(format!("dead{i}"))).collect();

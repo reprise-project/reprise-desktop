@@ -304,9 +304,9 @@ mod tests {
         );
     }
 
-    /// A program's canvas is at the output's scale, the pen on the advances of the layout.
     #[test]
     fn a_line_that_fills_its_column_keeps_its_ink_at_scale_1_and_2() {
+        // A program's canvas is at the output's scale, the pen on the advances of the layout.
         use crate::interface::Interface;
         let texts = [
             "Cannot find \"zzzzq\". Make sure you typed the name correctly.",
@@ -429,9 +429,9 @@ mod tests {
         }
     }
 
-    /// Two rows go through `Control::Lines`, not one squashed `Control::Label`.
     #[test]
     fn a_second_line_makes_the_box_taller_and_pushes_the_buttons_down() {
+        // Two rows go through `Control::Lines`, not one squashed `Control::Label`.
         // Not derived from BUTTON_Y and LINE_H, so that a change to either fails here.
         const SECOND_LINE_DELTA: i32 = 13; // one extra text row
         const SECOND_LINE_BUTTON_Y: i32 = 77; // BUTTON_Y (64) + one row (13)

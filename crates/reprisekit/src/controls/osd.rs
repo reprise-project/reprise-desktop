@@ -638,9 +638,9 @@ mod tests {
         crate::pins::check("osd_text_200", &got);
     }
 
-    /// Glass's panel is see-through, so its icon draws as it comes.
     #[test]
     fn a_dark_symbolic_icon_takes_the_title_ink_on_a_dark_panel() {
+        // Glass's panel is see-through, so its icon draws as it comes.
         use crate::icon::testing::{dark_glyph_hash, dark_themes};
         crate::pins::fonts();
         let osd = Osd { title: "Volume".into(), meter: Some(Meter::new(0.5, true)), device: None };
@@ -660,9 +660,9 @@ mod tests {
         crate::pins::check("controls/osd_dark_icon", &got);
     }
 
-    /// A grey icon takes Onyx's own ink.
     #[test]
     fn under_high_contrast_glass_every_notice_writes_in_the_schemes_text() {
+        // A grey icon takes Onyx's own ink.
         crate::pins::fonts();
         let layout_name = Osd { title: "Hungarian".into(), meter: None, device: None };
         let volume = Osd {

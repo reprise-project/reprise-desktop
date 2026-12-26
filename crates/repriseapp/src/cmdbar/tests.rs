@@ -176,9 +176,9 @@ fn a_folded_command_keeps_its_shield_in_the_more_menu() {
     assert!(!shields[..shields.len() - 1].contains(&true));
 }
 
-/// The open menu takes the pointer, so the window's leave never reaches the bar.
 #[test]
 fn a_closed_menu_leaves_its_button_unlit_until_the_pointer_comes_back() {
+    // The open menu takes the pointer, so the window's leave never reaches the bar.
     let mut b = bar();
     let l = laid(&b, 200);
     let (x, y) = centre(l.more.expect("»"));

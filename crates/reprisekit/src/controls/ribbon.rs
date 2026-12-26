@@ -1,8 +1,7 @@
-//! A ribbon: a quick access row, a row of tabs led by the application button, and the current
-//! tab's commands in labelled groups. Groups that do not fit fold, rightmost first, into one button
-//! each that opens the group in a drawer. Minimized, a tab opens all its groups in a drawer. A
-//! ribbon too narrow for any tab's groups even folded lays out as minimized, whichever tab is
-//! current.
+//! A ribbon: a quick access row, a row of tabs led by the application button, and the current tab's
+//! commands in labelled groups. Groups that do not fit fold, rightmost first, into one button each
+//! that opens the group in a drawer. Minimized, a tab opens all its groups in a drawer. A ribbon
+//! too narrow for any tab's groups even folded lays out as minimized, whichever tab is current.
 //!
 //! Alt or F10 shows key tips: a tab's tip turns to it and shows its commands' tips, a folded
 //! group's opens its drawer, and Esc steps back a level. Menus and drawers show on the host's

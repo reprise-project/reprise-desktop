@@ -78,7 +78,6 @@ impl Finger {
         Finger::RightLittle,
     ];
 
-    /// The finger the dialog offers first.
     pub const FIRST: Finger = Finger::RightIndex;
 
     fn index(self) -> usize {
@@ -121,7 +120,6 @@ impl Finger {
     }
 }
 
-/// What fprintd said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reader {
     Looking,

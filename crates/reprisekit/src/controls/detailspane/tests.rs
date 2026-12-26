@@ -211,9 +211,9 @@ fn a_dark_symbolic_icon_takes_window_text_on_dark_glass() {
     crate::pins::check("controls/detailspane_dark_icon", &got);
 }
 
-/// Explorer draws the pane on a scale-2 canvas at paint scale 1.
 #[test]
 fn a_haloed_icon_on_a_scale_2_canvas_matches_paint_scale_2() {
+    // Explorer draws the pane on a scale-2 canvas at paint scale 1.
     use crate::icon::testing::{dark_knob, haloed_pixels};
     let theme = looks().swap_remove(2).1;
     let knob = dark_knob();

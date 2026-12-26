@@ -369,9 +369,9 @@ mod tests {
         crate::pins::check("glass/default_pulse", &got);
     }
 
-    /// It draws a frame once the light has moved a step, so the slow ends take few.
     #[test]
     fn a_glass_default_button_draws_a_breath_in_sixteen_frames_a_light_step_apart() {
+        // It draws a frame once the light has moved a step, so the slow ends take few.
         use crate::anim::{PULSE_PERIOD, pulse};
         let text = TextRenderer::stub(11, |_| 6);
         let theme = theme_for(Interface::Glass);

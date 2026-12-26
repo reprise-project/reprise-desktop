@@ -26,8 +26,7 @@ const HOT_CORE_R: f64 = 3.5;
 const DOT_R: f64 = 2.6;
 const DOT_LIGHT_AT: f64 = 1.0;
 
-/// How much of white lights the dot at its light, and of black shades it at
-/// its far edge.
+/// How much of white lights the dot at its light, and of black shades it at its far edge.
 const DOT_LIGHT: f64 = 0.3;
 const DOT_SHADE: f64 = 0.3;
 

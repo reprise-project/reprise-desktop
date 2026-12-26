@@ -1,8 +1,7 @@
-//! Dark Glass: the control art's light faces turned dark. Each pixel's OKLab
-//! lightness goes through a curve with hue and chroma kept, so gloss order is
-//! preserved, outlines stay lighter than their faces, ink turns light, hot and
-//! pressed faces go dark blue, and saturated outlines and glows keep their
-//! colour. Translucent dark pixels are shadows and stay as they are.
+//! Dark Glass: the control art's light faces turned dark. Each pixel's OKLab lightness goes through
+//! a curve with hue and chroma kept, so gloss order is preserved, outlines stay lighter than their
+//! faces, ink turns light, hot and pressed faces go dark blue, and saturated outlines and glows
+//! keep their colour. Translucent dark pixels are shadows and stay as they are.
 
 use std::collections::HashMap;
 

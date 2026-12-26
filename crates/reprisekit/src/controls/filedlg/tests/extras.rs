@@ -69,10 +69,9 @@ fn an_extra_rows_key_wins_and_the_labels_pick_around_it() {
     assert_eq!(d.focus, Focus::FileName);
 }
 
-/// The extra rows are drawn as a shifted copy, yet their hit test reads the look they were drawn
-/// in.
 #[test]
 fn a_blue_extra_check_box_is_hit_on_its_label_16_px_in() {
+    // The extra rows draw as a shifted copy, yet the hit test reads the look they drew in.
     let d = with_extra();
     let big = Rect::new(0, 0, CLIENT.0, CLIENT.1 + EXTRA_H);
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);

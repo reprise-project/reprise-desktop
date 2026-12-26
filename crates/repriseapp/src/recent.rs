@@ -1,6 +1,5 @@
-//! The documents a program opens and saves, added to the session's `recently-used.xbel` under
-//! its own desktop entry, so Recent Items, its taskbar button's jump list and its File menu show
-//! them.
+//! The documents a program opens and saves, added to the session's `recently-used.xbel` under its
+//! own desktop entry, so Recent Items, its taskbar button's jump list and its File menu show them.
 //!
 //! The File menu lists what the session's file holds, read on the worker thread that records:
 //! after each record, on [`Recent::reread`] and, after [`Recent::start`], whenever the file
@@ -17,9 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// Records and reads on one worker thread, started at the first record or reread. Dropping it
-/// waits up to [`EXIT_WAIT`] for the records queued, so a save made while the program closes
-/// lands.
+/// Records and reads on one worker thread, started at the first record or reread. Dropping it waits
+/// up to [`EXIT_WAIT`] for the records queued, so a save made while the program closes lands.
 pub struct Recent {
     desktop: DesktopId,
     /// None records nothing.

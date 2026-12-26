@@ -834,9 +834,9 @@ fn the_reply_row_reads_as_a_field_and_send() {
     assert!(!tree.get(kids[3]).unwrap().is_disabled(), "Send comes alive");
 }
 
-/// The compositor's tips draw on a scaled theme, programs' on a scale 2 canvas.
 #[test]
 fn every_tip_keeps_its_ink_at_every_text_size_and_scale() {
+    // The compositor's tips draw on a scaled theme, programs' on a scale 2 canvas.
     use crate::controls::{form, infotip, regionselect};
     use crate::interface::Interface;
     crate::pins::fonts();

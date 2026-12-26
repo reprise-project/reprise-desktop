@@ -1,11 +1,9 @@
 //! The notification history popup the tray's bell opens: a "Do not disturb" check box, the
-//! notifications grouped per program in a [`grouplist`], and Clear All, on the look's flyout panel
-//! ([`crate::flyout`]). The host fills the entries, says which it can still act on, and decides
-//! what a pick does.
+//! notifications grouped per program in a [`grouplist`], and Clear All. The host fills the entries,
+//! says which it can still act on, and decides what a pick does.
 //!
 //! - A notification its row cuts short shows whole in an info tip while the pointer rests on the
-//!   row or the tip, or while the keyboard holds the list and selected it last. A reader hears the
-//!   whole body in the row's description.
+//!   row or the tip, or while the keyboard holds the list and selected it last.
 //! - The selected notification and the one the pointer rests on show the buttons of the actions
 //!   they can still run in place of their time, over a tip. While the pointer rests on a button the
 //!   row shows no tip, and a cut button label shows whole in one.

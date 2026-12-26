@@ -56,8 +56,7 @@ pub fn picture_px(cm: &ControlMetrics) -> (i32, i32) {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClipHistory {
-    /// Private so the list always matches it: every write goes through
-    /// `key` or `paste`.
+    /// Private so the list always matches it: every write goes through `key` or `paste`.
     field: SearchField,
     rows: Vec<Row>,
     /// Indices into `rows`, parallel to `list.items`.

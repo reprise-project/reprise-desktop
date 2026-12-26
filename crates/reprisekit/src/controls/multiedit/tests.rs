@@ -1745,9 +1745,9 @@ fn edits_to_a_long_line_patch_its_steps_as_a_fresh_layout_has_them() {
     check(&t, "three edits before a layout");
 }
 
-/// A form memo draws at device px and is read at 1x.
 #[test]
 fn passes_at_two_font_sizes_keep_each_one_s_widths() {
+    // A form memo draws at device px and is read at 1x.
     use crate::access::{ROOT, Tree};
     let text = TextRenderer::load(&FontConfig::default());
     let cs = &Theme::default().colors;

@@ -54,7 +54,6 @@ pub enum Install {
     System,
     /// In a folder the user's fonts folder links to: another folder's file, so not removed here.
     Linked,
-    /// The install failed, for this reason.
     Failed(String),
 }
 

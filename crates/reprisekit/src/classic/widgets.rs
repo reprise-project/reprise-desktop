@@ -479,7 +479,6 @@ pub fn caption_colors(cs: &ColorScheme, active: bool) -> (Color, Color, Color) {
     }
 }
 
-/// A caption tab over the caption band.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_caption_tab(
     c: &mut Canvas,

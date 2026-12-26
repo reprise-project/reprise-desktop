@@ -281,11 +281,10 @@ impl Host {
         inc.offer.set_actions(actions, preferred);
     }
 
-    /// The data of drop `d` arrived (None when the read failed):
-    /// hand it over, then finish the drop, unless it asks and waits for
-    /// `Reply::answer_drop`. A drop whose offer is gone, whose read
-    /// failed, or that the window cannot take (closed, or behind a modal
-    /// child) is cancelled, and the window hears a `DragLeave` naming it instead.
+    /// The data of drop `d` arrived (None when the read failed): hand it over, then finish the
+    /// drop, unless it asks and waits for `Reply::answer_drop`. A drop whose offer is gone, whose
+    /// read failed, or that the window cannot take (closed, or behind a modal child) is cancelled,
+    /// and the window hears a `DragLeave` naming it instead.
     fn land(&mut self, d: Landing, data: Option<Dropped>) {
         let Landing { win, drop, offer, pos: (x, y), source, action, .. } = d;
         let ev = data.filter(|_| offer.is_alive()).map(|data| Event::DragDrop {

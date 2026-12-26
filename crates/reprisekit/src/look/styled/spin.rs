@@ -107,7 +107,6 @@ mod tests {
         }
     }
 
-    /// Two 8 px buttons with a gap row, as a 21 px field splits its 17 px column.
     #[test]
     fn the_field_wells_the_buttons_with_a_face_gap_row() {
         let theme = theme_for(Interface::Blue);

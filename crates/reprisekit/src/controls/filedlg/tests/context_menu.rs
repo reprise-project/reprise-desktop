@@ -314,8 +314,6 @@ fn the_menus_and_the_rename_box_are_drawn_as_pinned() {
     crate::pins::check("filedlg_menu", &got);
 }
 
-/// The boxes a host shows over the dialog: Delete's questions on the shell's delete
-/// templates, and an error on a message box.
 #[test]
 fn the_boxes_over_the_dialog_are_drawn_as_pinned() {
     use crate::controls::dlgtemplate::{self, Template};

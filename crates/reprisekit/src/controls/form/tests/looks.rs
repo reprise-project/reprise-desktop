@@ -140,9 +140,9 @@ fn a_blue_radio_label_sits_on_the_check_box_labels_row() {
     );
 }
 
-/// The two looks share a name; their keys tell them apart.
 #[test]
 fn a_sample_in_other_glass_art_renders_afresh() {
+    // The two looks share a name; their keys tell them apart.
     use crate::glass;
     let t = tr();
     let sky = crate::interfaces::theme_for(Interface::Glass);

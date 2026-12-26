@@ -225,9 +225,9 @@ fn a_middle_press_on_the_row_search_takes_it_from_the_address_and_pastes_at_the_
     assert_eq!(s.row.search.edit.text(), "xmouse");
 }
 
-/// A live switch to a look without the row, mid-edit, gives the keys back to the sheet.
 #[test]
 fn the_row_going_ends_the_address_edit() {
+    // A live switch to a look without the row, mid-edit, gives the keys back to the sheet.
     let theme = glass_theme(glass::Mode::Light);
     let mut s = row_sheet(&theme);
     s.row_key(keysym::F4, false, false, false);

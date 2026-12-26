@@ -78,9 +78,9 @@ mod tests {
         v.scheme().group_box.rim.argb()
     }
 
-    /// An access key's "&" doesn't widen the break.
     #[test]
     fn a_blue_group_box_breaks_its_line_3_px_before_and_2_px_past_the_label() {
+        // An access key's "&" doesn't widen the break.
         let theme = theme_for(Interface::Blue);
         let text = TextRenderer::load(&theme.fonts);
         crate::pins::fonts();
@@ -124,9 +124,9 @@ mod tests {
         }
     }
 
-    /// Row 241 is still in the page's fade.
     #[test]
     fn a_blue_group_box_on_a_page_breaks_its_line_to_the_page() {
+        // Row 241 is still in the page's fade.
         let theme = theme_for(Interface::Blue);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
@@ -148,7 +148,6 @@ mod tests {
         assert_eq!(c.get(x - 4, g.y), line(Variant::Blue), "the line runs up to the gap");
     }
 
-    /// Drawn on a scale-2 canvas, and at paint scale 2 on a scale-1 canvas.
     #[test]
     fn a_blue_group_box_at_scale_2_is_painted_for_scale_2() {
         let mut theme = theme_for(Interface::Blue);

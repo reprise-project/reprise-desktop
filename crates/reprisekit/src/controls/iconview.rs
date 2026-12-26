@@ -395,10 +395,9 @@ pub fn layout_around(
         .collect()
 }
 
-/// `name` as at most two label lines inside `max_w`, the second ellipsized, broken as
-/// [`wrap_edit`] breaks; a control character shows as U+FFFD, and spaces alone are no line.
-/// A first word too wide for the line breaks inside it ([`word_break`]) and goes on on the
-/// second line.
+/// `name` as at most two label lines inside `max_w`, the second ellipsized, broken as [`wrap_edit`]
+/// breaks; a control character shows as U+FFFD, and spaces alone are no line. A first word too wide
+/// for the line breaks inside it ([`word_break`]) and goes on on the second line.
 pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> Vec<String> {
     wrap_label_within(text, name, max_w, max_w, size_px, false)
 }
@@ -778,17 +777,16 @@ pub(crate) fn draw_edit(
     }
 }
 
-/// One desktop cell at `theme.scale`, grown with `theme.text` ([`Cell::grown`]): the icon
-/// (already sized to `ICON_PX * scale`) near the top, the name below on up to two centred lines. A selected
-/// cell blends the icon with `hilight`, fills the label box in `hilight` (inside a darker
-/// edge under a look with [`crate::style::Style::desktop_label_edge`]) and,
-/// with `mark.ring`, draws the dotted focus ring. A look with its own desktop box
-/// ([`crate::style::Part::DesktopItem`]) draws that box for the whole `mark` instead.
-/// `rename` draws the in-progress edit box in place of the label, with `preedit`
-/// wrapped in at the caret; without the focus it hides its selection
-/// ([`TextEdit::unfocused`]). A box wider than the cell returns a wider canvas
-/// with the cell centred, so the caller offsets it by half the difference; a box
-/// running past the cell's foot returns a taller canvas, the cell at its top.
+/// One desktop cell at `theme.scale`, grown with `theme.text` ([`Cell::grown`]): the icon (already
+/// sized to `ICON_PX * scale`) near the top, the name below on up to two centred lines. A selected
+/// cell blends the icon with `hilight`, fills the label box in `hilight` (inside a darker edge
+/// under a look with [`crate::style::Style::desktop_label_edge`]) and, with `mark.ring`, draws the
+/// dotted focus ring. A look with its own desktop box ([`crate::style::Part::DesktopItem`]) draws
+/// that box for the whole `mark` instead. `rename` draws the in-progress edit box in place of the
+/// label, with `preedit` wrapped in at the caret; without the focus it hides its selection
+/// ([`TextEdit::unfocused`]). A box wider than the cell returns a wider canvas with the cell
+/// centred, so the caller offsets it by half the difference; a box running past the cell's foot
+/// returns a taller canvas, the cell at its top.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_cell(
     theme: &Theme,
@@ -1129,9 +1127,8 @@ pub fn desktop_drag_window(bounds: Rect, pointer: (i32, i32)) -> Rect {
     Rect::new(x, y, w, h)
 }
 
-/// The strength of the desktop's drag image at `p`, over 256: half throughout
-/// when nothing was cut off; a cut image is half at `hot` and fades linearly
-/// to nothing at its edges, along an ellipse.
+/// The strength of the desktop's drag image at `p`, over 256: half throughout when nothing was cut
+/// off; a cut image is half at `hot` and fades linearly to nothing at its edges, along an ellipse.
 pub fn desktop_drag_strength(
     p: (i32, i32),
     hot: (i32, i32),
@@ -1358,9 +1355,9 @@ mod tests {
         assert!(again[12..].iter().all(|r| !area.contains(r.x, r.y)));
     }
 
-    /// A 4x3 grid whose twelve cells all have an icon saved in them, and "b" saved over "a".
     #[test]
     fn two_icons_saved_in_one_cell_of_a_full_grid_leave_the_others_in_theirs() {
+        // A 4x3 grid whose twelve cells all have an icon saved in them, and "b" saved over "a".
         use std::collections::BTreeMap;
         let area = Rect::new(0, 0, 4 * CELL, 3 * CELL);
         let grid = Cell::square(CELL);
@@ -1890,8 +1887,6 @@ mod tests {
         }
     }
 
-    /// At 150% text, scale 1 and 2, a selected rename line's descenders draw whole: the next
-    /// line's highlight leaves the last row they ink when drawn alone.
     #[test]
     fn a_grown_rename_lines_descenders_clear_the_next_lines_highlight() {
         crate::pins::fonts();
@@ -1927,10 +1922,9 @@ mod tests {
         }
     }
 
-    /// At scale 2 a rename line's first glyph draws where its pen puts it: the box's padding is
-    /// room for its ink.
     #[test]
     fn a_rename_lines_first_glyph_at_scale_2_draws_where_its_pen_puts_it() {
+        // The box's padding is room for its ink.
         crate::pins::fonts();
         let mut moved = Vec::new();
         for (family, antialias) in
@@ -1989,9 +1983,9 @@ mod tests {
         assert!(moved.is_empty(), "{}", moved.join("\n"));
     }
 
-    /// The A's foot inks the pen's column: the caret stands in the free column left of it.
     #[test]
     fn the_rename_caret_stands_off_a_stem_on_its_pen() {
+        // The A's foot inks the pen's column: the caret stands in the free column left of it.
         crate::pins::fonts();
         let theme = Theme::default();
         let t = text();
@@ -2440,8 +2434,6 @@ mod tests {
         assert_eq!(four[3], Rect::new(150, 0, 150, 17));
     }
 
-    /// At 200% the grid's cells are 150x112. A widget's saved 100% cell maps to the grown cell
-    /// holding its centre and back; at 100% the mapping changes nothing.
     #[test]
     fn a_widgets_saved_cell_maps_to_the_grown_cell_holding_its_centre() {
         let big = Cell::grown(TextUnits::new(22, 11));
@@ -2493,10 +2485,9 @@ mod tests {
         assert_eq!(pos["far"], (20, 3), "and comes back when the grid has it again");
     }
 
-    /// A label's lines keep their ink in every interface at every text size, at scale 2 drawn by
-    /// the theme and by the canvas: brackets and `|` hang past the font's descent.
     #[test]
     fn labels_keep_their_ink_at_every_text_size_and_scale() {
+        // Brackets and `|` hang past the font's descent.
         use crate::{interface::Interface, interfaces::theme_for};
         crate::pins::fonts();
         let mut cut = Vec::new();
@@ -2602,9 +2593,9 @@ mod tests {
         assert!((0..75).all(|x| img.get(x, 77) == 0));
     }
 
-    /// At a larger text size each ghost is the grown cell, its label wrapped in the grown width.
     #[test]
     fn a_grown_drag_image_draws_each_ghost_in_the_grown_cell() {
+        // At a larger text size each ghost is the grown cell, its label wrapped in the grown width.
         const EXPECTED: [(u32, (i32, i32)); 2] = [(150, (116, 95)), (200, (150, 112))];
         let name = "Holiday photos from the hills";
         for (pct, size) in EXPECTED {
@@ -2648,9 +2639,9 @@ mod tests {
         }
     }
 
-    /// A 6x6 grid of grown cells dragged from the middle of cell (2, 2).
     #[test]
     fn the_drag_image_square_grows_with_the_text_size_and_keeps_whole_cells() {
+        // A 6x6 grid of grown cells dragged from the middle of cell (2, 2).
         type Px = (i32, i32);
         const EXPECTED: [(u32, Px, Px); 3] = [
             (100, (256, 256), (128, 128)),
@@ -2738,9 +2729,6 @@ mod tests {
         assert!(drag_image(&theme, &t, &[], DESKTOP, (0, 0), Ground::Wallpaper).is_none());
     }
 
-    /// A rename box's selection keeps every selected glyph's edge on the highlight, left, right,
-    /// above and below, with "8605" and "gjpqy" at its lines' starts and ends, Tahoma and DejaVu
-    /// Sans at 11 and 13 px, scale 1 and 2.
     #[test]
     fn a_rename_selection_keeps_its_glyphs_edges_on_the_highlight() {
         crate::pins::fonts();
@@ -2821,8 +2809,6 @@ mod tests {
         assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
     }
 
-    /// Without the focus the rename box draws as its caret alone: the selection hides until the
-    /// focus comes back.
     #[test]
     fn an_unfocused_rename_box_hides_its_selection() {
         crate::pins::fonts();

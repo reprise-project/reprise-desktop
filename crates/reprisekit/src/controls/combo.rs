@@ -161,8 +161,7 @@ pub struct Combo {
     /// The most rows the open list shows before it scrolls.
     pub rows: usize,
     pub enabled: bool,
-    /// Set: the field is an edit the user types into, not a label showing
-    /// the pick.
+    /// Set: the field is an edit the user types into, not a label showing the pick.
     pub edit: Option<TextEdit>,
     /// The edit's first visible byte, a draw-time cache `draw` keeps in
     /// step with the caret so the text scrolls only as far as it must.

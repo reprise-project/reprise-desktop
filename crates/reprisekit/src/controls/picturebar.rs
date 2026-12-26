@@ -73,9 +73,7 @@ pub struct PictureBar {
     pub live: [bool; 9],
     /// The picture fits the box: the size button offers Actual Size.
     pub fitted: bool,
-    /// The button under the pointer.
     pub hot: Option<Button>,
-    /// The button held.
     pub pressed: Option<Button>,
     /// The button the keyboard is on while the strip has the focus.
     pub focus: Option<Button>,

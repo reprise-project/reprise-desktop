@@ -528,8 +528,7 @@ fn draw(
             let cov = shape.cov[(yr * w * n + xn) as usize];
             let divider = layout.dividers.contains(&x);
             let (ring, inside) = if r == 0 {
-                // The light line's row: the halo, the outline and the
-                // dividers reach up through it.
+                // The light line's row: the halo, the outline and the dividers reach up through it.
                 let inside = if divider { over(DIVIDER[k], band) } else { band };
                 (band, inside)
             } else if divider && r <= 17 {

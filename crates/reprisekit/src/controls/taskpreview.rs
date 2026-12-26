@@ -342,9 +342,9 @@ mod tests {
         );
     }
 
-    /// The titles are empty so no system font draws.
     #[test]
     fn the_media_row_pins_in_each_look_at_scale_1_and_2() {
+        // The titles are empty so no system font draws.
         use crate::interface::Interface;
         use crate::pointer::Interaction;
         crate::pins::fonts();
@@ -496,9 +496,9 @@ mod tests {
         assert_eq!(close_hit(&l, hot, x.x + 5, x.bottom()), None, "the well under it");
     }
 
-    /// The icon's half-clear edges must survive, in the hot cell's lit row and in the other's.
     #[test]
     fn the_cells_drawn_clear_over_the_frame_draw_the_whole_panel_in_each_look() {
+        // The icon's half-clear edges must survive, in the hot cell's lit row and in the other's.
         use crate::interface::Interface;
         let onyx =
             crate::glass::Settings { style: crate::glass::Style::Onyx, ..Default::default() };

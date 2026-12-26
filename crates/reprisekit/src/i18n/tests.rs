@@ -36,9 +36,9 @@ fn a_translation_wins_and_a_missing_id_falls_back_to_english() {
     assert_eq!(c.tr_args("no-such-id", &[]), "no-such-id");
 }
 
-/// A fallen-through English id does not word a German date.
 #[test]
 fn a_message_words_in_the_language_of_the_bundle_that_answers_it() {
+    // A fallen-through English id does not word a German date.
     let c = Catalog::from_texts(&[(lang("de"), DE), (lang("en"), EN)]);
     assert!(c.words_in("file-menu", "de_AT.UTF-8"));
     assert!(!c.words_in("file-menu", "en_US.UTF-8"));
@@ -457,9 +457,9 @@ fn a_string_is_parsed_only_once_it_is_asked_for_and_not_plain() {
     }
 }
 
-/// Runs in a child of its own: the separators are read once per process.
 #[test]
 fn the_first_number_reads_separators_from_the_strings_it_is_in() {
+    // Runs in a child of its own: the separators are read once per process.
     const NAME: &str = "i18n::tests::the_first_number_reads_separators_from_the_strings_it_is_in";
     if std::env::var_os("REPRISE_LOCALE_DIR").is_some() {
         assert_eq!(kit_tr!("size-bytes", bytes = 1234), "1_234 bytes");
@@ -493,9 +493,9 @@ fn the_first_number_reads_separators_from_the_strings_it_is_in() {
     assert!(status.success());
 }
 
-/// Parsed whole, the file would lose the entry after the open brace.
 #[test]
 fn an_entry_after_a_broken_one_still_reads() {
+    // Parsed whole, the file would lose the entry after the open brace.
     let text = "broken = {\nafter = Text\n";
     let messages = Messages::new(lang("en"), text.into(), true);
     assert!(messages.format("broken", None).is_none());
