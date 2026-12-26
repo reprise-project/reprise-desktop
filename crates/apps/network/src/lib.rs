@@ -1446,7 +1446,7 @@ impl NetApp {
             chooser::Outcome::Redraw => Reply::redraw(),
             chooser::Outcome::Close => {
                 self.close_chooser();
-                Reply::redraw_all()
+                Reply { raise: self.status.as_ref().map(|_| STATUS), ..Reply::redraw_all() }
             }
             chooser::Outcome::Rescan => {
                 self.send(nm::Cmd::Rescan(device));
@@ -2584,6 +2584,17 @@ mod tests {
             "a kept row's profile is not the user's alone"
         );
         assert!(!live(&app, "password"));
+    }
+
+    #[test]
+    fn a_closed_chooser_leaves_the_keyboard_to_an_open_status_sheet() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, _sent) = with_radios(&["/dev/1"]);
+        app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+        assert_eq!(app.event(CHOOSER, Event::CloseRequest, &mut ctx).raise, None);
+        app.open_status("/dev/1");
+        app.status_outcome(status::Outcome::ViewWireless);
+        assert_eq!(app.event(CHOOSER, Event::CloseRequest, &mut ctx).raise, Some(STATUS));
     }
 
     #[test]
