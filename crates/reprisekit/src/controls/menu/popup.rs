@@ -432,7 +432,7 @@ impl PopupMenu {
             }
             KeyAct::Activate(row) => {
                 self.select(last, Some(row));
-                self.pick(tree, last, Some(row), cx)
+                self.pick(tree, last, row, cx)
             }
         }
     }
@@ -456,21 +456,12 @@ impl PopupMenu {
             }
             Some((level, Some(row))) => {
                 self.levels[level].hovered = Some(row);
-                self.pick(tree, level, Some(row), cx)
+                self.pick(tree, level, row, cx)
             }
         }
     }
 
-    fn pick(
-        &mut self,
-        tree: &MenuTree,
-        level: usize,
-        row: Option<usize>,
-        cx: &MenuCtx,
-    ) -> MenuAction {
-        let Some(row) = row else {
-            return MenuAction::Redraw;
-        };
+    fn pick(&mut self, tree: &MenuTree, level: usize, row: usize, cx: &MenuCtx) -> MenuAction {
         if !self.levels[level].items.get(row).is_some_and(MenuItem::selectable) {
             return MenuAction::None;
         }

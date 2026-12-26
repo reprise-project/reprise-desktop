@@ -151,8 +151,7 @@ fn compose(
     let pictures = (want.iter())
         .filter_map(|&((w, h), scale)| {
             let cut = Cut { position: Position::Fill, w, h };
-            let loaded =
-                crate::wallpaper::load(&new.path, Some(cut), crate::wallpaper::Wanted::WHOLE)?;
+            let loaded = crate::wallpaper::load(&new.path, cut, crate::wallpaper::Wanted::WHOLE)?;
             let black = reprisekit::theme::Color::rgb(0, 0, 0);
             let shown = crate::wallpaper::composed_known(
                 &loaded.image,

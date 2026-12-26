@@ -975,18 +975,14 @@ fn write_link_then(
 /// The desktop entry for a program file picked by path (Open With's Browse...), so a file type can
 /// have it as default. `NoDisplay=true` keeps it out of the menus, though Open With lists it for
 /// its types. An existing entry for the same program is reused, `mime` added to its types.
-pub fn program_entry(program: &Path, mime: Option<&str>) -> std::io::Result<AppEntry> {
+pub fn program_entry(program: &Path, mime: &str) -> std::io::Result<AppEntry> {
     let dir = user_applications_dir().ok_or_else(|| std::io::Error::other("no home directory"))?;
     program_entry_in(&dir, program, mime)
 }
 
 /// Refuses a path that is not absolute UTF-8 or holds a control character. A name taken by another
 /// program's entry gets `-2`, `-3`, ... after it.
-pub fn program_entry_in(
-    dir: &Path,
-    program: &Path,
-    mime: Option<&str>,
-) -> std::io::Result<AppEntry> {
+pub fn program_entry_in(dir: &Path, program: &Path, mime: &str) -> std::io::Result<AppEntry> {
     let refuse = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, why.to_string());
     let prog = program
         .to_str()
@@ -1012,8 +1008,9 @@ pub fn program_entry_in(
         }
         text
     };
-    let mime =
-        mime.filter(|m| m.chars().all(|c| c.is_ascii_graphic() && c != ';')).map(str::to_string);
+    let mime = Some(mime)
+        .filter(|m| m.chars().all(|c| c.is_ascii_graphic() && c != ';'))
+        .map(str::to_string);
     let text = entry_text(mime.as_slice());
     let stem: String = name
         .chars()

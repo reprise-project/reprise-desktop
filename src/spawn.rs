@@ -1813,7 +1813,7 @@ pub fn spawn_piped<S: AsRef<std::ffi::OsStr>>(
 pub fn spawn_waited<S: AsRef<std::ffi::OsStr>>(
     argv: &[S],
     env: &SessionEnv,
-    inherit: Option<std::os::fd::BorrowedFd>,
+    inherit: std::os::fd::BorrowedFd,
 ) -> std::io::Result<Option<std::process::Child>> {
     let program = first(argv)?;
     let name = log_name(None, &program.as_ref().to_string_lossy());
@@ -1821,9 +1821,7 @@ pub fn spawn_waited<S: AsRef<std::ffi::OsStr>>(
         return Ok(None);
     };
     detach(&mut c);
-    if let Some(fd) = inherit.map(|f| std::os::fd::AsRawFd::as_raw_fd(&f)) {
-        reprisefs::subprocess::keep_open(&mut c, fd);
-    }
+    reprisefs::subprocess::keep_open(&mut c, std::os::fd::AsRawFd::as_raw_fd(&inherit));
     c.stdout(std::process::Stdio::null());
     c.stderr(std::process::Stdio::piped());
     c.spawn().map(Some)

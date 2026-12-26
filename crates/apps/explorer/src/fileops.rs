@@ -3202,7 +3202,7 @@ impl Explorer {
         if !Path::new(id).is_absolute() {
             return None;
         }
-        let entry = reprisefs::apps::program_entry(Path::new(id), Some(mime))
+        let entry = reprisefs::apps::program_entry(Path::new(id), mime)
             .map_err(|e| log::warn!("explorer: no desktop entry for {id}: {e}"))
             .ok()?;
         match self.app_index.iter_mut().find(|a| a.id == entry.id) {

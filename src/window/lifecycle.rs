@@ -523,11 +523,10 @@ impl State {
                     }
                     Position::Cascade => {
                         let app_id = self.win(w).map(Window::app).unwrap_or_default();
-                        let at =
-                            match self.newest_of_app(&app_id, Some(w)).and_then(|p| self.win(p)) {
-                                Some(p) => cascade_from((p.x, p.y), s, area, &m),
-                                None => cascade_position(0, area, &m),
-                            };
+                        let at = match self.newest_of_app(&app_id, w).and_then(|p| self.win(p)) {
+                            Some(p) => cascade_from((p.x, p.y), s, area, &m),
+                            None => cascade_position(0, area, &m),
+                        };
                         let b = self.layout_box(out.as_ref());
                         self.opened_clear(w, keep_inside(at, s, area), s, b, area)
                     }
@@ -537,9 +536,8 @@ impl State {
             (None, None, None) if !resizable => centre_on(area, total, area),
             (None, None, None) if self.win(w).is_some_and(|x| x.place_tag.is_some()) => {
                 let app_id = self.win(w).map(Window::app).unwrap_or_default();
-                let prev = (self.newest_of_app(&app_id, Some(w)))
-                    .and_then(|p| self.win(p))
-                    .map(|p| (p.x, p.y));
+                let prev =
+                    (self.newest_of_app(&app_id, w)).and_then(|p| self.win(p)).map(|p| (p.x, p.y));
                 top_right_cascade(prev, total, area, &m)
             }
             (None, None, None) => {

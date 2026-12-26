@@ -843,9 +843,7 @@ impl State {
                 deadline: reprisekit::wallpaper::DECODE_DEADLINE,
                 stop: &|| jobs.replaced(serial),
             };
-            if let Some(loaded) =
-                jobs.run(serial, || crate::wallpaper::load(&path, Some(cut), wanted))
-            {
+            if let Some(loaded) = jobs.run(serial, || crate::wallpaper::load(&path, cut, wanted)) {
                 let _ = tx.send(loaded);
             }
         });
@@ -1913,7 +1911,7 @@ impl State {
                 stop: &stopped,
             };
             let got = (!stopped())
-                .then(|| crate::wallpaper::load(&source.path, Some(cut), wanted))
+                .then(|| crate::wallpaper::load(&source.path, cut, wanted))
                 .flatten()
                 .map(|l| Arc::new(l.image));
             Box::new(move |state: &mut State| land(state, source, &stop, got))
@@ -3271,8 +3269,9 @@ mod tests {
                 .count()
         };
         h.until("the picture is copied", |_| copies() == 1);
+        let cut = Cut { position: Position::Center, w: 320, h: 200 };
         let load =
-            |p: &Path| crate::wallpaper::load(p, None, crate::wallpaper::Wanted::WHOLE).is_some();
+            |p: &Path| crate::wallpaper::load(p, cut, crate::wallpaper::Wanted::WHOLE).is_some();
         for picture in &p {
             std::fs::remove_file(picture).unwrap();
         }

@@ -449,7 +449,7 @@ fn decode_picture(bytes: Vec<u8>) -> image::ImageResult<image::DynamicImage> {
         let hint = reader.format().map_or(ImageFormatHint::Unknown, ImageFormatHint::Exact);
         return Err(image::ImageError::Unsupported(hint.into()));
     }
-    crate::wallpaper::limited(reader, MAX_PICTURE_SIDE, Some(MAX_PICTURE_ALLOC))
+    crate::wallpaper::limited(reader, MAX_PICTURE_SIDE, MAX_PICTURE_ALLOC)
 }
 
 /// A [`program_key`]'s limit, as long as a desktop id may be.
