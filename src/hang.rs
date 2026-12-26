@@ -1,7 +1,7 @@
 //! Whether a window's client still answers pings.
 //!
 //! One ping is out per xdg client (`ShellClient::send_ping`) or X11 window (`_NET_WM_PING`) at a
-//! time, timed by `PING_TIMEOUT`. A ping no longer out that never timed out was answered.
+//! time, timed by `PING_TIMEOUT`.
 
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
@@ -39,60 +39,6 @@ const FOCUSED_FOR: Duration = Duration::from_secs(30);
 
 /// For the last requests of a socket an exited program shares with a child to be read.
 const KILL_SETTLE: Duration = Duration::from_millis(250);
-
-#[derive(Debug, Default)]
-pub struct Liveness {
-    waiting: bool,
-    last_ping: Option<Instant>,
-    hung: bool,
-}
-
-impl Liveness {
-    /// None is out, and the last went `every` ago or more.
-    pub fn due(&mut self, now: Instant, outstanding: bool, every: Duration) -> bool {
-        self.settle(outstanding);
-        !outstanding && self.last_ping.is_none_or(|t| now.saturating_duration_since(t) >= every)
-    }
-
-    pub fn pinged(&mut self, now: Instant) {
-        self.waiting = true;
-        self.last_ping = Some(now);
-    }
-
-    pub fn timed_out(&mut self) {
-        self.waiting = false;
-        self.hung = true;
-    }
-
-    /// A ping timed out while nobody could see the window: no hang.
-    pub fn excused(&mut self) {
-        self.waiting = false;
-    }
-
-    pub fn is_hung(&self) -> bool {
-        self.hung
-    }
-
-    /// Whether it was hung until now. A commit is no answer: a client drawing from another thread
-    /// may still not read its requests.
-    pub fn answered(&mut self) -> bool {
-        self.waiting = false;
-        std::mem::take(&mut self.hung)
-    }
-
-    /// For a close: whether the client is known not to answer, so End Program opens at once.
-    pub fn hung(&mut self, outstanding: bool) -> bool {
-        self.settle(outstanding);
-        self.hung
-    }
-
-    fn settle(&mut self, outstanding: bool) {
-        if self.waiting && !outstanding {
-            self.waiting = false;
-            self.hung = false;
-        }
-    }
-}
 
 fn may_end(pid: i32, own: i32, xwayland: i32) -> bool {
     pid > 1 && pid != own && pid != xwayland
@@ -206,13 +152,21 @@ enum Target {
 
 #[derive(Default)]
 struct WindowHang {
-    liveness: Liveness,
+    pinged: Option<Instant>,
+    hung: bool,
     close_asked: bool,
     /// The bus name whose End Task closed the window without End Program, which is due again once
     /// that name leaves.
     end_task_by: Option<String>,
     /// End Task closed it and its program has neither mapped a window nor come out of a hang since.
     close_ignored: bool,
+}
+
+impl WindowHang {
+    /// Whether the last ping went `every` ago or more.
+    fn due(&self, now: Instant, every: Duration) -> bool {
+        self.pinged.is_none_or(|t| now.saturating_duration_since(t) >= every)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -264,11 +218,10 @@ impl State {
         let outstanding = self.ping_outstanding(w);
         let h = self.window_hang(w);
         h.close_asked |= end_program;
-        let hung = h.liveness.hung(outstanding);
+        let hung = h.hung;
         if !outstanding {
             self.ping(w);
         }
-        self.show_hung(w);
         if hung && end_program {
             self.offer_end(w);
         }
@@ -292,13 +245,12 @@ impl State {
         if !self.win(w).is_some_and(|x| x.mapped) {
             return;
         }
-        let outstanding = self.ping_outstanding(w);
-        if (self.window_hang(w).liveness).due(Instant::now(), outstanding, every)
+        if !self.ping_outstanding(w)
+            && self.window_hang(w).due(Instant::now(), every)
             && !self.drop_exited(w)
         {
             self.ping(w);
         }
-        self.show_hung(w);
     }
 
     /// Every [`FOCUSED_EVERY`] until no window has the focus, nobody can see it ([`State::unseen`])
@@ -319,7 +271,7 @@ impl State {
     }
 
     pub fn is_hung(&self, w: WindowId) -> bool {
-        (self.hang.windows.get(&w)).is_some_and(|h| h.liveness.is_hung())
+        (self.hang.windows.get(&w)).is_some_and(|h| h.hung)
     }
 
     fn show_hung(&mut self, w: WindowId) {
@@ -329,6 +281,10 @@ impl State {
         };
         if std::mem::replace(&mut win.not_responding, hung) == hung {
             return;
+        }
+        match hung {
+            true => log::warn!("window {w:?} ({:?}) does not answer", win.app_id()),
+            false => log::info!("window {w:?} ({:?}) answers again", win.app_id()),
         }
         let title = crate::retitle::Changes { title: true, ..Default::default() };
         self.retitled(w, title);
@@ -343,22 +299,20 @@ impl State {
         let now = Instant::now();
         let ids: Vec<WindowId> = (self.windows.iter()).filter(|w| w.mapped).map(|w| w.id).collect();
         for w in ids {
-            let outstanding = self.ping_outstanding(w);
-            if (self.window_hang(w).liveness).due(now, outstanding, WATCH_EVERY) {
+            if !self.ping_outstanding(w) && self.window_hang(w).due(now, WATCH_EVERY) {
                 self.ping(w);
             }
-            self.show_hung(w);
         }
     }
 
-    /// Closes End Program for each of `ws` that was hung, and forgets a close asked of it, so End
-    /// Program needs one asked during a later hang.
+    /// Closes End Program for each of `ws` that was hung, and forgets a close asked of it. A commit
+    /// is no answer: a client drawing from another thread may still not read its requests.
     fn recovered(&mut self, ws: &[WindowId]) {
         let mut procs = Vec::new();
         for &w in ws {
             let was_hung = (self.hang.windows.get_mut(&w)).is_some_and(|h| {
                 h.close_asked = false;
-                let was_hung = h.liveness.answered();
+                let was_hung = std::mem::take(&mut h.hung);
                 // It reads the close only now, and may ask to save inside its own window.
                 h.close_ignored &= !was_hung;
                 was_hung
@@ -406,7 +360,7 @@ impl State {
         if let Some(old) = self.hang.pings.insert(target, timer) {
             self.handle.remove(old);
         }
-        self.window_hang(w).liveness.pinged(Instant::now());
+        self.window_hang(w).pinged = Some(Instant::now());
     }
 
     pub fn pong(&mut self, client: ShellClient) {
@@ -445,16 +399,13 @@ impl State {
         self.hang.pings.remove(&target);
         let ws = self.windows_of(target);
         if ws.iter().all(|&w| self.unseen(w)) {
-            for w in ws {
-                self.window_hang(w).liveness.excused();
-            }
             return;
         }
         if ws.first().is_some_and(|&w| self.drop_exited(w)) {
             return;
         }
         for w in ws {
-            self.window_hang(w).liveness.timed_out();
+            self.window_hang(w).hung = true;
             self.show_hung(w);
             self.offer_end(w);
         }
@@ -601,8 +552,7 @@ impl State {
     }
 
     pub(crate) fn hangs(&self, proc: Proc) -> bool {
-        (self.hang.windows.iter())
-            .any(|(&w, h)| h.liveness.is_hung() && self.proc_of(w) == Some(proc))
+        (self.hang.windows.iter()).any(|(&w, h)| h.hung && self.proc_of(w) == Some(proc))
     }
 
     /// None while a closing session end lists them.
@@ -611,7 +561,7 @@ impl State {
             return;
         }
         let due: Vec<WindowId> = (self.hang.windows.iter())
-            .filter(|(_, h)| h.close_asked && h.liveness.is_hung())
+            .filter(|(_, h)| h.close_asked && h.hung)
             .map(|(&w, _)| w)
             .collect();
         for w in due {
@@ -1022,29 +972,12 @@ mod tests {
     fn a_ping_goes_out_at_once_and_the_next_waits_its_interval_out() {
         for (every, ms) in [(PING_EVERY, 2000), (WATCH_EVERY, 5000)] {
             let t0 = Instant::now();
-            let mut l = Liveness::default();
-            assert!(l.due(t0, false, every), "never pinged");
-            l.pinged(t0);
-            assert!(!l.due(at(t0, ms), true, every), "no ping while one is out");
-            assert!(!l.due(at(t0, ms - 1), false, every), "answered, but too soon");
-            assert!(l.due(at(t0, ms), false, every), "{ms} ms on");
+            let mut h = WindowHang::default();
+            assert!(h.due(t0, every), "never pinged");
+            h.pinged = Some(t0);
+            assert!(!h.due(at(t0, ms - 1), every), "too soon");
+            assert!(h.due(at(t0, ms), every), "{ms} ms on");
         }
-    }
-
-    #[test]
-    fn an_unanswered_ping_marks_the_window_hung_until_the_next_is_answered() {
-        let t0 = Instant::now();
-        let mut l = Liveness::default();
-        assert!(!l.hung(false), "not hung without a ping");
-        assert!(!l.hung(true), "another window's ping out is not a timeout");
-        l.pinged(t0);
-        assert!(!l.hung(true), "a ping still out is not hung yet");
-        l.timed_out();
-        assert!(l.hung(false), "hung after the timeout");
-        assert!(l.due(at(t0, 5000), false, PING_EVERY), "input pings a hung window again");
-        l.pinged(at(t0, 5000));
-        assert!(l.hung(true), "still hung while the new ping is out");
-        assert!(!l.hung(false), "the new ping answered clears it");
     }
 
     #[test]
@@ -1911,17 +1844,6 @@ mod tests {
             });
         });
         assert_eq!(ignored(&mut h), [false; 4], "a portal's file chooser over it answered");
-    }
-
-    #[test]
-    fn a_hung_window_answering_again_reports_its_recovery_once() {
-        let mut l = Liveness::default();
-        assert!(!l.answered(), "a window never hung did not recover");
-        l.pinged(Instant::now());
-        l.timed_out();
-        assert!(l.answered(), "the first answer after a timeout is a recovery");
-        assert!(!l.answered(), "a second answer is not");
-        assert!(!l.hung(false), "not hung after recovering");
     }
 
     #[test]
