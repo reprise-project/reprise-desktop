@@ -1547,9 +1547,12 @@ pub(crate) const DELAYED: &str = "Error exit delayed from previous errors";
 const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specification"];
 
 /// How bsdtar, gzip, xz and zstd say that a file ends too early.
-const CUT_OFF: [&str; 5] = [
+const CUT_OFF: [&str; 7] = [
     ": Truncated input file",
     ": Truncated tar archive",
+    ": Truncated ZIP file",
+    // Listing unpacks a zip only when the list at its end is missing; -5 is no more data.
+    "bsdtar: ZIP decompression failed (-5)",
     ": truncated ",
     "nexpected end of ",
     ": premature end",
@@ -2226,14 +2229,20 @@ pub(crate) mod tests {
             "bsdtar: Truncated input file (needed 300032 bytes, only 0 available)",
             "x a.bin: Truncated tar archive detected while reading data: Unknown error -1",
             "bsdtar: Error opening archive: truncated bzip2 input",
+            "bsdtar: Truncated ZIP file header",
+            "in/b.txt: Truncated ZIP file data: Unknown error 134",
+            "bsdtar: ZIP decompression failed (-5)",
             "gzip: stdin: unexpected end of file",
             "xz: (stdin): Unexpected end of input",
             "/*stdin*\\ : Read error (39) : premature end ",
         ] {
             assert_eq!(said(line.as_bytes(), "nothing"), tr!("archive-cut-off"), "{line}");
         }
-        let part = "Truncated RAR5 archive: file continues in a subsequent volume";
-        assert_eq!(said(format!("bsdtar: {part}\n").as_bytes(), "nothing"), part);
+        // The first part of a RAR and of a 7z, which are whole.
+        for part in ["Truncated RAR5 archive: file continues in a subsequent volume", "Seek error"]
+        {
+            assert_eq!(said(format!("bsdtar: {part}\n").as_bytes(), "nothing"), part);
+        }
         assert_eq!(said(b"bsdtar: a.txt: Not found\n", "nothing"), "a.txt: Not found");
         assert_eq!(said(b"", "nothing"), "nothing");
     }
