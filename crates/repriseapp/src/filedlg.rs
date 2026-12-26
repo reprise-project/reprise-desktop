@@ -438,7 +438,7 @@ fn found_listing(
 }
 
 /// The tool behind the dialog's search: [`reprisefs::search::try_run`] unless a test gives another.
-type Runner = Arc<dyn Fn(&Query, &AtomicBool) -> Option<Vec<PathBuf>> + Send + Sync>;
+type Runner = Arc<dyn Fn(&Query, &AtomicBool) -> Option<reprisefs::search::Found> + Send + Sync>;
 
 /// A search Enter asked for, read on a listing thread; dropping it stops the tool.
 struct Searching {
@@ -450,6 +450,8 @@ struct Searching {
 /// What search `serial` found, read as a listing is ([`read`]).
 struct Found {
     serial: u64,
+    /// The search stopped at its limit or its time.
+    cut: bool,
     read: Read,
     no_tool: bool,
 }
@@ -2340,17 +2342,20 @@ impl Host {
             let globs = Arc::new(reprisefs::apps::mime_globs());
             let mut query = Query::typed(&text, &root, &globs);
             query.filter.hidden = hidden;
-            let paths = match run {
+            let found = match run {
                 Some(run) => run(&query, &stop),
-                None => reprisefs::search::try_run(&query, &stop).map(|found| found.paths),
+                None => reprisefs::search::try_run(&query, &stop),
             };
-            let live = (paths.iter().flatten())
+            let no_tool = found.is_none();
+            let found = found.unwrap_or_default();
+            let cut = found.cut || found.paths.len() >= query.limit;
+            let live = (found.paths.iter())
                 .take_while(|_| !stop.load(Ordering::Relaxed))
                 .map(PathBuf::as_path);
             let rows = reprisefs::listing::found_rows(live, &globs, shown, hidden, keep);
             let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
             let read = Read { path: query.root, rows, unread: None, icons, sizes, device: None };
-            Found { serial, read, no_tool: paths.is_none() }
+            Found { serial, cut, read, no_tool }
         });
         self.searching = Some(Searching { serial, _cancel: cancel, job });
     }
@@ -2380,6 +2385,9 @@ impl Host {
         }
         if found.no_tool {
             dlg.say(reprisefs::search::no_tool());
+        }
+        if found.cut {
+            dlg.found_in_part();
         }
         // As in `show_read`: the rows are others now.
         self.clicks.reset();

@@ -561,9 +561,14 @@ fn results_show_their_folders_until_the_text_changes_or_esc_empties_it() {
     assert_eq!(titles, ["Name", "In Folder", "Size", "Type", "Date Modified"]);
     assert_eq!(d.shell.sort, Some((3, false)), "still by Type, descending");
     assert_eq!(d.entries()[1].folder, "/home/u/Documents");
-    assert_eq!(d.chrome.nav.crumbs.crumbs[0].label, "Search results in Documents");
+    let said = |d: &FileDlg| d.chrome.nav.crumbs.crumbs[0].label.clone();
+    assert_eq!(said(&d), "Search results in Documents");
+    d.found_in_part();
+    let shown = plan_results().len();
+    assert_eq!(said(&d), format!("The search stopped early: {shown} matches shown"));
     assert_eq!(d.remembered().sort, shellview::Field::Kind);
     assert!(matches!(key(&mut d, form::Key::Edit(EditKey::Insert("x".into()))), Event::Refresh));
+    assert_eq!(said(&d), "Search results in Documents", "the folder's rows, narrowed");
     assert!(names(&d).is_empty(), "the folder narrows to \"planx\" again");
     assert_eq!(d.shell.fields, shellview::details_fields());
     assert_eq!(d.shell.sort, Some((2, false)));

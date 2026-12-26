@@ -4,6 +4,7 @@
 //! names a result by its full path; Rename, Delete and Pin leave results alone.
 
 use super::{Event, FileDlg};
+use crate::controls::breadcrumb;
 use crate::controls::listview;
 use crate::controls::shellview::{self, Entry, Field, Mode};
 
@@ -82,6 +83,13 @@ impl FileDlg {
         self.marquee = None;
         self.note_misses();
         true
+    }
+
+    /// After [`FileDlg::set_found`], when that search ended before it had looked everywhere: the
+    /// address bar says so until the text changes.
+    pub fn found_in_part(&mut self) {
+        let label = tr!("filedlg-search-cut", objects = self.shell.entries.len());
+        self.chrome.nav.crumbs.crumbs = vec![breadcrumb::Crumb { label, inert: false }];
     }
 
     pub fn found_shown(&self) -> bool {

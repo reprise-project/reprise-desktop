@@ -316,7 +316,8 @@ impl Explorer {
         {
             self.status.panels[0].text = text;
         }
-        if chosen.is_empty()
+        // Selecting all takes along no more than the search found.
+        if (chosen.is_empty() || chosen.len() == self.items.len())
             && let Some(text) = self.search.said(self.items.len())
         {
             self.status.panels[0].text = text;
