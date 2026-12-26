@@ -183,7 +183,10 @@ fn read_at(dir: &std::fs::File) -> std::io::Result<Option<Old>> {
         Err(e) => match e.raw_os_error() {
             Some(libc::ENOENT) => return Ok(None),
             Some(libc::ELOOP) => {
-                return Err(std::io::Error::other("the folder's .hidden is a link"));
+                return Err(crate::ops::of_entry(
+                    std::io::ErrorKind::Other,
+                    tr!("hidden-is-a-link"),
+                ));
             }
             _ => return Err(e),
         },
