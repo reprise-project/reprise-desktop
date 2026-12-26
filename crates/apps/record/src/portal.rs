@@ -2,6 +2,7 @@
 //! the recorder's session without a dialog and casts every screen (docs/security.md).
 
 use reprisebus::portal::{self, CreateResults, Ignored, Options, PORTAL, PORTAL_PATH};
+use reprisekit::tr;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
@@ -107,5 +108,8 @@ where
     R: DeserializeOwned + Type,
 {
     let asked = portal::request(conn, SCREENCAST, method, Some(ANSWER), body);
-    zbus::block_on(asked).map_err(|e| format!("{method}: {e}"))
+    zbus::block_on(asked).map_err(|e| match e {
+        portal::Error::Bus(e) if reprisebus::error::no_service(&e) => tr!("no-portal"),
+        e => format!("{method}: {e}"),
+    })
 }
