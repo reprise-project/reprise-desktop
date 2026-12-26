@@ -1,4 +1,5 @@
-//! A touchscreen whose taps go through `State::process_input` like libinput's.
+//! A touchscreen whose taps go through `State::process_input` like libinput's, and the backend it
+//! shares with the test touchpad.
 
 use smithay::backend::input::{
     AbsolutePositionEvent, Device, DeviceCapability, Event, InputBackend, InputEvent, InputTime,
@@ -6,24 +7,32 @@ use smithay::backend::input::{
     TouchUpEvent, UnusedEvent,
 };
 
+use super::touchpad::Swipe;
 use super::{Harness, TestClient};
 
-pub struct Touchscreen;
+pub struct TestInput;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Screen;
+pub enum TestDevice {
+    Touchpad,
+    Touchscreen,
+}
 
-impl Device for Screen {
+impl Device for TestDevice {
     fn id(&self) -> String {
-        "test touchscreen".into()
+        self.name()
     }
 
     fn name(&self) -> String {
-        "test touchscreen".into()
+        format!("test {self:?}")
     }
 
     fn has_capability(&self, capability: DeviceCapability) -> bool {
-        matches!(capability, DeviceCapability::Touch)
+        capability
+            == match self {
+                TestDevice::Touchpad => DeviceCapability::Gesture,
+                TestDevice::Touchscreen => DeviceCapability::Touch,
+            }
     }
 
     fn usb_id(&self) -> Option<(u32, u32)> {
@@ -42,23 +51,23 @@ pub struct Finger {
     y: f64,
 }
 
-impl Event<Touchscreen> for Finger {
+impl Event<TestInput> for Finger {
     fn time(&self) -> InputTime {
         InputTime::now()
     }
 
-    fn device(&self) -> Screen {
-        Screen
+    fn device(&self) -> TestDevice {
+        TestDevice::Touchscreen
     }
 }
 
-impl TouchEvent<Touchscreen> for Finger {
+impl TouchEvent<TestInput> for Finger {
     fn slot(&self) -> TouchSlot {
         TouchSlot::from(Some(self.slot))
     }
 }
 
-impl AbsolutePositionEvent<Touchscreen> for Finger {
+impl AbsolutePositionEvent<TestInput> for Finger {
     fn x(&self) -> f64 {
         self.x
     }
@@ -76,14 +85,14 @@ impl AbsolutePositionEvent<Touchscreen> for Finger {
     }
 }
 
-impl TouchDownEvent<Touchscreen> for Finger {}
-impl TouchUpEvent<Touchscreen> for Finger {}
-impl TouchMotionEvent<Touchscreen> for Finger {}
-impl TouchCancelEvent<Touchscreen> for Finger {}
-impl TouchFrameEvent<Touchscreen> for Finger {}
+impl TouchDownEvent<TestInput> for Finger {}
+impl TouchUpEvent<TestInput> for Finger {}
+impl TouchMotionEvent<TestInput> for Finger {}
+impl TouchCancelEvent<TestInput> for Finger {}
+impl TouchFrameEvent<TestInput> for Finger {}
 
-impl InputBackend for Touchscreen {
-    type Device = Screen;
+impl InputBackend for TestInput {
+    type Device = TestDevice;
 
     type KeyboardKeyEvent = UnusedEvent;
     type PointerAxisEvent = UnusedEvent;
@@ -91,9 +100,9 @@ impl InputBackend for Touchscreen {
     type PointerMotionEvent = UnusedEvent;
     type PointerMotionAbsoluteEvent = UnusedEvent;
 
-    type GestureSwipeBeginEvent = UnusedEvent;
-    type GestureSwipeUpdateEvent = UnusedEvent;
-    type GestureSwipeEndEvent = UnusedEvent;
+    type GestureSwipeBeginEvent = Swipe;
+    type GestureSwipeUpdateEvent = Swipe;
+    type GestureSwipeEndEvent = Swipe;
     type GesturePinchBeginEvent = UnusedEvent;
     type GesturePinchUpdateEvent = UnusedEvent;
     type GesturePinchEndEvent = UnusedEvent;
@@ -121,7 +130,7 @@ impl InputBackend for Touchscreen {
 impl Harness {
     /// Spanning the layout; the seat offers wl_touch from now on.
     pub fn add_touchscreen(&mut self) {
-        self.state.touch_added(&Screen);
+        self.state.touch_added(&TestDevice::Touchscreen);
     }
 
     /// At a layout point.
@@ -132,46 +141,37 @@ impl Harness {
 
     /// At a layout point; down until [`Harness::finger_up`].
     pub fn finger_down(&mut self, slot: u32, x: f64, y: f64) {
-        let area = self.state.absolute_area().to_f64();
-        let finger = || Finger {
-            slot,
-            x: (x - area.loc.x) / area.size.w,
-            y: (y - area.loc.y) / area.size.h,
-        };
-        let s = &mut self.state;
-        s.process_input::<Touchscreen>(InputEvent::TouchDown { event: finger() });
-        s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });
-        self.dispatch();
+        self.touch(slot, Some((x, y)), |event| InputEvent::TouchDown { event });
     }
 
     /// To a layout point.
     pub fn finger_to(&mut self, slot: u32, x: f64, y: f64) {
-        let area = self.state.absolute_area().to_f64();
-        let finger = || Finger {
-            slot,
-            x: (x - area.loc.x) / area.size.w,
-            y: (y - area.loc.y) / area.size.h,
-        };
-        let s = &mut self.state;
-        s.process_input::<Touchscreen>(InputEvent::TouchMotion { event: finger() });
-        s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });
-        self.dispatch();
+        self.touch(slot, Some((x, y)), |event| InputEvent::TouchMotion { event });
     }
 
     /// As libinput cancels a palm.
     pub fn finger_cancel(&mut self, slot: u32) {
-        let finger = || Finger { slot, x: 0.0, y: 0.0 };
-        let s = &mut self.state;
-        s.process_input::<Touchscreen>(InputEvent::TouchCancel { event: finger() });
-        s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });
-        self.dispatch();
+        self.touch(slot, None, |event| InputEvent::TouchCancel { event });
     }
 
     pub fn finger_up(&mut self, slot: u32) {
-        let finger = || Finger { slot, x: 0.0, y: 0.0 };
-        let s = &mut self.state;
-        s.process_input::<Touchscreen>(InputEvent::TouchUp { event: finger() });
-        s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });
+        self.touch(slot, None, |event| InputEvent::TouchUp { event });
+    }
+
+    /// `event` and its frame, at a layout point or, for an event that carries none, None.
+    fn touch(
+        &mut self,
+        slot: u32,
+        at: Option<(f64, f64)>,
+        event: impl FnOnce(Finger) -> InputEvent<TestInput>,
+    ) {
+        let area = self.state.absolute_area().to_f64();
+        let (x, y) = at.map_or((0.0, 0.0), |(x, y)| {
+            ((x - area.loc.x) / area.size.w, (y - area.loc.y) / area.size.h)
+        });
+        let finger = || Finger { slot, x, y };
+        self.state.process_input(event(finger()));
+        self.state.process_input::<TestInput>(InputEvent::TouchFrame { event: finger() });
         self.dispatch();
     }
 }

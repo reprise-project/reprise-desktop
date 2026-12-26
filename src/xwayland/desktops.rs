@@ -358,7 +358,7 @@ mod tests {
         let unset = x_answer(&mut h, &x, &vec![], |c| prop32(c, id, "_NET_WM_DESKTOP"));
         assert_eq!(unset, Vec::<u32>::new(), "withdrawn, it has no desktop");
         h.state.switch_desktop(1);
-        let again = h.reshow_x11(&x, id);
+        let again = h.show_x11(&x, id);
         assert_eq!(h.state.desktop_of(again), Some(1), "it opens on desktop 2");
     }
 

@@ -577,7 +577,7 @@ mod tests {
         let (kind, window) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
         (x.conn().change_property32(PropMode::REPLACE, id, kind, window, &[xid]))
             .expect("WM_TRANSIENT_FOR");
-        let cover = h.reshow_x11(&x, id);
+        let cover = h.show_x11(&x, id);
         assert!(h.state.is_owner_of(main, cover));
         assert!(crate::window::tests::above(&h, prompt.id, cover));
     }

@@ -1879,7 +1879,7 @@ pub(crate) mod tests {
                 (x.conn())
                     .change_property32(PropMode::REPLACE, xid, kind, window, &parent)
                     .expect("WM_TRANSIENT_FOR");
-                splash = h.reshow_x11(&x, xid);
+                splash = h.show_x11(&x, xid);
                 assert!(h.state.is_owner_of(heir, splash));
                 assert_eq!(h.state.focused, Some(heir), "a parent it names itself");
             }
@@ -1978,7 +1978,7 @@ pub(crate) mod tests {
         for (time, keeps) in [(0, true), (1, false)] {
             set(named, "_NET_WM_USER_TIME", AtomEnum::CARDINAL, time);
             h.state.focus_window(editor);
-            let list = h.reshow_x11(&x, xid);
+            let list = h.show_x11(&x, xid);
             assert_eq!(h.state.focused == Some(editor), keeps, "time {time}");
             h.hide_x11(&x, list);
         }
@@ -2137,7 +2137,7 @@ pub(crate) mod tests {
         h.state.focus_window(editor);
         x.conn().map_window(xid).expect("map_window");
         send_ask(&x, xid);
-        let dialog = h.reshow_x11(&x, xid);
+        let dialog = h.show_x11(&x, xid);
         h.until("it has it asked before it shows", |s| s.focused == Some(dialog));
     }
 

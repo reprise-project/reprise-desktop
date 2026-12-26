@@ -89,17 +89,22 @@ impl TestClient {
 
     /// Turn `name` off in a configuration `trial` covers, as Settings' "Show only on" does.
     pub fn apply_off_covered(&self, trial: &Trial, name: &str) -> Answer {
+        let (head, conf, answer) = self.configuration(name);
+        conf.disable_head(&head.head);
+        trial.object.cover(&conf);
+        conf.apply();
+        answer
+    }
+
+    /// Head `name` with an empty configuration at the serial last heard.
+    fn configuration(&self, name: &str) -> (&SeenHead, ZwlrOutputConfigurationV1, Answer) {
         let o = &self.side.output_mgmt;
         let manager = o.manager.as_ref().expect("manage_outputs first");
         let head = (o.heads.iter())
             .find(|x| x.name == name)
             .unwrap_or_else(|| panic!("{name} is announced"));
         let answer = Answer::default();
-        let conf = manager.create_configuration(o.serial, &self.qh(), answer.clone());
-        conf.disable_head(&head.head);
-        trial.object.cover(&conf);
-        conf.apply();
-        answer
+        (head, manager.create_configuration(o.serial, &self.qh(), answer.clone()), answer)
     }
 
     /// `name` in its `w`x`h` mode, not yet applied.
@@ -109,16 +114,11 @@ impl TestClient {
         w: i32,
         h: i32,
     ) -> (ZwlrOutputConfigurationV1, Answer) {
-        let o = &self.side.output_mgmt;
-        let manager = o.manager.as_ref().expect("manage_outputs first");
-        let head = (o.heads.iter())
-            .find(|x| x.name == name)
-            .unwrap_or_else(|| panic!("{name} is announced"));
+        let (head, conf, answer) = self.configuration(name);
+        let modes = &self.side.output_mgmt.modes;
         let mode = (head.modes.iter())
-            .find(|m| o.modes.iter().any(|(x, size)| x == *m && *size == (w, h)))
+            .find(|m| modes.iter().any(|(x, size)| x == *m && *size == (w, h)))
             .unwrap_or_else(|| panic!("{name} lists {w}x{h}"));
-        let answer = Answer::default();
-        let conf = manager.create_configuration(o.serial, &self.qh(), answer.clone());
         let ch: ZwlrOutputConfigurationHeadV1 = conf.enable_head(&head.head, &self.qh(), ());
         ch.set_mode(mode);
         (conf, answer)
