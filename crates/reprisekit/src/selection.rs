@@ -28,19 +28,12 @@ impl Selection {
     pub fn click(&mut self, i: usize, mods: Mods) {
         self.placed = false;
         if mods.shift {
-            let Some(anchor) = self.anchor.or(self.focus) else {
-                self.set = BTreeSet::from([i]);
-                self.focus = Some(i);
-                self.anchor = Some(i);
-                return;
-            };
+            let anchor = self.anchor.or(self.focus).unwrap_or(i);
             self.anchor = Some(anchor);
-            let range = range_between(anchor, i);
-            if mods.ctrl {
-                self.set.extend(range);
-            } else {
-                self.set = range.collect();
+            if !mods.ctrl {
+                self.set.clear();
             }
+            self.set.extend(range_between(anchor, i));
             self.focus = Some(i);
         } else if mods.ctrl {
             if !self.set.remove(&i) {
@@ -112,16 +105,11 @@ impl Selection {
     }
 
     pub fn move_focus(&mut self, to: usize, mods: Mods) {
-        self.placed = false;
-        if mods.shift {
-            let anchor = self.anchor.or(self.focus).unwrap_or(to);
-            self.anchor = Some(anchor);
-            self.set = range_between(anchor, to).collect();
-            self.focus = Some(to);
-        } else if mods.ctrl {
+        if mods.ctrl && !mods.shift {
+            self.placed = false;
             self.focus = Some(to);
         } else {
-            self.click(to, Mods::default());
+            self.click(to, Mods { ctrl: false, ..mods });
         }
     }
 
@@ -636,6 +624,13 @@ mod tests {
         assert_eq!(s.set, BTreeSet::from([4]));
         assert_eq!(s.anchor, Some(4));
         assert_eq!(s.focus, Some(4));
+
+        let mut s = Selection::default();
+        s.select_all(3);
+        s.click(1, Mods { ctrl: true, shift: true });
+        assert_eq!(s.set, (0..3).collect(), "Ctrl+Shift takes nothing away");
+        s.move_focus(2, Mods { ctrl: true, shift: true });
+        assert_eq!(s.set, BTreeSet::from([1, 2]), "the arrows select the range alone");
     }
 
     #[test]
