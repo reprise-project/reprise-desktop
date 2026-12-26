@@ -373,7 +373,6 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     let about = aboutbox::Fields {
         product: "Reprise".into(),
         version: "Version 0.1.0 (Build a1b2c3d : 6.9.0-generic)".into(),
-        copyright: "".into(),
         facts: [
             "Example CPU @ 2.00GHz".into(),
             "Video:  amdgpu".into(),
