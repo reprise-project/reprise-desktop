@@ -376,7 +376,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
 pub fn shows_whole(s: &Sheet, f: &Form, word: &str) -> bool {
     let packed = |t: &str| t.split_whitespace().collect::<String>();
     let whole = |id: &str, text: &str| {
-        let shown = match f.item(id).map(|i| &i.control) {
+        let shown = match f.control(id) {
             Some(Control::Label { text: shown, .. }) => {
                 packed(shown) == packed(&escape_mnemonic(text))
             }

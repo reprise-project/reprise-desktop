@@ -47,13 +47,6 @@ fn states() -> Vec<(&'static str, Form)> {
     ]
 }
 
-fn label(f: &Form, id: &str) -> String {
-    match f.item(id).map(|i| &i.control) {
-        Some(Control::Label { text, .. }) => text.clone(),
-        _ => String::new(),
-    }
-}
-
 #[test]
 fn the_dialog_fits_its_text_under_every_interface() {
     let over = interfaces::form_overflows(|_, _, _| {
@@ -83,32 +76,28 @@ fn the_rows_under_the_name_follow_the_printer_picked() {
     let mut d = dests();
     d.push(Dest { location: "R&D".into(), ..Default::default() });
     let mut f = form(Some(&d), 0, 3);
-    assert_eq!(label(&f, STATUS), "Ready");
-    assert_eq!(label(&f, WHERE), "Second floor");
+    assert_eq!(f.label(STATUS).unwrap(), "Ready");
+    assert_eq!(f.label(WHERE).unwrap(), "Second floor");
     f.set_combo(PRINTER, 1);
     follow(&mut f, &d);
-    assert_eq!(label(&f, STATUS), "Paused: Out of paper");
-    assert_eq!(label(&f, COMMENT), "Virtual PDF Printer");
+    assert_eq!(f.label(STATUS).unwrap(), "Paused: Out of paper");
+    assert_eq!(f.label(COMMENT).unwrap(), "Virtual PDF Printer");
     f.set_combo(PRINTER, 2);
     follow(&mut f, &d);
-    assert_eq!(crate::text::split_mnemonic(&label(&f, WHERE)), ("R&D".into(), None));
-}
-
-fn enabled(f: &Form, id: &str) -> bool {
-    matches!(f.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
+    assert_eq!(crate::text::split_mnemonic(f.label(WHERE).unwrap()), ("R&D".into(), None));
 }
 
 #[test]
 fn preferences_lights_for_a_printer_that_reports_a_choice() {
     let d = dests();
     let mut f = form(Some(&d), 0, 3);
-    assert!(enabled(&f, PREFS), "Laser reports two-sided");
+    assert_eq!(f.enabled(PREFS), Some(true), "Laser reports two-sided");
     f.set_combo(PRINTER, 1);
     follow(&mut f, &d);
-    assert!(!enabled(&f, PREFS), "PDF reports none");
-    assert!(!enabled(&form(None, 0, 1), PREFS), "greyed while looking");
+    assert_eq!(f.enabled(PREFS), Some(false), "PDF reports none");
+    assert_eq!(form(None, 0, 1).enabled(PREFS), Some(false), "greyed while looking");
     let pdf = pdf_alone(NoDest::NotRunning);
-    assert!(!enabled(&form(Some(&pdf), 0, 3), PREFS), "Save as PDF");
+    assert_eq!(form(Some(&pdf), 0, 3).enabled(PREFS), Some(false), "Save as PDF");
 }
 
 #[test]
@@ -159,15 +148,9 @@ fn a_one_page_document_greys_pages_and_its_boxes() {
     let d = dests();
     let f = form(Some(&d), 0, 1);
     for id in [FROM, TO] {
-        assert!(
-            matches!(f.item(id).map(|i| &i.control), Some(Control::Edit { enabled: false, .. })),
-            "{id} is greyed"
-        );
+        assert_eq!(f.enabled(id), Some(false), "{id} is greyed");
     }
-    assert!(matches!(
-        f.item(PAGES).map(|i| &i.control),
-        Some(Control::Radio { enabled: false, .. })
-    ));
+    assert_eq!(f.enabled(PAGES), Some(false));
 }
 
 #[test]

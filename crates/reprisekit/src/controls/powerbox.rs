@@ -103,14 +103,14 @@ pub fn sync(form: &mut Form, choices: &[Choice]) -> bool {
     let picked = form.combo_selected(CHOICE).and_then(|i| choices.get(i));
     let tip = picked.map(|c| c.tip()).unwrap_or_default();
     let mut changed = false;
-    if let Some(form::Control::Lines(lines)) = form.item(TIP).map(|i| &i.control)
-        && lines.as_slice() != [tip.as_str()]
+    if let Some(lines) = form.lines(TIP)
+        && *lines != [tip.as_str()]
     {
         form.set_lines(TIP, &[tip]);
         changed = true;
     }
     let live = !form.checked(UPDATES).unwrap_or(false);
-    if let Some(form::Control::Button { enabled, .. }) = form.item(RESTART_INTO).map(|i| &i.control)
+    if let Some(form::Control::Button { enabled, .. }) = form.control(RESTART_INTO)
         && *enabled != live
     {
         form.set_enabled(RESTART_INTO, live);

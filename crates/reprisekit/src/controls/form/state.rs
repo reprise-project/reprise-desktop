@@ -5,7 +5,10 @@ use crate::raster::{Canvas, Rect};
 
 use super::item::Item;
 use super::{Control, Drag, Form};
-use crate::controls::listbox;
+use crate::controls::combo::Combo;
+use crate::controls::listbox::{self, ListBox};
+use crate::controls::updown::UpDown;
+use crate::textedit::TextEdit;
 
 impl Form {
     /// Takes over `old`'s hot or held item and a thumb's drag when the host rebuilds the page under
@@ -82,7 +85,7 @@ impl Form {
     pub fn refill_lists(&mut self, from: &Form) {
         for it in &mut self.items {
             if let Control::Combo(c) = &mut it.control
-                && let Some(Control::Combo(new)) = from.item(it.id).map(|i| &i.control)
+                && let Some(new) = from.combo(it.id)
             {
                 c.refill(new);
             }
@@ -155,22 +158,121 @@ impl Form {
         self.items.iter_mut().find(|i| i.id == id)
     }
 
-    pub fn combo_selected(&self, id: &str) -> Option<usize> {
-        match self.item(id).map(|i| &i.control) {
-            Some(Control::Combo(c)) => Some(c.selected),
+    pub fn control(&self, id: &str) -> Option<&Control> {
+        self.item(id).map(|i| &i.control)
+    }
+
+    pub fn control_mut(&mut self, id: &str) -> Option<&mut Control> {
+        self.item_mut(id).map(|i| &mut i.control)
+    }
+
+    pub fn list(&self, id: &str) -> Option<&ListBox> {
+        match self.control(id) {
+            Some(Control::ListBox { list, .. }) => Some(list),
             _ => None,
         }
     }
 
+    pub fn list_mut(&mut self, id: &str) -> Option<&mut ListBox> {
+        match self.control_mut(id) {
+            Some(Control::ListBox { list, .. }) => Some(list),
+            _ => None,
+        }
+    }
+
+    pub fn edit(&self, id: &str) -> Option<&TextEdit> {
+        match self.control(id) {
+            Some(Control::Edit { edit, .. }) => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub fn edit_mut(&mut self, id: &str) -> Option<&mut TextEdit> {
+        match self.control_mut(id) {
+            Some(Control::Edit { edit, .. }) => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub fn combo(&self, id: &str) -> Option<&Combo> {
+        match self.control(id) {
+            Some(Control::Combo(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub fn combo_mut(&mut self, id: &str) -> Option<&mut Combo> {
+        match self.control_mut(id) {
+            Some(Control::Combo(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub fn spin(&self, id: &str) -> Option<&UpDown> {
+        match self.control(id) {
+            Some(Control::UpDown(u)) => Some(u),
+            _ => None,
+        }
+    }
+
+    pub fn spin_mut(&mut self, id: &str) -> Option<&mut UpDown> {
+        match self.control_mut(id) {
+            Some(Control::UpDown(u)) => Some(u),
+            _ => None,
+        }
+    }
+
+    pub fn label(&self, id: &str) -> Option<&str> {
+        match self.control(id) {
+            Some(Control::Label { text, .. }) => Some(text),
+            _ => None,
+        }
+    }
+
+    pub fn lines(&self, id: &str) -> Option<&[String]> {
+        match self.control(id) {
+            Some(Control::Lines(l)) => Some(l),
+            _ => None,
+        }
+    }
+
+    /// `None` also for a control that has no greyed state.
+    pub fn enabled(&self, id: &str) -> Option<bool> {
+        match self.control(id)? {
+            Control::Label { enabled, .. }
+            | Control::Check { enabled, .. }
+            | Control::Radio { enabled, .. }
+            | Control::Button { enabled, .. }
+            | Control::Link { enabled, .. }
+            | Control::Edit { enabled, .. }
+            | Control::Group { enabled, .. } => Some(*enabled),
+            Control::Combo(c) => Some(c.enabled),
+            Control::UpDown(u) => Some(u.enabled),
+            Control::Color(b) => Some(b.enabled),
+            Control::TrackBar(t) => Some(t.enabled),
+            Control::Calendar(cal) => Some(cal.enabled),
+            Control::Time(tf) => Some(tf.enabled),
+            Control::HotKey(h) => Some(h.enabled),
+            Control::Memo(m) => Some(m.enabled),
+            Control::ListBox { list, .. } => Some(list.enabled),
+            Control::Arrange(a) => Some(a.enabled),
+            _ => None,
+        }
+    }
+
+    pub fn combo_selected(&self, id: &str) -> Option<usize> {
+        self.combo(id).map(|c| c.selected)
+    }
+
     pub fn track_pos(&self, id: &str) -> Option<usize> {
-        match self.item(id).map(|i| &i.control) {
+        match self.control(id) {
             Some(Control::TrackBar(t)) => Some(t.pos),
             _ => None,
         }
     }
 
     pub fn checked(&self, id: &str) -> Option<bool> {
-        match self.item(id).map(|i| &i.control) {
+        match self.control(id) {
             Some(Control::Check { checked, .. }) | Some(Control::Radio { checked, .. }) => {
                 Some(*checked)
             }
@@ -180,16 +282,13 @@ impl Form {
 
     /// "" when `id` is missing or not an edit.
     pub fn edit_text(&self, id: &str) -> &str {
-        match self.item(id).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) => edit.text(),
-            _ => "",
-        }
+        self.edit(id).map_or("", TextEdit::text)
     }
 
     /// Draws a secret edit's value while `on`. The scroll offset counts in what was drawn, so it
     /// starts again at the left.
     pub fn set_shown(&mut self, id: &str, on: bool) {
-        if let Some(Control::Edit { edit, first, .. }) = self.item_mut(id).map(|i| &mut i.control) {
+        if let Some(Control::Edit { edit, first, .. }) = self.control_mut(id) {
             edit.set_shown(on);
             first.set(0);
         }
@@ -197,7 +296,7 @@ impl Form {
 
     /// A label's text, a note's one line, a group's title or a button's label.
     pub fn set_text(&mut self, id: &str, s: &str) {
-        match self.item_mut(id).map(|i| &mut i.control) {
+        match self.control_mut(id) {
             Some(Control::Label { text, .. }) => *text = s.to_string(),
             Some(Control::Group { title, .. }) => *title = s.to_string(),
             Some(Control::Button { label, .. } | Control::Check { label, .. }) => {
@@ -209,9 +308,7 @@ impl Form {
     }
 
     pub fn set_lines(&mut self, id: &str, s: &[String]) {
-        if let Some(Control::Lines(lines) | Control::GreyedLines(lines)) =
-            self.item_mut(id).map(|i| &mut i.control)
-        {
+        if let Some(Control::Lines(lines) | Control::GreyedLines(lines)) = self.control_mut(id) {
             *lines = s.to_vec();
         }
     }
@@ -225,9 +322,7 @@ impl Form {
     }
 
     pub fn set_picture(&mut self, id: &str, c: Canvas) {
-        if let Some(Control::Picture { canvas, sharp, .. }) =
-            self.item_mut(id).map(|i| &mut i.control)
-        {
+        if let Some(Control::Picture { canvas, sharp, .. }) = self.control_mut(id) {
             *canvas = Some(c);
             *sharp = None;
         }
@@ -235,9 +330,7 @@ impl Form {
 
     /// `twice` is the drawing at twice the size.
     pub fn set_sharp_picture(&mut self, id: &str, c: Canvas, twice: Canvas) {
-        if let Some(Control::Picture { canvas, sharp, .. }) =
-            self.item_mut(id).map(|i| &mut i.control)
-        {
+        if let Some(Control::Picture { canvas, sharp, .. }) = self.control_mut(id) {
             *canvas = Some(c);
             *sharp = Some(twice);
         }
@@ -246,7 +339,7 @@ impl Form {
     /// A three-state box leaves its indeterminate state.
     pub fn set_check(&mut self, id: &str, on: bool) {
         let at_stop = self.group_with_focused_stop(id);
-        match self.item_mut(id).map(|i| &mut i.control) {
+        match self.control_mut(id) {
             Some(Control::Check { checked, mixed, .. }) => {
                 *checked = on;
                 if let Some(m) = mixed {
@@ -284,7 +377,7 @@ impl Form {
     }
 
     pub fn check_state(&self, id: &str) -> Option<CheckState> {
-        match self.item(id).map(|i| &i.control) {
+        match self.control(id) {
             Some(Control::Check { mixed: Some(true), .. }) => Some(CheckState::Mixed),
             Some(Control::Check { checked: true, .. }) => Some(CheckState::On),
             Some(Control::Check { .. }) => Some(CheckState::Off),
@@ -294,9 +387,7 @@ impl Form {
 
     /// A two-state box reads `Mixed` as off.
     pub fn set_check_state(&mut self, id: &str, state: CheckState) {
-        if let Some(Control::Check { checked, mixed, .. }) =
-            self.item_mut(id).map(|i| &mut i.control)
-        {
+        if let Some(Control::Check { checked, mixed, .. }) = self.control_mut(id) {
             *checked = state == CheckState::On;
             if let Some(m) = mixed {
                 *m = state == CheckState::Mixed;
@@ -305,20 +396,20 @@ impl Form {
     }
 
     pub fn set_combo(&mut self, id: &str, selected: usize) {
-        if let Some(Control::Combo(c)) = self.item_mut(id).map(|i| &mut i.control) {
+        if let Some(c) = self.combo_mut(id) {
             c.selected = selected.min(c.items.len().saturating_sub(1));
         }
     }
 
     /// [`Combo::set_rows`](crate::controls::combo::Combo::set_rows) on combo `id`.
     pub fn set_combo_rows(&mut self, id: &str, rows: &[String], selected: usize, drop: usize) {
-        if let Some(Control::Combo(c)) = self.item_mut(id).map(|i| &mut i.control) {
+        if let Some(c) = self.combo_mut(id) {
             c.set_rows(rows, selected, drop);
         }
     }
 
     pub fn select_edit_text(&mut self, id: &str) {
-        if let Some(Control::Edit { edit, .. }) = self.item_mut(id).map(|i| &mut i.control) {
+        if let Some(edit) = self.edit_mut(id) {
             edit.select_all();
         }
     }
@@ -357,7 +448,7 @@ impl Form {
 
     /// From the text's start with nothing selected, as a read-only field shows it.
     pub fn show_edit_text(&mut self, id: &str, s: &str) {
-        if let Some(Control::Edit { edit, first, .. }) = self.item_mut(id).map(|i| &mut i.control)
+        if let Some(Control::Edit { edit, first, .. }) = self.control_mut(id)
             && edit.text() != s
         {
             edit.set_selected(s);

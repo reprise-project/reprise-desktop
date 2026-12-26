@@ -1,5 +1,4 @@
 use super::*;
-use crate::controls::form::Control;
 use crate::interfaces;
 use crate::interfaces::four_looks;
 use crate::theme::Theme;
@@ -156,9 +155,7 @@ fn page_keys_turn_within_the_document_and_grey_the_buttons_at_its_ends() {
     let mut pv = Preview::new(A4);
     pv.laid(3);
     let lay = layout(&pv, r, 1, TextUnits::ONE, &cm);
-    let enabled = |pv: &Preview, id| {
-        matches!(pv.form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
-    };
+    let enabled = |pv: &Preview, id| pv.form.enabled(id) == Some(true);
     assert!(!enabled(&pv, PREVIOUS) && enabled(&pv, NEXT));
     assert_eq!(
         pv.key(keysym::PAGE_UP, false, &lay),

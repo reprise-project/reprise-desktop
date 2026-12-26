@@ -209,14 +209,14 @@ pub fn change_icon_form(
 }
 
 pub fn change_icon_picked(form: &Form) -> Option<String> {
-    match form.item(CHANGE_ICON_LIST).map(|i| &i.control) {
+    match form.control(CHANGE_ICON_LIST) {
         Some(Control::IconList(l)) => l.picked().map(str::to_string),
         _ => None,
     }
 }
 
 pub fn change_icon_list_mut(form: &mut Form) -> Option<&mut crate::controls::iconlist::IconList> {
-    match form.item_mut(CHANGE_ICON_LIST).map(|i| &mut i.control) {
+    match form.control_mut(CHANGE_ICON_LIST) {
         Some(Control::IconList(l)) => Some(l),
         _ => None,
     }

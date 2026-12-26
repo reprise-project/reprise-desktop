@@ -892,10 +892,7 @@ mod tests {
     }
 
     fn line0(f: &Form) -> String {
-        match &f.item("line0").expect("the first line").control {
-            form::Control::Label { text, .. } => text.clone(),
-            other => panic!("a label, not {other:?}"),
-        }
+        f.label("line0").unwrap().to_string()
     }
 
     /// A deep folder stops widening the prompt at 553 px: the folder loses its start, so the
@@ -1061,10 +1058,7 @@ mod tests {
             (Work::Restore, "If you cancel, none of the items is restored."),
         ] {
             let (f, _) = of(Some(work), None);
-            match &f.item("cancels").expect("the line").control {
-                form::Control::Label { text, .. } => assert_eq!(text, says),
-                other => panic!("a label, not {other:?}"),
-            }
+            assert_eq!(f.label("cancels").unwrap(), says);
         }
     }
 
@@ -1104,10 +1098,7 @@ mod tests {
         for id in ["existing_size", "incoming_size", "incoming_modified", YES] {
             assert_eq!(rect(&built[0], id), rect(&built[1], id), "{id} stays");
         }
-        let label = |f: &Form, id: &str| match &f.item(id).expect("the line").control {
-            form::Control::Label { text, .. } => text.clone(),
-            other => panic!("a label, not {other:?}"),
-        };
+        let label = |f: &Form, id: &str| f.label(id).unwrap().to_string();
         assert_eq!(label(&built[0], "incoming_size"), "1.23 KB");
         assert_eq!(
             label(&built[1], "incoming_size"),
@@ -1195,10 +1186,7 @@ mod tests {
         assert_eq!(own(&comparing), own(&skipping(true, true)));
         assert_eq!(busy.focus(), None, "an Enter typed ahead presses nothing");
         for id in [YES, KEEP_BOTH, NO, CANCEL] {
-            let live = matches!(
-                busy.item(id).unwrap().control,
-                form::Control::Button { enabled: true, .. }
-            );
+            let live = busy.enabled(id) == Some(true);
             assert_eq!(live, id == CANCEL, "{id}");
         }
         let mut got = Vec::new();

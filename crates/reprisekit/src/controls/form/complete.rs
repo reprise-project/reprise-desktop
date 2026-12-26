@@ -15,9 +15,7 @@ use super::{Control, Event, Form, Hit, Key, Part};
 impl Form {
     /// Completes the path typed into editable combo `id`.
     pub fn set_completion(&mut self, id: &'static str, pc: PathComplete) {
-        if let Some(i) = self.index_of(id)
-            && let Some(c) = self.combo_mut(i)
-        {
+        if let Some(c) = self.combo_mut(id) {
             c.complete = Some(Box::new(pc));
         }
     }
@@ -25,13 +23,13 @@ impl Form {
     /// For the host's folder listings.
     pub fn completion_mut(&mut self) -> Option<(&mut PathComplete, &mut TextEdit)> {
         let i = self.completed()?;
-        self.combo_mut(i)?.completion_mut()
+        self.combo_at(i)?.completion_mut()
     }
 
     /// Closed until the next edit, so a listing that lands later opens nothing. True when a list
     /// showed.
     pub fn close_completion(&mut self) -> bool {
-        self.completed().and_then(|i| self.combo_mut(i)).is_some_and(Combo::close_completion)
+        self.completed().and_then(|i| self.combo_at(i)).is_some_and(Combo::close_completion)
     }
 
     fn completed(&self) -> Option<usize> {
@@ -39,7 +37,7 @@ impl Form {
             .position(|it| matches!(&it.control, Control::Combo(c) if c.complete.is_some()))
     }
 
-    fn combo_mut(&mut self, i: usize) -> Option<&mut Combo> {
+    fn combo_at(&mut self, i: usize) -> Option<&mut Combo> {
         match &mut self.items[i].control {
             Control::Combo(c) => Some(c),
             _ => None,
@@ -48,7 +46,7 @@ impl Form {
 
     pub(super) fn combo_edit(&mut self, i: usize, k: EditKey) -> Event {
         let id = self.items[i].id;
-        match self.combo_mut(i).and_then(|c| c.edit_key(k)) {
+        match self.combo_at(i).and_then(|c| c.edit_key(k)) {
             Some(true) => Event::Changed(id),
             Some(false) => Event::Redraw,
             None => Event::None,
@@ -57,7 +55,7 @@ impl Form {
 
     pub(super) fn combo_paste(&mut self, i: usize, text: &str) -> Event {
         let id = self.items[i].id;
-        if self.combo_mut(i).is_some_and(|c| c.paste(text)) {
+        if self.combo_at(i).is_some_and(|c| c.paste(text)) {
             Event::Changed(id)
         } else {
             Event::None
@@ -66,7 +64,7 @@ impl Form {
 
     /// True when the completion took `key`, which it may while its combo's own list is closed.
     pub(super) fn completion_key(&mut self, key: &Key) -> bool {
-        self.focus.and_then(|i| self.combo_mut(i)).is_some_and(|c| c.completion_key(key))
+        self.focus.and_then(|i| self.combo_at(i)).is_some_and(|c| c.completion_key(key))
     }
 
     /// The completed combo and its list while it shows, kept inside the client of a form with a
@@ -90,7 +88,7 @@ impl Form {
 
     /// A row replaces the name being typed; the frame and the scrollbar close the list.
     pub(super) fn take_completion(&mut self, row: Option<usize>) -> Event {
-        match self.completed().and_then(|i| self.combo_mut(i)) {
+        match self.completed().and_then(|i| self.combo_at(i)) {
             Some(c) => {
                 c.take_completion(row);
                 Event::Redraw
@@ -104,7 +102,7 @@ impl Form {
         let Some((i, _, lay)) = self.completion_layout() else {
             return false;
         };
-        self.combo_mut(i).is_some_and(|c| c.wheel_completion(lay.rows, rows))
+        self.combo_at(i).is_some_and(|c| c.wheel_completion(lay.rows, rows))
     }
 
     /// Off the rows, a highlight the pointer put there goes out. True when the highlight moved.
@@ -113,7 +111,7 @@ impl Form {
             Some(Hit { part: Part::Completion(row), .. }) => row,
             _ => None,
         };
-        self.completed().and_then(|i| self.combo_mut(i)).is_some_and(|c| c.hover_completion(row))
+        self.completed().and_then(|i| self.combo_at(i)).is_some_and(|c| c.hover_completion(row))
     }
 
     pub(super) fn draw_completion(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, px: u32) {

@@ -9,21 +9,15 @@ fn dialog(added: &[Finger]) -> AddFinger {
 }
 
 fn radio_lit(d: &AddFinger, f: Finger) -> bool {
-    matches!(d.form.item(f.key()).map(|i| &i.control), Some(Control::Radio { enabled: true, .. }))
+    d.form.enabled(f.key()) == Some(true)
 }
 
 fn count(d: &AddFinger) -> String {
-    match d.form.item(COUNT).map(|i| &i.control) {
-        Some(Control::Label { text, .. }) => text.clone(),
-        _ => String::new(),
-    }
+    d.form.label(COUNT).unwrap_or_default().to_string()
 }
 
 fn lines(d: &AddFinger, id: &str) -> String {
-    match d.form.item(id).map(|i| &i.control) {
-        Some(Control::Lines(l)) => l.join(" "),
-        _ => String::new(),
-    }
+    d.form.lines(id).map_or(String::new(), |l| l.join(" "))
 }
 
 #[test]
@@ -72,14 +66,14 @@ fn each_passed_scan_moves_the_bar_and_a_bad_one_says_what_to_do() {
     assert_eq!(count(&d), "2 of 5 scans");
     assert_eq!(lines(&d, HINT), "Put your finger in the middle of the reader.");
     assert!(matches!(
-        d.form.item(BAR).map(|i| &i.control),
+        d.form.control(BAR),
         Some(Control::Progress { done: 2, of: 5, running: false })
     ));
     assert!(matches!(d.event(form::Event::Pressed(CANCEL)), Outcome::Stop));
     d.scanned(Scanned::Completed);
     assert_eq!(d.step, Step::Added(Finger::RightIndex));
     assert!(matches!(
-        d.form.item(BAR).map(|i| &i.control),
+        d.form.control(BAR),
         Some(Control::Progress { done: 5, of: 5, running: false })
     ));
     assert!(matches!(d.event(form::Event::Default), Outcome::Close));

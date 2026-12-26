@@ -251,7 +251,7 @@ pub fn follow(f: &mut Form, calc: &Calc) {
     let seps = separators();
     let rows: Vec<String> =
         (calc.history.iter().rev()).map(|l| with_decimal(&l.text(), seps)).collect();
-    if let Some(Control::ListBox { list, .. }) = f.item_mut(HISTORY_LIST).map(|i| &mut i.control)
+    if let Some(list) = f.list_mut(HISTORY_LIST)
         && list.items != rows
     {
         list.top = 0;
@@ -262,10 +262,7 @@ pub fn follow(f: &mut Form, calc: &Calc) {
 
 /// The history line the list picks.
 pub fn picked_line(f: &Form, calc: &Calc) -> Option<usize> {
-    match &f.item(HISTORY_LIST)?.control {
-        Control::ListBox { list, .. } => calc.history.len().checked_sub(list.selected? + 1),
-        _ => None,
-    }
+    calc.history.len().checked_sub(f.list(HISTORY_LIST)?.selected? + 1)
 }
 
 pub fn error_text(e: Fault) -> String {

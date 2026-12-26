@@ -1253,10 +1253,7 @@ mod tests {
     }
 
     fn comment_of(f: &Form) -> String {
-        match f.item(printdlg::COMMENT).map(|i| &i.control) {
-            Some(form::Control::Label { text, .. }) => text.clone(),
-            _ => panic!("a Comment row"),
-        }
+        f.label(printdlg::COMMENT).unwrap().to_string()
     }
 
     #[test]

@@ -89,7 +89,7 @@ fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
         f.focus_id("cb");
         f.key(Key::Drop);
         draw(&mut c, &text, &p, &f, false, px);
-        let Control::Combo(cb) = &f.item("cb").unwrap().control else { unreachable!() };
+        let cb = f.combo("cb").unwrap();
         let lay = combo::layout(cb, f.rect("cb").unwrap(), &f.controls());
         assert_eq!(lay.row_h, u.len(13), "{pct}%");
         assert_eq!(lay.list.height, 3 * u.len(13) + 2);
@@ -544,9 +544,7 @@ fn a_forms_trackbars_grow_twice_at_200_percent_in_every_look() {
             c.fill_rect(c.bounds(), theme.colors.button_face);
             draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
             let r = f.rect("ticked").unwrap();
-            let Some(Control::TrackBar(t)) = f.item("ticked").map(|it| &it.control) else {
-                unreachable!()
-            };
+            let Some(Control::TrackBar(t)) = f.control("ticked") else { unreachable!() };
             let lay = f.track_layout(t, r);
             assert_eq!(
                 (lay.thumb.width, lay.thumb.height, lay.bounds.height),
@@ -578,7 +576,7 @@ fn a_combo_fitted_to_its_widest_row_keeps_it_at_scale_2() {
                 Item::combo("c", 80, 10, 100, &rows, rows.len()),
                 Item::edit("e", Rect::new(80, 40, 300, 21), "", true),
             ]);
-            if let Some(Control::Combo(c)) = f.item_mut("c").map(|it| &mut it.control) {
+            if let Some(c) = f.combo_mut("c") {
                 c.selected = 2;
             }
             let (ps, cs) = if by_canvas { (1, s) } else { (s, 1) };

@@ -221,7 +221,7 @@ pub fn follow(form: &mut Form) {
 /// line under the list counts the problems, or else the undated rows. A row with either tips its
 /// whole names and what the column says.
 pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
-    if let Some(Control::ListBox { list, .. }) = form.item_mut(PREVIEW).map(|i| &mut i.control) {
+    if let Some(list) = form.list_mut(PREVIEW) {
         list.items = rows.iter().map(|r| [&r.old, ARROW, &r.new].concat()).collect();
         list.tips = (rows.iter().zip(&list.items))
             .map(|(r, names)| match r.problem.as_ref().or(r.note.as_ref()) {
@@ -264,8 +264,7 @@ pub fn add_note(form: &mut Form, text: &str) {
 }
 
 fn says(form: &Form, id: &str) -> bool {
-    let line = form.item(id).map(|i| &i.control);
-    matches!(line, Some(Control::Label { text, .. }) if !text.is_empty())
+    form.label(id).is_some_and(|text| !text.is_empty())
 }
 
 /// One line each for the files that go `along` with another and those named after another that keep
@@ -340,15 +339,10 @@ mod tests {
     fn an_item_that_keeps_its_name_says_why_and_leaves_ok_live() {
         let mut f = form(&sample());
         set_preview(&mut f, &dated_rows(), true);
-        let Control::ListBox { list, .. } = &f.item(PREVIEW).expect("the list").control else {
-            unreachable!()
-        };
+        let list = f.list(PREVIEW).unwrap();
         assert_eq!(list.detail, ["", "no date"]);
         assert_eq!((list.selected, &list.greyed[..]), (None, &[false; 2][..]));
-        let text = |f: &Form, id| match &f.item(id).expect("a line").control {
-            Control::Label { text, .. } => text.clone(),
-            _ => unreachable!(),
-        };
+        let text = |f: &Form, id| f.label(id).unwrap().to_string();
         assert_eq!(text(&f, STATUS), "1 item has no date and keeps its name.");
         set_files(&mut f, 2, 1);
         let along = "2 files go along with the ones they belong to.";
@@ -374,12 +368,7 @@ mod tests {
 
     #[test]
     fn the_scheme_not_picked_is_greyed() {
-        let enabled = |f: &Form, id: &str| match &f.item(id).expect("the item exists").control {
-            Control::Edit { enabled, .. }
-            | Control::Check { enabled, .. }
-            | Control::Label { enabled, .. } => *enabled,
-            other => panic!("{id} is {other:?}"),
-        };
+        let enabled = |f: &Form, id: &str| f.enabled(id).unwrap();
         let mut f = form(&sample());
         assert!(enabled(&f, FIND) && enabled(&f, WITH) && enabled(&f, IGNORE_CASE));
         assert!(!enabled(&f, BASE) && !enabled(&f, "baselabel"));
@@ -406,23 +395,16 @@ mod tests {
     #[test]
     fn the_preview_lists_rows_flags_problems_and_gates_ok() {
         let mut f = form(&sample());
-        let ok = |f: &Form| match &f.item(OK).expect("OK").control {
-            Control::Button { enabled, .. } => *enabled,
-            _ => unreachable!(),
-        };
+        let ok = |f: &Form| f.enabled(OK).unwrap();
         assert!(!ok(&f), "OK waits for a preview");
         set_preview(&mut f, &rows(), false);
-        let Control::ListBox { list, .. } = &f.item(PREVIEW).expect("the list").control else {
-            unreachable!()
-        };
+        let list = f.list(PREVIEW).unwrap();
         assert_eq!(list.items[0], "IMG_001.jpg  \u{2192}  Holiday 001.jpg");
         assert_eq!(list.detail, ["", "in use"]);
         assert_eq!(list.greyed, [false, true]);
         assert_eq!(list.selected, Some(1), "the first problem is picked out");
         assert!(!ok(&f));
-        let Control::Label { text, .. } = &f.item(STATUS).expect("status").control else {
-            unreachable!()
-        };
+        let text = f.label(STATUS).unwrap();
         assert_eq!(text, "1 new name cannot be used.");
         set_preview(&mut f, &rows()[..1], true);
         assert!(ok(&f));
@@ -442,9 +424,7 @@ mod tests {
             ..Row::default()
         };
         set_preview(&mut f, &[row], false);
-        let Control::ListBox { list, .. } = &f.item(PREVIEW).expect("the list").control else {
-            unreachable!()
-        };
+        let list = f.list(PREVIEW).unwrap();
         assert!(list.detail_right, "the reason has a column of its own");
         assert_eq!(list.tips, [format!("{old}{ARROW}{new}\nname in use")]);
         let text = TextRenderer::load(&Theme::default().fonts);

@@ -279,9 +279,7 @@ mod tests {
             px,
             TextUnits::ONE,
         );
-        let Control::Label { text: label, .. } = &f.item("text").unwrap().control else {
-            panic!("a one-line message is a label");
-        };
+        let label = f.label("text").unwrap();
         assert_eq!(
             crate::text::split_mnemonic(label),
             ("Are you sure you want to delete 'R&D notes.txt'?".to_string(), None)
@@ -446,16 +444,9 @@ mod tests {
         let (_, two_h) = client(&two, &text, px, TextUnits::ONE);
         assert_eq!(two_h, one_h + SECOND_LINE_DELTA, "one extra line, one extra row of height");
         let f = form(&two, &text, px, TextUnits::ONE);
-        match &f.item("text").expect("the text row exists").control {
-            Control::Lines(lines) => assert_eq!(
-                lines,
-                &vec![
-                    "The text in the Untitled file has changed.".to_string(),
-                    "Do you want to save the changes?".to_string(),
-                ]
-            ),
-            other => panic!("expected Control::Lines, got {other:?}"),
-        }
+        let lines =
+            ["The text in the Untitled file has changed.", "Do you want to save the changes?"];
+        assert_eq!(f.lines("text").unwrap(), lines);
         let ok = f.item(OK).expect("the OK button exists").rect;
         assert_eq!(ok.y, SECOND_LINE_BUTTON_Y);
     }
@@ -520,9 +511,7 @@ mod tests {
             assert!(u.size((w, h)).0 <= SCREEN_W, "{pct}%: {w} fits the screen");
             let form = form(&f, &text, px, u);
             form.drawn_with(&theme.paint());
-            let Control::Lines(lines) = &form.item("text").unwrap().control else {
-                panic!("{pct}%: a wrapped message draws as lines");
-            };
+            let lines = form.lines("text").unwrap();
             assert!(lines.len() > 1, "{pct}%: the line wraps");
             assert_eq!(h, one_h + (lines.len() as i32 - 1) * LINE_H);
             let row = form.rect("text").unwrap();
@@ -650,9 +639,7 @@ mod tests {
             let w = client(&long, &text, px, u).0;
             assert!(w <= WRAP_W, "screen {screen}: {w} wraps at {WRAP_W}");
             let laid = form(&long, &text, px, u);
-            let Control::Lines(lines) = &laid.item("text").unwrap().control else {
-                panic!("screen {screen}: a wrapped message draws as lines");
-            };
+            let lines = laid.lines("text").unwrap();
             assert!(lines.len() > 1, "screen {screen}: the line wraps");
         }
     }

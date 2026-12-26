@@ -721,10 +721,7 @@ mod tests {
     #[test]
     fn long_lines_end_in_an_ellipsis_tip_their_text_and_ampersands_survive() {
         let (_, mut built, _) = render_system(&system_sample());
-        let label = |built: &Form, id: &str| match &built.item(id).expect("item").control {
-            Control::Label { text, .. } => text.clone(),
-            _ => panic!("{id} is a label"),
-        };
+        let label = |built: &Form, id: &str| built.label(id).unwrap().to_string();
         assert!(label(&built, "line3").ends_with("..."), "{}", label(&built, "line3"));
         assert_eq!(label(&built, "line4"), "Ampersand && Co");
         assert_eq!(built.item("line4").expect("line4").tip, None, "a line that fits");

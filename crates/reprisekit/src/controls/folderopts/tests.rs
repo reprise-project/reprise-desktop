@@ -1,5 +1,5 @@
 use super::*;
-use crate::controls::form::{Control, Key};
+use crate::controls::form::Key;
 use crate::interface::Interface;
 use crate::raster::Canvas;
 use crate::text::TextRenderer;
@@ -12,10 +12,7 @@ fn press(s: &mut FolderSheet, id: &'static str, key: Key) -> Outcome {
 }
 
 fn apply_on(s: &FolderSheet) -> bool {
-    match s.sheet.open().item("apply").map(|i| &i.control) {
-        Some(Control::Button { enabled, .. }) => *enabled,
-        _ => panic!("Apply is on the page"),
-    }
+    s.sheet.open().enabled("apply") == Some(true)
 }
 
 #[test]

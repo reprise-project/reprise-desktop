@@ -66,7 +66,7 @@ fn buttons(f: &Form) -> Vec<(&'static str, bool)> {
 }
 
 fn lines(f: &Form, id: &str) -> Vec<String> {
-    match &f.item(id).map(|i| &i.control) {
+    match &f.control(id) {
         Some(Control::Lines(l)) => l.clone(),
         Some(Control::Label { text, .. }) => vec![text.clone()],
         other => panic!("{id} is {other:?}"),

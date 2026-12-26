@@ -58,12 +58,7 @@ impl NameBox {
     }
 
     pub fn value(&self) -> Option<String> {
-        match self.form.item(NAME).map(|i| &i.control) {
-            Some(Control::Edit { edit, .. }) if !edit.text().trim().is_empty() => {
-                Some(edit.text().trim().to_string())
-            }
-            _ => None,
-        }
+        Some(self.form.edit_text(NAME).trim()).filter(|t| !t.is_empty()).map(str::to_string)
     }
 }
 

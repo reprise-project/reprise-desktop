@@ -364,7 +364,7 @@ fn a_check_boxs_label_starts_five_px_past_the_box() {
     draw(&mut c, &text, &classic_paint(cs, 1), &form, false, px);
     let ink = (24..60).find(|&x| (8..26).any(|y| c.get(x, y) == cs.button_text.argb()));
     assert_eq!(ink, Some(28));
-    if let Some(Control::Check { mixed, .. }) = form.item_mut("ro").map(|i| &mut i.control) {
+    if let Some(Control::Check { mixed, .. }) = form.control_mut("ro") {
         *mixed = Some(true);
     }
     draw(&mut c, &text, &classic_paint(cs, 1), &form, false, px);
@@ -544,7 +544,7 @@ fn an_editable_combo_keeps_room_for_three_digits_in_a_form_too_narrow() {
         let mut canvas = Canvas::new(240, 36);
         draw(&mut canvas, &text, &theme.paint(), &f, false, 11);
         let r = f.rect("size").unwrap();
-        let Control::Combo(c) = &f.item("size").unwrap().control else { unreachable!() };
+        let c = f.combo("size").unwrap();
         (r, combo::layout(c, r, &theme.controls()).text.width)
     };
     let (built, _) = fitted(60);

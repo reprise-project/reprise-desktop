@@ -282,7 +282,7 @@ impl FileDlg {
             for (id, by) in f.overflows(text, px) {
                 // A combo or check box that fills the room ellipsizes what is still wider.
                 let cuts = matches!(
-                    f.item(id).map(|it| &it.control),
+                    f.control(id),
                     Some(form::Control::Combo(_) | form::Control::Check { .. })
                 );
                 if !(cuts && f.rect(id).is_some_and(|r| r.right() >= right)) {

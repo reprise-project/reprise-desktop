@@ -305,7 +305,7 @@ fn a_list_rows_own_tip_shows_whether_or_not_the_row_is_cut() {
     let text = tr();
     let theme = Theme::default();
     let mut form = list_form();
-    if let Some(Control::ListBox { list, .. }) = form.item_mut("apps").map(|i| &mut i.control) {
+    if let Some(list) = form.list_mut("apps") {
         list.tips = vec!["/usr/bin/firefox".into(), "/opt/firefox/firefox".into()];
     }
     let tip = |form: &Form| {
@@ -329,7 +329,7 @@ fn a_list_scrolled_under_the_pointer_tips_the_row_there_now() {
     let theme = Theme::default();
     let rows: Vec<String> = (0..12).map(|n| format!("{n}")).collect();
     let mut form = list_form();
-    if let Some(Control::ListBox { list, .. }) = form.item_mut("apps").map(|i| &mut i.control) {
+    if let Some(list) = form.list_mut("apps") {
         list.tips = rows.iter().map(|n| format!("row {n}")).collect();
         list.items = rows;
     }
@@ -373,7 +373,7 @@ fn a_greyed_list_shows_no_tip_for_its_cut_row() {
     let text = tr();
     let theme = Theme::default();
     let mut form = list_form();
-    if let Some(Control::ListBox { list, .. }) = form.item_mut("apps").map(|i| &mut i.control) {
+    if let Some(list) = form.list_mut("apps") {
         list.enabled = false;
     }
     let mut c = Canvas::new(200, 100);
@@ -450,7 +450,7 @@ fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens_and_a_
         Item::combo("short", 10, 10, 120, &["Generic PC", LONG], 4),
         Item::combo("long", 10, 40, 120, &["Generic PC", LONG], 4),
     ]);
-    if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
+    if let Some(c) = form.combo_mut("long") {
         c.selected = 1;
     }
     let tip = |form: &Form| {
@@ -466,14 +466,14 @@ fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens_and_a_
     assert_eq!(tip(&form), None, "nothing before a blink");
     form.tip_tick();
     assert_eq!(tip(&form).as_deref(), Some(LONG));
-    if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
+    if let Some(c) = form.combo_mut("long") {
         c.open = Some(1);
     }
     assert_eq!(tip(&form), None, "the open list hides the tip");
     for _ in 0..3 {
         form.tip_tick();
     }
-    if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
+    if let Some(c) = form.combo_mut("long") {
         c.open = None;
     }
     assert_eq!(tip(&form), None, "a closed list waits a blink again");
@@ -486,7 +486,7 @@ fn a_drop_down_list_opened_and_closed_between_two_blinks_still_waits_a_blink_to_
     let text = tr();
     let theme = Theme::default();
     let mut form = Form::new(vec![Item::combo("long", 10, 40, 120, &["Generic PC", LONG], 4)]);
-    if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
+    if let Some(c) = form.combo_mut("long") {
         c.selected = 1;
     }
     form.focus_id("long");

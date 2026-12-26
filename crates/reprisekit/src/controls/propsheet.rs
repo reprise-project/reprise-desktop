@@ -343,12 +343,7 @@ impl PropSheet {
         let Some(old) = self.pages.get(i) else {
             return;
         };
-        let lit = |id| {
-            matches!(
-                old.item(id).map(|it| &it.control),
-                Some(Control::Button { enabled: true, .. })
-            )
-        };
+        let lit = |id| old.enabled(id) == Some(true);
         let (apply, restore) = (lit(APPLY), old.item(RESTORE).map(|_| lit(RESTORE)));
         let shield = old.item(APPLY).is_some_and(|it| it.shield);
         let mut page = self.dress(page, apply);
@@ -433,10 +428,7 @@ impl PropSheet {
     }
 
     pub fn apply_lit(&self) -> bool {
-        matches!(
-            self.open().item(APPLY).map(|it| &it.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        self.open().enabled(APPLY) == Some(true)
     }
 
     /// On every page, as they share one button row. The focus moves from a greyed Apply to OK.

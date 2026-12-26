@@ -359,10 +359,7 @@ impl Unlock {
 
     #[cfg(test)]
     fn said(&self, id: &str) -> &str {
-        match self.form.item(id).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text,
-            _ => "",
-        }
+        self.form.label(id).unwrap_or_default()
     }
 
     fn passphrase(&self) -> &str {
@@ -382,8 +379,7 @@ impl Unlock {
 
     fn wipe(&mut self) {
         for id in ["passphrase", "confirm"] {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
+            if let Some(edit) = self.form.edit_mut(id) {
                 edit.wipe();
             }
         }
@@ -529,7 +525,7 @@ mod tests {
     }
 
     fn icon_size(d: &Unlock) -> Option<(u32, u32)> {
-        match d.form.item("icon").map(|i| &i.control) {
+        match d.form.control("icon") {
             Some(Control::Picture { canvas: Some(c), .. }) => Some((c.width, c.height)),
             _ => None,
         }
@@ -575,7 +571,7 @@ mod tests {
     }
 
     fn icon_mid(d: &Unlock) -> Option<u32> {
-        match d.form.item("icon").map(|i| &i.control) {
+        match d.form.control("icon") {
             Some(Control::Picture { canvas: Some(c), .. }) => {
                 Some(c.get(c.width as i32 / 2, c.height as i32 / 2))
             }

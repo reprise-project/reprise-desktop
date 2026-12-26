@@ -145,9 +145,7 @@ mod tests {
         assert_eq!(answer(&f, &Event::Default), yes(false, false));
         assert_eq!(answer(&f, &Event::Cancel), yes(false, false));
         assert_eq!(answer(&f, &Event::Redraw), None);
-        if let Some(form::Control::Check { checked, .. }) =
-            f.item_mut(REMEMBER).map(|i| &mut i.control)
-        {
+        if let Some(form::Control::Check { checked, .. }) = f.control_mut(REMEMBER) {
             *checked = false;
         }
         assert_eq!(answer(&f, &Event::Pressed(ALLOW)), yes(true, false));
@@ -161,12 +159,7 @@ mod tests {
         assert_eq!(w, 360);
         let f = form(&fields, &text, px, TextUnits::ONE);
         let r = |id: &str| f.item(id).expect("the item exists").rect;
-        match &f.item(QUESTION).unwrap().control {
-            form::Control::Lines(l) => {
-                assert_eq!(l, &["Allow Maps to use your location?"])
-            }
-            other => panic!("the question is lines, not {other:?}"),
-        }
+        assert_eq!(f.lines(QUESTION).unwrap(), ["Allow Maps to use your location?"]);
         assert_eq!((r(QUESTION).x, r(QUESTION).y), (62, 16));
         assert_eq!(r(DETAIL).y, r(QUESTION).bottom() + 8);
         let check = r(REMEMBER);

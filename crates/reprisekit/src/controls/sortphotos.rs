@@ -122,7 +122,7 @@ pub fn set_reading(form: &mut Form, read: (usize, usize)) {
 /// Folders that cannot be made and photos without a date are greyed. Sort is live only while a file
 /// moves.
 pub fn set_plan(form: &mut Form, plan: &Plan) {
-    if let Some(Control::ListBox { list, .. }) = form.item_mut(FOLDERS).map(|i| &mut i.control) {
+    if let Some(list) = form.list_mut(FOLDERS) {
         let rows = || plan.folders.iter().chain(&plan.blocked);
         list.items = rows().map(|(name, _)| name).chain(&plan.undated).cloned().collect();
         let goes = (plan.folders.iter()).map(|(_, n)| tr!("sortphotos-photos", count = *n as i64));
@@ -208,10 +208,7 @@ mod tests {
     }
 
     fn notes(f: &Form) -> [String; 5] {
-        NOTES.map(|id| match f.item(id).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.clone(),
-            other => panic!("{id} is {other:?}"),
-        })
+        NOTES.map(|id| f.label(id).unwrap().to_string())
     }
 
     #[test]
@@ -221,7 +218,7 @@ mod tests {
             assert_eq!(choice(&form(by, true)), by);
             for photos in [true, false] {
                 let f = form(by, photos);
-                let live = |id| match f.item(id).map(|i| &i.control) {
+                let live = |id| match f.control(id) {
                     Some(Control::Check { enabled, .. } | Control::Radio { enabled, .. }) => {
                         *enabled
                     }
@@ -239,9 +236,7 @@ mod tests {
         set_plan(&mut f, &plan());
         assert!(enabled(&f));
         set_reading(&mut f, (0, 0));
-        let Some(Control::ListBox { list, .. }) = f.item(FOLDERS).map(|i| &i.control) else {
-            panic!("the list");
-        };
+        let list = f.list(FOLDERS).unwrap();
         assert!(list.items.is_empty() && !enabled(&f));
         let reading = "Reading the dates of the files...";
         assert_eq!(notes(&f), [reading, "", "", "", ""]);
@@ -272,9 +267,7 @@ mod tests {
                 ..Plan::default()
             };
             set_plan(f, &plan);
-            let Some(Control::ListBox { list, .. }) = f.item(FOLDERS).map(|i| &i.control) else {
-                panic!("the list");
-            };
+            let list = f.list(FOLDERS).unwrap();
             assert_eq!(list.tips[1], "");
             list.tips[0].clone()
         };
@@ -287,9 +280,7 @@ mod tests {
     fn the_photos_without_a_date_are_named_under_the_folders() {
         let mut f = sorts(false, true);
         set_plan(&mut f, &plan());
-        let Some(Control::ListBox { list, .. }) = f.item(FOLDERS).map(|i| &i.control) else {
-            panic!("the list");
-        };
+        let list = f.list(FOLDERS).unwrap();
         let first = list.items.len() - 3;
         assert_eq!(list.items[first..], ["a.jpg", "b.png", "c.mp4"]);
         assert_eq!(list.detail[first..], ["no date, stays"; 3]);
@@ -313,10 +304,7 @@ mod tests {
     #[test]
     fn a_sort_of_the_whole_folder_says_so_for_the_date_chosen() {
         let mut f = sorts(false, true);
-        let said = |f: &Form| match f.item(FOLDERS_LABEL).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.clone(),
-            other => panic!("{other:?}"),
-        };
+        let said = |f: &Form| f.label(FOLDERS_LABEL).unwrap().to_string();
         assert_eq!(said(&f), "The files move into these &folders:");
         set_whole(&mut f);
         let photos = "All photos and films of this folder go into these &folders:";

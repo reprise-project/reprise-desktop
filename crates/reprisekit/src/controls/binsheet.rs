@@ -337,7 +337,7 @@ impl BinSheet {
                 }
             }
             "days" => {
-                if let Some(Control::UpDown(u)) = form.item("days").map(|i| &i.control) {
+                if let Some(u) = form.spin("days") {
                     self.days = u.value().clamp(1, i32::from(MAX_DAYS)) as u16;
                 }
                 if self.pending.older_than_days > 0 {
