@@ -3,11 +3,10 @@
 //! ours by [`ours`].
 
 use crate::newtask::problem;
-use reprisefs::ops::write_atomic;
+use reprisefs::ops::{write_atomic, write_beside};
 use reprisekit::tr;
 use reprisexdg::program::executable;
 use std::ffi::OsStr;
-use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -207,17 +206,6 @@ impl Folders {
             search: search.iter().filter(|p| p.starts_with('/')).map(PathBuf::from).collect(),
             runs: crate::runs::folder(),
         })
-    }
-
-    /// `$XDG_RUNTIME_DIR/systemd/user`, which goes when the user's last session ends.
-    pub fn runtime(&self) -> Option<&Path> {
-        let twin = |p: &Path| p.with_file_name("user.control");
-        self.search
-            .iter()
-            .find(|p| {
-                **p != self.own && p.ends_with("systemd/user") && self.search.contains(&twin(p))
-            })
-            .map(PathBuf::as_path)
     }
 }
 
@@ -650,109 +638,22 @@ pub fn join_args(args: &[String]) -> String {
         .join(" ")
 }
 
-/// The file that marks a [`Hold`] from its first step to its last. systemd reads only `.conf`.
-const HOLD: &str = "reprise-edit";
-/// The drop-in of a [`Hold`], named to sort after the user's own.
-const DROP_IN: &str = "zz-reprise-edit.conf";
-
-/// Keeps a timer from running its task while an edit has the manager take its new files. Its
-/// drop-in and mask lie in `$XDG_RUNTIME_DIR`, so what a killed edit leaves goes with that folder.
-/// A lock on [`HOLD`] tells such a rest from an edit under way in another window.
-pub struct Hold {
-    lock: File,
-    dir: PathBuf,
-    /// A link to `/dev/null` here hides the timer's enable link from the manager.
-    mask: PathBuf,
-}
-
-impl Hold {
-    /// Not yet [`Hold::on`]; `WouldBlock` while another window has it.
-    pub fn take(runtime: &Path, timer: &str) -> io::Result<Hold> {
-        let dir = runtime.join(format!("{timer}.d"));
-        std::fs::create_dir_all(&dir)?;
-        let lock = File::create(dir.join(HOLD))?;
-        lock.try_lock()?;
-        let wants = runtime.with_file_name("user.control/timers.target.wants");
-        Ok(Hold { lock, dir, mask: wants.join(timer) })
-    }
-
-    /// Puts a schedule that never comes in place of the timer's own: far off for a calendar, so the
-    /// timer waits, and past for a log-on one, which the manager keeps elapsed through a reload and
-    /// would run if it were not.
-    pub fn on(&self, schedule: Schedule) -> io::Result<()> {
-        let year = if schedule.calendar().is_some() { "2199" } else { "1970" };
-        let text = format!("[Timer]\nOnCalendar=\nOnCalendar={year}-01-01\n");
-        std::fs::write(self.dir.join(DROP_IN), text)
-    }
-
-    /// Has the next reload drop what wants the timer, so the manager can unload it.
-    pub fn mask(&self) -> io::Result<()> {
-        if let Some(wants) = self.mask.parent() {
-            std::fs::create_dir_all(wants)?;
-        }
-        match std::os::unix::fs::symlink("/dev/null", &self.mask) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e),
-            _ => Ok(()),
-        }
-    }
-
-    pub fn unmask(&self) -> io::Result<()> {
-        gone(std::fs::remove_file(&self.mask))?;
-        // `user.control` and the folder in it, unless they hold more.
-        for dir in self.mask.ancestors().skip(1).take(2) {
-            let _ = std::fs::remove_dir(dir);
-        }
-        Ok(())
-    }
-
-    pub fn off(&self) -> io::Result<()> {
-        gone(std::fs::remove_file(self.dir.join(DROP_IN)))
-    }
-
-    pub fn done(self) {
-        let _ = self.off();
-        let _ = std::fs::remove_file(self.dir.join(HOLD));
-        let _ = std::fs::remove_dir(&self.dir);
-    }
-}
-
-impl Drop for Hold {
-    fn drop(&mut self) {
-        // A child forked meanwhile shares the open file, and would keep the lock past the close.
-        let _ = self.lock.unlock();
-    }
-}
-
-pub fn held(runtime: &Path) -> Vec<String> {
-    let entries = std::fs::read_dir(runtime).into_iter().flatten().flatten();
-    entries
-        .filter(|e| e.path().join(HOLD).exists())
-        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".d")?.to_string()))
-        .filter(|t| t.strip_suffix(".timer").is_some_and(is_our_stem))
-        .collect()
-}
-
-/// The schedule in the timer's file, whatever else was changed by hand.
-pub fn schedule(dir: &Path, timer: &str) -> Option<Schedule> {
-    let text = std::fs::read_to_string(dir.join(timer)).ok()?;
-    Schedule::parse(text.lines().find(|l| l.starts_with("On"))?)
-}
-
-/// Each file is renamed into place, the service first. When the timer cannot be written the
-/// service's old text goes back, so the pair never mixes two tasks. The caller has checked the pair
-/// is [`ours`].
+/// Both files are written before either is renamed into place, so a full disk changes neither: the
+/// pair never mixes two tasks. The caller has checked the pair is [`ours`].
 pub fn rewrite(dir: &Path, timer: &str, task: &NewTask, notifier: Option<&Path>) -> io::Result<()> {
     let (service, timer_text) = texts(task, notifier).map_err(|p| io::Error::other(problem(p)))?;
     let stem = timer.strip_suffix(".timer").filter(|s| is_our_stem(s));
     let stem = stem.ok_or_else(|| io::Error::other(tr!("not-ours")))?;
     let service_path = dir.join(format!("{stem}.service"));
     let was = std::fs::read_to_string(&service_path)?;
-    write_atomic(&service_path, service.as_bytes())?;
-    if let Err(e) = write_atomic(&dir.join(timer), timer_text.as_bytes()) {
-        let _ = write_atomic(&service_path, was.as_bytes());
-        return Err(e);
-    }
-    Ok(())
+    let timer_path = dir.join(timer);
+    let mode = std::fs::metadata(&timer_path)?.permissions();
+    write_beside(&timer_path, Some(mode), |f| {
+        f.write_all(timer_text.as_bytes())?;
+        f.sync_all()?;
+        write_atomic(&service_path, service.as_bytes())
+    })
+    .inspect_err(|_| drop(write_atomic(&service_path, was.as_bytes())))
 }
 
 fn put_new(path: &Path, text: &str) -> io::Result<()> {

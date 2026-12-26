@@ -496,7 +496,7 @@ fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
         let (_fake, conn, calls) = manager_with(&bus, vec![("run.timer", runtime)]).await;
         let taken = || std::mem::take(&mut *lock(&calls));
         for file_state in ["disabled", "linked"] {
-            enable(&conn, None, "off.timer", file_state).await.unwrap();
+            enable(&conn, "off.timer", file_state, true).await.unwrap();
             assert_eq!(
                 taken(),
                 ["EnableUnitFiles off.timer false false", "Reload", "StartUnit off.timer replace"],
@@ -512,7 +512,7 @@ fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
         let returns = disable(&conn, None, "run.timer", "enabled-runtime").await;
         assert!(!returns.unwrap());
         assert_eq!(taken()[0], "DisableUnitFiles run.timer true");
-        (enable(&conn, None, "reprise-task-a.timer", "disabled").await).unwrap();
+        enable(&conn, "reprise-task-a.timer", "disabled", true).await.unwrap();
         assert_eq!(
             taken()[2..],
             ["CleanUnit reprise-task-a.timer state", "StartUnit reprise-task-a.timer replace"],
@@ -526,7 +526,7 @@ fn a_static_or_transient_timer_is_only_started_or_stopped() {
     let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager(&bus).await;
-        enable(&conn, None, "tmp.timer", "static").await.unwrap();
+        enable(&conn, "tmp.timer", "static", true).await.unwrap();
         let returns = disable(&conn, None, "run-u5.timer", "transient").await;
         assert!(!returns.unwrap());
         assert_eq!(*lock(&calls), ["StartUnit tmp.timer replace", "StopUnit run-u5.timer replace"]);
@@ -611,14 +611,8 @@ fn a_read_follows_timers_shown_units_unit_files_and_finished_reloads() {
     assert!(!relevant(&signal(PATH, MANAGER, "Reloading", &true), &shown), "a reload starting");
 }
 
-/// `dir` as the own folder, and its `run/systemd/user` as the runtime one.
 fn own(dir: &Path) -> units::Folders {
-    let run = dir.join("run/systemd");
-    units::Folders {
-        own: dir.into(),
-        search: vec![run.join("user.control"), run.join("user")],
-        runs: Some(dir.join("runs")),
-    }
+    units::Folders { own: dir.into(), search: Vec::new(), runs: Some(dir.join("runs")) }
 }
 
 fn new_task() -> NewTask {
@@ -825,6 +819,7 @@ fn edit_rewrites_only_a_pair_new_task_wrote_unchanged_since_and_reloads() {
     let timer = units::write(&own(&dir), &new_task(), &[], None).unwrap();
     let made = Spec {
         load: "loaded",
+        runs: Some("reprise-task-back-up.service"),
         fragment: dir.join(&timer).to_string_lossy().into_owned(),
         ..Spec::default()
     };
@@ -834,8 +829,10 @@ fn edit_rewrites_only_a_pair_new_task_wrote_unchanged_since_and_reloads() {
     let changed =
         NewTask { name: "Back up hourly".into(), schedule: units::Schedule::Hourly, ..new_task() };
     zbus::block_on(async move {
-        let (_fake, conn, calls) =
-            manager_with(&bus, vec![("reprise-task-back-up.timer", made)]).await;
+        let service = Spec { load: "loaded", ..Spec::default() };
+        let units =
+            vec![("reprise-task-back-up.timer", made), ("reprise-task-back-up.service", service)];
+        let (_fake, conn, calls) = manager_with(&bus, units).await;
         let was = new_task();
         let refused = edit(&conn, Some(&own(&dir)), "backup.timer", &was, &changed).await;
         assert_eq!(refused.map_err(|e| told(&e)), Err(tr!("not-ours")));
@@ -877,6 +874,7 @@ fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
     }
     let made = Spec {
         load: "loaded",
+        runs: Some("reprise-task-back-up.service"),
         fragment: dir.join(&timer).to_string_lossy().into_owned(),
         ..Spec::default()
     };
@@ -906,6 +904,9 @@ fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
         let daily = new_task();
         let was = units::read(&dir, &timer).unwrap();
         assert_eq!(was, at_startup);
+        let unwritable = NewTask { args: vec!["\n".into()], ..new_task() };
+        assert!(edit(&conn, Some(&own(&dir)), &timer, &was, &unwritable).await.is_err());
+        assert_eq!(left(&stamps).len(), 2, "a refused edit leaves it run since startup");
         edit(&conn, Some(&own(&dir)), &timer, &was, &daily).await.unwrap();
         assert_eq!(left(&stamps), std::slice::from_ref(&other), "another task's stamp stays");
         std::fs::write(stamps.join(&stamp), "").unwrap();
@@ -920,21 +921,35 @@ fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
 }
 
 const TIMER_NAME: &str = "reprise-task-back-up.timer";
+const SERVICE_NAME: &str = "reprise-task-back-up.service";
 
+/// What cuts an edit short. Its calls count from 1 ([`STEPS`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Break {
+enum Cut {
     None,
-    /// It never answers its call of this place, which it has carried out (`true`) or not.
-    Silent(usize, bool),
+    /// The window dies once the manager carried out so many calls.
+    Dies(usize),
+    /// It dies when so many of the two files have their new name.
+    Renamed(usize),
+    /// The manager refuses this call alone.
+    Refused(usize),
     /// It refuses that call and every later one.
-    Refuses(usize),
+    Gone(usize),
+    /// Another link than ours wants the timer, so the manager never unloads it.
+    Wanted,
+    /// The new files cannot be written.
+    Unwritable,
 }
 
 /// One timer as a manager holds it, by systemd's rules for what a reload and a start run.
 struct Held {
     dir: PathBuf,
-    /// The `On...=` line in force.
+    /// The link that enables it is on the disk, and as of the last reload something wants it.
+    linked: bool,
+    wanted: bool,
+    /// The `On...=` line and the service's `ExecStart=` in force.
     line: String,
+    command: String,
     active: bool,
     elapsed: bool,
     /// When it last started in µs; 0 once unloaded.
@@ -950,31 +965,28 @@ struct Held {
     log_on: bool,
     queued: bool,
     runs: u32,
-    at: Break,
-    calls: Vec<String>,
-    silent: async_channel::Sender<()>,
+    cut: Cut,
+    calls: Vec<&'static str>,
+    died: async_channel::Sender<()>,
 }
 
 impl Held {
-    /// The `On...=` line of the files: the drop-in's, or else the timer's.
-    fn on_disk(&self) -> String {
-        let user = self.dir.join("run/systemd/user");
-        let drop_in = user.join(format!("{TIMER_NAME}.d/zz-reprise-edit.conf"));
-        let line = |p: &Path| {
-            let text = std::fs::read_to_string(p).unwrap_or_default();
-            let mut set = text.lines().filter(|l| l.starts_with("On"));
-            set.rfind(|l| !l.ends_with('=')).map(String::from)
+    fn load(&mut self) {
+        let read = |name: &str| std::fs::read_to_string(self.dir.join(name)).unwrap();
+        let (timer, service) = (read(TIMER_NAME), read(SERVICE_NAME));
+        let line = |text: &str, key: &str| {
+            text.lines().find(|l| l.starts_with(key)).unwrap_or_default().to_string()
         };
-        line(&drop_in).or_else(|| line(&self.dir.join(TIMER_NAME))).unwrap()
+        self.persistent = timer.contains("\nPersistent=true\n");
+        (self.line, self.command) = (line(&timer, "On"), line(&service, "ExecStart="));
     }
 
     /// Works out the next run: a log-on schedule and a missed time run at once.
     fn wait(&mut self) {
         let log_on = self.line.starts_with("OnStartupSec=");
-        let past = ["=1970", "=2020"].iter().any(|y| self.line.contains(y));
-        let never = self.line.contains("=2199");
+        let past = self.line.contains("=2020");
         self.elapsed = log_on || past;
-        if !past && !never && (log_on || self.old) {
+        if !past && (log_on || self.old) {
             self.runs += 1;
         }
     }
@@ -986,8 +998,20 @@ impl Held {
         }
     }
 
+    /// A new manager starts what is enabled.
+    fn next_log_on(&mut self) {
+        (self.active, self.queued, self.runs) = (false, false, 0);
+        (self.since, self.old) = (0, false);
+        self.take("Reload");
+        if self.linked {
+            self.take("StartUnit");
+        }
+    }
+
     fn take(&mut self, call: &str) {
         match call {
+            "EnableUnitFiles" => self.linked = true,
+            "DisableUnitFiles" => self.linked = false,
             "StopUnit" => (self.active, self.queued) = (false, false),
             "CleanUnit" if self.persistent && !self.active && !self.queued => self.stamp = None,
             "StartUnit" if self.persistent && self.log_on => self.queued = true,
@@ -1003,20 +1027,19 @@ impl Held {
                 self.old = false;
             }
             "Reload" => {
-                let mask = self.dir.join("run/systemd/user.control/timers.target.wants");
-                let masked = std::fs::read_link(mask.join(TIMER_NAME)).is_ok();
-                let timer = std::fs::read_to_string(self.dir.join(TIMER_NAME)).unwrap();
-                self.persistent = timer.contains("\nPersistent=true\n");
-                let on_disk = self.on_disk();
-                let line = std::mem::replace(&mut self.line, on_disk);
-                if masked && !self.active {
-                    (self.since, self.old) = (0, false);
-                }
+                self.wanted = self.linked || self.cut == Cut::Wanted;
+                let line = self.line.clone();
+                self.load();
                 if self.active && !self.elapsed && line != self.line {
                     self.wait();
                 }
             }
             _ => {}
+        }
+        // Stopped and wanted by nothing it is unloaded, and the next question reads its files.
+        if !self.wanted && !self.active && !self.queued {
+            (self.since, self.old) = (0, false);
+            self.load();
         }
     }
 }
@@ -1026,29 +1049,28 @@ type Shared = Arc<Mutex<Held>>;
 struct HeldManager(Shared);
 
 impl HeldManager {
-    async fn called(&self, call: &str) -> fdo::Result<OwnedObjectPath> {
-        let silent = {
+    async fn called(&self, call: &'static str) -> fdo::Result<OwnedObjectPath> {
+        let died = {
             let mut held = lock(&self.0);
-            held.calls.push(call.into());
+            held.calls.push(call);
             let n = held.calls.len();
-            match held.at {
-                Break::Refuses(at) if n >= at => {
+            match held.cut {
+                Cut::Refused(at) if n == at => {
                     return Err(fdo::Error::Failed("Access denied".into()));
                 }
-                Break::Silent(at, done) if n == at => {
-                    if done {
-                        held.take(call);
-                    }
-                    Some(held.silent.clone())
+                Cut::Gone(at) if n >= at => {
+                    return Err(fdo::Error::Failed("Access denied".into()));
                 }
+                Cut::Dies(done) if n > done => Some(held.died.clone()),
+                Cut::Renamed(_) if call == "EnableUnitFiles" => Some(held.died.clone()),
                 _ => {
                     held.take(call);
                     None
                 }
             }
         };
-        if let Some(silent) = silent {
-            silent.send(()).await.unwrap();
+        if let Some(died) = died {
+            died.send(()).await.unwrap();
             std::future::pending::<()>().await;
         }
         Ok(path("job"))
@@ -1077,20 +1099,34 @@ impl HeldManager {
     ) -> fdo::Result<bool> {
         self.called("EnableUnitFiles").await.map(|_| true)
     }
+    async fn disable_unit_files(&self, _files: Vec<String>, _runtime: bool) -> fdo::Result<bool> {
+        self.called("DisableUnitFiles").await.map(|_| true)
+    }
+    async fn get_unit_file_state(&self, _name: String) -> fdo::Result<String> {
+        self.called("GetUnitFileState").await?;
+        Ok(if lock(&self.0).wanted { "enabled" } else { "disabled" }.into())
+    }
     async fn clean_unit(&self, _name: String, mask: Vec<String>) -> fdo::Result<()> {
         assert_eq!(mask, ["state"]);
         self.called("CleanUnit").await.map(drop)
     }
 }
 
-struct HeldTimer(Shared);
+struct HeldUnit(Shared);
 
 #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
-impl HeldTimer {
+impl HeldUnit {
     #[zbus(property)]
-    fn active_state(&self) -> String {
-        let active = lock(&self.0).active;
-        if active { "active" } else { "inactive" }.into()
+    fn load_state(&self) -> &str {
+        "loaded"
+    }
+    #[zbus(property)]
+    fn active_state(&self) -> &str {
+        if lock(&self.0).active { "active" } else { "inactive" }
+    }
+    #[zbus(property)]
+    fn unit_file_state(&self) -> &str {
+        if lock(&self.0).linked { "enabled" } else { "disabled" }
     }
     #[zbus(property)]
     fn job(&self) -> (u32, OwnedObjectPath) {
@@ -1106,6 +1142,27 @@ impl HeldTimer {
     }
 }
 
+struct HeldTimer(Shared);
+
+#[zbus::interface(name = "org.freedesktop.systemd1.Timer")]
+impl HeldTimer {
+    #[zbus(property)]
+    fn unit(&self) -> &str {
+        SERVICE_NAME
+    }
+    #[zbus(property)]
+    fn timers_calendar(&self) -> Vec<(String, String, u64)> {
+        let held = lock(&self.0);
+        let spec = held.line.strip_prefix("OnCalendar=");
+        spec.map(|s| ("OnCalendar".into(), s.into(), 0)).into_iter().collect()
+    }
+    #[zbus(property)]
+    fn timers_monotonic(&self) -> Vec<(String, u64, u64)> {
+        let log_on = lock(&self.0).line.starts_with("OnStartupSec=");
+        log_on.then(|| ("OnStartupUSec".into(), units::LOGON_DELAY_S * S, 0)).into_iter().collect()
+    }
+}
+
 /// A task's schedule and whether it makes up missed runs.
 type Timing = (units::Schedule, bool);
 
@@ -1114,87 +1171,107 @@ struct Trial {
     was: NewTask,
     dir: PathBuf,
     conn: Connection,
-    silent: async_channel::Receiver<()>,
+    died: async_channel::Receiver<()>,
     _fake: Connection,
     _tmp: tempfile::TempDir,
 }
 
 impl Trial {
-    async fn new(bus: &testbus::Bus, was: Timing, at: Break) -> Trial {
+    /// A task that is on, whose manager started its timer some runs ago.
+    async fn new(bus: &testbus::Bus, was: Timing, cut: Cut) -> Trial {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         let was = NewTask { schedule: was.0, run_missed: was.1, ..new_task() };
         units::write(&own(&dir), &was, &[], None).unwrap();
-        let (tx, silent) = async_channel::unbounded();
+        let (tx, died) = async_channel::unbounded();
         let line = was.schedule.setting();
-        let held = Arc::new(Mutex::new(Held {
+        let mut held = Held {
             dir: dir.clone(),
+            linked: true,
+            wanted: true,
             elapsed: line.starts_with("OnStartupSec=") || line.contains("=2020"),
             line,
+            command: String::new(),
             active: true,
             since: 1,
             clock: 1,
             old: true,
             persistent: was.run_missed,
-            stamp: Some(true),
+            stamp: was.run_missed.then_some(true),
             log_on: false,
             queued: false,
             runs: 0,
-            at,
+            cut,
             calls: Vec::new(),
-            silent: tx,
-        }));
+            died: tx,
+        };
+        held.load();
+        let held = Arc::new(Mutex::new(held));
         let fake = testbus::connect(&bus.1).await;
+        testbus::serve(&fake, object(TIMER_NAME).as_str(), HeldUnit(held.clone())).await;
         testbus::serve(&fake, object(TIMER_NAME).as_str(), HeldTimer(held.clone())).await;
+        let service = Spec { load: "loaded", description: "Back up", ..Spec::default() };
+        testbus::serve(&fake, object(SERVICE_NAME).as_str(), Unit(service)).await;
         testbus::serve(&fake, PATH, HeldManager(held.clone())).await;
         fake.request_name(DEST).await.unwrap();
-        Trial {
-            held,
-            was,
-            dir,
-            conn: testbus::connect(&bus.1).await,
-            silent,
-            _fake: fake,
-            _tmp: tmp,
-        }
+        let conn = testbus::connect(&bus.1).await;
+        Trial { held, was, dir, conn, died, _fake: fake, _tmp: tmp }
     }
 
+    /// The new task has other arguments too, so a pair of two halves shows.
     fn edited(&self, (schedule, run_missed): Timing) -> NewTask {
-        NewTask { schedule, run_missed, ..self.was.clone() }
+        NewTask { schedule, run_missed, args: vec!["--new".into()], ..self.was.clone() }
     }
 
-    /// None when the edit died at a call left unanswered.
+    /// None when the window died in the edit.
     async fn edit(&self, to: Timing) -> Option<Result<Edited, String>> {
         let folders = own(&self.dir);
-        let task = self.edited(to);
-        let edit = std::pin::pin!(edit(&self.conn, Some(&folders), TIMER_NAME, &self.was, &task));
-        let silent = std::pin::pin!(self.silent.recv());
-        match futures_util::future::select(edit, silent).await {
-            futures_util::future::Either::Left((done, _)) => Some(done.map_err(|e| told(&e))),
-            futures_util::future::Either::Right(_) => None,
+        let files = [SERVICE_NAME, TIMER_NAME].map(|n| self.dir.join(n));
+        let old = files.clone().map(|f| std::fs::read_to_string(f).unwrap());
+        let mut task = self.edited(to);
+        let cut = lock(&self.held).cut;
+        if cut == Cut::Unwritable {
+            task.args = vec!["\n".into()];
         }
+        let done = {
+            let edit = edit(&self.conn, Some(&folders), TIMER_NAME, &self.was, &task);
+            let died = std::pin::pin!(self.died.recv());
+            match futures_util::future::select(std::pin::pin!(edit), died).await {
+                futures_util::future::Either::Left((done, _)) => Some(done.map_err(|e| told(&e))),
+                futures_util::future::Either::Right(_) => None,
+            }
+        };
+        if let Cut::Renamed(n) = cut {
+            for (file, old) in files.iter().zip(&old).skip(n) {
+                std::fs::write(file, old).unwrap();
+            }
+            lock(&self.held).load();
+        }
+        lock(&self.held).cut = if cut == Cut::Wanted { cut } else { Cut::None };
+        done
     }
 
-    async fn run_again(&self) {
-        lock(&self.held).at = Break::None;
-        free_held(&self.conn, &own(&self.dir)).await;
+    /// What the window reads.
+    async fn shown(&self) -> Task {
+        task(&self.conn, TIMER_NAME, (0, 0), Some(&self.dir)).await.unwrap().unwrap().0
     }
 
-    /// It runs by the files, ran at no edit, and nothing of the hold is left.
-    fn check(&self, to: Timing, what: &str) {
+    /// The task that the window shows as on, None for one that is off; never one of two halves.
+    async fn on_with(&self, to: Timing, what: &str) -> Option<&'static str> {
+        if !self.shown().await.on() {
+            return None;
+        }
+        let pair = |t: &NewTask| {
+            let exec = units::exec_start(&t.program, &t.args).unwrap();
+            (t.schedule.setting(), format!("ExecStart={exec}"))
+        };
         let held = lock(&self.held);
-        let holds = units::read(&self.dir, TIMER_NAME).unwrap();
-        assert!(holds == self.was || holds == self.edited(to), "{what}");
-        assert_eq!(held.line, holds.schedule.setting(), "{what}: loaded");
-        assert!(held.active, "{what}: started");
-        let over = held.line.starts_with("OnStartupSec=") || held.line.contains("=2020");
-        assert_eq!(held.elapsed, over, "{what}: waits for its next time");
-        assert_eq!(held.runs, 0, "{what}: no run at the edit");
-        assert_eq!(held.persistent, holds.run_missed, "{what}");
-        let stamped = held.stamp == Some(false);
-        assert!(stamped || !holds.run_missed, "{what}: a time missed from here on counts");
-        assert!(units::held(&self.dir.join("run/systemd/user")).is_empty());
-        assert!(!self.dir.join("run/systemd/user.control").exists());
+        let loaded = (held.line.clone(), held.command.clone());
+        if loaded == pair(&self.was) {
+            return Some("old");
+        }
+        assert_eq!(loaded, pair(&self.edited(to)), "{what}");
+        Some("new")
     }
 }
 
@@ -1218,20 +1295,49 @@ fn changes_of_timing() -> [(Timing, Timing); 12] {
     ]
 }
 
-/// The calls of an edit to a started timer's schedule.
-const STEPS: [&str; 7] =
-    ["StopUnit", "CleanUnit", "Reload", "Reload", "CleanUnit", "StartUnit", "Reload"];
+/// The calls of an edit to the schedule of a task that is on. The files change before the sixth;
+/// one that waits for the next log on ends with the seventh.
+const STEPS: [&str; 9] = [
+    "DisableUnitFiles",
+    "Reload",
+    "GetUnitFileState",
+    "StopUnit",
+    "CleanUnit",
+    "EnableUnitFiles",
+    "Reload",
+    "CleanUnit",
+    "StartUnit",
+];
 
 #[test]
-fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
+fn a_task_that_is_on_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
     let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
         for (was, to) in changes_of_timing() {
-            let trial = Trial::new(&bus, was, Break::None).await;
-            assert_eq!(trial.edit(to).await, Some(Ok(Edited::Done)));
-            assert_eq!(lock(&trial.held).calls, STEPS);
-            assert_eq!(units::read(&trial.dir, TIMER_NAME), Some(trial.edited(to)));
-            trial.check(to, &format!("{was:?} to {to:?}"));
+            for waits in [false, true] {
+                let what = format!("{was:?} to {to:?}, waits for the desktop: {waits}");
+                let trial = Trial::new(&bus, was, Cut::None).await;
+                {
+                    let mut held = lock(&trial.held);
+                    held.stamp = Some(true);
+                    if waits && was.1 {
+                        (held.active, held.since) = (false, 0);
+                        (held.log_on, held.queued) = (true, true);
+                    }
+                }
+                assert_eq!(trial.edit(to).await, Some(Ok(Edited::Done)), "{what}");
+                let starts = to.0.catches_up();
+                let steps = if starts { &STEPS[..] } else { &STEPS[..7] };
+                assert_eq!(lock(&trial.held).calls, steps, "{what}");
+                assert_eq!(units::read(&trial.dir, TIMER_NAME), Some(trial.edited(to)));
+                lock(&trial.held).desktop_is_up();
+                assert_eq!(trial.on_with(to, &what).await, Some("new"), "{what}");
+                let held = lock(&trial.held);
+                assert_eq!((held.active, held.runs), (starts, 0), "{what}: no run at the edit");
+                assert!(!held.elapsed || !starts, "{what}: waits for its next time");
+                let stamped = held.stamp == Some(false);
+                assert!(stamped || !to.1, "{what}: a time missed from here on counts");
+            }
         }
     });
 }
@@ -1240,105 +1346,79 @@ fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
 fn enable_on_a_log_on_task_waits_for_the_next_log_on() {
     let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
-        let at_log_on = (units::Schedule::AtLogOn, false);
-        // Turned off with Disable, or only stopped from outside.
-        for file_state in ["disabled", "enabled"] {
-            let trial = Trial::new(&bus, at_log_on, Break::None).await;
-            lock(&trial.held).active = false;
-            let folders = own(&trial.dir);
-            (enable(&trial.conn, Some(&folders), TIMER_NAME, file_state).await).unwrap();
-            let asked = lock(&trial.held).calls[0] == "EnableUnitFiles";
-            assert_eq!(asked, file_state == "disabled");
-            trial.check(at_log_on, file_state);
-        }
-        let trial = Trial::new(&bus, at_log_on, Break::Refuses(1)).await;
+        let trial = Trial::new(&bus, (units::Schedule::AtLogOn, false), Cut::None).await;
+        disable(&trial.conn, None, TIMER_NAME, "enabled").await.unwrap();
+        assert_eq!(trial.shown().await.status(), "Disabled");
         let folders = own(&trial.dir);
-        let refused = enable(&trial.conn, Some(&folders), TIMER_NAME, "disabled").await;
-        assert_eq!(refused.map_err(|e| told(&e)), Err("Access denied".into()));
-        let runtime = folders.runtime().unwrap();
-        assert!(units::held(runtime).is_empty(), "nothing starts it later");
+        turn_on(&trial.conn, Some(&folders), TIMER_NAME, "disabled").await.unwrap();
+        assert_eq!(trial.shown().await.status(), "Ready");
+        assert_eq!(lock(&trial.held).runs, 0);
+        lock(&trial.held).next_log_on();
+        assert_eq!(lock(&trial.held).runs, 1);
     });
 }
 
 #[test]
-fn an_edit_while_the_timer_waits_for_the_desktop_leaves_no_run_for_after_it() {
+fn an_edit_cut_short_never_runs_the_task_nor_leaves_it_on_with_half_of_the_change() {
+    let (old, new, off) = (Some("old"), Some("new"), None);
+    let refused = || Some(Err("Access denied".to_string()));
+    let left_off = |why: &str| Some(Err(tr!("edit-left-off", why = why)));
+    let unloaded = || Some(Ok(Edited::Unloaded("Access denied".into())));
+    let done = || Some(Ok(Edited::Done));
+    // What the task is on with now and from the next log on. A window that died has no answer.
+    let cuts = [
+        (Cut::Dies(0), old, old, None),
+        (Cut::Dies(1), old, off, None),
+        (Cut::Dies(2), old, off, None),
+        (Cut::Dies(3), old, off, None),
+        (Cut::Dies(4), off, off, None),
+        (Cut::Renamed(0), off, off, None),
+        (Cut::Renamed(1), off, off, None),
+        (Cut::Dies(5), off, off, None),
+        (Cut::Dies(6), off, new, None),
+        (Cut::Dies(7), off, new, None),
+        (Cut::Dies(8), off, new, None),
+        (Cut::Refused(1), old, old, refused()),
+        (Cut::Refused(2), old, old, refused()),
+        (Cut::Refused(3), old, old, refused()),
+        (Cut::Refused(4), old, old, refused()),
+        (Cut::Refused(5), new, new, done()),
+        (Cut::Refused(6), off, off, unloaded()),
+        (Cut::Refused(7), off, new, unloaded()),
+        (Cut::Refused(8), new, new, done()),
+        (Cut::Refused(9), off, new, unloaded()),
+        (Cut::Gone(1), old, old, left_off("Access denied")),
+        (Cut::Gone(2), old, off, left_off("Access denied")),
+        (Cut::Gone(4), old, off, left_off("Access denied")),
+        (Cut::Gone(6), off, off, unloaded()),
+        (Cut::Unwritable, old, old, Some(Err(tr!("new-control")))),
+        (Cut::Wanted, off, off, left_off(&tr!("edit-held"))),
+    ];
     let bus = testbus::bus_with_no_services();
     zbus::block_on(async move {
-        for (was, to) in changes_of_timing().into_iter().filter(|(was, _)| was.1) {
-            let what = format!("{was:?} to {to:?}");
-            let trial = Trial::new(&bus, was, Break::None).await;
-            {
-                let mut held = lock(&trial.held);
-                (held.active, held.since) = (false, 0);
-                (held.log_on, held.queued) = (true, true);
-            }
-            assert_eq!(trial.edit(to).await, Some(Ok(Edited::Done)), "{what}");
-            assert_eq!(lock(&trial.held).queued, to.1, "{what}");
-            lock(&trial.held).desktop_is_up();
-            trial.check(to, &what);
-        }
-    });
-}
-
-#[test]
-fn an_edit_cut_short_at_any_step_is_finished_when_the_program_runs_again() {
-    let bus = testbus::bus_with_no_services();
-    zbus::block_on(async move {
-        for (was, to) in changes_of_timing() {
-            for n in 1..=STEPS.len() {
-                for done in [false, true] {
-                    let what = format!("{was:?} to {to:?}, call {n}, carried out: {done}");
-                    let trial = Trial::new(&bus, was, Break::Silent(n, done)).await;
-                    assert_eq!(trial.edit(to).await, None, "{what}");
-                    trial.run_again().await;
-                    trial.check(to, &what);
+        for (i, (was, to)) in changes_of_timing().into_iter().enumerate() {
+            for (cut, now, later, told) in &cuts {
+                if i > 0 && *cut == Cut::Wanted {
+                    continue; // It takes the whole of TURN.
+                }
+                let what = format!("{was:?} to {to:?}, {cut:?}");
+                let trial = Trial::new(&bus, was, *cut).await;
+                let answer = trial.edit(to).await;
+                let on = trial.on_with(to, &what).await;
+                assert_eq!(lock(&trial.held).runs, 0, "{what}");
+                if on.is_none() && *cut != Cut::Wanted {
+                    let state = trial.shown().await.file_state;
+                    turn_on(&trial.conn, Some(&own(&trial.dir)), TIMER_NAME, &state).await.unwrap();
+                    assert_eq!(lock(&trial.held).runs, 0, "{what}, then Enable");
+                    lock(&trial.held).linked = state == "enabled";
+                }
+                lock(&trial.held).next_log_on();
+                let on_later = trial.on_with(to, &what).await;
+                if i == 0 {
+                    assert_eq!((on, on_later, &answer), (*now, *later, told), "{what}");
                 }
             }
-            let trial = Trial::new(&bus, was, Break::None).await;
-            drop(hold(&own(&trial.dir), TIMER_NAME, to.0).unwrap());
-            trial.run_again().await;
-            trial.check(to, &format!("{was:?} to {to:?}, before the files"));
         }
-    });
-}
-
-#[test]
-fn an_edit_the_manager_does_not_take_says_the_files_changed() {
-    let bus = testbus::bus_with_no_services();
-    zbus::block_on(async move {
-        let (was, to) = ((new_task().schedule, true), (units::Schedule::Hourly, true));
-        for n in 1..=STEPS.len() {
-            let trial = Trial::new(&bus, was, Break::Refuses(n)).await;
-            let done = trial.edit(to).await;
-            assert_eq!(done, Some(Ok(Edited::Unloaded("Access denied".into()))), "call {n}");
-            assert_eq!(units::read(&trial.dir, TIMER_NAME), Some(trial.edited(to)));
-            trial.run_again().await;
-            trial.check(to, &format!("refused from call {n}"));
-        }
-    });
-}
-
-#[test]
-fn an_edit_that_cannot_be_written_leaves_the_timer_alone() {
-    let bus = testbus::bus_with_no_services();
-    zbus::block_on(async move {
-        let to = (units::Schedule::Hourly, false);
-        let was = (new_task().schedule, false);
-        let trial = Trial::new(&bus, was, Break::None).await;
-        let folders = own(&trial.dir);
-        let edit_with = async |task: NewTask| {
-            let done = edit(&trial.conn, Some(&folders), TIMER_NAME, &trial.was, &task).await;
-            done.map_err(|e| told(&e))
-        };
-        let unwritable = NewTask { args: vec!["\n".into()], ..trial.edited(to) };
-        assert_eq!(edit_with(unwritable).await, Err(tr!("new-control")));
-        let other = hold(&folders, TIMER_NAME, to.0).unwrap();
-        let busy = edit_with(trial.edited(to)).await;
-        assert_eq!(busy, Err("Another window is changing it.".into()));
-        trial.run_again().await;
-        assert!(lock(&trial.held).calls.is_empty());
-        other.done();
-        trial.check(was, "as before");
     });
 }
 
