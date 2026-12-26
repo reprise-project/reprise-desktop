@@ -7,15 +7,18 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::hosted::{Anchor, Hosted, Spot};
-use crate::controls::menu::MenuKey;
+use crate::controls::menu::{
+    MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu, level_shadow,
+};
 use crate::look::Paint;
 use crate::metrics::{ControlMetrics, MenuTitles};
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::{Part, State};
 use crate::text::split_mnemonic;
 use crate::text::{Align, TextRenderer};
-use crate::theme::Color;
+use crate::theme::{Color, Theme};
 use accesskit::{NodeId, Role};
+use std::time::Instant;
 
 /// The height of a window's own menu bar.
 pub fn bar_h(cm: &ControlMetrics) -> i32 {
@@ -198,44 +201,6 @@ fn draw_framed(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme::FontConfig;
-
-    #[test]
-    fn a_title_has_its_key_and_takes_the_hits_over_it() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let titles = ["&File", "F&ormat"].map(Title::new);
-        assert_eq!((titles[1].mnemonic, titles[1].access_key()), (Some(1), Some('o')));
-        let client = Rect::new(0, 0, 300, 200);
-        for px in [11, 22] {
-            let lay = Layout::compute(&text, px, client, &titles, &MenuTitles::CLASSIC);
-            let file = lay.frames[0];
-            assert!(file.width > text.measure("File", false, px), "{px} px: room for the title");
-            assert_eq!(lay.hit(file.x + 3, 5), Some(0));
-            assert_eq!(lay.hit(file.right() + 1, 5), Some(1));
-            assert_eq!(lay.hit(5, lay.bar.bottom() + 5), None);
-        }
-    }
-
-    #[test]
-    fn blues_bars_place_their_titles() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-        let px = theme.fonts.size_px;
-        let mut bar = Bar::new(vec![("&File", vec![]), ("&Edit", vec![])]);
-        let file_w = text.measure("File", false, px);
-        for (banded, x, y, w) in [(false, 0, 0, file_w + 12), (true, 2, 1, file_w + 16)] {
-            bar.banded = banded;
-            let lay =
-                bar.layout(&text, px, Rect::new(0, 0, 200, 40), &theme.look.controls_at_100());
-            assert_eq!(lay.frames[0], Rect::new(x, y, w, 19), "banded {banded}");
-            assert_eq!(lay.frames[1].x, x + w, "banded {banded}");
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Activate,
@@ -274,13 +239,13 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bar {
     pub titles: Vec<Title>,
-    pub menus: Vec<crate::controls::menu::MenuTree>,
+    pub menus: Vec<MenuTree>,
     pub open: Option<usize>,
     pub active: Option<usize>,
     pub underline: bool,
     pub hot: Option<usize>,
     pub banded: bool,
-    popup: Option<crate::controls::menu::PopupMenu>,
+    popup: Option<PopupMenu>,
     /// A host shows the open menus on popups ([`Hosted`]): the bar's draw leaves them out.
     hosted: bool,
     /// The last pointer point the bar saw. A host may resend a motion at it (a compositor
@@ -291,26 +256,17 @@ pub struct Bar {
 impl Bar {
     /// Row `r` of menu `t`, copied for a menu that offers the bar's rows elsewhere (a toolbar's
     /// », a command bar's drop), with `(t, r)` to run while it is a live entry.
-    pub fn row(
-        &self,
-        t: usize,
-        r: usize,
-    ) -> (crate::controls::menu::MenuItem, Option<(usize, usize)>) {
+    pub fn row(&self, t: usize, r: usize) -> (MenuItem, Option<(usize, usize)>) {
         let item = self.menus[t][r].clone();
-        let live = matches!(item, crate::controls::menu::MenuItem::Entry { enabled: true, .. });
+        let live = matches!(item, MenuItem::Entry { enabled: true, .. });
         (item, live.then_some((t, r)))
     }
 
-    pub fn new<S: AsRef<str>>(entries: Vec<(S, Vec<crate::controls::menu::MenuItem>)>) -> Bar {
-        Bar::with_trees(
-            entries
-                .into_iter()
-                .map(|(t, m)| (t, crate::controls::menu::MenuTree::flat(m)))
-                .collect(),
-        )
+    pub fn new<S: AsRef<str>>(entries: Vec<(S, Vec<MenuItem>)>) -> Bar {
+        Bar::with_trees(entries.into_iter().map(|(t, m)| (t, MenuTree::flat(m))).collect())
     }
 
-    pub fn with_trees<S: AsRef<str>>(entries: Vec<(S, crate::controls::menu::MenuTree)>) -> Bar {
+    pub fn with_trees<S: AsRef<str>>(entries: Vec<(S, MenuTree)>) -> Bar {
         Bar {
             titles: entries.iter().map(|(t, _)| Title::new(t.as_ref())).collect(),
             menus: entries.into_iter().map(|(_, m)| m).collect(),
@@ -330,7 +286,7 @@ impl Bar {
         text: &TextRenderer,
         px: u32,
         client: Rect,
-        cm: &crate::metrics::ControlMetrics,
+        cm: &ControlMetrics,
     ) -> Layout {
         let m = cm.menubar.titles(self.banded);
         Layout::compute(text, px, client, &self.titles, m)
@@ -370,12 +326,8 @@ impl Bar {
         self.popup = None;
     }
 
-    fn ctx<'a>(
-        lay: &Layout,
-        text: &'a TextRenderer,
-        theme: &'a crate::theme::Theme,
-    ) -> crate::controls::menu::MenuCtx<'a> {
-        crate::controls::menu::MenuCtx { text, theme, within: lay.within }
+    fn ctx<'a>(lay: &Layout, text: &'a TextRenderer, theme: &'a Theme) -> MenuCtx<'a> {
+        MenuCtx { text, theme, within: lay.within }
     }
 
     pub fn open_title(
@@ -383,16 +335,11 @@ impl Bar {
         i: usize,
         lay: &Layout,
         text: &TextRenderer,
-        m: &crate::theme::Theme,
+        m: &Theme,
         by_keyboard: bool,
     ) {
         let cx = Bar::ctx(lay, text, m);
-        let mut popup = crate::controls::menu::PopupMenu::open(
-            &self.menus[i],
-            lay.popup_origin(i),
-            &cx,
-            by_keyboard,
-        );
+        let mut popup = PopupMenu::open(&self.menus[i], lay.popup_origin(i), &cx, by_keyboard);
         // The bar decides ([`Bar::underlined`]): arrowing on from a pointer-opened menu keeps them hidden.
         popup.keys = false;
         popup.set_anchor(Anchor::Below(lay.frames[i]));
@@ -406,14 +353,7 @@ impl Bar {
     }
 
     /// `key` into the bar. A rule for which key opens a menu goes into [`Bar::opens`] too.
-    pub fn key(
-        &mut self,
-        key: Key,
-        lay: &Layout,
-        text: &TextRenderer,
-        m: &crate::theme::Theme,
-    ) -> Action {
-        use crate::controls::menu::MenuAction;
+    pub fn key(&mut self, key: Key, lay: &Layout, text: &TextRenderer, m: &Theme) -> Action {
         let n = self.titles.len();
         if n == 0 {
             return Action::Ignored;
@@ -494,9 +434,8 @@ impl Bar {
         y: i32,
         lay: &Layout,
         text: &TextRenderer,
-        m: &crate::theme::Theme,
+        m: &Theme,
     ) -> Action {
-        use crate::controls::menu::MenuAction;
         self.pointer = Some((x, y));
         if let (Some(open), true) =
             (self.open, self.popup.as_ref().is_some_and(|p| p.contains(x, y)))
@@ -533,14 +472,7 @@ impl Bar {
 
     /// True when the lit rows or the open title changed.
     #[must_use]
-    pub fn motion(
-        &mut self,
-        x: i32,
-        y: i32,
-        lay: &Layout,
-        text: &TextRenderer,
-        m: &crate::theme::Theme,
-    ) -> bool {
+    pub fn motion(&mut self, x: i32, y: i32, lay: &Layout, text: &TextRenderer, m: &Theme) -> bool {
         let moved = self.pointer.replace((x, y)).is_some_and(|p| p != (x, y));
         let (Some(open), Some(popup)) = (self.open, self.popup.as_mut()) else {
             return false;
@@ -566,25 +498,13 @@ impl Bar {
         self.hot.take().is_some()
     }
 
-    pub fn draw(
-        &self,
-        c: &mut Canvas,
-        text: &TextRenderer,
-        theme: &crate::theme::Theme,
-        lay: &Layout,
-    ) {
+    pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, theme: &Theme, lay: &Layout) {
         self.draw_titles(c, text, theme, lay);
         self.draw_popup(c, text, theme);
     }
 
     /// The bar's titles alone, without the open menu ([`Bar::draw_popup`]).
-    pub fn draw_titles(
-        &self,
-        c: &mut Canvas,
-        text: &TextRenderer,
-        theme: &crate::theme::Theme,
-        lay: &Layout,
-    ) {
+    pub fn draw_titles(&self, c: &mut Canvas, text: &TextRenderer, theme: &Theme, lay: &Layout) {
         self.draw_titles_on(c, text, theme, lay, None);
     }
 
@@ -594,7 +514,7 @@ impl Bar {
         &self,
         c: &mut Canvas,
         text: &TextRenderer,
-        theme: &crate::theme::Theme,
+        theme: &Theme,
         lay: &Layout,
     ) {
         let ink = crate::look::ink_on_glass(theme);
@@ -605,7 +525,7 @@ impl Bar {
         &self,
         c: &mut Canvas,
         text: &TextRenderer,
-        theme: &crate::theme::Theme,
+        theme: &Theme,
         lay: &Layout,
         glass: Option<Color>,
     ) {
@@ -627,13 +547,13 @@ impl Bar {
         );
     }
 
-    pub fn draw_popup(&self, c: &mut Canvas, text: &TextRenderer, theme: &crate::theme::Theme) {
+    pub fn draw_popup(&self, c: &mut Canvas, text: &TextRenderer, theme: &Theme) {
         if let Some(popup) = &self.popup {
             popup.draw(c, theme, text, self.underlined(theme));
         }
     }
 
-    fn underlined(&self, theme: &crate::theme::Theme) -> bool {
+    fn underlined(&self, theme: &Theme) -> bool {
         self.underline || theme.access_keys
     }
 }
@@ -641,22 +561,22 @@ impl Bar {
 /// The open title's menu; dismissing it closes the bar.
 impl Hosted for Bar {
     fn spots(&self) -> Vec<Spot> {
-        self.popup.as_ref().map(crate::controls::menu::PopupMenu::spots).unwrap_or_default()
+        self.popup.as_ref().map(PopupMenu::spots).unwrap_or_default()
     }
     fn place(&mut self, level: usize, origin: (i32, i32)) {
         if let Some(p) = self.popup.as_mut() {
             p.place(level, origin);
         }
     }
-    fn shadow(&self, theme: &crate::theme::Theme) -> i32 {
-        crate::controls::menu::level_shadow(theme)
+    fn shadow(&self, theme: &Theme) -> i32 {
+        level_shadow(theme)
     }
     fn draw_level(
         &self,
         level: usize,
         c: &mut Canvas,
         by: (i32, i32),
-        theme: &crate::theme::Theme,
+        theme: &Theme,
         text: &TextRenderer,
     ) {
         if let Some(p) = &self.popup {
@@ -672,14 +592,14 @@ impl Hosted for Bar {
     fn dismiss(&mut self) {
         self.close();
     }
-    fn due(&self) -> Option<std::time::Instant> {
+    fn due(&self) -> Option<Instant> {
         self.popup.as_ref().and_then(|p| p.due())
     }
-    fn settle(&mut self, now: std::time::Instant) -> bool {
+    fn settle(&mut self, now: Instant) -> bool {
         self.popup.as_mut().is_some_and(|p| p.settle(now))
     }
     fn pointer_left(&mut self) -> bool {
-        self.popup.as_mut().is_some_and(|p| p.leave())
+        self.popup.as_mut().is_some_and(PopupMenu::leave)
     }
     fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
         self.popup.as_mut().is_some_and(|p| p.wheel(x, y, rows))
@@ -710,6 +630,44 @@ impl Bar {
 }
 
 #[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::FontConfig;
+
+    #[test]
+    fn a_title_has_its_key_and_takes_the_hits_over_it() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let titles = ["&File", "F&ormat"].map(Title::new);
+        assert_eq!((titles[1].mnemonic, titles[1].access_key()), (Some(1), Some('o')));
+        let client = Rect::new(0, 0, 300, 200);
+        for px in [11, 22] {
+            let lay = Layout::compute(&text, px, client, &titles, &MenuTitles::CLASSIC);
+            let file = lay.frames[0];
+            assert!(file.width > text.measure("File", false, px), "{px} px: room for the title");
+            assert_eq!(lay.hit(file.x + 3, 5), Some(0));
+            assert_eq!(lay.hit(file.right() + 1, 5), Some(1));
+            assert_eq!(lay.hit(5, lay.bar.bottom() + 5), None);
+        }
+    }
+
+    #[test]
+    fn blues_bars_place_their_titles() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
+        let px = theme.fonts.size_px;
+        let mut bar = Bar::new(vec![("&File", vec![]), ("&Edit", vec![])]);
+        let file_w = text.measure("File", false, px);
+        for (banded, x, y, w) in [(false, 0, 0, file_w + 12), (true, 2, 1, file_w + 16)] {
+            bar.banded = banded;
+            let lay =
+                bar.layout(&text, px, Rect::new(0, 0, 200, 40), &theme.look.controls_at_100());
+            assert_eq!(lay.frames[0], Rect::new(x, y, w, 19), "banded {banded}");
+            assert_eq!(lay.frames[1].x, x + w, "banded {banded}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod bar_tests {
     use super::*;
 
@@ -720,8 +678,7 @@ mod bar_tests {
     fn letter(c: char, alt: bool) -> Key {
         Key::Menu { key: MenuKey::Char(c), alt }
     }
-    use crate::controls::menu::{MenuItem, MenuTree};
-    use crate::theme::{FontConfig, Theme};
+    use crate::theme::FontConfig;
 
     fn bar() -> Bar {
         Bar::new(vec![
