@@ -743,6 +743,8 @@ fn a_title_of_private_use_or_unassigned_chars_asks_fontconfig_a_handful_of_times
         asked() - before
     );
     let before = asked();
+    r.for_output(2).measure(&text(0x10_0000), false, 11);
+    assert_eq!(asked(), before, "a copy shares the answers");
     r.measure(&text(0x4_0000), false, 11);
     assert_eq!(asked(), before, "unassigned chars ask nothing");
 }

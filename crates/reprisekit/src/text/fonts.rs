@@ -4,6 +4,7 @@ use crate::fontcache::{FontBytes, Stamp, Unread, package_owned};
 use crate::theme::FontConfig;
 use fontdb::{Database, Family, Query, Weight};
 use freetype::Library;
+use freetype::ffi::{FT_ENCODING_MS_SYMBOL, FT_Select_Charmap};
 use reprisexdg::mutex::lock;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -168,7 +169,14 @@ fn nearest_instance(
 pub(super) fn open_face(lib: &Library, path: &Path, index: u32) -> Result<Face, Unread> {
     let bytes = font_bytes(path)?;
     match lib.new_memory_face2(bytes.clone(), index as isize) {
-        Ok(ft) => Ok(Face { ft, bytes }),
+        Ok(mut ft) => {
+            // FreeType picks no map for an old symbol font, whose signs are at U+F020 to U+F0FF.
+            if ft.raw().charmap.is_null() {
+                // SAFETY: `ft` is open; without a symbol map it stays as it is.
+                unsafe { FT_Select_Charmap(ft.raw_mut(), FT_ENCODING_MS_SYMBOL) };
+            }
+            Ok(Face { ft, bytes })
+        }
         Err(e) => {
             log::warn!("FreeType could not open {}: {e}", path.display());
             Err(Unread::Failed)
@@ -490,6 +498,25 @@ mod tests {
         let t = super::super::TextRenderer::from_file(&path, 0).expect("the face opens");
         assert!(crate::fontcache::held(&path), "the face holds the file's bytes");
         assert!(t.measure("Ag", false, 11) > 0);
+    }
+
+    #[test]
+    fn a_font_with_only_a_symbol_map_has_its_bullet() {
+        const GLYPH: u16 = 2;
+        let mut font = std::fs::read(cantarell()).expect("the fixture");
+        // One map, platform 3 encoding 0, of format 6: the glyph of U+F0B7 alone.
+        let map: [u16; 12] = [0, 1, 3, 0, 0, 12, 6, 12, 0, 0xF0B7, 1, GLYPH];
+        let entry = font.windows(4).position(|w| w == b"cmap").expect("a table entry");
+        let at = font.len() as u32;
+        font[entry + 8..entry + 12].copy_from_slice(&at.to_be_bytes());
+        font[entry + 12..entry + 16].copy_from_slice(&24u32.to_be_bytes());
+        font.extend(map.iter().flat_map(|v| v.to_be_bytes()));
+        let path = std::env::temp_dir().join(format!("reprise-symbol-{}.otf", std::process::id()));
+        std::fs::write(&path, font).expect("write");
+        let face = open_face(&Library::init().expect("FreeType"), &path, 0);
+        std::fs::remove_file(&path).ok();
+        let bullet = face.expect("the font opens").get_char_index(0xF0B7);
+        assert_eq!(bullet, Some(GLYPH.into()));
     }
 
     #[test]
