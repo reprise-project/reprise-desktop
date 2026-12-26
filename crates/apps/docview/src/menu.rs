@@ -51,6 +51,7 @@ pub(crate) mod row {
     pub const SELECT_ALL: usize = 1;
     pub const FIND: usize = 3;
     pub const FIND_NEXT: usize = 4;
+    pub const FIND_PREVIOUS: usize = 5;
     pub const THUMBNAILS: usize = 0;
     pub const BOOKMARKS: usize = 1;
     pub const PREVIOUS: usize = 3;
@@ -96,6 +97,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 MenuItem::Separator,
                 accel::item(&tr!("menu-find"), KEYS, (title::EDIT, row::FIND)),
                 mi(&tr!("menu-find-next"), Some("F3")),
+                mi(&tr!("menu-find-previous"), Some("Shift+F3")),
             ],
         ),
         (
@@ -174,8 +176,8 @@ impl Viewer {
                 self.open_find();
                 return Reply::redraw_all();
             }
-            (title::EDIT, row::FIND_NEXT) => {
-                self.find_next();
+            (title::EDIT, row::FIND_NEXT | row::FIND_PREVIOUS) => {
+                self.find_next(row == row::FIND_PREVIOUS);
                 return Reply::redraw_all();
             }
             (title::VIEW, row::THUMBNAILS) => self.toggle_side(Side::Thumbnails, ctx),
@@ -240,6 +242,7 @@ impl Viewer {
             (title::EDIT, row::SELECT_ALL, shown),
             (title::EDIT, row::FIND, shown),
             (title::EDIT, row::FIND_NEXT, shown),
+            (title::EDIT, row::FIND_PREVIOUS, shown),
             (title::VIEW, row::THUMBNAILS, shown),
             (title::VIEW, row::BOOKMARKS, outline),
             (title::VIEW, row::PREVIOUS, shown && !first_row),

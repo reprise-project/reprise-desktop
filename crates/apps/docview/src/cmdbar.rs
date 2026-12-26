@@ -29,6 +29,7 @@ const COMMANDS: [Command; 6] = [
             None,
             Some((title::EDIT, row::FIND)),
             Some((title::EDIT, row::FIND_NEXT)),
+            Some((title::EDIT, row::FIND_PREVIOUS)),
             None,
             Some((title::COMMAND_BAR, row::MENU_BAR)),
             None,

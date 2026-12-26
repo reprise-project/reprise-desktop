@@ -11,6 +11,7 @@ use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::finddlg::{self, FindFields};
 use reprisekit::controls::form;
+use reprisekit::textedit::keysym;
 
 use reprisekit::tr;
 
@@ -190,13 +191,15 @@ impl Terminal {
         Reply { copy_primary: selected, ..Reply::redraw_all() }
     }
 
-    fn find_next(&mut self) -> Reply {
+    /// `back` searches against the direction picked in the box.
+    fn find_next(&mut self, back: bool) -> Reply {
         let Some((_, form)) = &self.find else {
             return Reply::none();
         };
         self.last_find = finddlg::query(form);
         let q = self.last_find.clone();
-        let found = self.w.tabs.current().is_some_and(|t| t.find(&q.text, q.match_case, !q.up));
+        let down = q.up == back;
+        let found = self.w.tabs.current().is_some_and(|t| t.find(&q.text, q.match_case, down));
         if !found && !self.w.asks.iter().any(|(_, k)| *k == Asking::NotFound) {
             let text = reprisekit::kit_tr!("find-not-found", text = q.text.as_str());
             let icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
@@ -210,10 +213,14 @@ impl Terminal {
         let Some((_, form)) = &mut self.find else {
             return Reply::none();
         };
-        match dialog_input(form, &ev, ctx) {
+        let (out, back) = match &ev {
+            Event::Key(k) if k.sym == keysym::F3 => (form::Event::Default, k.mods.shift),
+            _ => (dialog_input(form, &ev, ctx), false),
+        };
+        match out {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.close_find(),
             form::Event::Default if form.default_button().is_none() => Reply::none(),
-            form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(),
+            form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(back),
             form::Event::Changed(finddlg::QUERY) => {
                 form.set_enabled(finddlg::FIND_NEXT, !form.edit_text(finddlg::QUERY).is_empty());
                 Reply::redraw()

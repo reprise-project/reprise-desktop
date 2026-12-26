@@ -45,10 +45,11 @@ pub(crate) mod row {
     pub const DELETE: usize = 6;
     pub const FIND: usize = 8;
     pub const FIND_NEXT: usize = 9;
-    pub const REPLACE: usize = 10;
-    pub const GOTO: usize = 11;
-    pub const SELECT_ALL: usize = 13;
-    pub const TIME_DATE: usize = 14;
+    pub const FIND_PREVIOUS: usize = 10;
+    pub const REPLACE: usize = 11;
+    pub const GOTO: usize = 12;
+    pub const SELECT_ALL: usize = 14;
+    pub const TIME_DATE: usize = 15;
     pub const WORD_WRAP: usize = 0;
     pub const FONT: usize = 1;
     pub const READ_AGAIN: usize = 2;
@@ -113,6 +114,7 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
                 MenuItem::Separator,
                 accel::item(&tr!("menu-find"), KEYS, (title::EDIT, row::FIND)),
                 mi(&tr!("menu-find-next"), Some("F3")),
+                mi(&tr!("menu-find-previous"), Some("Shift+F3")),
                 accel::item(&tr!("menu-replace"), KEYS, (title::EDIT, row::REPLACE)),
                 accel::item(&tr!("menu-go-to"), KEYS, (title::EDIT, row::GOTO)),
                 MenuItem::Separator,
@@ -185,10 +187,10 @@ impl Notepad {
             }
             (title::EDIT, row::FIND) => reply.raise = self.open_finder(FIND),
             (title::EDIT, row::REPLACE) => reply.raise = self.open_finder(REPLACE_WIN),
-            (title::EDIT, row::FIND_NEXT) => {
+            (title::EDIT, row::FIND_NEXT | row::FIND_PREVIOUS) => {
                 if self.last_query.is_none() {
                     reply.raise = self.open_finder(FIND);
-                } else if self.find_next() {
+                } else if self.find_next(row == row::FIND_PREVIOUS) {
                     self.scroll_to_caret(ctx);
                 }
             }
@@ -388,6 +390,7 @@ impl Notepad {
             (title::EDIT, row::DELETE, selected && editable),
             (title::EDIT, row::FIND, has_text),
             (title::EDIT, row::FIND_NEXT, has_text),
+            (title::EDIT, row::FIND_PREVIOUS, has_text),
             (title::EDIT, row::REPLACE, editable),
             (title::EDIT, row::TIME_DATE, editable),
             (title::FORMAT, row::READ_AGAIN, self.path.is_some()),
@@ -420,7 +423,8 @@ impl Notepad {
             }
         }
         if k.sym == keysym::F3 {
-            return Some(self.command(title::EDIT, row::FIND_NEXT, ctx));
+            let r = if k.mods.shift { row::FIND_PREVIOUS } else { row::FIND_NEXT };
+            return Some(self.command(title::EDIT, r, ctx));
         }
         if k.sym == keysym::F5 {
             return Some(self.command(title::EDIT, row::TIME_DATE, ctx));

@@ -18,6 +18,7 @@ menu-copy = &Copy
 menu-select-all = Select &All
 menu-find = &Find...
 menu-find-next = Find &Next
+menu-find-previous = Find Pre&vious
 menu-view = &View
 menu-thumbnails = &Thumbnails
 menu-bookmarks = &Bookmarks

@@ -529,9 +529,9 @@ impl Viewer {
         self.find.get_or_insert(form);
     }
 
-    /// Find opens when there is no query yet. A page whose text could not be read is read once more
-    /// per open document, on the first Find Next after it failed.
-    pub(crate) fn find_next(&mut self) {
+    /// `back` searches against the direction picked in Find, which opens while there is no query. A
+    /// page whose text could not be read is read once more per open document.
+    pub(crate) fn find_next(&mut self, back: bool) {
         if self.last_find.text.is_empty() {
             self.open_find();
             return;
@@ -546,15 +546,15 @@ impl Viewer {
                 self.texts.remove(p);
             }
         }
-        let up = self.last_find.up;
+        let query = Query { up: self.last_find.up != back, ..self.last_find.clone() };
         let (page, from) = match self.picked() {
-            Some((a, b)) => match up {
+            Some((a, b)) => match query.up {
                 false => (b.0, Some(b.1)),
                 true => (a.0, Some(a.1)),
             },
             None => (self.current as u32, None),
         };
-        self.seek = Some(Seek { query: self.last_find.clone(), page, from, left: n + 1, lost: 0 });
+        self.seek = Some(Seek { query, page, from, left: n + 1, lost: 0 });
         self.go_on_seeking();
     }
 
@@ -660,7 +660,13 @@ impl Viewer {
         let Some(form) = &mut self.find else {
             return Reply::none();
         };
-        match dialog_input(form, &ev, ctx) {
+        let (out, back) = match &ev {
+            Event::Key(k) if k.sym == reprisekit::textedit::keysym::F3 => {
+                (form::Event::Default, k.mods.shift)
+            }
+            _ => (dialog_input(form, &ev, ctx), false),
+        };
+        match out {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.find = None;
                 self.seek = None;
@@ -669,7 +675,7 @@ impl Viewer {
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => {
                 self.last_find = finddlg::query(form);
                 if !self.last_find.text.is_empty() {
-                    self.find_next();
+                    self.find_next(back);
                 }
                 Reply::redraw_all()
             }

@@ -47,13 +47,13 @@ pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
         (true, true, 0x76) => Paste,
         (true, true, 0x61) => SelectAll,
         (true, true, 0x66) => Find,
-        (true, true, COMMA | LESS) => Settings,
+        (true, true, COMMA | LESS | SEMICOLON) => Settings,
         (true, true, SPACE) => NewTabMenu,
         (true, false, TAB | PAGE_DOWN) => NextTab,
         (true, true, TAB | ISO_LEFT_TAB) | (true, false, PAGE_UP) => PrevTab,
         (true, _, 0x3d | 0x2b | KP_ADD) => ZoomIn,
         (true, false, 0x2d | KP_SUBTRACT) => ZoomOut,
-        (true, false, 0x30 | KP_0) => ZoomReset,
+        (true, _, 0x30 | KP_0) => ZoomReset,
         _ => return None,
     })
 }
@@ -65,7 +65,7 @@ pub fn encode(k: &KeyInput, mode: TermMode) -> Option<Vec<u8>> {
         return text.map(|t| t.as_bytes().to_vec());
     }
     let m = k.mods;
-    let kept = [0x61, 0x63, 0x66, 0x6e, 0x74, 0x76, 0x77, COMMA, LESS, SPACE];
+    let kept = [0x61, 0x63, 0x66, 0x6e, 0x74, 0x76, 0x77, COMMA, LESS, SEMICOLON, SPACE];
     if m.ctrl && m.shift && kept.contains(&lower(k.sym)) {
         return None;
     }
@@ -129,6 +129,8 @@ pub fn pasteable(text: &str) -> std::borrow::Cow<'_, str> {
 const COMMA: u32 = 0x2c;
 /// Shift+comma on a US layout.
 const LESS: u32 = 0x3c;
+/// Shift+comma on German, Spanish, Italian, Nordic and other layouts.
+const SEMICOLON: u32 = 0x3b;
 
 fn lower(sym: u32) -> u32 {
     if (0x41..=0x5a).contains(&sym) { sym + 0x20 } else { sym }
@@ -215,8 +217,6 @@ fn sequence(sym: u32, param: u8, mode: TermMode) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use repriseapp::Mods;
-
-    const KP_1: u32 = 0xffb1;
 
     fn key(sym: u32, utf8: Option<&str>, ctrl: bool, shift: bool, alt: bool) -> KeyInput {
         KeyInput { sym, utf8: utf8.map(str::to_owned), mods: Mods { ctrl, shift, alt }, edit: None }
@@ -310,6 +310,7 @@ mod tests {
             (0x46, "F"),
             (0x4e, "N"),
             (LESS, "<"),
+            (SEMICOLON, ";"),
             (SPACE, " "),
         ] {
             let k = key(sym, Some(ch), true, true, false);
@@ -362,6 +363,7 @@ mod tests {
         assert_eq!(cs(0x46), Some(Find));
         assert_eq!(cs(LESS), Some(Settings), "Ctrl+Shift+comma types <");
         assert_eq!(cs(COMMA), Some(Settings));
+        assert_eq!(cs(SEMICOLON), Some(Settings), "the same key on a German layout");
         assert_eq!(cs(SPACE), Some(NewTabMenu));
         assert_eq!(c(COMMA), None, "Ctrl+comma goes to the program");
         assert_eq!(c(SPACE), None, "Ctrl+Space goes to the program");
@@ -376,6 +378,8 @@ mod tests {
         assert_eq!(c(0x2d), Some(ZoomOut));
         assert_eq!(c(0xffad), Some(ZoomOut));
         assert_eq!(c(0x30), Some(ZoomReset));
+        assert_eq!(cs(0x30), Some(ZoomReset), "a French layout types digits with Shift");
+        assert_eq!(c(KP_0), Some(ZoomReset));
         assert_eq!(c(0x74), None, "Ctrl+T goes to the program");
         assert_eq!(shortcut(&plain(0x74, Some("t")), none()), None);
     }

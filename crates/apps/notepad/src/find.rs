@@ -11,10 +11,12 @@ fn sync_actions(f: &mut Form) {
 }
 
 impl Notepad {
-    pub(crate) fn find_next(&mut self) -> bool {
-        let Some((query, opts)) = self.last_query.clone() else {
+    /// `back` searches against the direction picked in Find.
+    pub(crate) fn find_next(&mut self, back: bool) -> bool {
+        let Some((query, mut opts)) = self.last_query.clone() else {
             return false;
         };
+        opts.down ^= back;
         // From the selection's far end, so a repeat does not find the match already selected.
         if let Some(found) = self.find_paged(&query, &opts) {
             return found;
@@ -54,7 +56,7 @@ impl Notepad {
         if matches {
             self.edit.paste(with);
         }
-        self.find_next();
+        self.find_next(false);
         matches
     }
 
@@ -88,10 +90,14 @@ impl Notepad {
     }
 
     pub(crate) fn finder_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if let Event::Key(k) = &ev
-            && let Some(r) = self.accel(k, ctx)
-        {
-            return r;
+        if let Event::Key(k) = &ev {
+            let typed = self.finder.as_ref().is_some_and(|(_, f)| f.default_button().is_some());
+            if k.sym == keysym::F3 && typed {
+                self.take_query();
+            }
+            if let Some(r) = self.accel(k, ctx) {
+                return r;
+            }
         }
         let Some(form) = self.finder_form_mut(win) else {
             return Reply::none();
@@ -126,7 +132,7 @@ impl Notepad {
             }
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => {
                 self.take_query();
-                if self.find_next() {
+                if self.find_next(false) {
                     self.scroll_to_caret(ctx);
                 }
                 Reply::redraw_all()
