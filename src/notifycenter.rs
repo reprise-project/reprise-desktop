@@ -11,10 +11,9 @@ use smithay::output::Output;
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{self, Backdrop};
 use crate::input::{BTN_LEFT, BTN_RIGHT};
-use crate::menuview::{MenuFrom, MenuKind};
+use crate::menuview::{MenuFrom, MenuKind, Skin};
 use crate::output::upload_scaled;
 use crate::raster::{Rect, Target};
-use crate::startmenu::{MenuLayout, MenuStyle};
 use crate::tray::notify::DEFAULT_ACTION;
 
 pub struct CenterView {
@@ -523,17 +522,7 @@ fn program_items(cfg: &crate::config::NotificationsConfig, key: &str) -> Vec<Men
 fn open_program_menu(state: &mut State, key: String, at: (i32, i32)) {
     state.close_menu();
     let items = program_items(&state.config.notifications, &key);
-    let Some(output) = state.output_at(f64::from(at.0), f64::from(at.1)) else {
-        return;
-    };
-    let usable = state.usable_area(Some(&output));
-    let layout = MenuStyle::context_for(&state.config.theme, &items)
-        .at_scale(state.draw_scale_at(Some(&output)))
-        .layout_in(&state.config.theme, &state.text, &items, usable);
-    let pos = place_popup(at, (layout.width, layout.height), usable);
-    let kind = MenuKind::NotifyProgram(key);
-    state.push_menu(0, pos, layout, items, output, kind, MenuFrom::Elsewhere);
-    state.redraw_menu(0);
+    state.push_context_menu(at, items, MenuKind::NotifyProgram(key), MenuFrom::Elsewhere);
 }
 
 pub fn program_row(idx: usize) -> Option<ProgramRow> {
@@ -575,20 +564,13 @@ pub fn open_actions_menu(
     }
     state.close_menu();
     let items = crate::notifyview::action_items(&actions);
-    let Some(output) = state.output_at(f64::from(at.0), f64::from(at.1)) else {
-        return;
-    };
-    let usable = state.usable_area(Some(&output));
-    let style = MenuStyle::context_for(&state.config.theme, &items)
-        .at_scale(state.draw_scale_at(Some(&output)))
-        .fit(&state.text, &items, state.config.theme.fonts.size_px, usable.width);
-    let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
-    let x = if left_of { at.0 - layout.width } else { at.0 };
-    let pos = place_popup((x, at.1), (layout.width, layout.height), usable);
     let keys = actions.into_iter().map(|(k, _)| k).collect();
     let kind = MenuKind::NotifyActions { id, keys };
-    state.push_menu(0, pos, layout, items, output, kind, MenuFrom::Elsewhere);
-    state.redraw_menu(0);
+    let place = |at: (i32, i32), size: (i32, i32), usable| {
+        let x = if left_of { at.0 - size.0 } else { at.0 };
+        place_popup((x, at.1), size, usable)
+    };
+    state.push_context_menu_at(0, at, items, kind, MenuFrom::Elsewhere, place, Skin::Theme);
 }
 
 #[cfg(test)]
@@ -610,6 +592,18 @@ mod tests {
         crate::notifyview::show(&mut h.state, mail(1));
         toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
         h
+    }
+
+    #[test]
+    fn a_menu_of_many_actions_fits_a_small_screen() {
+        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n");
+        let mut h = crate::harness::Harness::with_config(config.unwrap());
+        let o = h.output("TEST-1", 640, 360);
+        let actions = (0..16).map(|i| (format!("a{i}"), format!("Action {i}"))).collect();
+        open_actions_menu(&mut h.state, 1, actions, (100, 100), false);
+        let usable = h.state.usable_area(Some(&o));
+        let height = h.state.menus[0].layout.height;
+        assert!(height <= usable.height, "{height} in {usable:?}");
     }
 
     fn header(h: &crate::harness::Harness) -> Rc<crate::raster::Canvas> {
