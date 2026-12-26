@@ -812,13 +812,7 @@ mod tests {
 
     #[test]
     fn a_lookup_finds_nothing_while_the_database_does_not_answer_and_its_folder_comes_back() {
-        const INSIDE: &str = "REPRISE_GVFSMETA_HOME_TEST";
-        if std::env::var_os(INSIDE).is_none() {
-            crate::testfs::in_own_namespace(
-                "gvfsmeta::tests::\
-                 a_lookup_finds_nothing_while_the_database_does_not_answer_and_its_folder_comes_back",
-                INSIDE,
-            );
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let t = tempfile::tempdir().unwrap();

@@ -1003,12 +1003,7 @@ fn a_typed_files_opens_with_is_blank_until_the_hosts_lists_are_read() {
 
 #[test]
 fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
-    const INSIDE: &str = "REPRISE_PROPS_STOPPED_HOME_TEST";
-    if std::env::var_os(INSIDE).is_none() {
-        crate::testfs::in_own_namespace(
-            "props::tests::a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer",
-            INSIDE,
-        );
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let t = tempfile::tempdir().unwrap();
@@ -1622,12 +1617,7 @@ fn the_task_panes_date_names_yesterday_and_drops_the_seconds() {
 #[test]
 fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
     use std::os::unix::fs::PermissionsExt;
-    const INSIDE: &str = "REPRISE_PROPS_MOUNT_TEST";
-    if std::env::var_os(INSIDE).is_none() {
-        crate::testfs::in_own_namespace(
-            "props::tests::applying_to_subfolders_leaves_a_drive_mounted_inside_alone",
-            INSIDE,
-        );
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let t = tempfile::tempdir().unwrap();

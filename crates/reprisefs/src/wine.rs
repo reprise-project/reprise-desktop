@@ -457,22 +457,12 @@ mod tests {
         assert_eq!(read(&app), None, "drive C is a link itself");
     }
 
-    /// Runs again in a process of its own, as the rule reads `$HOME`.
     #[test]
     fn a_desktop_icon_wine_wrote_asks_once_and_starts_in_the_real_folder() {
         use crate::apps::{LaunchPlan, Launchable, Refusal, Shortcut};
         use crate::program::LauncherAsk;
-        const NAME: &str =
-            "wine::tests::a_desktop_icon_wine_wrote_asks_once_and_starts_in_the_real_folder";
-        const INSIDE: &str = "REPRISE_WINE_HOME_TEST";
-        if std::env::var_os(INSIDE).is_none() {
-            let home = tempfile::tempdir().unwrap();
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME, "--quiet", "--nocapture"])
-                .envs([(INSIDE, "1".as_ref()), ("HOME", home.path().as_os_str())])
-                .status()
-                .unwrap();
-            assert!(status.success(), "passes with a home of its own");
+        // The rule reads `$HOME`.
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         let home = std::fs::canonicalize(std::env::var_os("HOME").unwrap()).unwrap();

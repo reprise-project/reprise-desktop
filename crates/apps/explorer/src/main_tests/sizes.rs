@@ -337,28 +337,16 @@ fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
     reprisekit::pins::check_file(&path, &got);
 }
 
-/// The check reruns this test in a fresh process with LC_NUMERIC=hu_HU.UTF-8, where a dependency
-/// formats the first number.
 #[test]
 fn a_test_build_writes_a_dependencys_numbers_in_english_whatever_lc_numeric() {
-    if std::env::var_os("EXPLORER_NUMBERS_CHILD").is_some() {
+    let hungarian = |c: &mut std::process::Command| {
+        c.env("LC_NUMERIC", "hu_HU.UTF-8").env_remove("LC_ALL").env_remove("REPRISE_TEST_LOCALE");
+    };
+    // A dependency formats the first number of that process.
+    if reprisebus::testsession::alone(hungarian) {
         assert_eq!(reprisefs::props::short_size(1260), "1.24 KB");
         assert_eq!(reprisefs::props::thousands(1_234_567), "1,234,567");
-        return;
     }
-    let out = std::process::Command::new(std::env::current_exe().expect("this test"))
-        .args([
-            "--exact",
-            "tests::sizes::a_test_build_writes_a_dependencys_numbers_in_english_whatever_lc_numeric",
-        ])
-        .env("EXPLORER_NUMBERS_CHILD", "1")
-        .env("LC_NUMERIC", "hu_HU.UTF-8")
-        .env_remove("LC_ALL")
-        .env_remove("REPRISE_TEST_LOCALE")
-        .output()
-        .expect("rerun the test");
-    assert!(out.status.success(), "the child failed:\n{}", String::from_utf8_lossy(&out.stdout));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "the child ran the test");
 }
 
 #[test]

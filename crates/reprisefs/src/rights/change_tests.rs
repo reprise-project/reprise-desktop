@@ -409,12 +409,7 @@ fn a_second_name_and_a_link_in_a_hidden_folder_open_nothing_hidden() {
 
 #[test]
 fn a_hidden_link_into_a_dead_mount_is_passed_over() {
-    const INSIDE: &str = "REPRISE_RIGHTS_DEAD_MOUNT_TEST";
-    if std::env::var_os(INSIDE).is_none() {
-        crate::testfs::in_own_namespace(
-            "rights::change::tests::a_hidden_link_into_a_dead_mount_is_passed_over",
-            INSIDE,
-        );
+    if !reprisebus::testsession::alone_with_mounts() {
         return;
     }
     let t = tempfile::tempdir().unwrap();

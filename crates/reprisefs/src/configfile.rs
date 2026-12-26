@@ -147,13 +147,7 @@ mod tests {
 
     #[test]
     fn a_watch_on_a_config_that_does_not_answer_comes_back_at_once_and_wakes_once_it_is_in() {
-        const INSIDE: &str = "REPRISE_CONFIGFILE_STOPPED_TEST";
-        if std::env::var_os(INSIDE).is_none() {
-            crate::testfs::in_own_namespace(
-                "configfile::tests::\
-                 a_watch_on_a_config_that_does_not_answer_comes_back_at_once_and_wakes_once_it_is_in",
-                INSIDE,
-            );
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let t = tempfile::tempdir().unwrap();

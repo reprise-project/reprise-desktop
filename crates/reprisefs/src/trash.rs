@@ -4698,12 +4698,7 @@ mod tests {
 
     #[test]
     fn a_drive_restore_merge_moves_nothing_into_a_folder_bound_inside_it() {
-        const INSIDE: &str = "REPRISE_MERGE_BIND_TEST";
-        if std::env::var_os(INSIDE).is_none() {
-            crate::testfs::in_own_namespace(
-                "trash::tests::a_drive_restore_merge_moves_nothing_into_a_folder_bound_inside_it",
-                INSIDE,
-            );
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         for over_a_file in [false, true] {

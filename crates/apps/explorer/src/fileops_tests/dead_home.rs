@@ -1,52 +1,26 @@
-//! Actions on a home whose network mount stopped answering. Each test reruns itself in a child
-//! process, whose test session gives it a home of its own; its `mimeapps.list` and
-//! `user-dirs.dirs` turn into FIFOs once the window is up: a FIFO blocks its reader as a file on a
-//! stopped mount does. A child still running after [`HANG`] is killed and fails its test.
+//! Actions on a home whose network mount stopped answering. Each test runs alone, in a home of its
+//! own whose `mimeapps.list` and `user-dirs.dirs` turn into FIFOs once the window is up: a FIFO
+//! blocks its reader as a file on a stopped mount does.
 
 use super::*;
+use reprisebus::testbus::CEILING;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-const CHILD: &str = "EXPLORER_DEAD_HOME_CHILD";
-const HANG: Duration = Duration::from_secs(30);
-
-/// In the child, its home, holding a Desktop folder that `user-dirs.dirs` names; in the parent,
-/// runs test `name` in a child, checks it passed in time, and returns None.
-fn dead_home(name: &str) -> Option<PathBuf> {
-    if std::env::var_os(CHILD).is_some() {
-        let home = PathBuf::from(std::env::var_os("HOME").expect("a test home"));
-        std::fs::create_dir_all(home.join("Desktop")).expect("mkdir");
-        let dirs = "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\n";
-        let file = reprisefs::places::user_dirs_file();
-        std::fs::create_dir_all(file.parent().expect("a config home")).expect("mkdir");
-        std::fs::write(file, dirs).expect("write");
-        return Some(home);
+/// Its home, holding a Desktop folder that `user-dirs.dirs` names, for the test that runs alone;
+/// None in the process that ran it so.
+#[track_caller]
+fn dead_home() -> Option<PathBuf> {
+    if !reprisebus::testsession::alone(|c| _ = c.env_remove("XDG_CURRENT_DESKTOP")) {
+        return None;
     }
-    let out = tempfile::NamedTempFile::new().expect("a temp file");
-    let mut child = std::process::Command::new(std::env::current_exe().expect("this test"))
-        .args(["--exact", &format!("fileops::tests::dead_home::{name}")])
-        .env(CHILD, "1")
-        .env_remove("XDG_CURRENT_DESKTOP")
-        .stdout(out.reopen().expect("reopen"))
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("rerun the test");
-    let until = Instant::now() + HANG;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("wait") {
-            break status;
-        }
-        if Instant::now() > until {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("{name} hung on the stopped home");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let printed = std::fs::read_to_string(out.path()).unwrap_or_default();
-    assert!(status.success(), "the child failed:\n{printed}");
-    assert!(printed.contains("1 passed"), "the child ran the test");
-    None
+    let home = PathBuf::from(std::env::var_os("HOME").expect("a test home"));
+    std::fs::create_dir_all(home.join("Desktop")).expect("mkdir");
+    let dirs = "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\n";
+    let file = reprisefs::places::user_dirs_file();
+    std::fs::create_dir_all(file.parent().expect("a config home")).expect("mkdir");
+    std::fs::write(file, dirs).expect("write");
+    Some(home)
 }
 
 /// Turns the home's lists into FIFOs. `ex` stops waiting on its reads, as a test's listing wait
@@ -74,12 +48,12 @@ fn text_window(dir: &Path, ctx: &mut Ctx) -> Explorer {
 }
 
 fn quick(start: Instant, what: &str) {
-    assert!(start.elapsed() < HANG / 4, "{what} waited on the home");
+    assert!(start.elapsed() < CEILING / 8, "{what} waited on the home");
 }
 
 #[test]
 fn edit_on_a_text_file_waits_on_no_mime_apps_list() {
-    let Some(_) = dead_home("edit_on_a_text_file_waits_on_no_mime_apps_list") else {
+    let Some(_) = dead_home() else {
         return;
     };
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -93,8 +67,7 @@ fn edit_on_a_text_file_waits_on_no_mime_apps_list() {
 
 #[test]
 fn send_to_desktop_makes_its_shortcut_in_the_folder_the_menu_read() {
-    let Some(home) = dead_home("send_to_desktop_makes_its_shortcut_in_the_folder_the_menu_read")
-    else {
+    let Some(home) = dead_home() else {
         return;
     };
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -113,7 +86,7 @@ fn send_to_desktop_makes_its_shortcut_in_the_folder_the_menu_read() {
 
 #[test]
 fn always_use_writes_the_default_off_the_loop() {
-    let Some(_) = dead_home("always_use_writes_the_default_off_the_loop") else {
+    let Some(_) = dead_home() else {
         return;
     };
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -150,7 +123,7 @@ fn opened(path: &Path) -> usize {
 /// before it.
 #[test]
 fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
-    let Some(_) = dead_home("always_use_twice_on_a_slow_home_keeps_the_last_choice") else {
+    let Some(_) = dead_home() else {
         return;
     };
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -196,8 +169,7 @@ fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
 
 #[test]
 fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
-    let Some(_) = dead_home("a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer")
-    else {
+    let Some(_) = dead_home() else {
         return;
     };
     let file = reprisefs::places::user_dirs_file();
@@ -219,7 +191,7 @@ fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
 /// Templates folder's read instead.
 #[test]
 fn a_folder_lists_while_the_templates_folder_does_not_answer() {
-    let Some(home) = dead_home("a_folder_lists_while_the_templates_folder_does_not_answer") else {
+    let Some(home) = dead_home() else {
         return;
     };
     std::fs::create_dir_all(home.join("Templates")).expect("mkdir");
@@ -244,9 +216,7 @@ fn a_folder_lists_while_the_templates_folder_does_not_answer() {
 
 #[test]
 fn a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does_not_answer() {
-    let Some(_) = dead_home(
-        "a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does_not_answer",
-    ) else {
+    let Some(_) = dead_home() else {
         return;
     };
     let file = repriseconf::statefile::path("explorer");
@@ -272,7 +242,7 @@ fn a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does
 
 #[test]
 fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
-    let Some(_) = dead_home("a_window_lists_while_the_users_mime_globs_do_not_answer") else {
+    let Some(_) = dead_home() else {
         return;
     };
     // The test session points the data home at a folder of its own.
@@ -296,7 +266,7 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
 
 #[test]
 fn a_zips_menu_and_a_drop_onto_it_wait_on_no_mime_apps_list() {
-    let Some(_) = dead_home("a_zips_menu_and_a_drop_onto_it_wait_on_no_mime_apps_list") else {
+    let Some(_) = dead_home() else {
         return;
     };
     let mut ctx = test_ctx();
@@ -311,9 +281,7 @@ fn a_zips_menu_and_a_drop_onto_it_wait_on_no_mime_apps_list() {
 
 #[test]
 fn a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer() {
-    let Some(_) =
-        dead_home("a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer")
-    else {
+    let Some(_) = dead_home() else {
         return;
     };
     let mimeapps = reprisefs::props::user_mimeapps().expect("a config home");
@@ -331,9 +299,7 @@ fn a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer() {
 
 #[test]
 fn a_folder_lists_its_types_while_the_users_mime_database_does_not_answer() {
-    let Some(home) =
-        dead_home("a_folder_lists_its_types_while_the_users_mime_database_does_not_answer")
-    else {
+    let Some(home) = dead_home() else {
         return;
     };
     let system = tempfile::tempdir().expect("a temp dir");
@@ -382,9 +348,7 @@ fn sheet_opens_with(ex: &mut Explorer, ctx: &mut Ctx) -> Option<String> {
 
 #[test]
 fn properties_of_a_local_file_open_while_the_mime_apps_list_does_not_answer() {
-    let Some(_) =
-        dead_home("properties_of_a_local_file_open_while_the_mime_apps_list_does_not_answer")
-    else {
+    let Some(_) = dead_home() else {
         return;
     };
     let dir = tempfile::tempdir().expect("a temp dir");

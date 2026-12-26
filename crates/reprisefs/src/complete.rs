@@ -68,12 +68,7 @@ mod tests {
 
     #[test]
     fn a_link_to_a_server_that_is_off_keeps_no_other_name_back() {
-        const INSIDE: &str = "REPRISE_COMPLETE_STOPPED_TEST";
-        if std::env::var_os(INSIDE).is_none() {
-            crate::testfs::in_own_namespace(
-                "complete::tests::a_link_to_a_server_that_is_off_keeps_no_other_name_back",
-                INSIDE,
-            );
+        if !reprisebus::testsession::alone_with_mounts() {
             return;
         }
         let t = tempfile::tempdir().unwrap();

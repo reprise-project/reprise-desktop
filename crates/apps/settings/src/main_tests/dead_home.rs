@@ -1,58 +1,21 @@
-//! Settings on a home whose network mount stopped answering. Each test reruns itself in a child
-//! process whose files under home are FIFOs, which block their reader as such a mount does. A child
-//! still running after [`HANG`] is killed and fails its test.
+//! Settings on a home whose network mount stopped answering. Each test runs alone, in a home whose
+//! files are FIFOs, which block their reader as such a mount does.
 
 use super::*;
+use reprisebus::testbus::CEILING;
+use reprisebus::testsession::alone;
 use std::time::{Duration, Instant};
 
-const CHILD: &str = "SETTINGS_DEAD_HOME_CHILD";
-const HANG: Duration = Duration::from_secs(30);
-
-/// In the child, its `mimeapps.list`, made a FIFO; None in the parent, once the child passed.
-fn dead_home(name: &str) -> Option<PathBuf> {
-    in_child(name)?;
+/// Its `mimeapps.list`, made a FIFO, for the test that runs alone; None in the process that ran it
+/// so.
+#[track_caller]
+fn dead_home() -> Option<PathBuf> {
+    if !alone(|_| ()) {
+        return None;
+    }
     let list = reprisefs::props::user_mimeapps().expect("a config home");
     fifo(&list);
     Some(list)
-}
-
-/// Some in the child; None in the parent, once `name` passed in a child in time.
-fn in_child(name: &str) -> Option<()> {
-    in_child_with(name, &[])
-}
-
-fn in_child_with(name: &str, env: &[(&str, &str)]) -> Option<()> {
-    if std::env::var_os(CHILD).is_some() {
-        return Some(());
-    }
-    let home = tempfile::tempdir().expect("a temp dir");
-    let out = tempfile::NamedTempFile::new().expect("a temp file");
-    let mut child = std::process::Command::new(std::env::current_exe().expect("this test"))
-        .args(["--exact", &format!("tests::dead_home::{name}")])
-        .env(CHILD, "1")
-        .env("XDG_CONFIG_HOME", home.path().join("config"))
-        .env("XDG_DATA_HOME", home.path().join("data"))
-        .envs(env.iter().copied())
-        .stdout(out.reopen().expect("reopen"))
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("rerun the test");
-    let until = Instant::now() + HANG;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("wait") {
-            break status;
-        }
-        if Instant::now() > until {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("{name} hung on the stopped home");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let printed = std::fs::read_to_string(out.path()).unwrap_or_default();
-    assert!(status.success(), "the child failed:\n{printed}");
-    assert!(printed.contains("1 passed"), "the child ran the test");
-    None
 }
 
 fn fifo(path: &Path) {
@@ -88,8 +51,7 @@ fn close_wait_passed(a: &mut SettingsApp) {
 
 #[test]
 fn the_default_programs_page_opens_while_the_lists_do_not_answer() {
-    let Some(list) = dead_home("the_default_programs_page_opens_while_the_lists_do_not_answer")
-    else {
+    let Some(list) = dead_home() else {
         return;
     };
     let mut a = app("dead-home-page");
@@ -97,7 +59,7 @@ fn the_default_programs_page_opens_while_the_lists_do_not_answer() {
     let go = stop_home(&mut a);
     let start = Instant::now();
     a.ensure_defaults();
-    assert!(start.elapsed() < HANG / 4, "the page waited on the lists");
+    assert!(start.elapsed() < CEILING / 8, "the page waited on the lists");
     assert!(a.defaults.is_none() && a.defaults_asked);
 
     go.send(()).expect("release");
@@ -107,9 +69,7 @@ fn the_default_programs_page_opens_while_the_lists_do_not_answer() {
 
 #[test]
 fn apply_on_default_programs_while_the_list_does_not_answer_lands_before_the_close() {
-    let Some(list) = dead_home(
-        "apply_on_default_programs_while_the_list_does_not_answer_lands_before_the_close",
-    ) else {
+    let Some(list) = dead_home() else {
         return;
     };
     let mut a = app("dead-home-apply");
@@ -122,7 +82,7 @@ fn apply_on_default_programs_while_the_list_does_not_answer_lands_before_the_clo
     let go = stop_home(&mut a);
     let start = Instant::now();
     assert!(a.apply(), "the write is out");
-    assert!(start.elapsed() < HANG / 4, "Apply waited on the list");
+    assert!(start.elapsed() < CEILING / 8, "Apply waited on the list");
     assert!(a.hold_quit(), "the close waits for the write");
     assert!(!a.closed());
 
@@ -138,8 +98,7 @@ fn apply_on_default_programs_while_the_list_does_not_answer_lands_before_the_clo
 /// The third Apply queues behind B, though it equals the first, so A stays.
 #[test]
 fn apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice() {
-    let Some(list) = dead_home("apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice")
-    else {
+    let Some(list) = dead_home() else {
         return;
     };
     let mut a = app("dead-home-aba");
@@ -164,7 +123,7 @@ fn apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice() {
 
 #[test]
 fn a_close_held_for_a_write_quits_once_its_wait_passed() {
-    let Some(_) = dead_home("a_close_held_for_a_write_quits_once_its_wait_passed") else {
+    let Some(_) = dead_home() else {
         return;
     };
     let mut a = app("dead-home-close");
@@ -185,7 +144,7 @@ fn a_close_held_for_a_write_quits_once_its_wait_passed() {
 /// Home's Pictures until the start scan's read of `user-dirs.dirs` lands.
 #[test]
 fn the_pictures_folder_is_never_read_on_the_loop() {
-    if in_child("the_pictures_folder_is_never_read_on_the_loop").is_none() {
+    if !alone(|_| ()) {
         return;
     }
     let file = reprisefs::places::user_dirs_file();
@@ -194,7 +153,7 @@ fn the_pictures_folder_is_never_read_on_the_loop() {
     let start = Instant::now();
     assert_eq!(wallpapers::pictures(), Some(home.join("Pictures")));
     wallpapers::start_dir();
-    assert!(start.elapsed() < HANG / 4, "the loop waited on user-dirs.dirs");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on user-dirs.dirs");
 
     let scan = std::thread::spawn(wallpapers::dirs);
     answer_with(&file, "XDG_PICTURES_DIR=\"$HOME/Pics\"\n");
@@ -210,7 +169,7 @@ fn a_config_change_read_while_home_is_stuck_lands_on_a_wake() {
     let go = stop_home(&mut a);
     let start = Instant::now();
     assert!(!a.config_changed(), "nothing changes before the read lands");
-    assert!(start.elapsed() < HANG / 4, "the loop waited on config.toml");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on config.toml");
     assert!(!a.loaded.taskbar_auto_hide);
 
     go.send(()).expect("release");
@@ -239,7 +198,7 @@ fn a_config_read_that_lands_after_an_apply_leaves_the_applied_values() {
 
 #[test]
 fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
-    if in_child("the_startup_list_read_while_home_is_stuck_lands_on_a_wake").is_none() {
+    if !alone(|_| ()) {
         return;
     }
     let mut a = app("dead-home-startup");
@@ -253,7 +212,7 @@ fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
     let go = stop_home(&mut a);
     let start = Instant::now();
     a.rescan();
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the scan");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the scan");
     assert!(!a.entries.iter().any(|e| e.id == "late"));
 
     go.send(()).expect("release");
@@ -262,11 +221,7 @@ fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
 
 #[test]
 fn a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_lands_later() {
-    if in_child(
-        "a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_lands_later",
-    )
-    .is_none()
-    {
+    if !alone(|_| ()) {
         return;
     }
     let mut a = app("dead-program");
@@ -291,7 +246,7 @@ fn a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_
     assert!(written.contains("slow_keys"), "{written}");
     let colors = a.custom_colors;
     a.keep_state(|e| e.custom_colors(&colors));
-    a.flush_writes(Instant::now() + HANG);
+    a.flush_writes(Instant::now() + CEILING);
     assert!(!a.writes.pending(), "a close waits for no look");
 
     go.send(()).expect("release");
@@ -306,7 +261,7 @@ fn reader_logon_ticked_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::
     a.sheet.pages[at].set_check(magnifierpage::READER_LOGON, true);
     let start = Instant::now();
     a.reader_logon_toggled();
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the autostart folder");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the autostart folder");
     (a, go)
 }
 
@@ -459,7 +414,7 @@ fn the_cursor_preview_is_blank_until_its_pointers_land() {
     let go = stop_home(&mut a);
     let start = Instant::now();
     a.refresh_preview(ground, 1);
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the theme");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the theme");
     assert!(a.pointers.is_none() && a.preview_for.is_some());
 
     go.send(()).expect("release");
@@ -492,7 +447,7 @@ fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_a
     let go = stop_home(&mut a);
     let start = Instant::now();
     a.forget_layouts();
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the removal");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the removal");
     assert!(!a.display.model.layouts_saved);
     assert!(a.writes.pending(), "a close waits for the removal");
 
@@ -550,7 +505,7 @@ fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_th
     let go = hold(&home);
     let start = Instant::now();
     let mut a = SettingsApp::open_on(home, path, "us".into());
-    assert!(start.elapsed() < HANG / 4, "the start waited on home");
+    assert!(start.elapsed() < CEILING / 8, "the start waited on home");
     assert!(!a.loaded.taskbar_auto_hide, "the defaults until config.toml lands");
     assert_eq!(cursor_rows(&a), 1, "only the default row until the themes land");
     go.send(()).expect("release");
@@ -571,7 +526,7 @@ fn the_saved_layouts_read_at_an_output_change_while_home_is_stuck_land_on_a_wake
     let start = Instant::now();
     let dp = repriseapp::heads::Head { name: "DP-1".into(), enabled: true, ..Default::default() };
     a.heads_changed(vec![dp], &mut Default::default());
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the layouts");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the layouts");
     assert!(!a.display.model.layouts_saved, "not known until the read lands");
     go.send(()).expect("release");
     wake_until(&mut a, "the layouts never landed", |a| a.display.model.layouts_saved);
@@ -673,7 +628,7 @@ fn the_proxy_rows_stay_greyed_until_the_proxy_file_lands() {
     let go = stop_home(&mut a);
     let start = Instant::now();
     a.read_proxy();
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the proxy file");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the proxy file");
     let radios = [pages::PROXY_NONE, pages::PROXY_MANUAL, pages::PROXY_AUTO];
     let checked = |a: &SettingsApp, id| a.sheet.pages[Page::Network.index()].checked(id);
     for id in radios {
@@ -712,7 +667,7 @@ fn quick_launch_add_stays_greyed_until_the_folder_lands() {
     let go = stop_home(&mut a);
     let start = Instant::now();
     a.quick_reload(None);
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the folder");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the folder");
     assert!(!lit(&a, Page::StartMenu, quickpage::ADD), "greyed until listed");
     assert!(a.quick.is_empty());
 
@@ -735,7 +690,7 @@ fn a_program_button_stays_greyed_until_its_entry_lands() {
     let go = stop_home(&mut a);
     let start = Instant::now();
     a.find_links();
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the entries");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the entries");
     assert!(!lit(&a, Page::Sound, pages::AUDIO_DEVICES));
     a.themes_read(&homeread::Themes::default());
     assert!(!lit(&a, Page::Sound, pages::AUDIO_DEVICES), "a rebuilt Sound page keeps it greyed");
@@ -770,7 +725,7 @@ fn a_program_button_starts_the_entry_read_off_the_loop_and_nothing_before_it_lan
 
 #[test]
 fn a_programs_name_shows_once_its_entry_lands() {
-    if in_child("a_programs_name_shows_once_its_entry_lands").is_none() {
+    if !alone(|_| ()) {
         return;
     }
     let data = reprisexdg::data_home().expect("a data home");
@@ -793,7 +748,7 @@ fn a_programs_name_shows_once_its_entry_lands() {
     let go = stop_home(&mut a);
     let start = Instant::now();
     a.read_app_names();
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the entries");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the entries");
     assert!(a.app_names.is_empty());
 
     go.send(()).expect("release");
@@ -816,7 +771,7 @@ fn the_page_kept_at_a_focus_out_while_home_is_stuck_lands_once_it_answers() {
     a.event(MAIN, Event::Focus(false), &mut ctx);
     a.open_page(Page::Mouse, None);
     a.event(MAIN, Event::Focus(false), &mut ctx);
-    assert!(start.elapsed() < HANG / 4, "the loop waited on the state file");
+    assert!(start.elapsed() < CEILING / 8, "the loop waited on the state file");
     assert!(!state.exists(), "nothing is written while home is stuck");
 
     go.send(()).expect("release");
@@ -879,7 +834,7 @@ fn apply_past_its_wait_says_home_does_not_answer_and_a_later_apply_writes_once()
     assert!(!a.apply());
     let waited = start.elapsed();
     assert!(
-        waited >= crate::applyjob::WRITE_WAIT && waited < HANG / 4,
+        waited >= crate::applyjob::WRITE_WAIT && waited < CEILING / 8,
         "Apply waits its bound: {waited:?}"
     );
     assert!(says_home_does_not_answer(&a));
@@ -916,7 +871,7 @@ fn ok_while_home_is_stuck_keeps_the_sheet_open_and_the_given_up_writes_leave_the
     a.want.mouse_keys = true;
     let start = Instant::now();
     a.sheet_event(propsheet::Event::Ok);
-    assert!(start.elapsed() < HANG / 4, "OK waits its bound only");
+    assert!(start.elapsed() < CEILING / 8, "OK waits its bound only");
     assert!(a.display.pending.is_none(), "the sheet stays open");
     assert!(says_home_does_not_answer(&a));
 

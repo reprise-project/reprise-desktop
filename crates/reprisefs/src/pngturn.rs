@@ -391,27 +391,22 @@ mod tests {
 
     #[test]
     fn a_profile_that_inflates_past_the_cap_is_lost_and_stays_small_in_memory() {
-        if let Some(path) = std::env::var_os(BOMB) {
-            let file = std::fs::read(path).unwrap();
-            assert_eq!(Over::of(&file), loses_its_profile());
-            let status = std::fs::read_to_string("/proc/self/status").unwrap();
-            let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
-            let peak = peak.unwrap().trim().trim_end_matches(" kB");
-            assert!(peak.parse::<u64>().unwrap() < 160 << 10, "{peak} kB");
+        let dir = tempfile::tempdir().unwrap();
+        let bomb = |c: &mut std::process::Command| {
+            let file = png(ExtendedColorType::Rgb8, &[9; 3], &vec![0; 256 << 20]);
+            assert!(file.len() < 2 << 20, "{} bytes", file.len());
+            let path = dir.path().join("bomb.png");
+            std::fs::write(&path, file).unwrap();
+            c.env(BOMB, path);
+        };
+        if !reprisebus::testsession::alone(bomb) {
             return;
         }
-        let file = png(ExtendedColorType::Rgb8, &[9; 3], &vec![0; 256 << 20]);
-        assert!(file.len() < 2 << 20, "{} bytes", file.len());
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bomb.png");
-        std::fs::write(&path, file).unwrap();
-        let name = std::thread::current().name().unwrap().to_string();
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &name, "--nocapture"])
-            .env(BOMB, &path)
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+        let file = std::fs::read(std::env::var_os(BOMB).unwrap()).unwrap();
+        assert_eq!(Over::of(&file), loses_its_profile());
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
+        let peak = peak.unwrap().trim().trim_end_matches(" kB");
+        assert!(peak.parse::<u64>().unwrap() < 160 << 10, "{peak} kB");
     }
 }

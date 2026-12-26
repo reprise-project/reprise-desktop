@@ -248,14 +248,7 @@ mod tests {
     #[test]
     fn pages_that_cannot_be_drawn_into_the_cache_blame_no_folder_the_pdf_goes_into() {
         // Other tests draw into the cache folder this one spoils: run alone.
-        const ALONE: &str = "REPRISE_TOPDF_TEST_ALONE";
-        if std::env::var_os(ALONE).is_none() {
-            let name = std::thread::current().name().unwrap().to_string();
-            let status = Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &name, "--quiet", "--test-threads=1"])
-                .env(ALONE, "1")
-                .status();
-            assert!(status.unwrap().success(), "the test passes in a process of its own");
+        if !reprisebus::testsession::alone(|_| ()) {
             return;
         }
         std::fs::write(reprisexdg::cache_home().unwrap().join("reprise"), "").unwrap();

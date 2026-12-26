@@ -26,17 +26,12 @@ fn the_mouse_keys_group_pins_its_pixels_in_every_look() {
 #[test]
 fn the_key_delays_take_the_locales_decimal_separator() {
     let kit = "number-group-separator = .\nnumber-decimal-separator = ,\n";
-    in_locale(
-        "input::the_key_delays_take_the_locales_decimal_separator",
-        &[("reprisekit", kit)],
-        || {
-            let delays =
-                Settings { slow_keys_delay: 15, bounce_keys_delay: 3, ..Settings::default() };
-            let s = with(&delays);
-            assert_eq!(lines(&s, Page::TextKeys, "slow_delay_value"), ["1,5 seconds"]);
-            assert_eq!(lines(&s, Page::TextKeys, "bounce_delay_value"), ["0,3 seconds"]);
-        },
-    );
+    in_locale(&[("reprisekit", kit)], || {
+        let delays = Settings { slow_keys_delay: 15, bounce_keys_delay: 3, ..Settings::default() };
+        let s = with(&delays);
+        assert_eq!(lines(&s, Page::TextKeys, "slow_delay_value"), ["1,5 seconds"]);
+        assert_eq!(lines(&s, Page::TextKeys, "bounce_delay_value"), ["0,3 seconds"]);
+    });
 }
 
 #[test]
