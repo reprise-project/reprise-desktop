@@ -168,6 +168,7 @@ impl Ribbon {
     }
 
     fn type_tip(&mut self, l: &Layout, c: char, cx: &MenuCtx) -> Action {
+        let before = self.typed.len();
         self.typed.extend(c.to_uppercase());
         let typed = self.typed.clone();
         let badges = self.badges(l);
@@ -175,7 +176,7 @@ impl Ribbon {
         let any = badges.iter().any(|(_, t)| self.badge_shown(t));
         let Some(t) = hit else {
             if !any {
-                self.typed.pop();
+                self.typed.truncate(before);
             }
             return Action::Redraw;
         };
