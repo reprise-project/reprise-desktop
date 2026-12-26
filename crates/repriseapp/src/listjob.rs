@@ -7,6 +7,8 @@ use crate::Waker;
 use crate::ctx::WakeOnDrop;
 use crate::pool::Pool;
 
+pub use reprisexdg::worker::StopOnDrop;
+
 /// How long a loop waits for a listing before it goes on showing the old one.
 pub const WAIT: Duration = Duration::from_millis(300);
 

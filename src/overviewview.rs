@@ -18,7 +18,7 @@
 //! one snaps it there and moves on to the next.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use reprisekit::controls::overview::{self, Event, Key, Overview, OverviewLayout, Spot};
@@ -27,6 +27,7 @@ use reprisekit::taskpreview::fit;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
 use reprisescene::{BufferId, NodeId, RectId, TreeId};
+use reprisexdg::worker::StopOnDrop;
 use smithay::output::Output;
 use smithay::utils::Rectangle;
 
@@ -93,7 +94,7 @@ struct Decode {
     source: DeskSource,
     /// What the file is reduced to; a still it does not cover starts a new decode.
     cut: Cut,
-    stop: Arc<AtomicBool>,
+    stop: StopOnDrop,
     picture: Held,
 }
 
@@ -147,12 +148,6 @@ enum Held {
     /// output box, too large to keep while the overview is open.
     Released,
     Failed,
-}
-
-impl Drop for Decode {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
 }
 
 /// Drawing the rows again from the same state draws nothing new.
@@ -1414,12 +1409,12 @@ impl State {
                 .filter(|w| w.key.source() == source)
                 .filter(|w| matches!(w.still, Still::Making { decode: true, .. }))
                 .fold(k.cut(), |c, w| covering(c, w.key.cut()));
-            let stop = Arc::new(AtomicBool::new(false));
-            let d =
-                Decode { source: source.clone(), cut, stop: stop.clone(), picture: Held::Decoding };
+            let stop = StopOnDrop::default();
+            let flag = stop.flag();
+            let d = Decode { source: source.clone(), cut, stop, picture: Held::Decoding };
             v.sources.retain(|d| d.source != source);
             v.sources.push(d);
-            self.decode_desk_source(source, cut, stop, State::overview_source_decoded);
+            self.decode_desk_source(source, cut, flag, State::overview_source_decoded);
         }
     }
 
@@ -1445,9 +1440,7 @@ impl State {
         let Some(v) = self.overview.view.as_mut() else {
             return;
         };
-        let Some(d) =
-            (v.sources.iter_mut()).find(|d| d.source == source && Arc::ptr_eq(&d.stop, stop))
-        else {
+        let Some(d) = (v.sources.iter_mut()).find(|d| d.source == source && d.stop.is(stop)) else {
             return;
         };
         d.picture = match &picture {
@@ -1842,6 +1835,7 @@ fn waiting_zones(zones: &[(usize, Rect)]) -> Vec<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     fn press(syms: &[u32], mods: u32) -> DialogKey {
         DialogKey { syms: syms.to_vec(), mods, edit: None }
@@ -2787,7 +2781,7 @@ mod tests {
         assert_eq!(v.walls.len(), 1, "alike on one output, they share one still");
         let walls = &v.rows_drawn.as_ref().expect("a drawn row").walls[0];
         assert!(walls[1..].iter().all(drawn_made));
-        let stop = v.sources[0].stop.clone();
+        let stop = v.sources[0].stop.flag();
         h.state.close_overview();
         assert!(stop.load(Ordering::Relaxed), "closing stops it");
         std::fs::remove_dir_all(&dir).ok();
@@ -2823,7 +2817,7 @@ mod tests {
     fn a_still_wanting_more_than_the_decode_holds_is_composed_from_a_new_decode() {
         let (mut h, o, dir) = shared_wall("grow", (1600, 1200), Position::Fill);
         let v = h.state.overview.view.as_ref().unwrap();
-        let (old_cut, old_stop) = (v.sources[0].cut, v.sources[0].stop.clone());
+        let (old_cut, old_stop) = (v.sources[0].cut, v.sources[0].stop.flag());
         o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
         h.state.update_layout();
         h.state.draw_overview_rows();

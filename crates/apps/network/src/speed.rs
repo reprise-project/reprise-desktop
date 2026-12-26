@@ -2,22 +2,22 @@
 //! their own; dropping the [`Ticker`] stops it.
 
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use repriseapp::listjob::StopOnDrop;
 use reprisefs::netspeed::{Counters, read_iface};
 
 pub struct Ticker {
-    stop: Arc<AtomicBool>,
+    _stop: StopOnDrop,
     pub rx: Receiver<(Instant, Counters)>,
 }
 
 pub fn start(iface: String, wake: impl Fn() + Send + 'static) -> Ticker {
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = StopOnDrop::default();
     let (tx, rx) = channel();
-    let stopped = stop.clone();
+    let stopped = stop.flag();
     let run = move || {
         while !stopped.load(Ordering::Relaxed) {
             if let Some(c) = read_iface(Path::new("/"), &iface) {
@@ -30,11 +30,5 @@ pub fn start(iface: String, wake: impl Fn() + Send + 'static) -> Ticker {
         }
     };
     reprisebus::thread::start("net-speed", run);
-    Ticker { stop, rx }
-}
-
-impl Drop for Ticker {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
+    Ticker { _stop: stop, rx }
 }

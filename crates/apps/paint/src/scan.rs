@@ -11,7 +11,8 @@ use reprisefs::portable::{self, Device as Camera};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{CANCEL, Control, Item};
-use std::sync::atomic::{AtomicBool, Ordering};
+use reprisexdg::worker::StopOnDrop;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 pub const CLIENT: (i32, i32) = (420, 240);
@@ -81,13 +82,7 @@ pub(crate) enum Got {
 /// reads.
 struct Job {
     rx: Receiver<Landed>,
-    cancel: Arc<AtomicBool>,
-}
-
-impl Drop for Job {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
+    _cancel: StopOnDrop,
 }
 
 /// The dialog's state beside its form.
@@ -135,15 +130,15 @@ impl Scan {
     ) {
         let waker = repriseapp::waker();
         let (out, rx) = Poster::channel(waker.clone());
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (b, stop) = (self.backend, cancel.clone());
+        let cancel = StopOnDrop::default();
+        let (b, stop) = (self.backend, cancel.flag());
         std::thread::spawn(move || {
             run(b, &out, &stop);
             // Its end shows only once the channel is closed.
             drop(out);
             waker.wake();
         });
-        self.job = Some(Job { rx, cancel });
+        self.job = Some(Job { rx, _cancel: cancel });
         self.phase = phase;
         self.error = None;
     }
@@ -472,6 +467,7 @@ mod tests {
     use repriseapp::scan::Resolutions;
     use reprisekit::interface::Interface;
     use reprisekit::textedit::keysym;
+    use std::sync::atomic::Ordering;
 
     fn device(name: &str, model: &str) -> Device {
         Device {
@@ -769,7 +765,7 @@ mod tests {
         let mut ctx = test_ctx();
         let mut p = opened(Backend { scan: hang, ..FAKE }, &mut ctx);
         p.event(DIALOG, key(keysym::RETURN, false), &mut ctx);
-        let cancel = p.scan.as_ref().unwrap().job.as_ref().unwrap().cancel.clone();
+        let cancel = p.scan.as_ref().unwrap().job.as_ref().unwrap()._cancel.flag();
         p.event(DIALOG, key(keysym::ESCAPE, false), &mut ctx);
         assert!(p.dialog.is_none() && p.scan.is_none());
         assert!(cancel.load(Ordering::Relaxed), "the scan is told to stop");

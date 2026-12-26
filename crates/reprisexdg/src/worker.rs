@@ -5,7 +5,7 @@
 //! one thread, one wait and one job per key.
 use crate::mutex::lock;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,6 +17,26 @@ pub const WAIT: Duration = Duration::from_secs(1);
 pub const IDLE: Duration = Duration::from_secs(10);
 
 type Job = Box<dyn FnOnce() + Send>;
+
+/// Set once its owner is dropped, which ends the work that looks at it.
+#[derive(Default)]
+pub struct StopOnDrop(Arc<AtomicBool>);
+
+impl StopOnDrop {
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        self.0.clone()
+    }
+
+    pub fn is(&self, flag: &Arc<AtomicBool>) -> bool {
+        Arc::ptr_eq(&self.0, flag)
+    }
+}
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
 
 /// Runs jobs in order on a thread that starts at a job and ends after [`IDLE`] without one. A job
 /// that panics leaves the ones behind it running.

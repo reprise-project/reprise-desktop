@@ -213,7 +213,7 @@ pub struct Props {
     pub picture_chosen: Option<Option<PathBuf>>,
     pub(crate) picks: crate::props_host::Picks,
     pub(crate) checksums: crate::checksums::Checksums,
-    pub(crate) walk: crate::props_host::WalkStop,
+    pub(crate) walk: reprisexdg::worker::StopOnDrop,
     /// The names read for the owner and permissions, kept while the sheet is up.
     pub(crate) names: Names,
     pub(crate) asked: Asked,

@@ -25,24 +25,8 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
-
-/// Set once the sheet that holds it closes, which stops the sheet's folder walk.
-#[derive(Default)]
-pub(crate) struct WalkStop(Arc<AtomicBool>);
-
-impl WalkStop {
-    pub(crate) fn flag(&self) -> Arc<AtomicBool> {
-        self.0.clone()
-    }
-}
-
-impl Drop for WalkStop {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
 
 impl Explorer {
     /// File > Properties, Alt+Enter and the menus' Properties row: the sheet for the single
