@@ -48,8 +48,30 @@ pub struct Foreign {
 
 struct Exported {
     target: Target,
-    /// The child an import parented, and that import's object.
-    child: Option<(WlSurface, ObjectId)>,
+    imports: Vec<Imported>,
+    /// Each child and the import that parented it last.
+    children: Vec<(WlSurface, ObjectId)>,
+}
+
+enum Imported {
+    V1(ZxdgImportedV1),
+    V2(ZxdgImportedV2),
+}
+
+impl Imported {
+    fn id(&self) -> ObjectId {
+        match self {
+            Imported::V1(i) => i.id(),
+            Imported::V2(i) => i.id(),
+        }
+    }
+
+    fn gone(&self) {
+        match self {
+            Imported::V1(i) => i.destroyed(),
+            Imported::V2(i) => i.destroyed(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,7 +169,9 @@ impl State {
 
     fn export_foreign(&mut self, target: Target) -> String {
         let handle = new_handle();
-        self.foreign.exported.insert(handle.clone(), Exported { target, child: None });
+        self.foreign
+            .exported
+            .insert(handle.clone(), Exported { target, imports: Vec::new(), children: Vec::new() });
         handle
     }
 
@@ -183,6 +207,13 @@ impl State {
         }
     }
 
+    fn import_foreign(&mut self, handle: &str, import: Imported) {
+        match self.foreign.exported.get_mut(handle) {
+            Some(e) => e.imports.push(import),
+            None => import.gone(),
+        }
+    }
+
     /// For import `by`. A handle no longer exported is ignored: its import was told `destroyed`.
     fn import_parent_of(
         &mut self,
@@ -190,42 +221,47 @@ impl State {
         child: WlSurface,
         by: ObjectId,
     ) -> Result<(), Refused> {
-        let Some(parent) = self.foreign.exported.get(handle).map(|e| e.target.clone()) else {
+        let Some(e) = self.foreign.exported.get_mut(handle) else {
             return Ok(());
         };
         if compositor::get_role(&child) != Some(XDG_TOPLEVEL_ROLE) {
             return Err(Refused::NotToplevel);
         }
+        let parent = e.target.clone();
         if let Target::Surface(p) = &parent
             && !is_valid_parent(&child, p)
         {
             return Err(Refused::BadParent);
         }
-        if let Some(e) = self.foreign.exported.get_mut(handle) {
-            e.child = Some((child.clone(), by));
-        }
+        e.children.retain(|(c, _)| c.is_alive() && *c != child);
+        e.children.push((child.clone(), by));
         self.set_foreign_parent(&child, Some(&parent), &parent);
         Ok(())
     }
 
-    /// With `by` None (the export went away) any import's parent goes, else only `by`'s.
-    fn unparent_foreign(&mut self, handle: &str, by: Option<&ObjectId>) {
+    /// Import `by` was destroyed.
+    fn unimport_foreign(&mut self, handle: &str, by: &ObjectId) {
         let Some(e) = self.foreign.exported.get_mut(handle) else {
             return;
         };
-        if by.is_some_and(|by| e.child.as_ref().is_none_or(|(_, i)| i != by)) {
-            return;
-        }
-        let Some((child, _)) = e.child.take() else {
-            return;
-        };
+        e.imports.retain(|i| i.id() != *by);
         let target = e.target.clone();
-        self.set_foreign_parent(&child, None, &target);
+        let children: Vec<_> = e.children.extract_if(.., |(_, i)| i == by).collect();
+        for (child, _) in children {
+            self.set_foreign_parent(&child, None, &target);
+        }
     }
 
     pub fn unexport_foreign(&mut self, handle: &str) {
-        self.unparent_foreign(handle, None);
-        self.foreign.exported.remove(handle);
+        let Some(e) = self.foreign.exported.remove(handle) else {
+            return;
+        };
+        for (child, _) in &e.children {
+            self.set_foreign_parent(child, None, &e.target);
+        }
+        for import in &e.imports {
+            import.gone();
+        }
     }
 }
 
@@ -313,11 +349,8 @@ impl Dispatch2<ZxdgImporterV1, State> for Global {
         data_init: &mut DataInit<'_, State>,
     ) {
         if let zxdg_importer_v1::Request::Import { id, handle } = request {
-            let known = state.foreign.exported.contains_key(&handle);
-            let imported = data_init.init(id, Handle(handle));
-            if !known {
-                imported.destroyed();
-            }
+            let imported = data_init.init(id, Handle(handle.clone()));
+            state.import_foreign(&handle, Imported::V1(imported));
         }
     }
 }
@@ -333,11 +366,8 @@ impl Dispatch2<ZxdgImporterV2, State> for Global {
         data_init: &mut DataInit<'_, State>,
     ) {
         if let zxdg_importer_v2::Request::ImportToplevel { id, handle } = request {
-            let known = state.foreign.exported.contains_key(&handle);
-            let imported = data_init.init(id, Handle(handle));
-            if !known {
-                imported.destroyed();
-            }
+            let imported = data_init.init(id, Handle(handle.clone()));
+            state.import_foreign(&handle, Imported::V2(imported));
         }
     }
 }
@@ -359,7 +389,7 @@ impl Dispatch2<ZxdgImportedV1, State> for Handle {
     }
 
     fn destroyed(&self, state: &mut State, _client: ClientId, resource: &ZxdgImportedV1) {
-        state.unparent_foreign(&self.0, Some(&resource.id()));
+        state.unimport_foreign(&self.0, &resource.id());
     }
 }
 
@@ -388,7 +418,7 @@ impl Dispatch2<ZxdgImportedV2, State> for Handle {
     }
 
     fn destroyed(&self, state: &mut State, _client: ClientId, resource: &ZxdgImportedV2) {
-        state.unparent_foreign(&self.0, Some(&resource.id()));
+        state.unimport_foreign(&self.0, &resource.id());
     }
 }
 
@@ -462,8 +492,9 @@ mod tests {
     }
 
     #[test]
-    fn a_v1_import_parents_a_window_exported_through_v2() {
+    fn every_import_of_a_handle_hears_it_go_and_its_child_loses_the_parent() {
         let (mut h, mut app, main, mut portal, dialog) = two_windows();
+        let dialogs = [dialog, h.map_toplevel(&mut portal, "test.portal", 200, 150)];
         let heard = ForeignHandle::default();
         let exporter: ZxdgExporterV2 = app.bind("zxdg_exporter_v2", 1);
         let exported = exporter.export_toplevel(
@@ -474,17 +505,60 @@ mod tests {
         h.roundtrip(&mut app);
         let handle = lock(&heard).clone().expect("the export has a handle");
 
-        let gone = ImportGone::default();
         let importer: ZxdgImporterV1 = portal.bind("zxdg_importer_v1", 1);
-        let imported = importer.import(handle, &portal.qh(), gone.clone());
-        imported.set_parent_of(&portal.side.shells[dialog.shell].surface);
+        let imports = dialogs.map(|t| {
+            let gone = ImportGone::default();
+            let imported = importer.import(handle.clone(), &portal.qh(), gone.clone());
+            imported.set_parent_of(&portal.side.shells[t.shell].surface);
+            gone
+        });
         h.roundtrip(&mut portal);
-
-        assert!(!gone.load(std::sync::atomic::Ordering::Relaxed), "the import is live");
-        assert_eq!(parent_of(&h, dialog), Some(surface_of(&h, main)));
+        let gone = || imports.each_ref().map(|g| g.load(std::sync::atomic::Ordering::Relaxed));
+        assert_eq!(gone(), [false; 2], "the imports are live");
+        for t in dialogs {
+            assert_eq!(parent_of(&h, t), Some(surface_of(&h, main)));
+        }
         exported.destroy();
         h.roundtrip(&mut app);
-        assert_eq!(parent_of(&h, dialog), None);
+        h.roundtrip(&mut portal);
+        assert_eq!(dialogs.map(|t| parent_of(&h, t)), [None, None]);
+        assert_eq!(gone(), [true; 2]);
+    }
+
+    #[test]
+    fn a_surface_that_is_no_toplevel_is_an_error_through_v2_and_ignored_through_v1() {
+        for (v2, exports) in [(false, true), (true, true), (false, false), (true, false)] {
+            let (mut h, mut app, main, mut portal, _dialog) = two_windows();
+            let bare = portal.surface();
+            let heard = ForeignHandle::default();
+            if exports {
+                let qh = portal.qh();
+                if v2 {
+                    let exporter: ZxdgExporterV2 = portal.bind("zxdg_exporter_v2", 1);
+                    exporter.export_toplevel(&bare, &qh, heard.clone());
+                } else {
+                    let exporter: ZxdgExporterV1 = portal.bind("zxdg_exporter_v1", 1);
+                    exporter.export(&bare, &qh, heard.clone());
+                }
+            } else {
+                let exporter: ZxdgExporterV2 = app.bind("zxdg_exporter_v2", 1);
+                let surface = &app.side.shells[main.shell].surface;
+                exporter.export_toplevel(surface, &app.qh(), heard.clone());
+                h.roundtrip(&mut app);
+                let handle = lock(&heard).take().expect("the export has a handle");
+                let (qh, gone) = (portal.qh(), ImportGone::default());
+                if v2 {
+                    let importer: ZxdgImporterV2 = portal.bind("zxdg_importer_v2", 1);
+                    importer.import_toplevel(handle, &qh, gone).set_parent_of(&bare);
+                } else {
+                    let importer: ZxdgImporterV1 = portal.bind("zxdg_importer_v1", 1);
+                    importer.import(handle, &qh, gone).set_parent_of(&bare);
+                }
+            }
+            let error = h.protocol_error(&mut portal, &bare);
+            assert_eq!(error.is_some(), v2, "v2 {v2}, exports {exports}: {error:?}");
+            assert_eq!(*lock(&heard), None);
+        }
     }
 
     #[test]
