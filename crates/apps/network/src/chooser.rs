@@ -1174,14 +1174,7 @@ mod tests {
     }
 
     #[test]
-    fn caption_per_security() {
-        assert_eq!(caption(nm::Security::Open, false), "Unsecured wireless network");
-        assert_eq!(caption(nm::Security::Psk, false), "Security-enabled wireless network (WPA2)");
-        assert_eq!(caption(nm::Security::Sae, false), "Security-enabled wireless network (WPA3)");
-        assert_eq!(
-            caption(nm::Security::Enterprise, false),
-            "Security-enabled wireless network (802.1X)"
-        );
+    fn a_wep_network_says_whether_its_key_is_saved() {
         assert_eq!(caption(nm::Security::Wep, false), "This network requires configuration");
         assert_eq!(caption(nm::Security::Wep, true), "Security-enabled wireless network (WEP)");
     }

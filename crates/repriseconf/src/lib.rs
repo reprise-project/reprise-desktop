@@ -846,38 +846,20 @@ external_thumbnailers = false
     }
 
     #[test]
-    fn set_refuses_to_replace_a_scalar_with_a_table() {
-        let mut d = doc("idle = 5
-");
-        let err = set(&mut d, &key("idle.battery", "suspend_after"), Value::from(900));
-        assert_eq!(
-            err,
-            Err("idle in config.toml is not a table. Correct it, then try again.".into())
-        );
-        assert_eq!(
-            d.to_string(),
-            "idle = 5
-",
-            "the file is untouched"
-        );
-    }
-
-    #[test]
-    fn set_refuses_to_replace_a_table_with_a_value() {
-        let mut d = doc("[idle.battery]
-x = 1
-");
-        let err = set(&mut d, &key("idle", "battery"), Value::from(900));
-        assert_eq!(
-            err,
-            Err("idle.battery in config.toml is a table, not a value. Correct it, then try again."
-                .into())
-        );
-        assert_eq!(
-            d.to_string(),
-            "[idle.battery]
-x = 1
-"
-        );
+    fn set_puts_no_table_over_a_value_and_no_value_over_a_table() {
+        for (text, table, name, why) in [
+            ("idle = 5\n", "idle.battery", "suspend_after", "idle in config.toml is not a table."),
+            (
+                "[idle.battery]\nx = 1\n",
+                "idle",
+                "battery",
+                "idle.battery in config.toml is a table, not a value.",
+            ),
+        ] {
+            let mut d = doc(text);
+            let refused = set(&mut d, &key(table, name), Value::from(900));
+            assert_eq!(refused, Err(format!("{why} Correct it, then try again.")));
+            assert_eq!(d.to_string(), text, "the file is untouched");
+        }
     }
 }

@@ -395,9 +395,11 @@ mod tests {
     #[test]
     fn a_taken_trigger_is_left_unassigned() {
         let mut d = doc("");
-        bind(&mut d, "a", &[w("x", "F9")]);
+        bind(&mut d, "a", &[w("x", "F9"), w("y", "CTRL+Next")]);
         for (trigger, why) in [
             ("F9", "it is a's"),
+            ("CTRL+Page_Down", "it is a's under another name"),
+            ("CTRL+ALT+F2", "switches the VT"),
             ("ALT+Tab", "a default bind"),
             ("LOGO+SHIFT+Escape", "reserved"),
             ("XF86AudioPlay", "reserved"),
@@ -405,31 +407,16 @@ mod tests {
             assert_eq!(bind(&mut d, "b", &[w(trigger, trigger)])[0].keys, "", "{trigger}: {why}");
         }
         let mut d = doc("[[keybinds]]\nkeys = \"Alt+Tab\"\naction = \"none\"\n\n\
-             [[keybinds]]\nkeys = \"Super+F9\"\naction = \"terminal\"\n");
-        assert_eq!(
-            bind(&mut d, "c", &[w("t", "ALT+Tab")])[0].keys,
-            "Alt+Tab",
-            "none frees a default chord"
-        );
-        assert_eq!(bind(&mut d, "c", &[w("u", "LOGO+F9")])[0].keys, "");
-        assert_eq!(bind(&mut d, "c", &[w("v", "LOGO+t")])[0].keys, "", "the other defaults stay");
-    }
-
-    #[test]
-    fn a_trigger_naming_a_taken_keysym_another_way_is_left_unassigned() {
-        let mut d = doc("[[keybinds]]\nkeys = \"Ctrl+Shift+Prior\"\naction = \"terminal\"\n");
-        assert_eq!(
-            bind(&mut d, "a", &[w("x", "CTRL+SHIFT+Page_Up")])[0].keys,
-            "",
-            "Page_Up is Prior"
-        );
-        bind(&mut d, "a", &[w("y", "CTRL+Next")]);
-        assert_eq!(bind(&mut d, "b", &[w("z", "CTRL+Page_Down")])[0].keys, "");
-        assert_eq!(
-            bind(&mut d, "b", &[w("v", "CTRL+ALT+F2")])[0].keys,
-            "",
-            "Ctrl+Alt+F2 switches the VT"
-        );
+             [[keybinds]]\nkeys = \"Super+F9\"\naction = \"terminal\"\n\n\
+             [[keybinds]]\nkeys = \"Ctrl+Shift+Prior\"\naction = \"terminal\"\n");
+        for (trigger, keys, why) in [
+            ("ALT+Tab", "Alt+Tab", "none frees a default chord"),
+            ("LOGO+F9", "", "it is the terminal's"),
+            ("CTRL+SHIFT+Page_Up", "", "Page_Up is Prior"),
+            ("LOGO+t", "", "the other defaults stay"),
+        ] {
+            assert_eq!(bind(&mut d, "c", &[w(trigger, trigger)])[0].keys, keys, "{why}");
+        }
     }
 
     #[test]

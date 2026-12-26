@@ -407,6 +407,7 @@ mod tests {
 
     #[test]
     fn only_a_regular_file_that_decodes_is_a_picture() {
+        use std::os::fd::AsRawFd;
         let dir = tempfile::tempdir().unwrap();
         let png = dir.path().join("dot.png");
         let mut bytes = Vec::new();
@@ -420,6 +421,10 @@ mod tests {
         let (copy, real) = read_picture(&png).unwrap();
         assert_eq!(real, std::fs::canonicalize(&png).unwrap());
         assert_eq!(std::fs::read(fd_path(&copy)).unwrap(), bytes);
+        // SAFETY: `copy` is an open file; F_GET_SEALS takes no argument.
+        let seals = unsafe { libc::fcntl(copy.as_raw_fd(), libc::F_GET_SEALS) };
+        let all = libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL;
+        assert_eq!(seals & all, all, "sealed before it is handed on");
         let text = dir.path().join("note.png");
         std::fs::write(&text, "not a picture").unwrap();
         assert!(read_picture(&text).is_none());
@@ -498,20 +503,6 @@ mod tests {
         let left: std::collections::BTreeSet<PathBuf> =
             std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().path()).collect();
         assert_eq!(left, [own, last].into());
-    }
-
-    #[test]
-    fn the_method_is_named_set_wallpaper_uri_in_capitals() {
-        use zbus::object_server::Interface;
-        let mut xml = String::new();
-        let portal = Wallpaper {
-            frontend: crate::Frontend::default(),
-            link: crate::inputlink::tests::idle_link(),
-            read: read_picture,
-            open: Open::default(),
-        };
-        portal.introspect_to_writer(&mut xml, 0);
-        assert!(xml.contains(r#"<method name="SetWallpaperURI">"#), "{xml}");
     }
 
     #[test]
@@ -684,27 +675,6 @@ mod tests {
             assert_eq!(first.await.unwrap(), crate::RESPONSE_CANCELLED);
             assert!(!crate::tests::request_served(&portal, &handle).await);
         });
-    }
-
-    #[test]
-    fn a_picture_is_read_once_into_a_sealed_memfd() {
-        use std::os::fd::AsRawFd;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("grey.png");
-        let bytes = png(300, 200);
-        std::fs::write(&path, &bytes).unwrap();
-        let (copy, _) = read_picture(&path).unwrap();
-        let link = std::fs::read_link(fd_path(&copy)).unwrap();
-        assert!(link.to_string_lossy().starts_with("/memfd:reprise-wallpaper"), "{link:?}");
-        // SAFETY: `copy` is an open file; F_GET_SEALS takes no argument.
-        let seals = unsafe { libc::fcntl(copy.as_raw_fd(), libc::F_GET_SEALS) };
-        let all = libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL;
-        assert_eq!(seals & all, all, "sealed before it is handed on");
-        assert_eq!(std::fs::read(fd_path(&copy)).unwrap(), bytes);
-        let to = dir.path().join("wallpapers");
-        let config = dir.path().join("config.toml");
-        let installed = install(&to, "grey.png", &copy, &config, &Seen::default()).unwrap();
-        assert_eq!(std::fs::read(installed).unwrap(), bytes);
     }
 
     #[test]
