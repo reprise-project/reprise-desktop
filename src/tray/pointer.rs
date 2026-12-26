@@ -31,8 +31,7 @@ impl Clicked {
 fn cell_rect(state: &State, bar: TreeId, index: usize) -> Option<(Output, Rect)> {
     let b = state.bar(bar)?;
     let r = *b.layout.tray.get(index)?;
-    let abs = bar_cell(state.bar_placement(&b.output).shown, r);
-    Some((b.output.clone(), abs))
+    Some((b.output.clone(), state.bar_placement(&b.output).cell(r)))
 }
 
 pub fn bell_cell(state: &State, output: &Output) -> Option<Rect> {
@@ -49,10 +48,6 @@ fn builtin_cell(state: &State, output: &Output, cell: builtin::Builtin) -> Optio
     let i = (0..bar.layout.tray.len())
         .find(|&i| cell_at(state, bar.tree, i) == Some(Cell::Builtin(cell)))?;
     cell_rect(state, bar.tree, i).map(|(_, r)| r)
-}
-
-pub(crate) fn bar_cell(shown: Rect, r: Rect) -> Rect {
-    Rect::new(shown.x + r.x, shown.y + r.y, r.width, r.height)
 }
 
 /// A press on tray cell `index` of `bar`: a left press on an item, in the row or the open run,

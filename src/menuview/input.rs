@@ -219,8 +219,8 @@ impl State {
     fn lit_row_centre(&self, depth: usize) -> Option<(usize, (i32, i32))> {
         let m = self.menus.get(depth)?;
         let row = m.hovered?;
-        let r = m.layout.rows.get(row)?;
-        let (x, y) = (m.x + m.shift.0 + r.x, m.y + m.shift.1 + r.y);
+        let r = m.row_rect(row)?;
+        let (x, y) = (m.shift.0 + r.x, m.shift.1 + r.y);
         Some((row, (x + r.width / 2, y + r.height / 2)))
     }
 

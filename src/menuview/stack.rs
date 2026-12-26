@@ -511,8 +511,7 @@ impl State {
         };
         let dock = self.config.theme.taskbar_shape().start_menu;
         let p = self.bar_placement(&output);
-        let start = Rect::new(p.shown.x + start.x, p.shown.y + start.y, start.width, start.height);
-        let at = start_menu_at(dock, &p, start, (layout.width, layout.height), area);
+        let at = start_menu_at(dock, &p, p.cell(start), (layout.width, layout.height), area);
         self.push_menu(0, at, layout, items, output, MenuKind::Entries(entries), MenuFrom::Bar);
         if let Some(m) = self.menus.first_mut() {
             m.shadow_floor = start_menu_shadow_floor(dock, &p);

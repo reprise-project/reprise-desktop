@@ -19,7 +19,6 @@ use crate::compositor::State;
 use crate::config::Config;
 use crate::input::Interaction;
 use crate::menuview::Menu;
-use crate::raster::Rect;
 use crate::taskbarview::Bar;
 
 /// `drawn` and `was_out` are the hidden share and heading last put on the scene.
@@ -137,7 +136,7 @@ fn signals(state: &State, bar: &Bar) -> Signals {
     let orb = (state.bar_hide.drawn(out) == 0.0)
         .then_some(bar.layout.start_above)
         .flatten()
-        .map(|r| Rect::new(s.x + r.x, s.y + r.y, r.width, r.height));
+        .map(|r| drawn.cell(r));
     let dragging = matches!(
         &state.interaction,
         Interaction::TaskPress { bar: t, .. }
@@ -515,7 +514,7 @@ mod tests {
         tray.pending_menu = Some(crate::tray::Clicked {
             id: "a".into(),
             output: out.clone(),
-            icon: Rect::new(0, 0, 16, 16),
+            icon: crate::raster::Rect::new(0, 0, 16, 16),
             at: (8, 8),
             inputs: 0,
         });

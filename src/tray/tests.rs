@@ -252,7 +252,7 @@ fn a_tray_cell_is_placed_from_the_bars_own_strip() {
     let right =
         crate::barplace::place(Rect::new(0, 0, 1920, 1080), reprisekit::taskbar::Edge::Right, 60);
     assert_eq!(
-        bar_cell(right.shown, Rect::new(4, 1000, 16, 16)),
+        right.cell(Rect::new(4, 1000, 16, 16)),
         Rect::new(1864, 1000, 16, 16),
         "a right bar's cell is right of the output's left edge"
     );
@@ -261,7 +261,7 @@ fn a_tray_cell_is_placed_from_the_bars_own_strip() {
         reprisekit::taskbar::Edge::Bottom,
         30,
     );
-    assert_eq!(bar_cell(bottom.shown, Rect::new(1200, 7, 16, 16)), Rect::new(3120, 697, 16, 16));
+    assert_eq!(bottom.cell(Rect::new(1200, 7, 16, 16)), Rect::new(3120, 697, 16, 16));
 }
 
 #[test]

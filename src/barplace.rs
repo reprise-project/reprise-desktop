@@ -24,6 +24,11 @@ impl BarPlacement {
         }
     }
 
+    /// `r` of the bar's layout, in layout coordinates.
+    pub fn cell(&self, r: Rect) -> Rect {
+        Rect::new(self.shown.x + r.x, self.shown.y + r.y, r.width, r.height)
+    }
+
     pub fn anchor_point(&self, r: Rect) -> (i32, i32) {
         if self.edge.is_side() { (self.screen_side(), r.y) } else { (r.x, self.screen_side()) }
     }

@@ -1567,6 +1567,8 @@ fn a_submenu_goes_beside_its_widened_parent_when_the_face_changes() {
     let usable = h.state.usable_area(Some(&sub.output));
     let beside = super::submenu::place_beside(parent, 0, &sub.layout, usable, sub.skin);
     assert_eq!(Some((sub.x, sub.y)), beside, "beside the parent's row as it stands now");
+    let first = |m: &Menu| m.y + m.layout.rows[0].y;
+    assert_eq!(first(sub), first(parent), "level with that row");
     assert!(sub.x > was, "moved right with the parent's edge");
 }
 

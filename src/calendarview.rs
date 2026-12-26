@@ -155,13 +155,7 @@ fn place(state: &State, bar: TreeId, size: (i32, i32)) -> Option<(Output, (i32, 
     let (output, clock) = state.bar(bar).map(|b| (b.output.clone(), b.layout.clock))?;
     let b = state.layout_box(Some(&output));
     let p = state.bar_placement(&output);
-    let clock = crate::raster::Rect::new(
-        p.shown.x + clock.x,
-        p.shown.y + clock.y,
-        clock.width,
-        clock.height,
-    );
-    let anchor = calendar_anchor(&p, clock, size);
+    let anchor = calendar_anchor(&p, p.cell(clock), size);
     let at = crate::barplace::bar_popup(&p, anchor, size, b);
     Some((output, at))
 }

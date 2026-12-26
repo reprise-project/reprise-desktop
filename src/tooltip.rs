@@ -547,7 +547,7 @@ fn drawn_tip(
         ),
         Tip::Info(body) => {
             let row = match target {
-                Target::Menu { depth, row } => menu_row_rect(state, depth, row),
+                Target::Menu { depth, row } => state.menus.get(depth).and_then(|m| m.row_rect(row)),
                 _ => None,
             };
             // A menu row's tip hangs under the row unless the pointer is on it.
@@ -570,12 +570,6 @@ fn drawn_tip(
             )
         }
     }
-}
-
-fn menu_row_rect(state: &State, depth: usize, row: usize) -> Option<Rect> {
-    let m = state.menus.get(depth)?;
-    let r = *m.layout.rows.get(row)?;
-    Some(Rect::new(m.x + r.x, m.y + r.y, r.width, r.height))
 }
 
 /// In layout coordinates.
