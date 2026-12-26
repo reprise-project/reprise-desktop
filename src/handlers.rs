@@ -297,6 +297,10 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
+        // `new_popup` refused it: it may be its own ancestor, and the walk to its root never ends.
+        if popup_depth(&surface) > MAX_NESTING {
+            return;
+        }
         let gone = surface.wl_surface().clone();
         let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(surface)) else {
             return;
