@@ -594,7 +594,7 @@ impl Defaults {
                 let t = &self.types[i];
                 f.is_empty()
                     || t.ext.as_deref().is_some_and(|e| e.contains(&f))
-                    || t.mime.contains(&f)
+                    || t.mime.to_lowercase().contains(&f)
                     || t.description.to_lowercase().contains(&f)
                     || self.program_name(&t.mime).to_lowercase().contains(&f)
             })
@@ -660,6 +660,8 @@ fn file_types(
     describe: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<FileType> {
     let ext = globs.extensions();
+    // A choice is written as the database spells the type.
+    let spelt: HashMap<String, &String> = ext.keys().map(|m| (m.to_ascii_lowercase(), m)).collect();
     let declared = apps
         .iter()
         .filter(|a| a.shown)
@@ -670,6 +672,7 @@ fn file_types(
         .filter(|m| {
             m.contains('/') && !m.starts_with("x-scheme-handler/") && !m.starts_with("x-content/")
         })
+        .map(|m| spelt.get(&m).map(|s| s.to_string()).unwrap_or(m))
         .collect();
     mimes.sort();
     mimes.dedup();
@@ -1266,8 +1269,10 @@ pub(crate) mod tests {
 
     #[test]
     fn types_sharing_an_extension_show_as_the_one_a_file_with_it_opens_as() {
+        const SHEET: &str = "application/vnd.ms-excel.sheet.macroEnabled.12";
         let globs = MimeDb::parse(["50:application/x-iso9660-appimage:*.appimage\n\
              60:application/vnd.appimage:*.appimage\n\
+             50:application/vnd.ms-excel.sheet.macroEnabled.12:*.xlsm\n\
              50:text/plain:*.txt\n"]);
         let installer = app(
             "installer.desktop",
@@ -1279,7 +1284,7 @@ pub(crate) mod tests {
         let d = Defaults::new(
             vec![installer],
             MimeTree::default(),
-            vec![String::new()],
+            vec![format!("[Default Applications]\n{}=calc.desktop\n", SHEET.to_lowercase())],
             0,
             &globs,
             &|_| Some("AppImage application bundle".into()),
@@ -1288,7 +1293,11 @@ pub(crate) mod tests {
             (d.types.iter()).map(|t| (t.mime.as_str(), t.ext.as_deref())).collect();
         assert_eq!(
             rows,
-            [("application/vnd.appimage", Some(".appimage")), ("text/plain", Some(".txt")),],
+            [
+                ("application/vnd.appimage", Some(".appimage")),
+                ("text/plain", Some(".txt")),
+                (SHEET, Some(".xlsm")),
+            ],
             "one .appimage row, the heavier glob's type"
         );
         assert_eq!(
