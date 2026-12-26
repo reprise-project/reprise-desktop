@@ -3821,6 +3821,22 @@ fn a_recheck_with_nothing_changed_sends_no_configure() {
 }
 
 #[test]
+fn every_maximize_request_gets_one_configure() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let dialog = h.map_dialog(&mut c, "dialog", Some(owner), "", (200, 100));
+    for (t, maximizes) in [(dialog, false), (owner, true), (owner, true)] {
+        let before = c.side.shells[t.shell].configures;
+        c.side.shells[t.shell].toplevel.set_maximized();
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.win(t.id).unwrap().maximized, maximizes);
+        assert_eq!(c.side.shells[t.shell].configures, before + 1);
+    }
+}
+
+#[test]
 fn a_dialog_given_an_owner_on_another_desktop_goes_there_suspended() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);

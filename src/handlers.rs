@@ -40,7 +40,7 @@ use smithay::{
         shell::kde::decoration::{KdeDecorationHandler, KdeDecorationState},
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XDG_POPUP_ROLE, XdgPopupSurfaceData,
-            XdgShellHandler, XdgShellState,
+            XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
             decoration::XdgDecorationHandler,
             dialog::{ToplevelDialogHint, XdgDialogHandler},
         },
@@ -54,6 +54,7 @@ use crate::compositor::{ClientState, State};
 use crate::popupgrab::PopupPointer;
 use crate::popups::Popup;
 use crate::window::WindowId;
+use reprisebus::mutex::lock;
 
 /// How many levels of subsurfaces, and of popups, one surface tree may nest. Smithay walks both
 /// trees by recursion on the main thread's stack.
@@ -536,6 +537,7 @@ impl State {
         let Some(w) = self.window_for_surface(surface.wl_surface()) else {
             return;
         };
+        let before = last_configure(surface);
         if self.win(w).is_some_and(|w| w.mapped) {
             match state {
                 xdg_toplevel::State::Fullscreen => {
@@ -564,20 +566,27 @@ impl State {
             self.replan_unmapped(w);
             return;
         }
-        if surface.is_initial_configure_sent() {
-            surface.send_pending_configure();
+        // xdg-shell promises a configure for a refused or repeated request too.
+        if surface.is_initial_configure_sent()
+            && surface.send_pending_configure().is_none()
+            && last_configure(surface) == before
+        {
+            surface.send_configure();
         }
     }
 }
 
+/// None once the client acked every one.
+fn last_configure(t: &ToplevelSurface) -> Option<Serial> {
+    with_states(t.wl_surface(), |s| {
+        let role = lock(s.data_map.get::<XdgToplevelSurfaceData>()?);
+        role.pending_configures().last().map(|c| c.serial)
+    })
+}
+
 impl XdgToplevelTagHandler for State {
     fn set_tag(&mut self, toplevel: xdg_toplevel::XdgToplevel, tag: String) {
-        let w = self
-            .windows
-            .iter()
-            .find(|w| w.xdg().is_some_and(|t| t.xdg_toplevel() == &toplevel))
-            .map(|w| w.id);
-        if let Some(w) = w {
+        if let Some(w) = self.window_of_toplevel(&toplevel) {
             State::set_tag(self, w, &tag);
             self.redraw_all();
         }
