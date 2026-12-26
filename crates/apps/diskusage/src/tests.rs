@@ -94,10 +94,7 @@ fn opening_a_folder_goes_in_and_back_and_up_come_out() {
 }
 
 fn shown_path(d: &DiskUsage) -> PathBuf {
-    match d.form.item("path").map(|i| &i.control) {
-        Some(form::Control::Label { text, .. }) => text.into(),
-        c => panic!("the path is a label: {c:?}"),
-    }
+    d.form.label("path").unwrap().into()
 }
 
 fn status_line(d: &DiskUsage) -> String {
@@ -425,14 +422,6 @@ fn counted_cleanup(d: &mut DiskUsage, places: Places) {
     });
 }
 
-fn on(f: &Form, id: &str) -> bool {
-    use reprisekit::controls::form::Control;
-    matches!(
-        f.item(id).map(|i| &i.control),
-        Some(Control::Button { enabled: true, .. } | Control::Check { enabled: true, .. })
-    )
-}
-
 fn key(sym: u32) -> Event {
     Event::Key(KeyInput { sym, utf8: None, mods: Default::default(), edit: None })
 }
@@ -528,7 +517,7 @@ fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
     let freed = parts.iter().map(|(_, f)| f.size).sum();
     d.clean_answered(parts, Some(0));
     assert!(d.cleanup.is_none() && d.cleaning.is_some());
-    assert!(!on(&d.form, "cleanup"), "one removal at a time");
+    assert_eq!(d.form.enabled("cleanup"), Some(false), "one removal at a time");
     wake_until(&mut d, "the removal ends", |d| d.cleaning.is_none());
     assert_eq!(fs::read_dir(cache.join("thumbnails")).unwrap().count(), 0);
     assert_eq!(fs::read_dir(t.path().join("Trash/files")).unwrap().count(), 0);
@@ -579,10 +568,10 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
     c.set_checked(Part::Thumbnails, true);
     c.sync();
     assert!(!c.checked(Part::Thumbnails), "a greyed row stays unchecked");
-    assert!(on(&c.form, form::OK));
+    assert_eq!(c.form.enabled(form::OK), Some(true));
     c.set_checked(Part::RecycleBin, false);
     c.sync();
-    assert!(!on(&c.form, form::OK));
+    assert_eq!(c.form.enabled(form::OK), Some(false));
     assert!(c.picked().is_empty());
     let u = reprisekit::theme::TextUnits::new(26, 13);
     let held_row = u.len(68 + 2 + 2 * 17 + 8);
@@ -780,11 +769,7 @@ fn the_question_names_a_drive_whose_recycle_bin_could_not_be_read() {
 }
 
 fn toggle(c: &mut Cleanup, label: &str) {
-    let Some(form::Control::ListBox { list, .. }) =
-        c.form.item_mut("parts").map(|i| &mut i.control)
-    else {
-        panic!("the parts list");
-    };
+    let list = c.form.list_mut("parts").unwrap();
     let i = list.items.iter().position(|t| t == label).expect(label);
     list.toggle(i);
     c.sync();

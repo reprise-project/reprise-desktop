@@ -458,10 +458,7 @@ fn prompt(
         cancel: "cancel",
         on_accept: Box::new(move |form| match selection(&rows, form) {
             Some(index) => {
-                let delay = match form.item("delay").map(|i| &i.control) {
-                    Some(Control::UpDown(u)) => u8::try_from(u.value()).unwrap_or(0),
-                    _ => 0,
-                };
+                let delay = form.spin("delay").map_or(0, |u| u8::try_from(u.value()).unwrap_or(0));
                 *chosen.lock().unwrap() = Some(Choice {
                     index,
                     remember: form.checked("remember").unwrap_or(false),
@@ -486,7 +483,7 @@ fn prompt(
 }
 
 fn selection(rows: &[Row], form: &Form) -> Option<usize> {
-    match &form.item("tree")?.control {
+    match form.control("tree")? {
         Control::Tree(tv) => picked_row(rows, tv),
         _ => None,
     }
@@ -932,22 +929,15 @@ mod tests {
         [(share, 's'), (shot, 't')]
     }
 
-    fn delay_of(f: &form::Form) -> Option<i32> {
-        match f.item("delay").map(|i| &i.control) {
-            Some(Control::UpDown(u)) => Some(u.value()),
-            _ => None,
-        }
-    }
-
     #[test]
     fn a_bare_letter_shares_nothing() {
         for (mut f, accept) in both_forms() {
-            let delay = delay_of(&f);
+            let delay = f.spin("delay").cloned();
             for c in ['s', 't', 'r', 'd', 'f'] {
                 assert_eq!(f.key(Key::Char(c)), Event::None, "{c} with {accept}");
             }
             assert_eq!(f.checked("remember"), (accept == 's').then_some(false));
-            assert_eq!(delay_of(&f), delay, "the Delay box keeps its value");
+            assert_eq!(f.spin("delay"), delay.as_ref(), "the Delay box keeps its value");
             assert_eq!(f.key(Key::Access(accept)), Event::Pressed("share"));
         }
     }
@@ -968,10 +958,7 @@ mod tests {
     fn the_share_prompt_names_only_the_kinds_listed() {
         let prompt = |rows: &[Row]| {
             let f = build_form(Purpose::Share, rows, None, None, None, None, "Meet", |_| None);
-            match f.item("prompt").map(|i| &i.control) {
-                Some(Control::Lines(lines)) => lines.concat(),
-                other => panic!("the prompt is lines, not {other:?}"),
-            }
+            f.lines("prompt").unwrap().concat()
         };
         let (screens, windows): (Vec<_>, Vec<_>) = rows().into_iter().partition(|r| r.screen);
         let both = "Meet wants to see your screen or a window.";
@@ -1003,7 +990,7 @@ mod tests {
         let form =
             build_form(Purpose::Screenshot, &rows(), Some(1), None, Some(3), None, "", |_| None);
         let mut p = prompt(Purpose::Screenshot, rows(), form, None, None, chosen.clone());
-        if let Some(Control::UpDown(u)) = p.form.item_mut("delay").map(|i| &mut i.control) {
+        if let Some(u) = p.form.spin_mut("delay") {
             assert_eq!(u.value(), 3, "starts at [screenshot] delay");
             u.step(2);
         }
@@ -1016,7 +1003,7 @@ mod tests {
     }
 
     fn frame_box(f: &Form) -> (bool, bool) {
-        match f.item("frame").map(|i| &i.control) {
+        match f.control("frame") {
             Some(Control::Check { checked, enabled, .. }) => (*checked, *enabled),
             _ => panic!("the frame box"),
         }
@@ -1083,7 +1070,7 @@ mod tests {
         for (row, picked) in
             [(index[0], Some(0)), (index[1], Some(1)), (index[2], Some(2)), (0, None)]
         {
-            if let Some(Control::Tree(tv)) = form.item_mut("tree").map(|i| &mut i.control) {
+            if let Some(Control::Tree(tv)) = form.control_mut("tree") {
                 tv.select(row, &lay);
             }
             assert_eq!(selection(&rows(), &form), picked);

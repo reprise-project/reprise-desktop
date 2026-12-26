@@ -241,14 +241,11 @@ impl Cleanup {
     }
 
     fn list(&self) -> &ListBox {
-        match self.form.item(LIST).map(|it| &it.control) {
-            Some(Control::ListBox { list, .. }) => list,
-            _ => unreachable!("the box holds its list"),
-        }
+        self.form.list(LIST).unwrap()
     }
 
     fn list_mut(&mut self) -> (&mut ListBox, &mut Vec<Option<Rc<reprisekit::raster::Canvas>>>) {
-        match self.form.item_mut(LIST).map(|it| &mut it.control) {
+        match self.form.control_mut(LIST) {
             Some(Control::ListBox { list, icons }) => (list, icons),
             _ => unreachable!("the box holds its list"),
         }

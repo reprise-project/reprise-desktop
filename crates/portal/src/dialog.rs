@@ -691,10 +691,7 @@ pub(crate) mod tests {
             p.job.as_ref().unwrap().landed.lock().unwrap().is_some()
         });
         assert!(p.event(repriseapp::MAIN, Event::Wake, &mut ctx).redraw);
-        let Some(Control::Label { text, .. }) = p.form.item("note").map(|i| &i.control) else {
-            panic!("the note is a label");
-        };
-        assert_eq!(text, "done");
+        assert_eq!(p.form.label("note"), Some("done"));
     }
 
     #[test]

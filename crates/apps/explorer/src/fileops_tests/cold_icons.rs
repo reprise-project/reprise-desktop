@@ -14,7 +14,7 @@ const OTHER: u32 = 0xff40_c020;
 const THIRD: u32 = 0xffc0_4020;
 
 fn picture(form: &Form, id: &str) -> Option<u32> {
-    match form.item(id).map(|i| &i.control) {
+    match form.control(id) {
         Some(Control::Picture { canvas, .. }) => mid(canvas),
         _ => None,
     }

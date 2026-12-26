@@ -1994,7 +1994,7 @@ pub(crate) mod tests {
         land_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
         let p = ex.props.as_ref().expect("the sheet went up");
         let picture = |id: &str| {
-            (p.sheet.pages.iter()).find_map(|page| match page.item(id).map(|i| &i.control) {
+            (p.sheet.pages.iter()).find_map(|page| match page.control(id) {
                 Some(Control::Picture { canvas, .. }) => Some(mid(canvas)),
                 _ => None,
             })
@@ -2010,7 +2010,7 @@ pub(crate) mod tests {
         ex.props_outcome(propsheet::Event::Page(customize, press), &mut ctx);
         let names = |ex: &Explorer| match ex.dialog() {
             Some(Dialog::ChangeIcon { form, .. }) => {
-                match form.item(filesheet::CHANGE_ICON_LIST).map(|i| &i.control) {
+                match form.control(filesheet::CHANGE_ICON_LIST) {
                     Some(Control::IconList(list)) => list.names.clone(),
                     _ => Vec::new(),
                 }

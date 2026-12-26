@@ -224,11 +224,7 @@ mod tests {
         page_event(&mut ex, form::Event::Changed(filesheet::SUMS_COMPARE), &mut ctx);
         let p = ex.props.as_mut().unwrap();
         let page = filesheet::checksums_of(&mut p.sheet.pages).unwrap();
-        let verdict = match &page.item("sums_verdict").unwrap().control {
-            form::Control::Label { text, .. } => text.clone(),
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(verdict, "Matches MD5");
+        assert_eq!(page.label("sums_verdict"), Some("Matches MD5"));
     }
 
     #[test]

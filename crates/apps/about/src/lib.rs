@@ -299,10 +299,7 @@ mod tests {
         a.dispatch(Event::Heads(Vec::new()), &mut ctx);
         let enabled = |a: &AboutBox| {
             let form = a.form.as_ref().unwrap();
-            match form.item(aboutbox::REPORT).unwrap().control {
-                form::Control::Button { enabled, .. } => enabled,
-                _ => panic!("a button"),
-            }
+            form.enabled(aboutbox::REPORT).unwrap()
         };
         assert!(!enabled(&a), "one report at a time");
         reprisebus::testbus::until("the report is saved", || {

@@ -435,8 +435,7 @@ fn fitted(bytes: &[u8]) -> Option<Canvas> {
 fn show_preview(form: &mut Form, picture: Option<Canvas>) {
     let status = match picture {
         Some(picture) => {
-            if let Some(Control::Monitor(screen)) = form.item_mut("preview").map(|i| &mut i.control)
-            {
+            if let Some(Control::Monitor(screen)) = form.control_mut("preview") {
                 *screen = Screen::Picture(picture);
             }
             form.set_enabled("allow", true);
@@ -445,10 +444,6 @@ fn show_preview(form: &mut Form, picture: Option<Canvas>) {
         None => vec![tr!("permit-preview-cannot-show")],
     };
     form.set_lines("status", &status);
-}
-
-fn allow_enabled(form: &Form) -> bool {
-    matches!(form.item("allow").map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
 }
 
 pub fn run_dialog() {
@@ -632,7 +627,7 @@ fn prompt(
         accept: "allow",
         cancel: "deny",
         on_accept: Box::new(move |form| {
-            if !allow_enabled(form) {
+            if form.enabled("allow") != Some(true) {
                 return false;
             }
             *answer.lock().unwrap() = RemoteAnswer {
@@ -935,9 +930,7 @@ mod tests {
         use reprisekit::access::{Tree, accesskit::Role};
         let input = listing(10);
         let f = built(Kind::Shortcuts, &input);
-        let Some(Control::ListBox { list, .. }) = f.item("items").map(|i| &i.control) else {
-            panic!("ten lines are a list box");
-        };
+        let list = f.list("items").unwrap();
         assert_eq!(list.items, input.items);
         assert_eq!(f.focus(), f.index_of("deny"));
         let mut tree = Tree::window("T", client_size(&input));
@@ -1061,9 +1054,7 @@ mod tests {
         let y = |id| f.item(id).unwrap().rect.y;
         let rows = ["clipboard", "prompts", "prompts-note", "remember", "allow"].map(y);
         assert!(rows.is_sorted_by(|a, b| a < b), "{rows:?}");
-        let Control::Lines(note) = &f.item("prompts-note").unwrap().control else {
-            panic!("the note is lines");
-        };
+        let note = f.lines("prompts-note").unwrap();
         assert!(note[0].contains("share your screen"), "{note:?}");
         assert_eq!(client_size(&input).1, CLIENT.1 + CHECK_H + PROMPTS_H);
     }
@@ -1142,13 +1133,6 @@ mod tests {
         answer.lock().unwrap().answer
     }
 
-    fn status(f: &Form) -> Vec<String> {
-        match &f.item("status").unwrap().control {
-            Control::Lines(l) => l.clone(),
-            other => panic!("the status is lines, not {other:?}"),
-        }
-    }
-
     /// 304x224 of a vertical gradient, a decoded preview.
     fn picture() -> Canvas {
         let mut c = Canvas::new(PREVIEW_MAX.0, PREVIEW_MAX.1);
@@ -1162,13 +1146,13 @@ mod tests {
     #[test]
     fn a_previewed_prompt_greys_allow_until_the_picture_shows() {
         let (_, mut f) = wallpaper();
-        assert!(!allow_enabled(&f));
-        assert_eq!(status(&f), [loading()]);
+        assert_eq!(f.enabled("allow"), Some(false));
+        assert_eq!(f.lines("status").unwrap(), [loading()]);
         assert_ne!(f.key(Key::Access('a')), Event::Pressed("allow"));
         assert_eq!(allow_answers(f.clone()), Answer::Dismissed);
         show_preview(&mut f, Some(picture()));
-        assert!(allow_enabled(&f));
-        assert!(status(&f).is_empty());
+        assert_eq!(f.enabled("allow"), Some(true));
+        assert!(f.lines("status").unwrap().is_empty());
         assert_eq!(
             f.item("preview").unwrap().control,
             Control::Monitor(Screen::Picture(picture()))
@@ -1205,8 +1189,8 @@ mod tests {
     fn a_picture_that_cannot_be_previewed_cannot_be_allowed() {
         let (_, mut f) = wallpaper();
         show_preview(&mut f, None);
-        assert!(!allow_enabled(&f));
-        assert_eq!(status(&f), [tr!("permit-preview-cannot-show")]);
+        assert_eq!(f.enabled("allow"), Some(false));
+        assert_eq!(f.lines("status").unwrap(), [tr!("permit-preview-cannot-show")]);
         assert_eq!(f.item("preview").unwrap().control, Control::Monitor(Screen::Black));
         assert_ne!(f.key(Key::Access('a')), Event::Pressed("allow"));
         assert_eq!(allow_answers(f), Answer::Dismissed);
@@ -1216,7 +1200,8 @@ mod tests {
     fn a_prompt_without_a_preview_allows_at_once() {
         let input = Input { app: "Wallpapers".into(), ..Default::default() };
         let f = built(Kind::Wallpaper, &input);
-        assert!(allow_enabled(&f) && f.item("status").is_none());
+        assert_eq!(f.enabled("allow"), Some(true));
+        assert!(f.item("status").is_none());
         assert_eq!(allow_answers(f), Answer::Allow { remember: false });
     }
 

@@ -529,7 +529,7 @@ fn the_bin_shows_origins_and_deletes_for_good() {
     let p = ex.props.as_ref().expect("the item's sheet");
     assert_eq!(p.restore, ex.bin_item(a));
     assert!(matches!(
-        p.sheet.open().item("v_origin").map(|i| &i.control),
+        p.sheet.open().control("v_origin"),
         Some(form::Control::Lines(lines)) if lines.concat() == shown
     ));
     let pressed = propsheet::Event::Page(0, form::Event::Pressed(crate::props_dialog::RESTORE));
@@ -1062,7 +1062,7 @@ fn a_numbered_duplicate_is_typed_by_its_original_name() {
     let p = ex.props.as_ref().expect("the sheet");
     assert_eq!(p.info.type_name, "File");
     assert!(matches!(
-        p.sheet.open().item("v_type").map(|i| &i.control),
+        p.sheet.open().control("v_type"),
         Some(form::Control::Lines(lines)) if lines == &["File"]
     ));
 }

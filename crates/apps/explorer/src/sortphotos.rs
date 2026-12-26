@@ -743,10 +743,7 @@ pub(crate) mod tests {
         let Some(Dialog::SortPhotos(s)) = ex.dialog() else {
             return None;
         };
-        let list = s.form.items.iter().find(|i| i.id == sortbox::FOLDERS)?;
-        let Control::ListBox { list, .. } = &list.control else {
-            return None;
-        };
+        let list = s.form.list(sortbox::FOLDERS)?;
         let rows = list.items.iter().zip(&list.detail);
         Some(rows.map(|(n, d)| format!("{n}: {d}")).collect())
     }
@@ -1323,8 +1320,7 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
         assert_eq!(shown(&ex).unwrap(), ["2020: 1 file", "2023: 2 files"]);
         let Some(Dialog::SortPhotos(s)) = ex.dialog() else { unreachable!() };
-        let list = s.form.items.iter().find(|i| i.id == sortbox::FOLDERS);
-        let Some(Control::ListBox { list, .. }) = list.map(|i| &i.control) else { unreachable!() };
+        let list = s.form.list(sortbox::FOLDERS).unwrap();
         let tip = "2023\nDate from the name: IMG-20230501-WA0001.jpg";
         assert_eq!(list.tips, ["", tip]);
         ex.dialog_outcome(form::Event::Default, &mut ctx);

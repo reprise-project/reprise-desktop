@@ -2361,10 +2361,7 @@ mod tests {
             ..Found::default()
         })));
         let form = app.form(&test_ctx(100)).clone();
-        let note = &form.item("note").unwrap().control;
-        let reprisekit::controls::form::Control::Lines(lines) = note else {
-            panic!("{note:?}");
-        };
+        let lines = form.lines("note").unwrap();
         assert!(lines.last().unwrap().ends_with("..."), "cut: {lines:?}");
         assert!(lines.join(" ").contains("removes 1 package: foo."));
         let mut found = Found::default();

@@ -486,12 +486,7 @@ fn the_sheets_rename_keeps_a_files_type() {
     ]));
     let typed = |ex: &mut crate::Explorer, name: &str, press: Event, ctx: &mut repriseapp::Ctx| {
         let sheet = &mut ex.props.as_mut().expect("the sheet").sheet;
-        match &mut sheet.open_mut().item_mut(NAME).expect("Name").control {
-            reprisekit::controls::form::Control::Edit { edit, .. } => {
-                *edit = TextEdit::new(name, false);
-            }
-            _ => panic!("Name is a field"),
-        }
+        *sheet.open_mut().edit_mut(NAME).unwrap() = TextEdit::new(name, false);
         ex.props_outcome(press, ctx);
         ex.finish_puts(ctx);
     };
@@ -526,12 +521,7 @@ fn the_sheets_rename_keeps_the_type_of_a_file_it_hides_and_lets_a_folders_link_g
         let info = reprisefs::props::glance_in(path, &shown, &[], &globs, None).expect("read");
         let mut p = props(info);
         let general = p.general_mut();
-        match &mut general.item_mut(NAME).expect("Name").control {
-            reprisekit::controls::form::Control::Edit { edit, .. } => {
-                *edit = TextEdit::new(typed, false);
-            }
-            _ => panic!("Name is a field"),
-        }
+        *general.edit_mut(NAME).unwrap() = TextEdit::new(typed, false);
         general.set_check(HIDDEN, hidden);
         p.name_to_write(&globs).map(|n| n.expect("a new name"))
     };
@@ -554,12 +544,7 @@ fn a_file_renamed_through_its_sheet_stays_selected() {
     ex.properties(&mut ctx);
     ex.finish_puts(&mut ctx);
     let sheet = &mut ex.props.as_mut().expect("the sheet").sheet;
-    match &mut sheet.open_mut().item_mut(NAME).expect("Name").control {
-        reprisekit::controls::form::Control::Edit { edit, .. } => {
-            *edit = TextEdit::new("z.txt", false);
-        }
-        _ => panic!("Name is a field"),
-    }
+    *sheet.open_mut().edit_mut(NAME).unwrap() = TextEdit::new("z.txt", false);
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.selection_paths(), [dir.path().join("z.txt")]);
@@ -674,7 +659,7 @@ fn executable_writes_only_when_it_moves() {
     assert!(!p.dirty());
     let folder = props(info(true));
     assert!(matches!(
-        folder.general().item(EXECUTABLE).map(|i| &i.control),
+        folder.general().control(EXECUTABLE),
         Some(Control::Check { enabled: false, checked: false, .. })
     ));
 }
@@ -707,7 +692,7 @@ fn hidden_renames_and_an_indeterminate_box_writes_nothing() {
 #[test]
 fn the_attribute_question_names_the_change_and_the_scope() {
     let f = attr_form(&RO_TRUE, None, FOLDER, &text(), px(), TextUnits::ONE);
-    let label_of = |id: &str| match f.item(id).map(|i| &i.control) {
+    let label_of = |id: &str| match f.control(id) {
         Some(Control::Label { text, .. }) => text.clone(),
         Some(Control::Radio { label, .. }) => label.clone(),
         _ => String::new(),
@@ -1011,7 +996,7 @@ fn a_files_summary_writes_its_fields() {
     p.sheet.open_tab(1);
     let page = p.sheet.open_mut();
     assert!(matches!(
-        page.item(SUMMARY_IDS[2]).map(|i| &i.control),
+        page.control(SUMMARY_IDS[2]),
         Some(Control::Edit { edit, .. }) if edit.text() == "Ann"
     ));
     page.focus_id(SUMMARY_IDS[0]);
@@ -1131,7 +1116,7 @@ fn change_icon_gives_a_folder_its_own_icon() {
     };
     assert_eq!(name, "sub");
     assert!(matches!(
-        form.item("ci_list").map(|i| &i.control),
+        form.control("ci_list"),
         Some(Control::IconList(l)) if l.picked() == Some("folder")
     ));
     ex.take_up();
@@ -1404,15 +1389,11 @@ fn a_symlinks_shortcut_tab_points_it_elsewhere() {
     let p = ex.props.as_mut().expect("the sheet");
     assert_eq!(p.sheet.tabs.labels, ["General", "Shortcut"]);
     assert_eq!(p.sheet.tabs.open, 1);
-    let label = |page: &form::Form, id: &str| match page.item(id).map(|i| &i.control) {
-        Some(form::Control::Label { text, .. }) => text.clone(),
-        _ => panic!("{id}"),
-    };
-    assert_eq!(label(&p.sheet.pages[0], "v_type"), "Shortcut");
-    assert_eq!(label(&p.sheet.pages[0], "v_desc"), "Documents");
-    assert_eq!(label(p.sheet.open(), "sc_type"), "File Folder");
+    assert_eq!(p.sheet.pages[0].label("v_type"), Some("Shortcut"));
+    assert_eq!(p.sheet.pages[0].label("v_desc"), Some("Documents"));
+    assert_eq!(p.sheet.open().label("sc_type"), Some("File Folder"));
     let folder = crate::place::shown(&real);
-    assert_eq!(label(p.sheet.open(), "sc_where"), folder, "the whole path");
+    assert_eq!(p.sheet.open().label("sc_where").unwrap(), folder, "the whole path");
 
     let on_page = |ev| reprisekit::controls::propsheet::Event::Page(1, ev);
     let reply = ex.props_outcome(on_page(form::Event::Pressed(FIND_TARGET)), &mut ctx);
@@ -2157,7 +2138,7 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
     sheet_up(&mut ex, &sub, &mut ctx);
     let enabled = |ex: &crate::Explorer, id: &str| {
         let page = &ex.props.as_ref().expect("the sheet").sheet.pages[2];
-        matches!(page.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
+        page.enabled(id) == Some(true)
     };
     assert!(enabled(&ex, CHOOSE_PICTURE));
     assert!(!enabled(&ex, RESTORE_PICTURE), "no picture yet");
@@ -2384,7 +2365,7 @@ fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
     let page = p.general();
     assert!(page.item("v_fs").is_some() && page.item("v_capacity").is_some());
     assert!(page.item("v_has").is_none(), "no Contains row");
-    assert!(matches!(page.item(NAME).map(|i| &i.control), Some(Control::Label { .. })));
+    assert!(matches!(page.control(NAME), Some(Control::Label { .. })));
     assert!(page.item(filesheet::EJECT).is_none(), "no Eject on a fixed disk");
     assert_eq!(p.drive.as_ref().map(|d| d.mount.as_path()), Some(Path::new("/")));
     assert_eq!(p.info.contains, None, "no walk ran");
@@ -2463,7 +2444,7 @@ fn at_200_percent_the_general_pages_icon_is_drawn_at_its_grown_size() {
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
     let p = ex.props.as_ref().expect("the sheet is up");
     let want = ctx.forms().text.icon(ICON_PX) * ctx.icons.scale();
-    match p.sheet.pages[0].item("icon").map(|i| &i.control) {
+    match p.sheet.pages[0].control("icon") {
         Some(Control::Picture { canvas: Some(c), .. }) => {
             assert_eq!((c.width as i32, c.height as i32), (want, want));
         }
@@ -2482,14 +2463,11 @@ fn a_broken_links_sheet_marks_its_icon_and_finds_no_target() {
         ex.open_properties(&link, name, name, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
         let p = ex.props.take().expect("the sheet is up");
-        let icon = |page: usize| match p.sheet.pages[page].item("icon").map(|i| &i.control) {
+        let icon = |page: usize| match p.sheet.pages[page].control("icon") {
             Some(Control::Picture { canvas: Some(c), .. }) => c.clone(),
             _ => panic!("page {page} shows the link's icon"),
         };
-        let kind = match p.sheet.pages[1].item("sc_type").map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.clone(),
-            _ => panic!("the Shortcut page has a Target type"),
-        };
+        let kind = p.sheet.pages[1].label("sc_type").unwrap().to_string();
         ([icon(0), icon(1)], kind)
     };
     let ([mut whole, _], kind) = sheet("whole.txt", "there.txt");
@@ -2715,15 +2693,9 @@ fn a_choice_that_opens_the_home_folder_says_what_others_can_then_open() {
     // The test session's own.
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a home folder"));
     let mut p = rights_sheet(&home);
-    let lines = |p: &Props| match &p.general().item("v_folder").expect("the lines").control {
-        Control::Lines(lines) => lines.len(),
-        other => panic!("lines, not {other:?}"),
-    };
+    let lines = |p: &Props| p.general().lines("v_folder").unwrap().len();
     assert_eq!(lines(&p), 1);
-    let rows = match &p.general().item(ALLOW_OTHERS).expect("the choice").control {
-        Control::Combo(choice) => choice.items.len(),
-        other => panic!("a drop-down, not {other:?}"),
-    };
+    let rows = p.general().combo(ALLOW_OTHERS).unwrap().items.len();
     assert_eq!(rows, 2, "others can't get to change the home folder itself");
     for (row, want) in [(NO_ACCESS, 1), (CAN_OPEN, 2)] {
         p.general_mut().set_combo(ALLOW_OTHERS, row);

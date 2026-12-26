@@ -1128,10 +1128,7 @@ fn password_box(ex: &Explorer) -> Option<(String, &Unlocks)> {
     let Some(Dialog::Unlock(u, unlocks)) = ex.dialog() else {
         return None;
     };
-    let status = match u.form.item("status").map(|i| &i.control) {
-        Some(reprisekit::controls::form::Control::Label { text, .. }) => text.clone(),
-        _ => String::new(),
-    };
+    let status = u.form.label("status").unwrap_or_default().to_string();
     Some((status, unlocks))
 }
 

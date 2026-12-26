@@ -100,7 +100,7 @@ fn a_measured_dialog_built_again_keeps_what_its_controls_hold() {
         assert_eq!(focused(after), focused(&before));
         for a in &after.items {
             if !matches!(a.control, Control::Label { .. } | Control::Lines(_)) {
-                assert_eq!(Some(&a.control), before.item(a.id).map(|b| &b.control));
+                assert_eq!(Some(&a.control), before.control(a.id));
             }
         }
     }
