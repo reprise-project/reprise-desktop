@@ -3,7 +3,7 @@
 
 use crate::keys::Key;
 use crate::raster::Rect;
-use crate::text::split_mnemonic;
+use crate::text::access_key;
 use crate::theme::TextUnits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -95,7 +95,7 @@ pub enum Part {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Panel {
     pub title: String,
-    pub bigs: Vec<Big>,
+    pub bigs: [Big; 3],
     pub focus: Part,
     pub shift: bool,
     pub restart_into: bool,
@@ -147,7 +147,7 @@ impl Panel {
         };
         Panel {
             title: tr!("endsession-title-log-off"),
-            bigs: vec![first, Big::new(Choice::Lock, true), Big::new(Choice::LogOff, true)],
+            bigs: [first, Big::new(Choice::Lock, true), Big::new(Choice::LogOff, true)],
             focus: Part::Big(2),
             shift: false,
             restart_into: false,
@@ -167,7 +167,7 @@ impl Panel {
         };
         Panel {
             title: tr!("endsession-title-turn-off"),
-            bigs: vec![first, Big::new(Choice::TurnOff, true), Big::new(Choice::Restart, true)],
+            bigs: [first, Big::new(Choice::TurnOff, true), Big::new(Choice::Restart, true)],
             focus: Part::Big(focus),
             shift: false,
             restart_into: false,
@@ -209,7 +209,7 @@ impl Panel {
         }
         self.updates = prepared.then_some(UpdatesBox { checked, touched: false });
         if !self.live(self.focus) {
-            self.focus = Part::Big(1.min(self.bigs.len().saturating_sub(1)));
+            self.focus = Part::Big(1);
         }
         Event::Redraw
     }
@@ -296,15 +296,10 @@ impl Panel {
         }
         self.shift = on;
         if !self.live(self.focus) {
-            self.focus = Part::Big(1.min(self.bigs.len().saturating_sub(1)));
+            self.focus = Part::Big(1);
         }
         if self.bigs.iter().any(|b| b.shifted.is_some()) { Event::Redraw } else { Event::None }
     }
-}
-
-fn access_key(label: &str) -> Option<char> {
-    let (plain, at) = split_mnemonic(label);
-    at.and_then(|i| plain.chars().nth(i)).and_then(|c| c.to_lowercase().next())
 }
 
 /// Logical px from the panel's top-left, grown with the text size.
@@ -315,7 +310,7 @@ pub struct Layout {
     /// The lit band under the big buttons; the separator fills the rows between it and the title
     /// band.
     pub band: Rect,
-    pub cells: Vec<Rect>,
+    pub cells: [Rect; 3],
     pub cancel: Rect,
     pub restart_into: Option<Rect>,
     /// The check box and its label, in Cancel's row.
@@ -347,27 +342,19 @@ const UPDATES_PAST_RESTART_INTO: Rect = Rect::new(
 /// The box, and the gap to its label.
 pub const CHECK: i32 = 13;
 pub const CHECK_GAP: i32 = 4;
-/// Cell width and left edges of three buttons; another count is centred in cells as wide.
+/// The big buttons' cell width and left edges.
 const THREE: (i32, [i32; 3]) = (85, [29, 115, 200]);
 
 pub fn layout(p: &Panel, u: TextUnits) -> Layout {
     let title = u.rect(Rect::new(BORDER, BORDER, W - 2 * BORDER, TITLE_H));
     let band_y = title.bottom() + SEPARATOR;
     let band = Rect::new(title.x, band_y, title.width, u.len(BAND_BOTTOM) - band_y);
-    let n = p.bigs.len();
-    let (w, xs): (i32, Vec<i32>) = match n {
-        3 => (THREE.0, THREE.1.to_vec()),
-        _ => {
-            let left = (W - n as i32 * THREE.0) / 2;
-            (THREE.0, (0..n as i32).map(|i| left + i * THREE.0).collect())
-        }
-    };
-    let cells = xs.into_iter().map(|x| u.rect(Rect::new(x, BORDER + CELL_Y, w, CELL_H))).collect();
+    let (w, xs) = THREE;
     Layout {
         size: u.size((W, H)),
         title,
         band,
-        cells,
+        cells: xs.map(|x| u.rect(Rect::new(x, BORDER + CELL_Y, w, CELL_H))),
         cancel: u.rect(CANCEL),
         restart_into: p.restart_into.then(|| u.rect(RESTART_INTO)),
         updates: (p.updates.is_some()).then(|| match p.restart_into {
@@ -479,7 +466,6 @@ mod tests {
     #[test]
     fn the_log_off_panel_offers_disconnect_in_switch_users_place() {
         let mut p = Panel::log_off(Leave::Disconnect);
-        assert_eq!(p.bigs.len(), 3);
         assert_eq!(p.shown(0), Some((Choice::Disconnect, true)));
         assert_eq!(p.shown(1), Some((Choice::Lock, true)));
         assert_eq!(p.shown(2), Some((Choice::LogOff, true)));

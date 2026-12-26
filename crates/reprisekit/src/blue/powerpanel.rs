@@ -99,10 +99,8 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     let sep = [(0.0, opaque(sep_end)), (SEPARATOR_PEAK, opaque(sep_peak)), (1.0, opaque(sep_end))];
     let lit = [(0.0, opaque(ink.peak)), (1.0, opaque(ink.edge))];
     let line = opaque(mix(ink.band, ink.edge, 0.15));
-    let deepen = lay.cells.first().map(|&cell| {
-        let (at, label) = lay.cell_parts(cell);
-        (f64::from(at.y), f64::from(label.y))
-    });
+    let (icon, label) = lay.cell_parts(lay.cells[0]);
+    let (from, to) = (f64::from(icon.y), f64::from(label.y));
     let k = f64::from(d);
     let (cx, cy) = (
         f64::from(band.x) + LIT_CENTRE.0 * f64::from(band.width),
@@ -119,9 +117,6 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
         }
         if row >= band.y && row < band.bottom() {
             let lit = radial(x, y, cx * k, cy * k, rx * k, ry * k, &Stops(&lit));
-            let Some((from, to)) = deepen else {
-                return lit;
-            };
             let a = 255.0 * shape::smooth((centre(y as i32, d) - from) / (to - from));
             let deep = ink.label_row;
             let top = (a, [deep.r, deep.g, deep.b].map(|v| f64::from(v) * a / 255.0));
