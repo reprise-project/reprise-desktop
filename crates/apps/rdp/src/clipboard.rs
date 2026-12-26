@@ -11,6 +11,7 @@ use ironrdp_cliprdr::pdu::{
     OwnedFormatDataResponse,
 };
 use ironrdp_server::{CliprdrServerFactory, ServerEvent, ServerEventSender};
+use reprisefs::pipe::PASTE_TIMEOUT;
 use std::collections::VecDeque;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,8 +25,7 @@ pub const PICTURE_MAX: usize = 64 << 20;
 /// The longest clipboard message taken from a client; a longer one ends its connection. Twice
 /// [`PICTURE_MAX`], so an 8K screenshot is still refused in the session and the client stays.
 pub const CHANNEL_MAX: usize = 2 * PICTURE_MAX;
-/// How long the client has to answer a paste before it ends empty.
-pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+const TEXT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The desktop's UTF-8 text types, best first; the client's text is offered as all of them.
 pub const TEXT_MIMES: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT"];
@@ -61,6 +61,15 @@ impl Kind {
             Kind::Text => TEXT_MAX,
             Kind::Dib | Kind::Png => PICTURE_MAX,
             Kind::Mark => SECRET.len(),
+        }
+    }
+
+    /// How long the client has to answer a paste before it ends empty: an answer counts only once
+    /// it is whole, and a picture takes long over a slow link.
+    fn timeout(self) -> Duration {
+        match self {
+            Kind::Dib | Kind::Png => PASTE_TIMEOUT,
+            Kind::Text | Kind::Mark => TEXT_TIMEOUT,
         }
     }
 
@@ -393,7 +402,7 @@ impl<S> Clipboard<S> {
             return;
         };
         self.answer_limit.store(first.kind.limit(), Ordering::Release);
-        self.deadline = Some(Instant::now() + ANSWER_TIMEOUT);
+        self.deadline = Some(Instant::now() + first.kind.timeout());
         self.send(ClipboardMessage::SendInitiatePaste(first.format));
     }
 
@@ -404,7 +413,7 @@ impl<S> Clipboard<S> {
     }
 
     /// Past the deadline the first paste ends empty, and the next request waits up to another
-    /// [`ANSWER_TIMEOUT`] for the late answer, which is dropped.
+    /// [`Kind::timeout`] for the late answer, which is dropped.
     pub fn expire(&mut self, now: Instant, d: &mut impl Desktop<Sink = S>) {
         if self.late.is_some_and(|until| now >= until) {
             self.late = None;
@@ -415,15 +424,14 @@ impl<S> Clipboard<S> {
             return;
         }
         self.deadline = None;
-        self.late = Some(now + ANSWER_TIMEOUT);
+        let Some(paste) = self.pastes.pop_front() else {
+            return;
+        };
+        let waited = paste.kind.timeout();
+        self.late = Some(now + waited);
         self.answer_limit.store(0, Ordering::Release);
-        log::warn!(
-            "clipboard: the client did not answer a paste within {} s",
-            ANSWER_TIMEOUT.as_secs()
-        );
-        if let Some(paste) = self.pastes.pop_front()
-            && let Some(sink) = paste.sink
-        {
+        log::warn!("the client did not answer a paste within {} s", waited.as_secs());
+        if let Some(sink) = paste.sink {
             d.deliver(sink, paste.kind, None);
         }
     }
@@ -1189,16 +1197,19 @@ mod tests {
         let mut formats = client_text();
         formats.push(ClipboardFormat::new(ClipboardFormatId::CF_DIB));
         c.client_copied(&formats, &mut d);
+        let asked_at = Instant::now();
         c.desktop_pastes("image/png", 1, &mut d);
         c.desktop_pastes("UTF8_STRING", 2, &mut d);
         assert_eq!(limit.load(Ordering::Acquire), PICTURE_MAX);
         let due = c.deadline().expect("a request is out");
+        assert!(due >= asked_at + PASTE_TIMEOUT, "{:?}", due - asked_at);
         c.expire(due - Duration::from_millis(1), &mut d);
         assert!(d.delivered.is_empty(), "nothing ends before the deadline");
         c.expire(due, &mut d);
         assert_eq!(d.delivered, [(1, Kind::Dib, None)], "the stalled paste ends empty");
         assert_eq!(asked(&mut rx), [8], "the next request waits for the late answer");
         assert_eq!(limit.load(Ordering::Acquire), 0, "a late answer is not copied");
+        assert_eq!(c.deadline(), Some(due + PASTE_TIMEOUT));
         (c, d, rx, limit)
     }
 
@@ -1217,6 +1228,7 @@ mod tests {
         let late_until = c.deadline().expect("the wait for a late answer");
         c.expire(late_until, &mut d);
         assert_eq!(asked(&mut rx), [13], "the next request goes out after the wait");
+        assert!(c.deadline().unwrap() <= Instant::now() + TEXT_TIMEOUT);
         assert_eq!(limit.load(Ordering::Acquire), TEXT_MAX);
         c.client_sent(Some(b"text".to_vec()), &mut d);
         assert_eq!(d.delivered[1], (2, Kind::Text, Some(b"text".to_vec())));
