@@ -209,7 +209,7 @@ fn organize_properties_on_a_managed_device_opens_its_status() {
         Some(Some(Outcome::SavedKeys)),
         "Saved Network Keys is the last row"
     );
-    assert_eq!(outs(&lan, &s), [None, None, Some(Outcome::OpenStatus("/dev/1".into()))]);
+    assert_eq!(outs(&lan, &s), [None, None, Some(Outcome::DeviceProperties("/dev/1".into()))]);
     s.devices[0].managed = false;
     assert_eq!(outs(&lan, &s), [None, None, None], "an unmanaged device greys it");
 }
