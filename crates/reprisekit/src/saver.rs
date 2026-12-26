@@ -1,7 +1,7 @@
 //! Screen savers, drawn into a canvas of any size. Time moves in fixed steps of [`STEP_MS`], so a
 //! saver looks the same whatever rate the host draws at.
 
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, grown_size};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
@@ -695,18 +695,9 @@ pub fn fit_from(
     if sw == 0 || sh == 0 {
         return out;
     }
-    let (fw, fh) = fit_size(sw, sh, w, h);
+    let (fw, fh) = grown_size(sw, sh, (w, h));
     out.blit_canvas((w as i32 - fw as i32) / 2, (h as i32 - fh as i32) / 2, &scaled(fw, fh));
     out
-}
-
-/// `sw` x `sh` fitted whole into `w` x `h`.
-pub fn fit_size(sw: u32, sh: u32, w: u32, h: u32) -> (u32, u32) {
-    let k = (w as f32 / sw.max(1) as f32).min(h as f32 / sh.max(1) as f32);
-    (
-        ((sw as f32 * k).round() as u32).clamp(1, w.max(1)),
-        ((sh as f32 * k).round() as u32).clamp(1, h.max(1)),
-    )
 }
 
 #[cfg(test)]

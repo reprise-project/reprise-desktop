@@ -5,7 +5,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{self, CLOSE, Form, Item};
 use crate::controls::imageview::{self, ImageView, Source, Zoom as ViewZoom};
-use crate::controls::{pagecolumn, pagesetup};
+use crate::controls::{pagecolumn, pagesetup, printpage};
 use crate::look::Paint;
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
@@ -337,19 +337,15 @@ pub fn open_size(paper: (i32, i32), units: TextUnits, output: Option<(i32, i32)>
 
 /// In device px; `paper` is in hundredths of a millimetre, `room` in logical px.
 pub fn sheet_size(paper: (i32, i32), zoom: Zoom, room: Rect, s: i32) -> (u32, u32) {
-    let (pw, ph) = (paper.0.max(1) as i64, paper.1.max(1) as i64);
     let (w, h) = match zoom {
         Zoom::Actual => {
             let dpi = SCREEN_DPI * s;
-            (pagesetup::px(paper.0, dpi) as i64, pagesetup::px(paper.1, dpi) as i64)
+            (pagesetup::px(paper.0, dpi), pagesetup::px(paper.1, dpi))
         }
         Zoom::Page => {
-            let rw = ((room.width - 2 * INSET - SHADOW) * s) as i64;
-            let rh = ((room.height - 2 * INSET - SHADOW) * s) as i64;
-            match rw * ph <= rh * pw {
-                true => (rw, rw * ph / pw),
-                false => (rh * pw / ph, rh),
-            }
+            let [rw, rh] = [room.width, room.height].map(|v| (v - 2 * INSET - SHADOW) * s);
+            let r = printpage::fit(paper.0, paper.1, Rect::new(0, 0, rw, rh));
+            (r.width, r.height)
         }
     };
     (w.max(1) as u32, h.max(1) as u32)

@@ -247,10 +247,14 @@ pub fn nine_source(
 
 /// Fitted inside `max` keeping the aspect; one that fits stays as it is.
 pub fn fit_size(w: u32, h: u32, max: (u32, u32)) -> (u32, u32) {
-    let (mw, mh) = max;
-    if w == 0 || h == 0 || (w <= mw && h <= mh) {
+    if w == 0 || h == 0 || (w <= max.0 && h <= max.1) {
         return (w, h);
     }
+    grown_size(w, h, max)
+}
+
+/// [`fit_size`] that also grows a smaller one.
+pub fn grown_size(w: u32, h: u32, (mw, mh): (u32, u32)) -> (u32, u32) {
     let scale = (mw as f64 / w as f64).min(mh as f64 / h as f64);
     (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1))
 }
