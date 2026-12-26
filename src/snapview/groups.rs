@@ -542,6 +542,19 @@ impl Snapping {
         self.partners.iter().any(|p| p.window == w)
     }
 
+    /// `to` takes `from`'s zone, as another tab comes to show in its place.
+    pub fn hand_over(&mut self, from: WindowId, to: WindowId) {
+        let Some(id) = self.group_of(from) else {
+            return;
+        };
+        self.leave_group(to);
+        let members = (self.groups.iter_mut()).filter(|g| g.id == id).flat_map(|g| &mut g.members);
+        for m in members.filter(|m| m.1 == from) {
+            m.1 = to;
+        }
+        self.record(id);
+    }
+
     /// The output keeps its active layout while a grouped window remains.
     pub fn leave_group(&mut self, w: WindowId) {
         if let Some(output) = self.remove(w) {

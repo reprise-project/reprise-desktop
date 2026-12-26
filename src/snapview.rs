@@ -327,7 +327,7 @@ impl State {
     /// A group's members share its desktop, so a desktop switch changes nothing here.
     fn tiles_beside(&self, m: WindowId) -> bool {
         self.win(m)
-            .is_some_and(|x| x.mapped && !x.minimized && !x.shaded && !x.maximized && !x.fullscreen)
+            .is_some_and(|x| x.mapped && !x.hidden() && !x.shaded && !x.maximized && !x.fullscreen)
     }
 
     /// Runs with `settle_moves`. Also sets the pointer input each surface takes on its tiled sides.
@@ -363,7 +363,7 @@ impl State {
         };
         let mut others: Vec<(WindowId, Rect)> = Vec::new();
         for win in &self.windows {
-            let free = win.mapped && !win.minimized && !win.maximized && !win.fullscreen;
+            let free = win.mapped && !win.hidden() && !win.maximized && !win.fullscreen;
             if win.id == w || !free || self.wm.snap.group_of(win.id) != Some(g) {
                 continue;
             }
@@ -837,7 +837,7 @@ impl State {
 
     pub(crate) fn snap_live(&self) -> Vec<WindowId> {
         (self.windows.iter())
-            .filter(|x| x.mapped && !x.minimized && self.on_current_desktop(x.id))
+            .filter(|x| x.mapped && !x.hidden() && self.on_current_desktop(x.id))
             .map(|x| x.id)
             .collect()
     }
