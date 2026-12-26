@@ -3045,6 +3045,7 @@ mod tests {
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mute = Some(&b"UTF8_STRING"[..]);
         let first = x11_owner_silent_on(&mut h, mute, b"first".to_vec(), done.clone());
+        h.until("the copy is on the seat", |s| s.clip.offered.iter().any(|m| m == HELD_AS));
         let (mut read, write) = std::io::pipe().expect("pipe");
         h.state.x11_send_selection(
             SelectionTarget::Clipboard,
