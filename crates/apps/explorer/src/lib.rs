@@ -511,7 +511,7 @@ pub struct Explorer {
     pub(crate) redo_entry: Option<reprisefs::undo::EntryId>,
     pub undos: reprisefs::undo::SharedUndo,
     /// [`Explorer::edit_undos`]'s thread, and its edits whose results have yet to run.
-    undo_edits: Option<std::sync::mpsc::Sender<fileops::UndoEdit>>,
+    undo_edits: reprisexdg::worker::Queue<fileops::UndoEdit>,
     pub(crate) undo_edits_pending: usize,
     /// New's template rows, as the last folder listing read them.
     templates: Vec<reprisefs::templates::Template>,
@@ -1346,7 +1346,10 @@ impl Explorer {
                 true => reprisefs::undo::SharedUndo::default(),
                 false => reprisefs::undo::SharedUndo::session(),
             },
-            undo_edits: None,
+            undo_edits: reprisexdg::worker::Queue::new(
+                "reprise-explorer-undo",
+                |edit: fileops::UndoEdit| edit(),
+            ),
             undo_edits_pending: 0,
             templates: Vec::new(),
             paste: None,

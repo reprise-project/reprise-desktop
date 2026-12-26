@@ -2,7 +2,6 @@
 //! send to a drive waits on a fresh stat of it and gives up after the action deadline.
 
 use crate::Explorer;
-use crate::acting::Deadline;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
 use reprisefs::ops::DropOp;
@@ -50,7 +49,7 @@ impl<T: Send + 'static> Out<T> {
 pub(crate) struct Sending {
     top: PathBuf,
     paths: Vec<PathBuf>,
-    deadline: Deadline,
+    gives_up: Instant,
 }
 
 impl Default for SendReads {
@@ -128,9 +127,10 @@ impl Explorer {
             Some(false) => self.send_not_responding(&dir, ctx),
             Some(true) => {
                 self.stat_send_drive(dir.clone(), ctx);
-                let deadline = Deadline::start(self.action_deadline, ctx);
+                let gives_up = Instant::now() + self.action_deadline;
+                ctx.wake.wake_after(self.action_deadline);
                 let top = dir;
-                self.send.sends.push(Sending { top, paths, deadline });
+                self.send.sends.push(Sending { top, paths, gives_up });
                 let until = Instant::now() + self.list_wait();
                 self.land_send_reads(Some(until), ctx).unwrap_or_default()
             }
@@ -192,7 +192,7 @@ impl Explorer {
         let now = Instant::now();
         let (late, wait) = std::mem::take(&mut self.send.sends)
             .into_iter()
-            .partition(|s: &Sending| s.deadline.passed(now));
+            .partition(|s: &Sending| now >= s.gives_up);
         self.send.sends = wait;
         for s in late {
             and(self.send_not_responding(&s.top, ctx));

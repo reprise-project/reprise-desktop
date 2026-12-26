@@ -1,7 +1,7 @@
 //! The file operations behind Explorer's menus. The work is `reprisefs`'s; every operation ends in
 //! a re-listing so view, status bar and Details box agree with disk.
 
-use crate::acting::{Action, Deadline, Entries};
+use crate::acting::{Action, Entries};
 use crate::dialogs::{ChooseProgram, ConfirmKind, Dialog, ReplaceAsk, SheetId, TRASH_ICON};
 use crate::icons::IconSlot;
 use crate::pane::Plays;
@@ -132,7 +132,7 @@ fn tree_refills<'a>(dir: &Path, moved: impl IntoIterator<Item = &'a Path>) -> Ve
 pub(crate) type JobDone = Box<dyn FnOnce(&mut Explorer, &mut Ctx) -> Reply + Send>;
 
 /// Work on the session's undo history for [`Explorer::edit_undos`].
-pub(crate) type UndoEdit = Box<dyn FnOnce(&reprisefs::undo::SharedUndo) -> JobDone + Send>;
+pub(crate) type UndoEdit = Box<dyn FnOnce() + Send>;
 
 /// An item of a put: its source, display name and whether it is a folder ([`Checked`]).
 pub(crate) type Item = (PathBuf, String, bool);
@@ -1347,8 +1347,9 @@ impl Explorer {
                 match self.read_job(ctx, read) {
                     Ok(read) => self.open_replace(ask, read, ctx),
                     Err(job) => {
-                        let deadline = Deadline::start(self.action_deadline, ctx);
-                        self.raise(Dialog::Reading(Box::new((ask, job, deadline))));
+                        let gives_up = std::time::Instant::now() + self.action_deadline;
+                        ctx.wake.wake_after(self.action_deadline);
+                        self.raise(Dialog::Reading(Box::new((ask, job, gives_up))));
                         Reply::none()
                     }
                 }
@@ -1467,7 +1468,7 @@ impl Explorer {
         let (ask, job, deadline) = &**r;
         let unasked = self.answers_unasked(&ask.pending);
         let Some(read) = job.take() else {
-            if !deadline.passed(std::time::Instant::now()) {
+            if std::time::Instant::now() < *deadline {
                 return None;
             }
             let title = ask.pending.failure_title();
@@ -1829,10 +1830,11 @@ impl Explorer {
         ctx: &Ctx,
         edit: impl FnOnce(&reprisefs::undo::SharedUndo) -> JobDone + Send + 'static,
     ) {
-        let mut edit: UndoEdit = Box::new(move |undos| {
-            // A panic still takes the edit off the window's count, and the edits behind it run.
-            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| edit(undos)));
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+        let (undos, tx, wake) = (self.undos.clone(), self.jobs_tx.clone(), ctx.wake.clone());
+        let edit: UndoEdit = Box::new(move || {
+            // A panic still takes the edit off the window's count.
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| edit(&undos)));
+            let landed: JobDone = Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.undo_edits_pending -= 1;
                 match done {
                     Ok(done) => done(ex, ctx),
@@ -1841,34 +1843,17 @@ impl Explorer {
                         Reply::redraw()
                     }
                 }
-            })
+            });
+            if tx.send(landed).is_ok() {
+                wake.wake();
+            }
         });
         self.jobs_pending += 1;
         self.undo_edits_pending += 1;
-        if let Some(tx) = &self.undo_edits {
-            match tx.send(edit) {
-                Ok(()) => return,
-                Err(e) => edit = e.0,
-            }
+        // Handed back without a thread.
+        if let Err(edit) = self.undo_edits.send(edit) {
+            edit();
         }
-        let (tx, rx) = std::sync::mpsc::channel::<UndoEdit>();
-        let (undos, done, wake) = (self.undos.clone(), self.jobs_tx.clone(), ctx.wake.clone());
-        let spawned =
-            std::thread::Builder::new().name("reprise-explorer-undo".into()).spawn(move || {
-                for edit in rx {
-                    if done.send(edit(&undos)).is_ok() {
-                        wake.wake();
-                    }
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("explorer: no thread for the undo history ({e}); editing it on the window");
-            let _ = self.jobs_tx.send(edit(&self.undos));
-            ctx.wake.wake();
-            return;
-        }
-        let _ = tx.send(edit);
-        self.undo_edits = Some(tx);
     }
 
     /// [`Explorer::edit_undos`] for an edit the window learns of through its Undo rows alone.
@@ -3457,7 +3442,8 @@ pub(crate) struct Clashing {
 }
 
 /// A replace prompt whose sides are still being read, and when the read gives up.
-pub(crate) type ReadingSides = (Asking, repriseapp::listjob::Job<Option<[ReadSide; 2]>>, Deadline);
+pub(crate) type ReadingSides =
+    (Asking, repriseapp::listjob::Job<Option<[ReadSide; 2]>>, std::time::Instant);
 
 /// A replace prompt waiting on its sides: the batch and its asker.
 pub(crate) struct Asking {
