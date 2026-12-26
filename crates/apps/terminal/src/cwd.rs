@@ -10,6 +10,7 @@ use crate::escapes;
 use crate::newtab::Runs;
 use crate::tab::is_shell;
 use repriseapp::listjob::Job;
+use reprisebus::procfile;
 use reprisefs::program::held_waits;
 
 pub fn cwd_of(pid: u32) -> Option<PathBuf> {
@@ -18,7 +19,7 @@ pub fn cwd_of(pid: u32) -> Option<PathBuf> {
 
 /// Field `n` of `/proc/PID/stat` after the name, which may hold spaces.
 fn stat(pid: u32, n: usize) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let stat = procfile::text(format!("/proc/{pid}/stat")).ok()?;
     let rest = &stat[stat.rfind(')')? + 1..];
     let field: i64 = rest.split_whitespace().nth(n)?.parse().ok()?;
     u32::try_from(field).ok().filter(|&v| v > 0)
@@ -113,11 +114,6 @@ fn at_prompt(pid: u32) -> bool {
     let args = args(pid);
     exe.is_ok_and(|exe| is_shell(&exe.to_string_lossy(), &shells))
         && args.iter().skip(1).all(|a| a.starts_with('-'))
-}
-
-pub fn comm(pid: u32) -> Option<String> {
-    let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    Some(name.trim_end_matches('\n').to_owned()).filter(|n| !n.is_empty())
 }
 
 /// The most of a command line [`args`] reads, in bytes: a title shows its start alone.

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use reprise_taskmgr_helper::procread::{field, parse_io};
 use reprise_taskmgr_helper::proto::Io;
+use reprisebus::procfile::{COMM_MAX, comm_text};
 use reprisefs::sysinfo::{CpuTimes, parse_cpu};
 
 use crate::roles::{self, Role};
@@ -177,9 +178,6 @@ fn split_title(title: &str) -> Vec<&str> {
     words.into_iter().map(|(from, to)| &title[from..to]).collect()
 }
 
-/// The bytes of a `comm` the kernel keeps (`TASK_COMM_LEN` less its NUL).
-const COMM_MAX: usize = 15;
-
 /// The `comm`, or where the kernel cut that short, the longer file name of `argv0` it begins.
 pub fn image_name(comm: &str, argv0: &str) -> String {
     let file = argv0.rsplit('/').next().unwrap_or_default();
@@ -213,8 +211,7 @@ pub fn read_cmdline_bytes(file: impl std::io::Read) -> std::io::Result<Vec<u8>> 
     Ok(b)
 }
 
-/// The name is raw bytes a process picks, cut by the kernel at [`COMM_MAX`]: a letter split there
-/// is dropped, any other byte outside UTF-8 reads as U+FFFD.
+/// The name in it by [`comm_text`].
 pub fn stat_text(b: &[u8]) -> String {
     let name = (b.iter().position(|&c| c == b'('))
         .zip(b.iter().rposition(|&c| c == b')'))
@@ -222,19 +219,8 @@ pub fn stat_text(b: &[u8]) -> String {
     let Some((open, close)) = name else {
         return String::from_utf8_lossy(b).into_owned();
     };
-    let comm = &b[open + 1..close];
-    let kept = match comm.utf8_chunks().last() {
-        Some(c)
-            if comm.len() == COMM_MAX
-                && std::str::from_utf8(c.invalid()).is_err_and(|e| e.error_len().is_none()) =>
-        {
-            comm.len() - c.invalid().len()
-        }
-        _ => comm.len(),
-    };
-    let mut s = String::from_utf8_lossy(&b[..open + 1 + kept]).into_owned();
-    s.push_str(&String::from_utf8_lossy(&b[close..]));
-    s
+    let around = |part| String::from_utf8_lossy(part).into_owned();
+    around(&b[..=open]) + &comm_text(&b[open + 1..close]) + &around(&b[close..])
 }
 
 /// None where it does not parse.

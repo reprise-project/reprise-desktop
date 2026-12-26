@@ -227,7 +227,7 @@ async fn read_item(
     // A sandboxed app's item goes under its own app, whatever `Id` and `Title` say.
     let (key, title, files, saved_icon) = match &identity {
         AppIdentity::Host { .. } => {
-            let program = pid.and_then(program_name);
+            let program = pid.and_then(|p| reprisebus::procfile::comm(format!("/proc/{p}")));
             let key = item_key(sni_id.as_deref(), program.as_deref(), title.as_deref(), bus);
             let title = host_title(title, sni_id.as_deref(), program.as_deref(), &apps);
             (key, title, IconFiles::Host, icon.name.clone())
@@ -336,11 +336,6 @@ fn given(s: Option<&str>) -> Option<&str> {
 fn shared_id(id: &str) -> bool {
     id.strip_prefix("chrome_status_icon_")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn program_name(pid: i32) -> Option<String> {
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    Some(comm.trim_end().to_string()).filter(|s| !s.is_empty())
 }
 
 pub(super) async fn owner_pid(conn: &Connection, bus: &str) -> Option<i32> {

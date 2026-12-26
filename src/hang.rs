@@ -16,6 +16,8 @@ use smithay::wayland::shell::PingError;
 use smithay::wayland::shell::xdg::ShellClient;
 use smithay::xwayland::xwm::PingError as X11PingError;
 
+use reprisebus::procfile;
+
 use crate::compositor::State;
 use crate::dialog::Dialog;
 use crate::window::{Kind, WindowId};
@@ -68,10 +70,9 @@ pub(crate) fn pidfd_ino(fd: &OwnedFd) -> u64 {
 /// Whether `pid` never answers again: SIGKILL is pending on its main thread (one blocked on a dead
 /// mount keeps it), or all threads exit. After a `pthread_exit` of the main one alone it answers.
 pub(crate) fn dying(pid: i32) -> bool {
-    dying_by(&std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default(), || {
+    dying_by(&procfile::text(format!("/proc/{pid}/stat")).unwrap_or_default(), || {
         killed(pid)
-            || threads(pid)
-                .all(|t| std::fs::read_to_string(t.join("stat")).map_or(true, |s| exiting(&s)))
+            || threads(pid).all(|t| procfile::text(t.join("stat")).map_or(true, |s| exiting(&s)))
     })
 }
 
@@ -111,8 +112,7 @@ fn sigkill_bit() -> u64 {
 /// A thread of it has SIGKILL pending, as a fatal signal and `exit_group` leave on every thread
 /// they end; one stuck on a dead mount keeps it.
 fn killed(pid: i32) -> bool {
-    threads(pid)
-        .any(|t| std::fs::read_to_string(t.join("status")).is_ok_and(|s| sigkill_pending(&s)))
+    threads(pid).any(|t| procfile::text(t.join("status")).is_ok_and(|s| sigkill_pending(&s)))
 }
 
 /// In a `/proc/<pid>/task/<tid>/status`.
@@ -948,7 +948,7 @@ fn signals(pid: i32, claims: Vec<Option<i32>>) -> bool {
 
 /// In the innermost pid namespace it runs in.
 fn innermost_pid(pid: i32) -> Option<i32> {
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let status = procfile::text(format!("/proc/{pid}/status")).ok()?;
     let pids = status.lines().find_map(|l| l.strip_prefix("NSpid:"))?;
     pids.split_whitespace().next_back()?.parse().ok()
 }

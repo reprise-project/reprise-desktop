@@ -549,7 +549,8 @@ impl Tab {
         let last = self.fg.take().filter(|f| Some(f.pgrp) == pgrp);
         self.fg = pgrp.and_then(|pgrp| {
             let args = cwd::args(pgrp);
-            let name = cwd::comm(pgrp).map(|n| shown_title(&cwd::command(&n, &args)));
+            let name = reprisebus::procfile::comm(format!("/proc/{pgrp}"))
+                .map(|n| shown_title(&cwd::command(&n, &args)));
             let (name, title) = match last {
                 Some(f) => (name.filter(|_| !args.is_empty()).unwrap_or(f.name), f.title),
                 None => (name?, None),

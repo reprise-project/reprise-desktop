@@ -137,10 +137,7 @@ impl ClientSandbox {
             _ => (Process::Unknown, None),
         };
         let mut sandbox = ClientSandbox { context, process, app_id, pid, pidfd, comm: None };
-        sandbox.comm = sandbox.read_live(|pid| {
-            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-            Some(comm.trim_end().to_string())
-        });
+        sandbox.comm = sandbox.read_live(|pid| reprisebus::procfile::comm(format!("/proc/{pid}")));
         sandbox
     }
 
