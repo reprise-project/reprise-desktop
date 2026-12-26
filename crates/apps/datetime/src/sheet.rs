@@ -573,7 +573,6 @@ mod tests {
     use super::*;
     use reprisekit::glass::{Mode, Settings};
     use reprisekit::interface::Interface;
-    use reprisekit::interfaces::theme_with;
     use reprisekit::pins::fnv;
     use reprisekit::raster::Canvas;
     use reprisekit::text::TextRenderer;
@@ -689,10 +688,7 @@ mod tests {
 
     fn looks() -> [(&'static str, reprisekit::theme::Theme); 5] {
         use reprisekit::interfaces::theme_for;
-        let glass = |mode| {
-            let g = Settings { mode, ..Settings::default() };
-            theme_with(Interface::Glass, reprisekit::blue::Variant::Blue, false, &g)
-        };
+        use reprisekit::pins::glass_theme;
         let contrast = Theme {
             colors: reprisekit::schemes::scheme("High Contrast Black").expect("the scheme"),
             ..Theme::default()
@@ -701,8 +697,8 @@ mod tests {
             ("classic", theme_for(Interface::Classic)),
             ("classic-contrast", contrast),
             ("blue", theme_for(Interface::Blue)),
-            ("glass", glass(Mode::Light)),
-            ("glass-dark", glass(Mode::Dark)),
+            ("glass", glass_theme(Mode::Light)),
+            ("glass-dark", glass_theme(Mode::Dark)),
         ]
     }
 
@@ -730,10 +726,7 @@ mod tests {
             assert!(inked > 20, "{name}: the line is drawn");
             got.push((name.to_string(), fnv(&c)));
         }
-        reprisekit::pins::check_file(
-            &reprisekit::crate_dir!().join("tests/pins/date_tab.txt"),
-            &got,
-        );
+        reprisekit::check_pins!("date_tab", &got);
     }
 
     #[test]
@@ -741,7 +734,7 @@ mod tests {
         use reprisekit::glass::Style;
         reprisekit::pins::fonts();
         let onyx = Settings { mode: Mode::Dark, style: Style::Onyx, ..Settings::default() };
-        let onyx = theme_with(Interface::Glass, reprisekit::blue::Variant::Blue, true, &onyx);
+        let onyx = reprisekit::interfaces::glass(&onyx);
         for (name, base) in looks().into_iter().chain([("onyx", onyx)]) {
             let theme = base.with_form_text(200);
             let text = TextRenderer::load(&theme.fonts);
@@ -787,10 +780,7 @@ mod tests {
             propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
             got.push((name.to_string(), fnv(&c)));
         }
-        reprisekit::pins::check_file(
-            &reprisekit::crate_dir!().join("tests/pins/zone_panel.txt"),
-            &got,
-        );
+        reprisekit::check_pins!("zone_panel", &got);
     }
 
     #[test]

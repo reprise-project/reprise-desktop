@@ -74,8 +74,7 @@ fn a_desktop_cell_wears_its_folders_picture() {
         let hash = reprisekit::pins::fnv(&worn);
         got.push((format!("scale {scale}"), hash));
     }
-    let pins = reprisekit::crate_dir!().join("tests/pins/desktop_picture.txt");
-    reprisekit::pins::check_file(&pins, &got);
+    reprisekit::check_pins!("desktop_picture", &got);
 }
 
 fn picture(path: &str, stamp: Option<u64>) -> FolderPicture {

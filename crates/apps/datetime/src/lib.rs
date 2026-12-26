@@ -561,7 +561,7 @@ mod tests {
     fn the_offsets_are_asked_for_when_the_time_zone_page_opens() {
         let (mut app, _tx) = applying();
         app.waker = Some(repriseapp::waker());
-        let ctrl = repriseapp::Mods { ctrl: true, ..Default::default() };
+        let ctrl = repriseapp::Mods::CTRL;
         let mut press = |sym| {
             let key = repriseapp::KeyInput { sym, utf8: None, mods: ctrl, edit: None };
             app.event(MAIN, Event::Key(key), &mut test_ctx());

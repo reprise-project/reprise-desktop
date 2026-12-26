@@ -77,7 +77,7 @@ fn press(v: &mut Viewer, sym: u32, ctx: &mut Ctx) -> Reply {
 }
 
 fn ctrl(v: &mut Viewer, sym: u32, ctx: &mut Ctx) -> Reply {
-    let mods = Mods { ctrl: true, ..Mods::default() };
+    let mods = Mods::CTRL;
     v.event(MAIN, key(sym, mods), ctx)
 }
 
@@ -1518,8 +1518,7 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             got.push((format!("{i:?}@{s}"), fnv(&c)));
         }
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/main_window.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("main_window", &got);
 }
 
 /// Toolbar buttons by their place in the strip.
@@ -1688,8 +1687,7 @@ fn the_toolbar_is_pinned_per_interface_and_scale() {
             got.push((format!("{i:?}@{s}"), fnv(&c.copy_rect(band))));
         }
     }
-    let file = reprisekit::crate_dir!().join("tests/pins/toolbar.txt");
-    reprisekit::pins::check_file(&file, &got);
+    reprisekit::check_pins!("toolbar", &got);
 }
 
 #[test]
@@ -1819,7 +1817,7 @@ fn the_sheet_lies_or_stands_as_the_picture_until_page_setup_turns_it() {
     let landscape = Event::Key(KeyInput {
         sym: u32::from('a'),
         utf8: Some("a".into()),
-        mods: Mods { alt: true, ..Mods::default() },
+        mods: Mods::ALT,
         edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
     });
     v.event(paper, landscape, &mut ctx);
@@ -2276,7 +2274,7 @@ mod glass {
         assert_eq!(v.pane, strip::Pane::Picture);
         press(&mut v, keysym::LEFT, &mut ctx);
         assert_eq!(name(&v), "a.bmp", "the picture has the arrows again");
-        v.event(MAIN, key(keysym::ISO_LEFT_TAB, Mods { shift: true, ..Mods::default() }), &mut ctx);
+        v.event(MAIN, key(keysym::ISO_LEFT_TAB, Mods::SHIFT), &mut ctx);
         assert_eq!(v.strip_model().focus, Some(Button::Delete), "Shift+Tab comes in at the end");
         assert_eq!(focused(&mut v, &ctx).as_deref(), Some("Delete"));
     }
@@ -2312,13 +2310,7 @@ mod glass {
         for mode in reprisekit::glass::Mode::ALL {
             for s in [1, 2] {
                 let mut ctx = glass_ctx();
-                let g = reprisekit::glass::Settings { mode, ..Default::default() };
-                ctx.theme = reprisekit::interfaces::theme_with(
-                    Interface::Glass,
-                    Default::default(),
-                    false,
-                    &g,
-                );
+                ctx.theme = reprisekit::pins::glass_theme(mode);
                 let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
                 let at = command_at(&v, 1, &ctx);
                 motion(&mut v, at, &mut ctx);
@@ -2332,8 +2324,7 @@ mod glass {
                 got.push((format!("{mode:?}@{s} menu bar"), fnv(&c)));
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/glass_bars.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("glass_bars", &got);
     }
 }
 
@@ -3619,8 +3610,7 @@ mod saving {
             );
             got.push((format!("{i:?} quality row"), reprisekit::pins::fnv_in(&c, band)));
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/saving.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("saving", &got);
     }
 }
 
@@ -3809,7 +3799,7 @@ mod resizing {
         let ev = Event::Key(KeyInput {
             sym: ch as u32,
             utf8: Some(ch.to_string()),
-            mods: Mods { alt: true, ..Mods::default() },
+            mods: Mods::ALT,
             edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
         });
         v.event(RESIZE, ev, ctx);
@@ -3964,8 +3954,7 @@ mod resizing {
                 got.push((format!("{i:?} x{s}"), fnv(&c)));
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/resize.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("resize", &got);
     }
 }
 
@@ -4094,7 +4083,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     let alt_h = Event::Key(KeyInput {
         sym: u32::from(b'h'),
         utf8: Some("h".into()),
-        mods: Mods { alt: true, ..Mods::default() },
+        mods: Mods::ALT,
         edit: None,
     });
     v.event(MAIN, alt_h, &mut ctx);
@@ -4283,7 +4272,7 @@ mod cropping {
     }
 
     fn alt(c: char) -> Event {
-        let mods = Mods { alt: true, ..Mods::default() };
+        let mods = Mods::ALT;
         Event::Key(KeyInput {
             sym: c as u32,
             utf8: None,
@@ -4704,7 +4693,7 @@ mod cropping {
             let mut v = opened(dir.path().join("a.bmp"));
             v.command(title::IMAGE, row::CROP, &ctx);
             for _ in 0..4 {
-                let mods = Mods { shift: true, ..Mods::default() };
+                let mods = Mods::SHIFT;
                 v.event(MAIN, key(keysym::LEFT, mods), &mut ctx);
             }
             for s in [1, 2] {
@@ -4720,8 +4709,7 @@ mod cropping {
             v.draw(MAIN, &mut c, &ctx);
             got.push((format!("{i:?} wide, square"), fnv(&c)));
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/crop.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("crop", &got);
     }
 }
 

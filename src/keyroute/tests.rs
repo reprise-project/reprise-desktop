@@ -1512,8 +1512,8 @@ fn shift_and_ctrl_arrows_and_ctrl_space_reach_the_icons_with_their_modifiers() {
         selected_icon: Some(2),
         ..Modes::default()
     };
-    let shift = Mods { ctrl: false, shift: true };
-    let ctrl = Mods { ctrl: true, shift: false };
+    let shift = Mods::SHIFT;
+    let ctrl = Mods::CTRL;
     assert_eq!(r(&m, &press(KEY_Down, MOD_SHIFT)), KeyRoute::IconMove(Step::Down, shift));
     assert_eq!(r(&m, &press(KEY_End, MOD_SHIFT)), KeyRoute::IconMove(Step::Last, shift));
     assert_eq!(r(&m, &press(KEY_Up, MOD_CTRL)), KeyRoute::IconMove(Step::Up, ctrl));

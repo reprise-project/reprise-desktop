@@ -832,7 +832,6 @@ mod tests {
                 got.push((format!("{look:?} @{s}"), reprisekit::pins::fnv(&c)));
             }
         }
-        let path = reprisekit::crate_dir!().join("tests/pins/scan.txt");
-        reprisekit::pins::check_file(&path, &got);
+        reprisekit::check_pins!("scan", &got);
     }
 }

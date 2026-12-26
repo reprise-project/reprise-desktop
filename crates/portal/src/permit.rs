@@ -848,18 +848,15 @@ mod tests {
             assert!(reply.quit, "{sym:#x} closes the prompt");
             answer.lock().unwrap().answer
         };
-        let plain = Mods::default();
-        let alt = Mods { alt: true, ..plain };
-        let shift = Mods { shift: true, ..plain };
         for (sym, ch) in [(keysym::RETURN, "\r"), (keysym::KP_ENTER, "\r"), (u32::from(b' '), " ")]
         {
-            for mods in [plain, shift] {
+            for mods in [Mods::default(), Mods::SHIFT] {
                 assert_eq!(answer_to(sym, ch, mods), Answer::Dismissed, "{sym:#x}");
             }
         }
-        assert_eq!(answer_to(u32::from(b'd'), "d", alt), Answer::Deny);
+        assert_eq!(answer_to(u32::from(b'd'), "d", Mods::ALT), Answer::Deny);
         let allow = Answer::Allow { remember: false };
-        assert_eq!(answer_to(u32::from(b'a'), "a", alt), allow);
+        assert_eq!(answer_to(u32::from(b'a'), "a", Mods::ALT), allow);
     }
 
     #[test]
@@ -1123,8 +1120,7 @@ mod tests {
                 got.push((format!("{}-{pct}-x{scale}", i.name()), hash));
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/remote_prompt_prompts.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("remote_prompt_prompts", &got);
     }
 
     fn wallpaper() -> (Input, Form) {
@@ -1245,8 +1241,7 @@ mod tests {
                 }
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/wallpaper_prompt.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("wallpaper_prompt", &got);
     }
 
     #[test]

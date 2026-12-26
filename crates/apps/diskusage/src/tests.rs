@@ -932,9 +932,8 @@ fn the_window_and_clean_up_sit_on_their_pixels_in_every_look() {
         window.push((format!("{i:?}"), fnv(&c)));
         boxes.push((format!("{i:?}"), fnv(&b)));
     }
-    let dir = reprisekit::crate_dir!().join("tests/pins");
-    reprisekit::pins::check_file(&dir.join("window.txt"), &window);
-    reprisekit::pins::check_file(&dir.join("cleanup.txt"), &boxes);
+    reprisekit::check_pins!("window", &window);
+    reprisekit::check_pins!("cleanup", &boxes);
 }
 
 #[test]
@@ -978,8 +977,7 @@ fn the_list_icons_grow_with_the_text() {
         assert_eq!(rows.icon(notes.unwrap()).cloned(), page, "the {px} px lined page");
         pins.push((format!("text {pct}"), fnv(&c)));
     }
-    let dir = reprisekit::crate_dir!().join("tests/pins");
-    reprisekit::pins::check_file(&dir.join("icons.txt"), &pins);
+    reprisekit::check_pins!("icons", &pins);
 }
 
 #[test]
@@ -1033,7 +1031,7 @@ fn alt(ch: char) -> Event {
     Event::Key(KeyInput {
         sym: ch as u32,
         utf8: Some(ch.to_string()),
-        mods: repriseapp::Mods { alt: true, ..Default::default() },
+        mods: repriseapp::Mods::ALT,
         edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
     })
 }

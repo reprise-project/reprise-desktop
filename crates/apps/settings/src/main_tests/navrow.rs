@@ -14,7 +14,7 @@ fn crumbs(a: &SettingsApp) -> Vec<&str> {
 }
 
 fn alt(sym: u32) -> KeyInput {
-    let mods = Mods { alt: true, ..Mods::default() };
+    let mods = Mods::ALT;
     key_input(sym, mods, None)
 }
 
@@ -317,15 +317,13 @@ fn a_page_handed_over_by_a_second_start_goes_into_the_history() {
 
 #[test]
 fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
-    use reprisekit::glass::{Mode, Settings};
+    use reprisekit::glass::Mode;
     let mut got = Vec::new();
     for mode in [Mode::Light, Mode::Dark] {
-        let g = Settings { mode, ..Settings::default() };
         let mut a = app(&format!("nav-pins-{mode:?}"));
         sample_startup(&mut a);
         let mut ctx = test_ctx();
-        ctx.theme =
-            reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        ctx.theme = reprisekit::pins::glass_theme(mode);
         ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
         a.follow_text(&ctx);
         ctx.size = a.min_window();
@@ -351,8 +349,7 @@ fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
             }
         }
     }
-    let path = reprisekit::crate_dir!().join("tests/pins/glass_nav_row.txt");
-    reprisekit::pins::check_file(&path, &got);
+    reprisekit::check_pins!("glass_nav_row", &got);
 }
 
 #[test]

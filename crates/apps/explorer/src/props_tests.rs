@@ -1060,11 +1060,7 @@ fn the_sheets_fields_take_the_clipboard() {
     p.sheet.open_tab(1);
     p.sheet.open_mut().focus_id(SUMMARY_IDS[5]);
     let ctrl = |sym: u32| {
-        repriseapp::Event::Key(repriseapp::KeyInput::pressed(
-            sym,
-            None,
-            repriseapp::Mods { ctrl: true, ..Default::default() },
-        ))
+        repriseapp::Event::Key(repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods::CTRL))
     };
     let comments = |ex: &crate::Explorer| {
         ex.props.as_ref().and_then(|p| p.sheet.open().focused_edit()).and_then(|e| e.copy_text())

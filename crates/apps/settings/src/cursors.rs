@@ -271,8 +271,7 @@ mod tests {
         let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
         let c = cells(&pointers, 24, (240, 120), ground, 2);
         let got = [("Black on white 2".to_string(), reprisekit::pins::fnv(&c))];
-        let file = reprisekit::crate_dir!().join("tests/pins/cursor_preview_2x.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("cursor_preview_2x", &got);
     }
 
     /// The preview's inside at 100% and 150% text.
@@ -311,7 +310,6 @@ mod tests {
         let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
         let c = cells(&pointers, size, BOXES[1], ground, 1);
         let got = [("Black on white 96 at 150%".to_string(), reprisekit::pins::fnv(&c))];
-        let file = reprisekit::crate_dir!().join("tests/pins/cursor_preview_large.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("cursor_preview_large", &got);
     }
 }

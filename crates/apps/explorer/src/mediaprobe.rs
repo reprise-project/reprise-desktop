@@ -1532,8 +1532,7 @@ mod tests {
                 got.push((format!("{part} @{s}"), reprisekit::pins::fnv_in(&c, r)));
             }
         }
-        let path = reprisekit::crate_dir!().join("tests/pins/song_columns.txt");
-        reprisekit::pins::check_file(&path, &got);
+        reprisekit::check_pins!("song_columns", &got);
     }
 
     #[test]

@@ -393,8 +393,7 @@ mod tests {
             d.fit.draw(&mut c, &paint, &d.form);
             got.push((format!("hint {name}"), reprisekit::pins::fnv(&c)));
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/add_account.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("add_account", &got);
     }
 
     #[test]

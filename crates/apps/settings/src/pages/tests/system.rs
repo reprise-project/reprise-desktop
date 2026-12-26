@@ -464,7 +464,7 @@ fn the_clear_row_pixels() {
     show_clearing(&mut page, Clearing::Done(Cleared { files: 214, bytes: 1_384_448 }));
     let done = hash(&page);
     let got = [("idle".into(), idle), ("clearing".into(), clearing), ("done".into(), done)];
-    pin("thumbs_clear_row", &got);
+    reprisekit::check_pins!("thumbs_clear_row", &got);
 }
 
 #[test]
@@ -1161,7 +1161,7 @@ fn the_remote_desktop_page_pixels() {
     c.fill_rect(c.bounds(), theme.colors.button_face);
     form::draw(&mut c, &text, &theme.paint(), page, false, px);
     let h = reprisekit::pins::fnv(&c.copy_rect(area));
-    pin("remote_desktop_page", &[("client selected".into(), h)]);
+    reprisekit::check_pins!("remote_desktop_page", &[("client selected".into(), h)]);
 }
 
 #[test]

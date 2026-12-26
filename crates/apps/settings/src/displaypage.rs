@@ -1491,8 +1491,7 @@ mod tests {
         let wide = page(&pair(), Area { w: 558, ..Area::MIN });
         form::draw(&mut c, &text, &theme.paint(), &wide, false, theme.fonts.size_px);
         let wide = ("a 558 px page".into(), reprisekit::pins::fnv(&c));
-        let file = reprisekit::crate_dir!().join("tests/pins/display_wide_well.txt");
-        reprisekit::pins::check_file(&file, &[well, wide]);
+        reprisekit::check_pins!("display_wide_well", &[well, wide]);
     }
 
     #[test]

@@ -1381,8 +1381,7 @@ pub(crate) mod tests {
     fn the_file_types_list_pins_its_pixels() {
         let (c, list, _) = drawn(false);
         let got = [("Classic".to_string(), reprisekit::pins::fnv(&c.copy_rect(list)))];
-        let file = reprisekit::crate_dir!().join("tests/pins/file_types_list.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("file_types_list", &got);
     }
 
     #[test]
