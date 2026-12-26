@@ -323,6 +323,7 @@ pub fn indexed(i: u8, scheme: &Scheme) -> Rgb {
 mod tests {
     use super::*;
     use alacritty_terminal::event::VoidListener;
+    use alacritty_terminal::index::{Column, Point};
     use alacritty_terminal::term::Config;
     use alacritty_terminal::term::test::TermSize;
     use alacritty_terminal::vte::ansi::Processor;
@@ -378,7 +379,6 @@ mod tests {
 
     #[test]
     fn a_linked_cell_is_dotted_and_the_hovered_link_underlined_across_lines() {
-        use alacritty_terminal::index::{Column, Line, Point};
         let mut t = term(4, 3);
         feed(&mut t, b"\x1b]8;id=a;https://x\x1b\\abcdef\x1b]8;;https://y\x1b\\g\x1b]8;;\x1b\\h");
         let flags = |snap: &Snapshot, row: usize, col: usize| {
@@ -492,7 +492,6 @@ mod tests {
 
     #[test]
     fn a_sequence_at_the_row_end_splits_where_wcwidth_wraps_and_copies_whole() {
-        use alacritty_terminal::index::{Column, Line, Point};
         // (name, sequence, first column, its cells on the upper row, the cursor after it)
         let cases = [
             ("flag", "\u{1F1EF}\u{1F1F5}", 5, 1, (1, 1)),

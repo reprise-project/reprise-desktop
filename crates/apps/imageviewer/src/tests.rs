@@ -1,4 +1,5 @@
 use super::*;
+use menu::{row, title};
 use repriseapp::decode::Frame;
 use repriseapp::print::Doc;
 use repriseapp::{KeyInput, Mods, PointerInput};
@@ -6,10 +7,10 @@ use reprisebus::testbus::until;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::imageview::Zoom;
 use reprisekit::interface::Interface;
+use reprisekit::pins::fnv;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
 use reprisekit::theme::{FontConfig, Theme};
-use std::sync::Arc;
 
 fn test_ctx() -> Ctx {
     Ctx::new(
@@ -1388,7 +1389,6 @@ fn the_context_menu_opens_on_a_right_click_and_the_menu_key_and_takes_access_key
 
 #[test]
 fn the_context_menu_has_the_image_menus_flips_resize_and_crop() {
-    use menu::{row, title};
     let dir = folder(&[("dunes.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("dunes.bmp"));
     v.sync_menus();
@@ -1405,7 +1405,6 @@ fn the_context_menu_has_the_image_menus_flips_resize_and_crop() {
 
 #[test]
 fn a_picture_of_a_type_the_desktop_does_not_show_greys_its_background_row_and_says_what_to_do() {
-    use menu::{row, title};
     let dir = folder(&[("a.bmp", 4, 4)]);
     std::fs::copy(dir.path().join("a.bmp"), dir.path().join("b.webp")).unwrap();
     let background = |path: Option<PathBuf>| {
@@ -1506,11 +1505,8 @@ fn a_title_follows_the_name_in_the_status_bar_and_gives_way_to_the_other_panels(
     assert_eq!(v.status_texts(&ctx)[0], "b.bmp");
 }
 
-use reprisekit::pins::fnv;
-
 #[test]
 fn the_main_window_is_pinned_per_interface_and_scale() {
-    reprisekit::pins::fonts();
     let dir = folder(&[("a.bmp", 200, 120), ("b.bmp", 4, 4)]);
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -1679,7 +1675,6 @@ fn the_tip_comes_up_under_the_pointer_at_scale_2() {
 
 #[test]
 fn the_toolbar_is_pinned_per_interface_and_scale() {
-    reprisekit::pins::fonts();
     let dir = folder(&[("only.bmp", 200, 120)]);
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue] {
@@ -1818,7 +1813,6 @@ fn page_setup_and_print_sit_above_exit_in_the_file_menu() {
 
 #[test]
 fn the_sheet_lies_or_stands_as_the_picture_until_page_setup_turns_it() {
-    use menu::{row, title};
     use reprisekit::controls::pagesetup::Scaling;
     let dir = folder(&[("1.bmp", 60, 40), ("2.bmp", 40, 60), ("3.bmp", 40, 40)]);
     let mut ctx = test_ctx();
@@ -2325,7 +2319,6 @@ mod glass {
 
     #[test]
     fn the_glass_bars_are_pinned_per_mode_and_scale() {
-        reprisekit::pins::fonts();
         let dir = folder(&[("a.bmp", 200, 120), ("b.bmp", 4, 4)]);
         let mut got = Vec::new();
         for mode in reprisekit::glass::Mode::ALL {
@@ -3605,7 +3598,6 @@ mod saving {
 
     #[test]
     fn the_replace_question_and_the_quality_row_are_pinned_per_interface() {
-        reprisekit::pins::fonts();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.file("photo.jpg", jpeg(None));
         let mut got = Vec::new();
@@ -3818,7 +3810,6 @@ fn a_window_reopens_on_the_picture_it_shows() {
 
 mod resizing {
     use super::*;
-    use crate::menu::{row, title};
     use crate::resize::RESIZE;
     use repriseapp::resizeform;
 
@@ -3965,7 +3956,6 @@ mod resizing {
 
     #[test]
     fn the_resize_dialog_is_pinned_per_interface_and_scale() {
-        reprisekit::pins::fonts();
         let dir = folder(&[("a.bmp", 6, 2)]);
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -4261,8 +4251,7 @@ fn a_picture_that_cannot_be_shown_keeps_its_place_in_the_folder_on_the_status_ba
 mod cropping {
     use super::saving::{answer, question};
     use super::*;
-    use crate::menu::{row, title};
-    use reprisekit::raster::Rect;
+    use reprisekit::access::accesskit::Role;
 
     const DATE: &[u8] = b"2024:07:15 20:05:00\0";
 
@@ -4608,7 +4597,7 @@ mod cropping {
 
     #[test]
     fn the_bars_shapes_take_the_frame_by_key_and_mouse_and_say_which_is_picked() {
-        use reprisekit::access::accesskit::{Role, Toggled};
+        use reprisekit::access::accesskit::Toggled;
         let dir = folder(&[("a.bmp", 60, 40)]);
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
@@ -4657,7 +4646,6 @@ mod cropping {
 
     #[test]
     fn the_smallest_window_shows_the_whole_bar_and_some_of_the_picture() {
-        use reprisekit::access::accesskit::Role;
         let dir = folder(&[("a.bmp", 60, 40)]);
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let mut ctx = test_ctx();
@@ -4720,7 +4708,6 @@ mod cropping {
 
     #[test]
     fn the_crop_is_pinned_per_interface_and_scale() {
-        reprisekit::pins::fonts();
         let dir = folder(&[("a.bmp", 200, 120)]);
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {

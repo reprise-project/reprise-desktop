@@ -10,6 +10,7 @@ use crate::proto::{self, Ask, Entry, Opened, Password, Reply, Request};
 use crate::render::{Args, Limits};
 use crate::turn::Turn;
 use crate::worker::{Got, Job, Msg, Worker};
+use repriseapp::print::Doc;
 
 const QUICK: Deadlines =
     Deadlines { open: Duration::from_secs(2), page: Duration::from_millis(500) };
@@ -131,7 +132,6 @@ fn picture() -> Vec<u8> {
 
 #[test]
 fn print_preview_then_print_on_another_thread_draws_every_page() {
-    use repriseapp::print::Doc;
     let dir = tempfile::tempdir().unwrap();
     let mut reply = opened_of(2);
     reply.extend(picture());
@@ -179,7 +179,6 @@ fn a_stop_ends_an_open_under_way() {
 }
 
 fn prints_first_page(program: Program) -> bool {
-    use repriseapp::print::Doc;
     let Doc::Pages { draw, .. } = crate::print::doc(
         program,
         QUICK,

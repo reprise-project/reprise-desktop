@@ -1,6 +1,6 @@
 use std::pin::pin;
 
-use reprise_network::rules::{AGENT_OWNED, NOT_SAVED};
+use reprise_network::rules::NOT_SAVED;
 use reprisebus::testbus::bus_with_no_services;
 
 use super::*;

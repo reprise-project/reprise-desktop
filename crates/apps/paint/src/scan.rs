@@ -806,7 +806,6 @@ mod tests {
 
     #[test]
     fn the_scan_dialog_is_pinned_in_each_interface() {
-        reprisekit::pins::fonts();
         let mut got = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let mut ctx = test_ctx();

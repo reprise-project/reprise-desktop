@@ -9,6 +9,7 @@ use menu::{row, title};
 use repriseapp::{KeyInput, Mods, PointerInput, Poster};
 use reprisekit::access::accesskit::{NodeId, Role, TextDirection};
 use reprisekit::art::cmdglyph::CmdGlyph;
+use reprisekit::controls::toolbar::Item;
 use reprisekit::controls::treeview;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
@@ -142,7 +143,6 @@ fn status(v: &mut Viewer, ctx: &Ctx) -> [String; 2] {
 
 #[test]
 fn the_zoom_buttons_draw_reprise_s_glyphs_whatever_the_icon_theme() {
-    use reprisekit::controls::toolbar::Item;
     let (v, ctx) = shown(&[(200, 100)]);
     let px = reprisekit::controls::toolbar::big_icon(ctx.theme.text);
     let want = reprisekit::art::cmdglyph::canvas(CmdGlyph::ZoomIn, px, 1);
@@ -161,7 +161,6 @@ fn the_zoom_buttons_draw_reprise_s_glyphs_whatever_the_icon_theme() {
 
 #[test]
 fn previous_and_next_draw_reprise_s_page_glyphs_and_grey_apart_from_live() {
-    use reprisekit::controls::toolbar::Item;
     let (mut v, mut ctx) = shown(&[(100, 600), (100, 600), (100, 600)]);
     let px = reprisekit::controls::toolbar::big_icon(ctx.theme.text);
     for (want_id, g) in [("previous", CmdGlyph::PageUp), ("next", CmdGlyph::PageDown)] {
@@ -290,7 +289,6 @@ fn the_more_menu_greys_and_checks_its_rows_as_the_menu_bar_does() {
 
 #[test]
 fn the_main_window_is_pinned_per_interface_and_scale() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for s in [1, 2] {
@@ -1587,7 +1585,6 @@ fn the_zoom_steps_fits_and_keeps_the_page_in_view() {
 
 /// Whether View row `r` is live, checking toolbar button `id` agrees with it.
 fn zoom_live(v: &Viewer, r: usize, id: &str) -> bool {
-    use reprisekit::controls::toolbar::Item;
     let button = (v.tools.bar.items.iter()).find_map(|it| match it {
         Item::Button { id: b, enabled, .. } if *b == id => Some(*enabled),
         _ => None,
@@ -2602,7 +2599,6 @@ mod glass {
 
     #[test]
     fn the_command_bar_is_pinned_per_style_and_scale() {
-        reprisekit::pins::fonts();
         let mut got = Vec::new();
         for style in Style::ALL {
             for s in [1, 2] {
@@ -2720,7 +2716,6 @@ fn two_pages_sit_side_by_side_and_next_and_previous_go_a_row_at_a_time() {
 
 #[test]
 fn turned_and_two_page_views_are_pinned_per_scale() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for s in [1, 2] {
         let mut v = opened(fixture::pages(&[(200, 100), (100, 300), (200, 100)]));

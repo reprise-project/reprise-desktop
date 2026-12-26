@@ -997,7 +997,8 @@ fn signals(set: libc::sigset_t, tx: mpsc::Sender<Event>, stopping: Arc<AtomicBoo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisevideo::stream::{DRM_FORMAT_MOD_LINEAR, FrameBuffer};
+    use reprisevideo::stream::{DRM_FORMAT_MOD_LINEAR, FrameBuffer, Plane, XRGB8888};
+    use std::os::fd::AsRawFd;
 
     fn h264() -> Making {
         making(&Recording::default(), Some(60), None)
@@ -1208,7 +1209,6 @@ mod tests {
 
     #[test]
     fn the_handed_file_plays_for_as_long_as_it_recorded_and_a_name_swapped_in_is_not_followed() {
-        use std::os::fd::AsRawFd;
         ffmpeg::init().unwrap();
         ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
         let dir = tempfile::tempdir().unwrap();
@@ -1315,7 +1315,6 @@ mod tests {
 
     #[test]
     fn a_frame_the_encoder_cannot_read_is_dropped_until_they_last_two_seconds() {
-        use reprisevideo::stream::{Plane, XRGB8888};
         const Y_TILED: u64 = 0x0100_0000_0000_0002;
         ffmpeg::init().unwrap();
         ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
@@ -2010,7 +2009,6 @@ mod tests {
 
     #[test]
     fn a_hardware_encoder_failing_to_open_drops_only_the_tiled_frames_in_flight() {
-        use reprisevideo::stream::{Plane, XRGB8888};
         use std::cell::RefCell;
         use std::rc::Rc;
         const Y_TILED: u64 = 0x0100_0000_0000_0002;
@@ -2084,7 +2082,6 @@ mod tests {
     #[test]
     fn a_descriptor_that_is_not_a_regular_file_is_refused() {
         let (r, _w) = std::io::pipe().unwrap();
-        use std::os::fd::AsRawFd;
         assert!(movie_url(r.as_raw_fd()).is_err());
         assert!(movie_url(9999).is_err());
     }

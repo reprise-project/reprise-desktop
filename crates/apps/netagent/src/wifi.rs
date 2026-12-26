@@ -730,7 +730,6 @@ mod tests {
     }
 
     fn pin(states: Vec<State>, file: &str) {
-        reprisekit::pins::fonts();
         let got: Vec<(String, u64)> =
             (drawn(states).iter()).map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c))).collect();
         let file = reprisekit::crate_dir!().join("tests/pins").join(file);

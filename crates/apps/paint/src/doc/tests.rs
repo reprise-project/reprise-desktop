@@ -1,5 +1,5 @@
 use super::*;
-use crate::bitmap::{BLACK, TRANSPARENT, WHITE};
+use crate::bitmap::{BLACK, WHITE};
 
 const RED: u32 = 0xFFFF_0000;
 

@@ -233,7 +233,7 @@ mod tests {
     use crate::display::*;
     use crate::stream::{FrameBuffer, Rect};
     use futures_util::FutureExt;
-    use tokio::sync::mpsc::unbounded_channel;
+    use ironrdp_egfx::pdu::GfxPdu;
 
     /// Codes an empty access unit over its whole target, noting each frame's backend and target.
     struct Fitted {
@@ -343,7 +343,6 @@ mod tests {
     }
 
     fn surfaces_drawn(pdus: &[ironrdp_egfx::pdu::GfxPdu]) -> Vec<u16> {
-        use ironrdp_egfx::pdu::GfxPdu;
         (pdus.iter())
             .filter_map(|pdu| match pdu {
                 GfxPdu::WireToSurface1(w) => Some(w.surface_id),
@@ -354,7 +353,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_picture_from_each_screen_goes_to_its_own_surface() {
-        use ironrdp_egfx::pdu::GfxPdu;
         let (gfx, (_server, mut events)) = ready_gfx();
         let fits = Fits::default();
         let mut c = screens(

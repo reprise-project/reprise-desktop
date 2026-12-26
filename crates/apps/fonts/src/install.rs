@@ -180,6 +180,7 @@ fn fc_cache(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     /// A home folder in `tmp` with `fonts` in it, another project's folder `kept`, and fonts in
     /// both.
@@ -207,7 +208,6 @@ mod tests {
 
     #[test]
     fn remove_takes_a_link_to_a_font_and_nothing_through_a_linked_folder() {
-        use std::os::unix::fs::symlink;
         let tmp = tempfile::tempdir().unwrap();
         let home = home(tmp.path());
         let (one, two) = (home.join("kept/one.ttf"), home.join("kept/set/two.ttf"));
@@ -225,7 +225,6 @@ mod tests {
 
     #[test]
     fn nothing_in_a_fonts_folder_that_is_a_link_is_removed_but_a_linked_home_is_no_matter() {
-        use std::os::unix::fs::symlink;
         let tmp = tempfile::tempdir().unwrap();
         let home = home(tmp.path());
         symlink(home.join("kept"), home.join(".fonts")).unwrap();

@@ -2,13 +2,20 @@ use super::*;
 use crate::document::{recovered_in, write_recovery};
 use crate::menu::{row, title};
 use crate::window::EDIT_PX;
+use file::MeantFor;
+use repriseapp::filedlg::places;
+use repriseapp::{Frame, FrameCheck};
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filedlg::Event as FileEvent;
-use reprisekit::controls::form;
 use reprisekit::controls::pagesetup::{self, PageSetup};
 use reprisekit::icontheme::IconCache;
+use reprisekit::interface::Interface;
+use reprisekit::pointer::Interaction;
+use reprisekit::raster::Target;
 use reprisekit::theme::FontConfig;
 use reprisekit::theme::Theme;
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
 
 #[test]
 fn go_to_fits_its_text_under_every_interface() {
@@ -17,7 +24,6 @@ fn go_to_fits_its_text_under_every_interface() {
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
-use repriseapp::filedlg::places;
 
 fn label_of(item: &MenuItem) -> String {
     match item {
@@ -116,7 +122,6 @@ fn a_shorter_text_area_keeps_the_caret_row_in_view() {
 
 #[test]
 fn a_frame_fills_the_page_once() {
-    use reprisekit::interface::Interface;
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(look);
@@ -131,7 +136,6 @@ fn a_frame_fills_the_page_once() {
 
 #[test]
 fn a_blink_draws_the_caret_alone() {
-    use reprisekit::interface::Interface;
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(look);
@@ -154,9 +158,6 @@ fn a_blink_draws_the_caret_alone() {
 /// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
 #[test]
 fn typing_and_selecting_draw_the_lines_they_change() {
-    use repriseapp::{Frame, FrameCheck};
-    use reprisekit::interface::Interface;
-    use reprisekit::raster::Target;
     let area = |f: &Frame, window: i32| match f {
         Frame::Parts(areas, _) => {
             let px: i32 = areas.iter().map(|r| r.width * r.height).sum();
@@ -239,9 +240,6 @@ fn typing_and_selecting_draw_the_lines_they_change() {
 /// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
 #[test]
 fn typing_on_the_last_row_in_view_draws_it_alone() {
-    use repriseapp::{Frame, FrameCheck};
-    use reprisekit::interface::Interface;
-    use reprisekit::raster::Target;
     for (look, pct, wrap, over) in [Interface::Classic, Interface::Blue]
         .into_iter()
         .flat_map(|look| [100, 200].map(|pct| (look, pct)))
@@ -276,9 +274,6 @@ fn typing_on_the_last_row_in_view_draws_it_alone() {
 /// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
 #[test]
 fn typing_in_find_draws_its_field() {
-    use repriseapp::{Frame, FrameCheck};
-    use reprisekit::interface::Interface;
-    use reprisekit::raster::Target;
     let letter = |s: &str| KeyInput {
         sym: s.chars().next().unwrap() as u32,
         utf8: Some(s.into()),
@@ -931,7 +926,6 @@ fn shift_f10_opens_the_context_menu_under_the_caret_and_it_draws_over_the_text()
 #[test]
 fn a_find_button_lights_and_a_held_one_dragged_off_does_not_act() {
     use reprisekit::controls::form::Light;
-    use reprisekit::pointer::Interaction;
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
     np.open_finder(FIND);
@@ -998,7 +992,6 @@ fn a_selection_drag_held_below_the_edit_scrolls_on_ticks_until_released() {
 
 #[test]
 fn the_menu_bar_is_an_opaque_band_in_every_look_and_reports_no_glass() {
-    use reprisekit::interface::Interface;
     let mut ctx = test_ctx();
     ctx.size = (400, 300);
     let np = Notepad::new(None);
@@ -1014,7 +1007,6 @@ fn the_menu_bar_is_an_opaque_band_in_every_look_and_reports_no_glass() {
 
 #[test]
 fn the_text_boxs_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
-    use reprisekit::pointer::Interaction;
     let mut ctx = test_ctx();
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let mut np = Notepad::new(None);
@@ -1434,7 +1426,6 @@ fn sample_dlg(title: &str, accept_label: &str, mode: DlgMode) -> FileDlg {
 
 #[test]
 fn a_large_caret_position_shows_whole_and_every_field_fits_at_100_percent() {
-    use reprisekit::interface::Interface;
     let mut np = Notepad::new(None);
     np.settings.status_bar = true;
     let mut ctx = test_ctx();
@@ -2598,7 +2589,6 @@ fn replace_that_matches_nothing_does_not_scroll() {
 
 #[test]
 fn write_recovery_round_trips_into_a_private_dir() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("reprise").join("notepad");
     let crlf = Format { line_end: document::LineEnd::Crlf, ..Format::default() };
@@ -2921,7 +2911,6 @@ fn a_text_answered_yes_opens_though_the_next_box_is_closed_and_waits_for_the_nex
 
 #[test]
 fn a_pause_in_a_sentence_leaves_space_and_enter_to_the_text_while_the_recovery_box_is_up() {
-    use file::MeantFor;
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());
     let at = std::time::Instant::now();
@@ -2943,7 +2932,6 @@ fn a_pause_in_a_sentence_leaves_space_and_enter_to_the_text_while_the_recovery_b
 
 #[test]
 fn a_later_recovery_box_takes_keys_once_none_came_for_a_while() {
-    use file::MeantFor;
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());
     np.typing = file::Typing { answered: true, keys: file::Keys::New };
@@ -2960,7 +2948,6 @@ fn a_later_recovery_box_takes_keys_once_none_came_for_a_while() {
 
 #[test]
 fn a_key_as_the_recovery_box_comes_up_neither_answers_nor_types_until_a_letter_does() {
-    use file::MeantFor;
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());
     let mut ctx = test_ctx();
@@ -2980,7 +2967,6 @@ fn a_key_as_the_recovery_box_comes_up_neither_answers_nor_types_until_a_letter_d
 
 #[test]
 fn the_recovery_box_takes_every_key_once_it_is_clicked_or_left() {
-    use file::MeantFor;
     let press = Event::Pointer(PointerInput::Press {
         x: 0,
         y: 0,
@@ -3065,7 +3051,6 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
 
 #[test]
 fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothing() {
-    use std::time::{Duration, Instant};
     let tmp = tempfile::tempdir().expect("tempdir");
     let _bin = reprisefs::trash::TempBin::at(tmp.path());
     let dir = tmp.path().join("recovery");
@@ -3098,7 +3083,6 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
 
 #[test]
 fn a_recycle_that_panicked_is_told_as_a_refusal() {
-    use std::time::{Duration, Instant};
     let mut np = Notepad::new(None);
     let panicked = np.home().send(|| -> std::io::Result<()> { panic!("a recycle that panics") });
     np.recycling.push(("a.txt".into(), panicked));
@@ -3167,7 +3151,6 @@ fn a_damaged_recovery_file_opens_as_a_lossy_copy_it_owns() {
 
 #[test]
 fn a_recovery_file_unread_for_another_reason_stays_where_it_is() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = recovering(tmp.path());
     let dir = np.rescue_dir.clone().expect("dir");
@@ -3832,7 +3815,6 @@ fn a_settings_file_that_does_not_read_is_kept_beside_the_new_one() {
 
 #[test]
 fn settings_that_cannot_be_saved_are_told_once() {
-    use std::os::unix::fs::PermissionsExt;
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.file("notepad.toml", "size = 10.5\n");
@@ -3899,7 +3881,6 @@ fn a_bad_page_value_drops_only_that_value_and_keeps_the_other_settings() {
 
 /// `notes.txt` holding "old", read-only.
 fn read_only_notes() -> (tempfile::TempDir, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.file("notes.txt", "old");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).expect("chmod");
@@ -4239,7 +4220,6 @@ fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
 
 #[test]
 fn yes_on_recovered_text_on_a_home_that_does_not_answer_opens_it_once_read() {
-    use std::time::{Duration, Instant};
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
     let kept = write_recovery(&dir, 1, "a", &["kept"], Format::default()).expect("write");
@@ -4289,7 +4269,6 @@ fn a_rescue_waits_for_a_slow_recovery_dir_past_a_held_home_job() {
 
 #[test]
 fn a_rescue_on_a_recovery_dir_that_does_not_answer_ends_within_its_wait() {
-    use std::time::{Duration, Instant};
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
     let (mut np, go) = rescuing(&dir);
@@ -4308,7 +4287,6 @@ fn a_rescue_on_a_recovery_dir_that_does_not_answer_ends_within_its_wait() {
 
 #[test]
 fn quit_waits_hidden_for_a_settings_write_still_out() {
-    use std::time::{Duration, Instant};
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("notepad.toml");
     let mut np = Notepad::new(None);
@@ -4334,7 +4312,6 @@ fn quit_waits_hidden_for_a_settings_write_still_out() {
 /// regular recovery file is read.
 #[test]
 fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
-    use std::time::{Duration, Instant};
     let tmp = tempfile::tempdir().expect("tempdir");
     let _bin = reprisefs::trash::TempBin::at(tmp.path());
     let dir = tmp.path().join("recovery");

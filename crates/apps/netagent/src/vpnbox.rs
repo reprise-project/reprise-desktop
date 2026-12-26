@@ -327,7 +327,6 @@ mod tests {
 
     #[test]
     fn the_box_pins_its_pixels_in_every_look() {
-        reprisekit::pins::fonts();
         let got: Vec<(String, u64)> =
             (drawn().iter()).map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c))).collect();
         let file = reprisekit::crate_dir!().join("tests/pins/vpn.txt");

@@ -483,7 +483,6 @@ mod tests {
     #[test]
     fn the_armed_boxes_pin_their_pixels_in_every_look() {
         use reprisekit::interface::Interface;
-        reprisekit::pins::fonts();
         let asked = |kind| match kind {
             "wifi" => Asked::One(need::Secret::Psk),
             "wireguard" => Asked::WireGuard(vec![wireguard::Field::Private]),

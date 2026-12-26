@@ -2,11 +2,12 @@ use super::*;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisebus::testbus::held;
 use reprisekit::interface::Interface;
+use reprisekit::pins::fnv;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::theme::FontConfig;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::time::Duration;
 
 fn ctx_with(theme: Theme) -> Ctx {
     Ctx::new(
@@ -211,7 +212,6 @@ fn a_login_start_with_no_notes_ends_at_once() {
 
 #[test]
 fn a_failed_save_is_kept_pending_and_told_once() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut n = started(dir.path());
@@ -506,8 +506,6 @@ fn a_note_has_no_frame_and_its_strip_and_edges_move_and_resize_it() {
     assert_eq!(n.grip(win.named_in("confirm"), (1, 1), NOTE_SIZE), None);
 }
 
-use reprisekit::pins::fnv;
-
 /// A focused yellow note of wrapped lines scrolled to its end, New lit.
 fn long_note(i: Interface, scale: i32) -> Canvas {
     long_note_in(reprisekit::interfaces::theme_for(i), scale, || None)
@@ -533,7 +531,6 @@ fn long_note_in(theme: Theme, scale: i32, light: fn() -> Option<Theme>) -> Canva
 
 #[test]
 fn a_note_pins_in_every_interface_at_scale_1_and_2() {
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for scale in [1, 2] {
@@ -690,7 +687,6 @@ fn a_note_deleted_while_its_save_waits_on_the_folder_stays_deleted() {
 
 #[test]
 fn a_save_that_fails_past_the_wait_is_told_on_a_wake() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut n = started(dir.path());
@@ -728,7 +724,6 @@ fn a_close_while_a_save_waits_on_the_folder_hides_the_notes_and_quits_once_it_is
 
 /// `n`'s folder at `dir` takes no writes from here on.
 fn refuse_writes(dir: &Path) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
 }
 
@@ -766,7 +761,6 @@ fn a_close_that_cannot_save_a_note_asks_and_only_yes_quits() {
     n.event(win, Event::CloseRequest, &mut ctx);
     let ask = asks_to_close_unsaved(&n);
     assert!(n.event(ask, typed("y"), &mut ctx).quit);
-    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
@@ -785,7 +779,6 @@ fn the_box_that_says_a_note_was_not_saved_holds_back_no_close() {
     assert!(!child.modal, "a modal box would keep the close from the note");
     assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
     asks_to_close_unsaved(&n);
-    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
@@ -812,7 +805,6 @@ fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
     assert!(n.children(&ctx).is_empty(), "hidden until the last try ended");
     go.send(()).unwrap();
     wake_until(&mut n, "it never quit", |_, r| r.quit);
-    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 

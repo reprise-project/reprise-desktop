@@ -244,11 +244,10 @@ mod tests {
     use crate::encode::{Switch, Worker};
     use crate::input::SharedMoves;
     use crate::layout::{Desk, Pairing, ScreenRect};
-    use crate::listen::End;
     use crate::stream::Offer;
     use ironrdp_server::{DesktopSize, DisplayUpdate};
+    use std::sync::Mutex;
     use std::sync::atomic::Ordering;
-    use std::sync::{Arc, Mutex};
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::sync::oneshot;
 

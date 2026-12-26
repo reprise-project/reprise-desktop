@@ -1,5 +1,5 @@
 use super::*;
-use repriseapp::{MAIN, Mods};
+use repriseapp::Mods;
 
 fn test_ctx() -> Ctx {
     Ctx::new(

@@ -4,7 +4,6 @@ use crate::tests::test_ctx;
 use repriseapp::filedlg::Driven;
 use repriseapp::{App, Event, Extended, KeyInput, MAIN};
 use reprisekit::controls::multiedit::MultiEdit;
-use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 
 const LONG: Duration = Duration::from_secs(30);

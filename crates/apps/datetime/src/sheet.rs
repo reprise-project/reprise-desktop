@@ -572,8 +572,13 @@ fn zone_page(zones: &[String], system: &System) -> Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::glass::{Mode, Settings};
+    use reprisekit::interface::Interface;
+    use reprisekit::interfaces::theme_with;
+    use reprisekit::pins::fnv;
     use reprisekit::raster::Canvas;
-    use reprisekit::theme::TextUnits;
+    use reprisekit::text::TextRenderer;
+    use reprisekit::theme::{TextUnits, Theme};
 
     fn now() -> Local {
         Local { year: 2026, month: 9, day: 24, h: 23, m: 41, s: 24 }
@@ -665,8 +670,7 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_sheet() {
-        use reprisekit::text::TextRenderer;
-        use reprisekit::theme::{FontConfig, Theme};
+        use reprisekit::theme::FontConfig;
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let blocked = System { auto_blocked: Some(Blocked::NotAllowed), ..system() };
@@ -685,10 +689,7 @@ mod tests {
     }
 
     fn looks() -> [(&'static str, reprisekit::theme::Theme); 5] {
-        use reprisekit::glass::{Mode, Settings};
-        use reprisekit::interface::Interface;
-        use reprisekit::interfaces::{theme_for, theme_with};
-        use reprisekit::theme::Theme;
+        use reprisekit::interfaces::theme_for;
         let glass = |mode| {
             let g = Settings { mode, ..Settings::default() };
             theme_with(Interface::Glass, reprisekit::blue::Variant::Blue, false, &g)
@@ -708,7 +709,6 @@ mod tests {
 
     #[test]
     fn the_regional_format_line_sits_under_the_time_server_check_in_every_look() {
-        use reprisekit::text::TextRenderer;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for (name, theme) in looks() {
@@ -739,10 +739,7 @@ mod tests {
 
     #[test]
     fn at_200_percent_a_client_cut_a_little_short_keeps_the_regional_lines_ink_on_the_page() {
-        use reprisekit::glass::{Mode, Settings, Style};
-        use reprisekit::interface::Interface;
-        use reprisekit::interfaces::theme_with;
-        use reprisekit::text::TextRenderer;
+        use reprisekit::glass::Style;
         reprisekit::pins::fonts();
         let onyx = Settings { mode: Mode::Dark, style: Style::Onyx, ..Settings::default() };
         let onyx = theme_with(Interface::Glass, reprisekit::blue::Variant::Blue, true, &onyx);
@@ -778,8 +775,6 @@ mod tests {
 
     #[test]
     fn the_zone_panel_takes_the_window_colours_in_every_look() {
-        use reprisekit::text::TextRenderer;
-        reprisekit::pins::fonts();
         let looks = looks();
         let mut got = Vec::new();
         for (name, theme) in looks {
@@ -798,8 +793,6 @@ mod tests {
             &got,
         );
     }
-
-    use reprisekit::pins::fnv;
 
     #[test]
     fn a_zone_names_its_city_and_region() {
@@ -975,7 +968,6 @@ mod tests {
 
     /// The zone page at 150% text, laid out for a client `h` tall at 100% as the host fits it.
     fn zone_page_at_150(h: i32) -> (Sheet, propsheet::Layout) {
-        use reprisekit::text::TextRenderer;
         let theme = reprisekit::theme::Theme::default();
         let text = TextRenderer::load(&theme.fonts);
         let u = TextUnits::new(3, 2);

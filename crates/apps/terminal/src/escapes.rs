@@ -210,10 +210,11 @@ fn osc_skips(b: u8) -> bool {
 mod tests {
     use super::*;
     use alacritty_terminal::event::{Event, EventListener};
+    use alacritty_terminal::index::{Column, Line};
     use alacritty_terminal::term::test::TermSize;
     use alacritty_terminal::term::{Config, Term};
     use alacritty_terminal::vte::ansi::Processor;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     fn filtered(chunks: &[&[u8]]) -> Vec<u8> {
         let mut f = Filter::default();
@@ -252,7 +253,6 @@ mod tests {
 
     fn first_line(bytes: &[u8]) -> String {
         use alacritty_terminal::grid::Dimensions;
-        use alacritty_terminal::index::{Column, Line};
         let (term, _) = parsed(bytes);
         let row = &term.grid()[Line(0)];
         let text: String = (0..term.columns()).map(|c| row[Column(c)].c).collect();
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn a_link_past_the_osc_cap_ends_the_link_before_it() {
-        use alacritty_terminal::index::{Column, Line, Point};
+        use alacritty_terminal::index::Point;
         let mut long = b"\x1b]8;;https://x\x07a\x1b]8;;https://y/".to_vec();
         long.resize(long.len() + OSC_MAX, b'z');
         long.extend_from_slice(b"\x07b");

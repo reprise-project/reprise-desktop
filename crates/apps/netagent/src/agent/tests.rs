@@ -1,11 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use reprisebus::testbus::{Compositor, bus_with_no_services, connect, serve};
 use zbus::DBusError;
-use zbus::{OwnedObjectPath, OwnedVariant, Variant};
+use zbus::{OwnedVariant, Variant};
 
 use super::*;
 use crate::fakesecrets::{self, State, Stored};
