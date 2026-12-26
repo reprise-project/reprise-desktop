@@ -268,7 +268,7 @@ pub fn small_bar_style(s: &Settings) -> Arc<crate::style::Style> {
 
 /// A style holds about half a megabyte of art. The live theme holds its own, so a dropped one is
 /// only rebuilt when asked for.
-const STYLES_KEPT: usize = 8;
+const STYLES_KEPT: usize = 4;
 
 type Styles = Kept<(Settings, bool), Arc<crate::style::Style>>;
 
@@ -279,12 +279,6 @@ pub(crate) fn forget() {
     lock(&STYLES).entries.clear();
     paint::forget();
     startparts::forget();
-}
-
-/// Keeps the styles something holds, so call it once the old theme is gone, and those `s`, its
-/// opaque bars and its Start menu draw with: a bar asks for its style at each draw.
-pub fn forget_unused(s: &Settings) {
-    lock(&STYLES).drop_unused(s);
 }
 
 /// `s` without what its art does not depend on.
@@ -418,15 +412,6 @@ impl<K: PartialEq, V: Clone> Kept<K, V> {
         let v = entry.1.clone();
         self.entries.push(entry);
         v
-    }
-}
-
-impl<V> Kept<(Settings, bool), Arc<V>> {
-    fn drop_unused(&mut self, s: &Settings) {
-        let live = [*s, start_menu(s, Style::Glass), start_menu(s, Style::Onyx)]
-            .map(|s| [style_key(&s), style_key(&opaque_bar(&s))]);
-        self.entries
-            .retain(|((k, _), v)| Arc::strong_count(v) > 1 || live.as_flattened().contains(k));
     }
 }
 
@@ -1506,58 +1491,16 @@ mod tests {
     }
 
     #[test]
-    fn the_style_cache_keeps_the_eight_most_recently_used() {
+    fn the_style_cache_keeps_the_most_recently_used() {
         let mut kept = Kept::new(STYLES_KEPT);
-        assert_eq!(STYLES_KEPT, 8, "styles kept");
-        for i in 0..8 {
+        for i in 0..STYLES_KEPT {
             kept.get_or_insert_with(i, || i * 10);
         }
         assert_eq!(kept.get_or_insert_with(0, || 99), 0, "a kept value is reused");
-        kept.get_or_insert_with(8, || 80);
-        assert_eq!(kept.entries.len(), 8, "the cache stays at its cap");
+        kept.get_or_insert_with(STYLES_KEPT, || 80);
+        assert_eq!(kept.entries.len(), STYLES_KEPT, "the cache stays at its cap");
         assert_eq!(kept.get_or_insert_with(0, || 99), 0, "the one just used stays");
         assert_eq!(kept.get_or_insert_with(1, || 11), 11, "the least recently used went");
-        assert_eq!(kept.entries.len(), 8, "the cache stays at its cap");
-    }
-
-    #[test]
-    fn a_change_drops_the_styles_nothing_draws_with() {
-        let of = |n| Settings { color: Color::rgb(n, 0, 0), ..Settings::default() };
-        let mut kept = Kept::new(STYLES_KEPT);
-        let mut ask = |s: Settings, small| {
-            kept.get_or_insert_with((style_key(&s), small), || Arc::new((s.color.r, small)))
-        };
-        ask(of(1), false);
-        let held = ask(of(2), false);
-        let live = of(3);
-        for small in [false, true] {
-            ask(live, small);
-            ask(opaque_bar(&live), small);
-        }
-        kept.drop_unused(&live);
-        let left: Vec<_> = kept.entries.iter().map(|(_, v)| **v).collect();
-        let ours = [(3, false), (3, false), (3, true), (3, true)];
-        assert_eq!(left, [&[*held], &ours[..]].concat());
-    }
-
-    #[test]
-    fn a_change_keeps_the_start_menus_style_while_it_is_still_drawn() {
-        let of = |mode, onyx_menu| Settings {
-            style: Style::Onyx,
-            mode,
-            onyx_menu,
-            ..Settings::default()
-        };
-        let worn = of(Mode::Light, Some(Mode::Dark));
-        let mut kept = Kept::new(STYLES_KEPT);
-        for menu in [Style::Onyx, Style::Glass] {
-            let key = style_key(&start_menu(&worn, menu));
-            kept.get_or_insert_with((key, false), || Arc::new(()));
-        }
-        kept.drop_unused(&worn);
-        assert_eq!(kept.entries.len(), 2, "the menu in either shape");
-        kept.drop_unused(&of(Mode::Light, None));
-        assert_eq!(kept.entries.len(), 1, "the dark menu is not drawn now");
     }
 
     #[test]

@@ -529,9 +529,6 @@ pub fn reload(state: &mut State, cfg: Config) {
         reprisekit::interfaces::forget(old.interface);
     }
     drop(old);
-    if redraw != Redraw::Layout {
-        reprisekit::glass::forget_unused(&state.config.glass);
-    }
     state.rehover_bars();
     if let Some(open) = start.filter(|_| !state.menus.is_empty()) {
         state.reopen_start_menu(open);
@@ -966,27 +963,6 @@ mod tests {
             h.dispatch();
             assert!(style.upgrade().is_none(), "{look}");
         }
-    }
-
-    #[test]
-    fn a_new_glass_colour_drops_the_style_of_the_old_one() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1280, 768);
-        let mut wear = |color: &str| {
-            let look =
-                format!("[appearance]\ninterface = \"glass\"\n[glass]\ncolor = \"{color}\"\n");
-            reload(&mut h.state, Config::parse(&look).unwrap());
-            h.dispatch();
-            let reprisekit::look::Look::Styled(style) = &h.state.config.theme.look else {
-                panic!("Glass has a style");
-            };
-            std::sync::Arc::downgrade(style)
-        };
-        // Colours no other test wears: the styles are kept per process.
-        let old = wear("#13579D");
-        let new = wear("#13579F");
-        assert!(old.upgrade().is_none(), "the old colour's style");
-        assert!(new.upgrade().is_some(), "the style worn");
     }
 
     #[test]
