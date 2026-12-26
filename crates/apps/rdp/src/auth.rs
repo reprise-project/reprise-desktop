@@ -48,7 +48,7 @@ const HELPER_LIMIT: Duration = Duration::from_secs(30);
 pub const REFUSE_DELAY: Duration = Duration::from_secs(3);
 
 /// [`throttle::Throttle`] on tokio's clock, so tests with paused time move it, and the refusals
-/// before a login it counts, with a wake at the first of them.
+/// before a login it counts, with a wake at each one logged in full.
 #[derive(Default)]
 pub struct Throttle(throttle::Throttle, Refusals, Arc<Notify>);
 
@@ -79,8 +79,8 @@ impl Throttle {
         }
     }
 
-    /// Logs a refusal of `peer` before its login at `level`, or counts it as `kind` when one was
-    /// logged in full since the last [`Throttle::refusals_report`].
+    /// Logs a refusal of `peer` before its login at `level`, or counts it if one of its `kind`
+    /// was logged in full since the last [`Throttle::refusals_report`].
     pub fn refused(
         &mut self,
         level: Level,
