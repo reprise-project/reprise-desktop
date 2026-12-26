@@ -608,7 +608,7 @@ impl Explorer {
             u.undo.gives_up(r.done, error, &u.reversed)
         });
         let unmerged = undo.as_ref().and_then(|u| {
-            let (title, text) = u.reversed.unmerged_box()?;
+            let (title, text) = u.reversed.unmerged_box(u.error.as_ref())?;
             Some((
                 title,
                 match gives_up.clone().filter(|_| u.error.is_none()) {

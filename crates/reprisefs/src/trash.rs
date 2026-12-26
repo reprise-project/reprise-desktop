@@ -4042,7 +4042,7 @@ mod tests {
 
     /// What the box of an Undo names, a line each.
     fn told(reversed: &crate::undo::Reversed) -> Vec<String> {
-        let (_, text) = reversed.unmerged_box().expect("a box");
+        let (_, text) = reversed.unmerged_box(None).expect("a box");
         text.lines().skip(2).map(|l| l.trim_start_matches(['\u{2022}', ' ']).to_owned()).collect()
     }
 
