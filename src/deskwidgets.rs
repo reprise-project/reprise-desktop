@@ -80,25 +80,19 @@ fn local_now() -> libc::tm {
     reprisefs::locale::localtime(since_epoch().as_secs() as i64)
 }
 
-/// The digital face's date is in the LC_TIME locale.
+/// The date is in the LC_TIME locale.
 fn clock_now(store: &Store) -> Clock {
     let tm = local_now();
     let field = |v: i32| v.max(0) as u32;
     let time = (field(tm.tm_hour), field(tm.tm_min), field(tm.tm_sec));
-    let (text, date) = match store.clock.face {
-        Face::Analog => (String::new(), String::new()),
-        Face::Digital => {
-            let fmt = match (reprisefs::locale::is_12h(), store.clock.seconds) {
-                (true, true) => c"%l:%M:%S %p",
-                (true, false) => c"%l:%M %p",
-                (false, true) => c"%H:%M:%S",
-                (false, false) => c"%H:%M",
-            };
-            let text = reprisefs::locale::strftime(&tm, fmt).trim().to_string();
-            (text, crate::taskbar::date_text())
-        }
+    let fmt = match (reprisefs::locale::is_12h(), store.clock.seconds) {
+        (true, true) => c"%l:%M:%S %p",
+        (true, false) => c"%l:%M %p",
+        (false, true) => c"%H:%M:%S",
+        (false, false) => c"%H:%M",
     };
-    Clock::new(store.clock.face, store.clock.seconds, time, &text, &date)
+    let text = reprisefs::locale::strftime(&tm, fmt).trim().to_string();
+    Clock::new(store.clock.face, store.clock.seconds, time, &text, &crate::taskbar::date_text())
 }
 
 fn calendar_now() -> Calendar {

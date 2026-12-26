@@ -54,7 +54,7 @@ reprisexdg::names! {
     }
 }
 
-/// Built by [`Clock::new`], which keeps only what its face draws, so equal clocks draw equal
+/// Built by [`Clock::new`], which drops the seconds it does not show, so equal clocks draw equal
 /// pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clock {
@@ -62,7 +62,7 @@ pub struct Clock {
     pub seconds: bool,
     /// Hour 0..23, minute and second: the analog face's hands.
     pub time: (u32, u32, u32),
-    /// The digital face's time and the date under it, as the host words them.
+    /// The time and the date as the host words them.
     pub text: String,
     pub date: String,
 }
@@ -71,14 +71,7 @@ impl Clock {
     pub fn new(face: Face, seconds: bool, time: (u32, u32, u32), text: &str, date: &str) -> Clock {
         let (h, m, s) = time;
         let s = if seconds { s.min(59) } else { 0 };
-        match face {
-            Face::Analog => {
-                Clock { face, seconds, time: (h, m, s), text: String::new(), date: String::new() }
-            }
-            Face::Digital => {
-                Clock { face, seconds, time: (0, 0, 0), text: text.into(), date: date.into() }
-            }
-        }
+        Clock { face, seconds, time: (h, m, s), text: text.into(), date: date.into() }
     }
 }
 
@@ -396,6 +389,15 @@ fn percent(v: Option<u8>) -> String {
     v.map_or_else(|| "--".into(), |v| format!("{v}%"))
 }
 
+/// The few of `pts`, `step` apart from the right, whose line `width` wide can reach the pixel
+/// column `x`.
+fn near(pts: &[(f64, f64)], step: f64, x: f64, width: f64) -> &[(f64, f64)] {
+    let last = pts.len() - 1;
+    let before = |x: f64| ((pts[0].0 - x) / step).max(0.0);
+    let first = (before(x + 1.0 + width) as usize).min(last);
+    &pts[first..=(before(x - width).ceil() as usize).min(last)]
+}
+
 /// `r` is at scale 1. The samples run right to left from the newest.
 fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
     let (cs, s) = (p.cs, p.s);
@@ -437,17 +439,20 @@ fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
             (x, y)
         })
         .collect();
-    let mut area = pts.clone();
-    if let (Some(&(x0, _)), Some(&(x1, _))) = (pts.first(), pts.last()) {
-        area.extend([(x1, ih), (x0, ih)]);
-    }
+    let columns: Vec<_> = (0..inside.width * s)
+        .map(|x| {
+            let line = near(&pts, step, f64::from(x), k);
+            let foot = [line[line.len() - 1], line[0]].map(|(x, _)| (x, ih));
+            (line, [line, &foot].concat())
+        })
+        .collect();
     let lit = shape::premul(line, 255);
     let fill_stops =
         [(0.0, shape::premul(line, GRAPH_FILL)), (1.0, shape::premul(line, GRAPH_FILL / 2))];
     let art = shape::draw(inside.width, inside.height, s, |x, y| {
-        let under =
-            shape::scale(Stops(&fill_stops).at((y + 0.5) / ih), shape::polygon(x, y, &area));
-        let on = if pts.len() > 1 { shape::stroke(x, y, &pts, k) } else { 0.0 };
+        let (line, area) = &columns[x as usize];
+        let under = shape::scale(Stops(&fill_stops).at((y + 0.5) / ih), shape::polygon(x, y, area));
+        let on = shape::stroke(x, y, line, k);
         shape::over(shape::scale(lit, on), under)
     });
     c.blit_over(dev.x + edge * s, dev.y + edge * s, &art);
@@ -470,13 +475,7 @@ pub fn access(
     let inner = Rect::new(r.x + PAD, r.y + PAD, r.width - 2 * PAD, r.height - 2 * PAD);
     match content {
         Content::Clock(c) => {
-            let said = match c.face {
-                Face::Analog if c.seconds => {
-                    format!("{}:{:02}:{:02}", c.time.0, c.time.1, c.time.2)
-                }
-                Face::Analog => format!("{}:{:02}", c.time.0, c.time.1),
-                Face::Digital => format!("{}, {}", c.text, c.date),
-            };
+            let said = format!("{}, {}", c.text, c.date);
             tree.push(id, "time", access::static_text(inner, &said, true));
         }
         Content::Calendar(cal) => {
