@@ -277,7 +277,6 @@ static STYLES: Mutex<Styles> = Mutex::new(Kept::new(STYLES_KEPT));
 /// What still holds a style or a glow keeps it.
 pub(crate) fn forget() {
     lock(&STYLES).entries.clear();
-    trayart::SET.forget();
     paint::forget();
     startparts::forget();
 }
