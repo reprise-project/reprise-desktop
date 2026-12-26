@@ -390,7 +390,6 @@ impl GlobalShortcuts {
             );
             return Ok((RESPONSE_OTHER, Results::new()));
         }
-        log::info!("GlobalShortcuts.CreateSession {} for {app_id:?}", session_handle.as_str());
         let key = session_handle.as_str();
         let live = match owns(&doc, &app_id, sandboxed) {
             true => match go_live(&self.link, conn, &self.sessions, key, &app_id, self.config) {

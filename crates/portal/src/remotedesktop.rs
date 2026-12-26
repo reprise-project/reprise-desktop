@@ -98,7 +98,6 @@ impl RemoteDesktop {
         self.frontend.check(&hdr).await?;
         crate::check_session(&session_handle)?;
         self.grants.ready().await;
-        log::info!("RemoteDesktop.CreateSession {} for {app_id:?}", session_handle.as_str());
         let kind = SessionKind::RemoteDesktop(Box::new(RemoteSession {
             devices: DEVICE_KEYBOARD | DEVICE_POINTER,
             app_id,
@@ -139,12 +138,6 @@ impl RemoteDesktop {
         s.screencast.restore = (restored.as_ref())
             .and_then(|g| Some(crate::Restore::Remembered(g.target.clone()?, g.id.clone())));
         s.restored = restored;
-        log::info!(
-            "RemoteDesktop.SelectDevices devices={} persist={} restored={}",
-            s.devices,
-            s.persist,
-            s.restored.is_some()
-        );
         Ok((RESPONSE_OK, HashMap::new()))
     }
 
@@ -173,13 +166,11 @@ impl RemoteDesktop {
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         session_handle: ObjectPath<'_>,
-        app_id: String,
+        _app_id: String,
         _options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<zbus::OwnedFd> {
         self.frontend.check(&hdr).await?;
-        let theirs = self.connect_sender(session_handle.as_str())?;
-        log::info!("RemoteDesktop.ConnectToEIS for {app_id:?}");
-        Ok(theirs.into())
+        Ok(self.connect_sender(session_handle.as_str())?.into())
     }
 
     async fn notify_pointer_motion(

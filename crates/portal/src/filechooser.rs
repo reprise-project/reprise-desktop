@@ -247,7 +247,6 @@ impl FileChooser {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
-        log::info!("OpenFile for {app_id:?}");
         let mut input = base_input(Kind::Open, title, &options);
         input.parent = Some(parent_window);
         self.run(server, &handle, &asker, input, asked_folders(&options), app_id).await
@@ -265,7 +264,6 @@ impl FileChooser {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
-        log::info!("SaveFile for {app_id:?}");
         let mut input = base_input(Kind::Save, title, &options);
         (input.name, input.name_raw) = start_name(&options);
         input.parent = Some(parent_window);
@@ -284,7 +282,6 @@ impl FileChooser {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
-        log::info!("SaveFiles for {app_id:?}");
         let mut input = base_input(Kind::SaveFiles, title, &options);
         let files: Vec<Vec<u8>> = match options.get("files") {
             Some(Variant::Array(a)) => a.inner().iter().filter_map(bytes).collect(),

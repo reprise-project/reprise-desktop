@@ -87,7 +87,6 @@ impl Screenshot {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
-        log::info!("PickColor for {app_id:?}");
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let pick = self.link.pick_color(&app_id);
         let answer = picked(heard(&request, &pick).await);

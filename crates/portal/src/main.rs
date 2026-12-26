@@ -906,7 +906,7 @@ impl ScreenCast {
         &self,
         _handle: ObjectPath<'_>,
         session_handle: ObjectPath<'_>,
-        app_id: String,
+        _app_id: String,
         _options: HashMap<String, Variant<'_>>,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         #[zbus(connection)] conn: &zbus::Connection,
@@ -914,7 +914,6 @@ impl ScreenCast {
         self.frontend.check(&hdr).await?;
         check_session(&session_handle)?;
         self.grants.ready().await;
-        log::info!("CreateSession {} for {app_id:?}", session_handle.as_str());
         let kind = SessionKind::ScreenCast(CastState {
             types: SOURCE_MONITOR,
             cursor_mode: CURSOR_HIDDEN,
@@ -958,13 +957,6 @@ impl ScreenCast {
         if let Some(r) = restore {
             s.restore = r;
         }
-        log::info!(
-            "SelectSources types={} cursor={} persist={} restore={:?}",
-            s.types,
-            s.cursor_mode,
-            s.persist_mode,
-            s.restore
-        );
         if s.types == 0 {
             return Ok((RESPONSE_OTHER, Results::new()));
         }
@@ -1993,7 +1985,6 @@ impl Request {
             self.frontend.leave(&self.cancel);
             return Ok(());
         }
-        log::info!("Request {} closed", self.path);
         self.cancel.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -2017,7 +2008,6 @@ impl Session {
             check_owner(&hdr, owner)?;
             sessions.remove(self.path.as_str())
         };
-        log::info!("Session {} closed", self.path.as_str());
         end_session(conn, self.path.as_str(), data).await;
         Ok(())
     }

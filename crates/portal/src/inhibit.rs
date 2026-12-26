@@ -297,7 +297,7 @@ impl Inhibits {
     /// and whether the monitors moved to query-end. The same ender keeps a later phase; only a
     /// query-end takes another's end over. Each monitor moved to query-end owes an answer.
     async fn end_by(&self, conn: &zbus::Connection, ender: Option<(&str, Phase)>) -> (bool, bool) {
-        let (took, asks, now) = {
+        let (took, asks, moved) = {
             let mut was = self.ender.lock().unwrap();
             let before = was.as_ref().map(|e| e.phase);
             let took = was.as_ref().map(|e| e.name.as_str()) != ender.map(|(n, _)| n);
@@ -323,13 +323,12 @@ impl Inhibits {
             } else if after != Some(Phase::QueryEnd) {
                 self.unanswered.lock().unwrap().clear();
             }
-            (took, asks, (before != after).then_some(after))
+            (took, asks, before != after)
         };
         if took {
             log::info!("Inhibit monitor: session ending by {:?}", ender.map(|(n, _)| n));
         }
-        if let Some(phase) = now {
-            log::info!("Inhibit monitor: session-state {}", session_state(phase));
+        if moved {
             emit_all(conn, self).await;
         }
         (took, asks)
@@ -344,9 +343,9 @@ impl Inhibits {
         }
     }
 
-    /// Applies `change` to the lock's sources; the lock when it moved. A lock ends the shares
+    /// Applies `change` to the lock's sources; whether the lock moved. A lock ends the shares
     /// programs may still go on with.
-    fn change_lock(&self, change: impl FnOnce(&mut LockSources)) -> Option<bool> {
+    fn change_lock(&self, change: impl FnOnce(&mut LockSources)) -> bool {
         let mut sources = self.lock.lock().unwrap();
         let before = sources.locked();
         change(&mut sources);
@@ -355,13 +354,12 @@ impl Inhibits {
         if after && !before {
             self.shares.end_all();
         }
-        (after != before).then_some(after)
+        after != before
     }
 
     /// Applies `change` to the lock's sources and tells every monitor session when the lock moves.
     async fn set_lock(&self, conn: &zbus::Connection, change: impl FnOnce(&mut LockSources)) {
-        if let Some(locked) = self.change_lock(change) {
-            log::info!("Inhibit monitor: screensaver-active {locked}");
+        if self.change_lock(change) {
             emit_all(conn, self).await;
         }
     }
@@ -447,7 +445,7 @@ impl Inhibit {
         &self,
         _handle: ObjectPath<'_>,
         session_handle: ObjectPath<'_>,
-        app_id: String,
+        _app_id: String,
         _window: String,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         #[zbus(object_server)] server: &zbus::ObjectServer,
@@ -455,7 +453,6 @@ impl Inhibit {
     ) -> zbus::fdo::Result<u32> {
         self.frontend.check(&hdr).await?;
         crate::check_session(&session_handle)?;
-        log::info!("Inhibit monitor {} for {app_id:?}", session_handle.as_str());
         self.shared
             .monitors
             .lock()
@@ -879,7 +876,6 @@ impl InhibitRequest {
     ) -> zbus::fdo::Result<()> {
         let owner = (self.shared.held.lock().unwrap().get(&self.path)).map(|h| h.owner.clone());
         crate::check_owner(&hdr, owner.as_deref())?;
-        log::info!("Inhibit {} closed", self.path);
         let held = self.shared.held.lock().unwrap().remove(&self.path);
         if let Some(h) = held {
             self.shared.release(conn, h).await;
@@ -904,7 +900,6 @@ impl Monitor {
     ) -> zbus::fdo::Result<()> {
         let owner = (self.shared.monitors.lock().unwrap()).get(self.path.as_str()).cloned();
         crate::check_owner(&hdr, owner.as_deref())?;
-        log::info!("Inhibit monitor {} closed", self.path.as_str());
         self.shared.monitors.lock().unwrap().remove(self.path.as_str());
         self.shared.wake();
         let _ = Monitor::closed(&emitter).await;

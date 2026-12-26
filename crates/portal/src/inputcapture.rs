@@ -269,7 +269,6 @@ impl InputCapture {
         let (zones, set) = self.link.zones();
         let tuples: Vec<(u32, u32, i32, i32)> =
             zones.iter().map(|z| (z.width, z.height, z.x, z.y)).collect();
-        log::info!("InputCapture.GetZones {}: {tuples:?} set {set}", session_handle.as_str());
         let r = HashMap::from([
             ("zones".into(), crate::owned(tuples)),
             ("zone_set".into(), set.into()),
@@ -334,7 +333,6 @@ impl InputCapture {
         _options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
-        log::info!("InputCapture.Enable {}", session_handle.as_str());
         self.with_capture(&session_handle, |c| c.enable())
     }
 
@@ -346,7 +344,6 @@ impl InputCapture {
         _options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
-        log::info!("InputCapture.Disable {}", session_handle.as_str());
         self.with_capture(&session_handle, |c| c.disable())
     }
 
@@ -362,7 +359,6 @@ impl InputCapture {
         let pos = options
             .get("cursor_position")
             .and_then(|v| <(f64, f64)>::try_from(v.try_to_owned().ok()?).ok());
-        log::info!("InputCapture.Release {} activation {id:?} at {pos:?}", session_handle.as_str());
         self.with_capture(&session_handle, |c| c.release(id, pos))
     }
 
@@ -372,7 +368,7 @@ impl InputCapture {
         &self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         session_handle: ObjectPath<'_>,
-        app_id: String,
+        _app_id: String,
         _options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<zbus::OwnedFd> {
         self.frontend.check(&hdr).await?;
@@ -385,7 +381,6 @@ impl InputCapture {
         };
         let (ours, theirs) = crate::inputlink::socketpair()?;
         s.eis = Some(s.capture.connect_receiver(ours, s.caps));
-        log::info!("InputCapture.ConnectToEIS for {app_id:?}");
         Ok(theirs.into())
     }
 

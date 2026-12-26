@@ -125,7 +125,6 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             let secret = key.is_some_and(Key::has_secret);
             let keyring = secret && !*unsaved && agent_keeps().await;
             let flags = new_flags(*unsaved, keyring);
-            log::info!("a new profile's secret takes flags {flags}");
             let key_mgmt = new_key_mgmt(conn, ap, key).await;
             let manager = proxy(conn, MANAGER_PATH, NAME).await?;
             let uuid = new_uuid()?;
@@ -369,7 +368,6 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     if !*remember && kept == crate::rules::AGENT_OWNED && !agent().await {
         return Err(Write::Failed(tr!("nm-key-not-forgotten").into()));
     }
-    log::info!("Properties write the key at flags {flags}");
     let offered = match key {
         Some(Key::Sae(_)) => "sae",
         _ => "wpa-psk",
