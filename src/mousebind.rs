@@ -11,6 +11,7 @@ use crate::config::{Action, Keybind, Trigger};
 use crate::input::Interaction;
 use crate::keyroute::Modes;
 use crate::keys;
+use crate::popups::Popup;
 use repriseconf::keybind::Mouse;
 
 /// `held`: buttons whose press ran a bind, so their releases are used up too.
@@ -43,8 +44,8 @@ pub fn mouse_route(modes: &Modes, mods: u32, m: Mouse, binds: &[Keybind]) -> Vec
         || modes.bar_drag
         || modes.pointer_move
         || modes.region_open
-        || modes.switcher_open
-        || modes.calendar_open
+        || modes.up(Popup::Switcher)
+        || modes.up(Popup::Calendar)
         || crate::keyroute::owns_presses(modes)
     {
         return Vec::new();

@@ -2,21 +2,6 @@ use super::*;
 use crate::config::Trigger;
 
 #[test]
-fn each_popup_but_the_task_preview_sets_a_mode_of_its_own() {
-    let mut seen: Vec<Modes> = Vec::new();
-    for p in Popup::ALL {
-        let mut m = Modes::default();
-        m.popup_up(p);
-        if p == Popup::TaskPreview {
-            assert_eq!(m, Modes::default(), "the task preview takes no keys");
-            continue;
-        }
-        assert!(!seen.contains(&m), "{p:?} sets a flag no other popup sets");
-        seen.push(m);
-    }
-}
-
-#[test]
 fn every_media_key_is_reserved_for_the_desktop() {
     // The XF86 keysym block.
     for sym in 0x1008_ff00u32..=0x1008_ffff {
@@ -111,13 +96,13 @@ fn the_taskbar_with_the_keyboard_takes_keys_but_not_binds() {
         "Alt+Tab still switches"
     );
     assert_eq!(r(&m, &release(KEY_Right)), KeyRoute::Client);
-    let menu = Modes { menus_open: true, ..m.clone() };
+    let menu = Modes { popups: vec![Popup::Menu], ..m.clone() };
     assert_eq!(
         r(&menu, &press(KEY_Escape, 0)),
         KeyRoute::Menu(KEY_Escape),
         "a menu the bar opened takes its keys first"
     );
-    let calendar = Modes { calendar_open: true, ..m };
+    let calendar = Modes { popups: vec![Popup::Calendar], ..m };
     assert_eq!(
         r(&calendar, &press(KEY_Escape, 0)),
         KeyRoute::Calendar(KEY_Escape),
@@ -130,7 +115,7 @@ fn power_keys_route_before_everything() {
     let all = Modes {
         locked: true,
         captured: true,
-        menus_open: true,
+        popups: vec![Popup::Menu],
         dialog_has_keyboard: true,
         ..Modes::default()
     };
@@ -158,8 +143,7 @@ fn precedence_runs_vt_lock_interaction_switcher_menu_dialog_rename_icons_binds_c
         can_switch_vt: true,
         locked: true,
         keyboard_interaction: true,
-        switcher_open: true,
-        menus_open: true,
+        popups: vec![Popup::Switcher, Popup::Menu],
         dialog_has_keyboard: true,
         renaming: true,
         desktop_has_keyboard: true,
@@ -176,9 +160,9 @@ fn precedence_runs_vt_lock_interaction_switcher_menu_dialog_rename_icons_binds_c
     assert_eq!(r(&m, &enter), KeyRoute::Interaction(KEY_Return));
     m.keyboard_interaction = false;
     assert_eq!(r(&m, &enter), KeyRoute::Swallow);
-    m.switcher_open = false;
+    m.popups.retain(|p| *p != Popup::Switcher);
     assert_eq!(r(&m, &enter), KeyRoute::Menu(KEY_Return));
-    m.menus_open = false;
+    m.popups.retain(|p| *p != Popup::Menu);
     assert_eq!(r(&m, &enter), KeyRoute::Dialog);
     m.dialog_has_keyboard = false;
     assert_eq!(r(&m, &enter), KeyRoute::Rename);
@@ -246,22 +230,22 @@ fn typing_reaches_a_field_unless_a_switcher_menu_or_key_taking_popup_is_up() {
     // Beside each: how many of `fields`, from the first, still hear the letter.
     let over: [(&str, Set, usize); 18] = [
         ("nothing", |_| (), 3),
-        ("the hidden icons flyout", |m| m.tray_flyout_open = true, 3),
+        ("the hidden icons flyout", |m| m.popups.push(Popup::TrayFlyout), 3),
         ("a layer surface", |m| m.desktop_has_keyboard = false, 2),
         ("a dialog", |m| m.dialog_has_keyboard = true, 2),
         ("the taskbar's keys", |m| m.taskbar_keys = true, 1),
-        ("the notification history", |m| m.notify_center_open = true, 1),
+        ("the notification history", |m| m.popups.push(Popup::NotifyCenter), 1),
         ("a balloon's reply field", |m| m.notify_reply_focused = true, 1),
-        ("the emoji picker", |m| m.emojiview_open = true, 0),
-        ("the clipboard history", |m| m.clipview_open = true, 0),
-        ("the launcher", |m| m.launcher_open = true, 0),
-        ("the Start menu", |m| m.start_panel_open = true, 0),
-        ("the displays panel", |m| m.displays_open = true, 0),
-        ("the clock's popup", |m| m.calendar_open = true, 0),
-        ("the display switcher", |m| m.projector_open = true, 0),
-        ("the overview", |m| m.overview_open = true, 0),
-        ("a menu", |m| m.menus_open = true, 0),
-        ("the switcher", |m| m.switcher_open = true, 0),
+        ("the emoji picker", |m| m.popups.push(Popup::EmojiView), 0),
+        ("the clipboard history", |m| m.popups.push(Popup::ClipView), 0),
+        ("the launcher", |m| m.popups.push(Popup::Launcher), 0),
+        ("the Start menu", |m| m.popups.push(Popup::StartPanel), 0),
+        ("the displays panel", |m| m.popups.push(Popup::Displays), 0),
+        ("the clock's popup", |m| m.popups.push(Popup::Calendar), 0),
+        ("the display switcher", |m| m.popups.push(Popup::Projector), 0),
+        ("the overview", |m| m.popups.push(Popup::Overview), 0),
+        ("a menu", |m| m.popups.push(Popup::Menu), 0),
+        ("the switcher", |m| m.popups.push(Popup::Switcher), 0),
         ("a drag", |m| m.dragging = true, 0),
     ];
     for (what, set, hearing) in over {
@@ -359,7 +343,7 @@ fn a_capture_takes_every_key_after_the_lock_and_before_everything_else() {
         can_switch_vt: true,
         captured: true,
         keyboard_interaction: true,
-        menus_open: true,
+        popups: vec![Popup::Menu],
         ..Modes::default()
     };
     assert_eq!(r(&m, &press(KEY_Return, 0)), KeyRoute::Captured);
@@ -388,13 +372,13 @@ fn super_shift_escape_and_vt_switches_are_never_captured() {
 fn releases_pass_through_except_under_the_lock_and_the_switcher() {
     let mut m = Modes {
         keyboard_interaction: true,
-        menus_open: true,
+        popups: vec![Popup::Menu],
         dialog_has_keyboard: true,
         renaming: true,
         ..Modes::default()
     };
     assert_eq!(r(&m, &release(KEY_Return)), KeyRoute::Client);
-    m.switcher_open = true;
+    m.popups.push(Popup::Switcher);
     assert_eq!(r(&m, &release(KEY_Return)), KeyRoute::Swallow);
     m.locked = true;
     assert_eq!(r(&m, &release(KEY_Return)), KeyRoute::Lock);
@@ -402,7 +386,7 @@ fn releases_pass_through_except_under_the_lock_and_the_switcher() {
 
 #[test]
 fn both_switchers_step_with_their_bind_and_not_the_arrows() {
-    let m = Modes { switcher_open: true, ..Modes::default() };
+    let m = Modes { popups: vec![Popup::Switcher], ..Modes::default() };
     let step = |backwards| KeyRoute::SwitcherStep { backwards };
     for bind in [MOD_ALT, MOD_LOGO] {
         assert_eq!(r(&m, &press(KEY_Tab, bind)), step(false), "{bind:#x}");
@@ -431,13 +415,13 @@ fn super_tap_arms_on_a_bare_press_and_fires_on_the_release() {
     assert_eq!(up.route, KeyRoute::Client);
     assert!(!route(&m, &release(KEY_Super_L), &binds(), &[]).fire_super);
     // The switcher swallows the press before the tap logic sees it.
-    let sw = Modes { switcher_open: true, ..Modes::default() };
+    let sw = Modes { popups: vec![Popup::Switcher], ..Modes::default() };
     assert_eq!(route(&sw, &press(KEY_Super_L, MOD_LOGO), &binds(), &[]).arm_super, None);
 }
 
 #[test]
 fn a_menu_skips_a_super_keysym_for_its_own_key() {
-    let m = Modes { menus_open: true, ..Modes::default() };
+    let m = Modes { popups: vec![Popup::Menu], ..Modes::default() };
     let k = KeyPress {
         syms: vec![KEY_Super_L, KEY_Down],
         lower: vec![KEY_Super_L, KEY_Down],
@@ -496,8 +480,8 @@ fn the_close_bind_on_the_desktop_opens_turn_off() {
 
 #[test]
 fn a_modified_bind_runs_over_an_open_menu() {
-    let menu = Modes { menus_open: true, ..Modes::default() };
-    let over_start = Modes { start_panel_open: true, ..menu.clone() };
+    let menu = Modes { popups: vec![Popup::Menu], ..Modes::default() };
+    let over_start = Modes { popups: vec![Popup::StartPanel, Popup::Menu], ..Modes::default() };
     let binds = [binds(), menu_binds()].concat();
     for m in [menu, over_start] {
         for b in &binds {
@@ -527,20 +511,20 @@ fn the_prtsc_keys_binds_run_over_menus_and_popups() {
         m
     };
     let popups = [
-        open(|m| m.menus_open = true),
-        open(|m| m.start_panel_open = true),
-        open(|m| m.launcher_open = true),
-        open(|m| m.overview_open = true),
-        open(|m| m.clipview_open = true),
-        open(|m| m.emojiview_open = true),
-        open(|m| m.projector_open = true),
+        open(|m| m.popups.push(Popup::Menu)),
+        open(|m| m.popups.push(Popup::StartPanel)),
+        open(|m| m.popups.push(Popup::Launcher)),
+        open(|m| m.popups.push(Popup::Overview)),
+        open(|m| m.popups.push(Popup::ClipView)),
+        open(|m| m.popups.push(Popup::EmojiView)),
+        open(|m| m.popups.push(Popup::Projector)),
         open(|m| m.notify_reply_focused = true),
         open(|m| {
-            m.snap_picker_open = true;
+            m.popups.push(Popup::SnapPicker);
             m.snap_picker_keys = true;
         }),
         open(|m| {
-            m.menus_open = true;
+            m.popups.push(Popup::Menu);
             m.dialog_has_keyboard = true;
             m.dialog_modal = true;
         }),
@@ -580,7 +564,7 @@ fn the_prtsc_keys_binds_run_over_menus_and_popups() {
 
 #[test]
 fn shift_f10_drives_an_open_menu_as_the_menu_key() {
-    let m = Modes { menus_open: true, ..Modes::default() };
+    let m = Modes { popups: vec![Popup::Menu], ..Modes::default() };
     let rm = |k: &KeyPress| route(&m, k, &menu_binds(), &[]).route;
     assert_eq!(rm(&press(KEY_F10, MOD_SHIFT)), KeyRoute::Menu(KEY_Menu));
     assert_eq!(rm(&press(KEY_F10, 0)), KeyRoute::Menu(KEY_F10));
@@ -588,7 +572,7 @@ fn shift_f10_drives_an_open_menu_as_the_menu_key() {
 
 #[test]
 fn delete_under_ctrl_or_alt_never_reaches_an_open_menu() {
-    let m = Modes { menus_open: true, ..Modes::default() };
+    let m = Modes { popups: vec![Popup::Menu], ..Modes::default() };
     let rm = |k: &KeyPress| route(&m, k, &menu_binds(), &[]).route;
     for sym in [KEY_Delete, KEY_KP_Delete] {
         for (mods, chord) in [
@@ -605,7 +589,7 @@ fn delete_under_ctrl_or_alt_never_reaches_an_open_menu() {
 
 #[test]
 fn a_letter_under_ctrl_or_super_is_no_access_key() {
-    let m = Modes { menus_open: true, ..Modes::default() };
+    let m = Modes { popups: vec![Popup::Menu], ..Modes::default() };
     let rm = |m: &Modes, k: &KeyPress| route(m, k, &menu_binds(), &[]).route;
     assert_eq!(rm(&m, &press(KEY_r, MOD_CTRL)), KeyRoute::Swallow);
     assert_eq!(rm(&m, &press(KEY_r, MOD_LOGO)), KeyRoute::Swallow);
@@ -625,7 +609,7 @@ fn a_letter_under_ctrl_or_super_is_no_access_key() {
 
 #[test]
 fn during_a_drag_only_drag_binds_pass_a_menu() {
-    let m = Modes { menus_open: true, dragging: true, ..Modes::default() };
+    let m = Modes { popups: vec![Popup::Menu], dragging: true, ..Modes::default() };
     let rm = |k: &KeyPress| route(&m, k, &[binds(), menu_binds()].concat(), &[]).route;
     assert_eq!(rm(&press(KEY_d, MOD_LOGO)), KeyRoute::Binds(vec![Action::ShowDesktop]));
     assert_eq!(rm(&press(KEY_Tab, MOD_ALT)), KeyRoute::Binds(vec![Action::Cycle]));
@@ -638,7 +622,7 @@ fn during_a_drag_only_drag_binds_pass_a_menu() {
 #[test]
 fn a_welcome_panel_keeps_the_binds_from_a_menu() {
     let m = Modes {
-        menus_open: true,
+        popups: vec![Popup::Menu],
         dialog_has_keyboard: true,
         dialog_modal: true,
         ..Modes::default()
@@ -654,9 +638,8 @@ fn media_keys_route_before_everything_and_only_on_press() {
     let all = Modes {
         locked: true,
         captured: true,
-        menus_open: true,
+        popups: vec![Popup::Menu, Popup::Switcher],
         dialog_has_keyboard: true,
-        switcher_open: true,
         ..Modes::default()
     };
     assert_eq!(r(&all, &press(KEY_XF86AudioRaiseVolume, 0)), KeyRoute::Media(Action::VolumeUp));
@@ -798,11 +781,11 @@ fn a_bare_touchpad_bind_takes_the_key_the_firmware_sends_with_ctrl_super() {
 fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_with_it() {
     type Set = fn(&mut Modes);
     let popups: [(Set, KeyRoute); 5] = [
-        (|m| (m.menus_open, m.start_renaming) = (true, true), KeyRoute::StartRename),
-        (|m| m.start_panel_open = true, KeyRoute::StartPanel),
-        (|m| m.launcher_open = true, KeyRoute::Launcher),
-        (|m| m.clipview_open = true, KeyRoute::ClipView),
-        (|m| m.emojiview_open = true, KeyRoute::EmojiView),
+        (|m| (m.popups, m.start_renaming) = (vec![Popup::Menu], true), KeyRoute::StartRename),
+        (|m| m.popups.push(Popup::StartPanel), KeyRoute::StartPanel),
+        (|m| m.popups.push(Popup::Launcher), KeyRoute::Launcher),
+        (|m| m.popups.push(Popup::ClipView), KeyRoute::ClipView),
+        (|m| m.popups.push(Popup::EmojiView), KeyRoute::EmojiView),
     ];
     let mut binds = [binds(), menu_binds()].concat();
     binds.push(Keybind { mods: 0, trigger: Trigger::Key(KEY_F1), action: Action::Run });
@@ -830,7 +813,8 @@ fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_wit
             assert_eq!(rp(&press(KEY_F1, 0)), own, "a bare-key bind stays");
             assert_eq!(rp(&release(KEY_n)), KeyRoute::Client, "a release goes on");
             if own != KeyRoute::StartRename {
-                let menu = Modes { menus_open: true, ..m.clone() };
+                let mut menu = m.clone();
+                menu.popups.push(Popup::Menu);
                 for sym in [KEY_Escape, KEY_Return] {
                     assert_eq!(r(&menu, &press(sym, 0)), KeyRoute::Menu(sym), "over {own:?}");
                 }
@@ -844,7 +828,7 @@ fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_wit
 
 #[test]
 fn the_super_tap_still_fires_over_an_open_start_panel() {
-    let m = Modes { start_panel_open: true, ..Modes::default() };
+    let m = Modes { popups: vec![Popup::StartPanel], ..Modes::default() };
     let down = route(&m, &press(KEY_Super_L, MOD_LOGO), &binds(), &[]);
     assert_eq!(down.route, KeyRoute::StartPanel);
     assert_eq!(down.arm_super, Some(true), "a bare Super press arms the tap");
@@ -857,10 +841,10 @@ fn a_bind_then_a_global_shortcut_run_past_each_surface_that_types_nothing_and_a_
     type Set = fn(&mut Modes);
     type Own = fn(u32) -> KeyRoute;
     let surfaces: [(Set, Own); 6] = [
-        (|m| m.calendar_open = true, KeyRoute::Calendar),
+        (|m| m.popups.push(Popup::Calendar), KeyRoute::Calendar),
         (|m| m.tray_flyout_keys = true, KeyRoute::TrayFlyout),
-        (|m| m.displays_open = true, |_| KeyRoute::Displays),
-        (|m| m.notify_center_open = true, KeyRoute::NotifyCenter),
+        (|m| m.popups.push(Popup::Displays), |_| KeyRoute::Displays),
+        (|m| m.popups.push(Popup::NotifyCenter), KeyRoute::NotifyCenter),
         (|m| m.taskbar_keys = true, KeyRoute::Taskbar),
         (|m| (m.renaming, m.desktop_has_keyboard) = (true, true), |_| KeyRoute::Rename),
     ];
@@ -916,7 +900,7 @@ fn a_clicked_reply_field_takes_every_press_but_the_switchers_and_the_pickers() {
 #[test]
 fn the_notification_history_takes_every_press_but_a_bind() {
     let m = Modes {
-        notify_center_open: true,
+        popups: vec![Popup::NotifyCenter],
         desktop_has_keyboard: true,
         has_icons: true,
         ..Modes::default()
@@ -924,7 +908,7 @@ fn the_notification_history_takes_every_press_but_a_bind() {
     assert_eq!(r(&m, &press(KEY_Down, 0)), KeyRoute::NotifyCenter(KEY_Down));
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::NotifyCenter(KEY_Escape));
     assert_eq!(r(&m, &press(KEY_Tab, MOD_ALT)), KeyRoute::Binds(vec![Action::Cycle]));
-    let menus = Modes { menus_open: true, ..m.clone() };
+    let menus = Modes { popups: vec![Popup::NotifyCenter, Popup::Menu], ..m.clone() };
     assert_eq!(r(&menus, &press(KEY_Escape, 0)), KeyRoute::Menu(KEY_Escape));
     assert_eq!(r(&m, &release(KEY_Down)), KeyRoute::Client);
 }
@@ -934,8 +918,7 @@ fn the_region_overlay_takes_every_press_after_the_lock_and_a_capture() {
     let m = Modes {
         region_open: true,
         keyboard_interaction: true,
-        menus_open: true,
-        launcher_open: true,
+        popups: vec![Popup::Menu, Popup::Launcher],
         ..Modes::default()
     };
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::Region(KEY_Escape));
@@ -961,7 +944,7 @@ fn escape_cancels_a_bar_drag_a_marquee_or_a_pointer_move_and_other_keys_pass() {
         assert_eq!(r(&m, &press(KEY_Escape, 0)), cancel);
         assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Client, "{cancel:?}");
         assert_eq!(r(&m, &release(KEY_Escape)), KeyRoute::Client, "{cancel:?}");
-        let menu = Modes { menus_open: true, ..m };
+        let menu = Modes { popups: vec![Popup::Menu], ..m };
         assert_eq!(r(&menu, &press(KEY_Escape, 0)), KeyRoute::Menu(KEY_Escape), "{cancel:?}");
     }
 }
@@ -969,7 +952,7 @@ fn escape_cancels_a_bar_drag_a_marquee_or_a_pointer_move_and_other_keys_pass() {
 #[test]
 fn the_open_clock_popup_takes_every_press_but_binds_and_global_shortcuts() {
     let m = Modes {
-        calendar_open: true,
+        popups: vec![Popup::Calendar],
         dialog_has_keyboard: true,
         taskbar_keys: true,
         ..Modes::default()
@@ -1028,18 +1011,18 @@ fn alt_tab_and_the_super_tap_work_during_a_drag() {
 
 #[test]
 fn the_switcher_and_the_menus_keep_their_keys_during_a_drag() {
-    let switcher = Modes { dragging: true, switcher_open: true, ..Modes::default() };
+    let switcher = Modes { dragging: true, popups: vec![Popup::Switcher], ..Modes::default() };
     assert_eq!(r(&switcher, &press(KEY_Tab, MOD_ALT)), KeyRoute::SwitcherStep { backwards: false });
     assert_eq!(r(&switcher, &press(KEY_Escape, MOD_ALT)), KeyRoute::SwitcherCancel);
     assert_eq!(r(&switcher, &press(KEY_n, 0)), KeyRoute::Swallow);
-    let menu = Modes { dragging: true, menus_open: true, ..Modes::default() };
+    let menu = Modes { dragging: true, popups: vec![Popup::Menu], ..Modes::default() };
     assert_eq!(r(&menu, &press(KEY_Down, 0)), KeyRoute::Menu(KEY_Down));
     assert_eq!(r(&menu, &press(KEY_Right, 0)), KeyRoute::Menu(KEY_Right));
 }
 
 #[test]
 fn mid_drag_escape_cancels_the_drag_and_no_key_picks_a_row_of_the_menus_it_left() {
-    let start = Modes { dragging: true, menus_open: true, ..Modes::default() };
+    let start = Modes { dragging: true, popups: vec![Popup::Menu], ..Modes::default() };
     assert_eq!(r(&start, &press(KEY_Escape, 0)), KeyRoute::DragCancel);
     assert_eq!(r(&start, &press(KEY_Return, 0)), KeyRoute::Menu(KEY_Return));
     let menu = Modes { dragging_from_menu: true, ..start };
@@ -1053,13 +1036,13 @@ fn mid_drag_escape_cancels_the_drag_and_no_key_picks_a_row_of_the_menus_it_left(
 
 #[test]
 fn a_menu_key_mid_drag_spends_no_held_modifier() {
-    let menu = Modes { dragging: true, menus_open: true, ..Modes::default() };
+    let menu = Modes { dragging: true, popups: vec![Popup::Menu], ..Modes::default() };
     let spends = |m: &Modes, k: &KeyPress| drag_spends(&r(m, k), k.mods);
     let ctrl = MOD_CTRL;
     assert_eq!(spends(&menu, &press(KEY_Shift_L, ctrl)), 0);
     assert_eq!(spends(&menu, &press(KEY_Down, ctrl)), 0);
     assert_eq!(spends(&menu, &press(KEY_Return, ctrl)), 0);
-    let switcher = Modes { dragging: true, switcher_open: true, ..Modes::default() };
+    let switcher = Modes { dragging: true, popups: vec![Popup::Switcher], ..Modes::default() };
     let alt = MOD_ALT;
     assert_eq!(spends(&switcher, &press(KEY_Tab, alt)), alt);
     assert_eq!(drag_spends(&KeyRoute::Binds(vec![Action::Cycle]), alt), alt);
@@ -1104,7 +1087,7 @@ fn a_bind_that_opens_a_surface_ends_a_held_gesture() {
     use crate::desktops::Step;
     use crate::magnifier::ZoomStep;
     use crate::snap::Dir;
-    let menus = Modes { menus_open: true, ..Modes::default() };
+    let menus = Modes { popups: vec![Popup::Menu], ..Modes::default() };
     for m in [Modes::default(), menus] {
         for sym in [KEY_space, KEY_v, KEY_period, KEY_r] {
             assert!(r(&m, &press(sym, MOD_LOGO)).opens_surface(), "Super+{sym:#x} opens a surface");
@@ -1167,7 +1150,7 @@ fn snap_assist_lets_the_snap_and_super_binds_through_and_the_overview_does_not()
         Keybind { mods: MOD_LOGO, trigger: Trigger::Key(KEY_e), action: Action::Explorer },
         Keybind { mods: MOD_CTRL, trigger: Trigger::Key(KEY_e), action: Action::Run },
     ];
-    let overview = Modes { overview_open: true, ..Modes::default() };
+    let overview = Modes { popups: vec![Popup::Overview], ..Modes::default() };
     let assist = Modes { snap_assist_open: true, ..overview.clone() };
     let snap = press(KEY_Left, MOD_LOGO);
     assert_eq!(
@@ -1196,9 +1179,10 @@ fn snap_assist_lets_the_snap_and_super_binds_through_and_the_overview_does_not()
 
 #[test]
 fn alt_tab_reaches_the_switcher_past_the_overview_and_the_snap_picker() {
-    let overview = Modes { overview_open: true, ..Modes::default() };
+    let overview = Modes { popups: vec![Popup::Overview], ..Modes::default() };
     let assist = Modes { snap_assist_open: true, ..overview.clone() };
-    let picker = Modes { snap_picker_open: true, snap_picker_keys: true, ..Modes::default() };
+    let picker =
+        Modes { popups: vec![Popup::SnapPicker], snap_picker_keys: true, ..Modes::default() };
     let cycle = KeyRoute::Binds(vec![Action::Cycle]);
     for m in [&overview, &assist, &picker] {
         assert_eq!(r(m, &press(KEY_Tab, MOD_ALT)), cycle);
@@ -1210,21 +1194,22 @@ fn alt_tab_reaches_the_switcher_past_the_overview_and_the_snap_picker() {
 
 #[test]
 fn the_snap_picker_takes_every_key_from_its_bind_and_only_escape_from_the_pointer() {
-    let keys = Modes { snap_picker_open: true, snap_picker_keys: true, ..Modes::default() };
+    let keys =
+        Modes { popups: vec![Popup::SnapPicker], snap_picker_keys: true, ..Modes::default() };
     assert_eq!(r(&keys, &press(KEY_Left, 0)), KeyRoute::SnapPicker(KEY_Left));
     assert_eq!(r(&keys, &press(KEY_n, 0)), KeyRoute::SnapPicker(KEY_n));
     let bind =
         vec![Keybind { mods: MOD_LOGO, trigger: Trigger::Key(KEY_z), action: Action::SnapLayouts }];
     let again = route(&keys, &press(KEY_z, MOD_LOGO), &bind, &[]).route;
     assert_eq!(again, KeyRoute::Binds(vec![Action::SnapLayouts]));
-    let hover = Modes { snap_picker_open: true, ..Modes::default() };
+    let hover = Modes { popups: vec![Popup::SnapPicker], ..Modes::default() };
     assert_eq!(r(&hover, &press(KEY_Escape, 0)), KeyRoute::SnapPicker(KEY_Escape));
     assert_eq!(r(&hover, &press(KEY_Left, 0)), KeyRoute::Client);
 }
 
 #[test]
 fn escape_closes_the_hidden_icons_flyout_and_other_keys_pass() {
-    let m = Modes { tray_flyout_open: true, ..Modes::default() };
+    let m = Modes { popups: vec![Popup::TrayFlyout], ..Modes::default() };
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::TrayFlyoutClose);
     assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Client);
 }
@@ -1232,7 +1217,7 @@ fn escape_closes_the_hidden_icons_flyout_and_other_keys_pass() {
 #[test]
 fn the_hidden_icons_flyout_with_the_keys_takes_every_press_but_a_bind() {
     let m = Modes {
-        tray_flyout_open: true,
+        popups: vec![Popup::TrayFlyout],
         tray_flyout_keys: true,
         taskbar_keys: true,
         ..Modes::default()
@@ -1258,7 +1243,7 @@ fn an_inhibiting_client_gets_the_binds_and_super_but_nothing_ahead_of_them() {
     assert_eq!(r(&m, &press(KEY_XF86AudioMute, 0)), KeyRoute::Media(Action::Mute));
     let locked = Modes { locked: true, ..m.clone() };
     assert_eq!(r(&locked, &alt_tab), KeyRoute::Lock);
-    let menus = Modes { menus_open: true, ..m.clone() };
+    let menus = Modes { popups: vec![Popup::TrayFlyout, Popup::Menu], ..m.clone() };
     assert_eq!(r(&menus, &press(KEY_Return, 0)), KeyRoute::Menu(KEY_Return));
 }
 
@@ -1446,7 +1431,7 @@ fn a_chord_runs_where_binds_do_and_the_layout_switch_at_the_lock() {
     }
     type Set = fn(&mut Modes);
     let covers: [(&str, Set); 4] = [
-        ("the security page", |m| m.security_open = true),
+        ("the security page", |m| m.popups.push(Popup::Security)),
         ("a screen saver preview", |m| m.saver_preview = true),
         ("the region overlay", |m| m.region_open = true),
         ("a keyboard move", |m| m.keyboard_interaction = true),
@@ -1480,9 +1465,9 @@ fn ctrl_alt_delete_leaves_a_dialog_or_popup_but_reaches_a_client_inhibiting_shor
     let at = |m: Modes| route(&m, &cad, &binds, &[]).route;
     let open = [
         Modes { dialog_has_keyboard: true, ..Modes::default() },
-        Modes { overview_open: true, ..Modes::default() },
+        Modes { popups: vec![Popup::Overview], ..Modes::default() },
         Modes { snap_picker_keys: true, ..Modes::default() },
-        Modes { projector_open: true, ..Modes::default() },
+        Modes { popups: vec![Popup::Projector], ..Modes::default() },
     ];
     for m in open {
         assert_eq!(at(m.clone()), KeyRoute::Binds(vec![Action::Security]), "{m:?}");
@@ -1501,8 +1486,8 @@ fn the_security_page_and_its_menu_run_only_the_reader_and_capture_binds() {
         bind(MOD_LOGO | MOD_CTRL, KEY_Return, Action::ScreenReader),
         bind(0, KEY_Print, Action::Screenshot),
     ];
-    let page = Modes { security_open: true, ..Modes::default() };
-    let menu = Modes { menus_open: true, ..page };
+    let page = Modes { popups: vec![Popup::Security], ..Modes::default() };
+    let menu = Modes { popups: vec![Popup::Security, Popup::Menu], ..page };
     let at = |m: &Modes, sym, mods| route(m, &press(sym, mods), &binds, &[]).route;
     for m in [&page, &menu] {
         assert_eq!(
@@ -1581,7 +1566,7 @@ fn a_letter_typed_on_the_icons_is_type_ahead_and_a_chord_is_not() {
     assert_eq!(r(&m, &press(KEY_7, 0)), KeyRoute::IconType('7'));
     assert_eq!(r(&m, &press(KEY_t, MOD_ALT)), KeyRoute::Client);
     assert_eq!(r(&m, &press(KEY_space, 0)), KeyRoute::Client);
-    let typing = Modes { icon_typing: true, ..m };
+    let typing = Modes { icon_typing: true, ..m.clone() };
     assert_eq!(r(&typing, &press(KEY_space, 0)), KeyRoute::IconType(' '));
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::Client);
     let empty = Modes { has_icons: false, ..m };
@@ -1635,7 +1620,7 @@ fn ctrl_z_undoes_on_the_bare_desktop_and_goes_to_what_holds_the_keyboard() {
     let held: [(Modes, KeyRoute); 4] = [
         (Modes { renaming: true, ..bare.clone() }, KeyRoute::Rename),
         (Modes { dialog_has_keyboard: true, ..bare.clone() }, KeyRoute::Dialog),
-        (Modes { launcher_open: true, ..bare.clone() }, KeyRoute::Launcher),
+        (Modes { popups: vec![Popup::Launcher], ..bare.clone() }, KeyRoute::Launcher),
         (Modes { desktop_has_keyboard: false, ..bare.clone() }, KeyRoute::Client),
     ];
     for (m, to) in held {
@@ -1708,7 +1693,7 @@ fn a_global_chord_beats_the_icon_keys_and_the_notification_history() {
         KeyRoute::IconErase(0),
         "unbound, Shift+Delete erases the icon"
     );
-    let center = Modes { notify_center_open: true, ..Modes::default() };
+    let center = Modes { popups: vec![Popup::NotifyCenter], ..Modes::default() };
     assert_eq!(route(&center, &shift_delete, &binds(), &g).route, x);
     assert_eq!(
         route(&center, &shift_delete, &binds(), &[]).route,
@@ -1789,7 +1774,7 @@ fn the_greeter_gives_keys_only_to_a_vt_switch_and_a_dialog() {
 
 #[test]
 fn the_greeters_open_menu_takes_its_presses() {
-    let menu = Modes { greeter: true, menus_open: true, ..Modes::default() };
+    let menu = Modes { greeter: true, popups: vec![Popup::Menu], ..Modes::default() };
     assert_eq!(r(&menu, &press(KEY_Down, 0)), KeyRoute::Menu(KEY_Down));
     assert_eq!(r(&menu, &press(KEY_r, MOD_LOGO)), KeyRoute::Menu(KEY_r));
     assert_eq!(r(&menu, &release(KEY_Down)), KeyRoute::Greeter);

@@ -13,6 +13,7 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Interaction};
 use crate::keyroute::{KeyRoute, Modes};
+use crate::popups::Popup;
 
 pub const BLINK: Duration = Duration::from_millis(530);
 
@@ -87,7 +88,9 @@ impl State {
 
     fn field_letter_modes(&self) -> Modes {
         let mut modes = self.key_modes();
-        modes.menus_open &= !self.edit_menu_open();
+        if self.edit_menu_open() {
+            modes.popups.retain(|p| *p != Popup::Menu);
+        }
         modes.dragging = false;
         modes
     }
@@ -347,11 +350,11 @@ fn withholds(modes: &Modes) -> bool {
 fn closes_client_popups(m: &Modes) -> bool {
     !m.locked
         && !m.greeter
-        && (m.menus_open
-            || m.start_panel_open
-            || m.launcher_open
-            || m.overview_open
-            || m.calendar_open
+        && (m.up(Popup::Menu)
+            || m.up(Popup::StartPanel)
+            || m.up(Popup::Launcher)
+            || m.up(Popup::Overview)
+            || m.up(Popup::Calendar)
             || m.notify_reply_focused)
 }
 

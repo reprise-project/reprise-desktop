@@ -1,5 +1,6 @@
 use super::BLINK;
 use crate::harness::{Harness, KeyHeard, TestClient};
+use crate::popups::Popup;
 
 const ESC: u32 = 1;
 const TAB: u32 = 15;
@@ -206,7 +207,7 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
 
     keys(&mut h, &[(SUPER, true), (SUPER, false)]);
     settle(&mut h, &mut c);
-    assert!(h.state.key_modes().menus_open, "Start is open");
+    assert!(h.state.key_modes().up(Popup::Menu), "Start is open");
     assert_eq!(c.side.keyboard_focus, None, "the client hears a leave");
     assert!(!crate::popupgrab::open(&h.state), "the client's menu closed");
 
@@ -288,7 +289,7 @@ fn start_from_the_keys_closes_x11_menus() {
     DISMISSES.set(0);
     keys(&mut h, &[(SUPER, true), (SUPER, false)]);
     settle(&mut h, &mut c);
-    assert!(h.state.key_modes().menus_open, "Start is open");
+    assert!(h.state.key_modes().up(Popup::Menu), "Start is open");
     assert_eq!(DISMISSES.get(), 1);
 }
 
@@ -310,7 +311,7 @@ fn escape_from_start_over_a_bars_closed_menu_gives_the_window_the_keyboard() {
 
     keys(&mut h, &[(SUPER, true), (SUPER, false)]);
     settle(&mut h, &mut c);
-    assert!(h.state.key_modes().menus_open, "Start is open");
+    assert!(h.state.key_modes().up(Popup::Menu), "Start is open");
     assert!(!crate::popupgrab::open(&h.state), "the bar's menu closed");
     keys(&mut h, &[(ESC, true), (ESC, false)]);
     settle(&mut h, &mut c);
@@ -369,13 +370,13 @@ fn a_windows_own_window_menu_leaves_its_caption_active() {
             h.state.open_window_menu_below(t.id, from_taskbar);
             settle(&mut h, &mut c);
             let at = format!("{look}, from the taskbar {from_taskbar}");
-            assert!(h.state.key_modes().menus_open, "{at}: the window menu is open");
+            assert!(h.state.key_modes().up(Popup::Menu), "{at}: the window menu is open");
             assert!(h.state.draws_active(t.id), "{at}: active under its window menu");
             assert_eq!(caption(&h, t.id), active, "{at}: drawn active under its window menu");
 
             keys(&mut h, &[(ESC, true), (ESC, false)]);
             settle(&mut h, &mut c);
-            assert!(!h.state.key_modes().menus_open, "{at}: the window menu closed");
+            assert!(!h.state.key_modes().up(Popup::Menu), "{at}: the window menu closed");
             assert!(h.state.draws_active(t.id), "{at}: active after the menu closed");
             assert_eq!(caption(&h, t.id), active, "{at}: drawn active after the menu closed");
         }
