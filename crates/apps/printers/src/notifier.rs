@@ -20,7 +20,7 @@ use crate::ipp::{Request, SUBSCRIPTION, Value};
 
 const CREATE_PRINTER_SUBSCRIPTIONS: u16 = 0x0016;
 const RENEW_SUBSCRIPTION: u16 = 0x001A;
-const GET_SUBSCRIPTIONS: u16 = 0x0019;
+pub(crate) const GET_SUBSCRIPTIONS: u16 = 0x0019;
 const CANCEL_SUBSCRIPTION: u16 = 0x001B;
 
 const RECIPIENT: &str = "dbus://";
