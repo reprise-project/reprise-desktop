@@ -25,7 +25,6 @@ mod capturehost;
 mod capturepage;
 mod clipaccess;
 mod colorhost;
-mod configwatch;
 mod cursors;
 mod defaultshost;
 mod defaultspage;
@@ -94,6 +93,7 @@ use repriseapp::oneshot::NoticeBox;
 use repriseapp::openwith::ChooserInput;
 use reprisebus::instance::{self, Claim};
 use repriseconf::startmenu;
+use reprisefs::folderwatch::Watch;
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{self, FileDlg};
 use reprisekit::controls::hosted::Hosted;
@@ -633,21 +633,20 @@ struct SettingsApp {
     clearing: Option<Receiver<pages::Clearing>>,
     requests: Option<instance::Requests>,
     waker: Option<Waker>,
-    /// Set by the `configwatch` thread when `config.toml` changed on disk.
+    /// What [`SettingsApp::follow_file`] follows.
+    file_watches: Vec<Watch>,
     config_touched: Arc<AtomicBool>,
-    /// Set by a `configwatch` thread when the compositor saved its layouts (`DisplayHost::layouts`).
     layouts_touched: Arc<AtomicBool>,
     scan: Option<Receiver<Vec<PathBuf>>>,
     /// The slideshow folder and its pictures, listed for the monitor.
     listed: Option<(PathBuf, Vec<PathBuf>)>,
     listing: Option<(PathBuf, Receiver<Vec<PathBuf>>)>,
-    /// Sets `slides_touched` when a file in the folder last listed changes.
-    folder_watch: Option<configwatch::FolderWatch>,
+    /// Sets `slides_touched` when a file in this folder, the last listed, changes.
+    folder_watch: Option<(PathBuf, Watch)>,
     slides_touched: Arc<AtomicBool>,
     /// None in tests.
     compositor_state: Option<PathBuf>,
     slide_now: Option<PathBuf>,
-    /// Set by a `configwatch` thread when the compositor's state file changed on disk.
     slide_moved: Arc<AtomicBool>,
     /// Picked before Picture was chosen; kept in the state file.
     last_slideshow: String,
@@ -1064,6 +1063,7 @@ impl SettingsApp {
             clearing: None,
             requests: None,
             waker: None,
+            file_watches: Vec::new(),
             config_touched: Arc::default(),
             layouts_touched: Arc::default(),
             scan: None,
@@ -1362,15 +1362,12 @@ impl App for SettingsApp {
             // For a request that came before the loop ran.
             waker.wake();
         }
-        let touched = self.config_touched.clone();
-        configwatch::spawn("reprise-settings-config", &self.path, touched, waker.waking());
-        let touched = self.layouts_touched.clone();
-        let layouts = &self.display.layouts;
-        configwatch::spawn("reprise-settings-layouts", layouts, touched, waker.waking());
         self.waker = Some(waker);
-        self.units_reading = Some(self.spawn(reprisebus::units::session_programs));
+        self.follow_file(&self.path.clone(), self.config_touched.clone());
+        self.follow_file(&self.display.layouts.clone(), self.layouts_touched.clone());
+        self.units_reading = self.spawn_outside(reprisebus::units::session_programs);
         if std::mem::take(&mut self.localed_layout_due) {
-            self.localed_reading = Some(self.spawn(keyboardhost::read_localed));
+            self.localed_reading = self.spawn_outside(keyboardhost::read_localed);
         }
         // `wallpapers::pictures` never reads on the loop, and any page may ask for it.
         let _ = self.spawn(wallpapers::dirs);

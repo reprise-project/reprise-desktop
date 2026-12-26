@@ -1,6 +1,7 @@
 //! The Privacy page's App Permissions list: the answers programs were given, and its Forget.
 
 use crate::registry::Page;
+use crate::wake::touching;
 use crate::{SettingsApp, pages, registry, take};
 use repriseapp::Reply;
 use reprisekit::tr;
@@ -292,19 +293,13 @@ impl SettingsApp {
         self.sync_forget();
     }
 
-    fn follow_permissions(&self) {
-        let Some(waker) = self.waker.clone() else {
+    fn follow_permissions(&mut self) {
+        self.follow_file(&self.location_file.clone(), self.permissions_touched.clone());
+        let Some(waker) = &self.waker else {
             return;
         };
-        let touched = self.permissions_touched.clone();
-        let name = "reprise-settings-location";
-        crate::configwatch::spawn(name, &self.location_file, touched, waker.waking());
-        let touched = self.permissions_touched.clone();
+        let changed = touching(waker, self.permissions_touched.clone());
         std::thread::spawn(move || {
-            let changed = || {
-                touched.store(true, std::sync::atomic::Ordering::Release);
-                waker.wake();
-            };
             if let Err(e) = reprisebus::permissions::follow(changed) {
                 log::warn!("the permission store is not followed: {e}");
             }

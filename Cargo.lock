@@ -5689,7 +5689,6 @@ version = "0.1.0"
 dependencies = [
  "gio",
  "image",
- "inotify",
  "log",
  "repriseapp",
  "repriseaudio",

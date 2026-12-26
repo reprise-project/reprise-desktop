@@ -34,6 +34,17 @@ pub fn settle_with(since_wake: Option<Duration>, first: Duration, gap: Duration)
     since_wake.map_or(first, |t| first.max(gap.saturating_sub(t)))
 }
 
+/// Watches the entries that `find` names, which runs off the caller's thread, then sets the change
+/// once and wakes, so a write made before is read too. None when inotify or its thread fails.
+pub fn follow(
+    find: impl FnOnce() -> Vec<(PathBuf, Option<OsString>)> + Send + 'static,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Option<Watch> {
+    let mut w = Watch::new(wake).map_err(|e| log::warn!("no file is watched: {e}")).ok()?;
+    let add = w.watch_all_later();
+    reprisebus::thread::start("watch-adds", move || add.run_then_wake(&find())).then_some(w)
+}
+
 /// What counts as a change to the folder: something arriving, leaving, being renamed either way,
 /// changing stamp or attributes, or finishing a write. Not MODIFY: a long download fires it per
 /// write.
