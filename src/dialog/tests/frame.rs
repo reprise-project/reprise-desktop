@@ -134,7 +134,7 @@ fn a_button_acts_on_the_release_over_it() {
     assert_eq!(d.pointer.lit(), None);
     assert!(d.hold(button(1)));
     assert_eq!(d.pointer.of(DialogHit::Button(1)), Interaction::Pressed);
-    assert!(d.pointer.motion(None), "left the button");
+    assert!(d.pointer.motion(None));
     assert_eq!(d.pointer.lit(), None);
     assert!(!d.pointer.motion(None), "still off it");
     assert_eq!(d.release(None), Outcome::Redraw);

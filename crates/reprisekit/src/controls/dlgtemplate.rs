@@ -195,9 +195,8 @@ impl Layout {
     }
 }
 
-/// The 100% layout for text set at `px`, its size already grown by `u`: the text wraps at the width
-/// its column grows to. A host that draws `s * px` glyphs on a canvas of device pixels has the text
-/// measured at that size and rounded up to logical pixels.
+/// The 100% layout for text set at `px`, already grown by `u`, which wraps at the width its column
+/// grows to. The text is measured as a canvas at the scale `s` draws it, rounded up.
 pub fn layout(
     template: Template,
     text: &TextRenderer,
