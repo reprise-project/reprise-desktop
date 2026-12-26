@@ -445,6 +445,13 @@ pub fn shown_outputs(state: &State) -> Vec<Output> {
     shown
 }
 
+/// For a lock or a security page that went; a lock still up keeps its backdrop.
+pub fn forget_art(state: &State) {
+    if state.lock.console.is_none() && state.lock.remote.is_none() {
+        reprisekit::blue::logon::forget_art();
+    }
+}
+
 /// None on Glass, where a picture shows, unless a High Contrast scheme is worn.
 pub fn backdrop(state: &State) -> Option<[f32; 4]> {
     let theme = &state.config.theme;

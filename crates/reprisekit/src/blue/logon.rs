@@ -354,13 +354,15 @@ thread_local! {
     static BAND: RefCell<KeptBand> = const { RefCell::new(None) };
 }
 
-/// Drops the backdrops kept between repaints; a host calls it once its last logon screen is gone.
+/// Drops the backdrops kept between repaints, each as large as its output; a host calls it once its
+/// last logon, lock or security page is gone.
 pub fn forget_art() {
     BACKDROPS.take();
     BAND.take();
 }
 
-#[cfg(test)]
+/// For tests here and of a host.
+#[doc(hidden)]
 pub fn kept_art() -> usize {
     BACKDROPS.with_borrow(Vec::len) + BAND.with_borrow(|b| usize::from(b.is_some()))
 }

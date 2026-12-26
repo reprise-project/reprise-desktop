@@ -92,6 +92,7 @@ pub fn hide(state: &mut State) {
     for c in s.covers {
         state.destroy_redrawn(c.tree);
     }
+    crate::logonview::forget_art(state);
     crate::access::touch(state);
 }
 
@@ -121,8 +122,7 @@ pub(crate) fn redraw(state: &mut State) {
             crate::lockview::fill_wall(state, &c.output, wall);
         }
         if c.output == page_on {
-            let screen = *c.screen.get_or_insert_with(|| state.scene.buffer_create(c.tree));
-            draw_page(state, &c.output, screen);
+            c.screen.get_or_insert_with(|| state.scene.buffer_create(c.tree));
         }
     }
     let trees: Vec<_> = covers.iter().map(|c| c.tree.into()).collect();
@@ -130,6 +130,19 @@ pub(crate) fn redraw(state: &mut State) {
         s.covers = covers;
     }
     state.redraw_nodes(Vec::new(), &trees);
+    redraw_page(state);
+}
+
+/// Leaves the covers of the other outputs as they are.
+fn redraw_page(state: &mut State) {
+    let page = state.security.shown.as_ref().and_then(|s| {
+        let screen = s.covers.iter().find_map(|c| c.screen)?;
+        Some((s.output.clone(), screen))
+    });
+    if let Some((output, screen)) = page {
+        draw_page(state, &output, screen);
+        state.redraw_nodes(Vec::new(), &[screen.into()]);
+    }
     crate::access::touch(state);
 }
 
@@ -208,14 +221,14 @@ pub fn key(state: &mut State, sym: u32, mods: u32) {
 fn act(state: &mut State, e: Option<Event>) {
     match e {
         None | Some(Event::None) => {}
-        Some(Event::Redraw) => redraw(state),
+        Some(Event::Redraw) => redraw_page(state),
         Some(Event::Close) => hide(state),
         Some(Event::Pick(item)) => {
             hide(state);
             pick(state, item);
         }
         Some(Event::Power) => {
-            redraw(state);
+            redraw_page(state);
             open_power_menu(state);
         }
     }
