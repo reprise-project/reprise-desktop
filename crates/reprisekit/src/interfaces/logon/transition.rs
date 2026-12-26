@@ -117,7 +117,7 @@ impl Drawn<'_> {
     }
 
     fn before(&self, motion: &Motion) -> (Logon, LogonLayout) {
-        let mut was = motion.was.model().clone();
+        let mut was = (*motion.was).clone();
         was.spin = self.m.spin;
         let l = logon_layout(&was, self.theme, self.text, self.l.output);
         (was, l)

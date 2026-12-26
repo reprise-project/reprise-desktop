@@ -14,7 +14,7 @@ use crate::textedit::{EditKey, Limit, TextEdit};
 
 pub mod media;
 mod motion;
-pub use motion::{Change, Motion, Moves, Plan, Slice, Was, Window};
+pub use motion::{Change, Motion, Moves, Plan, Slice, Window};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogonUser {
