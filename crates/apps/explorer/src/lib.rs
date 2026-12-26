@@ -1302,7 +1302,11 @@ impl Explorer {
             cmdbar: chrome::command_bar(),
             cmdbar_acts: Vec::new(),
             address: AddressBar::new(vec![ListItem::new("")], 0, None),
-            navrow: Default::default(),
+            navrow: {
+                let mut row = reprisekit::controls::navrow::NavRow::default();
+                row.crumbs.drops = true;
+                row
+            },
             crumb_drop: None,
             crumb_places: Vec::new(),
             search_crumb: None,

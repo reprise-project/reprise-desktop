@@ -8,7 +8,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::addressbar::{self, AddressBar};
-use crate::controls::combo::{self, ListItem};
+use crate::controls::combo;
 use crate::controls::form::Key;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::searchfield;
@@ -42,7 +42,7 @@ pub struct Crumb {
 #[derive(Clone, Debug)]
 pub struct Breadcrumb {
     pub crumbs: Vec<Crumb>,
-    /// Its drop list is the typed-path history.
+    /// Without a list ([`addressbar::field_layout`]).
     pub edit: AddressBar,
     editing: bool,
     /// The field takes it back when an edit is cancelled.
@@ -56,6 +56,8 @@ pub struct Breadcrumb {
     pub searching: bool,
     /// No chevron follows the last crumb. [`Breadcrumb::set_place`] clears it.
     pub leaf: bool,
+    /// The host opens a list on [`Event::OpenHistory`]; without one the row has no drop for it.
+    pub drops: bool,
 }
 
 impl Default for Breadcrumb {
@@ -77,6 +79,7 @@ impl Breadcrumb {
             field_hot: false,
             searching: false,
             leaf: false,
+            drops: false,
         }
     }
 
@@ -97,14 +100,6 @@ impl Breadcrumb {
 
     pub fn set_icon(&mut self, icon: Option<Canvas>) {
         self.edit.combo.icon = icon;
-    }
-
-    /// Newest first.
-    pub fn set_history(&mut self, rows: Vec<ListItem>) {
-        let n = rows.len().max(1);
-        self.edit.combo.items = rows;
-        self.edit.combo.rows = n;
-        self.edit.combo.open = None;
     }
 
     /// The place's text is selected.
@@ -172,16 +167,7 @@ impl Breadcrumb {
                 self.open_menu = Some(Hit::Overflow);
                 Event::OpenOverflow
             }
-            Hit::History => {
-                if !self.editing {
-                    self.start_edit();
-                }
-                self.edit.combo.close_completion();
-                if !self.edit.combo.items.is_empty() {
-                    self.edit.combo.toggle();
-                }
-                Event::OpenHistory
-            }
+            Hit::History => Event::OpenHistory,
             Hit::Edit(h) => self.edit_event(|ab| ab.click(h, at, extend, &lay.edit, text, px)),
             Hit::None => Event::None,
         }
@@ -229,7 +215,7 @@ impl Breadcrumb {
         self.edit_event(|ab| ab.key(k))
     }
 
-    /// Ahead of the field's own editing: Enter goes, Esc closes an open list or returns to the
+    /// Ahead of the field's own editing: Enter goes, Esc closes the completion or returns to the
     /// crumbs. `None` for a key the field keeps and for any key outside edit mode.
     pub fn list_key(&mut self, key: &Key) -> Option<Event> {
         if !self.editing {
@@ -237,10 +223,6 @@ impl Breadcrumb {
         }
         match key {
             Key::Enter => Some(self.enter()),
-            Key::Escape if self.edit.combo.open.is_some() => {
-                self.edit.combo.open = None;
-                Some(Event::Redraw)
-            }
             Key::Escape if self.edit.combo.completing() => {
                 self.edit.combo.close_completion();
                 Some(Event::Redraw)
@@ -256,7 +238,7 @@ impl Breadcrumb {
         }
     }
 
-    /// The history row picked, else the typed text.
+    /// Goes to the typed text.
     pub fn enter(&mut self) -> Event {
         if !self.editing {
             return Event::None;
@@ -279,13 +261,12 @@ impl Breadcrumb {
     fn edit_event(&mut self, f: impl FnOnce(&mut AddressBar) -> addressbar::Event) -> Event {
         match f(&mut self.edit) {
             addressbar::Event::None => Event::None,
-            addressbar::Event::Redraw => Event::Redraw,
+            addressbar::Event::Redraw | addressbar::Event::Pick(_) => Event::Redraw,
             addressbar::Event::Navigate(t) => {
                 self.edit.combo.close_completion();
                 self.cancel_edit();
                 Event::Go(t)
             }
-            addressbar::Event::Pick(i) => Event::Pick(i),
         }
     }
 }
@@ -331,7 +312,7 @@ pub fn layout(
     // The frame and Refresh share the column between them.
     let frame = Rect::new(field.x, field.y, refresh.x + 1 - field.x, field.height);
     let (y, h) = (field.y + 1, (field.height - 2).max(0));
-    let history_w = u.len(HISTORY_W);
+    let history_w = if b.drops { u.len(HISTORY_W) } else { 0 };
     let history = Rect::new(refresh.x + 1 - history_w, y, history_w, h);
     let side = combo::field_icon_px(u, field.height);
     let icon = Rect::new(field.x + u.len(ICON_X), field.y + (field.height - side) / 2, side, side);
@@ -420,9 +401,6 @@ pub fn hit(b: &Breadcrumb, lay: &Layout, x: i32, y: i32) -> Hit {
         return Hit::Refresh;
     }
     if b.editing {
-        if lay.edit.combo.drop.contains(x, y) {
-            return Hit::History;
-        }
         return match addressbar::hit(&b.edit, &lay.edit, x, y) {
             addressbar::Hit::Nothing => Hit::None,
             h => Hit::Edit(h),
@@ -464,8 +442,6 @@ pub enum Event {
     Crumb(usize),
     /// The typed path.
     Go(String),
-    /// From the drop list.
-    Pick(usize),
     /// The host fills crumb `i`'s menu with that folder's subfolders.
     OpenChevron(usize),
     /// The host lists [`Layout::folded`]'s crumbs.
@@ -573,10 +549,12 @@ pub fn draw(
         let g = if open { Glyph::ArrowDown } else { Glyph::ArrowRight };
         arrow(c, g, seg.chevron);
     }
-    if let Some(state) = lit(b, Hit::History) {
-        draw_box(c, p, lay.history, state);
+    if b.drops {
+        if let Some(state) = lit(b, Hit::History) {
+            draw_box(c, p, lay.history, state);
+        }
+        arrow(c, Glyph::ArrowDown, lay.history);
     }
-    arrow(c, Glyph::ArrowDown, lay.history);
 }
 
 /// A segment and its chevron light together: the one under the pointer blue, its partner grey when
@@ -699,7 +677,10 @@ pub fn access(
                 button(tree, ("chevron", seg.crumb), seg.chevron, &chevron);
             }
         }
-        button(tree, ("history", 0), lay.history, &name(Hit::History).unwrap_or_default());
+        if b.drops {
+            let drop = name(Hit::History).unwrap_or_default();
+            button(tree, ("history", 0), lay.history, &drop);
+        }
         bar
     };
     button(tree, ("refresh", 0), lay.refresh, &name(Hit::Refresh).unwrap_or_default());

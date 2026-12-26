@@ -15,6 +15,7 @@ const LABEL_W: i32 = 110;
 
 fn place() -> Breadcrumb {
     let mut b = Breadcrumb::new();
+    b.drops = true;
     let crumbs = ["Computer", "Local Disk (/)", "home", "Music"]
         .map(|label| Crumb { label: label.to_string(), inert: false })
         .to_vec();

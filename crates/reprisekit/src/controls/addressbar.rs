@@ -300,8 +300,10 @@ pub fn layout(
     }
 }
 
-/// No label or Go: the breadcrumb's edit mode.
+/// No label or Go: the breadcrumb's edit mode. A field without places to list has no drop button.
 pub fn field_layout(ab: &AddressBar, field: Rect, cm: &ControlMetrics) -> Layout {
+    let combo_drop = if ab.combo.items.is_empty() { 0 } else { cm.combo_drop };
+    let cm = &ControlMetrics { combo_drop, ..*cm };
     let none = Rect::new(field.x, field.y, 0, field.height);
     Layout {
         label: none,

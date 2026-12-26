@@ -26,6 +26,7 @@ fn crumb(label: &str) -> Crumb {
 
 fn home_music() -> Breadcrumb {
     let mut b = Breadcrumb::new();
+    b.drops = true;
     let crumbs = vec![crumb("Home"), crumb("Music"), crumb("Albums")];
     b.set_place(crumbs, None, "/home/u/Music/Albums");
     b
@@ -247,18 +248,27 @@ fn enter_in_edit_goes_and_returns_to_crumbs() {
 }
 
 #[test]
-fn the_history_drop_opens_the_edit_with_its_list() {
-    let mut b = home_music();
-    b.set_history(vec![ListItem::new("/tmp"), ListItem::new("/etc")]);
-    let l = lay(&b, FIELD);
-    let (x, y) = mid(l.history);
-    let h = hit(&b, &l, x, y);
-    assert_eq!(h, Hit::History);
-    assert_eq!(b.press(h, Click::single(x, y), false, &l, &stub(), PX), Event::OpenHistory);
-    assert!(b.editing());
-    assert!(b.edit.combo.open.is_some(), "the list is open");
-    assert_eq!(b.list_key(&Key::Escape), Some(Event::Redraw));
-    assert!(b.editing(), "the first Esc closes the list only");
+fn only_a_row_whose_host_lists_places_has_the_history_drop() {
+    for drops in [true, false] {
+        let mut b = home_music();
+        b.drops = drops;
+        let l = lay(&b, FIELD);
+        let (_, y) = mid(l.frame);
+        let press = |b: &mut Breadcrumb, x| {
+            let h = hit(b, &l, x, y);
+            b.press(h, Click::single(x, y), false, &l, &stub(), PX)
+        };
+        let last = l.frame.right() - 2;
+        let does = if drops { Event::OpenHistory } else { Event::Redraw };
+        assert_eq!(press(&mut b, last), does, "drops {drops}");
+        assert_eq!(b.editing(), !drops, "a press on the field's blank edits");
+        b.start_edit();
+        assert!((l.frame.x..l.frame.right()).all(|x| hit(&b, &l, x, y) != Hit::History));
+        b.focus_lost();
+        let mut tree = Tree::window("Settings", (420, 30));
+        access(&b, &l, &stub(), PX, &mut tree, access::ROOT);
+        assert_eq!(tree.find(Role::Button, "Previous Locations").is_some(), drops);
+    }
 }
 
 #[test]

@@ -239,7 +239,6 @@ impl Explorer {
             },
             breadcrumb::Event::Go(text) => self.run(Command::Navigate(text), ctx),
             breadcrumb::Event::Refresh => self.run(Command::Refresh, ctx),
-            breadcrumb::Event::Pick(i) => self.address_event(addressbar::Event::Pick(i), ctx),
             breadcrumb::Event::OpenChevron(i) => {
                 let seg = bl.segments.iter().find(|s| s.crumb == i);
                 let r = seg.map_or(bl.overflow, |s| s.chevron);

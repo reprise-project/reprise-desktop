@@ -803,6 +803,7 @@ impl PropSheet {
     }
 
     pub fn leave(&mut self) -> Event {
+        self.row.end_sweep();
         let bar = self.on_list(|list, _| list.bar_leave()) | self.scroll.leave();
         let i = self.tabs.open;
         let row = self.on_list(|list, _| list.hover(None)) && self.pages[i].styled();

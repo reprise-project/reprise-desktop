@@ -938,7 +938,9 @@ pub fn draw(
     } else {
         text.draw(c, tr, &value, false, cs.button_text, Align::Left, px);
     }
-    draw_combo_drop(c, p, lay.drop.scaled(s), combo.enabled, lit.drop, editable);
+    if lay.drop.width > 0 {
+        draw_combo_drop(c, p, lay.drop.scaled(s), combo.enabled, lit.drop, editable);
+    }
 }
 
 /// Whether [`draw`] cut a drop-down list's picked value to an ellipsis; `px` and `s` are what
