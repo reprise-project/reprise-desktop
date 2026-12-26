@@ -8,9 +8,11 @@
 use std::collections::BTreeMap;
 
 use reprisebus::tray::Pad;
+use repriseconf::startmenu::{in_blocks, push, tables};
+use repriseconf::{Key, key};
 use reprisekit::controls::form::{Form, Item};
 use reprisekit::raster::Rect;
-use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item as TomlItem, Table, Value};
+use toml_edit::{DocumentMut, InlineTable, Item as TomlItem, Table, TableLike, Value};
 
 use crate::model::Label;
 use crate::pages::{Area, GX, X};
@@ -207,7 +209,7 @@ pub fn set_step(list: &mut Vec<PadEntry>, name: &str, step: Step, units: i32) {
     }
 }
 
-const KEY: &str = "tablet_pads";
+const KEY: Key = key("", "tablet_pads");
 const STEPS: [&str; 2] = ["ring_step", "strip_step"];
 
 fn steps(e: &PadEntry) -> [Option<f64>; 2] {
@@ -238,11 +240,9 @@ fn write_map<K: ToString>(t: &mut Table, key: &str, map: &BTreeMap<K, String>) {
 
 /// Anything but an array of tables reads as none.
 pub fn read(doc: &DocumentMut) -> Vec<PadEntry> {
-    let Some(list) = doc.get(KEY).and_then(TomlItem::as_array_of_tables) else {
-        return Vec::new();
-    };
-    let text = |t: &Table, k: &str| t.get(k).and_then(TomlItem::as_str).unwrap_or("").to_string();
-    let map = |t: &Table, k: &str| -> Vec<(String, String)> {
+    let text =
+        |t: &dyn TableLike, k: &str| t.get(k).and_then(TomlItem::as_str).unwrap_or("").to_string();
+    let map = |t: &dyn TableLike, k: &str| -> Vec<(String, String)> {
         (t.get(k).and_then(TomlItem::as_table_like))
             .map(|b| {
                 b.iter()
@@ -251,12 +251,12 @@ pub fn read(doc: &DocumentMut) -> Vec<PadEntry> {
             })
             .unwrap_or_default()
     };
-    let number = |t: &Table, k: &str| {
+    let number = |t: &dyn TableLike, k: &str| {
         let v = t.get(k)?.as_value()?;
         let n = v.as_float().or_else(|| v.as_integer().map(|n| n as f64))?;
         n.is_finite().then_some(n)
     };
-    list.iter()
+    (repriseconf::get(doc, &KEY).and_then(tables).unwrap_or_default().into_iter())
         .map(|t| PadEntry {
             name: text(t, "name"),
             buttons: (map(t, "buttons").into_iter())
@@ -273,28 +273,22 @@ pub fn read(doc: &DocumentMut) -> Vec<PadEntry> {
         .collect()
 }
 
-/// Entries that differ from `base` are written in place by their index; new ones go last.
-pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
+/// Entries that differ from `base` are written in place by their index; new ones go last. Err when
+/// the file holds something else than a list of tables there.
+pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) -> Result<(), String> {
     if want == base {
-        return;
+        return Ok(());
     }
-    if doc.get(KEY).is_none() {
-        doc[KEY] = TomlItem::ArrayOfTables(ArrayOfTables::new());
-    }
-    let Some(list) = doc[KEY].as_array_of_tables_mut() else {
-        log::warn!(
-            "tablet_pads is not a list of tables; the Tablet page's changes are not written"
-        );
-        return;
-    };
+    in_blocks(doc, &KEY)?;
     for (i, e) in want.iter().enumerate() {
         if base.get(i) == Some(e) {
             continue;
         }
-        if list.get(i).is_none() {
-            list.push(Table::new());
+        if repriseconf::get(doc, &KEY).and_then(tables).is_none_or(|l| i >= l.len()) {
+            push(doc, &KEY, Table::new());
         }
-        let t = list.get_mut(i).expect("pushed above");
+        let list = doc[KEY.name].as_array_of_tables_mut();
+        let t = list.and_then(|l| l.get_mut(i)).expect("pushed above");
         let old = base.get(i).cloned().unwrap_or_default();
         if e.name != old.name && !e.name.is_empty() {
             set(t, "name", &e.name);
@@ -325,6 +319,7 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
             }
         }
     }
+    Ok(())
 }
 
 /// (value, row): "mode", an action's name, or a chord as `[[keybinds]]` spell it.
@@ -558,7 +553,7 @@ mod tests {
         bind(&mut want, "Wacom Intuos Pad", Slot::Button(2), "ctrl+z");
         bind(&mut want, "Wacom Intuos Pad", Slot::Turn("ring_up"), "");
         bind(&mut want, "HUION Pad", Slot::Turn("strip_down"), "mode");
-        write(&mut doc, &want, &base);
+        write(&mut doc, &want, &base).unwrap();
         let out = doc.to_string();
         assert!(out.contains("name = \"Wacom*\" # mine"), "{out}");
         assert!(out.contains("buttons = { 1 = \"run\", 2 = \"ctrl+z\" }"), "{out}");
@@ -587,14 +582,14 @@ mod tests {
                 ..PadEntry::default()
             }]
         );
-        write(&mut doc, &base.clone(), &base);
+        write(&mut doc, &base.clone(), &base).unwrap();
         assert_eq!(doc.to_string(), text, "nothing moved, nothing written");
 
         let mut want = base.clone();
         let name = "Reprise Test Pad";
         bind(&mut want, name, Slot::Turn("dial_down"), "minus");
         set_step(&mut want, name, Step::Ring, 30);
-        write(&mut doc, &want, &base);
+        write(&mut doc, &want, &base).unwrap();
         let out = doc.to_string();
         assert_eq!(
             out,
@@ -606,7 +601,7 @@ mod tests {
         bind(&mut want, name, Slot::Key("onscreen_keyboard"), "mode");
         bind(&mut want, name, Slot::Turn("dial_up"), "");
         set_step(&mut want, name, Step::Strip, 20);
-        write(&mut doc, &want, &base);
+        write(&mut doc, &want, &base).unwrap();
         let out = doc.to_string();
         assert!(
             out.contains("keys = { controlpanel = \"run\", onscreen_keyboard = \"mode\" }"),
@@ -620,7 +615,7 @@ mod tests {
     #[test]
     fn nothing_changed_writes_nothing() {
         let mut doc: DocumentMut = "a = 1\n".parse().unwrap();
-        write(&mut doc, &[], &[]);
+        write(&mut doc, &[], &[]).unwrap();
         assert_eq!(doc.to_string(), "a = 1\n");
     }
 

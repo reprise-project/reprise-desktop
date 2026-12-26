@@ -1,77 +1,44 @@
 //! The `[[outputs]]` entries of `config.toml`, block or inline, as Reprise Settings and Set as
 //! Desktop Background edit them; `toml_edit` leaves the rest of the file as it was.
 
-use reprisekit::tr;
-use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, Value, value};
+use crate::startmenu;
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, value};
 
-/// Err when `outputs` is neither absent nor an array of tables, block or inline. Reads only, so
-/// callers check before they mutate.
+const OUTPUTS: crate::Key = crate::key("", "outputs");
+
+/// Reads only, so callers check before they mutate. Err as [`check_list`](startmenu::check_list).
 pub fn check_outputs(doc: &DocumentMut) -> Result<(), String> {
-    match doc.get("outputs") {
-        None | Some(Item::ArrayOfTables(_)) => Ok(()),
-        Some(Item::Value(Value::Array(a))) => {
-            if a.iter().all(Value::is_inline_table) {
-                Ok(())
-            } else {
-                Err(tr!("outputs-holds-something-that-is-not"))
-            }
-        }
-        Some(_) => Err(tr!("outputs-is-not-an-array-of")),
-    }
+    startmenu::check_list(doc, &OUTPUTS)
 }
 
-/// The `[[outputs]]` array, made when the file has none, an inline one rewritten in block form.
+/// The `[[outputs]]` array, an inline one rewritten in block form; None without an entry.
 /// [`check_outputs`] must have passed.
-pub fn outputs_mut(doc: &mut DocumentMut) -> &mut ArrayOfTables {
-    if matches!(doc.get("outputs"), Some(Item::Value(Value::Array(_)))) {
-        let Some(Item::Value(Value::Array(inline))) = doc.remove("outputs") else {
-            unreachable!("checked above")
-        };
-        let blocks = inline
-            .into_iter()
-            .filter_map(|v| match v {
-                Value::InlineTable(t) => Some(t.into_table()),
-                _ => None,
-            })
-            .collect();
-        doc.insert("outputs", Item::ArrayOfTables(blocks));
-    }
-    doc.entry("outputs")
-        .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()))
-        .as_array_of_tables_mut()
-        .expect("an array of tables after check_outputs")
+pub fn outputs_mut(doc: &mut DocumentMut) -> Option<&mut ArrayOfTables> {
+    startmenu::in_blocks(doc, &OUTPUTS).expect("check_outputs passed");
+    doc.get_mut(OUTPUTS.name).and_then(Item::as_array_of_tables_mut)
 }
 
 pub fn entries(doc: &DocumentMut) -> Vec<&dyn TableLike> {
-    match doc.get("outputs") {
-        Some(Item::ArrayOfTables(a)) => a.iter().map(|t| t as &dyn TableLike).collect(),
-        Some(Item::Value(Value::Array(a))) => {
-            a.iter().filter_map(Value::as_inline_table).map(|t| t as &dyn TableLike).collect()
-        }
-        _ => Vec::new(),
-    }
+    doc.get(OUTPUTS.name).and_then(startmenu::tables).unwrap_or_default()
 }
 
 /// The `[[outputs]]` entry called `name`, added at the end when there is none. [`check_outputs`]
 /// must have passed.
 pub fn entry_mut<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut Table {
-    // Trailing comments are the document's and would print after a new entry: they go in front.
-    let listed = entries(doc).iter().any(|t| t.get("name").and_then(Item::as_str) == Some(name));
-    let mut tail = String::new();
-    if !listed {
-        tail = doc.trailing().as_str().unwrap_or_default().to_string();
-        doc.set_trailing("");
-    }
-    let outputs = outputs_mut(doc);
-    let found = outputs.iter().position(|t| t.get("name").and_then(Item::as_str) == Some(name));
-    let index = found.unwrap_or_else(|| {
+    let named = |t: &&dyn TableLike| t.get("name").and_then(Item::as_str) == Some(name);
+    let found = entries(doc).iter().position(named);
+    if found.is_none() {
         let mut t = Table::new();
         t["name"] = value(name);
+        // Trailing comments are the document's and would print after a new entry: they go in front.
+        let tail = doc.trailing().as_str().unwrap_or_default();
         if !tail.trim().is_empty() {
             t.decor_mut().set_prefix(format!("{tail}\n"));
         }
-        outputs.push(t);
-        outputs.len() - 1
-    });
-    outputs.get_mut(index).expect("a found entry or the one just pushed")
+        doc.set_trailing("");
+        startmenu::push(doc, &OUTPUTS, t);
+    }
+    let outputs = outputs_mut(doc).expect("found or pushed above");
+    let last = outputs.len() - 1;
+    outputs.get_mut(found.unwrap_or(last)).expect("a found entry or the one just pushed")
 }

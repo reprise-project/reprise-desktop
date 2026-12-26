@@ -96,8 +96,8 @@ pub fn write_wallpapers(
                 .position(|t| named(*t))
                 .expect("entry_mut found or added the entry")
         });
-        let outputs = outputs_mut(doc);
-        let table = outputs.get_mut(at).expect("an entry of outputs");
+        let outputs = outputs_mut(doc).expect("an entry of outputs");
+        let table = outputs.get_mut(at).expect("found above");
         for (k, v, was) in keys {
             if v == was {
                 continue;
@@ -349,19 +349,29 @@ mod tests {
 
     #[test]
     fn an_inline_outputs_array_is_edited_not_refused() {
-        let text = "outputs = [{ name = \"DP-1\", scale = 2 }, { name = \"DP-2\" }]\n";
-        let out =
-            set_output(text, "DP-1", &OutputKeys { mode: Some((1920, 1080, 60_000)), ..keys() })
-                .unwrap();
-        let doc: DocumentMut = out.parse().unwrap();
-        let outputs = doc["outputs"].as_array_of_tables().expect("block form now");
-        assert_eq!(outputs.len(), 2);
-        let dp1 = outputs.get(0).unwrap();
-        assert_eq!(dp1["scale"].as_integer(), Some(2));
-        assert_eq!(dp1["mode"].as_str(), Some("1920x1080@60"));
+        let mode = OutputKeys { mode: Some((1920, 1080, 60_000)), ..keys() };
+        for (list, blocks) in [
+            (
+                "# the desk\n  { name = \"DP-1\", scale = 2 }, { name = \"DP-2\" }",
+                "\n# the desk\n[[outputs]]\nname = \"DP-1\"\nscale = 2\nmode = \"1920x1080@60\"\n\n\
+                 [[outputs]]\nname = \"DP-2\"\n",
+            ),
+            (
+                "# { name = \"DP-2\" },",
+                "# { name = \"DP-2\" },\n[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\n",
+            ),
+        ] {
+            let text = format!("# screens\noutputs = [\n  {list}\n] # mine\n");
+            let out = set_output(&text, "DP-1", &mode).unwrap();
+            assert_eq!(out, format!("# screens\n# mine\n{blocks}"));
+        }
         assert_eq!(
             set_output("outputs = [1]\n", "DP-1", &keys()).unwrap_err(),
-            Unsaved::Refused("`outputs` holds something that is not a table".into())
+            Unsaved::Refused(
+                "outputs in config.toml is not a list of [[outputs]] tables. Correct it, then try \
+                 again."
+                    .into()
+            )
         );
     }
 
@@ -460,7 +470,9 @@ mod tests {
         std::fs::write(&path, "outputs = 1\n").unwrap();
         assert_eq!(
             save(&path, &vrr),
-            Err("The display setting was not saved: `outputs` is not an array of tables.".into()),
+            Err("The display setting was not saved: outputs in config.toml is not a list of \
+                 [[outputs]] tables. Correct it, then try again."
+                .into()),
             "a refused value says why"
         );
         let _ = std::fs::remove_dir_all(&dir);

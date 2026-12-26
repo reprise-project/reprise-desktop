@@ -135,21 +135,22 @@ pub fn save_recycle_bin(path: &Path, policy: reprisefs::bincap::Policy) {
 }
 
 /// Drops Always Open Here's rule for `app_id` and appends `rule`; hand-written rules stay. Err when
-/// `text` is not TOML or `window_rules` is not an array of tables.
+/// `text` is not TOML or `window_rules` is no list of tables.
 pub fn set_open_here(
     text: &str,
     app_id: &str,
     rule: Option<&crate::windowrules::WindowRule>,
 ) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-    if !doc.contains_key("window_rules") {
-        if rule.is_none() {
-            return Ok(text.to_string());
-        }
+    repriseconf::startmenu::in_blocks(&mut doc, &repriseconf::key("", "window_rules"))?;
+    let listed = doc.get("window_rules").is_some_and(Item::is_array_of_tables);
+    if !listed && rule.is_none() {
+        return Ok(text.to_string());
+    }
+    if !listed {
         doc.insert("window_rules", Item::ArrayOfTables(ArrayOfTables::new()));
     }
-    let rules = (doc["window_rules"].as_array_of_tables_mut())
-        .ok_or("window_rules is not an array of tables")?;
+    let rules = doc["window_rules"].as_array_of_tables_mut().expect("made above");
     rules.retain(|t| {
         !(t.get("from_menu").and_then(Item::as_bool) == Some(true)
             && t.get("app_id").and_then(Item::as_str) == Some(app_id))
@@ -347,6 +348,9 @@ mod tests {
         assert_eq!(set_open_here(&only, "foot", None).unwrap(), none);
         assert_eq!(set_open_here(none, "foot", None).unwrap(), none);
         assert!(set_open_here("window_rules = 1\n", "foot", None).is_err());
+        let line = "window_rules = [{ app_id = \"foot\", sticky = true }]\n";
+        let out = set_open_here(line, "foot", Some(&mine(10, false))).unwrap();
+        assert_eq!(Config::parse(&out).unwrap().window_rules.len(), 2, "{out}");
     }
 
     #[test]

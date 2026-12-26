@@ -666,6 +666,86 @@ fn a_keybinds_table_in_the_file_layers_over_the_defaults() {
 }
 
 #[test]
+fn the_gpu_the_file_names_is_read_and_left_alone() {
+    let text = "[display]\ngpu = \"/dev/dri/card1\"\n";
+    let s = load(text);
+    assert_eq!(s.display_gpu.as_deref(), Some(std::path::Path::new("/dev/dri/card1")));
+    let out = save(text, &Settings { shm_gpu_copy: true, ..s.clone() }, &s).unwrap();
+    assert_eq!(out, format!("{text}shm_gpu_copy = true\n"));
+}
+
+#[test]
+fn a_changed_shortcut_leaves_the_files_comments_and_every_other_row_in_its_place() {
+    let row = |keys: &str, action: &str| format!("keys = \"{keys}\"\naction = \"{action}\"\n");
+    let mine = format!(
+        "# my terminal\n[[keybinds]]\nkeys = \"Super+t\"\naction = \"spawn\"\ncommand = \"foot\"\n\n\
+         # never by mistake\n[[keybinds]]\nkeys = \"super+q\" # Alt+F4 does\naction = \"none\"\n\n\
+         # as it comes\n[[keybinds]]\n{}\n\
+         # lock it\n[[keybinds]]\nkeys = \"Super+F9\" # by hand\naction = \"lock\"\n\n\
+         # not yet\n[[keybinds]]\nkeys = \"Super+F10\"\nacton = \"lock\"\n\n\
+         # off for now\n[[keybinds]]\n{}\n\
+         [[keybinds]]\n{}",
+        row("Super+e", "explorer"),
+        row("Super+F8", "none"),
+        row("Super+F11", "lock"),
+    );
+    let example = include_str!("../../../../../config.example.toml");
+    for (text, was, now) in [
+        (mine.as_str(), ("Super+F11", "lock"), ("Super+F12", "lock")),
+        (&mine, ("Super+e", "explorer"), ("Super+e", "lock")),
+        (example, ("Super+Down", "snap-down"), ("Super+Down", "lock")),
+    ] {
+        let base = load(text);
+        let mut want = base.clone();
+        let i = want.shortcuts.iter().position(|b| b.keys == was.0).unwrap();
+        replace(&mut want, i, Shortcut::new(now.0, now.1, ""));
+        let changed = text.replacen(&row(was.0, was.1), &row(now.0, now.1), 1);
+        assert_ne!(changed, text, "{was:?}");
+        assert_eq!(save(text, &want, &base).unwrap(), changed, "{was:?}");
+    }
+}
+
+#[test]
+fn a_list_written_on_one_line_is_changed_and_what_is_no_list_is_refused() {
+    let program = "global_shortcuts = [{ app = \"t\", id = \"talk\", keys = \"F8\" }]\n";
+    let bind = "keybinds = [{ keys = \"Super+F9\", action = \"lock\" }]\n";
+    let pad = "tablet_pads = [{ name = \"Pad\", ring_step = 10 }]\n";
+    let rule = "window_rules = [{ app_id = \"foot\" }]\n";
+    let moved = |s: &mut Settings| {
+        s.programs.iter_mut().for_each(|p| p.keys = "F9".into());
+        s.shortcuts.push(Shortcut::new("Super+F10", "lock", ""));
+        crate::tabletpage::bind(
+            &mut s.tablet_pads,
+            "Pad",
+            crate::tabletpage::Slot::Button(1),
+            "ctrl+z",
+        );
+        s.window_rules
+            .push(crate::windowrules::Rule { app_id: "kate".into(), ..Default::default() });
+    };
+    let text = format!("{program}{bind}{pad}{rule}");
+    let base = load(&text);
+    let mut want = base.clone();
+    moved(&mut want);
+    let out = save(&text, &want, &base).unwrap();
+    assert_eq!(load(&out), want, "{out}");
+    for name in ["keybinds", "tablet_pads", "window_rules"] {
+        for text in [format!("{name} = [\"x\"]\n"), format!("[{name}]\nkeys = \"x\"\n")] {
+            let base = load(&text);
+            let mut want = base.clone();
+            moved(&mut want);
+            assert!(save(&text, &want, &base).unwrap_err().starts_with(name), "{text}");
+        }
+        let text = format!("{name} = [\n  # old\n] # mine\n");
+        let base = load(&text);
+        let mut want = base.clone();
+        moved(&mut want);
+        let out = save(&text, &want, &base).unwrap();
+        assert!(out.starts_with(&format!("# mine\n# old\n[[{name}]]\n")), "{out}");
+    }
+}
+
+#[test]
 fn an_old_screen_order_action_reads_as_its_direction() {
     let text = "[[keybinds]]\nkeys = \"Super+F9\"\naction = \"move-output-prev\"\n";
     let s = load(text);
@@ -839,8 +919,12 @@ fn a_default_moved_onto_another_defaults_chord_reads_the_same_after_a_save() {
 #[test]
 fn validate_refuses_a_shortcut_it_cannot_bind() {
     let mut s = Settings::default();
-    s.shortcuts.push(Shortcut::new("Hyper+x", "close", ""));
-    assert!(validate(&s, &Settings::default()).is_err());
+    s.shortcuts.push(Shortcut::new("Ctrl+Nope", "close", ""));
+    assert_eq!(
+        validate(&s, &Settings::default()),
+        Err("Ctrl+Nope: The key is not one the keyboard layout names, as in b, F5 or Return."
+            .into())
+    );
     s.shortcuts.pop();
     s.shortcuts.push(Shortcut::new("Super+", "close", ""));
     assert!(validate(&s, &Settings::default()).is_err());
@@ -1119,16 +1203,24 @@ fn apply_refuses_equal_dark_hours() {
     assert_eq!(validate(&apart, &Settings::default()), Ok(()));
 }
 
-/// The compositor drops equal quiet hours; a file holding them still opens and takes other changes.
 #[test]
-fn a_file_with_equal_quiet_hours_still_loads_and_applies() {
-    let text = "[notifications]\nquiet_hours = [\"07:00\", \"07:00\"]\n";
-    let s = load(text);
-    assert_eq!(s.quiet_hours, ["07:00", "07:00"]);
-    let bell = Settings { bell: false, ..s.clone() };
-    assert_eq!(validate(&bell, &s), Ok(()));
-    let out = save(text, &bell, &s).unwrap();
-    assert!(out.contains("bell = false"), "{out}");
+fn what_the_file_holds_wrong_does_not_block_apply() {
+    for text in [
+        "[notifications]\nquiet_hours = [\"07:00\", \"07:00\"]\n",
+        "[night_light]\nfrom = \"7:00\"\nto = \"07:00\"\n",
+        "[appearance]\ndark_from = \"07:00\"\ndark_to = \"07:00\"\n",
+        "[[keybinds]]\nkeys = \"Super+foo\"\naction = \"lock\"\n",
+        "[[keybinds]]\nkeys = \"Super+F9\"\naction = \"lokc\"\n",
+        "[window_snapping]\nlayouts = [\"1|0\"]\n",
+        "[[window_rules]]\nstate = \"maximized\"\n",
+    ] {
+        let s = load(text);
+        assert!(validate(&s, &Settings::default()).is_err(), "{text} added here");
+        let bell = Settings { bell: false, ..s.clone() };
+        assert_eq!(validate(&bell, &s), Ok(()), "{text}");
+        let out = save(text, &bell, &s).unwrap();
+        assert!(out.starts_with(text) && out.contains("bell = false"), "{out}");
+    }
 }
 
 #[test]

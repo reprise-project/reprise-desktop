@@ -1,7 +1,7 @@
 //! `[[window_rules]]` as the Window Rules page edits them. Apply writes each rule over the table it
 //! came from, so its comments stay.
 
-use crate::startmenu::{array, in_blocks, paired, rewritten, set_tables, tables};
+use crate::startmenu::{paired, tables, write_list};
 pub use repriseconf::config::file::FileWindowRule as Rule;
 use repriseconf::{Key, key as k};
 use toml_edit::{DocumentMut, Item, TableLike};
@@ -102,19 +102,19 @@ fn alike(pass: usize, r: &Rule, w: &Rule) -> bool {
     }
 }
 
-/// None left drops the key. An inline list goes into `[[window_rules]]` blocks.
-pub fn write(doc: &mut DocumentMut, want: &[Rule], base: &[Rule], have: &[Rule]) {
+/// None left drops the key. An inline list goes into `[[window_rules]]` blocks. Err when the file
+/// holds something else there.
+pub fn write(
+    doc: &mut DocumentMut,
+    want: &[Rule],
+    base: &[Rule],
+    have: &[Rule],
+) -> Result<(), String> {
     if want == base || want == have {
-        return;
-    }
-    if !in_blocks(doc, &KEY) {
-        log::warn!("window_rules lists something no table; the window rules are not saved");
-        return;
+        return Ok(());
     }
     let rules = merge(want, base, have);
-    let old = array(doc, &KEY);
-    let read: Vec<Option<Rule>> = old.iter().map(|t| Some(read_rule(t))).collect();
-    set_tables(doc, &KEY, rewritten(&old, &read, &rules, alike, Rule::table));
+    write_list(doc, &KEY, &rules, |t| Some(read_rule(t)), alike, Rule::table)
 }
 
 #[cfg(test)]
@@ -124,7 +124,7 @@ mod tests {
     fn saved(text: &str, want: &[Rule]) -> String {
         let mut doc: DocumentMut = text.parse().unwrap();
         let have = read(&doc);
-        write(&mut doc, want, &have, &have);
+        write(&mut doc, want, &have, &have).unwrap();
         doc.to_string()
     }
 
@@ -260,14 +260,14 @@ restore = false   # keep
         let mut doc: DocumentMut = FILE.parse().unwrap();
         doc["window_rules"].as_array_of_tables_mut().unwrap().push(menu.table());
         let have = read(&doc);
-        write(&mut doc, &want, &base, &have);
+        write(&mut doc, &want, &base, &have).unwrap();
         let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();
         assert_eq!(ids, ["foot", "reprise.notepad", "kitty", "firefox"]);
 
         let mut doc: DocumentMut = FILE.parse().unwrap();
         doc["window_rules"].as_array_of_tables_mut().unwrap().remove(1);
         let have = read(&doc);
-        write(&mut doc, &want, &base, &have);
+        write(&mut doc, &want, &base, &have).unwrap();
         let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();
         assert_eq!(ids, ["foot", "kitty"], "a rule removed meanwhile stays removed");
     }

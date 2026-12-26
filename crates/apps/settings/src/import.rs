@@ -375,12 +375,6 @@ fn picture_refused(path: &str, sys: &dyn System) -> Option<String> {
     (!sys.is_file(Path::new(path))).then(|| tr!("import-the-file-is-missing"))
 }
 
-/// Why Apply would refuse `want` when it takes `base` (the file's settings) as they are.
-fn refused(want: &Settings, base: &Settings) -> Option<String> {
-    let err = model::validate(want, base).err()?;
-    model::validate(base, base).is_ok().then_some(err)
-}
-
 /// `config` is config.toml's text. The settings that would change something come first, then those
 /// Reprise can't take, greyed with why.
 pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn System) -> Plan {
@@ -447,7 +441,7 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
                 f.apply(&mut t);
                 let why = match f {
                     Setting::Wallpaper { path, .. } => picture_refused(path, sys),
-                    _ => refused(&t, &s),
+                    _ => model::validate(&t, &s).err(),
                 };
                 if let Some(why) = why {
                     let value = match f {
@@ -514,9 +508,7 @@ pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(
             for s in &settings {
                 s.apply(&mut want);
             }
-            if let Some(why) = refused(&want, &base) {
-                return Err(why);
-            }
+            model::validate(&want, &base)?;
             model::save(text, &want, &base)
         });
         written.map_err(|e| reprisefs::ops::save_why(config, &e))??;

@@ -1,9 +1,10 @@
 use super::Settings;
+use repriseconf::startmenu::{paired, tables, write_list};
 use repriseconf::{Key, key as k};
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::keycap::shown_chord;
 use reprisekit::tr;
-use toml_edit::{ArrayOfTables, Item, Table};
+use toml_edit::{DocumentMut, Item, Table, TableLike};
 
 /// One `[[keybinds]]` entry; `keys` as the compositor parses it ("Super+Shift+b"), `command` for
 /// `spawn` alone.
@@ -207,39 +208,66 @@ pub fn program_text(p: &ProgramShortcut, name: &str) -> String {
 
 pub const KEYBINDS: Key = k("", "keybinds");
 
-/// `[[keybinds]]` (or an inline `keybinds = [{...}]`) as shortcuts; None
-/// when the item is neither. An entry without `keys` or `action` is
-/// skipped (the compositor would reject the file).
+fn text(t: &dyn TableLike, name: &str) -> Option<String> {
+    t.get(name).and_then(Item::as_str).map(str::to_string)
+}
+
+/// `[[keybinds]]` as shortcuts, None when it is no list. An entry without `keys` or `action` is
+/// skipped, as the compositor does.
 pub(super) fn read_shortcuts(item: &Item) -> Option<Vec<Shortcut>> {
-    let tables: Vec<&dyn toml_edit::TableLike> = if let Some(a) = item.as_array_of_tables() {
-        a.iter().map(|t| t as &dyn toml_edit::TableLike).collect()
-    } else {
-        item.as_array()?
-            .iter()
-            .filter_map(|v| v.as_inline_table().map(|t| t as &dyn toml_edit::TableLike))
+    Some(tables(item)?.into_iter().filter_map(read_shortcut).collect())
+}
+
+fn read_shortcut(t: &dyn TableLike) -> Option<Shortcut> {
+    Some(Shortcut {
+        keys: text(t, "keys")?,
+        action: repriseconf::keybind::current_name(&text(t, "action")?).into(),
+        command: text(t, "command").unwrap_or_default(),
+        stands_for: None,
+    })
+}
+
+/// `have` is what the file reads as: a row on a chord that `want` leaves alone stays, one that
+/// binds nothing or a default too. Err when the file holds something else than a list of tables.
+pub(super) fn write_shortcuts(
+    doc: &mut DocumentMut,
+    want: &[Shortcut],
+    have: &[Shortcut],
+) -> Result<(), String> {
+    use repriseconf::keybind;
+    let rows = repriseconf::get(doc, &KEYBINDS).and_then(read_shortcuts).unwrap_or_default();
+    let (want, have) = (keybind_entries(want), keybind_entries(have));
+    let does = |list: &[Shortcut], keys: &str| -> Vec<(String, String)> {
+        (list.iter())
+            .filter(|b| b.keys == keys || keybind::same(&b.keys, keys))
+            .map(|b| (b.action.clone(), b.command.clone()))
             .collect()
     };
-    let text = |t: &dyn toml_edit::TableLike, name: &str| {
-        t.get(name).and_then(Item::as_str).map(str::to_string)
+    let stays = |b: &&Shortcut| does(&want, &b.keys) == does(&have, &b.keys);
+    let entries: Vec<Shortcut> =
+        (rows.iter().filter(stays)).chain(want.iter().filter(|b| !stays(b))).cloned().collect();
+    let same = |pass, r: &Shortcut, w: &Shortcut| match pass {
+        0 => r == w,
+        1 => keybind::same(&r.keys, &w.keys),
+        _ => r.action == w.action && r.command == w.command,
     };
-    Some(
-        tables
-            .iter()
-            .filter_map(|t| {
-                Some(Shortcut {
-                    keys: text(*t, "keys")?,
-                    action: repriseconf::keybind::current_name(&text(*t, "action")?).into(),
-                    command: text(*t, "command").unwrap_or_default(),
-                    stands_for: None,
-                })
-            })
-            .collect(),
-    )
+    let mut placed: Vec<_> = paired(&rows, &entries, 3, same).into_iter().zip(entries).collect();
+    placed.sort_by_key(|(at, _)| at.unwrap_or(usize::MAX));
+    let entries: Vec<Shortcut> = placed.into_iter().map(|(_, b)| b).collect();
+    write_list(doc, &KEYBINDS, &entries, read_shortcut, same, |sc| {
+        let mut t = Table::new();
+        t["keys"] = toml_edit::value(&sc.keys);
+        t["action"] = toml_edit::value(&sc.action);
+        if sc.action == "spawn" {
+            t["command"] = toml_edit::value(&sc.command);
+        }
+        t
+    })
 }
 
 /// Each default chord `binds` changes ("none" when nothing holds it), then the binds on no default
 /// chord.
-pub(super) fn keybind_entries(binds: &[Shortcut]) -> Vec<Shortcut> {
+fn keybind_entries(binds: &[Shortcut]) -> Vec<Shortcut> {
     use repriseconf::keybind::{DEFAULTS, NONE, same};
     let mut out = Vec::new();
     for &(keys, action) in DEFAULTS {
@@ -252,20 +280,8 @@ pub(super) fn keybind_entries(binds: &[Shortcut]) -> Vec<Shortcut> {
     }
     let on_a_default = |b: &Shortcut| DEFAULTS.iter().any(|(k, _)| same(&b.keys, k));
     out.extend(binds.iter().filter(|b| !on_a_default(b)).cloned());
-    out
-}
-
-pub(super) fn shortcut_tables(list: &[Shortcut]) -> ArrayOfTables {
-    let mut out = ArrayOfTables::new();
-    for sc in list {
-        let mut t = Table::new();
-        t["keys"] = toml_edit::value(&sc.keys);
-        t["action"] = toml_edit::value(&sc.action);
-        if sc.action == "spawn" {
-            t["command"] = toml_edit::value(&sc.command);
-        }
-        out.push(t);
-    }
+    // Only the entries around it say what a bind stands for.
+    out.iter_mut().for_each(|b| b.stands_for = None);
     out
 }
 
@@ -273,34 +289,36 @@ pub(super) const GLOBALS: Key = k("", "global_shortcuts");
 
 pub(super) const DENIED: Key = k("portal", "shortcuts_denied");
 
-pub(super) fn read_programs(list: &ArrayOfTables) -> Vec<ProgramShortcut> {
-    let text = |t: &Table, name: &str| t.get(name).and_then(Item::as_str).map(str::to_string);
-    list.iter()
-        .filter_map(|t| {
-            Some(ProgramShortcut {
-                app: text(t, "app")?,
-                id: text(t, "id")?,
-                description: text(t, "description").unwrap_or_default(),
-                // The compositor gives a program no key that types text.
-                keys: text(t, "keys")
-                    .filter(|k| !repriseconf::keybind::types_text(k))
-                    .unwrap_or_default(),
-            })
-        })
-        .collect()
+pub(super) fn read_programs(item: &Item) -> Option<Vec<ProgramShortcut>> {
+    Some(tables(item)?.into_iter().filter_map(read_program).collect())
 }
 
-pub(super) fn program_tables(list: &[ProgramShortcut]) -> ArrayOfTables {
-    let mut out = ArrayOfTables::new();
-    for p in list {
+fn read_program(t: &dyn TableLike) -> Option<ProgramShortcut> {
+    Some(ProgramShortcut {
+        app: text(t, "app")?,
+        id: text(t, "id")?,
+        description: text(t, "description").unwrap_or_default(),
+        // The compositor gives a program no key that types text.
+        keys: text(t, "keys").filter(|k| !repriseconf::keybind::types_text(k)).unwrap_or_default(),
+    })
+}
+
+pub(super) fn write_programs(
+    doc: &mut DocumentMut,
+    list: &[ProgramShortcut],
+) -> Result<(), String> {
+    let same = |pass, r: &ProgramShortcut, w: &ProgramShortcut| match pass {
+        0 => r == w,
+        _ => r.app == w.app && r.id == w.id,
+    };
+    write_list(doc, &GLOBALS, list, read_program, same, |p| {
         let mut t = Table::new();
         t["app"] = toml_edit::value(&p.app);
         t["id"] = toml_edit::value(&p.id);
         t["description"] = toml_edit::value(&p.description);
         t["keys"] = toml_edit::value(&p.keys);
-        out.push(t);
-    }
-    out
+        t
+    })
 }
 
 /// Applies `want`'s edits since `base` to `have`, what the file holds now: the portal may have
