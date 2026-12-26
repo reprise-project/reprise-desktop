@@ -641,7 +641,6 @@ impl TaskMgr {
     fn proc_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let p = self.selected_proc()?;
         let file = self.file_of(p).is_some();
-        let own = p.uid == self.uid;
         let row = |label: String, live: bool, act: Act| {
             (MenuItem::item(&label).enabled(live), live.then_some(act))
         };
@@ -651,7 +650,7 @@ impl TaskMgr {
             row(tr!("menu-end-process"), self.may_end(p), Act::EndProcess),
         ];
         if self.page() == Page::Applications {
-            rows.push(row(tr!("menu-end-process-tree"), own, Act::EndProcessTree));
+            rows.push(row(tr!("menu-end-process-tree"), self.may_end(p), Act::EndProcessTree));
         }
         rows.push((MenuItem::Separator, None));
         rows.push(row(tr!("menu-details"), true, Act::Details));
@@ -1548,8 +1547,8 @@ impl TaskMgr {
         };
         let mut all = Vec::new();
         apptree::subtree(node, &mut all);
-        let procs: Vec<&ProcRow> =
-            (all.iter()).map(|&i| &self.snap.procs[i]).filter(|q| q.uid == self.uid).collect();
+        let (procs, left): (Vec<&ProcRow>, Vec<&ProcRow>) =
+            (all.iter()).map(|&i| &self.snap.procs[i]).partition(|q| self.may_end(q));
         if procs.first().is_none_or(|q| q.pid != p.pid) {
             return Reply::none();
         }
@@ -1568,7 +1567,8 @@ impl TaskMgr {
             "end-tree-text",
             name = p.name.as_str(),
             pid = p.pid.to_string(),
-            under = held.len() - 1
+            under = held.len() - 1,
+            left = left.len()
         ));
         self.asks.ask(b, Ask::EndProcess { name: p.name, procs: held });
         Reply::redraw()

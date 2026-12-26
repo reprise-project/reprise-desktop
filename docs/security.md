@@ -716,7 +716,7 @@ An AppImage's icon, name and categories are read by `unsquashfs` in the jail des
 
 **Sessions.** Logging off or locking another user's session goes through logind and its polkit check (`org.freedesktop.login1.manage`, `lock-sessions`), never `pkexec`, `sudo` or a signal. logind lets you end and lock your own sessions without a check. Your own desktop session ends through the compositor, which refuses sandboxed callers and a session that is not its own. That is no barrier between your own sessions, whose programs share one bus.
 
-**Task Manager's helper.** `Show details for all processes`, and `End Process` on another user's process, start `reprise-taskmgr-helper` as root through `pkexec`, with an administrator's password each time. It runs with `no_new_privs`, a seccomp filter and one capability.
+**Task Manager's helper.** `Show details for all processes`, and `End Process` or `End Process Tree` on another user's processes, start `reprise-taskmgr-helper` as root through `pkexec`, with an administrator's password each time. It runs with `no_new_privs`, a seccomp filter and one capability.
 
 - `--inspect` (`org.reprise.taskmgr.inspect`, `CAP_SYS_PTRACE`) tells how much a process read and wrote, its memory totals, the paths of its program, folder and open files, and who holds which socket. It never tells memory, an environment or what a file holds. It ends with Task Manager, at the first wrong request, or after 3 s on one.
 - `--end-process` (`org.reprise.taskmgr.end-process`, `CAP_KILL`) takes at most 16 processes, each with its start time, and signals only those that still match, never process 1 or a kernel thread. Reprise's password box names each of them. Another polkit agent shows only the command line.

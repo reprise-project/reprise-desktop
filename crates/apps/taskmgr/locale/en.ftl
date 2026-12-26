@@ -233,11 +233,16 @@ end-process-text =
     Ending { $name } (PID { $pid }) can lose the data it holds, and a program that needs it may stop working.
 
     Are you sure you want to end this process?
+# $left counts the processes under it of other users, which someone who is no administrator cannot end.
 end-tree-text =
     { $under ->
         [0] Ending { $name } (PID { $pid }) can lose the data it holds, and a program that needs it may stop working.
         [one] Ending { $name } (PID { $pid }) and the process under it can lose the data they hold, and a program that needs them may stop working.
        *[other] Ending { $name } (PID { $pid }) and the { $under } processes under it can lose the data they hold, and a program that needs them may stop working.
+    }{ $left ->
+        [0] {""}
+        [one] {" "}Another user's process under it keeps running.
+       *[other] {" "}{ $left } processes of other users under it keep running.
     }
 
     Are you sure you want to end { $under ->
