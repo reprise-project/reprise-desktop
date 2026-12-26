@@ -182,8 +182,8 @@ impl Client {
     fn send(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
         let req = req.op_attr("requesting-user-name", Value::name(&self.user));
         let head = req.encode_head();
-        let parts: [&[u8]; 2] = [&head, &req.data];
-        let reply = http::post_parts(&self.server, resource, &parts, &self.user, timeout)?;
+        let (data, len) = (&mut req.data.as_slice(), req.data.len() as u64);
+        let reply = http::post_read(&self.server, resource, &head, data, len, &self.user, timeout)?;
         ipp::parse(&reply.body).map_err(|e| {
             log::warn!("cupsd's reply does not read as IPP: {}", e.0);
             Error::NoAnswer(print::Error::BadReply.text())

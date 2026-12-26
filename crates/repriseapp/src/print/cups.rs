@@ -79,6 +79,8 @@ pub enum Error {
     Taken(String),
     /// The job's own file failed, with the system's words.
     Spool(String),
+    /// The file that was being sent did not read to its end, with the reason.
+    Unread(String),
 }
 
 impl Error {
@@ -88,6 +90,7 @@ impl Error {
             Error::Denied => tr!("print-denied"),
             Error::Server { why, .. } => tr!("print-refused", why = why.as_str()),
             Error::Status(code) => tr!("print-status", status = format!("0x{code:04x}")),
+            Error::Http(413) => tr!("print-too-large"),
             Error::Http(code) => tr!("print-http-status", status = *code),
             Error::BadReply => tr!("print-bad-reply"),
             Error::Broken => tr!("print-broken"),
@@ -97,6 +100,7 @@ impl Error {
             Error::NotReady(m) => tr!("print-not-ready-why", why = m.as_str()),
             Error::Taken(name) => tr!("print-name-taken", name = name.as_str()),
             Error::Spool(why) => tr!("print-spool-failed", why = why.as_str()),
+            Error::Unread(why) => tr!("print-unread", why = why.as_str()),
         }
     }
 }
@@ -108,6 +112,7 @@ impl From<http::Error> for Error {
             http::Error::Unreachable(_) => Error::NotRunning,
             http::Error::Denied => Error::Denied,
             http::Error::Io(_) => Error::Broken,
+            http::Error::Unread(why) => Error::Unread(why),
             http::Error::TimedOut(_) => Error::TimedOut,
             http::Error::Status(code) => Error::Http(code),
             http::Error::BadReply(_) => Error::BadReply,
@@ -553,17 +558,13 @@ pub fn target_queue(server: &Server, user: &str) -> Result<Result<String, NoTarg
     Ok(target(q.default.as_deref(), names).map(str::to_owned))
 }
 
-/// Sent whole in the request.
-pub const MAX_DOCUMENT: u64 = 256 << 20;
-
 /// Worded by [`refusal_text`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     Folder,
     /// A FIFO, a device or a socket.
     NotFile,
-    TooBig,
-    /// With the system's words.
+    /// With the reason.
     Unreadable(String),
 }
 
@@ -589,7 +590,6 @@ pub fn refusal_text(why: &Refused, path: &std::path::Path) -> String {
     match why {
         Refused::Folder => tr!("print-refused-folder", file = file),
         Refused::NotFile => tr!("print-refused-not-file", file = file),
-        Refused::TooBig => tr!("print-refused-too-big", file = file, mb = MAX_DOCUMENT >> 20),
         Refused::Unreadable(why) => {
             tr!("print-refused-unreadable", file = file, why = why.as_str())
         }
@@ -609,32 +609,26 @@ pub fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy()).into_owned()
 }
 
-/// At most [`MAX_DOCUMENT`] bytes, however the file grows. The open never waits: a FIFO, device or
-/// folder is refused from its `fstat`. Below the document portal's root it follows no link.
-pub fn document(path: &std::path::Path) -> Result<Vec<u8>, Refused> {
+/// The open never waits: a FIFO, device or folder is refused from its `fstat`. Below the document
+/// portal's root it follows no link.
+pub fn document(path: &std::path::Path) -> Result<std::fs::File, Refused> {
     document_below(&reprisefs::dropdata::document_root(), path)
 }
 
-fn document_below(root: &std::path::Path, path: &std::path::Path) -> Result<Vec<u8>, Refused> {
-    use std::io::Read;
-    let unreadable = |e: std::io::Error| Refused::Unreadable(e.to_string());
+fn document_below(
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> Result<std::fs::File, Refused> {
+    let unreadable = |e: std::io::Error| Refused::Unreadable(reprisekit::ioerr::why(&e));
     let flags = libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOCTTY;
     let f = reprisefs::dropdata::open_unlinked_below(root, path, flags)
         .map(std::fs::File::from)
         .map_err(unreadable)?;
     let meta = f.metadata().map_err(unreadable)?;
-    if let Some(why) = not_printable(&meta) {
-        return Err(why);
+    match not_printable(&meta) {
+        Some(why) => Err(why),
+        None => Ok(f),
     }
-    if meta.len() > MAX_DOCUMENT {
-        return Err(Refused::TooBig);
-    }
-    let mut data = Vec::with_capacity(meta.len() as usize);
-    f.take(MAX_DOCUMENT + 1).read_to_end(&mut data).map_err(unreadable)?;
-    if data.len() as u64 > MAX_DOCUMENT {
-        return Err(Refused::TooBig);
-    }
-    Ok(data)
 }
 
 /// cupsd's filters pick the type. The job id.
@@ -644,24 +638,25 @@ pub fn print_file(
     queue: &str,
     path: &std::path::Path,
 ) -> Result<i32, FileError> {
-    let data = document(path).map_err(FileError::Refused)?;
-    print_document(server, user, queue, path, &data).map_err(FileError::Cups)
+    let file = document(path).map_err(FileError::Refused)?;
+    print_document(server, user, queue, path, file).map_err(FileError::Cups)
 }
 
-/// [`print_file`] with `data` as [`document`] read it.
+/// [`print_file`] with `file` as [`document`] opened it, sent at the length it has by now.
 pub fn print_document(
     server: &Server,
     user: &str,
     queue: &str,
     path: &std::path::Path,
-    data: &[u8],
+    mut file: std::fs::File,
 ) -> Result<i32, Error> {
     let req = Request::new(PRINT_JOB)
         .op_attr("printer-uri", Value::uri(&printer_uri(queue)))
         .op_attr("job-name", Value::name(&ipp_name(&file_name(path))))
         .op_attr("document-format", Value::mime("application/octet-stream"));
     let resource = format!("/printers/{}", escape(queue));
-    let r = call(server, user, &resource, req, data, http::TIMEOUT)?;
+    let len = spooled(&mut file).map_err(|e| Error::Unread(reprisekit::ioerr::why(&e)))?;
+    let r = call_read(server, user, &resource, req, &mut file, len, http::TIMEOUT)?;
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 
@@ -811,10 +806,14 @@ mod tests {
         let folder = document(&dir);
         let missing = document(&dir.join("gone.txt"));
         std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(read, Ok(b"abc".to_vec()));
-        assert_eq!(folder, Err(Refused::Folder));
-        assert_eq!(document(std::path::Path::new("/dev/zero")), Err(Refused::NotFile));
+        assert_eq!(text(read).as_deref(), Ok("abc"));
+        assert_eq!(text(folder), Err(Refused::Folder));
+        assert_eq!(text(document(std::path::Path::new("/dev/zero"))), Err(Refused::NotFile));
         assert!(matches!(missing, Err(Refused::Unreadable(_))), "{missing:?}");
+    }
+
+    fn text(opened: Result<std::fs::File, Refused>) -> Result<String, Refused> {
+        opened.map(|f| std::io::read_to_string(f).unwrap())
     }
 
     #[test]
@@ -828,14 +827,14 @@ mod tests {
         std::fs::write(dir.join("a.txt"), b"abc").unwrap();
         symlink(t.path(), dir.join("link")).unwrap();
         symlink(t.path().join("key"), dir.join("key")).unwrap();
-        assert_eq!(document_below(&root, &dir.join("a.txt")), Ok(b"abc".to_vec()));
+        assert_eq!(text(document_below(&root, &dir.join("a.txt"))).as_deref(), Ok("abc"));
         for linked in [dir.join("link/key"), dir.join("key")] {
             let read = document_below(&root, &linked);
             assert!(matches!(read, Err(Refused::Unreadable(_))), "{linked:?}: {read:?}");
         }
         assert_eq!(
-            document_below(&root, &t.path().join("key")),
-            Ok(b"secret".to_vec()),
+            text(document_below(&root, &t.path().join("key"))).as_deref(),
+            Ok("secret"),
             "outside the root a file reads as before"
         );
     }

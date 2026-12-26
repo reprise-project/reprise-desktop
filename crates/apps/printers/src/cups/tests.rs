@@ -931,6 +931,7 @@ pub(crate) struct FakeCupsd {
     path: std::path::PathBuf,
     seen: Arc<std::sync::Mutex<Vec<Response>>>,
     resources: Arc<std::sync::Mutex<Vec<String>>>,
+    last: Arc<std::sync::Mutex<Vec<u8>>>,
 }
 
 impl FakeCupsd {
@@ -955,7 +956,8 @@ impl FakeCupsd {
         let listener = std::os::unix::net::UnixListener::bind(&path).expect("bind");
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let resources = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let (log, posted) = (seen.clone(), resources.clone());
+        let last = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (log, posted, whole_last) = (seen.clone(), resources.clone(), last.clone());
         std::thread::spawn(move || {
             for mut s in listener.incoming().map_while(|s| s.ok()) {
                 let mut raw = Vec::new();
@@ -986,6 +988,7 @@ impl FakeCupsd {
                     continue;
                 }
                 let req = ipp::parse(&body).expect("an IPP request");
+                *whole_last.lock().unwrap() = body;
                 let reply = answer(&req).into();
                 log.lock().unwrap().push(req);
                 let Some(reply) = reply.map(|r| r.encode()) else {
@@ -999,7 +1002,7 @@ impl FakeCupsd {
                 s.write_all(&reply).ok();
             }
         });
-        FakeCupsd { path, seen, resources }
+        FakeCupsd { path, seen, resources, last }
     }
 
     pub(crate) fn client(&self) -> Client {
@@ -1485,16 +1488,16 @@ fn a_dropped_file_prints_under_its_name_with_its_bytes_and_cupsd_picking_the_typ
     let path = dir.join("Report.txt");
     std::fs::write(&path, b"three\nlines\nhere\n").unwrap();
     let cupsd = FakeCupsd::start(|_| ok());
-    let read = repriseapp::print::cups::document(&path);
+    let opened = repriseapp::print::cups::document(&path);
     std::fs::remove_dir_all(&dir).ok();
-    let data = read.expect("a regular file reads");
-    let r = print_document(&cupsd.client(), "Laser", &path, &data);
+    let file = opened.expect("a regular file opens");
+    let r = print_document(&cupsd.client(), "Laser", &path, file);
     let sent = cupsd.sent(PRINT_JOB);
     let op = sent.first(OPERATION).expect("operation attributes");
     assert_eq!(r, Ok(0));
     assert_eq!(op.str("job-name"), Some("Report.txt"));
     assert_eq!(op.str("document-format"), Some("application/octet-stream"));
-    assert_eq!(data, b"three\nlines\nhere\n");
+    assert!(cupsd.last.lock().unwrap().ends_with(b"three\nlines\nhere\n"));
 }
 
 /// A FIFO named `name` in a fresh folder under the temp dir, and that folder.

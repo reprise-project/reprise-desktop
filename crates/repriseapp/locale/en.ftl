@@ -103,6 +103,9 @@ print-not-ready-why = The printer did not get ready to print: { $why }
 print-name-taken = Another printer is already called { $name }.
 # why is the system's own message, such as "No space left on device".
 print-spool-failed = The document could not be written to disk to send: { $why }
+# The file that was being sent.
+print-unread = The file could not be read: { $why }
+print-too-large = The document is larger than the printing service accepts.
 # A printer on the network: name is its own name, host the computer it is on.
 print-network-printer = { $name } on { $host }
 # why is one of the print-* messages above.
@@ -162,8 +165,6 @@ print-files-failed =
     }
 print-refused-folder = { $file } is a folder, and only files print.
 print-refused-not-file = { $file } is not a regular file, and only files print.
-print-refused-too-big = { $file } is larger than { $mb } MB, more than Reprise sends to a printer.
-# why is the system's own message.
 print-refused-unreadable = { $file } could not be read: { $why }
 # The line under the refusals: what was printed all the same. file is the first one's name.
 print-sent-anyway =

@@ -54,7 +54,7 @@ impl Server {
     }
 }
 
-/// The strings are the system's own words, for the log.
+/// The strings are the system's own words, for the log, but [`Error::Unread`]'s.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Unreachable(String),
@@ -62,6 +62,8 @@ pub enum Error {
     Denied,
     /// Broke mid-request.
     Io(String),
+    /// What the body is read from failed, with [`reprisekit::ioerr::why`].
+    Unread(String),
     TimedOut(String),
     /// Any other status but 2xx.
     Status(u16),
@@ -134,24 +136,6 @@ fn head(method: &str, resource: &str, len: Option<u64>, server: &Server, user: &
     h
 }
 
-pub fn post(server: &Server, resource: &str, body: &[u8], user: &str) -> Result<Reply, Error> {
-    post_parts(server, resource, &[body], user, TIMEOUT)
-}
-
-/// The body is `parts` one after the other. `timeout` is for every read and write.
-pub fn post_parts(
-    server: &Server,
-    resource: &str,
-    parts: &[&[u8]],
-    user: &str,
-    timeout: Duration,
-) -> Result<Reply, Error> {
-    let len = parts.iter().map(|p| p.len() as u64).sum();
-    post_body(server, resource, len, user, timeout, |s| {
-        parts.iter().try_for_each(|p| s.write_all(p))
-    })
-}
-
 /// The body is `head`, then `len` bytes from `rest`. `timeout` is for every read and write.
 pub fn post_read(
     server: &Server,
@@ -162,29 +146,35 @@ pub fn post_read(
     user: &str,
     timeout: Duration,
 ) -> Result<Reply, Error> {
-    post_body(server, resource, head.len() as u64 + len, user, timeout, |s| {
-        s.write_all(head)?;
-        match std::io::copy(&mut rest.take(len), s)? {
-            n if n == len => Ok(()),
-            _ => Err(std::io::ErrorKind::UnexpectedEof.into()),
-        }
-    })
+    let mut s = connect(server, timeout)?;
+    let lines = self::head("POST", resource, Some(head.len() as u64 + len), server, user);
+    let sent = (s.write_all(lines.as_bytes()).and_then(|()| s.write_all(head)).map_err(io))
+        .and_then(|()| send(rest, len, &mut *s));
+    // cupsd refuses some requests by their head alone and closes: its answer is there to read.
+    if let Err(Error::Io(_)) = sent
+        && let Err(refused @ (Error::Denied | Error::Status(_))) = read_reply(&mut s)
+    {
+        return Err(refused);
+    }
+    sent?;
+    read_reply(&mut s)
 }
 
-/// `write` writes the body, `len` bytes.
-fn post_body(
-    server: &Server,
-    resource: &str,
-    len: u64,
-    user: &str,
-    timeout: Duration,
-    write: impl FnOnce(&mut dyn Stream) -> std::io::Result<()>,
-) -> Result<Reply, Error> {
-    let mut s = connect(server, timeout)?;
-    s.write_all(head("POST", resource, Some(len), server, user).as_bytes()).map_err(io)?;
-    write(&mut *s).map_err(io)?;
-    s.flush().map_err(io)?;
-    read_reply(&mut s)
+fn send(from: &mut dyn Read, len: u64, to: &mut dyn Stream) -> Result<(), Error> {
+    let unread = |e| Error::Unread(reprisekit::ioerr::why(&e));
+    let mut buf = vec![0; 64 << 10];
+    let mut left = len;
+    while left > 0 {
+        let part = &mut buf[..left.min(64 << 10) as usize];
+        let n = match from.read(part) {
+            Ok(0) => return Err(unread(std::io::ErrorKind::UnexpectedEof.into())),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            n => n.map_err(unread)?,
+        };
+        to.write_all(&part[..n]).map_err(io)?;
+        left -= n as u64;
+    }
+    to.flush().map_err(io)
 }
 
 fn io(e: std::io::Error) -> Error {
@@ -340,12 +330,34 @@ mod tests {
     }
 
     #[test]
-    fn a_body_shorter_than_its_length_is_a_break_before_any_reply() {
+    fn a_body_shorter_than_its_length_is_a_file_that_was_not_read_before_any_reply() {
         let (reply, got) =
             served(|s| post_read(s, "/printers/a", b"IPP", &mut &b"short"[..], 14, "", TIMEOUT));
         let err = reply.err();
-        assert!(matches!(err, Some(Error::Io(_))), "{err:?}");
+        assert!(matches!(err, Some(Error::Unread(_))), "{err:?}");
         assert!(got.ends_with(b"IPPshort"));
+    }
+
+    #[test]
+    fn a_refusal_sent_before_the_whole_body_is_read_is_the_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cups.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            for status in ["403 Forbidden", "413 Request Entity Too Large"] {
+                let (s, _) = listener.accept().unwrap();
+                let mut s = BufReader::new(s);
+                while line(&mut s).unwrap() != "" {}
+                write!(s.get_mut(), "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n").unwrap();
+            }
+        });
+        for refused in [Error::Denied, Error::Status(413)] {
+            let mut body = std::io::repeat(b'x');
+            let at = Server::Socket(path.clone());
+            let reply = post_read(&at, "/printers/a", b"IPP", &mut body, 4 << 20, "", TIMEOUT);
+            assert_eq!(reply.err(), Some(refused));
+        }
+        server.join().unwrap();
     }
 
     /// Hands out its reply `step` bytes per read.
