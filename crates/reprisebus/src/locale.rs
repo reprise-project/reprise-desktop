@@ -13,17 +13,7 @@ const USER_IFACE: &str = "org.freedesktop.Accounts.User";
 
 /// The system locale's `LANG` and `LC_*` assignments.
 pub async fn system(conn: &Connection) -> zbus::Result<Vec<(String, String)>> {
-    let reply = conn
-        .call_method(
-            Some(LOCALED),
-            LOCALED_PATH,
-            Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &(LOCALED, "Locale"),
-        )
-        .await?;
-    let v: zbus::OwnedVariant = reply.body().deserialize()?;
-    let list = Vec::<String>::try_from(v)?;
+    let list: Vec<String> = crate::property(conn, LOCALED, LOCALED_PATH, LOCALED, "Locale").await?;
     Ok(assignments(&list))
 }
 

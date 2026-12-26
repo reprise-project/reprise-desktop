@@ -8,7 +8,6 @@
 
 use crate::shares;
 use crate::trusted::request_sender;
-use reprisebus::PROPERTIES;
 use reprisebus::peer::Placement;
 use std::collections::{HashMap, HashSet};
 use std::os::fd::OwnedFd;
@@ -708,18 +707,7 @@ fn locked_hint_change(
 
 /// The session's `LockedHint`; None when logind cannot say.
 async fn read_locked(system: &zbus::Connection, session: &ObjectPath<'_>) -> Option<bool> {
-    let reply = system
-        .call_method(
-            Some(LOGIND),
-            session,
-            Some(PROPERTIES),
-            "Get",
-            &(LOGIND_SESSION, "LockedHint"),
-        )
-        .await
-        .ok()?;
-    let v: zbus::OwnedVariant = reply.body().deserialize().ok()?;
-    bool::try_from(v).ok()
+    reprisebus::property(system, LOGIND, session, LOGIND_SESSION, "LockedHint").await.ok()
 }
 
 async fn follow_hint(

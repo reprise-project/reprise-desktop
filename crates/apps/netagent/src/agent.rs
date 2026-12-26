@@ -1748,10 +1748,7 @@ async fn reflag_once(
     edit: Reflag<'_>,
     interactive: bool,
 ) -> zbus::Result<()> {
-    let body = (SETTINGS_IFACE, "VersionId");
-    let get = system.call_method(Some(NM), path, Some(PROPERTIES), "Get", &body);
-    let version: OwnedVariant = get.await?.body().deserialize()?;
-    let version = u64::try_from(version)?;
+    let version: u64 = reprisebus::property(system, NM, path, SETTINGS_IFACE, "VersionId").await?;
     let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
     let profile: remember::Profile = get.await?.body().deserialize()?;
     let Some(profile) = edit(profile) else {

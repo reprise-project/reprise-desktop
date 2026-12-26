@@ -4,10 +4,10 @@
 use crate::lock::served_session;
 use crate::wayland;
 use futures_util::StreamExt;
-use reprisebus::{On, PROPERTIES};
+use reprisebus::On;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
-use zbus::{Connection, OwnedObjectPath, OwnedVariant};
+use zbus::{Connection, OwnedObjectPath};
 
 const LOGIN1: &str = "org.freedesktop.login1";
 const SESSION: &str = "org.freedesktop.login1.Session";
@@ -138,12 +138,7 @@ fn set(seat: &watch::Sender<At>, at: At) {
 }
 
 async fn active(conn: &Connection, session: &OwnedObjectPath) -> zbus::Result<bool> {
-    let active: OwnedVariant = conn
-        .call_method(Some(LOGIN1), session, Some(PROPERTIES), "Get", &(SESSION, "Active"))
-        .await?
-        .body()
-        .deserialize()?;
-    bool::try_from(active)
+    reprisebus::property(conn, LOGIN1, session.as_str(), SESSION, "Active").await
 }
 
 #[cfg(test)]

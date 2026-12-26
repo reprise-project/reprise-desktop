@@ -105,15 +105,9 @@ pub fn kill_scope(unit: String, sig: i32) {
 
 fn signal_scope(unit: &str, sig: i32) -> Result<(), String> {
     let conn = reprisebus::session().map_err(|e| e.to_string())?;
-    reprisebus::wait(conn.call_method(
-        Some("org.freedesktop.systemd1"),
-        "/org/freedesktop/systemd1",
-        Some("org.freedesktop.systemd1.Manager"),
-        "KillUnit",
-        &(unit, "all", sig),
-    ))
-    .map(drop)
-    .map_err(|e| e.to_string())
+    reprisebus::wait(reprisebus::services::call(&conn, "KillUnit", &(unit, "all", sig)))
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
 
 /// Runs `act` on one thread, so the compositor gets the acts in the order they were clicked.

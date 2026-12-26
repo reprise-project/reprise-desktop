@@ -2,6 +2,7 @@
 //! pulls in (the programs an autostart entry marked `X-systemd-skip` may be left to), and its
 //! environment.
 
+use crate::services::{self, DEST, MANAGER, PATH};
 use crate::{Props, prop};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -58,20 +59,12 @@ pub fn programs_from(
 /// manager's environment, in one call, so its values never show on a command line. Blocking.
 pub fn set_user_environment(unset: &[String], set: &[String]) -> zbus::Result<()> {
     let conn = crate::session()?;
-    crate::wait(conn.call_method(
-        Some("org.freedesktop.systemd1"),
-        "/org/freedesktop/systemd1",
-        Some("org.freedesktop.systemd1.Manager"),
-        "UnsetAndSetEnvironment",
-        &(unset, set),
-    ))?;
-    Ok(())
+    crate::wait(services::call(&conn, "UnsetAndSetEnvironment", &(unset, set))).map(drop)
 }
 
 /// The systemd user manager's environment as `KEY=VALUE` assignments, unescaped.
 pub async fn user_environment_on(conn: &zbus::Connection) -> zbus::Result<Vec<String>> {
-    let manager = "org.freedesktop.systemd1.Manager";
-    crate::property(conn, DEST, "/org/freedesktop/systemd1", manager, "Environment").await
+    crate::property(conn, DEST, PATH, MANAGER, "Environment").await
 }
 
 /// [`user_environment_on`] the session bus. Blocking.
@@ -111,7 +104,6 @@ pub fn session_programs() -> HashSet<PathBuf> {
     .collect()
 }
 
-const DEST: &str = "org.freedesktop.systemd1";
 const JOB: &str = "org.freedesktop.systemd1.Job";
 
 /// Whether [`SESSION_TARGET`] is active with no stop job queued: false from the moment a session
@@ -252,14 +244,7 @@ pub fn keep_graphical_session(mut publish: impl FnMut() -> bool + Send + 'static
 /// Look at `graphical-session.target` after each job the user manager ends, until the
 /// connection closes.
 fn follow_jobs(back: &mut Restore, publish: &mut dyn FnMut() -> bool) -> zbus::Result<()> {
-    let manager_of = |conn| {
-        crate::wait(zbus::Proxy::new(
-            conn,
-            DEST,
-            "/org/freedesktop/systemd1",
-            "org.freedesktop.systemd1.Manager",
-        ))
-    };
+    let manager_of = |conn| crate::wait(zbus::Proxy::new(conn, DEST, PATH, MANAGER));
     // The signals on a connection of their own: a full signal queue stalls its reader, and with
     // it every reply on that connection.
     let signals =
@@ -334,15 +319,7 @@ fn job(unit: &Props) -> Option<zbus::OwnedObjectPath> {
 /// The properties of `name`'s `org.freedesktop.systemd1.<iface>`; an error when the manager has
 /// not loaded it. Blocking.
 pub(crate) fn unit_props(conn: &zbus::Connection, name: &str, iface: &str) -> zbus::Result<Props> {
-    let path: zbus::OwnedObjectPath = crate::wait(conn.call_method(
-        Some(DEST),
-        "/org/freedesktop/systemd1",
-        Some("org.freedesktop.systemd1.Manager"),
-        "GetUnit",
-        &(name,),
-    ))?
-    .body()
-    .deserialize()?;
+    let path = crate::wait(services::unit(conn, "GetUnit", name))?;
     crate::wait(crate::props(conn, DEST, path.as_str(), &format!("{DEST}.{iface}")))
 }
 
@@ -354,15 +331,7 @@ const SETTLE: Duration = Duration::from_secs(3);
 pub type ExecCommand = (String, Vec<String>, bool, u64, u64, u64, u64, u32, i32, i32);
 
 fn load(conn: &zbus::Connection, name: &str, deadline: Instant) -> zbus::Result<Option<Unit>> {
-    let path: zbus::OwnedObjectPath = crate::wait(conn.call_method(
-        Some(DEST),
-        "/org/freedesktop/systemd1",
-        Some("org.freedesktop.systemd1.Manager"),
-        "LoadUnit",
-        &(name,),
-    ))?
-    .body()
-    .deserialize()?;
+    let path = crate::wait(services::unit(conn, "LoadUnit", name))?;
     let read =
         |iface| crate::wait(crate::props(conn, DEST, path.as_str(), &format!("{DEST}.{iface}")));
     let mut unit = read("Unit")?;

@@ -1,7 +1,7 @@
 //! Reprise's Remote Desktop server, `reprise-rdp`, and its user unit, as a program on the session
 //! bus reads and controls them.
 
-use crate::{Props, prop};
+use crate::{Props, prop, services};
 use zbus::Connection;
 
 pub const NAME: &str = "org.reprise.RemoteDesktop";
@@ -10,9 +10,6 @@ pub const INTERFACE: &str = NAME;
 /// The server's user unit; enabled means remote connections are allowed.
 pub const UNIT: &str = "app-org.reprise.RemoteDesktop.service";
 
-const SYSTEMD: &str = "org.freedesktop.systemd1";
-const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
-const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 /// The server's exit while another process holds [`NAME`]: [`UNIT`]'s `RestartPreventExitStatus=`
 /// keeps systemd from restarting it into the start limit, which would fail the hand-over socket.
 pub const NAME_HELD: u8 = 75;
@@ -334,17 +331,7 @@ fn found(method: &str, conn: &Connection) -> Result<String, String> {
 
 /// Whether [`UNIT`] is enabled; false when the user manager does not answer.
 pub fn enabled() -> bool {
-    let state = crate::session().and_then(|conn| {
-        crate::wait(conn.call_method(
-            Some(SYSTEMD),
-            SYSTEMD_PATH,
-            Some(MANAGER),
-            "GetUnitFileState",
-            &(UNIT,),
-        ))?
-        .body()
-        .deserialize::<String>()
-    });
+    let state = crate::session().and_then(|conn| crate::wait(services::file_state(&conn, UNIT)));
     match state {
         Ok(s) => s == "enabled",
         Err(e) => {
@@ -363,30 +350,24 @@ pub fn set_enabled(on: bool) -> Result<(), String> {
 
 async fn set_enabled_on(conn: &Connection, on: bool) -> Result<(), String> {
     let units = [UNIT];
-    let manager = Some(MANAGER);
     let files = if on {
-        let body = &(&units[..], false, false);
-        conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "EnableUnitFiles", body).await
+        services::call(conn, "EnableUnitFiles", &(&units[..], false, false)).await
     } else {
-        let body = &(&units[..], false);
-        conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "DisableUnitFiles", body).await
+        services::call(conn, "DisableUnitFiles", &(&units[..], false)).await
     };
     told("the unit file", files)?;
-    let reload = conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "Reload", &());
-    told("Reload", reload.await)?;
-    let job =
-        |method| conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, method, &(UNIT, "replace"));
+    told("Reload", services::call(conn, "Reload", &()).await)?;
+    let job = (UNIT, "replace");
     if !on {
-        return told("StopUnit", job("StopUnit").await);
+        return told("StopUnit", services::call(conn, "StopUnit", &job).await);
     }
-    let reset = conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "ResetFailedUnit", &(UNIT,));
-    match reset.await {
+    match services::call(conn, "ResetFailedUnit", &(UNIT,)).await {
         Err(e) if crate::error::name(&e).is_none_or(|n| n != NO_SUCH_UNIT) => {
             log::warn!("remote desktop, ResetFailedUnit: {e}");
         }
         _ => {}
     }
-    told("StartUnit", job("StartUnit").await)
+    told("StartUnit", services::call(conn, "StartUnit", &job).await)
 }
 
 fn session() -> Result<Connection, String> {
@@ -607,8 +588,8 @@ mod tests {
             let conn = connect().await;
             let systemd = connect().await;
             let manager = Manager::default();
-            crate::testbus::serve(&systemd, SYSTEMD_PATH, manager.clone()).await;
-            systemd.request_name(SYSTEMD).await.unwrap();
+            crate::testbus::serve(&systemd, services::PATH, manager.clone()).await;
+            systemd.request_name(services::DEST).await.unwrap();
             assert_eq!(set_enabled_on(&conn, true).await, Ok(()));
             assert_eq!(set_enabled_on(&conn, false).await, Ok(()));
             assert_eq!(

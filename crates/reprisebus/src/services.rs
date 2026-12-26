@@ -6,9 +6,9 @@ use zbus::{Connection, OwnedObjectPath, Proxy};
 
 use crate::polkit::Told;
 
-const DEST: &str = "org.freedesktop.systemd1";
-const PATH: &str = "/org/freedesktop/systemd1";
-const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+pub const DEST: &str = "org.freedesktop.systemd1";
+pub const PATH: &str = "/org/freedesktop/systemd1";
+pub const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 /// The polkit action the system manager checks a start, stop or restart against.
 pub const MANAGE_UNITS: &str = "org.freedesktop.systemd1.manage-units";
 
@@ -95,11 +95,17 @@ pub fn connection(m: Manager) -> zbus::Result<Connection> {
     }
 }
 
-async fn call<B>(conn: &Connection, method: &str, body: &B) -> zbus::Result<zbus::Message>
+/// To the systemd manager on `conn`'s bus.
+pub async fn call<B>(conn: &Connection, method: &str, body: &B) -> zbus::Result<zbus::Message>
 where
     B: serde::Serialize + zbus::zvariant::DynamicType,
 {
     conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body).await
+}
+
+/// `ask` is `GetUnit`, an error for a unit that is not loaded, or `LoadUnit`.
+pub async fn unit(conn: &Connection, ask: &str, name: &str) -> zbus::Result<OwnedObjectPath> {
+    call(conn, ask, &(name,)).await?.body().deserialize()
 }
 
 pub async fn loaded(conn: &Connection) -> zbus::Result<Vec<Loaded>> {
