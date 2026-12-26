@@ -636,19 +636,6 @@ mod tests {
     }
 
     #[test]
-    fn item_progress_names_the_package() {
-        assert_eq!(
-            step(STATUS_DOWNLOAD, "firefox;131;x86_64;extra").as_deref(),
-            Some("Downloading firefox")
-        );
-        assert_eq!(
-            step(STATUS_UPDATE, "firefox;131;x86_64;extra").as_deref(),
-            Some("Installing firefox")
-        );
-        assert_eq!(step(2, "firefox;131;x86_64;extra"), None);
-    }
-
-    #[test]
     fn a_name_stands_for_a_package_only_when_exactly_one_has_it() {
         let ids = |all: &[&str]| all.iter().map(|i| i.to_string()).collect::<Vec<_>>();
         let hexyl = "hexyl;0.17;amd64;installed";
@@ -712,11 +699,15 @@ mod tests {
     }
 
     #[test]
-    fn removing_and_the_work_after_the_resolve_show_their_steps() {
-        assert_eq!(
-            step(STATUS_REMOVE, "foot;1.28.0-2;x86_64;installed").as_deref(),
-            Some("Removing foot")
-        );
+    fn a_step_names_its_work_and_package_and_the_resolve_is_none() {
+        for (status, line) in [
+            (STATUS_DOWNLOAD, Some("Downloading firefox")),
+            (STATUS_UPDATE, Some("Installing firefox")),
+            (STATUS_REMOVE, Some("Removing firefox")),
+            (2, None),
+        ] {
+            assert_eq!(step(status, "firefox;131;x86_64;extra").as_deref(), line, "{status}");
+        }
         assert!(stepping(STATUS_REMOVE) && stepping(STATUS_DOWNLOAD));
         assert!(!stepping(13), "the dependency resolve");
     }

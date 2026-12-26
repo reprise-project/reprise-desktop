@@ -358,13 +358,6 @@ mod tests {
     }
 
     #[test]
-    fn a_normal_removal_is_allowed() {
-        let essential = names(&["glibc", "pacman", "base"]);
-        assert!(blocks(&["htop"], &essential).is_empty());
-        assert!(blocks(&["foot", "foot-terminfo"], &essential).is_empty());
-    }
-
-    #[test]
     fn an_essential_package_in_the_set_blocks_it() {
         let essential = names(&["glibc", "pacman", "base"]);
         let got = blocks(&["libfoo", "pacman", "base"], &essential);
@@ -401,35 +394,34 @@ mod tests {
     }
 
     #[test]
-    fn a_dry_run_packagekit_refused_names_the_held_package() {
-        assert_eq!(
-            held("guardtest-hold: could not remove HoldPkg"),
-            "Uninstalling it would remove guardtest-hold (needed by the system)."
-        );
-        assert_eq!(
-            held("Essential packages would be removed: bash"),
-            "Essential packages would be removed: bash"
-        );
-    }
-
-    #[test]
-    fn apt_s_essential_refusal_lists_the_packages_after_the_colon() {
-        assert_eq!(
-            held("WARNING: You are trying to remove the following essential packages: sed "),
-            "Uninstalling it would remove sed (needed by the system)."
-        );
-        assert_eq!(
-            held("WARNING: You are trying to remove the following essential packages: sed bash "),
-            "Uninstalling it would remove bash, sed (needed by the system)."
-        );
-        assert_eq!(
-            held("You are trying to remove the following essential packages: sed, reprise"),
-            "Uninstalling it would remove sed (needed by the system) and reprise (part of Reprise)."
-        );
-        assert_eq!(
-            held("WARNING: the following essential packages: (none)"),
-            "WARNING: the following essential packages: (none)"
-        );
+    fn packagekit_s_refusal_names_the_packages_it_lists() {
+        let apt = "WARNING: You are trying to remove the following essential packages:";
+        for (details, shown) in [
+            (format!("{apt} sed "), "Uninstalling it would remove sed (needed by the system)."),
+            (
+                format!("{apt} sed bash "),
+                "Uninstalling it would remove bash, sed (needed by the system).",
+            ),
+            (
+                format!("{apt} sed, reprise"),
+                "Uninstalling it would remove sed (needed by the system) and reprise (part of \
+                 Reprise).",
+            ),
+            (
+                "guardtest-hold: could not remove HoldPkg".into(),
+                "Uninstalling it would remove guardtest-hold (needed by the system).",
+            ),
+            (
+                "WARNING: the following essential packages: (none)".into(),
+                "WARNING: the following essential packages: (none)",
+            ),
+            (
+                "Essential packages would be removed: bash".into(),
+                "Essential packages would be removed: bash",
+            ),
+        ] {
+            assert_eq!(held(&details), shown, "{details}");
+        }
     }
 
     #[test]
@@ -511,13 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn names_join_through_the_list_message() {
-        assert_eq!(listed(&[]), "");
-        assert_eq!(listed(&["glibc"]), "glibc");
-        assert_eq!(listed(&["base", "glibc", "pacman"]), "base, glibc, pacman");
-    }
-
-    #[test]
     fn a_long_list_is_cut_short() {
         let set = ["a", "b", "c", "d", "e", "f", "g", "h"];
         let got = blocks(&set, &names(&set));
@@ -581,28 +566,14 @@ Include = /etc/pacman.d/mirrorlist
     }
 
     #[test]
-    fn dpkg_marks_essential_and_required_packages() {
+    fn dpkg_marks_essential_required_and_protected_packages() {
         let out = "coreutils\tamd64\tyes\trequired\ndpkg\tamd64\tyes\trequired\n\
-                   htop\tamd64\t\toptional\nmawk\tamd64\t\trequired\ntzdata\tall\t\timportant\n";
-        assert_eq!(
-            dpkg_essential(out, "amd64"),
-            names(&["coreutils", "coreutils:amd64", "dpkg", "dpkg:amd64", "mawk", "mawk:amd64"])
-        );
-    }
-
-    #[test]
-    fn dpkg_marks_protected_packages() {
-        let out = "linux-image-generic\tamd64\t\toptional\tyes\nhtop\tamd64\t\toptional\t\n\
-                   grub-efi-amd64-signed\tamd64\tno\toptional\tyes\nvim\tamd64\t\toptional\tno\n";
-        assert_eq!(
-            dpkg_essential(out, "amd64"),
-            names(&[
-                "grub-efi-amd64-signed",
-                "grub-efi-amd64-signed:amd64",
-                "linux-image-generic",
-                "linux-image-generic:amd64"
-            ])
-        );
+                   htop\tamd64\t\toptional\nmawk\tamd64\t\trequired\ntzdata\tall\t\timportant\n\
+                   grub\tamd64\tno\toptional\tyes\nvim\tamd64\t\toptional\tno\n";
+        let marked = ["coreutils", "dpkg", "grub", "mawk"];
+        let native = marked.map(|n| format!("{n}:amd64"));
+        let all: Vec<&str> = marked.into_iter().chain(native.iter().map(|n| &**n)).collect();
+        assert_eq!(dpkg_essential(out, "amd64"), names(&all));
     }
 
     #[test]

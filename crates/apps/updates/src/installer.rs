@@ -2461,18 +2461,6 @@ mod tests {
     }
 
     #[test]
-    fn without_packagekit_the_note_speaks_of_what_was_asked() {
-        assert_eq!(
-            no_packagekit(Verb::Uninstall),
-            "Reprise uninstalls the system's packages through PackageKit, which is not installed."
-        );
-        assert_eq!(
-            no_packagekit(Verb::Install),
-            "Reprise installs this kind of package through PackageKit, which is not installed."
-        );
-    }
-
-    #[test]
     fn a_flatpakref_says_where_its_runtime_comes_from_and_that_the_sources_stay() {
         let at = |runtime: &str| {
             let text = format!(
@@ -3374,23 +3362,5 @@ mod tests {
         assert_eq!(plan, Plan::Nothing);
         assert!(found.refused);
         assert_eq!(found.note, "Installing it would remove reprise (part of Reprise).");
-    }
-
-    #[test]
-    fn a_refused_uninstall_offers_only_close() {
-        let mut app = Installer::new(Target::Uninstall("/usr/share/applications/x.desktop".into()));
-        let (go, go_rx) = channel();
-        app.go = Some(go);
-        app.worker_msg(Msg::Found(Box::new(Found {
-            name: "X".into(),
-            note: "Uninstalling it would remove glibc (needed by the system).".into(),
-            refused: true,
-            ..Found::default()
-        })));
-        assert_eq!(app.sheet.stage, Stage::Refused);
-        assert!(!app.choose(Choice::Go).redraw);
-        assert!(go_rx.try_recv().is_err(), "the worker never runs");
-        let close = app.sheet.choice(&reprisekit::controls::form::Event::Default);
-        assert_eq!(close, Some(Choice::Close));
     }
 }

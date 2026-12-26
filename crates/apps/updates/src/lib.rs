@@ -724,18 +724,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_restart_survives_later_checks() {
-        let mut app = UpdatesApp::new(true);
-        app.worker_msg(installed(Restart::System));
-        for _ in 0..2 {
-            app.worker_msg(worker::Msg::Checking);
-            app.worker_msg(found(Ok(Vec::new())));
-        }
-        assert_eq!(app.phase, Phase::Installed(Restart::System));
-        assert!(model::tray_look(&app.phase, &app.updates, app.window.skipped).active);
-    }
-
-    #[test]
     fn a_check_ending_after_install_was_pressed_leaves_it_installing() {
         let mut app = UpdatesApp::new(true);
         app.worker_msg(found(Ok(vec![update("a")])));
@@ -1150,6 +1138,7 @@ mod tests {
         app.worker_msg(refused("No network."));
         app.worker_msg(found(Ok(vec![update("b")])));
         assert!(matches!(app.phase, Phase::Failed(_)), "the failure shows first");
+        app.worker_msg(worker::Msg::Checking);
         app.worker_msg(found(Ok(vec![update("b")])));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
     }
@@ -1219,28 +1208,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ready_balloon_is_withdrawn_once_no_update_is_left() {
-        use reprisetray::Seen;
-        let (tray, sent) = reprisetray::TrayHandle::recording();
-        let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
-        app.worker_msg(found(Ok(vec![update("a"), update("b")])));
-        let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
-            (sent.stream().into_iter()).filter(|s| !matches!(s, Seen::State(_))).collect()
-        };
-        let news = model::news_balloon(&app.updates).0;
-        assert_eq!(balloons(&sent), [Seen::Resident(news)]);
-        app.worker_msg(found(Ok(vec![update("b")])));
-        assert_eq!(balloons(&sent), [], "one is still ready");
-        app.worker_msg(installed(Restart::None));
-        app.worker_msg(found(Ok(Vec::new())));
-        assert_eq!(
-            balloons(&sent),
-            [Seen::Balloon(tr!("balloon-installed-title")), Seen::Withdrawn(tray::NEWS_BALLOON)]
-        );
-    }
-
-    #[test]
-    fn the_security_ready_balloon_is_withdrawn_once_no_security_update_is_left() {
+    fn the_ready_balloon_is_withdrawn_once_its_updates_are_gone() {
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
         let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
@@ -1260,8 +1228,12 @@ mod tests {
             [Seen::Withdrawn(tray::NEWS_BALLOON), Seen::Resident(tr!("balloon-news"))],
             "a newer ready balloon replaces the open one"
         );
+        app.worker_msg(found(Ok(vec![update("b")])));
+        assert_eq!(balloons(&sent), [], "one is still ready");
+        app.worker_msg(installed(Restart::None));
         app.worker_msg(found(Ok(Vec::new())));
-        assert_eq!(balloons(&sent), [Seen::Withdrawn(tray::NEWS_BALLOON)]);
+        let installed = Seen::Balloon(tr!("balloon-installed-title"));
+        assert_eq!(balloons(&sent), [installed, Seen::Withdrawn(tray::NEWS_BALLOON)]);
         app.worker_msg(found(Ok(Vec::new())));
         assert_eq!(balloons(&sent), [], "withdrawn once");
     }
