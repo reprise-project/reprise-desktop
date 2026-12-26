@@ -7,9 +7,9 @@
 
 use crate::caret::Editor;
 use crate::config::{Action, Keybind};
-use crate::desktop::IconMove;
 use crate::keys::*;
 use crate::popups::Popup;
+use reprisekit::gridstep::Step;
 use reprisekit::selection::Mods;
 
 /// `lower` is `syms` lowercased, which binds and the switcher match on; `mods` has Caps and Num
@@ -173,7 +173,7 @@ pub enum KeyRoute {
     TrayFlyout(u32),
     Taskbar(u32),
     /// Shift extends the selection from its anchor, Ctrl moves the focus alone.
-    IconMove(IconMove, Mods),
+    IconMove(Step, Mods),
     /// Ctrl+Space.
     IconToggle,
     /// Type-ahead.
@@ -536,7 +536,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         && bound_global(k, globals).is_empty()
     {
         if modes.has_icons
-            && let Some(dir) = k.syms.iter().find_map(|&s| icon_move_for(s))
+            && let Some(dir) = k.syms.iter().find_map(|&s| Step::of_key(s).filter(|s| !s.pages()))
         {
             let mods = Mods { ctrl: k.mods & MOD_CTRL != 0, shift: k.mods & MOD_SHIFT != 0 };
             return with(KeyRoute::IconMove(dir, mods));
@@ -1157,20 +1157,6 @@ pub fn switcher_step_for(sym_lower: u32, mods: u32, binds: &[Keybind]) -> Option
         .iter()
         .any(|b| b.on_key(held, sym_lower) && opens_switcher(&b.action))
         .then_some(backwards)
-}
-
-#[expect(non_upper_case_globals)] // xkb keysym names in patterns
-pub fn icon_move_for(sym: u32) -> Option<IconMove> {
-    use IconMove::*;
-    Some(match sym {
-        KEY_Up | KEY_KP_Up => Up,
-        KEY_Down | KEY_KP_Down => Down,
-        KEY_Left | KEY_KP_Left => Left,
-        KEY_Right | KEY_KP_Right => Right,
-        KEY_Home | KEY_KP_Home => Home,
-        KEY_End | KEY_KP_End => End,
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

@@ -2,8 +2,9 @@ use super::details::details_listview;
 use super::*;
 use crate::access::accesskit::Role;
 use crate::classic::widgets::FIELD_PAD;
-use crate::controls::iconview::{self, IconMove};
+use crate::controls::iconview;
 use crate::controls::shellgrid;
+use crate::gridstep::Step;
 use crate::look::{Paint, classic_paint};
 use crate::pointer::{COLUMN_PX, WHEEL_ROWS};
 use crate::selection::Mods;
@@ -323,15 +324,15 @@ fn right_and_left_go_through_all_thumbnails_row_after_row() {
     assert!((2..7).contains(&across), "{across} to a row");
     sv.selection.set_only(Some(0));
     for i in 1..8 {
-        assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
+        assert!(step(&mut sv, Step::Right, &lay, Mods::default()));
         assert_eq!(sv.selection.picked(), Some(i));
     }
-    assert!(!step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    assert!(!step(&mut sv, Step::Right, &lay, Mods::default()));
     for i in (0..7).rev() {
-        assert!(step(&mut sv, IconMove::Left, &lay, Mods::default()));
+        assert!(step(&mut sv, Step::Left, &lay, Mods::default()));
         assert_eq!(sv.selection.picked(), Some(i));
     }
-    assert!(!step(&mut sv, IconMove::Left, &lay, Mods::default()));
+    assert!(!step(&mut sv, Step::Left, &lay, Mods::default()));
 }
 
 /// List's wheel, the bar's arrows and a sideways scroll each land on the next column's edge, as
@@ -414,12 +415,12 @@ fn arrows_walk_the_columns() {
     let r = Rect::new(0, 0, 400, 3 * ROW_H + LIST_TOP + 2 * FIELD_PAD);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     sv.selection.set_only(Some(0));
-    assert!(step(&mut sv, IconMove::Down, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Down, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(1));
-    assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Right, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(4));
     sv.selection.set_only(Some(5));
-    assert!(!step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    assert!(!step(&mut sv, Step::Right, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(5), "the last column stays put");
 }
 
@@ -667,7 +668,7 @@ fn stepping_past_the_visible_columns_scrolls_to_follow() {
     );
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     sv.selection.set_only(Some(2)); // column 0's last row, on screen
-    assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Right, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(5), "column 1's last row");
     assert!(sv.left > 0, "must scroll to bring the new selection into view");
 
@@ -912,10 +913,10 @@ fn details_hit_and_step_delegate_to_listview() {
     assert_eq!(cell_hit(&sv, &lay, lay.cells[1].x + 5, lay.cells[1].y + 5), Hit::Entry(1));
     assert_eq!(cell_hit(&sv, &lay, 5, lay.body.y + 2), Hit::Header(0), "the header, not a row");
     sv.selection.set_only(Some(0));
-    assert!(step(&mut sv, IconMove::Down, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Down, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(1));
     assert!(
-        !step(&mut sv, IconMove::Left, &lay, Mods::default()),
+        !step(&mut sv, Step::Left, &lay, Mods::default()),
         "a single-column Details view has no row to Left's left"
     );
 }
@@ -2442,11 +2443,11 @@ fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
         assert_eq!(sv.selection.picked(), None, "{mode:?}: nothing selected");
         let lay = layout(&sv, Rect::new(0, 0, 520, 260), &ControlMetrics::CLASSIC);
         let mut up = sv.clone();
-        assert!(step(&mut up, IconMove::Up, &lay, Mods::default()), "{mode:?}");
+        assert!(step(&mut up, Step::Up, &lay, Mods::default()), "{mode:?}");
         assert_eq!(up.selection.picked(), Some(0), "{mode:?}: Up selects the first");
         let dir = match mode {
-            Mode::List | Mode::Details => IconMove::Down,
-            _ => IconMove::Right,
+            Mode::List | Mode::Details => Step::Down,
+            _ => Step::Right,
         };
         let mut wide = sv.clone();
         step(&mut wide, dir, &lay, shift);
@@ -2473,8 +2474,8 @@ fn the_first_arrow_on_a_focus_the_list_placed_selects_it() {
         sv.focus_ring = ring;
         let lay = layout(&sv, Rect::new(0, 0, 520, 260), &ControlMetrics::CLASSIC);
         let dir = match mode {
-            Mode::List | Mode::Details => IconMove::Down,
-            _ => IconMove::Right,
+            Mode::List | Mode::Details => Step::Down,
+            _ => Step::Right,
         };
         let shift = Mods { ctrl: false, shift: true };
         let mut wide = sv.clone();
@@ -2502,11 +2503,11 @@ fn an_arrow_moves_on_from_a_drawn_focus_the_user_moved() {
     ctrl_moved.selection.enter(ctrl_moved.entries.len());
     ctrl_moved.focus_ring = true;
     let lay = layout(&ctrl_moved, Rect::new(0, 0, 520, 260), &ControlMetrics::CLASSIC);
-    step(&mut ctrl_moved, IconMove::Down, &lay, ctrl);
+    step(&mut ctrl_moved, Step::Down, &lay, ctrl);
     assert_eq!(ctrl_moved.selection.focus, Some(1));
     for (what, mut sv) in [("click", clicked), ("Ctrl+Down", ctrl_moved)] {
         sv.focus_ring = true;
-        assert!(step(&mut sv, IconMove::Down, &lay, Mods::default()), "{what}");
+        assert!(step(&mut sv, Step::Down, &lay, Mods::default()), "{what}");
         assert_eq!(sv.selection.picked(), Some(2), "{what}");
     }
 }
@@ -2625,7 +2626,7 @@ fn a_marquee_draws_over_the_entries_and_not_the_details_header() {
 }
 
 /// Presses `dir` with `mods` on `sv` laid out in `r` until it stops moving, returning the presses.
-fn page_through(sv: &mut ShellView, r: Rect, dir: IconMove, mods: Mods) -> usize {
+fn page_through(sv: &mut ShellView, r: Rect, dir: Step, mods: Mods) -> usize {
     let mut presses = 0;
     while step(sv, dir, &layout(sv, r, &ControlMetrics::CLASSIC), mods) {
         presses += 1;
@@ -2655,7 +2656,7 @@ fn page_keys_move_icons_by_the_rows_that_fit() {
     };
 
     sv.selection.set_only(Some(1));
-    assert!(press(&mut sv, IconMove::PageDown, Mods::default()));
+    assert!(press(&mut sv, Step::PageDown, Mods::default()));
     let one = 1 + fit * per_row;
     assert_eq!(sv.selection.focus, Some(one), "a page down, same column");
     assert_eq!(sv.selection.set.len(), 1);
@@ -2663,7 +2664,7 @@ fn page_keys_move_icons_by_the_rows_that_fit() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert!(lay.cells[one].y >= lay.body.y && lay.cells[one].bottom() <= lay.body.bottom());
 
-    assert!(press(&mut sv, IconMove::PageDown, shift));
+    assert!(press(&mut sv, Step::PageDown, shift));
     let two = one + fit * per_row;
     assert_eq!(sv.selection.focus, Some(two));
     assert_eq!(
@@ -2672,15 +2673,15 @@ fn page_keys_move_icons_by_the_rows_that_fit() {
         "Shift selects from the anchor to the new focus"
     );
 
-    assert!(press(&mut sv, IconMove::PageDown, ctrl));
+    assert!(press(&mut sv, Step::PageDown, ctrl));
     assert_eq!(sv.selection.focus, Some(two + fit * per_row));
     assert_eq!(sv.selection.set, (one..=two).collect(), "Ctrl leaves the selection");
 
-    page_through(&mut sv, r, IconMove::PageDown, Mods::default());
+    page_through(&mut sv, r, Step::PageDown, Mods::default());
     assert_eq!(sv.selection.focus, Some(59), "Page Down ends on the last icon");
-    assert!(!press(&mut sv, IconMove::PageDown, Mods::default()));
+    assert!(!press(&mut sv, Step::PageDown, Mods::default()));
 
-    assert!(page_through(&mut sv, r, IconMove::PageUp, shift) >= 3);
+    assert!(page_through(&mut sv, r, Step::PageUp, shift) >= 3);
     assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first icon");
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert!(lay.cells[0].y >= lay.body.y, "scrolled back to it");
@@ -2702,15 +2703,15 @@ fn page_keys_move_list_by_the_columns_that_fit() {
     assert!(fit >= 1 && 60 / per_col > 2 * fit, "the folder spans several pages");
 
     sv.selection.set_only(Some(1));
-    assert!(step(&mut sv, IconMove::PageDown, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::PageDown, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(1 + fit * per_col), "a page across, same row");
     assert!(sv.left > 0, "the view scrolls to show it");
 
-    page_through(&mut sv, r, IconMove::PageDown, Mods::default());
+    page_through(&mut sv, r, Step::PageDown, Mods::default());
     assert_eq!(sv.selection.focus, Some(59), "Page Down ends on the last name");
 
     let shift = Mods { shift: true, ctrl: false };
-    page_through(&mut sv, r, IconMove::PageUp, shift);
+    page_through(&mut sv, r, Step::PageUp, shift);
     assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first name");
     assert_eq!(sv.left, 0);
     assert_eq!(sv.selection.set, (0..=59).collect(), "Shift selects back to the anchor");
@@ -2729,17 +2730,17 @@ fn page_keys_move_details_by_the_rows_that_fit() {
     assert!(rows >= 2 && 60 > 3 * rows, "the folder spans several pages");
 
     sv.selection.set_only(Some(0));
-    assert!(step(&mut sv, IconMove::PageDown, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::PageDown, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(rows));
     let shift = Mods { shift: true, ctrl: false };
     let lay = layout(&sv, r, &cm);
-    assert!(step(&mut sv, IconMove::PageDown, &lay, shift));
+    assert!(step(&mut sv, Step::PageDown, &lay, shift));
     assert_eq!(sv.selection.focus, Some(2 * rows));
     assert_eq!(sv.selection.set, (rows..=2 * rows).collect());
 
-    page_through(&mut sv, r, IconMove::PageDown, Mods::default());
+    page_through(&mut sv, r, Step::PageDown, Mods::default());
     assert_eq!(sv.selection.focus, Some(59), "Page Down ends on the last row");
-    page_through(&mut sv, r, IconMove::PageUp, shift);
+    page_through(&mut sv, r, Step::PageUp, shift);
     assert_eq!(sv.selection.focus, Some(0), "Page Up ends on the first row");
     assert_eq!(sv.selection.set, (0..=59).collect());
     assert_eq!(sv.top, 0);
@@ -2925,9 +2926,9 @@ fn grouped_details_heads_each_group_and_steps_across_them() {
         2 * listview::GROUP_H + 6 * listview::ROW_H,
         "the rows and both headers"
     );
-    assert!(step(&mut sv, IconMove::Down, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Down, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(2), "Down crosses into Files");
-    assert!(step(&mut sv, IconMove::Up, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Up, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(1), "and Up back");
 }
 
@@ -2979,14 +2980,14 @@ fn grouped_list_starts_each_group_in_a_new_column_under_its_heading() {
     assert_eq!(cell_hit(&sv, &lay, a.x + 20, a.y + 5), Hit::Background);
 
     sv.selection.set_only(Some(0));
-    assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Right, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(rows), "Right to A's next column");
     let a_last = 6 / rows * rows;
     sv.selection.set_only(Some(a_last));
-    assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Right, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(7), "from A's last column into B");
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-    assert!(step(&mut sv, IconMove::Left, &lay, Mods::default()));
+    assert!(step(&mut sv, Step::Left, &lay, Mods::default()));
     assert_eq!(sv.selection.focus, Some(a_last), "and Left back into A");
 }
 
@@ -2999,15 +3000,15 @@ fn grouped_list_left_and_right_reach_a_short_column() {
     let lay = layout_with(&sv, Rect::new(0, 0, 600, 200), &ControlMetrics::CLASSIC, &[20; 20]);
     assert_eq!(lay.cells[10].x, lay.cells[11].x, "A - H's short column holds 10 and 11");
     assert_eq!(lay.cells[10].y, lay.cells[1].y, "9 rows a column");
-    let mut go = |from: usize, dir: IconMove| {
+    let mut go = |from: usize, dir: Step| {
         sv.selection.set_only(Some(from));
         step(&mut sv, dir, &lay, Mods::default());
         sv.selection.focus
     };
-    assert_eq!(go(6, IconMove::Left), Some(0), "row 5 into the one-entry group");
-    assert_eq!(go(9, IconMove::Right), Some(11), "the last row to the short column's nearest");
-    assert_eq!(go(11, IconMove::Right), Some(13), "on into I - P on the same row");
-    assert_eq!(go(19, IconMove::Right), Some(19), "no column ahead: the focus stays");
+    assert_eq!(go(6, Step::Left), Some(0), "row 5 into the one-entry group");
+    assert_eq!(go(9, Step::Right), Some(11), "the last row to the short column's nearest");
+    assert_eq!(go(11, Step::Right), Some(13), "on into I - P on the same row");
+    assert_eq!(go(19, Step::Right), Some(19), "no column ahead: the focus stays");
 }
 
 #[test]

@@ -2,9 +2,9 @@ use super::chrome::edit_key;
 use super::{CHROME_ORDER, DlgMode, Event, FOCUS_ORDER, FileDlg, Focus, TOOLBAR_VIEWS};
 use crate::controls::combo;
 use crate::controls::form;
-use crate::controls::iconview::IconMove;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::shellview;
+use crate::gridstep::Step;
 use crate::pointer::Nav;
 use crate::raster::Rect;
 use crate::selection::Mods;
@@ -523,14 +523,14 @@ impl FileDlg {
         }
         let key = flat(key);
         let dir = match key {
-            form::Key::Up => IconMove::Up,
-            form::Key::Down => IconMove::Down,
-            form::Key::Left => IconMove::Left,
-            form::Key::Right => IconMove::Right,
-            form::Key::Home => IconMove::Home,
-            form::Key::End => IconMove::End,
-            form::Key::PageUp => IconMove::PageUp,
-            form::Key::PageDown => IconMove::PageDown,
+            form::Key::Up => Step::Up,
+            form::Key::Down => Step::Down,
+            form::Key::Left => Step::Left,
+            form::Key::Right => Step::Right,
+            form::Key::Home => Step::First,
+            form::Key::End => Step::Last,
+            form::Key::PageUp => Step::PageUp,
+            form::Key::PageDown => Step::PageDown,
             _ => return Event::None,
         };
         let mods = self.sel_mods(mods);

@@ -596,6 +596,7 @@ mod tests {
     use crate::controls::metrics::ControlMetrics;
     use crate::controls::shellview::layout;
     use crate::controls::shellview::tests::{iconed, rend, render, square};
+    use crate::gridstep::Step;
     use crate::theme::Color;
 
     const EXPECTED_THUMB_FRAME: i32 = 96;
@@ -1108,9 +1109,9 @@ mod tests {
             sv.selection.set_only(Some(0));
             let cm = Theme::default().with_text_size(pct).controls();
             let lay = layout(&sv, r, &cm);
-            assert!(step(&mut sv, iconview::IconMove::Down, &lay, Mods::default()));
+            assert!(step(&mut sv, Step::Down, &lay, Mods::default()));
             assert_eq!(sv.selection.focus, Some(per_row), "{pct}%");
-            assert!(step(&mut sv, iconview::IconMove::Right, &lay, Mods::default()));
+            assert!(step(&mut sv, Step::Right, &lay, Mods::default()));
             assert_eq!(sv.selection.focus, Some(per_row + 1), "{pct}%");
             let c = lay.cells[per_row + 1];
             assert_eq!(cell_hit(&sv, &lay, c.right() - 1, c.y + 1), Hit::Entry(per_row + 1));

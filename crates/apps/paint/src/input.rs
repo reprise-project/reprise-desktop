@@ -196,7 +196,7 @@ impl Paint {
         }
         let enter = matches!(k.sym, keysym::RETURN | keysym::KP_ENTER);
         let space = k.sym == keysym::SPACE;
-        match (self.keys_in, Step::of_key(k.sym)) {
+        match (self.keys_in, Step::of_key(k.sym).filter(|s| !s.pages())) {
             (KeysIn::Tools, Some(step)) => {
                 self.tool_focus = toolbox::step(doc::TOOLS.len(), self.tool_focus, step);
             }

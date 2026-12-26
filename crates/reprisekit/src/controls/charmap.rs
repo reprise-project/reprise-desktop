@@ -4,6 +4,7 @@
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
 use crate::classic::widgets::{BarHit, ScrollParts, bar_hit, scrollbar_parts};
+use crate::gridstep::Step;
 use crate::look::Paint;
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar};
 use crate::metrics::ControlMetrics;
@@ -113,18 +114,6 @@ pub fn others(query: &str, chars: &[char]) -> Vec<char> {
         .collect()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Left,
-    Right,
-    Up,
-    Down,
-    PageUp,
-    PageDown,
-    Home,
-    End,
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CharMap {
     /// Sorted.
@@ -212,16 +201,9 @@ impl CharMap {
         let at = self.selected.unwrap_or(0);
         let page = page.max(1) * COLS;
         let to = match step {
-            Step::Left => at.saturating_sub(1),
-            Step::Right => (at + 1).min(n - 1),
-            Step::Up if at >= COLS => at - COLS,
-            Step::Up => at,
-            Step::Down if at + COLS < n => at + COLS,
-            Step::Down => at,
             Step::PageUp => at.saturating_sub(page),
             Step::PageDown => (at + page).min(n - 1),
-            Step::Home => 0,
-            Step::End => n - 1,
+            step => step.from(at, n, COLS),
         };
         let moved = self.selected != Some(to);
         self.selected = Some(to);

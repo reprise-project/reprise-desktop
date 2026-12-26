@@ -10,6 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::access::accesskit::{Action, NodeId, Role};
 use crate::access::{self, Tree};
+use crate::gridstep::Step;
 use crate::icon;
 use crate::look::widgets::item;
 use crate::pointer::Axis;
@@ -259,53 +260,41 @@ pub fn free_cell_near(
         .unwrap_or(want)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IconMove {
-    Up,
-    Down,
-    Left,
-    Right,
-    Home,
-    End,
-    PageUp,
-    PageDown,
-}
-
 /// The icon `dir` selects from `current` among icons laid out at `cells`: the
 /// nearest (earlier on a tie) inside a 90-degree cone in that direction; nothing
 /// in the cone keeps the selection. Home/End pick first/last; Page Up/Down are
 /// [`move_page`] over a page as tall as every row. With nothing selected the first
 /// icon (last for Up/Left/End/PageUp). None only when there are no icons.
-pub fn move_selection(current: Option<usize>, cells: &[Rect], dir: IconMove) -> Option<usize> {
+pub fn move_selection(current: Option<usize>, cells: &[Rect], dir: Step) -> Option<usize> {
     let count = cells.len();
     if count == 0 {
         return None;
     }
-    if let IconMove::PageUp | IconMove::PageDown = dir {
-        return move_page(current, cells, dir == IconMove::PageDown, i32::MAX, Axis::Vertical);
+    if let Step::PageUp | Step::PageDown = dir {
+        return move_page(current, cells, dir == Step::PageDown, i32::MAX, Axis::Vertical);
     }
     let Some((i, &from)) = current.and_then(|i| Some((i, cells.get(i)?))) else {
         return Some(match dir {
-            IconMove::Up | IconMove::Left | IconMove::End => count - 1,
+            Step::Up | Step::Left | Step::Last => count - 1,
             _ => 0,
         });
     };
     let ahead = |c: &Rect| -> Option<i64> {
         let (dx, dy) = ((c.x - from.x) as i64, (c.y - from.y) as i64);
         let (forward, lateral) = match dir {
-            IconMove::Right => (dx, dy),
-            IconMove::Left => (-dx, dy),
-            IconMove::Down => (dy, dx),
-            IconMove::Up => (-dy, dx),
-            IconMove::Home | IconMove::End | IconMove::PageUp | IconMove::PageDown => {
+            Step::Right => (dx, dy),
+            Step::Left => (-dx, dy),
+            Step::Down => (dy, dx),
+            Step::Up => (-dy, dx),
+            Step::First | Step::Last | Step::PageUp | Step::PageDown => {
                 unreachable!()
             }
         };
         (forward > 0 && lateral.abs() <= forward).then_some(dx * dx + dy * dy)
     };
     match dir {
-        IconMove::Home => Some(0),
-        IconMove::End => Some(count - 1),
+        Step::First => Some(0),
+        Step::Last => Some(count - 1),
         _ => cells
             .iter()
             .enumerate()
@@ -386,11 +375,11 @@ pub fn move_page(
 
 /// [`move_selection`] over icons at free cells, as on the desktop: Home and End pick the first
 /// and last icon down the columns, left to right, wherever they sit in `cells`.
-pub fn move_free_selection(current: Option<usize>, cells: &[Rect], dir: IconMove) -> Option<usize> {
+pub fn move_free_selection(current: Option<usize>, cells: &[Rect], dir: Step) -> Option<usize> {
     let place = |(_, c): &(usize, &Rect)| (c.x, c.y);
     match dir {
-        IconMove::Home => cells.iter().enumerate().min_by_key(place).map(|(i, _)| i),
-        IconMove::End => cells.iter().enumerate().max_by_key(place).map(|(i, _)| i),
+        Step::First => cells.iter().enumerate().min_by_key(place).map(|(i, _)| i),
+        Step::Last => cells.iter().enumerate().max_by_key(place).map(|(i, _)| i),
         _ => move_selection(current, cells, dir),
     }
 }
@@ -1559,7 +1548,7 @@ mod tests {
 
     #[test]
     fn arrow_navigation_walks_the_column_major_grid() {
-        use IconMove::*;
+        use Step::*;
         let cells =
             layout_around(Cell::square(CELL), Rect::new(0, 0, 400, 2 * CELL), 5, &HashSet::new());
         let mv = |cur, dir| move_selection(cur, &cells, dir);
@@ -1572,8 +1561,8 @@ mod tests {
         assert_eq!(mv(Some(2), Left), Some(0));
         assert_eq!(mv(Some(3), Right), Some(4));
         assert_eq!(mv(Some(4), Right), Some(4));
-        assert_eq!(mv(Some(2), Home), Some(0));
-        assert_eq!(mv(Some(0), End), Some(4));
+        assert_eq!(mv(Some(2), First), Some(0));
+        assert_eq!(mv(Some(0), Last), Some(4));
         assert_eq!(move_selection(None, &[], Down), None);
     }
 
@@ -1602,11 +1591,11 @@ mod tests {
             "a page shorter than a row still moves one"
         );
         assert_eq!(
-            move_selection(Some(1), &cells, IconMove::PageDown),
+            move_selection(Some(1), &cells, Step::PageDown),
             Some(37),
             "a view that never scrolls is one page"
         );
-        assert_eq!(move_selection(Some(37), &cells, IconMove::PageUp), Some(1));
+        assert_eq!(move_selection(Some(37), &cells, Step::PageUp), Some(1));
     }
 
     #[test]
@@ -1628,7 +1617,7 @@ mod tests {
 
     #[test]
     fn arrow_navigation_from_a_focus_past_the_end_starts_over() {
-        use IconMove::*;
+        use Step::*;
         let cells =
             layout_around(Cell::square(CELL), Rect::new(0, 0, 400, 2 * CELL), 3, &HashSet::new());
         assert_eq!(move_selection(Some(7), &cells, Down), Some(0));
@@ -1637,7 +1626,7 @@ mod tests {
 
     #[test]
     fn arrow_navigation_follows_free_positions() {
-        use IconMove::*;
+        use Step::*;
         let area = Rect::new(0, 0, 800, 600);
         let at = |c, r| cell_rect(Cell::square(CELL), area, c, r);
         let cells = [at(0, 0), at(4, 0), at(0, 2), at(3, 3), at(0, 4), at(0, 5)];
@@ -1650,22 +1639,22 @@ mod tests {
         assert_eq!(mv(1, Right), Some(1));
         assert_eq!(mv(3, Down), Some(3));
         assert_eq!(mv(5, Right), Some(3));
-        assert_eq!(mv(3, Home), Some(0));
-        assert_eq!(mv(3, End), Some(5));
+        assert_eq!(mv(3, First), Some(0));
+        assert_eq!(mv(3, Last), Some(5));
     }
 
     #[test]
     fn free_home_and_end_go_by_column_then_row() {
-        use IconMove::*;
+        use Step::*;
         let area = Rect::new(0, 0, 800, 600);
         let at = |c, r| cell_rect(Cell::square(CELL), area, c, r);
         let cells = [at(0, 1), at(0, 0), at(5, 0), at(0, 2), at(3, 4)];
         let mv = |cur, dir| move_free_selection(cur, &cells, dir);
-        assert_eq!(mv(Some(3), End), Some(2), "the icon in the rightmost column");
-        assert_eq!(mv(Some(3), Home), Some(1), "the top of the first column");
-        assert_eq!(mv(None, End), Some(2));
+        assert_eq!(mv(Some(3), Last), Some(2), "the icon in the rightmost column");
+        assert_eq!(mv(Some(3), First), Some(1), "the top of the first column");
+        assert_eq!(mv(None, Last), Some(2));
         assert_eq!(mv(Some(1), Down), Some(0));
-        assert_eq!(move_free_selection(None, &[], End), None);
+        assert_eq!(move_free_selection(None, &[], Last), None);
     }
 
     #[test]

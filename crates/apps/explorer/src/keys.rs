@@ -19,12 +19,12 @@ use reprisekit::controls::combo;
 use reprisekit::controls::commandbar;
 use reprisekit::controls::droplist::DropList;
 use reprisekit::controls::form;
-use reprisekit::controls::iconview::IconMove;
 use reprisekit::controls::menu::{MenuAction, MenuKey};
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::shellview;
 use reprisekit::controls::taskpane;
 use reprisekit::controls::treeview;
+use reprisekit::gridstep::Step;
 use reprisekit::raster::Rect;
 use reprisekit::selection::Mods;
 use reprisekit::textedit::keysym::{self, ALT_L, ALT_R, ISO_LEFT_TAB, SPACE};
@@ -452,18 +452,7 @@ impl Explorer {
         let frame = self.layout(ctx).view;
         let sl = self.view_layout(frame, ctx);
         let mods = Mods { ctrl: k.mods.ctrl, shift: k.mods.shift };
-        let dir = match k.sym {
-            keysym::UP | keysym::KP_UP => Some(IconMove::Up),
-            keysym::DOWN | keysym::KP_DOWN => Some(IconMove::Down),
-            keysym::LEFT | keysym::KP_LEFT => Some(IconMove::Left),
-            keysym::RIGHT | keysym::KP_RIGHT => Some(IconMove::Right),
-            keysym::HOME | keysym::KP_HOME => Some(IconMove::Home),
-            keysym::END | keysym::KP_END => Some(IconMove::End),
-            keysym::PAGE_UP | keysym::KP_PAGE_UP => Some(IconMove::PageUp),
-            keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => Some(IconMove::PageDown),
-            _ => None,
-        };
-        if let Some(dir) = dir {
+        if let Some(dir) = Step::of_key(k.sym) {
             let moved = shellview::step(&mut self.sv, dir, &sl, mods);
             if moved {
                 self.refresh_chrome(ctx);
