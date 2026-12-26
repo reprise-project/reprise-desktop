@@ -17,6 +17,8 @@ pub struct Svg {
     tree: usvg::Tree,
     /// Of [`SVG_MAX_WORK`], what building `tree` took.
     built: f64,
+    /// Whether an embedded picture past the limits draws [`blank`].
+    left_out: bool,
 }
 
 impl Svg {
@@ -26,16 +28,14 @@ impl Svg {
         if bytes.len() > SVG_MAX_BYTES {
             return Err("svg larger than an icon".into());
         }
-        let (tree, built) = std::str::from_utf8(bytes)
+        std::str::from_utf8(bytes)
             .map_err(|_| "not utf-8".to_string())
             .and_then(svg_tree)
-            .map_err(|why| format!("svg refused: {why}"))?;
-        Ok(Svg { tree, built })
+            .map_err(|why| format!("svg refused: {why}"))
     }
 
-    /// `px` square, row-major premultiplied ARGB, clear beside an SVG that is not square. Refused
-    /// past [`MAX_SIDE`]; the work, the pixmaps and the time are bounded at the drawn size, which is
-    /// smaller for a costly SVG.
+    /// `px` square, row-major premultiplied ARGB, clear beside an SVG that is not square. A costly
+    /// one is drawn smaller and scaled up.
     pub fn draw(&self, px: u32) -> Result<Vec<u32>, String> {
         if px == 0 || px > MAX_SIDE {
             return Err(format!("refusing to draw an svg at {px} px"));
@@ -46,6 +46,11 @@ impl Svg {
         let ((w, h), ts) = fitted(self.tree.size(), side);
         let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or_else(no_pixmap)?;
         resvg::render(&self.tree, ts, &mut pixmap.as_mut());
+        if self.left_out && pixmap.pixels().iter().all(|p| p.alpha() == 0) {
+            return Err(
+                "svg refused: it only holds a picture too large or of a kind not read".into()
+            );
+        }
         if w < px || h < px {
             let mut full = tiny_skia::Pixmap::new(px, px).ok_or_else(no_pixmap)?;
             let paint = tiny_skia::PixmapPaint {
@@ -106,6 +111,11 @@ const WORK_FILL: f64 = 3.0;
 const WORK_GRADIENT: f64 = 18.0;
 const WORK_STOP: f64 = 1.0;
 const WORK_BICUBIC: f64 = 90.0;
+/// Per pixel of an embedded picture, decoded on each draw. A progressive JPEG costs the most, in
+/// memory too: it is held whole before it becomes pixels.
+const WORK_PNG: f64 = 16.0;
+const WORK_JPEG: f64 = 50.0;
+const BYTES_PICTURE: f64 = 12.0;
 /// Per offscreen pixmap, besides its pixels: a group's layer, and the pixmaps of a clip path and
 /// mask over it.
 const WORK_LAYER_PASS: f64 = 2_000.0;
@@ -165,10 +175,10 @@ const WORK_MASK_LINEAR_RGB: f64 = 27.0;
 /// them, on every draw of a path it paints.
 const LINEAR_RGB_STOPS: usize = 255;
 const WORK_LINEAR_RGB_PAIR: f64 = 12_000.0;
-/// Per curve the stroker outlines, times its reach past [`STROKE_NEAR`]: it halves curves until they
-/// fit within a quarter pixel, and past [`STROKE_FAR`] an f32 no longer tells when.
+/// Per curve the stroker outlines, and as many times more as it reaches past [`STROKE_NEAR`].
 const WORK_STROKED_CURVE: f64 = 6_000.0;
 const STROKE_NEAR: f32 = 1e4;
+/// The stroker halves a curve until it fits within a quarter pixel: past this an f32 cannot tell.
 const STROKE_FAR: f32 = 1e6;
 /// Per pixel row a path edge spans, and per pair of edges the rasterizer sorts.
 const WORK_EDGE_ROW: f64 = 50.0;
@@ -202,7 +212,7 @@ const SVG_MAX_SAME_ID: usize = 16;
 /// Each use of a picture counts.
 pub(crate) const SVG_MAX_IMAGES: usize = 4;
 /// Summed over the embedded PNGs and JPEGs; each is decoded again per use.
-pub(crate) const SVG_MAX_PICTURE_PIXELS: usize = 256 * 256;
+pub(crate) const SVG_MAX_PICTURE_PIXELS: usize = (MAX_SIDE * MAX_SIDE) as usize;
 /// Pictures usvg may ask for while parsing before the rest draw blank; it asks for some it then
 /// drops.
 const SVG_MAX_PICTURE_USES: usize = 2 * SVG_MAX_IMAGES;
@@ -708,7 +718,11 @@ impl Cost {
                     Some("an embedded image past the size limit")
                 }
                 Some((w, h)) => {
-                    self.pixels += w as usize * h as usize;
+                    let pixels = w as usize * h as usize;
+                    let jpeg = matches!(kind, ImageKind::JPEG(_));
+                    self.add(pixels as f64 * if jpeg { WORK_JPEG } else { WORK_PNG });
+                    self.alloc(pixels as f64 * BYTES_PICTURE);
+                    self.pixels += pixels;
                     (self.pixels > SVG_MAX_PICTURE_PIXELS)
                         .then_some("embedded pictures past the pixel budget")
                 }
@@ -941,18 +955,19 @@ fn scanned(n: roxmltree::Node, brackets: bool) -> f64 {
 fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
     use std::collections::HashMap;
     type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
-    /// Elements under a node, the work to split their styles and match the sheets once, and to
-    /// build them (both in elements), the vertices a marker can be drawn at, its levels of nesting
-    /// (`main` skips the definitions), and whether an element under it may name a reference
-    /// (`names`) or a clip path (`clips`) or is an `<feImage>`.
+    /// A node with what is under it; `read` and `built` are work, counted in elements.
     #[derive(Clone, Copy, Default)]
     struct Built {
         elements: f64,
+        /// Styles split and sheets matched, which a reference does not repeat.
         read: f64,
         built: f64,
+        /// Points where a marker can be drawn.
         vertices: f64,
         levels: u32,
+        /// `levels` without the definitions.
         main: u32,
+        /// Whether one may name a reference, may name a clip path, or is an `<feImage>`.
         names: bool,
         clips: bool,
         pictures: bool,
@@ -1507,8 +1522,8 @@ fn blank(size: Option<Size>) -> Option<ImageKind> {
     Some(ImageKind::SVG(tree))
 }
 
-/// The tree and the work of building it. A picture past the budgets draws [`blank`].
-fn svg_tree(text: &str) -> Result<(resvg::usvg::Tree, f64), String> {
+/// A picture past the budgets draws [`blank`].
+fn svg_tree(text: &str) -> Result<Svg, String> {
     let (doc, work) = parse_xml(text, SVG_MAX_WORK)?;
     if data_hrefs(&doc).next().is_none() {
         return tree_with(&doc, work, &[]);
@@ -1525,17 +1540,14 @@ fn svg_tree(text: &str) -> Result<(resvg::usvg::Tree, f64), String> {
 
 /// `doc`'s stand-in hrefs index `pictures`. `work` counts on with each SVG picture built, which
 /// gets what the budget has left.
-fn tree_with(
-    doc: &roxmltree::Document,
-    work: f64,
-    pictures: &[Picture],
-) -> Result<(resvg::usvg::Tree, f64), String> {
+fn tree_with(doc: &roxmltree::Document, work: f64, pictures: &[Picture]) -> Result<Svg, String> {
     #[derive(Default)]
     struct Spent {
         calls: usize,
         drawn: usize,
         pixels: usize,
         work: f64,
+        left_out: bool,
     }
     let spent = Mutex::new(Spent { work, ..Spent::default() });
     let options = usvg::Options { max_depth: SVG_MAX_DEPTH, ..Default::default() };
@@ -1569,6 +1581,7 @@ fn tree_with(
                     spent.pixels += pixels;
                     return Some(kind.clone());
                 }
+                spent.left_out = true;
                 let size = decoded.and_then(|d| d.size);
                 p.blank.get_or_init(|| blank(size)).clone()
             }),
@@ -1577,11 +1590,11 @@ fn tree_with(
     };
     let tree = usvg::Tree::from_xmltree(doc, &options, &resolvers).map_err(|e| e.to_string())?;
     drop(resolvers);
-    let work = spent.into_inner().unwrap_or_else(PoisonError::into_inner).work;
+    let Spent { work, left_out, .. } = spent.into_inner().unwrap_or_else(PoisonError::into_inner);
     // Before anything asks the tree for a layer's bounds.
-    let work = work + stroke_bounds(tree.root());
-    if !within(work, SVG_MAX_WORK) {
+    let built = work + stroke_bounds(tree.root());
+    if !within(built, SVG_MAX_WORK) {
         return Err(PAST_BUILD.into());
     }
-    Ok((tree, work))
+    Ok(Svg { tree, built, left_out })
 }

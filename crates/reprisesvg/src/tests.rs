@@ -113,12 +113,13 @@ fn an_svg_wider_or_higher_than_square_keeps_its_shape_centred() {
 
 #[test]
 fn an_svg_embedding_an_image_past_the_limits_is_refused() {
-    let over = |svg: String| {
+    let within = |svg: String, budget: f64| {
         let tree =
             resvg::usvg::Tree::from_data(svg.as_bytes(), &Default::default(), &Default::default())
                 .unwrap();
-        svg_over_budget(&tree, 16, SVG_MAX_WORK)
+        svg_over_budget(&tree, 16, budget)
     };
+    let over = |svg: String| within(svg, SVG_MAX_WORK);
     let side = MAX_SIDE as usize;
     let wide = png_bytes(side as u32 + 1, 1, &vec![0; (side + 1) * 4]);
     assert_eq!(
@@ -146,6 +147,8 @@ fn an_svg_embedding_an_image_past_the_limits_is_refused() {
     let squares = |n: usize| over(embedding("image/png", &square, &USE.repeat(n)));
     assert_eq!(squares(1), None);
     assert_eq!(squares(2), Some("embedded pictures past the pixel budget"));
+    let one = embedding("image/png", &square, USE);
+    assert_eq!(within(one, SVG_MAX_WORK / 5.0), Some("past the render budget"));
 
     let nested = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>"#;
     let svgs = |n: usize| over(embedding("image/svg+xml", nested.as_bytes(), &USE.repeat(n)));
@@ -187,6 +190,22 @@ fn an_svg_drawing_its_picture_a_thousand_times_decodes_it_once() {
         handed < 16 << 10,
         "usvg reads the 16 KiB picture's bytes less than once, not {handed} bytes"
     );
+}
+
+#[test]
+fn an_svg_that_only_wraps_a_picture_draws_it_or_says_why_not() {
+    let wrapped = |side: u32, n: usize| {
+        let png = png_bytes(side, side, &[255, 0, 0, 255].repeat((side * side) as usize));
+        let svg = embedding("image/png", &png, &USE.repeat(n));
+        Svg::parse(svg.as_bytes()).unwrap().draw(48)
+    };
+    for side in [512, MAX_SIDE] {
+        assert_eq!(wrapped(side, 1).unwrap()[24 * 48 + 24], 0xFFFF_0000, "{side} px");
+    }
+    let why = wrapped(MAX_SIDE + 1, 1).unwrap_err();
+    assert!(why.contains("a picture too large"), "{why}");
+    // The second is past the pixels of one icon, and the first still draws.
+    assert_eq!(wrapped(MAX_SIDE, 2).unwrap()[24 * 48 + 24], 0xFFFF_0000);
 }
 
 #[test]
