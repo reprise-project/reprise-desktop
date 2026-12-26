@@ -39,8 +39,7 @@ pub fn apply(state: &mut State, theme: IconTheme) {
         crate::spawn::export_session_env(&state.env);
     }
     let appearance = crate::tray::settings::Appearance::live(state);
-    state.sync_x11_look(&appearance);
-    crate::tray::send(state, crate::tray::TrayCommand::Appearance(Box::new(appearance)));
+    crate::tray::send_look(state, appearance);
     relook(state);
     watch(state);
 }

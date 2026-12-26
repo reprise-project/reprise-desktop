@@ -607,8 +607,7 @@ fn publish_look(state: &mut State) {
     }
     let appearance = crate::tray::settings::Appearance::live(state);
     crate::spawn::theme_portal_gtk(&state.env, appearance.gtk_theme());
-    state.sync_x11_look(&appearance);
-    crate::tray::send(state, crate::tray::TrayCommand::Appearance(Box::new(appearance)));
+    crate::tray::send_look(state, appearance);
 }
 
 /// What `retheme` draws that `update_layout` leaves at the old draw scale.

@@ -217,9 +217,7 @@ impl Worker {
         wait: Duration,
         job: impl FnOnce() -> T + Send + 'static,
     ) -> Option<T> {
-        let stuck = self.stuck();
-        let answer = self.send(job);
-        if stuck { None } else { answer.wait(wait) }
+        self.send(job).wait_unless_stuck(wait)
     }
 
     /// Past `wait`, `None`, and the worker hands the answer to `late` when the job ends; a panicked
@@ -290,7 +288,13 @@ impl Worker {
 
     /// Whether a job an [`Answer::wait`] gave up on has not finished.
     pub fn stuck(&self) -> bool {
-        self.state.done.load(Ordering::Acquire) < self.state.given_up.load(Ordering::Acquire)
+        self.state.stuck()
+    }
+}
+
+impl State {
+    fn stuck(&self) -> bool {
+        self.done.load(Ordering::Acquire) < self.given_up.load(Ordering::Acquire)
     }
 }
 
@@ -305,6 +309,11 @@ impl<T> Answer<T> {
             }
             Err(RecvTimeoutError::Disconnected) => None,
         }
+    }
+
+    /// Only what is there already while the worker is [`Worker::stuck`].
+    pub fn wait_unless_stuck(&self, wait: Duration) -> Option<T> {
+        if self.state.stuck() { self.take() } else { self.wait(wait) }
     }
 
     /// Also when dropped unrun. Unlike [`Answer::take`] it can be asked again after the answer was

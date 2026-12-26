@@ -856,6 +856,11 @@ impl State {
         }
         self.input_layout_changed();
         self.redraw_all();
+        let order = self.toolkit_rgba_order();
+        if self.toolkits.told_order.is_some_and(|told| told != order) {
+            let look = crate::tray::settings::Appearance::live(self);
+            crate::tray::send_look(self, look);
+        }
         // Last: the lid may take a panel in or out, which runs this again.
         crate::idle::outputs_changed(self);
     }
@@ -1223,6 +1228,22 @@ mod tests {
         assert_eq!(h.state.toolkit_rgba_order(), "vbgr", "turned 90");
         h.state.config.subpixel = Setting::Rgb;
         assert_eq!(h.state.toolkit_rgba_order(), "vrgb", "the setting's order, turned");
+
+        let (_events, heard) = crate::tray::headless(&mut h.state);
+        let mut told = |h: &mut crate::harness::Harness| {
+            h.state.update_layout();
+            std::iter::from_fn(|| heard.try_recv().ok())
+                .filter_map(|c| match c {
+                    crate::tray::TrayCommand::Appearance(a) => Some(a.rgba_order),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        h.state.toolkits.told_order = Some("vrgb");
+        assert!(told(&mut h).is_empty(), "nothing moved");
+        o.change_current_state(None, Some(Transform::Normal), None, None);
+        assert_eq!(told(&mut h), ["rgb"]);
+        assert!(told(&mut h).is_empty());
     }
 
     #[test]
