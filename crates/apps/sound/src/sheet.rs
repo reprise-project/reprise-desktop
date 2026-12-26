@@ -1210,6 +1210,7 @@ mod tests {
             serial: Some(id.into()),
             label: label.into(),
             off,
+            screen: false,
             sinks: true,
             sources: true,
             off_index: Some(0),

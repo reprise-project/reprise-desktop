@@ -24,3 +24,6 @@ futures-util.workspace = true
 log.workspace = true
 libc.workspace = true
 reprisebus = { path = "../../reprisebus" }
+
+[dev-dependencies]
+tempfile.workspace = true
