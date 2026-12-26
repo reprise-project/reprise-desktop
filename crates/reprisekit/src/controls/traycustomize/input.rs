@@ -1,9 +1,10 @@
 use crate::classic::widgets::{BarHit, LINE_H, scrollbar_parts, scrollbar_pos_at};
 use crate::controls::{combo, form};
 use crate::pointer::{Axis, WHEEL_ROWS};
+use crate::text::access_key;
 
 use super::layout::Layout;
-use super::{Event, Focus, Hit, TAB_ORDER, TrayCustomize, redraw_if};
+use super::{Event, Focus, Hit, TAB_ORDER, TrayCustomize, all_icons, redraw_if};
 
 impl TrayCustomize {
     /// Nothing when `f` is greyed.
@@ -92,12 +93,16 @@ impl TrayCustomize {
                 }
                 _ => Event::None,
             },
-            Key::Access(c) => match c.to_ascii_lowercase() {
-                'r' => self.press(Focus::Restore),
-                'a' => self.press(Focus::AllIcons),
-                's' => self.press(Focus::System),
-                _ => Event::None,
-            },
+            Key::Access(c) => {
+                let (w, c) = (self.words(), c.to_lowercase().next());
+                let labels = [
+                    (w.restore(), Focus::Restore),
+                    (all_icons(), Focus::AllIcons),
+                    (w.system(), Focus::System),
+                ];
+                let named = labels.iter().find(|(label, _)| c == access_key(label));
+                named.map_or(Event::None, |&(_, button)| self.press(button))
+            }
             _ if self.focus == Focus::Combo => self.combo_key(key),
             Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown
                 if self.focus == Focus::List && !self.entries.is_empty() =>

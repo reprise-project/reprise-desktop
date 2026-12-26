@@ -180,24 +180,13 @@ fn body(
     let percent = osd
         .meter
         .filter(|m| glass || m.top > 1.0)
-        .map(|m| format!("{}%", (m.fraction.clamp(0.0, m.top) * 100.0).round()));
+        .map(|m| percent_text((m.fraction.clamp(0.0, m.top) * 100.0).round() as i64));
     let percent_w = percent.as_deref().map_or(0, |t| text.measure(t, true, px) + PERCENT_GAP * s);
     // A long title (a player's Identity, say).
     let title = text.ellipsize(&osd.title, title_r.width - percent_w, true, px);
-    let title_r = text.ink_box(title_r, &title, true, px, c.scale());
-    let title_r = text.ink_box(title_r, percent.as_deref().unwrap_or(""), true, px, c.scale());
-    if glass {
-        let baseline = text.baseline(title_r, true, px).unwrap_or(title_r.bottom());
-        text.draw_run(c, title_r.x, baseline, title_r, &title, true, ink, px);
-        if let Some(t) = percent.as_deref() {
-            let x = title_r.right() - text.measure(t, true, px);
-            text.draw_run(c, x, baseline, title_r, t, true, ink, px);
-        }
-    } else {
-        text.draw(c, title_r, &title, true, cs.button_text, Align::Left, px);
-        if let Some(t) = percent.as_deref() {
-            text.draw(c, title_r, t, true, cs.button_text, Align::Right, px);
-        }
+    put(c, text, title_r, &title, true, ink, Align::Left, px, glass);
+    if let Some(t) = percent.as_deref() {
+        put(c, text, title_r, t, true, ink, Align::Right, px, glass);
     }
     if let Some(m) = osd.meter {
         draw_progress(c, p, lay.bar, m.fraction / m.top.max(1.0), m.enabled);
@@ -207,6 +196,10 @@ fn body(
             grey_out(c, lay.bar.scaled(s));
         }
     }
+}
+
+fn percent_text(percent: i64) -> String {
+    tr!("percent", percent = percent)
 }
 
 fn grey_out(c: &mut Canvas, r: Rect) {
@@ -360,7 +353,7 @@ fn lines_body(
             Level::Unread => {}
             Level::At(v) => {
                 draw_progress(c, p, l.bar, f64::from(v) / 100.0, true);
-                let t = format!("{v}%");
+                let t = percent_text(v.into());
                 put(c, text, l.percent.scaled(s), &t, false, ink, Align::Right, px, glass);
             }
             Level::Fixed => {

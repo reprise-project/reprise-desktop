@@ -710,6 +710,10 @@ emojipicker-tab-flags = Flags
 notifyhistory-dnd-label = Do not disturb
 notifyhistory-clear-label = Clear All
 notifyhistory-group-clear-label = Clear
+# What a screen reader says of a program whose notifications are folded away.
+notifyhistory-collapsed = collapsed
+# The chip past the notifications that show: how many more wait.
+notifysheet-more = +{ NUMBER($count, useGrouping: "false") } more
 notifyhistory-empty-label = No notifications
 notifyhistory-list = Notifications
 notifyhistory-replied-label = Replied

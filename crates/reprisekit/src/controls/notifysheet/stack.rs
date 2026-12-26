@@ -17,7 +17,7 @@ const CHIP_PX: u32 = 12;
 const CHIP_PAD: i32 = 12;
 
 pub fn chip_label(more: usize) -> String {
-    format!("+{more} more")
+    tr!("notifysheet-more", count = more)
 }
 
 /// The chip's size for `more` waiting, device px.

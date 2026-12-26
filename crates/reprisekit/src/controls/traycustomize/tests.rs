@@ -439,6 +439,7 @@ fn picking_a_behaviour_changes_only_the_selected_item() {
 #[test]
 fn re_picking_the_row_an_auto_item_shows_keeps_it_auto() {
     let mut t = sample(Wording::Glass);
+    assert_eq!(t.key(form::Key::Access('r')), Event::None, "Restore underlines no letter");
     t.select(1);
     assert_eq!(t.combo.selected, 2);
     t.take_pick(2);

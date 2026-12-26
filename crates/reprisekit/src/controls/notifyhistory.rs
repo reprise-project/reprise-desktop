@@ -73,7 +73,6 @@ fn group_clear_label() -> String {
 fn empty_label() -> String {
     tr!("notifyhistory-empty-label")
 }
-const COLLAPSED_LABEL: &str = "collapsed";
 fn no_app() -> String {
     tr!("notifyhistory-no-app")
 }
@@ -1149,7 +1148,7 @@ pub fn access(
                     n.add_action(Action::ShowContextMenu);
                     // The AT-SPI bridge maps no `expanded`; screen readers hear the fold here.
                     if !open {
-                        n.set_description(COLLAPSED_LABEL);
+                        n.set_description(tr!("notifyhistory-collapsed"));
                     }
                 }
                 Meta::Note { id, time, replied, .. } => {
