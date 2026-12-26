@@ -330,9 +330,12 @@ pub fn mode_text(m: &RegionSelect) -> String {
         (None, false) => (tr!("regionselect-shot", v = v), Some(tab)),
         (None, true) => (tr!("regionselect-record", v = v), Some(tab)),
     };
+    let esc = shown_chord("Esc");
     let keys = match keys {
-        Some(tab) => tr!("regionselect-keys", tab = tab, s = s, shift = shift, enter = enter),
-        None => tr!("regionselect-keys-area", s = s, shift = shift, enter = enter),
+        Some(tab) => {
+            tr!("regionselect-keys", tab = tab, s = s, shift = shift, enter = enter, esc = esc)
+        }
+        None => tr!("regionselect-keys-area", s = s, shift = shift, enter = enter, esc = esc),
     };
     format!("{mode}\n{keys}")
 }
@@ -533,10 +536,12 @@ mod tests {
             mode_text(&m),
             "Screenshot for Paint: drag an area.\n\
              Or press S to pick a screen, or hold Shift and press the arrow keys to mark an area, \
-             then press Enter."
+             then press Enter. Esc or a right click cancels."
         );
         let m = RegionSelect::for_app((0, 0), "");
         assert!(mode_text(&m).starts_with("Screenshot for an app:"));
+        let own = mode_text(&RegionSelect::new((0, 0), false));
+        assert!(own.ends_with("Esc or a right click cancels."), "{own}");
     }
 
     const SCREEN: Rect = Rect::new(0, 0, 800, 600);
