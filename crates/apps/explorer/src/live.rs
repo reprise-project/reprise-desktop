@@ -349,11 +349,11 @@ impl Explorer {
         let remounted = moved.then(|| {
             // Letting go of copies whose drive went erases them.
             drop(self.clip_scratch.0.take_if(|copies| copies.drive_went()));
-            self.rescan(ctx)
+            self.unasked(|ex| ex.rescan(ctx))
         });
         self.show_progress_dialogs();
         let job = self.poll_jobs(ctx);
-        let shared = self.poll_shares(ctx);
+        let shared = self.unasked(|ex| ex.poll_shares(ctx));
         let connected = self.poll_connection(ctx);
         let acted = self.take_acting(ctx);
         self.land_sheet_defaults(ctx);
@@ -387,9 +387,9 @@ impl Explorer {
         let mut dirty = repinned
             | landed
             | specials
-            | self.land_globs(ctx)
+            | self.unasked(|ex| ex.land_globs(ctx))
             | tipped
-            | self.take_fills(ctx)
+            | self.unasked(|ex| ex.take_fills(ctx))
             | self.take_link_status(ctx)
             | self.take_space(std::time::Duration::ZERO)
             | self.take_folder_free(std::time::Duration::ZERO, ctx)
@@ -469,7 +469,7 @@ impl Explorer {
             opened,
             self.take_gone(ctx),
             self.take_followed(ctx),
-            self.take_drives(ctx),
+            self.unasked(|ex| ex.take_drives(ctx)),
             clashed,
             self.take_asking(ctx),
             self.take_compared(ctx),
@@ -486,7 +486,7 @@ impl Explorer {
             self.take_reads(ctx),
             self.take_favorites_failed(ctx),
             browse_reply,
-            icon_made.then(|| self.refresh(ctx)),
+            icon_made.then(|| self.unasked(|ex| ex.refresh(ctx))),
         ]
         .into_iter()
         .flatten()
@@ -532,8 +532,8 @@ impl Explorer {
         let mut picker = false;
         for dir in due.iter().chain(&regrown).collect::<BTreeSet<_>>() {
             let place = Place::from_path(dir);
-            self.refill_tree_node(&place, ctx);
-            picker |= self.refill_browse_node(&place, ctx);
+            self.unasked(|ex| ex.refill_tree_node(&place, ctx));
+            picker |= self.unasked(|ex| ex.refill_browse_node(&place, ctx));
         }
         let put = match picker {
             true => Some(put.unwrap_or_default().and(Reply::redraw_all())),
@@ -550,20 +550,20 @@ impl Explorer {
         // A folder made or removed here gives or takes its Folders node's +; the refresh reads
         // the node again itself.
         if (watched || relisted) && !self.search.hold_change() {
-            let r = self.refresh(ctx);
+            let r = self.unasked(|ex| ex.refresh(ctx));
             return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
         if watched {
             let here = self.place.clone();
-            self.refill_tree_node(&here, ctx);
+            self.unasked(|ex| ex.refill_tree_node(&here, ctx));
         }
         if let Some(r) = self.rerun_stale(ctx) {
             return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
-        if let Some(r) = self.poll_volumes(ctx) {
+        if let Some(r) = self.unasked(|ex| ex.poll_volumes(ctx)) {
             return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
-        if let Some(r) = self.poll_portable(ctx) {
+        if let Some(r) = self.unasked(|ex| ex.poll_portable(ctx)) {
             return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
         if let Some(r) = put {

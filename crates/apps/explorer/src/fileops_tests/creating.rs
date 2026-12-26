@@ -17,6 +17,22 @@ fn new_folder_creates_the_folder_and_starts_a_rename() {
 }
 
 #[test]
+fn a_new_folder_starts_its_rename_once_a_read_under_way_lands() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (mut ctx, mut ex) = folder_window(dir.path());
+    let held = Held::listings(&mut ex);
+    ex.refresh(&mut ctx);
+    assert!(ex.reading.is_some());
+
+    ex.run(Command::NewFolder, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(dir.path().join("New Folder").is_dir() && !ex.renaming());
+
+    held.let_go(&mut ex);
+    wake_until(&mut ex, &mut ctx, |ex| ex.renaming());
+}
+
+#[test]
 fn new_from_a_template_copies_it_under_its_name_and_starts_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let templates = tempfile::tempdir().expect("a temp dir");

@@ -301,8 +301,8 @@ pub(crate) struct Reading {
 pub(crate) enum AfterRead {
     /// The `--select` entries, a rename's or a put's result, or the folder Up and Back leave.
     Select(Vec<PathBuf>),
-    /// What New made in a compressed folder ([`Explorer::pick_made`]).
-    Made(PathBuf),
+    /// What New made ([`Explorer::pick_made`]).
+    Made(PathBuf, bool),
     /// The no-match note's search in another place ([`Explorer::search_again_in`]).
     Search(String),
     /// A New over search results ([`Explorer::new_out_of_search`]); a listing that failed drops it.
@@ -747,6 +747,8 @@ pub struct Explorer {
     drawn_theme: Option<std::sync::Weak<reprisekit::icontheme::IconTheme>>,
     /// The listing's icons, fetched again when the main window draws at a new scale.
     list_icons: ListIcons,
+    /// Nothing the window reads is waited for ([`Explorer::unasked`]).
+    waits_none: bool,
     /// A place still being read after [`LIST_WAIT`]; the listing before stays until it lands
     /// ([`Explorer::take_read`]).
     reading: Option<Reading>,
@@ -1441,6 +1443,7 @@ impl Explorer {
             action_deadline: acting::ACTION_DEADLINE,
             late: false,
             closing: false,
+            waits_none: false,
             alone: false,
             for_desktop: false,
             thumbs: Thumbs::with_setting(thumb_setting, ctx.wake.clone()),
@@ -2209,8 +2212,8 @@ impl Explorer {
                     self.select_shown(&paths, ctx);
                     Reply::none()
                 }
-                AfterRead::Made(path) => {
-                    self.pick_made(path, true, ctx);
+                AfterRead::Made(path, rename) => {
+                    self.pick_made(path, rename, ctx);
                     Reply::none()
                 }
                 AfterRead::Search(text) => self.search_in_place(text, ctx),

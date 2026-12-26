@@ -177,8 +177,20 @@ impl Explorer {
         }
     }
 
-    /// [`LIST_WAIT`], or not at all while a test holds reads.
+    /// Runs `work`, a change that nobody at the window asked for: what stands stays up until its
+    /// reads land on a wake.
+    pub(crate) fn unasked<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        let was = std::mem::replace(&mut self.waits_none, true);
+        let done = work(self);
+        self.waits_none = was;
+        done
+    }
+
+    /// [`LIST_WAIT`], or not at all for [`Explorer::unasked`] work or while a test holds reads.
     pub(crate) fn list_wait(&self) -> std::time::Duration {
+        if self.waits_none {
+            return std::time::Duration::ZERO;
+        }
         #[cfg(test)]
         {
             self.waits.set(self.waits.get() + 1);

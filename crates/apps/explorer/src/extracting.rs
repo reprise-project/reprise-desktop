@@ -723,14 +723,13 @@ impl Explorer {
         let here: Vec<PathBuf> =
             (landed.iter()).filter(|f| f.parent() == shown.as_deref()).cloned().collect();
         if !here.is_empty() {
-            self.select_paths(&here);
-            self.refresh_chrome(ctx);
+            self.select_once_listed(self.place.clone(), here, ctx);
         }
         if let Some((place, to)) = ex.select.filter(|_| failed.is_none()) {
             self.select_once_listed(place, vec![to], ctx);
         }
         if let Some((place, made)) = ex.making.zip(made) {
-            let _ = self.once_listed(place, AfterRead::Made(made), ctx);
+            let _ = self.once_listed(place, AfterRead::Made(made, true), ctx);
         }
         if let Some(next) = self.extract_queue.pop_front() {
             self.start_archive_job(next, ctx);

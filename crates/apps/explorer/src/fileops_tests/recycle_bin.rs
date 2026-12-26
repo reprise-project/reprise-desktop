@@ -436,21 +436,19 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_the_drive_is_mounted() {
         ..Default::default()
     };
 
-    let remounted = |ex: &mut Explorer, ctx: &mut Ctx| {
+    let remounted = |ex: &mut Explorer, there: bool, ctx: &mut Ctx| {
         ex.mounts_moved.store(true, std::sync::atomic::Ordering::Release);
-        ex.wake(ctx);
+        wake_until(ex, ctx, |ex| listed(ex) == there);
     };
     std::fs::write(&table, format!("{home_row}/dev/sdx1 {} vfat rw 0 0\n", drive.display()))
         .expect("write");
-    remounted(&mut ex, &mut ctx);
-    assert!(listed(&ex), "the stick's trashed file is listed once it mounts");
+    remounted(&mut ex, true, &mut ctx);
 
     std::fs::write(&table, &home_row).expect("write");
     ex.volumes_changed(stick, &mut ctx);
     assert!(listed(&ex), "a change that moves no mount re-lists nothing");
 
-    remounted(&mut ex, &mut ctx);
-    assert!(!listed(&ex), "its file goes once the stick unmounts");
+    remounted(&mut ex, false, &mut ctx);
 }
 
 #[test]
