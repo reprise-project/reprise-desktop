@@ -919,6 +919,12 @@ fn details_hit_and_step_delegate_to_listview() {
         !step(&mut sv, Step::Left, &lay, Mods::default()),
         "a single-column Details view has no row to Left's left"
     );
+    sv.columns[0].width = 500;
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    for (dir, left) in [(Step::Right, listview::NUDGE), (Step::Left, 0)] {
+        assert!(!step(&mut sv, dir, &lay, Mods::default()), "{dir:?} picks nothing");
+        assert_eq!((sv.left, sv.selection.focus), (left, Some(1)), "{dir:?}");
+    }
 }
 
 pub(crate) fn render(sv: &ShellView, r: Rect) -> (Canvas, Layout, Theme) {

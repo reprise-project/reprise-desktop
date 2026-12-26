@@ -1,5 +1,5 @@
 use super::details::with_details;
-use super::scroll::ensure_visible;
+use super::scroll::{ensure_visible, hstep};
 use super::{Layout, Mode, ShellView};
 use crate::controls::iconview;
 use crate::gridstep::Step;
@@ -7,10 +7,8 @@ use crate::pointer::Axis;
 use crate::raster::Rect;
 use crate::selection::Mods;
 
-/// Moves the focus by `dir`, lets `mods` decide the selection and scrolls it into view; true when
-/// the focus or the selection moved. In Thumbnails Left and Right are the previous and next item,
-/// across row ends. With nothing selected, a plain arrow selects a focus not yet drawn or placed by
-/// the list.
+/// True when the focus or the selection moved. With nothing selected, a plain arrow selects a focus
+/// not yet drawn or placed by the list.
 pub fn step(sv: &mut ShellView, dir: Step, lay: &Layout, mods: Mods) -> bool {
     let arrow = matches!(dir, Step::Up | Step::Down | Step::Left | Step::Right);
     if arrow
@@ -70,6 +68,7 @@ fn list_across(focus: Option<usize>, cells: &[Rect], right: bool) -> Option<usiz
 
 fn details_step(sv: &mut ShellView, dir: Step, lay: &Layout, mods: Mods) -> bool {
     if matches!(dir, Step::Left | Step::Right) {
+        hstep(sv, if dir == Step::Left { -1 } else { 1 }, lay);
         return false;
     }
     with_details(sv, lay, |lv, lv_lay| {

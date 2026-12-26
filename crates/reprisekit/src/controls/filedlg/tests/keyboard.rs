@@ -271,6 +271,23 @@ fn the_reader_follows_tab_onto_the_toolbars_button() {
 }
 
 #[test]
+fn a_sideways_scroll_with_the_keys_leaves_the_name_typed() {
+    let mut d = multi(DlgMode::Save, false);
+    d.shell.set_mode(Mode::Details);
+    let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
+    d.focus = Focus::Shell;
+    d.shell.selection.set_only(Some(1));
+    d.focus = Focus::FileName;
+    key(&mut d, form::Key::Edit(EditKey::Insert("mine".into())));
+    d.focus = Focus::Shell;
+    d.shell.columns[0].width = 2 * R.width;
+    assert!(matches!(key(&mut d, form::Key::Right), Event::Redraw));
+    assert_eq!((d.shell.left, d.file_name()), (crate::controls::listview::NUDGE, "mine"));
+    key(&mut d, form::Key::Down);
+    assert_eq!(d.file_name(), "b.txt", "another file picked gives its name");
+}
+
+#[test]
 fn tab_onto_the_list_then_down_selects_its_first_entry() {
     let mut d = multi(DlgMode::Folder, false);
     let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());

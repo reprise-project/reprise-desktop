@@ -834,10 +834,6 @@ fn a_check_box_takes_the_looks_side() {
 }
 
 #[test]
-fn a_layout_taken_at_another_top_still_draws_every_check_box() {
-    let mut lv = view(10);
-    lv.checks = Some(vec![false; 10]);
-#[test]
 fn a_sideways_scroll_takes_the_check_boxes_and_names_along() {
     let mut lv = view(3);
     lv.checks = Some(vec![true; 3]);
@@ -865,6 +861,10 @@ fn a_sideways_scroll_takes_the_check_boxes_and_names_along() {
     }
 }
 
+#[test]
+fn a_layout_taken_at_another_top_still_draws_every_check_box() {
+    let mut lv = view(10);
+    lv.checks = Some(vec![false; 10]);
     let r = Rect::new(0, 0, 300, 4 + HEADER_H + 8 * ROW_H);
     lv.top = 5;
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
