@@ -854,3 +854,6 @@ remote-desktop-failed-why = { $why ->
     [crashing] It kept crashing. The journal has the details.
    *[status] It stopped with status { $status }. The journal has the details.
 }
+# The notice when a picture or text copied on the computer that is connected took too long.
+remote-desktop-paste-late = Nothing was pasted from the remote computer
+remote-desktop-paste-late-why = The copy did not arrive in time. Copy a smaller picture or less text there, or try again.

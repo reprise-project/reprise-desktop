@@ -26,6 +26,8 @@ pub const PICTURE_MAX: usize = 64 << 20;
 /// [`PICTURE_MAX`], so an 8K screenshot is still refused in the session and the client stays.
 pub const CHANNEL_MAX: usize = 2 * PICTURE_MAX;
 const TEXT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Under the time after which a pasting program lets go, so [`Desktop::waits`] still finds it.
+const PICTURE_TIMEOUT: Duration = PASTE_TIMEOUT.saturating_sub(Duration::from_secs(1));
 
 /// The desktop's UTF-8 text types, best first; the client's text is offered as all of them.
 pub const TEXT_MIMES: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT"];
@@ -68,7 +70,7 @@ impl Kind {
     /// it is whole, and a picture takes long over a slow link.
     fn timeout(self) -> Duration {
         match self {
-            Kind::Dib | Kind::Png => PASTE_TIMEOUT,
+            Kind::Dib | Kind::Png => PICTURE_TIMEOUT,
             Kind::Text | Kind::Mark => TEXT_TIMEOUT,
         }
     }
@@ -121,6 +123,11 @@ pub trait Desktop {
     /// Convert the client's `bytes` of `kind` and write them to `sink`; `None` ends the paste
     /// empty.
     fn deliver(&mut self, sink: Self::Sink, kind: Kind, bytes: Option<Vec<u8>>);
+    /// Whether the program still reads `sink`: the clipboard history, which reads each copy, soon
+    /// gives up.
+    fn waits(&self, sink: &Self::Sink) -> bool;
+    /// Tell the person that the client did not answer a paste in time.
+    fn tell_late(&mut self);
 }
 
 /// Where the client's latest copy keeps text and pictures.
@@ -424,6 +431,10 @@ impl<S> Clipboard<S> {
             return;
         }
         self.deadline = None;
+        // Each: a program that waits behind the first gives up before its own request goes out.
+        if self.pastes.iter().filter_map(|p| p.sink.as_ref()).any(|s| d.waits(s)) {
+            d.tell_late();
+        }
         let Some(paste) = self.pastes.pop_front() else {
             return;
         };
@@ -799,6 +810,9 @@ mod tests {
         cleared: usize,
         reads: Vec<(String, Kind)>,
         delivered: Vec<(u32, Kind, Option<Vec<u8>>)>,
+        /// The pastes whose program gave up.
+        gone: Vec<u32>,
+        told_late: usize,
     }
 
     impl Desktop for Fake {
@@ -814,6 +828,12 @@ mod tests {
         }
         fn deliver(&mut self, sink: u32, kind: Kind, bytes: Option<Vec<u8>>) {
             self.delivered.push((sink, kind, bytes));
+        }
+        fn waits(&self, sink: &u32) -> bool {
+            !self.gone.contains(sink)
+        }
+        fn tell_late(&mut self) {
+            self.told_late += 1;
         }
     }
 
@@ -1202,14 +1222,14 @@ mod tests {
         c.desktop_pastes("UTF8_STRING", 2, &mut d);
         assert_eq!(limit.load(Ordering::Acquire), PICTURE_MAX);
         let due = c.deadline().expect("a request is out");
-        assert!(due >= asked_at + PASTE_TIMEOUT, "{:?}", due - asked_at);
+        assert!(due >= asked_at + PICTURE_TIMEOUT, "{:?}", due - asked_at);
         c.expire(due - Duration::from_millis(1), &mut d);
         assert!(d.delivered.is_empty(), "nothing ends before the deadline");
         c.expire(due, &mut d);
         assert_eq!(d.delivered, [(1, Kind::Dib, None)], "the stalled paste ends empty");
         assert_eq!(asked(&mut rx), [8], "the next request waits for the late answer");
         assert_eq!(limit.load(Ordering::Acquire), 0, "a late answer is not copied");
-        assert_eq!(c.deadline(), Some(due + PASTE_TIMEOUT));
+        assert_eq!(c.deadline(), Some(due + PICTURE_TIMEOUT));
         (c, d, rx, limit)
     }
 
@@ -1241,6 +1261,19 @@ mod tests {
             "pastes after it are answered in turn"
         );
         assert_eq!(c.deadline(), None);
+    }
+
+    #[test]
+    fn a_timeout_is_told_only_while_a_program_still_waits_for_its_paste() {
+        for (gone, told) in [(vec![], 1), (vec![1], 1), (vec![1, 2], 0)] {
+            let (mut c, mut d, _rx) = session();
+            c.client_copied(&[ClipboardFormat::new(ClipboardFormatId::CF_DIB)], &mut d);
+            c.desktop_pastes("image/png", 1, &mut d);
+            c.desktop_pastes("image/png", 2, &mut d);
+            d.gone = gone;
+            c.expire(c.deadline().expect("a request is out"), &mut d);
+            assert_eq!(d.told_late, told, "gone: {:?}", d.gone);
+        }
     }
 
     #[test]

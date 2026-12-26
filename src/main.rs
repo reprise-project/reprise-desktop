@@ -318,6 +318,10 @@ struct Cli {
     /// handler, data/systemd/user/reprise-rdp-failed.service, starts it)
     #[arg(long, hide = true)]
     remote_desktop_failed: bool,
+    /// Tell the user that a paste from the Remote Desktop client got no answer in time and exit
+    /// (reprise-rdp starts it)
+    #[arg(long, hide = true)]
+    remote_desktop_paste_late: bool,
     /// Start a new session after the last one crashed, the crashes of this login so far (the
     /// restart passes it; see `crash`)
     #[arg(long, hide = true, value_name = "CRASHES")]
@@ -351,12 +355,19 @@ fn tell_remote_desktop_failed() -> i32 {
         Stopped::Status(status) => ("status", status),
         Stopped::Crashing => ("crashing", 0),
     };
-    let (app, summary) = (tr!("remote-desktop"), tr!("remote-desktop-failed"));
-    let body = tr!("remote-desktop-failed-why", why = why, status = status.to_string());
-    match reprisebus::notify::notify(&app, "reprise", &summary, &body) {
+    remote_desktop_notice(
+        &tr!("remote-desktop-failed"),
+        &tr!("remote-desktop-failed-why", why = why, status = status.to_string()),
+    )
+}
+
+/// The process's exit status.
+fn remote_desktop_notice(summary: &str, body: &str) -> i32 {
+    let app = reprisekit::tr!("remote-desktop");
+    match reprisebus::notify::notify(&app, "reprise", summary, body) {
         Ok(()) => 0,
         Err(e) => {
-            log::warn!("no notice that Remote Desktop could not start: {e}");
+            log::warn!("no notice of Remote Desktop: {e}");
             1
         }
     }
@@ -391,6 +402,13 @@ fn main() {
     }
     if cli.remote_desktop_failed {
         std::process::exit(tell_remote_desktop_failed());
+    }
+    if cli.remote_desktop_paste_late {
+        let (summary, body) = (
+            reprisekit::tr!("remote-desktop-paste-late"),
+            reprisekit::tr!("remote-desktop-paste-late-why"),
+        );
+        std::process::exit(remote_desktop_notice(&summary, &body));
     }
     reprisebus::journal::started("reprise", BUILD);
     // Before the crash restart: a greeter that dies is reprise-login's to count.
