@@ -62,10 +62,9 @@ pub fn top_right_cascade(
     m: &Metrics,
 ) -> (i32, i32) {
     let first = (area.right() - m.cascade_origin - size.0, area.y + m.cascade_origin);
-    let Some((x, y)) = prev.map(|(x, y)| (x - m.cascade_step, y + m.cascade_step)) else {
-        return keep_inside(first, size, area);
-    };
-    if x < area.x || y + size.1 > area.bottom() { keep_inside(first, size, area) } else { (x, y) }
+    let step = prev.map(|(x, y)| (x - m.cascade_step, y + m.cascade_step));
+    let fits = step.filter(|&(x, y)| x >= area.x && y + size.1 <= area.bottom());
+    keep_inside(fits.unwrap_or(first), size, area)
 }
 
 /// The first of `outputs` (each a layout box and what else the caller pairs with it) that a

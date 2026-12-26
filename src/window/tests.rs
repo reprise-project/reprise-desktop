@@ -373,6 +373,11 @@ fn a_note_without_a_place_opens_top_right_and_steps_down_left() {
         first,
         "back at the top right past the bottom"
     );
+    assert_eq!(
+        top_right_cascade(Some(first), (300, 270), area, &m),
+        (1920 - 300, first.1 + m.cascade_step),
+        "a wider one stays inside"
+    );
 }
 
 #[test]
