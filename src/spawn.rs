@@ -702,14 +702,16 @@ fn session_locale(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, St
 }
 
 /// Puts the user's locale.conf into this process's environment, for every program it starts. Call
-/// it first in `main`, before any other thread exists. Returns the assignments, for the log.
+/// it in `main` before any other thread exists. Returns the assignments, for the log.
 pub fn take_user_locale() -> Vec<(&'static str, Option<String>)> {
-    let Ok(text) = std::fs::read_to_string(reprisefs::region::user_conf()) else {
+    let conf = reprisefs::region::user_conf();
+    let text = crate::startread::before_loop(move || std::fs::read_to_string(conf));
+    let Some(Ok(text)) = text else {
         return Vec::new();
     };
     let env = reprisefs::region::session_env(&text);
     for (k, v) in &env {
-        // SAFETY: no other thread exists yet, so nothing reads the environment meanwhile.
+        // SAFETY: the only other thread is that read's, which looks at no environment.
         unsafe {
             match v {
                 Some(v) => std::env::set_var(k, v),
@@ -724,8 +726,10 @@ pub fn take_user_locale() -> Vec<(&'static str, Option<String>)> {
 /// it in `main` before any other thread exists.
 pub fn take_user_bin() -> Option<std::ffi::OsString> {
     let bin = std::path::Path::new(&std::env::var_os("HOME")?).join(".local/bin");
-    let path = with_user_bin(std::env::var_os("PATH"), &bin, bin.is_dir())?;
-    // SAFETY: no other thread exists yet, so nothing reads the environment meanwhile.
+    let looked = bin.clone();
+    let exists = crate::startread::before_loop(move || looked.is_dir()) == Some(true);
+    let path = with_user_bin(std::env::var_os("PATH"), &bin, exists)?;
+    // SAFETY: the only other thread is that look's, which looks at no environment.
     unsafe { std::env::set_var("PATH", &path) };
     Some(path)
 }

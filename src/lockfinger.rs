@@ -292,8 +292,8 @@ pub fn password_main(user: &str, purpose: PasswordFor) -> i32 {
     // The limit, as pam_unix hands the password on to a program of its own.
     reprisebus::coredump::off();
     log::set_max_level(log::LevelFilter::Warn);
-    // SAFETY: no other thread exists yet; the sigset is a zeroed local. `main` blocked SIGINT,
-    // which here ends the conversation at once.
+    // SAFETY: the only other thread is `startread`'s, which looks at no locale; the sigset is a
+    // zeroed local. `main` blocked SIGINT, which here ends the conversation at once.
     unsafe {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
         let mut set: libc::sigset_t = std::mem::zeroed();
@@ -395,7 +395,8 @@ fn read_answer(input: &mut impl Read) -> Option<zeroize::Zeroizing<String>> {
 
 pub fn child_main(user: &str) -> i32 {
     log::set_max_level(log::LevelFilter::Warn);
-    // SAFETY: no other thread exists yet; the sigset is a zeroed local.
+    // SAFETY: the only other thread is `startread`'s, which looks at no locale; the sigset is a
+    // zeroed local.
     unsafe {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
         let mut set: libc::sigset_t = std::mem::zeroed();

@@ -136,9 +136,8 @@ impl Config {
 
     /// For startup. A key that does not parse takes its default, and a non-TOML file yields all
     /// defaults. The table is the base of the first reload.
-    pub fn load(path: Option<&Path>) -> (Config, Option<Notice>, toml::Table) {
-        let path = path.map(Path::to_path_buf).unwrap_or_else(repriseconf::config_path);
-        let text = match std::fs::read_to_string(&path) {
+    pub fn load(path: &Path) -> (Config, Option<Notice>, toml::Table) {
+        let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 log::info!("no config at {}; using defaults", path.display());
@@ -146,7 +145,7 @@ impl Config {
             }
             Err(e) => {
                 log::error!("config {}: {e}; using defaults", path.display());
-                let notice = unreadable_notice(&path, &e, tr!("misc-config-started-defaults"));
+                let notice = unreadable_notice(path, &e, tr!("misc-config-started-defaults"));
                 return (Config::default(), Some(notice), toml::Table::new());
             }
         };
@@ -154,12 +153,12 @@ impl Config {
             Ok((c, dropped, table)) => {
                 log::info!("loaded config {}", path.display());
                 warn_stray_rows(&table);
-                let notice = read_notice(&path, &c, &dropped);
+                let notice = read_notice(path, &c, &dropped);
                 (c, notice, table)
             }
             Err(e) => {
                 log::error!("config {}: {e}; using defaults", path.display());
-                let notice = broken_notice(&path, &e, &tr!("misc-config-started-defaults"));
+                let notice = broken_notice(path, &e, &tr!("misc-config-started-defaults"));
                 (Config::default(), Some(notice), toml::Table::new())
             }
         }

@@ -17,7 +17,7 @@ pub fn on() -> bool {
 }
 
 /// Points stdout and stderr at the journal unless they are a terminal or a journal stream. True
-/// when log lines should carry `<N>` priority prefixes. Runs before any thread starts.
+/// when log lines should carry `<N>` priority prefixes. No thread but `startread`'s runs yet.
 pub fn init() -> bool {
     let stderr = std::io::stderr();
     if std::env::var_os("REPRISE_LOG_STDERR").is_some_and(|v| v == "1")
@@ -39,7 +39,7 @@ pub fn init() -> bool {
         libc::dup2(fd.as_raw_fd(), libc::STDERR_FILENO);
     }
     if let Some(id) = stream_id(fd.as_fd()) {
-        // SAFETY: called before any thread starts.
+        // SAFETY: the only other thread is `startread`'s, which looks at no environment.
         unsafe { std::env::set_var("JOURNAL_STREAM", id) };
     }
     ON.store(true, Ordering::Relaxed);

@@ -1,6 +1,6 @@
-//! What a session starts from under home: the state folder ([`Saved`], [`file_within`]) and the
-//! Quick Launch folder, each read on its own worker for [`WAIT`], as home may sit on a mount that
-//! stopped answering.
+//! What a session starts from under home: the settings ([`config`]), the state folder ([`Saved`],
+//! [`file_within`]) and the Quick Launch folder, each read on a worker for [`WAIT`], as home may
+//! sit on a mount that stopped answering.
 //!
 //! Past the wait, or when a read fails with an error that can clear, the session starts with the
 //! defaults. While the state folder is unread `State::persisted` is unset, saves of what it holds
@@ -10,17 +10,20 @@
 //! defaults at once ([`or_lasting`]): a file whose mode keeps this user out is set aside to a
 //! `.bad` name, or held (`state::hold`) so that no save goes over it until it reads.
 use crate::compositor::State;
-use crate::config::Config;
+use crate::config::{Config, Notice};
+use crate::configwatch::Stamp;
 use crate::keptframes::KeptFrames;
 use crate::quicklaunch::Scan;
 use crate::state::Persisted;
+use reprisekit::tr;
 use reprisexdg::worker::{Answer, WAIT, Worker};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-/// The state folder's reads, in order behind the first login's mark.
+/// The reads of the settings and the state folder, in order: the first login's mark goes before
+/// the state file.
 static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("state file"));
 static QUICK: LazyLock<Worker> = LazyLock::new(|| Worker::new("quick launch"));
 
@@ -298,6 +301,22 @@ pub fn read_shader_index_ahead() {
     }
 }
 
+/// None past [`WAIT`], and at once behind a read that went past it.
+pub fn before_loop<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    READS.ask(WAIT, read)
+}
+
+/// Past [`WAIT`] the defaults, with a stamp that no file has: `configwatch::setup` then reads the
+/// file once home answers.
+pub fn config(path: &Path) -> (Stamp, (Config, Option<Notice>, toml::Table)) {
+    let at = path.to_path_buf();
+    before_loop(move || (crate::configwatch::stamp(&at), Config::load(&at))).unwrap_or_else(|| {
+        log::warn!("config {}: home does not answer; using defaults", path.display());
+        let notice = Notice::plain(tr!("misc-config-late-at-start"));
+        (Stamp::default(), (Config::default(), Some(notice), toml::Table::new()))
+    })
+}
+
 /// Whether this start marked a first login within [`WAIT`]. Past it the job goes on, and the reads
 /// wait behind it.
 pub fn first_login(config: &Path) -> bool {
@@ -505,7 +524,7 @@ mod tests {
     use super::*;
     use crate::compositor::Host;
     use crate::harness::Harness;
-    use reprisebus::testsession::StoppedMount;
+    use reprisebus::testsession::{StoppedMount, TestDir as _};
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
@@ -514,12 +533,17 @@ mod tests {
             return;
         }
         let dir = crate::harness::scratch().join("state-stopped");
+        let settings = crate::harness::scratch().join("settings-stopped");
         let quick = reprisefs::quicklaunch::dir().expect("a Quick Launch folder");
         for d in [&dir, &quick] {
             std::fs::create_dir_all(d).expect("mkdir");
         }
+        let config = settings.file("config.toml", "[window_snapping]\ndistance = 15\n");
         crate::state::OWN_PATH.set(Some(dir.join("state.toml")));
-        let stopped = [StoppedMount::over(&dir), StoppedMount::over(&quick)];
+        let stopped = [&dir, &settings, &quick].map(|d| StoppedMount::over(d));
+        let (stamp, (defaults, notice, _)) = super::config(&config);
+        assert_ne!(defaults.window_snapping.distance, 15);
+        assert!(notice.is_some());
         let mut h = Harness::with_host(crate::config::Config::default(), Host::Session);
         h.output("TEST-1", 1024, 768);
         assert!(h.state.state_read().is_none(), "the state file is owed");
@@ -532,7 +556,13 @@ mod tests {
         assert_eq!(crate::state::QUEUED.get(), queued);
         crate::session::restore(&mut h.state, &[]);
         assert!(h.state.session.held.is_some(), "the restore waits for the state file");
+        h.state.config_path = config;
+        crate::fsjobs::setup(&mut h.state);
+        crate::configwatch::setup(&mut h.state, stamp);
         drop(stopped);
+        h.until("the settings of the home that answers", |s| {
+            s.config.window_snapping.distance == 15
+        });
     }
 
     #[test]
