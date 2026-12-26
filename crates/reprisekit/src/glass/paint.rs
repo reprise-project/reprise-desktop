@@ -9,34 +9,32 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 /// Task buttons glow in their icon's colour.
-pub fn task_glow(_s: &Settings) -> Option<TaskGlow> {
-    Some(TaskGlow { label_edges: Some(super::taskbutton::glowing_label_edge) })
-}
+pub(super) const TASK_GLOW: TaskGlow =
+    TaskGlow { label_edges: Some(taskbutton::glowing_label_edge) };
 
-/// [`task_glow`] without labelled pairs.
-pub(crate) fn small_task_glow(_s: &Settings) -> Option<TaskGlow> {
-    Some(TaskGlow { label_edges: None })
-}
+/// [`TASK_GLOW`] without labelled pairs.
+pub(super) const SMALL_TASK_GLOW: TaskGlow = TaskGlow { label_edges: None };
+
+const SMALL_H: i32 = super::SMALL_TASKBAR_HEIGHT;
+const SMALL_BUTTON: (i32, i32) = (super::SMALL_ICON_BUTTON.0, SMALL_H);
+
+type Painter = fn(&Settings, i32) -> PartImage;
 
 /// For `[taskbar] small_icons`.
-pub fn small_bar(s: &Settings, scale: i32) -> [(Part, PartImage); 12] {
-    let h = super::SMALL_TASKBAR_HEIGHT;
-    let button = (super::SMALL_ICON_BUTTON.0, h);
-    [
-        (Part::Taskbar, bar::taskbar(s, h, scale)),
-        (Part::StartButton, orb::orb(s, orb::Bar::Small, scale)),
-        (Part::StartAbove, orb::above(s, orb::Bar::Small, scale)),
-        (Part::TaskButton, taskbutton::buttons_with_attention(s, button, scale)),
-        (Part::TaskStack, taskbutton::stacks(s, button, false, scale)),
-        (Part::TrayArea, bar::tray_area(s, h, scale)),
-        (Part::ShowDesktop, bar::show_desktop(s, h, scale)),
-        (Part::SlotEdge, bar::slot_edge(s, h, scale)),
-        (Part::SlotLight, bar::slot_light(super::SMALL_ICON_BUTTON.0, scale)),
-        (Part::PagerLight, bar::pager_light(scale)),
-        (Part::SlotBand, bar::slot_band(s, h, scale)),
-        (Part::PagerTile, taskbutton::pager_tiles(s, button, scale)),
-    ]
-}
+pub(super) const SMALL_BAR: [(Part, Painter); 12] = [
+    (Part::Taskbar, |s, d| bar::taskbar(s, SMALL_H, d)),
+    (Part::StartButton, |s, d| orb::orb(s, orb::Bar::Small, d)),
+    (Part::StartAbove, |s, d| orb::above(s, orb::Bar::Small, d)),
+    (Part::TaskButton, |s, d| taskbutton::buttons_with_attention(s, SMALL_BUTTON, d)),
+    (Part::TaskStack, |s, d| taskbutton::stacks(s, SMALL_BUTTON, false, d)),
+    (Part::TrayArea, |s, d| bar::tray_area(s, SMALL_H, d)),
+    (Part::ShowDesktop, |s, d| bar::show_desktop(s, SMALL_H, d)),
+    (Part::SlotEdge, |s, d| bar::slot_edge(s, SMALL_H, d)),
+    (Part::SlotLight, |_, d| bar::slot_light(SMALL_BUTTON.0, d)),
+    (Part::PagerLight, |_, d| bar::pager_light(d)),
+    (Part::SlotBand, |s, d| bar::slot_band(s, SMALL_H, d)),
+    (Part::PagerTile, |s, d| taskbutton::pager_tiles(s, SMALL_BUTTON, d)),
+];
 
 /// The white glow under a caption title: `peak * min(1, gain * blur(dilate(text)))` in [`GLOW`]'s
 /// shape. The dilation carries it across gaps between words. `rows` keeps it to the band's glass
@@ -590,7 +588,7 @@ mod tests {
 
     #[test]
     fn every_small_bar_part_has_its_size() {
-        let parts = small_bar(&Settings::default(), 1);
+        let parts = SMALL_BAR.map(|(part, paint)| (part, paint(&Settings::default(), 1)));
         let states = |p: &PartImage| (p.states.clone(), p.atlas.width, p.atlas.height);
         let (n, h, c, ch, p) =
             (State::Normal, State::Hot, State::Checked, State::CheckedHot, State::Pressed);

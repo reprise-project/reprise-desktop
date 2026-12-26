@@ -2,8 +2,8 @@
 //! Show button, which keeps its blue as the nav row's round buttons do.
 
 use super::navrow::{self, Orb};
-use crate::raster::Insets;
-use crate::shape::{CLEAR, Px, Stops, centre, draw, ellipse, mix, over, polygon, premul};
+use crate::raster::{Canvas, Insets};
+use crate::shape::{Px, Stops, centre, draw, ellipse, over, polygon, premul};
 use crate::shape::{rounded, shares, stroke};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
@@ -21,7 +21,6 @@ const PILL_RING: (Color, u8) = (Color::rgb(0x55, 0x80, 0x9F), 0xD0);
 const PILL_SHINE: u8 = 0x90;
 const PILL_FILL: [u8; 2] = [0x60, 0x28];
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
-const BLACK: Color = Color::rgb(0x00, 0x00, 0x00);
 
 pub const STEP_H: i32 = 25;
 const STEP_END: i32 = 12;
@@ -67,13 +66,9 @@ const STEP_GREYED: StepInks = StepInks {
 /// The round Slide Show button takes the look's nav row ball inks, their stops stretched over its
 /// height.
 pub const ORB: i32 = 45;
-const ORB_SPLIT: f64 = 0.44;
-const ORB_RIM: f64 = 5.4;
-const ORB_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
 
 /// Design px over the ball's box.
 const PLAY: [(f64, f64); 3] = [(18.0, 13.5), (31.5, 22.5), (18.0, 31.5)];
-const MARK_SHADOW: u8 = 0x50;
 
 /// The white halo keeps the glyphs clear of the glass.
 pub const GLYPH: i32 = 16;
@@ -214,42 +209,9 @@ fn step(d: i32) -> PartImage {
 }
 
 pub(super) fn slide_show(inks: impl Fn(State) -> Orb, d: i32) -> PartImage {
-    let k = f64::from(d);
-    let fh = ORB * d;
-    let size = f64::from(ORB);
-    let r = size / 2.0;
-    let scaled = |pts: &[(f64, f64)], dy: f64| -> Vec<(f64, f64)> {
-        pts.iter().map(|&(x, y)| (x * k, (y + dy) * k)).collect()
-    };
-    let (mark, shadow) = (scaled(&PLAY, 0.0), scaled(&PLAY, 1.0));
-    let atlas = draw(ORB, ORB * ORB_STATES.len() as i32, d, |x, y| {
-        let i = (y as i32 / fh) as usize;
-        let o = inks(ORB_STATES[i]);
-        let along = |(at, v): (f64, u32)| (at / f64::from(navrow::ORB), c(navrow::rgb(v)));
-        let y = y - f64::from(i as i32 * fh);
-        let outer = ellipse(x, y, r * k, r * k, r * k, r * k);
-        if outer <= 0.0 {
-            return CLEAR;
-        }
-        let inner = ellipse(x, y, r * k, r * k, (r - 1.0) * k, (r - 1.0) * k);
-        let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
-        let t = cy / (size - 1.0);
-        let (upper, lower) = (o.upper.map(along), o.lower.map(along));
-        let mut body = if t < ORB_SPLIT { Stops(&upper).at(t) } else { Stops(&lower).at(t) };
-        if let Some(rim) = o.rim {
-            let from_edge = r - 0.5 - (cx - (r - 0.5)).hypot(cy - (r - 0.5));
-            let low = ((t - 0.52) / 0.32).clamp(0.0, 1.0);
-            let near = (1.0 - from_edge / ORB_RIM).clamp(0.0, 1.0);
-            body = mix(body, c(navrow::rgb(rim)), low * near * 0.85);
-        }
-        let ring = between(o.ring.map(navrow::rgb), t);
-        let ball = shares(&[(ring, outer - inner), (body, inner)]);
-        let dark = crate::shape::scale(premul(BLACK, MARK_SHADOW), polygon(x, y, &shadow));
-        let (mark_ink, mark_alpha) = (navrow::rgb(o.arrow.0), o.arrow.1);
-        let ink = crate::shape::scale(premul(mark_ink, mark_alpha), polygon(x, y, &mark));
-        over(ink, over(dark, ball))
-    });
-    let mut img = PartImage::new(atlas, &ORB_STATES, d);
+    let frames = navrow::BUTTON_STATES
+        .map(|st| navrow::ball(&inks(st), (ORB, ORB - 1), &PLAY, navrow::ARROW_SHADOW, d));
+    let mut img = PartImage::new(Canvas::stacked(&frames), &navrow::BUTTON_STATES, d);
     img.true_size = true;
     img
 }
@@ -264,27 +226,33 @@ struct Mark {
 }
 
 impl Mark {
-    /// The share of the device pixel at (`x`, `y`) covered at `k` px per design px, the mark grown
-    /// by `grow` design px.
-    fn cover(&self, x: f64, y: f64, k: f64, grow: f64) -> f64 {
-        let at = |pts: &[Pt]| -> Vec<Pt> { pts.iter().map(|&(a, b)| (a * k, b * k)).collect() };
+    /// At `k` px per design px, its solids closed so [`stroke`] goes round them.
+    fn scaled(self, k: f64) -> Mark {
+        let at = |(x, y): Pt| (x * k, y * k);
+        let line = |(pts, w): (Vec<Pt>, f64)| (pts.into_iter().map(at).collect(), w * k);
+        let solid = |mut pts: Vec<Pt>| -> Vec<Pt> {
+            pts.push(pts[0]);
+            pts.into_iter().map(at).collect()
+        };
+        Mark {
+            lines: self.lines.into_iter().map(line).collect(),
+            solids: self.solids.into_iter().map(solid).collect(),
+            rings: self.rings.into_iter().map(|(c, r, w)| (at(c), r * k, w * k)).collect(),
+        }
+    }
+
+    /// The share of the pixel at (`x`, `y`) covered, the mark grown by `grow` px.
+    fn cover(&self, x: f64, y: f64, grow: f64) -> f64 {
         let mut v: f64 = 0.0;
         for (pts, w) in &self.lines {
-            v = v.max(stroke(x, y, &at(pts), (w + grow) * k));
+            v = v.max(stroke(x, y, pts, w + grow));
         }
         for pts in &self.solids {
-            v = v.max(polygon(x, y, &at(pts)));
-            if grow > 0.0 {
-                let mut ring = at(pts);
-                ring.push(ring[0]);
-                v = v.max(stroke(x, y, &ring, grow * k));
-            }
+            v = v.max(polygon(x, y, pts)).max(stroke(x, y, pts, grow));
         }
         for &((cx, cy), r, w) in &self.rings {
             let (o, i) = (r + (w + grow) / 2.0, r - (w + grow) / 2.0);
-            let outer = ellipse(x, y, cx * k, cy * k, o * k, o * k);
-            let inner = ellipse(x, y, cx * k, cy * k, i * k, i * k);
-            v = v.max(outer - inner);
+            v = v.max(ellipse(x, y, cx, cy, o, o) - ellipse(x, y, cx, cy, i, i));
         }
         v.min(1.0)
     }
@@ -385,15 +353,15 @@ fn glyphs(d: i32) -> PartImage {
     let fh = GLYPH * d;
     let frames: Vec<(Glyph, State)> =
         Glyph::ALL.iter().flat_map(|&g| GLYPH_STATES.map(|s| (g, s))).collect();
-    let marks: Vec<Mark> = Glyph::ALL.iter().map(|&g| mark(g)).collect();
+    let marks: Vec<Mark> = Glyph::ALL.iter().map(|&g| mark(g).scaled(k)).collect();
     let atlas = draw(GLYPH, GLYPH * frames.len() as i32, d, |x, y| {
         let i = (y as i32 / fh) as usize;
         let (g, state) = frames[i];
         let m = &marks[g.index()];
         let y = y - f64::from(i as i32 * fh);
         let (ink, halo) = glyph_ink(g, state);
-        let glow = crate::shape::scale(premul(WHITE, halo), m.cover(x, y, k, HALO_GROW));
-        over(crate::shape::scale(c(ink), m.cover(x, y, k, 0.0)), glow)
+        let glow = crate::shape::scale(premul(WHITE, halo), m.cover(x, y, HALO_GROW * k));
+        over(crate::shape::scale(c(ink), m.cover(x, y, 0.0)), glow)
     });
     let states: Vec<State> = frames.iter().map(|&(_, s)| s).collect();
     let mut img = PartImage::new(atlas, &states, d);
@@ -432,7 +400,7 @@ mod tests {
         (Part::PictureStrip, &[State::Normal]),
         (Part::PicturePill, &[State::Normal]),
         (Part::PictureStep, &STEP_STATES),
-        (Part::SlideShow, &ORB_STATES),
+        (Part::SlideShow, &navrow::BUTTON_STATES),
         (Part::PictureGround, &[State::Normal]),
     ];
 
