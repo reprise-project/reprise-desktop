@@ -7,8 +7,9 @@
 //!   under a box for a key too, in spite of its grant ([`crate::mapfocus::KeyringGrant`]).
 //! - A password box is a prompt only until its password is sent, so one that needs opens over it.
 //! - The location prompt, a dialog of Reprise's own, is held back unopened (`dialogs.held`).
-//! - The prompt with the keyboard lies over the others ([`State::in_prompts_layer`]).
+//! - The prompt with the keyboard lies over every other window ([`State::prompts_layer`]).
 
+use reprisescene::TreeId;
 use smithay::reexports::wayland_server::Client;
 
 use crate::compositor::{ClientState, State};
@@ -195,15 +196,17 @@ impl State {
         (self.windows.iter()).any(|x| x.waits && self.shown_here(x.id))
     }
 
-    /// Whether `w` goes into `layers.prompts`: a consent prompt, every prompt while one waits
-    /// ([`State::stack_prompts`] has their order), and the one with the keyboard while a consent
-    /// prompt is in sight, which would cover it.
-    pub(crate) fn in_prompts_layer(&self, w: WindowId) -> bool {
-        let consent_shown = || self.windows.iter().any(|x| x.consent && self.shown_here(x.id));
-        self.win(w).is_some_and(|x| x.consent)
-            || self.prompt_of(w).is_some_and(|p| {
-                self.prompts_queue() || self.front_prompt() == Some(p) && consent_shown()
-            })
+    /// The layer `w` goes into as a prompt. The one with the keyboard lies over every window, and
+    /// over the boxes of Reprise's own that are open without the keyboard.
+    pub(crate) fn prompts_layer(&self, w: WindowId) -> Option<TreeId> {
+        let win = self.win(w)?;
+        let front = self.front_prompt();
+        let in_front = front.is_some() && self.prompt_of(w) == front;
+        if in_front && !self.dialogs.views.is_empty() && !self.dialog_has_keyboard() {
+            return Some(self.layers.menu);
+        }
+        let queued = || self.prompt_of(w).is_some() && self.prompts_queue();
+        (in_front || win.consent || queued()).then_some(self.layers.prompts)
     }
 
     /// Whether mapped `w` is a prompt that does not wait.
@@ -211,9 +214,26 @@ impl State {
         self.win(w).is_some_and(|x| x.mapped && !x.waits) && self.prompt_of(w) == Some(w)
     }
 
+    /// Puts the prompt that lies over Reprise's own boxes right above them, under an open menu,
+    /// which has the keys.
+    fn stack_over_boxes(&mut self) {
+        let own = |n| self.dialogs.views.iter().any(|v| v.tree.node() == n);
+        let prompt = |n| {
+            let mut windows = self.windows.iter();
+            windows.any(|x| x.tree.node() == n && x.over_dialog.is_none())
+        };
+        let nodes = self.scene.children(self.layers.menu).to_vec();
+        let (prompts, mut order): (Vec<_>, Vec<_>) = nodes.into_iter().partition(|&n| prompt(n));
+        if let Some(top) = order.iter().rposition(|&n| own(n)) {
+            order.splice(top + 1..top + 1, prompts);
+            self.scene.reorder_in_place(&order);
+        }
+    }
+
     /// While prompts wait, orders each layer's prompt windows in the slots they hold: the newest
     /// waiting one lowest, then those that do not wait as they stand, the one in front on top.
     pub(crate) fn stack_prompts(&mut self) {
+        self.stack_over_boxes();
         let waiting = self.waiting_prompts();
         if waiting.is_empty() {
             return;
@@ -378,11 +398,14 @@ impl State {
         form.is_some() && self.consent_form_has_keyboard()
     }
 
-    /// Takes the windows that `layers.prompts` holds no more back to their own layers, the focused
-    /// window's family on top.
+    /// Takes the windows that are prompts no more back to their own layers, the focused window's
+    /// family on top.
     fn leave_prompts_layer(&mut self) {
-        let up = |x: &crate::window::Window| self.scene.parent(x.tree) == Some(self.layers.prompts);
-        if !self.windows.iter().any(|x| up(x) && !self.in_prompts_layer(x.id)) {
+        let layers = [self.layers.prompts, self.layers.menu].map(Some);
+        let up = |x: &crate::window::Window| {
+            x.over_dialog.is_none() && layers.contains(&self.scene.parent(x.tree))
+        };
+        if !self.windows.iter().any(|x| up(x) && self.prompts_layer(x.id).is_none()) {
             return;
         }
         self.redraw_changed(|s| {
@@ -408,6 +431,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use reprisebus::asker::Asker;
+    use reprisescene::TreeId;
     use smithay::backend::input::InputTime;
 
     use crate::harness::{Harness, TestClient, Toplevel};
@@ -592,7 +616,7 @@ mod tests {
         assert_eq!(stacked(&h), [two.id, one.id]);
         close(&mut h, &mut a, one);
         assert_eq!(h.state.focused, Some(two.id));
-        assert_eq!(stacked(&h), [], "no prompt waits");
+        assert_eq!(stacked(&h), [two.id]);
     }
 
     #[test]
@@ -606,8 +630,7 @@ mod tests {
         h.roundtrip(&mut a);
         assert_eq!(h.state.focused, Some(one.id));
         assert_eq!((a.side.enters, a.side.leaves), (enters, 0));
-        h.dispatch();
-        assert_eq!(stacked(&h), [], "the first is back among the windows");
+        assert_eq!(stacked(&h), [one.id]);
     }
 
     #[test]
@@ -1372,6 +1395,45 @@ mod tests {
         h.dispatch();
         assert_eq!(h.state.focused, Some(two.id));
         assert!(h.state.win(t.id).unwrap().keyboard_seq.is_none());
+    }
+
+    #[test]
+    fn a_prompt_lies_over_the_mini_views_with_what_it_opens_while_it_has_the_keyboard() {
+        let mut h = desk();
+        let (_c, w) = app(&mut h);
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        let list = h.map_modal(&mut a, POLKIT, one, (200, 100));
+        assert_eq!(stacked(&h), [one.id, list.id]);
+        h.state.focus_window(w.id);
+        assert!(stacked(&h).is_empty(), "left open, it stands among the windows");
+    }
+
+    #[test]
+    fn a_prompt_with_the_keyboard_lies_over_the_desktops_own_boxes() {
+        let mut h = desk();
+        let (_c, w) = app(&mut h);
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        let over = |h: &Harness| {
+            let trees = h.state.scene.children(h.state.layers.menu);
+            let at = |t: TreeId| trees.iter().position(|&n| n == t.node());
+            at(h.state.win(one.id).unwrap().tree) > at(h.state.dialogs.views[0].tree)
+        };
+        let failed = crate::dialog::Dialog::error("App", "It did not start.".into());
+        h.state.open_dialog_behind(failed);
+        assert_eq!(h.state.focused, Some(one.id));
+        assert!(over(&h), "a box that opens by itself");
+        h.state.raise_dialog(0);
+        assert_eq!(h.state.focused, None);
+        assert!(!over(&h), "the box has the keyboard now");
+        let menu = h.state.scene.tree_create(h.state.layers.menu);
+        h.click_into(&mut a, one);
+        assert!(over(&h), "clicked");
+        assert_eq!(h.state.scene.children(h.state.layers.menu).last(), Some(&menu.node()));
+        h.state.focus_window(w.id);
+        assert!(!over(&h), "left open, it stands among the windows");
+        h.state.focus_window(one.id);
+        h.state.dismiss_dialog();
+        assert_eq!(stacked(&h), [one.id], "the last box closed");
     }
 
     #[test]

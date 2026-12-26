@@ -556,6 +556,33 @@ mod tests {
     }
 
     #[test]
+    fn no_x11_window_covers_the_permission_window_of_its_program() {
+        use x11rb::protocol::xproto::{AtomEnum, PropMode};
+        use x11rb::wrapper::ConnectionExt as _;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let main = h.map_x11(&x, "test.app", 400, 300);
+        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
+        let mut portal = h.connect_portal();
+        let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id());
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 200, 150);
+        import(&mut h, &mut p, handle, prompt);
+        assert_eq!(h.state.owner(prompt.id), Some(main));
+        assert_eq!(h.state.focused, Some(prompt.id));
+
+        let cover = h.map_x11_override(&x, 300, 200, None);
+        let id = h.hide_x11(&x, cover);
+        let (kind, window) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
+        (x.conn().change_property32(PropMode::REPLACE, id, kind, window, &[xid]))
+            .expect("WM_TRANSIENT_FOR");
+        let cover = h.reshow_x11(&x, id);
+        assert!(h.state.is_owner_of(main, cover));
+        assert!(crate::window::tests::above(&h, prompt.id, cover));
+    }
+
+    #[test]
     fn an_x11_window_is_not_exported_for_another_process() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
