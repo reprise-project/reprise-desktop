@@ -258,7 +258,7 @@ impl Host {
     }
 
     /// Has the open menu's windows draw again when `act` changed it, which it returns.
-    fn on_menu(&mut self, act: impl FnOnce(&mut dyn Hosted) -> bool) -> bool {
+    pub(crate) fn on_menu(&mut self, act: impl FnOnce(&mut dyn Hosted) -> bool) -> bool {
         let ids = self.shown_ids();
         let Some((owner, mut h)) =
             hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &ids)

@@ -78,6 +78,10 @@ pub trait Hosted {
     fn settle(&mut self, _now: Instant) -> bool {
         false
     }
+    /// The pointer left the popups ([`PopupMenu::leave`]); `true` when it changed.
+    fn pointer_left(&mut self) -> bool {
+        false
+    }
     /// The wheel turned `rows` rows over (x, y), owner's coordinates ([`PopupMenu::wheel`]);
     /// `true` when a level scrolled.
     fn wheel(&mut self, _x: i32, _y: i32, _rows: i32) -> bool {
@@ -119,6 +123,9 @@ impl<T: Hosted + ?Sized> Hosted for &mut T {
     }
     fn settle(&mut self, now: Instant) -> bool {
         (**self).settle(now)
+    }
+    fn pointer_left(&mut self) -> bool {
+        (**self).pointer_left()
     }
     fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
         (**self).wheel(x, y, rows)
@@ -169,6 +176,9 @@ impl<T: Chain> Hosted for Option<T> {
     }
     fn settle(&mut self, now: Instant) -> bool {
         self.as_mut().is_some_and(|t| t.chain_mut().settle(now))
+    }
+    fn pointer_left(&mut self) -> bool {
+        self.as_mut().is_some_and(|t| t.chain_mut().leave())
     }
     fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
         self.as_mut().is_some_and(|t| t.chain_mut().wheel(x, y, rows))

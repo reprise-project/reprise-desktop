@@ -678,6 +678,9 @@ impl Hosted for Bar {
     fn settle(&mut self, now: std::time::Instant) -> bool {
         self.popup.as_mut().is_some_and(|p| p.settle(now))
     }
+    fn pointer_left(&mut self) -> bool {
+        self.popup.as_mut().is_some_and(|p| p.leave())
+    }
     fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
         self.popup.as_mut().is_some_and(|p| p.wheel(x, y, rows))
     }
@@ -1139,6 +1142,10 @@ mod bar_tests {
         let popup = b.popup.clone().unwrap();
         let (ox, oy) = popup.levels()[0].origin;
         let new_row = popup.levels()[0].layout.rows[0];
+        assert!(b.motion(ox + new_row.x + 5, oy + new_row.y + new_row.height / 2, &lay, &text, m));
+        assert!(b.motion(290, 190, &lay, &text, m), "off the menu, the row goes dark");
+        assert_eq!(b.due(), None);
+        assert!(!b.motion(289, 190, &lay, &text, m));
         assert!(b.motion(ox + new_row.x + 5, oy + new_row.y + new_row.height / 2, &lay, &text, m));
         let due = b.due().expect("the submenu waits out the hover delay");
         assert!(b.settle(due));

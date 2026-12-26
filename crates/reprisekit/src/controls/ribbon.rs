@@ -738,4 +738,8 @@ impl Hosted for Ribbon {
     fn settle(&mut self, now: std::time::Instant) -> bool {
         self.menu.as_mut().is_some_and(|m| m.chain.settle(now))
     }
+
+    fn pointer_left(&mut self) -> bool {
+        self.menu.as_mut().is_some_and(|m| m.chain.leave())
+    }
 }

@@ -31,6 +31,8 @@ fn hovering_a_submenu_row_opens_it_and_leaving_it_closes_it() {
     assert!(p.motion_at(&t, px0, py0, &cx, later));
     assert!(p.settle(later + hover_ms(&theme)));
     assert_eq!(p.depth(), 1);
+    p.click(&t, x, y, &cx);
+    assert_eq!((p.depth(), p.hovered()), (2, None), "a click lights no row of the submenu");
     assert_eq!(p.click(&t, 700, 560, &cx), MenuAction::Close);
 }
 
@@ -53,6 +55,35 @@ fn a_hovered_submenu_opens_only_once_the_hover_delay_has_passed() {
     assert!(p.settle(now + delay));
     assert_eq!(p.depth(), 2);
     assert_eq!(p.due(), None);
+}
+
+#[test]
+fn a_pointer_that_left_opens_nothing_and_keeps_only_the_open_chain_lit() {
+    let theme = wide_theme();
+    let text = TextRenderer::load(&FontConfig::default());
+    let cx = nested_ctx(&theme, &text);
+    let t = nested_tree();
+    let now = Instant::now();
+    let later = now + hover_ms(&theme);
+    let off = (700, 560);
+    let mut p = PopupMenu::open(&t, (100, 50), &cx, false);
+    let (x, y) = row_point(&p, 0, 1);
+    p.motion_at(&t, x, y, &cx, now);
+    assert!(p.motion_at(&t, off.0, off.1, &cx, now));
+    assert_eq!((p.hovered(), p.due()), (None, None));
+    assert!(!p.motion_at(&t, off.0, off.1, &cx, now), "it left already");
+
+    p.motion_at(&t, x, y, &cx, now);
+    p.settle(later);
+    let (cx1, cy1) = row_point(&p, 1, 2);
+    p.motion_at(&t, cx1, cy1, &cx, later);
+    assert!(p.leave());
+    let lit: Vec<_> = p.levels().iter().map(|l| l.hovered).collect();
+    assert_eq!(lit, [Some(1), None]);
+
+    let mut p = PopupMenu::open(&t, (100, 50), &cx, true);
+    assert!(!p.motion_at(&t, off.0, off.1, &cx, now));
+    assert_eq!(p.hovered(), Some(0), "a menu opened by keyboard beside the pointer");
 }
 
 #[test]
