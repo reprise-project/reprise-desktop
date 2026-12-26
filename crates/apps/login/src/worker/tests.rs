@@ -386,20 +386,27 @@ fn the_greeter_gets_no_login_socket_variable() {
 
 #[test]
 fn session_argv_runs_the_login_shell() {
-    let argv = ["/bin/bash", "-l", "-c", "exec reprise"];
-    assert_eq!(session_argv(&anna(), Mode::Login, false), argv);
-    assert_eq!(session_argv(&anna(), Mode::Autologin, true), argv);
-    let shell_less = PasswdEntry { shell: String::new(), ..anna() };
-    assert_eq!(session_argv(&shell_less, Mode::Login, false)[0], "/bin/sh");
+    let run = ["-c", "exec reprise"];
+    for (shell, program, login) in [
+        ("/bin/bash", "/bin/bash", &["/bin/bash", "-l"][..]),
+        ("", "/bin/sh", &["/bin/sh", "-l"]),
+        ("/bin/tcsh", "/bin/tcsh", &["-tcsh"]),
+        ("/bin/csh", "/bin/csh", &["-tcsh"]),
+    ] {
+        let user = PasswdEntry { shell: shell.into(), ..anna() };
+        let want = (program, [login, &run].concat());
+        assert_eq!(session_argv(&user, Mode::Login, false), want);
+        assert_eq!(session_argv(&user, Mode::Autologin, true), want);
+    }
 }
 
 #[test]
 fn the_greeter_argv_is_reprise_greeter_with_a_socket_only_when_asked() {
-    assert_eq!(session_argv(&anna(), Mode::Greeter, false), ["reprise", "--greeter"]);
-    assert_eq!(
-        session_argv(&anna(), Mode::Greeter, true),
-        ["reprise", "--greeter", "--greeter-socket"]
-    );
+    let greeter = ["reprise", "--greeter", "--greeter-socket"];
+    let user = anna();
+    let argv = |socket| session_argv(&user, Mode::Greeter, socket);
+    assert_eq!(argv(false), ("reprise", greeter[..2].to_vec()));
+    assert_eq!(argv(true), ("reprise", greeter.to_vec()));
 }
 
 #[test]
