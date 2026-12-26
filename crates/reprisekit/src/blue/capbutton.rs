@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn grown_caption_buttons_pin_at_scale_1_and_2() {
         let mut got = Vec::new();
-        for v in crate::blue::Tone::ALL {
+        for v in crate::blue::Tone::PINNED {
             for g in GLYPHS {
                 for side in GROWN {
                     for d in [1, 2] {

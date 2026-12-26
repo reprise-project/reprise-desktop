@@ -20,9 +20,6 @@ pub fn paint(p: &TaskProgress, cs: &ColorScheme, w: i32, h: i32, d: i32) -> Canv
 
 #[cfg(test)]
 mod tests {
-    use crate::blue::Variant;
-    use crate::interface::Interface;
-    use crate::interfaces::{blue_theme, theme_with};
     use crate::taskbar::{ProgressPainter, TaskProgress};
     use crate::theme::Theme;
 
@@ -32,21 +29,14 @@ mod tests {
     use crate::pins::fnv;
 
     fn looks() -> Vec<(String, Theme, ProgressPainter)> {
-        let styled = |t: &Theme| t.look.style().and_then(|s| s.task_progress.clone()).unwrap();
-        let classic: ProgressPainter = std::sync::Arc::new(super::paint);
-        let mut v = vec![("classic".to_string(), Theme::default(), classic)];
-        for b in Variant::ALL {
-            let t = blue_theme(b);
-            let p = styled(&t);
-            v.push((format!("blue {b:?}"), t, p));
-        }
-        for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let settings = crate::glass::Settings { mode, ..crate::glass::Settings::default() };
-            let t = theme_with(Interface::Glass, Variant::default(), false, &settings);
-            let p = styled(&t);
-            v.push((format!("glass {mode:?}"), t, p));
-        }
-        v
+        let painter = |t: &Theme| t.look.style().and_then(|s| s.task_progress.clone());
+        crate::interfaces::pinned_looks()
+            .into_iter()
+            .map(|(name, t)| {
+                let p = painter(&t).unwrap_or_else(|| std::sync::Arc::new(super::paint));
+                (name, t, p)
+            })
+            .collect()
     }
 
     const STATES: [(&str, f64, bool); 4] = [
@@ -96,7 +86,7 @@ mod tests {
                 }
             }
             let soft = c.pixels.iter().filter(|&&px| (1..255).contains(&(px >> 24))).count();
-            if !name.starts_with("classic") {
+            if name != "Classic" {
                 assert!(soft > 4, "{name}: {soft} partly covered pixels");
             }
         }

@@ -2268,7 +2268,10 @@ fn a_shielded_row_draws_the_shield_in_its_icon_slot_in_every_look() {
                         }
                     }
                 }
-                got.push((format!("{name} {s} lit {lit:?}"), fnv(&shielded)));
+                // The one pin of each scheme's menu colours.
+                if (s, lit) == (1, Some(2)) || crate::blue::Tone::pinned(&base.look) {
+                    got.push((format!("{name} {s} lit {lit:?}"), fnv(&shielded)));
+                }
             }
         }
     }

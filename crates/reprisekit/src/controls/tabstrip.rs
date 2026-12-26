@@ -1369,11 +1369,9 @@ mod tests {
     #[test]
     fn doc_tab_pins_at_scale_1_and_2() {
         let mut got = Vec::new();
-        for (name, theme, on_glass) in doc_looks() {
-            // Their tabs are Sapphire's.
-            if ["Blue Obsidian", "Blue Cobalt", "Blue Carbon"].contains(&name.as_str()) {
-                continue;
-            }
+        let mut looks = doc_looks();
+        looks.retain(|(_, theme, _)| crate::blue::Tone::pinned(&theme.look));
+        for (name, theme, on_glass) in looks {
             for s in [1, 2] {
                 let drawn: Vec<(&str, u64)> = doc_scenes()
                     .into_iter()

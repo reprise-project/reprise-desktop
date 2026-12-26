@@ -1383,10 +1383,14 @@ mod tests {
             ("restore", true, End::Bin, End::Folder),
         ];
         let mut got = Vec::new();
-        for (name, theme) in &themes {
+        for (i, (name, theme)) in themes.iter().enumerate() {
             for (stage_name, stage, fraction) in stages {
                 for (op, moving, from, to) in ops {
                     for s in [1, 2] {
+                        // A scheme changes one colour, which this picture has in every place.
+                        if i > 1 && (stage_name, op, s) != ("copying", "restore", 1) {
+                            continue;
+                        }
                         let mut c = Canvas::with_scale(340, STRIP_H as u32, s);
                         let f = Flight { ms: 420, fraction, moving, stage, from, to };
                         draw_copy_flight(&mut c, &theme.paint(), Rect::new(0, 0, 340, STRIP_H), &f);

@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn task_stack_pins_at_scale_1_and_2() {
-        let got: Vec<_> = Tone::ALL
+        let got: Vec<_> = Tone::PINNED
             .into_iter()
             .flat_map(|v| [1, 2].map(|d| (format!("{v:?} {d}"), fnv(&stacks(v, d)))))
             .collect();

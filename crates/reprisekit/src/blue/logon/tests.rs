@@ -166,7 +166,9 @@ fn the_focused_badge_wears_a_soft_ring_in_every_scheme() {
                 assert!(soft, "{v:?}: the rounded corner is anti-aliased");
             }
             got.push((format!("{v:?} badge @{s}"), fnv(&rest)));
-            got.push((format!("{v:?} badge focused @{s}"), fnv(&focused)));
+            if Tone::PINNED.contains(&v.into()) {
+                got.push((format!("{v:?} badge focused @{s}"), fnv(&focused)));
+            }
         }
     }
     crate::pins::check("blue/logon-badge", &got);

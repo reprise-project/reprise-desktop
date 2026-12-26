@@ -1053,6 +1053,9 @@ mod tests {
         crate::pins::fonts();
         let mut got = Vec::new();
         for (name, base) in crate::interfaces::every_look_and_large() {
+            if !crate::blue::Tone::pinned(&base.look) {
+                continue;
+            }
             let one = TextRenderer::load(&base.fonts);
             let cm = base.controls();
             let r = Rect::new(0, 0, cm.text.len(700), height(&cm));

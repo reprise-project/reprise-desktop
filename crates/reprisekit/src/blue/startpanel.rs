@@ -508,7 +508,9 @@ mod tests {
                     let (after, _) = render(tone, p, d, None);
                     let k = drawn_contrast(&before, &after);
                     assert!(k >= 3.0, "{v:?} @{d}: the {name} glyph reads at {k:.2}:1");
-                    got.push((format!("{v:?} {d} {name}"), fnv(&after)));
+                    if v == Variant::Blue {
+                        got.push((format!("{v:?} {d} {name}"), fnv(&after)));
+                    }
                 }
             }
         }

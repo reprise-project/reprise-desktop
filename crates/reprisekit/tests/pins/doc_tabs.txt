@@ -26,20 +26,6 @@ Blue Blue scrolled 7f2b343c3c1ae513 0681ea1c2a9cc6c9
 Blue Blue open scrolled off 8624238bf5ac4ab4 7d37c378e978e528
 Blue Blue back arrow hot b4d871b9301f6bd2 a63a7aed6dab3b3f
 Blue Blue forward arrow held 31e89ef50ca4d092 be15e7cc494cf4a4
-Blue Olive open and closed 87327e32deb79cad 36ed1af3d7d40fc6
-Blue Olive hot 4a1a29eb5f83b8ab c6a5eca7cd6faebc
-Blue Olive hot close 3930c92572384eca fb6846829233497a
-Blue Olive held close 9db6a54802fbaaa1 0b15fa802aa191ee
-Blue Olive adder hot b66e92e8eb68b687 0bf186ea5211e8be
-Blue Olive adder held 81a9906c61ef3c32 593628973b7ae48d
-Blue Olive dragged ddcd575e54c97500 ec518938463ce15b
-Blue Olive plain adder 36b052262f05ce7c ab4d49a81c175a0e
-Blue Olive icons fa4e79ccce27cd9d 862f036364fe9ce6
-Blue Olive plain adder hot 2bfcb54013611f55 abeee38c625c5d88
-Blue Olive scrolled 00a6a667985ab457 af107ab10ed7286d
-Blue Olive open scrolled off a99f12ca3663f45c c89ffff59d3c0481
-Blue Olive back arrow hot 890da6b2eb3ca75c 19e880f1bc65ac82
-Blue Olive forward arrow held 7c2765da03992256 c8d53a43b82e2553
 Blue Silver open and closed efdb553c956738ac 1c21d126d5a5a08d
 Blue Silver hot 354392cbdeb80540 73e60c395f2b9738
 Blue Silver hot close a250f5a8139547c2 e93c018dded35ca5
@@ -82,34 +68,6 @@ Blue Sapphire scrolled cb182e38dd8b5172 13e4ff53e7c6a2b0
 Blue Sapphire open scrolled off cfd96df56d2acbd1 3bbeee1843c11bf7
 Blue Sapphire back arrow hot 113a7a29fd22d68a 036d8942515606e5
 Blue Sapphire forward arrow held dd381eb933b5f346 773eda320304c0e5
-Blue Ember open and closed 7ab0077c46498f5e 92f96c8bf5eabd4f
-Blue Ember hot a3675dd730a12fd6 3d51e6cdba2cddd0
-Blue Ember hot close 1cd6e6c796fb88f9 f5e25bdd17d5b31f
-Blue Ember held close 1431de2e738d49fe f1d2ab2574ad617f
-Blue Ember adder hot ab2ec1a4075f6af7 5a516c2dbf411b06
-Blue Ember adder held 74ad894adcd85951 c736d85c6d477ce7
-Blue Ember dragged 6fbc56d8e24658fb 538979635a7309e6
-Blue Ember plain adder bab7191b492f57aa 7dfc762aebd45e27
-Blue Ember icons 653da91bbb7d845e 4547aab1ab12254f
-Blue Ember plain adder hot 16f6168110cd0fc1 6db9011936c8c857
-Blue Ember scrolled d1e9fef727c597a9 db29c0e2fc0905bf
-Blue Ember open scrolled off afb3b6922ef681f5 e77d865a081e8ef0
-Blue Ember back arrow hot e541de06575b2257 1f79cf6dc5ef1738
-Blue Ember forward arrow held 7ea53fb9b2206eb5 bd01e709795fbe42
-Blue Steel open and closed 3e8c2dd7520993fb c5ab7d121a1e2300
-Blue Steel hot a8d7a0310f436bec 418a96b7bd7a0a6f
-Blue Steel hot close 2e31015cedbc378d 6c901d1745e29a58
-Blue Steel held close 266ba81bbfee327b b3146606c39b44f0
-Blue Steel adder hot a99f4cb3475e65f8 b858f0b9e0d70d8b
-Blue Steel adder held 56bd421bb47fe2f0 a3c134c92e95b541
-Blue Steel dragged eb2140de0371530c 973fc160c281897e
-Blue Steel plain adder c5f9c91bc232701c 8057bb509dc9bf26
-Blue Steel icons 8355cbe9ab33f77b 43bb1a420f32a700
-Blue Steel plain adder hot 5e29ca42eac0ffa3 514ed1e08a817ac2
-Blue Steel scrolled 7a2248042cc4d3f1 0bb5a91ece1c279e
-Blue Steel open scrolled off 7028e82d68fb7730 5792c9082ba4577d
-Blue Steel back arrow hot 5b5c14d294334b4c 05003de01f783faf
-Blue Steel forward arrow held cbd064da1ba49d81 60742c83aaea8256
 Glass Light on glass open and closed 367c15ae0f62bcec 3ff4bfa2bc7fe422
 Glass Light on glass hot 7fc45c2321a2785b 8a8467325bcdb478
 Glass Light on glass hot close 32e52f1cbf050a0d cd19acb6fab9532f

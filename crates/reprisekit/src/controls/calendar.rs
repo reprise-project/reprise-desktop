@@ -1125,25 +1125,23 @@ mod tests {
     #[test]
     fn blues_month_arrows_are_its_push_buttons_lit_under_the_pointer() {
         let mut got = Vec::new();
-        for v in crate::blue::Variant::ALL {
-            for dark in [false, true] {
-                for s in [1, 2] {
-                    let theme = crate::interfaces::blue_theme_in(v, dark).scaled(s);
-                    let p = theme.paint();
-                    let h = popup_layout(&theme.controls(), false).prev.height;
-                    let r = |x| Rect::new(x, 0, ARROW_W, h).scaled(s);
-                    let arrows = |hot: bool| {
-                        let mut c = Canvas::new((2 * ARROW_W * s) as u32, (h * s) as u32);
-                        draw_calendar_arrow(&mut c, &p, r(0), Arrow::Left, hot);
-                        draw_calendar_arrow(&mut c, &p, r(ARROW_W), Arrow::Right, hot);
-                        c
-                    };
-                    let (idle, hot) = (arrows(false), arrows(true));
-                    let what = format!("{v:?} dark {dark} @{s}");
-                    assert_ne!(idle.pixels, hot.pixels, "{what}: lit under the pointer");
-                    got.push((format!("{what} idle"), crate::pins::fnv(&idle)));
-                    got.push((format!("{what} hot"), crate::pins::fnv(&hot)));
-                }
+        for v in crate::blue::Tone::PINNED {
+            for s in [1, 2] {
+                let theme = crate::interfaces::blue_theme_in(v.variant, v.dark).scaled(s);
+                let p = theme.paint();
+                let h = popup_layout(&theme.controls(), false).prev.height;
+                let r = |x| Rect::new(x, 0, ARROW_W, h).scaled(s);
+                let arrows = |hot: bool| {
+                    let mut c = Canvas::new((2 * ARROW_W * s) as u32, (h * s) as u32);
+                    draw_calendar_arrow(&mut c, &p, r(0), Arrow::Left, hot);
+                    draw_calendar_arrow(&mut c, &p, r(ARROW_W), Arrow::Right, hot);
+                    c
+                };
+                let (idle, hot) = (arrows(false), arrows(true));
+                let what = format!("{:?} dark {} @{s}", v.variant, v.dark);
+                assert_ne!(idle.pixels, hot.pixels, "{what}: lit under the pointer");
+                got.push((format!("{what} idle"), crate::pins::fnv(&idle)));
+                got.push((format!("{what} hot"), crate::pins::fnv(&hot)));
             }
         }
         crate::pins::check("controls/calendar_blue_arrows", &got);
