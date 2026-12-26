@@ -34,17 +34,14 @@ fn env() -> (TextRenderer, Theme) {
 }
 
 fn button(s: &Sheet, id: &str) -> Option<(bool, bool)> {
-    match s.form.item(id).map(|i| &i.control) {
+    match s.form.control(id) {
         Some(Control::Button { enabled, default, .. }) => Some((*enabled, *default)),
         _ => None,
     }
 }
 
 fn lines(s: &Sheet, id: &str) -> String {
-    match s.form.item(id).map(|i| &i.control) {
-        Some(Control::Lines(l)) => l.join(" "),
-        other => panic!("{id} is {other:?}"),
-    }
+    s.form.lines(id).unwrap().join(" ")
 }
 
 fn key(s: &mut Sheet, k: Key, text: &TextRenderer, theme: &Theme) -> Option<Outcome> {

@@ -165,24 +165,19 @@ pub fn follow(f: &mut Form, dlg: &ColorDlg, skip: Option<&str>) {
         if Some(id) == skip {
             continue;
         }
-        if let Some(Control::UpDown(u)) = f.item_mut(id).map(|i| &mut i.control) {
+        if let Some(u) = f.spin_mut(id) {
             u.set(v);
         }
     }
 }
 
 pub fn spin_value(f: &Form, id: &str) -> Option<i32> {
-    match &f.item(id)?.control {
-        Control::UpDown(u) => Some(u.value()),
-        _ => None,
-    }
+    f.spin(id).map(|u| u.value())
 }
 
 /// Lower case.
 pub(super) fn access_char(f: &Form, id: &str) -> Option<char> {
-    let Control::Label { text, .. } = &f.item(id)?.control else {
-        return None;
-    };
+    let text = f.label(id)?;
     crate::text::access_key(text).map(|c| c.to_ascii_lowercase())
 }
 
@@ -474,11 +469,8 @@ pub fn access_window(
     for (grid, label, key) in
         [(Grid::Basic, BASIC_LABEL, "basicwells"), (Grid::Custom, CUSTOM_LABEL, "customwells")]
     {
-        let name = match f.item(label).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.clone(),
-            _ => String::new(),
-        };
-        let g = tree.push(parent, key, access::named(Role::Group, lay.grid(grid), &name));
+        let name = f.label(label).unwrap_or_default();
+        let g = tree.push(parent, key, access::named(Role::Group, lay.grid(grid), name));
         for i in 0..COLS * grid.rows() {
             let w = Well { grid, i };
             // The place tells wells of one colour apart.

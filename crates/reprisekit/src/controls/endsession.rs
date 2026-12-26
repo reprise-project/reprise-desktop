@@ -120,10 +120,7 @@ pub fn double_click(form: &mut Form, hit: Option<form::Hit>) -> Option<Choice> {
     let h = hit.filter(|h| matches!(h.part, form::Part::List(listbox::Hit::Row(_))))?;
     (form.items.get(h.item)?.id == LIST).then_some(())?;
     form.click(Some(h));
-    match &form.item(LIST)?.control {
-        Control::ListBox { list, .. } => list.selected.map(Choice::Show),
-        _ => None,
-    }
+    form.list(LIST)?.selected.map(Choice::Show)
 }
 
 /// Enter on the list picks the row with the focus mark (the selected one, else the first) and
@@ -246,7 +243,7 @@ pub fn unchecked(form: &Form) -> bool {
 
 /// Built for a critical battery ([`Fields::critical`]).
 pub fn critical(form: &Form) -> bool {
-    matches!(form.item(CANCEL).map(|i| &i.control), Some(Control::Button { enabled: false, .. }))
+    form.enabled(CANCEL) == Some(false)
 }
 
 /// Whole rows.
@@ -332,12 +329,8 @@ mod tests {
     }
 
     fn rows_of(f: &Form) -> (Vec<String>, Vec<String>, Option<usize>) {
-        match &f.item(LIST).unwrap().control {
-            Control::ListBox { list, .. } => {
-                (list.items.clone(), list.detail.clone(), list.selected)
-            }
-            other => panic!("the list is a list box, not {other:?}"),
-        }
+        let list = f.list(LIST).unwrap();
+        (list.items.clone(), list.detail.clone(), list.selected)
     }
 
     #[test]
@@ -528,15 +521,13 @@ mod tests {
             Fields { rows: (0..6).map(|i| row(&format!("Program {i}"), "")).collect(), ..fields() };
         let short = Fields { room: Some(10), ..f.clone() };
         let mut old = form(&short, &text, px, TextUnits::ONE);
-        if let Some(Control::ListBox { list, .. }) = old.item_mut(LIST).map(|i| &mut i.control) {
+        if let Some(list) = old.list_mut(LIST) {
             list.top = 4;
         }
         let mut tall = form(&f, &text, px, TextUnits::ONE);
         tall.carry(&old);
         clamp_top(&mut tall);
-        let Some(Control::ListBox { list, .. }) = tall.item(LIST).map(|i| &i.control) else {
-            panic!("no list");
-        };
+        let list = tall.list(LIST).unwrap();
         assert_eq!(list.top, 0, "six rows shown from the first");
     }
 
@@ -549,7 +540,7 @@ mod tests {
             ["", "There are unsaved documents"],
             "the reason is the row's detail"
         );
-        if let Some(Control::ListBox { list, .. }) = f.item_mut(LIST).map(|i| &mut i.control) {
+        if let Some(list) = f.list_mut(LIST) {
             list.selected = Some(1);
         }
         assert!(set_rows(&mut f, &fields().rows) == Refill::Same, "the same rows change nothing");

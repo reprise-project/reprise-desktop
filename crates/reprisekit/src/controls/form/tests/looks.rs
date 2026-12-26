@@ -103,7 +103,7 @@ fn greyed_labels_are_etched_and_those_of_blue_and_glass_choices_flat() {
 fn a_greyed_mixed_blue_check_box_shows_its_square() {
     let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
     let mut form = Form::new(vec![Item::check("ro", 10, 10, "&Read-only").enabled(false)]);
-    if let Some(Control::Check { mixed, .. }) = form.item_mut("ro").map(|i| &mut i.control) {
+    if let Some(Control::Check { mixed, .. }) = form.control_mut("ro") {
         *mixed = Some(true);
     }
     let mut c = Canvas::new(100, 40);

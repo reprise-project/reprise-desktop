@@ -226,10 +226,7 @@ mod tests {
         assert_eq!(button(&form(one, 0, &Install::Linked)), ("Installed (linked)".into(), false));
         let failed = form(one, 0, &Install::Failed("disk full".into()));
         assert!(button(&failed).1);
-        let note = |f: &Form| match &f.item(NOTE).expect("a note").control {
-            Control::Label { text, .. } => text.clone(),
-            _ => unreachable!(),
-        };
+        let note = |f: &Form| f.label(NOTE).unwrap().to_string();
         assert!(note(&failed).ends_with("disk full"));
         let kept = form(one, 0, &Install::Kept("no Recycle Bin".into()));
         assert_eq!(button(&kept), ("&Remove".into(), true));
@@ -254,15 +251,9 @@ mod tests {
         let all = faces();
         let f = form(&all, 1, &Install::No);
         assert_eq!(f.combo_selected(FACE), Some(1));
-        assert!(matches!(
-            &f.item(NAME).unwrap().control,
-            Control::Label { text, .. } if text == "Tahoma Bold"
-        ));
+        assert_eq!(f.label(NAME), Some("Tahoma Bold"));
         assert!(form(&all[..1], 0, &Install::No).item(FACE).is_none());
-        assert!(matches!(
-            &f.item(COPYRIGHT).unwrap().control,
-            Control::Label { text, .. } if text == "Copyright && 2024 Sample"
-        ));
+        assert_eq!(f.label(COPYRIGHT), Some("Copyright && 2024 Sample"));
     }
 
     #[test]

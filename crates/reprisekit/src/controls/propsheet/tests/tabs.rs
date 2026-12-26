@@ -106,10 +106,7 @@ fn every_page_gets_the_buttons_and_apply_greys_together() {
         );
     }
     s.set_apply_enabled(true);
-    assert!(s.pages.iter().all(|p| matches!(
-        p.item(APPLY).map(|i| &i.control),
-        Some(Control::Button { enabled: true, .. })
-    )));
+    assert!(s.pages.iter().all(|p| p.enabled(APPLY) == Some(true)));
 }
 
 #[test]
@@ -165,7 +162,7 @@ fn a_page_set_anew_joins_the_sheet() {
     let p = &s.pages[1];
     assert_eq!(p.rect("new"), Some(Rect::new(23, 71, 13, 13)));
     assert_eq!(p.rect(OK), s.pages[0].rect(OK));
-    assert!(matches!(p.item(APPLY).unwrap().control, Control::Button { enabled: true, .. }));
+    assert_eq!(p.enabled(APPLY), Some(true));
 }
 
 #[test]

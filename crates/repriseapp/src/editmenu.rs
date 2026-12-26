@@ -224,10 +224,7 @@ mod tests {
     }
 
     fn name(f: &Form) -> &str {
-        match f.item("name").map(|it| &it.control) {
-            Some(Control::Edit { edit, .. }) => edit.text(),
-            _ => unreachable!(),
-        }
+        f.edit("name").unwrap().text()
     }
 
     fn right_press(x: i32, y: i32) -> Event {

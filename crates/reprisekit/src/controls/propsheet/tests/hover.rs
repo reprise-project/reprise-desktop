@@ -99,7 +99,7 @@ fn a_closed_tab_stays_cold_while_the_pages_list_is_open() {
     drawn(&s, &theme);
     let t = s.layout(&text, px).tabs[1];
     let (x, y) = (t.x + 5, t.y + 5);
-    if let Some(Control::Combo(c)) = s.open_mut().item_mut("combo").map(|i| &mut i.control) {
+    if let Some(c) = s.open_mut().combo_mut("combo") {
         c.open = Some(0);
     }
     s.motion(x, y, s.hit(x, y, &text, px));

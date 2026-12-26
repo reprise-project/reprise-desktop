@@ -60,7 +60,7 @@ pub fn items(x: i32, y: i32, face: Canvas, u: TextUnits) -> Vec<Item> {
 }
 
 pub fn picked(form: &Form) -> Option<Picture> {
-    match form.item(STOCK).map(|i| &i.control) {
+    match form.control(STOCK) {
         Some(Control::IconList(l)) => l.selected.and_then(|i| ALL.get(i).copied()),
         _ => None,
     }
@@ -68,7 +68,7 @@ pub fn picked(form: &Form) -> Option<Picture> {
 
 /// None for a browsed file. A keyed grid's keys move to the pick.
 pub fn select(form: &mut Form, p: Option<Picture>) {
-    if let Some(Control::IconList(l)) = form.item_mut(STOCK).map(|i| &mut i.control) {
+    if let Some(Control::IconList(l)) = form.control_mut(STOCK) {
         l.selected = p.and_then(|p| ALL.iter().position(|q| *q == p));
         if l.keyed.is_some() && l.selected.is_some() {
             l.keyed = l.selected;
@@ -77,7 +77,7 @@ pub fn select(form: &mut Form, p: Option<Picture>) {
 }
 
 pub fn regrow(form: &mut Form, u: TextUnits) {
-    if let Some(Control::IconList(l)) = form.item_mut(STOCK).map(|i| &mut i.control) {
+    if let Some(Control::IconList(l)) = form.control_mut(STOCK) {
         l.icons = stock_icons(u);
     }
 }

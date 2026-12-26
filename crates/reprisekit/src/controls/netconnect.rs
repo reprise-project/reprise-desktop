@@ -182,22 +182,10 @@ pub fn login_form(l: &Login, icon: Option<Canvas>) -> Form {
 pub fn follow(form: &mut Form) {
     let ready = match form.item(ADDRESS) {
         Some(_) => !form.edit_text(ADDRESS).trim().is_empty(),
-        None => !form.edit_text(USER).is_empty() || !enabled(form, USER),
+        None => !form.edit_text(USER).is_empty() || form.enabled(USER) != Some(true),
     };
     let field = if form.item(ADDRESS).is_some() { ADDRESS } else { USER };
     form.set_enabled_or(OK, ready, field);
-}
-
-pub fn enabled(form: &Form, id: &str) -> bool {
-    match form.item(id).map(|i| &i.control) {
-        Some(
-            Control::Edit { enabled, .. }
-            | Control::Button { enabled, .. }
-            | Control::Check { enabled, .. }
-            | Control::Label { enabled, .. },
-        ) => *enabled,
-        _ => false,
-    }
 }
 
 /// Greys everything but Cancel while connecting.
@@ -221,7 +209,7 @@ pub fn set_busy(form: &mut Form, busy: bool, status: &str) {
 }
 
 pub fn wipe(form: &mut Form) {
-    if let Some(Control::Edit { edit, .. }) = form.item_mut(PASSWORD).map(|i| &mut i.control) {
+    if let Some(edit) = form.edit_mut(PASSWORD) {
         edit.wipe();
     }
 }
@@ -280,14 +268,15 @@ mod tests {
     #[test]
     fn connect_greys_until_an_address_is_typed() {
         let mut f = connect();
-        assert!(!enabled(&f, OK));
+        assert_eq!(f.enabled(OK), Some(false));
         f.show_edit_text(ADDRESS, "smb://nas/public");
         follow(&mut f);
-        assert!(enabled(&f, OK));
+        assert_eq!(f.enabled(OK), Some(true));
         set_busy(&mut f, true, "Connecting to nas...");
-        assert!(!enabled(&f, OK) && !enabled(&f, ADDRESS) && enabled(&f, CANCEL));
+        let lit = [OK, ADDRESS, CANCEL].map(|id| f.enabled(id));
+        assert_eq!(lit, [Some(false), Some(false), Some(true)]);
         set_busy(&mut f, false, "Could not connect.");
-        assert!(enabled(&f, OK) && enabled(&f, ADDRESS));
+        assert_eq!([OK, ADDRESS].map(|id| f.enabled(id)), [Some(true); 2]);
     }
 
     #[test]
@@ -311,12 +300,12 @@ mod tests {
         let f = smb();
         assert!(f.item(DOMAIN).is_some());
         assert_eq!(f.focus(), f.index_of(PASSWORD), "the user name is offered");
-        assert!(enabled(&f, REMEMBER));
+        assert_eq!(f.enabled(REMEMBER), Some(true));
         let f = sftp();
         assert!(f.item(DOMAIN).is_none());
-        assert!(!enabled(&f, USER), "the address names the user");
-        assert!(enabled(&f, OK), "no user name to wait for");
-        assert!(!enabled(&f, REMEMBER), "no keyring");
+        assert_eq!(f.enabled(USER), Some(false), "the address names the user");
+        assert_eq!(f.enabled(OK), Some(true), "no user name to wait for");
+        assert_eq!(f.enabled(REMEMBER), Some(false), "no keyring");
         assert_eq!(login_client(true).1 - login_client(false).1, ROW);
     }
 

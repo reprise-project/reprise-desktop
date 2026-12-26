@@ -621,7 +621,7 @@ fn a_press_on_the_page_list_only_closes_an_open_combo_list() {
     );
     let pages = vec![Form::new(vec![combo]), check_page("Effects"), check_page("Mouse")];
     let mut s = PropSheet::with_list(LIST_GROUPS, pages, (398, 424));
-    if let Some(Control::Combo(c)) = s.open_mut().item_mut("combo").map(|i| &mut i.control) {
+    if let Some(c) = s.open_mut().combo_mut("combo") {
         c.open = Some(0);
     }
     assert_eq!(s.click(Some(Hit::Tab(2))), Event::Redraw);

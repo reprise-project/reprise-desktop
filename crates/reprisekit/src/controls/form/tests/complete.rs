@@ -124,10 +124,7 @@ fn a_typed_paths_list_reads_out_and_draws_under_the_field() {
 }
 
 fn combo_of(f: &Form) -> &Combo {
-    match &f.item(FIELD).expect("a field").control {
-        Control::Combo(c) => c,
-        _ => unreachable!("the field is a combo"),
-    }
+    f.combo(FIELD).unwrap()
 }
 
 fn edit_of(f: &Form) -> &TextEdit {

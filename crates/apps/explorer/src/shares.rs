@@ -371,7 +371,7 @@ impl Explorer {
                 self.dismiss_up(ctx)
             }
             (Some(Dialog::Connect(b)), form::Event::Pressed(form::OK) | form::Event::Default) => {
-                if !nc::enabled(&b.form, form::OK) {
+                if b.form.enabled(form::OK) != Some(true) {
                     return Reply::none();
                 }
                 let typed = b.form.edit_text(nc::ADDRESS).trim().to_string();
@@ -396,7 +396,7 @@ impl Explorer {
                 }
             }
             (Some(Dialog::Login(b)), form::Event::Pressed(form::OK) | form::Event::Default) => {
-                if !nc::enabled(&b.form, form::OK) {
+                if b.form.enabled(form::OK) != Some(true) {
                     return Reply::none();
                 }
                 let creds = b.credentials();
@@ -680,7 +680,7 @@ pub(crate) mod tests {
     }
 
     fn status(form: &Form) -> String {
-        match form.item(nc::STATUS).map(|i| &i.control) {
+        match form.control(nc::STATUS) {
             Some(form::Control::Label { text, .. }) => text.clone(),
             Some(form::Control::Lines(lines)) => lines.join(" "),
             _ => String::new(),
@@ -704,7 +704,7 @@ pub(crate) mod tests {
         let Some(Dialog::Connect(b)) = ex.dialog() else {
             panic!("Connect to Server is back while the server checks the password");
         };
-        assert!(!nc::enabled(&b.form, form::OK), "still busy");
+        assert_eq!(b.form.enabled(form::OK), Some(false), "still busy");
 
         tx.send(Step::Login(login(true))).unwrap();
         ex.poll_connection(&mut ctx);
@@ -752,7 +752,7 @@ pub(crate) mod tests {
             panic!("Connect to Server stays up");
         };
         assert_eq!(status(&b.form), "'nas' refused the connection.");
-        assert!(nc::enabled(&b.form, nc::ADDRESS) && nc::enabled(&b.form, form::OK));
+        assert_eq!([nc::ADDRESS, form::OK].map(|id| b.form.enabled(id)), [Some(true); 2]);
         assert_eq!(b.form.edit_text(nc::ADDRESS), "smb://nas/public");
     }
 

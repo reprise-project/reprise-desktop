@@ -1,5 +1,5 @@
 use super::*;
-use crate::controls::form::{Control, Key};
+use crate::controls::form::Key;
 use crate::interface::Interface;
 use crate::interfaces;
 use crate::raster::{Canvas, Rect};
@@ -179,10 +179,7 @@ fn define_widens_the_window_and_the_spinners_show_the_colour() {
         [HUE, SAT, LUM, RED, GREEN, BLUE].iter().map(|id| spin_value(&f, id).unwrap()).collect();
     assert_eq!(spins, [160, 81, 151, 0x80, 0x80, 0xC0]);
     assert_eq!(f.focus(), f.index_of(HUE));
-    assert!(
-        matches!(f.item(DEFINE).unwrap().control, Control::Button { enabled: false, .. }),
-        "Define greys once used"
-    );
+    assert_eq!(f.enabled(DEFINE), Some(false), "Define greys once used");
 }
 
 fn wide(c: Color) -> (ColorDlg, Form) {
@@ -194,7 +191,7 @@ fn wide(c: Color) -> (ColorDlg, Form) {
 }
 
 fn set_spin(f: &mut Form, id: &str, v: i32) {
-    if let Some(Control::UpDown(u)) = f.item_mut(id).map(|i| &mut i.control) {
+    if let Some(u) = f.spin_mut(id) {
         u.set(v);
     }
 }

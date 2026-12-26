@@ -438,9 +438,7 @@ impl Welcome {
     /// For after the host wrote the picks.
     pub fn set_sample(&mut self, theme: Theme) {
         self.sample = theme;
-        if let Some(Control::Sample { theme: t, .. }) =
-            self.wizard.form.item_mut(SAMPLE).map(|i| &mut i.control)
-        {
+        if let Some(Control::Sample { theme: t, .. }) = self.wizard.form.control_mut(SAMPLE) {
             *t = self.sample.clone();
         }
     }
@@ -479,10 +477,7 @@ impl Welcome {
     /// on over any rows.
     pub fn set_wallpapers(&mut self, mut w: Wallpapers) {
         let same = |a: &ListBox, b: &ListBox| a.items == b.items && a.selected == b.selected;
-        let shown = match self.wizard.form.item(WALLPAPER).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => list,
-            _ => &self.wallpapers.list,
-        };
+        let shown = self.wizard.form.list(WALLPAPER).unwrap_or(&self.wallpapers.list);
         if !shown.items.is_empty()
             && shown.selected == w.list.selected
             && w.list.items.starts_with(&shown.items)
@@ -490,9 +485,7 @@ impl Welcome {
             w.list.top = shown.top;
         }
         self.wallpapers = w;
-        if let Some(Control::ListBox { list, icons }) =
-            self.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
-        {
+        if let Some(Control::ListBox { list, icons }) = self.wizard.form.control_mut(WALLPAPER) {
             if !same(list, &self.wallpapers.list) {
                 list.refill(self.wallpapers.list.clone());
             }
@@ -506,7 +499,7 @@ impl Welcome {
     pub fn wallpapers_in_view(&self, cm: &crate::metrics::ControlMetrics) -> &[String] {
         let form = &self.wizard.form;
         let (Page::Background, Some(rect), Some(Control::ListBox { list, .. })) =
-            (self.page, form.rect(WALLPAPER), form.item(WALLPAPER).map(|i| &i.control))
+            (self.page, form.rect(WALLPAPER), form.control(WALLPAPER))
         else {
             return &[];
         };
@@ -522,9 +515,7 @@ impl Welcome {
     }
 
     pub fn set_screen(&mut self, screen: Screen) {
-        if let Some(Control::Monitor(on)) =
-            self.wizard.form.item_mut(MONITOR).map(|i| &mut i.control)
-        {
+        if let Some(Control::Monitor(on)) = self.wizard.form.control_mut(MONITOR) {
             on.clone_from(&screen);
         }
         self.screen = screen;
@@ -584,9 +575,7 @@ impl Welcome {
                 }
             }
             wizard::Event::Page(form::Event::Changed(WALLPAPER)) => {
-                let Some(Control::ListBox { list, .. }) =
-                    self.wizard.form.item(WALLPAPER).map(|i| &i.control)
-                else {
+                let Some(list) = self.wizard.form.list(WALLPAPER) else {
                     return Outcome::Redraw;
                 };
                 self.wallpapers.list = list.clone();
@@ -762,11 +751,10 @@ mod tests {
         userpicture::select(&mut w.wizard.form, Some(p));
         let changed = form::Event::Changed(userpicture::STOCK);
         assert_eq!(w.event(changed, &text, &theme), Outcome::Picture(p));
-        let preview =
-            |w: &Welcome| match w.wizard.form.item(userpicture::PREVIEW).map(|i| &i.control) {
-                Some(Control::Picture { canvas, .. }) => canvas.clone(),
-                _ => None,
-            };
+        let preview = |w: &Welcome| match w.wizard.form.control(userpicture::PREVIEW) {
+            Some(Control::Picture { canvas, .. }) => canvas.clone(),
+            _ => None,
+        };
         assert_eq!(preview(&w), Some(userpic::draw(p, userpicture::PREVIEW_PX)));
         assert_eq!(w.event(changed, &text, &theme), Outcome::Redraw, "picked already");
         let browsed = userpic::draw(userpic::ALL[0], userpicture::PREVIEW_PX);
@@ -788,14 +776,8 @@ mod tests {
             Wallpapers { icons: vec![None; n], values: vec![String::new(); n], list }
         };
         w.set_wallpapers(filled(30));
-        let list = |w: &mut Welcome| match w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
-        {
-            Some(Control::ListBox { list, .. }) => list.clone(),
-            _ => panic!("the list"),
-        };
-        if let Some(Control::ListBox { list, .. }) =
-            w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
-        {
+        let list = |w: &mut Welcome| w.wizard.form.list_mut(WALLPAPER).unwrap().clone();
+        if let Some(list) = w.wizard.form.list_mut(WALLPAPER) {
             list.top = 20;
         }
         w.set_wallpapers(filled(60));
@@ -823,9 +805,7 @@ mod tests {
             values: values.clone(),
         });
         let scroll = |w: &mut Welcome, top| {
-            if let Some(Control::ListBox { list, .. }) =
-                w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
-            {
+            if let Some(list) = w.wizard.form.list_mut(WALLPAPER) {
                 list.top = top;
             }
         };
@@ -889,15 +869,10 @@ mod tests {
         list.select(25, 7);
         let filled = Wallpapers { icons: vec![None; 30], values: vec![String::new(); 30], list };
         w.set_wallpapers(filled.clone());
-        let top = |w: &Welcome| match w.wizard.form.item(WALLPAPER).map(|i| &i.control) {
-            Some(Control::ListBox { list, .. }) => list.top,
-            _ => usize::MAX,
-        };
+        let top = |w: &Welcome| w.wizard.form.list(WALLPAPER).map_or(usize::MAX, |list| list.top);
         assert_eq!(top(&w), filled.list.top, "the picked row shows");
         assert!(top(&w) > 0);
-        if let Some(Control::ListBox { list, .. }) =
-            w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
-        {
+        if let Some(list) = w.wizard.form.list_mut(WALLPAPER) {
             list.top = 3;
         }
         w.set_wallpapers(filled);
@@ -916,15 +891,12 @@ mod tests {
             values: vec![String::new(); 4],
         };
         w.set_wallpapers(filled(Some(0)));
-        let list = |w: &mut Welcome| match w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
-        {
-            Some(Control::ListBox { list, .. }) => std::mem::take(list),
-            _ => panic!("the list"),
+        let list = |w: &mut Welcome| {
+            let list = w.wizard.form.list_mut(WALLPAPER).unwrap();
+            std::mem::take(list)
         };
         let put = |w: &mut Welcome, l: ListBox| {
-            if let Some(Control::ListBox { list, .. }) =
-                w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
-            {
+            if let Some(list) = w.wizard.form.list_mut(WALLPAPER) {
                 *list = l;
             }
         };
@@ -936,7 +908,7 @@ mod tests {
         let mut refill = filled(Some(1));
         refill.icons[2] = Some(Rc::new(Canvas::new(4, 4)));
         w.set_wallpapers(refill.clone());
-        let icons = match w.wizard.form.item(WALLPAPER).map(|i| &i.control) {
+        let icons = match w.wizard.form.control(WALLPAPER) {
             Some(Control::ListBox { icons, .. }) => icons.clone(),
             _ => panic!("the list"),
         };
@@ -964,9 +936,7 @@ mod tests {
         let theme = Theme::default();
         let (mut w, text) = welcome(&theme);
         w.go(Page::Background, &text, &theme);
-        if let Some(Control::ListBox { list, .. }) =
-            w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
-        {
+        if let Some(list) = w.wizard.form.list_mut(WALLPAPER) {
             list.selected = Some(2);
         }
         let changed = form::Event::Changed(WALLPAPER);
@@ -974,10 +944,7 @@ mod tests {
         assert_eq!(w.picks.wallpaper.as_deref(), Some("reprise:flow"));
         w.go(Page::Ready, &text, &theme);
         w.go(Page::Background, &text, &theme);
-        let Some(Control::ListBox { list, .. }) = w.wizard.form.item(WALLPAPER).map(|i| &i.control)
-        else {
-            panic!("the list");
-        };
+        let list = w.wizard.form.list(WALLPAPER).unwrap();
         assert_eq!(list.selected, Some(2));
     }
 
@@ -987,9 +954,7 @@ mod tests {
         let (mut w, text) = welcome(&theme);
         w.keys = ReadyKeys { launcher: Some("Ctrl+Alt+L".into()), clipboard: None, overlay: false };
         w.go(Page::Ready, &text, &theme);
-        let Some(Control::Lines(lines)) = w.wizard.form.item(KEYS).map(|i| &i.control) else {
-            panic!("the keys paragraphs");
-        };
+        let lines = w.wizard.form.lines(KEYS).unwrap();
         let all = lines.join(" ");
         assert!(
             all.starts_with(
@@ -1076,13 +1041,7 @@ mod tests {
             w.event(form::Event::Changed(i), &text, &theme);
             w.go(Page::Look, &text, &theme);
             assert_eq!(w.wizard.form.checked(DARK), Some(true), "{i}");
-            assert!(
-                matches!(
-                    w.wizard.form.item(DARK).unwrap().control,
-                    Control::Radio { enabled: true, .. }
-                ),
-                "{i}"
-            );
+            assert_eq!(w.wizard.form.enabled(DARK), Some(true), "{i}");
         }
     }
 

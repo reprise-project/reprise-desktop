@@ -200,10 +200,7 @@ pub fn section(f: &Facts) -> Section {
 }
 
 fn picked(form: &Form, s: &Section) -> Option<Finger> {
-    let i = match &form.item(LIST)?.control {
-        Control::ListBox { list, .. } => list.selected?,
-        _ => return None,
-    };
+    let i = form.list(LIST)?.selected?;
     s.fingers.get(i).copied()
 }
 

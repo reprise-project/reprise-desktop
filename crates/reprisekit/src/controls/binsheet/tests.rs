@@ -30,10 +30,7 @@ fn press(s: &mut BinSheet, id: &'static str, key: Key) -> Outcome {
 }
 
 fn label(f: &Form, id: &str) -> String {
-    match &f.item(id).unwrap().control {
-        Control::Label { text, .. } => text.clone(),
-        _ => panic!("{id} is no label"),
-    }
+    f.label(id).unwrap().to_string()
 }
 
 #[test]
@@ -234,7 +231,7 @@ fn pages_show_the_settings() {
     // One setting serves every drive, so the page is greyed.
     assert_eq!(label(d, "size_of"), "19.9 GB");
     assert_eq!(label(d, "reserved"), "1.98 GB");
-    assert!(matches!(d.item("no_bin").unwrap().control, Control::Check { enabled: false, .. }));
+    assert_eq!(d.enabled("no_bin"), Some(false));
     assert!(d.item("confirm").is_none());
 }
 
@@ -247,7 +244,7 @@ fn boxes_feed_the_settings_and_ok_applies_them() {
     want.global.remove_immediately = true;
     assert_eq!(s.pending, want);
     let page = s.sheet.open();
-    assert!(matches!(page.item("apply").unwrap().control, Control::Button { enabled: true, .. }));
+    assert_eq!(page.enabled("apply"), Some(true));
     assert!(
         matches!(
             page.item("size").unwrap().control,
@@ -259,19 +256,16 @@ fn boxes_feed_the_settings_and_ok_applies_them() {
         s.event(propsheet::Event::Apply),
         Outcome::Save { settings: want.clone(), close: false }
     );
-    assert!(matches!(
-        s.sheet.open().item("apply").unwrap().control,
-        Control::Button { enabled: false, .. }
-    ));
+    assert_eq!(s.sheet.open().enabled("apply"), Some(false));
     assert_eq!(s.event(propsheet::Event::Ok), Outcome::Save { settings: want, close: true });
     assert_eq!(s.event(propsheet::Event::Cancel), Outcome::Close);
 }
 
 #[test]
 fn the_age_box_sets_the_days_old_items_are_kept() {
-    let days = |s: &BinSheet| match &s.sheet.pages[0].item("days").unwrap().control {
-        Control::UpDown(u) => (u.value(), u.enabled),
-        _ => panic!(),
+    let days = |s: &BinSheet| {
+        let days = s.sheet.pages[0].spin("days").unwrap();
+        (days.value(), days.enabled)
     };
     let mut s = sheet();
     assert_eq!(days(&s), (30, false), "greyed at 30 while off");
@@ -310,14 +304,8 @@ fn independent_drives_take_their_own_settings() {
     assert_eq!(ev, propsheet::Event::Page(0, FormEvent::Changed("independent")));
     s.event(ev);
     assert!(s.pending.independent);
-    assert!(matches!(
-        s.sheet.pages[0].item("no_bin").unwrap().control,
-        Control::Check { enabled: false, .. }
-    ));
-    assert!(matches!(
-        s.sheet.pages[2].item("no_bin").unwrap().control,
-        Control::Check { enabled: true, .. }
-    ));
+    assert_eq!(s.sheet.pages[0].enabled("no_bin"), Some(false));
+    assert_eq!(s.sheet.pages[2].enabled("no_bin"), Some(true));
 
     s.sheet.open_tab(2);
     press(&mut s, "no_bin", Key::Space);

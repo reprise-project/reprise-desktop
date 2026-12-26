@@ -93,8 +93,7 @@ impl NewShortcut {
 
     /// The list's row icons, parallel to the programs; drawn from the next layout on.
     pub fn set_icons(&mut self, icons: Vec<Option<Rc<Canvas>>>) {
-        if let Some(Control::ListBox { icons: shown, .. }) =
-            self.wizard.form.item_mut(PROGRAMS).map(|i| &mut i.control)
+        if let Some(Control::ListBox { icons: shown, .. }) = self.wizard.form.control_mut(PROGRAMS)
         {
             shown.clone_from(&icons);
         }
@@ -265,9 +264,7 @@ impl NewShortcut {
     }
 
     fn clear_list(&mut self) {
-        if let Some(Control::ListBox { list, .. }) =
-            self.wizard.form.item_mut(PROGRAMS).map(|i| &mut i.control)
-        {
+        if let Some(list) = self.wizard.form.list_mut(PROGRAMS) {
             list.selected = None;
         }
     }
@@ -294,10 +291,7 @@ impl NewShortcut {
                 Outcome::Redraw
             }
             wizard::Event::Page(form::Event::Changed(PROGRAMS)) => {
-                let picked = match self.wizard.form.item(PROGRAMS).map(|i| &i.control) {
-                    Some(Control::ListBox { list, .. }) => list.selected,
-                    _ => None,
-                };
+                let picked = self.wizard.form.list(PROGRAMS).and_then(|list| list.selected);
                 self.clear_problem();
                 if picked.is_some() && !self.location.is_empty() {
                     self.location.clear();
@@ -355,19 +349,14 @@ mod tests {
     }
 
     fn pick(w: &mut NewShortcut, row: usize, theme: &Theme) {
-        if let Some(Control::ListBox { list, .. }) =
-            w.wizard.form.item_mut(PROGRAMS).map(|i| &mut i.control)
-        {
+        if let Some(list) = w.wizard.form.list_mut(PROGRAMS) {
             list.selected = Some(row);
         }
         w.event(form::Event::Changed(PROGRAMS), theme);
     }
 
     fn next_live(w: &NewShortcut) -> bool {
-        matches!(
-            w.wizard.form.item(wizard::NEXT).unwrap().control,
-            Control::Button { enabled: true, .. }
-        )
+        w.wizard.form.enabled(wizard::NEXT) == Some(true)
     }
 
     #[test]
@@ -395,10 +384,7 @@ mod tests {
         let mut w = NewShortcut::new(programs(), &theme);
         type_in(&mut w, LOCATION, "htpo", &theme);
         w.refuse("Cannot find 'htpo'.", &theme);
-        let lines = |w: &NewShortcut| match &w.wizard.form.item(PROBLEM).unwrap().control {
-            Control::Lines(l) => l.join(" "),
-            _ => panic!("the problem lines"),
-        };
+        let lines = |w: &NewShortcut| w.wizard.form.lines(PROBLEM).unwrap().join(" ");
         assert_eq!(lines(&w), "Cannot find 'htpo'.");
         assert_eq!(w.wizard.form.edit_text(LOCATION), "htpo", "the field keeps the text");
         type_in(&mut w, LOCATION, "htop", &theme);
@@ -432,10 +418,7 @@ mod tests {
         w.named("htop", &theme);
         assert_eq!((w.page, w.name()), (Page::Name, "htop"));
         assert!(next_live(&w));
-        let problem = |w: &NewShortcut| match &w.wizard.form.item(PROBLEM).unwrap().control {
-            Control::Lines(l) => l.join(" "),
-            _ => panic!("the problem lines"),
-        };
+        let problem = |w: &NewShortcut| w.wizard.form.lines(PROBLEM).unwrap().join(" ");
         for (bad, why) in [
             ("", ""),
             ("   ", ""),

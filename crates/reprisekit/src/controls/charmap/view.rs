@@ -104,7 +104,7 @@ pub fn fit_height(f: &mut Form, u: TextUnits, height: i32) {
 pub fn follow(f: &mut Form, map: &CharMap) {
     let mut blocks = vec![tr!("charmap-all-blocks")];
     blocks.extend(map.blocks.iter().map(|b| b.name.to_string()));
-    if let Some(Control::Combo(c)) = f.item_mut(BLOCK).map(|i| &mut i.control) {
+    if let Some(c) = f.combo_mut(BLOCK) {
         if c.items.iter().map(|i| &i.text).ne(blocks.iter()) {
             c.items = blocks.into_iter().map(ListItem::new).collect();
             c.top = 0;
@@ -142,7 +142,7 @@ pub fn picked_block(f: &Form) -> Option<usize> {
 }
 
 pub fn append(f: &mut Form, ch: char) {
-    if let Some(Control::Edit { edit, .. }) = f.item_mut(TO_COPY).map(|i| &mut i.control) {
+    if let Some(edit) = f.edit_mut(TO_COPY) {
         edit.key(EditKey::End { select: false });
         edit.key(EditKey::Insert(ch.to_string()));
     }
