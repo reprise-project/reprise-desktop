@@ -9,6 +9,7 @@ use crate::flock::Locked;
 use crate::progress::Meter;
 use reprisebus::mutex::lock;
 use reprisekit::tr;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
@@ -301,7 +302,9 @@ fn list_with_links(
 
 /// The time to the second of each entry in a zip's central directory `dir`.
 fn zip_times(dir: &[u8]) -> Vec<(PathBuf, i64)> {
-    (zip_records(dir).flatten()).filter_map(|r| Some((clean(r.name)?, zip_time(&r)?))).collect()
+    (zip_records(dir).flatten())
+        .filter_map(|r| Some((clean(&listed_name(&r))?, zip_time(&r)?)))
+        .collect()
 }
 
 /// Gives `entries`, listed from the zip `zip` by [`list_counting`], the checksums [`list_keyed`]
@@ -314,8 +317,9 @@ pub(crate) fn sum_as_listed(zip: &Path, entries: &mut [Entry]) {
 
 /// Gives each of `entries` its checksum in a zip's central directory `dir`.
 fn set_sums(entries: &mut [Entry], dir: &[u8]) {
-    let sums =
-        (zip_records(dir).flatten()).filter_map(|r| Some((clean(r.name)?, r.crc as u32))).collect();
+    let sums = (zip_records(dir).flatten())
+        .filter_map(|r| Some((clean(&listed_name(&r))?, r.crc as u32)))
+        .collect();
     set_each(entries, sums, |e, crc| e.crc = Some(crc));
 }
 
@@ -567,21 +571,20 @@ const KEY_CHECKS: usize = 3;
 /// The most bytes [`try_key`] decrypts: once a file comes out that far, its password opened it.
 const KEY_CHECK_BYTES: u64 = 64 << 20;
 
-/// Whether the zip `file` has an encrypted entry, and the central directory names of its `most`
-/// smallest files that vouch for a password ([`vouches`]) and that bsdtar reads back as they are
-/// held (ASCII, or flagged and valid UTF-8), smallest first. Stops at the first encrypted entry when `most` is 0.
+/// Whether the zip `file` has an encrypted entry, and the names of its `most` smallest files that
+/// [`vouches`] takes. With a `most` of 0 it stops at the first encrypted entry.
 fn zip_locked(file: &Path, most: usize) -> Option<(bool, Vec<Vec<u8>>)> {
     directory_locked(&zip_directory(file)?, most)
 }
 
-/// The raw names of every encrypted entry of the zip `file`, by its central directory.
+/// The names ([`listed_name`]) of every encrypted entry of the zip `file`, by its central directory.
 pub(crate) fn zip_locked_names(file: &Path) -> Option<Vec<Vec<u8>>> {
     let dir = zip_directory(file)?;
     let mut names = Vec::new();
     for r in zip_records(&dir) {
         let r = r?;
         if r.flags & 1 != 0 {
-            names.push(r.name.to_vec());
+            names.push(listed_name(&r).into_owned());
         }
     }
     Some(names)
@@ -598,9 +601,9 @@ fn directory_locked(dir: &[u8], most: usize) -> Option<(bool, Vec<Vec<u8>>)> {
             if most == 0 {
                 break;
             }
-            let utf8 = r.flags & 0x800 != 0 && std::str::from_utf8(r.name).is_ok();
-            if vouches(&r) && (r.name.is_ascii() || utf8) {
-                smallest.push((r.size, r.name.to_vec()));
+            let name = listed_name(&r);
+            if vouches(&r) && std::str::from_utf8(&name).is_ok() {
+                smallest.push((r.size, name.into_owned()));
                 smallest.sort();
                 smallest.truncate(most);
             }
@@ -651,7 +654,7 @@ pub(crate) fn zip_locks(file: &Path) -> Option<ZipLocks> {
         }
         let kind = r.unix_mode.map_or(0, |m| m & 0o170000);
         locks.links |= ![0, 0o100000, 0o040000].contains(&kind);
-        locks.outside |= climbs_out(r.name);
+        locks.outside |= climbs_out(&listed_name(&r));
         locks.checkable |= vouches(&r);
     }
     Some(locks)
@@ -877,15 +880,16 @@ pub(crate) fn zip_stored(file: &Path) -> Option<Vec<Stored>> {
     let mut stored = Vec::new();
     for r in zip_records(&dir) {
         let r = r?;
-        let Some(path) = clean(r.name) else {
-            match climbs_out(r.name) {
+        let name = listed_name(&r);
+        let Some(path) = clean(&name) else {
+            match climbs_out(&name) {
                 true => return None,
                 false => continue,
             }
         };
         stored.push(Stored {
             path,
-            folder: r.name.ends_with(b"/"),
+            folder: name.ends_with(b"/"),
             crc: r.crc as u32,
             size: zip64_size(&r)?,
         });
@@ -896,7 +900,7 @@ pub(crate) fn zip_stored(file: &Path) -> Option<Vec<Stored>> {
 /// A record's uncompressed size, from its zip64 extra field when the record's own is all ones.
 fn zip64_size(r: &ZipRecord) -> Option<u64> {
     match r.size {
-        ONES => le(zip64(r)?, 0, 8),
+        ONES => le(field(r, ZIP64)?, 0, 8),
         size => Some(size),
     }
 }
@@ -906,23 +910,39 @@ fn zip64_offset(r: &ZipRecord) -> Option<u64> {
     // The field holds, in this order, only those that are all ones.
     let before = [r.size, r.packed].iter().filter(|n| **n == ONES).count();
     match r.offset {
-        ONES => le(zip64(r)?, 8 * before, 8),
+        ONES => le(field(r, ZIP64)?, 8 * before, 8),
         offset => Some(offset),
     }
 }
 
 const ONES: u64 = 0xffff_ffff;
+const ZIP64: u64 = 1;
+/// The UTF-8 form of a name in a code page (Info-ZIP): a byte, the CRC-32 of that name, the form.
+const UNICODE_PATH: u64 = 0x7075;
 
-/// What a record's zip64 extra field holds.
-fn zip64<'a>(r: &ZipRecord<'a>) -> Option<&'a [u8]> {
+/// What a record's extra field `wanted` holds.
+fn field<'a>(r: &ZipRecord<'a>, wanted: u64) -> Option<&'a [u8]> {
     let mut x = r.extra;
     while let (Some(id), Some(n)) = (le(x, 0, 2), le(x, 2, 2)) {
-        if id == 1 {
+        if id == wanted {
             return x.get(4..4 + n as usize);
         }
         x = x.get(4 + n as usize..)?;
     }
     None
+}
+
+/// A record's name as bsdtar lists it, but for marks in an order that few programs write: joined to
+/// their letters where it says that it is UTF-8.
+fn listed_name<'a>(r: &ZipRecord<'a>) -> Cow<'a, [u8]> {
+    let path = field(r, UNICODE_PATH)
+        .filter(|f| le(f, 1, 4) == Some(u64::from(crc32fast::hash(r.name))))
+        .and_then(|f| f.get(5..));
+    let flagged = (r.flags & 0x800 != 0).then_some(r.name);
+    match path.or(flagged).and_then(|name| std::str::from_utf8(name).ok()) {
+        Some(name) => Cow::Owned(reprisekit::names::composed(name).into_bytes()),
+        None => Cow::Borrowed(r.name),
+    }
 }
 
 /// A central directory record's modification time as libarchive reads it: the last NTFS time
@@ -964,34 +984,28 @@ fn zip_time(r: &ZipRecord) -> Option<i64> {
     })
 }
 
-/// Whether `key` opens the encrypted zip `archive`: whether bsdtar reads one of its
-/// [`KEY_CHECKS`] smallest encrypted files whose names read back with it, else the start of the
-/// whole zip, decrypting up to [`KEY_CHECK_BYTES`]. One that opens one of those files and not the
-/// rest opens the zip as far as Extract then asks for another; the whole zip opens only when
-/// every encrypted file reached opens. Err says why it could not tell;
-/// cancelling `m` stops it.
+/// Whether `key` opens the zip `archive`: one of its [`KEY_CHECKS`] smallest encrypted files is
+/// enough, as Extract asks for another key; if bsdtar finds none by name, the whole zip's start.
 pub fn try_key(archive: &Path, key: &Key, m: &Meter) -> Result<bool, String> {
     let names = zip_locked(archive, KEY_CHECKS).map_or_else(Vec::new, |(_, n)| n);
-    let checked: Vec<PathBuf> = names.iter().filter_map(|n| clean(n)).collect();
-    if checked.is_empty() {
-        let whole = ["bsdtar", "-xO", "-f"]
-            .map(OsString::from)
-            .into_iter()
-            .chain([archive.into()])
-            .collect::<Vec<_>>();
-        return opens(archive, &whole, key, m);
-    }
-    for name in &checked {
-        if opens(archive, &members_argv(archive, [name.as_path()]), key, m)? {
-            return Ok(true);
+    let mut refused = false;
+    for name in names.iter().filter_map(|n| clean(n)) {
+        match opens(archive, &open_argv(archive, &name), key, m)? {
+            Some(true) => return Ok(true),
+            Some(false) => refused = true,
+            None => {}
         }
     }
-    Ok(false)
+    if refused {
+        return Ok(false);
+    }
+    let whole = ["bsdtar", "-xO", "-f"].map(OsString::from).into_iter().chain([archive.into()]);
+    Ok(opens(archive, &whole.collect::<Vec<_>>(), key, m)? == Some(true))
 }
 
-/// Whether bsdtar running `argv` on `archive` decrypts with `key`: it ends cleanly, or writes
-/// [`KEY_CHECK_BYTES`] after asking for the key with no error so far.
-fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<bool, String> {
+/// By [`KEY_CHECK_BYTES`] of output with no error after the ask for the key, or a clean end. None
+/// when no entry has the name in `argv`.
+fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<Option<bool>, String> {
     let budget = cpu_secs(archive_bytes(archive).saturating_add(KEY_CHECK_BYTES));
     let why = |f: Failure| f.why();
     let mut child = spawn(argv, budget, std::slice::from_ref(key), None).map_err(why)?;
@@ -1022,10 +1036,15 @@ fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<bool
     match status? {
         // The bytes past the ask may still be an unencrypted file's, or a wrong password's that
         // passed the check of the first bytes; with no ask yet they say nothing.
-        _ if far_enough => Ok(asked(&stderr) && !refused),
-        _ if refused => Ok(false),
-        s if s.success() => Ok(true),
+        _ if far_enough => Ok(Some(asked(&stderr) && !refused)),
+        _ if refused => Ok(Some(false)),
+        s if s.success() => Ok(Some(true)),
         s if ran_out(&s) => Err(tr!("archive-too-long")),
+        _ if (String::from_utf8_lossy(&stderr).lines())
+            .any(|l| l.ends_with(": Not found in archive")) =>
+        {
+            Ok(None)
+        }
         _ => Err(extract::said(&stderr, &tr!("archive-unread"))),
     }
 }
@@ -3698,6 +3717,61 @@ pub(crate) mod tests {
         assert_eq!(try_key(&zip, &key("pw"), &Meter::default()), Ok(true));
         assert!(asked(b"Enter passphrase:"));
         assert!(!asked(b"bsdtar: Couldn't read passphrase"));
+    }
+
+    /// An Info-ZIP extra field with the UTF-8 form `name` of the entry's name `of`.
+    fn path_field(of: &[u8], name: &str) -> Vec<u8> {
+        let len = (5 + name.len() as u16).to_le_bytes();
+        [b"\x75\x70", &len[..], &[1], &crc32fast::hash(of).to_le_bytes(), name.as_bytes()].concat()
+    }
+
+    #[test]
+    fn a_zips_entries_take_their_checksums_by_the_names_bsdtar_lists() {
+        /// A name, its flags, the name in its path field, and what bsdtar lists.
+        type Row<'a> = (&'a [u8], u16, Option<&'a str>, &'a [u8]);
+        let rows: [Row; 8] = [
+            (b"u\xcc\x88.txt", 0x800, None, "\u{fc}.txt".as_bytes()),
+            (b"u\xcc\x88.txt", 0, None, b"u\xcc\x88.txt"),
+            (b"\x81.txt", 0, None, b"\x81.txt"),
+            (b"\x81.txt", 0, Some("\u{fc}.txt"), "\u{fc}.txt".as_bytes()),
+            (b"\x81.txt", 0, Some("u\u{308}.txt"), "\u{fc}.txt".as_bytes()),
+            (
+                "\u{958}\u{212b}\u{f900}".as_bytes(),
+                0x800,
+                None,
+                "\u{958}\u{212b}\u{f900}".as_bytes(),
+            ),
+            ("e\u{323}\u{302}".as_bytes(), 0x800, None, "\u{1ec7}".as_bytes()),
+            ("\u{1112}\u{1161}\u{11ab}".as_bytes(), 0x800, None, "\u{d55c}".as_bytes()),
+        ];
+        let t = tempfile::tempdir().unwrap();
+        for (held, flags, field, lists) in rows {
+            let extra = field.map_or_else(Vec::new, |name| path_field(held, name));
+            let files = [(held, flags, &extra[..], (&b"hi"[..], &b"hi"[..]))];
+            let zip = raw_zip((t.path(), "a.zip"), &files);
+            let listed = &listed(&zip)[0];
+            assert_eq!(listed.path.as_os_str().as_bytes(), lists, "bsdtar");
+            assert_eq!(listed.crc, Some(crc32fast::hash(b"hi")), "{held:x?}");
+            assert_eq!(zip_stored(&zip).unwrap()[0].path, listed.path, "{held:x?}");
+        }
+        // A field left from before the entry was renamed names nothing.
+        let extra = path_field(b"old.txt", "old.txt");
+        let zip = raw_zip((t.path(), "a.zip"), &[(b"new.txt", 0, &extra, (b"hi", b"hi"))]);
+        assert_eq!(zip_stored(&zip).unwrap()[0].path, listed(&zip)[0].path);
+    }
+
+    #[test]
+    fn an_encrypted_zip_opens_whatever_way_its_names_spell_an_accent() {
+        let t = tempfile::tempdir().unwrap();
+        // libarchive joins the last one's acute to the letter past the cedilla, and we do not.
+        for (name, ours) in
+            [("u\u{308}.txt", "\u{fc}.txt"), ("a\u{327}\u{301}.txt", "a\u{327}\u{301}.txt")]
+        {
+            let zip = raw_zip((t.path(), "a.zip"), &[(name.as_bytes(), 0x801, b"", SECRET_BY_PW)]);
+            assert_eq!(zip_locked_names(&zip), Some(vec![ours.as_bytes().to_vec()]));
+            assert_eq!(try_key(&zip, &key("nope"), &Meter::default()), Ok(false), "{name}");
+            assert_eq!(try_key(&zip, &key("pw"), &Meter::default()), Ok(true), "{name}");
+        }
     }
 
     #[test]

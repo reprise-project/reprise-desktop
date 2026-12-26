@@ -3316,51 +3316,55 @@ mod tests {
     }
 
     #[test]
-    fn a_zip_with_names_in_an_old_code_page_takes_every_change_and_keeps_them() {
-        let (t, zip) = zip_of(
-            &[("a.txt", "a"), ("cafX.txt", "b"), ("d/cafX.txt", "c")],
-            &[("new.txt", "new")],
-        );
-        // As older tools write them: not UTF-8, and not flagged as it.
-        let mut bytes = std::fs::read(&zip).expect("read");
-        while let Some(at) = bytes.windows(4).position(|w| w == b"cafX") {
-            bytes[at + 3] = 0x82;
-        }
-        std::fs::write(&zip, bytes).expect("write");
-        let raw = |name: &[u8]| PathBuf::from(OsStr::from_bytes(name));
-        let bad = raw(b"caf\x82.txt");
-        let names = || -> Vec<PathBuf> { stored(&zip).into_iter().map(|e| e.0).collect() };
-        let whole = [raw(b"a.txt"), bad.clone(), raw(b"d/caf\x82.txt")];
-        assert_eq!(names(), whole);
+    fn a_zip_with_names_bsdtar_reads_otherwise_or_in_an_old_code_page_takes_every_change() {
+        // The second as a Mac writes it: a letter and its accent apart, flagged as UTF-8.
+        let rows: [(&[u8], u16, &[u8]); 2] =
+            [(b"caf\x82", 0, b"caf\x82"), (b"cafe\xcc\x81", 0x800, "caf\u{e9}".as_bytes())];
+        for (held, flags, listed) in rows {
+            let (t, zip) = zip_of(&[("a.txt", "a")], &[("new.txt", "new")]);
+            let (b, c) = ([held, b".txt"].concat(), [b"d/", held, b".txt"].concat());
+            let files: [archive::tests::Raw; 3] = [
+                (b"a.txt", 0, b"", (b"a", b"a")),
+                (&b, flags, b"", (b"b", b"b")),
+                (&c, flags, b"", (b"c", b"c")),
+            ];
+            archive::tests::raw_zip((zip.parent().expect("a folder"), "a.zip"), &files);
+            let path = |name: &[&[u8]]| PathBuf::from(OsStr::from_bytes(&name.concat()));
+            let odd = path(&[listed, b".txt"]);
+            let names = || -> Vec<PathBuf> { stored(&zip).into_iter().map(|e| e.0).collect() };
+            let whole = ["a.txt".into(), odd.clone(), path(&[b"d/", listed, b".txt"])];
+            assert_eq!(names(), whole);
 
-        let added = pasted(&zip, &["new.txt"]);
-        undo(&zip, &added).expect("Undo takes it out");
-        assert_eq!(names(), whole);
+            let added = pasted(&zip, &["new.txt"]);
+            undo(&zip, &added).expect("Undo takes it out");
+            assert_eq!(names(), whole);
 
-        let gone = {
-            let keep = t.path().join("keep");
-            let roots = [bad.clone()];
-            match delete(&zip, &roots, Some(&keep), &meter()).expect("deleted").0 {
-                Wrote::Deleted(kept, file) => {
-                    file.keep();
-                    kept
+            let gone = {
+                let keep = t.path().join("keep");
+                let roots = [odd.clone()];
+                match delete(&zip, &roots, Some(&keep), &meter()).expect("deleted").0 {
+                    Wrote::Deleted(kept, file) => {
+                        file.keep();
+                        kept
+                    }
+                    other => panic!("an undo entry, not {other:?}"),
                 }
-                other => panic!("an undo entry, not {other:?}"),
-            }
-        };
-        assert_eq!(names(), [&whole[0], &whole[2]].map(Clone::clone));
-        put_back(&zip, &gone, &meter()).expect("Undo puts it back");
-        assert_eq!(names(), whole);
+            };
+            assert_eq!(names(), [&whole[0], &whole[2]].map(Clone::clone));
+            put_back(&zip, &gone, &meter()).expect("Undo puts it back");
+            assert_eq!(names(), whole);
 
-        rename(&zip, &bad, OsStr::new("b.txt"), &meter()).expect("renamed");
-        renamed(&zip, "d", "e").expect("renamed");
-        assert_eq!(names(), [raw(b"a.txt"), raw(b"b.txt"), raw(b"e/caf\x82.txt")]);
+            rename(&zip, &odd, OsStr::new("b.txt"), &meter()).expect("renamed");
+            renamed(&zip, "d", "e").expect("renamed");
+            let moved = path(&[b"e/", listed, b".txt"]);
+            assert_eq!(names(), ["a.txt".into(), "b.txt".into(), moved.clone()]);
 
-        let key = Key::new(zeroize::Zeroizing::new("pw".into())).expect("a key");
-        rekeyed(&zip, &Password::Add(key.clone()), &meter()).expect("a password");
-        assert!(archive::zip_sealed(&zip));
-        rekeyed(&zip, &Password::Remove(key), &meter()).expect("no password");
-        assert_eq!(names()[2], raw(b"e/caf\x82.txt"));
+            let key = Key::new(zeroize::Zeroizing::new("pw".into())).expect("a key");
+            rekeyed(&zip, &Password::Add(key.clone()), &meter()).expect("a password");
+            assert!(archive::zip_sealed(&zip));
+            rekeyed(&zip, &Password::Remove(key), &meter()).expect("no password");
+            assert_eq!(names()[2], moved);
+        }
     }
 
     #[test]
