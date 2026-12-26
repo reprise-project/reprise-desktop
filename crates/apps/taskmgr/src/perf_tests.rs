@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use super::*;
 use crate::devices::{self, DiskRates, DiskReading, GpuReading, gpu, net, parts};
 use crate::tests::{
-    centre, click, ctx, fnv, focused, key, loaded, open, shift_tab, snapshot, themed_ctx, typed,
+    centre, click, ctx, fnv, focused, key, loaded, open, shift_tab, shots, snapshot, themed_ctx,
+    typed,
 };
 use crate::{Page, pages};
 use repriseapp::{App, Event, Extended, MAIN, PointerInput};
@@ -871,13 +872,7 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
         let (mut ctx, mut t) = perf_mgr(themed_ctx(reprisekit::interfaces::theme_for(i)));
         for k in &keys {
             pick(&mut t, k);
-            for d in [1, 2] {
-                t.follow_scale(MAIN, d, &mut ctx);
-                let (w, h) = ctx.size;
-                let mut c = Canvas::with_scale(w as u32, h as u32, d);
-                ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-                got.push((format!("{i:?} {k:?} @{d}"), fnv(&c)));
-            }
+            got.extend(shots(&mut t, &mut ctx, MAIN, &format!("{i:?} {k:?}")));
         }
         t.per_core = true;
         pick(&mut t, &Key::Cpu);
@@ -892,12 +887,7 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
         for k in [Key::Cpu, Key::Memory] {
             pick(&mut t, &k);
             pages::follow_form(&mut t, &ctx);
-            for d in [1, 2] {
-                t.follow_scale(MAIN, d, &mut ctx);
-                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
-                ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-                got.push((format!("Classic {k:?} {size:?} 125% text @{d}"), fnv(&c)));
-            }
+            got.extend(shots(&mut t, &mut ctx, MAIN, &format!("Classic {k:?} {size:?} 125% text")));
         }
     }
     reprisekit::check_pins!("perf", &got);
