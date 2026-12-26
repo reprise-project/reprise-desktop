@@ -2,7 +2,7 @@
 //! command-bar command that asks for an administrator draws it before its label, a task-pane or
 //! menu row in its icon slot.
 
-use crate::raster::Canvas;
+use crate::raster::{Canvas, Rect};
 use crate::shape::{self, polygon, premul};
 use crate::theme::Color;
 
@@ -41,7 +41,7 @@ const DARK_OFF: Color = Color::rgb(0x9c, 0x9c, 0x9c);
 const LIGHT_OFF: Color = Color::rgb(0xd0, 0xd0, 0xd0);
 
 /// The shield at `d` device pixels per design pixel, in colour while `enabled`.
-pub fn draw(enabled: bool, d: i32) -> Canvas {
+pub(super) fn draw(enabled: bool, d: i32) -> Canvas {
     let k = f64::from(d);
     let (rim, face) = (shape::scaled(&RIM, k), shape::scaled(&FACE, k));
     let (outline, dark, light) = match enabled {
@@ -61,6 +61,13 @@ pub fn draw(enabled: bool, d: i32) -> Canvas {
     })
 }
 
+/// The shield in the middle of `slot`, at `g` canvas pixels per design pixel.
+pub fn draw_in(c: &mut Canvas, slot: Rect, enabled: bool, g: i32) {
+    let cs = c.scale();
+    let (x, y) = (slot.x + (slot.width - W * g) / 2, slot.y + (slot.height - H * g) / 2);
+    c.blit_over(x, y, &draw(enabled, g * cs).at_scale(cs));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +83,17 @@ mod tests {
             }
         }
         assert_ne!(fnv(&c), fnv(&draw(true, 1)));
+    }
+
+    #[test]
+    fn a_program_draws_it_as_sharp_as_the_desktop_does() {
+        let slot = Rect::new(2, 1, 20, 18);
+        let drawn = |mut c: Canvas, slot, g| {
+            draw_in(&mut c, slot, true, g);
+            c.pixels
+        };
+        let program = drawn(Canvas::with_scale(24, 20, 2), slot, 1);
+        assert_eq!(program, drawn(Canvas::new(48, 40), slot.scaled(2), 2));
     }
 
     #[test]

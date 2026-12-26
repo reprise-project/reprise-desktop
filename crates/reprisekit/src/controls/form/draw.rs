@@ -440,7 +440,7 @@ pub fn draw_only(
                     // The text stays on an unshielded link's line.
                     true => Rect {
                         height: grow.rect(it.rect).height * s,
-                        ..shield_before(c, r, *enabled, s)
+                        ..shield_before(c, r, *enabled, s * grow.small())
                     },
                     false => r,
                 };
@@ -697,10 +697,9 @@ fn draw_open_popups(
 }
 
 /// Draws the administrator shield at the left of `r`; returns the rect left for the text.
-fn shield_before(c: &mut Canvas, r: Rect, enabled: bool, s: i32) -> Rect {
+fn shield_before(c: &mut Canvas, r: Rect, enabled: bool, g: i32) -> Rect {
     use crate::art::shield;
-    let y = r.y + (r.height - shield::H * s) / 2;
-    c.blit_over(r.x, y, &shield::draw(enabled, s));
-    let lead = SHIELD_LEAD * s;
+    shield::draw_in(c, Rect { width: shield::W * g, ..r }, enabled, g);
+    let lead = SHIELD_LEAD * g;
     Rect::new(r.x + lead, r.y, (r.width - lead).max(0), r.height)
 }

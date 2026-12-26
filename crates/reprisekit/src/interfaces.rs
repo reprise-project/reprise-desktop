@@ -91,6 +91,14 @@ pub fn every_look() -> Vec<(String, Theme)> {
     out
 }
 
+/// [`every_look`], then three with text at 200%.
+#[cfg(test)]
+pub fn every_look_and_large() -> Vec<(String, Theme)> {
+    let large = [Interface::Classic, Interface::Blue, Interface::Glass]
+        .map(|i| (format!("{i:?} 200%"), theme_for(i).with_text_size(200)));
+    every_look().into_iter().chain(large).collect()
+}
+
 /// Classic, Blue in its first scheme and Glass light and dark, for tests that need no other scheme.
 #[cfg(test)]
 pub(crate) fn four_looks() -> Vec<(String, Theme)> {

@@ -2223,7 +2223,7 @@ fn printer_rows(on: bool) -> Vec<MenuItem> {
 fn a_shielded_row_draws_the_shield_in_its_icon_slot_in_every_look() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for (name, base) in crate::interfaces::every_look() {
+    for (name, base) in crate::interfaces::every_look_and_large() {
         let (on, off) = (printer_rows(true), printer_rows(false));
         let style = MenuStyle::context_for(&base, &on);
         assert_eq!(

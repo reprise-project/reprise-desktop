@@ -24,3 +24,9 @@ Glass Light lit None 698a9ca1e0f0057f 4fa59c3d97504916
 Glass Light lit Some(2) 4c6385695e9cb297 451c584353e13745
 Glass Dark lit None 7627af7467d8a8cd 5685d1d7ee71a181
 Glass Dark lit Some(2) 287339e0d1c7675b ed25b55c1ca9bd6c
+Classic 200% lit None f92a9d5b11a0a735 917ce5e3ee07dbd0
+Classic 200% lit Some(2) 25192265749c68ae e1314b846a2ce365
+Blue 200% lit None 5203a33474a9f6dc 91dc2ec226ab28fd
+Blue 200% lit Some(2) 8a41a7101d00c60f 942803f15e7cfd2f
+Glass 200% lit None 8b99a9ce911b5fe0 c92d6efcbe843b54
+Glass 200% lit Some(2) aabd21f96bbb89c6 225de49bf754392c

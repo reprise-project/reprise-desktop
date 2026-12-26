@@ -302,7 +302,7 @@ pub fn draw_menu_at(
                             !*checked,
                             "a menu without a gutter has no room for a check and a shield"
                         );
-                        draw_row_shield(canvas, layout, *r, *enabled, s);
+                        draw_row_shield(canvas, layout, *r, *enabled, g);
                     }
                     Some(ic) => {
                         // A symbolic icon on a lit row takes the row's ink, as its label does.
@@ -556,7 +556,7 @@ fn draw_gutter_menu(
                 if *checked {
                     look::draw_check_box(marks, canvas, square, lit, !*enabled, g);
                 }
-                draw_row_shield(canvas, layout, r, *enabled, s);
+                draw_row_shield(canvas, layout, r, *enabled, g);
             }
             Some(ic) => {
                 // A checked row's icon sits in the check's box, which stands for the mark.
@@ -678,9 +678,7 @@ pub fn draw_drop_mark(canvas: &mut Canvas, theme: &Theme, layout: &MenuLayout, s
 }
 
 /// In the icon slot, grey unless `enabled`.
-fn draw_row_shield(canvas: &mut Canvas, layout: &MenuLayout, r: Rect, enabled: bool, s: i32) {
-    use crate::art::shield;
-    let x = r.x + layout.style.icon_x + (layout.style.icon - shield::W * s) / 2;
-    let y = r.y + (r.height - shield::H * s) / 2;
-    canvas.blit_over(x, y, &shield::draw(enabled, s));
+fn draw_row_shield(canvas: &mut Canvas, layout: &MenuLayout, r: Rect, enabled: bool, g: i32) {
+    let slot = Rect { x: r.x + layout.style.icon_x, width: layout.style.icon, ..r };
+    crate::art::shield::draw_in(canvas, slot, enabled, g);
 }
