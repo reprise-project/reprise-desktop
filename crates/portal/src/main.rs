@@ -2116,6 +2116,7 @@ async fn serve(
                 frontend: frontend(),
                 config: shortcutconf::read,
                 balloons: Default::default(),
+                starts: Default::default(),
             },
         )
         .serve_at(
@@ -2149,7 +2150,14 @@ async fn serve(
                 open: Default::default(),
             },
         )
-        .serve_at(PATH, email::Email { frontend: frontend(), balloons: Default::default() })
+        .serve_at(
+            PATH,
+            email::Email {
+                frontend: frontend(),
+                balloons: Default::default(),
+                starts: Default::default(),
+            },
+        )
         .serve_at(
             PATH,
             account::Account { frontend: frontend(), link: link.clone(), whoami: account::whoami },
@@ -3426,6 +3434,7 @@ mod tests {
                 frontend: frontend(),
                 config: || Ok(toml_edit::DocumentMut::new()),
                 balloons: Default::default(),
+                starts: Default::default(),
             };
             testbus::serve(&portal, PATH, shortcuts).await;
             let chooser = filechooser::FileChooser { frontend: frontend(), link: link.clone() };

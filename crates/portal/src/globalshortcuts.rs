@@ -41,6 +41,7 @@ pub struct GlobalShortcuts {
     pub frontend: crate::Frontend,
     pub config: Config,
     pub balloons: crate::email::Balloons,
+    pub starts: crate::email::Starts,
 }
 
 /// config.toml, [`shortcutconf::read`] outside tests. Blocking.
@@ -477,20 +478,25 @@ impl GlobalShortcuts {
 
     async fn configure_shortcuts(
         &self,
-        _session_handle: ObjectPath<'_>,
+        session_handle: ObjectPath<'_>,
         _parent_window: String,
         options: HashMap<String, Variant<'_>>,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<()> {
         self.frontend.check(&hdr).await?;
-        let mut page = shortcuts_page(&options);
-        // Until it exits, which reaps it; the portal outlives it.
-        std::thread::spawn(move || {
-            if let Err(e) = page.status() {
-                log::warn!("reprise-settings: {e}");
-            }
-        });
-        Ok(())
+        let Some((app, ..)) = session_of(&self.sessions, session_handle.as_str()) else {
+            return Err(zbus::fdo::Error::InvalidArgs("no such session".into()));
+        };
+        self.starts.take(&app)?;
+        let token = crate::email::activation_token(&options);
+        let page = ["reprise-settings", "--page", "shortcuts"].map(Into::into);
+        let settings = reprisefs::apps::AppId::from_static("reprise-settings");
+        let started =
+            blocking::unblock(move || crate::email::start(&page, &settings, token.as_deref()));
+        started.await.map_err(|e| {
+            log::warn!("reprise-settings: {e}");
+            zbus::fdo::Error::Failed("Settings did not start".into())
+        })
     }
 
     #[zbus(signal)]
@@ -570,32 +576,10 @@ async fn relay(
     }
 }
 
-/// Settings' Shortcuts page, handed the request's activation token and never the portal's own.
-fn shortcuts_page(options: &HashMap<String, Variant<'_>>) -> std::process::Command {
-    let mut cmd = std::process::Command::new("reprise-settings");
-    cmd.args(["--page", "shortcuts"]);
-    reprisebus::instance::Handoff { token: crate::email::activation_token(options), by_key: false }
-        .apply(&mut cmd);
-    cmd
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::inputlink::tests::{fake_compositor, link_on, request};
-
-    #[test]
-    fn the_shortcuts_page_gets_the_requests_token_and_never_the_portals() {
-        let token_of = |options: &HashMap<String, Variant<'_>>| {
-            let cmd = shortcuts_page(options);
-            let env = cmd.get_envs().find(|(k, _)| *k == "XDG_ACTIVATION_TOKEN");
-            env.map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
-        };
-        let mut options = HashMap::new();
-        options.insert("activation_token".to_string(), Variant::from("t1"));
-        assert_eq!(token_of(&options), Some(Some("t1".into())));
-        assert_eq!(token_of(&HashMap::new()), Some(None), "removed without one");
-    }
 
     #[test]
     fn a_denied_app_or_one_at_its_session_share_opens_no_session() {
@@ -785,6 +769,7 @@ mod tests {
                 frontend,
                 config: host_shortcuts,
                 balloons: Default::default(),
+                starts: Default::default(),
             })
             .await;
             let create = |session: String| {
@@ -818,6 +803,48 @@ mod tests {
             let host = format!("{}{me}/s", crate::SESSION_PREFIX);
             assert_eq!(create(host.clone()).await, RESPONSE_OK);
             assert!(live(&host), "a host program's session takes its chords");
+        });
+    }
+
+    #[test]
+    fn settings_opens_for_a_session_of_ours_alone_and_not_twice_at_once() {
+        let bus = crate::lockmode::tests::bus();
+        zbus::block_on(async {
+            let sessions = Sessions::default();
+            let starts = crate::email::Starts::default();
+            // Its last start is now, so that this test starts nothing.
+            starts.take("t").unwrap();
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| GlobalShortcuts {
+                sessions: sessions.clone(),
+                link: crate::inputlink::tests::idle_link(),
+                frontend,
+                config: host_shortcuts,
+                balloons: Default::default(),
+                starts,
+            })
+            .await;
+            let key = format!("{}1_1/s", crate::SESSION_PREFIX);
+            let kind = SessionKind::GlobalShortcuts(ShortcutsSession {
+                app: "t".into(),
+                sandboxed: true,
+                ids: Vec::new(),
+                live: None,
+            });
+            sessions.lock().unwrap().insert(key.clone(), crate::SessionData::new("".into(), kind));
+            for (session, refusal) in [(key.as_str(), "LimitsExceeded"), ("/other", "InvalidArgs")]
+            {
+                let none: HashMap<&str, Variant<'_>> = HashMap::new();
+                let body = (ObjectPath::try_from(session).unwrap(), "", none);
+                let reply = crate::tests::call_portal(
+                    &client,
+                    &portal,
+                    "GlobalShortcuts",
+                    "ConfigureShortcuts",
+                    &body,
+                );
+                let refused = reply.await.unwrap_err().to_string();
+                assert!(refused.contains(refusal), "{session}: {refused}");
+            }
         });
     }
 
@@ -888,13 +915,14 @@ mod tests {
         zbus::block_on(async {
             let sessions = Sessions::default();
             let balloons = crate::email::Balloons::default();
-            assert!(balloons.due("org.example.App", std::time::Instant::now()));
+            assert!(balloons.due("org.example.App"));
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| GlobalShortcuts {
                 sessions: sessions.clone(),
                 link: crate::inputlink::tests::idle_link(),
                 frontend,
                 config,
                 balloons,
+                starts: Default::default(),
             })
             .await;
             let key = format!("{}1_1/g", crate::SESSION_PREFIX);
