@@ -33,8 +33,7 @@ const SMOKE: [(f64, Ink); 5] = [
 ];
 
 fn smoke(t: f64) -> Px {
-    let stops: Vec<(f64, Px)> = SMOKE.iter().map(|&(t, ink)| (t, px(ink))).collect();
-    shape::Stops(&stops).at(t)
+    shape::Stops(&SMOKE.map(|(t, ink)| (t, px(ink)))).at(t)
 }
 
 /// The frame and glass over `r` (device px): top corners round, the foot square on the bar. Unless
@@ -45,6 +44,7 @@ pub fn panel(c: &mut Canvas, r: Rect, d: i32, see_through: bool) {
         false => over(p, (255.0, [0.0; 3])),
     };
     let k = f64::from(d);
+    let corner = FRAME_R as i32 * d;
     let (w, h) = (f64::from(r.width), f64::from(r.height));
     let cov = |x: f64, y: f64, i: f64| {
         let rr = ((FRAME_R - i) * k).max(0.0);
@@ -54,19 +54,27 @@ pub fn panel(c: &mut Canvas, r: Rect, d: i32, see_through: bool) {
         let t = (f64::from(y) + 0.5) / h;
         let light = mix(px(FRAME_LIGHT[0]), px(FRAME_LIGHT[1]), t);
         let glass = smoke(t);
-        for x in 0..r.width {
+        let at = |x: i32| {
             let (fx, fy) = (f64::from(x), f64::from(y));
             let [c0, c1, c2] = [cov(fx, fy, 0.0), cov(fx, fy, 1.0), cov(fx, fy, 2.0)];
-            if c0 == 0.0 {
-                continue;
-            }
             let p = shape::shares(&[
                 (ground(px(FRAME_LINE)), c0 - c1),
                 (ground(light), c1 - c2),
                 (ground(glass), c2),
             ]);
+            (p, pack(p))
+        };
+        // Past the corners a row is its two lines at each end and one colour between.
+        let row = [0, d, r.width / 2].map(at);
+        for x in 0..r.width {
+            let side = x.min(r.width - 1 - x);
+            let (p, packed) = match y < corner && side < corner {
+                true => at(x),
+                false => row[(side / d).min(2) as usize],
+            };
             let (cx, cy) = (r.x + x, r.y + y);
-            c.put_raw(cx, cy, pack(over(p, unpack(c.get(cx, cy)))));
+            let under = c.get(cx, cy);
+            c.put_raw(cx, cy, if under == 0 { packed } else { pack(over(p, unpack(under))) });
         }
     }
 }

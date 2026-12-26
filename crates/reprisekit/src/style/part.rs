@@ -153,6 +153,7 @@ pub enum Part {
     PreviewFrame,
     /// A panel whose white text reads over any backdrop: the popup's glass, denser.
     InkPanel,
+    OnyxPreviewFrame,
     PreviewThumb,
     PreviewClose,
     SwitcherFrame,

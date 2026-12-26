@@ -10,7 +10,7 @@ use crate::projector;
 use crate::raster::{Canvas, Rect};
 use crate::snaplayouts;
 use crate::startpanel::{self, StartPanel};
-use crate::style::Style;
+use crate::style::{Part, Style};
 use crate::switcher::{self, SwitcherLayout, ThumbCell};
 use crate::taskpreview::{Cell, Grid, TaskPreviewLayout};
 use crate::text::TextRenderer;
@@ -367,8 +367,13 @@ pub fn draw_task_preview_frame(
     layout: &TaskPreviewLayout,
 ) {
     match theme.look.style() {
-        _ if onyx_previews(theme, glass) => glass::preview::draw_onyx_frame(canvas, glass, layout),
-        Some(s) if s.glass.is_some() => glass::preview::draw_frame(canvas, s, layout),
+        Some(s) if s.glass.is_some() => {
+            let part = match onyx_previews(theme, glass) {
+                true => Part::OnyxPreviewFrame,
+                false => Part::PreviewFrame,
+            };
+            glass::preview::draw_frame(canvas, s, part, layout);
+        }
         _ => controls::taskpreview::draw_frame(canvas, theme, layout),
     }
 }
