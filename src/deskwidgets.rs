@@ -24,6 +24,7 @@ use crate::compositor::{SceneOwner, State};
 use crate::desktop;
 use crate::desktopview::{DesktopCommand, entry};
 use crate::glass::Backdrop;
+use crate::menuview::{Rows, split};
 use crate::output::upload_scaled;
 use crate::raster::{Rect, Target};
 use crate::startmenu::MenuItem;
@@ -104,10 +105,10 @@ fn calendar_now() -> Calendar {
     cal
 }
 
-pub fn widget_menu(kind: Kind, store: &Store) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+pub fn widget_menu(kind: Kind, store: &Store) -> Rows<DesktopCommand> {
     use DesktopCommand as Dc;
     let radio = |label: &str, on: bool| entry(label).radio(true).checked(on);
-    let mut rows: Vec<(MenuItem, Option<Dc>)> = match kind {
+    let mut rows = match kind {
         Kind::Clock => vec![
             (
                 radio(&tr!("desk-widget-analog"), store.clock.face == Face::Analog),
@@ -139,17 +140,17 @@ pub fn widget_menu(kind: Kind, store: &Store) -> (Vec<MenuItem>, Vec<Option<Desk
         rows.push((MenuItem::Separator, None));
     }
     rows.push((entry(&tr!("desk-widget-remove")), Some(Dc::RemoveWidget(kind))));
-    rows.into_iter().unzip()
+    rows
 }
 
-pub fn widgets_menu(on: &[Kind]) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+pub fn widgets_menu(on: &[Kind]) -> Rows<DesktopCommand> {
     Kind::ALL
         .into_iter()
         .map(|k| {
             let row = entry(&k.label()).checked(on.contains(&k));
             (row, Some(DesktopCommand::ToggleWidget(k)))
         })
-        .unzip()
+        .collect()
 }
 
 /// A widget to stand on one output: its panel's size and its cell saved there, in 100% cells.
@@ -550,7 +551,7 @@ impl State {
 
     pub fn open_widget_menu(&mut self, kind: Kind, at: (i32, i32)) {
         self.close_menu();
-        let (items, commands) = widget_menu(kind, &self.widgets.store);
+        let (items, commands) = split(widget_menu(kind, &self.widgets.store));
         self.desktop_menu_at = None;
         let kind = crate::menuview::MenuKind::Desktop { commands, target: None };
         self.push_context_menu(at, items, kind, crate::menuview::MenuFrom::Elsewhere);

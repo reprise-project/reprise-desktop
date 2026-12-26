@@ -86,32 +86,31 @@ impl State {
     /// none are left.
     pub(crate) fn recent_menu(
         &mut self,
-        target: &JumpTarget,
+        target: Box<JumpTarget>,
+        button: (TreeId, usize),
         output: &Output,
-    ) -> (Vec<MenuItem>, Vec<Option<JumpRow>>, RowIcons) {
-        let (files, pinned) = self.jump_files(target);
+    ) -> (Vec<MenuItem>, MenuKind, RowIcons) {
+        let (files, pinned) = self.jump_files(&target);
         let [pins, recent, _] = crate::taskbar::jump_sections(&files, pinned, &[]);
         let px = self.context_icon_px(output);
         let mut waits = RowIcons::default();
         let entry = target.entry.as_ref();
-        let (mut items, mut rows) = (Vec::new(), Vec::new());
+        let mut rows = Vec::new();
         for section in [pins, recent] {
             if pinned > 0 && !section.rows.is_empty() {
-                items.push(MenuItem::heading(section.title));
-                rows.push(None);
+                rows.push((MenuItem::heading(section.title), None));
             }
             for (label, row) in section.rows {
                 let icon = crate::taskbar::jump_icon(entry, &row)
-                    .and_then(|name| self.menu_icon(items.len(), name, px, &mut waits));
-                items.push(MenuItem::entry(label).icon(icon));
-                rows.push(Some(row));
+                    .and_then(|name| self.menu_icon(rows.len(), name, px, &mut waits));
+                rows.push((MenuItem::entry(label).icon(icon), Some(row)));
             }
         }
-        if items.is_empty() {
-            items.push(MenuItem::entry(tr!("start-empty")).enabled(false));
-            rows.push(None);
+        if rows.is_empty() {
+            rows.push((MenuItem::entry(tr!("start-empty")).enabled(false), None));
         }
-        (items, rows, waits)
+        let (items, rows) = split(rows);
+        (items, MenuKind::JumpList { rows, target, button }, waits)
     }
 
     pub(crate) fn window_icon(&mut self, w: WindowId, px: i32) -> Option<Canvas> {
@@ -132,18 +131,18 @@ impl State {
         }
     }
 
-    /// Its rows, what each does, and the icons they wait on.
     pub(crate) fn jump_menu(
         &mut self,
-        target: &JumpTarget,
+        target: Box<JumpTarget>,
+        button: (TreeId, usize),
         output: &Output,
-    ) -> (Vec<MenuItem>, Vec<Option<JumpRow>>, RowIcons) {
-        let (files, pinned) = self.jump_files(target);
+    ) -> (Vec<MenuItem>, MenuKind, RowIcons) {
+        let (files, pinned) = self.jump_files(&target);
         let titles: Vec<String> =
             (target.windows.iter()).filter_map(|&w| self.win(w)).map(|w| w.shown_title()).collect();
         let entry = target.entry.as_ref();
         let tasks = entry.map_or(&[][..], crate::taskbar::jump_tasks);
-        let (items, rows) = crate::taskbar::jump_list(
+        let mut rows = crate::taskbar::jump_list(
             &crate::taskbar::jump_sections(&files, pinned, tasks),
             &target.name,
             target.pin_file.is_some(),
@@ -153,19 +152,20 @@ impl State {
         );
         let px = self.context_icon_px(output);
         let mut waits = RowIcons::default();
-        let items = (items.into_iter().zip(&rows).enumerate())
-            .map(|(n, (item, row))| {
-                let icon = match row {
-                    Some(JumpRow::Window(k)) => (target.windows.get(*k))
-                        .and_then(|&w| self.menu_window_icon(n, w, px, &mut waits)),
-                    Some(row) => crate::taskbar::jump_icon(entry, row)
-                        .and_then(|name| self.menu_icon(n, name, px, &mut waits)),
-                    None => None,
-                };
-                item.icon(icon)
-            })
-            .collect();
-        (items, rows, waits)
+        for (n, (item, row)) in rows.iter_mut().enumerate() {
+            let art = match row {
+                Some(JumpRow::Window(k)) => (target.windows.get(*k))
+                    .and_then(|&w| self.menu_window_icon(n, w, px, &mut waits)),
+                Some(row) => crate::taskbar::jump_icon(entry, row)
+                    .and_then(|name| self.menu_icon(n, name, px, &mut waits)),
+                None => None,
+            };
+            if let MenuItem::Entry { icon, .. } = item {
+                *icon = art;
+            }
+        }
+        let (items, rows) = split(rows);
+        (items, MenuKind::JumpList { rows, target, button }, waits)
     }
 
     pub fn open_jump_list(&mut self, tree: TreeId, i: usize, at: (i32, i32)) {
@@ -176,9 +176,8 @@ impl State {
             return;
         };
         self.refresh_recent();
-        let (items, rows, waits) = self.jump_menu(&target, &output);
+        let (items, kind, waits) = self.jump_menu(Box::new(target), (tree, i), &output);
         self.close_menu();
-        let kind = MenuKind::JumpList { rows, target: Box::new(target), button: (tree, i) };
         self.push_context_menu(at, items, kind, MenuFrom::Bar);
         self.set_row_icons(0, waits);
         self.jump_list_at = Some(JumpListAt { tree, button: i, at });
@@ -189,7 +188,7 @@ impl State {
     pub(crate) fn open_jump_file_menu(&mut self, depth: usize, app: &str, path: &std::path::Path) {
         let pinned = self.jump_pins.is_pinned(app, path);
         let list = self.jump_list_at.filter(|_| depth == 0);
-        let (items, rows) = crate::startmenu::jump_file_menu(app, path, pinned, list);
+        let (items, rows) = split(crate::startmenu::jump_file_menu(app, path, pinned, list));
         self.close_menu();
         let p = self.pointer_location();
         let kind = MenuKind::StartPanel { rows };

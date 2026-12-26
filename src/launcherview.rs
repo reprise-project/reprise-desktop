@@ -290,9 +290,10 @@ impl State {
                 let Some(&app) = v.matches.get(i) else {
                     return;
                 };
-                let Some((items, rows)) = self.program_menu_of(app, false) else {
+                let Some(rows) = self.program_menu_of(app, false) else {
                     return;
                 };
+                let (items, rows) = crate::menuview::split(rows);
                 (items, MenuKind::StartPanel { rows })
             }
             Pick::Found(s, i) => match self.found_file_menu(&v.search, s, i) {

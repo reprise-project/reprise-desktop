@@ -7,23 +7,20 @@ use reprisekit::tr;
 use crate::{
     compositor::State,
     desktop::{self, IconId, Target},
+    menuview::Rows,
     startmenu::MenuItem,
-    text::{escape_mnemonic, split_mnemonic},
+    text::escape_mnemonic,
 };
 
 use super::DesktopCommand;
 
 pub(crate) fn entry(label: &str) -> MenuItem {
-    let (label, mnemonic) = split_mnemonic(label);
-    MenuItem::entry(label).mnemonic(mnemonic)
+    MenuItem::item(label)
 }
 
 fn disabled_row(label: &str) -> MenuItem {
     entry(label).enabled(false)
 }
-
-/// A menu's rows, each with what it does, so a row and its command cannot drift.
-type Rows = Vec<(MenuItem, Option<DesktopCommand>)>;
 
 const SEP: (MenuItem, Option<DesktopCommand>) = (MenuItem::Separator, None);
 
@@ -34,10 +31,6 @@ fn pin_row(pinned: Option<bool>) -> Option<(MenuItem, Option<DesktopCommand>)> {
         let label = reprisefs::itemmenu::pin_label(!p);
         (entry(&label), Some(DesktopCommand::Pin(!p)))
     })
-}
-
-fn split(rows: Rows) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
-    rows.into_iter().unzip()
 }
 
 /// What the clipboard holds for the desktop's Paste rows.
@@ -57,7 +50,7 @@ pub fn desktop_menu(
     show_files: bool,
     undo: Option<(reprisefs::undo::EntryId, reprisefs::undo::Label, bool)>,
     slideshow: bool,
-) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
     let new = if show_files {
         (entry(&tr!("desk-menu-new")).submenu(true), Some(New))
@@ -91,7 +84,7 @@ pub fn desktop_menu(
     if slideshow {
         rows.insert(3, (entry(&tr!("desk-menu-next-desktop-background")), Some(NextBackground)));
     }
-    split(rows)
+    rows
 }
 
 fn undo_row(
@@ -109,9 +102,7 @@ fn undo_row(
     (row.enabled(command.is_some()), command)
 }
 
-pub fn new_menu(
-    templates: &[reprisefs::templates::Template],
-) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+pub fn new_menu(templates: &[reprisefs::templates::Template]) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
     let mut rows = vec![
         (entry(&tr!("desk-menu-folder")), Some(NewFolder)),
@@ -124,17 +115,14 @@ pub fn new_menu(
         rows.push((entry(&label), Some(NewFrom(t.path.clone()))));
     }
     rows.push((entry(&tr!("desk-menu-compressed-folder")), Some(NewCompressedFolder)));
-    split(rows)
+    rows
 }
 
 /// Align to Grid is always on (the icons sit in grid cells) and greyed.
-pub fn arrange_menu(
-    auto_arrange: bool,
-    sort: desktop::ArrangeBy,
-) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+pub fn arrange_menu(auto_arrange: bool, sort: desktop::ArrangeBy) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
     use desktop::ArrangeBy;
-    let mut rows: Rows = ArrangeBy::ALL
+    let mut rows: Rows<_> = ArrangeBy::ALL
         .into_iter()
         .map(|by| {
             let label = match by {
@@ -151,7 +139,7 @@ pub fn arrange_menu(
         (entry(&tr!("desk-menu-auto-arrange")).checked(auto_arrange), Some(AutoArrange)),
         (disabled_row(&tr!("desk-menu-align-to-grid")).checked(true), None),
     ]);
-    split(rows)
+    rows
 }
 
 /// `default`'s row is bold: what a left drop would have done. A drag with a `system` icon has no
@@ -161,7 +149,7 @@ pub fn drop_menu(
     system: bool,
     default: crate::dragview::DropOp,
     allowed: crate::dragview::Allowed,
-) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+) -> Rows<DesktopCommand> {
     use crate::dragview::DropOp;
     use DesktopCommand::*;
     // A system icon is never copied: its default falls to Move.
@@ -190,7 +178,7 @@ pub fn drop_menu(
         SEP,
         (entry(&tr!("desk-menu-cancel")), Some(DropCancel)),
     ]);
-    split(rows)
+    rows
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -247,7 +235,7 @@ pub(crate) fn is_background(target: &Target) -> bool {
 /// The rows of Explorer's items ([`itemmenu`]) as [`DesktopCommand`]s. On an icon `in_set` they act
 /// on the whole set but for Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties;
 /// Allow Launching greys.
-pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+pub fn icon_menu(m: IconMenu) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
     use reprisefs::itemmenu::{self, Kind, Verb};
     let kind = match m.script {
@@ -329,30 +317,25 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
             });
             (item, command)
         })
-        .unzip()
+        .collect()
 }
 
-pub fn send_to_menu(
-    rows: &[reprisefs::sendto::SendToRow],
-) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+pub fn send_to_menu(rows: &[reprisefs::sendto::SendToRow]) -> Rows<DesktopCommand> {
     rows.iter()
-        .enumerate()
-        .map(|(i, r)| {
+        .map(|r| {
             let label = escape_mnemonic(&r.label);
             if r.enabled {
-                (entry(&label), Some(DesktopCommand::SendToDest(i)))
+                (entry(&label), Some(DesktopCommand::SendToDest(r.dest.clone())))
             } else {
                 (disabled_row(&label), None)
             }
         })
-        .unzip()
+        .collect()
 }
 
 /// "Choose Program..." follows the programs after a separator; alone when there are none.
-pub fn open_with_menu(
-    apps: &[(apps::DesktopId, String)],
-) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
-    let mut rows: Rows = apps
+pub fn open_with_menu(apps: &[(apps::DesktopId, String)]) -> Rows<DesktopCommand> {
+    let mut rows: Rows<_> = apps
         .iter()
         .map(|(id, name)| {
             (entry(&escape_mnemonic(name)), Some(DesktopCommand::OpenWithApp(id.clone())))
@@ -362,7 +345,7 @@ pub fn open_with_menu(
         rows.push(SEP);
     }
     rows.push((entry(&tr!("desk-menu-choose-program")), Some(DesktopCommand::ChooseProgram)));
-    split(rows)
+    rows
 }
 
 /// Documents and Home are real folders: `pinned` is as for [`icon_menu`], `sheet` says the folder
@@ -372,7 +355,7 @@ pub fn place_menu(
     place: desktop::Place,
     sheet: bool,
     pinned: Option<bool>,
-) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
     let computer = place == desktop::Place::Computer;
     let mut rows = vec![(entry(&tr!("desk-menu-open")).bold(true), Some(Open))];
@@ -400,17 +383,17 @@ pub fn place_menu(
     if sheet {
         rows.extend([SEP, (entry(&tr!("desk-menu-properties")), Some(IconProperties))]);
     }
-    split(rows)
+    rows
 }
 
-pub fn bin_menu(empty: bool) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+pub fn bin_menu(empty: bool) -> Rows<DesktopCommand> {
     use DesktopCommand::*;
     let empty_bin = if empty {
         (disabled_row(&tr!("desk-menu-empty-recycle-bin")), None)
     } else {
         (entry(&tr!("desk-menu-empty-recycle-bin")), Some(EmptyBin))
     };
-    split(vec![
+    vec![
         (entry(&tr!("desk-menu-open")).bold(true), Some(Open)),
         (entry(&tr!("desk-menu-explore")), Some(Explore)),
         empty_bin,
@@ -418,14 +401,11 @@ pub fn bin_menu(empty: bool) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         (entry(&tr!("desk-menu-create-shortcut")), Some(CreateShortcut)),
         SEP,
         (entry(&tr!("desk-menu-properties")), Some(BinProperties)),
-    ])
+    ]
 }
 
 impl State {
-    pub(crate) fn icon_menu_rows(
-        &mut self,
-        index: usize,
-    ) -> Option<(Vec<MenuItem>, Vec<Option<DesktopCommand>>)> {
+    pub(crate) fn icon_menu_rows(&mut self, index: usize) -> Option<Rows<DesktopCommand>> {
         use desktop::Kind;
         let playable = self.playable(index);
         let play = playable.is_some();

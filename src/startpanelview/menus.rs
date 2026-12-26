@@ -6,7 +6,7 @@ use reprisekit::taskbar::Edge;
 use crate::compositor::State;
 use crate::config::Action;
 use crate::dragview::{DragSource, DropOp};
-use crate::menuview::{MenuKind, RECENT_LEAST, Skin};
+use crate::menuview::{MenuKind, RECENT_LEAST, Rows, Skin, split};
 use crate::raster::Rect;
 use crate::startmenu::{JumpFileRow, MenuItem, RecentFileRow, StartRow, place_popup};
 use reprisekit::controls::endsession::Goal;
@@ -87,7 +87,10 @@ impl State {
                 .and_then(|(app, launched)| self.program_menu_of(app, launched)),
         };
         let (items, kind) = match menu {
-            Some((items, rows)) => (items, MenuKind::StartPanel { rows }),
+            Some(rows) => {
+                let (items, rows) = split(rows);
+                (items, MenuKind::StartPanel { rows })
+            }
             None => match self.start_found_file_menu(s) {
                 Some(menu) => menu,
                 None => return,
@@ -120,7 +123,7 @@ impl State {
         self.found_file_menu(&v.search, section, r)
     }
 
-    fn start_jump_file_menu(&self, k: usize) -> Option<(Vec<MenuItem>, Vec<Option<StartRow>>)> {
+    fn start_jump_file_menu(&self, k: usize) -> Option<Rows<StartRow>> {
         let v = self.start_panel.as_ref()?;
         let reprisekit::startpanel::Mode::Jump(i) = v.model.mode() else {
             return None;
@@ -131,7 +134,7 @@ impl State {
         Some(crate::startmenu::jump_file_menu(id, path, pinned, None))
     }
 
-    fn start_place_menu(&self, i: usize) -> Option<(Vec<MenuItem>, Vec<Option<StartRow>>)> {
+    fn start_place_menu(&self, i: usize) -> Option<Rows<StartRow>> {
         let entry = self.start_panel.as_ref()?.places.get(i)?;
         let kind = crate::startmenu::PlaceMenu::of(entry, &self.recent.document_dirs())?;
         Some(crate::startmenu::place_menu(entry, &kind))
@@ -152,11 +155,11 @@ impl State {
             self.offline.known.prepared,
         );
         let onyx = self.start_panel.as_ref().is_some_and(|v| v.model.shape == Shape::Onyx);
-        let (items, rows) = match self.config.startmenu_power {
+        let (items, rows) = split(match self.config.startmenu_power {
             _ if onyx => crate::startmenu::with_shut_down_last(menu),
             PowerButton::ShutDown => menu,
             _ => crate::startmenu::with_shut_down(menu),
-        };
+        });
         crate::restartinto::refresh(self);
         let kind = crate::menuview::MenuKind::StartPanel { rows };
         let at = (arrow.right(), arrow.y);

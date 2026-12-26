@@ -91,9 +91,10 @@ impl State {
                 .map(|at| crate::startmenu::start_row_menu(depth, row, at)),
             _ => None,
         };
-        let Some((items, rows)) = menu else {
+        let Some(rows) = menu else {
             return false;
         };
+        let (items, rows) = split(rows);
         let from = m.from;
         let skin = match m.skin {
             Skin::Options | Skin::StartPopup => Skin::StartPopup,
@@ -151,7 +152,7 @@ impl State {
         if from_taskbar && self.has_recent(w) {
             menu = crate::winmenu::with_recent(menu);
         }
-        let (items, rows) = menu;
+        let (items, rows) = split(menu);
         let from = if from_taskbar { MenuFrom::Bar } else { MenuFrom::Elsewhere };
         self.push_context_menu(at, items, MenuKind::Window { window: w, rows }, from);
     }
@@ -229,20 +230,21 @@ impl State {
         let has_windows = !self.task_windows().is_empty();
         let output = (self.output_at(f64::from(at.0), f64::from(at.1))).map(|o| o.name());
         let undo = self.arrange_undo(output.as_deref());
+        let locked = self.bar_shared.locked;
         let (items, commands) =
-            crate::taskbar::taskbar_menu(self.bar_shared.locked, has_windows, pager, undo);
+            split(crate::taskbar::taskbar_menu(locked, has_windows, pager, undo));
         self.push_context_menu(at, items, MenuKind::Taskbar { commands }, MenuFrom::Bar);
     }
 
     pub fn open_start_button_menu(&mut self, at: (i32, i32)) {
         self.close_menu();
-        let (items, commands) = crate::taskbar::start_button_menu();
+        let (items, commands) = split(crate::taskbar::start_button_menu());
         self.push_context_menu(at, items, MenuKind::Taskbar { commands }, MenuFrom::Bar);
     }
 
     pub fn open_desktop_menu(&mut self, at: (i32, i32)) {
         self.close_menu();
-        let (items, commands) = crate::desktopview::desktop_menu(
+        let (items, commands) = split(crate::desktopview::desktop_menu(
             self.clip_pastable(),
             self.config.desktop_icons,
             (self.desktop.as_ref()).and_then(|v| {
@@ -250,7 +252,7 @@ impl State {
                 Some((id, label, !self.undo_job_running() && v.undos.held_by_job().is_none()))
             }),
             self.slideshow_running(),
-        );
+        ));
         self.desktop_menu_at = Some(at);
         let kind = MenuKind::Desktop { commands, target: None };
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);
@@ -262,9 +264,10 @@ impl State {
         else {
             return;
         };
-        let Some((items, commands)) = self.icon_menu_rows(index) else {
+        let Some(rows) = self.icon_menu_rows(index) else {
             return;
         };
+        let (items, commands) = split(rows);
         self.desktop_menu_at = None;
         let kind = MenuKind::Desktop { commands, target: Some(target) };
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);
@@ -281,7 +284,7 @@ impl State {
             self.drags.pending_drop.as_ref().is_some_and(|(sources, _)| {
                 sources.iter().any(crate::dragview::DragSource::is_system)
             });
-        let (items, commands) = crate::desktopview::drop_menu(system, default, allowed);
+        let (items, commands) = split(crate::desktopview::drop_menu(system, default, allowed));
         let kind = MenuKind::Desktop { commands, target: None };
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);
     }
@@ -291,7 +294,7 @@ impl State {
             return;
         };
         self.close_menu();
-        let (items, commands) = crate::taskbar::quick_menu();
+        let (items, commands) = split(crate::taskbar::quick_menu());
         self.push_context_menu(at, items, MenuKind::Quick { file, commands }, MenuFrom::Bar);
     }
 }

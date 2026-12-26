@@ -45,10 +45,10 @@ impl State {
                 if commands.get(row).copied().flatten() != Some(TaskbarCommand::Toolbars) {
                     return None;
                 }
-                let (items, commands) = crate::taskbar::toolbars_menu(
+                let (items, commands) = split(crate::taskbar::toolbars_menu(
                     self.bar_shared.quick_shown,
                     self.config.taskbar.pinned,
-                );
+                ));
                 return Some((items, MenuKind::Taskbar { commands }, true, RowIcons::default()));
             }
             MenuKind::Window { window, rows }
@@ -61,12 +61,12 @@ impl State {
                 let window = *window;
                 let own = self.win(self.home(window)).map_or(0, |h| h.desktop);
                 let names = &self.config.workspace_names;
-                let (items, rows) = crate::winmenu::move_to_menu(
+                let (items, rows) = split(crate::winmenu::move_to_menu(
                     self.desktops.count,
                     own,
                     names,
                     WindowMenuRow::MoveTo,
-                );
+                ));
                 return Some((items, MenuKind::Window { window, rows }, true, RowIcons::default()));
             }
             MenuKind::Window { window, rows }
@@ -95,7 +95,7 @@ impl State {
                         Some((all.iter().position(|a| a == o)?, n.map(|n| n + 1), label))
                     })
                     .collect();
-                let (items, rows) = crate::winmenu::move_to_screen_menu(screens);
+                let (items, rows) = split(crate::winmenu::move_to_screen_menu(screens));
                 return Some((items, MenuKind::Window { window, rows }, true, RowIcons::default()));
             }
             MenuKind::Window { window, rows }
@@ -114,15 +114,14 @@ impl State {
                 let rows = (titled.into_iter().enumerate())
                     .map(|(n, (t, title))| (t, title, self.menu_window_icon(n, t, px, &mut waits)))
                     .collect();
-                let (items, rows) = crate::winmenu::tabs_of_menu(rows);
+                let (items, rows) = split(crate::winmenu::tabs_of_menu(rows));
                 return Some((items, MenuKind::Window { window, rows }, true, waits));
             }
             MenuKind::Window { window, rows }
                 if rows.get(row).copied().flatten() == Some(WindowMenuRow::RecentMenu) =>
             {
                 let (target, button) = self.jump_target_of(*window)?;
-                let (items, rows, waits) = self.recent_menu(&target, &output);
-                let kind = MenuKind::JumpList { rows, target: Box::new(target), button };
+                let (items, kind, waits) = self.recent_menu(Box::new(target), button, &output);
                 return Some((items, kind, true, waits));
             }
             MenuKind::WindowList { windows, rows, button }
@@ -130,8 +129,7 @@ impl State {
             {
                 let button = *button;
                 let (target, _) = self.jump_target_of(*windows.first()?)?;
-                let (items, rows, waits) = self.recent_menu(&target, &output);
-                let kind = MenuKind::JumpList { rows, target: Box::new(target), button };
+                let (items, kind, waits) = self.recent_menu(Box::new(target), button, &output);
                 return Some((items, kind, true, waits));
             }
             MenuKind::JumpList { rows, target, button }
@@ -140,7 +138,7 @@ impl State {
                 let d = self.desktops;
                 let names = &self.config.workspace_names;
                 let (items, rows) =
-                    crate::winmenu::move_to_menu(d.count, d.current, names, JumpRow::MoveTo);
+                    split(crate::winmenu::move_to_menu(d.count, d.current, names, JumpRow::MoveTo));
                 let kind = MenuKind::JumpList { rows, target: target.clone(), button: *button };
                 return Some((items, kind, true, RowIcons::default()));
             }
@@ -149,8 +147,12 @@ impl State {
             {
                 let d = self.desktops;
                 let names = &self.config.workspace_names;
-                let (items, rows) =
-                    crate::winmenu::move_to_menu(d.count, d.current, names, WindowListRow::MoveTo);
+                let (items, rows) = split(crate::winmenu::move_to_menu(
+                    d.count,
+                    d.current,
+                    names,
+                    WindowListRow::MoveTo,
+                ));
                 let kind = MenuKind::WindowList { windows: windows.clone(), rows, button: *button };
                 return Some((items, kind, true, RowIcons::default()));
             }
@@ -162,16 +164,16 @@ impl State {
                 let folder = (target.as_ref())
                     .and_then(|t| crate::desktop::find(&self.desktop.as_ref()?.entries, t))
                     .is_some_and(|i| self.sends_folder(i));
-                let (items, commands, waits) =
-                    self.desktop_submenu(command, &output, folder, apps)?;
+                let (rows, waits) = self.desktop_submenu(command, &output, folder, apps)?;
+                let (items, commands) = split(rows);
                 return Some((items, MenuKind::Desktop { commands, target }, true, waits));
             }
             MenuKind::File { commands, path, facts } => {
                 let (path, facts) = (path.clone(), facts.clone());
                 let command = commands.get(row).cloned().flatten()?;
                 let apps = |s: &mut Self| s.open_with_apps_for(&path);
-                let (items, commands, waits) =
-                    self.desktop_submenu(command, &output, facts.is_dir, apps)?;
+                let (rows, waits) = self.desktop_submenu(command, &output, facts.is_dir, apps)?;
+                let (items, commands) = split(rows);
                 let kind = MenuKind::File { commands, path, facts };
                 return Some((items, kind, true, waits));
             }
@@ -337,10 +339,10 @@ impl State {
         output: &Output,
         folder: bool,
         open_with: impl FnOnce(&mut Self) -> Vec<(reprisefs::apps::DesktopId, String)>,
-    ) -> Option<(Vec<MenuItem>, Vec<Option<DesktopCommand>>, RowIcons)> {
+    ) -> Option<(Rows<DesktopCommand>, RowIcons)> {
         let px = self.context_icon_px(output);
         let mut waits = RowIcons::default();
-        let (items, commands) = match command {
+        let rows = match command {
             DesktopCommand::ArrangeIcons => {
                 let sort = self.desktop.as_ref().map(|v| v.sort).unwrap_or_default();
                 crate::desktopview::arrange_menu(self.desktop_auto_arrange(), sort)
@@ -350,23 +352,23 @@ impl State {
             }
             DesktopCommand::New => {
                 let view = self.desktop.as_ref()?;
-                let (mut items, commands) = crate::desktopview::new_menu(&view.templates);
+                let mut rows = crate::desktopview::new_menu(&view.templates);
                 let names = reprisefs::templates::new_menu_icons(
                     &view.templates,
                     &|name| view.mime.mime_of_name(name),
                     &|n| self.icons.has_unread(n),
                 );
-                for (row, (item, name)) in items.iter_mut().zip(names).enumerate() {
+                for (row, ((item, _), name)) in rows.iter_mut().zip(names).enumerate() {
                     if let (MenuItem::Entry { icon, .. }, Some(name)) = (item, name) {
                         *icon = self.menu_icon(row, &name, px, &mut waits);
                     }
                 }
-                (items, commands)
+                rows
             }
             DesktopCommand::OpenWith => {
                 let apps = open_with(self);
-                let (mut items, commands) = crate::desktopview::open_with_menu(&apps);
-                for (row, (item, (id, _))) in items.iter_mut().zip(&apps).enumerate() {
+                let mut rows = crate::desktopview::open_with_menu(&apps);
+                for (row, ((item, _), (id, _))) in rows.iter_mut().zip(&apps).enumerate() {
                     let name = self
                         .app_index
                         .iter()
@@ -376,29 +378,28 @@ impl State {
                         *icon = self.menu_icon(row, &name, px, &mut waits);
                     }
                 }
-                (items, commands)
+                rows
             }
             DesktopCommand::SendTo => {
                 let bsdtar = self.apps_watch.tools.bsdtar;
                 let view = self.desktop.as_mut()?;
-                let mut rows = view.drives.send_to_rows(&view.send_dirs, folder, bsdtar);
-                rows.extend(reprisefs::sendto::phone_rows());
-                let (mut items, commands) = crate::desktopview::send_to_menu(&rows);
+                let mut dests = view.drives.send_to_rows(&view.send_dirs, folder, bsdtar);
+                dests.extend(reprisefs::sendto::phone_rows());
+                let mut rows = crate::desktopview::send_to_menu(&dests);
                 let has = |n: &&str| self.icons.has_unread(n);
-                let names: Vec<&'static str> = (rows.iter())
+                let names: Vec<&'static str> = (dests.iter())
                     .map(|r| self.icons.rank(r.icons).into_iter().find(has).unwrap_or(r.icons[0]))
                     .collect();
-                view.send_to = rows;
-                for (row, (item, name)) in items.iter_mut().zip(names).enumerate() {
+                for (row, ((item, _), name)) in rows.iter_mut().zip(names).enumerate() {
                     if let MenuItem::Entry { icon, .. } = item {
                         *icon = self.menu_icon(row, name, px, &mut waits);
                     }
                 }
-                (items, commands)
+                rows
             }
             _ => return None,
         };
-        Some((items, commands, waits))
+        Some((rows, waits))
     }
 
     pub(super) fn open_submenu(&mut self, depth: usize, row: usize) {

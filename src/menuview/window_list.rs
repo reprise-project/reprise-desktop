@@ -32,17 +32,14 @@ impl State {
             .map(|&w| self.win(w).map(|x| x.shown_title()).unwrap_or_default())
             .collect();
         let recent = self.has_recent(wins[0]);
-        let (items, rows) = crate::taskbar::window_list(&titles, self.desktops.count, recent);
+        let mut rows = crate::taskbar::window_list(&titles, self.desktops.count, recent);
         let mut waits = RowIcons::default();
-        let items: Vec<MenuItem> = (items.into_iter().zip(&rows).enumerate())
-            .map(|(n, (item, row))| match row {
-                Some(WindowListRow::Window(k)) => {
-                    let icon = self.menu_window_icon(n, wins[*k], px, &mut waits);
-                    item.icon(icon)
-                }
-                _ => item,
-            })
-            .collect();
+        for (n, (item, row)) in rows.iter_mut().enumerate() {
+            if let (MenuItem::Entry { icon, .. }, Some(WindowListRow::Window(k))) = (item, row) {
+                *icon = self.menu_window_icon(n, wins[*k], px, &mut waits);
+            }
+        }
+        let (items, rows) = split(rows);
         let kind = MenuKind::WindowList { windows: wins, rows, button: (tree, i) };
         self.push_bar_menu(output, btn, items, kind, waits);
     }

@@ -244,6 +244,7 @@ fn the_balloon_icon_is_the_picture_else_the_app_icon() {
 }
 
 use super::*;
+use crate::menuview::split;
 use crate::startmenu::MenuItem;
 
 #[test]
@@ -1090,7 +1091,7 @@ fn a_name_row_sharing_a_marked_rows_letter_takes_no_key() {
         node(3, "_Open Network Connections"),
         node(4, "Hotel"),
     ];
-    let (items, _) = menu_items(&nodes);
+    let (items, _) = split(menu_items(&nodes));
     let keys: Vec<Option<char>> = items.iter().map(MenuItem::access_key).collect();
     assert_eq!(keys, vec![None, Some('h'), Some('o'), Some('h')]);
 }
@@ -1105,7 +1106,7 @@ fn menu_items_maps_nodes_and_skips_invisible() {
         MenuNode { default: true, ..node(5, "Open") },
         MenuNode { checked: Some(true), radio: true, ..node(6, "Balanced") },
     ];
-    let (items, ids) = menu_items(&nodes);
+    let (items, ids) = split(menu_items(&nodes));
     assert_eq!(items.len(), 5);
     assert_eq!(ids, vec![Some(1), None, Some(4), Some(5), Some(6)]);
     assert_eq!(
@@ -1140,11 +1141,11 @@ fn a_tray_menu_draws_no_separator_twice_or_at_an_end() {
         hidden(10),
         line(11),
     ];
-    let (items, ids) = menu_items(&nodes);
+    let (items, ids) = split(menu_items(&nodes));
     assert_eq!(ids, [Some(3), None, Some(8)]);
     assert_eq!(items.len(), 3);
     assert_eq!(items[1], MenuItem::Separator);
-    assert_eq!(menu_items(&[line(1), hidden(2), line(3)]).1, []);
+    assert_eq!(split(menu_items(&[line(1), hidden(2), line(3)])).1, []);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::menuview::split;
 
 /// The shorter list is filled up with None.
 fn row_of(pins: &[Option<usize>], runs: &[Option<String>]) -> Vec<Slot> {
@@ -72,7 +73,7 @@ fn render_taskbar_menu() {
     use crate::theme::{FontConfig, Theme};
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
-    let (items, _) = taskbar_menu(true, false, None, None);
+    let (items, _) = split(taskbar_menu(true, false, None, None));
     let style =
         MenuStyle::context_for(&theme, &items).fit(&text, &items, theme.fonts.size_px, i32::MAX);
     let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
@@ -92,7 +93,7 @@ fn render_window_list() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
     let titles = ["~/projects - foot", "~/notes - foot", "htop - foot"].map(String::from);
-    let (items, _) = window_list(&titles, 4, false);
+    let (items, _) = split(window_list(&titles, 4, false));
     let style = MenuStyle::submenu(&theme).fit(&text, &items, theme.fonts.size_px, i32::MAX);
     let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
     let mut c = Canvas::new(layout.width as u32, layout.height as u32);
@@ -102,7 +103,7 @@ fn render_window_list() {
 
 #[test]
 fn the_pager_menu_starts_with_rename_desktop() {
-    let (items, commands) = taskbar_menu(true, true, Some(2), None);
+    let (items, commands) = split(taskbar_menu(true, true, Some(2), None));
     assert_eq!(items.len(), 13);
     assert_eq!(commands[0], Some(TaskbarCommand::RenameDesktop(2)));
     assert!(matches!(&items[0], MenuItem::Entry { label, .. } if label == "Rename Desktop..."));
@@ -113,19 +114,19 @@ fn the_pager_menu_starts_with_rename_desktop() {
 #[test]
 fn the_undo_row_follows_the_tile_rows_and_names_the_last_arrange() {
     use crate::arrange::Undo;
-    let (items, commands) = taskbar_menu(true, true, None, Some(Undo::Tile));
+    let (items, commands) = split(taskbar_menu(true, true, None, Some(Undo::Tile)));
     assert_eq!(items.len(), 12);
     assert_eq!(commands[4], Some(TaskbarCommand::TileVertical));
     assert_eq!(commands[5], Some(TaskbarCommand::UndoArrange));
     assert!(matches!(&items[5], MenuItem::Entry { label, .. } if label == "Undo Tile"));
     assert_eq!(commands[6], Some(TaskbarCommand::ShowDesktop));
-    let (items, _) = taskbar_menu(true, true, None, Some(Undo::Cascade));
+    let (items, _) = split(taskbar_menu(true, true, None, Some(Undo::Cascade)));
     assert!(matches!(&items[5], MenuItem::Entry { label, .. } if label == "Undo Cascade"));
 }
 
 #[test]
 fn taskbar_menu_lists_its_rows() {
-    let (items, commands) = taskbar_menu(true, true, None, None);
+    let (items, commands) = split(taskbar_menu(true, true, None, None));
     assert_eq!(items.len(), 11);
     assert_eq!(commands[0], Some(TaskbarCommand::Toolbars));
     assert!(matches!(items[0], MenuItem::Entry { submenu: true, .. }));
@@ -141,21 +142,21 @@ fn taskbar_menu_lists_its_rows() {
     for it in &items[2..6] {
         assert!(matches!(it, MenuItem::Entry { enabled: true, .. }));
     }
-    let (items, _) = taskbar_menu(false, false, None, None);
+    let (items, _) = split(taskbar_menu(false, false, None, None));
     assert!(matches!(items[9], MenuItem::Entry { checked: false, .. }));
     for it in &items[2..5] {
         assert!(matches!(it, MenuItem::Entry { enabled: false, .. }));
     }
     assert!(matches!(items[5], MenuItem::Entry { enabled: true, .. }));
-    let (rows, cmds) = toolbars_menu(true, false);
+    let (rows, cmds) = split(toolbars_menu(true, false));
     assert_eq!(cmds, vec![Some(TaskbarCommand::QuickLaunch)]);
     assert!(matches!(rows[0], MenuItem::Entry { checked: true, .. }));
     assert!(matches!(
-        toolbars_menu(false, false).0[0],
+        toolbars_menu(false, false)[0].0,
         MenuItem::Entry { checked: false, enabled: true, .. }
     ));
     assert!(
-        matches!(toolbars_menu(true, true).0[0], MenuItem::Entry { enabled: false, .. }),
+        matches!(toolbars_menu(true, true)[0].0, MenuItem::Entry { enabled: false, .. }),
         "greyed with the programs pinned to the task row"
     );
 }
@@ -1221,7 +1222,7 @@ fn jump_lists_follow_what_the_button_stands_for() {
     };
     let tasks = [task("New Window"), task("New Tab")];
     let sections = jump_sections(&recent, 0, &tasks);
-    let (items, rows) = jump_list(&sections, "Terminal", true, true, &titles(3), 1);
+    let (items, rows) = split(jump_list(&sections, "Terminal", true, true, &titles(3), 1));
     assert_eq!(
         labels(&items),
         [
@@ -1266,31 +1267,33 @@ fn jump_lists_follow_what_the_button_stands_for() {
         ]
     );
     let none = jump_sections(&[], 0, &[]);
-    let (items, _) = jump_list(&none[..], "Terminal", true, true, &[], 1);
+    let (items, _) = split(jump_list(&none[..], "Terminal", true, true, &[], 1));
     assert_eq!(
         labels(&items),
         ["Terminal", "Unpin this program from taskbar"],
         "no sections, no headings"
     );
-    let (items, _) = jump_list(&jump_sections(&[], 0, &tasks), "Terminal", true, true, &[], 1);
+    let (items, _) =
+        split(jump_list(&jump_sections(&[], 0, &tasks), "Terminal", true, true, &[], 1));
     assert_eq!(labels(&items)[..4], ["[Tasks]", "New Window", "New Tab", "-"]);
-    let (items, rows) = jump_list(&none[..], "Terminal", true, true, &[], 4);
+    let (items, rows) = split(jump_list(&none[..], "Terminal", true, true, &[], 4));
     assert_eq!(labels(&items), ["Terminal", "Unpin this program from taskbar"]);
     assert_eq!(rows, [Some(JumpRow::Launch), Some(JumpRow::Unpin)]);
-    let (items, rows) = jump_list(&jump_sections(&recent, 1, &[]), "Terminal", true, true, &[], 1);
+    let (items, rows) =
+        split(jump_list(&jump_sections(&recent, 1, &[]), "Terminal", true, true, &[], 1));
     assert_eq!(
         labels(&items)[..5],
         ["[Pinned]", "b.txt", "[Recent]", "a.txt", "-"],
         "the pinned files head the list under their own heading"
     );
     assert_eq!(rows[1], Some(JumpRow::Recent(recent[0].clone())));
-    let (items, rows) = jump_list(&none[..], "Editor", false, true, &titles(1), 1);
+    let (items, rows) = split(jump_list(&none[..], "Editor", false, true, &titles(1), 1));
     assert_eq!(labels(&items), ["Editor", "Pin this program to taskbar", "Close window"]);
     assert_eq!(rows[1], Some(JumpRow::Pin));
     assert!(matches!(items[1], MenuItem::Entry { enabled: true, .. }));
-    let (items, _) = jump_list(&none[..], "Editor", false, false, &titles(1), 1);
+    let (items, _) = split(jump_list(&none[..], "Editor", false, false, &titles(1), 1));
     assert!(matches!(items[1], MenuItem::Entry { enabled: false, .. }));
-    let (items, rows) = jump_list(&none[..], "Editor", false, true, &titles(2), 4);
+    let (items, rows) = split(jump_list(&none[..], "Editor", false, true, &titles(2), 4));
     assert_eq!(
         labels(&items)[4..],
         ["Pin this program to taskbar", "Move to desktop", "Close all windows"]
@@ -1308,7 +1311,7 @@ fn a_group_title_keeps_its_window_count_whole() {
 fn a_window_list_moves_the_group_only_with_several_desktops() {
     use WindowListRow::*;
     let titles = ["a", "b"].map(String::from);
-    let (items, rows) = window_list(&titles, 4, false);
+    let (items, rows) = split(window_list(&titles, 4, false));
     assert_eq!(
         rows,
         [Some(Window(0)), Some(Window(1)), None, Some(Minimize), Some(MoveToMenu), Some(Close)]
@@ -1316,7 +1319,7 @@ fn a_window_list_moves_the_group_only_with_several_desktops() {
     assert!(
         matches!(&items[4], MenuItem::Entry { submenu: true, label, .. } if label == "Move to Desktop")
     );
-    let (_, rows) = window_list(&titles, 1, false);
+    let (_, rows) = split(window_list(&titles, 1, false));
     assert_eq!(rows[3..], [Some(Minimize), Some(Close)]);
 }
 
