@@ -123,12 +123,16 @@ impl FileDlg {
             }
         }
         if self.focus == Focus::Places {
-            // The focus mark starts on the folder shown.
-            self.places.cursor = None;
-            if let Some(i) = self.places.keyed() {
-                let bar = self.places_rect(r, cm);
-                self.places.reveal(i, bar, cm);
-            }
+            self.enter_places(r, cm);
+        }
+    }
+
+    /// The focus mark starts on the folder shown.
+    pub(super) fn enter_places(&mut self, r: Rect, cm: &ControlMetrics) {
+        self.places.cursor = None;
+        if let Some(i) = self.places.keyed() {
+            let bar = self.places_rect(r, cm);
+            self.places.reveal(i, bar, cm);
         }
     }
 

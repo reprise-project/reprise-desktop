@@ -162,6 +162,20 @@ impl FileDlg {
             Some(Hit::Shell(_)) => Focus::Shell,
             Some(Hit::NavPane(_)) => Focus::NavPane,
             Some(Hit::Commands(_)) => Focus::Commands,
+            Some(Hit::ToolBar(i)) => {
+                if self.focus == Focus::ToolBar && self.toolbar_stop() == Some(i) {
+                    return Event::None;
+                }
+                self.toolbar_at = i;
+                Focus::ToolBar
+            }
+            // A reader focuses the bar whole: the tile there is only the one in its middle.
+            Some(Hit::Places(_)) => {
+                if self.focus != Focus::Places {
+                    self.enter_places(r, &self.drawn.controls.get());
+                }
+                Focus::Places
+            }
             Some(Hit::Nav(navrow::Hit::Search(_))) if self.focus != Focus::Search => {
                 self.chrome.nav.search.focus();
                 Focus::Search
@@ -185,7 +199,7 @@ impl FileDlg {
             }
             _ => return Event::None,
         };
-        if focus == self.focus && focus != Focus::Extra {
+        if focus == self.focus && !matches!(focus, Focus::Extra | Focus::ToolBar) {
             return Event::None;
         }
         self.lookin.open = None;
