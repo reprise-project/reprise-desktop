@@ -2,22 +2,17 @@
 //! pointer focus on, given the serial of the latest enter.
 
 use smithay::{
-    backend::{input::InputTime, renderer::utils::with_renderer_surface_state},
+    backend::input::InputTime,
     input::pointer::ClickGrab,
     reexports::wayland_server::protocol::{wl_pointer::WlPointer, wl_surface::WlSurface},
-    utils::{Logical, Point, Rectangle, Serial, Size},
-    wayland::{
-        compositor::{RectangleKind, SurfaceAttributes, with_states},
-        pointer_warp::PointerWarpHandler,
-    },
+    utils::{Logical, Point, Serial},
+    wayland::pointer_warp::PointerWarpHandler,
 };
 
 use crate::{
     compositor::State,
-    constraint::{inside, root_of},
+    constraint::{root_of, takes_point},
 };
-
-type Rects = Vec<(RectangleKind, Rectangle<i32, Logical>)>;
 
 struct Ask {
     busy: bool,
@@ -25,9 +20,8 @@ struct Ask {
     origin: Option<Point<f64, Logical>>,
     last_enter: Option<Serial>,
     serial: Serial,
-    /// The target's size, none while unmapped.
-    size: Option<Size<i32, Logical>>,
-    region: Option<Rects>,
+    /// `at` is on the target, where that takes the pointer.
+    takes: bool,
     at: Point<f64, Logical>,
 }
 
@@ -40,9 +34,7 @@ fn judge(ask: Ask) -> Result<Point<f64, Logical>, &'static str> {
     if ask.last_enter != Some(ask.serial) {
         return Err("an old serial");
     }
-    let size = ask.size.ok_or("off the surface")?;
-    let on_surface = inside(&[(RectangleKind::Add, Rectangle::from_size(size))], ask.at);
-    if !on_surface || ask.region.is_some_and(|r| !inside(&r, ask.at)) {
+    if !ask.takes {
         return Err("off the surface");
     }
     Ok(origin + ask.at)
@@ -75,23 +67,26 @@ impl State {
             origin,
             last_enter: pointer.last_enter(),
             serial,
-            size: with_renderer_surface_state(surface, |s| s.surface_size()).flatten(),
-            region: with_states(surface, |st| {
-                (st.cached_state.get::<SurfaceAttributes>().current())
-                    .input_region
-                    .as_ref()
-                    .map(|r| r.rects.clone())
-            }),
+            takes: takes_point(surface, at),
             at,
         })?;
-        let target = self.clamp_to_layout(target);
-        let there = self.scene_hit(target).client();
-        if there.is_none_or(|(s, _)| root_of(&s) != root_of(surface)) {
-            return Err("something covers it");
-        }
+        let target = self.uncovered(surface, target).ok_or("something covers it")?;
         self.pointer_led_to(target, InputTime::now());
         self.refresh_constraint();
         Ok(())
+    }
+}
+
+impl State {
+    /// `at` held to the screens; None where something else lies over `surface`'s window.
+    pub(crate) fn uncovered(
+        &self,
+        surface: &WlSurface,
+        at: Point<f64, Logical>,
+    ) -> Option<Point<f64, Logical>> {
+        let at = self.clamp_to_layout(at);
+        let (there, _) = self.scene_hit(at).client()?;
+        (root_of(&there) == root_of(surface)).then_some(at)
     }
 }
 
@@ -119,8 +114,7 @@ mod tests {
             origin: Some((100.0, 50.0).into()),
             last_enter: Some(Serial::from(7)),
             serial: Serial::from(7),
-            size: Some((200, 100).into()),
-            region: None,
+            takes: true,
             at: (20.0, 30.0).into(),
         }
     }
@@ -169,30 +163,6 @@ mod tests {
     }
 
     #[test]
-    fn a_point_off_the_surface_is_refused() {
-        for at in [(200.0, 10.0), (-0.5, 10.0), (10.0, 100.0)] {
-            let a = Ask { at: at.into(), ..ask() };
-            assert_eq!(judge(a), Err("off the surface"), "{at:?}");
-        }
-        let a = Ask { size: None, ..ask() };
-        assert_eq!(judge(a), Err("off the surface"), "an unmapped surface");
-        let a = Ask { at: (199.5, 99.5).into(), ..ask() };
-        assert_eq!(judge(a), Ok((299.5, 149.5).into()), "the last pixel");
-    }
-
-    #[test]
-    fn a_point_outside_the_input_region_is_refused() {
-        let region = vec![
-            (RectangleKind::Add, Rectangle::new((0, 0).into(), (200, 100).into())),
-            (RectangleKind::Subtract, Rectangle::new((0, 0).into(), (50, 50).into())),
-        ];
-        let a = Ask { region: Some(region.clone()), ..ask() };
-        assert_eq!(judge(a), Err("off the surface"));
-        let a = Ask { region: Some(region), at: (60.0, 30.0).into(), ..ask() };
-        assert_eq!(judge(a), Ok((160.0, 80.0).into()));
-    }
-
-    #[test]
     fn a_warp_moves_the_pointer_within_the_window_under_it_only() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -206,6 +176,7 @@ mod tests {
         let enter = h.state.pointer().last_enter().expect("an enter");
 
         assert_eq!(h.state.warp(&other, (10.0, 10.0).into(), enter), Err("not under the pointer"));
+        assert_eq!(h.state.warp(&surface, (300.0, 10.0).into(), enter), Err("off the surface"));
         h.button(crate::harness::LEFT, true);
         assert_eq!(
             h.state.warp(&surface, (10.0, 20.0).into(), enter),

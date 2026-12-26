@@ -8,7 +8,7 @@ use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle, Size},
     wayland::{
-        compositor::{RectangleKind, get_parent},
+        compositor::{RectangleKind, SurfaceAttributes, get_parent, with_states},
         pointer_constraints::{
             ConstraintRemove, PointerConstraint, PointerConstraintsHandler, with_pointer_constraint,
         },
@@ -194,31 +194,35 @@ impl State {
         let pointer = self.pointer();
         let hint = with_pointer_constraint(surface, &pointer, |c| {
             let c = c?;
-            let hint = match &*c {
-                PointerConstraint::Locked(l) if c.is_active() => l.cursor_position_hint(),
-                _ => None,
-            };
+            let hint = if c.is_active() { hint_of(&c) } else { None };
             c.deactivate();
             hint
         });
-        if let Some(hint) = hint {
-            pointer.set_location(self.hint_at(surface, hint));
+        if let Some(at) = hint.and_then(|hint| self.hint_at(surface, hint)) {
+            pointer.set_location(at);
             self.note_led(None);
             self.pointers.looked_at = None;
             self.redraw_content();
         }
     }
 
-    /// `hint` in layout space, also after the pointer has left `surface`.
-    fn hint_at(&self, surface: &WlSurface, hint: Point<f64, Logical>) -> Point<f64, Logical> {
-        let origin = self.focus_origin(surface).unwrap_or_else(|| {
-            let (w, at) = self.pointers.constrained_origin;
-            match w.and_then(|w| self.window_origin(surface).filter(|(o, _)| *o == w)) {
-                Some((_, window)) => window + at,
-                None => at,
-            }
-        });
-        origin + hint
+    /// `hint` in layout space, also after the pointer has left `surface`; None for one off it, or
+    /// under something else: the program picks the moment, and the next click may be on its way.
+    fn hint_at(
+        &self,
+        surface: &WlSurface,
+        hint: Point<f64, Logical>,
+    ) -> Option<Point<f64, Logical>> {
+        if !takes_point(surface, hint) {
+            return None;
+        }
+        // The window first: the pointer's focus keeps the place that a window has moved from.
+        let (w, at) = self.pointers.constrained_origin;
+        let window = self.window_origin(surface).filter(|(now, _)| Some(*now) == w);
+        let origin = (window.map(|(_, window)| window + at))
+            .or_else(|| self.focus_origin(surface))
+            .unwrap_or(at);
+        self.uncovered(surface, origin + hint)
     }
 
     fn window_origin(&self, surface: &WlSurface) -> Option<(WindowId, Point<f64, Logical>)> {
@@ -245,15 +249,14 @@ impl PointerConstraintsHandler for State {
             return;
         }
         self.pointers.constrained = None;
-        if !matches!(why, ConstraintRemove::PointerLeave(_)) {
-            return;
-        }
-        let hint = with_pointer_constraint(surface, pointer, |c| match c.as_deref() {
-            Some(PointerConstraint::Locked(l)) => l.cursor_position_hint(),
-            _ => None,
-        });
-        if let Some(hint) = hint {
-            self.pointers.released_at = Some(self.hint_at(surface, hint));
+        let hint = match &why {
+            ConstraintRemove::Destroyed(c) => hint_of(c),
+            ConstraintRemove::PointerLeave(_) => {
+                with_pointer_constraint(surface, pointer, |c| c.and_then(|c| hint_of(&c)))
+            }
+        };
+        if let Some(at) = hint.and_then(|hint| self.hint_at(surface, hint)) {
+            self.pointers.released_at = Some(at);
             self.insert_idle_woken(|state| state.refresh_constraint());
         }
     }
@@ -265,6 +268,31 @@ pub(crate) fn root_of(surface: &WlSurface) -> WlSurface {
         root = parent;
     }
     root
+}
+
+fn hint_of(constraint: &PointerConstraint) -> Option<Point<f64, Logical>> {
+    match constraint {
+        PointerConstraint::Locked(l) => l.cursor_position_hint(),
+        PointerConstraint::Confined(_) => None,
+    }
+}
+
+/// Whether `at`, surface-local, is where `surface` takes the pointer: a program may move it there.
+pub(crate) fn takes_point(surface: &WlSurface, at: Point<f64, Logical>) -> bool {
+    let region = with_states(surface, |st| {
+        let mut attributes = st.cached_state.get::<SurfaceAttributes>();
+        attributes.current().input_region.as_ref().map(|r| r.rects.clone())
+    });
+    on_surface(surface_size(surface), region, at)
+}
+
+fn on_surface(
+    size: Size<i32, Logical>,
+    input: Option<Vec<(RectangleKind, Rectangle<i32, Logical>)>>,
+    at: Point<f64, Logical>,
+) -> bool {
+    inside(&[(RectangleKind::Add, Rectangle::from_size(size))], at)
+        && input.is_none_or(|r| inside(&r, at))
 }
 
 fn surface_size(surface: &WlSurface) -> Size<i32, Logical> {
@@ -344,6 +372,8 @@ pub fn confine(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::Harness;
+    use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_locked_pointer_v1::ZwpLockedPointerV1;
 
     fn add(x: i32, y: i32, w: i32, h: i32) -> (RectangleKind, Rectangle<i32, Logical>) {
         (RectangleKind::Add, Rectangle::new((x, y).into(), (w, h).into()))
@@ -413,7 +443,7 @@ mod tests {
     #[test]
     fn a_focus_change_from_an_idle_rechecks_the_constraint_without_waiting_for_an_event() {
         use smithay::input::SeatHandler;
-        let mut h = crate::harness::Harness::new();
+        let mut h = Harness::new();
         let mut c = h.connect();
         h.state.pointers.constrained = Some(h.bare_surface(&mut c));
         h.run_for(200);
@@ -439,6 +469,23 @@ mod tests {
     }
 
     #[test]
+    fn a_program_moves_the_pointer_only_onto_its_surface_where_that_takes_it() {
+        let size = Size::from((200, 100));
+        let hole = Some(vec![add(0, 0, 200, 100), sub(0, 0, 50, 50)]);
+        for (region, at, on) in [
+            (None, p(199.5, 99.5), true),
+            (None, p(200.0, 10.0), false),
+            (None, p(-0.5, 10.0), false),
+            (None, p(10.0, 100.0), false),
+            (hole.clone(), p(20.0, 30.0), false),
+            (hole, p(60.0, 30.0), true),
+        ] {
+            assert_eq!(on_surface(size, region, at), on, "{at:?}");
+        }
+        assert!(!on_surface(Size::default(), None, p(0.0, 0.0)), "an unmapped surface");
+    }
+
+    #[test]
     fn a_region_is_clipped_to_the_surface() {
         let size = Size::from((300, 200));
         let clip = |rects| {
@@ -458,7 +505,7 @@ mod tests {
 
     #[test]
     fn a_region_reaching_past_i32_max_holds_the_pointer_inside_the_surface() {
-        let mut h = crate::harness::Harness::new();
+        let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
@@ -488,7 +535,7 @@ mod tests {
     #[test]
     fn a_confined_pointer_goes_free_under_the_calendar_and_the_overview() {
         const KEY_ESC: u32 = 1;
-        let opens: [fn(&mut crate::harness::Harness); 2] = [
+        let opens: [fn(&mut Harness); 2] = [
             |h| {
                 let bar = h.state.bars[0].tree;
                 crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
@@ -496,7 +543,7 @@ mod tests {
             |h| h.state.open_overview(),
         ];
         for open in opens {
-            let mut h = crate::harness::Harness::new();
+            let mut h = Harness::new();
             h.output("TEST-1", 1024, 768);
             let mut c = h.connect();
             let t = h.map_toplevel(&mut c, "test.app", 300, 200);
@@ -521,28 +568,68 @@ mod tests {
     }
 
     #[test]
-    fn a_pointer_lock_released_by_the_overview_puts_the_pointer_at_its_hint() {
-        for oneshot in [true, false] {
-            let mut h = crate::harness::Harness::new();
+    fn a_pointer_lock_that_ends_puts_the_pointer_at_a_hint_on_its_window() {
+        let overview: fn(&mut Harness, ZwpLockedPointerV1) = |h, _| h.state.open_overview();
+        let program: fn(&mut Harness, ZwpLockedPointerV1) = |_, lock| lock.destroy();
+        let minimize: fn(&mut Harness, ZwpLockedPointerV1) = |h, _| {
+            let w = h.state.focused.expect("the program's window");
+            h.state.set_minimized(w, true);
+        };
+        let other: fn(&mut Harness, ZwpLockedPointerV1) = |h, _| {
+            let ids: Vec<_> = h.state.windows.iter().map(|w| w.id).collect();
+            let other = ids.into_iter().find(|w| Some(*w) != h.state.focused);
+            h.state.focus_window(other.expect("the other window"));
+        };
+        for (what, ends, oneshot, hint, to) in [
+            ("minimizing, under another", minimize, false, (220.0, 80.0), (50, 50)),
+            ("another window's turn", other, true, (120.0, 80.0), (120, 80)),
+            ("another window's turn", other, false, (120.0, 80.0), (120, 80)),
+            ("another window's turn", other, false, (400.0, 80.0), (50, 50)),
+            ("the program, under another", program, false, (220.0, 80.0), (50, 50)),
+            ("the overview, over it", overview, false, (120.0, 80.0), (50, 50)),
+            ("the program", program, false, (120.0, 80.0), (120, 80)),
+            ("the program", program, false, (400.0, 80.0), (50, 50)),
+        ] {
+            let mut h = Harness::new();
             h.output("TEST-1", 1024, 768);
             let mut c = h.connect();
+            let over = h.map_toplevel(&mut c, "other.app", 300, 200);
             let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            h.state.move_to(t.id, 100, 100);
+            h.state.move_to(over.id, 300, 100);
+            h.state.set_on_top(over.id, true);
+            h.state.focus_window(t.id);
             let (x, y) = h.state.win(t.id).unwrap().surface_origin();
             h.pointer_to(f64::from(x + 50), f64::from(y + 50));
-            h.lock_pointer(&mut c, t, oneshot, (120.0, 80.0));
+            let lock = h.lock_pointer(&mut c, t, oneshot, hint);
             h.state.refresh_constraint();
             let main = h.state.win(t.id).unwrap().wl_surface().clone();
             assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main));
 
-            h.state.open_overview();
+            ends(&mut h, lock);
+            h.roundtrip(&mut c);
             h.run_for(20);
-            h.state.refresh_constraint();
-            assert_eq!(h.state.pointers.constrained, None, "free under the overview");
+            assert_eq!(h.state.pointers.constrained, None, "{what} ended it");
             assert_eq!(
                 h.state.pointer_location(),
-                p(f64::from(x + 120), f64::from(y + 80)),
-                "released at the hint, (120, 80) in the window (oneshot: {oneshot})"
+                p(f64::from(x + to.0), f64::from(y + to.1)),
+                "{what}, hint {hint:?}, oneshot: {oneshot}"
             );
         }
+    }
+
+    #[test]
+    fn a_pointer_lock_that_never_held_the_pointer_moves_nothing_as_it_ends() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.pointer_to(5.0, 5.0);
+        let lock = h.lock_pointer(&mut c, t, false, (120.0, 80.0));
+        assert_eq!(h.state.pointers.constrained, None, "the pointer is not on the window");
+        lock.destroy();
+        h.roundtrip(&mut c);
+        h.run_for(20);
+        assert_eq!(h.state.pointer_location(), p(5.0, 5.0));
     }
 }

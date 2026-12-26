@@ -680,25 +680,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_click_right_after_a_pointer_lock_ended_over_or_beside_a_prompt_answers_nothing() {
-        for beside in [false, true] {
-            lock_ends(beside);
-        }
-    }
-
-    fn lock_ends(beside: bool) {
+    fn a_click_right_after_a_pointer_lock_ended_beside_a_prompt_answers_nothing() {
         let mut h = Harness::new();
         let ((mut p, prompt), (mut c, app)) = prompt_and_window(&mut h);
         h.state.move_to(app.id, 10, 10);
-        h.state.move_to(prompt.id, 400, 300);
+        h.state.move_to(prompt.id, 100, 60);
         h.state.focus_window(app.id);
-        h.pointer_to(100.0, 100.0);
+        h.pointer_to(60.0, 100.0);
         crate::harness::clock::advance(CONSENT_ARM);
         let mut on = middle(&h, &prompt);
-        let by = if beside { 20.0 } else { 1.0 };
-        if beside {
-            on.x = f64::from(h.state.win(prompt.id).unwrap().frame_rect().x) - 5.0;
-        }
+        on.x = f64::from(h.state.win(prompt.id).unwrap().frame_rect().x) - 5.0;
         let r = h.state.win(app.id).unwrap().geom.client;
         let hint = (on.x - f64::from(10 + r.x), on.y - f64::from(10 + r.y));
         h.settle_animations();
@@ -714,16 +705,16 @@ pub(crate) mod tests {
         c.side.shells[app.shell].surface.commit();
         h.roundtrip(&mut c);
         h.from(InputSource::Physical, |s| {
-            let by = (by, 0.0).into();
+            let by = (20.0, 0.0).into();
             s.pointer_moved(by, (by, by), InputTime::now());
         });
-        let at = on + Point::from((by, 0.0));
-        assert_eq!(h.state.pointer_location(), at, "where the program said");
+        let at = on + Point::from((20.0, 0.0));
+        assert_eq!(h.state.pointer_location(), at, "from where the program said onto the prompt");
         for (heard, what) in [(0, "at once"), (2, "a while later")] {
             h.button(LEFT, true);
             h.button(LEFT, false);
             h.roundtrip(&mut p);
-            assert_eq!(p.side.buttons.len(), heard, "{what}, beside: {beside}");
+            assert_eq!(p.side.buttons.len(), heard, "{what}");
             crate::harness::clock::advance(CONSENT_ARM * 2);
         }
     }
