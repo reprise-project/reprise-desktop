@@ -1,33 +1,14 @@
 //! Where a session end stands and what each event does there ([`step`]); `sessionend` carries
 //! out the [`Effect`]s.
 //!
-//! - Asking closes nothing. A report that something holds the end shows the box at once, listing
-//!   only the holders. The asking settles into Parting once two reports in a row hold nothing, a
-//!   poll apart, as a GTK program's hold can reach the portal just after its query-end answer. With
-//!   no box up, the deadline goes to Parting too, so an end whose reports never come still asks the
-//!   windows. End Now there overrules only the listed holders and goes to Parting.
-//! - Parting asks the windows of the programs that answer only by closing, which are all but
-//!   Reprise's own, and closes nothing of Reprise's; an end that did not or could not ask the
-//!   portal, so does not know what holds Reprise's own, asks those here and the others in Closing.
-//!   A hold taken meanwhile shows the box at once.
-//!   It goes to Closing once none of those programs has a window and nothing holds the end, or on
-//!   End Now, which ends the programs its box lists.
-//! - End Now ends only processes behind rows the box drew, and never overrides a logind block
-//!   inhibitor: one still held keeps the box listing it, and `sessionend` answers an End Now on the
-//!   closing's box with the refusal, which names the holder, and leaves the box up. Only a critical
-//!   battery overrides them.
-//! - A report that could not ask the portal leaves every program unchecked: nothing closes, and
-//!   the box shows at the deadline, unless a report that could ask comes first. A held report
-//!   shows it at once as before. End Now on an unchecked box ends no program and overrides no
-//!   hold: Parting and Closing ask each to close, and their box lists what still holds. A report
-//!   that asks and holds nothing leaves the unchecked box up until Parting takes it down.
-//! - Closing ends the overruled holders and asked every other window open when it began to close;
-//!   the box lists what is left at its deadline, and End Now there ends every program it lists. It
-//!   goes on once nothing is left.
-//! - A critical battery goes to Closing and forces at the closing's deadline, never in the turn
-//!   it arrives, and cannot be cancelled: a box that was up stays, without its Cancel, and its
-//!   End Now forces at once.
-//! - A Cancel in Asking, Parting or Closing returns to Idle.
+//! Asking closes nothing, and settles once two reports in a row hold nothing, as a GTK program's
+//! hold can reach the portal just after its query-end answer. Parting then asks the programs that
+//! answer only by closing, and Closing the rest: Reprise's own, or the others when the portal was
+//! not asked. End Now ends only processes behind rows the box drew and never overrides a logind
+//! block inhibitor. A critical battery alone asks logind to go over them, which takes an
+//! administrator's password; it forces at the closing's deadline, never in the turn it arrives,
+//! and has no Cancel. A report that could not ask the portal leaves every program unchecked: the
+//! box shows at the deadline, and its End Now ends none.
 
 use std::time::{Duration, Instant};
 

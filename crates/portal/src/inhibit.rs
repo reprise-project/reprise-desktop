@@ -2,9 +2,9 @@
 //! sleeping until it closes the call's `Request`.
 //!
 //! Idle shares one `org.freedesktop.ScreenSaver` cookie, taken for the first inhibition and given
-//! back after the last; Suspend holds a logind `sleep` block descriptor; Logout goes into the list
-//! `org.reprise.SessionEnd` gives the compositor, with the app's process. A call that cannot hold
-//! what it asked for fails and holds nothing.
+//! back after the last; Suspend holds a logind `sleep` block-weak descriptor; Logout goes into the
+//! list `org.reprise.SessionEnd` gives the compositor, with the app's process. A call that cannot
+//! hold what it asked for fails and holds nothing.
 
 use crate::shares;
 use crate::trusted::request_sender;
@@ -812,7 +812,8 @@ async fn sleep_inhibit(who: &str, why: &str) -> zbus::Result<OwnedFd> {
             LOGIND_PATH,
             Some(LOGIND_MANAGER),
             "Inhibit",
-            &("sleep", who, why, "block"),
+            // logind lets this user's sleep over a weak one; Reprise asks for that at a shut lid only.
+            &("sleep", who, why, "block-weak"),
         )
         .await?;
     let fd: zbus::OwnedFd = reply.body().deserialize()?;

@@ -19,6 +19,7 @@ use crate::compositor::State;
 use crate::config::PowerAction;
 use crate::fsjobs::on_loop;
 use crate::lockview::Origin;
+use crate::sessionend::Act;
 use crate::sessionlock::CoverWait;
 
 const UPOWER_NAME: &str = "org.freedesktop.UPower";
@@ -55,8 +56,8 @@ pub(crate) enum Report {
     SleepDelay(OwnedFd),
     /// `PrepareForSleep(true)`: the machine sleeps once every delay inhibitor is released.
     Sleeping,
-    /// `ListInhibitors` read again (`remote_elsewhere`).
-    RemoteElsewhere(bool),
+    /// `ListInhibitors` read again.
+    Inhibitors(Vec<Inhibitor>),
     /// The login screen's hold on logind's lid switch, for a remote client elsewhere.
     LidHold(OwnedFd),
     Resumed,
@@ -126,6 +127,8 @@ pub struct PowerState {
     greeter_lid_closed: bool,
     /// Runs the lid action `LID_GRACE` after arming if the lid is still closed with no external output.
     lid_timer: Option<RegistrationToken>,
+    /// A hold refused the lid's sleep, which runs again without it.
+    lid_waits: bool,
     /// The internal panels a shut lid darkened under remote control, with the brightness each had.
     darkened: Vec<(String, u8)>,
     /// What `remote_control_changed` last saw of `State::remote_controlled`.
@@ -604,7 +607,7 @@ async fn read_inhibitors(login1: &Proxy<'_>, reports: &Sender<Report>) {
     };
     match list {
         Ok(list) => {
-            let _ = reports.send(Report::RemoteElsewhere(remote_elsewhere(&list)));
+            let _ = reports.send(Report::Inhibitors(list));
         }
         Err(e) => log::info!("power: no ListInhibitors ({e}); no remote client seen elsewhere"),
     }
@@ -618,7 +621,10 @@ pub(crate) fn report(state: &mut State, r: Report) {
             state.power.sleep_delay = Some(fd);
         }
         Report::Sleeping => sleeping(state),
-        Report::RemoteElsewhere(v) => remote_elsewhere_changed(state, v),
+        Report::Inhibitors(list) => {
+            remote_elsewhere_changed(state, remote_elsewhere(&list));
+            crate::sessionend::holds_changed(state, &list);
+        }
         Report::LidHold(fd) => {
             if state.power.remote_elsewhere {
                 state.power.lid_hold = Some(fd);
@@ -663,6 +669,7 @@ pub(crate) fn report(state: &mut State, r: Report) {
             if state.power.on_battery != v {
                 log::info!("power: {}", if v { "on battery" } else { "plugged in" });
                 state.power.on_battery = v;
+                state.powering.critical_waits &= v;
                 crate::idle::arm(state);
                 if heard {
                     use repriseaudio::sounds::Event;
@@ -895,8 +902,12 @@ pub fn run_key_action(state: &mut State, a: PowerAction, origin: Origin, code: K
     }
 }
 
-/// Run `a` for the lid, idle or a power key.
+/// Run `a` for idle or a power key.
 pub fn run_action(state: &mut State, a: PowerAction, origin: Origin) {
+    act(state, a, origin, crate::sessionend::sleep);
+}
+
+fn act(state: &mut State, a: PowerAction, origin: Origin, sleep: fn(&mut State, Act, String)) {
     log::info!("power: {}", a.name());
     match a {
         PowerAction::Nothing => {}
@@ -904,11 +915,11 @@ pub fn run_action(state: &mut State, a: PowerAction, origin: Origin) {
         PowerAction::Lock => crate::lockview::lock_for(state, origin),
         PowerAction::Standby => {
             let cmd = state.config.power.standby.clone();
-            crate::sessionend::sleep(state, crate::sessionend::Act::StandBy, cmd);
+            sleep(state, Act::StandBy, cmd);
         }
         PowerAction::Hibernate => {
             let cmd = state.config.power.hibernate.clone();
-            crate::sessionend::sleep(state, crate::sessionend::Act::Hibernate, cmd);
+            sleep(state, Act::Hibernate, cmd);
         }
         PowerAction::TurnOff => {
             let cmd = state.config.power.poweroff.clone();
@@ -1011,8 +1022,13 @@ pub fn lid_check_armed(state: &State) -> bool {
     state.power.lid_timer.is_some()
 }
 
+/// The lid is shut and no monitor shows the desktop.
+fn shut_away(state: &State) -> bool {
+    state.power.lid_closed && !external_in_layout(state)
+}
+
 fn lid_grace_over(state: &mut State) {
-    if state.power.lid_closed && !external_in_layout(state) {
+    if shut_away(state) {
         log::info!("power: lid still closed, nothing external");
         lid_shut(state);
     }
@@ -1031,11 +1047,26 @@ fn lid_shut(state: &mut State) {
         return;
     }
     let action = state.config.power.lid_close;
-    run_action(state, action, Origin::Console);
+    act(state, action, Origin::Console, crate::sessionend::sleep_for_lid);
 }
 
-/// A shut lid a remote client holds the action of: the panels go dark, and unless this
-/// session's own client shows its desktop, a `lid_close` that would hide the desktop locks it.
+/// The lid's sleep did not happen, for a hold when `held`.
+pub fn lid_sleep_refused(state: &mut State, held: bool) {
+    if shut_away(state) {
+        state.power.lid_waits = held;
+        held_lid(state);
+    }
+}
+
+/// Nothing that the lid heeds holds off sleep any more.
+pub fn lid_sleep_free(state: &mut State) {
+    if std::mem::take(&mut state.power.lid_waits) {
+        lid_grace_over(state);
+    }
+}
+
+/// A shut lid whose action a remote client or a hold keeps from running: the panels go dark, and
+/// unless this session's own client shows its desktop, a `lid_close` that would hide it locks it.
 fn held_lid(state: &mut State) {
     let hides =
         !matches!(state.config.power.lid_close, PowerAction::Nothing | PowerAction::ScreenOff);
@@ -1113,6 +1144,7 @@ pub fn switch_toggled(state: &mut State, switch: Option<Switch>, st: SwitchState
 
 fn lid_opened(state: &mut State) {
     state.power.lid_closed = false;
+    state.power.lid_waits = false;
     light_panels(state);
     if let Some(t) = state.power.lid_timer.take() {
         state.handle.remove(t);
@@ -1667,7 +1699,7 @@ mod tests {
             until("both watchers started", || {
                 match rx.try_recv() {
                     Ok(Report::SleepDelay(_)) => delay = true,
-                    Ok(Report::RemoteElsewhere(_)) => read = true,
+                    Ok(Report::Inhibitors(_)) => read = true,
                     _ => {}
                 }
                 delay && read
