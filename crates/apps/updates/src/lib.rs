@@ -627,6 +627,7 @@ mod tests {
     use model::{Group, Kind, Origin};
     use reprisekit::controls::form::Event::Pressed;
     use reprisekit::trayart;
+    use reprisetray::Seen;
 
     fn update(name: &str) -> Update {
         Update {
@@ -671,7 +672,7 @@ mod tests {
             repriseapp::waker(),
         );
         let app = UpdatesApp::new(true);
-        assert!(!app.fixed(), "its border drags and it maximizes");
+        assert!(!app.fixed());
         assert_eq!(app.min_size(MAIN, &ctx), Some(window::LEAST));
         assert!(window::LEAST.0 < window::CLIENT.0 && window::LEAST.1 < window::CLIENT.1);
         let ctx = ctx.with_text_size(150);
@@ -886,11 +887,7 @@ mod tests {
         let look = model::tray_look(&app.phase, &app.updates, app.window.skipped);
         assert_eq!(look.icon, trayart::Updates::Restart);
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
-        assert_eq!(
-            app.phase,
-            Phase::RestartDue(restart::Due::Reprise),
-            "the reason follows the watch"
-        );
+        assert_eq!(app.phase, Phase::RestartDue(restart::Due::Reprise));
         app.worker_msg(worker::Msg::RestartDue(None));
         assert_eq!(app.phase, Phase::Ready);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -950,11 +947,11 @@ mod tests {
             "the unlisted one is a row of its own, the listed one is not repeated"
         );
         let locale_row = app.brought[0].1.clone();
-        assert!(app.window.wanted(&platform), "the runtime's row is checked again");
-        assert!(app.window.wanted(&locale_row), "the brought row is checked");
+        assert!(app.window.wanted(&platform));
+        assert!(app.window.wanted(&locale_row));
         let (picked, allowed) = app.picked();
         assert_eq!(picked, [telegram.clone(), platform.clone()]);
-        assert_eq!(allowed, std::slice::from_ref(&locale), "Install brings it along");
+        assert_eq!(allowed, std::slice::from_ref(&locale));
 
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
         assert!(matches!(app.phase, Phase::Needs(..)), "a restart waiting leaves the headline up");
@@ -965,7 +962,7 @@ mod tests {
             matches!(app.phase, Phase::Needs(..)),
             "a check finding the same updates leaves the headline up"
         );
-        assert_eq!(app.brought.len(), 1, "and the brought row");
+        assert_eq!(app.brought.len(), 1);
 
         sync(&mut app);
         app.window.list_key(&reprisekit::controls::form::Key::Down, &cm);
@@ -973,8 +970,8 @@ mod tests {
         assert!(!app.window.wanted(&locale_row));
         assert!(app.picked().1.is_empty(), "an unchecked brought row stays behind");
         app.worker_msg(worker::Msg::Needs(vec![locale.clone()]));
-        assert_eq!(app.brought.len(), 1, "asking again does not add a second row");
-        assert!(app.window.wanted(&locale_row), "and checks the row again");
+        assert_eq!(app.brought.len(), 1);
+        assert!(app.window.wanted(&locale_row));
 
         sync(&mut app);
         assert_eq!(app.window.event(Pressed("act")), window::Outcome::Install);
@@ -985,8 +982,8 @@ mod tests {
         app.phase = Phase::Needs(1, 0);
         app.brought = vec![(locale.clone(), model::brought_row(&locale, "Locale".into()))];
         app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(Vec::new()))]));
-        assert!(!matches!(app.phase, Phase::Needs(..)), "a changed list drops the headline");
-        assert!(app.brought.is_empty(), "and the brought rows");
+        assert!(!matches!(app.phase, Phase::Needs(..)));
+        assert!(app.brought.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1039,7 +1036,7 @@ mod tests {
             assert_eq!(line.as_deref(), Some(says), "its row is selected");
             assert_eq!(left(&app, access), []);
         }
-        assert_eq!(left(&app, Windows), [op(Windows)], "no line says it now");
+        assert_eq!(left(&app, Windows), [op(Windows)]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1067,7 +1064,7 @@ mod tests {
             op("org.example.Old", "Old", Change::Uninstall, "New"),
         ];
         let needs = model::unpicked(&ops, std::slice::from_ref(&old), &[]).unwrap();
-        assert_eq!(needs, ops, "both wait");
+        assert_eq!(needs, ops);
         for _ in 0..2 {
             app.worker_msg(worker::Msg::Needs(needs.clone()));
         }
@@ -1137,13 +1134,13 @@ mod tests {
         app.install();
         app.worker_msg(refused("No network."));
         app.worker_msg(found(Ok(vec![update("b")])));
-        assert!(matches!(app.phase, Phase::Failed(_)), "the failure shows first");
+        assert!(matches!(app.phase, Phase::Failed(_)));
         app.worker_msg(found(Ok(vec![update("b")])));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
         app.worker_msg(worker::Msg::Checking);
-        assert_eq!(app.phase, Phase::Installed(Restart::System), "a check shows nothing over it");
+        assert_eq!(app.phase, Phase::Installed(Restart::System));
         app.worker_msg(found(Ok(Vec::new())));
-        assert_eq!(app.phase, Phase::Installed(Restart::System), "a check that finds nothing");
+        assert_eq!(app.phase, Phase::Installed(Restart::System));
     }
 
     #[test]
@@ -1152,7 +1149,7 @@ mod tests {
         app.worker_msg(found(Ok(vec![update("linux")])));
         app.install();
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
-        assert!(app.phase.busy(), "the install's progress stays up");
+        assert!(app.phase.busy());
         assert!(!app.mark.exists());
         app.worker_msg(installed(Restart::None));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
@@ -1197,7 +1194,6 @@ mod tests {
     #[test]
     fn the_tray_shows_the_restart_before_the_balloon_about_it() {
         use reprisekit::trayart::TrayArt;
-        use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
         let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
         app.worker_msg(installed(Restart::System));
@@ -1212,7 +1208,6 @@ mod tests {
 
     #[test]
     fn the_ready_balloon_is_withdrawn_once_its_updates_are_gone() {
-        use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
         let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
         let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
@@ -1228,8 +1223,7 @@ mod tests {
         app.worker_msg(found(Ok(vec![update("b"), update("c"), update("d")])));
         assert_eq!(
             balloons(&sent),
-            [Seen::Withdrawn(tray::NEWS_BALLOON), Seen::Resident(tr!("balloon-news"))],
-            "a newer ready balloon replaces the open one"
+            [Seen::Withdrawn(tray::NEWS_BALLOON), Seen::Resident(tr!("balloon-news"))]
         );
         app.worker_msg(found(Ok(vec![update("b")])));
         assert_eq!(balloons(&sent), [], "one is still ready");
@@ -1243,7 +1237,6 @@ mod tests {
 
     #[test]
     fn the_ready_balloon_counts_only_the_updates_the_account_installs() {
-        use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
         let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
         app.worker_msg(worker::Msg::Rights(model::Rights {
