@@ -636,6 +636,7 @@ mod tests {
     use crate::model::{Install, Kind};
     use reprisekit::controls::listview::Input as ListInput;
     use reprisekit::controls::listview::Rows as _;
+    use reprisekit::interface::Interface;
     use reprisekit::theme::FontConfig;
 
     fn update(name: &str) -> Update {
@@ -774,7 +775,7 @@ mod tests {
         assert!(enabled(&w, "act"));
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
-        assert!(!enabled(&w, "act"), "only the brought row is checked");
+        assert!(!enabled(&w, "act"));
     }
 
     #[test]
@@ -838,7 +839,7 @@ mod tests {
 
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
-        assert_eq!(w.list.checks, Some(vec![false, true]), "a greyed box does not toggle");
+        assert_eq!(w.list.checks, Some(vec![false, true]));
         w.list_key(&form::Key::Down, &cm);
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
@@ -966,7 +967,7 @@ mod tests {
         env.sync(&mut w, &Phase::Ready, &more);
         w.list_key(&form::Key::Down, &cm);
         w.list_key(&form::Key::Space, &cm);
-        assert_eq!(names(&w).len(), more.len(), "any of them checks them all");
+        assert_eq!(names(&w).len(), more.len());
 
         for _ in 0..2 {
             w.list_key(&form::Key::Down, &cm);
@@ -995,7 +996,7 @@ mod tests {
 
         w.pick(&[ups[3].key()]);
         assert!(w.wanted(&ups[3]));
-        assert_eq!(w.list.checks.as_ref().map(|c| c[3]), Some(true), "its box is checked");
+        assert_eq!(w.list.checks.as_ref().map(|c| c[3]), Some(true));
         assert_eq!(w.checked().len(), ups.len());
     }
 
@@ -1012,7 +1013,7 @@ mod tests {
         assert_eq!(w.list_rect(), grown);
         let lay = listview::layout(&w.list, grown, &cm);
         let widths: Vec<i32> = w.list.columns.iter().map(|c| lay.col_w(c)).collect();
-        assert_eq!(widths, [275, 272, 185], "the columns grow with the text");
+        assert_eq!(widths, [275, 272, 185]);
         let b = w.list.check_rect(&lay, 1);
         let (x, y) = (b.x + b.width / 2, b.y + b.height / 2);
         w.list_pointer(ListInput::Press(x, y), &cm);
@@ -1022,7 +1023,6 @@ mod tests {
 
     #[test]
     fn the_version_column_widens_to_its_widest_version_and_name_keeps_its_least() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let pairs = [
             ("159.0.8154.58", "159.0.8154.80"),
@@ -1082,7 +1082,6 @@ mod tests {
 
     #[test]
     fn the_version_column_follows_a_switch_of_look_and_text_size() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let rows = [long_version()];
         let mut w = Window::new(None, Family::Debian);
@@ -1104,7 +1103,6 @@ mod tests {
 
     #[test]
     fn what_an_update_may_do_shows_whole_in_every_look_and_size() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let told = crate::access::told(&crate::access::Access::ALL);
         let row = Update { summary: told.clone(), ..long_version() };
@@ -1160,7 +1158,7 @@ mod tests {
                 assert_eq!(w.cut.told, 0, "{at}: the list has its room again");
             }
         }
-        assert!(grew > 0, "the least window has to grow");
+        assert!(grew > 0);
     }
 
     #[test]
@@ -1182,15 +1180,13 @@ mod tests {
         }
         let [dragged, version] = [0, 1].map(|i| w.list.columns[i].width);
         w.sync(&Phase::Ready, &[long_version()], false, &text, &forms);
-        assert_eq!(w.list.columns[0].width, dragged, "the dragged width stays");
+        assert_eq!(w.list.columns[0].width, dragged);
         assert!(w.list.columns[1].width > version, "Version widens to its widest cell");
     }
 
-    /// A 960x540 output at scale 2 leaves the window about 944x420 under Glass and 466 px of
-    /// height under Classic.
     #[test]
     fn a_small_client_keeps_every_item_inside_and_three_rows_in_the_list() {
-        use reprisekit::interface::Interface;
+        // What a 960x540 output at scale 2 leaves: 944x420 under Glass, 466 px high under Classic.
         let env = Env::new();
         for (i, pct) in [Interface::Classic, Interface::Blue, Interface::Glass]
             .into_iter()
@@ -1286,11 +1282,11 @@ mod tests {
         assert!(small[1] < version, "the version is cut at first");
         let (list, wide, close, _) = fit(400, 200);
         assert_eq!((list.width, list.height), (LIST.width + 400, LIST.height + 200));
-        assert_eq!(wide[1], version, "the version shows whole");
+        assert_eq!(wide[1], version);
         assert_eq!(wide[0], small[0] + 400 - (version - small[1]));
         assert_eq!(wide[2], small[2]);
         assert_eq!((close.x, close.y), (at.x + 400, at.y + 200));
-        assert_eq!(fit(0, 0).1, small, "and back");
+        assert_eq!(fit(0, 0).1, small);
     }
 
     #[test]
@@ -1332,11 +1328,7 @@ mod tests {
         w.list_pointer(ListInput::Press(edge, y), &cm);
         w.list_pointer(ListInput::Motion(edge + 40, y), &cm);
         assert_eq!(w.list.columns[0].width, width + 40);
-        assert_eq!(
-            w.list_key(&form::Key::Escape, &cm),
-            Some(Outcome::Redraw),
-            "the list takes Esc from the window"
-        );
+        assert_eq!(w.list_key(&form::Key::Escape, &cm), Some(Outcome::Redraw));
         assert_eq!(w.list.columns[0].width, width);
 
         w.list_pointer(ListInput::Press(edge, y), &cm);
