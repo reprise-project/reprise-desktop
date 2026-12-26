@@ -3,9 +3,9 @@
 //! A device is a card (`Audio/Device`), told apart by `object.serial`, so one that drops and comes
 //! back connects again; setting the same default twice changes nothing, so there is no debounce. A
 //! card whose profile was `off` connects when it turns on by itself (a monitor plugged into an HDMI
-//! port), not when the sheet's Enable turned it on. A switch between two live profiles is no
-//! connect, and nodes without a card never are. During the first [`SETTLING`] of a `pw-dump` run
-//! every card counts as already there: the session is starting or PipeWire restarted.
+//! port), not when the sheet's Enable or a waking screen turned it on. A switch between two live
+//! profiles is no connect, and nodes without a card never are. During the first [`SETTLING`] of a
+//! `pw-dump` run every card counts as already there: the session is starting or PipeWire restarted.
 //!
 //! A connected card's first sink becomes the default output once it appears, within [`WAIT`]; with
 //! `PlaybackAndRecording` its first source becomes the default input. With `Playback`, a default
@@ -13,6 +13,8 @@
 //! Bluetooth headset and it stays on its playback profile.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use repriseconf::config::OnConnect;
@@ -24,10 +26,26 @@ pub const SETTLING: Duration = Duration::from_secs(5);
 /// How long a connected card's nodes have to appear.
 pub const WAIT: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The connectors with a monitor on them, also a dark one, and each monitor's EDID.
+pub type Screens = BTreeSet<(OsString, Vec<u8>)>;
+
+/// `class` is `/sys/class/drm`.
+pub fn screens(class: &Path) -> Screens {
+    let connectors = std::fs::read_dir(class).into_iter().flatten().flatten();
+    connectors
+        .filter(|c| {
+            std::fs::read(c.path().join("status")).is_ok_and(|s| s.trim_ascii() == b"connected")
+        })
+        .map(|c| (c.file_name(), std::fs::read(c.path().join("edid")).unwrap_or_default()))
+        .collect()
+}
+
+#[derive(Debug)]
 struct Seen {
     serial: Option<u64>,
     off: bool,
+    /// Those there as the card turned off; empty for one that was off from the start.
+    screens: Screens,
 }
 
 #[derive(Debug)]
@@ -70,6 +88,7 @@ impl Arrivals {
         snap: &Snapshot,
         run: u32,
         choice: OnConnect,
+        screens: &Screens,
         now: Instant,
     ) -> Vec<SetDefault> {
         if self.run.is_none_or(|(r, _)| r != run) {
@@ -79,10 +98,12 @@ impl Arrivals {
         let settled = self.run.is_some_and(|(_, at)| now >= at + SETTLING);
         for c in &snap.cards {
             let before = self.cards.get(&c.id).filter(|s| s.serial == c.serial);
-            let turned_on = before.is_some_and(|s| s.off && !c.off);
-            let asked = turned_on && self.asked.remove(&c.id);
+            let was_off = before.filter(|s| s.off && !c.off);
+            let asked = was_off.is_some() && self.asked.remove(&c.id);
+            let woke = c.screen && was_off.is_some_and(|s| screens.is_subset(&s.screens));
+            let connected = before.is_none() || was_off.is_some() && !asked && !woke;
             let waiting = (self.arrivals.iter()).any(|a| a.card == c.id && a.serial == c.serial);
-            if settled && (before.is_none() || turned_on && !asked) && !waiting {
+            if settled && connected && !waiting {
                 self.arrivals.push(Arrival {
                     card: c.id,
                     serial: c.serial,
@@ -99,8 +120,12 @@ impl Arrivals {
         });
         self.cards = (snap.cards.iter())
             .map(|c| {
-                let seen = Seen { serial: c.serial, off: c.off };
-                (c.id, seen)
+                let screens = match self.cards.remove(&c.id).filter(|s| s.serial == c.serial) {
+                    Some(s) if s.off => s.screens,
+                    Some(_) => screens.clone(),
+                    None => Screens::new(),
+                };
+                (c.id, Seen { serial: c.serial, off: c.off, screens })
             })
             .collect();
         self.input.clone_from(&snap.default_source);
@@ -159,6 +184,8 @@ mod tests {
     use super::*;
     use crate::pipewire::Card;
 
+    const NONE: &Screens = &Screens::new();
+
     fn dev(id: u32, name: &str, card: Option<u32>) -> Device {
         Device {
             id,
@@ -179,6 +206,7 @@ mod tests {
             serial: Some(serial),
             label: format!("card {id}"),
             off,
+            screen: false,
             sinks: true,
             sources: true,
             off_index: Some(0),
@@ -215,7 +243,7 @@ mod tests {
 
     fn settled(t0: Instant) -> Arrivals {
         let mut a = Arrivals::default();
-        assert!(a.update(&start(), 1, OnConnect::Playback, t0).is_empty());
+        assert!(a.update(&start(), 1, OnConnect::Playback, NONE, t0).is_empty());
         a
     }
 
@@ -227,7 +255,7 @@ mod tests {
     fn a_new_card_takes_playback_and_leaves_the_input() {
         let t0 = Instant::now();
         let mut a = settled(t0);
-        let sets = a.update(&headset(410, true), 1, OnConnect::Playback, later(t0, 0));
+        let sets = a.update(&headset(410, true), 1, OnConnect::Playback, NONE, later(t0, 0));
         assert_eq!(sets, [SetDefault { direction: Direction::Output, name: "headset_out".into() }]);
     }
 
@@ -236,7 +264,7 @@ mod tests {
         let t0 = Instant::now();
         let mut a = settled(t0);
         let choice = OnConnect::PlaybackAndRecording;
-        let sets = a.update(&headset(410, true), 1, choice, later(t0, 0));
+        let sets = a.update(&headset(410, true), 1, choice, NONE, later(t0, 0));
         assert_eq!(names(&sets), ["headset_out", "headset_in"]);
     }
 
@@ -244,7 +272,7 @@ mod tests {
     fn keep_sets_nothing() {
         let t0 = Instant::now();
         let mut a = settled(t0);
-        let sets = a.update(&headset(410, true), 1, OnConnect::Keep, later(t0, 0));
+        let sets = a.update(&headset(410, true), 1, OnConnect::Keep, NONE, later(t0, 0));
         assert!(sets.is_empty());
     }
 
@@ -255,17 +283,17 @@ mod tests {
         let mut bare = start();
         bare.cards.push(card(41, 410, false));
         let choice = OnConnect::PlaybackAndRecording;
-        assert!(a.update(&bare, 1, choice, later(t0, 0)).is_empty());
+        assert!(a.update(&bare, 1, choice, NONE, later(t0, 0)).is_empty());
         let out_only = {
             let mut s = bare.clone();
             s.sinks.push(dev(70, "headset_out", Some(41)));
             s
         };
-        let sets = a.update(&out_only, 1, choice, later(t0, 1));
+        let sets = a.update(&out_only, 1, choice, NONE, later(t0, 1));
         assert_eq!(names(&sets), ["headset_out"]);
-        let sets = a.update(&headset(410, true), 1, choice, later(t0, 2));
+        let sets = a.update(&headset(410, true), 1, choice, NONE, later(t0, 2));
         assert_eq!(names(&sets), ["headset_in"], "the output is set once");
-        assert!(a.update(&headset(410, true), 1, choice, later(t0, 3)).is_empty());
+        assert!(a.update(&headset(410, true), 1, choice, NONE, later(t0, 3)).is_empty());
     }
 
     #[test]
@@ -274,32 +302,34 @@ mod tests {
         let mut a = settled(t0);
         let mut bare = start();
         bare.cards.push(card(41, 410, false));
-        a.update(&bare, 1, OnConnect::Playback, later(t0, 0));
+        a.update(&bare, 1, OnConnect::Playback, NONE, later(t0, 0));
         let late = later(t0, WAIT.as_secs());
-        assert!(a.update(&headset(410, true), 1, OnConnect::Playback, late).is_empty());
+        assert!(a.update(&headset(410, true), 1, OnConnect::Playback, NONE, late).is_empty());
     }
 
     #[test]
     fn cards_there_while_the_run_settles_are_not_new() {
         let t0 = Instant::now();
         let mut a = Arrivals::default();
-        assert!(a.update(&start(), 1, OnConnect::Playback, t0).is_empty());
+        assert!(a.update(&start(), 1, OnConnect::Playback, NONE, t0).is_empty());
         let early = t0 + SETTLING - Duration::from_millis(1);
-        assert!(a.update(&headset(410, true), 1, OnConnect::Playback, early).is_empty());
-        assert!(a.update(&headset(410, true), 1, OnConnect::Playback, later(t0, 0)).is_empty());
+        assert!(a.update(&headset(410, true), 1, OnConnect::Playback, NONE, early).is_empty());
+        assert!(
+            a.update(&headset(410, true), 1, OnConnect::Playback, NONE, later(t0, 0)).is_empty()
+        );
     }
 
     #[test]
     fn a_restarted_pipewire_reports_its_cards_again_without_a_connect() {
         let t0 = Instant::now();
         let mut a = settled(t0);
-        a.update(&headset(410, false), 1, OnConnect::Playback, later(t0, 0));
+        a.update(&headset(410, false), 1, OnConnect::Playback, NONE, later(t0, 0));
         let mut again = headset(900, false);
         again.cards[0].serial = Some(901);
         let t1 = later(t0, 60);
-        assert!(a.update(&again, 2, OnConnect::Playback, t1).is_empty());
+        assert!(a.update(&again, 2, OnConnect::Playback, NONE, t1).is_empty());
         let t2 = t1 + SETTLING;
-        assert!(a.update(&again, 2, OnConnect::Playback, t2).is_empty());
+        assert!(a.update(&again, 2, OnConnect::Playback, NONE, t2).is_empty());
     }
 
     #[test]
@@ -307,11 +337,11 @@ mod tests {
         let t0 = Instant::now();
         let mut a = settled(t0);
         let choice = OnConnect::Playback;
-        a.update(&headset(410, false), 1, choice, later(t0, 0));
-        a.update(&start(), 1, choice, later(t0, 1));
-        let sets = a.update(&headset(420, false), 1, choice, later(t0, 2));
+        a.update(&headset(410, false), 1, choice, NONE, later(t0, 0));
+        a.update(&start(), 1, choice, NONE, later(t0, 1));
+        let sets = a.update(&headset(420, false), 1, choice, NONE, later(t0, 2));
         assert_eq!(names(&sets), ["headset_out"]);
-        let sets = a.update(&headset(430, false), 1, choice, later(t0, 3));
+        let sets = a.update(&headset(430, false), 1, choice, NONE, later(t0, 3));
         assert_eq!(
             names(&sets),
             ["headset_out"],
@@ -325,12 +355,12 @@ mod tests {
         let mut a = settled(t0);
         let mut hfp = start();
         hfp.sinks[1] = dev(52, "speaker_hdmi", Some(40));
-        assert!(a.update(&hfp, 1, OnConnect::Playback, later(t0, 0)).is_empty());
+        assert!(a.update(&hfp, 1, OnConnect::Playback, NONE, later(t0, 0)).is_empty());
         let mut gap = start();
         gap.sinks.truncate(1);
         gap.sources.clear();
-        assert!(a.update(&gap, 1, OnConnect::Playback, later(t0, 1)).is_empty());
-        assert!(a.update(&start(), 1, OnConnect::Playback, later(t0, 2)).is_empty());
+        assert!(a.update(&gap, 1, OnConnect::Playback, NONE, later(t0, 1)).is_empty());
+        assert!(a.update(&start(), 1, OnConnect::Playback, NONE, later(t0, 2)).is_empty());
     }
 
     #[test]
@@ -339,15 +369,56 @@ mod tests {
         let mut off = start();
         off.cards.push(card(41, 410, true));
         let mut a = Arrivals::default();
-        a.update(&off, 1, OnConnect::Playback, t0);
-        let sets = a.update(&headset(410, false), 1, OnConnect::Playback, later(t0, 0));
+        a.update(&off, 1, OnConnect::Playback, NONE, t0);
+        let sets = a.update(&headset(410, false), 1, OnConnect::Playback, NONE, later(t0, 0));
         assert_eq!(names(&sets), ["headset_out"], "a monitor plugged into HDMI");
 
         let mut a = Arrivals::default();
-        a.update(&off, 1, OnConnect::Playback, t0);
+        a.update(&off, 1, OnConnect::Playback, NONE, t0);
         a.asked(41);
-        let sets = a.update(&headset(410, false), 1, OnConnect::Playback, later(t0, 0));
+        let sets = a.update(&headset(410, false), 1, OnConnect::Playback, NONE, later(t0, 0));
         assert!(sets.is_empty());
+    }
+
+    #[test]
+    fn a_monitor_that_was_only_dark_does_not_connect() {
+        let t0 = Instant::now();
+        let choice = OnConnect::Playback;
+        let left = ("card1-DP-1", "left");
+        let right = ("card1-DP-2", "right");
+        for (screen, dark, lit, takes) in [
+            (true, &[left][..], &[left][..], false),
+            (true, &[left, right], &[left], false),
+            (true, &[], &[left], true),
+            (true, &[right], &[left, right], true),
+            (true, &[left], &[("card1-DP-1", "another monitor")], true),
+            (false, &[left], &[left], true),
+        ] {
+            let there = |list: &[(&str, &str)]| -> Screens {
+                list.iter().map(|&(c, edid)| (c.into(), edid.into())).collect()
+            };
+            let mut on = headset(410, false);
+            on.cards[1].screen = screen;
+            let mut off = start();
+            off.cards.push(card(41, 410, true));
+            let mut a = Arrivals::default();
+            a.update(&on, 1, choice, &there(&[left, right]), t0);
+            a.update(&off, 1, choice, &there(dark), later(t0, 0));
+            a.update(&off, 1, choice, &there(lit), later(t0, 1));
+            let sets = a.update(&on, 1, choice, &there(lit), later(t0, 2));
+            assert_eq!(!sets.is_empty(), takes, "{screen} {dark:?} {lit:?}");
+        }
+    }
+
+    #[test]
+    fn a_connector_without_a_monitor_is_no_screen() {
+        let class = tempfile::tempdir().unwrap();
+        for (name, status) in [("card1-DP-1", "connected\n"), ("card1-DP-2", "disconnected\n")] {
+            std::fs::create_dir(class.path().join(name)).unwrap();
+            std::fs::write(class.path().join(name).join("status"), status).unwrap();
+            std::fs::write(class.path().join(name).join("edid"), "edid").unwrap();
+        }
+        assert_eq!(screens(class.path()), Screens::from([("card1-DP-1".into(), "edid".into())]));
     }
 
     #[test]
@@ -358,30 +429,30 @@ mod tests {
         null.sinks.push(dev(80, "virtual", None));
         null.sources.push(dev(81, "loopback", None));
         let choice = OnConnect::PlaybackAndRecording;
-        assert!(a.update(&null, 1, choice, later(t0, 0)).is_empty());
+        assert!(a.update(&null, 1, choice, NONE, later(t0, 0)).is_empty());
     }
 
     #[test]
     fn playback_puts_back_an_input_wireplumber_moved_to_the_headset() {
         let t0 = Instant::now();
         let mut a = settled(t0);
-        let sets = a.update(&headset(410, true), 1, OnConnect::Playback, later(t0, 0));
+        let sets = a.update(&headset(410, true), 1, OnConnect::Playback, NONE, later(t0, 0));
         assert_eq!(names(&sets), ["headset_out"]);
         let mut moved = headset(410, true);
         moved.default_source = Some("headset_in".into());
-        let sets = a.update(&moved, 1, OnConnect::Playback, later(t0, 1));
+        let sets = a.update(&moved, 1, OnConnect::Playback, NONE, later(t0, 1));
         assert_eq!(sets, [SetDefault { direction: Direction::Input, name: "mic".into() }]);
-        assert!(a.update(&moved, 1, OnConnect::Playback, later(t0, 2)).is_empty());
+        assert!(a.update(&moved, 1, OnConnect::Playback, NONE, later(t0, 2)).is_empty());
     }
 
     #[test]
     fn playback_leaves_an_input_picked_with_set_default() {
         let t0 = Instant::now();
         let mut a = settled(t0);
-        a.update(&headset(410, true), 1, OnConnect::Playback, later(t0, 0));
+        a.update(&headset(410, true), 1, OnConnect::Playback, NONE, later(t0, 0));
         let mut picked = headset(410, true);
         picked.default_source = Some("headset_in".into());
         picked.configured_source = Some("headset_in".into());
-        assert!(a.update(&picked, 1, OnConnect::Playback, later(t0, 1)).is_empty());
+        assert!(a.update(&picked, 1, OnConnect::Playback, NONE, later(t0, 1)).is_empty());
     }
 }

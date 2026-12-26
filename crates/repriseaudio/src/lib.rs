@@ -179,6 +179,8 @@ pub struct Card {
     pub serial: Option<u64>,
     pub label: String,
     pub off: bool,
+    /// It plays through a monitor (HDMI, DisplayPort).
+    pub screen: bool,
     pub sinks: bool,
     pub sources: bool,
     pub off_index: Option<u32>,
@@ -801,11 +803,18 @@ fn card(id: u32, object: &Value) -> Card {
         serial: serial(&props["object.serial"]),
         label,
         off: params["Profile"][0]["name"] == "off",
+        screen: params["Route"].as_array().into_iter().flatten().any(on_screen),
         sinks: carries("Audio/Sink"),
         sources: carries("Audio/Source"),
         off_index: profiles.iter().find(|p| is_off(p)).and_then(index),
         best: ranked(true).or_else(|| ranked(false)),
     }
+}
+
+/// `info` is `[COUNT, KEY, VALUE, ...]`; DisplayPort counts as `hdmi` too.
+fn on_screen(route: &Value) -> bool {
+    (route["info"].as_array())
+        .is_some_and(|info| info.windows(2).any(|w| w[0] == "port.type" && w[1] == "hdmi"))
 }
 
 fn default_name(object: &Value, key: &str) -> Option<String> {
@@ -2339,6 +2348,35 @@ mod tests {
             r#"[{ "id": 54, "info": { "params": { "Profile": [{ "index": 0, "name": "off" }] } } }]"#,
         ));
         assert!(store.snapshot().cards[0].off);
+    }
+
+    /// Active routes as pw-dump of PipeWire 1.6.12 lists them, cut to the port.
+    #[test]
+    fn a_card_playing_through_hdmi_is_on_a_screen() {
+        for (screen, info) in [
+            (
+                true,
+                r#"[10, "port.type", "hdmi", "port.availability-group", "Legacy 3",
+                    "device.icon_name", "video-display", "card.profile.port", "2",
+                    "iec958.codecs.detected", "[\"PCM\"]", "audio.channels.detected", "2",
+                    "audio.position.detected", "[FL,FR]", "route.hw-mute", "false",
+                    "route.hw-volume", "false"]"#,
+            ),
+            (
+                false,
+                r#"[5, "port.type", "line", "port.availability-group", "Legacy 2",
+                    "card.profile.port", "1", "route.hw-mute", "true",
+                    "route.hw-volume", "true"]"#,
+            ),
+        ] {
+            let mut store = Store::new();
+            store.apply(&json(CARD));
+            store.apply(&json(&format!(
+                r#"[{{ "id": 54, "info": {{ "params": {{ "Route": [
+                    {{ "index": 2, "direction": "Output", "info": {info}, "device": 8 }}] }} }} }}]"#
+            )));
+            assert_eq!(store.snapshot().cards[0].screen, screen, "{info}");
+        }
     }
 
     #[test]

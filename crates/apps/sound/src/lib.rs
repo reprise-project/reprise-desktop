@@ -27,6 +27,7 @@ mod sheet;
 mod tray;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -497,7 +498,8 @@ impl Sound {
 
     fn connected(&mut self, now: Instant) {
         let run = self.snapshots.as_ref().map_or(0, pipewire::Watch::run);
-        for d in (self.arrivals).update(&self.snapshot, run, self.on_connect, now) {
+        let screens = connect::screens(Path::new("/sys/class/drm"));
+        for d in (self.arrivals).update(&self.snapshot, run, self.on_connect, &screens, now) {
             log::info!("an audio device connected: {} is the default now", d.name);
             pipewire::set_default(d.direction, &d.name);
         }
