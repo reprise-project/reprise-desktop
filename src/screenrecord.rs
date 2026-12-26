@@ -236,7 +236,7 @@ impl State {
                 false => tr!("recording-still-saving"),
             };
             let title = tr!("recording-refused");
-            return crate::notifyview::notice(self, Own::Recording, &title, &why);
+            return crate::notifyview::notice(self, Own::Refused, &title, &why);
         }
         match self.area_target(area) {
             Some(target) => self.start_recording(target),
@@ -248,7 +248,7 @@ impl State {
     pub(crate) fn not_recorded(&mut self, why: &str) {
         log::info!("screen recording not started: {why}");
         if !self.desktop_locked() {
-            crate::notifyview::notice(self, Own::Recording, &tr!("recording-failed"), why);
+            crate::notifyview::notice(self, Own::Refused, &tr!("recording-failed"), why);
         }
     }
 
@@ -467,7 +467,7 @@ impl State {
             Ended::NotStarted(why) if why.is_empty() => {}
             Ended::NotStarted(why) => {
                 log::warn!("screen recording not started: {why}");
-                crate::notifyview::notice(self, Own::Recording, &tr!("recording-failed"), &why);
+                crate::notifyview::notice(self, Own::Refused, &tr!("recording-failed"), &why);
             }
         }
     }
@@ -876,6 +876,7 @@ mod tests {
             ))
         );
         let target = Target { output, area: None };
+        crate::captureborder::set_shared(&mut h.state, true);
         for (other, why) in [
             (Recording::running(target.clone()), "already running. Stop it first."),
             (Recording::stopped(target), "still being saved. Try again when that is done."),
@@ -887,6 +888,7 @@ mod tests {
             let (title, text) = crate::notifyview::last_own_text(&h.state).expect("a notice");
             assert_eq!(title, "Recording not started");
             assert!(text.ends_with(why), "{text}");
+            assert_eq!(crate::notifyview::balloon_origins(&h.state).len(), 1, "{why}");
         }
     }
 
