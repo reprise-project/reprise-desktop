@@ -187,7 +187,11 @@ pub fn test_page(c: &Client, name: &str) -> Result<i32> {
         .copied()
         .unwrap_or(TEST_PAGES[TEST_PAGES.len() - 1]);
     let data = std::fs::read(path).map_err(|e| {
-        Error::Refused(tr!("cups-test-page-unreadable", path = path, why = e.to_string()))
+        Error::Refused(tr!(
+            "cups-test-page-unreadable",
+            path = path,
+            why = reprisekit::ioerr::why(&e)
+        ))
     })?;
     let req = Request::new(PRINT_JOB)
         .op_attr("printer-uri", Value::uri(&printer_uri(name)))

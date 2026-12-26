@@ -3582,7 +3582,7 @@ fn a_recovery_file_unread_for_another_reason_stays_where_it_is() {
     assert_eq!(
         box_text(&np),
         Some(
-            "Notepad cannot read the unsaved text of notes: Permission denied (os error 13)\n\
+            "Notepad cannot read the unsaved text of notes: Access is denied\n\
              Notepad offers it again at its next start."
         )
     );

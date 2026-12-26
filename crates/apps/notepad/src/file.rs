@@ -640,7 +640,9 @@ impl Notepad {
         }
         match e.kind() {
             ErrorKind::NotFound => self.fail(&tr!("recovered-gone", name = name)),
-            _ => self.fail(&tr!("recovered-unread", name = name, error = e.to_string())),
+            _ => {
+                self.fail(&tr!("recovered-unread", name = name, error = reprisekit::ioerr::why(e)))
+            }
         }
     }
 
@@ -824,7 +826,7 @@ fn unread_name(file: &Path) -> String {
 }
 
 fn recycle_failed(name: &str, e: &std::io::Error) -> String {
-    tr!("recycle-failed", name = name, error = e.to_string())
+    tr!("recycle-failed", name = name, error = reprisekit::ioerr::why(e))
 }
 
 /// A file gone meanwhile passes, so its read says it is gone.

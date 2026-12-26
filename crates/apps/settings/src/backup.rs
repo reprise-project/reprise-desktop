@@ -2,7 +2,7 @@
 
 use reprisefs::names::first_free;
 use reprisefs::ops::{locked_with, read_regular, write_numbered};
-use reprisekit::tr;
+use reprisekit::{ioerr, tr};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::io::Write;
@@ -389,7 +389,7 @@ const KEPT_MAX: u64 = 16 << 20;
 fn text_to_keep(path: &Path) -> std::io::Result<Option<String>> {
     let read = match read_regular(path, KEPT_MAX) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(ioerr::why(&e)),
         Ok(bytes) => String::from_utf8(bytes).map_err(|_| tr!("backup-not-text")),
     };
     read.map(Some).map_err(|why| {
@@ -431,7 +431,7 @@ fn folder_files(dir: &Path) -> std::io::Result<Vec<String>> {
 /// checked.
 pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
     let bundle = Bundle::gather(roots)
-        .map_err(|e| tr!("backup-cannot-read-settings", why = e.to_string()))?;
+        .map_err(|e| tr!("backup-cannot-read-settings", why = ioerr::why(&e)))?;
     reprisefs::ops::write_document_making_folders(path, bundle.render().as_bytes()).map_err(|e| {
         let why = reprisefs::ops::save_why(path, &e);
         tr!("backup-cannot-write", path = path.display().to_string(), why = why)
@@ -439,9 +439,10 @@ pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
 }
 
 pub fn read(path: &Path) -> Result<Bundle, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| {
-        tr!("backup-cannot-read", path = path.display().to_string(), why = e.to_string())
+    let bytes = std::fs::read(path).map_err(|e| {
+        tr!("backup-cannot-read", path = path.display().to_string(), why = ioerr::why(&e))
     })?;
+    let text = String::from_utf8(bytes).map_err(|_| tr!("backup-not-a-settings-file"))?;
     Bundle::parse(&text)
 }
 
@@ -450,9 +451,13 @@ pub fn read(path: &Path) -> Result<Bundle, String> {
 pub fn import(bundle: &Bundle, roots: &Roots) -> Result<PathBuf, String> {
     let backup = bundle.import(roots).map_err(|e| match e.kept {
         Some(kept) => {
-            tr!("backup-import-stopped", why = e.why.to_string(), kept = kept.display().to_string())
+            tr!(
+                "backup-import-stopped",
+                why = ioerr::why(&e.why),
+                kept = kept.display().to_string()
+            )
         }
-        None => tr!("backup-cannot-import", why = e.why.to_string()),
+        None => tr!("backup-cannot-import", why = ioerr::why(&e.why)),
     })?;
     if let Err(e) = reprisebus::tray::reload_remembered() {
         log::warn!("ReloadRemembered: {e}");
@@ -761,6 +766,10 @@ mod tests {
         for text in ["not = [toml", "[taskbar]\nauto_hide = true\n", newer, bad] {
             assert!(Bundle::parse(text).is_err(), "{text}");
         }
+        let t = tempfile::tempdir().unwrap();
+        let picture = t.path().join("a.png");
+        std::fs::write(&picture, [0x89, b'P', b'N', b'G', 0xff]).unwrap();
+        assert_eq!(read(&picture).err(), Some(tr!("backup-not-a-settings-file")));
         for k in [
             "config/../../.bashrc",
             "config/quicklaunch/../config.toml",

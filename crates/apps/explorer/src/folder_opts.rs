@@ -127,6 +127,15 @@ impl Explorer {
         Some(bin.and(folders))
     }
 
+    /// Shows again what the config file still says; an open sheet keeps its boxes, to save anew.
+    pub(crate) fn folders_unsaved(&mut self, ctx: &mut Ctx) -> Reply {
+        let saved = crate::settings::folders(&repriseconf::current());
+        if let Some(o) = self.folder_opts.as_mut() {
+            o.sheet.unsaved(saved);
+        }
+        self.set_folders(saved, ctx)
+    }
+
     /// Lists again when what shows changed; an open sheet shows `f` where its boxes are untouched.
     pub(crate) fn set_folders(&mut self, f: Settings, ctx: &mut Ctx) -> Reply {
         if f == self.folders {
@@ -208,6 +217,39 @@ mod tests {
         assert!(text.ends_with("[folders]\nshow_hidden = true\n"), "{text}");
         let c = repriseconf::config::Config::parse(&text).expect("parses");
         assert!(c.folders.show_hidden);
+    }
+
+    #[test]
+    fn an_apply_that_cannot_write_keeps_the_box_and_the_next_ok_writes_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = hidden_folder();
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("config.toml");
+        let mode = |m| std::fs::set_permissions(home.path(), PermissionsExt::from_mode(m)).unwrap();
+        mode(0o500);
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        ex.config_file = Some(config.clone());
+        let saved = ex.folders;
+        ex.open_folder_opts(&mut ctx);
+        ex.folder_opts.as_mut().unwrap().sheet.pending.show_hidden = true;
+        let want = Settings { show_hidden: true, ..saved };
+        ex.folder_opts.as_mut().unwrap().sheet.applied = want;
+        ex.save_folders(want, saved, false, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
+        let Some(crate::dialogs::Dialog::Message { text, .. }) = ex.dialogs.up_mut() else {
+            panic!("the refusal is told");
+        };
+        let folder = home.path().display();
+        assert!(text.ends_with(&format!("you do not have permission to save in {folder}.")));
+        assert_eq!(ex.folders, saved, "the windows show what the file says");
+        let sheet = &ex.folder_opts.as_ref().unwrap().sheet;
+        assert_eq!((sheet.pending, sheet.applied), (want, saved));
+        mode(0o700);
+        ex.dialogs.withdraw(|_| true);
+        ex.folder_opts_event(key(keysym::RETURN), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
+        let text = std::fs::read_to_string(&config).expect("written");
+        assert_eq!(text, "[folders]\nshow_hidden = true\n");
     }
 
     #[test]

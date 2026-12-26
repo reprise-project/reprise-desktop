@@ -109,9 +109,9 @@ fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> E
     match reprisebus::polkit::told(&e, |n| n == NOT_PRIVILEGED, dismissed) {
         None => Error::Dismissed,
         Some(Told::NotAllowed) => Error::NotAuthorized,
-        Some(Told::Text(_)) => {
+        Some(Told::Text(why)) => {
             log::warn!("{method}: {e}");
-            Error::Refused(tr!("pkhelper-failed-with", why = e.to_string()))
+            Error::Refused(tr!("pkhelper-failed-with", why = why))
         }
         Some(told) => Error::Prompt(told),
     }

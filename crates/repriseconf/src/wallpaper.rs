@@ -64,7 +64,8 @@ fn change(
     gate: &Gate,
     edit: impl FnOnce(&mut DocumentMut, &str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let kept = reprisefs::archivecopy::lasting_background(picture).map_err(|e| e.to_string())?;
+    let kept = reprisefs::archivecopy::lasting_background(picture)
+        .map_err(|e| reprisekit::ioerr::why(&e))?;
     let image = kept.to_str().ok_or_else(|| tr!("background-path-not-utf8"))?;
     if !gate.change(config) {
         return Ok(());
@@ -74,7 +75,7 @@ fn change(
         edit(&mut doc, image)?;
         Ok::<_, String>(doc.to_string())
     })
-    .map_err(|e| e.to_string())?
+    .map_err(|e| reprisekit::ioerr::why(&e))?
     .map(drop)
 }
 

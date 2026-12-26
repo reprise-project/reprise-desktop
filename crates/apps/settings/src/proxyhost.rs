@@ -144,7 +144,8 @@ impl SettingsApp {
     ) -> bool {
         if let Err(e) = r {
             log::warn!("write {}: {e}", self.proxy.file.display());
-            self.fail(&tr!("proxyhost-the-proxy-settings-could-not-be"));
+            let why = reprisefs::ops::save_why(&self.proxy.file, &e);
+            self.fail(&tr!("proxyhost-the-proxy-settings-could-not-be", why = why));
             return false;
         }
         self.proxy.vars = vars;

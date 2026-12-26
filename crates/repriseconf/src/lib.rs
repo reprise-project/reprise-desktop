@@ -242,7 +242,7 @@ pub fn save_bt_receive_files(on: bool) -> Result<(), String> {
 pub fn save_sounds_on_connect(c: config::OnConnect) -> Result<(), String> {
     match edit(&config_path(), |text| with_on_connect(text, c)) {
         Ok(r) => r.map(|_| ()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(reprisekit::ioerr::why(&e)),
     }
 }
 
@@ -255,7 +255,7 @@ fn with_on_connect(text: &str, c: config::OnConnect) -> Result<String, String> {
 fn save_key(table: &'static str, name: &'static str, value: Option<Value>) -> Result<(), String> {
     match edit(&config_path(), |text| with_key(text, table, name, value)) {
         Ok(r) => r.map(|_| ()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(reprisekit::ioerr::why(&e)),
     }
 }
 
@@ -282,7 +282,7 @@ fn with_key(
 pub fn save_auto_time_zone(on: bool) -> Result<(), String> {
     match edit(&config_path(), |text| with_auto_time_zone(text, on)) {
         Ok(r) => r.map(|_| ()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(reprisekit::ioerr::why(&e)),
     }
 }
 

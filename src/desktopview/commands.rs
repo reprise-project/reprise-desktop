@@ -664,7 +664,7 @@ impl State {
                 Ok(path) => state.pasted_landed(&path, cell),
                 Err(e) => {
                     log::warn!("desktop: paste of a picture: {e}");
-                    let text = tr!("desk-paste-picture-failed", error = e.to_string());
+                    let text = tr!("desk-paste-picture-failed", error = reprisekit::ioerr::why(&e));
                     state.open_dialog(Dialog::error(&tr!("desk-paste"), text));
                 }
             })
@@ -753,7 +753,8 @@ impl State {
 
     fn create_failed(&mut self, what: &str, e: std::io::Error) {
         log::warn!("desktop: could not create a {what}: {e}");
-        let text = reprisekit::kit_tr!("cannot-create", name = what, why = e.to_string());
+        let text =
+            reprisekit::kit_tr!("cannot-create", name = what, why = reprisekit::ioerr::why(&e));
         self.open_dialog(crate::dialog::Dialog::error(what, text));
     }
 

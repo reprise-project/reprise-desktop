@@ -56,7 +56,9 @@ impl Settings {
                 }
                 tr!("installer-settings-gone")
             }
-            Err(e) => tr!("installer-settings-failed", folder = folder, why = e.to_string()),
+            Err(e) => {
+                tr!("installer-settings-failed", folder = folder, why = reprisekit::ioerr::why(&e))
+            }
         }
     }
 }

@@ -134,7 +134,7 @@ pub fn target(file: &Path, dir: &Path) -> std::io::Result<(PathBuf, Vec<u8>)> {
 }
 
 pub fn install(file: &Path, dir: &Path) -> Result<PathBuf, String> {
-    let at = copy_in(file, dir).map_err(|e| e.to_string())?;
+    let at = copy_in(file, dir).map_err(|e| reprisekit::ioerr::why(&e))?;
     fc_cache(dir);
     Ok(at)
 }

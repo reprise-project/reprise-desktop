@@ -248,7 +248,10 @@ fn read_config(path: &Path, text: std::io::Result<String>) -> (String, Option<St
         Ok(t) => t,
         Err(e) => {
             log::warn!("read {}: {e}", path.display());
-            return (String::new(), Some(tr!("lib-config-unreadable", why = e.to_string())));
+            return (
+                String::new(),
+                Some(tr!("lib-config-unreadable", why = reprisekit::ioerr::why(&e))),
+            );
         }
     };
     let err = text.parse::<toml_edit::DocumentMut>().err().map(|e| {

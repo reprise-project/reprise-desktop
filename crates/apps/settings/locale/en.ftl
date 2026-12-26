@@ -710,13 +710,13 @@ airplanehost-failed-off =
     { $why }
 
 apply-config-toml-does-not-parse-nothing = config.toml does not parse; nothing was written.
-apply-config-toml-could-not-be-written = config.toml could not be written.
+apply-config-toml-could-not-be-written = config.toml could not be written: { $why }
 apply-earlier-changes-still-saving = Your earlier changes are still being saved. Try again in a moment.
 apply-home-still-saving-at-close = Your home folder does not answer, so the changes may not be saved. Close again to quit anyway.
 apply-the-changes-could-not-be-saved = The changes could not be saved.
 apply-home-does-not-answer = Your home folder does not answer. The changes were not saved; try again once it does.
-apply-the-autostart-entry-could-not-be = The autostart entry could not be written.
-apply-the-default-programs-could-not-be = The default programs could not be written to mimeapps.list.
+apply-the-autostart-entry-could-not-be = The autostart entry could not be written: { $why }
+apply-the-default-programs-could-not-be = The default programs could not be written to mimeapps.list: { $why }
 apply-run-as-question =
     Turn off Password Prompt?
     From the next log on, programs that need an administrator password (Software Updates, Network Connections, drives) cannot ask for one.
@@ -844,7 +844,7 @@ permissions-shares-on = The next time { $name } wants to share the screen, you a
 # After Forget, for a program that controls the computer right now.
 permissions-controls-on = The next time { $name } wants to control this computer, you are asked. It is controlling it now and goes on: to stop it, click the red dot on the taskbar and pick Stop.
 
-proxyhost-the-proxy-settings-could-not-be = The proxy settings could not be written.
+proxyhost-the-proxy-settings-could-not-be = The proxy settings could not be written: { $why }
 proxyhost-the-proxy-settings-were-saved-and = The proxy settings were saved and take effect at the next log on; this session could not take them.
 proxyhost-refused = the user manager did not take { $names }: { $why }
 
@@ -998,8 +998,8 @@ lib-unknown-option = Unknown option { $option }.
 # An icon theme whose name another installed theme shares, told apart by its folder.
 lib-icon-theme-row-with-folder = { $name } ({ $folder })
 
-menuhost-button-not-written = The Quick Launch button could not be written.
-menuhost-folder-not-written = The Quick Launch folder could not be written.
+menuhost-button-not-written = The Quick Launch button could not be written: { $why }
+menuhost-folder-not-written = The Quick Launch folder could not be written: { $why }
 menuhost-recent-not-cleared = The recent items could not be cleared: { $why }.
 
 import-system-default = System default
