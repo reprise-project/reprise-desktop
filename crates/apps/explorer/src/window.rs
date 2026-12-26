@@ -661,7 +661,7 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
 
 /// A reader's ScrollIntoView, or Focus on a row out of view. True when a list scrolled.
 pub fn reader(ex: &mut Explorer, act: repriseapp::Reader, ctx: &Ctx) -> bool {
-    let repriseapp::Reader::Reveal { at: (x, y), row, .. } = act else {
+    let repriseapp::Reader::Reveal { at: (x, y), row, node, .. } = act else {
         return false;
     };
     let lay = ex.layout(ctx);
@@ -673,6 +673,11 @@ pub fn reader(ex: &mut Explorer, act: repriseapp::Reader, ctx: &Ctx) -> bool {
         let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
         let at = |s: &TabStrip| tabstrip::doc_layout(&ctx.text, px, s, area, u);
         return ex.tabs.strip.reveal(row, at);
+    }
+    if let Some(r) = lay.tasks.filter(|r| r.contains(x, y)) {
+        let px = ctx.theme.fonts.size_px;
+        let tl = taskpane::layout(&ex.taskpane, &ctx.text, px, r, &ctx.theme.controls());
+        return ex.taskpane.show(node, &tl);
     }
     match lay.tree.filter(|r| r.contains(x, y)) {
         Some(r) => {

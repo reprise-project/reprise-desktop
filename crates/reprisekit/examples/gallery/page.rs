@@ -856,10 +856,9 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 body: taskpane::Body::Links(vec![taskpane::Row::new("Nothing to see", None)]),
             },
         ],
-        top: 0,
         hot: Some((0, 0)),
-        hot_header: None,
         focus: Some(taskpane::Stop::Row(0, 2)),
+        ..Default::default()
     };
     let pane = Rect::new(240, strip.y + 10, 200, 300);
     let lay = taskpane::layout(&tp, text, px, pane, &theme.look.controls_at_100());

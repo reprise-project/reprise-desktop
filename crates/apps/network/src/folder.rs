@@ -547,13 +547,7 @@ impl Folder {
             };
         }
         if pane_r.contains(x, y) {
-            let lay = taskpane::layout(
-                &self.pane,
-                &ctx.text,
-                ctx.theme.fonts.size_px,
-                pane_r,
-                &ctx.theme.controls(),
-            );
+            let lay = self.pane_layout(ctx);
             let hit = taskpane::hit(&lay, x, y);
             let ev = self.pane.click(hit, &lay);
             return self.pane_event(ev, s);
@@ -578,6 +572,18 @@ impl Folder {
         }
     }
 
+    fn pane_layout(&self, ctx: &Ctx) -> taskpane::Layout {
+        let (r, _) = self.layout(ctx);
+        let px = ctx.theme.fonts.size_px;
+        taskpane::layout(&self.pane, &ctx.text, px, r, &ctx.theme.controls())
+    }
+
+    /// A reader asked to see `node` in the task pane; true when the pane moved.
+    pub fn reveal_task(&mut self, node: Rect, ctx: &Ctx) -> bool {
+        let lay = self.pane_layout(ctx);
+        self.pane.show(node, &lay)
+    }
+
     /// `None` for the list's keys.
     fn pane_key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Option<Outcome> {
         if k.mods.ctrl || k.mods.alt || self.shell_layout(ctx).is_some() {
@@ -589,9 +595,7 @@ impl Folder {
             false => return None,
         };
         if ev == taskpane::Event::Redraw {
-            let (pane_r, _) = self.layout(ctx);
-            let px = ctx.theme.fonts.size_px;
-            let lay = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
+            let lay = self.pane_layout(ctx);
             self.pane.reveal(&lay);
         }
         Some(self.pane_event(ev, s))
@@ -602,21 +606,26 @@ impl Folder {
         if let Some(p) = self.popup.as_mut() {
             return redraw(p.motion(x, y, ctx));
         }
-        let (_, list_r) = self.layout(ctx);
+        let (pane_r, list_r) = self.layout(ctx);
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let lit = self.pane.motion(pane_r, (x, y), &ctx.text, px, &cm);
+        if self.pane.bar.holding() {
+            return redraw(lit);
+        }
         let moved = self.list.motion(x, y, list_r, ctx);
         if moved {
             self.fit_columns(ctx);
         }
-        redraw(moved)
+        redraw(moved || lit)
     }
 
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
-        redraw(self.list.leave(ctx))
+        redraw(self.list.leave(ctx) | self.pane.leave())
     }
 
     pub fn release(&mut self, button: u32, ctx: &Ctx) -> Outcome {
         self.list.rename_release(button);
-        redraw(self.list.release(ctx).redraw)
+        redraw(self.list.release(ctx).redraw | self.pane.release())
     }
 
     pub fn key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
@@ -1437,7 +1446,8 @@ mod tests {
         assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
         assert!(greyed(&mut f), "the list greys while the pane holds the keyboard");
         let title = f.pane.sections[TASKS].title.clone();
-        assert_eq!(focused(&f), (Role::Group, Some(title)));
+        let shown = format!("Collapse {title}");
+        assert_eq!(focused(&f), (Role::DisclosureTriangle, Some(shown)));
         press(&mut f, keysym::DOWN, false);
         assert_eq!(f.pane.focus, Some(Stop::Row(TASKS, TASK_WIREGUARD)));
         let link = task_texts(&f)[TASK_WIREGUARD].0.clone();
@@ -1482,6 +1492,29 @@ mod tests {
         );
         let (_, actions) = context_menu(&row, &s);
         assert_eq!(actions[0], Some(Outcome::VpnDown("/settings/7".into())));
+    }
+
+    #[test]
+    fn a_short_windows_task_pane_scrolls_by_its_thumb_and_its_links_light() {
+        let (mut ctx, s) = (ctx(), snapshot());
+        ctx.size.1 = 160;
+        let mut f = folder();
+        f.refresh(&s, None);
+        let lay = f.pane_layout(&ctx);
+        let link = lay.sections[TASKS].links[0].target;
+        assert_eq!(f.motion(link.x + 2, link.y + 2, &ctx), Outcome::Redraw);
+        assert_eq!(f.pane.hot, Some((TASKS, 0)));
+        assert_eq!(f.leave(&ctx), Outcome::Redraw);
+        let sb = lay.scrollbar.expect("the tasks do not fit");
+        f.press(one(sb.x + 2, sb.y + sb.width + 4), BTN_LEFT, &s, &ctx);
+        assert_eq!(f.motion(0, 900, &ctx), Outcome::Redraw);
+        let end = f.pane.top;
+        assert!(end > 0);
+        f.release(BTN_LEFT, &ctx);
+        f.motion(0, 0, &ctx);
+        assert_eq!(f.pane.top, end, "let go");
+        let first = f.pane_layout(&ctx).sections[TASKS].links[0].target;
+        assert!(f.reveal_task(first, &ctx));
     }
 
     #[test]

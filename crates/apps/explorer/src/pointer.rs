@@ -35,6 +35,7 @@ impl Explorer {
     pub(crate) fn holds_pointer(&self) -> bool {
         self.thumb.holding()
             || self.tree_thumb.holding()
+            || self.taskpane.bar.holding()
             || self.sv.bars.holding()
             || self.tree.bars.holding()
             || self.marquee_from.is_some()
@@ -90,6 +91,7 @@ impl Explorer {
         }
         self.thumb.release();
         self.tree_thumb.release();
+        self.taskpane.release();
         self.marquee_from = None;
         self.rename_drag = false;
         self.sv.marquee = None;
@@ -204,7 +206,7 @@ impl Explorer {
                 self.nav_row_leave();
                 self.bar.leave();
                 self.explorer_bar.hot_close = false;
-                self.taskpane.hover(None);
+                self.taskpane.leave();
                 self.tree.bars.leave();
                 self.tree.unhover();
                 self.sv.unhover();
@@ -803,6 +805,7 @@ impl Explorer {
         // lights under a grab.
         let grab = self.thumb.holding()
             || self.tree_thumb.holding()
+            || self.taskpane.bar.holding()
             || self.marquee_from.is_some()
             || self.resizing.is_some()
             || self.dragging.is_some()
@@ -948,6 +951,11 @@ impl Explorer {
             } else {
                 Reply::redraw()
             };
+        }
+        if self.taskpane.bar.holding() {
+            let lay = self.layout(ctx);
+            let redraw = self.hover_tasks(x, y, &lay, ctx);
+            return Reply { redraw, ..Reply::none() };
         }
         if let Some((col, from, width)) = self.resizing {
             let u = ctx.theme.controls().text;
@@ -1105,12 +1113,8 @@ impl Explorer {
 
     /// Whether anything changed.
     fn hover_tasks(&mut self, x: i32, y: i32, lay: &crate::window::Layout, ctx: &Ctx) -> bool {
-        let hit = lay.tasks.filter(|r| r.contains(x, y)).map(|r| {
-            let px = ctx.theme.fonts.size_px;
-            let tl = taskpane::layout(&self.taskpane, &ctx.text, px, r, &ctx.theme.controls());
-            taskpane::hit(&tl, x, y)
-        });
-        self.taskpane.hover(hit)
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        lay.tasks.is_some_and(|r| self.taskpane.motion(r, (x, y), &ctx.text, px, &cm))
     }
 
     /// Ctrl+wheel steps the view through the View menu's modes, a notch at a time, and the scrolls

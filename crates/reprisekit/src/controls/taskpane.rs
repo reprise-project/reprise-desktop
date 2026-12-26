@@ -2,9 +2,9 @@
 //! paints the pieces through [`crate::look::widgets::taskpane`].
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::scrollbar_parts;
+use crate::classic::widgets::BarHit;
 use crate::controls::metrics::{ControlMetrics, TaskMetrics};
-use crate::controls::scrollbar::PageScroll;
+use crate::controls::scrollbar::{PageScroll, RowBar, RowScroll};
 use crate::look::Paint;
 use crate::look::widgets::taskpane as look;
 use crate::look::widgets::{Interaction, draw_scrollbar};
@@ -87,6 +87,8 @@ pub struct TaskPane {
     pub hot_header: Option<usize>,
     /// `None` while the pane does not hold the keyboard.
     pub focus: Option<Stop>,
+    /// Its rows are [`SCROLL_STEP`] px each.
+    pub bar: RowBar,
 }
 
 /// Where the keyboard rests in the pane: a section's header, or one of its enabled links.
@@ -133,15 +135,19 @@ impl Layout {
     fn max_top(&self) -> i32 {
         (self.content_h - self.frame.height).max(0)
     }
+
+    /// In px, not rows.
+    fn scroll(&self) -> RowScroll {
+        let (visible, total) = (self.frame.height.max(1), self.content_h.max(0));
+        RowScroll { top: self.top as usize, visible: visible as usize, total: total as usize }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Header(usize),
     Row(usize, usize),
-    ScrollUp,
-    ScrollDown,
-    Scrollbar,
+    Bar(BarHit),
     Nothing,
 }
 
@@ -278,23 +284,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
     if let Some(sb) = lay.scrollbar
         && sb.contains(x, y)
     {
-        let view = lay.frame.height.max(1) as usize;
-        let parts = scrollbar_parts(
-            sb,
-            1,
-            lay.top as usize,
-            view,
-            lay.content_h.max(0) as usize,
-            false,
-            lay.thumb_min,
-        );
-        return if parts.back.contains(x, y) {
-            Hit::ScrollUp
-        } else if parts.forward.contains(x, y) {
-            Hit::ScrollDown
-        } else {
-            Hit::Scrollbar
-        };
+        return lay.scroll().hit(sb, lay.thumb_min, x, y).map_or(Hit::Nothing, Hit::Bar);
     }
     for (i, laid) in lay.sections.iter().enumerate() {
         if laid.header.contains(x, y) {
@@ -308,18 +298,6 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
 }
 
 impl TaskPane {
-    /// `None` off the pane. True when another part lights.
-    pub fn hover(&mut self, hit: Option<Hit>) -> bool {
-        let (header, link) = match hit {
-            Some(Hit::Header(i)) => (Some(i), None),
-            Some(Hit::Row(i, j)) => (None, Some((i, j))),
-            _ => (None, None),
-        };
-        let changed = (self.hot_header, self.hot) != (header, link);
-        (self.hot_header, self.hot) = (header, link);
-        changed
-    }
-
     /// In Tab order.
     pub fn stops(&self) -> Vec<Stop> {
         let mut out = Vec::new();
@@ -408,9 +386,14 @@ impl TaskPane {
     /// Scrolls the stop held into view; the host lays out again after.
     pub fn reveal(&mut self, lay: &Layout) {
         if let Some(r) = self.focus.and_then(|f| stop_rect(lay, f)) {
-            let view = (lay.frame.y, lay.frame.bottom());
-            self.scroll(PageScroll::reveal(view, (r.y, r.bottom())), lay);
+            self.show(r, lay);
         }
+    }
+
+    /// Scrolls `r`, as laid out, into view. True when the pane moved.
+    pub fn show(&mut self, r: Rect, lay: &Layout) -> bool {
+        let view = (lay.frame.y, lay.frame.bottom());
+        self.scroll(PageScroll::reveal(view, (r.y, r.bottom())), lay)
     }
 
     /// `dy` px down, or up when negative, held inside the content. True when the pane moved; the
@@ -422,13 +405,61 @@ impl TaskPane {
         moved
     }
 
+    /// A part of the bar is held until [`TaskPane::release`].
     pub fn click(&mut self, hit: Hit, lay: &Layout) -> Event {
-        let dy = match hit {
-            Hit::ScrollUp => -SCROLL_STEP,
-            Hit::ScrollDown => SCROLL_STEP,
-            _ => return self.press(hit),
+        let Hit::Bar(part) = hit else {
+            return self.press(hit);
         };
-        if self.scroll(dy, lay) { Event::Redraw } else { Event::None }
+        let rows = self.bar.press(part, i64::from(lay.frame.height / SCROLL_STEP));
+        self.scroll(rows as i32 * SCROLL_STEP, lay);
+        Event::Redraw
+    }
+
+    /// The pointer moved in the window, whose pane lies at `r`. True when the pane changed. Off the
+    /// pane, whose layout wraps every line, it is laid out only while its bar is held.
+    pub fn motion(
+        &mut self,
+        r: Rect,
+        (x, y): (i32, i32),
+        text: &TextRenderer,
+        px: u32,
+        cm: &ControlMetrics,
+    ) -> bool {
+        if !self.bar.holding() && !r.contains(x, y) {
+            return self.leave();
+        }
+        let lay = &layout(self, text, px, r, cm);
+        let at = lay.scroll();
+        let top = lay
+            .scrollbar
+            .and_then(|sb| self.bar.drag(&at.parts(sb, lay.thumb_min), y, at.visible, at.total));
+        let lit = self.hover(r.contains(x, y).then(|| hit(lay, x, y)));
+        top.is_some_and(|top| self.scroll(top as i32 - lay.top, lay)) || lit
+    }
+
+    /// The pointer is off the pane. True when a lit part went dark.
+    pub fn leave(&mut self) -> bool {
+        self.hover(None)
+    }
+
+    /// `None` off the pane. True when another part lights.
+    fn hover(&mut self, hit: Option<Hit>) -> bool {
+        let (header, link, part) = match hit {
+            Some(Hit::Bar(h)) => (None, None, Some(h)),
+            Some(Hit::Header(i)) if !self.bar.holding() => (Some(i), None, None),
+            Some(Hit::Row(i, j)) if !self.bar.holding() => (None, Some((i, j)), None),
+            _ => (None, None, None),
+        };
+        let changed = (self.hot_header, self.hot) != (header, link);
+        (self.hot_header, self.hot) = (header, link);
+        self.bar.hover(part) || changed
+    }
+
+    /// The button came up. True when a part of the bar was held.
+    pub fn release(&mut self) -> bool {
+        let lit = self.bar.lit();
+        self.bar.release();
+        lit != self.bar.lit()
     }
 
     fn press(&mut self, hit: Hit) -> Event {
@@ -554,16 +585,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
         }
     }
     if let Some(sb) = lay.scrollbar {
-        let view = lay.frame.height.max(1) as usize;
-        draw_scrollbar(
-            c,
-            p,
-            sb.scaled(s),
-            lay.top as usize,
-            view,
-            lay.content_h.max(0) as usize,
-            None,
-        );
+        let RowScroll { top, visible, total } = lay.scroll();
+        draw_scrollbar(c, p, sb.scaled(s), top, visible, total, tp.bar.lit());
     }
 }
 
@@ -578,17 +601,22 @@ pub fn draw_gap(c: &mut Canvas, p: &Paint, lay: &Layout, gap: Rect) {
 
 /// Gives the node of the stop holding the keyboard, if one does.
 pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> Option<NodeId> {
-    let pane = tree.push(parent, "tasks", access::node(Role::Pane, lay.frame));
+    // A reader's press on a link out of view brings it in first only in a scroll view.
+    let role = if lay.scrollbar.is_some() { Role::ScrollView } else { Role::Pane };
+    let pane = tree.push(parent, "tasks", access::node(role, lay.frame));
     let mut focus = None;
     for (k, (s, laid)) in tp.sections.iter().zip(&lay.sections).enumerate() {
         if s.hidden() {
             continue;
         }
-        let mut g = access::named(Role::Group, laid.header.union(&laid.body), &s.title);
-        g.set_expanded(s.open);
+        let (head, body) = (laid.header, laid.body);
+        let g = access::named(Role::Group, head.union(&body), &s.title);
         let g = tree.push(pane, k, g);
+        let mut h = access::expander(&s.title, s.open, access::bounds(head));
+        access::focusable(&mut h, true);
+        let h = tree.push(g, "header", h);
         if tp.focus == Some(Stop::Header(k)) {
-            focus = Some(g);
+            focus = Some(h);
         }
         if !s.open {
             continue;
@@ -820,14 +848,23 @@ mod tests {
     }
 
     #[test]
-    fn a_link_node_is_its_hit_box() {
+    fn a_nodes_middle_does_what_a_reader_presses_it_for() {
         let (theme, text) = renderer();
         let px = theme.fonts.size_px;
         let mut tp = pane();
         tp.sections[0].open = true;
+        tp.sections[1].open = false;
+        tp.focus = Some(Stop::Header(1));
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("Folder", (200, 600));
-        access(&tp, &lay, &mut tree, crate::access::ROOT);
+        let focus = access(&tp, &lay, &mut tree, crate::access::ROOT);
+        for (name, i) in [("Collapse File and Folder Tasks", 0), ("Expand Other Places", 1)] {
+            let head = tree.find(Role::DisclosureTriangle, name).expect(name);
+            let n = tree.get(head).expect("the header");
+            assert!(n.supports_action(accesskit::Action::Click), "{name}");
+            assert_eq!(n.bounds(), Some(crate::access::bounds(lay.sections[i].header)));
+            assert_eq!(focus == Some(head), i == 1, "{name}");
+        }
         let links: Vec<_> = tree
             .nodes()
             .filter(|(_, n)| n.role() == Role::Link)
@@ -1227,21 +1264,57 @@ mod tests {
         );
         assert_eq!(lay.sections[0].header.width, 186 - ControlMetrics::CLASSIC.scroll);
         assert!(lay.content_h > short.height);
-        assert_eq!(hit(&lay, sb.x + 2, sb.y + 2), Hit::ScrollUp);
-        assert_eq!(hit(&lay, sb.x + 2, sb.bottom() - 2), Hit::ScrollDown);
-        assert_eq!(hit(&lay, sb.x + 2, sb.y + 60), Hit::Scrollbar);
         let mut tp2 = tp.clone();
-        assert_eq!(tp2.click(Hit::ScrollDown, &lay), Event::Redraw);
-        assert_eq!(tp2.top, ROW_H);
-        let down = layout(&tp2, &text, px, short, &ControlMetrics::CLASSIC);
-        assert_eq!(tp2.click(Hit::ScrollUp, &down), Event::Redraw);
-        assert_eq!(tp2.top, 0);
-        assert_eq!(tp2.click(Hit::ScrollUp, &lay), Event::None);
-        assert_eq!(tp2.top, 0, "never above the first section");
+        let mut click = |x, y| {
+            let lay = layout(&tp2, &text, px, short, &ControlMetrics::CLASSIC);
+            assert_eq!(tp2.click(hit(&lay, x, y), &lay), Event::Redraw);
+            tp2.release();
+            tp2.top
+        };
+        let (x, up, down) = (sb.x + 2, sb.y + 2, sb.bottom() - 2);
+        assert_eq!([click(x, down), click(x, up)], [ROW_H, 0]);
+        assert_eq!(click(x, up), 0, "never above the first section");
+        assert_eq!(click(x, down - 20), lay.max_top(), "the track pages");
         tp2.top = 40;
         let scrolled = layout(&tp2, &text, px, short, &ControlMetrics::CLASSIC);
         assert_eq!(scrolled.sections[0].header.y, lay.sections[0].header.y - 40);
         assert_eq!(scrolled.content_h, lay.content_h);
+    }
+
+    #[test]
+    fn a_held_thumb_follows_the_pointer_and_nothing_else_lights() {
+        let (theme, text) = renderer();
+        let mut tp = pane();
+        let px = theme.fonts.size_px;
+        let short = Rect::new(0, 82, 200, 200);
+        let cm = ControlMetrics::CLASSIC;
+        let lay = layout(&tp, &text, px, short, &cm);
+        let sb = lay.scrollbar.expect("the sections do not fit");
+        let link = (LINK_INK_X, ROW_TOPS[0] + 4);
+        let thumb = (sb.x + 2, sb.y + ControlMetrics::CLASSIC.scroll + 4);
+        assert!(tp.motion(short, link, &text, px, &cm));
+        assert_eq!(tp.hot, Some((0, 0)));
+        assert!(tp.motion(short, thumb, &text, px, &cm));
+        assert_eq!((tp.hot, tp.bar.lit().is_some()), (None, true));
+
+        tp.click(hit(&lay, thumb.0, thumb.1), &lay);
+        tp.motion(short, link, &text, px, &cm);
+        assert_eq!(tp.hot, None);
+        let below = (link.0, short.bottom() + 40);
+        assert!(tp.motion(short, below, &text, px, &cm), "off the bar's side it steers");
+        assert_eq!((tp.top, tp.hot), (lay.max_top(), None));
+        assert!(!tp.motion(short, below, &text, px, &cm));
+        assert!(tp.release());
+        assert!(!tp.motion(short, (link.0, 0), &text, px, &cm), "let go");
+        assert_eq!(tp.top, lay.max_top());
+
+        let mut tree = Tree::window("Folder", (200, 600));
+        access(&tp, &layout(&tp, &text, px, short, &cm), &mut tree, crate::access::ROOT);
+        let first = tree.find(Role::Link, "Make a new folder").expect("the first link");
+        let mut shown = crate::access::Published::default();
+        shown.update(tree);
+        assert_eq!(shown.target(first), None, "no press lands on a link scrolled out");
+        assert!(shown.reveal(first).is_some_and(|r| r.view));
     }
 
     #[test]
@@ -1252,9 +1325,6 @@ mod tests {
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
         assert_eq!(lay.scrollbar, None);
         assert!(!tp.scroll(60, &lay), "a pane that fits stays put");
-        assert_eq!(tp.click(Hit::ScrollDown, &lay), Event::None);
-        let after = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        assert_eq!(after.sections[0].header.y, lay.sections[0].header.y);
         tp.top = 60;
         let stale = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
         assert_eq!(
@@ -1271,7 +1341,7 @@ mod tests {
         let short = Rect::new(0, 82, 200, 200);
         for _ in 0..100 {
             let lay = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
-            tp.click(Hit::ScrollDown, &lay);
+            tp.click(Hit::Bar(BarHit::Forward), &lay);
         }
         let lay = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
         let last = lay.sections.last().expect("the pane has sections").body;
@@ -1280,8 +1350,7 @@ mod tests {
             short.bottom() - GAP,
             "the last body ends GAP above the frame's bottom"
         );
-        assert_eq!(tp.click(Hit::ScrollDown, &lay), Event::None);
-        assert_eq!(tp.click(Hit::ScrollUp, &lay), Event::Redraw);
+        tp.click(Hit::Bar(BarHit::Back), &lay);
         let back = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
         assert_eq!(
             back.sections[0].header.y,
