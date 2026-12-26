@@ -61,14 +61,23 @@ impl PropSheet {
         self.rest_on_shown();
     }
 
+    /// Whether the tabs, the page list, the search or the address has the keyboard.
+    pub(super) fn off_page(&self) -> bool {
+        self.tabs.focused || self.row_focus().is_some()
+    }
+
+    fn hand_to_page(&mut self) {
+        self.tabs.focused = false;
+        self.search_focused = false;
+        self.leave_address();
+    }
+
     /// False, changing nothing, when no live control on the open page has the id.
     pub fn focus_control(&mut self, id: &str) -> bool {
         if !self.open().can_focus(id) {
             return false;
         }
-        self.tabs.focused = false;
-        self.search_focused = false;
-        self.leave_address();
+        self.hand_to_page();
         self.open_mut().focus_id(id);
         self.settle_cursor();
         self.reveal_focus();
@@ -116,7 +125,7 @@ impl PropSheet {
         let page = self.open();
         let on_button =
             (page.focus()).is_some_and(|i| page.items.get(i).is_some_and(super::kept_cleared));
-        if !(self.tabs.focused || self.search_focused || self.editing_address() || on_button) {
+        if !(self.off_page() || on_button) {
             self.drop_cursor();
         }
     }
@@ -462,9 +471,9 @@ impl PropSheet {
         if self.row.search.text() != was { Event::Search } else { Event::Redraw }
     }
 
-    /// [`Form::shove`] on the open page; `None` while the strip has the focus.
+    /// [`Form::shove`] on the open page; `None` while the page is without the keyboard.
     pub fn shove(&mut self, dir: crate::controls::arrange::Dir) -> Option<Event> {
-        if self.tabs.focused || self.search_focused {
+        if self.off_page() {
             return None;
         }
         let i = self.tabs.open;
@@ -561,13 +570,10 @@ impl PropSheet {
             return Event::None;
         };
         let moved = self.open_mut().focus_at(x, y, text, px) != form::Event::None;
-        if self.open().focus() != Some(h.item)
-            || !(moved || self.tabs.focused || self.search_focused)
-        {
+        if self.open().focus() != Some(h.item) || !(moved || self.off_page()) {
             return Event::None;
         }
-        self.tabs.focused = false;
-        self.search_focused = false;
+        self.hand_to_page();
         self.settle_cursor();
         self.reveal_focus();
         Event::Redraw
