@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 pub use accesskit;
 use accesskit::{
-    Action, Node, NodeId, Role, TextDirection, TextPosition, TextSelection, TreeId, TreeInfo,
+    Action, ActionData, Node, NodeId, Role, TextDirection, TextPosition, TextSelection, TreeId,
+    TreeInfo,
 };
 
 use crate::raster::Rect;
@@ -24,6 +25,8 @@ pub struct Tree {
     /// Nodes pushed disabled or under a disabled one.
     greyed: HashSet<NodeId>,
     opening: HashSet<NodeId>,
+    /// Where each text run starts in its field's value, bytes.
+    starts: HashMap<NodeId, usize>,
     focus: NodeId,
 }
 
@@ -34,6 +37,7 @@ impl Tree {
             index: HashMap::from([(ROOT, 0)]),
             greyed: HashSet::new(),
             opening: HashSet::new(),
+            starts: HashMap::new(),
             focus: ROOT,
         }
     }
@@ -305,6 +309,7 @@ pub struct Published {
     nodes: HashMap<NodeId, Node>,
     parents: HashMap<NodeId, NodeId>,
     opening: HashSet<NodeId>,
+    starts: HashMap<NodeId, usize>,
     live: bool,
     /// The adapter was told that its window has the keyboard.
     focused: bool,
@@ -333,6 +338,7 @@ impl Published {
         }
         self.nodes = next;
         self.opening = tree.opening;
+        self.starts = tree.starts;
         accesskit::TreeUpdate {
             nodes: out,
             tree: first.then(|| TreeInfo {
@@ -457,6 +463,20 @@ impl Published {
         }
     }
 
+    /// The bytes of `field`'s value that a reader's `sel` names, anchor first. None for a password
+    /// field, whose runs hold bullets, and when a run is gone since.
+    pub fn selected(&self, field: NodeId, sel: TextSelection) -> Option<(usize, usize)> {
+        if self.nodes.get(&field)?.role() == Role::PasswordInput {
+            return None;
+        }
+        let byte = |p: TextPosition| {
+            let lengths = self.nodes.get(&p.node)?.character_lengths();
+            let before: usize = lengths.iter().take(p.character_index).map(|&l| l as usize).sum();
+            Some(self.starts.get(&p.node)? + before)
+        };
+        Some((byte(sel.anchor)?, byte(sel.focus)?))
+    }
+
     /// The list `id` is a row of, when the row lies out of the list's bounds ([`out_of`]).
     fn scrolled_out(&self, id: NodeId) -> Option<NodeId> {
         let b = self.nodes.get(&id)?.bounds()?;
@@ -557,29 +577,35 @@ pub enum Act {
     ScrollIntoView,
     Expand,
     Collapse,
+    /// The caret or a selection in a field ([`Published::selected`]).
+    Select(TextSelection),
 }
 
 impl Act {
-    /// Whether `n` lists `act` among its actions; ScrollIntoView is always offered.
+    /// Whether `n` lists `act` among its actions; ScrollIntoView and Select are always offered.
     fn offered(act: Act, n: &Node) -> bool {
         match act {
             Act::Click => n.supports_action(Action::Click),
             Act::Focus => n.supports_action(Action::Focus),
             Act::ContextMenu => n.supports_action(Action::ShowContextMenu),
-            Act::ScrollIntoView => true,
+            Act::ScrollIntoView | Act::Select(_) => true,
             Act::Expand => n.supports_action(Action::Expand),
             Act::Collapse => n.supports_action(Action::Collapse),
         }
     }
 
-    fn of(a: Action) -> Option<Act> {
-        Some(match a {
+    fn of(req: &accesskit::ActionRequest) -> Option<Act> {
+        Some(match req.action {
             Action::Click => Act::Click,
             Action::Focus => Act::Focus,
             Action::ShowContextMenu => Act::ContextMenu,
             Action::ScrollIntoView => Act::ScrollIntoView,
             Action::Expand => Act::Expand,
             Action::Collapse => Act::Collapse,
+            Action::SetTextSelection => match req.data {
+                Some(ActionData::SetTextSelection(sel)) => Act::Select(sel),
+                _ => return None,
+            },
             _ => return None,
         })
     }
@@ -619,10 +645,8 @@ pub enum Gesture {
     Focus((f64, f64)),
 }
 
-/// Expand and Collapse click the node's disclosure triangle, where [`Published::route`] aims them.
-/// Focus is a click where a click does no more than Tab or the arrows would (a field, a list row, a
-/// tab), a hover on a menu row, and elsewhere moves the keyboard alone, as a click would act.
-/// None for ScrollIntoView: the host scrolls what [`Published::reveal`] names.
+/// Focus is a click only where that does no more than Tab or the arrows would (a field, a row, a
+/// tab). None for what the host does itself ([`Published::reveal`], [`Published::selected`]).
 pub fn gesture(act: Act, target: Target) -> Option<Gesture> {
     let at = target.at;
     match act {
@@ -645,7 +669,7 @@ pub fn gesture(act: Act, target: Target) -> Option<Gesture> {
             }
             _ => Some(Gesture::Focus(at)),
         },
-        Act::ScrollIntoView => None,
+        Act::ScrollIntoView | Act::Select(_) => None,
     }
 }
 
@@ -671,8 +695,9 @@ impl<K: Copy, P: Fn(Msg<K>)> accesskit::DeactivationHandler for Handler<K, P> {
 
 impl<K: Copy, P: Fn(Msg<K>)> accesskit::ActionHandler for Handler<K, P> {
     fn do_action(&mut self, req: accesskit::ActionRequest) {
-        if let Some(act) = Act::of(req.action) {
-            (self.post)(Msg::Act(self.key, Request { node: req.target_node, act }));
+        match Act::of(&req) {
+            Some(act) => (self.post)(Msg::Act(self.key, Request { node: req.target_node, act })),
+            None => log::debug!("{:?} is not carried out", req.action),
         }
     }
 }
@@ -979,13 +1004,16 @@ pub fn placed_runs(tree: &mut Tree, root: NodeId, lines: &[Placed], anchor: usiz
             pn.set_next_on_line(id);
         }
         soft = (!line.hard_break).then_some(id);
+        tree.starts.insert(id, line.start);
         ids.push(id);
     }
     if ids.is_empty() {
         let mut n = node(Role::TextRun, Rect::default());
         n.set_value("");
         n.set_character_lengths(Vec::<u8>::new());
-        ids.push(tree.push(root, 0usize, n));
+        let id = tree.push(root, 0usize, n);
+        tree.starts.insert(id, 0);
+        ids.push(id);
     }
     let lines: Vec<Line> = lines.iter().map(|p| p.line).collect();
     let at = |b: usize| position(&lines, &ids, b);
@@ -1270,10 +1298,16 @@ mod tests {
         h.do_action(req(Action::ShowContextMenu));
         h.do_action(req(Action::Expand));
         h.do_action(req(Action::Increment));
+        let at = TextPosition { node: NodeId(43), character_index: 2 };
+        let caret = TextSelection { anchor: at, focus: at };
+        h.do_action(ActionRequest {
+            data: Some(ActionData::SetTextSelection(caret)),
+            ..req(Action::SetTextSelection)
+        });
         let on = |act| Msg::Act(7, Request { node: NodeId(42), act });
         assert_eq!(
             rx.try_iter().collect::<Vec<_>>(),
-            [on(Act::Click), on(Act::ContextMenu), on(Act::Expand)],
+            [on(Act::Click), on(Act::ContextMenu), on(Act::Expand), on(Act::Select(caret))],
             "Increment has no Act and is dropped"
         );
     }
@@ -1836,6 +1870,35 @@ mod tests {
             assert_eq!(at(b), (ids[1], 0), "byte {b}");
         }
         assert_eq!(at(20), (ids[1], 2), "past every line, the end of the last");
+    }
+
+    #[test]
+    fn a_readers_selection_comes_back_in_the_bytes_of_the_value() {
+        let text = TextRenderer::load(&crate::theme::FontConfig::default());
+        let line = |text, start, hard_break| Line {
+            text,
+            start,
+            rect: Rect::new(2, 2, 90, 13),
+            hard_break,
+        };
+        let lines = [line("n\u{e9}", 0, true), line("a\u{f1}b", 4, false)];
+        let published = |role| {
+            let mut t = Tree::window("T", (100, 100));
+            let edit = t.push(ROOT, "e", node(role, Rect::new(0, 0, 100, 100)));
+            text_runs(&mut t, edit, &lines, &text, 11, 1, 7);
+            let sel = *t.get(edit).unwrap().text_selection().unwrap();
+            let mut p = Published::default();
+            p.update(t);
+            (p, edit, sel)
+        };
+        let (mut p, edit, sel) = published(Role::MultilineTextInput);
+        assert_eq!(p.selected(edit, sel), Some((1, 7)), "from the first run into the second");
+        let mut left = Tree::window("T", (100, 100));
+        left.push(ROOT, "e", node(Role::MultilineTextInput, Rect::new(0, 0, 100, 100)));
+        p.update(left);
+        assert_eq!(p.selected(edit, sel), None, "the runs are gone");
+        let (p, edit, sel) = published(Role::PasswordInput);
+        assert_eq!(p.selected(edit, sel), None, "a password's bullets");
     }
 
     #[test]

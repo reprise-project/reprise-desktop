@@ -583,7 +583,7 @@ fn act(state: &mut State, surface: Surface, req: Request) {
                 focus_dialog(state, index, at);
             }
         }
-        None => {}
+        None => log::debug!("{:?} on {surface:?} is not carried out", req.act),
     }
 }
 

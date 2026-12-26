@@ -241,9 +241,8 @@ pub trait Extended {
     fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
         self.drop_form(win).map(ReaderForm::Form)
     }
-    /// Carry out a screen reader's Focus or ScrollIntoView in window `win` that takes no click;
-    /// true when the window changed and is drawn again. Defaults to [`reader_forms`]; a window
-    /// drawn from other controls answers it here.
+    /// Whether a screen reader's `act` changed window `win`, which is then drawn again. A window
+    /// drawn from other controls than a form's answers it here.
     fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
         reader_forms(self, win, act, ctx)
     }
@@ -378,6 +377,7 @@ pub fn reader_forms<A: Extended + ?Sized>(app: &mut A, win: WinId, act: Reader, 
     let ev = match act {
         Reader::Reveal { at, row, .. } => dlg.reveal(&ctx.text, px, r, at, row),
         Reader::Focus(at) => dlg.focus_at(&ctx.text, px, r, at),
+        Reader::Select { .. } => filedlg::Event::None,
     };
     !matches!(ev, filedlg::Event::None)
 }

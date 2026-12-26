@@ -895,6 +895,7 @@ impl repriseapp::Extended for Volume {
     fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
         match (win, act) {
             (PROPS_WIN | ADVANCED_WIN | ABOUT, _) => repriseapp::reader_forms(self, win, act, ctx),
+            (_, repriseapp::Reader::Select { .. }) => false,
             (_, repriseapp::Reader::Focus((x, y))) => {
                 let lay = self.mixer_layout(ctx);
                 self.mixer.focus_at(&lay, x, y) != mixer::Event::None

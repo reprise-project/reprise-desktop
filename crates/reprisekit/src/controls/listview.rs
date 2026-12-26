@@ -2263,7 +2263,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             {
                 let r = self.edit_box(lay, i, text, px);
                 focus = crate::classic::widgets::access_edit(
-                    ed, 0, false, r, true, text, px, tree, oid, "rename",
+                    ed, 0, r, true, text, px, tree, oid, "rename",
                 );
             }
         }

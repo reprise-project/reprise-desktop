@@ -84,6 +84,7 @@ impl Explorer {
         };
         let ev = match act {
             repriseapp::Reader::Reveal { row, .. } => cp.ow.reveal(row),
+            repriseapp::Reader::Select { .. } => return false,
             repriseapp::Reader::Focus((x, y)) => {
                 let lay = cp.ow.layout(
                     &self.dialog_text,

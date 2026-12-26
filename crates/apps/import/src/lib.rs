@@ -204,6 +204,7 @@ impl repriseapp::Extended for ImportApp {
         match act {
             repriseapp::Reader::Reveal { row, .. } => s.reveal(row, &forms),
             repriseapp::Reader::Focus((x, y)) => s.focus_at(x, y, &ctx.text, px),
+            repriseapp::Reader::Select { .. } => false,
         }
     }
 }

@@ -837,7 +837,7 @@ pub fn access_filtered(
 ) -> NodeId {
     let (edit, first) = (&sf.edit, crate::textedit::visible_from(&sf.edit, &sf.first));
     let f = crate::classic::widgets::access_edit(
-        edit, first, false, field, true, text, px, tree, parent, "field",
+        edit, first, field, true, text, px, tree, parent, "field",
     );
     if let Some(n) = tree.get_mut(f) {
         n.set_label(names.0);

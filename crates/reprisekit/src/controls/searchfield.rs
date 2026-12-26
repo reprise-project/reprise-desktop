@@ -277,7 +277,7 @@ pub fn access(
     key: impl std::hash::Hash,
 ) -> NodeId {
     let first = visible_from(&sf.edit, &sf.first);
-    let id = access_edit(&sf.edit, first, false, field, true, text, px, tree, parent, key);
+    let id = access_edit(&sf.edit, first, field, true, text, px, tree, parent, key);
     if let Some(n) = tree.get_mut(id) {
         // The cue is the field's name; a reader would say it twice as the placeholder too.
         n.set_label(sf.cue_label());

@@ -145,5 +145,5 @@ pub fn access_row_rename(
 ) -> NodeId {
     let r = layout.rename_rect(row, 1).unwrap_or_default();
     let b = Rect::new(rect.x + r.x, rect.y + r.y, r.width, r.height);
-    crate::classic::widgets::access_edit(edit, 0, false, b, true, text, px, tree, parent, "rename")
+    crate::classic::widgets::access_edit(edit, 0, b, true, text, px, tree, parent, "rename")
 }

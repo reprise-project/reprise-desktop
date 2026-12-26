@@ -594,6 +594,7 @@ impl Window {
                 let lay = listview::layout(&self.list, self.list_rect(), cm);
                 self.list.reveal(row, &lay)
             }
+            repriseapp::Reader::Select { .. } => false,
             repriseapp::Reader::Focus((x, y)) => {
                 let moved = self.form.focus_at(x, y, text, px) != form::Event::None;
                 if moved {
