@@ -250,15 +250,18 @@ mod tests {
     }
 
     #[test]
-    fn find_next_wraps() {
-        let mut t = term(4, "one foo\r\ntwo\r\nfoo three");
-        let mut s = Search::new("foo", false).unwrap();
-        let mut seen = Vec::new();
-        for _ in 0..3 {
-            assert!(s.step(&mut t, true));
-            seen.push(at(s.current.as_ref().unwrap()));
+    fn find_steps_match_by_match_and_wraps_both_ways() {
+        for (down, matches) in
+            [(true, [(0, 4), (2, 0), (3, 1), (0, 4)]), (false, [(3, 1), (2, 0), (0, 4), (3, 1)])]
+        {
+            let mut t = term(4, "one foo\r\ntwo\r\nfoo three\r\n foo");
+            let mut s = Search::new("foo", false).unwrap();
+            let seen = matches.map(|_| {
+                assert!(s.step(&mut t, down));
+                at(s.current.as_ref().unwrap())
+            });
+            assert_eq!(seen, matches, "down: {down}");
         }
-        assert_eq!(seen, [(0, 4), (2, 0), (0, 4)], "the third step wraps to the first");
     }
 
     #[test]
@@ -283,18 +286,6 @@ mod tests {
         assert_eq!(s.marks(&t).all.len(), 1);
         assert!(s.step(&mut t, true));
         assert_eq!(at(s.current.as_ref().unwrap()), (0, 0));
-    }
-
-    #[test]
-    fn up_searches_backwards() {
-        let mut t = term(4, "foo 1\r\nfoo 2\r\nfoo 3");
-        let mut s = Search::new("foo", false).unwrap();
-        let mut seen = Vec::new();
-        for _ in 0..4 {
-            assert!(s.step(&mut t, false));
-            seen.push(at(s.current.as_ref().unwrap()).0);
-        }
-        assert_eq!(seen, [2, 1, 0, 2], "last match first, then back, wrapping at the top");
     }
 
     #[test]

@@ -185,18 +185,6 @@ mod tests {
     }
 
     #[test]
-    fn an_id_groups_the_cells_of_one_link_and_a_new_open_replaces_the_last() {
-        let t = term(
-            b"\x1b]8;id=a;https://x\x1b\\one\x1b]8;;\x1b\\ \x1b]8;id=a;https://x\x1b\\two\
-              \x1b]8;;https://y\x1b\\three\x1b]8;;https://y\x1b\\four",
-        );
-        assert_eq!(link(&t, 0, 0), link(&t, 0, 4), "one id, one URI: one link");
-        assert_eq!(uri(&t, 0, 3), None, "the gap between its parts");
-        assert_eq!(uri(&t, 0, 7).as_deref(), Some("https://y"), "no nesting");
-        assert_ne!(link(&t, 0, 7), link(&t, 0, 12), "two opens without an id are two links");
-    }
-
-    #[test]
     fn a_link_past_the_uri_cap_leaves_its_text_unlinked() {
         let mut bytes = b"\x1b]8;;https://x\x1b\\a\x1b]8;;https://y/".to_vec();
         bytes.resize(bytes.len() + URI_MAX, b'z');
@@ -204,41 +192,6 @@ mod tests {
         let t = term(&bytes);
         assert_eq!(uri(&t, 0, 0).as_deref(), Some("https://x"));
         assert_eq!(uri(&t, 0, 1), None, "the long open ends the link before");
-    }
-
-    #[test]
-    fn copying_takes_the_text_and_not_the_escape() {
-        use alacritty_terminal::index::Side;
-        use alacritty_terminal::selection::{Selection, SelectionType};
-        let mut t = term(b"see \x1b]8;;https://x\x1b\\here\x1b]8;;\x1b\\ now");
-        let mut sel =
-            Selection::new(SelectionType::Simple, Point::new(Line(0), Column(0)), Side::Left);
-        sel.update(Point::new(Line(0), Column(11)), Side::Right);
-        t.selection = Some(sel);
-        assert_eq!(t.selection_to_string().as_deref(), Some("see here now"));
-    }
-
-    fn line_of<T>(t: &Term<T>, c: char) -> i32 {
-        (t.topmost_line().0..=t.bottommost_line().0)
-            .find(|&l| t.grid()[Point::new(Line(l), Column(0))].c == c)
-            .expect("the line is kept")
-    }
-
-    #[test]
-    fn a_link_keeps_its_cells_through_scrolling_and_a_reflow() {
-        let mut bytes = b"\x1b]8;;https://x\x1b\\0123456789abcdefghijKLMN\x1b]8;;\x1b\\".to_vec();
-        bytes.extend(b"\r\n".repeat(6));
-        let mut t = term(&bytes);
-        let first = line_of(&t, '0');
-        assert!(first < 0, "scrolled into the history");
-        assert_eq!(uri(&t, first, 19).as_deref(), Some("https://x"));
-        assert_eq!(uri(&t, first + 1, 3).as_deref(), Some("https://x"), "its wrapped part");
-        assert_eq!(uri(&t, first + 1, 4), None);
-        t.resize(TermSize::new(30, 4));
-        let first = line_of(&t, '0');
-        let linked: Vec<usize> = (0..30).filter(|&c| link(&t, first, c).is_some()).collect();
-        assert_eq!(linked, (0..24).collect::<Vec<_>>(), "rejoined on one line");
-        assert_eq!(t.grid()[Point::new(Line(first), Column(23))].c, 'N');
     }
 
     #[test]

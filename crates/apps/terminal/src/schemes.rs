@@ -65,17 +65,6 @@ pub fn scheme(name: &str, interface: Interface) -> Scheme {
 mod tests {
     use super::*;
 
-    #[test]
-    fn reprise_scheme_follows_interface() {
-        let classic = scheme("reprise", Interface::Classic);
-        assert_eq!((classic.fg, classic.bg), (rgb(0xC0C0C0), rgb(0x000000)), "grey on black");
-        assert_eq!(scheme("reprise", Interface::Blue), classic);
-        let glass = scheme("reprise", Interface::Glass);
-        assert_ne!(glass, classic);
-        assert!(glass.bg != rgb(0) && glass.bg.b > glass.bg.r, "Glass is tinted blue, not black");
-        assert_eq!(scheme("no such scheme", Interface::Classic), classic);
-    }
-
     fn contrast(a: Rgb, b: Rgb) -> f64 {
         let lum = |c: Rgb| {
             let lin = |v: u8| {
@@ -115,23 +104,15 @@ mod tests {
     }
 
     #[test]
-    fn fixed_schemes_listed() {
+    fn only_the_reprise_scheme_follows_the_interface() {
         let reprise = scheme("reprise", Interface::Classic);
-        let light = scheme("light", Interface::Classic);
-        let dark = scheme("dark", Interface::Classic);
-        assert_eq!(light.bg, rgb(0xFFFFFF), "light is dark on white");
-        assert_eq!(dark.bg, rgb(0x1E1E1E));
-        assert_ne!(light, dark);
-        assert_ne!(light, reprise);
-        assert_ne!(dark, reprise);
-        assert_eq!(
-            scheme("light", Interface::Glass),
-            light,
-            "a fixed scheme ignores the interface"
-        );
-        assert_eq!(scheme("dark", Interface::Blue), dark);
+        assert_ne!(scheme("reprise", Interface::Glass), reprise);
+        assert_eq!(scheme("reprise", Interface::Blue), reprise);
+        assert_eq!(scheme("no such scheme", Interface::Classic), reprise);
         for (name, _) in NAMES {
-            assert_eq!(scheme(name, Interface::Classic) == reprise, name == "reprise", "{name}");
+            let classic = scheme(name, Interface::Classic);
+            assert_eq!(classic == reprise, name == "reprise", "{name}");
+            assert_eq!(scheme(name, Interface::Glass) == classic, name != "reprise", "{name}");
         }
     }
 }

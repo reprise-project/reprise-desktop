@@ -244,6 +244,8 @@ mod tests {
         let alt_a = key(0x61, Some("a"), false, false, true);
         assert_eq!(encode(&alt_a, none()), Some(b"\x1ba".to_vec()));
         assert_eq!(encode(&plain(0xe9, Some("é")), none()), Some("é".as_bytes().to_vec()));
+        let committed = encode(&plain(0, Some("日本")), none());
+        assert_eq!(committed, Some("日本".as_bytes().to_vec()), "an input method's text");
     }
 
     #[test]
@@ -319,33 +321,31 @@ mod tests {
     }
 
     #[test]
-    fn an_input_method_commit_goes_through() {
-        assert_eq!(encode(&plain(0, Some("日本")), none()), Some("日本".as_bytes().to_vec()));
-    }
-
-    #[test]
-    fn bracketed_paste_wraps_and_strips() {
-        let text = "a\x1b[201~b\nc";
-        assert_eq!(
-            bracket_paste(text, TermMode::BRACKETED_PASTE),
-            b"\x1b[200~a[201~b\nc\x1b[201~".to_vec(),
-            "an end mark inside loses its ESC and cannot end the paste"
-        );
-        assert_eq!(bracket_paste("a\nb\r\nc\r\r\n", none()), b"a\rb\rc\r\r".to_vec());
-    }
-
-    #[test]
-    fn a_paste_loses_its_control_characters() {
-        assert_eq!(bracket_paste("a\x1bb\x07c", none()), b"abc".to_vec());
-        assert_eq!(
-            bracket_paste("a\x1bb\x07c\u{9b}d\x7f\te", TermMode::BRACKETED_PASTE),
-            b"\x1b[200~abcd\te\x1b[201~".to_vec()
-        );
-        assert_eq!(
-            bracket_paste("ls\x1b[2K\rrm -rf ~\r", none()),
-            b"ls[2K\rrm -rf ~\r".to_vec(),
-            "an erase-line cannot hide the second command"
-        );
+    fn a_paste_loses_its_control_characters_and_a_bracketed_one_is_wrapped() {
+        for (what, text, mode, bytes) in [
+            (
+                "an end mark inside",
+                "a\x1b[201~b\nc",
+                TermMode::BRACKETED_PASTE,
+                "\x1b[200~a[201~b\nc\x1b[201~",
+            ),
+            (
+                "controls, bracketed",
+                "a\x1bb\x07c\u{9b}d\x7f\te",
+                TermMode::BRACKETED_PASTE,
+                "\x1b[200~abcd\te\x1b[201~",
+            ),
+            ("controls", "a\x1bb\x07c", none(), "abc"),
+            ("line ends", "a\nb\r\nc\r\r\n", none(), "a\rb\rc\r\r"),
+            (
+                "an erase-line before a second command",
+                "ls\x1b[2K\rrm -rf ~\r",
+                none(),
+                "ls[2K\rrm -rf ~\r",
+            ),
+        ] {
+            assert_eq!(bracket_paste(text, mode), bytes.as_bytes(), "{what}");
+        }
     }
 
     #[test]

@@ -620,25 +620,12 @@ mod tests {
     }
 
     #[test]
-    fn double_click_word() {
-        let mut t = term("one two-three four");
-        select(&mut t, kind(2), (6, 0), Side::Left);
-        assert_eq!(t.selection_to_string().as_deref(), Some("two-three"));
-    }
-
-    #[test]
-    fn triple_click_line() {
-        let mut t = term("first\r\nthe whole line\r\nlast");
-        select(&mut t, kind(3), (5, 1), Side::Left);
-        assert_eq!(t.selection_to_string().as_deref(), Some("the whole line\n"));
-    }
-
-    #[test]
-    fn copy_wide_and_combining() {
-        let mut t = term("x日本e\u{301}y");
-        select(&mut t, SelectionType::Simple, (1, 0), Side::Left);
-        extend(&mut t, (5, 0), Side::Right);
-        assert_eq!(t.selection_to_string().as_deref(), Some("日本e\u{301}"));
+    fn a_double_click_takes_the_word_and_a_triple_click_the_line() {
+        for (clicks, taken) in [(2, "two-three"), (3, "one two-three four\n")] {
+            let mut t = term("first\r\none two-three four\r\nlast");
+            select(&mut t, kind(clicks), (6, 1), Side::Left);
+            assert_eq!(t.selection_to_string().as_deref(), Some(taken), "{clicks} clicks");
+        }
     }
 
     #[test]

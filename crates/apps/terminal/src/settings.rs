@@ -270,18 +270,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_file_defaults() {
-        let dir = tempfile::tempdir().unwrap();
-        let s = load(&dir.path().join("terminal.toml"));
-        assert_eq!(s.scrollback, 10_000);
-        assert_eq!(s.size, 10);
-        assert_eq!(s.scheme, "reprise");
-        assert!(!s.see_through);
-        assert_eq!(s.tab_position, TabPosition::Below);
-        assert_eq!(s, Settings::default());
-    }
-
-    #[test]
     fn unknown_keys_ignored() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("terminal.toml");

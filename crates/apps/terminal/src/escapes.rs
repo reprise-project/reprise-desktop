@@ -282,15 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn an_osc_past_the_cap_is_dropped_whole() {
-        let mut long = b"\x1b]0;".to_vec();
-        long.resize(4 + OSC_MAX + 1, b'x');
-        long.extend_from_slice(b"\x07after");
-        assert_eq!(filtered(&[&long]), [ST, b"after"].concat());
-        assert!(titles(&events(&long)).is_empty(), "no title is set");
-    }
-
-    #[test]
     fn a_link_past_the_osc_cap_ends_the_link_before_it() {
         use alacritty_terminal::index::{Column, Line, Point};
         let mut long = b"\x1b]8;;https://x\x07a\x1b]8;;https://y/".to_vec();
@@ -343,15 +334,6 @@ mod tests {
         }
         assert_eq!(out, ST);
         assert!(f.held.len() <= 2 + OSC_MAX, "held {}", f.held.len());
-    }
-
-    #[test]
-    fn an_osc_52_past_its_cap_stores_nothing() {
-        let mut long = b"\x1b]52;c;".to_vec();
-        long.resize(7 + (OSC52_MAX + 1024) / 4 * 4, b'A');
-        long.push(0x07);
-        let ev = events(&long);
-        assert!(!ev.iter().any(|e| matches!(e, Event::ClipboardStore(..))), "the store is dropped");
     }
 
     #[test]

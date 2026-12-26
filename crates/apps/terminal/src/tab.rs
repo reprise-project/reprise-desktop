@@ -661,12 +661,8 @@ mod tests {
     }
 
     #[test]
-    fn a_title_loses_its_control_characters() {
+    fn a_title_loses_its_control_bidi_and_zero_width_characters() {
         assert_eq!(shown_title("a\nb\u{9b}c\td"), "abcd");
-    }
-
-    #[test]
-    fn a_title_loses_its_bidi_and_zero_width_characters() {
         assert_eq!(shown_title("a\u{202e}b\u{200b}c\u{2066}d\u{feff}e\u{61c}"), "abcde");
     }
 

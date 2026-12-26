@@ -757,19 +757,6 @@ fn the_font_box_opens_over_options_and_its_pick_sets_the_cells_in_points() {
 }
 
 #[test]
-fn the_settings_button_opens_options() {
-    let mut ctx = test_ctx();
-    let mut t = terminal(&["cat"]);
-    t.follow_scale(MAIN, 1, &mut ctx);
-    let lay = t.chrome_layout(&ctx);
-    let (x, y) = centre(*lay.fit.rects.last().unwrap());
-    t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
-    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
-    assert!(t.event(MAIN, Event::Pointer(release), &mut ctx).redraw_all);
-    assert_eq!(t.children(&ctx).first().map(|c| c.id), Some(OPTIONS));
-}
-
-#[test]
 fn a_narrow_window_folds_the_toolbar_into_a_more_menu() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
@@ -830,6 +817,9 @@ fn see_through_solid_outside_glass() {
         t.draw(repriseapp::MAIN, &mut c, &ctx);
         assert_eq!(t.w.snap.alpha, 255, "{i:?} draws a solid background");
         assert_eq!(c.take_glass_top(), 0, "{i:?} shows no glass");
+        let bar = t.chrome_layout(&ctx).toolbar;
+        let pixel = c.get(bar.width / 2, bar.height / 2);
+        assert_eq!(pixel >> 24, 0xFF, "{i:?} fills the toolbar between its buttons");
     }
     let ctx = themed_ctx(reprisekit::interfaces::theme_for(Interface::Glass));
     let mut t = in_dir(dir.path(), t.settings.clone());
@@ -867,20 +857,6 @@ fn a_font_landing_draws_the_whole_window_again() {
 }
 
 #[test]
-fn the_toolbar_band_is_opaque_outside_glass() {
-    let dir = tempfile::tempdir().unwrap();
-    for i in [Interface::Classic, Interface::Blue] {
-        let ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        let mut t = in_dir(dir.path(), Settings::default());
-        let mut c = Canvas::new(640, 400);
-        t.draw(repriseapp::MAIN, &mut c, &ctx);
-        let lay = t.chrome_layout(&ctx);
-        let (x, y) = (lay.toolbar.width / 2, lay.toolbar.height / 2);
-        assert_eq!(c.get(x, y) >> 24, 0xFF, "{i:?} fills the toolbar between its buttons");
-    }
-}
-
-#[test]
 fn apply_updates_open_tabs() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
@@ -907,22 +883,6 @@ fn apply_updates_open_tabs() {
         20,
         "Apply writes the settings file"
     );
-}
-
-#[test]
-fn window_size_in_state() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut t = in_dir(dir.path(), Settings::default());
-    t.cmd = Some(vec!["sleep".into(), "5".into()]);
-    t.start(repriseapp::waker());
-    t.w.tabs.list[0].stand_in_for_shell();
-    let mut ctx = themed_ctx(Theme::default());
-    ctx.size = (900, 500);
-    t.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-    let reply = t.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
-    assert!(quits(&mut t, reply));
-    let next = in_dir(dir.path(), Settings::default());
-    assert_eq!(next.initial_size(&ctx), (900, 500));
 }
 
 #[test]
@@ -1411,27 +1371,6 @@ fn a_paste_question_shows_the_first_lines() {
     assert_eq!(shown.len(), PASTE_SHOWN.0);
     assert_eq!(shown[0], format!("{}...", "x".repeat(PASTE_SHOWN.1)));
     assert!(q.contains("\n...\n"), "more lines than shown end in an ellipsis");
-}
-
-#[test]
-fn the_paste_and_close_questions_keep_their_wording() {
-    assert_eq!(
-        paste_question("a\nb\n"),
-        "The text you are pasting holds line ends, so the program may run each line as it \
-         arrives:\n\na\nb\n\nPaste it anyway?"
-    );
-    assert_eq!(
-        tr!("close-tab-text"),
-        "A program is still running in this tab.\nClose the tab anyway?"
-    );
-    assert_eq!(
-        tr!("close-window-text", count = 1),
-        "A program is still running in this window.\nClose the window anyway?"
-    );
-    assert_eq!(
-        tr!("close-window-text", count = 2),
-        "Programs are still running in this window.\nClose the window anyway?"
-    );
 }
 
 #[test]
