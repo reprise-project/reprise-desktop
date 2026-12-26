@@ -478,11 +478,7 @@ impl SettingsApp {
             Event::TrialEnded(end) => self.trial_ended(end),
             Event::Tick => {
                 let mut r = self.display_tick(&mut ctx.heads);
-                self.saver_ticking = false;
-                if self.saver_tick(ctx) {
-                    r.tick = true;
-                    r.redraw = true;
-                }
+                r.changed.extend(self.saver_tick(ctx));
                 if self.sheet.ticking() {
                     r.redraw |=
                         self.sheet.tick(std::time::Instant::now()) == propsheet::Event::Redraw;

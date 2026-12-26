@@ -7,6 +7,7 @@ use repriseapp::{Ctx, Event, Reply};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use reprisekit::raster::Rect;
 use reprisekit::tr;
 
 pub(crate) enum Photos {
@@ -48,12 +49,12 @@ impl SettingsApp {
         }
     }
 
-    /// Whether the preview wants the next tick.
-    pub(crate) fn saver_tick(&mut self, ctx: &Ctx) -> bool {
+    /// The part of the window whose picture moved.
+    pub(crate) fn saver_tick(&mut self, ctx: &Ctx) -> Option<Rect> {
         if self.sheet.tabs.open != Page::ScreenSaverLock.index() {
             self.saver_preview = None;
             self.saver_photos = None;
-            return false;
+            return None;
         }
         let kind = match saverpage::row(&self.want) {
             0 => reprisekit::saver::Kind::Blank,
@@ -67,9 +68,7 @@ impl SettingsApp {
             self.saver_photo = None;
         }
         self.want_saver_photos();
-        let Some((p, last)) = self.saver_preview.as_mut() else {
-            return false;
-        };
+        let (p, last) = self.saver_preview.as_mut()?;
         if let Some((folder, photos)) = &mut self.saver_photos
             && *folder == self.want.saver_folder
         {
@@ -119,8 +118,7 @@ impl SettingsApp {
                 })
             }));
         }
-        saverpage::show(&mut self.sheet.pages[Page::ScreenSaverLock.index()], frame);
-        true
+        saverpage::show(&mut self.sheet.pages[Page::ScreenSaverLock.index()], frame)
     }
 
     pub(crate) fn ensure_away_devices(&mut self) {

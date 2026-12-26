@@ -1168,6 +1168,28 @@ fn an_empty_photos_folder_is_listed_once_while_the_page_stays_open() {
 }
 
 #[test]
+fn a_tick_draws_the_savers_monitor_alone_once_its_picture_moved_and_none_comes_while_hidden() {
+    let mut a = app("saver-tick");
+    let mut ctx = test_ctx();
+    ctx.size = (1920, 1080);
+    a.want.blank_after = 600;
+    a.sheet.tabs.open = Page::ScreenSaverLock.index();
+    a.event(MAIN, Event::Tick, &mut ctx);
+    let still = Reply { tick: true, ..Reply::none() };
+    assert_eq!(a.event(MAIN, Event::Tick, &mut ctx), still, "Blank stays black");
+    a.want.saver = "mystify".into();
+    a.event(MAIN, Event::Tick, &mut ctx);
+    a.saver_preview.as_mut().unwrap().1 -= std::time::Duration::from_millis(500);
+    let monitor = a.sheet.pages[Page::ScreenSaverLock.index()].rect(saverpage::MONITOR).unwrap();
+    let moved = Reply { changed: vec![monitor], ..still };
+    assert_eq!(a.event(MAIN, Event::Tick, &mut ctx), moved);
+
+    a.event(MAIN, Event::Suspended(true), &mut ctx);
+    assert!(!a.event(MAIN, Event::Tick, &mut ctx).tick, "hidden");
+    assert!(a.event(MAIN, Event::Suspended(false), &mut ctx).tick, "shown again");
+}
+
+#[test]
 fn photos_browse_fills_the_folder_and_ok_refuses_a_missing_one() {
     let mut a = app("saver-browse");
     let folder = tmp("saver-browse-pics");
