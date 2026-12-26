@@ -180,7 +180,9 @@ pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
         Err(e) => {
             log::error!("config {}: {e}; keeping the old one", path.display());
             let settled = e.kind() != std::io::ErrorKind::NotFound && stamp(path) == before;
-            return Read::Kept(settled.then(|| crate::config::unreadable_notice(path, &e)));
+            return Read::Kept(
+                settled.then(|| crate::config::unreadable_notice(path, &e, keeps_settings())),
+            );
         }
     };
     match Config::parse_over(&text, base) {

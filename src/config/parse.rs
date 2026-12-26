@@ -107,11 +107,11 @@ impl Config {
             cfg.startmenu = entries.iter().map(menu_entry).collect::<Result<Vec<_>, String>>()?;
         }
         if let Some(rules) = rules {
+            // No number: a read tries each entry alone, and `DroppedKey::key` has its place.
             cfg.window_rules = rules
                 .into_iter()
-                .enumerate()
-                .map(|(i, r)| {
-                    let at = format!("window_rules #{} ({:?})", i + 1, r.app_id);
+                .map(|r| {
+                    let at = format!("window_rules ({:?})", r.app_id);
                     window_rule(r, &at)
                 })
                 .collect::<Result<_, _>>()?;
@@ -119,12 +119,10 @@ impl Config {
         if let Some(pads) = pads {
             cfg.tablet_pads = pads
                 .into_iter()
-                .enumerate()
-                .map(|(i, v)| {
-                    let at = format!("tablet_pads #{}", i + 1);
+                .map(|v| {
                     let pad: crate::tabletpad::FilePad =
-                        v.try_into().map_err(|e: toml::de::Error| format!("{at}: {e}"))?;
-                    pad.parse(&at)
+                        v.try_into().map_err(|e: toml::de::Error| format!("tablet_pads: {e}"))?;
+                    pad.parse("tablet_pads")
                 })
                 .collect::<Result<_, _>>()?;
         }
@@ -148,11 +146,8 @@ impl Config {
             }
             Err(e) => {
                 log::error!("config {}: {e}; using defaults", path.display());
-                return (
-                    Config::default(),
-                    Some(Notice::plain(tr!("misc-config-unreadable-at-start"))),
-                    toml::Table::new(),
-                );
+                let notice = unreadable_notice(&path, &e, tr!("misc-config-started-defaults"));
+                return (Config::default(), Some(notice), toml::Table::new());
             }
         };
         match Config::parse_over(&text, &toml::Table::new()) {
@@ -313,11 +308,23 @@ pub(crate) fn read_notice(
     if !rest.is_empty() {
         body.push(dropped_notice(&rest));
     }
-    (!body.is_empty()).then(|| Notice::plain(body.join("\n")))
+    if let [one] = rest.as_slice() {
+        let why = one.error.trim().replace('\n', " ");
+        let why = reprisefs::names::shown_line(&why, usize::MAX);
+        body.push(tr!("misc-config-mistake", why = reprisekit::elide::shorten(why, MISTAKE_CHARS)));
+    }
+    if body.is_empty() {
+        return None;
+    }
+    body.push(tr!("misc-config-open"));
+    Some(Notice { body: body.join("\n"), edit: true })
 }
 
 /// The most of a scheme name from config.toml a notice shows.
 const SCHEME_CHARS: usize = 64;
+
+/// The most of a mistake's text a notice shows.
+const MISTAKE_CHARS: usize = 160;
 
 /// None for an interface that does not read `color_scheme`.
 fn scheme_in_use(cfg: &Config) -> Option<&str> {
@@ -370,13 +377,13 @@ pub(crate) fn broken_notice(path: &Path, e: &ParseError, then: &str) -> Notice {
     }
 }
 
-/// For a file that is there but not readable on a reload.
-pub(crate) fn unreadable_notice(path: &Path, e: &std::io::Error) -> Notice {
+/// For a file that is there but not readable. `then` as [`broken_notice`]'s.
+pub(crate) fn unreadable_notice(path: &Path, e: &std::io::Error, then: String) -> Notice {
     Notice::plain(tr!(
         "misc-config-unreadable",
         file = file_name(path).as_ref(),
         reason = e.kind().to_string(),
-        then = keeps_settings()
+        then = then
     ))
 }
 
