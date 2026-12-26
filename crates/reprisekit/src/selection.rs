@@ -2,7 +2,7 @@
 //! [`listview`](crate::controls::listview) and [`shellview`](crate::controls::shellview) turn
 //! clicks, keys and marquee drags into calls here.
 
-use crate::names::{fold_char, own_letter_of, whole_letters};
+use crate::names::{fold, fold_char, whole_letters};
 use crate::raster::Rect;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -213,9 +213,6 @@ pub const TYPE_AHEAD_GAP: Duration = Duration::from_secs(1);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TypeAhead {
     typed: String,
-    /// Bytes of `typed` the first key folded to: 2 for ß.
-    first: usize,
-    keys: usize,
     last: Option<Instant>,
 }
 
@@ -335,31 +332,19 @@ impl TypeAhead {
             self.typed.clear();
         }
         self.last = Some(now);
-        let before = self.typed.len();
-        match self.typed.chars().last().and_then(|l| own_letter_of(l, ch)) {
-            Some(whole) => {
-                self.typed.pop();
-                self.typed.push(whole);
-            }
-            None => self.typed.extend(fold_char(ch)),
-        }
-        if before == 0 {
-            (self.first, self.keys) = (self.typed.len(), 0);
-        }
-        if self.typed.len() > before {
-            self.keys += 1;
-        }
-        if self.typed.is_empty() {
+        self.typed.push(ch);
+        let all = fold(&self.typed);
+        if all.is_empty() {
+            self.typed.clear();
             return None;
         }
-        let key = &self.typed.as_bytes()[..self.first];
-        let again = self.typed.len() == key.len() * self.keys
-            && self.typed.as_bytes().chunks(key.len()).all(|k| k == key);
-        let (prefix, start) = match again {
-            true => (&self.typed[..self.first], starts.0),
-            false => (self.typed.as_str(), starts.1),
+        let mut letters = whole_letters(&self.typed).map(|c| fold_char(c).collect::<String>());
+        let first = letters.next().unwrap_or_default();
+        let (prefix, start) = match letters.all(|l| l == first) {
+            true => (first, starts.0),
+            false => (all, starts.1),
         };
-        (0..n).map(|k| (start + k) % n).find(|&k| matches(k, prefix))
+        (0..n).map(|k| (start + k) % n).find(|&k| matches(k, &prefix))
     }
 }
 
@@ -483,6 +468,8 @@ mod tests {
         );
         assert_eq!(t.find_at(rows, Some(1), 'n', ms(2200)), Some(1), "\"un\"");
         assert_eq!(t.find_at(rows, Some(1), 'r', ms(2400)), Some(3), "\"unr\"");
+        assert_eq!(t.find_at(rows, Some(1), 'u', ms(4000)), Some(2));
+        assert_eq!(t.find_at(rows, Some(2), '\u{301}', ms(4200)), Some(2), "an accent alone stays");
     }
 
     #[test]
