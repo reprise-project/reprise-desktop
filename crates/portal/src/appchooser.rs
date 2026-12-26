@@ -4,6 +4,7 @@
 
 use crate::dialog;
 use reprisebus::asker::Asker;
+use reprisefs::dropdata::uri_host;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -314,26 +315,6 @@ pub(crate) fn middle_cut(link: &str) -> String {
     format!("{start}...{end}")
 }
 
-const WEB_SCHEMES: [&str; 5] = ["http", "https", "ws", "wss", "ftp"];
-
-/// The host the web address `uri` leads to, as a browser reads it: past a user name and its `@`,
-/// before a port, with `\` for `/` and any number of slashes, tabs and line breaks dropped. None for
-/// another scheme's link, whose first part is no host (`steam://run/440`).
-fn uri_host(uri: &str) -> Option<String> {
-    let uri = uri.replace(['\t', '\n', '\r'], "");
-    let (scheme, rest) = uri.trim().split_once(':')?;
-    (WEB_SCHEMES.iter()).find(|s| scheme.eq_ignore_ascii_case(s))?;
-    let rest = rest.trim_start_matches(['/', '\\']);
-    let authority = rest.split(['/', '\\', '?', '#']).next()?;
-    let host = authority.rsplit('@').next()?;
-    let port = host.rfind(':').filter(|&i| {
-        let digits = host[i + 1..].bytes().all(|b| b.is_ascii_digit());
-        digits && !host[i..].contains(']')
-    });
-    let host = &host[..port.unwrap_or(host.len())];
-    (!host.is_empty()).then(|| host.to_string())
-}
-
 /// The file line for a URI: its path's last segment, unescaped, without the query or fragment;
 /// empty when the path names nothing ("file:///", "https://host/").
 fn uri_name(uri: &str) -> String {
@@ -553,28 +534,6 @@ mod tests {
         assert_eq!(uri_name("file:///x/what%3F.txt"), "what?.txt", "an escaped ?");
         assert_eq!(uri_name("file:///"), "", "the root names nothing");
         assert_eq!(uri_name("https://host"), "", "nor does a bare host");
-    }
-
-    #[test]
-    fn the_host_of_a_link_is_the_one_a_browser_goes_to() {
-        let host = |uri: &str| uri_host(uri).unwrap_or_default();
-        for (uri, shown) in [
-            ("https://example.org/a?b=@c.example", "example.org"),
-            ("https://bank.example:pass@evil.example:8443/", "evil.example"),
-            ("https://evil.example\\@bank.example/", "evil.example"),
-            ("https:evil.example/x", "evil.example"),
-            ("https:///evil.example", "evil.example"),
-            ("ht\ntps://evil\t.example", "evil.example"),
-            ("http://[::1]:80/", "[::1]"),
-            ("http://[::1]/", "[::1]"),
-            ("FTP://files.example/pub", "files.example"),
-            ("snap://openscad?channel=edge", ""),
-            ("steam://run/440", ""),
-            ("vscode://file/srv/a.rs", ""),
-            ("mailto:someone@example.org", ""),
-        ] {
-            assert_eq!(host(uri), shown, "{uri}");
-        }
     }
 
     #[test]

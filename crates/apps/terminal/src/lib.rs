@@ -940,7 +940,8 @@ impl Terminal {
                 continue;
             }
             self.sync_labels();
-            if self.w.tabs.list.iter().any(Tab::checks_fg) {
+            let waits = (shown || !reaped.is_empty()) && self.recheck_link(ctx).tick;
+            if waits || self.w.tabs.list.iter().any(Tab::checks_fg) {
                 reply.tick_wins.push(id);
             }
             if shown || !reaped.is_empty() || self.w.chrome.dirty {
@@ -1228,6 +1229,16 @@ impl Terminal {
     /// over it; its rect, logical px.
     fn draw_tip(&self, c: &mut Canvas, ctx: &Ctx) -> Option<Rect> {
         let (text, at) = self.tip()?;
+        let (theme, px) = (&ctx.theme, ctx.theme.fonts.size_px);
+        let room = ctx.size.0 - reprisekit::controls::tooltip::tip_size(&ctx.text, theme, "").0;
+        let text = match text.split_once('\n') {
+            // A host's end tells whose it is.
+            Some((host, uri)) => {
+                let host = ctx.text.ellipsize_keeping(host, host.len(), room, false, px);
+                format!("{host}\n{}", ctx.text.ellipsize(uri, room, false, px))
+            }
+            None => ctx.text.ellipsize(&text, room, false, px).into_owned(),
+        };
         let s = c.scale();
         let at_s = c.target();
         let tip = reprisekit::controls::tooltip::draw_tip_at(&ctx.theme, &ctx.text, &text, at_s);
