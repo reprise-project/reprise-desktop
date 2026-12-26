@@ -1,4 +1,4 @@
-//! The hidden icons flyout: tray items kept off the bar, as a grid of 16 px icons with a
+//! The hidden icons flyout: tray items kept off the bar, as a grid of icons with a
 //! Customize... link under it. Opened from the bar's keys it holds the keyboard on a stop: a cell,
 //! or the link one past them.
 
@@ -35,6 +35,8 @@ pub enum FlyoutKey {
 pub struct FlyoutLayout {
     pub width: i32,
     pub height: i32,
+    /// An icon's side.
+    pub icon: i32,
     pub cells: Vec<Rect>,
     pub frame: Option<i32>,
     pub link: Option<Rect>,
@@ -44,11 +46,13 @@ impl FlyoutLayout {
     pub fn compute(theme: &Theme, count: usize) -> FlyoutLayout {
         let frame = crate::flyout::look(theme).map(|_| crate::flyout::border(theme));
         let inset = frame.map_or(MENU_INSET, |f| f + GLASS_PAD);
-        let cell = if frame.is_some() { GLASS_CELL } else { CELL };
+        let icon = theme.icon_size();
+        let cell = if frame.is_some() { GLASS_CELL } else { CELL } - ICON_SIZE + icon;
         let n = count.max(1);
         let cols = if frame.is_some() { COLS } else { n.min(COLS) } as i32;
         let rows = n.div_ceil(COLS) as i32;
-        let link = frame.map(|_| Rect::new(inset, inset + rows * cell, cols * cell, LINK_H));
+        let link_h = theme.text.len(LINK_H);
+        let link = frame.map(|_| Rect::new(inset, inset + rows * cell, cols * cell, link_h));
         let cells = (0..count)
             .map(|i| {
                 let (c, r) = ((i % COLS) as i32, (i / COLS) as i32);
@@ -58,6 +62,7 @@ impl FlyoutLayout {
         FlyoutLayout {
             width: 2 * inset + cols * cell,
             height: 2 * inset + rows * cell + link.map_or(0, |l| l.height),
+            icon,
             cells,
             frame,
             link,
@@ -68,6 +73,7 @@ impl FlyoutLayout {
         FlyoutLayout {
             width: self.width * n,
             height: self.height * n,
+            icon: self.icon * n,
             cells: self.cells.iter().map(|r| r.scaled(n)).collect(),
             frame: self.frame.map(|f| f * n),
             link: self.link.map(|r| r.scaled(n)),
@@ -154,7 +160,7 @@ fn draw_panel(
             cs.menu_text
         }
     };
-    let px = ICON_SIZE * s;
+    let px = layout.icon;
     for (r, icon) in layout.cells.iter().zip(icons) {
         if let Some(ic) = icon {
             let (x, y) = (r.x + (r.width - px) / 2, r.y + (r.height - px) / 2);
@@ -224,6 +230,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::pins::text;
+    use crate::theme::Color;
 
     #[test]
     fn four_icons_a_row_then_the_next_row() {
@@ -296,6 +303,37 @@ mod tests {
             }
         }
         crate::pins::check("trayflyout/one_grey_icons", &got);
+    }
+
+    #[test]
+    fn the_icons_and_the_link_grow_with_the_text() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, base) in [("classic", Theme::default()), ("glass", theme_for(Interface::Glass))]
+        {
+            for pct in [100, 125, 150, 175, 200] {
+                let theme = base.with_text_size(pct);
+                let l = FlyoutLayout::compute(&theme, 5);
+                let text = TextRenderer::load(&theme.fonts);
+                let px = theme.icon_size() as u32;
+                let icon = Some(Canvas::new(px, px).filled(Color::rgb(0xFF, 0, 0)).into());
+                let icons = vec![icon; 5];
+                let c = draw_panel(&theme, &text, &l, &icons, false, None);
+                for r in &l.cells {
+                    let red = |x| c.get(x, r.y + r.height / 2) == 0xFFFF_0000;
+                    let drawn = (r.x..r.right()).filter(|&x| red(x)).count() as u32;
+                    assert_eq!(drawn, px, "{name} at {pct}%: an icon whole in its cell");
+                }
+                if let Some(band) = l.link {
+                    let w = text.measure(&link(), false, theme.fonts.size_px);
+                    assert!(w + 4 <= band.width, "{name} at {pct}%: the link fits its band");
+                }
+                if pct == 200 {
+                    got.push((name.to_string(), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("trayflyout/text_200", &got);
     }
 
     #[test]

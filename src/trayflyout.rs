@@ -9,7 +9,6 @@ use crate::keys::MOD_SHIFT;
 use crate::output::upload_scaled;
 use crate::popupfade::PopupKey;
 use crate::raster::Rect;
-use reprisekit::icon::ICON_SIZE;
 use reprisekit::tr;
 use reprisekit::trayflyout::{self, FlyoutKey, FlyoutLayout};
 use reprisescene::{BufferId, TreeId};
@@ -238,10 +237,12 @@ fn paint(state: &mut State) {
     let target = state.target_at(Some(&output));
     let scale = target.scale();
     let items = crate::tray::behind(state, &output);
-    let px = ICON_SIZE * scale;
+    let Some(layout) = view(state).map(|v| v.layout.scaled(scale)) else {
+        return;
+    };
     let icons: Vec<_> = items
         .iter()
-        .map(|it| crate::tray::item_icon(state, it, px).map(Arc::unwrap_or_clone))
+        .map(|it| crate::tray::item_icon(state, it, layout.icon).map(Arc::unwrap_or_clone))
         .collect();
     let theme = state.config.theme.scaled(scale);
     let Some(size) = view(state).map(|v| (v.layout.width, v.layout.height)) else {
@@ -261,7 +262,7 @@ fn paint(state: &mut State) {
     let canvas = trayflyout::draw(
         &theme,
         state.text.for_target(target),
-        &v.layout.scaled(scale),
+        &layout,
         &icons,
         v.link_hot,
         v.keys,
@@ -345,12 +346,8 @@ fn activate(state: &mut State, cell: Option<usize>, button: u32) {
     };
     let output = v.output.clone();
     let cell = Rect::new(v.at.0 + r.x, v.at.1 + r.y, r.width, r.height);
-    let icon = Rect::new(
-        cell.x + (r.width - ICON_SIZE) / 2,
-        cell.y + (r.height - ICON_SIZE) / 2,
-        ICON_SIZE,
-        ICON_SIZE,
-    );
+    let side = v.layout.icon;
+    let icon = Rect::new(cell.x + (r.width - side) / 2, cell.y + (r.height - side) / 2, side, side);
     // On the cell's own edge facing the screen.
     let at = BarPlacement { shown: cell, ..state.bar_placement(&output) }.click_point(cell);
     close(state);

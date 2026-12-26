@@ -1602,38 +1602,49 @@ mod tests {
     }
 
     #[test]
-    fn at_200_percent_the_close_cross_plus_and_arrow_grow_with_the_tabs() {
+    fn at_200_percent_the_marks_grow_with_the_tabs() {
         let looks = [
             ("Classic", Theme::default()),
             ("Blue", interfaces::blue_theme(crate::blue::Variant::ALL[0])),
             ("Glass", theme_for_glass(crate::glass::Style::Glass)),
             ("Onyx", theme_for_glass(crate::glass::Style::Onyx)),
         ];
-        let strip = TabStrip::document(vec![String::new(); 2], 0);
         for (name, theme) in looks {
-            let text = TextRenderer::load(&theme.fonts);
-            let p = theme.paint();
-            let marks = |u: TextUnits| {
+            let marks = |pct| {
+                let theme = theme.with_text_size(pct);
+                let (text, p, u) = (TextRenderer::load(&theme.fonts), theme.paint(), theme.text);
                 let area = Rect::new(2, 2, 600, doc_height(u));
-                let l = doc_layout(&text, theme.fonts.size_px, &strip, area, u);
-                let mut c = Canvas::new(604, (area.bottom() + 2) as u32);
-                c.fill_rect(c.bounds(), p.cs.button_face);
-                doc_draw(&mut c, &text, &p, &strip, &l, false, theme.fonts.size_px);
-                let ink = |r: Rect| {
-                    dark_box(&c, r.inset(3)).unwrap_or_else(|| panic!("{name}: no glyph inked"))
+                let drawn = |tabs| {
+                    let strip = TabStrip::document(vec![String::new(); tabs], 0);
+                    let l = doc_layout(&text, theme.fonts.size_px, &strip, area, u);
+                    let mut c = Canvas::new(604, (area.bottom() + 2) as u32);
+                    c.fill_rect(c.bounds(), p.cs.button_face);
+                    doc_draw(&mut c, &text, &p, &strip, &l, false, theme.fonts.size_px);
+                    (l, c)
                 };
-                (l.closes[1], ink(l.closes[1]), ink(l.add), ink(l.menu))
+                let ink = |c: &Canvas, r: Rect| {
+                    dark_box(c, r.inset(3 * u.small()))
+                        .unwrap_or_else(|| panic!("{name}: no glyph inked"))
+                };
+                let (l, c) = drawn(2);
+                let (over, scrolled) = drawn(20);
+                let [_, (on, _)] = over.arrows.expect("20 tabs overflow");
+                let marks = [ink(&c, l.closes[1]), ink(&c, l.add), ink(&c, l.menu)];
+                (l.closes[1], marks, ink(&scrolled, on))
             };
-            let (close1, cross1, plus1, arrow1) = marks(TextUnits::ONE);
-            let (close2, cross2, plus2, arrow2) = marks(TextUnits::new(22, 11));
+            let (close1, [cross1, plus1, arrow1], on1) = marks(100);
+            let (close2, [cross2, plus2, arrow2], on2) = marks(200);
             assert_eq!(
                 (close2.width, close2.height),
                 (2 * close1.width, 2 * close1.height),
                 "{name}: the close box doubles"
             );
-            for (what, one, two) in
-                [("cross", cross1, cross2), ("plus", plus1, plus2), ("arrow", arrow1, arrow2)]
-            {
+            for (what, one, two) in [
+                ("cross", cross1, cross2),
+                ("plus", plus1, plus2),
+                ("arrow", arrow1, arrow2),
+                ("scroll arrow", on1, on2),
+            ] {
                 assert!(
                     two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
                     "{name}: the {what} at 200% is {two:?}, twice its 100% {one:?}"
