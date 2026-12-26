@@ -139,10 +139,11 @@ impl State {
         self.redraw_menu(depth);
     }
 
-    /// Enter saves the name, Escape drops it, any other key edits it.
+    /// Enter and Tab save the name, Escape drops it, any other key edits it.
     pub(crate) fn start_rename_key(&mut self, k: &DialogKey) {
         let has = |sym| k.syms.contains(&sym);
-        if has(keys::KEY_Return) || has(keys::KEY_KP_Enter) {
+        let saves = [keys::KEY_Return, keys::KEY_KP_Enter, keys::KEY_Tab, keys::KEY_ISO_Left_Tab];
+        if saves.into_iter().any(has) {
             return self.commit_start_rename();
         }
         if has(keys::KEY_Escape) {
@@ -871,14 +872,14 @@ mod tests {
     }
 
     #[test]
-    fn a_row_renamed_with_enter_stays_lit_when_the_menu_opens_again() {
+    fn a_row_renamed_with_tab_stays_lit_when_the_menu_opens_again() {
         let mut h = start("startedit-rename-lit");
         let documents = row_of(&h, 0, "&Documents");
         h.state.set_menu_hover(0, Some(documents));
         h.state.menu_key(keys::KEY_F2);
         let typed = Some(EditKey::Insert("&Papers".into()));
         h.state.start_rename_key(&key(Vec::new(), typed));
-        h.state.start_rename_key(&key(vec![keys::KEY_Return], None));
+        h.state.start_rename_key(&key(vec![keys::KEY_Tab], None));
         saved_with(&mut h, "&Papers");
         reload_file(&mut h);
         assert_eq!(h.state.menus[0].hovered, Some(row_of(&h, 0, "&Papers")));

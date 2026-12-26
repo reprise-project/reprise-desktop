@@ -538,12 +538,8 @@ impl Explorer {
     ) -> Reply {
         if let Err(e) = done {
             log::warn!("explorer: rename {} failed: {e}", t.from.display());
-            let name_refused = matches!(
-                e.kind(),
-                std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidFilename
-            );
             // A rename box the user opened meanwhile keeps what they type there.
-            if name_refused && !self.renaming() && !self.late {
+            if names::name_refused(&e) && !self.renaming() && !self.late {
                 match t.tree {
                     false => {
                         if let Some(i) = self.index_of(&t.from) {
