@@ -444,6 +444,30 @@ fn under(interface: &str) -> PropSheet {
     })
 }
 
+/// `check` under German, whose messages are `files` (domain and text). In a child: a domain is read
+/// once. `test` is the caller's path below this module.
+fn in_locale(test: &str, files: &[(&str, &str)], check: impl FnOnce()) {
+    if std::env::var_os("REPRISE_LOCALE_DIR").is_some() {
+        return check();
+    }
+    let root = tempfile::tempdir().unwrap();
+    let german = root.path().join("de");
+    std::fs::create_dir(&german).unwrap();
+    for (domain, text) in files {
+        std::fs::write(german.join(format!("{domain}.ftl")), text).unwrap();
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("pages::tests::{test}")])
+        .env("REPRISE_LOCALE_DIR", root.path())
+        .env("REPRISE_TEST_LOCALE", "1")
+        .env("LC_ALL", "de_XX")
+        .env_remove("LANGUAGE")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.contains("1 passed"), "the child failed:\n{text}");
+}
+
 fn control<'a>(form: &'a mut Form, id: &str) -> &'a mut Control {
     &mut form.item_mut(id).unwrap_or_else(|| panic!("no control {id}")).control
 }

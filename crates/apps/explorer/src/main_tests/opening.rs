@@ -605,7 +605,8 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.globs =
         Arc::new(reprisefs::apps::MimeDb::parse(["60:application/vnd.appimage:*.AppImage\n"]));
-    let added = || Some(reprisefs::appimage::Added { name: "Tool".into(), folder: "Office" });
+    let added =
+        || Some(reprisefs::appimage::Added { name: "Tool".into(), folder: "Office".into() });
     let path = dir.path().join("a.AppImage");
     const SAID: &str = "'Tool' was added to the Start menu, in Office.";
     ex.sv.selection.set_only(Some(0));

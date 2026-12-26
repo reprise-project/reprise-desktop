@@ -1210,7 +1210,7 @@ fn the_start_menu_files_reprises_picture_programs_under_graphics() {
     let (apps, _) = scan_files(&[dir]);
     for id in ["reprise-paint.desktop", "reprise-imageviewer.desktop"] {
         let app = apps.iter().find(|a| a.id == id).expect(id);
-        assert_eq!(folder_of(app), "Graphics", "{id}");
+        assert_eq!(folder_of(app), "graphics", "{id}");
     }
 }
 

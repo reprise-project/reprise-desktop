@@ -349,7 +349,7 @@ fn shown_name(file: &Path) -> String {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Added {
     pub name: String,
-    pub folder: &'static str,
+    pub folder: String,
 }
 
 /// Puts the AppImage `file` in the Start menu with the name and icon it holds, as a document
@@ -551,7 +551,7 @@ mod tests {
             icon: Some(b"png".to_vec()),
         };
         let added = add_in(t.path(), &file, &inside, &[]).unwrap();
-        assert_eq!((added.name.as_str(), added.folder), ("Tool", "Office"));
+        assert_eq!((added.name.as_str(), added.folder.as_str()), ("Tool", "Office"));
         let (entry, icon) = files(t.path(), &file);
         assert_eq!(std::fs::read(&icon).unwrap(), b"png");
         let text = std::fs::read_to_string(&entry).unwrap();

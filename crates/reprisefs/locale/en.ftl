@@ -17,6 +17,23 @@ date-yesterday = Yesterday
 paste-picture-unreadable = the picture on the clipboard cannot be read
 paste-picture-too-large = the picture on the clipboard is too large
 
+# A folder of Start's Programs menu.
+program-folder =
+    { $folder ->
+        [accessories] Accessories
+        [education] Education
+        [games] Games
+        [graphics] Graphics
+        [internet] Internet
+        [office] Office
+        [programming] Programming
+        [science] Science
+        [settings] Settings
+        [sound-video] Sound and Video
+        [system] System Tools
+       *[other] Other
+    }
+
 ## Running a program or script from a file view
 script-run = R&un
 script-run-in-terminal = Run in Termina&l

@@ -304,14 +304,19 @@ pub fn modifier_only(keys: &str) -> bool {
     split(keys).is_some_and(|(_, key)| MODIFIER_KEYS.iter().any(|m| key.eq_ignore_ascii_case(m)))
 }
 
-pub const WINDOWS: &str = "Windows";
-pub const DESKTOPS: &str = "Desktops";
-pub const LAUNCH: &str = "Launch and search";
-pub const SCREENSHOTS: &str = "Screenshots";
-pub const MEDIA: &str = "Media";
-pub const ACCESSIBILITY: &str = "Accessibility";
-pub const SYSTEM: &str = "System";
-pub const PROGRAMS: &str = "Programs";
+pub const WINDOWS: &str = "windows";
+pub const DESKTOPS: &str = "desktops";
+pub const LAUNCH: &str = "launch";
+pub const SCREENSHOTS: &str = "screenshots";
+pub const MEDIA: &str = "media";
+pub const ACCESSIBILITY: &str = "accessibility";
+pub const SYSTEM: &str = "system";
+pub const PROGRAMS: &str = "programs";
+
+/// What the key sheet writes over the actions of `group`, one of the constants above.
+pub fn heading(group: &str) -> String {
+    tr!("keybind-heading", group = group)
+}
 
 /// `taskbar-item-N`: task button N of the row, pinned slots first.
 pub const TASKBAR_ITEMS: [&str; 10] = [
@@ -479,7 +484,7 @@ pub fn current_name(action: &str) -> &str {
     }
 }
 
-/// The heading and plain name of action `action`; None for `spawn` and an unknown id.
+/// The group ([`heading`]) and plain name of action `action`; None for `spawn` and an unknown id.
 pub fn describe(action: &str) -> Option<(&'static str, String)> {
     let (_, group, name) = ACTION_NAMES.iter().find(|(id, ..)| *id == action)?;
     Some((group, name()))
@@ -735,10 +740,10 @@ mod tests {
             }
         }
         let mut expected: Vec<(String, Vec<String>)> = Vec::new();
-        for (id, heading, _) in ACTION_NAMES {
+        for (id, group, _) in ACTION_NAMES {
             match expected.last_mut() {
-                Some((h, ids)) if h == heading => ids.push(id.to_string()),
-                _ => expected.push((heading.to_string(), vec![id.to_string()])),
+                Some((h, ids)) if *h == heading(group) => ids.push(id.to_string()),
+                _ => expected.push((heading(group), vec![id.to_string()])),
             }
         }
         assert_eq!(listed, expected);

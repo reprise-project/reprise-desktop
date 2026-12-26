@@ -36,6 +36,17 @@ pub(crate) fn blue_scheme(v: blue::Variant) -> String {
     tr!("appearancepage-blue-scheme", variant = v.as_str())
 }
 
+/// The config keeps `name`, which a row shows as it is when it is no word.
+pub(crate) fn classic_scheme(name: &str) -> String {
+    let words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    let scheme = words.collect::<Vec<_>>().join("-").to_lowercase();
+    tr!("appearancepage-classic-scheme", scheme = scheme, name = name)
+}
+
+fn scheme_row(name: &str, shown: String) -> ListItem {
+    ListItem { value: Some(name.into()), ..ListItem::new(shown) }
+}
+
 const COMBO_W: i32 = 196;
 const RIGHT_X: i32 = 232;
 const RIGHT_W: i32 = 146;
@@ -242,9 +253,9 @@ pub(crate) fn classic_rows() -> impl Iterator<Item = &'static str> {
 
 fn scheme_rows(i: Interface) -> Vec<ListItem> {
     match i {
-        Interface::Classic => classic_rows().map(ListItem::new).collect(),
+        Interface::Classic => classic_rows().map(|n| scheme_row(n, classic_scheme(n))).collect(),
         Interface::Blue => {
-            (blue::Variant::ALL.iter()).map(|v| ListItem::new(blue_scheme(*v))).collect()
+            (blue::Variant::ALL.iter()).map(|&v| scheme_row(v.name(), blue_scheme(v))).collect()
         }
         Interface::Glass => (glass::SWATCHES.iter())
             .map(|w| ListItem::new(glass_color(w.name)).with_swatch(Some(w.color)))
@@ -321,11 +332,18 @@ pub fn page(s: &Settings, a: Area) -> Form {
         items.push(contrast_note(344, a.w));
     }
     if i == Interface::Classic {
-        let dark: Vec<&str> =
-            classic_rows().filter(|n| schemes::scheme(n).is_some_and(|c| c.is_dark())).collect();
+        let dark: Vec<ListItem> = classic_rows()
+            .filter(|n| schemes::scheme(n).is_some_and(|c| c.is_dark()))
+            .map(|n| scheme_row(n, classic_scheme(n)))
+            .collect();
+        let drop = dark.len().min(8);
         items.extend([
             Item::label_at(DARK_SCHEME_LABEL, X, 344, lw, &tr!("label-appearance-dark_scheme")),
-            Item::combo(DARK_SCHEME, X, 360, lw, &dark, dark.len().min(8)),
+            Item::new(
+                DARK_SCHEME,
+                Rect::new(X, 360, lw, COMBO_H),
+                Control::Combo(Combo::with_items(dark, 0, drop)),
+            ),
         ]);
     }
     if glass {
@@ -385,7 +403,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     }
     if glass {
         let rows: Vec<String> = std::iter::once(tr!("appearancepage-high-contrast-none"))
-            .chain(glass::contrast::Contrast::ALL.map(|c| c.name().to_string()))
+            .chain(glass::contrast::Contrast::ALL.map(|c| classic_scheme(c.name())))
             .collect();
         let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
         items.extend([
