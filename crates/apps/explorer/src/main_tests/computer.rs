@@ -1329,6 +1329,21 @@ impl Labels {
     }
 }
 
+/// The drives of [`Labels`]' UDisks2.
+struct OneStick;
+
+#[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
+impl OneStick {
+    fn get_managed_objects(&self) -> reprisefs::udisks::Objects {
+        let text = |(key, value): (&str, &str)| {
+            (key.to_string(), zbus::OwnedVariant::try_from(zbus::Variant::from(value)).unwrap())
+        };
+        let block = [("IdLabel", "STICK"), ("IdUUID", "uuid-STICK"), ("IdType", "vfat")].map(text);
+        let ifaces = [(reprisefs::udisks::BLOCK_IFACE.to_string(), block.into())];
+        [(STICK_BLOCK.try_into().unwrap(), ifaces.into())].into()
+    }
+}
+
 /// The text of the box up, which it dismisses.
 fn box_text(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> String {
     let text = match ex.dialog() {
@@ -1346,13 +1361,13 @@ fn box_text(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> String {
 fn rename_sets_a_drives_label_through_udisks() {
     use reprisefs::udisks::{Snapshot, Udisks, Volume};
     let bus = reprisebus::testbus::bus();
-    const STICK: &str = "/org/freedesktop/UDisks2/block_devices/sdz1";
     const LONG: &str = "Backups of the family photo library";
     let labels = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (_service, client) = zbus::block_on(async {
         let service = zbus::connection::Builder::address(bus.1.as_str())
             .name("org.freedesktop.UDisks2")
-            .serve_at(STICK, Labels(labels.clone()))
+            .serve_at(reprisefs::udisks::ROOT, OneStick)
+            .serve_at(STICK_BLOCK, Labels(labels.clone()))
             .build()
             .await
             .expect("the service");
@@ -1387,7 +1402,7 @@ fn rename_sets_a_drives_label_through_udisks() {
         mounts: vec![mount.into()],
         ..Default::default()
     };
-    let stick = volume(STICK, "/dev/sdz1", "/run/media/u/STICK", "vfat", "STICK");
+    let stick = volume(STICK_BLOCK, "/dev/sdz1", "/run/media/u/STICK", "vfat", "STICK");
     ex.volumes = Snapshot {
         volumes: vec![
             volume("/block/sda2", "/dev/sda2", "/", "ext4", "root"),
