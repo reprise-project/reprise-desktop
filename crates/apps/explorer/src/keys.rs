@@ -7,8 +7,10 @@
 //! a [`Command`] and [`Explorer::run`].
 
 use crate::commands::{Command, command_for_key_in};
+use crate::dialogs::Dialog;
 use crate::menus;
 use crate::window::Popup;
+use crate::zipkey::Unlocks;
 use crate::{Explorer, Focus};
 use repriseapp::detailslist::typed_char;
 use repriseapp::{Ctx, KeyInput, Reply};
@@ -551,11 +553,12 @@ impl Explorer {
     pub fn address_event(&mut self, ev: addressbar::Event, ctx: &mut Ctx) -> Reply {
         match ev {
             addressbar::Event::Navigate(text) => {
-                // The view takes the focus before the address is read, so Backspace there is Up and
-                // a relist of the place shown resets the field; a box coming up hands it back.
+                // The view has the focus while the address is read, so Backspace there is Up and a
+                // relist resets the field; a box about the address hands it back.
                 self.focus = Focus::View;
                 let reply = self.run(Command::Navigate(text), ctx);
-                if self.dialog().is_some() {
+                let zip_key = |d: &Dialog| matches!(d, Dialog::Unlock(_, Unlocks::Open(_)));
+                if self.dialog().is_some_and(|d| !zip_key(d)) {
                     self.focus = Focus::Address;
                 }
                 reply

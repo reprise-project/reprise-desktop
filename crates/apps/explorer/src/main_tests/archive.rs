@@ -1222,12 +1222,16 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
     let (dir, zip) = locked();
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
-    ex.go(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    ex.focus = Focus::Address;
+    let typed = zip.to_string_lossy().into_owned();
+    ex.address_event(reprisekit::controls::addressbar::Event::Navigate(typed), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| password_box(ex).is_some());
     assert!(names(&ex).is_empty());
     assert!(
         matches!(password_box(&ex), Some((s, Unlocks::Open(z))) if s.is_empty() && *z == zip),
         "the password box is up"
     );
+    assert_eq!(ex.focus, Focus::View, "the address was read");
     give_password(&mut ex, "nope", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
         password_box(ex).is_some_and(|(s, _)| s == "The password is not correct.")
