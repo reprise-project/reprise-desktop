@@ -333,21 +333,9 @@ mod tests {
 
     fn e(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
         AppEntry {
-            plain_name: None,
-            name: name.into(),
-            exec_line: String::new(),
-            terminal: false,
-            id: id.parse().unwrap(),
             icon: Some(format!("{name}-icon")),
-            startup_wm_class: None,
-            categories: Vec::new(),
             mime_types: mimes.iter().map(|m| m.to_string()).collect(),
-            shown: true,
-            path: None,
-            actions: Vec::new(),
-            dbus_activatable: false,
-            origin: None,
-            added_from: None,
+            ..AppEntry::new(id.parse().unwrap(), name, "")
         }
     }
 

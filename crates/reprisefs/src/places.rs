@@ -717,7 +717,7 @@ fn is_network(device: &[u8], fs: &str) -> bool {
     ) || fs == "fuse" && (device.starts_with(b"http://") || device.starts_with(b"https://"))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Drive {
     pub mount: PathBuf,
     pub device: String,
@@ -822,13 +822,9 @@ impl Drive {
     pub fn of_share(share: &crate::netshare::Share) -> Drive {
         Drive {
             mount: share.path.clone(),
-            device: String::new(),
             fs: GVFS_FS.into(),
             label: Some(share.name.clone()),
-            removable: false,
-            optical: false,
-            space: Space::default(),
-            twin: false,
+            ..Drive::default()
         }
     }
 
@@ -1370,11 +1366,7 @@ mod tests {
             mount: PathBuf::from("/"),
             device: "/dev/sda2".into(),
             fs: "ext4".into(),
-            label: None,
-            removable: false,
-            optical: false,
-            space: Space::default(),
-            twin: false,
+            ..Drive::default()
         };
         assert_eq!(d.name(), "Local Disk (/)");
         assert_eq!(d.kind().icon(), "drive-harddisk");

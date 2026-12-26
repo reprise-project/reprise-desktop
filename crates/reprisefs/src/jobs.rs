@@ -37,6 +37,20 @@ pub struct PutItem {
 }
 
 impl PutItem {
+    /// Replaces nothing, and has no text for a shortcut.
+    pub fn new(src: PathBuf, display_name: &str, op: DropOp) -> PutItem {
+        PutItem {
+            src,
+            display_name: display_name.into(),
+            is_app: false,
+            tell: None,
+            op,
+            shortcut: Box::new(|_| None),
+            replace: None,
+            sub: None,
+        }
+    }
+
     pub fn folder(&self, dir: &Path) -> PathBuf {
         self.sub.as_ref().map_or_else(|| dir.into(), |s| dir.join(s))
     }
@@ -835,16 +849,8 @@ mod tests {
     use std::sync::mpsc::channel;
 
     fn item(src: PathBuf, op: DropOp) -> PutItem {
-        PutItem {
-            display_name: src.file_name().unwrap().to_string_lossy().into_owned(),
-            src,
-            is_app: false,
-            tell: None,
-            op,
-            shortcut: Box::new(|_| Some(String::new())),
-            replace: None,
-            sub: None,
-        }
+        let name = src.file_name().unwrap().to_string_lossy().into_owned();
+        PutItem { shortcut: Box::new(|_| Some(String::new())), ..PutItem::new(src, &name, op) }
     }
 
     #[test]
