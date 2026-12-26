@@ -19,7 +19,7 @@ pub enum Format {
     Jxl,
     Avif,
     Heic,
-    /// A TIFF, WebP or GIF, told apart by its content.
+    /// A TIFF, WebP, GIF, PNG, JPEG or BMP, told apart by its content.
     Photo,
 }
 

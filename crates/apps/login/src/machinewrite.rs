@@ -8,9 +8,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use image::imageops::{self, FilterType};
-use image::{GenericImage as _, GenericImageView as _, ImageBuffer, Pixel};
+use image::{GenericImage as _, GenericImageView as _, RgbaImage};
+use reprise_decode_protocol::client::{self, NoPicture, SLACK};
+use reprise_decode_protocol::{Format, PROGRAM, Picture, Request};
+use repriseconfine::helper;
 use repriselogin::machine::{
-    Background, MAX_PICTURE, MachineConfig, PICTURE_MAX_SIDE, decode_picture, file_tag,
+    Background, MAX_PICTURE, MachineConfig, PICTURE_MAX_PIXELS, PICTURE_MAX_SIDE, file_tag,
     parse_save_request,
 };
 
@@ -28,6 +31,7 @@ pub const MAX_STORED: u64 = 160 << 20;
 
 pub const LOCK_WAIT: Duration = Duration::from_secs(5);
 const LOCK_POLL: Duration = Duration::from_millis(50);
+const DECODE_TIME: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 pub enum Error {
@@ -37,6 +41,8 @@ pub enum Error {
     Changed,
     /// Another save held the lock for all of [`LOCK_WAIT`].
     Busy,
+    /// The picture did not decode, for the log.
+    Picture(String),
     Io(io::Error),
 }
 
@@ -44,13 +50,21 @@ fn invalid(why: impl Into<String>) -> Error {
     Error::Invalid(vec![why.into()])
 }
 
+type Decode = dyn Fn(&[u8]) -> Result<Picture, NoPicture>;
+
 /// Atomic, and only while `path` has the tag `input` expects. Settings that show no picture remove
 /// `picture`. One save at a time.
-pub fn apply(input: &[u8], path: &Path, picture: &Path) -> Result<(), Error> {
-    apply_waiting(input, path, picture, LOCK_WAIT)
+pub fn apply(input: &[u8], path: &Path, picture: &Path, decode: &Decode) -> Result<(), Error> {
+    apply_waiting(input, path, picture, decode, LOCK_WAIT)
 }
 
-fn apply_waiting(input: &[u8], path: &Path, picture: &Path, wait: Duration) -> Result<(), Error> {
+fn apply_waiting(
+    input: &[u8],
+    path: &Path,
+    picture: &Path,
+    decode: &Decode,
+    wait: Duration,
+) -> Result<(), Error> {
     let req = parse_save_request(input).map_err(invalid)?;
     if req.toml.len() > MAX_INPUT {
         return Err(invalid("the settings are too long"));
@@ -64,7 +78,10 @@ fn apply_waiting(input: &[u8], path: &Path, picture: &Path, wait: Duration) -> R
         Some(_) if !shown => {
             return Err(invalid("a picture came with settings that do not show it"));
         }
-        Some(bytes) => Some(stored(bytes).map_err(invalid)?),
+        Some(bytes) => {
+            let decoded = decode(bytes).map_err(|e| Error::Picture(e.why().into()))?;
+            Some(stored(decoded).map_err(Error::Picture)?)
+        }
         None => None,
     };
     let _lock = lock(path, wait)?;
@@ -101,24 +118,31 @@ fn apply_waiting(input: &[u8], path: &Path, picture: &Path, wait: Duration) -> R
     Ok(())
 }
 
-/// `bytes` as the PNG the login screen reads: scaled down to [`stored_size`], upright, 8 bits a
-/// channel, and none of the original's metadata, since the copy is world-readable.
-fn stored(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let (picture, orientation) = decode_picture(bytes)?;
-    let (w, h) = stored_size(picture.width(), picture.height());
-    let mut picture = match picture.color().has_alpha() {
-        true => image::DynamicImage::ImageRgba8(shrink(picture.into_rgba8(), w, h)),
-        false => image::DynamicImage::ImageRgb8(shrink(picture.into_rgb8(), w, h)),
-    };
-    picture.apply_orientation(orientation);
-    let mut out = io::Cursor::new(Vec::new());
-    (picture.write_to(&mut out, image::ImageFormat::Png))
-        .map_err(|e| format!("the picture could not be stored: {e}"))?;
-    let png = out.into_inner();
-    if png.len() as u64 > MAX_STORED {
-        return Err(format!("the picture is over {} MB once stored", MAX_STORED >> 20));
+/// `bytes` decoded by the confined reprise-decode, which runs as nobody.
+pub fn decode(bytes: &[u8]) -> Result<Picture, NoPicture> {
+    let program = helper::find(PROGRAM).map_err(NoPicture::Broken)?;
+    client::decode(&program, request(bytes), bytes, DECODE_TIME + SLACK, &|| false)
+}
+
+fn request(bytes: &[u8]) -> Request {
+    Request {
+        format: Format::Photo,
+        len: bytes.len() as u64,
+        pixels: PICTURE_MAX_PIXELS * 4,
+        deadline: DECODE_TIME,
     }
-    Ok(png)
+}
+
+/// `picture` as the PNG the login screen reads, scaled down to [`stored_size`]. Encoding the pixels
+/// here keeps a file written by a taken-over decoder away from the login screen.
+fn stored(picture: Picture) -> Result<Vec<u8>, String> {
+    let (w, h) = (picture.width, picture.height);
+    let pixels = RgbaImage::from_raw(w, h, picture.into_rgba()).expect("four bytes a pixel");
+    let (w, h) = stored_size(w, h);
+    let mut out = io::Cursor::new(Vec::new());
+    (shrink(pixels, w, h).write_to(&mut out, image::ImageFormat::Png))
+        .map_err(|e| format!("the picture could not be stored: {e}"))?;
+    Ok(out.into_inner())
 }
 
 /// `w` x `h` scaled down, keeping its shape, to at most [`STORED_PIXELS`] pixels and
@@ -136,24 +160,20 @@ pub fn stored_size(w: u32, h: u32) -> (u32, u32) {
 
 /// `src` resampled to `w` x `h` with a triangle filter, a band at a time: `imageops::resize`
 /// keeps an `f32` RGBA copy of its first pass, 16 bytes a pixel.
-fn shrink<P: Pixel<Subpixel = u8> + 'static>(
-    src: ImageBuffer<P, Vec<u8>>,
-    w: u32,
-    h: u32,
-) -> ImageBuffer<P, Vec<u8>> {
+fn shrink(src: RgbaImage, w: u32, h: u32) -> RgbaImage {
     const BAND: u32 = 32;
     let (sw, sh) = src.dimensions();
     if (w, h) == (sw, sh) {
         return src;
     }
-    let mut tall = ImageBuffer::new(sw, h);
+    let mut tall = RgbaImage::new(sw, h);
     for x in (0..sw).step_by(BAND as usize) {
         let bw = BAND.min(sw - x);
         let band = imageops::resize(&*src.view(x, 0, bw, sh), bw, h, FilterType::Triangle);
         tall.copy_from(&band, x, 0).expect("the band lies inside");
     }
     drop(src);
-    let mut out = ImageBuffer::new(w, h);
+    let mut out = RgbaImage::new(w, h);
     for y in (0..h).step_by(BAND as usize) {
         let bh = BAND.min(h - y);
         let band = imageops::resize(&*tall.view(0, y, sw, bh), w, bh, FilterType::Triangle);
@@ -213,6 +233,7 @@ pub(crate) mod tests {
     use repriselogin::machine::MachineRemote;
 
     use super::*;
+    use reprise_decode_protocol::Reply;
     use repriselogin::machine::{BACKGROUND_PICTURE, save_request};
 
     /// `toml` as a save request expecting `path` as it is now.
@@ -243,15 +264,26 @@ pub(crate) mod tests {
         }
 
         fn save(&self, toml: &str) -> Result<(), Error> {
-            apply(&req(&self.path, toml), &self.path, &self.pic())
+            apply(&req(&self.path, toml), &self.path, &self.pic(), &decoded)
         }
 
         fn save_with(&self, toml: &str, picture: &[u8]) -> Result<(), Error> {
-            apply(&req_with(&self.path, toml, picture), &self.path, &self.pic())
+            apply(&req_with(&self.path, toml, picture), &self.path, &self.pic(), &decoded)
         }
 
         fn pic(&self) -> PathBuf {
             pic(&self.path)
+        }
+    }
+
+    /// As [`decode`], in this process.
+    fn decoded(bytes: &[u8]) -> Result<Picture, NoPicture> {
+        let (asked, mut out) = (request(bytes), Vec::new());
+        reprise_decode::serve(&mut &bytes[..], &mut out, asked).unwrap();
+        match Reply::parse(out, asked.pixels).unwrap() {
+            Reply::Picture(p) => Ok(p),
+            Reply::TooLarge => Err(NoPicture::TooLarge("too large".into())),
+            no => Err(NoPicture::Unreadable(format!("{no:?}"))),
         }
     }
 
@@ -303,7 +335,7 @@ pub(crate) mod tests {
             return;
         };
         let path = Path::new(&dir).join("login.toml");
-        apply(&req(&path, "[login]\nshow_users = false\n"), &path, &pic(&path)).unwrap();
+        apply(&req(&path, "[login]\nshow_users = false\n"), &path, &pic(&path), &decoded).unwrap();
     }
 
     #[test]
@@ -366,17 +398,18 @@ pub(crate) mod tests {
         let stale = req(&f.path, "[remote_desktop]\nenabled = true\nport = 3390\n");
         let turned_off = "[remote_desktop]\nenabled = false\n";
         std::fs::write(&f.path, turned_off).unwrap();
-        assert!(matches!(apply(&stale, &f.path, &f.pic()), Err(Error::Changed)));
+        assert!(matches!(apply(&stale, &f.path, &f.pic(), &decoded), Err(Error::Changed)));
         assert_eq!(std::fs::read_to_string(&f.path).unwrap(), turned_off);
         std::fs::remove_file(&f.path).unwrap();
-        assert!(matches!(apply(&stale, &f.path, &f.pic()), Err(Error::Changed)));
+        assert!(matches!(apply(&stale, &f.path, &f.pic(), &decoded), Err(Error::Changed)));
         assert!(!f.path.exists());
     }
 
     #[test]
     fn a_request_without_its_tag_is_refused() {
         let f = Saved::new();
-        let Err(Error::Invalid(w)) = apply(b"[login]\nshow_users = false\n", &f.path, &f.pic())
+        let Err(Error::Invalid(w)) =
+            apply(b"[login]\nshow_users = false\n", &f.path, &f.pic(), &decoded)
         else {
             panic!("the bare TOML of an older Settings is refused");
         };
@@ -392,7 +425,9 @@ pub(crate) mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let p = path.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(apply(&req(&p, "[login]\nshow_users = false\n"), &p, &pic(&p)).is_ok());
+            let _ = tx.send(
+                apply(&req(&p, "[login]\nshow_users = false\n"), &p, &pic(&p), &decoded).is_ok(),
+            );
         });
         assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "the save waits");
         drop(held);
@@ -409,7 +444,9 @@ pub(crate) mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let p = path.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(apply(&req(&p, "[login]\nshow_users = false\n"), &p, &pic(&p)).is_ok());
+            let _ = tx.send(
+                apply(&req(&p, "[login]\nshow_users = false\n"), &p, &pic(&p), &decoded).is_ok(),
+            );
         });
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(true));
         let mode = std::fs::metadata(lock_path(&path)).unwrap().permissions().mode();
@@ -428,6 +465,7 @@ pub(crate) mod tests {
                 &req(&p, "[login]\nshow_users = false\n"),
                 &p,
                 &pic(&p),
+                &decoded,
                 Duration::from_millis(200),
             );
             let _ = tx.send(matches!(r, Err(Error::Busy)));
@@ -467,41 +505,6 @@ pub(crate) mod tests {
         assert_eq!(mode(&state), 0o711);
     }
 
-    #[test]
-    fn an_oversize_picture_is_refused_and_nothing_written() {
-        let f = Saved::new();
-        let mut huge = encoded(image::ImageFormat::Png);
-        huge.resize(MAX_PICTURE + 1, 0);
-        let Err(Error::Invalid(w)) = f.save_with(&shows_picture(), &huge) else {
-            panic!("a picture past {MAX_PICTURE} bytes is refused");
-        };
-        assert_eq!(w, ["the picture is over 32 MB"]);
-        assert!(!f.path.exists() && !f.pic().exists());
-    }
-
-    #[test]
-    fn a_file_that_is_no_picture_the_screen_can_show_is_refused_saying_why() {
-        let png = encoded(image::ImageFormat::Png);
-        let not_one = "the picture is not a PNG, JPEG or BMP image the login screen can show";
-        let gif = b"GIF89a\x04\x00\x03\x00\x00\x00\x00;".to_vec();
-        let mut wide = io::Cursor::new(Vec::new());
-        (image::GrayImage::new(16385, 1).write_to(&mut wide, image::ImageFormat::Png)).unwrap();
-        for (bad, why) in [
-            (b"[login]\nshow_users = false\n".to_vec(), not_one),
-            (gif, not_one),
-            (Vec::new(), not_one),
-            (png[..png.len() - 20].to_vec(), "the picture is damaged or cut short"),
-            (wide.into_inner(), "the picture is wider or taller than 16384 pixels"),
-        ] {
-            let f = Saved::new();
-            let Err(Error::Invalid(w)) = f.save_with(&shows_picture(), &bad) else {
-                panic!("{why}: refused");
-            };
-            assert_eq!(w, [why]);
-            assert!(!f.path.exists() && !f.pic().exists());
-        }
-    }
-
     /// A PNG signature, an RGBA IHDR and an empty IDAT: a size with no pixels behind it.
     pub(crate) fn png_header(w: u32, h: u32) -> Vec<u8> {
         let chunk = |png: &mut Vec<u8>, kind: &[u8], data: &[u8]| {
@@ -525,21 +528,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_picture_past_the_pixel_cap_is_refused_by_its_header() {
-        let f = Saved::new();
-        for ((w, h), why) in [
-            ((8000, 8000), "the picture is damaged or cut short"),
-            ((8001, 8000), "the picture has more than 64 million pixels"),
-        ] {
-            let Err(Error::Invalid(got)) = f.save_with(&shows_picture(), &png_header(w, h)) else {
-                panic!("{w}x{h}: refused");
-            };
-            assert_eq!(got, [why], "{w}x{h}");
-            assert!(!f.path.exists() && !f.pic().exists());
-        }
-    }
-
-    #[test]
     fn the_stored_size_caps_pixels_and_keeps_the_shape() {
         assert_eq!(stored_size(4000, 3000), (4000, 3000));
         assert_eq!(stored_size(16000, 2000), (16000, 2000), "a panorama keeps its pixels");
@@ -554,14 +542,14 @@ pub(crate) mod tests {
     fn a_picture_scaled_down_shows_no_aliasing() {
         let stripes =
             image::RgbImage::from_fn(1400, 2, |x, _| image::Rgb([(x % 2) as u8 * 255; 3]));
-        let small = shrink(stripes, 1000, 2);
+        let small = shrink(image::DynamicImage::from(stripes).into_rgba8(), 1000, 2);
         assert_eq!(small.dimensions(), (1000, 2));
         for (x, y, p) in small.enumerate_pixels() {
             assert!((64..=192).contains(&p.0[0]), "({x}, {y}) is {:?}, not grey", p.0);
         }
-        let flat =
-            shrink(image::RgbImage::from_pixel(700, 300, image::Rgb([10, 120, 200])), 500, 200);
-        assert!(flat.pixels().all(|p| p.0 == [10, 120, 200]));
+        let blue = image::Rgba([10, 120, 200, 255]);
+        let flat = shrink(RgbaImage::from_pixel(700, 300, blue), 500, 200);
+        assert!(flat.pixels().all(|&p| p == blue));
     }
 
     #[test]
@@ -587,7 +575,7 @@ pub(crate) mod tests {
         std::os::unix::fs::symlink(&victim, pic(&path)).unwrap();
         std::os::unix::fs::symlink(&victim, pic(&path).with_file_name("background.tmp")).unwrap();
         let png = encoded(image::ImageFormat::Png);
-        apply(&req_with(&path, &shows_picture(), &png), &path, &pic(&path)).unwrap();
+        apply(&req_with(&path, &shows_picture(), &png), &path, &pic(&path), &decoded).unwrap();
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "victim");
         assert!(std::fs::symlink_metadata(pic(&path)).unwrap().is_file());
         assert_eq!(pixels(&std::fs::read(pic(&path)).unwrap()), pixels(&png));
@@ -647,5 +635,28 @@ pub(crate) mod tests {
         };
         assert_eq!(w, ["there is no picture for the background; pick one"]);
         assert!(!f.path.exists() && !f.pic().exists());
+    }
+
+    #[test]
+    fn a_picture_that_does_not_decode_leaves_the_old_one_and_the_settings() {
+        let f = Saved::new();
+        let old = encoded(image::ImageFormat::Png);
+        f.save_with(&shows_picture(), &old).unwrap();
+        let toml = std::fs::read(&f.path).unwrap();
+        let mut wide = io::Cursor::new(Vec::new());
+        (image::GrayImage::new(16385, 1).write_to(&mut wide, image::ImageFormat::Png)).unwrap();
+        for (why, bad) in [
+            ("no picture", b"[login]\nshow_users = false\n".to_vec()),
+            ("empty", Vec::new()),
+            ("cut short", old[..old.len() - 20].to_vec()),
+            ("over the pixels", png_header(8001, 8000)),
+            ("no line left once scaled down", wide.into_inner()),
+        ] {
+            let new = format!("{}show_users = false\n", shows_picture());
+            let saved = f.save_with(&new, &bad);
+            assert!(matches!(saved, Err(Error::Picture(_))), "{why}: {saved:?}");
+            assert_eq!(pixels(&std::fs::read(f.pic()).unwrap()), pixels(&old), "{why}");
+            assert_eq!(std::fs::read(&f.path).unwrap(), toml, "{why}");
+        }
     }
 }

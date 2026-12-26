@@ -1,15 +1,13 @@
 use image::error::{ImageError, LimitErrorKind};
-use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder as _, ImageFormat};
 
 use super::{MAX_PICTURE, PICTURE_MAX_PIXELS, PICTURE_MAX_SIDE};
 
 const NOT_A_PICTURE: &str = "the picture is not a PNG, JPEG or BMP image the login screen can show";
 
-/// The picture and the orientation that turns it upright, when `reprise-login-settings` takes it: a
-/// PNG, JPEG or BMP within [`MAX_PICTURE`], [`PICTURE_MAX_SIDE`] and [`PICTURE_MAX_PIXELS`] that
-/// decodes whole. Settings runs it before asking for a password.
-pub fn decode_picture(bytes: &[u8]) -> Result<(DynamicImage, Orientation), String> {
+/// Why `reprise-login-settings` would not take the picture, for Settings to say before it asks for
+/// a password.
+pub fn check_picture(bytes: &[u8]) -> Result<(), String> {
     if bytes.len() > MAX_PICTURE {
         return Err(format!("the picture is over {} MB", MAX_PICTURE >> 20));
     }
@@ -33,9 +31,7 @@ pub fn decode_picture(bytes: &[u8]) -> Result<(DynamicImage, Orientation), Strin
     }
     limits.reserve(decoder.total_bytes()).map_err(refused)?;
     decoder.set_limits(limits).map_err(refused)?;
-    let orientation = (decoder.orientation()).unwrap_or(Orientation::NoTransforms);
-    let picture = DynamicImage::from_decoder(decoder).map_err(refused)?;
-    Ok((picture, orientation))
+    DynamicImage::from_decoder(decoder).map(drop).map_err(refused)
 }
 
 fn refused(e: ImageError) -> String {

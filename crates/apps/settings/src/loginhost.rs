@@ -12,7 +12,7 @@ use reprisekit::tr;
 use repriselogin::front::FINGERPRINT;
 use repriselogin::machine::{
     Background, LoginMode, LoginOutput, MACHINE_CONFIG, MAX_OUTPUTS, MAX_PICTURE, MachineConfig,
-    MachineRemote, decode_picture, file_tag, picture_magic, save_request,
+    MachineRemote, check_picture, file_tag, picture_magic, save_request,
 };
 use repriselogin::users::{PasswdEntry, Source};
 use std::io::{self, Read as _, Write};
@@ -168,6 +168,10 @@ pub(crate) fn apply(
     let why = match out.status.code() {
         Some(0) => return Ok(()),
         Some(3) => return Err(Unsaved::Changed),
+        Some(4) => {
+            log::warn!("reprise-login-settings: {why}");
+            format!("{}\n\n{}", not_saved(), tr!("loginhost-picture-not-decoded"))
+        }
         Some(2) => with_why(&tr!("loginhost-the-login-manager-refused-the-settings")),
         Some(pkexec::DISMISSED) => return Err(Unsaved::Dismissed),
         code if pkexec::not_authorized(code, why) => not_authorized(),
@@ -267,8 +271,8 @@ fn read_tagged(path: &Path) -> Result<(MachineConfig, String), Message> {
         .within(|warnings| tr!("loginhost-unusable", at = at.to_string(), warnings = warnings)))
 }
 
-/// Read as the user so the helper never opens a path of theirs, and decoded as the helper will, so
-/// one it refuses is named before the password is asked.
+/// Read as the user so the helper never opens a path of theirs, and decoded once here, so one it
+/// would refuse is named before the password is asked.
 fn read_picture(path: &Path) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let read = std::fs::File::open(path)
@@ -276,8 +280,8 @@ fn read_picture(path: &Path) -> Result<Vec<u8>, String> {
     if let Err(e) = read {
         return Err(format!("{}\n\n{}: {e}", not_saved(), path.display()));
     }
-    match decode_picture(&bytes) {
-        Ok(_) => Ok(bytes),
+    match check_picture(&bytes) {
+        Ok(()) => Ok(bytes),
         Err(why) => Err(format!(
             "{}\n\n{}",
             not_saved(),

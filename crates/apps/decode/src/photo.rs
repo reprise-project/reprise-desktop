@@ -1,4 +1,4 @@
-//! The photo formats the image crate reads here: TIFF, WebP and GIF.
+//! The formats the image crate reads: TIFF, WebP, GIF, PNG, JPEG and BMP.
 
 use std::io::Cursor;
 
@@ -15,7 +15,10 @@ pub fn first_frame(bytes: &[u8], pixel_bytes: u64) -> Result<Rgba, Refused> {
 
 fn decode(bytes: &[u8], pixel_bytes: u64) -> Result<Rgba, Refused> {
     let format = (image::guess_format(bytes).ok())
-        .filter(|f| matches!(f, ImageFormat::Tiff | ImageFormat::WebP | ImageFormat::Gif))
+        .filter(|f| {
+            use ImageFormat::{Bmp, Gif, Jpeg, Png, Tiff, WebP};
+            matches!(f, Tiff | WebP | Gif | Png | Jpeg | Bmp)
+        })
         .ok_or(Refused::Broken)?;
     let mut decoder =
         ImageReader::with_format(Cursor::new(bytes), format).into_decoder().map_err(refused)?;
@@ -50,8 +53,9 @@ mod tests {
     }
 
     #[test]
-    fn a_tiff_webp_or_gif_gives_its_picture_and_other_formats_none() {
-        for format in [ImageFormat::Tiff, ImageFormat::WebP, ImageFormat::Gif] {
+    fn each_format_gives_its_picture() {
+        use ImageFormat::{Bmp, Gif, Png, Tiff, WebP};
+        for format in [Tiff, WebP, Gif, Png, Bmp] {
             let file = picture(format);
             let p = first_frame(&file, 8).unwrap();
             assert_eq!((p.width, p.height), (2, 1), "{format:?}");
@@ -61,7 +65,5 @@ mod tests {
             let cut = first_frame(&file[..file.len() / 2], 8).err();
             assert_eq!(cut, Some(Refused::Broken), "{format:?}");
         }
-        let png = first_frame(&picture(ImageFormat::Png), 8).err();
-        assert_eq!(png, Some(Refused::Broken), "a PNG decodes elsewhere");
     }
 }
