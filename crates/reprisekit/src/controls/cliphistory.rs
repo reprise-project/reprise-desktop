@@ -222,6 +222,11 @@ impl ClipHistory {
         }
     }
 
+    /// For a reader's focus: picks nothing.
+    pub fn light(&mut self, i: usize) {
+        self.list.select(i, VISIBLE);
+    }
+
     fn scroll(&mut self, rows: i32) -> Event {
         self.list.scroll(rows, VISIBLE);
         Event::None
