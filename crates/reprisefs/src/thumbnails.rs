@@ -392,6 +392,17 @@ type Text = Vec<(String, String)>;
 /// this one's pictures.
 const VOLUME_KEY: &str = "X-Reprise-Volume";
 
+/// The texts this module reads. Another program writes the PNG, so no other one is unpacked.
+const KEYS: [&str; 7] = [
+    "Thumb::URI",
+    "Thumb::MTime",
+    "Thumb::Size",
+    "Thumb::Image::Width",
+    "Thumb::Image::Height",
+    "Software",
+    VOLUME_KEY,
+];
+
 /// How long [`volume_uuid`] trusts its list of devices.
 const VOLUMES_FOR: Duration = Duration::from_secs(2);
 
@@ -442,14 +453,23 @@ fn vouches(text: &[(String, String)], uri: &str, meta: &Metadata) -> bool {
     check() == Some(true)
 }
 
+/// The first text of each of [`KEYS`].
 fn text_chunks(bytes: &[u8]) -> Option<Text> {
     /// Past any URI's length, so a compressed chunk cannot inflate without bound.
     const LIMIT: usize = 64 << 10;
     let reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().ok()?;
     let info = reader.info();
-    let mut out: Text =
-        info.uncompressed_latin1_text.iter().map(|t| (t.keyword.clone(), t.text.clone())).collect();
-    for t in &info.compressed_latin1_text {
+    let mut left = KEYS.to_vec();
+    // Before the text is unpacked, so a chunk that fails to counts too.
+    let mut first = |key: &str| {
+        let at = left.iter().position(|k| *k == key);
+        at.map(|at| left.swap_remove(at)).is_some()
+    };
+    let mut out = Text::new();
+    for t in info.uncompressed_latin1_text.iter().filter(|t| first(&t.keyword)) {
+        out.push((t.keyword.clone(), t.text.clone()));
+    }
+    for t in info.compressed_latin1_text.iter().filter(|t| first(&t.keyword)) {
         let mut t = t.clone();
         if t.decompress_text_with_limit(LIMIT).is_ok()
             && let Ok(text) = t.get_text()
@@ -457,7 +477,7 @@ fn text_chunks(bytes: &[u8]) -> Option<Text> {
             out.push((t.keyword, text));
         }
     }
-    for t in &info.utf8_text {
+    for t in info.utf8_text.iter().filter(|t| first(&t.keyword)) {
         let mut t = t.clone();
         if t.decompress_text_with_limit(LIMIT).is_ok()
             && let Ok(text) = t.get_text()
@@ -678,6 +698,25 @@ mod tests {
         // Nor a file that is not a PNG.
         std::fs::write(&entry, b"not a png").unwrap();
         assert!(cache.get(&src, &meta, EDGE).is_none());
+    }
+
+    #[test]
+    fn a_png_full_of_packed_texts_gives_one_text_for_each_known_key() {
+        const PACKED: usize = 60 << 10;
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, 1, 1);
+        enc.set_color(png::ColorType::Rgba);
+        enc.add_text_chunk("Thumb::URI".into(), "file:///a".into()).unwrap();
+        for _ in 0..200 {
+            for key in ["Comment", "Software", "Thumb::URI"] {
+                enc.add_ztxt_chunk(key.into(), "0".repeat(PACKED)).unwrap();
+                enc.add_itxt_chunk(key.into(), "0".repeat(PACKED)).unwrap();
+            }
+        }
+        enc.write_header().unwrap().write_image_data(&[0; 4]).unwrap();
+        let text = text_chunks(&out).unwrap();
+        let got: Vec<(&str, usize)> = text.iter().map(|(k, t)| (k.as_str(), t.len())).collect();
+        assert_eq!(got, [("Thumb::URI", 9), ("Software", PACKED)]);
     }
 
     #[test]

@@ -684,14 +684,6 @@ one() {{
         each: impl FnMut(&[u8]) -> Option<Instant>,
     ) -> Result<(), subprocess::Error> {
         let mut cmd = idle(argv, dir, Stdio::piped())?;
-        // The host shell gets none of Explorer's environment but what systemd-run finds the user
-        // bus by.
-        cmd.env_clear().env("PATH", "/usr/bin:/bin");
-        for keep in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
-            if let Some(v) = std::env::var_os(keep) {
-                cmd.env(keep, v);
-            }
-        }
         subprocess::run_streamed(&mut cmd, due, max, stop, each)
     }
 
@@ -723,13 +715,20 @@ one() {{
     }
 }
 
-/// At idle CPU and disk priority.
+/// At idle CPU and disk priority, with none of this program's environment but what systemd-run
+/// finds the user bus by: bubblewrap stays in the jail as process 1, its environment readable.
 fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, subprocess::Error> {
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| subprocess::Error::Spawn(std::io::Error::other("no Exec")))?;
     let mut cmd = Command::new(program);
     cmd.args(args).current_dir(dir).stdin(Stdio::null()).stdout(stdout).stderr(Stdio::null());
+    cmd.env_clear().env("PATH", "/usr/bin:/bin");
+    for keep in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
+        if let Some(v) = std::env::var_os(keep) {
+            cmd.env(keep, v);
+        }
+    }
     // SAFETY: runs between fork and exec; setpriority and ioprio_set are plain system calls,
     // async-signal-safe, and nothing allocates.
     unsafe {
