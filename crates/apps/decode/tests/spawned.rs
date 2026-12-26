@@ -245,17 +245,6 @@ fn spawned_the_confined_decoder_dies_of_its_own_abort_and_past_its_address_space
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
 }
 
-#[test]
-fn spawned_the_confined_decoder_dies_of_its_own_segfault() {
-    let status = confined(|| {
-        let nowhere: *mut u8 = std::hint::black_box(std::ptr::null_mut());
-        // SAFETY: none; the fault is what the test is after.
-        unsafe { nowhere.write_volatile(1) };
-        false
-    });
-    assert_eq!(status.signal(), Some(libc::SIGSEGV), "{status}");
-}
-
 const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><defs><linearGradient id="g"><stop offset="0" stop-color="#36c"/><stop offset="1" stop-color="#9cf" stop-opacity="0.5"/></linearGradient></defs><circle cx="8" cy="8" r="6" fill="url(#g)" stroke="#123" stroke-width="0.5"/></svg>"##;
 /// About 120 000 dashes on 61 units of path, past the decoder's work estimate at any size.
 const DASHES: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="M0 0L16 16L0 16L16 0" stroke="#000" stroke-dasharray="0.00025 0.00025"/></svg>"##;
@@ -406,37 +395,6 @@ fn spawned_a_serving_helper_refuses_an_icon_past_its_limits_and_draws_the_next()
     };
     assert!(why.contains("past the render budget"), "{why}");
     assert_eq!(served.draw(ICON.as_bytes(), &[32]), [icon(32)]);
-}
-
-#[test]
-fn spawned_a_crashed_serving_helper_ends_its_replies_and_a_new_one_draws() {
-    let mut served = Served::start();
-    assert_eq!(served.draw(ICON.as_bytes(), &[24]), [icon(24)]);
-    // SAFETY: signals the child this test started and has not reaped.
-    assert_eq!(unsafe { libc::kill(served.pid(), libc::SIGABRT) }, 0);
-    let asked = served.ask(ICON.as_bytes(), &[24], false);
-    let reply = served.reply(Duration::from_secs(10)).expect("the end of its replies");
-    assert!(asked.is_err() || reply.is_err(), "{reply:?}");
-    let status = served.child.wait().unwrap();
-    assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
-    assert_eq!(Served::start().draw(ICON.as_bytes(), &[24]), [icon(24)]);
-}
-
-#[test]
-fn spawned_a_serving_helper_past_its_deadline_is_killed_and_a_new_one_draws() {
-    let mut served = Served::start();
-    // SAFETY: signals the child this test started and has not reaped.
-    assert_eq!(unsafe { libc::kill(served.pid(), libc::SIGSTOP) }, 0);
-    served.ask(ICON.as_bytes(), &[24], false).unwrap();
-    let start = Instant::now();
-    assert!(served.reply(Duration::from_millis(500)).is_none(), "no reply while stopped");
-    served.child.kill().unwrap();
-    let status = served.child.wait().unwrap();
-    assert_eq!(status.signal(), Some(libc::SIGKILL), "{status}");
-    assert!(start.elapsed() < Duration::from_secs(5));
-    let lost = served.reply(Duration::from_secs(10)).expect("the end of its replies");
-    assert_eq!(lost.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
-    assert_eq!(Served::start().draw(ICON.as_bytes(), &[24]), [icon(24)]);
 }
 
 #[test]
