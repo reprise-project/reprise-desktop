@@ -9,7 +9,8 @@ use std::sync::{Arc, OnceLock};
 
 use gio::glib;
 use gio::prelude::*;
-use reprisefs::netshare::mount::{Ask, Code, Event, Failure, Operation, Reply};
+use reprisefs::netshare::Problem;
+use reprisefs::netshare::mount::{Ask, Event, Failure, Operation, Reply};
 
 struct Mounting {
     replies: async_channel::Sender<Reply>,
@@ -199,29 +200,20 @@ fn answer(op: &gio::MountOperation, open: Open, r: Reply) {
 }
 
 fn failure(e: &glib::Error) -> Failure {
-    Failure { code: code(e), message: e.message().to_string() }
-}
-
-fn code(e: &glib::Error) -> Code {
     use gio::IOErrorEnum as E;
-    if let Some(k) = e.kind::<E>() {
-        return match k {
-            E::Cancelled | E::FailedHandled => Code::Cancelled,
-            E::AlreadyMounted => Code::AlreadyMounted,
-            E::HostNotFound => Code::HostNotFound,
-            E::ConnectionRefused => Code::Refused,
-            E::TimedOut => Code::TimedOut,
-            E::NetworkUnreachable | E::HostUnreachable => Code::Unreachable,
-            E::PermissionDenied => Code::Denied,
-            E::NotSupported => Code::NotSupported,
-            _ => Code::Other,
-        };
-    }
-    match e.kind::<gio::ResolverError>() {
-        Some(gio::ResolverError::NotFound) => Code::HostNotFound,
-        Some(gio::ResolverError::TemporaryFailure) => Code::TimedOut,
-        _ => Code::Other,
-    }
+    use gio::ResolverError as R;
+    let problem = match (e.kind::<E>(), e.kind::<R>()) {
+        (Some(E::Cancelled | E::FailedHandled), _) => return Failure::Cancelled,
+        (Some(E::AlreadyMounted), _) => return Failure::Mounted,
+        (Some(E::HostNotFound), _) | (_, Some(R::NotFound)) => Problem::UnknownHost,
+        (Some(E::ConnectionRefused), _) => Problem::Refused,
+        (Some(E::TimedOut | E::NetworkUnreachable | E::HostUnreachable), _)
+        | (_, Some(R::TemporaryFailure)) => Problem::NoAnswer,
+        (Some(E::PermissionDenied), _) => Problem::Denied,
+        (Some(E::NotSupported), _) => Problem::NoGio,
+        _ => return Failure::Unsaid(e.message().to_string()),
+    };
+    Failure::Known(problem)
 }
 
 #[cfg(test)]
@@ -237,25 +229,24 @@ mod tests {
     #[test]
     fn mount_errors_read_by_their_code() {
         use gio::IOErrorEnum as E;
-        let of = |e: E| code(&glib::Error::new(e, "Fehlgeschlagen"));
-        assert_eq!(of(E::HostNotFound), Code::HostNotFound);
-        assert_eq!(of(E::ConnectionRefused), Code::Refused);
-        assert_eq!(of(E::TimedOut), Code::TimedOut);
-        assert_eq!(of(E::NetworkUnreachable), Code::Unreachable);
-        assert_eq!(of(E::HostUnreachable), Code::Unreachable);
-        assert_eq!(of(E::PermissionDenied), Code::Denied);
-        assert_eq!(of(E::FailedHandled), Code::Cancelled);
-        assert_eq!(of(E::Cancelled), Code::Cancelled);
-        assert_eq!(of(E::AlreadyMounted), Code::AlreadyMounted);
-        assert_eq!(of(E::NotSupported), Code::NotSupported);
-        assert_eq!(of(E::Busy), Code::Other);
-        assert_eq!(of(E::Failed), Code::Other);
-        assert_eq!(of(E::InvalidArgument), Code::Other);
-        let resolver = |e| code(&glib::Error::new(e, ""));
-        assert_eq!(resolver(gio::ResolverError::NotFound), Code::HostNotFound);
-        assert_eq!(resolver(gio::ResolverError::TemporaryFailure), Code::TimedOut);
-        let f = failure(&glib::Error::new(E::Failed, "Verbindung fehlgeschlagen"));
-        assert_eq!(f, Failure { code: Code::Other, message: "Verbindung fehlgeschlagen".into() });
+        let of = |e: E| failure(&glib::Error::new(e, "Fehlgeschlagen"));
+        assert_eq!(of(E::HostNotFound), Failure::Known(Problem::UnknownHost));
+        assert_eq!(of(E::ConnectionRefused), Failure::Known(Problem::Refused));
+        assert_eq!(of(E::TimedOut), Failure::Known(Problem::NoAnswer));
+        assert_eq!(of(E::NetworkUnreachable), Failure::Known(Problem::NoAnswer));
+        assert_eq!(of(E::HostUnreachable), Failure::Known(Problem::NoAnswer));
+        assert_eq!(of(E::PermissionDenied), Failure::Known(Problem::Denied));
+        assert_eq!(of(E::NotSupported), Failure::Known(Problem::NoGio));
+        assert_eq!(of(E::FailedHandled), Failure::Cancelled);
+        assert_eq!(of(E::Cancelled), Failure::Cancelled);
+        assert_eq!(of(E::AlreadyMounted), Failure::Mounted);
+        for e in [E::Busy, E::Failed, E::InvalidArgument] {
+            assert_eq!(of(e), Failure::Unsaid("Fehlgeschlagen".into()));
+        }
+        let resolver = |e| failure(&glib::Error::new(e, ""));
+        assert_eq!(resolver(gio::ResolverError::NotFound), Failure::Known(Problem::UnknownHost));
+        let later = resolver(gio::ResolverError::TemporaryFailure);
+        assert_eq!(later, Failure::Known(Problem::NoAnswer));
     }
 
     #[test]
@@ -265,7 +256,7 @@ mod tests {
         assert!(started.is_ok());
         let done = rx.recv_timeout(std::time::Duration::from_secs(10));
         assert!(
-            matches!(done, Ok(Event::Done(Err(Failure { .. })))),
+            matches!(done, Ok(Event::Done(Err(_)))),
             "a local folder is not mountable: {done:?}"
         );
     }
