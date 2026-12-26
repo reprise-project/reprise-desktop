@@ -395,7 +395,8 @@ pub struct TaskMgr {
     popup: Option<Popup<Act>>,
     bar: Bar,
     form: Form,
-    form_for: Option<(Page, (i32, i32))>,
+    /// None once the window's size, the text or the look changed.
+    form_for: Option<Page>,
     form_perf: Option<perf::Layout>,
     asks: Asks<Ask>,
     /// Select Columns, while open, and the page it is for.
@@ -2090,6 +2091,7 @@ impl TaskMgr {
             }
             Event::CloseRequest => Reply::quit(),
             Event::Resized => {
+                self.form_for = None;
                 self.fit_lists(ctx);
                 let inner = pages::layout(self, ctx).inner;
                 let none = perf::Content::none(ctx);

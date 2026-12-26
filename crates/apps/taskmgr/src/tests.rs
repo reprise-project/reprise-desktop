@@ -3100,6 +3100,34 @@ fn a_window_of_another_scale_leaves_the_lists_icons_alone() {
 }
 
 #[test]
+fn a_window_that_keeps_its_size_lays_its_rows_out_again_for_another_text_size_or_interface() {
+    let theme = |i, text| reprisekit::interfaces::theme_for(i).with_text_size(text);
+    for (page, id) in [
+        (Page::Applications, pages::END_TASK),
+        (Page::Processes, pages::END_PROCESS),
+        (Page::Services, pages::START),
+        (Page::Networking, pages::GROUP),
+        (Page::Users, pages::LOG_OFF),
+    ] {
+        for (i, text) in [(Interface::Classic, 100), (Interface::Glass, 125)] {
+            let size = (732, 460);
+            let (mut ctx, mut t) =
+                loaded(themed_ctx(theme(Interface::Classic, 125)).with_size(size));
+            open(&mut t, &mut ctx, page);
+            pages::follow_form(&mut t, &ctx);
+            let mut ctx = themed_ctx(theme(i, text)).with_size(size);
+            t.event(MAIN, Event::Resized, &mut ctx);
+            pages::follow_form(&mut t, &ctx);
+            let shown = t.form.rect(id);
+            open(&mut t, &mut ctx, page);
+            t.form_for = None;
+            pages::follow_form(&mut t, &ctx);
+            assert_eq!(shown, t.form.rect(id), "{page:?} in {i:?} at {text}%");
+        }
+    }
+}
+
+#[test]
 fn at_200_percent_text_the_page_buttons_and_the_performance_heading_land_inside_the_page() {
     let mut ctx = themed_ctx(Theme::default().with_text_size(200));
     ctx.size = ctx.theme.text.size(pages::CLIENT);
