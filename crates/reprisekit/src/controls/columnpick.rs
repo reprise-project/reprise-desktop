@@ -177,7 +177,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         list.items.swap(i, j);
         list.checks.swap(i, j);
         list.greyed.swap(i, j);
-        list.selected = Some(j);
+        self.form.select_list_row(LIST, j);
         self.sizing = j;
         self.follow();
         let lit = self.form.enabled(if up { UP } else { DOWN }) == Some(true);
@@ -310,6 +310,18 @@ mod tests {
         assert!(!p.move_picked(true), "not above the first row");
         p.select(3);
         assert!(lit(&p, UP) && !lit(&p, DOWN), "the last row can't go down");
+    }
+
+    #[test]
+    fn a_row_moved_past_the_edge_of_the_list_stays_in_view() {
+        let row = |id: usize| Row { id, label: id.to_string(), shown: true, width: None };
+        let mut p = ColumnPick::new("x", (0..17).map(row).collect());
+        p.form.select_list_row(LIST, 16);
+        for up in [[true; 12], [false; 12]].concat() {
+            assert!(p.move_picked(up));
+            let (top, at) = (p.list().top, p.list().selected.unwrap());
+            assert!((top..top + 10).contains(&at), "row {at} shows from {top}");
+        }
     }
 
     #[test]

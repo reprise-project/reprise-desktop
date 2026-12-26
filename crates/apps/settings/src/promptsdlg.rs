@@ -162,14 +162,13 @@ impl PromptsDialog {
     fn sync(&mut self, pick: Option<usize>) {
         let pick = pick.or(self.picked()).filter(|&i| i < self.listed.len());
         let rows = rows(&self.apps, &self.listed, &self.which);
+        let items: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+        let renamed = self.form.list(PROGRAMS).is_some_and(|list| list.items != items);
+        self.form.refill_list(PROGRAMS, items, pick);
         if let Some(Control::ListBox { list, icons }) = self.form.control_mut(PROGRAMS) {
-            let items: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
-            if list.items != items {
-                *list = ListBox::new(items, pick);
+            if renamed {
                 *icons = Vec::new();
                 self.icons_due = true;
-            } else {
-                list.selected = pick;
             }
             list.detail = rows.iter().map(|r| r.detail.clone()).collect();
         }
@@ -404,6 +403,14 @@ mod tests {
         assert!(!lit(&d, REMOVE), "nothing left to pick");
         assert_eq!(d.event(form::Event::Pressed(REMOVE)), Outcome::None);
         assert_eq!(d.event(form::Event::Default), Outcome::Accept(Vec::new()));
+
+        let many: Vec<String> = (0..12).map(|i| format!("/opt/ask-{i:02}")).collect();
+        let mut d = dialog(&many.iter().map(String::as_str).collect::<Vec<_>>());
+        d.form.select_list_row(PROGRAMS, 9);
+        d.event(form::Event::Changed(PROGRAMS));
+        d.event(form::Event::Pressed(REMOVE));
+        let list = d.form.list(PROGRAMS).unwrap();
+        assert_eq!((list.selected, list.top), (Some(9), 4), "the next row is picked in view");
     }
 
     #[test]
