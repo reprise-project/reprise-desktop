@@ -376,7 +376,7 @@ fn bead(l: &NotifyLook, size: i32, d: i32) -> Canvas {
         shape: SheetShape::Droplet,
         size: (size, size),
         tint: None,
-        hot_close: false,
+        lit: false,
         breakout: None,
     };
     glass_body(l, &spec, BEAD_MARGIN, f64::from(size) / 2.0, d)
@@ -393,7 +393,7 @@ fn glass_body(l: &NotifyLook, spec: &SheetSpec, m: Insets, r: f64, d: i32) -> Ca
     let (sx, sy) = (f64::from(ox), f64::from(oy));
     let glass = Lit {
         fill: l.fill,
-        rim: px(if spec.hot_close { g.hover_rim } else { g.rim }),
+        rim: px(if spec.lit { g.hover_rim } else { g.rim }),
         rim_w: k,
         top: px(g.top),
         foot: px(g.foot),
@@ -669,7 +669,7 @@ mod tests {
             shape: SheetShape::Lozenge,
             size: (w, h),
             tint: None,
-            hot_close: false,
+            lit: false,
             breakout: None,
         }
     }
@@ -692,7 +692,7 @@ mod tests {
         let got: Vec<_> = cases
             .map(|(dark, hot, d)| {
                 let l = look(mode(dark));
-                let c = (l.sheet)(&l, &SheetSpec { hot_close: hot, ..spec(360, 96) }, d);
+                let c = (l.sheet)(&l, &SheetSpec { lit: hot, ..spec(360, 96) }, d);
                 (format!("dark={dark} hot_close={hot} {d}"), fnv(&c))
             })
             .collect();

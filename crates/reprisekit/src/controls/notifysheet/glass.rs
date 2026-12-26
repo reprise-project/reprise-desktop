@@ -37,11 +37,11 @@ impl GlassKey {
     }
 
     pub(super) fn lit(&self) -> bool {
-        self.spec.hot_close
+        self.spec.lit
     }
 
     fn under_either_rim(&self, other: &GlassKey) -> bool {
-        let lit = |k: &GlassKey| GlassKey { spec: SheetSpec { hot_close: true, ..k.spec }, ..*k };
+        let lit = |k: &GlassKey| GlassKey { spec: SheetSpec { lit: true, ..k.spec }, ..*k };
         lit(self) == lit(other)
     }
 }
@@ -110,5 +110,5 @@ pub(super) fn sheet_spec(lay: &SheetLayout, tint: Option<Color>, lit: bool, s: i
         let i = design(lay.icon);
         Rect::new(i.x - sh.x, i.y - sh.y, i.width, i.height)
     });
-    SheetSpec { shape: lay.shape, size: (sh.width, sh.height), tint, hot_close: lit, breakout }
+    SheetSpec { shape: lay.shape, size: (sh.width, sh.height), tint, lit, breakout }
 }

@@ -233,7 +233,7 @@ pub struct SheetSpec {
     pub size: (i32, i32),
     pub tint: Option<Color>,
     /// The pointer is over the sheet: its rim lifts.
-    pub hot_close: bool,
+    pub lit: bool,
     /// An icon well standing out of the sheet, from the sheet's top-left.
     pub breakout: Option<Rect>,
 }

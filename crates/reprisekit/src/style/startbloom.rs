@@ -5,6 +5,7 @@
 use reprisexdg::mutex::lock;
 use std::sync::{Arc, Mutex};
 
+use crate::kept::Kept;
 use crate::raster::Canvas;
 use crate::style::State;
 
@@ -42,7 +43,7 @@ const KEPT: usize = 6;
 
 pub(crate) struct StartBloom {
     paint: BloomPainter,
-    kept: Mutex<Vec<(Key, Arc<Bloom>)>>,
+    kept: Mutex<Kept<Key, Arc<Bloom>>>,
 }
 
 impl std::fmt::Debug for StartBloom {
@@ -53,7 +54,7 @@ impl std::fmt::Debug for StartBloom {
 
 impl StartBloom {
     pub(crate) fn new(paint: BloomPainter) -> StartBloom {
-        StartBloom { paint, kept: Mutex::new(Vec::new()) }
+        StartBloom { paint, kept: Mutex::new(Kept::new(KEPT)) }
     }
 
     /// `strength` is percent; `icon()` runs only when the bloom is not kept.
@@ -66,29 +67,17 @@ impl StartBloom {
         icon: impl FnOnce() -> Canvas,
     ) -> Arc<Bloom> {
         let key = (key, d, state, strength);
-        let mut kept = lock(&self.kept);
-        let entry = match kept.iter().position(|(k, _)| *k == key) {
-            Some(i) => kept.remove(i),
-            None => {
-                if kept.len() >= KEPT {
-                    kept.remove(0);
-                }
-                (key, Arc::new((self.paint)(&icon(), state, d, strength)))
-            }
-        };
-        let b = entry.1.clone();
-        kept.push(entry);
-        b
+        lock(&self.kept).get(key, || Arc::new((self.paint)(&icon(), state, d, strength)))
     }
 
     pub(crate) fn states(&self) -> Vec<(State, u8)> {
         let kept = lock(&self.kept);
-        (kept.iter()).map(|&((_, _, state, strength), _)| (state, strength)).collect()
+        (kept.entries.iter()).map(|&((_, _, state, strength), _)| (state, strength)).collect()
     }
 
     pub(crate) fn keeps(&self, key: IconKey, d: i32, state: State, strength: u8) -> bool {
         let kept = lock(&self.kept);
-        kept.iter().any(|(k, _)| *k == (key, d, state, strength))
+        kept.entries.iter().any(|(k, _)| *k == (key, d, state, strength))
     }
 }
 

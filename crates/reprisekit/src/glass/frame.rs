@@ -11,12 +11,13 @@
 
 use reprisexdg::mutex::lock;
 use std::ops::Range;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use super::panel::{self, Corners, Ends, Glass};
 use super::tint::{self, Recolour, Surface};
 use super::{CORNER, Frame, Settings, Style, art};
 use crate::backdrop::corner_radius;
+use crate::kept::Kept;
 use crate::raster::{Canvas, Fill, Insets, Rect};
 use crate::shape::{self, Px, centre, mix, over, pack, smooth};
 use crate::style::{PartImage, State};
@@ -494,28 +495,19 @@ const EDGE_FADE: f64 = 24.0;
 pub fn client_glass_edges(s: &Settings) -> impl Fn(&mut Canvas, Rect, i32, State, i32) + use<> {
     let paints = SURFACES.map(|(surface, _)| Paint::new(s, surface));
     let turns = s.style == Style::Glass;
-    let kept: Mutex<Vec<(EdgesKey, Vec<u32>)>> = Mutex::default();
+    let kept = Mutex::new(Kept::new(EDGES_KEPT));
     move |c, band, client_h, state, d| {
         let inactive = state == State::Inactive;
         let key = (band.width, band.height, client_h, inactive, d);
         let (o, fade) = (CLIENT_EDGES * d, (EDGE_FADE * f64::from(d)) as i32);
         let left = -o..fade.min(band.width);
         let right = (band.width - fade).max(fade)..band.width + o;
-        let mut kept = lock(&kept);
-        let at = match kept.iter().position(|(k, _)| *k == key) {
-            Some(i) => i,
-            None => {
-                let p = &paints[usize::from(inactive)];
-                let turn = turns && band.height < client_h;
-                let strip = edge_strip(p, band, client_h, d, turn, (&left, &right));
-                kept.push((key, strip));
-                if kept.len() > EDGES_KEPT {
-                    kept.remove(0);
-                }
-                kept.len() - 1
-            }
-        };
-        let mut px = kept[at].1.iter();
+        let strip = lock(&kept).get(key, || {
+            let p = &paints[usize::from(inactive)];
+            let turn = turns && band.height < client_h;
+            Arc::new(edge_strip(p, band, client_h, d, turn, (&left, &right)))
+        });
+        let mut px = strip.iter();
         for row in -o..band.height {
             for col in left.clone().chain(right.clone()) {
                 let p = *px.next().expect("a pixel per strip cell");
@@ -527,9 +519,6 @@ pub fn client_glass_edges(s: &Settings) -> impl Fn(&mut Canvas, Rect, i32, State
 
 /// A few windows' sizes, focused and not.
 const EDGES_KEPT: usize = 8;
-
-/// Band width and height, client height, inactive, scale.
-type EdgesKey = (i32, i32, i32, bool, i32);
 
 /// Row by row over the `left`, then the `right` columns.
 fn edge_strip(

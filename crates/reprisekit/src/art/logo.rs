@@ -3,6 +3,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
+use crate::kept::Kept;
 use crate::raster::{Canvas, Rect};
 use crate::shape::segment_distance;
 use crate::theme::Color;
@@ -99,17 +100,8 @@ impl Ribbon {
 /// The ribbon's coverage at `px`, painted once per size and kept: the orb draws it on every bar
 /// redraw.
 fn path_coverage(px: usize) -> Vec<u8> {
-    static KEPT: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
-    let mut kept = reprisexdg::mutex::lock(&KEPT);
-    if let Some((_, m)) = kept.iter().find(|(n, _)| *n == px) {
-        return m.clone();
-    }
-    if kept.len() >= PATHS_KEPT {
-        kept.remove(0);
-    }
-    let m = paint_path(px);
-    kept.push((px, m.clone()));
-    m
+    static KEPT: Mutex<Kept<usize, Vec<u8>>> = Mutex::new(Kept::new(PATHS_KEPT));
+    reprisexdg::mutex::lock(&KEPT).get(px, || paint_path(px))
 }
 
 const PATHS_KEPT: usize = 8;

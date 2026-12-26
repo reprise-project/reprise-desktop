@@ -68,6 +68,7 @@ mod workspace;
 use reprisexdg::mutex::lock;
 use std::sync::{Arc, Mutex};
 
+use crate::kept::Kept;
 use crate::metrics::{ControlMetrics, PlacesMetrics, RebarMetrics};
 use crate::raster::Rect;
 use crate::style::{
@@ -304,7 +305,7 @@ fn style_key(s: &Settings) -> Settings {
 fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {
     let mut styles = lock(&STYLES);
     let key = style_key(s);
-    styles.get_or_insert_with((key, small_bar), || {
+    styles.get((key, small_bar), || {
         Arc::new(made(&key, small_bar, 1).with_rescale(move |n| made(&key, small_bar, n)))
     })
 }
@@ -387,32 +388,6 @@ fn onyx_orb(
     st.with_painted(Part::StartButton, move || onyxorb::orb(a.as_ref(), bar, scale))
         .with_painted(Part::StartAbove, move || onyxorb::above(b.as_ref(), scale))
         .with_painted(Part::StartDisc, move || onyxorb::disc(scheme.as_ref(), scale))
-}
-
-struct Kept<K, V> {
-    cap: usize,
-    entries: Vec<(K, V)>,
-}
-
-impl<K: PartialEq, V: Clone> Kept<K, V> {
-    const fn new(cap: usize) -> Self {
-        Kept { cap, entries: Vec::new() }
-    }
-
-    fn get_or_insert_with(&mut self, key: K, make: impl FnOnce() -> V) -> V {
-        let entry = match self.entries.iter().position(|(k, _)| *k == key) {
-            Some(i) => self.entries.remove(i),
-            None => {
-                if self.entries.len() >= self.cap {
-                    self.entries.remove(0);
-                }
-                (key, make())
-            }
-        };
-        let v = entry.1.clone();
-        self.entries.push(entry);
-        v
-    }
 }
 
 /// Labelled buttons have no art of their own here: they draw the small bar's task button.
@@ -1488,19 +1463,6 @@ mod tests {
         assert_eq!(d.material, Material::Frosted, "Frosted is the default");
         assert_eq!(d.frame, Frame::Rounded, "Rounded is the default");
         assert_eq!(Material::named("Smoked"), None, "the spelling is lower case");
-    }
-
-    #[test]
-    fn the_style_cache_keeps_the_most_recently_used() {
-        let mut kept = Kept::new(STYLES_KEPT);
-        for i in 0..STYLES_KEPT {
-            kept.get_or_insert_with(i, || i * 10);
-        }
-        assert_eq!(kept.get_or_insert_with(0, || 99), 0, "a kept value is reused");
-        kept.get_or_insert_with(STYLES_KEPT, || 80);
-        assert_eq!(kept.entries.len(), STYLES_KEPT, "the cache stays at its cap");
-        assert_eq!(kept.get_or_insert_with(0, || 99), 0, "the one just used stays");
-        assert_eq!(kept.get_or_insert_with(1, || 11), 11, "the least recently used went");
     }
 
     #[test]

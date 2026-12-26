@@ -10,6 +10,7 @@ use crate::blue::Tone;
 use crate::blue::powerpanel::{self, Glaze, Hue, Mark, RIM, glaze, state_of, title_text};
 use crate::blue::scheme::{LIT_INK, Scheme};
 use crate::cues::Cues;
+use crate::kept::Kept;
 use crate::logon::{
     Change, Logon, LogonLayout, Notes, Part, Plan, Screen, Show, Slice, UserNote, Window,
     fitted_label, media, message_lines, wrapped_rows,
@@ -356,41 +357,31 @@ const KEPT_BACKDROPS: usize = 4;
 
 /// A kept canvas's scheme, by address: a light scheme and its dark twin share a name.
 type SchemeKey = *const Scheme;
-type KeptBackdrops = Vec<((SchemeKey, i32, i32, i32, bool), Rc<Canvas>)>;
+type KeptBackdrops = Kept<(SchemeKey, i32, i32, i32, bool), Rc<Canvas>>;
 type KeptBand = Option<((SchemeKey, i32, i32, i32), Rc<Canvas>)>;
 
 thread_local! {
-    static BACKDROPS: RefCell<KeptBackdrops> = const { RefCell::new(Vec::new()) };
+    static BACKDROPS: RefCell<KeptBackdrops> = const { RefCell::new(Kept::new(KEPT_BACKDROPS)) };
     static BAND: RefCell<KeptBand> = const { RefCell::new(None) };
 }
 
 /// Drops the backdrops kept between repaints, each as large as its output; a host calls it once its
 /// last logon, lock or security page is gone.
 pub fn forget_art() {
-    BACKDROPS.take();
+    BACKDROPS.with_borrow_mut(|k| k.entries.clear());
     BAND.take();
 }
 
 /// For tests here and of a host.
 #[doc(hidden)]
 pub fn kept_art() -> usize {
-    BACKDROPS.with_borrow(Vec::len) + BAND.with_borrow(|b| usize::from(b.is_some()))
+    BACKDROPS.with_borrow(|k| k.entries.len()) + BAND.with_borrow(|b| usize::from(b.is_some()))
 }
 
 /// Kept since typing repaints the whole screen.
 fn cached_backdrop(sc: &Scheme, w: i32, h: i32, d: i32, field: bool) -> Rc<Canvas> {
     let key = (std::ptr::from_ref(sc), w, h, d, field);
-    BACKDROPS.with_borrow_mut(|kept| {
-        if let Some((_, c)) = kept.iter().find(|(k, _)| *k == key) {
-            return Rc::clone(c);
-        }
-        if kept.len() == KEPT_BACKDROPS {
-            kept.remove(0);
-        }
-        let c = Rc::new(drawn_backdrop(sc, w, h, d, field));
-        kept.push((key, Rc::clone(&c)));
-        c
-    })
+    BACKDROPS.with_borrow_mut(|k| k.get(key, || Rc::new(drawn_backdrop(sc, w, h, d, field))))
 }
 
 /// Kept since a key repaints the open tile's band under the password field.

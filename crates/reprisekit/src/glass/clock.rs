@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use super::Mode;
 use crate::clock::turns;
+use crate::kept::Kept;
 use crate::raster::Canvas;
 use crate::shape::{
     Px, Stops, ellipse, opaque, over, pack, polygon, premul, radial, scale, smooth, stroke,
@@ -307,31 +308,20 @@ impl Dial {
 /// The popup's and a desktop clock's, at two scales.
 const KEPT_DIALS: usize = 4;
 
-type KeptDials = Vec<((Mode, i32, i32), Rc<Dial>)>;
+type KeptDials = Kept<(Mode, i32, i32), Rc<Dial>>;
 
 thread_local! {
-    static DIALS: RefCell<KeptDials> = const { RefCell::new(Vec::new()) };
+    static DIALS: RefCell<KeptDials> = const { RefCell::new(Kept::new(KEPT_DIALS)) };
 }
 
 /// Kept, since a clock with a second hand repaints every second.
 fn dial(mode: Mode, side: i32, d: i32, r: &Round) -> Rc<Dial> {
-    let key = (mode, side, d);
-    DIALS.with_borrow_mut(|kept| {
-        if let Some((_, dial)) = kept.iter().find(|(k, _)| *k == key) {
-            return Rc::clone(dial);
-        }
-        if kept.len() == KEPT_DIALS {
-            kept.remove(0);
-        }
-        let dial = Rc::new(Dial::new(r, side * d));
-        kept.push((key, Rc::clone(&dial)));
-        dial
-    })
+    DIALS.with_borrow_mut(|k| k.get((mode, side, d), || Rc::new(Dial::new(r, side * d))))
 }
 
 /// Drops the dials kept between repaints; a host calls it once its clock popup closed.
 pub fn forget() {
-    DIALS.take();
+    DIALS.with_borrow_mut(|k| k.entries.clear());
 }
 
 /// The hands go over the kept dial only where they can reach, the layers in the whole clock's
@@ -486,9 +476,9 @@ mod tests {
                 }
             }
         }
-        assert!(DIALS.with_borrow(Vec::len) > 0);
+        assert!(DIALS.with_borrow(|k| !k.entries.is_empty()));
         forget();
-        assert_eq!(DIALS.with_borrow(Vec::len), 0);
+        assert!(DIALS.with_borrow(|k| k.entries.is_empty()));
     }
 
     #[test]
