@@ -209,10 +209,13 @@ impl State {
     }
 
     pub fn region_motion(&mut self, x: f64, y: f64) {
-        if let Some(v) = self.panels.region.as_mut() {
-            let e = v.model.motion((x as i32, y as i32));
-            self.apply_region(e);
-        }
+        let screen = |s: &State| s.region_output(&s.panels.region.as_ref()?.model);
+        let before = screen(self);
+        let Some(v) = self.panels.region.as_mut() else {
+            return;
+        };
+        let e = v.model.motion((x as i32, y as i32));
+        self.apply_region(if screen(self) == before { e } else { Event::Redraw });
     }
 
     /// A button went down or came up: the left one selects, a press of
@@ -551,6 +554,10 @@ mod tests {
         h.button(LEFT, false);
         h.state.open_region(false);
         assert_eq!(spot(&h), (b.x + 700, 500), "after a click, the tips start under the pointer");
+        h.pointer_to(f64::from(a.x + 500), 400.0);
+        let mode = h.state.panels.region.as_ref().expect("open").mode;
+        let tip = h.state.scene.position(mode).expect("the mode tip");
+        assert!(a.contains(tip.x, tip.y), "a move without a button takes them along: {tip:?}");
     }
 
     #[test]
