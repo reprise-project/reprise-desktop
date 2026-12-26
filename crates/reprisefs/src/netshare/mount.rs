@@ -394,7 +394,8 @@ fn outcome(done: Result<(), Failure>, reach: impl FnOnce() -> Reach) -> Result<(
             Reach::Unknown => Problem::UnknownHost,
             Reach::Refused => Problem::Refused,
             Reach::Silent => Problem::NoAnswer,
-            Reach::Open | Reach::Unsure => Problem::Other(message),
+            Reach::Unsure => Problem::Unclear,
+            Reach::Open => Problem::Other(message),
         },
     };
     Err(Failed::Error(problem))
@@ -894,7 +895,7 @@ mod tests {
             problem(Problem::NoAnswer),
             "a resolver or server that does not answer in time: the server could not be reached"
         );
-        assert_eq!(told(Reach::Unsure), problem(Problem::Other("Fehler".into())));
+        assert_eq!(told(Reach::Unsure), problem(Problem::Unclear));
         assert_eq!(
             told(Reach::Open),
             problem(Problem::Other("Fehler".into())),

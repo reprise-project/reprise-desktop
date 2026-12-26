@@ -171,6 +171,7 @@ fn problem_text(problem: &Problem, host: &str) -> String {
     match problem {
         Problem::NoGio => tr!("shares-problem-no-gio"),
         Problem::UnknownHost => tr!("shares-problem-unknown-host", host = host),
+        Problem::Unclear => tr!("shares-problem-unclear", host = host),
         Problem::Refused => tr!("shares-problem-refused", host = host),
         Problem::Denied => tr!("shares-problem-denied", host = host),
         Problem::NoAnswer => tr!("shares-problem-no-answer", host = host),
@@ -183,7 +184,7 @@ fn problem_text(problem: &Problem, host: &str) -> String {
 pub(crate) fn gio_problem_text(problem: &Problem, name: &str) -> String {
     match problem {
         Problem::NoGio => netshare::gio_missing(),
-        Problem::UnknownHost => tr!("gio-problem-unknown-host", name = name),
+        Problem::UnknownHost | Problem::Unclear => tr!("gio-problem-unknown-host", name = name),
         Problem::Refused => tr!("gio-problem-refused", name = name),
         Problem::Denied => tr!("gio-problem-denied", name = name),
         Problem::NoAnswer => tr!("gio-problem-no-answer", name = name),
