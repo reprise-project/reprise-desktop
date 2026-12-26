@@ -4,6 +4,7 @@ mod bus;
 
 pub use bus::{NmHandle, watch};
 
+use reprisebus::prop;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -528,24 +529,38 @@ pub struct DeviceProps {
     pub profile: Option<Profile>,
 }
 
-fn text(props: &Props, key: &str) -> String {
-    props.get(key).and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default()
+pub(crate) fn text(props: &Props, key: &str) -> String {
+    prop(props, key).unwrap_or_default()
 }
 
-fn uint(props: &Props, key: &str) -> u32 {
-    props.get(key).and_then(|v| u32::try_from(v.clone()).ok()).unwrap_or(0)
+pub(crate) fn uint(props: &Props, key: &str) -> u32 {
+    prop(props, key).unwrap_or(0)
 }
 
 fn flag(props: &Props, key: &str) -> bool {
-    props.get(key).and_then(|v| bool::try_from(v.clone()).ok()).unwrap_or(false)
+    prop(props, key).unwrap_or(false)
 }
 
-fn dicts(props: &Props, key: &str) -> Vec<Props> {
-    props.get(key).and_then(|v| Vec::<Props>::try_from(v.clone()).ok()).unwrap_or_default()
+pub(crate) fn dicts(props: &Props, key: &str) -> Vec<Props> {
+    prop(props, key).unwrap_or_default()
+}
+
+pub(crate) fn strings(props: &Props, key: &str) -> Vec<String> {
+    prop(props, key).unwrap_or_default()
 }
 
 fn ssid_of(props: &Props, key: &str) -> Ssid {
-    Ssid(props.get(key).and_then(|v| Vec::<u8>::try_from(v.clone()).ok()).unwrap_or_default())
+    Ssid(prop(props, key).unwrap_or_default())
+}
+
+/// A VPN's options, its secrets' flags among them.
+fn vpn_data(settings: &HashMap<String, Props>) -> HashMap<String, String> {
+    settings.get("vpn").and_then(|vpn| prop(vpn, "data")).unwrap_or_default()
+}
+
+/// Whom the profile is for; empty is every user of the computer.
+fn permissions(settings: &HashMap<String, Props>) -> Vec<String> {
+    settings.get("connection").map(|c| strings(c, "permissions")).unwrap_or_default()
 }
 
 /// The caller fills in `shell_name`, whose numbering needs every device, and `connected_since`.
@@ -623,10 +638,7 @@ fn fold_wifi(props: &DeviceProps) -> Wifi {
                 active: props.active_ap.as_deref() == Some(path.as_str()),
                 path: path.clone(),
                 ssid,
-                strength: ap
-                    .get("Strength")
-                    .and_then(|v| u8::try_from(v.clone()).ok())
-                    .unwrap_or(0),
+                strength: prop(ap, "Strength").unwrap_or(0),
                 security: Security::from_flags(
                     uint(ap, "Flags"),
                     uint(ap, "WpaFlags"),
@@ -1074,17 +1086,13 @@ fn parse_mac(text: &str) -> Option<[u8; 6]> {
 /// NetworkManager's rule: a `mac-address` must be the radio's, and the radio must be on no deny
 /// list (`mac-address-blacklist` on the bus, `mac-address-denylist` its newer name).
 fn mac_allows(w: &Props, mac: Option<[u8; 6]>) -> bool {
-    let bound = (w.get("mac-address"))
-        .and_then(|v| Vec::<u8>::try_from(v.clone()).ok())
-        .unwrap_or_default();
+    let bound: Vec<u8> = prop(w, "mac-address").unwrap_or_default();
     let Some(mac) = mac else {
         return bound.is_empty();
     };
     let denied = ["mac-address-denylist", "mac-address-blacklist"]
         .into_iter()
-        .filter_map(|key| w.get(key))
-        .filter_map(|v| Vec::<String>::try_from(v.clone()).ok())
-        .flatten()
+        .flat_map(|key| strings(w, key))
         .any(|entry| parse_mac(&entry) == Some(mac));
     (bound.is_empty() || bound == mac) && !denied
 }
@@ -1122,9 +1130,7 @@ pub fn known_on(
         };
         let has_key = s.get("802-11-wireless-security").is_none_or(psk_in_profile);
         let connection = s.get("connection");
-        let manual = (connection.and_then(|c| c.get("autoconnect")))
-            .and_then(|v| bool::try_from(v.clone()).ok())
-            == Some(false);
+        let manual = connection.and_then(|c| prop(c, "autoconnect")) == Some(false);
         let security = s.get("802-11-wireless-security");
         let profile = SavedProfile {
             uuid: uuid_of(s),
@@ -1149,18 +1155,12 @@ pub fn known_on(
     known
 }
 
-/// No `connection.permissions`: every user of the computer has the profile.
 pub fn shared(settings: &HashMap<String, Props>) -> bool {
-    (settings.get("connection").and_then(|c| c.get("permissions")))
-        .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-        .is_none_or(|p| p.is_empty())
+    permissions(settings).is_empty()
 }
 
 pub fn owned(settings: &HashMap<String, Props>, me: &str) -> bool {
-    let permissions = (settings.get("connection").and_then(|c| c.get("permissions")))
-        .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-        .unwrap_or_default();
-    crate::rules::owned_by(&permissions, me)
+    crate::rules::owned_by(&permissions(settings), me)
 }
 
 pub fn client_profiles(
@@ -1280,12 +1280,7 @@ pub fn uuid_of(settings: &HashMap<String, Props>) -> String {
 pub fn plugin_vpn(s: &HashMap<String, Props>) -> VpnEdit {
     let empty = Props::new();
     let vpn = s.get("vpn").unwrap_or(&empty);
-    let mut data: Vec<(String, String)> = vpn
-        .get("data")
-        .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
+    let mut data: Vec<(String, String)> = vpn_data(s).into_iter().collect();
     data.sort();
     VpnEdit::Plugin {
         uuid: uuid_of(s),
@@ -1332,10 +1327,7 @@ pub fn plugin_update(
     secrets: HashMap<String, String>,
 ) -> crate::wg::Settings {
     let mut dict: HashMap<String, String> = data.iter().cloned().collect();
-    let was = (current.get("vpn").and_then(|v| v.get("data")))
-        .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
-        .unwrap_or_default();
-    keep_vpn_flags(&was, &mut dict, typed);
+    keep_vpn_flags(&vpn_data(&current), &mut dict, typed);
     let mut out = owned_to_values(current);
     out.entry("connection".into()).or_default().insert("id".into(), name.trim().to_string().into());
     let vpn = out.entry("vpn".into()).or_default();
@@ -1423,15 +1415,18 @@ pub fn agent_key(security: &Props) -> bool {
     agent_flags(uint(security, flags)) != 0
 }
 
-/// Whether a secret of one of the group's EAP methods is left to a secret agent.
-pub fn agent_login(dot1x: &Props) -> bool {
-    let eap =
-        dot1x.get("eap").and_then(|v| Vec::<String>::try_from(v.clone()).ok()).unwrap_or_default();
+/// The secret of each of the group's EAP methods.
+fn login_secrets(dot1x: &Props) -> Vec<LoginSecret> {
     let phase2 = match text(dot1x, "phase2-auth") {
         auth if auth.is_empty() => text(dot1x, "phase2-autheap"),
         auth => auth,
     };
-    eap.iter().any(|m| agent_flags(uint(dot1x, LoginSecret::of(m, &phase2).flags_key())) != 0)
+    strings(dot1x, "eap").iter().map(|m| LoginSecret::of(m, &phase2)).collect()
+}
+
+/// Whether one of them is left to a secret agent.
+pub fn agent_login(dot1x: &Props) -> bool {
+    login_secrets(dot1x).iter().any(|s| agent_flags(uint(dot1x, s.flags_key())) != 0)
 }
 
 /// How many required keys are never saved, so the box asks them at every connect.
@@ -1464,12 +1459,7 @@ pub fn vpn_agent_secret(s: &HashMap<String, Props>) -> bool {
     let Some(vpn) = s.get("vpn") else {
         return false;
     };
-    let data: Vec<(String, String)> = vpn
-        .get("data")
-        .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
+    let data: Vec<(String, String)> = vpn_data(s).into_iter().collect();
     if text(vpn, "service-type").ends_with(".openvpn") {
         let c = crate::ovpn::from_data("", &data);
         return c.auth.user() && c.asked("password-flags");

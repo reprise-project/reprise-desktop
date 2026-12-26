@@ -97,7 +97,7 @@ fn wake_for_change(path: &str, iface: &str, changed: &Props) -> Option<Wake> {
     {
         return Some(Wake::Strength {
             path: path.to_string(),
-            strength: changed.get("Strength").and_then(|v| u8::try_from(v.clone()).ok()),
+            strength: prop(changed, "Strength"),
         });
     }
     Some(Wake::Bus)

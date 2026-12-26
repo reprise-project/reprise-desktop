@@ -65,15 +65,7 @@ impl Held {
                 let Some(dot1x) = current.get("802-1x") else {
                     return held;
                 };
-                let phase2 = match text(dot1x, "phase2-auth") {
-                    auth if auth.is_empty() => text(dot1x, "phase2-autheap"),
-                    auth => auth,
-                };
-                let eap = (dot1x.get("eap"))
-                    .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-                    .unwrap_or_default();
-                for m in eap {
-                    let secret = LoginSecret::of(&m, &phase2);
+                for secret in login_secrets(dot1x) {
                     let f = flags(dot1x, secret.flags_key());
                     match secret {
                         LoginSecret::Password => held.password = f,

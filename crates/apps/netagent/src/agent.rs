@@ -1717,7 +1717,6 @@ async fn flags_of(
 /// profile where it is stored, on disk or in memory.
 const UPDATE_NO_REAPPLY: u32 = 0x40;
 const SETTINGS_IFACE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
-const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
 
 /// A change of a profile's flags ([`remember::updated`]); None when it can't be made.
 type Reflag<'a> = &'a (dyn Fn(remember::Profile) -> Option<remember::Profile> + Sync);
@@ -1731,7 +1730,8 @@ async fn reflag(
 ) -> zbus::Result<()> {
     match reflag_once(system, path, edit, interactive).await {
         Err(e)
-            if reprisebus::error::name(&e).is_some_and(|n| n.as_str() == VERSION_ID_MISMATCH) =>
+            if reprisebus::error::name(&e)
+                .is_some_and(|n| n.as_str() == rules::VERSION_ID_MISMATCH) =>
         {
             log::info!("{path}: changed during the update; read again");
             reflag_once(system, path, edit, interactive).await
