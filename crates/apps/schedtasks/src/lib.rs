@@ -682,9 +682,7 @@ impl SchedTasks {
                 Reply::redraw()
             }
             keysym::RETURN | keysym::KP_ENTER if on_list => self.act(Act::Properties),
-            keysym::DELETE | keysym::KP_DELETE if on_list && k.mods == Default::default() => {
-                self.act(Act::Delete)
-            }
+            _ if on_list && k.is_delete() => self.act(Act::Delete),
             sym if editmenu::opens(sym, k.mods.shift) => {
                 let (x, y) = self.list.menu_anchor(&self.list.layout(r, ctx));
                 self.open_menu(x, y, ctx, true)

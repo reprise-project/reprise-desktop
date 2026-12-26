@@ -292,7 +292,7 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
         F2 => Command::Rename,
         keysym::F3 => Command::SearchFocus,
         keysym::F4 if !alt && !ctrl => Command::AddressDrop,
-        keysym::DELETE | keysym::KP_DELETE if !ctrl && !alt => Command::Delete { erase: shift },
+        _ if keysym::is_delete(sym, ctrl, alt) => Command::Delete { erase: shift },
         keysym::TAB | keysym::ISO_LEFT_TAB if ctrl && !alt => {
             Command::NextTab { back: shift || sym == keysym::ISO_LEFT_TAB }
         }

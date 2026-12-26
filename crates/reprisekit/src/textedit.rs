@@ -1313,6 +1313,11 @@ pub mod keysym {
     pub fn is_shift(sym: u32) -> bool {
         matches!(sym, SHIFT_L | SHIFT_R)
     }
+
+    /// Shift may be held; Ctrl or Alt makes it another chord.
+    pub fn is_delete(sym: u32, ctrl: bool, alt: bool) -> bool {
+        matches!(sym, DELETE | KP_DELETE) && !ctrl && !alt
+    }
     pub const CONTROL_L: u32 = 0xffe3;
     pub const CONTROL_R: u32 = 0xffe4;
     pub const KP_ADD: u32 = 0xffab;

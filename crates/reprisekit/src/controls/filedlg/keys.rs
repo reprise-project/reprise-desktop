@@ -420,9 +420,7 @@ impl FileDlg {
         }
         match sym {
             keysym::F2 if plain => Some(self.begin_rename()),
-            keysym::DELETE | keysym::KP_DELETE if !ctrl && !alt => {
-                Some(self.delete_selected(shift))
-            }
+            _ if keysym::is_delete(sym, ctrl, alt) => Some(self.delete_selected(shift)),
             keysym::MENU => Some(self.context_from_keys(r)),
             keysym::F10 if shift && !ctrl && !alt => Some(self.context_from_keys(r)),
             _ if ctrl && !shift && !alt && letter('a') => {
