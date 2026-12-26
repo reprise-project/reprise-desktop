@@ -184,7 +184,8 @@ mod tests {
         chmod(&t.path().join("sub"), 0o775);
         let set = |on| {
             let moves = crate::props::AttrMoves { read_only: Some(on), ..Default::default() };
-            crate::props::write_item(&t.path().join("sub"), &moves, None, true).unwrap();
+            let sub = crate::props::Inside::of(&t.path().join("sub"), &moves, None).unwrap();
+            assert!(sub.write(&Default::default()).failed.is_none());
         };
         set(true);
         for (f, m) in files.iter().zip(modes) {

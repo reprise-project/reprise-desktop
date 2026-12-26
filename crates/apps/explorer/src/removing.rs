@@ -11,6 +11,7 @@ use repriseapp::{Ctx, CutId, CutMoved, Reply};
 use reprisefs::bincap::Plan;
 use reprisefs::netshare::Share;
 use reprisefs::ops::{DropOp, Reason};
+use reprisefs::props::Inside;
 use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::replace::Replacing;
 use reprisefs::rights::{Picked, Room};
@@ -18,6 +19,7 @@ use reprisefs::trash::{Bins, Counted, Emptied};
 use reprisefs::undo::{Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::{InZip, Kind};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,6 +40,9 @@ pub(crate) enum Purpose {
     Rename,
     /// Who can open everything inside folders: one undo, and a box for what it left alone.
     Rights,
+    /// Attributes for everything inside folders: a box for what it could not change and for where
+    /// it was cut.
+    Attrs,
     /// Undo's steps: what they leave undone goes back on the stack.
     Undo,
 }
@@ -46,6 +51,27 @@ impl Purpose {
     /// An Undo meanwhile would reverse an older entry, which may be of the same files.
     fn holds_undo(self) -> bool {
         matches!(self, Purpose::Rotate | Purpose::Rename)
+    }
+}
+
+/// What a [`Purpose::Attrs`] did.
+#[derive(Default)]
+struct Attrs {
+    /// The folders with something in them that kept what it had, and why.
+    failed: Vec<(PathBuf, String)>,
+    reached: u64,
+    cut: bool,
+}
+
+impl Attrs {
+    fn left_box(self) -> Option<(String, Message)> {
+        let cut = self.cut.then(|| tr!("props-change-cut", count = self.reached));
+        let text = match (crate::props_host::change_failed_list(&self.failed), cut) {
+            (Some(failed), Some(cut)) => failed.then(cut),
+            (Some(failed), None) => failed,
+            (None, cut) => cut?.into(),
+        };
+        Some((tr!("props-title"), text))
     }
 }
 
@@ -106,6 +132,7 @@ pub(crate) struct Removing {
     turned: reprisefs::turn::Turned,
     /// What a change of permissions left alone.
     kept: Vec<(PathBuf, reprisefs::rights::Kept)>,
+    attrs: Attrs,
     /// A change of permissions too large for Undo, so not made: the end asks about it.
     no_undo: Option<Picked>,
     /// Keeps other windows' Undo off until the job's own entry is in the history
@@ -202,6 +229,13 @@ impl Removing {
             Removed::Allowed(done) => {
                 self.batch.extend(done.undo);
                 self.kept.extend(done.kept);
+            }
+            Removed::Attrs(done) => {
+                self.batch.extend(done.undo);
+                let failed = done.failed.map(|e| (path, reprisekit::ioerr::why(&e)));
+                self.attrs.failed.extend(failed);
+                self.attrs.reached += done.reached;
+                self.attrs.cut |= done.cut;
             }
             Removed::TooMuchToUndo(picked) => {
                 self.done -= 1;
@@ -366,6 +400,13 @@ impl PendingRemoval {
         Self::new(Purpose::Rights, Kind::Rights, from, paths, items)
     }
 
+    /// The changes of `insides`, folders in the one titled `from`.
+    pub(crate) fn attrs(insides: Vec<Inside>, from: String) -> Self {
+        let paths = insides.iter().map(|inside| inside.path.clone()).collect();
+        let items = insides.into_iter().map(|inside| Removal::Attrs(Box::new(inside))).collect();
+        Self::new(Purpose::Attrs, Kind::Attrs, from, paths, items)
+    }
+
     /// Undo's steps of `undo`; `erase` removes for good what `bins` refuse.
     pub(crate) fn undo(
         (undo, running): (Undo, Running),
@@ -498,6 +539,7 @@ impl Explorer {
             left_out: Default::default(),
             turned: Default::default(),
             kept: Vec::new(),
+            attrs: Attrs::default(),
             no_undo: None,
             turning: holds_undo.then(|| self.undos.hold_for_rotate()).flatten(),
             renames: renames.unwrap_or_default(),
@@ -514,16 +556,24 @@ impl Explorer {
 
     /// Cancel: the running removal stops at its next file and nothing queued behind it starts. A
     /// queued Undo or Redo is back in the history before the running job's end is recorded there.
-    pub(crate) fn cancel_removals(&mut self, ctx: &Ctx) {
-        for u in std::mem::take(&mut self.remove_queue).into_iter().filter_map(|p| p.undo) {
-            self.record_undos(ctx, move |undos| {
-                undos.put_back(u.undo, u.running, 0, None, u.reversed);
-            });
+    pub(crate) fn cancel_removals(&mut self, ctx: &mut Ctx) -> Reply {
+        let mut reply = Reply::redraw();
+        for p in std::mem::take(&mut self.remove_queue) {
+            if let Some(u) = p.undo {
+                self.record_undos(ctx, move |undos| {
+                    undos.put_back(u.undo, u.running, 0, None, u.reversed);
+                });
+            }
+            // The sheet shows it as written ([`crate::props_dialog::Props::sent`]).
+            if p.purpose == Purpose::Attrs {
+                reply = reply.and(self.insides_written(&p.paths, ctx));
+            }
         }
         self.waiting_undo = None;
         if let Some(r) = &self.removing {
             r.progress.meter.cancel();
         }
+        reply
     }
 
     pub(crate) fn poll_removal(&mut self, ctx: &mut Ctx) -> Option<Reply> {
@@ -573,6 +623,11 @@ impl Explorer {
                                 error = why.as_str()
                             ),
                         ),
+                        // Only a give-up comes this way.
+                        Purpose::Attrs => (
+                            tr!("props-title"),
+                            crate::props_host::change_failed_text(&r.paths[index], &why),
+                        ),
                         _ => (
                             reprisekit::kit_tr!("error-deleting"),
                             reprisefs::dialogops::delete_failed(name, &why),
@@ -580,7 +635,7 @@ impl Explorer {
                     };
                     let why = match r.purpose {
                         Purpose::Restore => Reason::Restore(why),
-                        Purpose::Rights => Reason::Allow(why),
+                        Purpose::Rights | Purpose::Attrs => Reason::Allow(why),
                         _ => Reason::Delete(why),
                     };
                     if r.progress.meter.cancelled() || r.purpose == Purpose::Empty {
@@ -624,6 +679,14 @@ impl Explorer {
             return Some(Reply::none());
         }
         let mut r = self.removing.take()?;
+        // A cancel between two folders comes with no event.
+        if r.purpose == Purpose::Attrs
+            && r.failed.is_none()
+            && r.progress.meter.cancelled()
+            && (1..r.paths.len()).contains(&r.done)
+        {
+            r.attrs.cut = true;
+        }
         self.job_ended(&r.progress.meter, ctx);
         let undo_failed = r.undo.as_ref().and_then(|u| u.error.as_ref());
         let redoing = r.undo.as_ref().is_some_and(|u| u.undo.redoing());
@@ -759,13 +822,14 @@ impl Explorer {
         if r.purpose == Purpose::Rename && r.failed.is_none() && !r.progress.meter.cancelled() {
             self.select_renamed(r.paths.clone(), r.since, ctx);
         }
-        if r.purpose == Purpose::Rights {
-            reply = reply.and(self.rights_written(&r.paths, ctx));
+        if matches!(r.purpose, Purpose::Rights | Purpose::Attrs) {
+            reply = reply.and(self.insides_written(&r.paths, ctx));
         }
         let warned = take(&mut r.left_out)
             .into_box()
             .or_else(|| reprisefs::turn::left_box(&not_turned))
-            .or_else(|| reprisefs::rights::kept_box(&take(&mut r.kept)));
+            .or_else(|| reprisefs::rights::kept_box(&take(&mut r.kept)))
+            .or_else(|| take(&mut r.attrs).left_box());
         if let Some((title, text)) = warned {
             reply = reply.and(self.warning_over(None, &title, text, ctx));
         }
@@ -864,8 +928,10 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::PendingRemoval;
+    use crate::dialogs::Dialog;
     use crate::tests::{folder_window, wake_until};
     use reprisebus::testbus::until;
+    use reprisefs::props::{Inside, InsideWrite};
     use reprisefs::removal::{RemoveEvent, RemoveJob, Removed};
     use reprisefs::undo::{Hold, SharedUndo};
 
@@ -882,6 +948,49 @@ mod tests {
         assert_eq!(ex.undos.held_by_job(), Some(Hold::Rotate));
         drop(given_up);
         assert_eq!(ex.undos.held_by_job(), None);
+    }
+
+    #[test]
+    fn a_change_of_everything_inside_says_what_it_could_not_change_and_where_it_was_cut() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        let inside = Inside::of(dir.path(), &Default::default(), Some(false)).expect("a folder");
+        let cut = "The change ended part of the way. It reached 7 items, which stay changed. The \
+                   rest keeps what it had.";
+        let both = "Cannot change a: full\nCannot change b: full";
+        // Of a cancelled one, how many folders it had not begun.
+        for (names, is_cut, cancelled, said) in [
+            (&[][..], false, None, None),
+            (&["a", "b"], false, None, Some(both.to_string())),
+            (&["a"], true, Some(0), Some(format!("Cannot change a: full\n\n{cut}"))),
+            (&[], true, Some(0), Some(cut.to_string())),
+            (&[], false, Some(1), Some(cut.to_string())),
+            (&[], false, Some(0), None),
+        ] {
+            let begun = names.len().max(1);
+            let insides = vec![inside.clone(); begun + cancelled.unwrap_or(0)];
+            let mut events = Vec::new();
+            for index in 0..begun {
+                let failed = names.get(index).map(|_| std::io::Error::other("full"));
+                let done = InsideWrite { failed, reached: 7, cut: is_cut, undo: None };
+                events.push(RemoveEvent::Done { index, removed: Removed::Attrs(done.into()) });
+            }
+            let mut job = PendingRemoval::attrs(insides, String::new());
+            job.paths.iter_mut().zip(names).for_each(|(path, name)| *path = name.into());
+            ex.remove(job, &ctx);
+            let r = ex.removing.as_mut().expect("the job");
+            r.job = RemoveJob::replaying(events);
+            if cancelled.is_some() {
+                r.progress.meter.cancel();
+            }
+            ex.finish_puts(&mut ctx);
+            let shown = match ex.dialog() {
+                Some(Dialog::Message { text, .. }) => Some(text.to_string()),
+                _ => None,
+            };
+            assert_eq!(shown, said, "{cancelled:?}");
+            ex.dismiss_up(&mut ctx);
+        }
     }
 
     #[test]

@@ -2,14 +2,16 @@
 
 use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
+use crate::progress::Meter;
 use crate::rights::{Picked, Rights};
 use crate::stillfile::StillKind;
+use crate::undo::ItemId;
 use reprisekit::controls::filesheet::Fixed;
 pub use reprisekit::i18n::{short_size, short_size_floor};
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr};
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -557,19 +559,6 @@ fn can_set_hidden(path: &Path, owner: u32, listed: bool) -> bool {
         || Mount::by_statfs(dir).remote
 }
 
-/// [`set_read_only`] down a whole tree ([`walk_tree`]); a symlink at `path` gets only
-/// [`set_read_only`].
-fn read_only_tree(path: &Path, on: bool, left: &mut Unchanged) {
-    match open_top(path) {
-        Ok(None) => left.note(Path::new(""), set_read_only(path, on)),
-        Ok(Some(top)) => {
-            left.note(Path::new(""), crate::readonly::set(&top, on));
-            write_inside(top, left, |held| crate::readonly::set(held, on));
-        }
-        Err(e) => left.note(Path::new(""), Err(e)),
-    }
-}
-
 /// What a write to an item and to everything in it could not change.
 #[derive(Default)]
 struct Unchanged {
@@ -607,16 +596,6 @@ impl Unchanged {
             why = reprisekit::ioerr::why(&e)
         );
         Err(crate::ops::of_entry(e.kind(), text))
-    }
-}
-
-/// The folder at `path`, held open; None for anything else, a link to a folder too.
-fn open_top(path: &Path) -> std::io::Result<Option<std::fs::File>> {
-    use crate::ops::at::{c_path, cwd, open_dir};
-    match open_dir(cwd(), &c_path(path)?, false) {
-        Ok(fd) => Ok(Some(fd.into())),
-        Err(e) if not_a_dir(&e) => Ok(None),
-        Err(e) => Err(e),
     }
 }
 
@@ -672,78 +651,192 @@ thread_local! {
     static BEFORE_ENTRY: std::cell::Cell<Option<EntryHook>> = const { std::cell::Cell::new(None) };
 }
 
-/// Runs `visit` with `top` and each folder in it, and goes into the folders `visit` leaves in the
-/// list, never through a link or onto another drive. One that cannot be read is noted in `left`.
-fn walk_tree(
-    top: std::fs::File,
-    left: &mut Unchanged,
-    mut visit: impl FnMut(&TreeDir, &mut Vec<(CString, bool)>, &mut Unchanged),
-) {
-    use std::os::unix::fs::MetadataExt;
-    let dev = match top.metadata() {
-        Ok(meta) => meta.dev(),
-        Err(e) => return left.note(Path::new(""), Err(e)),
+/// Read-only off, and the archive and index boxes, on the file or folder `held`.
+fn open_up(held: &std::fs::File, moves: &AttrMoves) -> std::io::Result<()> {
+    let mut done = match moves.read_only {
+        Some(false) => crate::readonly::set(held, false),
+        _ => Ok(()),
     };
-    let rel = PathBuf::new();
-    let mut next = Some(TreeDir { fd: top, rel, dev });
-    let mut pending: Vec<(Rc<TreeDir>, CString)> = Vec::new();
-    loop {
-        if let Some(dir) = next.take() {
-            let mut entries = crate::ops::entries_at(dir.fd.as_fd()).unwrap_or_else(|e| {
-                left.note(&dir.rel, Err(e));
-                Vec::new()
-            });
-            visit(&dir, &mut entries, left);
-            let dir = Rc::new(dir);
-            let folders = entries.into_iter().filter(|(_, is_dir)| *is_dir);
-            pending.extend(folders.map(|(name, _)| (dir.clone(), name)));
+    let kind = held.metadata()?.file_type();
+    // A pipe, a socket or a device takes no `user.` attribute.
+    if kind.is_file() || kind.is_dir() {
+        let at = crate::ops::at::proc_path(held.as_fd());
+        for (name, on) in moves.robots() {
+            done = done.and(crate::meta::set_robots(&at, name, on));
         }
-        let Some((parent, name)) = pending.pop() else {
-            return;
-        };
-        let rel = parent.rel.join(OsStr::from_bytes(name.to_bytes()));
-        match parent.entry(&name, true) {
-            Ok(fd) => next = fd.map(|fd| TreeDir { fd, rel, dev }),
-            Err(e) => left.note(&rel, Err(e)),
-        }
+    }
+    done
+}
+
+/// Read-only on, an item's last write: a folder that is shut takes no `.hidden`.
+fn shut(held: &std::fs::File, moves: &AttrMoves) -> std::io::Result<()> {
+    match moves.read_only {
+        Some(true) => crate::readonly::set(held, true),
+        _ => Ok(()),
     }
 }
 
-/// Runs `write` with every file and folder in `top`, not with `top` itself.
-fn write_inside(
-    top: std::fs::File,
-    left: &mut Unchanged,
-    write: impl Fn(&std::fs::File) -> std::io::Result<()>,
-) {
-    walk_tree(top, left, |dir, entries, left| {
-        if !dir.rel.as_os_str().is_empty() {
-            left.note(&dir.rel, write(&dir.fd));
-        }
-        for (name, _) in entries.iter().filter(|(_, is_dir)| !is_dir) {
-            let done = (dir.entry(name, false)).and_then(|held| held.map_or(Ok(()), |h| write(&h)));
-            left.note(&dir.rel.join(OsStr::from_bytes(name.to_bytes())), done);
-        }
-    });
+/// A folder whose changes go to everything in it too, on a job
+/// ([`crate::removal::Removal::Attrs`]).
+#[derive(Clone, Debug)]
+pub struct Inside {
+    pub path: PathBuf,
+    /// The folder they were asked for: another one that has its name by then gets none.
+    id: ItemId,
+    moves: AttrMoves,
+    hidden: Option<bool>,
 }
 
-/// Through the folders' `.hidden` lists, never a rename. Dotfiles are left alone and dotted folders
-/// not entered, so `.git` keeps what it had.
-fn hidden_tree(path: &Path, hide: bool, left: &mut Unchanged) {
-    let top = match open_top(path) {
-        Ok(Some(top)) => top,
-        Ok(None) => return,
-        Err(e) => return left.note(Path::new(""), Err(e)),
-    };
-    walk_tree(top, left, |dir, entries, left| {
-        entries.retain(|(name, _)| !name.to_bytes().starts_with(b"."));
-        entries.sort();
-        let names: Vec<&[u8]> = entries.iter().map(|(n, _)| n.to_bytes()).collect();
-        let (add, remove) = match hide {
-            true => (&names[..], &[][..]),
-            false => (&[][..], &names[..]),
+#[derive(Debug)]
+pub struct InsideWrite {
+    /// The Undo of the rights that the folder itself got.
+    pub undo: Option<crate::undo::Undoable>,
+    pub failed: Option<std::io::Error>,
+    /// How many items the walk came to, the folder with them.
+    pub reached: u64,
+    /// A cancel came before the rest.
+    pub cut: bool,
+}
+
+impl Inside {
+    /// None for what is no folder and for a link to one: their changes go to them alone.
+    pub fn of(path: &Path, moves: &AttrMoves, hidden: Option<bool>) -> Option<Inside> {
+        let meta = std::fs::symlink_metadata(path).ok().filter(|m| m.is_dir())?;
+        let (path, moves) = (path.to_path_buf(), moves.clone());
+        Some(Inside { path, id: ItemId::of(&meta), moves, hidden })
+    }
+
+    fn open(&self) -> std::io::Result<TreeDir> {
+        use crate::ops::at::{c_path, cwd, open_dir};
+        use std::os::unix::fs::MetadataExt;
+        let another = || std::io::Error::other(tr!("rights-another"));
+        let fd = match open_dir(cwd(), &c_path(&self.path)?, false) {
+            Err(e) if not_a_dir(&e) => return Err(another()),
+            fd => std::fs::File::from(fd?),
         };
-        left.note(&dir.rel, crate::hidden::edit_at(&dir.fd, add, remove));
-    });
+        let meta = fd.metadata()?;
+        match self.id.still(&ItemId::of(&meta), &self.path) {
+            true => Ok(TreeDir { fd, rel: PathBuf::new(), dev: meta.dev() }),
+            false => Err(another()),
+        }
+    }
+
+    /// Every write is tried until a cancel of `m`, which comes between two items.
+    pub(crate) fn write(&self, m: &Meter) -> InsideWrite {
+        let own = Path::new("");
+        let before = self.moves.before(&self.path);
+        let mut down = Down { of: self, m, left: Unchanged::default(), reached: 0 };
+        let went = self.open().map(|top| {
+            if self.moves.read_only == Some(false) {
+                down.left.note(own, crate::readonly::set(&top.fd, false));
+            }
+            if let Some(picked) = self.moves.alone(&self.path) {
+                down.left.note(own, crate::rights::allow(&self.path, picked));
+            }
+            if self.hidden == Some(false) {
+                down.left.note(own, crate::hidden::unlist(&self.path));
+            }
+            down.walk(top)
+        });
+        let cut = went.as_ref().is_ok_and(|whole| !whole);
+        down.left.note(own, went.map(drop));
+        let undo = before.and_then(|b| b.undo(&self.path));
+        InsideWrite { undo, failed: down.left.told().err(), reached: down.reached, cut }
+    }
+}
+
+/// The walk of [`Inside::write`].
+struct Down<'a> {
+    of: &'a Inside,
+    m: &'a Meter,
+    left: Unchanged,
+    reached: u64,
+}
+
+impl Down<'_> {
+    /// Goes through `top` and the folders in it, never through a link or onto another drive. False
+    /// at a cancel.
+    fn walk(&mut self, top: TreeDir) -> bool {
+        let dev = top.dev;
+        let mut next = Some(top);
+        let mut pending: Vec<(Rc<TreeDir>, CString)> = Vec::new();
+        loop {
+            if let Some(dir) = next.take() {
+                let Some(folders) = self.folder(&dir) else {
+                    return false;
+                };
+                let dir = Rc::new(dir);
+                pending.extend(folders.into_iter().map(|(name, _)| (dir.clone(), name)));
+            }
+            let Some((parent, name)) = pending.pop() else {
+                return true;
+            };
+            if self.m.hold().is_err() {
+                return false;
+            }
+            let rel = parent.rel.join(OsStr::from_bytes(name.to_bytes()));
+            match parent.entry(&name, true) {
+                Ok(fd) => next = fd.map(|fd| TreeDir { fd, rel, dev }),
+                Err(e) => self.left.note(&rel, Err(e)),
+            }
+        }
+    }
+
+    /// Writes the files of `dir`, its `.hidden` for those written and for its folders, never a
+    /// rename, and then `dir` itself. The folders to go into, None at a cancel.
+    fn folder(&mut self, dir: &TreeDir) -> Option<Vec<(CString, bool)>> {
+        let Inside { moves, hidden, .. } = self.of;
+        let dotted = |name: &[u8]| name.starts_with(b".");
+        let boxes = moves.boxes();
+        self.left.note(&dir.rel, open_up(&dir.fd, moves));
+        let entries = crate::ops::entries_at(dir.fd.as_fd()).unwrap_or_else(|e| {
+            self.left.note(&dir.rel, Err(e));
+            Vec::new()
+        });
+        let (mut folders, mut files): (Vec<_>, Vec<_>) =
+            entries.into_iter().partition(|(_, is_dir)| *is_dir);
+        let mut done = 0;
+        while done < files.len() && self.m.hold().is_ok() {
+            if boxes {
+                self.file(dir, &files[done].0);
+            }
+            self.m.removed();
+            done += 1;
+        }
+        let cut = done < files.len();
+        if cut {
+            files.truncate(done);
+            folders.clear();
+        }
+        // Dotfiles are left alone, and so is all in a dotted folder: `.git` keeps what it had.
+        if let Some(hide) = hidden.filter(|_| !dir.rel.iter().any(|n| dotted(n.as_bytes()))) {
+            let names = files.iter().chain(&folders).map(|(n, _)| n.to_bytes());
+            let mut names: Vec<&[u8]> = names.filter(|n| !dotted(n)).collect();
+            names.sort();
+            let (add, remove) = match hide {
+                true => (&names[..], &[][..]),
+                false => (&[][..], &names[..]),
+            };
+            self.left.note(&dir.rel, crate::hidden::edit_at(&dir.fd, add, remove));
+            if boxes {
+                // The edit may have made it.
+                self.file(dir, crate::hidden::FILE_C);
+            }
+        }
+        self.left.note(&dir.rel, shut(&dir.fd, moves));
+        self.reached += 1 + done as u64;
+        if !boxes {
+            folders.retain(|(name, _)| !dotted(name.to_bytes()));
+        }
+        (!cut).then_some(folders)
+    }
+
+    fn file(&mut self, dir: &TreeDir, name: &CStr) {
+        let moves = &self.of.moves;
+        let write = |held| open_up(&held, moves).and(shut(&held, moves));
+        let done = dir.entry(name, false).and_then(|held| held.map_or(Ok(()), write));
+        self.left.note(&dir.rel.join(OsStr::from_bytes(name.to_bytes())), done);
+    }
 }
 
 /// The attribute changes besides Hidden ([`write_item`]); None leaves one as it is.
@@ -754,8 +847,8 @@ pub struct AttrMoves {
     pub executable: Option<bool>,
     pub backup: Option<bool>,
     pub index: Option<bool>,
-    /// Who can open or change it. They have their own "everything inside", so [`write_item`]'s
-    /// `tree` leaves them alone; with it, [`write_item`] writes them to files alone.
+    /// Who can open or change it. They have their own "everything inside", which [`Inside`] leaves
+    /// alone; with it, [`write_item`] writes them to files alone.
     pub allow: Option<Picked>,
 }
 
@@ -767,6 +860,11 @@ impl AttrMoves {
     /// Whether a box moved, whose reach into a folder is asked about.
     pub fn boxes(&self) -> bool {
         [self.read_only, self.executable, self.backup, self.index] != [None; 4]
+    }
+
+    fn robots(&self) -> impl Iterator<Item = (&'static str, bool)> {
+        let robots = [(crate::meta::BACKUP, self.backup), (crate::meta::INDEX, self.index)];
+        robots.into_iter().filter_map(|(name, on)| Some((name, on?)))
     }
 
     /// The mode of the item at `path` before these go to it, where Undo is to give it back.
@@ -806,47 +904,6 @@ impl AttrMoves {
     }
 }
 
-/// Writes `moves` to `path`, and with `tree` to everything under it ([`walk_tree`]).
-fn attrs_to(path: &Path, moves: &AttrMoves, tree: bool, left: &mut Unchanged) {
-    let own = Path::new("");
-    match moves.read_only {
-        Some(on) if tree => read_only_tree(path, on, left),
-        Some(on) => left.note(own, set_read_only(path, on)),
-        None => {}
-    }
-    if let Some(on) = moves.executable {
-        left.note(own, set_executable(path, on));
-    }
-    if let Some(picked) = moves.alone(path) {
-        left.note(own, crate::rights::allow(path, picked));
-    }
-    let robots = [(crate::meta::BACKUP, moves.backup), (crate::meta::INDEX, moves.index)];
-    let robots: Vec<_> = (robots.iter()).filter_map(|&(name, on)| Some((name, on?))).collect();
-    for &(name, on) in &robots {
-        left.note(own, crate::meta::set_robots(path, name, on));
-    }
-    if robots.is_empty() || !tree {
-        return;
-    }
-    match open_top(path) {
-        Ok(Some(top)) => write_inside(top, left, |held| {
-            let kind = held.metadata()?.file_type();
-            // A pipe, a socket or a device takes no `user.` attribute.
-            if !kind.is_file() && !kind.is_dir() {
-                return Ok(());
-            }
-            let at = PathBuf::from(format!("/proc/self/fd/{}", held.as_raw_fd()));
-            let mut done = Ok(());
-            for &(name, on) in &robots {
-                done = done.and(crate::meta::set_robots(&at, name, on));
-            }
-            done
-        }),
-        Ok(None) => {}
-        Err(e) => left.note(own, Err(e)),
-    }
-}
-
 /// Where each item is now, the renames Hidden made (old path, new path, the item's
 /// [`crate::undo::item_id`]), and the first failure.
 #[derive(Clone, Debug, Default)]
@@ -856,14 +913,16 @@ pub struct SetWrite {
     pub failed: Vec<(PathBuf, String)>,
     /// The Undo of the rights it gave or took.
     pub allowed: Vec<crate::undo::Undoable>,
+    /// The folders that wait for the rest with everything inside.
+    pub inside: Vec<Inside>,
     /// The folders that wait for their choices with everything inside ([`AttrMoves::whole`]).
     pub whole: Vec<PathBuf>,
     /// The items that keep what they had, by name, as [`crate::rights::Allowed`] has them.
     pub kept: Vec<(PathBuf, crate::rights::Kept)>,
 }
 
-/// A set's OK or Apply: `moves` and Hidden's lists on every item. A failed write is logged, noted
-/// in [`SetWrite::failed`] and the rest go ahead. Blocks on the file system.
+/// A set's OK or Apply, which goes on past a failed write. With `tree` a folder waits in
+/// [`SetWrite::inside`]. Blocks on the file system.
 pub fn write_set(
     paths: Vec<PathBuf>,
     moves: AttrMoves,
@@ -888,11 +947,13 @@ pub fn write_set(
             out.kept.push((path.file_name().unwrap_or_default().into(), why));
         }
         let whole = moves.whole(&path);
-        let before = moves.before(&path);
-        if let Err(e) = write_item(&path, &moves, hidden, tree) {
+        let mut inside = tree.then(|| Inside::of(&path, &moves, hidden)).flatten();
+        undos.push(moves.before(&path).filter(|_| inside.is_none()));
+        if inside.is_none()
+            && let Err(e) = write_item(&path, &moves, hidden)
+        {
             out.failed.push((path.clone(), reprisekit::ioerr::why(&e)));
         }
-        undos.push(before);
         let name = path.file_name().unwrap_or_default().to_os_string();
         let wanted = hidden.map(|h| {
             let listed = crate::hidden::is_listed(&path);
@@ -917,43 +978,39 @@ pub fn write_set(
             }
             None => out.now.push(path),
         }
-        out.whole.extend(out.now.last().filter(|_| whole).cloned());
+        let now = out.now.last();
+        if let (Some(inside), Some(now)) = (&mut inside, now) {
+            inside.path.clone_from(now);
+        }
+        out.whole.extend(now.filter(|_| whole).cloned());
+        out.inside.extend(inside);
     }
     let undos = undos.iter().zip(&out.now);
     out.allowed = undos.filter_map(|(b, now)| b.as_ref()?.undo(now)).collect();
     out
 }
 
-/// Hidden's writes besides the item's own rename: a shown item leaves its folder's `.hidden`, and
-/// `tree` lists the names under a folder ([`hidden_tree`]).
-fn hidden_to(path: &Path, hide: bool, tree: bool, left: &mut Unchanged) {
-    if !hide {
-        left.note(Path::new(""), crate::hidden::unlist(path));
-    }
-    if tree {
-        hidden_tree(path, hide, left);
-    }
-}
-
-/// `tree` reaches under a real folder only, never through a symlink. Every write is tried; the
-/// error tells what [`Unchanged`] does.
-pub fn write_item(
-    path: &Path,
-    moves: &AttrMoves,
-    hidden: Option<bool>,
-    tree: bool,
-) -> std::io::Result<()> {
-    let tree = tree && is_real_dir(path);
-    let lock = moves.read_only == Some(true);
-    let before = AttrMoves { read_only: moves.read_only.filter(|_| !lock), ..moves.clone() };
+/// To the item at `path` alone, Hidden but for its rename. Every write is tried, Read-only last.
+pub fn write_item(path: &Path, moves: &AttrMoves, hidden: Option<bool>) -> std::io::Result<()> {
     let mut left = Unchanged::default();
-    attrs_to(path, &before, tree, &mut left);
-    if let Some(hide) = hidden {
-        hidden_to(path, hide, tree, &mut left);
+    let mut note = |done| left.note(Path::new(""), done);
+    if moves.read_only == Some(false) {
+        note(set_read_only(path, false));
     }
-    if lock {
-        let last = AttrMoves { read_only: Some(true), ..Default::default() };
-        attrs_to(path, &last, tree, &mut left);
+    if let Some(on) = moves.executable {
+        note(set_executable(path, on));
+    }
+    if let Some(picked) = moves.alone(path) {
+        note(crate::rights::allow(path, picked));
+    }
+    for (name, on) in moves.robots() {
+        note(crate::meta::set_robots(path, name, on));
+    }
+    if hidden == Some(false) {
+        note(crate::hidden::unlist(path));
+    }
+    if moves.read_only == Some(true) {
+        note(set_read_only(path, true));
     }
     left.told()
 }

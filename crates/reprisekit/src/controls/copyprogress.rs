@@ -40,6 +40,8 @@ pub enum Kind {
     Rename,
     /// Who can open everything inside a folder.
     Rights,
+    /// Read-only, Hidden and such on everything inside a folder.
+    Attrs,
     /// A zip written again with its password changed.
     Password(Rekey),
     /// A zip, both `from` and `to`, written again with items in it changed.
@@ -245,6 +247,10 @@ pub fn ended_note(
             tr!("copyprogress-done-rights", items = items),
             tr!("copyprogress-done-rotate-body", what = named, from = from),
         ),
+        Kind::Attrs => (
+            tr!("copyprogress-done-attrs", items = items),
+            tr!("copyprogress-done-rotate-body", what = named, from = from),
+        ),
         Kind::Password(rekey) => {
             (tr!("copyprogress-done-password", doing = rekey.name()), to.to_string())
         }
@@ -294,6 +300,7 @@ impl CopyProgress {
             Kind::Rotate => tr!("copyprogress-title-rotate"),
             Kind::Rename => tr!("copyprogress-title-rename"),
             Kind::Rights => tr!("copyprogress-title-rights"),
+            Kind::Attrs => tr!("copyprogress-title-attrs"),
             Kind::Password(rekey) => tr!("copyprogress-title-password", doing = rekey.name()),
             Kind::InZip(doing) => tr!("copyprogress-title-in-zip", doing = doing.name()),
         }
@@ -438,6 +445,7 @@ impl CopyProgress {
             Kind::Rotate => tr!("copyprogress-verb-rotate"),
             Kind::Rename => tr!("copyprogress-verb-rename"),
             Kind::Rights => tr!("copyprogress-verb-rights"),
+            Kind::Attrs => tr!("copyprogress-verb-attrs"),
             Kind::Password(rekey) => tr!("copyprogress-verb-password", doing = rekey.name()),
             Kind::InZip(doing) => tr!("copyprogress-verb-in-zip", doing = doing.name()),
         }
@@ -460,6 +468,7 @@ impl CopyProgress {
                     | Kind::Rotate
                     | Kind::Rename
                     | Kind::Rights
+                    | Kind::Attrs
                     | Kind::Password(_)
                     | Kind::InZip(InZip::Rename | InZip::New | InZip::Restore)
             ),
@@ -482,6 +491,7 @@ impl CopyProgress {
                 | Kind::Rotate
                 | Kind::Rename
                 | Kind::Rights
+                | Kind::Attrs
                 | Kind::Password(_)
                 | Kind::InZip(InZip::Rename | InZip::New | InZip::Restore) => End::Folder,
                 Kind::Delete => End::Bin,
@@ -616,6 +626,7 @@ impl CopyProgress {
             (Phase::Preparing, Kind::Rotate) => tr!("copyprogress-preparing-rotate"),
             (Phase::Preparing, Kind::Rename) => tr!("copyprogress-preparing-rename"),
             (Phase::Preparing, Kind::Rights) => tr!("copyprogress-preparing-rights"),
+            (Phase::Preparing, Kind::Attrs) => tr!("copyprogress-preparing-attrs"),
             (Phase::Preparing, Kind::Password(_) | Kind::InZip(_)) => {
                 tr!("copyprogress-preparing-zip")
             }
@@ -1016,6 +1027,7 @@ mod tests {
             Kind::Rotate,
             Kind::Rename,
             Kind::Rights,
+            Kind::Attrs,
             Kind::Empty,
             Kind::InZip(InZip::Delete),
         ] {

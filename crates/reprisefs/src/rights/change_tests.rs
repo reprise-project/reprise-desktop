@@ -728,11 +728,11 @@ fn a_choice_made_with_read_only_keeps_what_the_choice_did_not_move() {
     };
     let locked = moves(Some(true), others(Access::Open));
     let before = locked.before(&f).unwrap();
-    write_item(&f, &locked, None, false).unwrap();
+    write_item(&f, &locked, None).unwrap();
     assert_eq!(mode(&f), 0o444);
     let undo = before.undo(&f).unwrap();
     if crate::meta::get(&f, "user.reprise.read-only").is_ok_and(|n| n.is_some()) {
-        write_item(&f, &moves(Some(false), others(Access::None)), None, false).unwrap();
+        write_item(&f, &moves(Some(false), others(Access::None)), None).unwrap();
         assert_eq!(mode(&f), 0o660, "the group writes again");
         chmod(&f, 0o444);
     }

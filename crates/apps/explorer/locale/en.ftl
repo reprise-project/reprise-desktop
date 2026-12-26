@@ -465,6 +465,7 @@ copy-holds-off-creating-shortcuts = Creating shortcuts
 copy-holds-off-rotating-pictures = Rotating pictures
 copy-holds-off-renaming-files = Renaming files
 copy-holds-off-changing-permissions = Changing permissions
+copy-holds-off-changing-attributes = Changing attributes
 copy-holds-off-password = { $doing ->
     [remove] Removing a password
     [change] Changing a password
@@ -683,6 +684,12 @@ props-choice-differs = Differs between the items
 # The size of a folder the user may not open.
 props-size-not-known = Not known
 props-change-failed = Cannot change { $name }: { $e }
+# Cancel, or a drive that stopped answering, ended a change of a folder and everything in it after
+# $count items.
+props-change-cut = The change ended part of the way. It reached { $count ->
+    [one] 1 item, which stays
+   *[other] { $count } items, which stay
+} changed. The rest keeps what it had.
 props-dialog-title = { $caption } Properties
 
 ## Compressed folders

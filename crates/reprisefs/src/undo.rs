@@ -1931,7 +1931,7 @@ pub struct ItemId {
 }
 
 impl ItemId {
-    fn of(m: &std::fs::Metadata) -> ItemId {
+    pub(crate) fn of(m: &std::fs::Metadata) -> ItemId {
         let born = || m.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok();
         let born = match m.is_dir() {
             true => Some(0),

@@ -582,6 +582,23 @@ impl Props {
             || self.new_label().is_some()
     }
 
+    /// Its attributes went to a job: they count as its own from here on, so that only what is
+    /// picked after them is unsaved.
+    pub(crate) fn sent(&mut self) {
+        self.opened_read_only = filesheet::read_only(self.general());
+        let hidden = filesheet::hidden_state(self.general());
+        let on = |state: CheckState| (state != CheckState::Mixed).then(|| state.is_on());
+        match &mut self.set {
+            Some(set) => (set.read_only, set.hidden) = (on(self.opened_read_only), on(hidden)),
+            None => self.info.hidden = hidden.is_on(),
+        }
+        self.robots = self.robots_shown();
+        self.adv = None;
+        self.asked = Asked::default();
+        self.start_rights();
+        self.sheet.set_apply_enabled(self.dirty());
+    }
+
     pub fn shown_picture(&self) -> Option<&Path> {
         match &self.picture_chosen {
             Some(chosen) => chosen.as_deref(),
