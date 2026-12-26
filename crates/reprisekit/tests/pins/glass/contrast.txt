@@ -139,8 +139,8 @@ Glass High Contrast White CaptionGroup 182506c59c776604 d382caf26e11de31
 Glass High Contrast White MaxCaptionGroup e4ba9a7783349f9d 69387730bf5615e7
 Glass High Contrast White CloseButton f7672ec5e67e4cf4 2361b1dfea32c3ce
 Glass High Contrast White MinCloseGroup 75f37a981da74a0f 811d07aa7e3a52e3
-Glass High Contrast White StartShutdown 1027f08ab79bd896 bce86add2e3db0c0
-Glass High Contrast White StartShutdownArrow 8fd36b6ec11babd0 77f6479bd47c718c
+Glass High Contrast White StartShutdown bab6628c9883f896 82a06e34eb1e5f40
+Glass High Contrast White StartShutdownArrow 7c78079827b7fb48 d05b57c6f4a3fa3c
 Glass High Contrast White StartButton 5b634d750517fada 4ee8d22c38b99c78
 Glass High Contrast White StartAbove 4601a6bd40adbb60 0d51f266a693906c
 Glass High Contrast White StartDisc 1666022dfffc480e 4ce9d47c88513650
