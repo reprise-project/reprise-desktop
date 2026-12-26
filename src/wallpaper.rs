@@ -11,9 +11,8 @@ use std::time::Duration;
 use reprise_decode_protocol::client::{self, NoPicture, SLACK};
 use reprise_decode_protocol::{Format, PROGRAM, Request};
 
-use image::metadata::Orientation;
 use reprisefs::imagesize::jpeg_coefficients;
-use reprisefs::pictures::{self, quarter_turned};
+use reprisefs::pictures::{self, TooLarge, quarter_turned};
 use reprisekit::wallpaper::{DECODE_DEADLINE, MAX_BYTES, MAX_SIDE};
 pub use reprisekit::wallpaper::{Position, compose, composed_known};
 use reprisekit::wallpapers::{self, Builtin};
@@ -293,27 +292,15 @@ impl Decoded {
         reprisekit::icon::premultiply(argb)
     }
 
-    /// The picture turned and flipped as `o` says; None when `bytes` does not fill `w` x `h`.
-    fn oriented(self, o: Orientation) -> Option<Decoded> {
-        use image::DynamicImage as D;
-        if o == Orientation::NoTransforms {
-            return Some(self);
-        }
-        let (w, h, bytes) = (self.w, self.h, self.bytes);
-        let mut img = match self.n {
-            1 => D::ImageLuma8(image::GrayImage::from_raw(w, h, bytes)?),
-            3 => D::ImageRgb8(image::RgbImage::from_raw(w, h, bytes)?),
-            _ => D::ImageRgba8(image::RgbaImage::from_raw(w, h, bytes)?),
+    fn of(img: image::DynamicImage, full: (u32, u32)) -> Decoded {
+        let (w, h) = (img.width(), img.height());
+        let (n, bytes) = match img {
+            image::DynamicImage::ImageLuma8(b) => (1, b.into_raw()),
+            image::DynamicImage::ImageRgb8(b) => (3, b.into_raw()),
+            image::DynamicImage::ImageRgba8(b) => (4, b.into_raw()),
+            other => (4, other.to_rgba8().into_raw()),
         };
-        img.apply_orientation(o);
-        let (fw, fh) = self.full;
-        Some(Decoded {
-            w: img.width(),
-            h: img.height(),
-            full: if quarter_turned(o) { (fh, fw) } else { (fw, fh) },
-            n: self.n,
-            bytes: img.into_bytes(),
-        })
+        Decoded { w, h, full, n, bytes }
     }
 }
 
@@ -433,72 +420,22 @@ fn image_decoded(path: &Path) -> Option<Decoded> {
         log::warn!("wallpaper {}: refusing {w}x{h}", path.display());
         return None;
     }
-    let (n, bytes) = match img {
-        image::DynamicImage::ImageLuma8(b) => (1, b.into_raw()),
-        image::DynamicImage::ImageRgb8(b) => (3, b.into_raw()),
-        image::DynamicImage::ImageRgba8(b) => (4, b.into_raw()),
-        other => (4, other.to_rgba8().into_raw()),
-    };
-    Some(Decoded { w, h, full: (w, h), n, bytes })
+    Some(Decoded::of(img, (w, h)))
 }
 
-/// Decodes at the smallest DCT scale (1/8 to 1) whose both sides reach `cover(full width, full
-/// height)`, which takes and gives upright sizes; None for anything but a grey or RGB JPEG. One past
-/// [`MAX_BYTES`] with what its decoder holds of the whole picture is refused with a log line.
+/// [`pictures::jpeg_reduced`] in [`MAX_BYTES`]; a refusal is logged.
 fn jpeg_scaled(
     path: &Path,
     cover: impl FnOnce(u32, u32) -> (u32, u32),
 ) -> Option<Result<Decoded, TooLarge>> {
-    let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
-    let held = jpeg_coefficients(&mut file)?;
-    file.rewind().ok()?;
-    let mut dec = jpeg_decoder::Decoder::new(file);
-    dec.read_info().ok()?;
-    let info = dec.info()?;
-    // Its decoder here holds several times the picture; the other one needs none of it.
-    if info.coding_process == jpeg_decoder::CodingProcess::Lossless {
-        return None;
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let cover = |w: u32, h: u32| (w.max(h) <= MAX_SIDE).then(|| cover(w, h));
+    let decoded = pictures::jpeg_reduced(file, cover, MAX_BYTES, MAX_BYTES)?;
+    if decoded.is_err() {
+        log::warn!("wallpaper {}: passes {MAX_BYTES} bytes", path.display());
     }
-    let orientation = (dec.exif_data())
-        .and_then(Orientation::from_exif_chunk)
-        .unwrap_or(Orientation::NoTransforms);
-    let (sw, sh) = (info.width as u32, info.height as u32);
-    let n = match info.pixel_format {
-        jpeg_decoder::PixelFormat::L8 => 1,
-        jpeg_decoder::PixelFormat::RGB24 => 3,
-        _ => return None,
-    };
-    if sw == 0 || sh == 0 || sw > MAX_SIDE || sh > MAX_SIDE {
-        return None;
-    }
-    let (cw, ch) = match quarter_turned(orientation) {
-        true => {
-            let (w, h) = cover(sh, sw);
-            (h, w)
-        }
-        false => cover(sw, sh),
-    };
-    let eighths = |len: u32, k: u32| (len * k).div_ceil(8);
-    let k = [1, 2, 4, 8]
-        .into_iter()
-        .find(|&k| eighths(sw, k) >= cw && eighths(sh, k) >= ch)
-        .unwrap_or(8);
-    if u64::from(eighths(sw, k)) * u64::from(eighths(sh, k)) * n as u64 + held > MAX_BYTES {
-        log::warn!("wallpaper {}: {sw}x{sh} passes {MAX_BYTES} bytes", path.display());
-        return Some(Err(TooLarge));
-    }
-    // The decoder takes a scale when either side reaches the request, so ask for both sides at `k`.
-    let (dw, dh) = dec.scale(eighths(sw, k) as u16, eighths(sh, k) as u16).ok()?;
-    let bytes = dec.decode().ok()?;
-    let (w, h) = (dw as u32, dh as u32);
-    (bytes.len() == w as usize * h as usize * n)
-        .then_some(Decoded { w, h, full: (sw, sh), n, bytes })?
-        .oriented(orientation)
-        .map(Ok)
+    Some(decoded.map(|d| Decoded::of(d.img, d.full)))
 }
-
-/// A JPEG refused, which no other decoder may read either.
-struct TooLarge;
 
 /// `px` reads premultiplied ARGB. Center trims an even count, so `compose` centres alike.
 fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Cut) -> Loaded {
@@ -714,21 +651,6 @@ mod tests {
     }
 
     #[test]
-    fn a_jpeg_decodes_at_the_smallest_dct_scale_covering_the_fit() {
-        let path = written("scale.jpg", image::ImageFormat::Jpeg);
-        let size = |w, h| {
-            jpeg_scaled(&path, |sw, sh| grown_size(sw, sh, (w, h)))
-                .and_then(Result::ok)
-                .map(|d| (d.w, d.h, d.n))
-        };
-        let (eighth, half, whole) = (size(8, 6), size(20, 20), size(100, 100));
-        std::fs::remove_file(&path).unwrap();
-        assert_eq!(eighth, Some((8, 6, 3)), "fit 8x6: 1/8");
-        assert_eq!(half, Some((32, 24, 3)), "fit 20x15: 1/4 is 16x12, short of it");
-        assert_eq!(whole, Some((64, 48, 3)), "fit 100x75: full size");
-    }
-
-    #[test]
     fn a_jpeg_whose_decoder_holds_more_than_the_limit_is_refused_under_every_position() {
         let dir = folder("held");
         let small = include_bytes!("../crates/reprisefs/src/progressive.jpg");
@@ -743,10 +665,14 @@ mod tests {
         };
         let path = dir.join("small.jpg");
         std::fs::write(&path, small).unwrap();
+        let cut = dir.join("cut.jpg");
+        std::fs::write(&cut, &small[..small.len() * 2 / 3]).unwrap();
         for position in [Position::Fill, Position::Center] {
-            let d =
-                decoded_for(&path, Cut { position, ..ROOMY }, &Helper::INSTALLED, Wanted::WHOLE);
-            assert_eq!(d.map(|d| d.full), Some((64, 48)), "{position:?}");
+            for path in [&path, &cut] {
+                let shown = Cut { position, ..ROOMY };
+                let d = decoded_for(path, shown, &Helper::INSTALLED, Wanted::WHOLE);
+                assert_eq!(d.map(|d| d.full), Some((64, 48)), "{position:?} {path:?}");
+            }
         }
         let limits = |p: &Path| matches!(decode(p), Err(image::ImageError::Limits(_)));
         let huge = sized("huge.jpg", 16_384);

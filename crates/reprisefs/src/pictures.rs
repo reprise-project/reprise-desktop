@@ -1,9 +1,12 @@
 //! Wallpaper pictures: which files count and a folder's order, so the compositor's slideshow,
 //! Settings' monitor and the Photos saver ([`photos_under`]) agree.
 
+use crate::imagesize::jpeg_coefficients;
+use image::metadata::Orientation;
 use reprisekit::names::natural_key;
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
 /// The extensions of the formats the compositor decodes a wallpaper from.
@@ -186,17 +189,14 @@ pub fn roll() -> u32 {
 }
 
 /// Whether `o` turns a picture a quarter, swapping its sides.
-pub fn quarter_turned(o: image::metadata::Orientation) -> bool {
-    use image::metadata::Orientation as O;
+pub fn quarter_turned(o: Orientation) -> bool {
+    use Orientation as O;
     matches!(o, O::Rotate90 | O::Rotate270 | O::Rotate90FlipH | O::Rotate270FlipH)
 }
 
 /// `c` turned and flipped by `o`, as `image::DynamicImage::apply_orientation` does.
-pub fn oriented(
-    c: reprisekit::raster::Canvas,
-    o: image::metadata::Orientation,
-) -> reprisekit::raster::Canvas {
-    if o == image::metadata::Orientation::NoTransforms {
+pub fn oriented(c: reprisekit::raster::Canvas, o: Orientation) -> reprisekit::raster::Canvas {
+    if o == Orientation::NoTransforms {
         return c;
     }
     let turn = crate::orient::Orient::from_exif(o.to_exif().into()).expect("one of the eight");
@@ -205,9 +205,156 @@ pub fn oriented(
     reprisekit::raster::Canvas::from_pixels(w, h, turn.apply(&c.pixels, size))
 }
 
+/// A JPEG's file, which ends in an error past as many scans as the image crate's decoder takes: each
+/// goes over the whole picture, and an empty one is ten bytes.
+struct Scans<R> {
+    file: R,
+    left: u8,
+    after_ff: bool,
+}
+
+impl<R: Read> Read for Scans<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.file.read(buf)?;
+        for &b in &buf[..n] {
+            if self.after_ff && b == 0xda {
+                self.left = self.left.checked_sub(1).ok_or(std::io::ErrorKind::InvalidData)?;
+            }
+            self.after_ff = b == 0xff;
+        }
+        Ok(n)
+    }
+}
+
+/// A JPEG that no decoder may read, as it takes more memory than allowed.
+#[derive(Debug)]
+pub struct TooLarge;
+
+/// A JPEG decoded at a part of its `full` size, both upright.
+pub struct Reduced {
+    pub img: image::DynamicImage,
+    pub full: (u32, u32),
+}
+
+/// At the least of 1/8, 1/4, 1/2 and 1 that reaches `cover` of its upright size, in `pixels` bytes,
+/// `all` with its [`jpeg_coefficients`]. None for a JPEG to decode whole.
+pub fn jpeg_reduced(
+    mut file: impl Read + Seek,
+    cover: impl FnOnce(u32, u32) -> Option<(u32, u32)>,
+    pixels: u64,
+    all: u64,
+) -> Option<Result<Reduced, TooLarge>> {
+    use jpeg_decoder::{CodingProcess, PixelFormat};
+    let held = jpeg_coefficients(&mut file)?;
+    file.rewind().ok()?;
+    let mut dec = jpeg_decoder::Decoder::new(Scans { file, left: 100, after_ff: false });
+    dec.read_info().ok()?;
+    let info = dec.info()?;
+    let n = match (info.coding_process, info.pixel_format) {
+        // Several times the picture is held for it here, and the whole decode holds none of that.
+        (CodingProcess::Lossless, _) => return None,
+        (_, PixelFormat::L8) => 1,
+        (_, PixelFormat::RGB24) => 3,
+        _ => return None,
+    };
+    let turn = (dec.exif_data())
+        .and_then(Orientation::from_exif_chunk)
+        .unwrap_or(Orientation::NoTransforms);
+    let turned = |(w, h)| if quarter_turned(turn) { (h, w) } else { (w, h) };
+    let (w, h) = (u32::from(info.width), u32::from(info.height));
+    let full = turned((w, h));
+    let (cw, ch) = turned(cover(full.0, full.1)?);
+    let at = |k: u32| ((w * k).div_ceil(8), (h * k).div_ceil(8));
+    let k = [1, 2, 4].into_iter().find(|&k| at(k).0 >= cw && at(k).1 >= ch).unwrap_or(8);
+    let (w, h) = at(k);
+    let bytes = u64::from(w) * u64::from(h) * n;
+    if bytes > pixels || bytes + held > all {
+        return Some(Err(TooLarge));
+    }
+    // The decoder takes a scale when either side reaches the request, so ask for both sides at `k`.
+    let (w, h) = dec.scale(w as u16, h as u16).ok()?;
+    let (w, h, bytes) = (w.into(), h.into(), dec.decode().ok()?);
+    let mut img = match n {
+        1 => image::GrayImage::from_raw(w, h, bytes)?.into(),
+        _ => image::DynamicImage::from(image::RgbImage::from_raw(w, h, bytes)?),
+    };
+    img.apply_orientation(turn);
+    Some(Ok(Reduced { img, full }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 64x48, red left and blue right, written by cjpeg of libjpeg-turbo 3.2.1 with `-progressive`.
+    const PROGRESSIVE: &[u8] = include_bytes!("progressive.jpg");
+
+    fn reduced(jpeg: &[u8], w: u32, h: u32) -> Option<Result<Reduced, TooLarge>> {
+        let cover = |fw, fh| (w < fw).then_some((w, h.min(fh)));
+        jpeg_reduced(std::io::Cursor::new(jpeg), cover, 64 * 48 * 3, 64 * 48 * 6)
+    }
+
+    /// 64x48, white left and black right.
+    fn grey() -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::GrayImage::from_fn(64, 48, |x, _| image::Luma([if x < 32 { 255 } else { 0 }]))
+            .write_to(&mut out, image::ImageFormat::Jpeg)
+            .unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn a_jpeg_is_reduced_to_the_smallest_part_that_covers_and_turned_upright() {
+        // A big-endian TIFF header and one IFD0 entry: Orientation (0x0112), SHORT, 1, turn right.
+        let exif = b"\xff\xe1\0\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        let turned = [&PROGRESSIVE[..2], exif, &PROGRESSIVE[2..]].concat();
+        for (name, jpeg, (w, h), size, full) in [
+            ("an eighth", PROGRESSIVE, (8, 6), (8, 6), (64, 48)),
+            ("a quarter is too low", PROGRESSIVE, (16, 13), (32, 24), (64, 48)),
+            ("past half", PROGRESSIVE, (40, 30), (64, 48), (64, 48)),
+            ("turned", &turned, (6, 8), (6, 8), (48, 64)),
+            ("turned, a quarter is too narrow", &turned, (13, 8), (24, 32), (48, 64)),
+            ("grey", &grey(), (16, 12), (16, 12), (64, 48)),
+        ] {
+            let r = reduced(jpeg, w, h).expect(name).expect(name);
+            assert_eq!(((r.img.width(), r.img.height()), r.full), (size, full), "{name}");
+            let img = r.img.to_rgb8();
+            let (first, last) = (img.get_pixel(0, 0).0, img.get_pixel(size.0 - 1, size.1 - 1).0);
+            assert!(first[0] > 0xe0 && last[0] < 0x20, "{name}: {first:?} {last:?}");
+        }
+    }
+
+    #[test]
+    fn a_jpeg_past_its_limits_is_refused_and_one_of_another_kind_is_left_to_the_whole_decode() {
+        let patched = |mut jpeg: Vec<u8>, kind: u8, h: u16, w: u16| {
+            let sof = jpeg.windows(2).position(|m| m == [0xff, 0xc0] || m == [0xff, 0xc2]).unwrap();
+            jpeg[sof + 1] = kind;
+            jpeg[sof + 5..sof + 7].copy_from_slice(&h.to_be_bytes());
+            jpeg[sof + 7..sof + 9].copy_from_slice(&w.to_be_bytes());
+            jpeg
+        };
+        let progressive = PROGRESSIVE.to_vec();
+        let refused = |jpeg: &[u8]| matches!(reduced(jpeg, 8, 6), Some(Err(TooLarge)));
+        assert!(refused(&patched(progressive.clone(), 0xc2, 96, 64)), "its coefficients");
+        // `n` in all, the last of its ten said again before the EOI.
+        let scans = |n: usize| {
+            let last = progressive.windows(2).rposition(|m| m == [0xff, 0xda]).unwrap();
+            let (jpeg, end) = progressive.split_at(progressive.len() - 2);
+            [jpeg, &jpeg[last..].repeat(n - 10), end].concat()
+        };
+        assert!(reduced(&scans(100), 8, 6).is_some_and(|r| r.is_ok()), "a hundred scans");
+        let sequential = patched(progressive.clone(), 0xc0, 2048, 2048);
+        assert!(refused(&sequential), "a sequential one's pixels at an eighth");
+        for (name, jpeg) in [
+            ("lossless", patched(grey(), 0xc3, 2048, 2048)),
+            ("cut short", progressive[..progressive.len() * 2 / 3].to_vec()),
+            ("a scan too many", scans(101)),
+            ("no JPEG", b"BM".to_vec()),
+        ] {
+            assert!(reduced(&jpeg, 8, 6).is_none(), "{name}");
+        }
+        assert!(reduced(PROGRESSIVE, 64, 48).is_none(), "as large as the picture");
+    }
 
     #[test]
     fn a_canvas_turns_as_the_image_crate_turns_a_picture() {

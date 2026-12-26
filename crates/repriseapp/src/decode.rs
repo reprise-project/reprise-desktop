@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use reprisefs::icc::Embedded;
-use reprisefs::pngturn;
+use reprisefs::{pictures, pngturn};
 use reprisekit::icon::premultiply;
 use reprisekit::icontheme::png_to_canvas_resampled;
 use reprisekit::raster::Canvas;
@@ -197,15 +197,31 @@ impl ImageDecoder for ImageCrateDecoder {
     fn decode(&self, bytes: &[u8], max: (u32, u32), budget: Budget) -> Result<Decoded, Unread> {
         use image::ImageDecoder as _;
         use image::metadata::Orientation;
-        let mut decoder = open_capped(bytes, budget.pixels)?;
+        if let Some(d) = jpeg_fitted(bytes, max, budget) {
+            return d;
+        }
+        let mut decoder = open(bytes, budget.pixels)?;
         let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
         if orientation == Orientation::NoTransforms
-            && let Some(fitted) = png_fitted(bytes, decoder.dimensions(), max)
+            && decoder.total_bytes() <= VIEWER_MAX_BYTES
+            && let Some(fitted) = png_fitted(bytes, decoder.dimensions(), max, budget.pixels)
         {
             return Ok(fitted);
         }
-        decode_whole(decoder, orientation, max)
+        decode_whole(capped(decoder, budget.pixels)?, orientation, max)
     }
+}
+
+/// None for a picture that decodes whole.
+fn jpeg_fitted(bytes: &[u8], max: (u32, u32), budget: Budget) -> Option<Result<Decoded, Unread>> {
+    // Twice the fit, as a box of one pixel beside one of two is uneven.
+    let cover = |w, h| {
+        let (fw, fh) = reprisekit::raster::fit_size(w, h, max);
+        ((fw, fh) != (w, h)).then_some((fw * 2, fh * 2))
+    };
+    let file = std::io::Cursor::new(bytes);
+    let d = pictures::jpeg_reduced(file, cover, budget.pixels, with_buffers(budget.pixels))?;
+    Some(d.map(|d| fitted(&d.img, d.full, max)).map_err(|pictures::TooLarge| Unread::TooLarge))
 }
 
 /// Read from the header of a picture of [`ImageCrateDecoder`]'s.
@@ -215,7 +231,7 @@ pub fn profile(bytes: &[u8]) -> Embedded {
     if pngturn::is_png(bytes) {
         return pngturn::profile(bytes);
     }
-    let icc = open_capped(bytes, u64::MAX).map(|mut d| d.icc_profile().ok().flatten());
+    let icc = open(bytes, u64::MAX).map(|mut d| d.icc_profile().ok().flatten());
     match icc.ok().flatten() {
         None if reprisefs::icc::stated(bytes) => Embedded::Unfit,
         icc => Embedded::of(icc),
@@ -234,34 +250,46 @@ fn decode_whole(
     orientation: image::metadata::Orientation,
     max: (u32, u32),
 ) -> Result<Decoded, Unread> {
-    use image::DynamicImage as D;
-    let mut img = D::from_decoder(decoder).map_err(|_| Unread::Unreadable)?;
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(|_| Unread::Unreadable)?;
     img.apply_orientation(orientation);
-    let (width, height) = (img.width(), img.height());
+    Ok(fitted(&img, (img.width(), img.height()), max))
+}
+
+/// `img`, a picture of `width` x `height` or a smaller copy of it, fitted.
+fn fitted(img: &image::DynamicImage, (width, height): (u32, u32), max: (u32, u32)) -> Decoded {
+    use image::DynamicImage as D;
     let (fw, fh) = reprisekit::raster::fit_size(width, height, max);
     // The 8-bit layouts resample from the decoded buffer; only the rest pay for a copy.
-    let canvas = match &img {
+    let canvas = match img {
         D::ImageRgb8(i) => fit_buffer(i, fw, fh),
         D::ImageRgba8(i) => fit_buffer(i, fw, fh),
         D::ImageLuma8(i) => fit_buffer(i, fw, fh),
         D::ImageLumaA8(i) => fit_buffer(i, fw, fh),
         other => fit_buffer(&other.to_rgba8(), fw, fh),
     };
-    Ok(Decoded { canvas, width, height, profile: Embedded::None })
+    Decoded { canvas, width, height, profile: Embedded::None }
 }
 
-/// Decodes row by row straight into the fit. None for a picture that decodes whole: one that fits
-/// as it is, an interlaced one, or one of 16 bits a channel (rows keep a sample's high byte, the
-/// whole decode rounds).
-fn png_fitted(bytes: &[u8], (width, height): (u32, u32), max: (u32, u32)) -> Option<Decoded> {
+/// Row by row into the fit, holding at most `pixels` bytes. None for a picture to decode whole.
+fn png_fitted(
+    bytes: &[u8],
+    (width, height): (u32, u32),
+    max: (u32, u32),
+    pixels: u64,
+) -> Option<Decoded> {
     const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
     let ihdr = bytes.strip_prefix(SIGNATURE)?.get(4..21)?;
     let (depth, interlace) = (ihdr[12], ihdr[16]);
+    // Rows keep the high byte of a 16-bit sample, and the whole decode rounds it.
     if !ihdr.starts_with(b"IHDR") || depth > 8 || interlace != 0 {
         return None;
     }
     let (fw, fh) = reprisekit::raster::fit_size(width, height, max);
     if (fw, fh) == (width, height) {
+        return None;
+    }
+    let rows = u64::from(height.div_ceil(fh));
+    if u64::from(width) * (rows + 1) * 4 + u64::from(fw) * u64::from(fh) * 4 > pixels {
         return None;
     }
     let canvas = png_to_canvas_resampled(bytes, u32::MAX, |_, _| (fw, fh)).ok()?;
@@ -456,9 +484,20 @@ fn animation_capped<D: image::ImageDecoder>(mut d: D, pixels: u64) -> Option<D> 
     Some(d)
 }
 
-/// Reads the header only; refused when the decoded pixels would pass `pixels` bytes.
-fn open_capped(bytes: &[u8], pixels: u64) -> Result<impl image::ImageDecoder + '_, Unread> {
-    use image::ImageDecoder as _;
+/// The most bytes a decoder that counts its own buffers beside `pixels` bytes of them may take.
+fn with_buffers(pixels: u64) -> u64 {
+    pixels.saturating_mul(2).min(VIEWER_MAX_BYTES)
+}
+
+fn capped<D: image::ImageDecoder>(decoder: D, pixels: u64) -> Result<D, Unread> {
+    match decoder.total_bytes() > pixels {
+        true => Err(Unread::TooLarge),
+        false => Ok(decoder),
+    }
+}
+
+/// Reads the header only.
+fn open(bytes: &[u8], pixels: u64) -> Result<impl image::ImageDecoder + '_, Unread> {
     let bytes = reprisefs::ico::picture(bytes);
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
@@ -467,16 +506,12 @@ fn open_capped(bytes: &[u8], pixels: u64) -> Result<impl image::ImageDecoder + '
     // The other decoders count their pixels in it beside their own buffers; a PNG's counts only
     // its chunks, inflated, and a row.
     let most = match reader.format() {
-        Some(image::ImageFormat::Png) => pixels,
-        _ => pixels.saturating_mul(2),
+        Some(image::ImageFormat::Png) => pixels.min(VIEWER_MAX_BYTES),
+        _ => with_buffers(pixels),
     };
-    limits.max_alloc = limits.max_alloc.map(|m| m.min(most));
+    limits.max_alloc = Some(most);
     reader.limits(limits);
-    let decoder = reader.into_decoder().map_err(|_| Unread::Unreadable)?;
-    if decoder.total_bytes() > pixels {
-        return Err(Unread::TooLarge);
-    }
-    Ok(decoder)
+    reader.into_decoder().map_err(|_| Unread::Unreadable)
 }
 
 fn fit_buffer<P, C>(img: &image::ImageBuffer<P, C>, w: u32, h: u32) -> Canvas
@@ -493,6 +528,45 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn open_capped(bytes: &[u8], pixels: u64) -> Result<impl image::ImageDecoder + '_, Unread> {
+        capped(open(bytes, pixels)?, pixels)
+    }
+
+    #[test]
+    fn a_picture_past_the_budget_is_read_in_part_when_its_fit_is_smaller() {
+        let progressive = include_bytes!("../../reprisefs/src/progressive.jpg");
+        let png = encode_png(300, 200, &[7; 300 * 200 * 4]);
+        let decode = |file: &[u8], max, pixels| {
+            let budget = Budget { file: MAX_FILE_BYTES, pixels };
+            let d = ImageCrateDecoder.decode(file, max, budget)?;
+            Ok(((d.width, d.height), (d.canvas.width, d.canvas.height)))
+        };
+        // Whole, the JPEG has 9216 bytes of pixels and as many of coefficients.
+        for (name, file, max, pixels, want) in [
+            ("a JPEG", &progressive[..], (8, 8), 5000, Ok(((64, 48), (8, 6)))),
+            ("its coefficients", progressive, (8, 8), 4500, Err(Unread::TooLarge)),
+            ("the JPEG whole", progressive, (64, 64), 9215, Err(Unread::TooLarge)),
+            ("a PNG", &png, (96, 96), 31_000, Ok(((300, 200), (96, 64)))),
+            ("the PNG's rows", &png, (96, 96), 30_000, Err(Unread::TooLarge)),
+        ] {
+            assert_eq!(decode(file, max, pixels), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_jpeg_cut_short_or_in_cmyk_is_fitted_from_the_whole_decode() {
+        let progressive = include_bytes!("../../reprisefs/src/progressive.jpg");
+        let cmyk = include_bytes!("../../reprisefs/src/cmyk.jpg");
+        for (name, file) in
+            [("cut short", &progressive[..progressive.len() * 2 / 3]), ("CMYK", cmyk)]
+        {
+            let d = ImageCrateDecoder.decode(file, (8, 8), Budget::THUMBNAIL).expect(name);
+            assert_eq!((d.canvas.width, d.canvas.height), (8, 6), "{name}");
+            let [_, r, _, b] = d.canvas.get(0, 0).to_be_bytes();
+            assert!(r > 0xc0 && b < 0x40, "{name}: red on the left, {r} {b}");
+        }
+    }
 
     #[test]
     fn a_profile_its_decoder_gives_up_on_is_unfit_and_only_a_save_reads_one() {
@@ -1010,7 +1084,7 @@ mod tests {
                         enc.set_trns(t.to_vec());
                     }
                 });
-                let fitted = png_fitted(&bytes, (w, h), max)
+                let fitted = png_fitted(&bytes, (w, h), max, MAX_DECODED_BYTES)
                     .unwrap_or_else(|| panic!("{name} {w}x{h} decodes row by row"));
                 let whole = whole(&bytes, max);
                 assert_eq!((fitted.width, fitted.height), (w, h), "{name}: the source's size");
@@ -1036,10 +1110,16 @@ mod tests {
     fn a_png_that_fits_a_16_bit_one_or_a_turned_one_keeps_the_whole_decode() {
         use png::{BitDepth as D, ColorType as C};
         let small = layout_png(90, 60, C::Rgba, D::Eight, |_| {});
-        assert!(png_fitted(&small, (90, 60), (96, 96)).is_none(), "it fits as it is");
+        assert!(
+            png_fitted(&small, (90, 60), (96, 96), MAX_DECODED_BYTES).is_none(),
+            "it fits as it is"
+        );
 
         let deep = layout_png(300, 200, C::Rgba, D::Sixteen, |_| {});
-        assert!(png_fitted(&deep, (300, 200), (96, 96)).is_none(), "16 bits a channel");
+        assert!(
+            png_fitted(&deep, (300, 200), (96, 96), MAX_DECODED_BYTES).is_none(),
+            "16 bits a channel"
+        );
         let decoded = ImageCrateDecoder.decode(&deep, (96, 96), Budget::THUMBNAIL).unwrap();
         assert!(decoded.canvas.pixels == whole(&deep, (96, 96)).canvas.pixels);
         let rows = reprisekit::icontheme::png_to_canvas_resampled(&deep, 300, |_, _| (96, 64));

@@ -4,8 +4,7 @@
 
 use crate::dialog::{self, Prompt, TEXT_X};
 use crate::inputlink::Asks;
-use image::metadata::Orientation;
-use repriseapp::decode::{Budget, Decoders, Unread};
+use repriseapp::decode::{Budget, Decoders};
 use reprisekit::classic::assets::MONITOR_SIZE;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item, Screen};
@@ -426,36 +425,16 @@ fn loading() -> String {
 fn preview(path: &std::path::Path) -> Option<Canvas> {
     let file = std::fs::File::open(path).ok()?;
     let bytes = repriseapp::decode::read_capped_from(file, MAX_BYTES).ok()?;
-    let shown = fitted(&bytes, MAX_BYTES);
+    let shown = fitted(&bytes);
     if shown.is_none() {
         log::info!("the Wallpaper prompt cannot show the picture");
     }
     shown
 }
 
-/// The desktop shows a JPEG of more than `pixels` bytes too: it never decodes one at full size.
-fn fitted(bytes: &[u8], pixels: u64) -> Option<Canvas> {
-    let budget = Budget { file: MAX_BYTES, pixels };
-    match Decoders::default_set().decode(bytes, PREVIEW_MAX, budget) {
-        Ok(d) => Some(d.canvas),
-        Err(Unread::TooLarge) => jpeg_eighth(bytes),
-        Err(_) => None,
-    }
-}
-
-fn jpeg_eighth(bytes: &[u8]) -> Option<Canvas> {
-    let mut dec = jpeg_decoder::Decoder::new(bytes);
-    let (w, h) = dec.scale(1, 1).ok()?;
-    let rgb = dec.decode().ok()?;
-    if dec.info()?.pixel_format != jpeg_decoder::PixelFormat::RGB24 {
-        return None;
-    }
-    let px = rgb.as_chunks::<3>().0.iter().map(|&[r, g, b]| u32::from_be_bytes([0xff, r, g, b]));
-    let turn = dec.exif_data().and_then(Orientation::from_exif_chunk);
-    let c = Canvas::from_pixels(w.into(), h.into(), px.collect());
-    let c = reprisefs::pictures::oriented(c, turn.unwrap_or(Orientation::NoTransforms));
-    let (w, h) = reprisekit::raster::fit_size(c.width, c.height, PREVIEW_MAX);
-    Some(c.resample_box(w, h))
+fn fitted(bytes: &[u8]) -> Option<Canvas> {
+    let budget = Budget { file: MAX_BYTES, pixels: MAX_BYTES };
+    Some(Decoders::default_set().decode(bytes, PREVIEW_MAX, budget).ok()?.canvas)
 }
 
 /// Puts the decoded preview on the monitor, or says [`cannot_show`]. Allow lights only for a
@@ -1209,7 +1188,7 @@ mod tests {
     }
 
     #[test]
-    fn a_preview_is_fitted_upright_and_only_a_jpeg_may_pass_the_pixel_limit() {
+    fn a_preview_is_fitted_upright_within_the_desktops_limit() {
         use image::ImageEncoder as _;
         let img = image::RgbImage::from_fn(32, 16, |x, _| {
             image::Rgb(if x < 16 { [255, 0, 0] } else { [0, 0, 255] })
@@ -1220,12 +1199,10 @@ mod tests {
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100);
         enc.set_exif_metadata(exif.to_vec()).unwrap();
         enc.write_image(img.as_raw(), 32, 16, image::ExtendedColorType::Rgb8).unwrap();
-        for (pixels, size) in [(MAX_BYTES, (16, 32)), (32 * 16 * 3 - 1, (2, 4))] {
-            let c = fitted(&jpeg, pixels).unwrap();
-            assert_eq!((c.width, c.height), size);
-            let red = c.get(0, 0).to_be_bytes();
-            assert!(red[1] > 200 && red[3] < 50, "{size:?}: the left side is on top, {red:?}");
-        }
+        let c = fitted(&jpeg).unwrap();
+        assert_eq!((c.width, c.height), (16, 32));
+        let red = c.get(0, 0).to_be_bytes();
+        assert!(red[1] > 200 && red[3] < 50, "the left side is on top, {red:?}");
         let header = |w, h| {
             let mut png = Vec::new();
             let mut enc = png::Encoder::new(&mut png, w, h);
@@ -1233,7 +1210,7 @@ mod tests {
             enc.write_header().unwrap().write_chunk(png::chunk::IDAT, &[]).unwrap();
             png
         };
-        assert_eq!(fitted(&header(12_000, 12_000), MAX_BYTES), None);
+        assert_eq!(fitted(&header(12_000, 12_000)), None);
     }
 
     #[test]

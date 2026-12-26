@@ -32,7 +32,6 @@ log.workspace = true
 libc.workspace = true
 memmap2.workspace = true
 image.workspace = true
-jpeg-decoder = { version = "0.3", default-features = false }
 reprisebus = { path = "../reprisebus" }
 pipewire.workspace = true
 wayland-client.workspace = true
