@@ -130,6 +130,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Debug)]
 pub struct Client {
     pub server: Server,
+    /// The command under way was given for the printers of another server: nothing is sent.
+    pub moved: bool,
     pub user: String,
     pub helper: Arc<dyn Helper>,
     pub pkexec: bool,
@@ -141,15 +143,25 @@ impl Client {
         Client {
             pkexec: pkexec::available(&server),
             server,
+            moved: false,
             user: login_name(),
             helper: Arc::new(pkhelper::Bus::default()),
         }
     }
 
-    /// client.conf may have changed, or cupsd's socket come up, since the last look.
-    pub fn find_server(&mut self) {
-        self.server = Server::find();
+    /// client.conf may have changed, or cupsd's socket come up, since the last look. True when the
+    /// printers are another server's now.
+    pub fn find_server(&mut self) -> bool {
+        let was = std::mem::replace(&mut self.server, Server::find());
         self.pkexec = pkexec::available(&self.server);
+        was.at != self.server.at
+    }
+
+    pub(crate) fn check_moved(&self) -> Result<()> {
+        match self.moved {
+            true => Err(Error::Refused(tr!("cups-server-moved"))),
+            false => Ok(()),
+        }
     }
 
     /// Whether cups-pk-helper makes what this cupsd refuses: it knows only this computer's.
@@ -185,6 +197,7 @@ impl Client {
 
     /// Returns the answer whatever its IPP status.
     fn send(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
+        self.check_moved()?;
         let mut uris = req.groups.iter().filter_map(|g| g.str("device-uri"));
         if !self.server.own && uris.any(holds_userinfo) {
             return Err(Error::Refused(tr!("cups-password-elsewhere")));

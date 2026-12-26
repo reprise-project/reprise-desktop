@@ -211,6 +211,7 @@ pub fn print_document(
     file: std::fs::File,
 ) -> Result<i32> {
     use print::Error as P;
+    c.check_moved()?;
     print::print_document(&c.server, &c.user, name, path, file).map_err(|e| match e {
         P::NotRunning => Error::NotRunning,
         P::Denied

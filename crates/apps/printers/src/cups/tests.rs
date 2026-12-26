@@ -209,6 +209,7 @@ fn a_printer_address_loses_its_user_and_password_in_logs_and_messages() {
 fn client(helper: &Arc<pkhelper::fake::Fake>) -> Client {
     Client {
         server: Server { own: true, ..Server::find() },
+        moved: false,
         user: "ann".into(),
         helper: helper.clone(),
         pkexec: false,
@@ -1043,6 +1044,7 @@ impl FakeCupsd {
     pub(crate) fn client(&self) -> Client {
         Client {
             server: Server { own: true, ..Server::of(self.path.to_str(), None) },
+            moved: false,
             user: "ann".into(),
             helper: Arc::new(pkhelper::fake::Fake::default()),
             pkexec: false,
