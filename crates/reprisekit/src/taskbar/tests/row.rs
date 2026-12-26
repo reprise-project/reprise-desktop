@@ -442,28 +442,33 @@ fn the_more_cells_grow_with_the_text_like_the_buttons_beside_them() {
 
 #[test]
 fn an_overflowing_rows_last_button_stays_flush_with_the_more_cell_as_the_tray_grows() {
-    let m = Metrics::default();
-    let shape = TaskbarShape::CLASSIC;
-    let mut stacks = [1u8; 40];
+    let theme = crate::interfaces::theme_for(crate::interface::Interface::Classic);
+    let (m, shape) = (&theme.metrics, theme.taskbar_shape());
+    let mut stacks = [1u8; 80];
     stacks[0] = 0;
     stacks[3] = 0;
-    for row in [TaskRow::Shared, TaskRow::AtLeast(62)] {
+    for (rows, row) in [
+        (1, TaskRow::Shared),
+        (1, TaskRow::AtLeast(62)),
+        (2, TaskRow::Shared),
+        (2, TaskRow::AtLeast(62)),
+    ] {
         for tray in 0..4 {
-            let mut l = TaskbarLayout::compute(&m, &shape, 800, true, counts(0, 40, tray), 30);
-            l.lay_tasks(&m, &shape, &stacks, row);
-            let more = l.more.expect("forty buttons overrun an 800 px row");
+            let mut l = rows::bar_of(&theme, rows, counts(0, 80, tray), true);
+            l.lay_tasks(m, &shape, &stacks, row);
+            let more = l.more.expect("eighty buttons overrun a 900 px row");
             let last = *l.tasks.last().unwrap();
             assert_eq!(
                 last.right() + shape.labelled.gap,
                 more.x,
-                "{row:?}, {tray} tray icons: no hole before the »"
+                "{rows} rows, {row:?}, {tray} tray icons: no hole before the »"
             );
             let widths: Vec<i32> = (l.tasks.iter().zip(&l.stacks))
-                .filter(|(_, s)| **s != 0)
+                .filter(|(r, s)| r.y == last.y && **s != 0)
                 .map(|(r, _)| r.width)
                 .collect();
             let (least, most) = (widths.iter().min().unwrap(), widths.iter().max().unwrap());
-            assert!(most - least <= 1, "{row:?}: labelled buttons share the room");
+            assert!(most - least <= 1, "{rows} rows, {row:?}: labelled buttons share the room");
         }
     }
 }

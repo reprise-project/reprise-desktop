@@ -117,18 +117,23 @@ fn a_labelled_button_keeps_the_icon_gap_before_an_idle_pin() {
     for (i, icon_gap) in [(Interface::Glass, 2), (Interface::Classic, 3)] {
         let theme = crate::interfaces::theme_for(i);
         let (m, shape) = (&theme.metrics, theme.taskbar_shape());
-        for (width, row) in [(1920, TaskRow::AtLeast(62)), (700, TaskRow::Shared)] {
-            let mut l = TaskbarLayout::compute(m, &shape, width, true, counts(0, 5, 0), 30);
+        for (rows, row) in [
+            (1, TaskRow::AtLeast(62)),
+            (1, TaskRow::Shared),
+            (2, TaskRow::AtLeast(62)),
+            (2, TaskRow::Shared),
+        ] {
+            let mut l = rows::bar_of(&theme, rows, counts(0, 5, 0), true);
             l.lay_tasks(m, &shape, &[1, 0, 1, 1, 0], row);
-            assert_eq!(l.tasks.len(), 5, "{i:?} at {width}: every slot fits");
+            assert_eq!(l.tasks.len(), 5, "{i:?}, {rows} rows: every slot fits");
             let gaps: Vec<i32> = l.tasks.windows(2).map(|p| p[1].x - p[0].right()).collect();
             let labelled = shape.labelled.gap;
             assert_eq!(
                 gaps,
                 [icon_gap, icon_gap, labelled, icon_gap],
-                "{i:?} at {width}: a pinned icon is {icon_gap} px from its neighbours"
+                "{i:?}, {rows} rows: a pinned icon is {icon_gap} px from its neighbours"
             );
-            assert!(l.tasks[4].right() <= l.tasks_limit(), "{i:?} at {width}");
+            assert!(l.tasks[4].right() <= l.tasks_limit(), "{i:?}, {rows} rows");
         }
     }
 }
