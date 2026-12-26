@@ -382,40 +382,51 @@ impl State {
         }
         let source = match files_from(self.clip_offered(), mark.sandboxed()) {
             Some(Files::List(source)) => source,
-            Some(Files::Portal) => return self.clip_portal_files(done),
+            Some(Files::Portal) => return self.clip_portal_files(mark, done),
             None => {
                 log::debug!("paste: the clipboard offers no files");
                 return;
             }
         };
         let changes = self.clip.changes;
-        let read_files = move |state: &mut State, kde_cut: bool| {
+        if source.kde_cut {
+            self.clip_read(KDE_CUT, move |state, buf| {
+                let cut = fileclip::is_cut_marker(buf.bytes());
+                state.clip_list(source.files, cut, changes, mark, done)
+            });
+        } else {
+            self.clip_list(source.files, false, changes, mark, done);
+        }
+    }
+
+    /// Reads the files of selection `changes`, which `mark` is of, as `mime`.
+    fn clip_list(
+        &mut self,
+        mime: &'static str,
+        kde_cut: bool,
+        changes: u64,
+        mark: Mark,
+        done: impl FnOnce(&mut State, FileClip) + 'static,
+    ) {
+        if self.clip.changes != changes {
+            log::debug!("paste: the clipboard changed while its files were read");
+            return;
+        }
+        self.clip_read(mime, move |state, buf| {
             if state.clip.changes != changes {
                 log::debug!("paste: the clipboard changed while its files were read");
                 return;
             }
-            state.clip_read(source.files, move |state, buf| {
-                if state.clip.changes != changes {
-                    log::debug!("paste: the clipboard changed while its files were read");
-                    return;
-                }
-                let mut clip = fileclip::decode(source.files, buf.bytes());
-                clip.cut |= kde_cut;
-                state.clip_taken_files(clip, mark, done)
-            });
-        };
-        if source.kde_cut {
-            self.clip_read(KDE_CUT, move |state, buf| {
-                read_files(state, fileclip::is_cut_marker(buf.bytes()))
-            });
-        } else {
-            read_files(self, false);
-        }
+            let mut clip = fileclip::decode(mime, buf.bytes());
+            clip.cut |= kde_cut;
+            state.clip_taken_files(clip, mark, done)
+        });
     }
 
-    /// Trades the document portal key for its files off the loop. The portal lends them read-only,
-    /// so they are only ever copied.
-    fn clip_portal_files(&mut self, done: impl FnOnce(&mut State, FileClip) + 'static) {
+    /// Trades the document portal key for its files off the loop, only ever to copy them, as they
+    /// are lent read-only. When it brings none, as an empty one does, the list beside it is read.
+    fn clip_portal_files(&mut self, mark: Mark, done: impl FnOnce(&mut State, FileClip) + 'static) {
+        let (list, changes) = (fileclip::source(self.clip_offered()), self.clip.changes);
         self.clip.portal_serial += 1;
         let serial = self.clip.portal_serial;
         self.clip.portal_paste = Some((serial, Box::new(done)));
@@ -423,7 +434,15 @@ impl State {
             let bytes = buf.into_bytes();
             state.spawn_fs_job(move || {
                 let got = reprisefs::dropdata::portal_files(&bytes);
-                Box::new(move |state| state.portal_answered(serial, got))
+                Box::new(move |state| match (got, list) {
+                    (Err(e), Some(list)) => {
+                        log::info!("paste: the portal key: {e}");
+                        if let Some(done) = take_paste(&mut state.clip.portal_paste, serial) {
+                            state.clip_list(list.files, false, changes, mark, done);
+                        }
+                    }
+                    (got, _) => state.portal_answered(serial, got),
+                })
             });
         });
     }
@@ -797,7 +816,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisefs::dropdata::{GNOME_FILES, URI_LIST};
+    use reprisefs::dropdata::{FILE_TRANSFER, GNOME_FILES, URI_LIST};
 
     fn strs(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -943,7 +962,6 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_host_file_lists_are_refused_and_its_portal_key_taken() {
-        use reprisefs::dropdata::FILE_TRANSFER;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let root = crate::harness::scratch().join("sandboxed-paste");
@@ -1021,12 +1039,29 @@ mod tests {
                 "a path outside the document portal",
             ),
             (vec![GNOME_FILES], format!("cut\n{exported_uri}"), false, "a cut"),
+            (
+                vec![FILE_TRANSFER, URI_LIST],
+                format!("{exported_uri}\r\n"),
+                true,
+                "lent to it, beside a key that brings nothing",
+            ),
+            (
+                vec![FILE_TRANSFER, URI_LIST],
+                format!("file://{}\r\n", root.join("def/x.png").display()),
+                false,
+                "lent to another app, beside such a key",
+            ),
         ];
         for (mimes, body, taken, what) in cases {
             c.copy(&mimes, body.as_bytes());
             h.roundtrip(&mut c);
             let expected = taken.then(|| vec![exported.clone()]);
             assert_eq!(clip_paths(&mut h, &mut c), expected, "{what}");
+            // A refusal's box takes the keyboard, without which the next copy is not taken.
+            if !taken {
+                h.state.close_dialog_at(0);
+                h.roundtrip(&mut c);
+            }
         }
     }
 
