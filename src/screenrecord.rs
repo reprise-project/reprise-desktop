@@ -680,15 +680,14 @@ fn wait(
     }
     let exited = child.wait();
     drop(recording);
-    let flushed = flushed.recv().unwrap_or(Ok(()));
+    let flushed = flushed.recv().unwrap_or((true, Ok(())));
     match exited {
         Ok(s) => {
-            let (status, last_line) = match flushed {
-                Err(e) if s.success() => (Some(ENDED_EARLY), reprisekit::ioerr::why_ended(&e)),
-                _ => (s.code(), last_line),
-            };
+            let away = || reprisefs::places::drive_away(made.path.parent()?);
+            let (status, last_line, held) =
+                settled((s.code(), last_line), flushed, away, made.held());
             Ended::Exited {
-                held: made.held(),
+                held,
                 made,
                 ok: status == Some(0),
                 status,
@@ -704,13 +703,41 @@ fn wait(
     }
 }
 
-/// Flushes the recording at `path` and its folder where there is no journal, now and then until the
-/// recorder `ended`, then once more. An error is told only here: a later fsync does not see it.
-fn flush_until(ended: &mpsc::Receiver<()>, path: &Path) -> std::io::Result<()> {
-    while ended.recv_timeout(FLUSH_EVERY) == Err(mpsc::RecvTimeoutError::Timeout) {
-        reprisefs::ops::sync_renamed(path, path)?;
+/// The status, the reason and what the file holds, from how the recorder and [`flush_until`] ended.
+/// A drive that is `away` holds only what was flushed while it was there.
+fn settled(
+    (status, last_line): (Option<i32>, String),
+    (kept, flushed): (bool, std::io::Result<()>),
+    away: impl FnOnce() -> Option<std::io::Error>,
+    held: Held,
+) -> (Option<i32>, String, Held) {
+    let saved = status == Some(0);
+    if saved && flushed.is_ok() {
+        return (status, last_line, held);
     }
-    reprisefs::ops::sync_renamed(path, path)
+    let away = away();
+    let held = if away.is_some() && !kept { Held::Nothing } else { held };
+    match away.or(flushed.err().filter(|_| saved)) {
+        Some(e) => {
+            let error = reprisekit::ioerr::why_ended(&e);
+            (Some(ENDED_EARLY), tr!("recording-not-written", error = error), held)
+        }
+        None => (status, last_line, held),
+    }
+}
+
+/// Flushes the recording where there is no journal, now and then until the recorder `ended`, then
+/// once more: whether one before the last worked, and the last. A later fsync sees no error.
+fn flush_until(ended: &mpsc::Receiver<()>, path: &Path) -> (bool, std::io::Result<()>) {
+    let mut kept = false;
+    loop {
+        let runs = ended.recv_timeout(FLUSH_EVERY) == Err(mpsc::RecvTimeoutError::Timeout);
+        let flushed = reprisefs::ops::sync_renamed(path, path);
+        if !runs || flushed.is_err() {
+            return (kept, flushed);
+        }
+        kept = true;
+    }
 }
 
 /// Why a recorder that ended with `status` (None: killed) and `last_line` on stderr failed. Only
@@ -1056,6 +1083,27 @@ mod tests {
         assert_eq!(last_line, "why");
         assert!(closing.load(Ordering::SeqCst));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_recording_whose_drive_went_names_it_and_counts_as_saved_only_when_some_of_it_was_flushed()
+    {
+        let error = std::io::Error::from_raw_os_error;
+        let own = "Cannot finish the recording: Input/output error";
+        let gone = "Cannot finish the recording: the drive STICK is not connected.";
+        let bad = "Cannot finish the recording: The drive cannot be read or written.";
+        for (status, line, kept, flushed, away, told) in [
+            (Some(3), own, false, Ok(()), true, (Some(3), gone, Held::Nothing)),
+            (Some(3), own, true, Err(error(libc::EIO)), true, (Some(3), gone, Held::Pictures)),
+            (Some(0), "", false, Err(error(libc::ENOENT)), true, (Some(3), gone, Held::Nothing)),
+            (Some(0), "", false, Err(error(libc::EIO)), false, (Some(3), bad, Held::Pictures)),
+            (Some(3), own, false, Err(error(libc::EIO)), false, (Some(3), own, Held::Pictures)),
+            (Some(0), "", false, Ok(()), true, (Some(0), "", Held::Pictures)),
+        ] {
+            let away = || away.then(|| std::io::Error::other("the drive STICK is not connected"));
+            let got = settled((status, line.into()), (kept, flushed), away, Held::Pictures);
+            assert_eq!((got.0, got.1.as_str(), got.2), told);
+        }
     }
 
     #[test]

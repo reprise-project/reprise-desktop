@@ -600,7 +600,7 @@ pub fn drive_root(dir: &Path) -> Option<PathBuf> {
 
 /// An error that names the drive that holds `dir`, once it was pulled out or the folder that udisks
 /// mounted it on is gone: its files may all read as gone.
-pub(crate) fn drive_away(dir: &Path) -> Option<std::io::Error> {
+pub fn drive_away(dir: &Path) -> Option<std::io::Error> {
     let near = dir.ancestors().find(|a| a.is_dir())?;
     let top = near.ancestors().take_while(|a| pulled(a)).last().or_else(|| {
         // The folder udisks mounts a drive on goes with it.
