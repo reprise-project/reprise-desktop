@@ -2,6 +2,7 @@ use super::*;
 use crate::document::{recovered_in, write_recovery};
 use crate::menu::{row, title};
 use crate::window::EDIT_PX;
+use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filedlg::Event as FileEvent;
 use reprisekit::controls::form;
 use reprisekit::controls::pagesetup::{self, PageSetup};
@@ -1255,8 +1256,7 @@ fn the_bars_grow_with_the_text_size() {
 #[test]
 fn the_title_marks_unsaved_text() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("notes.txt");
-    std::fs::write(&path, "one").expect("write");
+    let path = tmp.file("notes.txt", "one");
     let mut ctx = test_ctx();
     let mut np = Notepad::new(Some(path));
     assert_eq!(np.title(), "notes.txt - Notepad");
@@ -1532,8 +1532,7 @@ fn bom_utf16_cp1252_and_cr_files_save_back_byte_for_byte() {
 #[test]
 fn save_as_writes_the_encoding_picked_and_the_document_keeps_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("plain.txt");
-    std::fs::write(&path, "a\r\nb").expect("write");
+    let path = tmp.file("plain.txt", "a\r\nb");
     let mut np = Notepad::new(Some(path.clone()));
     np.saveas_dialog();
     let encoding = |np: &Notepad| {
@@ -1569,7 +1568,7 @@ fn pick_encoding(dlg: Option<&mut FileDlg>, row: usize) {
 fn open_reads_the_encoding_picked_and_starts_on_auto_detect() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path();
-    std::fs::write(dir.join("u.txt"), "caf\u{e9}").expect("write");
+    dir.file("u.txt", "caf\u{e9}");
     let mut np = Notepad::new(None);
     np.open_dialog();
     let picked = |np: &Notepad| {
@@ -1599,8 +1598,7 @@ fn open_reads_the_encoding_picked_and_starts_on_auto_detect() {
 #[test]
 fn saving_a_cp1252_document_it_cannot_hold_asks_before_utf8_and_no_says_it_was_not_saved() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("l.txt");
-    std::fs::write(&path, b"caf\xe9").expect("write");
+    let path = tmp.file("l.txt", b"caf\xe9");
     let mut np = Notepad::new(Some(path.clone()));
     assert_eq!(np.format.encoding, Encoding::Cp1252);
     np.edit = MultiEdit::new("\u{151}");
@@ -1631,8 +1629,7 @@ fn saving_a_cp1252_document_it_cannot_hold_asks_before_utf8_and_no_says_it_was_n
 #[test]
 fn no_to_utf8_during_exit_says_the_file_was_not_saved_and_stays_open() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("l.txt");
-    std::fs::write(&path, b"caf\xe9").expect("write");
+    let path = tmp.file("l.txt", b"caf\xe9");
     let mut np = Notepad::new(Some(path.clone()));
     np.edit = MultiEdit::new("\u{151}");
     np.edit.mark_unsaved();
@@ -1689,8 +1686,7 @@ fn failed_save_on_the_prompt_raises_the_box_and_drops_the_action() {
 fn a_file_that_does_not_decode_opens_as_an_untitled_copy() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path();
-    let bad = dir.join("bad.txt");
-    std::fs::write(&bad, b"\xEF\xBB\xBFcaf\xe9").expect("write");
+    let bad = dir.file("bad.txt", b"\xEF\xBB\xBFcaf\xe9");
     let mut np = Notepad::new(Some(bad.clone()));
     assert_eq!(np.path, None);
     assert_eq!(np.edit.text(), "");
@@ -1714,8 +1710,7 @@ fn a_file_that_does_not_decode_opens_as_an_untitled_copy() {
 fn a_paste_landing_under_the_open_dialog_asks_to_save_before_the_pick_replaces_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path();
-    let picked = dir.join("picked.txt");
-    std::fs::write(&picked, "picked").expect("write");
+    let picked = dir.file("picked.txt", "picked");
     let mut np = Notepad::new(None);
     np.open_dialog();
     np.host.folder = Some(np.host.folders.id(dir));
@@ -1773,8 +1768,7 @@ fn a_paste_under_save_changes_survives_no_and_the_next_no_goes_on() {
 #[test]
 fn a_recent_file_in_the_file_menu_opens_above_exit() {
     let dir = tempfile::tempdir().unwrap();
-    let letter = dir.path().join("letter.txt");
-    std::fs::write(&letter, "Dear Sir").unwrap();
+    let letter = dir.file("letter.txt", "Dear Sir");
     let mut np = Notepad::new(None);
     np.recent = Recent::at(DESKTOP, Some(dir.path().join("recently-used.xbel")));
     np.recent.record(&letter);
@@ -1874,7 +1868,7 @@ fn cancel_in_open_after_no_keeps_the_text_unsaved_and_a_close_asks_again() {
 #[test]
 fn a_pick_in_open_after_no_opens_without_asking_unless_a_paste_came_after() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    std::fs::write(tmp.path().join("picked.txt"), "picked").expect("write");
+    tmp.file("picked.txt", "picked");
     let (mut np, kept) = no_then_open(tmp.path());
     np.open_accept("picked.txt", &mut test_icons());
     assert!(np.asks.is_empty(), "nothing asks again");
@@ -1892,8 +1886,8 @@ fn a_pick_in_open_after_no_opens_without_asking_unless_a_paste_came_after() {
 #[test]
 fn a_pick_after_no_that_fails_keeps_the_text_and_the_next_pick_asks_nothing() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    std::fs::write(tmp.path().join("bad.txt"), b"\xEF\xBB\xBFcaf\xe9").expect("write");
-    std::fs::write(tmp.path().join("picked.txt"), "picked").expect("write");
+    tmp.file("bad.txt", b"\xEF\xBB\xBFcaf\xe9");
+    tmp.file("picked.txt", "picked");
     let (mut np, kept) = no_then_open(tmp.path());
     np.open_accept("bad.txt", &mut test_icons());
     assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
@@ -1925,8 +1919,7 @@ fn a_dropped_file_that_fails_after_no_keeps_the_text_and_yes_to_its_copy_asks_no
         assert!(matches!(np.asks.up(), Some((_, Ask::Error))), "the open failed");
         kept_unsaved(&np, &kept);
 
-        let bad = tmp.path().join("bad.txt");
-        std::fs::write(&bad, b"\xEF\xBB\xBFcaf\xe9").expect("write");
+        let bad = tmp.file("bad.txt", b"\xEF\xBB\xBFcaf\xe9");
         np.answer_box(Some(0));
         np.confirm_then(PendingAction::OpenFile(bad));
         np.answer_box(Some(1));
@@ -1985,7 +1978,7 @@ fn picking_the_recovery_file_after_no_keeps_it_on_disk() {
 #[test]
 fn cancel_on_the_opening_box_after_no_keeps_the_text_and_the_next_pick_asks_nothing() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    std::fs::write(tmp.path().join("picked.txt"), "picked").expect("write");
+    tmp.file("picked.txt", "picked");
     let (mut np, kept) = no_then_open(tmp.path());
     let (go, gate) = std::sync::mpsc::channel::<()>();
     np.open_gate = Some(gate);
@@ -2024,7 +2017,7 @@ fn a_large_file_whose_first_page_fails_after_no_keeps_the_text() {
 fn a_paste_landing_under_the_untitled_copy_question_asks_to_save_before_yes_replaces_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path();
-    std::fs::write(dir.join("bad.txt"), b"\xEF\xBB\xBFcaf\xe9").expect("write");
+    dir.file("bad.txt", b"\xEF\xBB\xBFcaf\xe9");
     let mut np = Notepad::new(None);
     np.open_dialog();
     np.host.folder = Some(np.host.folders.id(dir));
@@ -2116,10 +2109,8 @@ fn a_failed_save_from_save_as_raises_the_box_over_it() {
     np.event(win, key(keysym::RETURN), &mut ctx);
     assert!(np.asks.is_empty());
 
-    let sub = tmp.path().join("sub");
-    std::fs::create_dir(&sub).expect("mkdir");
-    let taken = sub.join("taken.txt");
-    std::fs::write(&taken, "old").expect("write");
+    let sub = tmp.folder("sub");
+    let taken = sub.file("taken.txt", "old");
     np.saveas_dialog();
     accept_typed(&mut np, SAVEAS, &taken.display().to_string(), &mut ctx);
     assert_eq!(overwriting(&np), Some(taken.as_path()));
@@ -2135,8 +2126,7 @@ fn a_failed_save_from_save_as_raises_the_box_over_it() {
 #[test]
 fn ctrl_shift_s_opens_save_as_and_ctrl_s_saves_over_the_file() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("note.txt");
-    std::fs::write(&path, "one\n").expect("write");
+    let path = tmp.file("note.txt", "one\n");
     let mut ctx = test_ctx();
     let mut np = Notepad::new(Some(path.clone()));
     np.event(MAIN, Event::Focus(true), &mut ctx);
@@ -2234,8 +2224,7 @@ fn save_as_adds_the_text_types_extension_unless_all_files_or_quoted() {
 #[test]
 fn save_as_onto_an_existing_file_asks_before_replacing() {
     let dir = std::env::temp_dir();
-    let taken = dir.join(format!("reprise-replace-{}.txt", std::process::id()));
-    std::fs::write(&taken, "old").expect("write");
+    let taken = dir.file(format!("reprise-replace-{}.txt", std::process::id()), "old");
     let name = taken.file_name().unwrap().to_string_lossy().into_owned();
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("new");
@@ -2305,9 +2294,8 @@ fn cancelling_save_as_abandons_the_pending_quit() {
 fn entering_a_listed_subfolder_lists_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path();
-    let sub = dir.join("Sub");
-    std::fs::create_dir_all(&sub).expect("mkdir");
-    std::fs::write(sub.join("inside.txt"), "from the subfolder").expect("write");
+    let sub = dir.folder("Sub");
+    sub.file("inside.txt", "from the subfolder");
 
     let mut np = Notepad::new(None);
     np.path = Some(dir.join("placeholder.txt"));
@@ -2703,8 +2691,7 @@ fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
     let kept = write_recovery(&dir, 1, "a", &["lost"], Format::default()).expect("write");
-    let path = tmp.path().join("asked.txt");
-    std::fs::write(&path, "asked").expect("write");
+    let path = tmp.file("asked.txt", "asked");
     let spawned =
         vec![vec!["reprise-notepad".into(), "--recovered".into(), kept.clone().into_os_string()]];
 
@@ -2800,8 +2787,7 @@ fn a_letter_pressed_for_the_recovery_box_answers_it_and_never_reaches_the_text()
     for (key, yes) in [(insert('n'), false), (insert('Y'), true)] {
         let tmp = tempfile::tempdir().expect("tempdir");
         let _bin = reprisefs::trash::TempBin::at(tmp.path());
-        let open = tmp.path().join("open.txt");
-        std::fs::write(&open, "open").expect("write");
+        let open = tmp.file("open.txt", "open");
         let (mut np, prompt, kept) = offering_over(tmp.path(), Some(open));
         np.typing.keys = rested();
         let reply = np.event(prompt, key, &mut test_ctx());
@@ -2915,8 +2901,7 @@ fn every_enter_pressed_in_a_row_answers_one_recovery_box_and_none_reaches_a_text
 fn a_text_answered_yes_opens_though_the_next_box_is_closed_and_waits_for_the_next_start_else() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
-    let open = tmp.path().join("open.txt");
-    std::fs::write(&open, "open").expect("write");
+    let open = tmp.file("open.txt", "open");
     write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
     let (mut np, _, first) = offering_over(tmp.path(), Some(open.clone()));
     assert!(np.answer_box(Some(0)).spawn.is_empty());
@@ -3021,8 +3006,7 @@ fn closing_the_recovered_prompt_then_the_window_quits_an_unchanged_file_and_keep
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
     let kept = write_recovery(&dir, 1, "a", &["lost"], Format::default()).expect("write");
-    let path = tmp.path().join("open.txt");
-    std::fs::write(&path, "open").expect("write");
+    let path = tmp.file("open.txt", "open");
     let mut np = Notepad::new(Some(path));
     np.rescue_dir = Some(dir);
     np.offer_recovered();
@@ -3090,7 +3074,7 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
     let go = reprisebus::testbus::held(np.home());
-    std::fs::write(tmp.path().join("Trash"), "a file where the bin would be").expect("write");
+    tmp.file("Trash", "a file where the bin would be");
 
     let start = Instant::now();
     np.answer_box(Some(1));
@@ -3206,8 +3190,7 @@ fn a_recovery_file_unread_for_another_reason_stays_where_it_is() {
 #[test]
 fn only_a_recovery_file_in_the_recovery_dir_is_recovered_and_never_through_a_link() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let elsewhere = tmp.path().join("recovery-1-log.txt");
-    std::fs::write(&elsewhere, "mine").expect("write");
+    let elsewhere = tmp.file("recovery-1-log.txt", "mine");
     let dir = tmp.path().join("recovery");
     let plain = write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
     let named = dir.join("notes.txt");
@@ -3300,8 +3283,7 @@ fn each_recovery_prompt_names_its_document_and_counts_them() {
 #[test]
 fn a_save_over_a_file_changed_on_disk_asks_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("notes.txt");
-    std::fs::write(&path, "mine").expect("write");
+    let path = tmp.file("notes.txt", "mine");
     let mut np = Notepad::new(Some(path.clone()));
     std::fs::write(&path, "theirs").expect("write");
     let f = std::fs::File::options().write(true).open(&path).expect("open");
@@ -3328,8 +3310,7 @@ fn a_save_over_a_file_changed_on_disk_asks_first() {
 #[test]
 fn yes_over_a_changed_file_asks_again_when_it_changed_under_the_box() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("list.txt");
-    std::fs::write(&path, "milk").expect("write");
+    let path = tmp.file("list.txt", "milk");
     let mut np = Notepad::new(Some(path.clone()));
     np.event(MAIN, Event::Pasted("bread, ".into()), &mut test_ctx());
     std::fs::write(&path, "milk, eggs").expect("write");
@@ -3353,8 +3334,7 @@ fn yes_over_a_changed_file_asks_again_when_it_changed_under_the_box() {
 #[test]
 fn show_other_text_opens_the_changed_file_in_a_second_window_and_saves_nothing() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("list.txt");
-    std::fs::write(&path, "milk").expect("write");
+    let path = tmp.file("list.txt", "milk");
     let mut np = Notepad::new(Some(path.clone()));
     np.event(MAIN, Event::Pasted("bread, ".into()), &mut test_ctx());
     std::fs::write(&path, "milk, eggs").expect("write");
@@ -3380,8 +3360,7 @@ fn a_save_over_a_file_with_the_bytes_it_was_read_from_asks_nothing() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("notes.txt");
     let renumber = |text: &str| {
-        let other = tmp.path().join("other");
-        std::fs::write(&other, text).expect("write");
+        let other = tmp.file("other", text);
         let f = std::fs::File::options().write(true).open(&other).expect("open");
         f.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1))
             .expect("set mtime");
@@ -3406,8 +3385,7 @@ fn a_save_over_a_file_with_the_bytes_it_was_read_from_asks_nothing() {
 #[test]
 fn a_save_over_an_older_save_put_back_since_the_file_was_opened_again_asks_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("notes.txt");
-    std::fs::write(&path, "mine").expect("write");
+    let path = tmp.file("notes.txt", "mine");
     let mut np = Notepad::new(Some(path.clone()));
     np.edit = MultiEdit::new("anna");
     np.edit.mark_unsaved();
@@ -3454,8 +3432,7 @@ fn saving_a_file_on_a_read_only_drive_gives_the_drive_as_the_reason() {
 #[test]
 fn a_save_over_a_removed_file_asks_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("notes.txt");
-    std::fs::write(&path, "mine").expect("write");
+    let path = tmp.file("notes.txt", "mine");
     let mut np = Notepad::new(Some(path.clone()));
     std::fs::remove_file(&path).expect("remove");
     np.edit.mark_unsaved();
@@ -3587,8 +3564,7 @@ impl Notepad {
 #[test]
 fn save_changes_with_an_error_raised_behind_it_keeps_the_pending_action_and_yes_runs_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("notes.txt");
-    std::fs::write(&path, "old").expect("write");
+    let path = tmp.file("notes.txt", "old");
     let mut np = Notepad::new(Some(path.clone()));
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
@@ -3709,8 +3685,7 @@ fn no_on_a_recovery_file_gone_meanwhile_says_nothing() {
 #[test]
 fn the_overwrite_question_is_withdrawn_when_save_as_closes() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let taken = tmp.path().join("taken.txt");
-    std::fs::write(&taken, "old").expect("write");
+    let taken = tmp.file("taken.txt", "old");
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("new");
     np.saveas = Some(sample_savedlg());
@@ -3819,8 +3794,7 @@ fn page_setup_ok_keeps_the_page_in_the_settings() {
 #[test]
 fn two_windows_keep_each_others_settings() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("notepad.toml");
-    std::fs::write(&path, "font = \"Courier\"\n").unwrap();
+    let path = dir.file("notepad.toml", "font = \"Courier\"\n");
     let [mut a, mut b] = [(); 2].map(|()| {
         let mut np = Notepad::new(None);
         np.settings_path = Some(path.clone());
@@ -3861,8 +3835,7 @@ fn settings_that_cannot_be_saved_are_told_once() {
     use std::os::unix::fs::PermissionsExt;
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("notepad.toml");
-    std::fs::write(&path, "size = 10.5\n").unwrap();
+    let path = dir.file("notepad.toml", "size = 10.5\n");
     let mut np = Notepad::new(None);
     np.settings_path = Some(path.clone());
     np.load_settings();
@@ -3928,8 +3901,7 @@ fn a_bad_page_value_drops_only_that_value_and_keeps_the_other_settings() {
 fn read_only_notes() -> (tempfile::TempDir, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("notes.txt");
-    std::fs::write(&path, "old").expect("write");
+    let path = tmp.file("notes.txt", "old");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).expect("chmod");
     (tmp, path)
 }
@@ -4025,8 +3997,7 @@ fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
 #[test]
 fn a_save_while_the_zip_is_read_says_so_and_a_later_one_takes_it_in() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("notes.txt");
-    std::fs::write(&path, "old").expect("write");
+    let path = tmp.file("notes.txt", "old");
     let zip = tmp.path().join("Docs.zip");
     let mut np = Notepad::new(Some(path.clone()));
     let (read, rx) = std::sync::mpsc::channel();
@@ -4052,8 +4023,7 @@ fn a_save_while_the_zip_is_read_says_so_and_a_later_one_takes_it_in() {
 #[test]
 fn a_zip_read_after_save_changes_went_up_asks_to_update_it_after_yes() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let path = tmp.path().join("notes.txt");
-    std::fs::write(&path, "old").expect("write");
+    let path = tmp.file("notes.txt", "old");
     let zip = tmp.path().join("Docs.zip");
     let mut np = Notepad::new(Some(path.clone()));
     let (read, rx) = std::sync::mpsc::channel();
@@ -4107,8 +4077,7 @@ fn closing_a_copy_out_of_a_locked_zip_says_once_it_cannot_update_it_and_opens_sa
 #[test]
 fn yes_to_updating_a_zip_says_why_it_cannot_be_written_and_drops_the_quit() {
     let (tmp, path) = read_only_notes();
-    let zip = tmp.path().join("Docs.zip");
-    std::fs::write(&zip, "not a zip").expect("write");
+    let zip = tmp.file("Docs.zip", "not a zip");
     let mut np = Notepad::new(Some(path.clone()));
     np.zip_entry = Some((zip.clone(), "notes.txt".into(), false));
     np.edit = MultiEdit::new("new");
@@ -4376,7 +4345,7 @@ fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
     np.rescue_dir = Some(dir);
     np.offer_recovered();
     std::fs::write(&kept, "other text").expect("rewrite");
-    std::fs::write(tmp.path().join("Trash"), "a file where the bin would be").expect("write");
+    tmp.file("Trash", "a file where the bin would be");
     let go = reprisebus::testbus::held(np.home());
     let start = Instant::now();
     np.answer_box(Some(1));
