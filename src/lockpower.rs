@@ -5,7 +5,6 @@ use std::path::Path;
 
 use reprisekit::controls::endsession::Goal;
 use reprisekit::kit_tr;
-use smithay::backend::input::Keycode;
 
 use crate::compositor::State;
 use crate::console::Side;
@@ -46,12 +45,8 @@ fn alone_check(state: &State) -> fn() -> bool {
     }
 }
 
-/// The computer's own power button on a locked screen, when it asks what to do. Nothing for the
-/// press that just lit the screen: the password is typed next, which a menu would take.
-pub fn button(state: &mut State, code: Keycode) {
-    if state.idle.lit_by == Some(code) {
-        return;
-    }
+/// The computer's own power button on a locked screen, when it asks what to do.
+pub fn button(state: &mut State) {
     if menu_open(state) {
         return close(state);
     }
