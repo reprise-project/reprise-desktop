@@ -768,8 +768,8 @@ impl DiskUsage {
         let alt = k.mods.alt;
         let on_list = self.on_list();
         Some(match k.sym {
-            keysym::BACKSPACE => self.button("back", ctx),
             keysym::LEFT if alt => self.button("back", ctx),
+            keysym::BACKSPACE => self.button("up", ctx),
             keysym::UP if alt => self.button("up", ctx),
             keysym::F5 => self.button("refresh", ctx),
             keysym::TAB | keysym::ISO_LEFT_TAB if !k.mods.ctrl && !alt => {

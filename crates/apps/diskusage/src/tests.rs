@@ -73,7 +73,7 @@ fn opening_a_folder_goes_in_and_back_and_up_come_out() {
     let r = t.path();
     r.file("a/b/f", vec![1u8; 8192]);
     r.file("g", b"g");
-    let ctx = test_ctx(reprisekit::theme::Theme::default());
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
     let mut d = counted(r);
     assert_eq!(names(&d), ["a", "g"]);
     pick(&mut d, "a");
@@ -83,10 +83,12 @@ fn opening_a_folder_goes_in_and_back_and_up_come_out() {
     pick(&mut d, "b");
     d.open_picked(&ctx);
     assert_eq!(d.at, r.join("a/b"));
-    d.button("back", &ctx);
-    assert_eq!(d.at, r.join("a"));
     d.button("up", &ctx);
-    assert_eq!(d.at, r);
+    d.button("back", &ctx);
+    assert_eq!(d.at, r.join("a/b"));
+    d.button("up", &ctx);
+    d.event(MAIN, key(keysym::BACKSPACE), &mut ctx);
+    assert_eq!(d.at, r, "up, as in Explorer, not back to b");
     assert_eq!(d.root, r, "inside the count: no new one");
     d.button("up", &ctx);
     assert_eq!(d.at, r.parent().unwrap(), "past the count's top: counted afresh");
