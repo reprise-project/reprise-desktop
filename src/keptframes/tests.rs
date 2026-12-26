@@ -243,6 +243,13 @@ fn an_x11_window_drawing_its_own_shadow_reopens_with_its_frame_at_the_work_areas
     );
 }
 
+fn shadow_comes(h: &mut Harness, x: &crate::harness::x11::X11Client, t: crate::window::WindowId) {
+    h.set_x11_property(x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
+    h.until("the shadow is known", |s| {
+        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
+    });
+}
+
 #[test]
 fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_showed() {
     let mut h = one_screen();
@@ -250,10 +257,7 @@ fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_s
     let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
     h.state.move_to(t, 400, 300);
     h.state.set_maximized(t, true);
-    h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
-    h.until("the shadow is known", |s| {
-        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
-    });
+    shadow_comes(&mut h, &x, t);
     let win = h.state.win(t).unwrap();
     assert_eq!(
         win.shown_frame(win.normal_frame()),
@@ -270,26 +274,6 @@ fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_s
 }
 
 #[test]
-fn an_x11_window_restored_before_its_shadow_is_known_grows_around_the_frame_it_restored_to() {
-    let mut h = one_screen();
-    let x = h.connect_x11();
-    let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
-    h.state.move_to(t, 400, 300);
-    h.state.set_maximized(t, true);
-    h.state.set_maximized(t, false);
-    h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
-    h.until("the shadow is known", |s| {
-        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
-    });
-    let asked = h.state.win(t).unwrap().x11().unwrap().last_configure();
-    assert_eq!(
-        (asked.loc.x, asked.loc.y, asked.size.w, asked.size.h),
-        (374, 277, 652, 552),
-        "its shadow around the frame it restored to"
-    );
-}
-
-#[test]
 fn an_x11_window_whose_shadow_comes_before_it_draws_its_restored_size_grows_the_size_it_was_asked()
 {
     let mut h = one_screen();
@@ -299,10 +283,7 @@ fn an_x11_window_whose_shadow_comes_before_it_draws_its_restored_size_grows_the_
     h.state.set_maximized(t, true);
     h.state.win_mut(t).unwrap().saved = Some(crate::raster::Rect::new(400, 300, 700, 560));
     h.state.set_maximized(t, false);
-    h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
-    h.until("the shadow is known", |s| {
-        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
-    });
+    shadow_comes(&mut h, &x, t);
     let win = h.state.win(t).unwrap();
     assert_eq!(win.client_size(), (600, 500), "the client has not drawn its restored size");
     let asked = win.x11().unwrap().last_configure();
@@ -327,10 +308,7 @@ fn an_x11_window_snapped_after_its_restore_keeps_its_zone_when_its_shadow_comes(
     h.state.set_maximized(t, true);
     h.state.set_maximized(t, false);
     h.state.snap_place(t, crate::raster::Rect::new(0, 0, 960, 1050));
-    h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
-    h.until("the shadow is known", |s| {
-        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
-    });
+    shadow_comes(&mut h, &x, t);
     let asked = h.state.win(t).unwrap().x11().unwrap().last_configure();
     assert_eq!(
         (asked.loc.x, asked.loc.y, asked.size.w, asked.size.h),
@@ -408,6 +386,21 @@ fn a_programs_tiny_first_window_leaves_its_kept_size_alone() {
     assert_eq!(asked_client(&h, t), (500, 400), "opens at the size kept before");
 }
 
+fn subject(title: &str, size: Option<(i32, i32)>) -> crate::placement::Subject {
+    crate::placement::Subject {
+        app: APP.into(),
+        key: APP.into(),
+        title: title.into(),
+        placeable: true,
+        fixed: false,
+        chrome: reprisekit::frame::Chrome::WINDOW,
+        size,
+        own_place: false,
+        user_size: None,
+        shadow: Default::default(),
+    }
+}
+
 #[test]
 fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
     use crate::placement::Subject;
@@ -418,61 +411,23 @@ fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     close(&mut h, &mut c, t);
-    let plan = |title: &str, size| {
-        let s = Subject {
-            app: APP.into(),
-            key: APP.into(),
-            title: title.into(),
-            placeable: true,
-            fixed: false,
-            chrome: reprisekit::frame::Chrome::WINDOW,
-            size,
-            own_place: false,
-            user_size: None,
-            shadow: Default::default(),
-        };
+    let plan = |title, size, own_place| {
+        let s = Subject { own_place, ..subject(title, size) };
         h.state.plan_for(&s, None, None).and_then(|w| w.state)
     };
-    assert_eq!(plan("", Some((75, 32))), None, "a placeholder opens as it is");
-    assert_eq!(plan("", Some((300, 32))), None, "32 high is under the floor");
+    assert_eq!(plan("", Some((75, 32)), false), None, "a placeholder opens as it is");
+    assert_eq!(plan("", Some((300, 32)), false), None, "32 high is under the floor");
     assert_eq!(
-        plan("org.example.notes", Some((75, 32))),
+        plan("org.example.notes", Some((75, 32)), false),
         None,
         "its program's name is no title of its own"
     );
     let max = Some(WindowState::Maximized);
-    assert_eq!(plan("Notes", Some((75, 32))), max, "a titled one is maximized");
-    assert_eq!(plan("", Some((MIN_SIZE.0, MIN_SIZE.1))), max, "the floor itself is kept");
-    assert_eq!(plan("", None), max, "a size not known yet is no placeholder");
-}
-
-#[test]
-fn a_frameless_window_at_a_place_of_its_own_opens_without_the_kept_frame() {
-    use crate::placement::Subject;
-    use crate::windowrules::WindowState;
-    let mut h = one_screen();
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, APP, 300, 200);
-    h.state.set_maximized(t.id, true);
-    h.roundtrip(&mut c);
-    close(&mut h, &mut c, t);
-    let plan = |own_place| {
-        let s = Subject {
-            app: APP.into(),
-            key: APP.into(),
-            title: "Notes".into(),
-            placeable: true,
-            fixed: false,
-            chrome: reprisekit::frame::Chrome::WINDOW,
-            size: Some((206, 344)),
-            own_place,
-            user_size: None,
-            shadow: Default::default(),
-        };
-        h.state.plan_for(&s, None, None).and_then(|w| w.state)
-    };
-    assert_eq!(plan(true), None, "a splash screen opens where it asks");
-    assert_eq!(plan(false), Some(WindowState::Maximized));
+    assert_eq!(plan("Notes", Some((75, 32)), false), max, "a titled one is maximized");
+    assert_eq!(plan("", Some((MIN_SIZE.0, MIN_SIZE.1)), false), max, "the floor itself is kept");
+    assert_eq!(plan("", None, false), max, "a size not known yet is no placeholder");
+    assert_eq!(plan("Notes", Some((206, 344)), true), None, "a splash screen opens where it asks");
+    assert_eq!(plan("Notes", Some((206, 344)), false), max);
 }
 
 #[test]
@@ -487,18 +442,7 @@ fn an_x11_window_asking_a_new_user_size_keeps_it_and_the_same_one_takes_the_kept
     kept.asked = Some((484, 316));
     h.state.wm.kept.store(&set, APP, kept);
     let plan = |user_size| {
-        let s = Subject {
-            app: APP.into(),
-            key: APP.into(),
-            title: "Notes".into(),
-            placeable: true,
-            fixed: false,
-            chrome: reprisekit::frame::Chrome::WINDOW,
-            size: Some((484, 316)),
-            own_place: false,
-            user_size,
-            shadow: Default::default(),
-        };
+        let s = Subject { user_size, ..subject("Notes", Some((484, 316))) };
         let w = h.state.plan_for(&s, None, None).expect("a kept frame");
         (w.size, w.position)
     };

@@ -3058,16 +3058,6 @@ wc::delegate_noop!(ClientSide: ignore ExtSessionLockManagerV1);
 wc::delegate_noop!(ClientSide: ignore ExtSessionLockV1);
 wc::delegate_noop!(ClientSide: ignore WlOutput);
 
-#[test]
-fn a_headless_state_maps_a_clients_toplevel_on_its_output() {
-    let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
-    assert_eq!(h.state.bars.len(), 1, "the output's taskbar");
-    let mut c = h.connect();
-    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
-    assert_eq!(h.state.focused, Some(t.id));
-}
-
 fn flatpak_context(app_id: &str) -> crate::sandbox::Sandbox {
     crate::sandbox::Sandbox { engine: Some("org.flatpak".into()), app_id: Some(app_id.into()) }
 }

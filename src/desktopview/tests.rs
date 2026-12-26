@@ -940,7 +940,7 @@ fn the_arrange_menu_marks_the_sort_in_force_and_what_is_on() {
             ("(Align to Gri&d)", None),
         ],
     );
-    assert!(!marked(&arrange_menu(false, Name).0[5]), "auto arrange is off");
+    assert!(!marked(&arrange_menu(false, Name).0[5]));
 }
 
 #[test]

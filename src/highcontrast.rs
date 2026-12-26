@@ -129,15 +129,21 @@ mod tests {
 
     #[test]
     fn blue_switches_to_classic_high_contrast_and_back() {
-        let start = "[appearance]\ninterface = \"blue\"\n";
-        let (text, on) = switched(start, true);
-        assert!(is_on(&on));
-        assert_eq!(on.interface, Interface::Classic);
-        assert_eq!(on.color_scheme.as_deref(), Some("High Contrast #1"));
-        let (_, off) = switched(&text, false);
-        assert_eq!(off.interface, Interface::Blue);
-        assert_eq!(off.color_scheme, None);
-        assert!(!is_on(&off));
+        for (scheme, variant) in [
+            ("", reprisekit::blue::Variant::Blue),
+            ("color_scheme = \"Olive Green\"\n", reprisekit::blue::Variant::Olive),
+        ] {
+            let start = format!("[appearance]\ninterface = \"blue\"\n{scheme}");
+            let was = Config::parse(&start).unwrap().color_scheme.clone();
+            let (text, on) = switched(&start, true);
+            assert!(is_on(&on), "{variant:?}");
+            assert_eq!(on.interface, Interface::Classic, "{variant:?}");
+            assert_eq!(on.color_scheme.as_deref(), Some("High Contrast #1"), "{variant:?}");
+            let (_, off) = switched(&text, false);
+            assert_eq!(off.interface, Interface::Blue, "{variant:?}");
+            assert_eq!((off.color_scheme.clone(), off.blue_variant), (was, variant));
+            assert!(!is_on(&off), "{variant:?}");
+        }
     }
 
     #[test]
@@ -157,15 +163,6 @@ mod tests {
         assert_eq!(off.color_scheme, None, "nothing to restore: the default scheme");
         let (_, on) = switched(&text, true);
         assert_eq!(on.color_scheme.as_deref(), Some("High Contrast Black"));
-    }
-
-    #[test]
-    fn blue_gets_its_own_scheme_back() {
-        let start = "[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Olive Green\"\n";
-        let (text, _) = switched(start, true);
-        let (_, off) = switched(&text, false);
-        assert_eq!(off.interface, Interface::Blue);
-        assert_eq!(off.blue_variant, reprisekit::blue::Variant::Olive);
     }
 
     #[test]

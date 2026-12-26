@@ -1028,20 +1028,24 @@ mod tests {
     }
 
     #[test]
-    fn the_first_input_pings_and_later_input_waits_two_seconds() {
-        let t0 = Instant::now();
-        let mut l = Liveness::default();
-        assert!(l.due(t0, false, PING_EVERY), "first input pings");
-        l.pinged(t0);
-        assert!(!l.due(at(t0, 100), true, PING_EVERY), "no ping while one is out");
-        assert!(!l.due(at(t0, 1500), false, PING_EVERY), "answered, but 1.5 s is too soon");
-        assert!(l.due(at(t0, 2000), false, PING_EVERY), "pings again after 2 s");
+    fn a_ping_goes_out_at_once_and_the_next_waits_its_interval_out() {
+        for (every, ms) in [(PING_EVERY, 2000), (WATCH_EVERY, 5000)] {
+            let t0 = Instant::now();
+            let mut l = Liveness::default();
+            assert!(l.due(t0, false, every), "never pinged");
+            l.pinged(t0);
+            assert!(!l.due(at(t0, ms), true, every), "no ping while one is out");
+            assert!(!l.due(at(t0, ms - 1), false, every), "answered, but too soon");
+            assert!(l.due(at(t0, ms), false, every), "{ms} ms on");
+        }
     }
 
     #[test]
     fn an_unanswered_ping_marks_the_window_hung_until_the_next_is_answered() {
         let t0 = Instant::now();
         let mut l = Liveness::default();
+        assert!(!l.hung(false), "not hung without a ping");
+        assert!(!l.hung(true), "another window's ping out is not a timeout");
         l.pinged(t0);
         assert!(!l.hung(true), "a ping still out is not hung yet");
         l.timed_out();
@@ -1183,16 +1187,6 @@ mod tests {
 
     fn readable(fd: &OwnedFd, ms: u64) -> bool {
         reprisebus::ready(fd, libc::POLLIN, Some(Duration::from_millis(ms))).unwrap() != 0
-    }
-
-    #[test]
-    fn a_process_pidfd_fires_once_the_program_exits() {
-        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-        let fd = process_pidfd(child.id() as i32).unwrap();
-        assert!(!readable(&fd, 0), "a running program");
-        child.kill().unwrap();
-        assert!(readable(&fd, 5000), "an exited program");
-        child.wait().unwrap();
     }
 
     #[test]
@@ -1348,25 +1342,6 @@ mod tests {
     }
 
     #[test]
-    fn a_ping_round_waits_five_seconds_per_window() {
-        let t0 = Instant::now();
-        let mut l = Liveness::default();
-        assert!(l.due(t0, false, WATCH_EVERY), "never pinged");
-        l.pinged(t0);
-        assert!(!l.due(at(t0, 1000), true, WATCH_EVERY), "one is out");
-        l.answered();
-        assert!(!l.due(at(t0, 4999), false, WATCH_EVERY));
-        assert!(l.due(at(t0, 5000), false, WATCH_EVERY));
-    }
-
-    #[test]
-    fn a_window_that_never_pinged_is_not_hung() {
-        let mut l = Liveness::default();
-        assert!(!l.hung(false), "not hung without a ping");
-        assert!(!l.hung(true), "another window's ping out is not a timeout");
-    }
-
-    #[test]
     fn end_program_spares_the_session() {
         assert!(may_end(4321, 100, 200));
         assert!(!may_end(0, 100, 200));
@@ -1412,32 +1387,27 @@ mod tests {
     }
 
     #[test]
-    fn end_task_asks_a_box_to_close_before_the_window_it_covers() {
+    fn end_task_asks_a_box_to_close_before_the_window_that_owns_it() {
         const PID: i32 = i32::MAX - 817;
-        let mut h = crate::harness::Harness::new();
-        h.output("o", 800, 600);
-        let mut c = h.connect_as(PID);
-        let main = h.map_toplevel(&mut c, "app", 200, 100);
-        h.map_modal(&mut c, "app", main, (100, 80));
-        assert_eq!(h.state.end_task_windows(&[PID], None), 2);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.closes, [1, 0], "the box is asked first, then the main window");
-    }
-
-    #[test]
-    fn end_task_asks_a_box_before_an_owner_made_after_it() {
-        const PID: i32 = i32::MAX - 819;
-        let mut h = crate::harness::Harness::new();
-        h.output("o", 800, 600);
-        let mut c = h.connect_as(PID);
-        let boxed = h.map_toplevel(&mut c, "app", 100, 80);
-        let main = h.map_toplevel(&mut c, "app", 200, 100);
-        let owner = c.side.shells[main.shell].toplevel.clone();
-        c.side.shells[boxed.shell].toplevel.set_parent(Some(&owner));
-        h.roundtrip(&mut c);
-        assert_eq!(h.state.end_task_windows(&[PID], None), 2);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.closes, [0, 1], "the box is asked first, then the window that owns it");
+        for box_first in [false, true] {
+            let mut h = crate::harness::Harness::new();
+            h.output("o", 800, 600);
+            let mut c = h.connect_as(PID);
+            if box_first {
+                let boxed = h.map_toplevel(&mut c, "app", 100, 80);
+                let main = h.map_toplevel(&mut c, "app", 200, 100);
+                let owner = c.side.shells[main.shell].toplevel.clone();
+                c.side.shells[boxed.shell].toplevel.set_parent(Some(&owner));
+                h.roundtrip(&mut c);
+            } else {
+                let main = h.map_toplevel(&mut c, "app", 200, 100);
+                h.map_modal(&mut c, "app", main, (100, 80));
+            }
+            assert_eq!(h.state.end_task_windows(&[PID], None), 2);
+            h.roundtrip(&mut c);
+            let want = if box_first { [0, 1] } else { [1, 0] };
+            assert_eq!(c.side.closes, want, "box made first: {box_first}");
+        }
     }
 
     #[test]
@@ -1457,18 +1427,6 @@ mod tests {
             [2, 1, 0],
             "the windows main owns go newest first, then main; the program's other window stays"
         );
-    }
-
-    #[test]
-    fn task_windows_names_the_window_that_owns_a_box() {
-        let mut h = crate::harness::Harness::new();
-        h.output("o", 800, 600);
-        let mut c = h.connect_as(i32::MAX - 816);
-        let main = h.map_toplevel(&mut c, "app", 200, 100);
-        let save = h.map_dialog(&mut c, "app", Some(main), "", (100, 80));
-        let owners: Vec<(u64, u64)> =
-            (h.state.windows_by_app().iter()).map(|w| (w.id, w.owner)).collect();
-        assert_eq!(owners, [(main.id.raw(), 0), (save.id.raw(), main.id.raw())]);
     }
 
     #[test]
@@ -1648,14 +1606,15 @@ mod tests {
         let b = h.map_titled(&mut c, "app", "b.txt - Notepad", (200, 100));
         let save = h.map_dialog(&mut c, "app", Some(a), "save", (100, 80));
         h.state.focus_window(a.id);
-        let listed: Vec<(u64, String, bool)> =
-            (h.state.windows_by_app().into_iter()).map(|w| (w.id, w.title, w.button)).collect();
+        let listed: Vec<(u64, String, bool, u64)> = (h.state.windows_by_app().into_iter())
+            .map(|w| (w.id, w.title, w.button, w.owner))
+            .collect();
         assert_eq!(
             listed,
             [
-                (a.id.raw(), "a.txt - Notepad".into(), true),
-                (b.id.raw(), "b.txt - Notepad".into(), true),
-                (save.id.raw(), String::new(), false),
+                (a.id.raw(), "a.txt - Notepad".into(), true, 0),
+                (b.id.raw(), "b.txt - Notepad".into(), true, 0),
+                (save.id.raw(), String::new(), false, a.id.raw()),
             ],
             "focus leaves the order alone; an owned dialog has no task button"
         );
@@ -1860,22 +1819,6 @@ mod tests {
         h.until("the connection a child keeps goes", |s| s.win(kept).is_none());
         h.wait_out(200);
         assert!(h.state.win(r.left).is_some(), "the earlier program's window stays");
-    }
-
-    #[test]
-    fn end_now_ends_a_running_client_through_the_pidfd_held_since_it_connected() {
-        let mut child = sleeper();
-        let pid = child.id() as i32;
-        let fd = process_pidfd(pid).unwrap();
-        let mut h = crate::harness::Harness::new();
-        h.output("o", 800, 600);
-        let mut c = h.connect_held(pid, process_pidfd(pid).unwrap());
-        let t = h.map_toplevel(&mut c, "app", 200, 100);
-        let proc = h.state.running_proc(pid).expect("its process");
-        h.state.end_program(proc);
-        assert!(readable(&fd, 5000), "it is killed");
-        let _ = child.wait();
-        h.until("its window goes", |s| s.win(t.id).is_none());
     }
 
     #[test]

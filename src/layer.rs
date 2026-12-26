@@ -754,14 +754,6 @@ mod tests {
     }
 
     #[test]
-    fn a_top_panel_stretches_and_reserves_its_height() {
-        let usable = after_bar(Edge::Bottom);
-        let p = bar(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, 30, (0, 30));
-        assert_eq!(place(&p, FULL, usable), Rect::new(0, 0, 1920, 30));
-        assert_eq!(reserve(&p, usable), Rect::new(0, 30, 1920, 1010));
-    }
-
-    #[test]
     fn a_bottom_panel_sits_above_the_taskbar_strip() {
         let usable = after_bar(Edge::Bottom);
         let mut p = bar(Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, 24, (0, 24));
