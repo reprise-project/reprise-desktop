@@ -1,9 +1,8 @@
-//! The agent's side of polkit: registration for its own logind session and
-//! `AuthenticationAgent` at `/reprise/polkit/Agent`. `BeginAuthentication` stays
-//! pending until the dialog is done; zbus runs each call on its own task so
-//! `CancelAuthentication` gets through. Dismissed prompts are kept for
-//! [`reprisebus::polkit::dismissed`] on the session bus, where a program also
-//! withdraws its own open prompts ([`reprisebus::polkit::withdraw`]).
+//! The agent's side of polkit: registration for its own logind session and `AuthenticationAgent` at
+//! `/reprise/polkit/Agent`. `BeginAuthentication` stays pending until the dialog is done; zbus runs
+//! each call on its own task so `CancelAuthentication` gets through. Dismissed prompts are kept for
+//! [`reprisebus::polkit::dismissed`] on the session bus, where a program also withdraws its own
+//! open prompts ([`reprisebus::polkit::withdraw`]).
 
 use reprisebus::mutex::lock;
 use reprisebus::peer::HostOnly;
@@ -201,9 +200,8 @@ pub(crate) fn current_user() -> Option<String> {
     user_name(rustix::process::getuid().as_raw())
 }
 
-/// The row the combo starts on: `me` when offered, else root, else the first.
-/// polkitd's first row can be another admin whose account PAM locks after
-/// a few wrong passwords.
+/// The row the combo starts on: `me` when offered, else root, else the first. polkitd's first row
+/// can be another admin whose account PAM locks after a few wrong passwords.
 fn preselect(users: &[String], me: Option<&str>) -> usize {
     me.and_then(|me| users.iter().position(|u| u == me))
         .or_else(|| users.iter().position(|u| u == "root"))

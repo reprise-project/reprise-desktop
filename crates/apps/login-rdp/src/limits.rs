@@ -14,8 +14,7 @@ pub use repriselogin::{RDP_HANDSHAKE as HANDSHAKE, RDP_HELLO as HELLO};
 
 /// Connections that have not authenticated yet, from all addresses.
 pub const MAX_PREAUTH: usize = 32;
-/// Connections one address (an IPv6 /64) may have logging in; xfreerdp3 opens two about
-/// 5 ms apart.
+/// Connections one address (an IPv6 /64) may have logging in, as reprise-rdp's LOGGING_IN_PER_IP.
 pub const PREAUTH_PER_IP: usize = 2;
 /// Connections one IPv6 /48 may have logging in, whatever its /64s.
 pub const PREAUTH_PER_SITE: usize = 4;

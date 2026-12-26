@@ -2,9 +2,8 @@
 //! password, polkitd calls us, we show a password box, and the password goes to
 //! polkit's own helper, which runs PAM. Nothing here checks a password.
 //!
-//! For a user with a finger enrolled, the helper's conversation starts as the
-//! dialog opens, so a PAM stack with `pam_fprintd` takes a finger in place of
-//! the password; see `helper`.
+//! For a user with a finger enrolled, the helper's conversation starts as the dialog opens, so a
+//! PAM stack with `pam_fprintd` takes a finger in place of the password; see `helper`.
 //!
 //! No main window: the process lives for the session, and each request opens a
 //! modal dialog, one at a time; the rest queue.
@@ -104,10 +103,9 @@ impl Active {
         self.attempts == 0 && !self.dialog.busy() && self.dialog.password().is_empty()
     }
 
-    /// Hang up on any conversation in flight and start one for the user the dialog
-    /// shows, the field on the first prompt `first` remembers for them, and the status line
-    /// empty unless it shows why the last attempt failed. Without a waker (the tests) nothing
-    /// starts.
+    /// Hang up on any conversation in flight and start one for the user the dialog shows, the field
+    /// on the first prompt `first` remembers for them, and the status line empty unless it shows
+    /// why the last attempt failed. Without a waker (the tests) nothing starts.
     fn begin(&mut self, waker: Option<&repriseapp::Waker>, first: &FirstPrompts) {
         if !self.failure_shown {
             self.dialog.set_status("");
@@ -424,7 +422,6 @@ fn wrapped(message: &str, ctx: &Ctx) -> Vec<String> {
     reprisekit::text::wrap(&ctx.text, message, width, forms.fonts.size_px).into_iter().collect()
 }
 
-/// The box's title, by what the password is for.
 fn title(purpose: agent::Purpose) -> String {
     let purpose = match purpose {
         agent::Purpose::RunAs => "run-as",
@@ -478,9 +475,8 @@ impl App for PolkitApp {
             (_, Event::CloseRequest) => Reply::redraw(),
             _ => Reply::none(),
         };
-        // A user-driven close (Esc, Cancel) can empty `active` outside
-        // `wake`, and nothing else wakes the loop afterwards: open
-        // whatever is next in the queue right here.
+        // A user-driven close (Esc, Cancel) can empty `active` outside `wake`, and nothing else
+        // wakes the loop afterwards: open whatever is next in the queue right here.
         if self.active.is_none() && !self.queue.is_empty() {
             self.open_next_in(ctx);
             reply = Reply::redraw_all();
@@ -747,10 +743,9 @@ mod tests {
         assert_eq!(status(&app), "Failed to match fingerprint");
     }
 
-    /// A password submitted while the reader still waits shows the
-    /// reader's text, not the last failure.
     #[test]
     fn a_submit_during_the_reader_step_shows_what_it_waits_for() {
+        // The reader's text replaces the last failure.
         let mut app = PolkitApp::default();
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
@@ -772,10 +767,9 @@ mod tests {
         assert_eq!(act.attempts, 1);
     }
 
-    /// A second hidden prompt relabels the field with its text and opens it for a fresh answer,
-    /// which goes to the same conversation; the next conversation asks for the password again.
     #[test]
     fn a_second_prompt_asks_with_its_own_text() {
+        // The second answer goes to the same conversation.
         let mut app = PolkitApp::default();
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
@@ -795,10 +789,9 @@ mod tests {
         assert_eq!(label(&app), "&Password:", "a retry asks for the password");
     }
 
-    /// A shown prompt (a one-time code) opens the field as plain text; asked first, it is where
-    /// the retry opens, in a hidden field.
     #[test]
     fn a_shown_prompt_shows_its_answer_as_typed() {
+        // The retry opens on the same prompt, hidden until PAM asks for it.
         let mut app = PolkitApp::default();
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
@@ -816,11 +809,9 @@ mod tests {
         assert_eq!(app.active.as_ref().unwrap().dialog.label(), "Passcode:");
     }
 
-    /// Nothing remembered and a hidden code asked first: the password typed in the own field
-    /// is taken back, the box asks for the code with OK usable again, the code goes out under
-    /// it, and the code prompt is remembered, so the retry opens on it.
     #[test]
     fn a_hidden_first_prompt_of_another_text_is_asked_and_remembered() {
+        // Nothing is remembered yet, so the box opens on its own Password field.
         let mut app = PolkitApp::default();
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
@@ -852,10 +843,9 @@ mod tests {
         assert_eq!(*app.active.as_ref().unwrap().dialog.tag(), Tag { n: 1, prompt: code(false) });
     }
 
-    /// With a shown code prompt remembered, the box opens on it in a hidden field and what is
-    /// typed there is sent under the remembered prompt; PAM asking it keeps the box busy on it.
     #[test]
     fn a_remembered_first_prompt_opens_the_box() {
+        // What is typed before PAM asks is sent under the remembered prompt.
         let mut app = PolkitApp::default();
         app.first.learn("root", &code(true));
         let (a, _a_rx) = request("a");
@@ -875,10 +865,9 @@ mod tests {
         assert_eq!(got, [(Tag { n: 1, prompt: code(true) }, "424242".into())]);
     }
 
-    /// A state file naming "Password:" as a shown first prompt opens the field hidden; PAM's
-    /// hidden "Password: " empties it, keeps it hidden and forgets the entry, on disk too.
     #[test]
     fn a_remembered_shown_password_never_opens_a_plain_field() {
+        // A state file can call "Password:" shown; PAM's hidden one forgets that, on disk too.
         let dir = std::env::temp_dir().join(format!("reprise-polkit-shown-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -904,11 +893,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Text typed in the opening field under a remembered shown prompt stays hidden whatever PAM
-    /// asks first: kept as dots under the same prompt, emptied before the field turns plain for
-    /// another.
     #[test]
     fn nothing_typed_hidden_is_shown_plain() {
+        // Kept as dots under the same prompt; emptied before the field turns plain for another.
         let passcode = Prompt { text: "Passcode:".into(), echo: true };
         for (asked, kept) in [(code(true), true), (passcode, false), (Prompt::password(), false)] {
             let mut app = PolkitApp::default();
@@ -933,10 +920,9 @@ mod tests {
         }
     }
 
-    /// A remembered prompt the stack no longer asks: the text is taken back, PAM's prompt is
-    /// asked, and the next box opens on the own Password field as before.
     #[test]
     fn a_stale_remembered_prompt_asks_pams_and_is_forgotten() {
+        // The PAM stack no longer asks for the code it asked for before.
         let mut app = PolkitApp::default();
         app.first.learn("root", &code(false));
         let (a, _a_rx) = request("a");
@@ -954,8 +940,6 @@ mod tests {
         assert_eq!(label(&app), "&Password:");
     }
 
-    /// Each user's box opens on the first prompt remembered for them, and OK there submits
-    /// under it.
     #[test]
     fn two_users_open_on_their_own_first_prompts() {
         let mut app = PolkitApp::default();
@@ -977,10 +961,9 @@ mod tests {
         assert_eq!(ok_tag(&mut app, "424242"), alices);
     }
 
-    /// PAM's "Password: " on a plain stack is the own field: nothing changes on screen and the
-    /// password typed there is its answer.
     #[test]
     fn a_plain_stack_answers_the_own_field() {
+        // PAM's "Password: " is the box's own field, so nothing changes on screen.
         let mut app = PolkitApp::default();
         let (a, _a_rx) = request("a");
         app.handle(Msg::Begin(a));
@@ -995,11 +978,9 @@ mod tests {
         assert!(app.first.get("root") == Prompt::password());
     }
 
-    /// A first prompt that comes before anything is sent (the reader's stack starts at once)
-    /// leaves what is being typed under a label that matches it, and relabels and empties a
-    /// field that does not.
     #[test]
     fn an_early_first_prompt_keeps_typing_only_under_its_own_label() {
+        // A stack that reads a finger starts at once, so PAM may ask while the person still types.
         for (asked, kept) in [(Prompt::password(), true), (code(false), false)] {
             let mut app = PolkitApp::default();
             let (a, _a_rx) = request("a");
@@ -1126,10 +1107,9 @@ mod tests {
         f.focus().is_some() && f.focus() == f.index_of(id)
     }
 
-    /// A user picked from the open list, by mouse or keyboard, the shown one too, takes the
-    /// password typed straight after it, all of it.
     #[test]
     fn a_password_typed_right_after_a_pick_from_the_list_is_all_in_the_field() {
+        // A pick by mouse or keyboard, of the shown user too.
         use reprisekit::controls::combo::Hit;
         type Pick = fn(&mut PolkitApp);
         let picks: [(&str, Pick, &str); 3] = [
@@ -1173,7 +1153,6 @@ mod tests {
         }
     }
 
-    /// Arrows on the closed list and Escape on the open one keep the keyboard on the list.
     #[test]
     fn stepping_through_users_keeps_the_focus_on_the_list() {
         let mut app = two_users();
@@ -1238,9 +1217,8 @@ mod tests {
         .with_size(dialog::CLIENT)
     }
 
-    /// Two requests queued, the first's box open on its password field, with the host's paste
-    /// wait in front of it: what the host does with input, the pastes asked and
-    /// `Reply::drop_pastes`.
+    /// Two requests queued, the first's box open on its password field, with the host's paste wait
+    /// in front of it: what the host does with input, the pastes asked and `Reply::drop_pastes`.
     struct Seat {
         app: PolkitApp,
         wait: repriseapp::PasteWait,

@@ -1032,10 +1032,10 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// Writes target/accounts-props-preview.png (your account's four tabs) for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_sheet() {
+        // Writes target/accounts-props-preview.png (your account's four tabs) for a visual check.
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::FontConfig;
         let theme = Theme { access_keys: true, ..Theme::default() };
