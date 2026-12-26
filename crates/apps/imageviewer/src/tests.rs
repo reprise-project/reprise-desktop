@@ -2885,11 +2885,12 @@ mod saving {
 
     fn tagged(how: &Still, icc: &[u8]) -> Vec<u8> {
         let px: Vec<u8> = (0..6 * 4 * 3).map(|i| i * 3).collect();
-        reprisefs::stillfile::encode_in(Pixels::Rgb(&px), 6, 4, how, Some(icc)).unwrap().bytes
+        let coded = reprisefs::stillfile::encode_in(Pixels::Rgb(&px), 6, 4, how, Some(icc));
+        repriseapp::decode::with_dpi(coded.unwrap().bytes, Some(300))
     }
 
     #[test]
-    fn a_copy_keeps_the_color_profile_also_turned_resized_and_cropped() {
+    fn a_copy_keeps_the_color_profile_and_resolution_also_turned_resized_and_cropped() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
         let icc = icc(b"RGB ");
@@ -2923,6 +2924,8 @@ mod saving {
                 std::fs::remove_file(&copy).unwrap();
                 let kept = repriseapp::decode::profile(&bytes);
                 assert!(kept.rgb() == Some(&icc), "{name} {what} as {filter}");
+                let dpi = repriseapp::decode::dpi(&bytes);
+                assert_eq!(dpi, Some(300), "{name} {what} as {filter}");
                 let got = image::load_from_memory(&bytes).unwrap();
                 assert_eq!((got.width(), got.height()), size, "{name} {what}");
             }
@@ -2934,8 +2937,7 @@ mod saving {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
         let jpeg = " Saving it again as a JPEG lowers its quality.";
-        let bmp =
-            " Saving over it keeps 8 bits a channel and drops details such as its print size.";
+        let bmp = " Saving over it keeps 8 bits a channel and drops some details.";
         let gone = " Its color profile is dropped.";
         for (space, filter, coded, drops) in [
             (b"RGB ", 1, jpeg, ""),
@@ -3056,7 +3058,7 @@ mod saving {
             v.saveas_picked(path.clone());
             let want = format!(
                 "{name}.png is the picture shown. Saving over it keeps 8 bits a channel and drops \
-                 details such as its print size.{drops}\nDo you want to replace it?"
+                 some details.{drops}\nDo you want to replace it?"
             );
             assert_eq!(question(&v), Some(want), "{name}");
             answer(&mut v, &mut ctx, false);
@@ -4628,7 +4630,7 @@ mod cropping {
             (
                 "",
                 3,
-                "print size. Its Exif is dropped. Its text, such as a title or keywords, is \
+                "some details. Its Exif is dropped. Its text, such as a title or keywords, is \
                  dropped.\n",
             ),
         ] {

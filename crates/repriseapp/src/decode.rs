@@ -13,7 +13,7 @@ use reprisekit::raster::Canvas;
 
 mod dpi;
 pub(crate) mod helper;
-pub use dpi::dpi;
+pub use dpi::{dpi, with_dpi};
 pub use helper::{HelperDecoder, Stop};
 pub use reprise_decode_protocol::Format;
 

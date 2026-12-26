@@ -5555,7 +5555,7 @@ fn a_save_over_a_photo_keeps_its_title_and_asks_once_before_other_text_goes() {
 }
 
 #[test]
-fn a_picture_keeps_its_color_profile_when_drawn_on_saved_and_recovered() {
+fn a_picture_keeps_its_color_profile_and_resolution_when_drawn_on_saved_and_recovered() {
     use reprisefs::stillfile::{Pixels, encode_in};
     let dir = tempfile::tempdir().unwrap();
     let mut icc: Vec<u8> = (0..600).map(|i| (i % 253) as u8).collect();
@@ -5564,19 +5564,22 @@ fn a_picture_keeps_its_color_profile_when_drawn_on_saved_and_recovered() {
     icc[36..40].copy_from_slice(b"acsp");
     let kept = |path: &Path| {
         let bytes = std::fs::read(path).unwrap();
-        repriseapp::decode::profile(&bytes).rgb() == Some(&icc)
+        let dpi = repriseapp::decode::dpi(&bytes);
+        (repriseapp::decode::profile(&bytes).rgb() == Some(&icc), dpi)
     };
     let path = dir.path().join("photo.jpg");
     let photo = encode_in(Pixels::Rgb(&[90; 96]), 8, 4, &Still::Jpg(90), Some(&icc)).unwrap();
-    std::fs::write(&path, photo.bytes).unwrap();
+    let photo = repriseapp::decode::with_dpi(photo.bytes, Some(300));
+    std::fs::write(&path, photo).unwrap();
+    let all = (true, Some(300));
     let mut p = Paint::new(Some(path.clone()));
     p.doc.img.set(1, 1, crate::bitmap::BLACK);
     p.doc.dirty = true;
     p.save();
-    assert!(kept(&path), "Save");
+    assert_eq!(kept(&path), all, "Save");
     p.saveas_dialog();
     p.saveas_driven(Driven::Picked(dir.path().join("copy.png")));
-    assert!(kept(&dir.path().join("copy.png")), "Save As");
+    assert_eq!(kept(&dir.path().join("copy.png")), all, "Save As");
 
     p.rescue_dir = Some(dir.path().join("recovery"));
     p.doc.dirty = true;
@@ -5586,12 +5589,12 @@ fn a_picture_keeps_its_color_profile_when_drawn_on_saved_and_recovered() {
     next.recovered_answered(left, Some(0));
     next.saveas_dialog();
     next.saveas_driven(Driven::Picked(dir.path().join("again.png")));
-    assert!(kept(&dir.path().join("again.png")), "recovered");
+    assert_eq!(kept(&dir.path().join("again.png")), all, "recovered");
 
     next.confirm(Then::New);
     next.saveas_dialog();
     next.saveas_driven(Driven::Picked(dir.path().join("new.png")));
-    assert!(!kept(&dir.path().join("new.png")), "a new picture");
+    assert_eq!(kept(&dir.path().join("new.png")), (false, None), "a new picture");
 }
 
 /// 2x2 of 16 bits a channel.

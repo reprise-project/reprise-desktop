@@ -7,7 +7,7 @@ use super::*;
 use crate::resize::Resize;
 use image::RgbaImage;
 use repriseapp::asks::Answer;
-use repriseapp::decode::{Budget, Decoders};
+use repriseapp::decode::{self, Budget, Decoders};
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
 use reprisefs::exif;
@@ -103,6 +103,7 @@ pub(crate) struct Shown {
     text: Arc<PhotoText>,
     profile: Embedded,
     profile_lost: bool,
+    dpi: Option<u32>,
     /// The view's turns.
     by: Orient,
     /// The size and filter Save As writes it at, after Image > Resize.
@@ -198,8 +199,8 @@ fn write(to: &Path, bytes: &[u8]) -> Result<(), String> {
     reprisefs::ops::write_document(to, bytes).map_err(|e| reprisefs::ops::save_why(to, &e))
 }
 
-/// A file that changed after it opened goes as it is now, unless it was turned or edited here. The
-/// profile, upright Exif, [`PhotoText`] and what Properties says go along where `how` holds them.
+/// A file that changed after it opened goes as it is now, unless it was turned or edited here. What
+/// the file and its Properties say about the picture goes along where `how` holds it.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
     let over = reprisefs::ops::same_file(to, &from.path);
     let file = match read(&from.path) {
@@ -247,7 +248,8 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     };
     let text = file.as_deref().map(PhotoText::of);
     let text = text.as_ref().unwrap_or(&from.text);
-    let bytes = text.carried(coded.bytes, how);
+    let dpi = file.as_deref().map_or(from.dpi, decode::dpi);
+    let bytes = text.carried(decode::with_dpi(coded.bytes, dpi), how);
     let bytes = exif::carried(bytes, how, tiff, img.dimensions());
     write(to, &bytes)?;
     let renamed = *to != from.path;
@@ -313,6 +315,7 @@ impl Viewer {
             text: p.text.clone(),
             profile: p.profile.clone(),
             profile_lost: p.profile_lost,
+            dpi: p.dpi,
             by: Orient::turns(self.view.turns),
             resize: None,
             crop: None,
