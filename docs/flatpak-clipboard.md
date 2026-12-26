@@ -6,7 +6,7 @@ Flatpak apps copy and paste normally while focused. Background clipboard access 
 
 `Ctrl+C` uses the regular Wayland clipboard. Some apps, such as Proton Pass (`me.proton.Pass`), use `arboard`, which tries `ext_data_control_manager_v1` and `zwlr_data_control_manager_v1` and falls back to X11 via Xwayland.
 
-Electron apps open X11 windows by default on Reprise, so their copy buttons work out of the box. Under `--ozone-platform=wayland`, Reprise still accepts X11 copies while a Wayland window of the same Flatpak app has focus, and honours its later clear. Reading the clipboard or primary selection over X11 still requires X11 focus.
+Programs on Electron 37 or older, and Flatpaks without the Wayland socket, open X11 windows, so their copy buttons work out of the box. Newer ones open Wayland windows. Reprise accepts X11 copies from them while a Wayland window of the same Flatpak app has focus, and honours its later clear. Reading the clipboard or primary selection over X11 still requires X11 focus.
 
 Any X11 app can read an X11 copy until cleared ([security.md](security.md#x11-programs)). For a password manager using X11 fallback:
 

@@ -1,6 +1,6 @@
 # Showcase
 
-All screenshots show a stock install with default settings, background, fonts and icons.
+The screenshots show a fresh install with its own backgrounds, fonts and icons. A caption names each setting that was changed.
 
 ## Reprise Classic
 
