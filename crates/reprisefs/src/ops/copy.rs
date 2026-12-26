@@ -863,7 +863,7 @@ fn copy_metered(
             break;
         }
         len += n as u64;
-        back.advance(dst, len, meter);
+        back.advance(dst, len, meter)?;
         meter.wrote(n as u64)?;
     }
     if sparse {
