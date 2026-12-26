@@ -556,7 +556,7 @@ fn drawn_tip(
         Tip::Icon(lines) => {
             use reprisekit::controls::infotip;
             (
-                infotip::draw(&theme, text, lines, scale),
+                infotip::draw(&theme, text, lines, 1),
                 infotip::place(cursor, layout(infotip::size(text, &theme, lines)), room),
             )
         }
@@ -910,8 +910,11 @@ mod tests {
             out.change_current_state(None, None, Some(Scale::Integer(2)), None);
             h.state.update_layout();
             let screen = h.state.layout_box(Some(&out));
-            let tip = Tip::Label("Wednesday, September 30, 2026".into());
             let cursor = (screen.right() - 2, screen.y + screen.height / 2);
+            let icon = Tip::Icon(vec!["Recycle Bin".into()]);
+            let (drawn, _) = drawn_tip(&h.state, Target::Desktop(0), &icon, &out, cursor);
+            assert_eq!(drawn.pixels.len() as u32, drawn.width * drawn.height, "its buffer's size");
+            let tip = Tip::Label("Wednesday, September 30, 2026".into());
             let (canvas, (x, _)) = drawn_tip(&h.state, Target::Desktop(0), &tip, &out, cursor);
             let end = 2 * x + canvas.width as i32;
             assert!(
