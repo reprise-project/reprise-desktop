@@ -252,13 +252,6 @@ impl WifiProps {
     }
 }
 
-// Wipes both key fields however the sheet closes.
-impl Drop for WifiProps {
-    fn drop(&mut self) {
-        self.wipe();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

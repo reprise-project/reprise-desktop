@@ -137,12 +137,6 @@ impl LoginBox {
     }
 }
 
-impl Drop for LoginBox {
-    fn drop(&mut self) {
-        nc::wipe(&mut self.form);
-    }
-}
-
 /// What a question box asks about.
 pub enum Asking {
     /// A server's question during a connection.

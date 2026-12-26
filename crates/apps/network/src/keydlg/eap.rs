@@ -440,12 +440,6 @@ fn full_domain(domain: &str) -> bool {
     }
 }
 
-impl Drop for EapDialog {
-    fn drop(&mut self) {
-        self.wipe();
-    }
-}
-
 /// `asked_key` says the key password (true) or the password is asked for while connecting.
 fn intro_lines(ssid: &str, asked_key: Option<bool>) -> Vec<String> {
     let mut text = tr!("eap-intro", ssid = ssid);

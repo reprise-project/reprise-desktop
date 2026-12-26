@@ -211,12 +211,6 @@ impl WgBox {
     }
 }
 
-impl Drop for WgBox {
-    fn drop(&mut self) {
-        self.wipe();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

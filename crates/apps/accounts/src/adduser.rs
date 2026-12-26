@@ -256,17 +256,6 @@ impl AddUser {
     }
 }
 
-impl Drop for AddUser {
-    fn drop(&mut self) {
-        for id in [PASSWORD, CONFIRM] {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
-                edit.wipe();
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

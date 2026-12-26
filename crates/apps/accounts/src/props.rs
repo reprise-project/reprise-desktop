@@ -725,12 +725,6 @@ fn face_of(preview: &Canvas, u: TextUnits) -> Canvas {
     preview.resample_box(px, px)
 }
 
-impl Drop for Props {
-    fn drop(&mut self) {
-        self.wipe_passwords();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -290,12 +290,6 @@ impl KeyDialog {
     }
 }
 
-impl Drop for KeyDialog {
-    fn drop(&mut self) {
-        self.wipe();
-    }
-}
-
 pub fn intro_lines(ssid: &str) -> Vec<String> {
     let mut out = reprisekit::text::wrap_chars(&tr!("key-intro", ssid = ssid), INTRO_COLS);
     out.push(String::new());

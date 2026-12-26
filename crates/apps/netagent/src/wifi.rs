@@ -407,12 +407,6 @@ impl WifiBox {
     }
 }
 
-impl Drop for WifiBox {
-    fn drop(&mut self) {
-        self.wipe();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
