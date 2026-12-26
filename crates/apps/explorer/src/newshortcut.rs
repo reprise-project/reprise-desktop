@@ -44,15 +44,6 @@ impl ShortcutWizard {
             .collect();
         self.wizard.set_icons(shown);
     }
-
-    /// Whether an icon the list waited on landed, worn if so.
-    pub fn land_icons(&mut self, icons: &mut IconCache, cm: &ControlMetrics) -> bool {
-        let landed = self.waits.landed(icons);
-        if landed {
-            self.wear_icons(icons, cm);
-        }
-        landed
-    }
 }
 
 impl Explorer {

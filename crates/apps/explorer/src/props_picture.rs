@@ -25,7 +25,7 @@ pub(crate) struct PicturePick {
     pub canvas: Option<Canvas>,
     job: Option<Job<Option<Canvas>>>,
     pub browse: Option<ProgramBrowse>,
-    icons: Vec<Picture>,
+    icons: Vec<(Picture, IconSource)>,
     icon_job: Option<Job<Result<OwnIcon, String>>>,
 }
 
@@ -34,7 +34,18 @@ type OwnIcon = (Picture, Canvas);
 impl PicturePick {
     /// The picture picked here that `Icon=` names by `icon`, for the write that keeps it.
     pub(crate) fn own_icon(&self, icon: Option<&str>) -> Option<Picture> {
-        (self.icons.iter()).find(|p| Some(p.icon()) == icon).cloned()
+        (self.icons.iter()).find(|(p, _)| Some(p.icon()) == icon).map(|(p, _)| p.clone())
+    }
+
+    /// Nothing is written before OK or Apply, so the box and the sheet find the pictures picked in
+    /// the cache.
+    pub(crate) fn put_icons(&self, ctx: &mut Ctx) {
+        let scale = ctx.icons.scale();
+        let sizes = [ICON_PX, ctx.forms().text.icon(ICON_PX)];
+        for (picture, source) in &self.icons {
+            let art = |px| (picture.icon().to_string(), px, Some(drawn(source, px, scale)));
+            ctx.icons.put_files(sizes.map(art).into());
+        }
     }
 }
 
@@ -49,6 +60,10 @@ fn own_icon(file: &Path) -> Result<OwnIcon, String> {
         })
         .and_then(|c| Some((Picture::new(to_png_with_alpha(&c))?, c)))
         .ok_or_else(|| crate::fileops::file_label(file))
+}
+
+fn drawn(source: &IconSource, px: i32, scale: i32) -> Canvas {
+    source.to_canvas(px * scale).at_scale(scale)
 }
 
 fn preview_picture(path: &Path, scale: i32) -> Option<Canvas> {
@@ -151,7 +166,7 @@ impl Explorer {
         };
         p.picture_chosen = Some(picture.clone());
         load_picture(p, picture, ctx);
-        crate::props_host::wear_picks(p, ctx);
+        crate::props_host::wear_icons(p, ctx);
         show_picture_buttons(p);
         Reply::redraw_all()
     }
@@ -183,17 +198,12 @@ impl Explorer {
                 return Some(told.and(back));
             }
         };
-        let scale = ctx.icons.scale();
-        let source = IconSource::from(canvas);
-        let drawn = |px: i32| source.to_canvas(px * scale).at_scale(scale);
-        let icon = picture.icon().to_string();
-        // Nothing is written before OK or Apply, so the box and the sheet find it in the cache.
-        let sizes = [ICON_PX, ctx.forms().text.icon(ICON_PX)];
-        let art = sizes.map(|px| (icon.clone(), px, Some(drawn(px))));
-        ctx.icons.put_files(art.into());
-        p.picks.picture.icons.push(picture);
+        let (icon, source) = (picture.icon().to_string(), IconSource::from(canvas));
+        let listed = drawn(&source, ICON_PX, ctx.icons.scale());
+        p.picks.picture.icons.push((picture, source));
+        p.picks.picture.put_icons(ctx);
         if let Some(Dialog::ChangeIcon { form, .. }) = self.dialogs.up_mut() {
-            filesheet::change_icon_add(form, &icon, drawn(ICON_PX));
+            filesheet::change_icon_add(form, &icon, listed);
         }
         Some(Reply::redraw_all())
     }
@@ -203,7 +213,7 @@ impl Explorer {
         let landed = p.picks.picture.job.as_ref()?.take()?;
         p.picks.picture.job = None;
         p.picks.picture.canvas = landed;
-        crate::props_host::wear_picks(p, ctx);
+        crate::props_host::wear_icons(p, ctx);
         Some(Reply { redraw_wins: vec![PROPS], ..Reply::none() })
     }
 }

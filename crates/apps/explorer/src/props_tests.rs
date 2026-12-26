@@ -1360,6 +1360,16 @@ fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     let icon = PathBuf::from(picked(&ex).expect("the picture is picked"));
     assert!(!icon.exists(), "nothing is written before OK");
     ex.dialog_outcome(form::Event::Pressed(CHANGE_ICON_OK), &mut ctx);
+    ctx.theme = ctx.theme.with_text_size(200);
+    ex.follow_sheet_icons(&mut ctx);
+    repriseapp::iconjobs::decode_now(&mut ctx.icons);
+    ex.land_sheet_icons(&mut ctx);
+    let page = &ex.props.as_ref().expect("the sheet").sheet.pages[1];
+    let Some(Control::Picture { canvas: Some(c), .. }) = page.item("icon").map(|i| &i.control)
+    else {
+        panic!("the Shortcut page has an icon");
+    };
+    assert_eq!((c.width, c.get(32, 32)), (64, 0xFF20_4060), "still the picture picked");
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
     let written = std::fs::read_to_string(&path).expect("read");
