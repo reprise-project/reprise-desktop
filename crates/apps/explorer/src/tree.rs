@@ -180,16 +180,29 @@ impl Explorer {
     /// Runs `work`, a change that nobody at the window asked for: what stands stays up until its
     /// reads land on a wake.
     pub(crate) fn unasked<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
-        let was = std::mem::replace(&mut self.waits_none, true);
+        self.waiting_until(Instant::now(), work)
+    }
+
+    /// Runs `work`, whose reads have until `end` together.
+    pub(crate) fn waiting_until<T>(
+        &mut self,
+        end: Instant,
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let was = self.wait_end;
+        self.wait_end = Some(was.map_or(end, |was| was.min(end)));
         let done = work(self);
-        self.waits_none = was;
+        self.wait_end = was;
         done
     }
 
-    /// [`LIST_WAIT`], or not at all for [`Explorer::unasked`] work or while a test holds reads.
+    /// [`LIST_WAIT`], or what [`Explorer::waiting_until`] leaves of it; none while a test holds
+    /// reads.
     pub(crate) fn list_wait(&self) -> std::time::Duration {
-        if self.waits_none {
-            return std::time::Duration::ZERO;
+        let left = |end: Instant| end.saturating_duration_since(Instant::now());
+        let wait = self.wait_end.map_or(LIST_WAIT, |end| LIST_WAIT.min(left(end)));
+        if wait.is_zero() {
+            return wait;
         }
         #[cfg(test)]
         {
@@ -198,7 +211,7 @@ impl Explorer {
                 return std::time::Duration::ZERO;
             }
         }
-        LIST_WAIT
+        wait
     }
 
     /// Waits [`LIST_WAIT`]; a later answer (a dead mount) comes back as the job, for a wake to

@@ -20,6 +20,12 @@ impl KeyInput {
         KeyInput { sym, utf8: utf8.map(str::to_string), mods, edit }
     }
 
+    /// Enter or keypad Enter, whatever is held with it.
+    pub fn is_enter(&self) -> bool {
+        use reprisekit::textedit::keysym;
+        matches!(self.sym, keysym::RETURN | keysym::KP_ENTER)
+    }
+
     /// Delete or keypad Delete without Ctrl or Alt (Shift may be held).
     pub fn is_delete(&self) -> bool {
         use reprisekit::textedit::keysym;

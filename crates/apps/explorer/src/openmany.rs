@@ -62,17 +62,19 @@ impl Explorer {
                 reads_end: None,
             });
         }
+        let until = Instant::now() + self.list_wait();
         for mut it in items {
-            let opened = if self.opens_as_archive(&it) {
-                self.open_in_new_tab(Place::Archive(it.path, Default::default()), ctx)
-            } else if it.is_dir {
-                self.resolve_link(&mut it, ctx);
-                let in_archive = self.place.archive_entry(&it.path).is_some();
-                self.open_beside(&it, if in_archive { Follow::NewTab } else { to }, ctx)
-            } else {
-                self.open_item(it, open, how, Follow::NewTab, ctx)
-            };
-            reply = reply.and(opened);
+            reply = reply.and(self.waiting_until(until, |ex| {
+                if ex.opens_as_archive(&it) {
+                    ex.open_in_new_tab(Place::Archive(it.path, Default::default()), ctx)
+                } else if it.is_dir {
+                    ex.resolve_link(&mut it, ctx);
+                    let in_archive = ex.place.archive_entry(&it.path).is_some();
+                    ex.open_beside(&it, if in_archive { Follow::NewTab } else { to }, ctx)
+                } else {
+                    ex.open_item(it, open, how, Follow::NewTab, ctx)
+                }
+            }));
         }
         reply = reply.and(self.open_held(ctx));
         let Some(first) = unmounted.first() else {
@@ -242,9 +244,26 @@ mod tests {
     }
 
     #[test]
-    fn a_held_enter_opens_several_items_once() {
+    fn several_slow_items_are_waited_for_once_together() {
+        let (dir, mut ctx, mut ex) = picked(0);
+        for i in 0..4 {
+            std::fs::write(dir.path().join(format!("more {i}.txt")), "x").expect("write");
+        }
+        ex.run(Command::Refresh, &mut ctx);
+        ex.sv.selection.set =
+            (0..ex.items.len()).filter(|&i| ex.items[i].name != "pack.zip").collect();
+        let _held = crate::tests::Held::reads(&mut ex);
+        let before = ex.waits.get();
+        ex.open_selected(&mut ctx);
+        assert_eq!((ex.opening.len(), ex.waits.get() - before), (5, 1));
+    }
+
+    #[test]
+    fn a_held_enter_opens_once() {
         use reprisekit::textedit::keysym;
-        let (_dir, mut ctx, mut ex) = picked(2);
+        let (dir, mut ctx, mut ex) = picked(2);
+        let folder = dir.path().join("folder 0");
+        std::fs::create_dir(folder.join("deeper")).expect("mkdir");
         ex.folders.new_window = false;
         ex.sv.selection.set = (0..2).collect();
         let enter = || crate::tests::key_in(keysym::RETURN);
@@ -255,6 +274,12 @@ mod tests {
         assert_eq!(tab_places(&ex).len(), 2, "the repeat opens nothing");
         ex.event(repriseapp::MAIN, repriseapp::Event::Key(enter()), &mut ctx);
         assert_eq!(tab_places(&ex).len(), 4, "a new press opens them again");
+
+        ex.event(repriseapp::MAIN, repriseapp::Event::KeyUp(enter()), &mut ctx);
+        ex.select_paths(std::slice::from_ref(&folder));
+        ex.event(repriseapp::MAIN, repriseapp::Event::Key(enter()), &mut ctx);
+        ex.event(repriseapp::MAIN, repriseapp::Event::Key(enter()), &mut ctx);
+        assert_eq!(ex.place, Place::Folder(folder), "the repeat goes no deeper");
     }
 
     #[test]

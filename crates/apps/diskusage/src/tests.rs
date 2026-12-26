@@ -205,6 +205,19 @@ fn centre(r: Rect) -> (i32, i32) {
 }
 
 #[test]
+fn a_held_enter_starts_one_program_for_the_picked_file() {
+    let t = tempfile::tempdir().unwrap();
+    fs::write(t.path().join("g"), b"g").unwrap();
+    let mut d = counted(t.path());
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    pick(&mut d, "g");
+    let mut started = |ev| d.event(MAIN, ev, &mut ctx).spawn.len();
+    assert_eq!([key(keysym::RETURN), key(keysym::RETURN)].map(&mut started), [1, 0]);
+    let Event::Key(k) = key(keysym::RETURN) else { unreachable!() };
+    assert_eq!([Event::KeyUp(k), key(keysym::RETURN)].map(&mut started), [0, 1]);
+}
+
+#[test]
 fn a_top_button_acts_on_its_release_and_not_when_let_go_off_it() {
     let t = tempfile::tempdir().unwrap();
     let r = t.path();

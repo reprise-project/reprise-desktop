@@ -902,6 +902,36 @@ fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
 }
 
 #[test]
+fn a_late_question_of_a_process_without_a_window_comes_up_and_a_failed_start_names_the_program() {
+    let (dir, bin) = (tempfile::tempdir().expect("a dir"), tempfile::tempdir().expect("a dir"));
+    for name in ["letter.txt", "setup.exe"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = explorer_with_opener(dir.path(), bin.path(), &mut ctx);
+    ex.alone = true;
+    ex.select_paths(&[dir.path().join("setup.exe")]);
+    let closed = Held::reads(&mut ex);
+    assert_eq!(ex.open_selected(&mut ctx), Reply::none());
+    closed.let_go(&mut ex);
+    until("the question comes up", || {
+        let raised = ex.wake(&mut ctx).raise;
+        raised.is_some() && raised == Some(ex.dialog_win())
+    });
+    ex.take_up();
+
+    std::fs::write(bin.path().join("opener"), "#!/no/such/shell\n").expect("write");
+    ex.select_paths(&[dir.path().join("letter.txt")]);
+    assert_eq!(ex.open_selected(&mut ctx).handoffs, 1);
+    hand(&mut ex, Some("letter"), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    let Some(crate::dialogs::Dialog::Message { title, .. }) = ex.take_up() else {
+        panic!("a failed start raises a message box");
+    };
+    assert_eq!(title, "Opener");
+}
+
+#[test]
 fn a_file_opened_late_still_opens_when_the_window_closes_first() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let p = dir.path().join("a.txt");

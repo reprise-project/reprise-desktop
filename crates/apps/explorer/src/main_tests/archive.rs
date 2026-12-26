@@ -161,6 +161,7 @@ fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
     assert_eq!(names(&ex), ["docs", "top.txt"]);
     assert_eq!(ex.sv.selection.focus, Some(0), "the first entry has the focus");
     assert!(ex.sv.selection.is_empty(), "nothing is selected");
+    ex.event(crate::MAIN, Event::KeyUp(key_in(keysym::RETURN)), &mut ctx);
     ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
     assert_eq!(ex.place, Place::Archive(zip, "docs".into()));
 }
