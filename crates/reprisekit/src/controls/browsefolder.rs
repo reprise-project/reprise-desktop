@@ -693,8 +693,8 @@ fn draw_lines(
     px: u32,
     s: i32,
 ) {
-    let lines = text::wrap(text, body, r.width, px);
-    for (i, line) in lines.iter().take((r.height / line_h) as usize).enumerate() {
+    let lines = text::wrap_capped(text, body, r.width, px, false, (r.height / line_h) as usize);
+    for (i, line) in lines.iter().enumerate() {
         let lr = Rect::new(r.x, r.y + line_h * i as i32, r.width, line_h).scaled(s);
         text.draw(c, lr, line, false, cs.button_text, Align::Left, px);
     }
@@ -1338,7 +1338,7 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_shows_three_lines_and_clips_the_fourth() {
+    fn the_prompt_shows_three_lines_and_the_third_ends_in_dots() {
         let theme = Theme::default();
         let cs = &theme.colors;
         let t = text();
@@ -1348,14 +1348,21 @@ mod tests {
             "quarterly report draft for the regional sales meeting ".repeat(3)
         );
         assert!(text::wrap(&t, &d.prompt, 290, 11).len() > 3, "four lines or more");
-        let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        d.draw(&mut c, &t, &classic_paint(cs, 1), &lay, 11);
+        let drawn = |d: &BrowseFolder| {
+            let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
+            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+            d.draw(&mut c, &t, &classic_paint(cs, 1), &lay, 11);
+            c
+        };
+        let c = drawn(&d);
         let inked = |y0: i32, y1: i32| {
             (y0..y1).any(|y| (14..300).any(|x| c.get(x, y) == cs.button_text.argb()))
         };
         assert!(inked(40, 51), "third line ink between y 40 and 50");
         assert!(!inked(51, 60), "nothing between the third line and the tree");
+        d.prompt = text::wrap_capped(&t, &d.prompt, 290, 11, false, 3).join("\n");
+        assert!(d.prompt.ends_with("..."));
+        assert!(drawn(&d) == c);
     }
 
     #[test]
