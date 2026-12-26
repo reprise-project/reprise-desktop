@@ -290,18 +290,33 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     reprisefs::ops::write_atomic(path, text.as_bytes())
 }
 
+fn bad_copy(path: &Path, n: usize) -> PathBuf {
+    let mut copy = path.as_os_str().to_owned();
+    copy.push(match n {
+        1 => ".bad".to_owned(),
+        n => format!(".bad-{n}"),
+    });
+    copy.into()
+}
+
+/// Deletes the copies that [`keep_bad`] made of `path`.
+fn delete_bad(path: &Path) -> std::io::Result<()> {
+    for n in 1.. {
+        match std::fs::remove_file(bad_copy(path, n)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            deleted => deleted?,
+        }
+    }
+    Ok(())
+}
+
 /// Copies the settings file at `path` to `PATH.bad`, before a write over what did not read.
 /// An older copy stays, and the next is `PATH.bad-2`.
 pub fn keep_bad(path: &Path) -> std::io::Result<PathBuf> {
     let bytes = std::fs::read(path)?;
     let mut n = 1;
     loop {
-        let mut copy = path.as_os_str().to_owned();
-        copy.push(match n {
-            1 => ".bad".to_owned(),
-            n => format!(".bad-{n}"),
-        });
-        let copy = PathBuf::from(copy);
+        let copy = bad_copy(path, n);
         match std::fs::read(&copy) {
             Ok(kept) if kept == bytes => return Ok(copy),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

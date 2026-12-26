@@ -111,8 +111,9 @@ impl Store {
         if !(self.recent)() || start && !self.holds(key) {
             return;
         }
-        let written = repriseconf::edit_or_reset(&self.file, |text| {
-            let mut places: Places = toml::from_str(text).unwrap_or_default();
+        let written = repriseconf::edit_or_reset(&self.file, |text| -> std::io::Result<String> {
+            let read = repriseconf::statefile::read_or_keep(&self.file, text)?;
+            let mut places: Places = read.unwrap_or_default();
             places.doc.retain(|p| p.path != key.path);
             if !start {
                 let place = Place {
@@ -124,9 +125,9 @@ impl Store {
                 places.doc.insert(0, place);
                 places.doc.truncate(KEPT);
             }
-            toml::to_string(&places)
+            toml::to_string(&places).map_err(std::io::Error::other)
         });
-        if let Err(e) = written.and_then(|r| r.map(drop).map_err(std::io::Error::other)) {
+        if let Err(e) = written.flatten() {
             log::warn!("{}: could not keep the place: {e}", self.file.display());
         }
     }
@@ -172,6 +173,12 @@ pub(crate) mod tests {
         assert_eq!(paths.len(), KEPT);
         assert_eq!(paths[0], format!("/docs/{}.pdf", KEPT - 1));
         assert_eq!(s.find(&key("/docs/b.pdf", 20)), None, "the oldest went");
+        let unread = "[[doc]]\npath = \"/docs/a.pdf\"\nzoom = \"Later\"\n";
+        std::fs::write(&s.file, unread).unwrap();
+        s.keep(&a, 1, Zoom::Page);
+        assert_eq!(kept(&s), ["/docs/a.pdf"]);
+        let copy = std::fs::read_to_string(s.file.with_file_name("docview.toml.bad")).unwrap();
+        assert_eq!(copy, unread);
     }
 
     #[test]
