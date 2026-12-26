@@ -133,13 +133,13 @@ impl State {
         };
         let query = v.model.query().to_string();
         self.file_query_changed(SearchOwner::StartPanel, &query, SEARCH_ROWS);
-        let live = crate::loginlink::desk_offers(self);
+        let acts = self.offered_acts();
         let State { start_panel, app_index, app_files, .. } = self;
         if let Some(v) = start_panel.as_mut() {
             // Entries sharing a name all show here, told apart by their second line.
             v.result_apps = panel_matches(&query, app_index, app_files, SEARCH_ROWS);
             v.result_settings =
-                found_settings(&query, app_index, &v.result_apps, SEARCH_SETTINGS, live);
+                found_settings(&query, app_index, &v.result_apps, SEARCH_SETTINGS, &acts);
             v.settings_first =
                 settings_first(&query, app_index, &v.result_apps, &v.result_settings);
             v.answer = calc_row(&query);

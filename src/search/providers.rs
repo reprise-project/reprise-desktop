@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use reprisebus::searchprovider::{self as bus, Address, Meta};
 use reprisefs::apps::{AppEntry, DesktopId};
+use reprisefs::names::shown_line;
 use reprisekit::controls::openwith::{Origin, tagged};
 use reprisekit::names::fold;
 use reprisekit::tr;
@@ -218,6 +219,16 @@ where
     }
 }
 
+const NAME_CHARS: usize = 128;
+const DESCRIPTION_CHARS: usize = 256;
+
+/// None when its name holds nothing to show.
+fn shown(m: Meta) -> Option<Meta> {
+    let name = shown_line(&m.name, NAME_CHARS);
+    let description = shown_line(&m.description, DESCRIPTION_CHARS);
+    (!name.trim().is_empty()).then_some(Meta { name, description, ..m })
+}
+
 async fn answer(
     conn: &zbus::Connection,
     p: &Provider,
@@ -230,10 +241,13 @@ async fn answer(
     let asked = async { bus::search(conn, &p.addr, terms, ask).await.map_err(|e| e.to_string()) };
     let late = || Err("no answer in time".to_string());
     match reprisebus::or_late(ANSWER_WITHIN, asked).await.unwrap_or_else(late) {
-        Ok(metas) if software => {
-            (installed.offer(metas, rows).into_iter()).map(Found::Result).collect()
+        Ok(metas) => {
+            let mut metas: Vec<Meta> = metas.into_iter().filter_map(shown).collect();
+            if software {
+                metas = installed.offer(metas, rows);
+            }
+            metas.into_iter().map(Found::Result).collect()
         }
-        Ok(metas) => metas.into_iter().map(Found::Result).collect(),
         Err(e) => {
             log::debug!("search provider {}: {e}", p.addr.bus_name);
             Vec::new()
@@ -396,6 +410,20 @@ mod tests {
         };
         assert_eq!(names(false), ["Calculator"], "ticked and listed, still left out");
         assert_eq!(names(true), ["Files", "Calculator"]);
+    }
+
+    #[test]
+    fn a_result_shows_its_texts_clean_and_cut_and_goes_back_as_it_came() {
+        let raw = Meta {
+            id: "a\u{1b}b".into(),
+            name: "Re\u{200b}port\u{1b}".into(),
+            description: "\u{1}".repeat(2) + &"x".repeat(5000),
+            ..meta(Some("two\u{200d}joined"))
+        };
+        let clean = shown(raw.clone()).expect("a name is left");
+        assert_eq!((clean.name.as_str(), clean.description.len()), ("Report", DESCRIPTION_CHARS));
+        assert_eq!((&clean.id, &clean.clipboard_text), (&raw.id, &raw.clipboard_text));
+        assert_eq!(shown(Meta { name: "\u{200b}\u{1b} ".into(), ..raw }), None);
     }
 
     #[test]

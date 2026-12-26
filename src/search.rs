@@ -268,10 +268,20 @@ pub enum Act {
     LogOff,
     Lock,
     SwitchUser,
+    Sleep,
+    Hibernate,
 }
 
 impl Act {
-    const ALL: [Act; 5] = [Act::Restart, Act::ShutDown, Act::LogOff, Act::Lock, Act::SwitchUser];
+    const ALL: [Act; 7] = [
+        Act::Restart,
+        Act::ShutDown,
+        Act::LogOff,
+        Act::Lock,
+        Act::SwitchUser,
+        Act::Sleep,
+        Act::Hibernate,
+    ];
 
     fn label(self) -> String {
         let label = match self {
@@ -280,6 +290,8 @@ impl Act {
             Act::LogOff => tr!("start-log-off"),
             Act::Lock => tr!("start-lock"),
             Act::SwitchUser => tr!("start-switch-user"),
+            Act::Sleep => tr!("start-sleep"),
+            Act::Hibernate => tr!("start-hibernate"),
         };
         reprisekit::text::split_mnemonic(&label).0
     }
@@ -290,11 +302,12 @@ impl Act {
             Act::LogOff => "system-log-out",
             Act::Lock => "system-lock-screen",
             Act::SwitchUser => "system-users",
+            Act::Sleep => "system-suspend",
+            Act::Hibernate => "system-hibernate",
         }
     }
 
-    /// Whole phrases only: Lock and Switch User act on Enter at once, so the start of a word finds
-    /// nothing.
+    /// Whole phrases only: some of these act on Enter at once.
     fn asked(self, query: &str) -> bool {
         let phrases = match self {
             Act::Restart => tr!("start-search-words-restart"),
@@ -302,8 +315,10 @@ impl Act {
             Act::LogOff => tr!("start-search-words-log-off"),
             Act::Lock => tr!("start-search-words-lock"),
             Act::SwitchUser => tr!("start-search-words-switch-user"),
+            Act::Sleep => tr!("start-search-words-sleep"),
+            Act::Hibernate => tr!("start-search-words-hibernate"),
         };
-        let typed = fold(&query.split_whitespace().collect::<Vec<_>>().join(" "));
+        let typed = plain_words(query);
         fold(&self.label()) == typed
             || (repriseconf::pages::split_keywords(&phrases).iter()).any(|p| fold(p) == typed)
     }
@@ -345,34 +360,39 @@ impl Setting {
     }
 }
 
-/// A query starts one of these, or begins with one before more words.
-const UNINSTALL_WORDS: [&str; 4] =
-    ["uninstall", "remove programs", "delete programs", "add or remove programs"];
+/// For the start of a word: "uni" asks for something else.
 const UNINSTALL_MIN_CHARS: usize = 4;
-/// As [`UNINSTALL_WORDS`], but only whole: "install" asks for something else.
-const LIST_WORDS: [&str; 2] = ["programs", "installed"];
 const UNINSTALL_ARGV: [&str; 2] = ["reprise-updates", "--uninstall"];
 const BIN_MIN_CHARS: usize = 3;
 const UPDATES: &str = "reprise-updates.desktop";
 const UNINSTALL_ICON: &str = "system-software-install";
 
+/// The row's own name and what people type for it, folded.
+fn uninstall_words() -> Vec<String> {
+    let words = tr!("start-search-words-uninstall");
+    let own = tr!("start-search-uninstall");
+    let words = repriseconf::pages::split_keywords(&words);
+    words.iter().chain([&own]).map(|w| fold(w)).collect()
+}
+
+/// A query starts one of the row's words, or begins with one before more words; a word for the list
+/// counts only whole, as "install" asks for something else.
 fn asks_uninstall(query: &str) -> bool {
     let q = plain_words(query);
     let begins = |w: &str| (q.strip_prefix(w)).is_some_and(|r| r.is_empty() || r.starts_with(' '));
-    q.chars().count() >= UNINSTALL_MIN_CHARS
-        && (UNINSTALL_WORDS.iter().any(|w| w.starts_with(&q) || begins(w))
-            || LIST_WORDS.iter().any(|w| begins(w)))
+    let list = tr!("start-search-words-installed");
+    let long = q.chars().count() >= UNINSTALL_MIN_CHARS;
+    uninstall_words().iter().any(|w| begins(w) || long && w.starts_with(&q))
+        || (repriseconf::pages::split_keywords(&list).iter()).any(|w| begins(&fold(w)))
 }
 
 /// Whether `query` asks to uninstall and nothing more, one program or several.
 fn is_uninstall(query: &str) -> bool {
-    let q = plain_words(query);
-    (UNINSTALL_WORDS.iter()).any(|w| q == *w || w.strip_suffix('s') == Some(&q))
+    uninstall_words().contains(&plain_words(query))
 }
 
 fn plain_words(query: &str) -> String {
-    let words: Vec<_> = query.split_whitespace().collect();
-    words.join(" ").to_lowercase()
+    fold(&query.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 fn asks_bin(query: &str) -> bool {
@@ -386,10 +406,9 @@ pub fn found_settings(
     apps: &[AppEntry],
     programs: &[usize],
     max: usize,
-    switch_user: bool,
+    offered: &[Act],
 ) -> Vec<Setting> {
-    (Act::ALL.into_iter())
-        .filter(|a| a.asked(query) && (switch_user || *a != Act::SwitchUser))
+    (offered.iter().copied().filter(|a| a.asked(query)))
         .map(Setting::Act)
         .chain(asks_bin(query).then_some(Setting::Bin))
         .chain(rank_settings(query, apps, programs, max))
@@ -921,12 +940,28 @@ impl State {
         }
     }
 
+    /// As the Shut down options offer them.
+    pub fn offered_acts(&self) -> Vec<Act> {
+        let sleeps = !crate::console::disconnect_offered(self);
+        let standby = !self.config.power.standby.trim().is_empty();
+        (Act::ALL.into_iter())
+            .filter(|a| match a {
+                Act::SwitchUser => crate::loginlink::desk_offers(self),
+                Act::Sleep => sleeps && standby,
+                Act::Hibernate => sleeps && self.hibernate_offered(),
+                _ => true,
+            })
+            .collect()
+    }
+
     /// What closes the programs opens its box with that choice picked, so a word typed into the
     /// search ends no session without a second Enter.
     fn run_act(&mut self, a: Act) {
         let (d, choice) = match a {
             Act::Lock => return self.start_row(StartRow::Lock),
             Act::SwitchUser => return self.start_row(StartRow::SwitchUser),
+            Act::Sleep => return self.start_row(StartRow::Sleep),
+            Act::Hibernate => return self.start_row(StartRow::Hibernate),
             Act::LogOff => {
                 let leave = crate::console::leave_offered(self);
                 (Dialog::log_off(leave), Choice::LogOff)
@@ -1357,7 +1392,7 @@ mod tests {
 
     #[test]
     fn a_session_action_is_found_by_its_whole_words_only() {
-        let first = |q: &str| found_settings(q, &[], &[], 8, true).first().copied();
+        let first = |q: &str| found_settings(q, &[], &[], 8, &Act::ALL).first().copied();
         for (q, act) in [
             ("restart", Act::Restart),
             (" Restart  Computer", Act::Restart),
@@ -1368,16 +1403,35 @@ mod tests {
             ("Log out", Act::LogOff),
             ("lock", Act::Lock),
             ("switch user", Act::SwitchUser),
+            ("sleep", Act::Sleep),
+            ("Stand by", Act::Sleep),
+            ("hibernate", Act::Hibernate),
         ] {
             assert_eq!(first(q), Some(Setting::Act(act)), "{q}");
             assert!(settings_first(q, &[], &[], &[Setting::Act(act)]), "{q}");
         }
-        for q in ["restar", "re", "shut", "turn", "loc", "log", "restart notes"] {
+        for q in ["restar", "re", "shut", "turn", "loc", "log", "sle", "restart notes"] {
             assert!(!matches!(first(q), Some(Setting::Act(_))), "{q}");
         }
-        let alone = found_settings("switch user", &[], &[], 8, false);
-        assert!(!alone.contains(&Setting::Act(Act::SwitchUser)));
+        assert!(found_settings("switch user", &[], &[], 8, &[Act::Lock]).is_empty());
         assert_eq!(Setting::Act(Act::LogOff).name(&[]), "Log off");
+    }
+
+    #[test]
+    fn sleep_and_hibernate_are_found_where_the_shut_down_options_offer_them() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let rests = |s: &mut State| {
+            let acts = s.offered_acts();
+            [Act::Sleep, Act::Hibernate].map(|a| acts.contains(&a))
+        };
+        assert_eq!(rests(&mut h.state), [true, true]);
+        h.state.config.power.standby = " ".into();
+        h.state.no_hibernation = true;
+        assert_eq!(rests(&mut h.state), [false, false]);
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        let remote = h.from(crate::inputproto::InputSource::Remote, rests);
+        assert_eq!(remote, [false, false], "a remote viewer puts no computer to sleep");
     }
 
     #[test]
@@ -1410,7 +1464,7 @@ mod tests {
 
     #[test]
     fn the_recycle_bin_is_found_by_its_name_and_what_others_call_it() {
-        let first = |q: &str| found_settings(q, &[], &[], 8, true).first().copied();
+        let first = |q: &str| found_settings(q, &[], &[], 8, &Act::ALL).first().copied();
         for q in ["recycle", "Recycle Bin", "trash", "bin"] {
             assert_eq!(first(q), Some(Setting::Bin), "{q}");
         }
@@ -1507,6 +1561,7 @@ mod tests {
         for q in ["uninstall", "Remove program", "remove  programs"] {
             assert!(first(q, &[0, 1]), "{q}");
         }
+        assert!(is_uninstall(&Setting::Uninstall.name(&[])), "the row's own name");
         assert!(first("uninstall gimp", &[0]) && first("unins", &[0]));
         assert!(!first("uninstall putty", &[1]) && !first("remm", &[2]));
     }
