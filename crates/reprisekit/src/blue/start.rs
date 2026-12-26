@@ -31,11 +31,13 @@ pub fn start_button_sized(s: &Scheme, d: i32, w: i32, h: i32) -> PartImage {
     let k = f64::from(h) / f64::from(m.taskbar_height);
     let end = (rx * k, ry * k);
     let faces = [&s.start_button.normal, &s.start_button.hot, &s.start_button.pressed];
-    let mut a = Canvas::new((w * d) as u32, (h * d) as u32 * faces.len() as u32);
-    for (i, f) in faces.into_iter().enumerate() {
-        a.blit_over(0, i as i32 * h * d, &frame(f, &m, (w, h), end, d));
-    }
-    PartImage::new(a, &STATES, d).sizing(Insets::new(m.start_left, 0, m.start_right, 0))
+    let frames = faces.map(|f| frame(f, &m, (w, h), end, d));
+    PartImage::new(Canvas::stacked(&frames), &STATES, d).sizing(Insets::new(
+        m.start_left,
+        0,
+        m.start_right,
+        0,
+    ))
 }
 
 /// `(rx, ry)` is the end's curve. The caps shade across as they do at `m`'s own width; the middle

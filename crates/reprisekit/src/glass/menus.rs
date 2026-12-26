@@ -85,23 +85,13 @@ const CHECK_GREYED: LightBox = items::opaque(0xC6C8CA, (0xF8F8F8, 0xF3F3F3), (0x
 const BOX_W: i32 = 10;
 const BOX_GRID: Insets = Insets::new(4, 0, 4, 0);
 
-fn boxes(boxes: &[(&LightBox, State)], w: i32, h: i32, d: i32) -> PartImage {
-    let mut a = Canvas::new((w * d) as u32, (h * d * boxes.len() as i32) as u32);
-    for (i, (b, _)) in boxes.iter().enumerate() {
-        a.blit_over(0, i as i32 * h * d, &panel::light_box(b, w, h, d));
-    }
-    let states: Vec<State> = boxes.iter().map(|b| b.1).collect();
-    PartImage::new(a, &states, d)
-}
-
 pub fn parts(d: i32) -> [(Part, PartImage); 6] {
     let row = LOOK.row;
-    let lit = boxes(&[(&LIT, State::Hot), (&LIT_GREYED, State::Disabled)], BOX_W, row, d)
+    let lit = panel::boxes(&[(&LIT, State::Hot), (&LIT_GREYED, State::Disabled)], (BOX_W, row), d)
         .sizing(BOX_GRID);
-    let check = boxes(
+    let check = panel::boxes(
         &[(&CHECK, State::Normal), (&CHECK_LIT, State::Hot), (&CHECK_GREYED, State::Disabled)],
-        row,
-        row,
+        (row, row),
         d,
     );
     let one = |c: Canvas, states: &[State]| PartImage::new(c, states, d);
@@ -118,9 +108,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 6] {
 
 pub(super) fn bar_parts(inks: &BarInks, titles: [&Title; 2], d: i32) -> [(Part, PartImage); 2] {
     let one = |c: Canvas, states: &[State]| PartImage::new(c, states, d);
-    let mut frames = Canvas::new((TITLE_W * d) as u32, (2 * TITLE_H * d) as u32);
-    frames.blit_over(0, 0, &title(titles[0], d));
-    frames.blit_over(0, TITLE_H * d, &title(titles[1], d));
+    let frames = Canvas::stacked(&titles.map(|t| title(t, d)));
     [
         (Part::MenuBar, one(bar(inks, d), &[State::Normal]).sizing(Insets::new(1, 0, 1, 2))),
         (
@@ -242,16 +230,9 @@ const BULLET_REACH: f64 = 5.6;
 /// In its own inks, then flat in the greyed label's colour.
 const MARK_STATES: [State; 2] = [State::Normal, State::Disabled];
 
-fn mark_frames(normal: Canvas, greyed: Canvas) -> Canvas {
-    let mut c = Canvas::new(normal.width, normal.height * 2);
-    c.blit_over(0, 0, &normal);
-    c.blit_over(0, normal.height as i32, &greyed);
-    c
-}
-
 fn tick(d: i32) -> Canvas {
     let (ink, grey) = (opaque(TICK_INK), premul(super::GREYED_CHOICE_TEXT, 0xFF));
-    mark_frames(TICK.canvas(d, |_, _| ink), TICK.canvas(d, |_, _| grey))
+    Canvas::stacked(&[ink, grey].map(|c| TICK.canvas(d, |_, _| c)))
 }
 
 fn bullet(d: i32) -> Canvas {
@@ -270,7 +251,7 @@ fn bullet(d: i32) -> Canvas {
             scale(c, ellipse(x, y, r, r, r, r))
         })
     };
-    mark_frames(disc(false), disc(true))
+    Canvas::stacked(&[false, true].map(disc))
 }
 
 #[cfg(test)]

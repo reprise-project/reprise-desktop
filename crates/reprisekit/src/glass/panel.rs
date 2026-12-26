@@ -476,6 +476,13 @@ pub fn light_box(b: &LightBox, w: i32, h: i32, d: i32) -> Canvas {
     c
 }
 
+/// [`light_box`]es of `w` x `h`, a state each.
+pub(super) fn boxes(boxes: &[(&LightBox, State)], (w, h): (i32, i32), d: i32) -> PartImage {
+    let frames: Vec<Canvas> = boxes.iter().map(|(b, _)| light_box(b, w, h, d)).collect();
+    let states: Vec<State> = boxes.iter().map(|b| b.1).collect();
+    PartImage::new(Canvas::stacked(&frames), &states, d)
+}
+
 /// Each pixel of `two`, drawn at scale 2, lies within the channel range of the 2 x 2 pixels of
 /// `one` nearest its middle, a level either side, and equals it where the 4 x 4 round those are one
 /// colour. The outer half of the edge pixels is not checked; `skip(x, y)` leaves a pixel out.

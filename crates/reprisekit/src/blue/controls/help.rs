@@ -44,13 +44,9 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
 
 pub(in crate::blue) fn parts_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
     let frames = frames(v);
-    let px = side * scale;
-    let mut a = Canvas::new(px as u32, (px * frames.len() as i32) as u32);
-    for (i, (_, face)) in frames.iter().enumerate() {
-        a.blit_over(0, i as i32 * px, &help_box(face, scale, side));
-    }
-    let states: Vec<State> = frames.iter().map(|(s, _)| *s).collect();
-    let mut img = PartImage::new(a, &states, scale);
+    let states = frames.map(|(s, _)| s);
+    let boxes = frames.map(|(_, face)| help_box(face, scale, side));
+    let mut img = PartImage::new(Canvas::stacked(&boxes), &states, scale);
     img.true_size = true;
     vec![(Part::HelpButton, img)]
 }

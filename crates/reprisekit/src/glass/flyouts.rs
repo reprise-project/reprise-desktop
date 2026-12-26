@@ -86,11 +86,8 @@ fn arrows(next: bool) -> Canvas {
 }
 
 pub fn parts(d: i32) -> [(Part, PartImage); 4] {
-    let (w, h) = TODAY_SIZE;
     let day_box = |boxes: &[(&LightBox, State)]| {
-        let frames: Vec<Canvas> = boxes.iter().map(|(b, _)| panel::light_box(b, w, h, d)).collect();
-        let states: Vec<State> = boxes.iter().map(|&(_, st)| st).collect();
-        PartImage::new(Canvas::stacked(&frames), &states, d).sizing(Insets::new(3, 3, 3, 3))
+        panel::boxes(boxes, TODAY_SIZE, d).sizing(Insets::new(3, 3, 3, 3))
     };
     let arrow = |next| {
         let mut img = PartImage::new(arrows(next), &[State::Normal, State::Hot], 1);

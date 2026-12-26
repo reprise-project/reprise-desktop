@@ -76,7 +76,7 @@ pub(super) const DARK_DESK: DeskBoxes = DeskBoxes {
 
 impl DeskBoxes {
     pub(super) fn part(&self, d: i32) -> PartImage {
-        boxes(
+        panel::boxes(
             &[
                 (&self.hot, State::Hot),
                 (&self.selected, State::Checked),
@@ -84,8 +84,10 @@ impl DeskBoxes {
                 (&self.selected_dim, State::Inactive),
                 (&self.focus, State::Focused),
             ],
+            (BOX_W, BOX_H),
             d,
         )
+        .sizing(BOX_GRID)
     }
 }
 
@@ -145,46 +147,29 @@ impl Boxes {
     }
 
     pub fn items(&self, d: i32) -> PartImage {
-        stack(
-            vec![
-                (self.lit(&self.row_hot, d), State::Hot),
-                (self.lit(&self.selected, d), State::Checked),
-                (self.lit(&self.selected_hot, d), State::CheckedHot),
-                (self.lit(&self.selected_dim, d), State::Inactive),
-                (self.lit(&self.focus, d), State::Focused),
+        panel::boxes(
+            &[
+                (&self.row_hot, State::Hot),
+                (&self.selected, State::Checked),
+                (&self.selected_hot, State::CheckedHot),
+                (&self.selected_dim, State::Inactive),
+                (&self.focus, State::Focused),
             ],
+            (BOX_W, BOX_H),
             d,
         )
+        .sizing(BOX_GRID)
     }
 
     pub fn tiles(&self, d: i32) -> PartImage {
-        stack(
-            vec![
-                (self.lit(&self.hot, d), State::Hot),
-                (self.lit(&self.selected, d), State::Checked),
-                (self.lit(&self.selected_hot, d), State::CheckedHot),
-                (self.held(d), State::Pressed),
-            ],
-            d,
-        )
-        .outset(Insets::new(-1, 0, -1, 0))
+        let lit = [&self.hot, &self.selected, &self.selected_hot].map(|b| self.lit(b, d));
+        let [hot, selected, selected_hot] = lit;
+        let frames = [hot, selected, selected_hot, self.held(d)];
+        let states = [State::Hot, State::Checked, State::CheckedHot, State::Pressed];
+        PartImage::new(Canvas::stacked(&frames), &states, d)
+            .sizing(BOX_GRID)
+            .outset(Insets::new(-1, 0, -1, 0))
     }
-}
-
-fn boxes(boxes: &[(&LightBox, State)], d: i32) -> PartImage {
-    stack(
-        boxes.iter().map(|&(b, state)| (panel::light_box(b, BOX_W, BOX_H, d), state)).collect(),
-        d,
-    )
-}
-
-fn stack(boxes: Vec<(Canvas, State)>, d: i32) -> PartImage {
-    let mut a = Canvas::new((BOX_W * d) as u32, (BOX_H * d * boxes.len() as i32) as u32);
-    for (i, (b, _)) in boxes.iter().enumerate() {
-        a.blit_over(0, i as i32 * BOX_H * d, b);
-    }
-    let states: Vec<State> = boxes.iter().map(|b| b.1).collect();
-    PartImage::new(a, &states, d).sizing(BOX_GRID)
 }
 
 /// The triangle's middle sits on pixel (7, 8).
@@ -207,16 +192,13 @@ fn list_items(d: i32) -> PartImage {
 }
 
 fn expanders(d: i32) -> PartImage {
-    let mut a = Canvas::new((EXPANDER * d) as u32, (4 * EXPANDER * d) as u32);
     let frames = [
         (&COLLAPSED, COLLAPSED_INK, false),
         (&COLLAPSED, HOT_INK, true),
         (&EXPANDED, EXPANDED_INK, false),
         (&EXPANDED, HOT_INK, true),
     ];
-    for (i, &(m, ink, hot)) in frames.iter().enumerate() {
-        a.blit_over(0, i as i32 * EXPANDER * d, &expander(m, ink, hot, d));
-    }
+    let a = Canvas::stacked(&frames.map(|(m, ink, hot)| expander(m, ink, hot, d)));
     PartImage::new(a, &[State::Normal, State::Hot, State::Checked, State::CheckedHot], d)
 }
 

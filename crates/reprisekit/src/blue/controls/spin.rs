@@ -57,11 +57,13 @@ fn seam_down(v: Tone) -> i32 {
 
 /// Four frames stacked top to bottom, with column 3 and row `seam` the only stretchable seams.
 fn button(faces: [&Face; 4], dir: Dir, seam: i32, d: i32) -> PartImage {
-    let mut atlas = Canvas::new((W * d) as u32, (H * d * 4) as u32);
-    for (i, face) in faces.iter().enumerate() {
-        atlas.blit_over(0, i as i32 * H * d, &frame(face, dir, d));
-    }
-    PartImage::new(atlas, &STATES, d).sizing(Insets::new(3, seam, 11, H - seam - 1))
+    let frames = faces.map(|f| frame(f, dir, d));
+    PartImage::new(Canvas::stacked(&frames), &STATES, d).sizing(Insets::new(
+        3,
+        seam,
+        11,
+        H - seam - 1,
+    ))
 }
 
 fn at_pixel(g: &[(f64, Px)], i: f64, n: i32) -> Px {
