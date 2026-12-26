@@ -131,6 +131,18 @@ fn a_thumbnailer_runs_at_idle_priority_and_its_png_comes_back() {
 }
 
 #[test]
+fn a_run_gets_none_of_this_programs_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = dir.path().join("env");
+    let fake = script(dir.path(), "f.sh", &format!("env >'{}'", env.display()));
+    let t = Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "f").unwrap();
+    let _ = runner(dir.path(), PLENTY).run(&t, Path::new("/home/u/a.pdf"), 128);
+    let env = std::fs::read_to_string(env).unwrap();
+    assert!(env.contains("PATH="), "{env}");
+    assert!(std::env::var_os("HOME").is_some() && !env.contains("HOME="), "{env}");
+}
+
+#[test]
 fn no_png_a_bad_png_or_a_failing_exit_is_a_failure() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("doc.pdf");
@@ -244,6 +256,7 @@ fn a_jailed_thumbnailer_sees_only_its_input_and_output_and_no_network() {
              [ -e '{secret}' ] && exit 10\n\
              [ \"$(readlink /proc/self/ns/net)\" = '{net}' ] && exit 11\n\
              [ \"$$\" -lt 10 ] || exit 12\n\
+             grep -qz '^HOME=' /proc/1/environ && exit 13\n\
              cp \"$1\" \"$2\"",
             escaped = escaped.display(),
             secret = secret.display(),
