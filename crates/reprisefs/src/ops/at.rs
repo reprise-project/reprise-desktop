@@ -20,6 +20,7 @@ pub(crate) fn rename_free(
     to_dir: BorrowedFd,
     to: &CStr,
 ) -> io::Result<()> {
+    super::make_room(&proc_path(to_dir).join(OsStr::from_bytes(to.to_bytes())))?;
     let rename = |flags| {
         #[cfg(test)]
         if NO_NOREPLACE.get() && flags == libc::RENAME_NOREPLACE {

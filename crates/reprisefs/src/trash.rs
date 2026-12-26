@@ -1981,6 +1981,7 @@ fn move_free(
     {
         return copy_then_remove(from, to, None, stop, stuck);
     }
+    crate::ops::make_room(to)?;
     // SAFETY: both are valid NUL-terminated paths; AT_FDCWD resolves them
     // against the working directory, as `rename` would.
     let rc = unsafe {
@@ -5551,6 +5552,52 @@ mod tests {
                 assert_eq!(synced, if passes { &[] } else { order }, "{way} {fs:x}");
             }
         }
+    }
+
+    #[test]
+    fn a_folder_that_grows_on_exfat_is_on_the_disk_before_the_item_leaves_its_old_one() {
+        for (fs, first) in [(0x2011_bab0, 2), (0x4d44, 0)] {
+            // Any new name makes a folder there grow.
+            let t = tempfile::tempdir_in("/dev/shm").unwrap();
+            let p = |n: &str| t.path().join(n);
+            for dir in ["to", "Trash/files", "Trash/info"] {
+                fs::create_dir_all(p(dir)).unwrap();
+            }
+            ["a.txt", "b.txt"].iter().for_each(|n| fs::write(p(n), n).unwrap());
+            crate::ops::GROWS.set(true);
+            let moved = crate::testfs::synced(fs, t.path(), || {
+                move_to_free(&p("a.txt"), &p("to/a.txt")).unwrap();
+            });
+            let binned = crate::testfs::synced(fs, t.path(), || {
+                trash_in(&p("Trash"), &p("b.txt")).unwrap();
+            });
+            crate::ops::GROWS.set(false);
+            assert_eq!(moved, ["", "to", "to/a.txt", "to", ""][2 - first..], "{fs:x}");
+            // Past the two flushes of the record.
+            let files = ["Trash", "Trash/files", "Trash/files/b.txt", "Trash/files", "Trash", ""];
+            assert_eq!(binned[2..], files[2 - first..], "{fs:x}");
+        }
+    }
+
+    #[test]
+    fn two_jobs_that_move_files_into_one_exfat_folder_do_not_fail_each_other() {
+        let t = tempfile::tempdir_in("/dev/shm").unwrap();
+        let (from, to) = (t.path().join("from"), t.path().join("to"));
+        fs::create_dir(&from).unwrap();
+        fs::create_dir(&to).unwrap();
+        std::thread::scope(|s| {
+            for job in ["a", "b"] {
+                let (from, to) = (&from, &to);
+                s.spawn(move || {
+                    crate::ops::FS_TYPE.set(Some(0x2011_bab0));
+                    for name in (0..500).map(|i| format!("{job}{i}")) {
+                        fs::write(from.join(&name), "").unwrap();
+                        move_to_free(&from.join(&name), &to.join(&name)).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(names(&to).len(), 1000);
     }
 
     #[test]

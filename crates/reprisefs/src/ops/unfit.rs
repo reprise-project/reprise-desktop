@@ -16,11 +16,10 @@ const SERVED: [u64; 2] = [
 /// The `statfs` type of FAT12, FAT16 and FAT32.
 pub(crate) const FAT: u64 = 0x4d44;
 
+pub(crate) const EXFAT: u64 = 0x2011_bab0;
+
 /// `statfs` types of FAT and exFAT, which refuse every name [`unfit`] finds fault with.
-pub(crate) const FATS: [u64; 2] = [
-    FAT,
-    0x2011_bab0, // exFAT
-];
+pub(crate) const FATS: [u64; 2] = [FAT, EXFAT];
 
 /// Whether the drive that has the item `path` gives it another inode number each time the kernel
 /// reads it in again, as FAT and exFAT do.

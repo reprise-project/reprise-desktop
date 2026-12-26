@@ -162,11 +162,11 @@ impl Replace<'_> {
     }
 
     /// Where files can neither be swapped nor linked, or there is no journal: the file goes to its
-    /// bin first, and `new` lands beside another that takes the name before it does.
+    /// bin or a part name first, and `new` lands beside another that takes the name before it does.
     fn binned(
         &self,
         new: &Path,
-        (root, from): &(PathBuf, PathBuf),
+        bin: Option<&(PathBuf, PathBuf)>,
         stop: &AtomicBool,
         over: &mut Over,
     ) -> Result<(Swap, LeftOut), PutError> {
@@ -176,29 +176,45 @@ impl Replace<'_> {
             let name = self.dest.file_name().unwrap_or_default();
             nothing_left(Swap::Numbered(move_numbered(new, dir, name, None, stop)?.0))
         };
-        let bins = self.bins.ok_or_else(crate::trash::no_trash)?;
-        let mut back = false;
-        let put = |old: &Trashed| {
+        let land = |old: &Path| {
             #[cfg(test)]
             if let Some(then) = AFTER_BINNING.get() {
                 then(self.shown, stop);
             }
-            let Err(e) = go_on(stop)
-                .and_then(|()| sync_renamed(self.dest, &old.files))
-                .and_then(|()| crate::trash::rename_free(new, self.dest))
-            else {
-                return Ok(true);
-            };
-            if held(&e, self.dest) {
-                return Ok(false);
+            let landed = go_on(stop)
+                .and_then(|()| sync_renamed(self.dest, old))
+                .and_then(|()| crate::trash::rename_free(new, self.dest));
+            match landed {
+                Err(e) if held(&e, self.dest) => Ok(false),
+                landed => landed.map(|()| true),
             }
-            match crate::trash::put_back_beneath(old, &e, dir.as_fd(), &name) {
-                Ok(()) => {
-                    back = true;
-                    Err(e)
+        };
+        let Some((root, from)) = bin else {
+            let dir = self.dest.parent().unwrap_or(Path::new("."));
+            let old = make_part(dir, |part| crate::trash::rename_free(self.dest, part))?;
+            let landed = land(&old).inspect_err(|_| {
+                if crate::trash::rename_free(&old, self.dest).is_err() {
+                    over.kept.push((self.shown.to_path_buf(), keep_beside(&old, self.dest)));
                 }
-                Err(stays) => Err(io::Error::new(e.kind(), stays)),
-            }
+            })?;
+            self.away(&old, None, over)?;
+            return match landed {
+                true => nothing_left(Swap::Replaced),
+                false => beside(),
+            };
+        };
+        let bins = self.bins.ok_or_else(crate::trash::no_trash)?;
+        let mut back = false;
+        let put = |old: &Trashed| {
+            land(&old.files).map_err(|e| {
+                match crate::trash::put_back_beneath(old, &e, dir.as_fd(), &name) {
+                    Ok(()) => {
+                        back = true;
+                        e
+                    }
+                    Err(stays) => io::Error::new(e.kind(), stays),
+                }
+            })
         };
         let (old, landed) =
             match bins.trash_then(root, (dir.as_fd(), &name), from, self.expect, put) {
@@ -789,7 +805,11 @@ fn swap_in(
             };
             let mut aside = link_aside(dest, dir);
             match (&mut aside, bin) {
-                (None, Some(bin)) => return there.binned(new, bin, stop, over),
+                (None, Some(_)) => return there.binned(new, bin, stop, over),
+                // With two entries of one name exFAT finds the old file, until its last write.
+                (None, None) if there.gone && fs_type(dir) == Some(super::unfit::EXFAT) => {
+                    return there.binned(new, None, stop, over);
+                }
                 // From here on it may be all that holds the old file.
                 (Some(aside), Some(_)) => aside.unswept(),
                 _ => {}
@@ -1203,6 +1223,8 @@ thread_local! {
     /// Tests: how many files and file systems this thread's puts and moves flushed, but for the
     /// folder a new name is in.
     pub(crate) static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Tests: whether [`make_room`] minds that a folder grew, as test drives do with each name.
+    pub(crate) static GROWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: the items and folders this thread's [`sync_renamed`] flushed, in their order.
     pub(crate) static SYNCED: std::cell::RefCell<Vec<PathBuf>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -1220,6 +1242,31 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
         return crate::progress::flushing(|| crate::progress::sync_fs(dir));
     }
     sync_tree(path, stop)
+}
+
+/// Has the folder of `to` grow before a rename that needs it to. exFAT writes a folder's size with
+/// that folder alone, and until then an item past the old size is nowhere.
+pub(crate) fn make_room(to: &Path) -> io::Result<()> {
+    let (Some(dir), Some(name)) = (to.parent(), to.file_name()) else { return Ok(()) };
+    if fs_type(dir) != Some(super::unfit::EXFAT) {
+        return Ok(());
+    }
+    let size = || std::fs::metadata(dir).map_or(0, |meta| meta.len());
+    let (was, units) = (size(), name.to_string_lossy().encode_utf16().count());
+    let room = dir.join(format!("{:0<units$}", ".reprise-room"));
+    if std::fs::File::create(&room).is_err() {
+        return Ok(());
+    }
+    let grew = size() != was;
+    // Another job that makes room here may have removed it.
+    let _ = std::fs::remove_file(&room);
+    #[cfg(test)]
+    let grew = grew && GROWS.get();
+    match grew {
+        // The flush of the folder above takes along what the new size leads to.
+        true => sync_each(&[dir.join(".."), dir.to_path_buf()]),
+        false => Ok(()),
+    }
 }
 
 /// Flushes a rename where there is no journal, before the next one: the item, the folders above it,

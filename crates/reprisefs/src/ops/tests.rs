@@ -5579,9 +5579,13 @@ fn a_replaced_file_goes_to_the_bin_with_its_place_and_undo_and_redo_swap_them() 
 
 #[test]
 fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original() {
-    for (fs, far, goes) in
-        [(0x4d44, true, false), (0x4d44, false, false), (0xef53, true, true), (0xef53, false, true)]
-    {
+    for (fs, far, goes) in [
+        (0x4d44, true, false),
+        (0x4d44, false, false),
+        (0x2011_bab0, false, false),
+        (0xef53, true, true),
+        (0xef53, false, true),
+    ] {
         let b = Binned::new();
         b.write("src/a.txt", "new");
         b.write("dest/a.txt", "old");
@@ -5589,8 +5593,10 @@ fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original()
         // Gone for good: no flush of a file in the bin comes before that of the new name.
         let over = b.yes("a.txt", DropOp::Move).for_good();
         crate::trash::CROSS_MOUNTS.set(far);
+        NO_EXCHANGE.set(fs == 0x2011_bab0);
         let put = || b.put_over("a.txt", DropOp::Move, &over, &AtomicBool::new(false));
         let landing = crate::testfs::unflushable(fs, put);
+        NO_EXCHANGE.set(false);
         crate::trash::CROSS_MOUNTS.set(false);
         assert_eq!((landing.is_ok(), b.tree() == before), (goes, !goes), "{fs:x} far: {far}");
         let now = (b.read("src/a.txt"), b.read("dest/a.txt"));
@@ -5669,6 +5675,8 @@ fn a_move_over_a_file_that_goes_for_good_has_the_new_name_on_the_disk_before_the
     let landed = &["dest/a.txt", "dest", "", "src"][..];
     for (fs, swaps, order) in [
         (0x4d44, true, &[landed, landed].concat()[..]),
+        // Its old file waits under another name, or it hides the new one.
+        (0x2011_bab0, false, &[&["dest/PART", "dest", ""], landed].concat()),
         (0x7366_746e, false, landed),
         (0xef53, true, &[]),
     ] {
@@ -5677,11 +5685,14 @@ fn a_move_over_a_file_that_goes_for_good_has_the_new_name_on_the_disk_before_the
         b.write("dest/a.txt", "old");
         let over = b.yes("a.txt", DropOp::Move).for_good();
         NO_EXCHANGE.set(!swaps);
-        let synced = crate::testfs::synced(fs, b.t.path(), || {
+        let mut synced = crate::testfs::synced(fs, b.t.path(), || {
             let put = b.put_over("a.txt", DropOp::Move, &over, &AtomicBool::new(false));
             assert!(put.is_ok_and(|landing| landing.over.gone), "{fs:x}");
         });
         NO_EXCHANGE.set(false);
+        for path in synced.iter_mut().filter(|path| path.ends_with(".part")) {
+            *path = "dest/PART".into();
+        }
         assert_eq!(synced, order, "{fs:x}");
         assert_eq!(b.tree().len(), 3, "{fs:x}: src, dest and the new file");
         assert_eq!(b.read("dest/a.txt"), "new", "{fs:x}");
@@ -6065,28 +6076,40 @@ fn a_put_that_ends_between_the_bin_and_its_name_loses_neither_file() {
     let cancel: fn(&Path, &AtomicBool) =
         |_, stop| stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let taken: fn(&Path, &AtomicBool) = |at, _| fs::write(at, "third").unwrap();
-    for op in [DropOp::Copy, DropOp::Move] {
+    for (op, gone) in [
+        (DropOp::Copy, false),
+        (DropOp::Move, false),
+        // On exFAT, under a part name in place of the bin.
+        (DropOp::Copy, true),
+        (DropOp::Move, true),
+    ] {
         let b = Binned::new();
         b.write("src/a.txt", "new");
         b.write("dest/a.txt", "old");
         let before = b.tree();
+        let put = || {
+            let over = b.yes("a.txt", op);
+            let over = if gone { over.for_good() } else { over };
+            b.put_over("a.txt", op, &over, &AtomicBool::new(false))
+        };
+        super::put::FS_TYPE.set(gone.then_some(0x2011_bab0));
         super::AFTER_BINNING.set(Some(cancel));
-        let put = b.put("a.txt", op, &AtomicBool::new(false));
-        super::AFTER_BINNING.set(None);
-        let put = put.unwrap_err();
-        assert!(!put.over.did() && put.over.back.is_some(), "{op:?}");
+        let ended = put().unwrap_err();
+        assert!(!ended.over.did() && ended.over.back.is_some() != gone, "{op:?}");
         assert_eq!(b.tree(), before, "{op:?}: a cancel, and no part left");
         assert_eq!(b.binned(), [""; 0], "{op:?}");
 
         super::AFTER_BINNING.set(Some(taken));
-        let landing = b.put("a.txt", op, &AtomicBool::new(false));
+        let landing = put();
         super::AFTER_BINNING.set(None);
+        super::put::FS_TYPE.set(None);
         let landing = landing.unwrap();
         assert_eq!(landing.name, "a (2).txt", "{op:?}");
         assert_eq!(b.read("dest/a.txt"), "third", "{op:?}");
         assert_eq!(b.read("dest/a (2).txt"), "new", "{op:?}");
-        assert_eq!(b.binned(), ["dest/a.txt"], "{op:?}");
-        assert_eq!(landing.over.steps.len(), 1, "{op:?}: its step");
+        assert_eq!(fs::read_dir(b.p("dest")).unwrap().count(), 2, "{op:?}: no part left");
+        assert_eq!(b.binned(), if gone { &[][..] } else { &["dest/a.txt"] }, "{op:?}");
+        assert_eq!((landing.over.steps.len(), landing.over.gone), (usize::from(!gone), gone));
     }
     NO_EXCHANGE.set(false);
     NO_LINK.set(false);
