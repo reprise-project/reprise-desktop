@@ -191,33 +191,6 @@ fn a_file_that_is_no_plain_file_describes_nothing() {
     );
 }
 
-fn sh(script: &str) -> Command {
-    let mut c = Command::new("sh");
-    c.args(["-c", script]);
-    c
-}
-
-#[test]
-fn a_command_s_output_is_capped_and_a_slow_one_killed() {
-    let second = Duration::from_secs(10);
-    assert_eq!(capped(sh("printf one"), 1024, second), Ok("one".into()));
-    assert_eq!(
-        capped(sh("seq 1 100000"), 20, second),
-        Ok("99998\n99999\n100000\n".into()),
-        "past the cap the newest lines stay, from a line's start"
-    );
-    assert_eq!(capped(sh("echo bad >&2; exit 3"), 1024, second), Err("bad".into()));
-    assert_eq!(capped(sh("kill -9 $$"), 1024, second), Err(String::new()));
-    assert_eq!(
-        capped(sh("sleep 30"), 1024, Duration::from_millis(100)),
-        Err(reprisekit::ioerr::why(&std::io::ErrorKind::TimedOut.into()))
-    );
-    assert_eq!(
-        capped(Command::new("/nonexistent/journalctl"), 1024, second),
-        Err(reprisekit::ioerr::why(&std::io::ErrorKind::NotFound.into()))
-    );
-}
-
 #[test]
 fn the_jobs_a_service_takes_follow_its_state() {
     let s = |manager, status, startup| Service {

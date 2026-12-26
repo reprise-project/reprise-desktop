@@ -319,6 +319,7 @@ colordlg-well = Color { $n }: { $color }
 # The About banner's copyright, drawn on two lines: this one, then about-banner-holder.
 about-banner-years = Copyright (C) 2026
 about-banner-holder = The Reprise authors
+about-save-report = Save &Report
 
 ## The dialog listing programs that keep a session from ending
 endsession-title-log-off = Log Off Reprise

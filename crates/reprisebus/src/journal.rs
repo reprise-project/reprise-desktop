@@ -26,21 +26,31 @@ pub fn init_logger_to(default_filter: &str, out: std::fs::File) {
 pub fn builder(default_filter: &str, prefixed: bool) -> Builder {
     let mut b =
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default_filter));
+    // `tracing` logs a new span at the span's own level, and Smithay opens one at warn here for each
+    // program that starts. After RUST_LOG, whose filter takes the place of the default one.
+    b.filter_module("smithay::wayland::output::handlers", log::LevelFilter::Error);
     if prefixed {
         b.format(|buf, r| {
-            buf.write_all(format(r.level(), r.target(), &r.args().to_string()).as_bytes())
+            let line = r.line().unwrap_or(0);
+            buf.write_all(format(r.level(), r.target(), line, &r.args().to_string()).as_bytes())
         });
     }
     b
 }
 
-/// Logs every panic with a backtrace, then runs the hook set before. For a logger from [`builder`],
-/// once it is up.
+/// What the record after a panic's begins with, before the panic's place in the code. That record
+/// holds only code: places and functions.
+pub const BACKTRACE: &str = "backtrace of ";
+
+/// Logs every panic, then its backtrace, then runs the hook set before. For a logger from
+/// [`builder`], once it is up.
 pub fn log_panics() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
-        log::error!("panic: {info}\n{backtrace}");
+        log::error!("panic: {info}");
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        log::error!("{BACKTRACE}{at}:\n{backtrace}");
         previous(info);
     }));
 }
@@ -78,18 +88,31 @@ pub fn stream_id(fd: BorrowedFd) -> Option<String> {
     ok.then(|| format!("{}:{}", st.st_dev, st.st_ino))
 }
 
-/// Prefixes each line with the record's syslog priority.
-pub fn format(level: log::Level, target: &str, msg: &str) -> String {
+/// Prefixes each line with the record's syslog priority. The first names the module and `line`, the
+/// place in the code, and only later ones begin with a space: [`place`] tells them apart.
+pub fn format(level: log::Level, target: &str, line: u32, msg: &str) -> String {
     let p = priority(level);
     let mut out = String::new();
-    for (i, line) in msg.split('\n').enumerate() {
+    for (i, text) in msg.split('\n').enumerate() {
         if i == 0 {
-            out.push_str(&format!("<{p}>{target}: {line}\n"));
+            out.push_str(&format!("<{p}>{target}:{line}: {text}\n"));
         } else {
-            out.push_str(&format!("<{p}>{line}\n"));
+            out.push_str(&format!("<{p}>  {text}\n"));
         }
     }
     out
+}
+
+/// The `module:line` that a journal entry of [`format`] begins with, and its message's first line.
+/// None for a later line, and for text that another program wrote.
+pub fn place(entry: &str) -> Option<(&str, &str)> {
+    let (place, message) = entry.split_once(": ")?;
+    let (module, line) = place.rsplit_once(':')?;
+    let name =
+        |s: &str| !s.is_empty() && s.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'));
+    let ours = module.contains("::") || module.starts_with("reprise");
+    let is_place = ours && module.split("::").all(name) && line.parse::<u32>().is_ok();
+    is_place.then_some((place, message))
 }
 
 fn priority(level: log::Level) -> u8 {
@@ -130,6 +153,7 @@ mod tests {
             &log::Record::builder()
                 .level(level)
                 .target("reprise_sound")
+                .line(Some(12))
                 .args(format_args!("{msg}"))
                 .build(),
         );
@@ -138,20 +162,35 @@ mod tests {
 
     #[test]
     fn log_levels_map_to_syslog_priorities() {
-        assert_eq!(format(log::Level::Error, "t", "m"), "<3>t: m\n");
-        assert_eq!(format(log::Level::Warn, "t", "m"), "<4>t: m\n");
-        assert_eq!(format(log::Level::Info, "t", "m"), "<6>t: m\n");
-        assert_eq!(format(log::Level::Debug, "t", "m"), "<7>t: m\n");
-        assert_eq!(format(log::Level::Trace, "t", "m"), "<7>t: m\n");
+        assert_eq!(format(log::Level::Error, "t", 1, "m"), "<3>t:1: m\n");
+        assert_eq!(format(log::Level::Warn, "t", 1, "m"), "<4>t:1: m\n");
+        assert_eq!(format(log::Level::Info, "t", 1, "m"), "<6>t:1: m\n");
+        assert_eq!(format(log::Level::Debug, "t", 1, "m"), "<7>t:1: m\n");
+        assert_eq!(format(log::Level::Trace, "t", 1, "m"), "<7>t:1: m\n");
     }
 
     #[test]
     fn a_prefixed_logger_writes_priority_lines() {
         assert_eq!(
             logged(true, log::Level::Warn, "no sink\nusing default"),
-            "<4>reprise_sound: no sink\n<4>using default\n"
+            "<4>reprise_sound:12: no sink\n<4>  using default\n"
         );
-        assert_eq!(logged(true, log::Level::Info, "ready"), "<6>reprise_sound: ready\n");
+        assert_eq!(logged(true, log::Level::Info, "ready"), "<6>reprise_sound:12: ready\n");
+    }
+
+    #[test]
+    fn only_the_first_line_of_a_record_reads_as_a_place_in_the_code() {
+        let record =
+            format(log::Level::Warn, "reprisefs::ops", 7, "copy: failed\nreprisefs::a:9: b");
+        let mut lines = record.lines().map(|l| place(l.strip_prefix("<4>").unwrap()));
+        assert_eq!(lines.next().unwrap(), Some(("reprisefs::ops:7", "copy: failed")));
+        assert_eq!(lines.next().unwrap(), None, "a later line of the message");
+        for other in
+            ["letter to anna:12: no", "taxes:12: no", "reprise: no", "::x:1: no", "MESA: no"]
+        {
+            assert_eq!(place(other), None, "{other}");
+        }
+        assert_eq!(place("reprise:3: x: y"), Some(("reprise:3", "x: y")));
     }
 
     #[test]
@@ -163,7 +202,7 @@ mod tests {
 
     #[test]
     fn programs_log_their_own_info_and_dependencies_warnings() {
-        let logger = env_logger::Builder::new().parse_filters(PROGRAM_FILTER).build();
+        let logger = builder(PROGRAM_FILTER, false).parse_filters(PROGRAM_FILTER).build();
         let on = |level, target| {
             logger.enabled(&log::Metadata::builder().level(level).target(target).build())
         };
@@ -175,6 +214,8 @@ mod tests {
             assert!(on(log::Level::Warn, dep), "{dep} logs warnings");
             assert!(!on(log::Level::Info, dep), "{dep} does not log at info");
         }
+        let output = "smithay::wayland::output::handlers";
+        assert!(!on(log::Level::Warn, output), "each program that starts would log a span");
     }
 
     #[test]
@@ -221,15 +262,16 @@ mod tests {
         std::panic::set_hook(before);
         assert!(caught.is_err());
         let lines = crate::testbus::logged();
-        let line =
-            lines.iter().find(|l| l.contains("panic hook test")).expect("the panic was logged");
+        let said =
+            lines.iter().position(|l| l.contains("panic hook test")).expect("the panic was logged");
+        assert!(lines[said].starts_with("ERROR panic: "), "{}", lines[said]);
+        let code = lines[said + 1].strip_prefix("ERROR ").and_then(|l| l.strip_prefix(BACKTRACE));
+        let code = code.expect("the backtrace has a record of its own");
+        assert!(code.contains("src/journal.rs:"), "it names the panic's place: {code}");
         assert!(
-            line.starts_with("ERROR panic: "),
-            "an error record that starts with \"panic: \": {line}"
+            code.contains("a_panic_logs_its_message_and_a_backtrace_through_the_logger"),
+            "it names the test function: {code}"
         );
-        assert!(
-            line.contains("a_panic_logs_its_message_and_a_backtrace_through_the_logger"),
-            "backtrace names the test function: {line}"
-        );
+        assert!(!code.contains("panic hook test"), "and not what the panic said: {code}");
     }
 }

@@ -81,11 +81,12 @@ pub fn on_start(state: &mut State, after_crash: bool, locked: bool, active: bool
     crate::loginlink::born(state, active);
     if after_crash {
         state.handle.insert_idle(|state| {
-            crate::notifyview::notice(
+            crate::notifyview::notice_opening(
                 state,
                 crate::notifyview::Own::Session,
                 "Reprise",
                 &tr!("pow-crash-notice"),
+                vec!["reprise-about".into(), "--report".into()],
             );
         });
     }
@@ -272,10 +273,13 @@ mod tests {
             };
             assert_eq!(own(&h), None, "nothing before a frame");
             h.dispatch();
-            own(&h)
+            crate::spawn::record();
+            let id = crate::notifyview::last_own(&h.state);
+            crate::notifyview::invoke(&mut h.state, id, "default");
+            (own(&h), crate::spawn::recorded())
         };
-        assert_eq!(notice(true), Some(tr!("pow-crash-notice")));
-        assert_eq!(notice(false), None);
+        assert_eq!(notice(true), (Some(tr!("pow-crash-notice")), vec!["reprise-about".into()]));
+        assert_eq!(notice(false), (None, Vec::new()));
     }
 
     #[test]

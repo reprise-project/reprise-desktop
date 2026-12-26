@@ -6,7 +6,7 @@ body:
     id: about
     attributes:
       label: About Reprise
-      description: Open About Reprise, click Copy and paste the text here. It includes your host name and user name; edit them out if you like.
+      description: Open About Reprise, click Save Report, read the file that it saves and drag it in here. Or click Copy and paste the text; that text includes your host name and user name, so edit them out if you like.
       render: text
     validations:
       required: true
@@ -53,9 +53,9 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Errors in the session log
+      label: Warnings and errors in the session log
       description: |
-        If Reprise crashed or misbehaved, paste the output of `journalctl --user -b -t reprise -p err` (`-b -1` in place of `-b` after a reboot). If it died with SIGSEGV or another signal, also paste `coredumpctl info reprise`. With the `reprise-debug` package installed, both show file and line numbers.
+        The saved report says where in the code Reprise warned, failed or crashed, not what the messages said. If you can, also paste the output of `journalctl --user -b -t reprise -p warning` (`-b -1` in place of `-b` after a reboot), and take out the names you want to keep to yourself. When a program is at fault, put its name in place of `reprise`, such as `-t reprise-explorer`. If it died with SIGSEGV or another signal, also paste `coredumpctl info reprise`. With the `reprise-debug` package installed, both show file and line numbers.
       render: text
   - type: textarea
     id: screenshot

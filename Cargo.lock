@@ -5039,7 +5039,11 @@ dependencies = [
  "log",
  "repriseapp",
  "reprisebus",
+ "reprisefs",
  "reprisekit",
+ "rustix 1.1.6",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -85,6 +85,15 @@ pub(crate) fn opening_app(open: &reprisefs::props::Opening) -> AppId {
     open.app.as_ref().map_or(EXPLORER, |a| a.app_id())
 }
 
+/// How `path` opens in its type's program, without one in its folder. Reads the lists and the file.
+pub fn opening(path: &std::path::Path) -> reprisefs::props::Opening {
+    let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+    let globs = reprisefs::apps::mime_globs();
+    let terminal = repriseconf::current().terminal.clone();
+    let found = reprisefs::props::open_in(path, &globs, &apps, &terminal);
+    reprisefs::props::open_command(path, found)
+}
+
 /// A failure is only logged.
 pub fn spawn_opening(open: &reprisefs::props::Opening, handoff: &Handoff) {
     spawn_handing(&open.argv, open.dir.as_deref(), Some(&opening_app(open)), handoff);
@@ -333,6 +342,10 @@ impl Reply {
     }
     pub fn redraw_all() -> Reply {
         Reply { redraw_all: true, ..Default::default() }
+    }
+    pub fn open(open: reprisefs::props::Opening) -> Reply {
+        let app = opening_app(&open);
+        Reply { spawn_each: vec![(open.argv, open.dir, Some(app))], ..Reply::redraw_all() }
     }
     pub fn quit() -> Reply {
         Reply { quit: true, ..Default::default() }

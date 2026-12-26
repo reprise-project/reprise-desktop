@@ -205,6 +205,8 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32) -> Form {
 
 pub const SYSTEM_W: i32 = 500;
 pub const COPY: &str = "copy";
+pub const REPORT: &str = "report";
+const REPORT_W: i32 = 96;
 pub const LOGO: i32 = 64;
 const LOGO_X: i32 = 16;
 const TABLE_Y: i32 = BANNER_Y + BANNER_H + 16;
@@ -319,6 +321,13 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     let (sep, by) = system_footer(s);
     items.push(Item::new("sep", Rect::new(RIGHT, sep, w - 2 * RIGHT, 2), Control::Separator));
     let ok_x = w - RIGHT - BUTTON_W;
+    items.push(Item::button(
+        REPORT,
+        Rect::new(ok_x - 2 * BUTTON_SPACE - BUTTON_W - REPORT_W, by, REPORT_W, BUTTON_H),
+        &tr!("about-save-report"),
+        true,
+        false,
+    ));
     items.push(Item::push_button(COPY, ok_x - BUTTON_SPACE - BUTTON_W, by, &tr!("edit-copy")));
     items.push(Item::push_button(OK, ok_x, by, &tr!("ok")).default());
     let mut form = Form::new(items);

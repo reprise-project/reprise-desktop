@@ -6,7 +6,7 @@ glass-panes 8477168a6bf34fae
 overview b0702fd76b8abab5
 tray-customize eb4191aaf8573092
 text-size-200 26c9e9f4ab796c31
-about-system-200 925eec157706aeef
+about-system-200 521d00f990991c8f
 glass-launcher-200 96ad258111af5ff7
 glass-clock-popup-200 ea65eed7ecfc794e
 launcher-200 1f1ed000dbd98a94
