@@ -1325,18 +1325,6 @@ fn the_screens_set_as_background_gives_the_picture_are_read_when_the_box_is_answ
 }
 
 #[test]
-fn a_format_the_desktop_cannot_show_greys_set_as_background() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("a.webp");
-    std::fs::write(&p, b"").unwrap();
-    let mut v = Viewer::new(Some(p.clone()));
-    v.picture = Some(Picture { path: p, ..picture_of(vec![(Arc::new(Canvas::new(1, 1)), 0)]) });
-    v.sync_menus();
-    let row = &v.bar.menus[menu::title::FILE][menu::row::BACKGROUND];
-    assert!(matches!(row, MenuItem::Entry { enabled: false, .. }));
-}
-
-#[test]
 fn edit_opens_the_picture_in_paint_and_show_in_folder_selects_it_in_explorer() {
     let dir = folder(&[("dunes.bmp", 4, 4)]);
     let path = dir.path().join("dunes.bmp");
@@ -1435,20 +1423,14 @@ fn a_picture_of_a_type_the_desktop_does_not_show_greys_its_background_row_and_sa
 }
 
 #[test]
-fn a_file_that_is_no_picture_says_so_in_the_box() {
+fn a_file_that_does_not_open_says_why_in_the_box() {
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("broken.png");
-    std::fs::write(&p, b"not a picture").unwrap();
-    let v = opened(p);
-    assert_eq!(v.blank, Blank::Failed(load::cannot_open()));
-    assert_eq!(v.blank_text(), load::cannot_open());
-}
-
-#[test]
-fn a_missing_file_says_it_cannot_be_found() {
-    let dir = tempfile::tempdir().unwrap();
-    let v = opened(dir.path().join("nothere.bmp"));
-    assert_eq!(v.blank, Blank::Failed(load::not_found()));
+    std::fs::write(dir.path().join("broken.png"), b"not a picture").unwrap();
+    for (name, why) in [("broken.png", load::cannot_open()), ("nothere.bmp", load::not_found())] {
+        let v = opened(dir.path().join(name));
+        assert_eq!(v.blank, Blank::Failed(why.clone()), "{name}");
+        assert_eq!(v.blank_text(), why, "{name}");
+    }
 }
 
 #[test]
@@ -2784,53 +2766,35 @@ mod saving {
     }
 
     #[test]
-    fn yes_on_a_step_saves_the_copy_elsewhere_then_steps_in_the_folder() {
-        let dir = folder(&[("a.bmp", 4, 2), ("b.bmp", 4, 4), ("c.bmp", 2, 2)]);
-        let other = tempfile::tempdir().unwrap();
-        let mut ctx = test_ctx();
-        let mut v = opened(dir.path().join("a.bmp"));
-        ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        v.go(Step::Next);
-        press_button(&mut v, &mut ctx, 0);
-        v.saveas_picked(other.path().join("turned.png"));
-        assert!(!land(&mut v, &mut ctx).quit, "Yes on a step stays open");
-        assert!(other.path().join("turned.png").exists());
-        assert_eq!(v.folder.current(), Some(dir.path().join("b.bmp").as_path()));
-        assert_eq!(v.status_texts(&ctx)[0], "b.bmp");
-        v.event(MAIN, Event::CloseRequest, &mut ctx);
-        assert!(v.questions.is_empty(), "the next picture shows unturned");
-    }
-
-    #[test]
-    fn yes_on_a_step_that_goes_nowhere_shows_the_saved_copy() {
-        let dir = folder(&[("a.bmp", 4, 2)]);
-        let other = tempfile::tempdir().unwrap();
-        let mut ctx = test_ctx();
-        let mut v = opened(dir.path().join("a.bmp"));
-        ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        v.go(Step::Next);
-        press_button(&mut v, &mut ctx, 0);
-        v.saveas_picked(other.path().join("turned.png"));
-        assert!(!land(&mut v, &mut ctx).quit);
-        let copy = other.path().join("turned.png");
-        assert_eq!(v.folder.current(), Some(copy.as_path()));
-        v.event(MAIN, Event::CloseRequest, &mut ctx);
-        assert!(v.questions.is_empty(), "the saved copy shows, unturned");
-    }
-
-    #[test]
-    fn yes_on_opening_the_turned_file_again_shows_that_file() {
-        let dir = folder(&[("a.bmp", 4, 2)]);
-        let other = tempfile::tempdir().unwrap();
-        let mut ctx = test_ctx();
-        let a = dir.path().join("a.bmp");
-        let mut v = opened(a.clone());
-        ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        v.leave(save::Leave::Show(a.clone()));
-        press_button(&mut v, &mut ctx, 0);
-        v.saveas_picked(other.path().join("turned.png"));
-        land(&mut v, &mut ctx);
-        assert_eq!(v.folder.current(), Some(a.as_path()));
+    fn yes_on_leaving_a_turned_picture_saves_the_copy_then_goes_where_it_was_going() {
+        use save::Leave;
+        let next: fn(&Path) -> Leave = |_| Leave::Step(Step::Next);
+        for (what, others, to, beside, shown, position) in [
+            ("a step, saved elsewhere", &["b.bmp", "c.bmp"][..], next, false, "b.bmp", "2 of 3"),
+            ("a step, saved in the folder", &["b.bmp"], next, true, "b.bmp", "2 of 3"),
+            ("a step that goes nowhere", &[], next, false, "turned.png", "1 of 1"),
+            ("the same file again", &[], |a| Leave::Show(a.into()), false, "a.bmp", "1 of 1"),
+        ] {
+            let mut files = vec![("a.bmp", 4, 2)];
+            files.extend(others.iter().map(|&n| (n, 4, 4)));
+            let (dir, other) = (folder(&files), tempfile::tempdir().unwrap());
+            let mut ctx = test_ctx();
+            let a = dir.path().join("a.bmp");
+            let mut v = opened(a.clone());
+            ctrl(&mut v, u32::from(b'r'), &mut ctx);
+            v.leave(to(&a));
+            press_button(&mut v, &mut ctx, 0);
+            let copy = if beside { &dir } else { &other }.path().join("turned.png");
+            v.saveas_picked(copy.clone());
+            assert!(!land(&mut v, &mut ctx).quit, "{what}: stays open");
+            assert!(copy.exists(), "{what}");
+            let from = if shown == "turned.png" { &other } else { &dir };
+            assert_eq!(v.folder.current(), Some(from.path().join(shown).as_path()), "{what}");
+            assert_eq!(v.folder.position(), position, "{what}");
+            assert_eq!(v.status_texts(&ctx)[0], shown, "{what}");
+            v.event(MAIN, Event::CloseRequest, &mut ctx);
+            assert!(v.questions.is_empty(), "{what}: the picture shows unturned");
+        }
     }
 
     /// A 4x2 PNG, 16 bits a channel when `deep`, with an `extra` chunk: iCCP, eXIf or tEXt.
@@ -2995,33 +2959,6 @@ mod saving {
     }
 
     #[test]
-    fn save_as_over_the_picture_shown_names_a_color_profile_the_copy_drops() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut ctx = test_ctx();
-        let jpeg = " Saving it again as a JPEG lowers its quality.";
-        let bmp = " Saving over it keeps 8 bits a channel and drops some details.";
-        let gone = " Its color profile is dropped.";
-        for (space, filter, coded, drops) in [
-            (b"RGB ", 1, jpeg, ""),
-            (b"GRAY", 1, jpeg, gone),
-            (b"CMYK", 1, jpeg, gone),
-            (b"RGB ", 3, bmp, gone),
-        ] {
-            let path = dir.path().join(["", "a.jpg", "", "a.bmp"][filter]);
-            std::fs::write(&path, tagged(&Still::Jpg(90), &icc(space))).unwrap();
-            let mut v = opened(path.clone());
-            v.saveas_dialog();
-            v.saveas.as_mut().unwrap().dlg.set_filter(filter);
-            v.saveas_picked(path.clone());
-            let name = path.file_name().unwrap().to_string_lossy();
-            let want =
-                format!("{name} is the picture shown.{coded}{drops}\nDo you want to replace it?");
-            assert_eq!(question(&v), Some(want));
-            answer(&mut v, &mut ctx, false);
-        }
-    }
-
-    #[test]
     fn a_copy_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
@@ -3103,54 +3040,32 @@ mod saving {
     }
 
     #[test]
-    fn save_as_over_the_png_shown_names_its_exif_only_when_the_copy_loses_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut ctx = test_ctx();
-        let kept = "";
-        let lost = " Its Exif is dropped.";
-        for (name, bytes, drops) in [
-            ("kept", exif_png(&orientation_tiff(1)), kept),
-            ("lost", png_with(false, "eXIf"), lost),
-            ("none", see_through_png(), kept),
-        ] {
-            let path = dir.path().join(format!("{name}.png"));
-            std::fs::write(&path, &bytes).unwrap();
-            let mut v = opened(path.clone());
-            v.saveas_dialog();
-            v.saveas_picked(path.clone());
-            let want = format!(
-                "{name}.png is the picture shown. Saving over it keeps 8 bits a channel and drops \
-                 some details.{drops}\nDo you want to replace it?"
-            );
-            assert_eq!(question(&v), Some(want), "{name}");
-            answer(&mut v, &mut ctx, false);
-        }
-    }
-
-    #[test]
-    fn save_as_over_the_picture_shown_names_the_exif_loss_beside_quality_and_transparency() {
+    fn save_as_over_the_picture_shown_names_what_the_copy_loses() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
         let unreadable = b"MM\0*\0\0\0\x08\0\0".to_vec();
-        for (name, bytes, filter, said) in [
-            (
-                "photo.jpg",
-                jpeg(Some(unreadable.clone())),
-                1,
-                "Saving it again as a JPEG lowers its quality. Its Exif is dropped.",
-            ),
-            (
-                "sheet",
-                png_with(false, "eXIf"),
-                3,
-                "Saving over it as a BMP draws its transparency on white. Its Exif is dropped.",
-            ),
+        let profile = |space| tagged(&Still::Jpg(90), &icc(space));
+        let jpeg_again = "Saving it again as a JPEG lowers its quality.";
+        let details = "Saving over it keeps 8 bits a channel and drops some details.";
+        let white = "Saving over it as a BMP draws its transparency on white.";
+        let (exif, gone) = (" Its Exif is dropped.", " Its color profile is dropped.");
+        for (name, bytes, filter, said, drops) in [
+            ("photo.jpg", jpeg(Some(unreadable.clone())), 1, jpeg_again, exif),
+            ("sheet", png_with(false, "eXIf"), 3, white, exif),
             (
                 "spin.png",
                 apng_with_exif(&unreadable),
                 0,
-                "Saving over it keeps only the frame shown. Its Exif is dropped.",
+                "Saving over it keeps only the frame shown.",
+                exif,
             ),
+            ("exif-kept.png", exif_png(&orientation_tiff(1)), 0, details, ""),
+            ("exif-lost.png", png_with(false, "eXIf"), 0, details, exif),
+            ("no-exif.png", see_through_png(), 0, details, ""),
+            ("rgb.jpg", profile(b"RGB "), 1, jpeg_again, ""),
+            ("gray.jpg", profile(b"GRAY"), 1, jpeg_again, gone),
+            ("cmyk.jpg", profile(b"CMYK"), 1, jpeg_again, gone),
+            ("rgb.bmp", profile(b"RGB "), 3, details, gone),
         ] {
             let path = dir.path().join(name);
             std::fs::write(&path, &bytes).unwrap();
@@ -3160,7 +3075,8 @@ mod saving {
             dlg.set_filter(filter);
             dlg.type_file_name(&format!("\"{name}\""));
             v.saveas_picked(path.clone());
-            let want = format!("{name} is the picture shown. {said}\nDo you want to replace it?");
+            let want =
+                format!("{name} is the picture shown. {said}{drops}\nDo you want to replace it?");
             assert_eq!(question(&v), Some(want), "{name}");
             answer(&mut v, &mut ctx, false);
         }
@@ -3376,20 +3292,6 @@ mod saving {
         v.saveas_dialog();
         v.saveas_picked(dir.path().join("b.png"));
         assert!(!land(&mut v, &mut ctx).quit);
-    }
-
-    #[test]
-    fn a_copy_saved_into_the_folder_joins_its_pictures_before_the_step() {
-        let dir = folder(&[("a.bmp", 4, 2), ("b.bmp", 4, 4)]);
-        let mut ctx = test_ctx();
-        let mut v = opened(dir.path().join("a.bmp"));
-        ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        v.go(Step::Next);
-        press_button(&mut v, &mut ctx, 0);
-        v.saveas_picked(dir.path().join("z.png"));
-        land(&mut v, &mut ctx);
-        assert_eq!(v.folder.current(), Some(dir.path().join("b.bmp").as_path()));
-        assert_eq!(v.folder.position(), "2 of 3");
     }
 
     #[test]
@@ -3678,10 +3580,7 @@ mod saving {
         let dir = folder(&[("a.bmp", 6, 2), ("b.bmp", 4, 4)]);
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
-        v.encoder = |_, _, _, _, _| {
-            std::thread::sleep(Duration::from_millis(200));
-            Ok(b"slow".to_vec().into())
-        };
+        v.encoder = |_, _, _, _, _| Ok(b"slow".to_vec().into());
         v.saveas_dialog();
         v.saveas_picked(dir.path().join("c"));
         assert!(v.saving.is_some());
@@ -3693,32 +3592,12 @@ mod saving {
     }
 
     #[test]
-    fn a_close_box_pressed_while_a_turn_fails_to_save_keeps_the_turn_and_save_as() {
-        let dir = folder(&[("a.bmp", 6, 2)]);
-        let mut ctx = test_ctx();
-        let mut v = opened(dir.path().join("a.bmp"));
-        v.encoder = |_, _, _, _, _| {
-            std::thread::sleep(Duration::from_millis(200));
-            Err("no room".into())
-        };
-        ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        v.event(MAIN, Event::CloseRequest, &mut ctx);
-        press_button(&mut v, &mut ctx, 0);
-        v.saveas_picked(dir.path().join("turned.png"));
-        assert!(v.saving.is_some());
-        v.event(MAIN, Event::CloseRequest, &mut ctx);
-        assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
-        assert_eq!(error(&v).as_deref(), Some("Cannot save turned.png: no room"));
-        assert_eq!(v.view.turns, 1);
-        assert!(v.saveas.is_some(), "Save As stays up");
-        v.encoder = |_, _, _, _, _| Ok(b"saved".to_vec().into());
-        v.saveas_picked(dir.path().join("turned.png"));
-        assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
-    }
-
-    #[test]
-    fn a_close_box_pressed_while_a_save_as_from_the_menu_fails_quits_once_a_later_save_lands() {
-        for turned in [true, false] {
+    fn a_close_box_pressed_while_a_save_fails_quits_once_a_later_save_lands() {
+        for (what, turned, on_closing) in [
+            ("Yes on closing", true, true),
+            ("a turned picture from the menu", true, false),
+            ("a picture from the menu", false, false),
+        ] {
             let dir = folder(&[("a.bmp", 6, 2)]);
             let mut ctx = test_ctx();
             let mut v = opened(dir.path().join("a.bmp"));
@@ -3726,22 +3605,30 @@ mod saving {
             if turned {
                 ctrl(&mut v, u32::from(b'r'), &mut ctx);
             }
-            v.saveas_dialog();
+            if on_closing {
+                v.event(MAIN, Event::CloseRequest, &mut ctx);
+                press_button(&mut v, &mut ctx, 0);
+            } else {
+                v.saveas_dialog();
+            }
             v.saveas_picked(dir.path().join("copy.png"));
             v.event(MAIN, Event::CloseRequest, &mut ctx);
             let holds = |v: &Viewer| v.unsaved.lock().unwrap().clone().unwrap_or_default();
-            assert_eq!(v.holds_log_off().as_deref(), Some("The picture is still being saved"));
-            assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
-            assert_eq!(error(&v).as_deref(), Some("Cannot save copy.png: no room"));
-            assert_eq!(holds(&v), "A message about saving the picture has not been read");
+            let saving = v.holds_log_off();
+            assert_eq!(saving.as_deref(), Some("The picture is still being saved"), "{what}");
+            assert!(!land(&mut v, &mut ctx).quit, "{what}: a failed write stays");
+            assert_eq!(error(&v).as_deref(), Some("Cannot save copy.png: no room"), "{what}");
+            let unread = "A message about saving the picture has not been read";
+            assert_eq!(holds(&v), unread, "{what}");
+            assert_eq!(v.view.turns, u8::from(turned), "{what}");
             let win = v.error.win().expect("its window");
             v.event(win, key(keysym::RETURN, Mods::default()), &mut ctx);
-            assert_eq!(holds(&v).contains("turned"), turned);
-            assert_eq!(holds(&v).is_empty(), !turned);
-            assert!(v.saveas.is_some(), "Save As stays up");
+            assert_eq!(holds(&v).contains("turned"), turned, "{what}");
+            assert_eq!(holds(&v).is_empty(), !turned, "{what}");
+            assert!(v.saveas.is_some(), "{what}: Save As stays up");
             v.encoder = |_, _, _, _, _| Ok(b"saved".to_vec().into());
             v.saveas_picked(dir.path().join("copy.png"));
-            assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
+            assert!(land(&mut v, &mut ctx).quit, "{what}: saved, the close goes on");
         }
     }
 
@@ -4054,18 +3941,6 @@ mod resizing {
         );
         let win = v.error.win().expect("the error box");
         assert_eq!(v.parent(win), Some(RESIZE), "over Resize");
-    }
-
-    #[test]
-    fn closing_resize_withdraws_its_error_box() {
-        let dir = folder(&[("a.bmp", 6, 2)]);
-        let mut ctx = test_ctx();
-        let mut v = opened(dir.path().join("a.bmp"));
-        v.command(title::IMAGE, row::RESIZE, &ctx);
-        alt(&mut v, 'h', &mut ctx);
-        retype(&mut v, "0", &mut ctx);
-        v.event(RESIZE, key(keysym::RETURN, Mods::default()), &mut ctx);
-        assert!(v.error.is_shown());
         v.event(RESIZE, Event::CloseRequest, &mut ctx);
         assert!(v.resize.is_none());
         assert!(!v.error.is_shown(), "the box over Resize goes with it");
@@ -4198,23 +4073,6 @@ fn each_key_row_runs_its_row_on_its_exact_chord() {
 }
 
 #[test]
-fn a_ctrl_shift_or_ctrl_alt_letter_without_a_row_runs_nothing() {
-    for c in b'a'..=b'z' {
-        let (lower, upper) = (u32::from(c), u32::from(c.to_ascii_uppercase()));
-        let shifted = menu::KEYS.iter().any(|(a, _)| a.mods.shift && a.sym == lower);
-        if !shifted {
-            assert_eq!(
-                input::accel(upper, held(true, true, false)),
-                None,
-                "Ctrl+Shift+{}",
-                c as char
-            );
-        }
-        assert_eq!(input::accel(lower, held(true, false, true)), None, "Ctrl+Alt+{}", c as char);
-    }
-}
-
-#[test]
 fn zoom_and_digit_keys_run_with_shift_held_or_not() {
     let ctrl = held(true, false, false);
     let shifted = held(true, true, false);
@@ -4230,27 +4088,16 @@ fn zoom_and_digit_keys_run_with_shift_held_or_not() {
         Some((menu::title::VIEW, menu::row::FIT)),
         "a shifted Ctrl+1"
     );
-    for (sym, row) in [(keysym::KP_0, menu::row::ACTUAL), (keysym::KP_1, menu::row::FIT)] {
-        assert_eq!(input::accel(sym, ctrl), Some((menu::title::VIEW, row)), "Ctrl+keypad {sym:#x}");
+    for (syms, row) in
+        [([0x30, keysym::KP_0], menu::row::ACTUAL), ([0x31, keysym::KP_1], menu::row::FIT)]
+    {
+        for sym in syms {
+            assert_eq!(input::accel(sym, ctrl), Some((menu::title::VIEW, row)), "Ctrl+{sym:#x}");
+        }
     }
-}
-
-#[test]
-fn ctrl_0_shows_the_actual_size_and_ctrl_1_fits_the_window() {
-    let ctrl = held(true, false, false);
-    assert_eq!(input::accel(0x30, ctrl), Some((menu::title::VIEW, menu::row::ACTUAL)));
-    assert_eq!(input::accel(0x31, ctrl), Some((menu::title::VIEW, menu::row::FIT)));
     let plain = held(false, false, false);
-    assert_eq!(
-        input::accel(0x2b, plain),
-        Some((menu::title::VIEW, menu::row::ZOOM_IN)),
-        "+ alone still zooms in"
-    );
-    assert_eq!(
-        input::accel(0x2d, plain),
-        Some((menu::title::VIEW, menu::row::ZOOM_OUT)),
-        "- alone still zooms out"
-    );
+    assert_eq!(input::accel(0x2b, plain), zoom_in, "+ alone");
+    assert_eq!(input::accel(0x2d, plain), zoom_out, "- alone");
 }
 
 #[test]
