@@ -1069,7 +1069,7 @@ pub fn tree_menu(
     let mut m = Menu::default();
     m.row(row(expand_label(expanded), has_children).bold(true), Command::ToggleNode);
     m.row(row(tr!("menu-open"), true), Command::OpenNode);
-    pin_row(&mut m, pinned, Command::NodePin);
+    pin_row(&mut m, pinned, |pin| Command::Node(Verb::Pin(pin)));
     if drive.disk_usage {
         let label = reprisefs::itemmenu::disk_usage_label();
         m.row(row(label, true), Command::Node(Verb::DiskUsage));
@@ -1083,13 +1083,13 @@ pub fn tree_menu(
         m.row(row(label, true), Command::Node(Verb::Eject));
     }
     m.sep();
-    m.row(row(tr!("menu-tree-cut"), false), Command::NodeCut);
-    m.row(row(tr!("menu-tree-copy"), false), Command::NodeCopy);
+    m.row(row(tr!("menu-tree-cut"), false), Command::Node(Verb::Cut));
+    m.row(row(tr!("menu-tree-copy"), false), Command::Node(Verb::Copy));
     m.sep();
     m.row(row(tr!("menu-tree-delete"), false), Command::NodeDelete { erase: false });
     m.row(row(tr!("menu-rename"), false), Command::Nothing);
     m.sep();
-    m.row(row(tr!("menu-properties"), sheet), Command::NodeProperties);
+    m.row(row(tr!("menu-properties"), sheet), Command::Node(Verb::Properties));
     m
 }
 
@@ -1122,8 +1122,9 @@ pub fn tree_folder_menu(
                 m.row(row(label, true), Command::Node(Verb::OpenTerminal));
             }
             Some(Verb::SendTo) => m.sub(item, send_to_menu(send_to, Command::NodeSendTo)),
-            Some(Verb::Rename) => m.row(item.enabled(renames), Command::NodeRename),
-            Some(verb) => m.row(item, node_command(verb)),
+            Some(Verb::Rename) => m.row(item.enabled(renames), Command::Node(Verb::Rename)),
+            Some(Verb::Delete) => m.row(item, Command::NodeDelete { erase: false }),
+            Some(verb) => m.row(item, Command::Node(verb)),
         }
     }
     m
@@ -1133,27 +1134,6 @@ fn expand_label(expanded: bool) -> String {
     match expanded {
         true => tr!("menu-tree-collapse"),
         false => tr!("menu-tree-expand"),
-    }
-}
-
-fn node_command(verb: Verb) -> Command {
-    match verb {
-        Verb::Open | Verb::Explore => Command::OpenNode,
-        Verb::Pin(pin) => Command::NodePin(pin),
-        Verb::Cut => Command::NodeCut,
-        Verb::Copy => Command::NodeCopy,
-        Verb::Delete => Command::NodeDelete { erase: false },
-        Verb::Properties => Command::NodeProperties,
-        Verb::OpenInNewTab
-        | Verb::OpenInNewWindow
-        | Verb::OpenTerminal
-        | Verb::DiskUsage
-        | Verb::SortPhotos
-        | Verb::Compress
-        | Verb::Paste
-        | Verb::CopyAsPath
-        | Verb::CreateShortcut => Command::Node(verb),
-        _ => Command::Nothing,
     }
 }
 

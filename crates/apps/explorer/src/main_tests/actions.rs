@@ -1,4 +1,5 @@
 use super::*;
+use reprisefs::itemmenu::Verb;
 
 #[test]
 fn a_search_with_no_tool_says_what_it_needs_in_the_status_bar() {
@@ -801,7 +802,6 @@ fn a_file_dialog_shows_the_pins_explorer_reads() {
 
 #[test]
 fn the_tree_folder_menus_rows_take_the_node() {
-    use reprisefs::itemmenu::Verb;
     use reprisefs::progress::Decision;
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("Reports");
@@ -867,7 +867,6 @@ fn the_tree_folder_menus_rows_take_the_node() {
 #[test]
 fn the_tree_folder_menu_opens_a_terminal_and_sorts_photos() {
     use crate::dialogs::Dialog;
-    use reprisefs::itemmenu::Verb;
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("Trip");
     std::fs::create_dir(&sub).expect("mkdir");
@@ -921,7 +920,6 @@ fn f5_finds_a_pinned_folder_made_since() {
 
 #[test]
 fn the_tree_folder_menu_names_its_zip_also_past_a_read_that_does_not_answer() {
-    use reprisefs::itemmenu::Verb;
     use reprisekit::controls::menu::MenuItem;
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("Reports");
@@ -1007,7 +1005,8 @@ fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
         ex.open_node_menu((10, 10), false, ctx);
         let popup = ex.popup.take().expect("the menu is up");
         let m = popup.menu();
-        let folder_rows = (0..m.items().len()).any(|i| m.command(&[i]) == Command::NodeRename);
+        let folder_rows =
+            (0..m.items().len()).any(|i| m.command(&[i]) == Command::Node(Verb::Rename));
         press(ex, keysym::F2, ctx);
         let boxed = ex.tree.edit.take().is_some();
         (folder_rows, boxed)
@@ -1019,7 +1018,6 @@ fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
 
 #[test]
 fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
-    use reprisefs::itemmenu::Verb;
     let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("Reports");
@@ -1043,9 +1041,9 @@ fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
 
     let r = ex.run(Command::Node(Verb::CopyAsPath), &mut ctx);
     assert_eq!(r.copy, Some(reprisefs::ops::shell_paths([sub.as_path()])));
-    let r = ex.run(Command::NodeCopy, &mut ctx);
+    let r = ex.run(Command::Node(Verb::Copy), &mut ctx);
     assert_eq!(r.copy_files.map(|c| c.paths), Some(vec![sub.clone()]));
-    ex.run(Command::NodePin(true), &mut ctx);
+    ex.run(Command::Node(Verb::Pin(true)), &mut ctx);
     until("the pin is written", || !ex.favorites_busy());
     let marks: Vec<PathBuf> =
         (reprisefs::pins::load(&file).folders()).map(|(p, _)| p.to_path_buf()).collect();
@@ -1068,7 +1066,7 @@ fn the_bin_nodes_properties_open_the_bins_sheet_once_the_selection_moved() {
         "a plain folder is selected"
     );
 
-    ex.run(Command::NodeProperties, &mut ctx);
+    ex.run(Command::Node(Verb::Properties), &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.bin_props.is_some());
     assert!(ex.props.is_none(), "the folder's sheet stays shut");
 }
@@ -1089,7 +1087,7 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
     let pin_row = |ex: &mut Explorer, ctx: &mut Ctx| {
         let (m, _) = ex.node_menu(ctx);
         (0..m.items().len()).find_map(|i| match m.command(&[i]) {
-            Command::NodePin(pin) => Some(pin),
+            Command::Node(Verb::Pin(pin)) => Some(pin),
             _ => None,
         })
     };
@@ -1113,11 +1111,11 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
         };
         select(&mut ex, &place);
         assert_eq!(pin_row(&mut ex, &mut ctx), Some(true), "{place:?}: Pin to Places");
-        ex.run(Command::NodePin(true), &mut ctx);
+        ex.run(Command::Node(Verb::Pin(true)), &mut ctx);
         written(&ex);
         assert_eq!(marks(), std::slice::from_ref(&folder), "{place:?} pinned");
         until("Unpin from Places", || pin_row(&mut ex, &mut ctx) == Some(false));
-        ex.run(Command::NodePin(false), &mut ctx);
+        ex.run(Command::Node(Verb::Pin(false)), &mut ctx);
         written(&ex);
         assert_eq!(marks(), Vec::<PathBuf>::new(), "{place:?} unpinned");
         until("Pin to Places is back", || pin_row(&mut ex, &mut ctx) == Some(true));

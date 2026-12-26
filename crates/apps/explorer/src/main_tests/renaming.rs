@@ -1,4 +1,5 @@
 use super::*;
+use reprisefs::itemmenu::Verb;
 use reprisekit::textedit::{TextEdit, keysym};
 
 #[test]
@@ -287,7 +288,7 @@ fn renaming_the_shown_folders_parent_from_the_tree_menu_moves_the_view_and_its_t
     ex.switch_tab(0, &mut ctx);
     ex.tree.selected = ex.tree_path_of(&Place::Folder(work.clone()));
     ex.node_menu(&mut ctx);
-    ex.run(Command::NodeRename, &mut ctx);
+    ex.run(Command::Node(Verb::Rename), &mut ctx);
     let boxed = |ex: &Explorer| ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
     assert_eq!(boxed(&ex).as_deref(), Some("Work"));
     assert_eq!(ex.focus, Focus::Tree, "the tree holds the keyboard");
