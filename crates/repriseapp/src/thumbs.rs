@@ -570,15 +570,8 @@ struct Made {
     sized: bool,
 }
 
-/// `path`'s thumbnail at `edge` and its size, from `cache` or made into it. A picture (by its
-/// name's MIME type, or an unknown type) goes to the decoders first; anything else, or a picture
-/// they cannot decode, goes to its thumbnailer; a JPEG XL or AVIF goes to [`DECODE_FLAG`]. A file
-/// changed since the stat ahead of its read is not kept: its old date may come back with other
-/// pixels (a turn taken back). Nor is one of an encrypted drive, or that it failed, unless the
-/// cache is encrypted too ([`reprisefs::thumbnails::may_keep`]). Anything but a regular file
-/// (a named pipe, a device) is never opened, since the open or the read may never return. A file
-/// whose open or read `fs` gives up on, or that waits out every thumbnailer slot, is not marked
-/// failed in the cache, so it is tried again later; nor is a type nothing here can make.
+/// None also for a file that could not be read or that waited out every thumbnailer slot: it is not
+/// marked failed, so the next ask tries it again.
 fn thumbnail(
     make: &mut Make,
     edge: u32,
@@ -589,6 +582,7 @@ fn thumbnail(
     let p = path.to_path_buf();
     let (file, meta) = fs
         .run(path, move || {
+            // An open or a read of a named pipe or a device may never return.
             let f = reprisefs::ops::open_regular(&p)?;
             let meta = f.metadata()?;
             Ok((f, meta))
@@ -618,11 +612,13 @@ fn thumbnail(
                 thumb,
             });
         }
-        if cache.failed(path, &meta) {
+        if cache.failed(path, &meta, thumbnailer.is_some()) {
             return None;
         }
     }
     let may_keep = make.may_keep;
+    // Not of a file changed since its stat: its old date may come back with other pixels, as when a
+    // turn is taken back.
     let kept_in = |cache: &&mut Thumbnails| {
         let (p, meta, root) = (path.to_path_buf(), meta.clone(), cache.root().to_path_buf());
         let stamp = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
@@ -636,7 +632,7 @@ fn thumbnail(
     let decoded = if picture {
         let budget = crate::decode::Budget::THUMBNAIL;
         match fs.run(path, move || crate::decode::read_capped_from(file, budget.file)) {
-            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+            Err(e) if e.kind() != io::ErrorKind::FileTooLarge => {
                 log::debug!("thumbnail {}: {e}", path.display());
                 return None;
             }
@@ -663,7 +659,8 @@ fn thumbnail(
         }
         return Some(Made { thumb: img.canvas, dims, sized: true });
     }
-    let made = match (&make.runner, helper.as_ref().or(thumbnailer.as_ref())) {
+    let external = helper.as_ref().or(thumbnailer.as_ref());
+    let made = match (&make.runner, external) {
         (Some(runner), Some(t)) => match runner.run(t, path, edge) {
             Err(RunError::Busy) => return None,
             Err(RunError::TimedOut) => {
@@ -694,7 +691,7 @@ fn thumbnail(
                 let thumb = Rgba { width, height, pixels: &pixels };
                 cache.put(path, &meta, edge, thumb, m.sized.then_some(m.dims));
             }
-            None => cache.put_failed(path, &meta),
+            None => cache.put_failed(path, &meta, external.is_some()),
         }
     }
     made
@@ -1464,10 +1461,12 @@ mod tests {
         }
     }
 
-    /// Its only thumbnailer is a script running `body` for `*.pdf`; it logs to `dir/runs`.
+    /// Its only thumbnailer is a script running `body` for `*.pdf` and `*.heic`; it logs to
+    /// `dir/runs`.
     fn with_thumbnailer<'a>(decoders: &'a Decoders, dir: &std::path::Path, body: &str) -> Make<'a> {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::write(dir.join("globs2"), "50:application/pdf:*.pdf\n").unwrap();
+        let globs = "50:application/pdf:*.pdf\n50:image/heif:*.heic\n";
+        std::fs::write(dir.join("globs2"), globs).unwrap();
         let script = dir.join("fake-thumbnailer");
         let runs = dir.join("runs");
         let text = format!("#!/bin/sh\necho >> '{}'\n{body}\n", runs.display());
@@ -1476,7 +1475,7 @@ mod tests {
         let folder = dir.join("thumbnailers");
         std::fs::create_dir_all(&folder).unwrap();
         let entry = format!(
-            "[Thumbnailer Entry]\nExec={} %i %o %s\nMimeType=application/pdf;\n",
+            "[Thumbnailer Entry]\nExec={} %i %o %s\nMimeType=application/pdf;image/heif;\n",
             script.display()
         );
         std::fs::write(folder.join("fake.thumbnailer"), entry).unwrap();
@@ -1641,6 +1640,39 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_nothing_could_read_is_tried_again_once_a_thumbnailer_takes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("page.png");
+        std::fs::write(&page, png(300, 150)).unwrap();
+        let decoders = Decoders::default_set();
+        let body = format!("cp '{}' \"$2\"", page.display());
+        let mut make = with_thumbnailer(&decoders, dir.path(), &body);
+        let installed = make.installed.take();
+        let photo = dir.path().join("a.heic");
+        std::fs::write(&photo, b"a picture of a kind no decoder here reads").unwrap();
+        let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
+        assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
+        let meta = std::fs::metadata(&photo).unwrap();
+        assert!(cache.failed(&photo, &meta, false), "not read again meanwhile");
+        make.installed = installed;
+        let made = thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).expect("made");
+        assert_eq!(made.thumb.device_size(), (128, 64));
+    }
+
+    #[test]
+    fn a_file_whose_read_fails_is_not_marked_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let decoders = Decoders::default_set();
+        let mut make = Make::new(&decoders, false);
+        make.may_keep = |_, _, _| true;
+        // Opens as a regular file, and its first page reads as EIO.
+        let mem = std::path::Path::new("/proc/self/mem");
+        let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
+        assert!(thumbnail(&mut make, 128, Some(&mut cache), mem, &fs()).is_none());
+        assert!(!cache.failed(mem, &std::fs::metadata(mem).unwrap(), false));
+    }
+
+    #[test]
     fn a_thumbnailer_stopped_at_the_deadline_is_tried_again_on_the_next_ask() {
         let dir = tempfile::tempdir().unwrap();
         let decoders = Decoders::default_set();
@@ -1658,7 +1690,7 @@ mod tests {
             }
         };
         ask(&mut make, &mut cache);
-        assert!(!cache.failed(&doc, &std::fs::metadata(&doc).unwrap()));
+        assert!(!cache.failed(&doc, &std::fs::metadata(&doc).unwrap(), false));
         ask(&mut make, &mut cache);
         assert!(runs(dir.path()) >= 2, "asked again, it runs again");
     }
@@ -1674,7 +1706,7 @@ mod tests {
         let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
         assert!(thumbnail(&mut make, 128, Some(&mut cache), &doc, &fs()).is_none());
         assert_eq!(runs(dir.path()), 0);
-        assert!(!cache.failed(&doc, &std::fs::metadata(&doc).unwrap()));
+        assert!(!cache.failed(&doc, &std::fs::metadata(&doc).unwrap(), false));
     }
 
     /// [`with_thumbnailer`] whose [`DECODE_FLAG`] helper is a script counting its runs in
@@ -1801,7 +1833,7 @@ mod tests {
             let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
             assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
             let meta = std::fs::metadata(&photo).unwrap();
-            assert_eq!(cache.failed(&photo, &meta), failed, "{helper}");
+            assert_eq!(cache.failed(&photo, &meta, false), failed, "{helper}");
             assert_eq!((jxl_runs(dir.path()).len(), in_process.load(Ordering::SeqCst)), (1, 0));
         }
     }
@@ -1826,7 +1858,7 @@ mod tests {
         for jail in jails {
             make.runner = jail.map(|j| Runner::new(dir.path(), Duration::from_secs(60), j));
             assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
-            assert!(!cache.failed(&photo, &meta), "not marked failed");
+            assert!(!cache.failed(&photo, &meta, false), "not marked failed");
         }
         assert_eq!((jxl_runs(dir.path()).len(), in_process.load(Ordering::SeqCst)), (0, 0));
     }
