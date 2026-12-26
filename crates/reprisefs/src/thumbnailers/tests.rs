@@ -166,6 +166,32 @@ fn no_png_a_bad_png_or_a_failing_exit_is_a_failure() {
 }
 
 #[test]
+fn a_run_that_never_starts_is_no_failure_and_a_program_that_cannot_load_runs_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let fake = script(dir.path(), "f.sh", &format!("echo ran >>'{}'; exit 127", ran.display()));
+    let run = |r: &Runner, exec: &Path| {
+        let exec = entry(&format!("{} %i %o", exec.display()), "a/b");
+        r.run(&Thumbnailer::parse(&exec, "f").unwrap(), Path::new("/home/u/a.pdf"), 128)
+    };
+    let not_run = |got: Result<Vec<u8>, RunError>| matches!(got, Err(RunError::NotRun(_)));
+    let mut r = runner(dir.path(), PLENTY);
+    assert!(not_run(run(&r, &dir.path().join("gone"))));
+    r.scratch = dir.path().join("none");
+    assert!(not_run(run(&r, &fake)));
+    r.scratch = dir.path().to_path_buf();
+    let next = Scratch::new(dir.path()).unwrap().0.to_str().unwrap().to_owned();
+    let (name, n) = next.rsplit_once('-').unwrap();
+    for left in 1..100 {
+        std::fs::create_dir(format!("{name}-{}", n.parse::<u64>().unwrap() + left)).unwrap();
+    }
+    for _ in 0..2 {
+        assert!(not_run(run(&r, &fake)));
+    }
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "ran\n");
+}
+
+#[test]
 fn past_the_deadline_the_whole_process_group_is_killed() {
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("pid");
@@ -311,7 +337,7 @@ fn a_jail_probe_that_times_out_is_tried_again_at_the_next_run() {
 }
 
 #[test]
-fn a_jail_that_does_not_start_runs_nothing_and_marks_nothing_failed() {
+fn a_jail_that_does_not_start_runs_nothing_until_a_later_test_of_it_passes() {
     let dir = tempfile::tempdir().unwrap();
     let ran = dir.path().join("ran");
     let fake = script(dir.path(), "f.sh", &format!("touch '{}'", ran.display()));
@@ -320,7 +346,14 @@ fn a_jail_that_does_not_start_runs_nothing_and_marks_nothing_failed() {
     std::fs::write(&input, b"%PDF").unwrap();
     let r = Runner::new(dir.path(), PLENTY, fake_jail(dir.path(), "--unshare-all"));
     assert!(matches!(r.run(&t, &input, 128), Err(RunError::NoJail(_))));
+    fake_jail(dir.path(), "unbindable");
+    assert!(matches!(r.run(&t, &input, 128), Err(RunError::NoJail(_))));
     assert!(!ran.exists(), "the thumbnailer never ran");
+    if let Some(Err((at, _))) = r.starts.lock().unwrap().as_mut() {
+        *at = at.checked_sub(TEST_AGAIN).unwrap();
+    }
+    assert!(matches!(r.run(&t, &input, 128), Err(RunError::Failed(_))));
+    assert!(ran.exists());
 }
 
 #[test]
@@ -617,7 +650,7 @@ fn a_stopped_batch_ends_at_once_with_the_answers_so_far() {
 }
 
 #[test]
-fn a_batch_starts_one_scope_described_by_its_program() {
+fn a_batch_starts_one_scope_described_by_its_program_after_one_test_of_the_jail_for_all() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("scopes");
     let mut jail = fake_jail(dir.path(), "unbindable");
@@ -633,16 +666,21 @@ fn a_batch_starts_one_scope_described_by_its_program() {
         );
     }
     let p = script(dir.path(), "p.sh", "echo \"$1\"");
-    let r = Runner::new(dir.path(), PLENTY, jail);
+    let r = Runner::new(dir.path(), PLENTY, jail.clone());
     let got = each(&r, &[&p], &["/m/a", "/m/unbindable", "/m/b"]);
     assert_eq!(got[0], Some(Ok("/m/a\n".into())));
     assert!(failed(&got[1]), "{got:?}");
     assert_eq!(got[2], Some(Ok("/m/b\n".into())));
-    let scopes = std::fs::read_to_string(&log).unwrap();
+    let second = Runner { starts: r.starts.clone(), ..Runner::new(dir.path(), PLENTY, jail) };
+    each(&second, &[&p], &["/m/a"]);
     assert_eq!(
-        scopes, "Reprise thumbnailer true\nReprise thumbnailer p.sh\n",
-        "the jail check, then the batch"
+        std::fs::read_to_string(&log).unwrap(),
+        "Reprise thumbnailer true\nReprise thumbnailer p.sh\nReprise thumbnailer p.sh\n",
+        "the jail check, then the batches"
     );
+    if let (Some(a), Some(b)) = (Runner::jailed(), Runner::jailed()) {
+        assert!(Arc::ptr_eq(&a.starts, &b.starts));
+    }
 }
 
 /// Without the scope, as a test session has no user bus. None, reported, where bubblewrap does
