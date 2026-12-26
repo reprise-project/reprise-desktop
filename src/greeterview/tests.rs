@@ -298,29 +298,17 @@ fn a_lockout_note_stays_on_screen_after_the_failure() {
 }
 
 #[test]
-fn an_account_refused_after_its_password_shows_pams_text() {
-    let (mut h, mut d) = logged_in();
-    d.says(
-        &mut h,
-        GreeterReply::Error { kind: ErrorKind::Account, text: "User account has expired".into() },
-    );
-    assert_eq!(model(&h).message.as_deref(), Some("User account has expired"));
-    assert!(model(&h).password.text().is_empty());
-}
-
-#[test]
-fn a_login_that_cannot_run_shows_a_fixed_text_and_not_the_daemons() {
-    for (kind, text) in [
-        (ErrorKind::Failed, "no free VT for a session"),
-        (ErrorKind::Refused, "another login is in progress"),
+fn only_a_refused_account_shows_pams_text_and_not_a_fixed_one() {
+    let expired = "User account has expired";
+    for (kind, text, shown) in [
+        (ErrorKind::Account, expired, expired.to_string()),
+        (ErrorKind::Failed, "no free VT for a session", kit_tr!("logon-failed")),
+        (ErrorKind::Refused, "another login is in progress", kit_tr!("logon-failed")),
     ] {
         let (mut h, mut d) = logged_in();
         d.says(&mut h, GreeterReply::Error { kind, text: text.into() });
-        assert_eq!(
-            model(&h).message.as_deref(),
-            Some(kit_tr!("logon-failed").as_str()),
-            "{kind:?}"
-        );
+        assert_eq!(model(&h).message, Some(shown), "{kind:?}");
+        assert!(model(&h).password.text().is_empty(), "{kind:?}");
     }
 }
 
@@ -530,31 +518,19 @@ fn turned_off() -> (Harness, Daemon) {
 }
 
 #[test]
-fn turn_off_from_the_dialog_sends_power_off() {
-    turned_off();
-}
-
-#[test]
-fn a_refused_power_shows_why() {
-    let (mut h, mut d) = turned_off();
-    d.says(
-        &mut h,
-        GreeterReply::Error { kind: ErrorKind::Refused, text: "other users are logged on".into() },
-    );
-    assert_eq!(model(&h).message.as_deref(), Some(kit_tr!("logon-power-refused").as_str()));
-}
-
-#[test]
-fn a_failed_power_shows_a_fixed_message_and_not_loginds_text() {
-    let (mut h, mut d) = turned_off();
-    d.says(
-        &mut h,
-        GreeterReply::Error {
-            kind: ErrorKind::Failed,
-            text: "org.freedesktop.DBus.Error.AccessDenied: Permission denied".into(),
-        },
-    );
-    assert_eq!(model(&h).message.as_deref(), Some(kit_tr!("logon-power-failed").as_str()));
+fn a_power_action_that_does_not_run_shows_a_fixed_message_and_not_loginds_text() {
+    for (kind, text, shown) in [
+        (ErrorKind::Refused, "other users are logged on", kit_tr!("logon-power-refused")),
+        (
+            ErrorKind::Failed,
+            "org.freedesktop.DBus.Error.AccessDenied: Permission denied",
+            kit_tr!("logon-power-failed"),
+        ),
+    ] {
+        let (mut h, mut d) = turned_off();
+        d.says(&mut h, GreeterReply::Error { kind, text: text.into() });
+        assert_eq!(model(&h).message, Some(shown), "{kind:?}");
+    }
 }
 
 #[test]
@@ -677,24 +653,6 @@ fn a_held_backspace_repeats() {
     }
     h.key(BACKSPACE, false);
     assert!(h.state.key_input.field_repeat.is_none(), "the release ends it");
-}
-
-#[test]
-fn the_wheel_over_the_tiles_steps_through_them() {
-    use smithay::backend::input::{Axis, AxisSource};
-    let users = vec![user("anna"), user("bob"), user("carol")];
-    let (mut h, _d) = login_with(repriselogin::Interface::Blue, users, |_| {});
-    assert_eq!(model(&h).focus, Part::Tile(0));
-    let r = (h.state.greeter.login.as_ref().unwrap().view.layout.as_ref())
-        .and_then(|l| l.rect(Part::Tile(0)))
-        .unwrap();
-    h.pointer_to((r.x + 4) as f64, (r.y + 4) as f64);
-    let down = AxisFrame::new(InputTime::now())
-        .source(AxisSource::Wheel)
-        .value(Axis::Vertical, 15.0)
-        .v120(Axis::Vertical, 120);
-    h.state.handle_axis(down);
-    assert_eq!(model(&h).focus, Part::Tile(1));
 }
 
 #[test]
@@ -860,10 +818,15 @@ fn caps_lock_and_a_message_repaint_their_notes_alone_and_leave_the_screen_a_whol
                 change(&mut h);
                 crate::logonview::DRAW_PANICS.set(false);
                 // Glass shows Caps Lock in place of the message.
-                let changed = shown(&mut h).pixels != before.pixels;
+                let hidden = interface == repriselogin::Interface::Glass && step == "message";
+                assert_eq!(
+                    shown(&mut h).pixels != before.pixels,
+                    !hidden,
+                    "{interface:?} at {scale}: {step} shows"
+                );
                 assert_eq!(
                     crate::backend::take_scene_outputs(),
-                    if changed { &["TEST-1"][..] } else { &[] },
+                    if hidden { &[][..] } else { &["TEST-1"] },
                     "{interface:?} at {scale}: {step} asks only the screen's output, if it changed"
                 );
                 assert!(
@@ -1009,7 +972,7 @@ fn hover_a_click_and_the_wheel_repaint_in_part() {
                         .value(Axis::Vertical, 15.0)
                         .v120(Axis::Vertical, 120);
                     h.state.handle_axis(down);
-                    assert!(model(h).focus != Part::Tile(0), "the next tile");
+                    assert_eq!(model(h).focus, Part::Tile(1), "the next tile");
                 });
             }
             stepped |= matches!(model(&h).focus, Part::Tile(_));
@@ -1433,17 +1396,6 @@ fn a_greeting_that_changes_a_tiles_note_shows_it_in_place() {
 }
 
 #[test]
-fn the_screen_enters_when_the_seat_comes_back_and_its_clock_waits_for_the_first_frame() {
-    let (mut h, _d) = glass_tiles(|_| {});
-    came_forward(&mut h.state);
-    let p = view(&mut h).play.as_ref().expect("the screen enters");
-    assert_eq!(p.t.change, logon::Change::Enter);
-    assert!(p.since.is_none());
-    assert_eq!(next_frame(&mut h, None), ["TEST-1"]);
-    assert!(view(&mut h).play.as_ref().unwrap().since.is_some());
-}
-
-#[test]
 fn a_fresh_greeters_tiles_enter_once_the_session_fade_begins_to_show_them() {
     let (mut h, _d) = login_with(repriselogin::Interface::Glass, Vec::new(), |_| {});
     h.state.session_fade = crate::sessionfade::SessionFade::new(600);
@@ -1470,8 +1422,12 @@ fn a_fresh_greeters_tiles_enter_once_the_session_fade_begins_to_show_them() {
 fn a_scale_change_mid_enter_carries_the_enter_on_from_where_it_was() {
     let (mut h, _d) = glass_tiles(|_| {});
     came_forward(&mut h.state);
-    next_frame(&mut h, Some(0));
+    let p = view(&mut h).play.as_ref().expect("the screen enters");
+    assert_eq!(p.t.change, logon::Change::Enter);
+    assert!(p.since.is_none(), "its clock waits for the first frame");
+    assert_eq!(next_frame(&mut h, Some(0)), ["TEST-1"]);
     let since = view(&mut h).play.as_ref().unwrap().since;
+    assert!(since.is_some());
     let o = h.state.scene.outputs()[0].clone();
     o.change_current_state(None, None, Some(smithay::output::Scale::Fractional(2.0)), None);
     h.state.update_layout();

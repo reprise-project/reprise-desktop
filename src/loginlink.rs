@@ -535,16 +535,6 @@ mod tests {
     }
 
     #[test]
-    fn the_link_says_hello_with_the_interface() {
-        let config = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = Harness::with_config(config);
-        let (ours, mut theirs) = UnixStream::pair().unwrap();
-        install(&mut h.state, LoginLink::from_stream(ours));
-        assert!(connected(&h.state));
-        assert_eq!(heard(&mut theirs), hello(Interface::Glass));
-    }
-
-    #[test]
     fn switch_user_locks_then_asks_the_daemon() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -566,9 +556,11 @@ mod tests {
             !log_off_offers(&mut h),
             "Switch User is greyed with neither a link nor a display manager seat"
         );
+        assert!(!offers_on(&mut h, State::blue_log_off), "nor in Blue's Log Off");
 
         let (mut h, mut theirs) = linked();
         assert!(log_off_offers(&mut h));
+        assert!(offers_on(&mut h, State::blue_log_off));
         h.state.run_action(&Action::LogOff, 0);
         let outcome = (h.state.dialogs.views.last_mut().unwrap().dialog).press(0);
         assert_eq!(outcome, crate::dialog::Outcome::SwitchUser);
@@ -618,27 +610,41 @@ mod tests {
     }
 
     #[test]
-    fn a_reloaded_interface_says_hello_again() {
-        let (mut h, mut theirs) = linked();
-        let glass = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        crate::configwatch::reload(&mut h.state, glass);
+    fn the_link_says_hello_with_the_interface_and_again_with_a_reloaded_one() {
+        let config = |interface| {
+            Config::parse(&format!("[appearance]\ninterface = \"{interface}\"\n")).unwrap()
+        };
+        let mut h = Harness::with_config(config("glass"));
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        install(&mut h.state, LoginLink::from_stream(ours));
+        assert!(connected(&h.state));
         assert_eq!(heard(&mut theirs), hello(Interface::Glass));
+        crate::configwatch::reload(&mut h.state, config("classic"));
+        assert_eq!(heard(&mut theirs), hello(Interface::Classic));
     }
 
     #[test]
     fn a_remote_viewer_is_never_offered_switch_user() {
-        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-        let (ours, mut theirs) = UnixStream::pair().unwrap();
-        install(&mut h.state, LoginLink::from_stream(ours));
-        assert_eq!(heard(&mut theirs), hello(Interface::Classic));
-        assert!(!log_off_offers(&mut h), "the remote's Log Off offers Disconnect instead");
-        crate::lockview::lock_remote(&mut h.state);
-        let switch_on = |side| {
-            let l = h.state.lock.on(side).expect("locked");
-            l.part(reprisekit::logon::Part::SwitchUser).is_some()
-        };
-        assert!(switch_on(Side::Console), "the computer's own lock offers it");
-        assert!(!switch_on(Side::Remote));
+        for link in [true, false] {
+            let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+            let (ours, mut theirs) = UnixStream::pair().unwrap();
+            let by = if link {
+                install(&mut h.state, LoginLink::from_stream(ours));
+                assert_eq!(heard(&mut theirs), hello(Interface::Classic));
+                "the login screen"
+            } else {
+                crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
+                "the display manager"
+            };
+            assert!(!log_off_offers(&mut h), "{by}: the remote's Log Off offers Disconnect");
+            crate::lockview::lock_remote(&mut h.state);
+            let switch_on = |side| {
+                let l = h.state.lock.on(side).expect("locked");
+                l.part(reprisekit::logon::Part::SwitchUser).is_some()
+            };
+            assert!(switch_on(Side::Console), "{by}: the computer's own lock offers it");
+            assert!(!switch_on(Side::Remote), "{by}");
+        }
     }
 
     #[test]
@@ -804,16 +810,6 @@ mod tests {
         crate::lockview::unlock(&mut h.state);
     }
 
-    #[test]
-    fn the_blue_log_off_offers_switch_user_only_with_a_login_screen_to_switch_to() {
-        let offers = |h: &mut Harness| offers_on(h, State::blue_log_off);
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        assert!(!offers(&mut h), "Switch User is greyed without a link");
-        let (mut h, _theirs) = linked();
-        assert!(offers(&mut h));
-    }
-
     /// With one output, no link and a seat that can switch.
     fn under_a_display_manager() -> Harness {
         let mut h = Harness::new();
@@ -844,20 +840,6 @@ mod tests {
         crate::lockview::lock(&mut h.state);
         let l = h.state.lock.console.as_ref().unwrap();
         assert!(l.part(reprisekit::logon::Part::SwitchUser).is_some(), "the lock offers it too");
-    }
-
-    #[test]
-    fn a_remote_viewer_is_never_offered_the_display_managers_switch_user() {
-        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-        crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
-        assert!(!log_off_offers(&mut h), "the remote's Log Off offers Disconnect instead");
-        crate::lockview::lock_remote(&mut h.state);
-        let switch_on = |side| {
-            let l = h.state.lock.on(side).expect("locked");
-            l.part(reprisekit::logon::Part::SwitchUser).is_some()
-        };
-        assert!(switch_on(Side::Console), "the computer's own lock offers it");
-        assert!(!switch_on(Side::Remote));
     }
 
     #[test]
@@ -965,6 +947,7 @@ mod tests {
         crate::lockview::unlock(&mut h.state);
         assert!(!h.state.console_locked(), "unlocked while unlinked");
         let _listener = UnixListener::bind(&path).unwrap();
+        h.run_for(RETRY.as_millis() as u64);
         h.until("the link calls again", connected);
         assert!(h.state.console_locked(), "relinked away from the seat");
 

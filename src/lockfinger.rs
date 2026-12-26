@@ -482,16 +482,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_remote_desktop_conversation_runs_its_own_pam_service() {
-        assert_eq!(PasswordFor::RemoteDesktop.service(), "reprise-rdp");
-        assert!(matches!(PasswordFor::Unlock.service(), "reprise" | "login"));
-    }
-
-    #[test]
-    fn only_the_remote_desktop_conversation_checks_the_account() {
+    fn only_the_remote_desktop_conversation_checks_the_account_and_under_its_own_pam_service() {
         let rdp = PasswordFor::RemoteDesktop.verifier();
         assert_eq!((rdp.service, rdp.account), ("reprise-rdp", true));
-        assert!(!PasswordFor::Unlock.verifier().account);
+        let unlock = PasswordFor::Unlock.verifier();
+        assert_eq!((unlock.service, unlock.account), (lock::PamVerifier::lock_service(), false));
     }
 
     struct FakeVerifier(Verdict);

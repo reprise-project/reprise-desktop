@@ -358,12 +358,6 @@ mod tests {
     }
 
     #[test]
-    fn the_first_secret_prompt_is_answered_with_the_typed_password() {
-        let mut c = submitted();
-        assert_eq!(c.on_reply(prompt(AuthKind::Secret, "Password:")), vec![answer("hunter2")]);
-    }
-
-    #[test]
     fn a_second_secret_prompt_relabels_the_field() {
         let mut c = submitted();
         c.on_reply(prompt(AuthKind::Secret, "Password:"));
@@ -569,26 +563,17 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_or_failed_login_is_a_fixed_failure() {
-        for kind in [ErrorKind::Refused, ErrorKind::Failed] {
+    fn an_error_from_the_login_daemon_is_a_fixed_failure() {
+        for (kind, want) in [
+            (ErrorKind::Refused, Failure::Failed),
+            (ErrorKind::Failed, Failure::Failed),
+            (ErrorKind::Backoff, Failure::Backoff),
+            (ErrorKind::Checking, Failure::Checking),
+        ] {
             let mut c = submitted();
             c.on_reply(prompt(AuthKind::Info, "Welcome"));
             assert_eq!(
                 c.on_reply(error(kind, "another login is in progress")),
-                vec![Step::Fail(Failure::Failed)],
-                "{kind:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_backoff_or_a_held_check_has_its_own_failure() {
-        for (kind, want) in
-            [(ErrorKind::Backoff, Failure::Backoff), (ErrorKind::Checking, Failure::Checking)]
-        {
-            let mut c = submitted();
-            assert_eq!(
-                c.on_reply(error(kind, "the account backs off")),
                 vec![Step::Fail(want)],
                 "{kind:?}"
             );

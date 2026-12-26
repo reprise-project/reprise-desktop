@@ -2445,24 +2445,25 @@ mod tests {
     }
 
     #[test]
-    fn with_logon_animation_off_the_lock_neither_enters_nor_fades() {
-        let mut h = locked_glass_with("[effects]\nlogon_animation = false\n");
-        let l = h.state.lock.console.as_ref().unwrap();
-        assert!(l.view.play.is_none());
-        assert_eq!(next_frame(&mut h), Vec::<String>::new());
-        check(&mut h, "hunter2");
-        assert!(!h.state.console_locked());
-        assert!(h.state.lock.leaving.is_empty(), "the covers go at once");
-    }
-
-    #[test]
-    fn a_classic_lock_neither_enters_nor_fades() {
-        let mut h = locked(|_, _| sh(r#"read p; [ "$p" = hunter2 ] && echo '= 0' || echo '= 7'"#));
-        let l = h.state.lock.console.as_ref().unwrap();
-        assert!(l.view.play.is_none());
-        check(&mut h, "hunter2");
-        assert!(!h.state.console_locked());
-        assert!(h.state.lock.leaving.is_empty());
+    fn a_classic_lock_and_one_without_animation_neither_enter_nor_fade() {
+        for (what, glass) in [
+            ("Classic", None),
+            ("no logon animation", Some("[effects]\nlogon_animation = false\n")),
+            ("reduced motion", Some("[effects]\nreduce_motion = true\n")),
+        ] {
+            let mut h = match glass {
+                Some(effects) => locked_glass_with(effects),
+                None => {
+                    locked(|_, _| sh(r#"read p; [ "$p" = hunter2 ] && echo '= 0' || echo '= 7'"#))
+                }
+            };
+            let l = h.state.lock.console.as_ref().unwrap();
+            assert!(l.view.play.is_none(), "{what}: the screen stands still");
+            assert_eq!(next_frame(&mut h), Vec::<String>::new(), "{what}");
+            check(&mut h, "hunter2");
+            assert!(!h.state.console_locked(), "{what}");
+            assert!(h.state.lock.leaving.is_empty(), "{what}: the covers go at once");
+        }
     }
 
     #[test]
