@@ -3,6 +3,7 @@
 
 use reprisebus::polkit::Verdict;
 use reprisefs::software::Installation;
+use reprisekit::names::sentence;
 use reprisekit::tr;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Read};
@@ -71,10 +72,17 @@ fn parse_sources(out: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The source words parts of a complaint, so the length has a limit.
+const REASON_MOST: usize = 300;
+
 /// The last thing it said.
 fn complaint(stderr: &str) -> String {
     let last = stderr.lines().map(str::trim).rfind(|l| !l.is_empty());
-    last.map_or_else(|| tr!("flatpak-failed"), |l| sentence(l.strip_prefix("error:").unwrap_or(l)))
+    let Some(last) = last else {
+        return tr!("flatpak-failed");
+    };
+    let why = last.strip_prefix("error:").unwrap_or(last).trim();
+    sentence(&reprisefs::names::shown_line(why, REASON_MOST))
 }
 
 /// What the lines that begin with `mark` say, each once.
@@ -103,20 +111,6 @@ pub(crate) fn reasons(stderr: &str) -> Vec<String> {
         out.push(complaint(stderr));
     }
     out
-}
-
-/// The source words parts of these, so the length has a limit.
-const REASON_MOST: usize = 300;
-
-fn sentence(line: &str) -> String {
-    let mut s = reprisefs::names::shown_line(line.trim(), REASON_MOST);
-    if let Some(first) = s.get(..1) {
-        s.replace_range(..1, &first.to_uppercase());
-    }
-    if !s.ends_with('.') {
-        s.push('.');
-    }
-    s
 }
 
 /// From rows of ref, name and version: a ref without its `app/` or `runtime/` to the others.
