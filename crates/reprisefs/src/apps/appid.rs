@@ -73,22 +73,26 @@ impl PartialEq<&str> for AppId {
     }
 }
 
-/// [`entry_of_app_id`], else one whose app id or `StartupWMClass` [`AppId::is_like`] it. Only
-/// entries `want` takes count.
+/// Its own entry, else one whose app id or `StartupWMClass` [`AppId::is_like`] it. Only entries
+/// `want` takes count.
 pub fn entry_for_app_id<'a>(
     entries: &'a [AppEntry],
     app_id: &AppId,
     want: impl Fn(&AppEntry) -> bool,
 ) -> Option<&'a AppEntry> {
     let take = |f: &dyn Fn(&AppEntry) -> bool| entries.iter().find(|e| want(e) && f(e));
-    entry_of_app_id(entries, app_id, &want)
+    own_entry(entries, app_id, &want)
         .or_else(|| take(&|e| app_id.is_like(e.id.stem())))
         .or_else(|| take(&|e| e.startup_wm_class.as_deref().is_some_and(|c| app_id.is_like(c))))
 }
 
 /// For an app id the portal or a sandbox vouches for, the portals' `snap.<instance>` too: its own
 /// file and none that is only like it, as an app may pick an id like another program's.
-pub fn entry_of_app_id<'a>(
+pub fn entry_of_app_id<'a>(entries: &'a [AppEntry], app_id: &str) -> Option<&'a AppEntry> {
+    own_entry(entries, &AppId::new(app_id)?, |_| true)
+}
+
+fn own_entry<'a>(
     entries: &'a [AppEntry],
     app_id: &AppId,
     want: impl Fn(&AppEntry) -> bool,
@@ -174,11 +178,7 @@ mod tests {
         ] {
             let found = |e: Option<&AppEntry>| e.map(|e| e.id.stem().to_string());
             let app_id = id(app);
-            assert_eq!(
-                found(entry_of_app_id(&entries, &app_id, |_| true)).as_deref(),
-                own,
-                "{app}"
-            );
+            assert_eq!(found(entry_of_app_id(&entries, app)).as_deref(), own, "{app}");
             assert_eq!(
                 found(entry_for_app_id(&entries, &app_id, |_| true)).as_deref(),
                 any,

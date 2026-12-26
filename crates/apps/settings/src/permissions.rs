@@ -4,6 +4,7 @@ use crate::registry::Page;
 use crate::wake::touching;
 use crate::{SettingsApp, pages, registry, take};
 use repriseapp::Reply;
+use reprisefs::apps::AppEntry;
 use reprisekit::tr;
 use std::sync::mpsc::Receiver;
 
@@ -235,12 +236,12 @@ pub(crate) struct PermissionList {
     pub(crate) icons: Vec<Option<String>>,
 }
 
-/// The portals file the programs they could not name under the empty id.
-pub(crate) fn program_name(app: &str, entry: Option<&str>) -> String {
-    match entry {
-        Some(name) => name.into(),
-        None if app.is_empty() => tr!("permissions-unidentified-programs"),
-        None => app.into(),
+/// Its name and icon. The portals file the programs they could not name under the empty id.
+pub(crate) fn program(app: &str, entries: &[AppEntry]) -> (String, Option<String>) {
+    match reprisefs::apps::entry_of_app_id(entries, app) {
+        Some(e) => (e.name.clone(), e.icon.clone()),
+        None if app.is_empty() => (tr!("permissions-unidentified-programs"), None),
+        None => (app.into(), None),
     }
 }
 
@@ -255,9 +256,7 @@ fn read_permissions(file: &std::path::Path) -> PermissionList {
     let mut named: Vec<_> = answers
         .into_iter()
         .map(|a| {
-            let e = reprisefs::apps::entry_named(&entries, &a.app);
-            let name = program_name(&a.app, e.map(|e| e.name.as_str()));
-            let icon = e.and_then(|e| e.icon.clone());
+            let (name, icon) = program(&a.app, &entries);
             (name, icon, a)
         })
         .collect();

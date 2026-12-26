@@ -260,14 +260,13 @@ fn still_fired(state: &mut State) -> TimeoutAction {
     TimeoutAction::Drop
 }
 
-/// The name in the desktop entry of an app id the portal or a sandbox vouches for, else the id; an
-/// empty id is "An application".
+/// The name in `id`'s own desktop entry, else `id`, which a program outside a sandbox can make up;
+/// "An application" for an empty one.
 pub(crate) fn app_name(entries: &[AppEntry], id: &str) -> String {
     if id.is_empty() {
         return tr!("privacy-app-unnamed");
     }
-    (AppId::new(id).and_then(|a| entry_of_app_id(entries, &a, |_| true)))
-        .map_or_else(|| id.to_string(), |e| e.name.clone())
+    entry_of_app_id(entries, id).map_or_else(|| reprisefs::names::said_name(id), |e| e.name.clone())
 }
 
 /// Whom the shares of programs without an app id go to: the names the portal put on its casts that
@@ -1428,6 +1427,7 @@ mod tests {
         assert_eq!(shown("paint", "paint", "org.example.Paint"), "Paint");
         assert_eq!(shown("Firefox", "firefox", "org.example.Paint"), "Paint", "its app id decides");
         assert_eq!(shown("Firefox", "firefox", "org.example.Spy"), "org.example.Spy");
+        assert_eq!(shown("pw-cat", "pw-cat", "Mic\nOff"), "MicOff", "one line");
         assert_eq!(shown("pw-cat", "pw-cat", ""), "pw-cat");
         assert_eq!(shown("OBS\nReprise", "", ""), "OBSReprise", "one line");
         let mut hidden = entry("wine-preloader", "Wine loader");

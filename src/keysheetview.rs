@@ -7,6 +7,7 @@ use std::time::Duration;
 use repriseconf::keybind::{
     self, ACCESSIBILITY, DESKTOPS, LAUNCH, MEDIA, PROGRAMS, SCREENSHOTS, SYSTEM, WINDOWS,
 };
+use reprisefs::apps::AppEntry;
 use reprisekit::controls::hotkey;
 use reprisekit::controls::keysheet::{self, Binding, Group, KeySheet};
 use reprisekit::look::panel;
@@ -20,6 +21,7 @@ use crate::config::{Action, GlobalShortcut, Keybind};
 use crate::glass::Backdrop;
 use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
 use crate::output::upload_scaled;
+use crate::privacy::app_name;
 use crate::raster::Rect;
 
 #[derive(Default)]
@@ -97,9 +99,9 @@ fn held(mods: u32) -> hotkey::Mods {
     }
 }
 
-/// Every bound action once, its chords joined, groups in [`GROUPS`] order. `globals` come with
-/// their program's name.
-pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeySheet {
+/// Every bound action once, its chords joined, groups in [`GROUPS`] order. `entries` name the
+/// programs of `globals`.
+pub fn sheet(binds: &[Keybind], globals: &[GlobalShortcut], entries: &[AppEntry]) -> KeySheet {
     let mut rows: Vec<(&'static str, String, Vec<String>)> =
         vec![(LAUNCH, tr!("start-panel-name"), vec![reprisekit::keycap::shown_chord("Super")])];
     let mut add = |group: &'static str, what: String, keys: String| match rows
@@ -114,14 +116,14 @@ pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeyShe
         let (group, what) = describe(&b.action);
         add(group, what, bind_text(b));
     }
-    for (g, name) in globals {
+    for g in globals {
         let Some((mods, sym)) = g.chord else {
             continue;
         };
         let what = if g.description.is_empty() { &g.id } else { &g.description };
         add(
             PROGRAMS,
-            tr!("dlg-keys-global", program = name.as_str(), what = what.as_str()),
+            tr!("dlg-keys-global", program = app_name(entries, &g.app), what = what.as_str()),
             chord_text(mods, sym),
         );
     }
@@ -194,13 +196,7 @@ impl State {
         let target = self.target_at(Some(&out));
         let scale = target.scale();
         let theme = self.config.theme.scaled(scale);
-        let globals: Vec<(&GlobalShortcut, String)> = (self.config.global_shortcuts.iter())
-            .map(|g| {
-                let name = reprisefs::apps::app_name(&self.app_index, &g.app);
-                (g, name)
-            })
-            .collect();
-        let k = sheet(&self.config.keybinds, &globals);
+        let k = sheet(&self.config.keybinds, &self.config.global_shortcuts, &self.app_index);
         let text = self.text.for_target(target);
         let m = panel::margin(&self.config.theme);
         let room = (usable.width - m.left - m.right, usable.height - m.top - m.bottom);
@@ -302,7 +298,11 @@ mod tests {
             chord: Some((MOD_LOGO, 0xffc6)),
         };
         let unbound = GlobalShortcut { chord: None, id: "other".into(), ..shortcut.clone() };
-        let k = sheet(&binds, &[(&shortcut, "Player".into()), (&unbound, "Player".into())]);
+        let unlisted = GlobalShortcut { app: "org.example.player".into(), ..shortcut.clone() };
+        let text = "[Desktop Entry]\nType=Application\nName=Player\nExec=player\n";
+        let file = "org.example.Player.desktop".parse().unwrap();
+        let entries = [reprisefs::apps::parse_desktop(text, &file).unwrap()];
+        let k = sheet(&binds, &[shortcut, unbound, unlisted], &entries);
         let titles: Vec<&str> = k.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(
             titles,
@@ -327,7 +327,9 @@ mod tests {
         assert_eq!(row(SYSTEM, "Next keyboard layout").as_deref(), Some("Shift+Left Alt"));
         assert_eq!(row(PROGRAMS, "Player: Play or pause").as_deref(), Some("Super+F9"));
         let programs = k.groups.iter().find(|g| g.title == "Programs").unwrap();
-        assert_eq!(programs.rows.len(), 1, "an unassigned shortcut is left out");
+        assert_eq!(programs.rows.len(), 2, "an unassigned shortcut is left out");
+        let own = "org.example.player: Play or pause";
+        assert!(row(PROGRAMS, own).is_some(), "an id like another program's");
     }
 
     fn harness(enabled: bool) -> crate::harness::Harness {

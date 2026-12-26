@@ -226,9 +226,8 @@ pub(crate) fn prompt_icon(
     desktop_id: &str,
     scale: i32,
 ) -> Option<crate::raster::Canvas> {
-    let own = reprisefs::apps::AppId::new(desktop_id)
-        .and_then(|id| reprisefs::apps::entry_of_app_id(&state.app_index, &id, |_| true))
-        .and_then(|e| e.icon.clone());
+    let own =
+        reprisefs::apps::entry_of_app_id(&state.app_index, desktop_id).and_then(|e| e.icon.clone());
     let names = own.iter().map(String::as_str).chain(["dialog-question"]);
     let px = crate::dialog::ICON_PX * scale.max(1);
     crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)
