@@ -204,6 +204,8 @@ struct DiskUsage {
     clean_ask: Asks<Vec<(Part, Found)>>,
     /// A removal under way.
     cleaning: Option<Receiver<Vec<Cleaned>>>,
+    /// Closed during a removal: the window is gone, and the program ends with it.
+    closing: bool,
     cleaned_box: Asks<()>,
     /// Clean Up opens as the window does (`--cleanup`), with these checked.
     cleanup_at_start: Option<First>,
@@ -262,6 +264,7 @@ impl DiskUsage {
             cleanup: None,
             clean_ask: Asks::new(CLEAN_CONFIRM).over(CLEANUP),
             cleaning: None,
+            closing: false,
             cleaned_box: Asks::new(CLEANED),
             cleanup_at_start: None,
         }
@@ -374,7 +377,10 @@ impl DiskUsage {
         self.list.view.rows.lines =
             at.map_or_else(Vec::new, |at| model::lines(&t, at, self.sort.0, self.sort.1));
         self.list.view.rows.unnamed = true;
-        let status = model::status(&t, at, answered, waited);
+        let status = match self.cleaning {
+            Some(_) => tr!("cleanup-removing"),
+            None => model::status(&t, at, answered, waited),
+        };
         drop(t);
         let lines = &self.list.view.rows.lines;
         let keep = picked.and_then(|id| lines.iter().position(|l| l.id == id));
@@ -603,6 +609,9 @@ impl DiskUsage {
             }
         }
         boxes |= self.wake_cleanup();
+        if self.closing && self.cleaning.is_none() {
+            return Reply::quit();
+        }
         self.sync();
         match boxes {
             true => Reply::redraw_all(),
@@ -631,6 +640,11 @@ impl DiskUsage {
             return counted;
         };
         self.cleaning = None;
+        // A part that failed brings the window back, with the box that says why.
+        self.closing &= done.iter().all(|c| c.failure().is_none());
+        if self.closing {
+            return true;
+        }
         self.show_cleaned(&done);
         let (root, at) = (self.root.clone(), self.at.clone());
         self.rescan(root);
@@ -864,7 +878,8 @@ impl DiskUsage {
             Event::Wake => return self.wake(),
             Event::CloseRequest => {
                 self.scan = None;
-                return Reply::quit();
+                self.closing = self.cleaning.is_some();
+                return Reply { quit: !self.closing, ..Reply::redraw_all() };
             }
             Event::Resized => {
                 let r = self.list_rect(ctx);
@@ -988,6 +1003,9 @@ impl App for DiskUsage {
 
     fn children(&self, ctx: &Ctx) -> Vec<repriseapp::Child> {
         let mut out = Vec::new();
+        if self.closing {
+            return out;
+        }
         out.extend(self.confirm.child(ctx));
         out.extend(self.note.child(ctx));
         out.extend(self.cleaned_box.child(ctx));
@@ -1063,6 +1081,10 @@ impl App for DiskUsage {
 }
 
 impl repriseapp::Extended for DiskUsage {
+    fn hidden(&self) -> bool {
+        self.closing
+    }
+
     fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
         match win {
             MAIN => Some((550, 240)),

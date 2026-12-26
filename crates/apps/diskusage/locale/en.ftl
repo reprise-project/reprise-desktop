@@ -100,6 +100,8 @@ cleanup-confirm-runtime = - { $runtime } ({ $installation ->
 cleanup-confirm-packages-pacman = - all but the two newest versions of each package
 cleanup-confirm-packages-apt = - every package apt downloaded, and its index of all packages
 cleanup-confirm-journals = - log files begun more than { $days } days ago
+# The status line while Clean Up removes what was confirmed.
+cleanup-removing = Removing files...
 # The box after a removal. $size is a file size such as "4.0 KB".
 cleanup-freed = Clean Up freed { $size }.
 cleanup-failed = Some files could not be removed.
