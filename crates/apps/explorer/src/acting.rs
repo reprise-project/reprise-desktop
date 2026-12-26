@@ -231,8 +231,7 @@ pub(crate) mod tests {
         );
         assert!(!ex.busy(), "a close no longer waits for it");
 
-        closed.let_go(&mut ex);
-        std::thread::sleep(Duration::from_millis(100));
+        closed.run_out(&mut ex);
         ex.wake(&mut ctx);
         assert!(dir.path().join("one.txt").exists(), "the late answer is dropped");
         assert!(!dir.path().join("two.txt").exists());

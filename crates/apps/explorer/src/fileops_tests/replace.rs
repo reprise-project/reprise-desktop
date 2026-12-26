@@ -63,9 +63,9 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
         _ => panic!("the give-up box is up"),
     }
     assert!(!ex.busy());
-    closed.let_go(&mut ex);
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    closed.run_out(&mut ex);
     ex.wake(&mut ctx);
+    ex.finish_puts(&mut ctx);
     assert!(!dest.join("a.txt").exists(), "the late check starts no copy");
 }
 

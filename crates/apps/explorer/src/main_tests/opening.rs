@@ -882,20 +882,15 @@ fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.sv.selection.set_only(Some(0));
 
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     assert_eq!(ex.open_selected_as(ScriptOpen::Run, &mut ctx), Reply::none());
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     until("the late read asks for the token", || ex.wake(&mut ctx).handoffs != 0);
 
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     assert_eq!(hand(&mut ex, Some("late"), &mut ctx), Reply::none());
     assert!(ex.dialog().is_none(), "no box before the answer");
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.take_up().expect("the error box is up") {
         crate::dialogs::Dialog::Message { title, text, .. } => {

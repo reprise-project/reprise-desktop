@@ -253,6 +253,13 @@ impl Held {
             slot.take_if(|gate| Arc::ptr_eq(gate, self.gate));
         }
     }
+
+    /// [`Held::let_go`], then waits for the end of the work that the held reads started.
+    pub(crate) fn run_out(self, ex: &mut Explorer) {
+        let gate = self.gate;
+        self.let_go(ex);
+        until("the held reads end", || Arc::strong_count(gate) == 1);
+    }
 }
 
 pub(crate) fn window(ex: Explorer) -> Lazy {

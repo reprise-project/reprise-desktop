@@ -99,17 +99,13 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
     ex.sv.selection.set_only(Some(0));
     assert!(send_row(&mut ex, &mut ctx).1, "STICK answered");
 
-    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     assert!(!send_row(&mut ex, &mut ctx).1, "STICK's new stat is out");
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     let (i, enabled) = send_row(&mut ex, &mut ctx);
     assert!(enabled, "STICK answered again");
 
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.action_deadline = std::time::Duration::from_millis(20);
     ex.send_to(i, &mut ctx);
     assert!(ex.busy(), "the send waits on STICK's stat");
@@ -121,8 +117,7 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
         _ => panic!("the give-up box is up"),
     }
     assert!(!ex.busy());
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     ex.take_up();
     // The menu's rows wait on the late stat, so it has landed once they are built.
     let (i, enabled) = send_row(&mut ex, &mut ctx);

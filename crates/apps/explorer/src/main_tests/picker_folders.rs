@@ -144,15 +144,12 @@ fn the_pickers_new_folder_and_rename_on_a_folder_that_answers_late_land_on_a_lat
     let here = Some(Place::Folder(dir.path().to_path_buf()));
     let made = dir.path().join("New Folder");
 
-    let gate = Arc::new(std::sync::RwLock::new(()));
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     click_at(&mut ex, 60, 328, &mut ctx);
     assert!(!made.exists(), "the folder waits for the thread");
     assert_eq!(picker_pick(&ex), (here.clone(), None));
     click_at(&mut ex, 60, 328, &mut ctx);
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| !picker_making(ex));
     assert_eq!(
         picker_pick(&ex),
@@ -165,12 +162,10 @@ fn the_pickers_new_folder_and_rename_on_a_folder_that_answers_late_land_on_a_lat
     );
 
     type_in(&mut ex, "Photos", &mut ctx);
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
     assert!(made.is_dir(), "the rename waits for the thread");
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| !picker_making(ex));
     let photos = dir.path().join("Photos");
     assert!(photos.is_dir() && !made.exists(), "renamed on disk");
@@ -186,16 +181,13 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = browse_fixture(&mut ctx);
     let made = dir.path().join("New Folder");
-    let gate = Arc::new(std::sync::RwLock::new(()));
 
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     click_at(&mut ex, 60, 328, &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     assert!(ex.dialog().is_none(), "Cancel closes the picker");
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
     assert!(made.is_dir());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
@@ -205,13 +197,11 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     let second = dir.path().join("New Folder (2)");
     assert!(second.is_dir());
     type_in(&mut ex, "Photos", &mut ctx);
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     assert!(ex.dialog().is_none(), "Cancel closes the picker");
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Rename));
     assert!(dir.path().join("Photos").is_dir() && !second.exists());
 }
@@ -220,15 +210,12 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
 fn a_pickers_new_folder_landing_after_its_close_box_keeps_its_undo() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = browse_fixture(&mut ctx);
-    let gate = Arc::new(std::sync::RwLock::new(()));
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
-    let closed = gate.write().expect("lock");
-    ex.held = Some(gate.clone());
+    let closed = Held::reads(&mut ex);
     click_at(&mut ex, 60, 328, &mut ctx);
     ex.event(crate::DIALOG, Event::CloseRequest, &mut ctx);
     assert!(ex.dialog().is_none(), "the close box closes the picker");
-    drop(closed);
-    ex.held = None;
+    closed.let_go(&mut ex);
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
     assert!(dir.path().join("New Folder").is_dir());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
