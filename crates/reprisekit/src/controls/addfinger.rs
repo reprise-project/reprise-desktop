@@ -135,7 +135,7 @@ impl AddFinger {
     }
 
     fn text(&self, lines: i32, s: &str) -> Item {
-        Item::lines(TEXT, Rect::new(M, M, W - 2 * M, lines * LINE_H), &[s])
+        Item::lines(TEXT, Rect::new(M, M, W - 2 * M, lines * LINE_H), &[s]).live()
     }
 
     fn picker(&self) -> Vec<Item> {
@@ -180,7 +180,8 @@ impl AddFinger {
                 HINT,
                 Rect::new(M, BAR_Y + BAR_H + 6 + LINE_H + 10, W - 2 * M, 3 * LINE_H),
                 &[hint.unwrap_or("")],
-            ),
+            )
+            .live(),
         ]
     }
 

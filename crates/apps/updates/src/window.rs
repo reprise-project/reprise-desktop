@@ -180,7 +180,7 @@ impl Window {
     pub fn new(icon: Option<Canvas>, family: Family) -> Window {
         let items = vec![
             Item::picture("icon", ICON, icon),
-            Item::new("message", Rect::default(), Control::Lines(Vec::new())),
+            Item::new("message", Rect::default(), Control::Lines(Vec::new())).live(),
             Item::label("about", Rect::default(), ""),
             Item::label("progress", Rect::default(), ""),
             Item::new("check", Rect::default(), button(&tr!("check-now"), true, false)),
@@ -658,7 +658,7 @@ mod tests {
     }
 
     fn message(w: &Window) -> String {
-        w.form.lines("message").unwrap().join(" ")
+        reprisekit::interfaces::read_out(&w.form).concat()
     }
 
     struct Env {

@@ -176,7 +176,7 @@ impl AddWizard {
             Step::Search => {
                 let y = LIST.bottom() + 8;
                 let items = vec![
-                    Item::label_at(STATUS, LIST.x, y + 5, LIST.width - AGAIN_W - 8, ""),
+                    Item::label_at(STATUS, LIST.x, y + 5, LIST.width - AGAIN_W - 8, "").live(),
                     Item::button_at(
                         AGAIN,
                         LIST.right() - AGAIN_W,
@@ -878,7 +878,8 @@ mod tests {
         let w = at_search(&t);
         let names: Vec<&str> = w.found.iter().map(|d| d.alias.as_str()).collect();
         assert_eq!(names, ["Pad"], "paired, nameless and out-of-range devices are left out");
-        assert_eq!(w.status(), "Searching for Bluetooth devices...");
+        let read = reprisekit::interfaces::read_out(&w.page.form);
+        assert_eq!(read, ["Searching for Bluetooth devices..."]);
     }
 
     #[test]

@@ -138,7 +138,8 @@ impl NewShortcut {
                         PROBLEM,
                         Rect::new(body.x, PROBLEM_Y, body.width, 2 * LINE_H),
                         &[self.problem.as_str()],
-                    ),
+                    )
+                    .live(),
                 ];
                 let header = Header {
                     title: title(),
@@ -173,7 +174,8 @@ impl NewShortcut {
                         PROBLEM,
                         Rect::new(body.x, NAME_PROBLEM_Y, body.width, 2 * LINE_H),
                         &[name_problem(&self.name).as_str()],
-                    ),
+                    )
+                    .live(),
                 ];
                 let header = Header {
                     title: tr!("newshortcut-name-the-shortcut"),
@@ -384,7 +386,7 @@ mod tests {
         let mut w = NewShortcut::new(programs(), &theme);
         type_in(&mut w, LOCATION, "htpo", &theme);
         w.refuse("Cannot find 'htpo'.", &theme);
-        let lines = |w: &NewShortcut| w.wizard.form.lines(PROBLEM).unwrap().join(" ");
+        let lines = |w: &NewShortcut| interfaces::read_out(&w.wizard.form).concat();
         assert_eq!(lines(&w), "Cannot find 'htpo'.");
         assert_eq!(w.wizard.form.edit_text(LOCATION), "htpo");
         type_in(&mut w, LOCATION, "htop", &theme);
@@ -418,7 +420,7 @@ mod tests {
         w.named("htop", &theme);
         assert_eq!((w.page, w.name()), (Page::Name, "htop"));
         assert!(next_live(&w));
-        let problem = |w: &NewShortcut| w.wizard.form.lines(PROBLEM).unwrap().join(" ");
+        let problem = |w: &NewShortcut| interfaces::read_out(&w.wizard.form).concat();
         for (bad, why) in [
             ("", ""),
             ("   ", ""),
