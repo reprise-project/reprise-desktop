@@ -1063,6 +1063,18 @@ mod tests {
         (session.expect("the thread starts"), rx)
     }
 
+    /// A box that opens and is cancelled untouched `when` no conversation may start early. The
+    /// finger check never returns, so one that is asked shows as a wait that ran out.
+    fn assert_held(sock: &Path, failures: &'static Failures, when: &str) {
+        let never = |_: &str| loop {
+            std::thread::park();
+        };
+        let (untouched, rx) = start(sock, never, failures);
+        drop(untouched);
+        let end = rx.recv_timeout(Duration::from_secs(5));
+        assert_eq!(end, Err(RecvTimeoutError::Disconnected), "{when}");
+    }
+
     fn failures() -> &'static Failures {
         Box::leak(Box::new(Failures::new()))
     }
@@ -1415,25 +1427,13 @@ mod tests {
         let start = || start(&sock, |_| true, failures);
         let (cancelled, cancelled_rx) = start();
         let _helper = accept(&listener);
-        let (untouched, rx) = start();
-        drop(untouched);
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Err(RecvTimeoutError::Disconnected),
-            "nothing starts beside one under way"
-        );
+        assert_held(&sock, failures, "beside one under way");
         drop(cancelled);
         assert_eq!(
             cancelled_rx.recv_timeout(Duration::from_secs(5)),
             Ok(Report::Done(Verdict::Unreachable))
         );
-        let (untouched, rx) = start();
-        drop(untouched);
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Err(RecvTimeoutError::Disconnected),
-            "nor after its hang-up"
-        );
+        assert_held(&sock, failures, "after its hang-up");
         let (session, rx) = start();
         assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
         let mut helper = accept(&listener);
@@ -1488,14 +1488,7 @@ mod tests {
             Ok(Report::Done(Verdict::Success)),
             "the finger, before any prompt"
         );
-
-        let (untouched, rx) = start();
-        drop(untouched);
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Err(RecvTimeoutError::Disconnected),
-            "no conversation, so no report"
-        );
+        assert_held(&sock, failures, "after a finger");
         let _ = std::fs::remove_dir_all(dir);
     }
 
