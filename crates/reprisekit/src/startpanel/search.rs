@@ -181,6 +181,11 @@ pub(crate) fn typed(r: Rect, g: Grow) -> Rect {
     Rect::new(x, r.y + g.s, right - x, r.height - 2 * g.s)
 }
 
+/// Where a press takes [`Part::StartClear`] in the field `r`, both logical at text `u`.
+pub fn clear_rect(r: Rect, u: TextUnits) -> Rect {
+    Rect::new(r.right() - u.len(23), r.y + u.len(1), u.len(21), u.len(20))
+}
+
 /// The cue (in the [`italic`] face) shows while `edit` is empty; the text scrolls by whole
 /// characters to keep the caret in the field, and the selection reaches a pixel clear of its ink.
 /// `caret` is the blink.

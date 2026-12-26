@@ -186,6 +186,13 @@ impl State {
     pub fn launcher_clicked(&mut self, hit: Hit) {
         match hit {
             Hit::Row(p) => self.apply_launcher(Event::Launch(p)),
+            Hit::Clear => {
+                self.restart_caret();
+                if let Some(v) = self.launcher.as_mut() {
+                    let event = v.model.clear();
+                    self.apply_launcher(event);
+                }
+            }
             Hit::Bar(b) => {
                 let Some(v) = self.launcher.as_mut() else {
                     return;
