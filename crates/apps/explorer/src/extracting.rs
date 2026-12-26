@@ -24,8 +24,8 @@ use std::sync::Arc;
 pub(crate) struct Extracting {
     pub job: ArchiveJob,
     pub progress: Progress,
-    /// The folders archives came out into so far, or the zip.
-    landed: Vec<PathBuf>,
+    /// What each archive put out so far, or the zip.
+    landed: Vec<Vec<PathBuf>>,
     /// The first archive that came out, an index into `sources`.
     first: Option<usize>,
     /// The undo entries of the folders made so far, recorded as one when the job ends; None
@@ -529,9 +529,9 @@ impl Explorer {
         let mut rewrote = Vec::new();
         for ev in ex.job.poll() {
             match ev {
-                ArchiveEvent::Landed { index, into, undo } => {
+                ArchiveEvent::Landed { index, into, put, undo } => {
                     ex.first.get_or_insert(index);
-                    ex.landed.push(into);
+                    ex.landed.push(if put.is_empty() { vec![into] } else { put });
                     let taken = std::mem::take(&mut ex.taken);
                     if !taken.is_empty() {
                         let told = compress::left_out(&taken);
@@ -659,7 +659,7 @@ impl Explorer {
                 let (title, text) = ex.links_left.filter(|_| out)?;
                 Some(self.warning_over(None, &title, text, ctx))
             });
-            let landed = ex.landed;
+            let landed = ex.landed.concat();
             let reply = match then {
                 _ if !out => Reply::none(),
                 Then::Clipboard => {
@@ -678,8 +678,9 @@ impl Explorer {
                 None => reply,
             });
         }
+        let landed = ex.landed.concat();
         let shown_after =
-            (ex.show.as_ref() == Some(&self.place)).then(|| ex.landed.first().cloned()).flatten();
+            (landed.first()).filter(|_| ex.show.as_ref() == Some(&self.place)).cloned();
         let done = match zipping {
             true => ex.job.meter().snapshot().items as usize,
             false => ex.landed.len(),
@@ -687,8 +688,6 @@ impl Explorer {
         ex.progress.ended(&first, done, balloon);
         self.publish_task_progress();
         let shown = self.place.path();
-        let landed: Vec<PathBuf> =
-            ex.landed.into_iter().filter(|p| shown.as_deref() != Some(p)).collect();
         if !zipping && let Some(dir) = landed.first().and_then(|f| f.parent()) {
             self.refill_tree_node(&Place::from_path(dir), ctx);
         }
@@ -703,7 +702,7 @@ impl Explorer {
         }
         let reply = self.refresh(ctx);
         let here: Vec<PathBuf> =
-            (landed.iter()).filter(|f| f.parent() == shown.as_deref()).cloned().collect();
+            landed.into_iter().filter(|f| f.parent() == shown.as_deref()).collect();
         if !here.is_empty() {
             self.select_once_listed(self.place.clone(), here, ctx);
         }
