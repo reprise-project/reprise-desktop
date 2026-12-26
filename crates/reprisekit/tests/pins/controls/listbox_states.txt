@@ -1,10 +1,10 @@
-Classic picked, detail, greyed row 7b5f8497d23029ba 042c194bb6846feb
+Classic picked, detail, greyed row a65cf82e3635c84a 167e88f730af431b
 Classic checks 86333688446210ea 4f0d068f5a8efe4e
 Classic checks and an icon 75107c0afa6d896d 1e78b2cd8310fb65
 Classic narrow right detail 10da15834c8f71ff 808d7d8ed9abddbe
 Classic long 709aac125af6df03 5b8a92fe79cb7af7
 Classic long, greyed 538c3ab191fafbcf ecd12f5bbaad9d13
-Blue picked, detail, greyed row 35a1f7f3f3f3ccc2 600d4f094f97c207
+Blue picked, detail, greyed row c438cbda6791a100 63dce65d73cf4ca9
 Blue checks 23ae6f20fd9c6699 efad233cd0a1a5e1
 Blue checks and an icon 1f4ff7f9c503363a 2cfd27da7f659452
 Blue narrow right detail 6ab3d6d51b184cc6 c2584ee749f4a826

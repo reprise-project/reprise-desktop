@@ -26,7 +26,7 @@ use crate::cues::Cues;
 use crate::flyout;
 use crate::keys::Key;
 use crate::look::widgets::{
-    draw_button, draw_checkbox, draw_disabled_label, draw_focus_ring, draw_label,
+    draw_button, draw_checkbox, draw_disabled_label, draw_focus_ring, draw_label, item,
 };
 use crate::pointer::{Interaction, Pointer};
 use crate::raster::{Canvas, Rect};
@@ -949,7 +949,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
                     r.scaled(s),
                     &time_text(time, *replied),
                     false,
-                    cs.gray_text,
+                    item::note_ink(p, cs.window, cs.window_text),
                     Align::Right,
                     px,
                 );
@@ -2047,7 +2047,8 @@ mod tests {
         let ll = h.list_layout(&ControlMetrics::CLASSIC);
         let r2 = grouplist::row_rect(&h.list, &ll, 2).unwrap();
         assert_eq!(labels(&h)[2], "Lunch on Friday?");
-        let grey = theme.colors.gray_text.argb();
+        let cs = &theme.colors;
+        let grey = item::note_ink(&theme.paint(), cs.window, cs.window_text).argb();
         let inked =
             |x0: i32, x1: i32| (x0..x1).any(|x| (r2.y..r2.bottom()).any(|y| c.get(x, y) == grey));
         let label = text.measure("Replied, 12:59 PM", false, theme.fonts.size_px);

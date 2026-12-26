@@ -8,7 +8,7 @@ use crate::controls::form::{Control, Form, Item};
 use crate::controls::listbox::ListBox;
 use crate::i18n::{Separators, separators};
 use crate::look::Paint;
-use crate::look::widgets::{CalcKey, draw_calc_display, draw_calc_face};
+use crate::look::widgets::{CalcKey, draw_calc_display, draw_calc_face, item};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 
@@ -300,7 +300,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, calc: &Cal
     let inner = r.inset(4 * s);
     let (number, expr) = shown(calc, separators());
     let small = Rect::new(inner.x, inner.y, inner.width, p.text.len(EXPR_H) * s);
-    text.draw(c, small, &expr, false, p.cs.gray_text, Align::Right, px);
+    let ink = item::note_ink(p, p.cs.window, p.cs.window_text);
+    text.draw(c, small, &expr, false, ink, Align::Right, px);
     let line = Rect::new(inner.x, small.bottom(), inner.width, inner.bottom() - small.bottom());
     let mark_w = text.measure("M", true, px) + 4 * s;
     let room = inner.width - mark_w;

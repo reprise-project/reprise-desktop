@@ -5,7 +5,7 @@ use crate::classic::widgets::{BarHit, draw_focus_ring_screen};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowScroll;
 use crate::look::Paint;
-use crate::look::widgets::{draw_field_frame, draw_scrollbar};
+use crate::look::widgets::{draw_field_frame, draw_scrollbar, item};
 use crate::raster::{Canvas, Rect};
 use crate::selection::{TypeAhead, step_index};
 use crate::text::{Align, TextRenderer};
@@ -340,7 +340,8 @@ pub fn draw<T>(
             let dx = tx + tw + lay.text.len(DETAIL_GAP) * s;
             let dr = Rect::new(dx, y, (tr.right() - dx).max(0), rh);
             let shown = text.ellipsize(d, dr.width, false, px);
-            text.draw(c, dr, &shown, false, cs.gray_text, Align::Left, px);
+            let ink = item::note_ink(p, cs.window, cs.window_text);
+            text.draw(c, dr, &shown, false, ink, Align::Left, px);
         }
     }
 }
@@ -481,8 +482,9 @@ mod tests {
         g.trail = vec![0, 0, 60];
         let l = layout(&g, Rect::new(0, 0, 300, 120), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(300, 120);
-        draw(&mut c, &text, &classic_paint(cs, 1), &g, &l, &[], Shown::Focused, px);
-        let grey = cs.gray_text.argb();
+        let p = classic_paint(cs, 1);
+        draw(&mut c, &text, &p, &g, &l, &[], Shown::Focused, px);
+        let grey = item::note_ink(&p, cs.window, cs.window_text).argb();
         let grey_cols = |row: i32| -> Vec<i32> {
             let r = row_rect(&g, &l, row as usize).unwrap();
             (r.x..r.right()).filter(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) == grey)).collect()

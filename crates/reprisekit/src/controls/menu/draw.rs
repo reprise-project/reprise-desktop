@@ -387,7 +387,10 @@ pub fn draw_menu_at(
                     s,
                 );
                 if let Some(d) = detail.as_ref().filter(|_| !detail_unseen) {
-                    let ink = if *enabled && !hovered_here { cs.gray_text } else { fg };
+                    let ink = match *enabled && !hovered_here {
+                        true => crate::look::widgets::item::note_ink(&paint, cs.menu, fg),
+                        false => fg,
+                    };
                     let gap = DETAIL_GAP * s;
                     draw_detail(canvas, text, text_rect, (&shown, *bold), d, ink, size, gap);
                 }
