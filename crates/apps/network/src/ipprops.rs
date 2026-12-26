@@ -182,12 +182,7 @@ impl IpProps {
             self.form.set_enabled(id, own_dns);
         }
         let valid = self.typed().is_some() && !self.saving;
-        let focused = self.form.focus() == self.form.index_of(OK);
         self.form.set_enabled(OK, valid);
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focused && !valid {
-            self.form.focus_edge(false);
-        }
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
@@ -370,10 +365,12 @@ mod tests {
         let mut p = IpProps::new("/dev/2", "/settings/1", &dhcp());
         pick(&mut p, "manual_dns");
         type_into(&mut p, "dns1", "9.9.9.9");
+        p.form.focus_id(OK);
         p.set_saving(true);
         assert!(!enabled(&p, "ok"));
         assert_eq!(p.event(form::Event::Default), Outcome::None);
         p.set_saving(false);
+        assert_eq!(p.form.key(Key::Enter), form::Event::Pressed(OK), "OK has the keyboard again");
         assert!(matches!(p.event(form::Event::Default), Outcome::Save(_)));
     }
 

@@ -188,7 +188,6 @@ impl WifiProps {
 
     fn sync_button(&mut self) {
         let valid = self.valid() && !self.saving;
-        let focused = self.form.focus() == self.form.index_of(OK);
         self.form.set_enabled(OK, valid);
         let remember = self.remember();
         for id in ["key_l", "key", "show"] {
@@ -196,10 +195,6 @@ impl WifiProps {
         }
         for id in ["confirm_l", "confirm"] {
             self.form.set_enabled(id, remember && !self.shown());
-        }
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focused && !valid {
-            self.form.focus_edge(false);
         }
     }
 
