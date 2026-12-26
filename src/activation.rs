@@ -998,17 +998,13 @@ impl State {
         }
     }
 
-    pub fn spawn_activated(&mut self, cmd: &str) {
-        let launch = self.new_launch();
-        crate::spawn::spawn(cmd, &self.env, Some(&launch));
-    }
-
-    /// `spawn_activated` for a command typed or bound by hand, in its [`crate::spawn::command_app`]
-    /// scope. A line that is a desktop entry's own start, with no file, starts as the entry
-    /// ([`State::spawn_app_activated`]); a file is left to the shell, which may expand it.
+    /// For a command line, in its [`crate::spawn::command_app`] scope. One that is a desktop
+    /// entry's own start, with no file, starts as the entry ([`State::spawn_app_activated`]); a
+    /// file is left to the shell, which may expand it.
     pub fn spawn_command_activated(&mut self, cmd: &str) {
         let app = crate::spawn::command_app(cmd, &self.app_index);
-        let launch = self.new_launch();
+        let tells = app.as_ref().and_then(|a| self.told_of_line(cmd, a));
+        let launch = crate::spawn::Launch { tells, ..self.new_launch() };
         if let Some(app) = &app {
             self.note_start(app, &launch);
         }

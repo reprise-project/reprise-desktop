@@ -1793,18 +1793,22 @@ pub fn command_app(cmd: &str, apps: &[reprisefs::apps::AppEntry]) -> Option<AppI
     if let Some(id) = gtk_launch_id(cmd) {
         return apps.iter().find(|e| e.id == id).map(|e| e.id.app_id());
     }
+    let program = line_program(cmd)?;
+    let named = AppId::new(&program)?;
+    let entry = reprisefs::apps::entry_for_app_id(apps, &named, |_| true).or_else(|| {
+        apps.iter().find(|e| crate::session::program(&e.exec_line).as_ref() == Some(&program))
+    });
+    Some(entry.map_or(named, |e| e.id.app_id()))
+}
+
+/// The file name of the program the line `cmd` runs; None through another launcher or after a
+/// variable.
+pub fn line_program(cmd: &str) -> Option<String> {
     let whole = reprisefs::apps::unquoted(cmd.trim());
     let whole = whole.map(|word| reprisefs::apps::exec_quote(&word));
     let program = crate::session::program(whole.as_deref().unwrap_or(cmd))?;
     let program = program.trim_matches('\'');
-    if program.contains('=') {
-        return None;
-    }
-    let named = AppId::new(program)?;
-    let entry = reprisefs::apps::entry_for_app_id(apps, &named, |_| true).or_else(|| {
-        apps.iter().find(|e| crate::session::program(&e.exec_line).as_deref() == Some(program))
-    });
-    Some(entry.map_or(named, |e| e.id.app_id()))
+    (!program.contains('=')).then(|| program.to_string())
 }
 
 /// The path when the whole Run line is one: absolute or under `~`, in quotes as Browse... writes

@@ -28,7 +28,7 @@ impl State {
         match outcome {
             Outcome::Nothing | Outcome::Close | Outcome::ToggleUpdates => {}
             Outcome::Redraw => self.redraw_top_dialog(),
-            Outcome::Spawn(cmd) => self.spawn_activated(&cmd),
+            Outcome::Spawn(cmd) => self.spawn_command_activated(&cmd),
             Outcome::StandBy(cmd) => {
                 crate::sessionend::sleep(self, crate::sessionend::Act::StandBy, cmd)
             }
