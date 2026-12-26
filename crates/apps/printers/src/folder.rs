@@ -412,7 +412,7 @@ impl Folder {
         self.set_pane(s);
     }
 
-    fn prompts_for(&self, name: &str, s: &Snapshot) -> cups::Prompts {
+    pub fn prompts_for(&self, name: &str, s: &Snapshot) -> cups::Prompts {
         self.prompts.for_queue(s.documents_of(name), &self.user)
     }
 
@@ -512,7 +512,10 @@ impl Folder {
         match check_name(&old, ed.text(), s) {
             Ok(None) => Outcome::Redraw,
             Ok(Some(new)) => Outcome::Rename { old, new },
-            Err(why) => Outcome::BadName(why),
+            Err(why) => {
+                self.list.begin_rename(i, ed.text());
+                Outcome::BadName(why)
+            }
         }
     }
 
@@ -654,7 +657,7 @@ impl Folder {
                                 if label.is_empty() {
                                     (MenuItem::Separator, None)
                                 } else {
-                                    let bold = label == tr!("folder-open");
+                                    let bold = matches!(act, Some(Act::Out(Outcome::Open(_))));
                                     let shield = asks_admin(&act, prompts);
                                     let row = item(&label, enabled).bold(bold).shield(shield);
                                     (row, act.filter(|_| enabled))
@@ -1298,6 +1301,10 @@ mod tests {
         );
         assert!(!f.editing());
         f.key(&key(keysym::F2), &s, &ctx);
+        f.list.view.edit = Some((0, TextEdit::new("Desk@Front", false)));
+        assert!(matches!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::BadName(_)));
+        let kept = f.list.view.edit.as_ref().map(|(i, ed)| (*i, ed.text()));
+        assert_eq!(kept, Some((0, "Desk@Front")), "the refused name can be corrected");
         assert_eq!(f.key(&key(keysym::ESCAPE), &s, &ctx), Outcome::Redraw);
         assert!(!f.editing());
     }

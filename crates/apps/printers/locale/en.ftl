@@ -267,6 +267,8 @@ rename-title = Rename Printer
 rename-text =
     Renaming { $old } to { $new } drops the user name and password from its address. Properties then opens on the Ports tab to type the address again.
     Do you want to rename the printer?
+cancel-all-title = Cancel All Documents
+cancel-all-text = Are you sure you want to cancel all { $count } documents waiting on { $printer }?
 delete-title = Delete Printer
 delete-text =
     Are you sure you want to delete the printer { $printer }?
