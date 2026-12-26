@@ -521,7 +521,6 @@ impl State {
             Style::Form(f) => match &f.kind {
                 FormKind::EndSession => crate::sessionend::prompting(self),
                 FormKind::Location(desktop_id) => crate::location::waiting(self, desktop_id),
-                FormKind::Launcher(..) => true,
                 FormKind::Message(_) => d.end_program_proc().is_none_or(|p| self.hangs(p)),
                 FormKind::Run | FormKind::Rename(_) | FormKind::Power(_) => true,
             },
@@ -609,7 +608,6 @@ impl State {
                 // While the session end still waits, `sessionend::tick` raises the prompt again.
                 FormKind::EndSession => {}
                 FormKind::Location(desktop_id) => crate::location::dismissed(self, desktop_id),
-                FormKind::Launcher(..) => {}
                 FormKind::Message(_) => {
                     if let (Gone::TornDown, Some(p)) = (gone, d.end_program_proc()) {
                         self.end_program_due(p);

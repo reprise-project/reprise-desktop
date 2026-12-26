@@ -234,9 +234,7 @@ fn looked_up(state: &mut State, seq: u64, remembered: Option<bool>) {
     let icon = prompt_icon(state, &desktop_id, scale);
     let waited = state.icons.waits() != waits;
     let fields = locationprompt::Fields { program, icon };
-    let t = &state.config.theme;
-    let (px, u) = (t.fonts.size_px, t.text);
-    let d = crate::dialog::Dialog::location_prompt(&fields, desktop_id.clone(), &state.text, px, u);
+    let d = crate::dialog::Dialog::location_prompt(&fields, desktop_id.clone());
     state.location.pending.push((desktop_id, replies));
     state.location.asked_seq = crate::taskbar::next_seq();
     state.open_dialog(d);

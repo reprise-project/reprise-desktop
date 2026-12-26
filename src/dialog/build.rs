@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::config::PowerConfig;
-use crate::theme::TextUnits;
 use reprisefs::program::RunButton;
 use reprisekit::controls::dlgtemplate::KEY_AID_TEXT_H;
 use reprisekit::controls::pathcomplete::Scope;
@@ -72,6 +71,31 @@ pub(super) fn message(
     }
 }
 
+/// A question whose Allow lasts, on a consent form: `buttons` answer `answers`, left to right, and
+/// the last of them, Cancel, is the default.
+fn consent_question(text: String, buttons: Vec<String>, answers: Vec<Outcome>) -> Dialog {
+    let fields = reprisekit::controls::msgbox::Fields {
+        text: text.clone(),
+        // The column the dialog's own icon is drawn in.
+        icon: Some(crate::raster::Canvas::new(32, 32)),
+        default: buttons.len() - 1,
+        buttons,
+        ..Default::default()
+    };
+    Dialog {
+        icon: Some("dialog-warning".into()),
+        text,
+        ..Dialog::new(
+            reprisefs::program::ask_title(),
+            Style::Form(Box::new(FormDialog::unbuilt(
+                Measured::Consent(fields),
+                FormKind::Message(answers),
+            ))),
+            Placement::Center,
+        )
+    }
+}
+
 /// A box on Run's template titled `title` with the theme icon `icon`: `text` over the field
 /// `(label, combo, scope)` and `buttons`, the first the default.
 fn field_box(
@@ -108,40 +132,26 @@ pub(super) fn button(label: &str, action: Outcome, default: bool) -> DialogButto
 impl Dialog {
     /// The session-end prompt: programs Log Off, Turn Off or Restart waits for, with End Now and
     /// Cancel.
-    pub fn end_session(
-        fields: &reprisekit::controls::endsession::Fields,
-        text: &TextRenderer,
-        px: u32,
-        u: TextUnits,
-    ) -> Dialog {
+    pub fn end_session(fields: &reprisekit::controls::endsession::Fields) -> Dialog {
         let icon = match fields.goal {
             Goal::LogOff => "system-log-out",
             Goal::TurnOff | Goal::Restart => "system-shutdown",
         };
         let measured = Measured::EndSession(fields.clone());
-        let mut form = FormDialog::measured(measured, FormKind::EndSession, text, px, u);
-        // It opens beside the question that has the keyboard, so the click that takes it over counts.
-        form.form.set_armed();
-        let style = Style::Form(Box::new(form));
+        let style = Style::Form(Box::new(FormDialog::unbuilt(measured, FormKind::EndSession)));
         Dialog { icon: Some(icon.into()), ..Dialog::new(fields.title(), style, Placement::Center) }
     }
 
     pub fn location_prompt(
         fields: &reprisekit::controls::locationprompt::Fields,
         desktop_id: String,
-        text: &TextRenderer,
-        px: u32,
-        u: TextUnits,
     ) -> Dialog {
         use reprisekit::controls::locationprompt;
         Dialog::new(
             locationprompt::title(),
-            Style::Form(Box::new(FormDialog::measured(
+            Style::Form(Box::new(FormDialog::unbuilt(
                 Measured::Location(fields.clone()),
                 FormKind::Location(desktop_id),
-                text,
-                px,
-                u,
             ))),
             Placement::Center,
         )
@@ -394,12 +404,11 @@ impl Dialog {
         open: reprisefs::program::ScriptOpen,
         q: &reprisefs::program::Question,
     ) -> Dialog {
-        let shown = q.shown();
-        Dialog::allow_question(
-            &path,
-            open,
-            q,
-            Outcome::AllowRun { path: path.clone(), open, shown },
+        let (text, shown) = (q.text(&path), q.shown());
+        consent_question(
+            text,
+            RunButton::labels(&q.asked.buttons(open)),
+            vec![Outcome::AllowRun { path, open, shown }, Outcome::Close],
         )
     }
 
@@ -413,74 +422,33 @@ impl Dialog {
             Asked::CannotRun { .. } => {
                 Dialog::error(&reprisefs::program::ask_title(), q.text(image))
             }
-            Asked::Allow => Dialog::allow_question(image, open, q, run(Some(q.shown()))),
+            Asked::Allow => consent_question(
+                q.text(image),
+                RunButton::labels(&q.asked.buttons(open)),
+                vec![run(Some(q.shown())), Outcome::Close],
+            ),
             _ => Dialog::run_question(image, q, open, |_| run(None)),
         }
     }
 
-    fn allow_question(
-        path: &std::path::Path,
-        open: reprisefs::program::ScriptOpen,
-        q: &reprisefs::program::Question,
-        allow: Outcome,
-    ) -> Dialog {
-        let text = q.text(path);
-        let fields = reprisekit::controls::msgbox::Fields {
-            text: text.clone(),
-            // The column the dialog's own icon is drawn in.
-            icon: Some(crate::raster::Canvas::new(32, 32)),
-            buttons: RunButton::labels(&q.asked.buttons(open)),
-            default: 1,
-            ..Default::default()
-        };
-        let answers = vec![allow, Outcome::Close];
-        Dialog {
-            icon: Some("dialog-warning".into()),
-            text,
-            ..Dialog::new(
-                reprisefs::program::ask_title(),
-                Style::Form(Box::new(FormDialog::unbuilt(
-                    Measured::Consent(fields),
-                    FormKind::Message(answers),
-                ))),
-                Placement::Center,
-            )
-        }
-    }
-
     /// Before a `.desktop` file not allowed to launch yet opens: Allow Launching only when the
-    /// whole command line shows, Cancel the default, on a consent form.
-    pub fn ask_launcher(
-        path: std::path::PathBuf,
-        ask: &reprisefs::program::LauncherAsk,
-        text: &TextRenderer,
-        px: u32,
-        u: TextUnits,
-    ) -> Dialog {
-        use reprisekit::controls::msgbox;
-        let buttons: Vec<String> = ask.buttons().iter().map(|b| b.label()).collect();
-        let fields = msgbox::Fields {
-            text: ask.text.clone(),
-            // The column the dialog's own icon is drawn in.
-            icon: Some(crate::raster::Canvas::new(32, 32)),
-            default: buttons.len() - 1,
-            buttons,
-            ..Default::default()
-        };
-        Dialog {
-            icon: Some("dialog-warning".into()),
-            ..Dialog::new(
-                reprisefs::program::ask_title(),
-                Style::Form(Box::new(FormDialog::measured(
-                    Measured::Consent(fields),
-                    FormKind::Launcher(path, Box::new(ask.clone())),
-                    text,
-                    px,
-                    u,
-                ))),
-                Placement::Center,
-            )
-        }
+    /// whole command line shows.
+    pub fn ask_launcher(path: std::path::PathBuf, ask: &reprisefs::program::LauncherAsk) -> Dialog {
+        use reprisefs::program::LauncherButton;
+        let (buttons, answers) = (ask.buttons().iter())
+            .map(|b| {
+                let path = path.clone();
+                let answer = match b {
+                    LauncherButton::Allow => {
+                        Outcome::Launcher { path, allow: Some(Box::new(ask.clone())) }
+                    }
+                    LauncherButton::AsText => Outcome::Launcher { path, allow: None },
+                    LauncherButton::Cancel => Outcome::Close,
+                };
+                (b.label(), answer)
+            })
+            .unzip();
+        consent_question(ask.text.clone(), buttons, answers)
     }
 
     /// For a file whose name ended in `ending`; No, the default, goes back to what was `typed`.

@@ -331,6 +331,7 @@ fn a_box_is_raised_again_only_when_that_very_box_is_up() {
     use crate::desktop::Place;
     let hung = |pid| Dialog::end_program("foot", crate::hang::Proc::bare(pid));
     let failed = |why: &str| Dialog::error("Error Deleting File or Folder", why.into());
+    let launcher = |path: &str| Dialog::ask_launcher(path.into(), &calc_launcher());
     for (boxes, a, b) in [
         (
             "two hide questions",
@@ -339,6 +340,7 @@ fn a_box_is_raised_again_only_when_that_very_box_is_up() {
         ),
         ("two errors", failed("Access is denied."), failed("The file is in use.")),
         ("two hung instances", hung(4321), hung(4322)),
+        ("two unknown launchers", launcher("/srv/a.desktop"), launcher("/srv/b.desktop")),
     ] {
         assert_eq!(a.title, b.title, "{boxes} share a title");
         let mut h = Harness::new();
@@ -436,7 +438,6 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
     use reprisekit::controls::traycustomize::{TrayCustomize, Wording};
     use reprisekit::controls::{endsession, locationprompt};
     let t = &h.state.config.theme;
-    let (text, px, u) = (&h.state.text, t.fonts.size_px, t.text);
     let ending = endsession::Fields {
         goal: endsession::Goal::LogOff,
         rows: Vec::new(),
@@ -451,8 +452,8 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         TrayCustomize::new(Wording::of(t), Vec::new(), Vec::new(), None, t.look.controls_at_100());
     let tool = std::path::PathBuf::from("/srv/tool");
     vec![
-        ("end_session", Dialog::end_session(&ending, text, px, u)),
-        ("location_prompt", Dialog::location_prompt(&maps, MAPS.into(), text, px, u)),
+        ("end_session", Dialog::end_session(&ending)),
+        ("location_prompt", Dialog::location_prompt(&maps, MAPS.into())),
         ("run", Dialog::run(&["notepad".into()])),
         ("new_task", Dialog::new_task(&["notepad".into()], Rect::new(100, 100, 600, 500))),
         ("rename_desktop", Dialog::rename_desktop(1, None)),
@@ -523,7 +524,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             ),
         ),
         ("file_gone", Dialog::file_gone(&tool)),
-        ("ask_launcher", Dialog::ask_launcher(tool.clone(), &calc_launcher(), text, px, u)),
+        ("ask_launcher", Dialog::ask_launcher(tool.clone(), &calc_launcher())),
         ("error", Dialog::error("Run", "Not found.".into())),
         ("notice", Dialog::notice("Start Menu", "Added.".into())),
         ("run_not_found", Dialog::run_not_found("nothing")),

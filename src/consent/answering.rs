@@ -405,9 +405,7 @@ fn the_right_never_reaches_the_session_end_box() {
         closed: Default::default(),
         room: None,
     };
-    let t = &h.state.config.theme;
-    let (px, u) = (t.fonts.size_px, t.text);
-    let d = crate::dialog::Dialog::end_session(&fields, &h.state.text, px, u);
+    let d = crate::dialog::Dialog::end_session(&fields);
     h.state.open_dialog(d);
     h.dispatch();
     arm(&mut h);

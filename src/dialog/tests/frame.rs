@@ -328,8 +328,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
 pub(super) fn location_prompt(theme: &Theme, text: &TextRenderer) -> Dialog {
     let fields =
         reprisekit::controls::locationprompt::Fields { program: "Maps".into(), icon: None };
-    let (px, u) = (theme.fonts.size_px, theme.text);
-    let mut d = Dialog::location_prompt(&fields, "maps.desktop".into(), text, px, u);
+    let mut d = Dialog::location_prompt(&fields, "maps.desktop".into());
     d.fit(theme, text, 1);
     d
 }
