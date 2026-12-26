@@ -232,10 +232,10 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         if f.enqueue && !script {
             m.push(row(tr!("item-menu-add-to-playlist"), Verb::Enqueue));
         }
-        if f.print {
+        if f.print && !script {
             m.push(row(tr!("item-menu-print"), Verb::Print));
         }
-        if f.edit {
+        if f.edit && !script {
             m.push(row(tr!("item-menu-edit"), Verb::Edit));
         }
         if f.kind == Kind::Launcher {
@@ -360,7 +360,7 @@ mod tests {
         let file = || Facts::new(Kind::File);
         let zip = || Facts { extract: Some("R&D/".into()), ..file() };
         let folder = || Facts { tabs: true, ..Facts::new(Kind::Folder) };
-        let script = |open| Facts::new(Kind::Script(open));
+        let script = |open| Facts { print: true, edit: true, ..Facts::new(Kind::Script(open)) };
         for (f, top, rest) in [
             (
                 Facts { print: true, edit: true, compress: Some("R&D.zip".into()), ..file() },
