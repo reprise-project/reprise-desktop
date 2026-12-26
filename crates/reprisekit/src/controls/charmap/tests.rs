@@ -124,6 +124,21 @@ fn a_cell_reads_its_character_as_drawn_ampersand_and_all() {
 }
 
 #[test]
+fn the_picked_character_has_the_keyboard_while_it_is_in_view() {
+    let mut map = sample();
+    let lay = layout(Rect::new(0, 0, 400, 60), &ControlMetrics::CLASSIC);
+    map.step(Step::Right, lay.rows * COLS);
+    let focus = |map: &CharMap| {
+        let mut tree = Tree::window("Character Map", (400, 600));
+        let id = access(map, &lay, &mut tree, crate::access::ROOT);
+        tree.get_mut(id).unwrap().role()
+    };
+    assert_eq!(focus(&map), Role::GridCell);
+    assert!(map.scroll(1, lay.rows));
+    assert_eq!(focus(&map), Role::Grid, "scrolled away from the pick");
+}
+
+#[test]
 fn select_appends_to_the_characters_to_copy() {
     let map = sample();
     let mut f = form(&["Sans".into()], 0, &map);

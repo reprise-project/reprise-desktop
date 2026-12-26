@@ -172,13 +172,17 @@ impl IconList {
         self.left != was
     }
 
-    /// Moves the pick, or the [`IconList::keyed`] cell, held to the list's edges.
+    /// Moves the pick, or the [`IconList::keyed`] cell, held to the list's edges. With neither,
+    /// any step picks the first cell.
     pub fn step(&mut self, key: Step, lay: &Layout) -> bool {
         let n = self.names.len();
         if n == 0 {
             return false;
         }
-        let cur = self.keyed.or(self.selected).unwrap_or(0);
+        let Some(cur) = self.keyed.or(self.selected) else {
+            self.selected = Some(0);
+            return true;
+        };
         let (down, across) = match self.flow {
             Flow::Columns => (1, ROWS),
             Flow::Grid { .. } => (lay.cols, 1),
@@ -325,7 +329,7 @@ pub fn draw(
         "a grid list holds every row"
     );
     let clip = lay.cells.scaled(s);
-    let ringed = list.keyed.or(list.selected);
+    let ringed = list.keyed.or(list.selected).or(Some(0));
     let (first, last) = match list.flow {
         Flow::Columns => (list.left * ROWS, (list.left + lay.cols + 1) * ROWS),
         Flow::Grid { .. } => (0, list.names.len()),
@@ -355,7 +359,7 @@ pub fn draw(
 }
 
 /// The list's node and the one that takes the focus: the [`IconList::keyed`] cell's, else the
-/// list's.
+/// pick's, else the list's.
 pub fn access(
     list: &IconList,
     lay: &Layout,
@@ -379,7 +383,7 @@ pub fn access(
             o.set_position_in_set(k);
         }
         let cell = tree.push(id, (key, k), o);
-        if list.keyed == Some(k) {
+        if list.keyed.or(list.selected) == Some(k) {
             focus = cell;
         }
     }
@@ -406,7 +410,9 @@ mod tests {
     #[test]
     fn the_keys_move_the_pick_and_the_view_follows() {
         let lay = layout(Rect::new(0, 0, 267, 198), &ControlMetrics::CLASSIC);
-        let mut l = list(40);
+        let mut l = IconList { selected: None, ..list(40) };
+        assert!(l.step(Step::Down, &lay));
+        assert_eq!(l.selected, Some(0), "nothing was picked");
         assert!(l.step(Step::Down, &lay));
         assert_eq!(l.selected, Some(1));
         assert!(l.step(Step::Right, &lay));
@@ -441,8 +447,9 @@ mod tests {
         assert_eq!(grid_grown(228, 48, TextUnits::new(22, 11)), 452);
 
         let mut tree = Tree::window("", (300, 200));
-        access(&l, &lay, &mut tree, access::ROOT, "grid");
+        let (_, focus) = access(&l, &lay, &mut tree, access::ROOT, "grid");
         let sixth = tree.find(Role::ListBoxOption, "i5").unwrap();
+        assert_eq!(focus, sixth, "the pick has the keyboard");
         assert_eq!(crate::access::heard_place(&tree, sixth), (Some(6), Some(8)));
     }
 
@@ -469,7 +476,8 @@ mod tests {
                 };
                 let lay = layout_grown(flow, r, &theme.controls(), TextUnits::ONE);
                 let keyed = IconList { keyed: Some(3), ..l.clone() };
-                for (case, l) in [("", &l), (" keyed", &keyed)] {
+                let unpicked = IconList { selected: None, ..l.clone() };
+                for (case, l) in [("", &l), (" keyed", &keyed), (" unpicked", &unpicked)] {
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                     draw(&mut c, &Paint { s, ..theme.paint() }, l, &lay, true, None);
                     got.push((format!("{look:?} {s}{case}"), crate::pins::fnv(&c)));

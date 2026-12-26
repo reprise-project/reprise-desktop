@@ -73,7 +73,7 @@ fn a_right_double_click_on_a_well_edits_it_as_the_second_colour() {
     let mut p = Paint::new(None);
     let l = p.lay(&ctx);
     let pal = p.palette(&ctx);
-    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
     let at = mid(palette::layout(&pal, l.colors).swatches[red]);
     click(&mut p, &mut ctx, MAIN, at, BTN_RIGHT);
     assert!(p.edit_colors.is_none(), "one click only picks");

@@ -480,7 +480,7 @@ impl Paint {
                 .zip(art::PALETTE)
                 .map(|(&c, (first, name))| {
                     let name = match c == first {
-                        true => name.to_string(),
+                        true => name(),
                         false => c.hex(),
                     };
                     (c, name)

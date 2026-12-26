@@ -380,17 +380,21 @@ pub fn access(map: &CharMap, lay: &Layout, tree: &mut Tree, parent: NodeId) -> N
     let mut grid = access::named(Role::Grid, lay.frame, &tr!("charmap-grid"));
     access::focusable(&mut grid, true);
     let id = tree.push(parent, "grid", grid);
-    for i in 0..map.shown.len() {
+    let mut focus = id;
+    for (i, &ch) in map.shown.iter().enumerate().skip(map.top * COLS) {
         let Some(r) = lay.cell_rect(map, i) else {
-            continue;
+            break;
         };
-        let ch = map.shown[i];
         let label = format!("{ch} {}", name(ch).unwrap_or_else(|| code(ch)));
         let mut cell = access::titled(Role::GridCell, r, &label);
-        if map.selected == Some(i) {
+        let picked = map.selected == Some(i);
+        if picked {
             cell.set_selected(true);
         }
-        tree.push(id, ch as u32, cell);
+        let cell = tree.push(id, ch as u32, cell);
+        if picked {
+            focus = cell;
+        }
     }
-    id
+    focus
 }

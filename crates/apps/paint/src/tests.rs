@@ -187,8 +187,8 @@ fn swatches_set_the_first_color_on_the_left_and_the_second_on_the_right() {
     let l = p.lay(&ctx);
     let pal = p.palette(&ctx);
     let lay = palette::layout(&pal, l.colors);
-    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
-    let blue = art::PALETTE.iter().position(|(_, n)| *n == "Blue").unwrap();
+    let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
+    let blue = art::PALETTE.iter().position(|(_, n)| n() == "Blue").unwrap();
     let (r, b) = (lay.swatches[red], lay.swatches[blue]);
     p.event(MAIN, press(r.x + 4, r.y + 4, BTN_LEFT), &mut ctx);
     p.event(MAIN, press(b.x + 4, b.y + 4, BTN_RIGHT), &mut ctx);
@@ -220,7 +220,7 @@ fn focused_name(p: &mut Paint, ctx: &Ctx) -> Option<String> {
 fn the_keyboard_picks_a_tool_and_both_colours_in_the_tool_and_colour_boxes() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    let swatch = |name: &str| art::PALETTE.iter().find(|(_, n)| *n == name).unwrap().0.argb();
+    let swatch = |name: &str| art::PALETTE.iter().find(|(_, n)| n() == name).unwrap().0.argb();
     assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Pencil"));
     p.event(MAIN, key(keysym::RIGHT, false), &mut ctx);
     assert_eq!(p.tool, Tool::Pencil, "an arrow only moves the focus");
@@ -288,7 +288,7 @@ fn a_click_on_a_swatch_or_a_tool_takes_the_keyboard_there() {
     let mut p = Paint::new(None);
     let l = p.lay(&ctx);
     let lay = palette::layout(&p.palette(&ctx), l.colors);
-    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
     let r = lay.swatches[red];
     p.event(MAIN, press(r.x + 4, r.y + 4, BTN_LEFT), &mut ctx);
     p.event(MAIN, release(r.x + 4, r.y + 4, BTN_LEFT), &mut ctx);
@@ -4960,8 +4960,8 @@ fn the_ribbon_picks_tools_colours_and_the_size() {
     assert!(!p.ribbon.menu_open());
     assert_ne!(p.doc.opts.width, view::WIDTHS[0]);
 
-    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
-    let blue = art::PALETTE.iter().position(|(_, n)| *n == "Blue").unwrap();
+    let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
+    let blue = art::PALETTE.iter().position(|(_, n)| n() == "Blue").unwrap();
     click_command(&mut p, &mut ctx, &tr!("ribbon-color-2"), Piece::Main);
     click_command(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
     assert_eq!(p.doc.secondary, 0xFFFF_0000, "with Color 2 picked a swatch sets it");
@@ -5099,7 +5099,7 @@ fn a_swatch_recolours_the_open_text_box_and_a_double_click_edits_it() {
     pick(&mut p, &mut ctx, Tool::Text);
     drag(&mut p, &mut ctx, (10, 10), (120, 60), BTN_LEFT);
     assert!(p.doc.text_box.is_some());
-    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
     click_command(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
     assert!(p.doc.text_box.is_some(), "a swatch leaves the text box open");
     assert_eq!(p.doc.primary, 0xFFFF_0000);
@@ -5109,7 +5109,7 @@ fn a_swatch_recolours_the_open_text_box_and_a_double_click_edits_it() {
 
 #[test]
 fn a_double_click_on_a_swatch_in_a_drawer_picks_it_paints_nothing_and_opens_no_dialog() {
-    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
     let mut ctx = glass_ctx((1200, 600));
     let mut p = Paint::new(None);
     p.doc.img = Bitmap::new(1100, 500, WHITE);
@@ -5135,7 +5135,7 @@ fn after_a_swatch_pick_in_a_drawer_typing_reaches_the_text_box() {
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Text);
     drag(&mut p, &mut ctx, (10, 10), (120, 60), BTN_LEFT);
-    let red = art::PALETTE.iter().position(|(_, n)| *n == "Red").unwrap();
+    let red = art::PALETTE.iter().position(|(_, n)| n() == "Red").unwrap();
     let t = command_target(&mut p, &mut ctx, &tr!("ribbon-colors"), Piece::Swatch(red));
     assert!(p.ribbon.drawer.is_some(), "Colors folds at 420 px");
     let r = p.ribbon.target_rect(&ribbon_layout(&p, &ctx), t).unwrap();

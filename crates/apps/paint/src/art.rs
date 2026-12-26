@@ -6,37 +6,38 @@ use crate::shapes::Tip;
 use reprisekit::raster::Canvas;
 use reprisekit::shape;
 use reprisekit::theme::Color;
+use reprisekit::tr;
 
 /// Top row, then bottom row.
-pub const PALETTE: [(Color, &str); 28] = [
-    (Color::rgb(0, 0, 0), "Black"),
-    (Color::rgb(128, 128, 128), "Grey"),
-    (Color::rgb(128, 0, 0), "Dark Red"),
-    (Color::rgb(128, 128, 0), "Olive"),
-    (Color::rgb(0, 128, 0), "Green"),
-    (Color::rgb(0, 128, 128), "Teal"),
-    (Color::rgb(0, 0, 128), "Navy"),
-    (Color::rgb(128, 0, 128), "Purple"),
-    (Color::rgb(128, 128, 64), "Khaki"),
-    (Color::rgb(0, 64, 64), "Dark Teal"),
-    (Color::rgb(0, 128, 255), "Sky Blue"),
-    (Color::rgb(0, 64, 128), "Dark Blue"),
-    (Color::rgb(128, 0, 255), "Violet"),
-    (Color::rgb(128, 64, 0), "Brown"),
-    (Color::rgb(255, 255, 255), "White"),
-    (Color::rgb(192, 192, 192), "Silver"),
-    (Color::rgb(255, 0, 0), "Red"),
-    (Color::rgb(255, 255, 0), "Yellow"),
-    (Color::rgb(0, 255, 0), "Lime"),
-    (Color::rgb(0, 255, 255), "Cyan"),
-    (Color::rgb(0, 0, 255), "Blue"),
-    (Color::rgb(255, 0, 255), "Magenta"),
-    (Color::rgb(255, 255, 128), "Pale Yellow"),
-    (Color::rgb(0, 255, 128), "Spring Green"),
-    (Color::rgb(128, 255, 255), "Pale Cyan"),
-    (Color::rgb(128, 128, 255), "Periwinkle"),
-    (Color::rgb(255, 0, 128), "Rose"),
-    (Color::rgb(255, 128, 64), "Orange"),
+pub const PALETTE: [(Color, fn() -> String); 28] = [
+    (Color::rgb(0, 0, 0), || tr!("color-black")),
+    (Color::rgb(128, 128, 128), || tr!("color-grey")),
+    (Color::rgb(128, 0, 0), || tr!("color-dark-red")),
+    (Color::rgb(128, 128, 0), || tr!("color-olive")),
+    (Color::rgb(0, 128, 0), || tr!("color-green")),
+    (Color::rgb(0, 128, 128), || tr!("color-teal")),
+    (Color::rgb(0, 0, 128), || tr!("color-navy")),
+    (Color::rgb(128, 0, 128), || tr!("color-purple")),
+    (Color::rgb(128, 128, 64), || tr!("color-khaki")),
+    (Color::rgb(0, 64, 64), || tr!("color-dark-teal")),
+    (Color::rgb(0, 128, 255), || tr!("color-sky-blue")),
+    (Color::rgb(0, 64, 128), || tr!("color-dark-blue")),
+    (Color::rgb(128, 0, 255), || tr!("color-violet")),
+    (Color::rgb(128, 64, 0), || tr!("color-brown")),
+    (Color::rgb(255, 255, 255), || tr!("color-white")),
+    (Color::rgb(192, 192, 192), || tr!("color-silver")),
+    (Color::rgb(255, 0, 0), || tr!("color-red")),
+    (Color::rgb(255, 255, 0), || tr!("color-yellow")),
+    (Color::rgb(0, 255, 0), || tr!("color-lime")),
+    (Color::rgb(0, 255, 255), || tr!("color-cyan")),
+    (Color::rgb(0, 0, 255), || tr!("color-blue")),
+    (Color::rgb(255, 0, 255), || tr!("color-magenta")),
+    (Color::rgb(255, 255, 128), || tr!("color-pale-yellow")),
+    (Color::rgb(0, 255, 128), || tr!("color-spring-green")),
+    (Color::rgb(128, 255, 255), || tr!("color-pale-cyan")),
+    (Color::rgb(128, 128, 255), || tr!("color-periwinkle")),
+    (Color::rgb(255, 0, 128), || tr!("color-rose")),
+    (Color::rgb(255, 128, 64), || tr!("color-orange")),
 ];
 
 /// In design pixels on the glyph's grid.
@@ -302,7 +303,7 @@ mod tests {
 
     #[test]
     fn the_palette_names_each_color_once() {
-        let mut names: Vec<_> = PALETTE.iter().map(|(_, n)| *n).collect();
+        let mut names: Vec<_> = PALETTE.iter().map(|(_, n)| n()).collect();
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), 28);
