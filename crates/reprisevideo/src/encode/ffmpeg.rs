@@ -1602,91 +1602,6 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore = "needs VA-API H.264 on /dev/dri/renderD128; run with --ignored where it has one"]
-    fn a_merge_error_codes_both_views_on_one_encoder_from_then_on() {
-        if lacks(Need::VaapiH264) {
-            return;
-        }
-        let gbm = render_node();
-        let mut encoder = vaapi();
-        let mut decoder = Decoder::new();
-        let size = (192, 128);
-        let picture =
-            |t: u32| move |x: u32, y: u32| [(x * 2) as u8, (y * 3 + t) as u8, (x + t * 8) as u8];
-        let mut code = |t: u32, encoder: &mut Ffmpeg| {
-            let (mut frame, _, _bo) =
-                crate::encode::split::tests::dmabuf_frame(&gbm, size, picture(t));
-            frame.damage = vec![Rect::full(size)];
-            let coded = encoder.encode(&frame, t == 0);
-            let (main, aux, regions) = views(coded.unwrap_or_else(|e| panic!("frame {t}: {e}")));
-            let main = decoder.decode(&main);
-            if let Some(aux) = aux {
-                decoder.decode(&aux);
-            }
-            (main.kind(), regions, tapped().len())
-        };
-        tapped();
-        for t in 0..3 {
-            assert_eq!(code(t, &mut encoder).2, 2, "frame {t}: two encoders");
-        }
-        // A merge that never saw the main view's IDR refuses its next picture.
-        encoder.merge = Some(Merge::default());
-        let (kind, regions, own) = code(3, &mut encoder);
-        assert_eq!(
-            (kind, regions, own),
-            (::ffmpeg::picture::Type::I, vec![Rect::full(size)], 1),
-            "the main view the merge refused, then the frame again on one encoder as an IDR of \
-             the whole picture"
-        );
-        assert!(encoder.merge.is_none());
-        for t in 4..8 {
-            let (kind, _, own) = code(t, &mut encoder);
-            assert_eq!((kind, own), (::ffmpeg::picture::Type::P, 0), "frame {t}");
-        }
-        encoder.set_target(Some((160, 128)));
-        assert_eq!(code(8, &mut encoder).2, 0, "a reopened encoder stays alone");
-    }
-
-    #[test]
-    #[ignore = "needs VA-API H.264 on /dev/dri/renderD128; run with --ignored where it has one"]
-    fn an_aux_encoder_that_fails_to_open_codes_both_views_on_one_encoder() {
-        if lacks(Need::VaapiH264) {
-            return;
-        }
-        let gbm = render_node();
-        let mut encoder = vaapi();
-        let mut decoder = Decoder::new();
-        let size = (192, 128);
-        tapped();
-        FAIL_AUX_OPEN.set(true);
-        for t in 0..4 {
-            let pixel = |x: u32, y: u32| [(x * 2) as u8, (y * 3 + t) as u8, (x + t * 8) as u8];
-            let (mut frame, _, _bo) = crate::encode::split::tests::dmabuf_frame(&gbm, size, pixel);
-            frame.damage = vec![Rect::full(size)];
-            let Ok(Encoded::Avc444 { main, aux, regions, layout, .. }) =
-                encoder.encode(&frame, t == 0)
-            else {
-                panic!("frame {t}: AVC444 views");
-            };
-            let kind = decoder.decode(&main).kind();
-            if let Some(aux) = aux {
-                decoder.decode(&aux);
-            }
-            let want = match t {
-                0 => ::ffmpeg::picture::Type::I,
-                _ => ::ffmpeg::picture::Type::P,
-            };
-            assert_eq!((kind, regions), (want, vec![Rect::full(size)]), "frame {t}");
-            assert_eq!(
-                (layout, tapped().len()),
-                (AuxLayout::V1, 0),
-                "frame {t}: one encoder, the v1 layout"
-            );
-        }
-        assert!(encoder.merge.is_none());
-    }
-
-    #[test]
-    #[ignore = "needs VA-API H.264 on /dev/dri/renderD128; run with --ignored where it has one"]
     fn merged_v2_views_decode_through_one_decoder_to_the_picture() {
         if lacks(Need::VaapiH264) {
             return;
@@ -2261,45 +2176,54 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_aux_view_that_fails_to_code_codes_both_views_on_one_encoder_in_v1() {
-        let mut encoder = x264_avc444();
-        let mut decoder = Decoder::new();
-        tapped();
-        for t in 0..5 {
-            FAIL_AUX_SEND.set(t == 2);
-            let (frame, planes) = picture((160, 96), |x, y| rgb(x, y, t));
-            let Encoded::Avc444 { main, aux, regions, layout, .. } =
-                encoder.encode(&frame, t == 0).unwrap()
-            else {
-                panic!("frame {t}: AVC444 views");
-            };
-            let main = decoder.decode(&main);
-            let kind = main.kind();
-            let main = nv12(&main);
-            let aux = nv12(&decoder.decode(&aux.expect("a coloured picture needs the aux view")));
-            let back = avc444::tests::crop(&avc444::combine(layout, &main, &aux), (160, 96));
-            let expected = match t {
-                0 | 1 => AuxLayout::V2,
-                _ => AuxLayout::V1,
-            };
-            assert_eq!(layout, expected, "frame {t}: v2 on two encoders, v1 on one");
-            assert!(chroma_psnr(&back, &planes) > 35.0, "frame {t}: views in {layout:?}");
-            let want = match t {
-                0 | 2 => ::ffmpeg::picture::Type::I,
-                _ => ::ffmpeg::picture::Type::P,
-            };
-            let own = match t {
-                0 | 1 => 2,
-                2 => 1,
-                _ => 0,
-            };
-            assert_eq!(
-                (kind, regions, tapped().len()),
-                (want, vec![Rect::full((160, 96))], own),
-                "frame {t}: two encoders, then the failed frame again as an IDR on one"
-            );
+    fn an_aux_view_that_fails_codes_both_views_on_one_encoder_in_v1_from_then_on() {
+        // What fails, the frame it fails at, and how many views were coded for that frame by then.
+        for (cause, at, coded) in [("open", 0, 0), ("send", 2, 1), ("merge", 2, 1)] {
+            let mut encoder = x264_avc444();
+            let mut decoder = Decoder::new();
+            tapped();
+            for t in 0..5 {
+                match cause {
+                    _ if t != at => {}
+                    "open" => FAIL_AUX_OPEN.set(true),
+                    "send" => FAIL_AUX_SEND.set(true),
+                    // One that never saw the main view's IDR refuses its next picture.
+                    _ => encoder.merge = Some(Merge::default()),
+                }
+                let (frame, planes) = picture((160, 96), |x, y| rgb(x, y, t));
+                let views = encoder.encode(&frame, t == 0);
+                let Ok(Encoded::Avc444 { main, aux, regions, layout, .. }) = views else {
+                    panic!("{cause}, frame {t}: AVC444 views");
+                };
+                let main = decoder.decode(&main);
+                let kind = main.kind();
+                let main = nv12(&main);
+                let aux = aux.expect("a coloured picture needs the aux view");
+                let aux = nv12(&decoder.decode(&aux));
+                let back = avc444::tests::crop(&avc444::combine(layout, &main, &aux), (160, 96));
+                let expected = if t < at { AuxLayout::V2 } else { AuxLayout::V1 };
+                assert_eq!(layout, expected, "{cause}, frame {t}: v2 on two encoders, v1 on one");
+                assert!(chroma_psnr(&back, &planes) > 35.0, "{cause}, frame {t}: in {layout:?}");
+                let want = match t == 0 || t == at {
+                    true => ::ffmpeg::picture::Type::I,
+                    false => ::ffmpeg::picture::Type::P,
+                };
+                let own = match t.cmp(&at) {
+                    std::cmp::Ordering::Less => 2,
+                    std::cmp::Ordering::Equal => coded,
+                    std::cmp::Ordering::Greater => 0,
+                };
+                assert_eq!(
+                    (kind, regions, tapped().len()),
+                    (want, vec![Rect::full((160, 96))], own),
+                    "{cause}, frame {t}: two encoders, then the failed frame as an IDR on one"
+                );
+            }
+            assert!(encoder.merge.is_none(), "{cause}");
+            encoder.set_target(Some((144, 80)));
+            encoder.encode(&picture((160, 96), |x, y| rgb(x, y, 5)).0, false).unwrap();
+            assert_eq!(tapped().len(), 0, "{cause}: a reopened encoder stays alone");
         }
-        assert!(encoder.merge.is_none());
     }
 
     #[test]
