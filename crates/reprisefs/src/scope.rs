@@ -3,22 +3,11 @@
 
 use crate::apps::AppId;
 use std::ffi::{OsStr, OsString};
-use std::io::{Read, Write};
+use std::io::{PipeReader, PipeWriter, Read, Write};
 use std::num::NonZeroUsize;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
-use std::sync::LazyLock;
 use std::time::Duration;
-
-/// With its path: a bare name is looked up along `PATH`, whose first folder may be in a home that
-/// does not answer.
-static SYSTEMD_RUN: LazyLock<&str> = LazyLock::new(|| {
-    ["/usr/bin/systemd-run", "/bin/systemd-run", "/usr/local/bin/systemd-run"]
-        .into_iter()
-        .find(|p| Path::new(p).is_file())
-        .unwrap_or("systemd-run")
-});
 
 /// A `systemctl` pattern for every app scope.
 pub const PATTERN: &str = "app-reprise-*.scope";
@@ -53,31 +42,57 @@ fn launch_session_of(v: Option<&str>) -> Option<&str> {
     v.filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() && b != b'x'))
 }
 
-/// `argv` behind a `systemd-run` prefix for `app`, or alone where no scope can be used.
-pub fn in_scope<S: AsRef<OsStr>>(argv: &[S], app: Option<&AppId>) -> Vec<OsString> {
-    let scope = app.filter(|_| user_manager_running() && session_kept());
-    let prefix = scope.and_then(|app| scope_argv(app, &unit_suffix()));
-    (prefix.into_iter().flatten().map(Into::into))
-        .chain(argv.iter().map(|a| a.as_ref().to_os_string()))
-        .collect()
-}
-
-/// Whether [`in_scope`] puts a prefix before a start of `app`.
+/// Whether a start of `app` gets a scope.
 pub fn scopes(app: Option<&AppId>) -> bool {
-    app.is_some_and(|app| {
-        user_manager_running() && session_kept() && scope_unit(app, &unit_suffix()).is_some()
-    })
+    app.is_some_and(|app| new_unit(app).is_some())
 }
 
-/// The program `argv` runs, past an [`in_scope`] prefix.
-pub fn program<S: AsRef<OsStr>>(argv: &[S]) -> Option<&OsStr> {
-    let scoped = (argv.first())
-        .is_some_and(|a| Path::new(a.as_ref()).file_name() == Some(OsStr::new("systemd-run")));
-    let skip = match scoped {
-        true => argv.iter().position(|a| a.as_ref() == "--")? + 1,
-        false => 0,
-    };
-    argv.get(skip).map(AsRef::as_ref)
+/// None where a start of `app` can use no scope.
+fn new_unit(app: &AppId) -> Option<String> {
+    (user_manager_running() && session_kept()).then(|| scope_unit(app, &unit_suffix())).flatten()
+}
+
+/// Becomes the program once a line comes in. One that does not run ends with 1, as 126 means a
+/// cancelled pkexec: after a failed exec bash goes on by `execfail`, dash only to its trap.
+const GATE: &str = "read -r _; trap 'exit 1' EXIT; shopt -s execfail 2>/dev/null; \
+                    exec \"$@\" </dev/null; exit 1";
+
+/// The other end of a [`gated`] start. Dropped, it lets the program run unscoped.
+pub struct Gate {
+    /// For the start's stdin.
+    pub stdin: PipeReader,
+    go: PipeWriter,
+    unit: String,
+}
+
+/// `argv` in a shell that waits on the gate, for a spawn that must not fork as [`hold`]'s does.
+/// Without a gate, where no scope can be used, `argv` as it is.
+pub fn gated<S: AsRef<OsStr>>(
+    argv: &[S],
+    app: Option<&AppId>,
+) -> std::io::Result<(Vec<OsString>, Option<Gate>)> {
+    let argv = argv.iter().map(|a| a.as_ref().to_os_string());
+    match app.and_then(new_unit) {
+        None => Ok((argv.collect(), None)),
+        Some(unit) => {
+            let (stdin, go) = std::io::pipe()?;
+            Ok((shell(argv), Some(Gate { stdin, go, unit })))
+        }
+    }
+}
+
+fn shell(argv: impl Iterator<Item = OsString>) -> Vec<OsString> {
+    ["/bin/sh", "-c", GATE, "sh"].map(OsString::from).into_iter().chain(argv).collect()
+}
+
+impl Gate {
+    /// The started process `pid` goes on once it is in its scope, or after [`HOLD_LIMIT`].
+    pub fn open(self, pid: u32) {
+        let Gate { go, unit, .. } = self;
+        reprisebus::thread::start("app-scope", move || {
+            go_on(go, HOLD_LIMIT, move || enter(pid, &unit));
+        });
+    }
 }
 
 const HOLD_LIMIT: Duration = Duration::from_secs(5);
@@ -89,17 +104,30 @@ const HOLD_LIMIT: Duration = Duration::from_secs(5);
 /// clear the flag in a hook added before `hold`. A spawn on another thread meanwhile returns only
 /// once this child execs, as its exec-error socket stays open here till then.
 pub fn hold(c: &mut std::process::Command, app: &AppId) -> std::io::Result<()> {
-    if !user_manager_running() || !session_kept() {
-        return Ok(());
+    match new_unit(app) {
+        Some(unit) => hold_with(c, HOLD_LIMIT, move |pid| enter(pid, &unit)),
+        None => Ok(()),
     }
-    let Some(unit) = scope_unit(app, &unit_suffix()) else {
-        return Ok(());
-    };
-    hold_with(c, HOLD_LIMIT, move |pid| {
-        if let Err(e) = adopt(pid, &unit) {
-            log::warn!("app scope {unit}: {e}");
-        }
-    })
+}
+
+fn enter(pid: u32, unit: &str) {
+    if let Err(e) = adopt(pid, unit) {
+        log::warn!("app scope {unit}: {e}");
+    }
+}
+
+/// Lets the process that reads `go` run on once `settle` returns, or after `limit`.
+fn go_on(mut go: PipeWriter, limit: Duration, settle: impl FnOnce() + Send + 'static) {
+    let (done, settled) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        settle();
+        let _ = done.send(());
+    });
+    if settled.recv_timeout(limit).is_err() {
+        log::warn!("app scope: no answer in {limit:?}, running unscoped");
+    }
+    // A line, not EOF: a sibling forked meanwhile may hold a copy of `go` until its exec.
+    let _ = go.write_all(b"\n");
 }
 
 /// The held child goes on to its exec once `settle` returns, or after `limit`.
@@ -109,7 +137,7 @@ fn hold_with(
     settle: impl FnOnce(u32) + Send + 'static,
 ) -> std::io::Result<()> {
     let (mut pid_r, pid_w) = std::io::pipe()?;
-    let (go_r, mut go_w) = std::io::pipe()?;
+    let (go_r, go_w) = std::io::pipe()?;
     let go_w_fd = go_w.as_raw_fd();
     std::thread::spawn(move || {
         let mut pid = [0; 4];
@@ -117,16 +145,7 @@ fn hold_with(
         if pid_r.read_exact(&mut pid).is_err() {
             return;
         }
-        let (done, settled) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            settle(u32::from_ne_bytes(pid));
-            let _ = done.send(());
-        });
-        if settled.recv_timeout(limit).is_err() {
-            log::warn!("app scope: no answer in {limit:?}, running unscoped");
-        }
-        // A byte, not EOF: a sibling forked meanwhile may hold a copy of `go_w` until its exec.
-        let _ = go_w.write_all(&[1]);
+        go_on(go_w, limit, move || settle(u32::from_ne_bytes(pid)));
     });
     // SAFETY: runs between fork and exec; close, getpid, write, read and `close_inherited` are
     // async-signal-safe and nothing allocates. The fds stay open in the parent while the Command
@@ -280,7 +299,6 @@ fn adopt(pid: u32, unit: &str) -> zbus::Result<()> {
     Ok(())
 }
 
-/// Must give the same slice and collect mode as [`scope_argv`].
 fn scope_properties(pid: u32) -> Vec<(&'static str, zbus::Variant<'static>)> {
     vec![
         ("PIDs", vec![pid].into()),
@@ -307,25 +325,6 @@ pub fn is_app_scope(unit: &str, app: &AppId) -> bool {
 /// The id is escaped so its dashes stay apart from the suffix, as systemd names app units.
 fn unit_name(app: &AppId, suffix: &str) -> String {
     format!("app-reprise-{}-{suffix}", unit_escape(app.as_str()))
-}
-
-/// `systemd-run` execs the command in the same pid. The description is set because systemd logs it
-/// and defaults it to the command line, which may hold a password typed into Run. Without
-/// `--expand-environment=no` it would expand `$` in the command's arguments.
-fn scope_argv(app: &AppId, suffix: &str) -> Option<Vec<String>> {
-    let unit = scope_unit(app, suffix)?;
-    Some(vec![
-        SYSTEMD_RUN.to_string(),
-        "--user".into(),
-        "--scope".into(),
-        "--quiet".into(),
-        "--collect".into(),
-        "--expand-environment=no".into(),
-        "--slice=app.slice".into(),
-        format!("--unit={}", unit_name(app, suffix)),
-        format!("--description={unit}"),
-        "--".into(),
-    ])
 }
 
 /// `systemd-escape` for one name part.
@@ -367,7 +366,6 @@ fn suffix(session: Option<&str>, pid: u32, start: u64, n: u32) -> String {
     format!("{session}{pid:x}x{start:x}x{n:x}")
 }
 
-/// `systemd-run --user` fails without one.
 fn user_manager_running() -> bool {
     static UP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *UP.get_or_init(|| {
@@ -392,7 +390,6 @@ fn keeps_session(own: Option<&str>, display: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::apps::DesktopId;
     use reprisebus::testbus::CEILING;
 
     fn id(s: &str) -> AppId {
@@ -440,60 +437,69 @@ mod tests {
     }
 
     #[test]
-    fn a_held_child_runs_once_settling_outlasts_the_limit() {
+    fn a_child_runs_once_settling_outlasts_the_limit_or_its_gate_is_gone() {
+        let never = |_| std::thread::sleep(CEILING);
+        let limit = Duration::from_millis(50);
         let mut c = std::process::Command::new("true");
-        hold_with(&mut c, Duration::from_millis(50), |_| {
-            std::thread::sleep(CEILING);
-        })
-        .unwrap();
+        hold_with(&mut c, limit, never).unwrap();
         let t = std::time::Instant::now();
         assert!(c.spawn().unwrap().wait().unwrap().success());
+        let (mut child, go) = at_gate(&["true"]);
+        go_on(go, limit, move || never(0));
+        assert!(child.wait().unwrap().success());
+        let (mut child, go) = at_gate(&["true"]);
+        drop(go);
+        assert!(child.wait().unwrap().success());
         assert!(t.elapsed() < CEILING, "ran after {:?}", t.elapsed());
     }
 
-    #[test]
-    fn a_desktop_entry_launch_runs_in_an_app_scope_named_by_its_id() {
-        assert!(
-            SYSTEMD_RUN.starts_with('/') || !Path::new("/usr/bin/systemd-run").exists(),
-            "{}",
-            *SYSTEMD_RUN
-        );
-        assert_eq!(
-            scope_argv(
-                &"org.deskflow.deskflow.desktop".parse::<DesktopId>().unwrap().app_id(),
-                "1a"
-            )
-            .unwrap(),
-            [
-                *SYSTEMD_RUN,
-                "--user",
-                "--scope",
-                "--quiet",
-                "--collect",
-                "--expand-environment=no",
-                "--slice=app.slice",
-                "--unit=app-reprise-org.deskflow.deskflow-1a",
-                "--description=app-reprise-org.deskflow.deskflow-1a.scope",
-                "--",
-            ]
-        );
+    fn at_gate(argv: &[&str]) -> (std::process::Child, PipeWriter) {
+        let (stdin, go) = std::io::pipe().unwrap();
+        let argv = shell(argv.iter().map(OsString::from));
+        let mut c = std::process::Command::new(&argv[0]);
+        c.args(&argv[1..]).stdin(stdin).stdout(std::process::Stdio::piped());
+        (c.spawn().unwrap(), go)
     }
 
     #[test]
-    fn a_program_in_an_app_scope_gets_its_arguments_as_written() {
-        let scope = scope_argv(&id("reprise-test"), &unit_suffix()).unwrap();
-        let name = "a ${HOME} $HOME $$ %h ${v##*/} b";
-        if let Some(got) = crate::testfs::printed_in_scope(&scope, name) {
-            assert_eq!(got, name);
+    fn a_gated_program_runs_once_settled_with_its_arguments_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = dir.path().join("made");
+        let script = r#"cat "$0"; printf '[%s]' "$@""#;
+        let program = ["sh", "-c", script, made.to_str().unwrap()];
+        let args = ["a b", "it's \"q\"", "", "$HOME", "-n"];
+        let (child, go) = at_gate(&[&program[..], &args].concat());
+        let stat = format!("/proc/{}/stat", child.id());
+        go_on(go, CEILING, move || {
+            reprisebus::testbus::until("the shell waits", || {
+                let stat = std::fs::read_to_string(&stat).unwrap();
+                !stat.rsplit(") ").next().unwrap().starts_with(['R', 'D'])
+            });
+            std::fs::write(made, "scoped").unwrap();
+        });
+        let out = child.wait_with_output().unwrap().stdout;
+        assert_eq!(String::from_utf8(out).unwrap(), r#"scoped[a b][it's "q"][][$HOME][-n]"#);
+    }
+
+    #[test]
+    fn a_gated_program_that_cannot_run_does_not_end_as_a_cancelled_pkexec() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: &str, mode| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            path.to_str().unwrap().to_string()
+        };
+        for program in [
+            "/srv/no-such-program".to_string(),
+            file("plain", "", 0o644),
+            file("old", "#!/srv/no-such-python\n", 0o755),
+        ] {
+            let (mut child, go) = at_gate(&[&program]);
+            drop(go);
+            assert_eq!(child.wait().unwrap().code(), Some(1), "{program}");
         }
-    }
-
-    #[test]
-    fn in_scope_with_a_long_cyrillic_id_names_no_unit_longer_than_systemd_takes() {
-        let argv = in_scope(&["true"], Some(&id(&"д".repeat(60))));
-        let unit = argv.iter().find_map(|a| a.to_str()?.strip_prefix("--unit="));
-        assert!(unit.is_none_or(|u| u.len() <= 249), "{argv:?}");
-        assert_eq!(argv.last().map(|a| a.as_os_str()), Some(OsStr::new("true")));
     }
 
     #[test]
@@ -501,20 +507,10 @@ mod tests {
         let suffix = suffix(Some("c12"), u32::MAX, u64::MAX, u32::MAX);
         let cyrillic = id(&"д".repeat(60));
         assert_eq!(scope_unit(&cyrillic, &suffix), None);
-        assert_eq!(scope_argv(&cyrillic, &suffix), None);
         let most = 255 - "app-reprise--.scope".len() - suffix.len();
         let unit = scope_unit(&id(&"a".repeat(most)), &suffix);
         assert_eq!(unit.map(|u| u.len()), Some(255));
         assert_eq!(scope_unit(&id(&"a".repeat(most + 1)), &suffix), None);
-    }
-
-    #[test]
-    fn the_program_of_a_scoped_launch_is_the_one_after_the_prefix() {
-        let scoped =
-            [scope_argv(&id("notepad"), "1a").unwrap(), vec!["/usr/bin/notepad".into()]].concat();
-        assert_eq!(program(&scoped), Some(OsStr::new("/usr/bin/notepad")));
-        assert_eq!(program(&["notepad", "--", "a"]), Some(OsStr::new("notepad")));
-        assert_eq!(program::<&str>(&[]), None);
     }
 
     #[test]
@@ -636,6 +632,8 @@ mod tests {
 
     #[test]
     fn a_command_without_an_app_runs_as_it_is() {
-        assert_eq!(in_scope(&["foot", "-e", "top"], None), ["foot", "-e", "top"]);
+        let (argv, gate) = gated(&["foot", "-e", "top"], None).unwrap();
+        assert_eq!(argv, ["foot", "-e", "top"]);
+        assert!(gate.is_none());
     }
 }

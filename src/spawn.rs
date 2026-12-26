@@ -1693,12 +1693,15 @@ pub fn spawn(cmd: &str, env: &SessionEnv, launch: Option<&Launch>) -> bool {
 /// In an app scope, as [`spawn_argv_in`].
 pub fn spawn_in(cmd: &str, app: Option<&AppId>, env: &SessionEnv, launch: Option<&Launch>) -> bool {
     let name = log_name(app, &crate::session::program(cmd).unwrap_or_else(|| "sh".into()));
-    let argv = reprisefs::scope::in_scope(&["/bin/sh", "-c", cmd], AppId::new(&name).as_ref());
-    let Some(c) = command_argv(&name, &argv[0], &argv[1..], env, launch) else {
-        return false;
-    };
-    match start(c, &name, Some(&name), launch) {
-        Ok(_) => true,
+    match start_in_scope(
+        &["/bin/sh", "-c", cmd],
+        &name,
+        AppId::new(&name).as_ref(),
+        None,
+        env,
+        launch,
+    ) {
+        Ok(pid) => pid.is_some(),
         Err(e) => {
             log::error!("spawn {name:?}: {e}");
             false
@@ -1731,7 +1734,7 @@ fn scope_app<S: AsRef<std::ffi::OsStr>>(argv: &[S], app: Option<&AppId>) -> Opti
 }
 
 /// Whether [`spawn_argv_in`] itself waits for the look for `argv`'s program: without a scope no
-/// `systemd-run` does it in the child.
+/// shell ([`reprisefs::scope::gated`]) does it in the child.
 pub fn waits_on_program<S: AsRef<std::ffi::OsStr>>(argv: &[S], app: Option<&AppId>) -> bool {
     // A recorded start runs nothing, and only this thread's recorder sees it.
     #[cfg(test)]
@@ -1757,20 +1760,31 @@ pub fn try_spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     env: &SessionEnv,
     launch: Option<&Launch>,
 ) -> std::io::Result<Option<u32>> {
-    let what = first(argv)?.as_ref().to_string_lossy();
-    let name = log_name(app, &what);
-    let argv = reprisefs::scope::in_scope(argv, app);
+    start_in_scope(argv, &first(argv)?.as_ref().to_string_lossy(), app, dir, env, launch)
+}
+
+/// `what` names the program in the log.
+fn start_in_scope<S: AsRef<std::ffi::OsStr>>(
+    argv: &[S],
+    what: &str,
+    app: Option<&AppId>,
+    dir: Option<&std::path::Path>,
+    env: &SessionEnv,
+    launch: Option<&Launch>,
+) -> std::io::Result<Option<u32>> {
+    let name = log_name(app, what);
+    let (argv, gate) = reprisefs::scope::gated(argv, app)?;
     let Some(mut c) = command_argv(&name, &argv[0], &argv[1..], env, launch) else {
         return Ok(None);
     };
     if let Some(dir) = dir {
         c.current_dir(dir);
     }
-    start(c, &what, Some(&name), launch).map(Some)
+    start(c, what, Some(&name), launch, gate).map(Some)
 }
 
-/// Without `systemd-run` in front, whose error would hide the exec's: the child waits until it is
-/// in the scope ([`reprisefs::scope::hold`]). Waits on the session bus, so for off the loop.
+/// [`try_spawn_argv_in`] that also returns the exec's error for a start in a scope: the child waits
+/// for it itself ([`reprisefs::scope::hold`]). Waits on the session bus, so for off the loop.
 pub fn try_spawn_held<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     argv: &[S],
     app: Option<&AppId>,
@@ -2014,6 +2028,7 @@ fn start(
     what: &str,
     name: Option<&str>,
     launch: Option<&Launch>,
+    gate: Option<reprisefs::scope::Gate>,
 ) -> std::io::Result<u32> {
     use std::os::fd::AsFd;
     let journal = name.and_then(crate::journal::stream_for);
@@ -2022,7 +2037,7 @@ fn start(
     }
     let out = journal.as_ref().map(|(fd, _)| fd.as_fd());
     started(what, name, launch, || {
-        let spawn = || spawn_detached(&c, out);
+        let spawn = || spawn_detached(&c, gate.as_ref().map(|g| g.stdin.as_fd()), out);
         let pid = if nice_below_zero() {
             std::thread::scope(|s| {
                 match std::thread::Builder::new().spawn_scoped(s, || at_nice_zero(spawn)) {
@@ -2037,6 +2052,9 @@ fn start(
             spawn()
         }?;
         crate::fdlimit::restore(pid);
+        if let Some(gate) = gate {
+            gate.open(pid);
+        }
         Ok(pid)
     })
 }
@@ -2119,6 +2137,7 @@ fn raise_sigchld() {
 /// the compositor's address space holds the loop for milliseconds.
 fn spawn_detached(
     c: &std::process::Command,
+    stdin: Option<std::os::fd::BorrowedFd>,
     out: Option<std::os::fd::BorrowedFd>,
 ) -> std::io::Result<u32> {
     use std::ffi::{CString, OsStr, OsString};
@@ -2170,13 +2189,16 @@ fn spawn_detached(
         check(libc::posix_spawnattr_init(&mut attr))?;
         let mut pid: libc::pid_t = 0;
         let r = (|| {
-            check(libc::posix_spawn_file_actions_addopen(
-                &mut actions,
-                0,
-                c"/dev/null".as_ptr(),
-                libc::O_RDONLY,
-                0,
-            ))?;
+            check(match stdin {
+                Some(fd) => libc::posix_spawn_file_actions_adddup2(&mut actions, fd.as_raw_fd(), 0),
+                None => libc::posix_spawn_file_actions_addopen(
+                    &mut actions,
+                    0,
+                    c"/dev/null".as_ptr(),
+                    libc::O_RDONLY,
+                    0,
+                ),
+            })?;
             if let Some(out) = out {
                 for to in [1, 2] {
                     let fd = out.as_raw_fd();
@@ -3071,7 +3093,7 @@ mod tests {
         let mut c = std::process::Command::new("systemctl");
         c.args(["--user", "show-environment"]);
         let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            start(c, "systemctl", None, None)
+            start(c, "systemctl", None, None, None)
         }));
         assert!(started.is_err(), "the guard panics");
         assert_eq!(refused_user_manager().len(), 1, "and lists the command");
@@ -4154,7 +4176,7 @@ mod tests {
         assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
         // SAFETY: pipe2 succeeded, so both fds are open and owned by nothing else.
         let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        let pid = spawn_detached(c, Some(w.as_fd())).unwrap();
+        let pid = spawn_detached(c, None, Some(w.as_fd())).unwrap();
         drop(w);
         let mut out = String::new();
         std::fs::File::from(r).read_to_string(&mut out).unwrap();
@@ -4244,7 +4266,7 @@ mod tests {
 
         let mut c = std::process::Command::new("sleep");
         c.arg("30");
-        let pid = start(c, "sleep", None, None).unwrap() as libc::pid_t;
+        let pid = start(c, "sleep", None, None, None).unwrap() as libc::pid_t;
         let mut child = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: `child` is a valid out-param; a null new limit only reads.
         let r = unsafe { libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &mut child) };
@@ -4294,6 +4316,65 @@ mod tests {
         assert_eq!(free, Ok(false), "the loop's reaping reads the children meanwhile");
     }
 
+    /// Puts nothing in a scope, but writes the scope's name into its file.
+    struct FakeManager(std::path::PathBuf);
+
+    type Properties = Vec<(String, zbus::OwnedVariant)>;
+
+    #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
+    impl FakeManager {
+        async fn start_transient_unit(
+            &self,
+            unit: String,
+            _mode: String,
+            _properties: Properties,
+            _aux: Vec<(String, Properties)>,
+            #[zbus(connection)] conn: &zbus::Connection,
+        ) -> zbus::OwnedObjectPath {
+            std::fs::write(&self.0, &unit).unwrap();
+            let job = zbus::OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap();
+            let (path, manager) = ("/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager");
+            let done = (1u32, &job, &unit, "done");
+            conn.emit_signal(None::<&str>, path, manager, "JobRemoved", &done).await.unwrap();
+            job
+        }
+    }
+
+    #[test]
+    fn a_program_the_session_starts_runs_only_once_it_is_in_its_scope() {
+        // Run alone: the session bus and the user manager are the process's.
+        if !crate::harness::in_child(
+            "spawn::tests::a_program_the_session_starts_runs_only_once_it_is_in_its_scope",
+        ) {
+            return;
+        }
+        let bus = reprisebus::testbus::bus();
+        // SAFETY: this process runs no other test.
+        unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &bus.1) };
+        let manager = std::path::Path::new(&std::env::var_os("XDG_RUNTIME_DIR").unwrap())
+            .join("systemd/private");
+        std::fs::create_dir_all(manager.parent().unwrap()).unwrap();
+        std::fs::write(manager, "").unwrap();
+        let app = AppId::from_static("notes");
+        if !reprisefs::scope::scopes(Some(&app)) {
+            return crate::harness::skipped("polkit takes another session of this user");
+        }
+        let dir = crate::harness::scratch();
+        let (scope, seen) = (dir.join("scope"), dir.join("seen"));
+        let _manager = zbus::block_on(async {
+            let conn = reprisebus::testbus::connect(&bus.1).await;
+            let manager = FakeManager(scope.clone());
+            reprisebus::testbus::serve(&conn, "/org/freedesktop/systemd1", manager).await;
+            conn.request_name("org.freedesktop.systemd1").await.unwrap();
+            conn
+        });
+        let argv = ["mv".as_ref(), scope.as_os_str(), seen.as_os_str()];
+        spawn_argv_in(&argv, Some(&app), None, &env(None), None).unwrap();
+        reprisebus::testbus::until("the program ran", || seen.exists());
+        let unit = std::fs::read_to_string(&seen).unwrap();
+        assert!(reprisefs::scope::is_app_scope(&unit, &app), "{unit}");
+    }
+
     #[test]
     fn a_launch_refused_by_the_env_reaches_no_start() {
         let refusing = SessionEnv { refuses_programs: true, ..env(None) };
@@ -4330,7 +4411,7 @@ mod tests {
     #[test]
     fn a_detached_spawn_of_a_missing_program_returns_the_exec_error() {
         let c = std::process::Command::new("/srv/no-such-program");
-        let e = spawn_detached(&c, None).unwrap_err();
+        let e = spawn_detached(&c, None, None).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
     }
 

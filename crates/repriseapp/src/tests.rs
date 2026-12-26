@@ -351,13 +351,6 @@ fn a_start_that_does_not_answer_reports_at_its_deadline_and_drops_its_late_failu
 }
 
 #[test]
-fn a_scoped_start_is_named_after_its_program() {
-    let argv: Vec<OsString> =
-        ["systemd-run", "--user", "--scope", "--", "/usr/bin/notepad"].map(OsString::from).into();
-    assert_eq!(crate::reply::program_name(&argv), "notepad");
-}
-
-#[test]
 fn a_failure_whose_window_closed_shows_over_the_last_focused_window() {
     let (w2, w3, ask) = (WinId::named("two"), WinId::named("three"), WinId::named("box"));
     let live = [(w2, None), (w3, None), (ask, Some(w3))];
