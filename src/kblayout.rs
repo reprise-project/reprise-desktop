@@ -407,8 +407,8 @@ mod tests {
             let kind = &h.state.menus[0].kind;
             let picks = [0, 1, 2, 3].map(|i| kind.pick(i));
             let [us, de, settings] =
-                [Row::Layout(0), Row::Layout(1), Row::Settings].map(MenuPick::Layout);
-            assert_eq!(picks, [us, de, MenuPick::Nothing, settings]);
+                [Row::Layout(0), Row::Layout(1), Row::Settings].map(|r| Some(MenuPick::Layout(r)));
+            assert_eq!(picks, [us, de, None, settings]);
             crate::spawn::record();
             h.state.pick_layout_row(Row::Settings);
             assert_eq!(crate::spawn::recorded(), ["reprise-settings"]);

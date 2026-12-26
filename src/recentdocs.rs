@@ -369,7 +369,7 @@ impl State {
         let mut depth = 0;
         while depth < self.menus.len() {
             let m = &self.menus[depth];
-            let old = Rect::new(m.x, m.y, m.layout.width, m.layout.height);
+            let old = m.rect();
             let fresh = match &m.kind {
                 MenuKind::Documents { dirs, icon_px, .. } => {
                     Some(self.documents_rows(*icon_px, *dirs))
