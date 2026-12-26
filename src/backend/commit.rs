@@ -39,6 +39,8 @@ pub const STALL: Duration = Duration::from_secs(2);
 /// By then a flip without its vblank has left the kernel's commit list (its 10 s flip_done wait,
 /// plus slack).
 pub const FLIP_LOST: Duration = Duration::from_secs(11);
+/// Device resets for one output's lost flips in a row: each turns off every monitor on the device.
+const RESET_TRIES: u32 = 3;
 /// Between modeset tries.
 pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
@@ -108,6 +110,8 @@ pub trait Frames {
     fn queue(&mut self) -> Result<(), String>;
     /// `frame_submitted`.
     fn submitted(&mut self) -> Result<(), String>;
+    /// The frame `queue` refused never shows, so the next one is drawn whole.
+    fn refused(&mut self);
     /// Power the CRTC off, dropping any pending frame.
     fn clear(&mut self) -> Result<(), String>;
 }
@@ -134,7 +138,10 @@ impl<C: Frames> Scanout<C> {
         if self.pending {
             return Err("the last frame still waits for its vblank".into());
         }
-        self.compositor.queue()?;
+        if let Err(e) = self.compositor.queue() {
+            self.compositor.refused();
+            return Err(e);
+        }
         self.pending = true;
         Ok(())
     }
@@ -354,6 +361,8 @@ pub struct Track<M> {
     /// Modeset failures in a row.
     tries: u32,
     retry_at: Option<Instant>,
+    /// Device resets since the last vblank.
+    resets: u32,
 }
 
 impl<M> Default for Track<M> {
@@ -366,6 +375,7 @@ impl<M> Default for Track<M> {
             stalled: false,
             tries: 0,
             retry_at: None,
+            resets: 0,
         }
     }
 }
@@ -397,8 +407,19 @@ impl<M> Track<M> {
         match self.phase {
             Phase::Idle => true,
             Phase::Busy { kind, .. } => !kind.blocking() && waited <= STALL,
-            Phase::Flipping { .. } => waited <= STALL || waited > FLIP_LOST,
+            Phase::Flipping { .. } => waited <= STALL || self.lost(now),
         }
+    }
+
+    fn lost(&self, now: Instant) -> bool {
+        !self.busy() && self.waited(now).is_some_and(|w| w > FLIP_LOST)
+    }
+
+    /// The flip is lost, so the output shows nothing more until the caller resets the device.
+    pub fn wants_reset(&mut self, now: Instant) -> bool {
+        let due = self.lost(now) && self.resets < RESET_TRIES;
+        self.resets += u32::from(due);
+        due
     }
 
     /// True once per stall; the output stays `stalled` until the job or flip ends.
@@ -470,6 +491,7 @@ impl<M> Track<M> {
 
     /// None when it waits for the `Done`.
     pub fn vblank(&mut self, meta: M) -> Option<M> {
+        self.resets = 0;
         if self.busy() {
             self.vblank = Some(meta);
             return None;
@@ -610,6 +632,8 @@ mod tests {
         pending: bool,
         queued: bool,
         commits: u32,
+        refuses: bool,
+        whole: bool,
     }
 
     impl Drm {
@@ -622,6 +646,9 @@ mod tests {
 
     impl Frames for Drm {
         fn queue(&mut self) -> Result<(), String> {
+            if self.refuses {
+                return Err("no memory".into());
+            }
             self.queued = true;
             if !self.pending {
                 self.submit();
@@ -635,11 +662,24 @@ mod tests {
             }
             Ok(())
         }
+        fn refused(&mut self) {
+            self.whole = true;
+        }
         fn clear(&mut self) -> Result<(), String> {
             self.pending = false;
             self.queued = false;
             Ok(())
         }
+    }
+
+    #[test]
+    fn the_frame_after_a_refused_one_is_drawn_whole() {
+        let mut s = Scanout::new(Drm { refuses: true, ..Drm::default() });
+        assert!(s.queue_frame().is_err());
+        assert!(s.whole);
+        s.refuses = false;
+        s.queue_frame().unwrap();
+        assert_eq!(s.commits, 1, "the refused frame is not waited for");
     }
 
     #[test]
@@ -738,6 +778,28 @@ mod tests {
                 "flip waiting {at} s for its vblank"
             );
         }
+    }
+
+    #[test]
+    fn a_lost_flip_resets_the_device_three_times_until_a_vblank_comes() {
+        let t0 = Instant::now();
+        let mut t = Track::<u32>::default();
+        let lose = |t: &mut Track<u32>, kind| {
+            t.sent(kind, t0);
+            let in_kernel = t.wants_reset(t0 + secs(12.0));
+            t.done(true, t0);
+            let resets = [10.9, 11.1].map(|at| t.wants_reset(t0 + secs(at)));
+            t.reset();
+            (in_kernel, resets)
+        };
+        for reset in 0..3 {
+            assert_eq!(lose(&mut t, MODESET), (false, [false, true]), "reset {reset}");
+        }
+        assert_eq!(lose(&mut t, MODESET), (false, [false; 2]), "the display stays as it is");
+        t.sent(FLIP, t0);
+        t.done(true, t0);
+        t.vblank(7);
+        assert_eq!(lose(&mut t, FLIP), (false, [false, true]), "counts from one again");
     }
 
     #[test]

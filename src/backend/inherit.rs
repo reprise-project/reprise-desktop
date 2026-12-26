@@ -143,7 +143,7 @@ pub(super) enum First {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Then {
     Keep,
-    /// From here on a lost frame resets nothing.
+    /// From here on only a lost vblank resets the device (`Track::wants_reset`).
     End,
     Reset,
 }

@@ -300,6 +300,10 @@ impl commit::Frames for Compositor {
         self.frame_submitted().map(drop).map_err(|e| format!("{e:?}"))
     }
 
+    fn refused(&mut self) {
+        self.reset_buffer_ages_keep_held();
+    }
+
     fn clear(&mut self) -> Result<(), String> {
         DrmCompositor::clear(self).map_err(|e| e.to_string())
     }
