@@ -392,26 +392,13 @@ impl Explorer {
     pub(crate) fn ask_mount_image(&mut self, path: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         self.raise(Dialog::Confirm(crate::dialogs::Confirm {
-            title: reprisefs::udisks::mount_title(),
-            text: reprisefs::udisks::mount_text(&name),
-            min_text_h: None,
-            template: reprisekit::controls::dlgtemplate::Template::MessageBox,
-            icon: crate::icons::IconSlot::chrome(&mut ctx.icons, repriseapp::WARNING_ICON, 32),
-            paths: vec![path.clone()],
-            erase: false,
-            erase_each: Vec::new(),
-            empty_bin: None,
-            bin: None,
-            focus: None,
-            too_big: None,
-            undo: None,
-            script: None,
             mount: true,
-            job: None,
-            in_zip: None,
-            consent: None,
-            launcher: None,
-            no_undo: None,
+            ..crate::dialogs::Confirm::new(
+                reprisefs::udisks::mount_title(),
+                reprisefs::udisks::mount_text(&name),
+                crate::icons::IconSlot::chrome(&mut ctx.icons, repriseapp::WARNING_ICON, 32),
+                vec![path.clone()],
+            )
         }))
     }
 

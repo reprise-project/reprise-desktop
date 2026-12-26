@@ -396,25 +396,23 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
         let (mut ctx, mut ex) = folder_window(&dest);
         copied_earlier(&dest, &mut ex);
         let pending = PendingPut {
-            label: None,
-            bins: None,
-            items: vec![PutItem {
-                src: t.path().join("Reports"),
-                display_name: "Reports".into(),
-                is_app: false,
-                tell: None,
-                op: DropOp::Copy,
-                shortcut: Box::new(|_| None),
-                replace: None,
-                sub: None,
-            }],
-            folders: vec![true],
-            dir: dest,
             select_landed: false,
-            cut: None,
-            zip: None,
-            taken: Default::default(),
-            op: DropOp::Copy,
+            ..PendingPut::new(
+                DropOp::Copy,
+                vec![PutItem {
+                    src: t.path().join("Reports"),
+                    display_name: "Reports".into(),
+                    is_app: false,
+                    tell: None,
+                    op: DropOp::Copy,
+                    shortcut: Box::new(|_| None),
+                    replace: None,
+                    sub: None,
+                }],
+                vec![true],
+                dest,
+                None,
+            )
         };
         let items = pending.items();
         ex.start_put(pending, items, &ctx);

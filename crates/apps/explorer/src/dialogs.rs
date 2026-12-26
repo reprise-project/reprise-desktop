@@ -111,6 +111,32 @@ pub(crate) use repriseapp::ERROR_ICON;
 pub(crate) const TRASH_ICON: &[&str] = &["user-trash-full"];
 
 impl Confirm {
+    /// With nothing more set, Yes deletes `paths`.
+    pub(crate) fn new(title: String, text: String, icon: IconSlot, paths: Vec<PathBuf>) -> Confirm {
+        Confirm {
+            title,
+            text,
+            min_text_h: None,
+            template: Template::MessageBox,
+            icon,
+            paths,
+            erase: false,
+            erase_each: Vec::new(),
+            empty_bin: None,
+            bin: None,
+            focus: None,
+            too_big: None,
+            undo: None,
+            script: None,
+            mount: false,
+            job: None,
+            in_zip: None,
+            consent: None,
+            launcher: None,
+            no_undo: None,
+        }
+    }
+
     pub(crate) fn buttons(&self) -> Vec<String> {
         if let Some(ask) = &self.launcher {
             return ask.buttons().iter().map(|b| b.label()).collect();
@@ -823,29 +849,16 @@ impl Explorer {
         let (title, text) = reprisefs::bincap::delete_prompt(kind, name, count, erase, no_bin);
         let min_text_h = (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H);
         Confirm {
-            title,
-            text,
             min_text_h,
             template: match kind {
                 ConfirmKind::Multiple => Template::MultiDelete,
                 ConfirmKind::File | ConfirmKind::Folder => Template::MessageBox,
             },
-            icon,
             erase_each: vec![erase; paths.len()],
-            paths,
             erase,
             empty_bin,
             bin,
-            focus: None,
-            too_big: None,
-            undo: None,
-            script: None,
-            mount: false,
-            job: None,
-            in_zip: None,
-            consent: None,
-            launcher: None,
-            no_undo: None,
+            ..Confirm::new(title, text, icon, paths)
         }
     }
 
@@ -872,26 +885,13 @@ impl Explorer {
         }
         repriseapp::sound::event(repriseapp::sound::Event::Error);
         self.raise(Dialog::Confirm(Confirm {
-            title: title.to_string(),
-            text,
-            min_text_h: None,
-            template: Template::MessageBox,
-            icon: IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32),
-            paths: Vec::new(),
-            erase: false,
-            erase_each: Vec::new(),
-            empty_bin: None,
-            bin: None,
-            focus: None,
-            too_big: None,
-            undo: None,
-            script: None,
-            mount: false,
             job: Some(asked),
-            in_zip: None,
-            consent: None,
-            launcher: None,
-            no_undo: None,
+            ..Confirm::new(
+                title.to_string(),
+                text,
+                IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32),
+                Vec::new(),
+            )
         }))
     }
 
@@ -943,27 +943,16 @@ impl Explorer {
         ask: reprisefs::program::LauncherAsk,
         ctx: &mut Ctx,
     ) -> Reply {
+        let text = ask.text.clone();
         self.raise(Dialog::Confirm(Confirm {
-            title: reprisefs::program::ask_title(),
-            text: ask.text.clone(),
-            min_text_h: None,
-            template: Template::MessageBox,
-            icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
-            paths: vec![path.to_path_buf()],
-            erase: false,
-            erase_each: Vec::new(),
-            empty_bin: None,
-            bin: None,
-            focus: None,
-            too_big: None,
-            undo: None,
-            script: None,
-            mount: false,
-            job: None,
-            in_zip: None,
             consent: Some(form::Arm::prompt(std::time::Instant::now())),
             launcher: Some(Box::new(ask)),
-            no_undo: None,
+            ..Confirm::new(
+                reprisefs::program::ask_title(),
+                text,
+                IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
+                vec![path.to_path_buf()],
+            )
         }))
     }
 
@@ -974,26 +963,13 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         self.raise(Dialog::Confirm(Confirm {
-            title: tr!("removing-no-undo-title"),
-            text: tr!("removing-no-undo"),
-            min_text_h: None,
-            template: Template::MessageBox,
-            icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
-            paths: Vec::new(),
-            erase: false,
-            erase_each: Vec::new(),
-            empty_bin: None,
-            bin: None,
-            focus: None,
-            too_big: None,
-            undo: None,
-            script: None,
-            mount: false,
-            job: None,
-            in_zip: None,
-            consent: None,
-            launcher: None,
             no_undo: Some(Box::new(job)),
+            ..Confirm::new(
+                tr!("removing-no-undo-title"),
+                tr!("removing-no-undo"),
+                IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
+                Vec::new(),
+            )
         }))
     }
 
@@ -1045,26 +1021,14 @@ impl Explorer {
         let consent =
             (question.asked == Asked::Allow).then(|| form::Arm::prompt(std::time::Instant::now()));
         self.raise(Dialog::Confirm(Confirm {
-            title: reprisefs::program::ask_title(),
-            text,
-            min_text_h: None,
-            template: Template::MessageBox,
-            icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
-            paths: std::iter::once(path.to_path_buf()).chain(docs).collect(),
-            erase: false,
-            erase_each: Vec::new(),
-            empty_bin: None,
-            bin: None,
-            focus: None,
-            too_big: None,
-            undo: None,
             script: Some((open, question)),
-            mount: false,
-            job: None,
-            in_zip: None,
             consent,
-            launcher: None,
-            no_undo: None,
+            ..Confirm::new(
+                reprisefs::program::ask_title(),
+                text,
+                IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
+                std::iter::once(path.to_path_buf()).chain(docs).collect(),
+            )
         }))
     }
 

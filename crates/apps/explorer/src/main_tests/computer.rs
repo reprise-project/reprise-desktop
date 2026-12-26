@@ -570,14 +570,9 @@ fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
     let (mut ctx, mut ex) = window_at(test_ctx(), Place::Computer);
     let mut plugged = ex.drives.clone();
     plugged.push(reprisefs::places::Drive {
-        mount: "/run/media/u/STICK".into(),
-        device: "/dev/sdb1".into(),
         fs: "vfat".into(),
         label: Some("STICK".into()),
-        removable: true,
-        optical: false,
-        space: Default::default(),
-        twin: false,
+        ..space_drive("/run/media/u/STICK", "/dev/sdb1", true)
     });
     ex.run(Command::AddressFocus, &mut ctx);
     for ch in "/srv".chars() {

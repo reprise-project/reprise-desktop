@@ -1358,14 +1358,7 @@ pub(crate) mod tests {
         let before = ex.tip.as_ref().expect("a tip").lines.clone();
         assert!(before[0].starts_with("Type: "), "{before:?}");
 
-        ex.thumbs.deliver(Done {
-            sized: true,
-            path,
-            thumb: Canvas::new(4, 3),
-            dims: (800, 600),
-            generation: ex.generation,
-            scale: 1,
-        });
+        ex.thumbs.deliver(Done { thumb: Canvas::new(4, 3), ..picture_done(&ex, &path) });
         let reply = ex.wake(&mut ctx);
 
         assert!(reply.redraw);
@@ -1512,12 +1505,8 @@ pub(crate) mod tests {
         assert_ne!(a, before, "the sort moved a.png");
 
         ex.thumbs.deliver(Done {
-            sized: true,
-            path: dir.path().join("a.png"),
             thumb: Canvas::new(4, 3),
-            dims: (800, 600),
-            generation: ex.generation,
-            scale: 1,
+            ..picture_done(&ex, &dir.path().join("a.png"))
         });
         ex.wake(&mut ctx);
 
@@ -1544,14 +1533,7 @@ pub(crate) mod tests {
         assert!(ex.thumbs.asked(&picture, 1), "the picture is asked for");
         assert!(!ex.thumbs.asked(&trip, 1), "the folder itself is not");
 
-        ex.thumbs.deliver(Done {
-            sized: true,
-            path: picture.clone(),
-            thumb: Canvas::new(4, 3),
-            dims: (800, 600),
-            generation: ex.generation,
-            scale: 1,
-        });
+        ex.thumbs.deliver(Done { thumb: Canvas::new(4, 3), ..picture_done(&ex, &picture) });
         assert!(ex.wake(&mut ctx).redraw);
         let trip_at = index_of(&ex, "trip");
         let e = &ex.sv.entries[trip_at];
@@ -1573,14 +1555,7 @@ pub(crate) mod tests {
             ex.run(crate::commands::Command::Mode(mode), ctx);
             ex.follow_scale(1, ctx);
             assert!(ex.thumbs.asked(&path, 1), "{mode:?} asks for its own size");
-            ex.thumbs.deliver(Done {
-                sized: true,
-                path: path.clone(),
-                thumb: Canvas::new(400, 300),
-                dims: (800, 600),
-                generation: ex.generation,
-                scale: 1,
-            });
+            ex.thumbs.deliver(Done { thumb: Canvas::new(400, 300), ..picture_done(ex, &path) });
             ex.wake(ctx);
             let at = |n| &ex.sv.entries[index_of(ex, n)];
             let thumb = at("a.png").thumb.as_ref().expect("a thumbnail");
@@ -1602,12 +1577,9 @@ pub(crate) mod tests {
         let path = dir.path().join("a.png");
         let deliver = |ex: &mut Explorer, ctx: &mut Ctx, scale: i32| {
             ex.thumbs.deliver(Done {
-                sized: true,
-                path: path.clone(),
                 thumb: Canvas::new(400, 300),
-                dims: (800, 600),
-                generation: ex.generation,
                 scale,
+                ..picture_done(ex, &path)
             });
             ex.wake(ctx);
         };
@@ -1730,14 +1702,7 @@ pub(crate) mod tests {
         assert!(ex.thumbs.asked(&path, 1), "asked for in Details view");
         let mut thumb = Canvas::new(94, 71);
         thumb.pixels.fill(0xff20_8040);
-        ex.thumbs.deliver(Done {
-            sized: true,
-            path,
-            thumb,
-            dims: (800, 600),
-            generation: ex.generation,
-            scale: 1,
-        });
+        ex.thumbs.deliver(Done { thumb, ..picture_done(&ex, &path) });
         ex.wake(&mut ctx);
         let icon = ex.details.facts.icon.as_ref().expect("the thumbnail");
         assert_eq!((icon.width, icon.height), (48, 36));
@@ -1759,14 +1724,7 @@ pub(crate) mod tests {
             (i, ex.items[i].path.clone())
         };
         let (a, a_path) = pick(&mut ex, &mut ctx, "a.png");
-        ex.thumbs.deliver(Done {
-            sized: true,
-            path: a_path.clone(),
-            thumb: Canvas::new(94, 71),
-            dims: (800, 600),
-            generation: ex.generation,
-            scale: 1,
-        });
+        ex.thumbs.deliver(picture_done(&ex, &a_path));
         ex.wake(&mut ctx);
         assert!(ex.sv.entries[a].thumb.is_some());
 
@@ -1787,14 +1745,7 @@ pub(crate) mod tests {
         let asked_at = ex.generation;
         ex.sv.selection.set = [index_of(&ex, "b.txt")].into();
         ex.refresh_chrome(&mut ctx);
-        ex.thumbs.deliver(Done {
-            sized: true,
-            path: ex.items[a].path.clone(),
-            thumb: Canvas::new(94, 71),
-            dims: (800, 600),
-            generation: asked_at,
-            scale: 1,
-        });
+        ex.thumbs.deliver(Done { generation: asked_at, ..picture_done(&ex, &ex.items[a].path) });
         ex.wake(&mut ctx);
         assert!(ex.sv.entries[a].thumb.is_none());
     }
@@ -2150,18 +2101,14 @@ pub(crate) mod tests {
         let place = Place::Folder(sub);
         let read = ex.reader(place.clone(), &ctx);
         let (answer, gate) = std::sync::mpsc::channel::<()>();
-        ex.reading = Some(crate::Reading {
-            key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
-            begun: 0,
-            job: repriseapp::listjob::Job::spawn(None, move || {
+        ex.reading = Some(crate::Reading::new(
+            (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
+            0,
+            repriseapp::listjob::Job::spawn(None, move || {
                 gate.recv().ok();
                 read()
             }),
-            again: false,
-            after: Vec::new(),
-            fresh: false,
-            asked: true,
-        });
+        ));
         let before = ex.place.clone();
 
         assert_eq!(ex.refresh(&mut ctx), Reply::none(), "the read is newer");
@@ -2182,18 +2129,14 @@ pub(crate) mod tests {
         let place = Place::Folder(dir.path().join("sub"));
         let before = ex.reader(place.clone(), &ctx)();
         let (answer, gate) = std::sync::mpsc::channel::<()>();
-        ex.reading = Some(crate::Reading {
-            key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
-            begun: 0,
-            job: repriseapp::listjob::Job::spawn(None, move || {
+        ex.reading = Some(crate::Reading::new(
+            (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
+            0,
+            repriseapp::listjob::Job::spawn(None, move || {
                 gate.recv().ok();
                 before
             }),
-            again: false,
-            after: Vec::new(),
-            fresh: false,
-            asked: true,
-        });
+        ));
 
         ex.go(home.clone(), &mut ctx);
         assert!(ex.reading.is_none());
@@ -2217,15 +2160,11 @@ pub(crate) mod tests {
         let (mut ctx, dir, mut ex) = explorer(test_ctx());
         let place = ex.place.clone();
         let before = ex.reader(place.clone(), &ctx)();
-        ex.reading = Some(crate::Reading {
-            key: (place, ex.folders.show_hidden, ctx.icons.scale()),
-            begun: 0,
-            job: repriseapp::listjob::Job::spawn(None, move || before),
-            again: false,
-            after: Vec::new(),
-            fresh: false,
-            asked: true,
-        });
+        ex.reading = Some(crate::Reading::new(
+            (place, ex.folders.show_hidden, ctx.icons.scale()),
+            0,
+            repriseapp::listjob::Job::spawn(None, move || before),
+        ));
         dir.file("late.txt", "x");
 
         ex.refresh(&mut ctx);
@@ -2342,12 +2281,8 @@ pub(crate) mod tests {
         ex.refresh(&mut ctx);
         for name in ["a.png", "c.png"] {
             ex.thumbs.deliver(Done {
-                sized: true,
-                path: dir.path().join(name),
                 thumb: Canvas::new(4, 3),
-                dims: (800, 600),
-                generation: ex.generation,
-                scale: 1,
+                ..picture_done(&ex, &dir.path().join(name))
             });
         }
         ex.wake(&mut ctx);

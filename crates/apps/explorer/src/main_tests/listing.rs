@@ -1112,18 +1112,14 @@ fn typing_while_the_folder_read_hangs_starts_no_other_read() {
     let mut ex = test_explorer(place.clone(), &mut ctx);
     let read = ex.reader(place.clone(), &ctx);
     let (answer, gate) = std::sync::mpsc::channel::<()>();
-    ex.reading = Some(crate::Reading {
-        key: (place, ex.folders.show_hidden, ctx.icons.scale()),
-        begun: 0,
-        job: repriseapp::listjob::Job::spawn(None, move || {
+    ex.reading = Some(crate::Reading::new(
+        (place, ex.folders.show_hidden, ctx.icons.scale()),
+        0,
+        repriseapp::listjob::Job::spawn(None, move || {
             gate.recv().ok();
             read()
         }),
-        again: false,
-        after: Vec::new(),
-        fresh: false,
-        asked: true,
-    });
+    ));
 
     for text in ["r", "re", "rep", "oth"] {
         narrow_to(&mut ex, text, &mut ctx);
