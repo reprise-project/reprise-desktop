@@ -14,12 +14,13 @@ use reprisekit::raster::{Canvas, fit_size};
 use smithay::reexports::calloop::{
     Interest, Mode, PostAction, RegistrationToken, generic::Generic,
 };
-use smithay::wayland::selection::data_device::data_device_selection_alive;
+use smithay::wayland::selection::{SelectionTarget, data_device::data_device_selection_alive};
 
 use crate::clipboard::{Offer, TEXT_MIMES};
 use crate::compositor::State;
 use reprisefs::dropdata::{Mark, is_mark};
 use reprisefs::names::shown_line;
+use reprisefs::pipe::{self, PasteBuf};
 
 pub const MAX_ENTRIES: usize = 25;
 pub const MAX_BYTES: usize = 10 << 20;
@@ -400,14 +401,8 @@ struct Capture {
     step: Option<Step>,
     watch: Option<RegistrationToken>,
     timer: Option<RegistrationToken>,
-    buf: Vec<u8>,
+    buf: PasteBuf,
     got: Got,
-}
-
-enum Read {
-    More,
-    Done,
-    TooLarge,
 }
 
 impl State {
@@ -441,7 +436,7 @@ impl State {
             step: None,
             watch: None,
             timer: None,
-            buf: Vec::new(),
+            buf: PasteBuf::default(),
             got: Got::default(),
         });
         self.next_history_step();
@@ -470,8 +465,8 @@ impl State {
             return;
         }
         self.clip.offered.clear();
-        if let Some(id) = self.panels.history.live {
-            self.clip_offer_entry(id);
+        if !self.panels.history.live.is_some_and(|id| self.clip_offer_entry(id)) {
+            self.wayland_selection_to_x11(SelectionTarget::Clipboard, None);
         }
     }
 
@@ -497,8 +492,6 @@ impl State {
         if let Some(t) = c.timer.take() {
             self.handle.remove(t);
         }
-        // The watch of the step before removed itself.
-        c.buf = Vec::new();
         let Some(step) = c.steps.pop_front() else {
             let (got, mark) = (std::mem::take(&mut c.got), c.mark.clone());
             self.panels.history.capture = None;
@@ -526,6 +519,8 @@ impl State {
         let Some(c) = self.panels.history.capture.as_mut() else {
             return;
         };
+        // The watch of the step before removed itself.
+        c.buf = PasteBuf::capped(step.limit());
         c.step = Some(step);
         let Ok(watch) = watch else {
             log::warn!("clipboard history: cannot watch the pipe");
@@ -539,16 +534,19 @@ impl State {
     }
 
     fn history_timed_out(&mut self, generation: u64) {
-        let Some(c) = self.panels.history.capture.as_mut() else {
+        let Some(c) = self.panels.history.capture.as_mut().filter(|c| c.generation == generation)
+        else {
             return;
         };
-        if c.generation != generation {
-            return;
-        }
         log::debug!("clipboard history: the selection owner did not answer in time");
         // The timer drops itself.
         c.timer = None;
-        self.abandon_history_read();
+        if let Some(watch) = c.watch.take() {
+            self.handle.remove(watch);
+        }
+        // Records what came before; the hint is read first, so that is no secret.
+        c.steps.clear();
+        self.next_history_step();
     }
 
     fn history_readable(&mut self, generation: u64, pipe: impl std::io::Read) -> PostAction {
@@ -559,24 +557,24 @@ impl State {
         let Some(step) = c.step.clone() else {
             return PostAction::Remove;
         };
-        match read_some(pipe, &mut c.buf, step.limit()) {
-            Read::More => return PostAction::Continue,
-            Read::TooLarge if matches!(step, Step::Extra(_)) => {
+        match c.buf.read_some(pipe) {
+            pipe::Got::More => return PostAction::Continue,
+            pipe::Got::TooLarge => {
                 c.watch = None;
-                self.next_history_step();
+                if c.got.text.is_some() || c.got.png.is_some() {
+                    self.next_history_step();
+                } else {
+                    log::debug!("clipboard history: the selection is too large to keep");
+                    self.abandon_history_read();
+                }
                 return PostAction::Remove;
             }
-            Read::TooLarge => {
-                log::debug!("clipboard history: the selection is too large to keep");
-                c.watch = None;
-                self.abandon_history_read();
-                return PostAction::Remove;
-            }
-            Read::Done => {}
+            pipe::Got::Done => {}
         }
         // This watch goes with the return.
         c.watch = None;
-        let bytes = std::mem::take(&mut c.buf);
+        let buf = std::mem::take(&mut c.buf);
+        let bytes = buf.bytes();
         match step {
             Step::Hint => {
                 if bytes.trim_ascii() == b"secret" {
@@ -682,30 +680,6 @@ impl State {
             self.clip_thumb_ready(id, &thumb);
         }
         self.next_thumb();
-    }
-}
-
-fn read_some(mut pipe: impl std::io::Read, buf: &mut Vec<u8>, limit: usize) -> Read {
-    let mut chunk = [0u8; 16 * 1024];
-    match pipe.read(&mut chunk) {
-        Ok(0) => Read::Done,
-        Ok(n) if buf.len() + n > limit => Read::TooLarge,
-        Ok(n) => {
-            buf.extend_from_slice(&chunk[..n]);
-            Read::More
-        }
-        Err(e)
-            if matches!(
-                e.kind(),
-                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
-            ) =>
-        {
-            Read::More
-        }
-        Err(e) => {
-            log::debug!("clipboard history: read: {e}");
-            Read::Done
-        }
     }
 }
 
@@ -1132,12 +1106,37 @@ mod tests {
     }
 
     #[test]
-    fn a_read_stops_at_the_steps_limit() {
-        let mut buf = Vec::new();
-        assert!(matches!(read_some(&b"0123456789"[..], &mut buf, 64), Read::More));
-        assert_eq!(buf, b"0123456789");
-        assert!(matches!(read_some(&b""[..], &mut buf, 64), Read::Done));
-        let mut buf = Vec::new();
-        assert!(matches!(read_some(&[0u8; 65][..], &mut buf, 64), Read::TooLarge));
+    fn a_type_that_fails_costs_no_text_read_before_it() {
+        type Fails = fn(&mut State, u64);
+        let late: Fails = |s, generation| s.history_timed_out(generation);
+        let large: Fails = |s, generation| {
+            let more = |s: &mut State| s.history_readable(generation, &[0u8; 1 << 14][..]);
+            while more(s) == PostAction::Continue {}
+        };
+        for (mimes, failing, fails, kept) in [
+            (["text/plain", "text/html"], "text/html", late, true),
+            (["text/plain", PNG], PNG, large, true),
+            (["text/plain", HINT], HINT, late, false),
+            (["text/plain", HINT], "text/plain", large, false),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            h.map_toplevel(&mut c, "test.app", 300, 200);
+            c.copy(&mimes, b"text");
+            c.queue.flush().expect("client flush");
+            h.until("the history reads", |s| s.panels.history.reading().is_some());
+            while h.state.panels.history.reading() != Some(failing) {
+                c.hear();
+                h.dispatch();
+            }
+            let generation = h.state.panels.history.generation;
+            fails(&mut h.state, generation);
+            c.hang_up();
+            h.run_for(50);
+            let labels = labels(&h.state.panels.history.history);
+            assert_eq!(labels == ["text"], kept, "{mimes:?} without {failing}: {labels:?}");
+            assert_eq!(h.state.clip_has_text(), kept, "{mimes:?} without {failing}");
+        }
     }
 }

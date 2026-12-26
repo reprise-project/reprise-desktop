@@ -876,10 +876,7 @@ impl Harness {
         for _ in 0..4 {
             c.queue.flush().expect("client flush");
             self.dispatch();
-            if let Some(guard) = c.queue.prepare_read() {
-                let _ = guard.read();
-            }
-            c.queue.dispatch_pending(&mut c.side).expect("client dispatch");
+            c.hear();
         }
     }
 
@@ -1616,6 +1613,14 @@ impl TestClient {
         let popup = xdg.get_popup(Some(parent), &positioner, &qh, ());
         positioner.destroy();
         Popup { surface, xdg, popup }
+    }
+
+    /// Takes in what the compositor sent, and answers it.
+    pub fn hear(&mut self) {
+        if let Some(guard) = self.queue.prepare_read() {
+            let _ = guard.read();
+        }
+        self.queue.dispatch_pending(&mut self.side).expect("client dispatch");
     }
 
     /// Closes the connection as a client that exits does; the compositor reads the hang-up on

@@ -1931,6 +1931,22 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_gone_with_its_program_leaves_x11_programs_nothing_to_paste() {
+        let config = crate::config::Config::parse("[clipboard]\nhistory = false\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let clipboard = atom(x.conn(), b"CLIPBOARD");
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        c.copy(&[HELD_AS], b"copied");
+        h.roundtrip(&mut c);
+        h.until("X11 hears of the copy", |_| owner_now(x.conn(), clipboard) != x11rb::NONE);
+        c.hang_up();
+        h.until("X11 hears it is gone", |_| owner_now(x.conn(), clipboard) == x11rb::NONE);
+    }
+
+    #[test]
     fn a_copied_password_is_not_announced_again_to_x11_programs_but_still_pastes() {
         let (mut h, x, (_files, wayland)) = typing_beside_x11();
         let app = h.map_x11(&x, "app", 300, 200);
@@ -2527,17 +2543,16 @@ mod tests {
         conn.intern_atom(false, name).expect("intern_atom").reply().expect("an atom").atom
     }
 
+    fn owner_now(conn: &x11rb::rust_connection::RustConnection, selection: u32) -> u32 {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        conn.get_selection_owner(selection).unwrap().reply().expect("the owner").owner
+    }
+
     /// The owner of `selection` once there is one.
     fn owner_of(conn: &x11rb::rust_connection::RustConnection, selection: u32) -> u32 {
-        use x11rb::protocol::xproto::ConnectionExt as _;
         let end = Instant::now() + Duration::from_secs(60);
         loop {
-            let owner = conn
-                .get_selection_owner(selection)
-                .expect("get_selection_owner")
-                .reply()
-                .expect("the owner")
-                .owner;
+            let owner = owner_now(conn, selection);
             if owner != x11rb::NONE {
                 return owner;
             }
