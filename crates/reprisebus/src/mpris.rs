@@ -4,6 +4,7 @@
 use crate::PROPERTIES;
 use crate::bounded::{self, Dict, Value};
 use crate::follow::{Feed, Run, follow};
+use crate::peer::AppIdentity;
 use futures_util::stream::{self, StreamExt};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::{Receiver, channel};
@@ -218,14 +219,21 @@ async fn read(conn: &Connection, name: &str) -> Option<(Dict, String, String)> {
     Some((props, text("Identity").to_string(), entry))
 }
 
+/// The app of a player, and the desktop entry it may name: only a program outside any sandbox names
+/// another's.
+fn plays_for(owner: AppIdentity, named: String) -> (Option<String>, String) {
+    match owner {
+        AppIdentity::Host { desktop_id } => (desktop_id, named),
+        AppIdentity::Sandboxed { app_id } => (Some(app_id.clone()), app_id),
+        AppIdentity::Unknown => (None, String::new()),
+    }
+}
+
 async fn read_about(conn: &Connection, name: &str, owner: &str) -> Option<(Dict, About)> {
     let (props, identity, desktop_entry) = read(conn, name).await?;
     let pid = crate::process_id(conn, owner).await.ok();
-    let app = match crate::peer::app_identity(conn, owner).await {
-        crate::peer::AppIdentity::Sandboxed { app_id } => Some(app_id),
-        crate::peer::AppIdentity::Host { desktop_id } => desktop_id,
-        crate::peer::AppIdentity::Unknown => None,
-    };
+    let from = crate::peer::app_identity(conn, owner).await;
+    let (app, desktop_entry) = plays_for(from, desktop_entry);
     let about = About { identity, desktop_entry, owner: owner.to_string(), pid, app };
     Some((props, about))
 }
@@ -377,6 +385,22 @@ mod tests {
 
     fn newest(p: &Players) -> Option<String> {
         p.newest().map(|(n, _)| n.to_string())
+    }
+
+    #[test]
+    fn only_a_player_outside_a_sandbox_names_a_desktop_entry() {
+        let some = |s: &str| Some(s.to_string());
+        for (owner, app, entry) in [
+            (AppIdentity::Host { desktop_id: some("mpv") }, some("mpv"), "firefox"),
+            (
+                AppIdentity::Sandboxed { app_id: "org.a.Tunes".into() },
+                some("org.a.Tunes"),
+                "org.a.Tunes",
+            ),
+            (AppIdentity::Unknown, None, ""),
+        ] {
+            assert_eq!(plays_for(owner, "firefox".into()), (app, entry.to_string()));
+        }
     }
 
     #[test]
