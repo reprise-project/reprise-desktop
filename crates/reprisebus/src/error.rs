@@ -46,6 +46,9 @@ pub fn message(e: &zbus::Error) -> Option<&str> {
 /// None when `dismissed` (usually [`crate::polkit::dismissed`]) says the user dismissed the
 /// password prompt. A refusal and a failed call read alike, so the prompt is asked about first.
 pub fn to_tell(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Told> {
+    if crate::polkit::unanswered(&e) {
+        return Some(Told::TimedOut);
+    }
     if crate::polkit::gave_up(&e) {
         return Some(Told::GaveUp);
     }

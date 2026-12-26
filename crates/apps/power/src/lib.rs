@@ -439,7 +439,11 @@ impl PowerApp {
             (false, Some(cookie)) => awake::release(conn, cookie),
             (true, None) => match awake::hold(conn) {
                 Ok(cookie) => self.awake = Some(cookie),
-                Err(e) => self.fail(tr!("awake-failed", error = e.to_string())),
+                Err(e) => {
+                    let why = reprisebus::error::to_tell(e, || false);
+                    let why = why.map(|told| reprisebus::told_text!(told)).unwrap_or_default();
+                    self.fail(tr!("awake-failed", error = why));
+                }
             },
             (_, held) => self.awake = held,
         }
@@ -1333,6 +1337,14 @@ mod tests {
         app.sheet = None;
         app.build(None);
         assert_eq!(awake_checks(&app, &sent).0, Some(true), "a new sheet shows the held cookie");
+
+        let empty = reprisebus::testbus::bus();
+        let conn = reprisebus::wait(reprisebus::testbus::connect(&empty.1));
+        app.awake = None;
+        app.switch_awake(&conn, true);
+        let said = app.error.shown().map(|b| b.fields.text.clone()).unwrap();
+        assert!(!said.contains("DBus.Error"), "{said}");
+        assert_eq!(awake_checks(&app, &sent), (Some(false), Some(false)));
     }
 
     #[test]

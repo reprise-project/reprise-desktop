@@ -9,6 +9,7 @@ use std::time::Duration;
 use reprisekit::tr;
 
 use futures_util::StreamExt;
+use reprisebus::error::to_tell;
 use reprisebus::polkit::{self, Told};
 use reprisebus::{On, property};
 
@@ -141,7 +142,7 @@ pub fn apply(change: &Change) -> Result<System, Option<Told>> {
     }
     let mut made = change.auto_zone.is_some();
     zbus::block_on(async {
-        let conn = connect(None).await.map_err(text)?;
+        let conn = connect(None).await.map_err(|e| to_tell(e, || false))?;
         apply_on(&conn, change, &mut made).await
     })
     .map_err(|told| told.map(|told| of_clock(told.after(made))))
@@ -188,7 +189,7 @@ async fn apply_on(
     if change.ntp == Some(true) {
         call(conn, "SetNTP", &(true, true)).await?;
     }
-    read_system(conn).await.map_err(text)
+    read_system(conn).await.map_err(|e| to_tell(e, || false))
 }
 
 /// polkit's `set-time` implies `set-ntp` and `set-timezone`, so one kept password for it covers
@@ -212,10 +213,6 @@ async fn authorize_time(conn: &zbus::Connection) -> Result<(), Option<Told>> {
 /// The message box text; None for a dismissed prompt.
 pub fn message(told: Option<Told>) -> Option<String> {
     told.map(|told| reprisebus::told_text!(told))
-}
-
-fn text(e: zbus::Error) -> Option<Told> {
-    Some(Told::Text(e.to_string()))
 }
 
 async fn call<B>(conn: &zbus::Connection, method: &str, body: &B) -> Result<(), Option<Told>>
@@ -431,6 +428,17 @@ mod tests {
                 assert!(matches!(answer, Err(Some(Told::Text(_)))), "{answer:?}");
                 assert_eq!(was, made, "after {fails_after}");
             }
+        }
+
+        #[test]
+        fn a_clock_that_cannot_be_read_back_is_told_without_the_name_of_the_error() {
+            let bus = reprisebus::testbus::bus_with_no_services();
+            let answer = zbus::block_on(async {
+                let client = reprisebus::testbus::connect(&bus.1).await;
+                apply_on(&client, &Change::default(), &mut false).await
+            });
+            let said = message(answer.err().flatten()).expect("a reason");
+            assert!(!said.contains("DBus.Error"), "{said}");
         }
 
         fn off_and_set() -> Change {

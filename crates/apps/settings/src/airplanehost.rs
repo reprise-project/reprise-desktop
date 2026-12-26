@@ -33,7 +33,7 @@ fn read() -> Option<Mode> {
 fn set(on: bool) -> Reading {
     let failed = match reprisebus::system() {
         Ok(conn) => reprisebus::wait(airplane::set(&conn, on)).err(),
-        Err(e) => Some(e.to_string()),
+        Err(e) => reprisebus::error::to_tell(e, || false).map(|told| reprisebus::told_text!(told)),
     };
     Reading {
         state: read(),

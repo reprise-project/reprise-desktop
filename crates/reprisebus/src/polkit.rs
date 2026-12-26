@@ -746,7 +746,9 @@ mod tests {
             let limits = Limits { call: Duration::from_secs(20), service: SHORT, ..BRIEF };
             let e = zbus::block_on(asking_with(limits, call, &f, || p.withdraw())).unwrap_err();
             assert!(gave_up(&e), "{open:?}");
-            (told(&e, |_| true, || false), p.withdrawals.get() > 0)
+            let told = told(&e, |_| true, || false);
+            assert_eq!(crate::error::to_tell(e, || false), told);
+            (told, p.withdrawals.get() > 0)
         };
         assert_eq!(ends(Some(1), false), (Some(Told::TimedOut), true));
         for open in [Some(0), None] {
