@@ -27,7 +27,10 @@ fn a_second_press_on_a_row_in_time_and_place_activates_it() {
     let (x, y) = (lay.body.x + 10, lay.body.y + 3);
     let press = |lv: &mut ListView, x: i32, y: i32, time: u32| {
         let at = Click { x, y, time, double_ms: 500 };
-        lv.activated(lv.hit(&lay, x, y), at)
+        let hit = lv.hit(&lay, x, y);
+        let activated = lv.activated(hit, at);
+        lv.pointer(Input::Press(x, y), &lay, lay.body, false);
+        activated
     };
     assert_eq!(press(&mut lv, x, y, 1000), None, "a first press");
     assert_eq!(press(&mut lv, x + 4, y + 4, 1499), Some(0), "the same row");
@@ -42,6 +45,9 @@ fn a_second_press_on_a_row_in_time_and_place_activates_it() {
     press(&mut lv, x, y, 9000);
     press(&mut lv, x, lay.body.bottom() - 2, 9100);
     assert_eq!(press(&mut lv, x, y, 9200), None, "the background between");
+    press(&mut lv, x, y, 11000);
+    lv.selection.set_only(Some(2));
+    assert_eq!(press(&mut lv, x, y, 11100), None, "sorted again: another row stands there");
 }
 
 #[test]
@@ -859,6 +865,7 @@ fn a_row_check_box_toggles_on_the_release_over_it() {
     use crate::pointer::Interaction;
     let mut lv = view(3);
     lv.checks = Some(vec![false; 3]);
+    lv.selection.set_only(Some(1));
     let on = |lv: &ListView, i: usize| lv.checks.as_ref().unwrap()[i];
 
     assert!(lv.press_check(Hit::Check(1)), "the press draws it held");
@@ -883,6 +890,10 @@ fn a_row_check_box_toggles_on_the_release_over_it() {
     assert_eq!(lv.release_check(Hit::Check(1)), Some(1));
     assert!(!on(&lv, 1), "back on, the release toggles it");
 
+    lv.press_check(Hit::Check(1));
+    lv.selection.set_only(Some(2));
+    assert_eq!(lv.release_check(Hit::Check(1)), None, "sorted again: another row stands there");
+
     assert!(!lv.press_check(Hit::Row(0)), "the row's text holds no box");
     assert!(!lv.motion_check(Hit::Check(0)), "nothing held lights");
     assert_eq!(lv.release_check(Hit::Check(0)), None);
@@ -896,6 +907,7 @@ fn a_held_blue_row_box_draws_pressed_and_ticks_on_the_release() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut lv = view(3);
     lv.checks = Some(vec![false; 3]);
+    lv.selection.set_only(Some(0));
     let r = Rect::new(0, 0, 300, 100);
     let lay = layout(&lv, r, &cm);
     let cr = lv.check_rect(&lay, 0);

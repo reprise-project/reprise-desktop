@@ -221,9 +221,6 @@ pub struct Chooser {
     /// The pointer is over the list: a refresh keeps the rows in place, so a click lands on the
     /// network it was aimed at.
     held: bool,
-    /// The network the last press in the list landed on (None: the hidden-network row): a
-    /// double-click joins only when its second press lands on the same one.
-    pressed: Option<Option<nm::Ssid>>,
     /// Of the button: the network can be up by the second press of a double click on Connect.
     clicks: DoubleClick<()>,
     /// None once it left the window and its row menu.
@@ -263,7 +260,6 @@ impl Chooser {
             intro_rows: INTRO_ROWS,
             popup: None,
             held: false,
-            pressed: None,
             clicks: DoubleClick::default(),
             pointer: None,
             scan: None,
@@ -449,12 +445,10 @@ impl Chooser {
         match self.list.press(list_r, at, cm) {
             Press::None => Outcome::None,
             Press::Redraw => Outcome::Redraw,
-            Press::Row { row, changed, activate } => {
+            Press::Row { changed, activate, .. } => {
                 self.sync_button();
-                let on = Some(self.rows.get(row).map(|r| r.ap.ssid.clone()));
-                let same = std::mem::replace(&mut self.pressed, on.clone()) == on;
                 let joined = self.selected().is_some_and(|r| r.ap.active);
-                if activate && same && !joined {
+                if activate && !joined {
                     self.activate()
                 } else if changed {
                     Outcome::Redraw

@@ -243,7 +243,8 @@ impl TileList {
         let lay = layout(self, rect, cm);
         let h = hit(self, &lay, x, y);
         let activate = match h {
-            Some(Hit::Row(entry)) => self.clicks.press(entry, at),
+            // The selection follows a list that sorts itself again between the two presses.
+            Some(Hit::Row(entry)) => self.clicks.press(entry, at) && self.selected == Some(entry),
             _ => {
                 self.clicks.reset();
                 false
@@ -833,6 +834,10 @@ mod tests {
             row(1, false, false),
             "a press elsewhere breaks the pair"
         );
+
+        list.press(BOX, click(40, y, 11000), cm);
+        list.select_row(Some(2));
+        assert_eq!(list.press(BOX, click(40, y, 11100), cm), row(1, true, false), "sorted again");
     }
 
     #[test]

@@ -1220,11 +1220,11 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         true
     }
 
-    /// A left press `at` on `hit`: the row it activates (Enter's twin) when it is the second press on that row within
-    /// the double-click time and distance. Every left press goes through it, so one elsewhere breaks the pair.
+    /// The row that a left press `at` on `hit` activates, as the second press on the selected row.
+    /// Every left press comes here before it selects: the selection follows a sort, a number not.
     pub fn activated(&mut self, hit: Hit, at: Click) -> Option<usize> {
         match hit {
-            Hit::Row(i) => self.clicks.press(i, at).then_some(i),
+            Hit::Row(i) => (self.clicks.press(i, at) && self.selection.borrow().is(i)).then_some(i),
             _ => {
                 self.clicks.reset();
                 None
@@ -1248,7 +1248,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         self.motion_check(hit);
         let row = self.held_check.release();
         self.held_check.clear();
-        row.filter(|&i| self.toggle(i))
+        row.filter(|&i| self.selection.borrow().is(i) && self.toggle(i))
     }
 
     fn check_of(hit: Hit) -> Option<usize> {
