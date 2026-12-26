@@ -243,9 +243,7 @@ impl Form {
         }
     }
 
-    /// A three-state box leaves its indeterminate state. A focus on the radio group's tab stop
-    /// moves to the new one, so Space never picks a radio the host did not check; a focus the host
-    /// put on another radio stays.
+    /// A three-state box leaves its indeterminate state.
     pub fn set_check(&mut self, id: &str, on: bool) {
         let at_stop = self.group_with_focused_stop(id);
         match self.item_mut(id).map(|i| &mut i.control) {
@@ -259,14 +257,18 @@ impl Form {
             Some(Control::Radio { checked, .. }) => *checked = on,
             _ => {}
         }
-        if let Some(group) = at_stop {
-            let stop = (0..self.items.len()).find(|&i| {
-                matches!(self.items[i].control, Control::Radio { group: g, .. } if g == group)
-                    && self.tab_stop(i)
-            });
-            if stop.is_some() {
-                self.set_focus(stop);
-            }
+        self.focus_stop(at_stop);
+    }
+
+    /// A focus that was on the radio group's tab stop moves to the new one, so Space never picks a
+    /// radio the host did not check; a focus the host put on another radio stays.
+    fn focus_stop(&mut self, group: Option<&'static str>) {
+        let stop = (0..self.items.len()).find(|&i| {
+            matches!(self.items[i].control, Control::Radio { group: g, .. } if Some(g) == group)
+                && self.tab_stop(i)
+        });
+        if stop.is_some() {
+            self.set_focus(stop);
         }
     }
 
@@ -388,6 +390,7 @@ impl Form {
     /// A control with no greyed state is left alone. Greying the focused control parks the focus,
     /// which the control takes back when it lights again unless another took it meanwhile.
     pub fn set_enabled(&mut self, id: &str, on: bool) {
+        let at_stop = self.group_with_focused_stop(id).filter(|_| on);
         for it in self.items.iter_mut().filter(|i| i.id == id || i.of == Some(id)) {
             match &mut it.control {
                 Control::Label { enabled, .. }
@@ -418,6 +421,7 @@ impl Form {
         } else if on && self.focus.is_none() && self.parked == Some(self.items[i].id) {
             self.set_focus(Some(i));
         }
+        self.focus_stop(at_stop);
     }
 
     pub fn set_shield(&mut self, id: &str, on: bool) {
