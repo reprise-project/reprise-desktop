@@ -191,12 +191,8 @@ impl ProgramList {
 
     fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Option<Took> {
         if let form::Key::Tab { back } = *key {
-            if self.list_focus {
-                self.focus_list(false);
-                self.form.focus_edge(back);
-            } else if !self.form.tab_no_wrap(back) {
-                self.focus_list(true);
-            }
+            let on_form = self.form.tab_beside_list(back);
+            self.focus_list(!on_form);
             return Some(Took::Moved);
         }
         if !self.list_focus {
