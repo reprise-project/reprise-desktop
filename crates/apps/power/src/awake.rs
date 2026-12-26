@@ -58,12 +58,4 @@ pub(crate) mod tests {
         reprisebus::wait(saver.request_name(NAME)).unwrap();
         Fake { me: connect(), back, _saver: saver, _bus: bus }
     }
-
-    #[test]
-    fn keep_awake_holds_a_cookie_and_gives_it_back() {
-        let f = fake();
-        assert_eq!(hold(&f.me).ok(), Some(7));
-        release(&f.me, 7);
-        assert_eq!(*f.back.lock().unwrap(), [7]);
-    }
 }

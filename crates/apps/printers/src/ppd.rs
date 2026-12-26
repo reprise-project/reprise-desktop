@@ -680,36 +680,23 @@ two\"\r
     }
 
     #[test]
-    fn colour_and_quality_mark_the_preset_they_pick() {
-        assert_eq!(
-            color_and_quality(EVERYWHERE, "monochrome", "3"),
-            ["*DefaultcupsPrintQuality: Draft", "*DefaultColorModel: Gray"]
-        );
-        assert_eq!(
-            color_and_quality(EVERYWHERE, "color", "5"),
-            ["*DefaultcupsPrintQuality: High", "*DefaultColorModel: RGB"]
-        );
-    }
-
-    #[test]
-    fn a_missing_preset_falls_back_to_normal_quality() {
-        assert_eq!(
-            color_and_quality(EVERYWHERE, "monochrome", "5"),
-            ["*DefaultcupsPrintQuality: Normal", "*DefaultColorModel: Gray"]
-        );
-        assert_eq!(
-            color_and_quality(EVERYWHERE, "color", "3"),
-            ["*DefaultcupsPrintQuality: Normal", "*DefaultColorModel: RGB"]
-        );
-    }
-
-    #[test]
-    fn a_pair_without_a_preset_prints_at_the_quality_it_falls_back_to() {
-        let q = |color, quality| preset_quality(EVERYWHERE.as_bytes(), Some(color), quality);
-        assert_eq!(q("monochrome", "5"), Some(4));
-        assert_eq!(q("color", "3"), Some(4));
-        assert_eq!(q("color", "5"), Some(5));
-        assert_eq!(q("monochrome", "3"), Some(3));
+    fn colour_and_quality_mark_the_preset_they_pick_else_normal_quality() {
+        for (color, quality, preset, model, prints) in [
+            ("monochrome", "3", "Draft", "Gray", 3),
+            ("color", "5", "High", "RGB", 5),
+            ("monochrome", "5", "Normal", "Gray", 4),
+            ("color", "3", "Normal", "RGB", 4),
+        ] {
+            assert_eq!(
+                color_and_quality(EVERYWHERE, color, quality),
+                [
+                    format!("*DefaultcupsPrintQuality: {preset}"),
+                    format!("*DefaultColorModel: {model}")
+                ]
+            );
+            let printed = preset_quality(EVERYWHERE.as_bytes(), Some(color), quality);
+            assert_eq!(printed, Some(prints), "{color} {quality}");
+        }
         assert_eq!(
             preset_quality(LASER.as_bytes(), Some("monochrome"), "5"),
             None,

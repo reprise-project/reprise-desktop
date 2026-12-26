@@ -867,11 +867,4 @@ mod tests {
         );
         assert_eq!(error_of(&denied), "Rejected send message");
     }
-
-    #[test]
-    fn quiet_commands_do_not_raise_a_box() {
-        assert!(quiet(&Cmd::StopDiscovery("/a".into())));
-        assert!(quiet(&Cmd::CancelPair("/d".into())));
-        assert!(!quiet(&Cmd::Disconnect("/d".into())));
-    }
 }

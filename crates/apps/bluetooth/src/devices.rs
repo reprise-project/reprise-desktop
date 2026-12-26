@@ -765,66 +765,48 @@ mod tests {
     }
 
     #[test]
-    fn receive_files_starts_unticked_when_off_and_ticking_applies_it() {
-        let mut d = Devices::new(15, false);
-        d.refresh(&four());
-        d.set_obex(true);
-        let page = &mut d.sheet.pages[TAB_OPTIONS];
-        assert_eq!(page.checked(RECEIVE), Some(false));
-        page.set_check(RECEIVE, true);
-        d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(RECEIVE)));
-        assert_eq!(
-            d.event(propsheet::Event::Apply),
-            Outcome::Apply(Options {
-                powered: true,
-                discoverable: false,
-                battery_warning: 15,
-                receive: true,
-            })
-        );
-    }
-
-    #[test]
     fn receive_files_applies_and_greys_without_obexd() {
-        let mut d = Devices::new(15, true);
-        d.refresh(&four());
-        let page = |d: &Devices| d.sheet.pages[TAB_OPTIONS].clone();
-        let live = |d: &Devices| {
-            matches!(
-                page(d).item(RECEIVE).map(|i| &i.control),
-                Some(Control::Check { enabled: true, .. })
-            )
-        };
-        assert_eq!(page(&d).checked(RECEIVE), Some(false), "unknown until told");
-        assert!(!live(&d));
-        d.set_obex(true);
-        assert_eq!(page(&d).checked(RECEIVE), Some(true));
-        assert!(live(&d));
-        d.sheet.pages[TAB_OPTIONS].set_check(RECEIVE, false);
-        d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(RECEIVE)));
-        assert_eq!(
-            d.event(propsheet::Event::Apply),
-            Outcome::Apply(Options {
-                powered: true,
-                discoverable: false,
-                battery_warning: 15,
-                receive: false,
-            })
-        );
-        d.set_refused(Some("Taken.".into()));
-        assert!(matches!(
-            &page(&d).item(RECEIVE_NOTE).unwrap().control,
-            Control::Lines(l) if l[1] == "Taken."
-        ));
-        d.set_obex(false);
-        assert!(!live(&d));
-        assert!(
-            matches!(
+        for receive in [true, false] {
+            let mut d = Devices::new(15, receive);
+            d.refresh(&four());
+            let page = |d: &Devices| d.sheet.pages[TAB_OPTIONS].clone();
+            let live = |d: &Devices| {
+                matches!(
+                    page(d).item(RECEIVE).map(|i| &i.control),
+                    Some(Control::Check { enabled: true, .. })
+                )
+            };
+            assert_eq!(page(&d).checked(RECEIVE), Some(false), "unknown until told");
+            assert!(!live(&d));
+            d.set_obex(true);
+            assert_eq!(page(&d).checked(RECEIVE), Some(receive));
+            assert!(live(&d));
+            d.sheet.pages[TAB_OPTIONS].set_check(RECEIVE, !receive);
+            d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(RECEIVE)));
+            assert_eq!(
+                d.event(propsheet::Event::Apply),
+                Outcome::Apply(Options {
+                    powered: true,
+                    discoverable: false,
+                    battery_warning: 15,
+                    receive: !receive,
+                })
+            );
+            d.set_refused(Some("Taken.".into()));
+            assert!(matches!(
                 &page(&d).item(RECEIVE_NOTE).unwrap().control,
-                Control::Lines(l) if l[0].contains("obexd")
-            ),
-            "the note says what is missing"
-        );
+                Control::Lines(l) if l[1] == "Taken."
+            ));
+            d.set_obex(false);
+            assert!(!live(&d));
+            assert!(
+                matches!(
+                    &page(&d).item(RECEIVE_NOTE).unwrap().control,
+                    Control::Lines(l) if l[0].contains("obexd")
+                ),
+                "the note says what is missing"
+            );
+        }
     }
 
     #[test]

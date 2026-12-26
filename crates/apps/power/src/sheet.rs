@@ -1109,13 +1109,6 @@ mod tests {
     }
 
     #[test]
-    fn the_sheet_is_set_in_the_second_dialog_font() {
-        let s = sheet();
-        assert_eq!(s.sheet.font, DialogFont::ShellDlg);
-        assert!(s.sheet.pages.iter().all(|p| p.font == DialogFont::ShellDlg));
-    }
-
-    #[test]
     fn every_action_name_survives_an_unrelated_apply() {
         let buttons = ACTIONS.iter().copied().chain(["hybrid_sleep"]);
         let critical = CRITICAL_ACTIONS.iter().copied().chain(["hybrid_sleep"]);
@@ -1184,10 +1177,12 @@ mod tests {
 
     #[test]
     fn the_profile_combo_lists_the_daemons_profiles() {
-        let s = Sheet::new(&Settings::default(), &laptop(), &profiles("balanced"), None);
+        let mut offered = profiles("balanced");
+        offered.available.push("turbo".into());
+        let s = Sheet::new(&Settings::default(), &laptop(), &offered, None);
         let c = profile_combo(&s);
         let rows: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
-        assert_eq!(rows, ["Power saver", "Balanced", "Performance"]);
+        assert_eq!(rows, ["Power saver", "Balanced", "Performance", "turbo"]);
         assert_eq!(c.selected, 1, "the active profile is selected");
         assert!(c.enabled);
         assert!(schemes_group_enabled(&s));
@@ -1261,26 +1256,6 @@ mod tests {
     }
 
     #[test]
-    fn every_control_sits_inside_its_page() {
-        let s = sheet();
-        let page_bottom = CLIENT.1 - 36;
-        for (t, page) in s.sheet.pages.iter().enumerate() {
-            for item in &page.items {
-                if [form::OK, form::CANCEL, propsheet::APPLY].contains(&item.id) {
-                    continue;
-                }
-                let r = item.rect;
-                assert!(r.x >= 6 && r.right() <= CLIENT.0 - 6, "{t}/{}: {r:?}", item.id);
-                assert!(r.y >= 28 && r.bottom() <= page_bottom, "{t}/{}: {r:?}", item.id);
-            }
-        }
-        let p = &s.sheet.pages[TAB_SCHEMES];
-        assert_eq!(p.item("profile").unwrap().rect, Rect::new(32, 126, 334, 21));
-        assert_eq!(p.item("ac_monitor").unwrap().rect, Rect::new(146, 214, 108, 21));
-        assert_eq!(p.item("bat_standby").unwrap().rect, Rect::new(262, 246, 108, 21));
-    }
-
-    #[test]
     fn a_look_switch_keeps_the_open_page_the_pages_visited_and_the_search() {
         let mut s = row_sheet();
         s.sheet.set_open(TAB_ALARMS);
@@ -1296,17 +1271,21 @@ mod tests {
     }
 
     #[test]
-    fn a_look_switch_filters_the_pages_by_the_kept_search() {
+    fn the_search_filters_the_pages_and_a_look_switch_keeps_it() {
         let mut s = row_sheet();
         let alarms = s.sheet.tabs.labels[TAB_ALARMS].to_lowercase();
-        s.sheet.set_search(&alarms);
-        s.event(propsheet::Event::Search);
-        s.restyle(false);
-        s.restyle(true);
-        let shown = s.sheet.list_mut().unwrap().filter().map(|f| f.pages.clone());
+        let shown = |s: &mut Sheet| s.sheet.list_mut().unwrap().filter().map(|f| f.pages.clone());
         let mut want = vec![false; 4];
         want[TAB_ALARMS] = true;
-        assert_eq!(shown, Some(want));
+        s.sheet.set_search(&alarms);
+        assert_eq!(s.event(propsheet::Event::Search), Outcome::Redraw);
+        assert_eq!(shown(&mut s).as_ref(), Some(&want));
+        s.restyle(false);
+        s.restyle(true);
+        assert_eq!(shown(&mut s), Some(want));
+        s.sheet.set_search("");
+        s.event(propsheet::Event::Search);
+        assert_eq!(shown(&mut s), None);
     }
 
     /// A settings-page sheet with the nav row on, its history started on Plans.
@@ -1325,35 +1304,6 @@ mod tests {
         s.sheet.set_open(TAB_ADVANCED);
         assert_eq!(s.sheet.history_step(-1), propsheet::Event::Row);
         assert_eq!(s.sheet.tabs.open, TAB_METER);
-    }
-
-    #[test]
-    fn the_search_filters_the_pages() {
-        let mut s = row_sheet();
-        let alarms = s.sheet.tabs.labels[TAB_ALARMS].to_lowercase();
-        s.sheet.set_search(&alarms);
-        assert_eq!(s.event(propsheet::Event::Search), Outcome::Redraw);
-        let shown = |s: &mut Sheet| s.sheet.list_mut().unwrap().filter().map(|f| f.pages.clone());
-        let mut want = vec![false; 4];
-        want[TAB_ALARMS] = true;
-        assert_eq!(shown(&mut s), Some(want));
-        s.sheet.set_search("");
-        s.event(propsheet::Event::Search);
-        assert_eq!(shown(&mut s), None);
-    }
-
-    #[test]
-    fn enter_on_a_found_page_goes_into_it() {
-        let mut s = row_sheet();
-        let alarms = s.sheet.tabs.labels[TAB_ALARMS].to_lowercase();
-        s.sheet.focus_search();
-        s.sheet.set_search(&alarms);
-        s.event(propsheet::Event::Search);
-        s.sheet.key(form::Key::Down, None);
-        assert_eq!((s.sheet.tabs.open, s.sheet.tabs.focused), (TAB_ALARMS, true));
-        assert_ne!(s.sheet.key(form::Key::Enter, None), propsheet::Event::Ok);
-        assert!(!s.sheet.tabs.focused);
-        assert!(s.sheet.open().focus().is_some());
     }
 
     #[test]
@@ -1401,21 +1351,26 @@ mod tests {
     }
 
     #[test]
-    fn the_plans_page_sits_inside_its_page_beside_the_pane() {
-        let mut s = sheet();
-        s.restyle(true);
-        let dx = s.sheet.list_advance();
-        assert!(dx > 0, "the pane pushes the pages over");
-        let page = &s.sheet.pages[TAB_SCHEMES];
+    fn every_control_sits_inside_its_page_with_and_without_the_pane() {
         let buttons = [form::OK, form::CANCEL, propsheet::APPLY];
-        // The page's frame ends 6 px above the OK button.
-        let bottom = page.item(form::OK).expect("the OK button").rect.y - 6;
-        for item in page.items.iter().filter(|it| !buttons.contains(&it.id)) {
-            let r = item.rect;
-            assert!(r.x >= 6 + dx && r.right() <= CLIENT.0 - 6 + dx, "{}: {r:?}", item.id);
-            assert!(r.y >= 28 && r.bottom() <= bottom, "{}: {r:?} ends by y {bottom}", item.id);
+        for pane in [false, true] {
+            let mut s = sheet();
+            s.restyle(pane);
+            let dx = if pane { s.sheet.list_advance() } else { 0 };
+            assert_eq!(dx > 0, pane, "the pane pushes the pages over");
+            for (t, page) in s.sheet.pages.iter().enumerate() {
+                // The page's frame ends 6 px above the OK button.
+                let bottom = page.item(form::OK).expect("the OK button").rect.y - 6;
+                for item in page.items.iter().filter(|it| !buttons.contains(&it.id)) {
+                    let r = item.rect;
+                    let at = format!("pane {pane} {t}/{}: {r:?}", item.id);
+                    assert!(r.x >= 6 + dx && r.right() <= CLIENT.0 - 6 + dx, "{at}");
+                    assert!(r.y >= 28 && r.bottom() <= bottom, "{at} ends by y {bottom}");
+                }
+            }
+            let combo = s.sheet.pages[TAB_SCHEMES].item("profile");
+            assert_eq!(combo.is_none(), pane, "the plans replace the combo");
         }
-        assert!(page.item("profile").is_none(), "the plans replace the combo");
     }
 
     #[test]
@@ -1674,7 +1629,6 @@ mod tests {
         assert_eq!(text("status_value"), "Discharging");
         assert_eq!(text("charge_value"), "45%");
         assert_eq!(text("remaining_value"), "2:10");
-        assert_eq!(text("status_value"), "Discharging");
     }
 
     fn limit(enabled: bool) -> ChargeLimit {

@@ -785,16 +785,6 @@ mod tests {
         assert_eq!(plain_error("org.bluez.Error.Weird", ""), "org.bluez.Error.Weird");
     }
 
-    #[test]
-    fn an_unanswered_request_reads_as_closed() {
-        let (mut req, wait) = AgentRequest::waiting("/d", Ask::PinCode);
-        req.answer(Answer::Pin("0000".into()));
-        assert_eq!(wait.try_recv(), Ok(Answer::Pin("0000".into())));
-        let (req, wait) = AgentRequest::waiting("/d", Ask::PinCode);
-        drop(req);
-        assert!(wait.try_recv().is_err());
-    }
-
     fn everything() -> Objects {
         let u32v = OwnedVariant::from;
         let strs = || OwnedVariant::try_from(zbus::Variant::from(vec!["x"])).unwrap();

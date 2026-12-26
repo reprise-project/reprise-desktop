@@ -1387,15 +1387,16 @@ mod tests {
     }
 
     #[test]
-    fn a_removed_device_closes_its_properties() {
+    fn a_removed_device_closes_its_properties_and_its_remove_question() {
         let mut a = app();
         a.snapshot_in(snap(true));
         a.open_props("/a/cans");
-        assert!(a.props.is_some());
+        a.ask_remove("/a/cans".into());
+        assert!(a.props.is_some() && !a.asking.is_empty());
         let mut s = snap(true);
         s.devices.clear();
         a.snapshot_in(s);
-        assert!(a.props.is_none());
+        assert!(a.props.is_none() && a.asking.is_empty());
     }
 
     #[test]
@@ -1852,18 +1853,6 @@ mod tests {
         a.event(repriseapp::MAIN, key(keysym::END, false), &mut ctx);
         a.event(repriseapp::MAIN, key(keysym::RETURN, false), &mut ctx);
         assert_eq!(props_title(&a).as_deref(), Some("Cans Properties"), "the last row");
-    }
-
-    #[test]
-    fn a_vanished_device_closes_its_remove_box() {
-        let mut a = app();
-        a.snapshot_in(snap(true));
-        a.ask_remove("/a/cans".into());
-        assert!(!a.asking.is_empty());
-        let mut s = snap(true);
-        s.devices.clear();
-        a.snapshot_in(s);
-        assert!(a.asking.is_empty());
     }
 
     /// `trust` ticks the trust box first when there is one.

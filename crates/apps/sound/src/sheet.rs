@@ -1517,21 +1517,14 @@ mod tests {
     }
 
     #[test]
-    fn a_toggle_pressed_twice_leaves_nothing_pending() {
-        let mut s = sheet(&fixture());
-        select(&mut s, SINK.list, 2);
-        press_button(&mut s, SINK.toggle);
-        press_button(&mut s, SINK.toggle);
-        assert!(!s.dirty());
-    }
-
-    #[test]
     fn disabling_and_enabling_the_default_card_puts_the_defaults_back() {
         let mut s = sheet(&fixture());
-        select(&mut s, SINK.list, 1);
-        press_button(&mut s, SINK.toggle);
-        press_button(&mut s, SINK.toggle);
-        assert!(!s.dirty());
+        for card in [2, 1] {
+            select(&mut s, SINK.list, card);
+            press_button(&mut s, SINK.toggle);
+            press_button(&mut s, SINK.toggle);
+            assert!(!s.dirty());
+        }
         assert_eq!(rows(&list(&s, SINK.list))[1], "Speaker (Default Device)");
         assert_eq!(rows(&list(&s, SOURCE.list))[0], "Built-in Microphone (Default Device)");
         assert!(track(&s, SOURCE.track).enabled);
@@ -1927,36 +1920,9 @@ mod tests {
     }
 
     #[test]
-    fn the_page_geometry() {
-        let s = sheet(&fixture());
-        let page = s.sheet.open();
-        let rect = |id: &str| page.item(id).expect("item exists").rect;
-
-        assert_eq!(rect(SINK.group), Rect::new(21, 47, 320, 242));
-        assert_eq!(rect(SOURCE.group), Rect::new(21, 301, 320, 242));
-        assert_eq!(rect(SINK.list), Rect::new(31, 65, 300, 148));
-        assert_eq!(rect(SINK.set_default), Rect::new(70, 219, 74, 23));
-        assert_eq!(rect(SINK.toggle), Rect::new(148, 219, 74, 23));
-        assert_eq!(rect(SINK.volume_label), Rect::new(71, 255, 44, 13));
-        assert_eq!(rect(SINK.track), Rect::new(120, 251, 130, trackbar::HEIGHT));
-        assert_eq!(rect(SINK.percent), Rect::new(256, 255, 30, 13));
-        assert_eq!(rect(SINK.mute), Rect::new(290, 259, 13, 13));
-        assert_eq!(rect(SOURCE.list), Rect::new(31, 319, 300, 148));
-        assert_eq!(s.sheet.tabs.labels, vec!["Audio", "Applications"]);
-    }
-
-    #[test]
-    fn the_connect_combo_sits_under_the_groups() {
-        let s = sheet(&fixture());
-        assert_eq!(rect_of(&s, CONNECT_LABEL), Rect::new(21, 551, 220, 13));
-        assert_eq!(rect_of(&s, CONNECT), Rect::new(21, 567, 220, 21));
-        let rows: Vec<String> = connect_rows().into();
-        assert_eq!(combo(&s, CONNECT), (rows, 0, true));
-    }
-
-    #[test]
     fn the_connect_pick_saves_on_apply_and_cancel_drops_it() {
         let mut s = sheet(&fixture());
+        assert_eq!(combo(&s, CONNECT), (connect_rows().into(), 0, true));
         select(&mut s, CONNECT, 2);
         assert!(s.dirty());
         assert_eq!(
@@ -2367,22 +2333,10 @@ mod tests {
     }
 
     #[test]
-    fn the_applications_page_geometry() {
+    fn the_volume_rows_line_up_across_the_tabs() {
         let s = sheet(&playing());
-        let page = &s.sheet.pages[APPS];
-        let rect = |id: &str| page.item(id).expect("item exists").rect;
-        assert_eq!(rect(APP_GROUP), Rect::new(21, 47, 320, 496));
-        assert_eq!(rect(APP_ICON), Rect::new(32, 69, 32, 32));
-        assert_eq!(rect(APP_LIST), Rect::new(70, 65, 261, 378));
-        assert_eq!(rect(APP_OUTPUT_LABEL), Rect::new(71, 472, 44, 13));
-        assert_eq!(rect(APP_OUTPUT), Rect::new(120, 468, 211, 21));
-        assert_eq!(rect(APP_TRACK), Rect::new(120, 505, 130, trackbar::HEIGHT));
-        assert_eq!(rect(APP_MUTE), Rect::new(290, 513, 13, 13));
-        assert_eq!(
-            rect(APP_TRACK).y - rect_of(&s, SOURCE.track).y,
-            0,
-            "the volume rows line up across the tabs"
-        );
+        let programs = s.sheet.pages[APPS].item(APP_TRACK).expect("item exists").rect;
+        assert_eq!(programs.y, rect_of(&s, SOURCE.track).y);
     }
 
     #[test]

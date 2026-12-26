@@ -214,15 +214,10 @@ mod tests {
 
     #[test]
     fn replies_map_to_bluez_errors() {
-        assert!(matches!(reply(Ok(Answer::Accept)), Ok(Answer::Accept)));
-        assert!(matches!(reply(Ok(Answer::Reject)), Err(Error::Rejected(_))));
-        assert!(matches!(reply(Err(async_channel::RecvError)), Err(Error::Canceled(_))));
-    }
-
-    #[test]
-    fn error_names_use_the_bluez_prefix() {
         use zbus::DBusError;
-        assert_eq!(Error::Rejected(String::new()).name().as_str(), "org.bluez.Error.Rejected");
-        assert_eq!(Error::Canceled(String::new()).name().as_str(), "org.bluez.Error.Canceled");
+        assert!(matches!(reply(Ok(Answer::Accept)), Ok(Answer::Accept)));
+        let error = |answer| reply(answer).unwrap_err().name().as_str().to_owned();
+        assert_eq!(error(Ok(Answer::Reject)), "org.bluez.Error.Rejected");
+        assert_eq!(error(Err(async_channel::RecvError)), "org.bluez.Error.Canceled");
     }
 }

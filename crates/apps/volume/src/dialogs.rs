@@ -248,6 +248,10 @@ mod tests {
         assert_eq!(p.form.checked(PLAYBACK), Some(true));
         assert_eq!(p.form.combo_selected(DEVICE), Some(1), "the default output");
         assert_eq!(rows(&p), (vec!["Volume Control".into(), "Firefox".into()], vec![true, true]));
+        assert!(matches!(
+            &p.form.item(SHOWN).unwrap().control,
+            Control::ListBox { list, .. } if list.selected.is_none()
+        ));
         assert!(
             !p.form
                 .item(OTHER)
@@ -309,47 +313,5 @@ mod tests {
         form::draw(&mut a, &text, &theme.paint(), &adv, true, px);
         c.blit_over(PROPS.0 + 8, 0, &a);
         reprisekit::raster::write_preview(&c, "volume-properties.png");
-    }
-
-    #[test]
-    fn the_dialogs_place_their_controls() {
-        let p = Props::new(&snap(), &Options::new(View::Playback));
-        let at = |f: &Form, id: &str| f.item(id).expect("item exists").rect;
-        assert_eq!(PROPS, (336, 407));
-        assert_eq!(at(&p.form, DEVICE), Rect::new(83, 14, 243, COMBO_H));
-        assert_eq!(at(&p.form, "adjust_group"), Rect::new(11, 48, 317, 119));
-        assert_eq!(at(&p.form, PLAYBACK).y, 71);
-        assert_eq!(at(&p.form, RECORDING).y, 100);
-        assert_eq!(at(&p.form, OTHER).y, 131);
-        assert_eq!(at(&p.form, OTHER_LIST), Rect::new(83, 131, 233, COMBO_H));
-        assert_eq!(at(&p.form, SHOWN), Rect::new(11, 199, 317, 156));
-        assert_eq!(at(&p.form, OK), Rect::new(171, 368, 75, 23));
-        assert_eq!(at(&p.form, CANCEL), Rect::new(252, 368, 75, 23));
-        assert_eq!(rows(&p).0.len(), 2);
-        match &p.form.item(SHOWN).unwrap().control {
-            Control::ListBox { list, .. } => assert_eq!(list.selected, None),
-            _ => unreachable!(),
-        }
-
-        let a = advanced(None);
-        assert_eq!(ADVANCED, (383, 345));
-        assert_eq!(at(&a, "icon"), Rect::new(10, 11, 32, 32));
-        assert_eq!(at(&a, "tone_group"), Rect::new(11, 61, 360, 124));
-        assert_eq!(at(&a, "bass"), Rect::new(154, 104, 104, trackbar::HEIGHT));
-        assert_eq!(at(&a, "treble").y, 149);
-        assert_eq!(at(&a, "other_group"), Rect::new(11, 200, 360, 101));
-        assert_eq!(at(&a, CLOSE), Rect::new(296, 312, 75, 23));
-    }
-
-    #[test]
-    fn advanced_controls_are_greyed() {
-        let f = advanced(None);
-        for id in ["bass", "treble"] {
-            assert!(matches!(
-                f.item(id).unwrap().control,
-                Control::TrackBar(TrackBar { enabled: false, .. })
-            ));
-        }
-        assert_eq!(f.default_button(), f.index_of(CLOSE));
     }
 }

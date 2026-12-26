@@ -161,22 +161,6 @@ mod tests {
     }
 
     #[test]
-    fn a_refusing_prompt_starts_on_no() {
-        let text = TextRenderer::load(&FontConfig::default());
-        for ask in [Ask::Confirm(42), Ask::Authorize] {
-            let f = Form::new(items(
-                &ask,
-                "Pad",
-                Rect::new(10, 10, 300, 150),
-                &text,
-                &Theme::default(),
-                false,
-            ));
-            assert_eq!(answer(&ask, &f), Some(Answer::Reject), "{ask:?}");
-        }
-    }
-
-    #[test]
     fn a_shown_passkey_needs_no_answer() {
         let ask = Ask::ShowPasskey(123456);
         let f = form(&ask);

@@ -417,20 +417,20 @@ mod tests {
     }
 
     #[test]
-    fn a_theme_name_serves_when_no_entry_matches() {
-        let has = |n: &str| n == "vlc";
-        assert_eq!(name(&app(&["VLC"], Some("vlc")), &[], has), "vlc");
-    }
-
-    #[test]
-    fn an_earlier_hint_wins() {
-        let has = |n: &str| n == "spotify-client" || n == "spotify";
-        assert_eq!(name(&app(&["spotify-client", "spotify"], None), &[], has), "spotify-client");
-    }
-
-    #[test]
-    fn nothing_matching_is_a_plain_program() {
-        assert_eq!(icon_name(&app(&["mystery"], Some("mystery")), &entries(), |_| false), None);
+    fn the_first_hint_the_theme_has_serves_when_no_entry_matches() {
+        for (hints, binary, theme, icon) in [
+            (&["VLC"][..], Some("vlc"), &["vlc"][..], Some("vlc")),
+            (
+                &["spotify-client", "spotify"],
+                None,
+                &["spotify", "spotify-client"],
+                Some("spotify-client"),
+            ),
+            (&["mystery"], Some("mystery"), &[], None),
+        ] {
+            let got = icon_name(&app(hints, binary), &entries(), |n| theme.contains(&n));
+            assert_eq!(got.as_deref(), icon, "{hints:?}");
+        }
     }
 
     struct Dirs(PathBuf);

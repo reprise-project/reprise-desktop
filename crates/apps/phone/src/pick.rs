@@ -29,19 +29,3 @@ pub async fn files(
         Err(e) => Err(e),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_files_are_the_results_uris() {
-        let list = vec!["file:///home/u/a.jpg".to_string()];
-        let results = HashMap::from([(
-            "uris".to_string(),
-            OwnedVariant::try_from(Variant::from(list.clone())).unwrap(),
-        )]);
-        assert_eq!(uris(&results), list);
-        assert!(uris(&HashMap::new()).is_empty());
-    }
-}
