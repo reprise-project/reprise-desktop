@@ -245,6 +245,11 @@ impl Renames {
         }
     }
 
+    /// A flush failed: names of a later one can be lost as well, so the run goes no further.
+    pub(crate) fn broken(&self) -> bool {
+        self.failed.is_some()
+    }
+
     /// Flushes what is left. The first failure of any flush.
     pub(crate) fn end(&mut self) -> std::io::Result<()> {
         self.flush();
@@ -437,7 +442,7 @@ impl PutJob {
             let mut retaken: Option<(usize, Replacing)> = None;
             let mut at = 0;
             while let Some(turn) = turns.get(at) {
-                if m.hold().is_err() {
+                if m.hold().is_err() || lock(&m.renames).broken() {
                     break;
                 }
                 let index = turn.index;
@@ -2415,6 +2420,28 @@ mod tests {
             let got = meter.snapshot();
             assert_eq!((got.total_bytes, got.total_items, got.items), (0, 1, 1));
             assert_eq!(got.phase, Phase::Copying);
+        }
+    }
+
+    #[test]
+    fn a_move_whose_flush_failed_leaves_the_items_after_it_where_they_are() {
+        ONTO_A_DRIVE.set(Some(true));
+        for (fs, stays) in [(0x4d44, true), (0x2011_bab0, true), (0xef53, false)] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            std::fs::create_dir(p("dest")).unwrap();
+            ["a", "c"].iter().for_each(|n| std::fs::write(p(n), n).unwrap());
+            // An item that fails has the moves before it flushed.
+            let items: Vec<_> = ["a", "missing", "c"].map(|n| item(p(n), DropOp::Move)).into();
+            let (wtx, woke) = channel();
+            let job = crate::testfs::unflushable(fs, || {
+                PutJob::start_asking(items, p("dest"), ACTION_DEADLINE, move || {
+                    let _ = wtx.send(());
+                })
+            });
+            let got = run_deciding(job, woke, Decision::Skip);
+            assert!(!p("a").exists(), "{fs:x}: {got:?}");
+            assert_eq!(p("c").exists(), stays, "{fs:x}: {got:?}");
         }
     }
 

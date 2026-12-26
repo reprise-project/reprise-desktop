@@ -1,8 +1,8 @@
 //! A trash's folders reached by descriptor, no link followed: every listing, erase, purge and drive
 //! Restore of a Recycle Bin goes through here.
 
-use crate::ops::Mount;
 use crate::ops::at::{c_name, c_path, cwd, open_at, open_dir, rename_free, stat_at, stat_fd};
+use crate::ops::{Mount, sync_each};
 use crate::progress::Meter;
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
@@ -296,7 +296,7 @@ impl BinDir {
         }
         // NTFS shows a new folder whose own record is not on the disk as one that cannot be read.
         if crate::ops::unjournalled(root) {
-            crate::ops::sync_each(&["files", "info"].map(|name| root.join(name)))?;
+            sync_each(&["files", "info"].map(|name| root.join(name)))?;
         }
         BinDir::open(root)
     }
@@ -331,6 +331,7 @@ impl BinDir {
     /// [`changed`].
     pub(crate) fn take(
         &self,
+        root: &Path,
         (dir, name): (BorrowedFd, &CStr),
         id: (u64, u64),
         stems: impl Iterator<Item = String>,
@@ -348,8 +349,11 @@ impl BinDir {
         }
         #[cfg(test)]
         before_move();
+        // Else a drive pulled out in between has the item in the bin without its record.
+        let record_first = crate::ops::unjournalled(root);
         for stem in stems {
-            let record = c_name(&crate::trash::info_name(OsStr::new(&stem)))?;
+            let record_name = crate::trash::info_name(OsStr::new(&stem));
+            let record = c_name(&record_name)?;
             let claim = match create_new(info.as_fd(), &record) {
                 Ok(fd) => fd,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -357,6 +361,11 @@ impl BinDir {
             };
             let to = c_name(OsStr::new(&stem))?;
             let moved = write_record(claim.into(), body)
+                .and_then(|()| {
+                    let info = root.join("info");
+                    // exFAT writes the size of a folder that grew with that folder alone.
+                    if record_first { sync_each(&[info.join(&record_name), info]) } else { Ok(()) }
+                })
                 .and_then(|()| rename_free(dir, name, files.as_fd(), &to));
             match moved {
                 Ok(())
@@ -651,7 +660,7 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
 }
 
 /// Writes `body` to a new record before its item moves and hands it to the drive: ext4 and btrfs
-/// could else keep the move and an empty record. FAT and exFAT flush it after (`sync_binned`).
+/// could else keep the move and an empty record. FAT and exFAT have it flushed by the caller.
 fn write_record(mut record: std::fs::File, body: &str) -> io::Result<()> {
     use std::io::Write;
     record.write_all(body.as_bytes())?;
