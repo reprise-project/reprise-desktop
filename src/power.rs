@@ -19,7 +19,7 @@ use crate::compositor::State;
 use crate::config::PowerAction;
 use crate::fsjobs::on_loop;
 use crate::lockview::Origin;
-use crate::sessionend::Act;
+use crate::sessionend::{Act, SleepBy, sleep_by};
 use crate::sessionlock::CoverWait;
 
 const UPOWER_NAME: &str = "org.freedesktop.UPower";
@@ -615,8 +615,7 @@ pub(crate) fn report(state: &mut State, r: Report) {
             state.power.sleep_delay = Some(fd);
         }
         Report::Sleeping => {
-            // A charger that comes and goes during the sleep is never reported.
-            state.powering.critical_waits = false;
+            crate::sessionend::going_to_sleep(state);
             sleeping(state);
         }
         Report::Inhibitors(list) => {
@@ -904,12 +903,13 @@ pub fn run_key_action(state: &mut State, a: PowerAction, origin: Origin, code: K
     }
 }
 
-/// Run `a` for idle or a power key.
+/// Run `a` for a power key.
 pub fn run_action(state: &mut State, a: PowerAction, origin: Origin) {
-    act(state, a, origin, crate::sessionend::sleep);
+    act(state, a, origin, SleepBy::Person);
 }
 
-fn act(state: &mut State, a: PowerAction, origin: Origin, sleep: fn(&mut State, Act, String)) {
+/// Run `a`, a sleep as `by`'s.
+pub(crate) fn act(state: &mut State, a: PowerAction, origin: Origin, by: SleepBy) {
     log::info!("power: {}", a.name());
     match a {
         PowerAction::Nothing => {}
@@ -917,11 +917,11 @@ fn act(state: &mut State, a: PowerAction, origin: Origin, sleep: fn(&mut State, 
         PowerAction::Lock => crate::lockview::lock_for(state, origin),
         PowerAction::Standby => {
             let cmd = state.config.power.standby.clone();
-            sleep(state, Act::StandBy, cmd);
+            sleep_by(state, Act::StandBy, cmd, by);
         }
         PowerAction::Hibernate => {
             let cmd = state.config.power.hibernate.clone();
-            sleep(state, Act::Hibernate, cmd);
+            sleep_by(state, Act::Hibernate, cmd, by);
         }
         PowerAction::TurnOff => {
             let cmd = state.config.power.poweroff.clone();
@@ -1050,7 +1050,7 @@ fn lid_shut(state: &mut State) {
         return;
     }
     let action = state.config.power.lid_close;
-    act(state, action, Origin::Console, crate::sessionend::sleep_for_lid);
+    act(state, action, Origin::Console, SleepBy::Lid);
 }
 
 /// The lid's sleep did not happen, for a hold when `held`.

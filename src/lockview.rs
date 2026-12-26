@@ -1313,6 +1313,15 @@ pub fn refused(state: &mut State, text: String) {
     }
 }
 
+/// Takes [`refused`]'s `text` off the console's screen, unless that says something else by now.
+pub fn take_back(state: &mut State, text: &str) {
+    if let Some(l) = state.lock.console.as_mut()
+        && l.view.model.message.take_if(|m| m == text).is_some()
+    {
+        update(state);
+    }
+}
+
 fn verify_timer(state: &State, side: Side) -> Source {
     let wait = state.lock.helpers.verify_timeout;
     let token =
