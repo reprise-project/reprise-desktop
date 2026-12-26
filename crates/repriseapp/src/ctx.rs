@@ -1,6 +1,7 @@
 //! The handle a program gets with each event and draw, and the waker for its threads.
 
 use crate::{Slot, WinId, heads};
+use reprisekit::controls::menu::MenuCtx;
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
@@ -155,6 +156,11 @@ impl Ctx {
     pub fn menu_within(&self) -> Rect {
         let (w, h) = self.output_size.unwrap_or(self.size);
         Rect::new(0, 0, w, self.bounds.map_or(h, |b| h.min(b.1)))
+    }
+
+    /// For a menu on popups ([`Ctx::menu_within`]).
+    pub fn menu_ctx(&self) -> MenuCtx<'_> {
+        MenuCtx { text: &self.text, theme: &self.theme, within: self.menu_within() }
     }
 
     /// The frame of tool window `win` ([`Caption::Tool`](crate::Caption::Tool)),

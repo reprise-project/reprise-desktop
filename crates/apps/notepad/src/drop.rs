@@ -3,7 +3,8 @@
 
 use crate::Notepad;
 use crate::pending::PendingAction;
-use repriseapp::{Accept, Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Offered, Reply};
+use repriseapp::fielddrop::{accept_as, kind_for};
+use repriseapp::{Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
 use reprisekit::controls::multiedit::{self, Pos, View};
 
 #[derive(Clone, Copy, Debug)]
@@ -12,32 +13,6 @@ pub(crate) struct Hover {
     text: bool,
     xy: (i32, i32),
     source: Actions,
-}
-
-impl Hover {
-    /// `Ask` is answered as a copy: Notepad has no drop menu.
-    fn accept(&self) -> Accept {
-        Accept {
-            kind: self.kind,
-            actions: Actions {
-                copy: true,
-                move_: self.kind == DropKind::Text && self.source.move_,
-                ask: true,
-            },
-            preferred: Some(DragAction::Copy),
-            in_place: false,
-        }
-    }
-}
-
-fn kind_for(o: Offered) -> Option<DropKind> {
-    if o.files && !o.link {
-        Some(DropKind::Files)
-    } else if o.text {
-        Some(DropKind::Text)
-    } else {
-        None
-    }
 }
 
 impl Notepad {
@@ -122,7 +97,10 @@ impl Notepad {
     }
 
     fn answer(&self) -> Reply {
-        Reply { redraw: true, ..Reply::drag_accept(self.hover.map(|h| h.accept())) }
+        Reply {
+            redraw: true,
+            ..Reply::drag_accept(self.hover.map(|h| accept_as(h.kind, h.source)))
+        }
     }
 
     fn drop_pos(&self, x: i32, y: i32, ctx: &Ctx) -> Pos {

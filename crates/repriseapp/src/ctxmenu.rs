@@ -4,7 +4,7 @@ use crate::{Ctx, Event, KeyInput, PointerInput, Reply};
 use reprisekit::access::Tree;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::controls::hosted::Chain;
-use reprisekit::controls::menu::{MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu};
+use reprisekit::controls::menu::{MenuAction, MenuItem, MenuKey, MenuTree, PopupMenu};
 use reprisekit::raster::Canvas;
 
 pub struct Popup<A> {
@@ -45,7 +45,7 @@ impl<A: Clone> Popup<A> {
         }
         let (items, actions): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         let tree = MenuTree::flat(items);
-        let chain = PopupMenu::open(&tree, (x, y), &menu_ctx(ctx), by_keyboard);
+        let chain = PopupMenu::open(&tree, (x, y), &ctx.menu_ctx(), by_keyboard);
         Some(Popup { tree, chain, actions })
     }
 
@@ -61,19 +61,19 @@ impl<A: Clone> Popup<A> {
     }
 
     pub fn press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Step<A> {
-        let act = self.chain.click(&self.tree, x, y, &menu_ctx(ctx));
+        let act = self.chain.click(&self.tree, x, y, &ctx.menu_ctx());
         self.step(act)
     }
 
     pub fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
-        self.chain.motion(&self.tree, x, y, &menu_ctx(ctx))
+        self.chain.motion(&self.tree, x, y, &ctx.menu_ctx())
     }
 
     pub fn key(&mut self, k: &KeyInput, ctx: &Ctx) -> Step<A> {
         let Some(mk) = MenuKey::from_keysym(k.sym, k.utf8.as_deref()) else {
             return Step::None;
         };
-        let act = self.chain.key(&self.tree, mk, &menu_ctx(ctx));
+        let act = self.chain.key(&self.tree, mk, &ctx.menu_ctx());
         self.step(act)
     }
 
@@ -123,10 +123,6 @@ pub fn event<A: Clone>(open: &mut Option<Popup<A>>, ev: &Event, ctx: &Ctx) -> Me
 
 pub fn item(label: &str, enabled: bool) -> MenuItem {
     MenuItem::item(label).enabled(enabled)
-}
-
-fn menu_ctx(ctx: &Ctx) -> MenuCtx<'_> {
-    MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
 }
 
 #[cfg(test)]

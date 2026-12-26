@@ -55,7 +55,7 @@ use reprisekit::controls::finddlg;
 use reprisekit::controls::fontdlg;
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::menu::{MenuCtx, MenuItem, MenuTree};
+use reprisekit::controls::menu::{MenuItem, MenuTree};
 use reprisekit::controls::menubar::{self, Action, Bar, Key};
 
 use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, View};

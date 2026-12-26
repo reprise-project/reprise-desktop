@@ -2,16 +2,8 @@
 
 use std::path::PathBuf;
 
-use crate::{Accept, Actions, DragAction, DropKind, Dropped, Event, Reply};
-
-fn accept() -> Accept {
-    Accept {
-        kind: DropKind::Files,
-        actions: Actions { copy: true, move_: false, ask: true },
-        preferred: Some(DragAction::Copy),
-        in_place: false,
-    }
-}
+use crate::fielddrop::accept_as;
+use crate::{Actions, DragAction, DropKind, Dropped, Event, Reply};
 
 /// The answer to a drag event and the file a drop opens; None for any other event. `modal` says
 /// whether a modal box is up.
@@ -19,7 +11,7 @@ pub fn event(ev: &Event, modal: impl FnOnce() -> bool) -> Option<(Reply, Option<
     let reply = match ev {
         Event::DragEnter { offered, .. } => {
             let takes = offered.files && !offered.link && !modal();
-            Reply::drag_accept(takes.then(accept))
+            Reply::drag_accept(takes.then(|| accept_as(DropKind::Files, Actions::default())))
         }
         Event::DragFiles { paths } if paths.is_empty() => Reply::drag_accept(None),
         Event::DragMotion { .. }
@@ -45,7 +37,7 @@ pub fn event(ev: &Event, modal: impl FnOnce() -> bool) -> Option<(Reply, Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DropId, Offered};
+    use crate::{Accept, DropId, Offered};
 
     fn enter(files: bool, link: bool) -> Event {
         Event::DragEnter {
@@ -68,7 +60,10 @@ mod tests {
 
     #[test]
     fn a_file_managers_drag_is_taken_as_a_copy_unless_a_modal_box_is_up() {
-        assert_eq!(answer(&enter(true, false), false), Some(Some(accept())));
+        assert_eq!(
+            answer(&enter(true, false), false),
+            Some(Some(accept_as(DropKind::Files, Actions::default())))
+        );
         assert_eq!(answer(&enter(true, false), true), Some(None));
         assert_eq!(answer(&enter(true, true), false), Some(None), "a web link");
         assert_eq!(answer(&enter(false, false), false), Some(None), "text");
