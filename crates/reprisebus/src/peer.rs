@@ -1169,9 +1169,16 @@ pub(crate) mod tests {
         let (us, peer) = (connect(), connect());
         let name = peer.unique_name().unwrap().to_string();
         let proc = sandboxed_proc();
+        let hidden = proc_showing(&[("cgroup", USER), ("status", "NSpid:\t4242\n")]);
+        let root = hidden.path().join(format!("{}/root", std::process::id()));
+        std::fs::remove_dir(&root).unwrap();
+        // A link to itself can't be followed, even by root.
+        std::os::unix::fs::symlink("root", &root).unwrap();
         zbus::block_on(async {
             assert!(!sandboxed(&us, &name).await, "this test runs outside a sandbox");
             assert!(sandboxed_under(&us, &name, proc.path()).await);
+            assert!(sandboxed_under(&us, &name, hidden.path()).await, "its root can't be told");
+            assert!(on_host(&us, &name, hidden.path()).await, "but its cgroup and status can");
             assert!(sandboxed(&us, ":1.999").await, "no such peer");
         });
     }
