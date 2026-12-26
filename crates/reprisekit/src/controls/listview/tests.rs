@@ -833,6 +833,34 @@ fn a_check_box_takes_the_looks_side() {
 fn a_layout_taken_at_another_top_still_draws_every_check_box() {
     let mut lv = view(10);
     lv.checks = Some(vec![false; 10]);
+#[test]
+fn a_sideways_scroll_takes_the_check_boxes_and_names_along() {
+    let mut lv = view(3);
+    lv.checks = Some(vec![true; 3]);
+    lv.resize_column(0, 300);
+    let r = Rect::new(0, 0, 200, 100);
+    let text = TextRenderer::load(&FontConfig::default());
+    let shown = |lv: &ListView| {
+        let (c, lay, _) = render(lv, r);
+        (
+            c,
+            lv.check_rect(&lay, 1),
+            lv.name_rect(&lay, 1, &text, FontConfig::default().size_px),
+            lay,
+        )
+    };
+    let (still, b, name, _) = shown(&lv);
+    lv.left = 10;
+    let (moved, b_now, name_now, lay) = shown(&lv);
+    assert_eq!(b_now, Rect { x: b.x - 10, ..b });
+    assert_eq!(name_now, Rect { x: name.x - 10, ..name });
+    assert_eq!(lv.hit(&lay, b_now.right() - 1, b.y + 6), Hit::Check(1));
+    assert_eq!(lv.hit(&lay, b.right() - 1, b.y + 6), Hit::Row(1), "where the box was");
+    for (x, y) in (lay.body.x..100).flat_map(|x| (b.y..b.bottom()).map(move |y| (x, y))) {
+        assert_eq!(moved.get(x, y), still.get(x + 10, y), "{x},{y}");
+    }
+}
+
     let r = Rect::new(0, 0, 300, 4 + HEADER_H + 8 * ROW_H);
     lv.top = 5;
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);

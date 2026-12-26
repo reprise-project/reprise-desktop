@@ -316,7 +316,7 @@ pub struct Layout {
     pub icon: i32,
 }
 
-/// The rows shown whole: the strip under the last one is empty.
+/// The rows shown whole; a partly shown one under them is left out.
 fn shown(lb: &ListBox, lay: &Layout) -> Rect {
     let i = lay.inner;
     let rows = lb.slots(lb.top, lb.top + lb.rows_shown(lay.visible));
@@ -407,13 +407,14 @@ pub enum Hit {
     Check(usize),
 }
 
-/// None when row `i` is out of view.
+/// None when row `i` has none in view; a last row that shows in part can have its box whole.
 pub fn check_box(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
-    if i >= lb.checks.len() || !whole(lb, lay, i) {
+    if i >= lb.checks.len() || i < lb.top {
         return None;
     }
     let y = row_rect(lb, lay, i).y + check_dy(lay) + centred_dy(lb, lay, i);
-    Some(Rect::new(lay.inner.x + lay.text.len(CHECK_X), y, lay.check, lay.check))
+    let b = Rect::new(lay.inner.x + lay.text.len(CHECK_X), y, lay.check, lay.check);
+    (b.bottom() <= lay.inner.bottom()).then_some(b)
 }
 
 /// A check box's top from its row's: centred as at 100% however much the row and the box grew.
@@ -650,16 +651,8 @@ pub fn draw_focused<I: Borrow<Canvas>>(
             let r = Rect::new(inner.x + s, y, inner.width - 2 * s, rh);
             item::draw_item(c, p, r, mark)
         });
-        if let Some(&checked) = lb.checks.get(i) {
-            let b = Rect::new(
-                inner.x + lay.text.len(CHECK_X) * s,
-                ly + check_dy(lay) * s,
-                lay.check * s,
-                lay.check * s,
-            );
-            if b.bottom() <= inner.bottom() {
-                draw_list_check(c, p, b, checked);
-            }
+        if let Some(b) = check_box(lb, lay, i) {
+            draw_list_check(c, p, b.scaled(s), lb.checks[i]);
         }
         let icon_x = inner.x + icon_x(lb, lay) * s;
         if let (Some(pic), n @ 2..) = (row_icon(icons, i), lb.span(i)) {
@@ -1064,6 +1057,10 @@ mod tests {
         assert_eq!(check_box(&lb, &l, 1), Some(Rect::new(8, 21, 13, 13)));
         assert_eq!(hit(&lb, &l, 11, 25), Some(Hit::Check(1)));
         assert_eq!(hit(&lb, &l, 60, 25), Some(Hit::Row(1)));
+        for (strip, takes) in [(ROW_H - 1, Hit::Check(1)), (13, Hit::Row(1))] {
+            let l = layout(&lb, Rect::new(0, 0, 150, 4 + ROW_H + strip), &ControlMetrics::CLASSIC);
+            assert_eq!(hit(&lb, &l, 11, 25), Some(takes), "{strip} px of the last row show");
+        }
     }
 
     #[test]
