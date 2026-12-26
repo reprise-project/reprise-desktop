@@ -5,6 +5,8 @@
 
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
+use crate::jobs::Renames;
+use crate::ops::PutError;
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Totals};
 use crate::replace::Replacing;
 use crate::rights;
@@ -17,7 +19,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One item of a removal job.
 #[derive(Clone, Debug)]
@@ -82,8 +84,18 @@ pub enum Removed {
 
 #[derive(Debug)]
 pub enum RemoveEvent {
-    Done { index: usize, removed: Removed },
-    Failed { index: usize, error: io::Error },
+    Done {
+        index: usize,
+        removed: Removed,
+    },
+    Failed {
+        index: usize,
+        error: io::Error,
+    },
+    /// The drive could not take in all that was done before.
+    Unflushed {
+        error: PutError,
+    },
     Finished,
 }
 
@@ -378,9 +390,19 @@ impl RemoveJob {
         let fills = filled.clone();
         #[cfg(test)]
         let gvfs = crate::netshare::silent::ROOT.with_borrow(Clone::clone);
+        #[cfg(test)]
+        let drive = (crate::jobs::ONTO_A_DRIVE.get(), crate::ops::FS_TYPE.get());
+        #[cfg(test)]
+        let flush_fault = progress::FLUSH_FAULT.get();
         reprisebus::thread::start("reprisefs-remove", move || {
             #[cfg(test)]
             crate::netshare::silent::ROOT.set(gvfs);
+            #[cfg(test)]
+            {
+                crate::jobs::ONTO_A_DRIVE.set(drive.0);
+                crate::ops::FS_TYPE.set(drive.1);
+                progress::FLUSH_FAULT.set(flush_fault);
+            }
             let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
                 .map(|undos| undos.hold_bins());
             let finish = |holds: Option<Filled>| {
@@ -417,6 +439,7 @@ impl RemoveJob {
                 .collect();
             m.set_phase(Phase::Copying);
             let mut done = Totals::default();
+            let mut renames = Renames::default();
             let mut index = 0;
             while let Some(it) = items.get(index) {
                 // A Cancel, or a pause, waits for the steps that belong together.
@@ -434,6 +457,14 @@ impl RemoveJob {
                 m.set_at(index);
                 m.set_current(it.name());
                 let r = progress::metered(&m, || it.run(bins.as_ref(), holds.as_mut(), &m));
+                let mut dirs = Vec::new();
+                match (it, &places[index]) {
+                    (Removal::Undo(step), _) => step.step.dirs(&mut dirs),
+                    (_, Some((_, folder, _))) if it.needs_bins() => dirs.push(folder.clone()),
+                    _ => {}
+                }
+                let dirs = dirs.iter().map(PathBuf::as_path);
+                progress::metered(&m, || renames.note(dirs, Instant::now()));
                 let stop = r.is_err() && !matches!(it, Removal::Empty(_));
                 let cause = match (&r, &places[index]) {
                     (Err(e), Some((path, folder, drive))) => Cause::at(e, path, folder, *drive),
@@ -459,7 +490,7 @@ impl RemoveJob {
                 }
                 if tx.send(ev).is_err() {
                     ended.store(true, Ordering::Release);
-                    return;
+                    break;
                 }
                 (*wake)();
                 if stop {
@@ -472,6 +503,11 @@ impl RemoveJob {
                 done = done + sizes[index];
                 m.settle(done);
                 index += 1;
+            }
+            if let Err(e) = progress::metered(&m, || renames.end())
+                && !ended.load(Ordering::Acquire)
+            {
+                let _ = tx.send(RemoveEvent::Unflushed { error: PutError::Io(e) });
             }
             finish(holds);
         });
@@ -566,6 +602,42 @@ mod tests {
             all.extend(job.poll());
         }
         all
+    }
+
+    #[test]
+    fn a_job_that_renames_on_a_fat_drive_ends_with_a_flush() {
+        crate::jobs::ONTO_A_DRIVE.set(Some(true));
+        for (fs, flushes) in [(0x4d44, true), (0xef53, false)] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            let bins = Bins::new(p("Trash"), Vec::new());
+            ["a", "b", "c"].iter().for_each(|n| std::fs::write(p(n), n).unwrap());
+            let binned = bins.trash_only(&p("a"), None).unwrap();
+            let renamed = Undoable::Rename { from: p("old"), to: p("c"), id: None };
+            for it in [
+                Removal::Restore {
+                    files: binned.files.clone(),
+                    record: Some(binned),
+                    over: None,
+                    into: None,
+                },
+                Removal::Trash { path: p("b"), known: None },
+                Removal::Undo(Box::new(crate::undo::Step::alone(renamed))),
+            ] {
+                let (what, bins) = (format!("{it:?}"), Some(Bins::new(p("Trash"), Vec::new())));
+                let history = SharedUndo::at(p("undo"));
+                let (wtx, woke) = channel();
+                let job = crate::testfs::unflushable(fs, || {
+                    RemoveJob::start_asking(vec![it], bins, history, move || {
+                        let _ = wtx.send(());
+                    })
+                });
+                let got = run(job, woke);
+                assert!(matches!(got[0], RemoveEvent::Done { .. }), "{what}: {got:?}");
+                let unflushed = got.iter().any(|ev| matches!(ev, RemoveEvent::Unflushed { .. }));
+                assert_eq!(unflushed, flushes, "{fs:x} {what}: {got:?}");
+            }
+        }
     }
 
     fn tree(root: &Path, files: usize) {

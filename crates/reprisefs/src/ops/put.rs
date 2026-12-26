@@ -1096,6 +1096,10 @@ fn inodes_follow_files(dir: &Path) -> bool {
     fs_type(dir).is_some_and(|t| FOLLOW.contains(&t))
 }
 
+pub(crate) fn on_fat(dir: &Path) -> bool {
+    fs_type(dir) == Some(super::unfit::FAT)
+}
+
 /// The `statfs` type of the file system holding `dir`.
 pub(super) fn fs_type(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
@@ -1193,7 +1197,7 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
 /// Flushes `item` once it was renamed, before its folder is flushed. FAT writes the place and size
 /// of an item's data with the item: till then its name leads to nothing, or to the file replaced.
 pub(crate) fn sync_renamed(item: &Path) -> io::Result<()> {
-    if item.parent().and_then(fs_type) != Some(super::unfit::FAT) {
+    if !item.parent().is_some_and(on_fat) {
         return Ok(());
     }
     count_flush();

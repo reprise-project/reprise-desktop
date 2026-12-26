@@ -282,7 +282,7 @@ impl Undoable {
 
     /// Add to `out` the folders reversing this adds an entry to or takes
     /// one from, each once.
-    fn dirs(&self, out: &mut Vec<PathBuf>) {
+    pub(crate) fn dirs(&self, out: &mut Vec<PathBuf>) {
         let paths: Vec<&Path> = match self {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => vec![from, to],
             Undoable::Trash(t) | Undoable::Binned { old: t, .. } => vec![&t.original],
@@ -491,7 +491,7 @@ impl Undoable {
             }
             Undoable::Rename { from, to, id } => {
                 same_item(to, *id)?;
-                crate::hidden::rename(to, from)?;
+                crate::hidden::rename_unflushed(to, from)?;
                 out.inverses.push(Undoable::Rename {
                     from: to.clone(),
                     to: from.clone(),
@@ -949,7 +949,7 @@ impl Step {
         let name = from.file_name()?;
         let folder = std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir());
         let dir = from.parent()?;
-        let rename = |shown: &Path| crate::hidden::rename(to, shown);
+        let rename = |shown: &Path| crate::hidden::rename_unflushed(to, shown);
         let (_, shown) = crate::ops::try_numbered(dir, name, folder, rename)
             .inspect_err(|e| log::warn!("reprisefs: {} keeps its hidden name: {e}", to.display()))
             .ok()?;
