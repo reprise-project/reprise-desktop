@@ -116,14 +116,10 @@ pub fn selected(form: &Form) -> Option<usize> {
 
 /// Clamps `selected` to the last row.
 pub fn set_rows(form: &mut Form, rows: &[Row], selected: Option<usize>) {
+    let pick = selected.map(|i| i.min(rows.len().saturating_sub(1)));
+    form.refill_list(LIST, rows.iter().map(|r| r.label.clone()).collect(), pick);
     if let Some(list) = form.list_mut(LIST) {
-        list.items = rows.iter().map(|r| r.label.clone()).collect();
         list.greyed = rows.iter().map(|r| r.state != State::Opens).collect();
-        list.selected = selected.map(|i| i.min(rows.len().saturating_sub(1)));
-        if rows.is_empty() {
-            list.selected = None;
-        }
-        list.top = list.top.min(rows.len().saturating_sub(1));
     }
     show_selected(form, rows);
 }
@@ -189,6 +185,17 @@ mod tests {
             Control::GreyedLines(l) => l.join("\n"),
             other => panic!("{id} is {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_list_that_got_shorter_shows_its_first_row_again() {
+        let rows = vec![rows().remove(0); 9];
+        let mut f = organize(&rows, None);
+        f.select_list_row(LIST, 8);
+        assert_eq!(f.list(LIST).unwrap().top, 1, "eight rows show");
+        set_rows(&mut f, &rows[1..], Some(8));
+        let list = f.list(LIST).unwrap();
+        assert_eq!((list.selected, list.top), (Some(7), 0));
     }
 
     #[test]

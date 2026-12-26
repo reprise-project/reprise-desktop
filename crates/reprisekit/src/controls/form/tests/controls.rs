@@ -608,6 +608,27 @@ fn a_reader_scrolls_a_list_box_row_in_without_picking_it() {
 }
 
 #[test]
+fn a_refilled_list_shows_a_pick_that_moved_and_else_stays_where_it_was_scrolled() {
+    let names = |n: usize| (0..n).map(|i| format!("row {i}")).collect::<Vec<_>>();
+    let r = Rect::new(0, 0, 100, 10 * listbox::ROW_H + 4);
+    let list = ListBox::new(names(30), Some(20));
+    let mut f = Form::new(vec![Item::new("l", r, Control::ListBox { list, icons: Vec::new() })]);
+    for (len, pick, was, now) in [
+        (30, Some(20), 5, (Some(20), 5)),
+        (30, Some(19), 5, (Some(19), 10)),
+        (30, None, 5, (None, 5)),
+        (12, Some(3), 5, (Some(3), 2)),
+        (12, Some(12), 2, (None, 2)),
+        (4, None, 2, (None, 0)),
+    ] {
+        f.list_mut("l").unwrap().top = was;
+        f.refill_list("l", names(len), pick);
+        let list = f.list("l").unwrap();
+        assert_eq!((list.items.len(), (list.selected, list.top)), (len, now), "{pick:?} of {len}");
+    }
+}
+
+#[test]
 fn a_checked_list_box_flips_on_its_box_and_on_space() {
     let names = ["Volume Control", "Firefox"].map(String::from).to_vec();
     let mut list = ListBox::new(names, Some(0));

@@ -639,11 +639,7 @@ impl AddWizard {
         }
         let labels: Vec<String> = self.devices.iter().map(Device::label).collect();
         let selected = self.picked_row();
-        if let Some(list) = self.page.form.list_mut(DEVICES) {
-            list.top = list.top.min(labels.len().saturating_sub(1));
-            list.items = labels;
-            list.selected = selected;
-        }
+        self.page.form.refill_list(DEVICES, labels, selected);
         self.page.form.set_note(STATUS, self.status(), self.short_status());
         let again = self.local.is_some();
         self.page.form.set_enabled(AGAIN, again);
@@ -1299,6 +1295,18 @@ mod tests {
         assert_eq!(w.network_in(Some(Vec::new())), Outcome::Redraw);
         assert_eq!(w.devices_in(Err(cups::Error::Denied)), Outcome::Redraw);
         assert_eq!(status(&w), "No printers were found on the network.");
+    }
+
+    #[test]
+    fn a_picked_printer_stays_in_view_as_others_are_found() {
+        let s = snap();
+        let mut w = AddWizard::new(&s, None);
+        w.network_in(Some(vec![network("Lab")]));
+        let found = (0..30).map(|i| network(&format!("Hall {i}"))).chain([network("Lab")]);
+        w.network_in(Some(found.collect()));
+        let list = w.page.form.list(DEVICES).unwrap();
+        assert_eq!(list.items[list.selected.unwrap()], Device::label(&network("Lab")));
+        assert!(list.top > 10, "it is the last of 31");
     }
 
     #[test]

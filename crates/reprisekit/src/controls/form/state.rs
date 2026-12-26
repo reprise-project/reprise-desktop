@@ -446,6 +446,27 @@ impl Form {
         }
     }
 
+    /// The scroll stays, held to the last page, unless `pick` is another row than before: that one
+    /// comes into view.
+    pub fn refill_list(&mut self, id: &str, items: Vec<String>, pick: Option<usize>) {
+        let Some(i) = self.index_of(id) else {
+            return;
+        };
+        let rect = self.at(&self.items[i]);
+        let cm = self.rendered.controls.get();
+        if let Control::ListBox { list, .. } = &mut self.items[i].control {
+            let visible = listbox::layout(list, rect, &cm).visible;
+            list.items = items;
+            list.scroll(0, visible);
+            match pick.filter(|&row| row < list.items.len()) {
+                Some(row) if list.selected != pick => {
+                    list.select(row, visible);
+                }
+                pick => list.selected = pick,
+            }
+        }
+    }
+
     /// From the text's start with nothing selected, as a read-only field shows it.
     pub fn show_edit_text(&mut self, id: &str, s: &str) {
         if let Some(Control::Edit { edit, first, .. }) = self.control_mut(id)
