@@ -277,6 +277,7 @@ fn window_rule(f: FileWindowRule, at: &str) -> Result<WindowRule, String> {
         desktop,
         always_on_top: f.always_on_top,
         sticky: f.sticky,
+        keep_awake: f.keep_awake,
         tab_group: f.tab_group,
         from_menu: f.from_menu,
     })

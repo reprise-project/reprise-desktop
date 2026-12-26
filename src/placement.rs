@@ -113,6 +113,9 @@ impl Window {
         if let Some(v) = want.always_on_top {
             self.on_top = v;
         }
+        if let Some(v) = want.keep_awake {
+            self.keep_awake = v;
+        }
     }
 }
 

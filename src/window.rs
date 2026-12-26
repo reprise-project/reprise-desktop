@@ -443,6 +443,8 @@ pub struct Window {
     /// Set to the current desktop at each map; a dialog goes with its owner.
     pub desktop: usize,
     pub sticky: bool,
+    /// A window rule's: nothing idles while it shows full screen ([`crate::idle`]).
+    pub keep_awake: bool,
     /// In a tab group showing another window: hidden like a minimized window.
     pub tab_hidden: bool,
     /// The `tab_group` its window rules gave it at map.

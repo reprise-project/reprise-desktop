@@ -255,6 +255,7 @@ pub struct FileWindowRule {
     pub desktop: Option<i64>,
     pub always_on_top: Option<bool>,
     pub sticky: Option<bool>,
+    pub keep_awake: Option<bool>,
     pub tab_group: Option<String>,
     /// Always Open Here's own rule, which the window menu replaces and removes.
     #[serde(default)]
@@ -286,7 +287,11 @@ impl FileWindowRule {
         if let Some(v) = self.desktop {
             t["desktop"] = value(v);
         }
-        for (name, v) in [("always_on_top", self.always_on_top), ("sticky", self.sticky)] {
+        for (name, v) in [
+            ("always_on_top", self.always_on_top),
+            ("sticky", self.sticky),
+            ("keep_awake", self.keep_awake),
+        ] {
             if let Some(v) = v {
                 t[name] = value(v);
             }

@@ -29,6 +29,7 @@ pub struct WindowRule {
     pub desktop: Option<usize>,
     pub always_on_top: Option<bool>,
     pub sticky: Option<bool>,
+    pub keep_awake: Option<bool>,
     /// Windows matching rules with the same name share one tab group.
     pub tab_group: Option<String>,
     /// Written by the window menu's Always Open Here (`from_menu = true`), which checks, replaces
@@ -85,6 +86,7 @@ pub struct Want {
     pub desktop: Option<usize>,
     pub always_on_top: Option<bool>,
     pub sticky: Option<bool>,
+    pub keep_awake: Option<bool>,
     pub tab_group: Option<String>,
     /// A normal frame kept at another text size: `size` is left to the program.
     pub rescaled: Option<Rescaled>,
@@ -240,6 +242,7 @@ pub fn want(rules: &[WindowRule], app_id: &str, title: &str, base: Want) -> Want
         over(&mut w.desktop, &r.desktop);
         over(&mut w.always_on_top, &r.always_on_top);
         over(&mut w.sticky, &r.sticky);
+        over(&mut w.keep_awake, &r.keep_awake);
         over(&mut w.tab_group, &r.tab_group);
         w
     })
@@ -413,6 +416,7 @@ mod tests {
                 desktop: Some(1),
                 always_on_top: Some(true),
                 sticky: None,
+                keep_awake: None,
                 tab_group: None,
                 rescaled: None,
             }

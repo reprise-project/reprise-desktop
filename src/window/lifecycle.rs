@@ -175,6 +175,7 @@ impl State {
             layout: None,
             desktop: 0,
             sticky: false,
+            keep_awake: false,
             tab_hidden: false,
             tab_group: None,
             tab_pulled_out: false,

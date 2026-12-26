@@ -35,6 +35,7 @@ fn read_rule(t: &dyn TableLike) -> Rule {
         desktop: t.get("desktop").and_then(Item::as_integer),
         always_on_top: flag("always_on_top"),
         sticky: flag("sticky"),
+        keep_awake: flag("keep_awake"),
         tab_group: text("tab_group"),
         from_menu: flag("from_menu") == Some(true),
     }
@@ -105,6 +106,7 @@ restore = false   # keep
             desktop: Some(2),
             always_on_top: Some(true),
             sticky: Some(false),
+            keep_awake: Some(true),
             tab_group: Some("shells".into()),
             from_menu: true,
         };
@@ -113,7 +115,7 @@ restore = false   # keep
             text,
             "[[window_rules]]\napp_id = \"foot\"\ntitle = \"*build*\"\nsize = [800, 600]\n\
              position = [-40, 40]\noutput = \"DP-1\"\nstate = \"maximized\"\ndesktop = 2\n\
-             always_on_top = true\nsticky = false\ntab_group = \"shells\"\nfrom_menu = true\n"
+             always_on_top = true\nsticky = false\nkeep_awake = true\ntab_group = \"shells\"\nfrom_menu = true\n"
         );
         assert_eq!(read(&text.parse().unwrap()), [full]);
         let inline: DocumentMut =
