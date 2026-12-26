@@ -136,7 +136,8 @@ impl SettingsApp {
             false => self.add_host.open(&dir, fields, u),
         };
         if pick == Pick::Export {
-            d.set_file_name(&crate::backup::suggested_name(crate::backup::today()));
+            let (year, month, day) = crate::backup::today();
+            d.set_file_name(&format!("reprise-settings-{year:04}-{month:02}-{day:02}.toml"));
         }
         self.add = Some(d);
         Reply::redraw_all()

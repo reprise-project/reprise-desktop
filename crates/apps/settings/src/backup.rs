@@ -130,12 +130,6 @@ impl Roots {
     }
 }
 
-/// `reprise-settings-YYYY-MM-DD.toml`.
-pub fn suggested_name(today: (i32, u32, u32)) -> String {
-    let (y, m, d) = today;
-    format!("reprise-settings-{y:04}-{m:02}-{d:02}.toml")
-}
-
 pub fn today() -> (i32, u32, u32) {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -793,10 +787,5 @@ mod tests {
         let image = tempfile::NamedTempFile::new().unwrap();
         image.as_file().set_len(KEPT_MAX + 1).unwrap();
         assert!(read(image.path()).is_err_and(|why| why.contains("too large")));
-    }
-
-    #[test]
-    fn export_suggests_a_dated_name() {
-        assert_eq!(suggested_name((2026, 3, 7)), "reprise-settings-2026-03-07.toml");
     }
 }

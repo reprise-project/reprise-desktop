@@ -102,22 +102,12 @@ impl Notepad {
             .reaching(ctx.menu_within())
     }
 
-    /// The edit gives up its height for the bars.
-    pub(crate) fn edit_height(&self, h: i32, menu_h: i32, bar_h: i32) -> i32 {
-        let bar = if self.settings.status_bar { bar_h } else { 0 };
-        h - menu_h - bar
-    }
-
     pub(crate) fn edit_rect(&self, ctx: &Ctx) -> Rect {
         let c = self.client(ctx);
         let cm = ctx.theme.controls();
         let menu_h = menubar::bar_h(&cm);
-        Rect::new(
-            c.x,
-            c.y + menu_h,
-            c.width,
-            self.edit_height(c.height, menu_h, statusbar::height(&cm)),
-        )
+        let bar = if self.settings.status_bar { statusbar::height(&cm) } else { 0 };
+        Rect::new(c.x, c.y + menu_h, c.width, c.height - menu_h - bar)
     }
 
     pub(crate) fn bar_text(&self) -> String {

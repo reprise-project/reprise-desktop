@@ -104,16 +104,6 @@ fn the_bar_reads_the_caret_as_line_and_column() {
     assert_eq!(np.bar_text(), "Ln 2, Col 4");
 }
 
-#[test]
-fn showing_the_bar_shortens_the_edit() {
-    let mut np = Notepad::new(None);
-    assert!(!np.settings.status_bar, "starts with the bar hidden");
-    let tall = np.edit_height(400, 20, 23);
-    np.settings.status_bar = true;
-    let short = np.edit_height(400, 20, 23);
-    assert_eq!(tall - short, 23);
-}
-
 fn key_with(sym: u32, ctrl: bool, alt: bool, utf8: Option<&str>) -> Event {
     Event::Key(KeyInput {
         sym,

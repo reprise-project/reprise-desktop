@@ -17,11 +17,8 @@ pub fn buttons() -> Vec<String> {
     vec![tr!("offer-accept"), tr!("offer-decline")]
 }
 /// The received balloon's buttons, in [`reprisetray::Msg::BalloonButton`] order.
+/// Of the received file's balloon; its other button shows the file in its folder.
 pub const OPEN: usize = 0;
-pub fn balloon_buttons() -> [String; 2] {
-    [tr!("received-open"), tr!("received-show-in-folder")]
-}
-
 /// Longest saved name in bytes, under the usual 255-byte limit with room for " (99)".
 const NAME_MAX: usize = 200;
 
@@ -142,11 +139,6 @@ pub fn not_received(name: &str, sender: &str) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_received_files_balloon_offers_open_and_show_in_folder() {
-        assert_eq!(balloon_buttons(), ["Open", "Show in Folder"]);
-    }
 
     #[test]
     fn safe_name_keeps_the_file_in_one_folder() {
