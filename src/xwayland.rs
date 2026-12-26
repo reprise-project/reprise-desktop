@@ -501,6 +501,7 @@ fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
         helper::Back::Icon(window, icon) => {
             state.x11_icon_arrived(window, icon);
         }
+        helper::Back::EmulatedModes(window, modes) => state.x11_modes_arrived(window, &modes),
         helper::Back::Idle => stop(state),
         helper::Back::DragActions(actions) => {
             state.x11_drag_actions(actions);
@@ -925,6 +926,21 @@ impl State {
         }
     }
 
+    fn x11_modes_arrived(&mut self, window: X11Window, modes: &[[u32; 4]]) {
+        let scale = self.x11_scale();
+        let at = |v: u32| (f64::from(v) / scale).round() as i32;
+        let Some(w) = self.window_for_x11_id(window) else {
+            return;
+        };
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
+        win.x11_modes = modes.iter().map(|m| m.map(at)).collect();
+        if win.mapped && win.fullscreen {
+            self.redraw_changed(|s| s.fit_maximized(w));
+        }
+    }
+
     /// A Wayland client (or Reprise) set the selection offering
     /// `mime_types`, None when it cleared it: X11 clients see it too.
     pub fn wayland_selection_to_x11(
@@ -1094,7 +1110,7 @@ impl XWaylandShellHandler for State {
             self.x11_startup(w, startup);
         }
         self.note_shadow(w);
-        self.xwayland.send(helper::Req::Icon(id));
+        self.xwayland.send(helper::Req::Opened(id));
         if or && untyped {
             self.xwayland.send(helper::Req::Grabbed(id));
         }
