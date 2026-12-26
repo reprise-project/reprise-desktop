@@ -120,6 +120,8 @@ type Told = HashMap<connector::Handle, Monitor>;
 struct Monitor {
     /// None without an EDID that parses.
     edid: Option<PhysicalProperties>,
+    /// False for a headset, which the kernel marks `non-desktop`.
+    desktop: bool,
     /// Stands a panel upright that is mounted turned.
     turn: Transform,
 }
@@ -140,7 +142,11 @@ impl Monitor {
             let side = kind.convert_value(value).as_enum()?.name().to_string_lossy();
             Some(upright(&side))
         });
-        Monitor { edid: edid_properties(drm, c), turn: mounted.unwrap_or_default() }
+        let desktop = props.get("non-desktop").is_none_or(|(_, value)| *value == 0);
+        if !desktop {
+            log::debug!("{}: a headset, left out of the desktop", connector_name(c));
+        }
+        Monitor { edid: edid_properties(drm, c), desktop, turn: mounted.unwrap_or_default() }
     }
 }
 
@@ -234,8 +240,18 @@ pub(super) enum ScanAction {
     Ignore,
 }
 
-pub(super) fn scan_action(driven: bool, parked: bool, scan: Scan, modes: bool) -> ScanAction {
-    let new = if modes { ScanAction::Connect } else { ScanAction::Park };
+pub(super) fn scan_action(
+    driven: bool,
+    parked: bool,
+    scan: Scan,
+    modes: bool,
+    desktop: bool,
+) -> ScanAction {
+    let new = match modes {
+        _ if !desktop => ScanAction::Ignore,
+        true => ScanAction::Connect,
+        false => ScanAction::Park,
+    };
     match scan {
         Scan::Disconnected => ScanAction::Disconnect,
         Scan::Changed if driven || parked => ScanAction::Refresh,
@@ -257,7 +273,8 @@ fn apply_scan(
     };
     let driven = b.surfaces.contains_key(&head);
     let parked = b.parked.contains_key(&head);
-    match scan_action(driven, parked, scan, !connector.modes().is_empty()) {
+    let desktop = told.get(&connector.handle()).is_none_or(|m| m.desktop);
+    match scan_action(driven, parked, scan, !connector.modes().is_empty(), desktop) {
         ScanAction::Connect => connector_connected(state, connector, head, true, told, changes),
         ScanAction::Park => connector_connected(state, connector, head, false, told, changes),
         ScanAction::Refresh => connector_changed(state, connector, head, told, changes),
