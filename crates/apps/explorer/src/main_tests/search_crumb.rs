@@ -61,6 +61,7 @@ fn a_search_shows_one_segment_behind_the_magnifier_and_back_leaves_it() {
     ex.event(MAIN, Event::Key(key(keysym::LEFT, None, true)), &mut ctx);
     assert_eq!(ex.search.caption(&[]), None, "Back leaves the search");
     assert_eq!(ex.items.len(), 2, "the folder is back");
+    assert_eq!(ex.focus, Focus::View, "not the field, which would open its list of terms");
     assert_eq!(ex.place, Place::Folder(dir.path().join("Documents")));
     assert!(!ex.navrow.crumbs.searching);
     assert_eq!(labels(&ex).last(), Some(&"Documents"), "the folder's crumbs");
@@ -72,6 +73,7 @@ fn alt_up_and_a_subfolder_leave_the_search() {
     ex.event(MAIN, Event::Key(key(keysym::UP, None, true)), &mut ctx);
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
     assert!(ex.search.asked().is_none());
+    assert_eq!(ex.focus, Focus::View);
     assert!(!ex.navrow.crumbs.searching);
     assert_ne!(labels(&ex), ["Search results in Documents"]);
 

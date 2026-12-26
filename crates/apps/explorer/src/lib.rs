@@ -2344,7 +2344,7 @@ impl Explorer {
         }
         let ended = self.search.cancel();
         if ended || place != self.place {
-            self.navrow.search.clear();
+            self.leave_search_field();
             self.narrow = search::Narrow::default();
         }
         if ended {
