@@ -940,6 +940,7 @@ shortcutdlg-only-default = Only a default shortcut can be set to "{ $what }".
 
 wallpapers-background-files-bmp-jpg-jpeg-dib = Background Files (*.bmp;*.jpg;*.jpeg;*.dib;*.png;*.jxl;*.avif)
 wallpapers-not-a-picture = '{ $name }' is not a picture.
+wallpapers-not-utf8 = '{ $path }' cannot be used here, as its name is not UTF-8. Rename it, then pick it again.
 
 model-io-the-night-lights-from-and-to = The night light's From and To times must differ.
 model-io-dark-hours-must-differ = The dark hours must start and end at different times.

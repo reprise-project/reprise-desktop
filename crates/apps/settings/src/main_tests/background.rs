@@ -305,6 +305,21 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
 }
 
 #[test]
+fn a_picture_or_folder_whose_name_is_not_utf8_is_refused_when_picked() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tmp("not-utf8");
+    let mut a = opened(dir.join("config.toml"));
+    let before = a.want.clone();
+    let picked = dir.join(std::ffi::OsStr::from_bytes(b"caf\xe9.png"));
+    for pick in [SettingsApp::browsed, SettingsApp::slide_folder] {
+        pick(&mut a, picked.clone());
+        assert!(a.error.is_shown());
+        assert!(a.want == before);
+        a.error.close();
+    }
+}
+
+#[test]
 fn a_desktop_without_its_own_picture_shows_the_slideshow() {
     let dir = tmp("desktop-slides");
     let (walls, trips) = (dir.join("Walls"), dir.join("Trips"));
