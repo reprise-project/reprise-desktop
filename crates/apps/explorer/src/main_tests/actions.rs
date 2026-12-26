@@ -2,18 +2,30 @@ use super::*;
 use reprisefs::itemmenu::Verb;
 
 #[test]
-fn a_search_with_no_tool_says_what_it_needs_in_the_status_bar() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
-    let (mut ctx, mut ex) = folder_window(dir.path());
-    ex.search_run = |_, _| None;
-    ex.run(Command::SearchFocus, &mut ctx);
-    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
-    press(&mut ex, keysym::RETURN, &mut ctx);
-    assert!(ex.items.is_empty());
-    assert_eq!(ex.status.panels[0].text, "File search needs plocate or fd.");
-    press(&mut ex, keysym::ESCAPE, &mut ctx);
-    assert_eq!(ex.status.panels[0].text, "1 object");
+fn a_search_that_did_not_list_all_says_so_in_the_line_that_counts() {
+    use reprisekit::access::accesskit::{Live, Role};
+    let runs: [(search::Runner, &str); 2] = [
+        (|_, _| None, "File search needs plocate or fd."),
+        (
+            |q, _| Some(vec![q.root.join("report.txt"); q.limit]),
+            "Only the first 2,000 matches are shown",
+        ),
+    ];
+    for (run, said) in runs {
+        for mut ctx in [test_ctx(), glass(false)] {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+            let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+            ex.search_run = run;
+            narrow_to(&mut ex, "report", &mut ctx);
+            press(&mut ex, keysym::RETURN, &mut ctx);
+            wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+            let mut tree = reprisekit::access::Tree::window("", ctx.size);
+            window::access(&ex, &mut tree, &ctx);
+            let line = tree.find(Role::Label, said).and_then(|id| tree.get(id));
+            assert_eq!(line.and_then(|n| n.live()), Some(Live::Polite), "{said}");
+        }
+    }
 }
 
 #[test]

@@ -316,11 +316,10 @@ impl Explorer {
         {
             self.status.panels[0].text = text;
         }
-        if self.search.no_tool() {
-            self.status.panels[0].text = reprisefs::search::no_tool();
-        }
-        if chosen.is_empty() && self.search.running() {
-            self.status.panels[0].text = tr!("search-running");
+        if chosen.is_empty()
+            && let Some(text) = self.search.said(self.items.len())
+        {
+            self.status.panels[0].text = text;
         }
         if let [i] = chosen[..]
             && let Some(it) = self.items.get(i)

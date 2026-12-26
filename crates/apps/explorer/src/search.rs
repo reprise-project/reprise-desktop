@@ -113,8 +113,17 @@ pub(crate) struct Search {
     last_start: Option<Instant>,
     /// The re-run deadline a wake was asked for.
     armed: Option<Instant>,
-    /// The results shown came from no tool ([`reprisefs::search::no_tool`]).
-    no_tool: bool,
+    reach: Reach,
+}
+
+/// How far a search came.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Reach {
+    #[default]
+    All,
+    /// It stopped at [`Query::limit`].
+    Limit,
+    NoTool,
 }
 
 /// What a held folder change asks for ([`Search::take_stale`]).
@@ -180,20 +189,15 @@ impl Search {
     }
 
     /// The run `serial` answered: true when it is the latest, whose results the view now shows.
-    pub fn landed(&mut self, serial: u64, no_tool: bool) -> bool {
+    pub fn landed(&mut self, serial: u64, reach: Reach) -> bool {
         match self.running.take_if(|r| r.serial == serial) {
             Some(r) => {
                 self.shown = Some(r.asked.clone());
-                self.no_tool = no_tool;
+                self.reach = reach;
                 true
             }
             None => false,
         }
-    }
-
-    /// Whether the results shown say [`reprisefs::search::no_tool`] instead of a count.
-    pub fn no_tool(&self) -> bool {
-        self.shown.is_some() && self.no_tool
     }
 
     /// The folder watch saw a change: true when a run is under way or its results are shown,
@@ -246,6 +250,19 @@ impl Search {
     /// of date.
     pub fn missed_read(&mut self) {
         self.changed = true;
+    }
+
+    /// What stands in place of the count of the items, given as `objects`.
+    pub fn said(&self, objects: usize) -> Option<String> {
+        if self.running() {
+            return Some(tr!("search-running"));
+        }
+        self.shown.as_ref()?;
+        match self.reach {
+            Reach::All => None,
+            Reach::Limit => Some(tr!("search-only-first", objects = objects)),
+            Reach::NoTool => Some(reprisefs::search::no_tool()),
+        }
     }
 
     /// The window's title while a search runs or its results are shown.
@@ -333,7 +350,7 @@ pub(crate) fn term_keys() -> Vec<TermKey> {
 /// A search's answer, read on its thread.
 pub(crate) struct Found {
     serial: u64,
-    no_tool: bool,
+    reach: Reach,
     read: Read,
 }
 
@@ -475,7 +492,11 @@ impl Explorer {
             let Started { serial, query, cancel } = started;
             let at = Instant::now() + query.budget;
             let paths = run(&query, &cancel);
-            let no_tool = paths.is_none();
+            let reach = match &paths {
+                None => Reach::NoTool,
+                Some(paths) if paths.len() >= query.limit => Reach::Limit,
+                Some(_) => Reach::All,
+            };
             let halt = reprisefs::listing::Halt { at, cancel: &cancel };
             let items = reprisefs::listing::items_at(
                 paths.as_deref().unwrap_or_default(),
@@ -485,7 +506,7 @@ impl Explorer {
             let icons = ReadIcons::read(&items, sizes, scale);
             Found {
                 serial,
-                no_tool,
+                reach,
                 read: Read {
                     place,
                     listed: Listed {
@@ -573,7 +594,7 @@ impl Explorer {
     /// since. Results for the text already shown (a refresh) keep the selection and scroll.
     fn show_found(&mut self, found: Found, ctx: &mut Ctx) -> Reply {
         let again = self.search.shown().cloned();
-        if !self.search.landed(found.serial, found.no_tool) || found.read.place != self.place {
+        if !self.search.landed(found.serial, found.reach) || found.read.place != self.place {
             return Reply::none();
         }
         self.departures.landed(self.search_begun);
@@ -745,8 +766,8 @@ mod tests {
         let second = s.start(&folder("/data"), "ab", false, &Arc::default()).expect("second");
         assert!(first.cancel.load(Ordering::Relaxed), "the first run stops");
         assert!(!second.cancel.load(Ordering::Relaxed));
-        assert!(!s.landed(first.serial, false), "its answer is dropped");
-        assert!(s.landed(second.serial, false));
+        assert!(!s.landed(first.serial, Reach::All), "its answer is dropped");
+        assert!(s.landed(second.serial, Reach::All));
         assert_eq!(s.shown(), Some(&Asked { place: folder("/data"), text: "ab".into() }));
         assert!(!s.running());
         assert_eq!(s.caption(&[]).as_deref(), Some("Search results in data"));
@@ -761,7 +782,7 @@ mod tests {
         assert!(s.hold_change());
         assert!(s.hold_change(), "every change during the run is held");
         assert_eq!(s.take_stale(later), Stale::None, "not while the run is under way");
-        assert!(s.landed(run.serial, false));
+        assert!(s.landed(run.serial, Reach::All));
         assert_eq!(s.take_stale(later), Stale::Now, "the landed run searches once more");
         assert_eq!(s.take_stale(later), Stale::None);
         let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
@@ -772,7 +793,7 @@ mod tests {
             Stale::None,
             "a new run already sees the change"
         );
-        assert!(!s.landed(run.serial, false) && s.landed(fresh.serial, false));
+        assert!(!s.landed(run.serial, Reach::All) && s.landed(fresh.serial, Reach::All));
     }
 
     #[test]
@@ -781,7 +802,7 @@ mod tests {
         let before = Instant::now();
         let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         assert!(s.hold_change());
-        assert!(s.landed(run.serial, false));
+        assert!(s.landed(run.serial, Reach::All));
         let Stale::WakeAt(at) = s.take_stale(Instant::now()) else {
             panic!("a re-run right after a landing waits for a wake");
         };
@@ -799,9 +820,9 @@ mod tests {
         let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         assert!(s.cancel());
         assert!(run.cancel.load(Ordering::Relaxed));
-        assert!(!s.landed(run.serial, false), "a cancelled run never shows");
+        assert!(!s.landed(run.serial, Reach::All), "a cancelled run never shows");
         let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
-        assert!(s.landed(run.serial, false));
+        assert!(s.landed(run.serial, Reach::All));
         assert!(s.cancel());
         assert_eq!(s.shown(), None);
         assert_eq!(s.caption(&[]), None);
