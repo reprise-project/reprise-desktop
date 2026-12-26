@@ -1142,6 +1142,7 @@ impl State {
         // from home again on its next draw.
         self.unclaimed_fonts.drawn(false);
         self.look_under_pointer();
+        self.refresh_x11_stack();
         if let Err(e) = self.dh.flush_clients() {
             log::warn!("flush: {e}");
         }
