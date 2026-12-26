@@ -244,13 +244,14 @@ impl State {
     }
 
     /// A cut file leaves Reprise's clipboard only once it has moved, so a move that fails keeps it.
-    /// A file gone since is skipped.
+    /// A file gone since is skipped; a link whose target is gone is not.
     fn paste_clip(&mut self, clip: FileClip, target: &DropTarget, shortcut: bool, keep_here: bool) {
         let dir = self.desktop.as_ref().map(|v| v.dir.clone());
         let target = target.clone();
         // A clipboard file may sit on a mount that never answers.
         self.spawn_fs_action(Action::reads(tr!("desk-paste")), move |_| {
-            let paths: Vec<PathBuf> = clip.paths.iter().filter(|p| p.exists()).cloned().collect();
+            let there = |p: &&PathBuf| std::fs::symlink_metadata(p).is_ok();
+            let paths: Vec<PathBuf> = clip.paths.iter().filter(there).cloned().collect();
             let found = match &dir {
                 Some(dir) => crate::dragview::in_folder(paths.clone(), dir),
                 None => Default::default(),
