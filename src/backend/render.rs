@@ -103,7 +103,11 @@ pub(super) fn flipped(state: &mut State, head: Head, (time, seq, kind): Flip) {
     if let Some(mut feedback) = s.presenting.take() {
         let refresh = reprisescene::mode(&s.output).refresh.max(1);
         let refresh = Duration::from_micros(1_000_000_000 / refresh as u64);
-        feedback.presented::<_, Monotonic>(time, Refresh::fixed(refresh), seq, kind);
+        let refresh = match s.vrr_on {
+            true => Refresh::variable(refresh),
+            false => Refresh::fixed(refresh),
+        };
+        feedback.presented::<_, Monotonic>(time, refresh, seq, kind);
     }
     s.last_flip = Some(std::time::Instant::now());
     if counting {

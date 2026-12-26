@@ -202,7 +202,7 @@ struct Surface {
     render_timer: Option<RegistrationToken>,
     /// Asks for a later frame: a water step's (`schedule_step`) or a timed commit's
     /// (`schedule_shows_at`).
-    frame_timer: Option<(RegistrationToken, std::time::Instant, Ask)>,
+    frame_timer: Option<(RegistrationToken, std::time::Instant)>,
     last_flip: Option<std::time::Instant>,
     pace: crate::framepace::Pace,
     /// Since the last frame-rate log line.
@@ -468,12 +468,9 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         state.env.gl_renderer,
         crate::readback::driver_version(&mut renderer).unwrap_or_default()
     );
-    let mut uploads = crate::dmaupload::Uploads::new(
-        render_node.dev_path().unwrap_or_else(|| path.clone()),
-        &state.env.gl_renderer,
-    );
-    uploads.close_when_idle(&state.handle)?;
     let render_path = render_node.dev_path().unwrap_or_else(|| path.clone());
+    let mut uploads = crate::dmaupload::Uploads::new(render_path.clone(), &state.env.gl_renderer);
+    uploads.close_when_idle(&state.handle)?;
     let zero = state
         .config
         .shm_gpu_copy

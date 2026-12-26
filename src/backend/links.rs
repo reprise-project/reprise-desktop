@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
-use smithay::{backend::drm::DrmDevice, reexports::drm::control::connector};
-
 use crate::{compositor::State, config::OutputMode, output::ModeInfo};
 
 use super::outputs::mode_infos;
 use super::render::send_job;
+use super::reset::{Props, props};
 use super::steps::gated;
 use super::{CrtcNow, Head, Work, commit, set_mode, surface_mut};
 
@@ -32,19 +31,6 @@ pub(super) fn link_step(bad: bool, tries: u8) -> LinkStep {
     }
 }
 
-fn link_status(
-    dev: &DrmDevice,
-    conn: connector::Handle,
-) -> Option<(smithay::reexports::drm::control::property::Handle, u64)> {
-    use smithay::reexports::drm::control::Device as _;
-    let props = dev.get_properties(conn).ok()?;
-    let (handles, values) = props.as_props_and_values();
-    handles.iter().zip(values).find_map(|(&h, &v)| {
-        let info = dev.get_property(h).ok()?;
-        (info.name().to_str() == Ok("link-status")).then_some((h, v))
-    })
-}
-
 /// The mode a BAD link trains with: None while `current` is still among `modes`.
 pub(super) fn link_mode(
     modes: &[ModeInfo],
@@ -69,32 +55,39 @@ pub(super) fn link_mode(
 
 /// Read before a scan: an unplug in the scan sends a commit out, and a read after it would wait on
 /// it.
-pub(super) fn link_statuses(state: &State) -> HashMap<Head, u64> {
+pub(super) fn link_props(state: &State) -> HashMap<Head, Props> {
     let Some(b) = state.backend.as_ref() else {
         return HashMap::new();
     };
     gated(b, "link-status read");
+    let mut names = HashMap::new();
     (b.surfaces.iter())
         .filter_map(|(&head, s)| {
             let d = b.devices.of(head)?;
-            Some((head, link_status(&d.drm, s.connector.handle())?.1))
+            Some((head, props(d.drm.device_fd(), s.connector.handle(), &mut names).ok()?))
         })
         .collect()
 }
 
 /// On a hotplug uevent the kernel expects every connector whose link-status went BAD to get a
 /// modeset with link-status GOOD, which trains the link again (drm-kms "link-status").
-pub(super) fn check_links(state: &mut State, statuses: &HashMap<Head, u64>) {
+pub(super) fn check_links(state: &mut State, links: &HashMap<Head, Props>) {
     let Some(b) = state.backend.as_mut() else {
         return;
     };
     let mut due = Vec::new();
     let mut switch = Vec::new();
+    let mut vrr_changed = false;
     for (&head, s) in b.surfaces.iter_mut() {
         let Some(d) = b.devices.of(head) else {
             continue;
         };
-        let status = statuses.get(&head).copied();
+        let value = |name| links.get(&head)?.get(name).map(|(_, v)| *v);
+        // A monitor whose own menu switches it may keep its connector and modes: no scan event.
+        if let Some(v) = value("vrr_capable") {
+            vrr_changed |= (v == 1) != std::mem::replace(&mut s.vrr_capable, v == 1);
+        }
+        let status = value("link-status");
         log::debug!("{}: link-status {status:?}", s.output.name());
         match link_step(status == Some(LINK_BAD), s.hw.link_tries) {
             LinkStep::Good => {
@@ -146,6 +139,10 @@ pub(super) fn check_links(state: &mut State, statuses: &HashMap<Head, u64>) {
     for head in due {
         retrain_link(state, head);
     }
+    if vrr_changed {
+        state.sync_vrr();
+        crate::outputmgmt::publish(state);
+    }
 }
 
 /// A blocking modeset with the current mode.
@@ -167,7 +164,8 @@ pub(super) fn retrain_link(state: &mut State, head: Head) {
     }
     s.hw.retrain = false;
     let conn = s.connector.handle();
-    let Some((prop, LINK_BAD)) = link_status(&d.drm, conn) else {
+    let link = props(d.drm.device_fd(), conn, &mut HashMap::new());
+    let Some(&(prop, LINK_BAD)) = link.ok().as_ref().and_then(|l| l.get("link-status")) else {
         return;
     };
     s.hw.link_tries += 1;
