@@ -239,7 +239,8 @@ impl Notes {
         match p {
             PointerInput::Press { x, y, button: BTN_LEFT, time, mods } => {
                 let over = stickynote::hit(&lay, x, y);
-                if n.strip.press(over) {
+                n.strip.press(over, false);
+                if over.is_some() {
                     return Reply::redraw();
                 }
                 if el.inner.contains(x, y) {
@@ -287,7 +288,10 @@ impl Notes {
                 n.view.bars.release_bar();
                 let picked = n.edit.settle_pick();
                 let clicked = match button {
-                    BTN_LEFT => n.strip.release(stickynote::hit(&lay, x, y)),
+                    BTN_LEFT => {
+                        n.strip.motion(stickynote::hit(&lay, x, y));
+                        n.strip.release()
+                    }
                     _ => None,
                 };
                 let reply = match clicked {

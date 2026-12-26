@@ -25,11 +25,12 @@ pub fn render(s: i32) -> Canvas {
         theme.look = theme.look.at_scale(s);
         let text = TextRenderer::load(&theme.fonts);
         for (j, colour) in Colour::ALL.into_iter().enumerate() {
-            let strip = match j {
-                0 => Strip { hot: Some(Part::New), held: None },
-                1 => Strip { hot: Some(Part::Delete), held: Some(Part::Delete) },
-                _ => Strip::default(),
-            };
+            let mut strip = Strip::new();
+            match j {
+                0 => _ = strip.motion(Some(Part::New)),
+                1 => _ = strip.press(Some(Part::Delete), false),
+                _ => {}
+            }
             let cs = stickynote::scheme(&theme.colors, colour);
             let p = Paint { cs: &cs, s: 1, ..theme.paint() };
             let mut d = Canvas::with_scale(NOTE.0 as u32, NOTE.1 as u32, s);

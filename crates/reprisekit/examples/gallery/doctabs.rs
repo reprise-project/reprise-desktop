@@ -2,7 +2,7 @@
 
 use crate::interfaces;
 use crate::layout::label;
-use reprisekit::controls::tabstrip::{self, AdderPart, ArrowPart, DocHit, Drag, TabStrip};
+use reprisekit::controls::tabstrip::{self, DocHit, Drag, TabStrip};
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -21,49 +21,30 @@ fn states() -> Vec<(&'static str, TabStrip)> {
     };
     vec![
         ("open, closed", base.clone()),
-        ("hot tab", with(&|s| s.hot = Some(1))),
-        (
-            "hot close",
-            with(&|s| {
-                s.hot = Some(2);
-                s.hot_close = Some(2);
-            }),
-        ),
-        (
-            "held close",
-            with(&|s| {
-                s.hot_close = Some(0);
-                s.held = Some(DocHit::Close(0));
-            }),
-        ),
-        ("+ hot", with(&|s| s.hot_adder = Some(AdderPart::Add))),
-        (
-            "menu held",
-            with(&|s| {
-                s.hot_adder = Some(AdderPart::Menu);
-                s.held = Some(DocHit::Menu);
-            }),
-        ),
+        ("hot tab", with(&|s| _ = s.doc_hover(DocHit::Tab(1)))),
+        ("hot close", with(&|s| _ = s.doc_hover(DocHit::Close(2)))),
+        ("held close", with(&|s| _ = s.pointer.press(Some(DocHit::Close(0)), false))),
+        ("+ hot", with(&|s| _ = s.doc_hover(DocHit::Add))),
+        ("menu held", with(&|s| _ = s.pointer.press(Some(DocHit::Menu), false))),
         ("dragged", with(&|s| s.dragging = Some(Drag { tab: 0, grab: 20, x: 110 }))),
         (
             "+ alone",
             with(&|s| {
                 s.adder_menu = false;
-                s.hot_adder = Some(AdderPart::Add);
+                s.doc_hover(DocHit::Add);
             }),
         ),
         ("icons", with(&|s| s.icons = vec![Some(folder(1)); 3])),
-        ("many", many(None, false)),
-        ("arrow hot", many(Some(ArrowPart::Forward), false)),
-        ("arrow held", many(Some(ArrowPart::Forward), true)),
+        ("many", many(&|_| {})),
+        ("arrow hot", many(&|s| _ = s.doc_hover(DocHit::Forward))),
+        ("arrow held", many(&|s| _ = s.pointer.press(Some(DocHit::Forward), false))),
     ]
 }
 
-/// More than fit, with scroll arrow `hot` lit and `held`.
-fn many(hot: Option<ArrowPart>, held: bool) -> TabStrip {
+/// More than fit.
+fn many(f: &dyn Fn(&mut TabStrip)) -> TabStrip {
     let mut s = TabStrip::document((0..12).map(|i| format!("shell {i}")).collect(), 3);
-    s.hot_arrow = hot;
-    s.held = held.then_some(DocHit::Forward);
+    f(&mut s);
     s
 }
 

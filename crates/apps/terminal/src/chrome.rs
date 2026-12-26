@@ -299,10 +299,12 @@ impl Terminal {
                 let Some(press) = self.chrome_let_go() else {
                     return Reply::none();
                 };
+                let hit = strip_hit(x, y);
+                self.w.tabs.strip.doc_hover(hit);
                 let changed = self.chrome_changed();
                 match press {
-                    Press::Close(i) if strip_hit(x, y) == DocHit::Close(i) => self.ask_close(i),
-                    Press::Add if strip_hit(x, y) == DocHit::Add => self.new_tab(&Choice::Shell),
+                    Press::Close(i) if hit == DocHit::Close(i) => self.ask_close(i),
+                    Press::Add if hit == DocHit::Add => self.new_tab(&Choice::Shell),
                     Press::Button(i)
                         if toolbar::hit(&self.w.chrome.bar, &lay.fit.rects, x, y) == Some(i) =>
                     {
@@ -330,12 +332,12 @@ impl Terminal {
         let strip = &mut self.w.tabs.strip;
         match hit {
             DocHit::Close(i) => {
-                strip.press(DocHit::Close(i));
+                strip.pointer.press(Some(hit), false);
                 self.w.chrome.press = Some(Press::Close(i));
                 self.chrome_changed()
             }
             DocHit::Add => {
-                strip.press(DocHit::Add);
+                strip.pointer.press(Some(hit), false);
                 self.w.chrome.press = Some(Press::Add);
                 self.chrome_changed()
             }
@@ -425,7 +427,7 @@ impl Terminal {
     /// A dragged tab stays where the drag put it.
     pub(crate) fn chrome_let_go(&mut self) -> Option<Press> {
         let press = self.w.chrome.press.take()?;
-        self.w.tabs.strip.held = None;
+        self.w.tabs.strip.pointer.release();
         self.w.tabs.strip.dragging = None;
         self.w.chrome.bar.pressed = None;
         Some(press)

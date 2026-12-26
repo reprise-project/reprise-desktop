@@ -31,7 +31,7 @@ fn a_blue_sheet_lights_the_closed_tab_under_the_pointer() {
     let t = s.layout(&text, px).tabs[1];
     let (x, y) = (t.x + 5, t.y + 5);
     assert_eq!(s.motion(x, y, s.hit(x, y, &text, px)), Event::Redraw);
-    assert_eq!(s.tabs.hot, Some(1));
+    assert_eq!(s.tabs.lit_tab(), Some(1));
     let c = drawn(&s, &theme);
     let hot = &crate::blue::Variant::Blue.scheme().tab_item.hot;
     assert_eq!(c.get(t.x + 20, t.y), hot.mark.unwrap().argb(), "the hot tab's lit outline");
@@ -39,10 +39,10 @@ fn a_blue_sheet_lights_the_closed_tab_under_the_pointer() {
     let open = s.layout(&text, px).tabs[0];
     let (ox, oy) = (open.x + 5, open.y + 5);
     assert_eq!(s.motion(ox, oy, s.hit(ox, oy, &text, px)), Event::Redraw);
-    assert_eq!(s.tabs.hot, None, "the open tab does not light");
+    assert_eq!(s.tabs.lit_tab(), None, "the open tab does not light");
     s.motion(x, y, s.hit(x, y, &text, px));
     assert_eq!(s.leave(), Event::Redraw);
-    assert_eq!(s.tabs.hot, None);
+    assert_eq!(s.tabs.lit_tab(), None);
     assert_eq!(s.leave(), Event::None);
 }
 
@@ -62,7 +62,7 @@ fn a_blue_sheet_lights_its_page_and_a_tab_switch_leaves_it() {
     let hit = s.hit(t.x + 5, t.y + 5, &text, px);
     assert_eq!(s.click(hit), Event::Redraw);
     assert_eq!(s.tabs.open, 1);
-    assert_eq!(s.tabs.hot, None, "the tab just opened is not lit");
+    assert_eq!(s.tabs.lit_tab(), None, "the tab just opened is not lit");
     assert_eq!(lit(&s), crate::pointer::Interaction::Idle, "the page left behind");
     // Ctrl+Tab with a button held lets the page left behind go of it.
     let ok = s.pages[1].index_of(OK).unwrap();
@@ -103,8 +103,8 @@ fn a_closed_tab_stays_cold_while_the_pages_list_is_open() {
         c.open = Some(0);
     }
     s.motion(x, y, s.hit(x, y, &text, px));
-    assert_eq!(s.tabs.hot, None, "the tab beside the open list stays cold");
+    assert_eq!(s.tabs.lit_tab(), None, "the tab beside the open list stays cold");
     s.open_mut().dismiss();
     s.motion(x, y, s.hit(x, y, &text, px));
-    assert_eq!(s.tabs.hot, Some(1), "with the list closed it lights");
+    assert_eq!(s.tabs.lit_tab(), Some(1), "with the list closed it lights");
 }

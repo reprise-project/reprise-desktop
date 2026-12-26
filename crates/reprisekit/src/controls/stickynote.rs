@@ -4,6 +4,7 @@
 use crate::access::{self, Tree};
 use crate::frame::{self, Edges, Grip};
 use crate::paint::Paint;
+use crate::pointer::{Interaction, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::shape::{self, Glyph};
 use crate::theme::{Color, ColorScheme, TextUnits};
@@ -86,34 +87,8 @@ pub enum Part {
     Delete,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Strip {
-    pub hot: Option<Part>,
-    /// The button the left press went down on; it acts if the release lands on it too.
-    pub held: Option<Part>,
-}
-
-impl Strip {
-    /// The pointer moved to `over`; true when that changed what draws.
-    pub fn motion(&mut self, over: Option<Part>) -> bool {
-        std::mem::replace(&mut self.hot, over) != over
-    }
-
-    pub fn press(&mut self, over: Option<Part>) -> bool {
-        self.hot = over;
-        self.held = over;
-        over.is_some()
-    }
-
-    /// The left release on `over`: the button it clicked.
-    pub fn release(&mut self, over: Option<Part>) -> Option<Part> {
-        self.held.take().filter(|&p| Some(p) == over)
-    }
-
-    pub fn leave(&mut self) -> bool {
-        self.hot.take().is_some()
-    }
-}
+/// The strip's two buttons.
+pub type Strip = Pointer<Part>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -185,10 +160,10 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, colour: Colour, strip: Strip) {
     for (part, b, g) in
         [(Part::New, lay.new, Glyph::Plus), (Part::Delete, lay.delete, Glyph::Cross)]
     {
-        let k = match (strip.held, strip.hot) {
-            (Some(h), Some(o)) if h == part && o == part => HELD_SHADE,
-            (None, Some(o)) if o == part => HOT_SHADE,
-            _ => 0.0,
+        let k = match strip.of(part) {
+            Interaction::Pressed => HELD_SHADE,
+            Interaction::Hot => HOT_SHADE,
+            Interaction::Idle => 0.0,
         };
         if k > 0.0 {
             c.fill_rect(b, colour.strip().shaded(k));
@@ -278,16 +253,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_is_a_press_and_release_on_the_same_button() {
-        let mut s = Strip::default();
-        s.press(Some(Part::Delete));
-        assert_eq!(s.release(Some(Part::New)), None, "released elsewhere");
-        s.press(Some(Part::New));
-        assert_eq!(s.release(Some(Part::New)), Some(Part::New));
-        assert_eq!(s.held, None);
-    }
-
-    #[test]
     fn an_edge_darker_than_the_strip_rings_the_note_at_scale_1_and_2() {
         for colour in Colour::ALL {
             assert_ne!(colour.edge(), colour.strip(), "{colour:?}");
@@ -333,7 +298,8 @@ mod tests {
 
     #[test]
     fn the_strip_pins_at_scale_1_and_2() {
-        let hot = Strip { hot: Some(Part::Delete), held: None };
+        let mut hot = Strip::new();
+        hot.motion(Some(Part::Delete));
         let got: Vec<_> = [1, 2]
             .into_iter()
             .flat_map(|s| {
