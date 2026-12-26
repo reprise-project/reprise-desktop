@@ -14,14 +14,15 @@ use crate::model::{
 };
 use crate::{clipaccess, notifypage};
 use repriseaudio::sounds::{Event, EventSounds};
-use reprisebus::remote::{Client, Refused, Status};
+use reprisebus::remote::{Client, Refused, Status, Stopped};
 use repriseconf::ThumbnailCache;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item, Memo};
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::Rect;
-use reprisekit::tr;
 use reprisekit::trackbar::TrackBar;
+use reprisekit::{ioerr, tr};
+use std::io;
 
 pub fn advanced(a: Area) -> Form {
     let gw = a.gw();
@@ -955,8 +956,14 @@ pub fn show_logins(page: &mut Form, logins: Option<Logins>, address: Option<&str
 }
 
 /// For a unit that failed, in place of "Not answering".
-pub fn show_remote_stopped(page: &mut Form, why: &str) {
-    page.set_text(REMOTE_STATUS, &tr!("pages-system-not-running", why = why.to_string()));
+pub fn show_remote_stopped(page: &mut Form, why: Stopped) {
+    let (why, status) = match why {
+        Stopped::Library => ("library", 0),
+        Stopped::Status(status) => ("status", status),
+        Stopped::Crashing => ("crashing", 0),
+    };
+    let line = tr!("pages-system-not-running", why = why, status = status.to_string());
+    page.set_text(REMOTE_STATUS, &line);
 }
 
 pub(super) fn remote_status(
@@ -967,10 +974,26 @@ pub(super) fn remote_status(
     let Some(s) = status.filter(|_| enabled) else {
         return if enabled { tr!("pages-system-not-answering") } else { tr!("displaypage-off") };
     };
-    if let Some(why) = s.listening.strip_prefix("error: ") {
-        return tr!("pages-system-not-listening", why = why.to_string());
-    }
     let port = s.listening.rsplit_once(':').map_or("", |(_, p)| p);
+    if let Some(e) = s.port_error {
+        let (wanted, error) = (e.port.to_string(), io::Error::from_raw_os_error(e.errno));
+        let why = match error.kind() {
+            io::ErrorKind::AddrInUse => "in-use",
+            io::ErrorKind::PermissionDenied => "denied",
+            _ => "other",
+        };
+        let reason = ioerr::why(&error);
+        return match port {
+            "" => tr!("pages-system-not-listening", why = why, port = wanted, reason = reason),
+            old => tr!(
+                "pages-system-still-listening",
+                why = why,
+                old = old.to_string(),
+                port = wanted,
+                reason = reason
+            ),
+        };
+    }
     match address {
         Some(at) => tr!("pages-system-listening-at", port = port.to_string(), at = at.to_string()),
         None => tr!("pages-system-listening", port = port.to_string()),

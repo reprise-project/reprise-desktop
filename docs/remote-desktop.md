@@ -198,7 +198,7 @@ Read your session server's log from the user journal:
 
 Common entries:
 
-- `listening on ADDRESS`, or `cannot listen on port N: ...` if another program holds the port.
+- `listening on ADDRESS`, or `cannot listen on port N: ...` if another program holds the port. The server then stays on its old port, or tries again every 10 seconds if it has none.
 - `ADDRESS: logged in as USER`, `ADDRESS: wrong password for USER`, and `disconnected` or `closed` lines with the reason.
 - `ADDRESS: refused USER: the client sent no password; ...`. The client is on TLS and sent the user name alone. Repeats within a minute show only in a `refused more connections` count. See the `.rdp` route in [Connect from a client](#connect-from-a-client).
 - `ADDRESS: refused: the client requires NLA or RDP security; choose TLS security in its settings`. Switch the client to TLS ([Connect from a client](#connect-from-a-client)).

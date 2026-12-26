@@ -600,6 +600,7 @@ fn prints() -> crate::pages::Prints {
 fn serving(clients: Vec<reprisebus::remote::Client>) -> reprisebus::remote::Status {
     reprisebus::remote::Status {
         listening: "0.0.0.0:3389".into(),
+        port_error: None,
         clients,
         encoder: "VA-API H.264".into(),
         encoders: vec!["vaapi".into(), "software".into(), "none".into()],
@@ -889,14 +890,37 @@ fn the_status_line_says_where_the_server_listens() {
         "Listening on port 3389 at 192.168.1.20"
     );
     assert_eq!(crate::pages::system::remote_status(Some(&s), true, None), "Listening on port 3389");
-    let failed = reprisebus::remote::Status {
-        listening: "error: Address already in use (os error 98)".into(),
-        ..s
-    };
-    assert_eq!(
-        crate::pages::system::remote_status(Some(&failed), true, Some("192.168.1.20")),
-        "Not listening: Address already in use (os error 98)"
-    );
+    reprisekit::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    const EACCES: i32 = 13;
+    const EADDRINUSE: i32 = 98;
+    for (listening, port, errno, want) in [
+        ("", 3389, EADDRINUSE, "Another program uses port 3389. Close it or choose another port."),
+        ("", 443, EACCES, "Port 443 is for the system's own services. Choose 1024 or above."),
+        (
+            "[::]:3389",
+            13390,
+            EADDRINUSE,
+            "Still listening on port 3389. Another program uses port 13390.",
+        ),
+        (
+            "[::]:3389",
+            443,
+            EACCES,
+            "Still listening on port 3389. Port 443 is for the system's services.",
+        ),
+    ] {
+        let failed = reprisebus::remote::Status {
+            listening: listening.into(),
+            port_error: Some(reprisebus::remote::PortError { port, errno }),
+            ..s.clone()
+        };
+        let line = crate::pages::system::remote_status(Some(&failed), true, Some("192.168.1.20"));
+        assert_eq!(line, want);
+        let rows = reprisekit::text::wrap(&text, &line, Area::MIN.w - 18, px).len();
+        assert_eq!(rows, 1, "{line:?} fits its row");
+    }
 }
 
 #[test]

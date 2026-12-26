@@ -346,6 +346,30 @@ struct Cli {
     headless: bool,
 }
 
+/// The `OnFailure=` handler of Remote Desktop's unit. The process's exit status.
+fn tell_remote_desktop_failed() -> i32 {
+    use reprisebus::remote::Stopped;
+    use reprisekit::tr;
+    let why = match reprisebus::remote::failed_to_tell() {
+        None => return 0,
+        Some(why) => why,
+    };
+    let (why, status) = match why {
+        Stopped::Library => ("library", 0),
+        Stopped::Status(status) => ("status", status),
+        Stopped::Crashing => ("crashing", 0),
+    };
+    let (app, summary) = (tr!("remote-desktop"), tr!("remote-desktop-failed"));
+    let body = tr!("remote-desktop-failed-why", why = why, status = status.to_string());
+    match reprisebus::notify::notify(&app, "reprise", &summary, &body) {
+        Ok(()) => 0,
+        Err(e) => {
+            log::warn!("no notice that Remote Desktop could not start: {e}");
+            1
+        }
+    }
+}
+
 fn main() {
     // Before an upgrade can replace the binary, which leaves /proc/self/exe naming a deleted file.
     exe();
@@ -378,7 +402,7 @@ fn main() {
         std::process::exit(lockfinger::password_main(user, lockfinger::PasswordFor::RemoteDesktop));
     }
     if cli.remote_desktop_failed {
-        std::process::exit(reprisebus::remote::tell_failed());
+        std::process::exit(tell_remote_desktop_failed());
     }
     // A crash restart skips it: the crashed process's bus names may not be released yet.
     if cli.headless
