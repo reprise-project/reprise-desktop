@@ -525,12 +525,22 @@ mod tests {
         step: &mut dyn FnMut(&str, f64),
         go: &mut dyn FnMut(&Follow) -> Result<(), Stop>,
     ) -> Ran {
+        script_run_within(Duration::from_secs(1), script, job, step, go)
+    }
+
+    fn script_run_within(
+        idle: Duration,
+        script: &str,
+        job: Job,
+        step: &mut dyn FnMut(&str, f64),
+        go: &mut dyn FnMut(&Follow) -> Result<(), Stop>,
+    ) -> Ran {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", script]);
         run_command(
             cmd,
             job,
-            Duration::from_secs(1),
+            idle,
             Watch { step, started: &mut |_| {}, sized: &mut |_| {}, go },
             |_| Verdict::Prompts,
         )
@@ -618,13 +628,15 @@ mod tests {
 
     #[test]
     fn a_line_left_unfinished_before_the_progress_stops_the_job_and_silence_does_not() {
-        let (ran, _) = talk("printf 'Your name> '; read a; exit 0", None);
-        assert_eq!(ran, Err(Stop::Failed(tr!("installer-asked-other"))));
-        let (ran, _) = talk(
-            &format!("{GO}sleep 1.5; printf 'Installing… 40%%\\nInstalling…'; sleep 1.5"),
-            None,
-        );
-        assert_eq!(ran, Ok(()), "a password prompt, then a slow step");
+        let idle = Duration::from_millis(200);
+        let ended = |script: &str| {
+            let job = Job::Sheet { source: None };
+            script_run_within(idle, script, job, &mut |_, _| {}, &mut |_| Ok(())).ended
+        };
+        let asked = ended("printf 'Your name> '; read a; exit 0");
+        assert_eq!(asked, Err(Stop::Failed(tr!("installer-asked-other"))));
+        let quiet = format!("{GO}sleep 0.3; printf 'Installing… 40%%\\nInstalling…'; sleep 0.3");
+        assert_eq!(ended(&quiet), Ok(()), "a password prompt, then a slow step");
     }
 
     #[test]

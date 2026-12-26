@@ -17,16 +17,19 @@ pub fn cwd_of(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
-/// Field `n` of `/proc/PID/stat` after the name, which may hold spaces.
-fn stat(pid: u32, n: usize) -> Option<u32> {
-    let stat = procfile::text(format!("/proc/{pid}/stat")).ok()?;
+fn stat(pid: u32) -> Option<String> {
+    procfile::text(format!("/proc/{pid}/stat")).ok()
+}
+
+/// Field `n` of a [`stat`] after the name, which may hold spaces and brackets.
+fn field(stat: &str, n: usize) -> Option<u32> {
     let rest = &stat[stat.rfind(')')? + 1..];
     let field: i64 = rest.split_whitespace().nth(n)?.parse().ok()?;
     u32::try_from(field).ok().filter(|&v| v > 0)
 }
 
 fn parent(pid: u32) -> Option<u32> {
-    stat(pid, 1)
+    field(&stat(pid)?, 1)
 }
 
 /// None on a kernel built without the list, too.
@@ -37,7 +40,12 @@ fn child(pid: u32) -> Option<u32> {
 
 /// The process group in the foreground of `pid`'s terminal.
 fn fg_pgrp(pid: u32) -> Option<u32> {
-    stat(pid, 5)
+    foreground(&stat(pid)?)
+}
+
+/// None where the process has no terminal.
+fn foreground(stat: &str) -> Option<u32> {
+    field(stat, 5)
 }
 
 /// The process a tab started, and so its terminal's session leader.
@@ -225,8 +233,14 @@ mod tests {
     use std::os::unix::net::UnixStream;
 
     #[test]
-    fn fg_pgrp_of_a_process_without_a_terminal_is_none() {
-        assert_eq!(fg_pgrp(u32::MAX), None);
+    fn the_foreground_group_is_read_past_any_name() {
+        for (stat, group) in [
+            ("70 (bash) S 1 70 70 34816 77 4194304 9", Some(77)),
+            ("70 (cron) S 1 70 70 0 -1 4194304 9", None),
+            ("70 (a) S 1 2 3 4 5) S 1 70 70 34816 77 4194304 9", Some(77)),
+        ] {
+            assert_eq!(foreground(stat), group, "{stat}");
+        }
     }
 
     #[test]

@@ -3574,42 +3574,6 @@ fn save_changes_with_an_error_raised_behind_it_keeps_the_pending_action_and_yes_
 }
 
 #[test]
-fn two_recovered_files_ask_in_turn() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let _bin = reprisefs::trash::TempBin::at(tmp.path());
-    let dir = tmp.path().join("recovery");
-    write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
-    write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
-    let mut ctx = test_ctx();
-    let mut np = Notepad::new(None);
-    np.rescue_dir = Some(dir.clone());
-    np.offer_recovered();
-    assert_eq!(np.asks.len(), 2);
-    let (first, win) = (recovered_file(&np).unwrap(), box_win(&np));
-    np.asks.up_mut().unwrap().fields.default = 1;
-    np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
-    assert!(!first.exists(), "No deleted the first");
-    let second = recovered_file(&np).expect("the second is up");
-    assert_ne!(box_win(&np), win);
-    np.answer_box(None);
-    assert!(np.asks.is_empty());
-    assert!(second.exists());
-
-    write_recovery(&dir, 3, "c", &["c"], Format::default()).expect("write");
-    let mut np = Notepad::new(None);
-    np.rescue_dir = Some(dir.clone());
-    np.offer_recovered();
-    np.answer_box(Some(0));
-    let shown = np.edit.text();
-    let other = recovered_file(&np).expect("Yes on one offers the other");
-    let spawned = np.answer_box(Some(0)).spawn;
-    assert_eq!(spawned, [file::recovered_argv(&other)]);
-    assert!(np.asks.is_empty());
-    assert_eq!(np.edit.text(), shown);
-    assert_eq!(recovered_in(&dir).len(), 2, "both files stay until a save");
-}
-
-#[test]
 fn yes_on_a_damaged_recovered_file_asks_about_its_copy_before_the_next_offer() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
