@@ -2,7 +2,7 @@ use super::details::{details_in, with_details};
 use super::{Layout, Mode, ShellView};
 use crate::classic::widgets::{ScrollParts, scrollbar_parts, scrollbar_pos_at};
 use crate::controls::listview;
-use crate::controls::scrollbar;
+use crate::controls::scrollbar::{self, PageScroll};
 use crate::controls::shellgrid;
 use crate::pointer::{COLUMN_PX, WHEEL_ROWS};
 use crate::raster::Rect;
@@ -25,34 +25,28 @@ pub fn ensure_visible(sv: &mut ShellView, i: usize, lay: &Layout) {
     let Some(&cell) = lay.cells.get(i) else {
         return;
     };
+    let body = lay.body;
     sv.top = top_in(sv, lay);
     match sv.mode {
         Mode::List => {
-            let left = list_left(sv, lay);
-            if cell.x < lay.body.x {
-                sv.left = (left - (lay.body.x - cell.x)).max(0);
-            } else if cell.right() > lay.body.right() {
-                sv.left = left + cell.right() - lay.body.right();
-            }
+            let by = PageScroll::reveal((body.x, body.right()), (cell.x, cell.right()));
+            sv.left = (list_left(sv, lay) + by).max(0);
         }
         Mode::Details => {
             with_details(sv, lay, |lv, lv_lay| lv.reveal(i, lv_lay));
         }
         _ => {
-            if cell.y < lay.body.y {
-                sv.top = sv.top.saturating_sub((lay.body.y - cell.y) as usize);
-            } else if cell.bottom() > lay.body.bottom() {
-                sv.top += (cell.bottom() - lay.body.bottom()) as usize;
-            }
+            let by = PageScroll::reveal((body.y, body.bottom()), (cell.y, cell.bottom()));
+            sv.top = sv.top.saturating_add_signed(by as isize);
         }
     }
 }
 
 /// Scroll cell `i` into view without picking it, for a reader's ScrollIntoView. True when it moved.
 pub fn reveal(sv: &mut ShellView, i: usize, lay: &Layout) -> bool {
-    let (top, left) = (top_in(sv, lay), sv.left);
+    let was = (top_in(sv, lay), list_left(sv, lay));
     ensure_visible(sv, i, lay);
-    (sv.top, sv.left) != (top, left)
+    (sv.top, list_left(sv, lay)) != was
 }
 
 /// Scroll `by` steps: rows in Details, a cell's height per step in the icon

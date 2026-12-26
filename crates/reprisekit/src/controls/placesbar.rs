@@ -9,6 +9,7 @@ use crate::look::Paint;
 use crate::metrics::{ControlMetrics, PlacesMetrics};
 use crate::pointer::Axis;
 use crate::raster::{Canvas, Rect};
+use crate::selection::scroll_into_view;
 use crate::style::State;
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
@@ -133,15 +134,8 @@ impl PlacesBar {
 
     /// As little as it takes; true when the view moved.
     pub fn reveal(&mut self, i: usize, r: Rect, cm: &ControlMetrics) -> bool {
-        let (pm, _, now) = fitted(self, r, cm);
-        let n = in_view(&pm, r);
-        let top = if i < now {
-            i
-        } else if i >= now + n {
-            i + 1 - n
-        } else {
-            now
-        };
+        let (pm, _, mut top) = fitted(self, r, cm);
+        scroll_into_view(&mut top, i, in_view(&pm, r));
         self.scroll_to(top as isize, r, cm)
     }
 

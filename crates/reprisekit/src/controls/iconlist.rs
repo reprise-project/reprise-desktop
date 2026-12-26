@@ -9,6 +9,7 @@ use crate::look::Paint;
 use crate::look::widgets::{draw_field_frame, draw_hscrollbar};
 use crate::pointer::{Axis, Lit};
 use crate::raster::{Canvas, Rect};
+use crate::selection::scroll_into_view;
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
 
@@ -165,17 +166,9 @@ impl IconList {
         if self.flow != Flow::Columns || k >= self.names.len() {
             return false;
         }
-        let col = k / ROWS;
-        let to = if col < self.left {
-            col
-        } else if col >= self.left + lay.cols {
-            col + 1 - lay.cols
-        } else {
-            self.left
-        };
-        let moved = to != self.left;
-        self.left = to;
-        moved
+        let was = self.left;
+        scroll_into_view(&mut self.left, k / ROWS, lay.cols);
+        self.left != was
     }
 
     /// Moves the pick, or the [`IconList::keyed`] cell, held to the list's edges.

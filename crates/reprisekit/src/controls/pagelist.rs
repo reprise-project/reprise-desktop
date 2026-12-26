@@ -5,7 +5,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollParts, bar_hit, scrollbar_parts};
 use crate::controls::form;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::{ArrowRepeat, ThumbDrag, held};
+use crate::controls::scrollbar::{ArrowRepeat, PageScroll, ThumbDrag, held};
 use crate::controls::tabstrip::TabStrip;
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
@@ -152,14 +152,8 @@ impl PageList {
             Some((h, Row::Heading(_))) => lay.rows[h].y,
             _ => r.y,
         };
-        let top = if first < inner.y {
-            lay.top - (inner.y - first)
-        } else if r.bottom() > inner.bottom() {
-            lay.top + (r.bottom() - inner.bottom())
-        } else {
-            lay.top
-        };
-        self.scroll_to(top, lay)
+        let by = PageScroll::reveal((inner.y, inner.bottom()), (first, r.bottom()));
+        self.scroll_to(lay.top + by, lay)
     }
 
     /// An arrow steps a row and starts to repeat, the track pages. True when the rows moved.

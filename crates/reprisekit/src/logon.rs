@@ -8,6 +8,7 @@ use crate::media::{NowPlaying, Transport};
 use crate::person::{self, Named};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
+use crate::selection::scroll_into_view;
 use crate::text::{TextRenderer, access_key, split_mnemonic};
 use crate::textedit::{EditKey, Limit, TextEdit};
 
@@ -1000,12 +1001,7 @@ impl Logon {
     }
 
     fn scroll_to(&mut self, i: usize) {
-        let column = self.column.max(1);
-        if i < self.first_tile {
-            self.first_tile = i;
-        } else if i >= self.first_tile + column {
-            self.first_tile = i + 1 - column;
-        }
+        scroll_into_view(&mut self.first_tile, i, self.column);
     }
 
     /// The password field takes the answer; the name stays fixed until the conversation ends.
