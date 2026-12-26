@@ -147,7 +147,7 @@ They first ask the programs, and close nothing while one holds them off: Notepad
 
 `[session] restore` (on by default) reopens the apps at the next login, each window in its place, with the files of Notepad and Document Viewer, Explorer's tabs and Terminal's folders. When the last start did not finish, a notice offers `Open Them` instead.
 
-Settings > Startup has the programs that start by themselves. If Reprise crashes, it restarts in place, stays locked if it was locked, and restores your session.
+Settings > Startup has the programs that start by themselves. If Reprise crashes, it restarts in place, stays locked if it was locked, and restores your session. If a program crashes with a window open, a notice names it and offers `Start Again`.
 
 ## Login screen
 

@@ -490,7 +490,7 @@ impl State {
         read: impl FnOnce(&Path, &[PathBuf]) -> std::io::Result<OpenIn> + Send + 'static,
     ) {
         let launch = crate::spawn::Launch {
-            tells: Some(self.start_name(None, std::slice::from_ref(&open.image.clone().into()))),
+            tells: Some(crate::startfail::Told::file(&open.image)),
             ..self.new_launch()
         };
         let env = self.env.clone();
@@ -542,7 +542,7 @@ impl State {
     ) {
         let path = path.to_path_buf();
         let launch = crate::spawn::Launch {
-            tells: Some(self.start_name(None, std::slice::from_ref(&path.clone().into()))),
+            tells: Some(crate::startfail::Told::file(&path)),
             ..self.new_launch()
         };
         let env = self.env.clone();

@@ -216,6 +216,7 @@ impl State {
             Some(Kind::X11(x)) => crate::xwayland::tell("close", x.close()),
             None => return,
         }
+        crate::startfail::close_asked(w);
         self.ping_on_close(w, end_program);
     }
 
@@ -342,7 +343,7 @@ impl State {
 
     pub fn map_window(&mut self, w: WindowId) {
         if let Some(pid) = self.client_pid(w) {
-            crate::startfail::showed(pid);
+            crate::startfail::showed(pid, Some(w));
         }
         self.redraw_changed(|s| {
             s.hold_taskbars(|s| {
@@ -926,6 +927,9 @@ impl State {
     pub fn forget_window(&mut self, w: WindowId) {
         self.session.owe();
         self.toplevels.dirty = true;
+        if self.client_pid(w).is_some() {
+            crate::startfail::closed(w);
+        }
         let was_focused = self.focused == Some(w);
         self.cancel_interaction_for(w);
         self.end_task_press_for(w);
