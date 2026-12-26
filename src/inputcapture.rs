@@ -288,6 +288,7 @@ impl State {
             self.handle_button(b, ButtonState::Released, time);
         }
         self.clear_pointer_focus();
+        self.tools_leave(time);
         let st = &mut self.inputproto.capture;
         // Step by 16 and skip 0, which a release request reads as "whatever is active".
         st.next_activation = st.next_activation.wrapping_add(16).max(1);
@@ -515,16 +516,14 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::consent::answering::Portal;
+    use crate::harness::input_client::reprise_input_capture_v1::RepriseInputCaptureV1;
+    use crate::harness::{EiPeer, Harness};
+    use crate::inputproto::{DEVICE_POINTER, InputSource};
 
-    #[test]
-    fn a_click_right_after_a_capture_put_the_pointer_on_a_prompt_answers_nothing() {
-        use crate::harness::{LEFT, clock::advance};
-        use crate::inputproto::{DEVICE_POINTER, InputSource};
-        use reprisekit::controls::form::CONSENT_ARM;
-        let mut h = crate::harness::Harness::new();
-        let ((mut p, prompt), _app) = crate::consent::tests::prompt_and_window(&mut h);
-        let on = crate::consent::tests::middle(&h, &prompt);
-        let mut portal = crate::consent::answering::Portal::new(&mut h);
+    /// Another computer on the right of an 800 pixel screen, and the portal that asked for it.
+    fn neighbour(h: &mut Harness) -> (Portal, RepriseInputCaptureV1, EiPeer) {
+        let mut portal = Portal::new(h);
         let capture = portal.input.create_capture(&portal.c.qh(), ());
         capture.add_barrier(1, 800, 0, 800, 599);
         capture.enable();
@@ -533,6 +532,17 @@ mod tests {
         let receiver = crate::eis::Kind::Receiver;
         let peer = h.ei_peer(receiver, false, Some(id), DEVICE_POINTER, "");
         h.state.inputproto.capture.captures[0].receiver = Some(peer.id);
+        (portal, capture, peer)
+    }
+
+    #[test]
+    fn a_click_right_after_a_capture_put_the_pointer_on_a_prompt_answers_nothing() {
+        use crate::harness::{LEFT, clock::advance};
+        use reprisekit::controls::form::CONSENT_ARM;
+        let mut h = Harness::new();
+        let ((mut p, prompt), _app) = crate::consent::tests::prompt_and_window(&mut h);
+        let on = crate::consent::tests::middle(&h, &prompt);
+        let (mut portal, capture, _peer) = neighbour(&mut h);
         h.pointer_to(790.0, 100.0);
         assert!(h.from(InputSource::Physical, |s| { s.capture_motion((20.0, 0.0).into()) }));
         advance(CONSENT_ARM);
@@ -546,6 +556,35 @@ mod tests {
             assert_eq!(p.side.buttons.len(), heard);
             advance(CONSENT_ARM * 2);
         }
+    }
+
+    #[test]
+    fn the_keypad_goes_over_the_border_and_then_moves_nothing_here_nor_does_a_pen() {
+        const KP_4: u32 = 75;
+        const KP_6: u32 = 77;
+        let mut config = crate::config::Config::default();
+        config.accessibility.mouse_keys = true;
+        config.accessibility.mouse_keys_num_lock = false;
+        let mut h = Harness::with_config(config);
+        h.output("TEST-1", 800, 600);
+        h.state.mousekeys_configured();
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.state.move_to(t.id, 600, 100);
+        let _kept = neighbour(&mut h);
+        h.pointer_to(799.0, 200.0);
+        let mut tap = |h: &mut Harness, code| {
+            h.key(code, true);
+            h.key(code, false);
+            h.roundtrip(&mut c);
+            c.side.pointer_enters
+        };
+        let entered = tap(&mut h, KP_6);
+        assert!(h.state.inputproto.captured());
+        assert_eq!(tap(&mut h, KP_4), entered, "the keypad");
+        crate::tablet::tests::pen_to(&mut h, (700.0, 200.0));
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.pointer_enters, entered, "a pen");
     }
 
     #[test]

@@ -96,6 +96,15 @@ struct Tool {
     emulated: Vec<u32>,
 }
 
+/// Who hears a press of a tool.
+enum Pressed {
+    /// The program of the surface the tool is on.
+    Client,
+    /// What the pointer is on, as a button of its own.
+    Pointer,
+    Nobody,
+}
+
 pub fn emulated_button(button: u32) -> Option<u32> {
     match button {
         BTN_STYLUS => Some(BTN_RIGHT),
@@ -225,6 +234,9 @@ impl State {
         pos: Point<f64, Logical>,
         time: InputTime,
     ) {
+        if self.capture_absolute(pos) {
+            return;
+        }
         let Some(tool) = self.tool(desc) else {
             return;
         };
@@ -390,33 +402,51 @@ impl State {
         if !down && self.consent_refuses_button(BTN_TOUCH, false, pos) {
             return;
         }
+        if down {
+            match self.tool_press(desc, BTN_TOUCH, pos, time) {
+                Pressed::Client => {
+                    let serial = SERIAL_COUNTER.next_serial();
+                    // Smithay holds the surface (its down grab) until the tip is up.
+                    handle.down(self, &DownEvent { serial, time });
+                    self.tool_heard(desc, serial);
+                }
+                Pressed::Pointer => self.emulate(desc, BTN_LEFT, true, time),
+                Pressed::Nobody => {}
+            }
+        } else if self.tool(desc).is_some_and(|t| t.focused.is_some()) {
+            handle.up(self, &UpEvent { serial: SERIAL_COUNTER.next_serial(), time });
+        }
+    }
+
+    /// Who hears a press of `button`, the tip's or a side button's. The window under the tool has
+    /// the focus then, as after a click.
+    fn tool_press(
+        &mut self,
+        desc: &TabletToolDescriptor,
+        button: u32,
+        pos: Point<f64, Logical>,
+        time: InputTime,
+    ) -> Pressed {
         // A tool still on a surface from before a menu opened leaves it first.
-        if down && !self.clients_may_have_tool() {
+        if !self.clients_may_have_tool() {
             self.tool_leave(desc, pos, time);
         }
-        if self.tool(desc).is_none_or(|t| t.focused.is_none()) {
-            if down {
-                self.emulate(desc, BTN_LEFT, true, time);
-            }
-            return;
-        }
-        let serial = SERIAL_COUNTER.next_serial();
-        if !down {
-            handle.up(self, &UpEvent { serial, time });
-            return;
-        }
+        let Some(tool) = self.tool(desc).filter(|t| t.focused.is_some()) else {
+            return Pressed::Pointer;
+        };
+        // A stroke that left its window keeps it for the side buttons too.
+        let held = tool.handle.is_grabbed();
         self.tool_pressed(desc);
-        if self.consent_refuses_button(BTN_TOUCH, true, pos) {
-            return;
+        if self.consent_refuses_button(button, true, pos) {
+            return Pressed::Nobody;
         }
-        if let Hit::Surface { window, surface, .. } = self.scene_hit(pos)
+        if !held
+            && let Hit::Surface { window, surface, .. } = self.scene_hit(pos)
             && !self.focus_for_press(&surface, window)
         {
-            return;
+            return Pressed::Nobody;
         }
-        // Smithay holds the surface (its down grab) until the tip is up.
-        handle.down(self, &DownEvent { serial, time });
-        self.tool_heard(desc, serial);
+        Pressed::Client
     }
 
     /// To the tablet-v2 surface the tool is on, else a pointer button.
@@ -447,26 +477,24 @@ impl State {
             self.emulate(desc, b, false, time);
         } else if !pressed && self.consent_refuses_button(button, false, pos) {
             // A refused press's release stays away with it, wherever the tool went since.
-        } else if focused {
-            if pressed {
-                self.tool_pressed(desc);
-                if self.consent_refuses_button(button, true, pos) {
-                    return;
+        } else if pressed {
+            match self.tool_press(desc, button, pos, time) {
+                Pressed::Client => {
+                    let serial = SERIAL_COUNTER.next_serial();
+                    let state = ButtonState::Pressed;
+                    handle.button(self, &ButtonEvent { serial, button, state, time });
+                    self.tool_heard(desc, serial);
                 }
+                Pressed::Pointer => {
+                    if let Some(b) = as_pointer {
+                        self.emulate(desc, b, true, time);
+                    }
+                }
+                Pressed::Nobody => {}
             }
-            let state = match pressed {
-                true => ButtonState::Pressed,
-                false => ButtonState::Released,
-            };
-            let serial = SERIAL_COUNTER.next_serial();
+        } else if focused {
+            let (serial, state) = (SERIAL_COUNTER.next_serial(), ButtonState::Released);
             handle.button(self, &ButtonEvent { serial, button, state, time });
-            if pressed {
-                self.tool_heard(desc, serial);
-            }
-        } else if let Some(b) = as_pointer
-            && pressed
-        {
-            self.emulate(desc, b, true, time);
         }
         handle.frame(self, time);
     }
@@ -534,7 +562,7 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -618,17 +646,55 @@ mod tests {
         assert_eq!(l.h.state.turns.count(), before + 1, "one turn to busy");
     }
 
-    #[test]
-    fn a_stylus_button_or_tip_is_a_press_the_program_under_the_pen_heard() {
+    fn pen() -> TabletToolDescriptor {
         use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
-        use std::time::Instant;
-        let mut l = crate::activation::tests::launcher();
-        let desc = TabletToolDescriptor {
+        TabletToolDescriptor {
             tool_type: TabletToolType::Pen,
             hardware_serial: 1,
             hardware_id_wacom: 0,
             capabilities: TabletToolCapabilities::empty(),
-        };
+        }
+    }
+
+    pub(crate) fn pen_to(h: &mut crate::harness::Harness, at: (f64, f64)) {
+        h.state.tool_handle(&pen());
+        h.state.tool_moved(&pen(), at.into(), InputTime::now());
+    }
+
+    #[test]
+    fn a_side_button_goes_past_the_program_under_the_pen_where_the_tip_does() {
+        type Opens = fn(&mut crate::harness::Harness);
+        let cases: [(&str, Opens, bool, bool); 3] = [
+            ("nothing open", |_| {}, true, true),
+            ("a menu", |h| h.state.toggle_start_from_keys(), true, false),
+            ("the lock", |h| crate::lockview::lock(&mut h.state), false, false),
+        ];
+        for (what, open, stays, hears) in cases {
+            let mut l = crate::activation::tests::launcher();
+            let desc = pen();
+            l.h.state.tool_handle(&desc);
+            l.h.state.focus_window(l.target.id);
+            l.h.state.move_to(l.busy.1.id, 600, 400);
+            let (x, y) = l.busy_point();
+            l.h.pointer_to(x, y);
+            assert!(!l.keyboard_on_busy());
+            let busy = l.h.state.win(l.busy.1.id).expect("busy").wl_surface().clone();
+            l.h.state.tool_mut(&desc).expect("the pen").focused = Some(busy);
+            open(&mut l.h);
+            let on = |l: &crate::activation::tests::Launcher| {
+                l.h.state.tool(&pen()).expect("the pen").focused.is_some()
+            };
+            assert_eq!(on(&l), stays, "{what}, before the press");
+            l.h.state.stylus_button(&desc, BTN_STYLUS3, true, InputTime::now());
+            assert_eq!((on(&l), l.keyboard_on_busy()), (hears, hears), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_stylus_button_or_tip_is_a_press_the_program_under_the_pen_heard() {
+        use std::time::Instant;
+        let mut l = crate::activation::tests::launcher();
+        let desc = pen();
         let handle = l.h.state.tool_handle(&desc);
         let busy = (l.h.state.win(l.busy.1.id)).expect("busy").wl_surface().clone();
         let client = busy.client().expect("busy's client").id();
@@ -651,15 +717,9 @@ mod tests {
 
     #[test]
     fn a_tip_and_a_stylus_button_the_keyring_prompt_refused_let_go_off_it() {
-        use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
         let mut h = crate::harness::Harness::new();
         let (_gcr, prompt) = crate::consent::tests::granted_prompt(&mut h);
-        let desc = TabletToolDescriptor {
-            tool_type: TabletToolType::Pen,
-            hardware_serial: 1,
-            hardware_id_wacom: 0,
-            capabilities: TabletToolCapabilities::empty(),
-        };
+        let desc = pen();
         let handle = h.state.tool_handle(&desc);
         let w = h.state.win(prompt.id).expect("the prompt");
         let (surface, r) = (w.wl_surface().clone(), w.frame_rect());

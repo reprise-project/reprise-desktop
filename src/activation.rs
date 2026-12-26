@@ -4215,7 +4215,7 @@ pub(crate) mod tests {
         pub h: Harness,
         launcher: TestClient,
         app: TestClient,
-        target: Toplevel,
+        pub target: Toplevel,
         /// Its client stays connected while the test runs.
         pub busy: (TestClient, Toplevel),
     }
