@@ -2,7 +2,6 @@ use super::*;
 use crate::Mods;
 use reprisekit::interface::Interface;
 use reprisekit::text::TextRenderer;
-use reprisekit::textedit::EditKey;
 use std::rc::Rc;
 
 const ME: &str = "reprise-network.desktop";
@@ -25,34 +24,20 @@ fn nav() -> Nav {
     n
 }
 
-fn key_with(sym: u32, mods: Mods, utf8: Option<&str>) -> KeyInput {
-    KeyInput {
-        sym,
-        utf8: utf8.map(str::to_string),
-        mods,
-        edit: reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, utf8),
-    }
-}
-
 fn key(sym: u32) -> KeyInput {
-    key_with(sym, Mods::default(), None)
+    KeyInput::pressed(sym, None, Mods::default())
 }
 
 fn typed(ch: char) -> KeyInput {
-    let s = ch.to_string();
-    let mut k = key_with(ch as u32, Mods::default(), Some(&s));
-    k.edit = Some(EditKey::Insert(s));
-    k
+    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::default())
 }
 
 fn alt(sym: u32) -> KeyInput {
-    let mods = Mods::ALT;
-    key_with(sym, mods, None)
+    KeyInput::pressed(sym, None, Mods::ALT)
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    let mods = Mods::CTRL;
-    key_with(ch as u32, mods, None)
+    KeyInput::pressed(ch as u32, None, Mods::CTRL)
 }
 
 #[test]
@@ -246,7 +231,7 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
         n.key(&typed(ch));
     }
     let shift = Mods::SHIFT;
-    n.key(&key_with(keysym::HOME, shift, None));
+    n.key(&KeyInput::pressed(keysym::HOME, None, shift));
     n.key_up(&key(keysym::SHIFT_L));
     assert_eq!(crate::keys::take_clipboard().copy_primary.as_deref(), Some("wire"));
     n.key_up(&key(keysym::SHIFT_L));

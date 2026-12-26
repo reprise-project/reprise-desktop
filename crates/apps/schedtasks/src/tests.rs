@@ -1,5 +1,5 @@
 use super::*;
-use repriseapp::BTN_LEFT;
+use repriseapp::{BTN_LEFT, Extended};
 use reprisekit::access::accesskit::Role;
 use reprisekit::controls::form::Control;
 use reprisekit::pointer::Interaction;
@@ -580,12 +580,7 @@ fn view_output_shows_the_services_journal_read_only() {
     let line = format!("{} sent 4 files", model::when(1_764_126_001_000_000, false));
     assert_eq!(output_text(&w), line);
     let mut ctx = ctx();
-    let a = KeyInput {
-        sym: 'a' as u32,
-        utf8: Some("a".into()),
-        mods: Default::default(),
-        edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
-    };
+    let a = KeyInput::pressed('a' as u32, Some("a"), Default::default());
     w.app.event(OUTPUT, Event::Key(a), &mut ctx);
     assert_eq!(output_text(&w), line, "read only");
     w.tell(Update::Output(latest("backup.service"), Ok(" \n".into())));
@@ -673,7 +668,6 @@ fn new_task_sends_the_task_and_picks_it_once_listed() {
 
 #[test]
 fn the_calendar_box_covers_new_task_and_ok_fills_its_date() {
-    use repriseapp::Extended;
     let mut w = window();
     w.app.open_new();
     let calendar = |w: &mut Window| {
@@ -740,7 +734,6 @@ fn browse_covers_new_task() {
         w.app.event(NEW_TASK, Event::Pointer(ev), &mut ctx);
     }
     assert!(w.app.browse.is_some());
-    use repriseapp::Extended;
     assert_eq!(w.app.parent(BROWSE), Some(NEW_TASK));
     w.app.event(NEW_TASK, Event::CloseRequest, &mut ctx);
     assert!(w.app.browse.is_none(), "Browse leaves with New Task");
@@ -930,7 +923,6 @@ fn edit_on_files_changed_by_hand_says_so() {
 
 #[test]
 fn a_task_sent_keeps_its_box_with_ok_greyed_until_the_answer() {
-    use repriseapp::Extended;
     let task = |name: &str| units::NewTask {
         name: name.into(),
         program: "/bin/sh".into(),

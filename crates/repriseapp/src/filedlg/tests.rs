@@ -3,6 +3,7 @@ use reprisebus::mutex::lock;
 use reprisebus::testbus;
 use reprisebus::testsession::TestDir as _;
 use reprisekit::controls::filedlg::CLIENT;
+use std::os::unix::fs::PermissionsExt;
 
 /// Folder `id` as [`Host::list`] lists it, read on the test's thread.
 fn listed(
@@ -46,12 +47,7 @@ fn tmp(tag: &str) -> PathBuf {
 
 fn key(sym: u32, ctrl: bool, utf8: Option<&str>) -> Event {
     let mods = crate::Mods { ctrl, ..Default::default() };
-    Event::Key(crate::KeyInput {
-        sym,
-        utf8: utf8.map(str::to_string),
-        mods,
-        edit: reprisekit::textedit::key_for(sym, ctrl, false, utf8),
-    })
+    Event::Key(crate::KeyInput::pressed(sym, utf8, mods))
 }
 
 #[test]
@@ -438,8 +434,6 @@ fn thumb_buttons_step_back_and_forward() {
 
 #[test]
 fn ctrl_space_toggles_a_file_into_a_multiple_pick() {
-    use reprisekit::controls::filedlg::{Crumb, Folder, Hit};
-    use reprisekit::controls::shellview;
     let mut dlg = FileDlg::new(
         Fields {
             title: "Open".into(),
@@ -651,8 +645,6 @@ fn the_picked_type_filters_the_listing() {
 
 #[test]
 fn a_paste_that_moves_files_of_type_lists_its_rows_before_the_next_event() {
-    use reprisekit::controls::filedlg::Hit;
-    use reprisekit::controls::shellview;
     let t = tmp("pasted");
     for f in ["a.png", "b.png", "c.jpg"] {
         std::fs::write(t.join(f), "").unwrap();
@@ -955,7 +947,6 @@ fn a_listing_gives_entries_their_icons_at_every_size_and_tiles_lines() {
 
 #[test]
 fn with_exec_icon_every_file_with_an_execute_bit_wears_the_program_icon() {
-    use std::os::unix::fs::PermissionsExt;
     let t = pictures_folder();
     let dir = t.path().join("list");
     let notes = dir.join("notes.txt");
@@ -1828,12 +1819,7 @@ fn the_folder_shown_deleted_lists_the_nearest_folder_above_it() {
 }
 
 fn press(sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>) -> Event {
-    Event::Key(crate::KeyInput {
-        sym,
-        utf8: utf8.map(str::to_string),
-        mods: crate::Mods { ctrl, shift, alt: false },
-        edit: reprisekit::textedit::key_for(sym, ctrl, shift, utf8),
-    })
+    Event::Key(crate::KeyInput::pressed(sym, utf8, crate::Mods { ctrl, shift, alt: false }))
 }
 
 fn send(h: &mut Host, dlg: &mut FileDlg, ev: &Event) -> Step {
@@ -1930,7 +1916,6 @@ fn ok_box(text: &str) -> MsgBox {
 
 #[test]
 fn new_folder_rename_and_delete_work_on_the_folder_shown() {
-    use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
     let dir = t.folder("docs");
     dir.file("a.txt", "");
@@ -2015,7 +2000,6 @@ fn delete_of_a_folder_says_whose_files_it_holds_and_that_the_settings_cannot_be_
 
 #[test]
 fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
-    use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
     let dir = t.folder("docs");
     dir.file("a.txt", "a");
@@ -2066,7 +2050,6 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
 
 #[test]
 fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
-    use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
     t.file("big.iso", "big");
     t.file("now.txt", "now");
@@ -2132,7 +2115,6 @@ fn two_boxes(t: &Path) -> Program {
 fn the_box_after_another_takes_the_other_window_over_the_dialog_and_gets_its_events_draw_and_tree()
 {
     use crate::filebox;
-    use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
     let mut app = two_boxes(t.path());
     let mut ctx = ctx();
@@ -2193,7 +2175,6 @@ fn the_boxes_over_a_file_dialog_leave_with_it_and_stay_away_from_the_next() {
 
 #[test]
 fn f5_and_ctrl_r_read_the_folder_again_and_a_right_press_opens_the_list_menu() {
-    use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();
     t.file("a.txt", "");
     let mut h = host_in(t.path());
@@ -2441,7 +2422,6 @@ fn save_refuses_a_name_the_types_extension_takes_past_the_disks_limit() {
 
 #[test]
 fn a_folder_that_cannot_be_read_says_why_and_leaves_the_one_shown() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tmp("unreadable");
     let shut = t.folder("shut");
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -2464,7 +2444,6 @@ fn a_folder_that_cannot_be_read_says_why_and_leaves_the_one_shown() {
 
 #[test]
 fn a_dialog_opened_in_a_folder_that_cannot_be_read_says_so_once_and_lists_it_empty() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let shut = t.folder("shut");
     shut.file("a.txt", "");
@@ -2482,7 +2461,6 @@ fn a_dialog_opened_in_a_folder_that_cannot_be_read_says_so_once_and_lists_it_emp
 
 #[test]
 fn open_hands_a_file_it_may_not_look_at_to_the_program() {
-    use std::os::unix::fs::PermissionsExt;
     let t = tmp("accept-locked");
     std::fs::create_dir_all(t.join("locked")).unwrap();
     std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -2940,7 +2918,6 @@ fn after_a_look_switch_and_back_the_dialog_lays_out_at_its_windows_size() {
 
 #[test]
 fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_primary_selection() {
-    use reprisekit::controls::filedlg::Hit;
     let mut h = Host::default();
     let mut dlg = h.icons.dialog(Fields {
         title: "Save As".into(),
@@ -2974,8 +2951,7 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
         None,
         reprisekit::selection::Mods::SHIFT,
     );
-    let up =
-        Event::KeyUp(crate::KeyInput { sym: keysym::SHIFT_L, utf8: None, mods: shift, edit: None });
+    let up = Event::KeyUp(crate::KeyInput::pressed(keysym::SHIFT_L, None, shift));
     assert!(matches!(send(&mut h, &mut dlg, &up), Step::None));
     let offered = crate::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("report.pdf"));
@@ -3046,7 +3022,6 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
 #[test]
 fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
     // The list greys its selection while another window has the keyboard.
-    use reprisekit::controls::filedlg::{Crumb, Folder};
     let mut dlg = FileDlg::new(open_fields(), vec![]);
     dlg.set_listing(Folder {
         id: 1,
@@ -3075,7 +3050,6 @@ fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
 
 #[test]
 fn a_click_behind_the_suggested_name_lets_a_key_add_to_it() {
-    use reprisekit::controls::filedlg::Hit;
     let mut h = Host::default();
     let mut dlg = open_dlg(&mut h);
     dlg.set_file_name("report.pdf");

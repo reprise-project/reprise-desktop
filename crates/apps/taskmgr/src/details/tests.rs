@@ -453,12 +453,11 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     sent(&cmds);
 
     let ctrl_tab = |shift| {
-        Event::Key(KeyInput {
-            sym: keysym::TAB,
-            utf8: None,
-            mods: Mods { ctrl: true, shift, ..Mods::default() },
-            edit: None,
-        })
+        Event::Key(KeyInput::pressed(
+            keysym::TAB,
+            None,
+            Mods { ctrl: true, shift, ..Mods::default() },
+        ))
     };
     t.event(win, ctrl_tab(true), &mut ctx);
     assert_eq!(t.details[0].list_tab(), Some(Tab::Files));

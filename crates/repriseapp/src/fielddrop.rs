@@ -344,6 +344,7 @@ mod tests {
     use reprisekit::raster::Rect;
     use reprisekit::textedit::TextEdit;
 
+    use reprisekit::controls::filedlg::{CLIENT, DlgMode, FIELD_X, Fields, Hit};
     use std::path::PathBuf;
 
     const PX: u32 = 11;
@@ -585,7 +586,6 @@ mod tests {
 
     #[test]
     fn a_file_dropped_on_a_file_dialogs_name_field_replaces_it_and_its_list_takes_files_alone() {
-        use reprisekit::controls::filedlg::{CLIENT, DlgMode, FIELD_X, Fields, Hit};
         let t = tr();
         let px = reprisekit::theme::Theme::default().fonts.size_px;
         let tmp = std::env::temp_dir();
@@ -699,7 +699,6 @@ mod tests {
 
     #[test]
     fn a_file_dialog_takes_no_file_out_of_a_compressed_folder() {
-        use reprisekit::controls::filedlg::{CLIENT, DlgMode, FIELD_X, Fields, Hit};
         let t = tr();
         let px = reprisekit::theme::Theme::default().fonts.size_px;
         let mut host = crate::filedlg::Host::default();

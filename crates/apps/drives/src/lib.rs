@@ -1061,6 +1061,7 @@ mod tests {
     use super::*;
     use reprisebus::bolt::Found;
     use reprisekit::text::TextRenderer;
+    use reprisekit::textedit::keysym;
     use reprisekit::theme::{FontConfig, Theme};
     use reprisetray::Seen;
 
@@ -1474,21 +1475,11 @@ mod tests {
 
     fn ctrl_v() -> Event {
         let sym = u32::from(b'v');
-        Event::Key(repriseapp::KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-            edit: reprisekit::textedit::key_for(sym, true, false, None),
-        })
+        Event::Key(repriseapp::KeyInput::pressed(sym, None, repriseapp::Mods::CTRL))
     }
 
     fn enter() -> Event {
-        Event::Key(repriseapp::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: Default::default(),
-            edit: None,
-        })
+        Event::Key(repriseapp::KeyInput::pressed(keysym::RETURN, None, Default::default()))
     }
 
     #[test]

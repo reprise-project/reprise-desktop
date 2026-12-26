@@ -2,8 +2,10 @@ use super::*;
 use crate::auth::{self, PasswordCheck, PasswordLogins, Throttle};
 use crate::intake::TcpIntake;
 use crate::seat::{At, Seat};
+use ironrdp_connector::Sequence as _;
 use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
 use ironrdp_server::CredentialDecision;
+use ironrdp_tokio::FramedWrite as _;
 use reprisebus::remote::PortError;
 use repriseconf::remote::LaptopScreen;
 use repriselogin::throttle::{PAUSE, PAUSE_AFTER};
@@ -1533,7 +1535,6 @@ fn take_pdu(hint: Option<&dyn ironrdp_pdu::PduHint>, queue: &mut Vec<u8>) -> Opt
 /// The front's accept of `client` in memory up to Licensing, both sides marking the security
 /// upgrade done without TLS.
 fn recorded_accept(client: &mut ironrdp_connector::ClientConnector) -> Vec<Step> {
-    use ironrdp_connector::Sequence as _;
     let mut acceptor = front_acceptor();
     let (mut to_server, mut to_client) = (Vec::new(), Vec::new());
     let mut steps = Vec::new();
@@ -1779,7 +1780,6 @@ async fn answered_until(
     within: Duration,
     done: impl Fn(&ironrdp_connector::ConnectionResult) -> bool,
 ) -> bool {
-    use ironrdp_tokio::FramedWrite as _;
     let deadline = tokio::time::Instant::now() + within;
     let drdynvc = (result.static_channels)
         .get_channel_id_by_type::<ironrdp_dvc::DrdynvcClient>()
@@ -1816,7 +1816,6 @@ async fn data_first(
     length: usize,
 ) {
     use ironrdp_dvc::pdu::{DataFirstPdu, DrdynvcClientPdu, DrdynvcDataPdu};
-    use ironrdp_tokio::FramedWrite as _;
     let drdynvc =
         (result.static_channels).get_channel_id_by_type::<ironrdp_dvc::DrdynvcClient>().unwrap();
     let first = DataFirstPdu::new(channel, length.try_into().unwrap(), vec![0; 64]);
@@ -2052,8 +2051,6 @@ async fn front_step<S>(
 ) where
     S: AsyncRead + AsyncWrite + Send + Sync + Unpin,
 {
-    use ironrdp_connector::Sequence as _;
-    use ironrdp_tokio::FramedWrite as _;
     let input = match acceptor.next_pdu_hint() {
         Some(hint) => framed.read_by_hint(hint).await.unwrap().to_vec(),
         None => Vec::new(),

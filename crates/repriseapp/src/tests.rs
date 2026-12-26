@@ -18,6 +18,7 @@ use crate::windows::{
 };
 use reprisefs::pipe::PasteBuf;
 use reprisekit::icontheme::{IconCache, IconTheme};
+use reprisekit::interface::Interface;
 use reprisekit::raster::{Rect, Scrolled};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -563,7 +564,6 @@ fn forms_grow_the_text_once() {
 #[test]
 fn a_flyout_draws_over_glass_only_where_offered_in_a_look_that_frames_flyouts() {
     use reprisekit::flyout::Backdrop;
-    use reprisekit::interface::Interface;
     let ctx = |look, offered| {
         let mut ctx = test_ctx(reprisekit::interfaces::theme_for(look));
         ctx.blur_offered = offered;
@@ -628,7 +628,6 @@ fn forms_within_take_the_largest_text_that_fits() {
 
 #[test]
 fn a_window_at_scale_2_paints_the_looks_parts_at_2() {
-    use reprisekit::interface::Interface;
     use reprisekit::look::{Paint, widgets};
     type Part = fn(&mut Canvas, &Paint, Rect);
     let parts: [(Interface, Part, Rect); 2] = [
@@ -1610,7 +1609,6 @@ fn child(id: WinId) -> Child {
 
 #[test]
 fn a_paste_writer_that_never_writes_is_dropped_at_the_timeout() {
-    use smithay_client_toolkit::reexports::calloop::EventLoop;
     use std::io::{ErrorKind, Write};
 
     let mut event_loop: EventLoop<Option<bool>> = EventLoop::try_new().expect("event loop");

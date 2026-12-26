@@ -307,7 +307,7 @@ mod tests {
     }
 
     fn down() -> Event {
-        Event::Key(KeyInput { sym: keysym::DOWN, utf8: None, mods: Default::default(), edit: None })
+        Event::Key(KeyInput::pressed(keysym::DOWN, None, Default::default()))
     }
 
     fn over(field: usize) -> Event {

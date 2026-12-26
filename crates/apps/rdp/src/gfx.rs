@@ -1024,7 +1024,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_avc444_frame_carries_lc_and_its_views() {
-        use ironrdp_egfx::pdu::{Avc444BitmapStream, CapabilitiesV107Flags};
+        use ironrdp_egfx::pdu::Avc444BitmapStream;
         let layouts = [(AuxLayout::V1, Codec1Type::Avc444), (AuxLayout::V2, Codec1Type::Avc444v2)];
         for (layout, codec) in layouts {
             let (gfx, _server, mut events) =

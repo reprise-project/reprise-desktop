@@ -3,7 +3,6 @@ use crate::Mods;
 use reprisekit::access::accesskit;
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::theme_for;
-use reprisekit::textedit::EditKey;
 
 fn bar() -> Bar {
     let mut b = Bar::default();
@@ -39,12 +38,7 @@ fn key(sym: u32) -> KeyInput {
 }
 
 fn alt(ch: char) -> KeyInput {
-    KeyInput {
-        sym: ch as u32,
-        utf8: Some(ch.to_string()),
-        mods: Mods::ALT,
-        edit: Some(EditKey::Insert(ch.to_string())),
-    }
+    KeyInput::pressed(ch as u32, Some(&ch.to_string()), Mods::ALT)
 }
 
 #[test]

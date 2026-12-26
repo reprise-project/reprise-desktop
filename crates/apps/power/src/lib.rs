@@ -919,12 +919,9 @@ mod tests {
 
     #[test]
     fn under_glass_the_plans_page_pins_its_pixels() {
-        use reprisekit::glass::{Mode, Settings};
-        use reprisekit::interface::Interface;
+        use reprisekit::glass::Mode;
         let mut got = Vec::new();
-        let g = Settings { mode: Mode::Light, ..Settings::default() };
-        let theme =
-            reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let theme = reprisekit::pins::glass_theme(Mode::Light);
         let mut ctx = ctx(theme);
         let mut app = PowerApp {
             power: Power { battery: Some(Battery::default()), ..Power::default() },
@@ -947,8 +944,7 @@ mod tests {
             assert!(glass, "x{k}: the row's edge is the glass");
             got.push((format!("Light @{k}"), reprisekit::pins::hash(&c)));
         }
-        let path = reprisekit::crate_dir!().join("tests/pins/glass_plans.txt");
-        reprisekit::pins::check_file(&path, &got);
+        reprisekit::check_pins!("glass_plans", &got);
     }
 
     #[test]

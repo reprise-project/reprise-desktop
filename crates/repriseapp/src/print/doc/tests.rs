@@ -1,4 +1,5 @@
 use super::*;
+use image::ImageEncoder as _;
 use reprisekit::controls::pagesetup::{MM, PAPERS, Scaling};
 
 fn a4(margin: i32) -> PageSetup {
@@ -531,7 +532,6 @@ fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
 }
 
 fn jpeg_file(w: u32, h: u32) -> Vec<u8> {
-    use image::ImageEncoder as _;
     let mut bytes = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
         .write_image(&vec![90; (w * h * 3) as usize], w, h, image::ExtendedColorType::Rgb8)
@@ -598,7 +598,6 @@ fn a_jpeg_file_of_another_size_or_changed_since_is_not_printed() {
 }
 
 fn png_file(w: u32, h: u32) -> Vec<u8> {
-    use image::ImageEncoder as _;
     let mut bytes = Vec::new();
     image::codecs::png::PngEncoder::new(&mut bytes)
         .write_image(&vec![90; (w * h * 3) as usize], w, h, image::ExtendedColorType::Rgb8)

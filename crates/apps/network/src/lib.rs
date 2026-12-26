@@ -1986,7 +1986,9 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use repriseapp::{Extended, KeyInput};
+    use repriseapp::{Extended, KeyInput, Mods};
+    use reprisekit::interface::Interface;
+    use reprisekit::textedit::{EditKey, keysym};
     use reprisekit::theme::Theme;
 
     /// Skips the scans a chooser asks for as it opens.
@@ -2003,12 +2005,7 @@ mod tests {
 
     fn ctrl_v() -> Event {
         let sym = u32::from(b'v');
-        Event::Key(KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-            edit: reprisekit::textedit::key_for(sym, true, false, None),
-        })
+        Event::Key(KeyInput::pressed(sym, None, Mods::CTRL))
     }
 
     /// The default theme and font, and an icon theme nothing carries.
@@ -2034,14 +2031,7 @@ mod tests {
         };
         app.key.as_mut().unwrap().form.focus_id("key");
         key_ready(&mut app);
-        let ctrl = |ch: u8| {
-            Event::Key(KeyInput {
-                sym: u32::from(ch),
-                utf8: None,
-                mods: repriseapp::Mods { ctrl: true, ..Default::default() },
-                edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
-            })
-        };
+        let ctrl = |ch: u8| Event::Key(KeyInput::pressed(u32::from(ch), None, Mods::CTRL));
         app.event(KEY, ctrl(b'v'), &mut ctx);
         assert!(repriseapp::keys::take_clipboard_for_tests().paste);
         app.event(KEY, Event::Pasted("hunter22".into()), &mut ctx);
@@ -2054,7 +2044,6 @@ mod tests {
 
     #[test]
     fn the_rows_art_and_the_signal_bars_grow_with_the_text() {
-        use repriseapp::Extended as _;
         use reprisekit::art::signalbars;
         let device = |path: &str, kind| nm::Device {
             path: path.into(),
@@ -2112,12 +2101,7 @@ mod tests {
     }
 
     fn enter() -> Event {
-        Event::Key(KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        })
+        Event::Key(KeyInput::pressed(keysym::RETURN, None, Mods::default()))
     }
 
     fn with_vpns(paths: &[&str]) -> (NetApp, async_channel::Receiver<nm::Cmd>) {
@@ -2616,9 +2600,7 @@ mod tests {
         for id in ["key", "confirm"] {
             p.form.focus_id(id);
             for ch in "hunter22".chars() {
-                let ev = p.form.key(reprisekit::controls::form::Key::Edit(
-                    reprisekit::textedit::EditKey::Insert(ch.into()),
-                ));
+                let ev = p.form.key(form::Key::Edit(EditKey::Insert(ch.into())));
                 p.event(ev);
             }
         }
@@ -2694,7 +2676,7 @@ mod tests {
         app.chooser_outcome(chooser::Outcome::Properties("home".into()));
         let p = app.props.as_mut().unwrap();
         p.form.focus_id("auto");
-        let ev = p.form.key(reprisekit::controls::form::Key::Space);
+        let ev = p.form.key(form::Key::Space);
         p.event(ev);
         app.event(PROPS, enter(), &mut ctx);
         assert!(next_cmd(&sent).is_ok(), "the unchecked box is saved");
@@ -2785,13 +2767,11 @@ mod tests {
             panic!("the TCP/IP sheet");
         };
         p.form.focus_id("manual_dns");
-        let ev = p.form.key(reprisekit::controls::form::Key::Space);
+        let ev = p.form.key(form::Key::Space);
         p.event(ev);
         p.form.focus_id("dns1");
         for ch in "9.9.9.9".chars() {
-            let ev = p.form.key(reprisekit::controls::form::Key::Edit(
-                reprisekit::textedit::EditKey::Insert(ch.into()),
-            ));
+            let ev = p.form.key(form::Key::Edit(EditKey::Insert(ch.into())));
             p.event(ev);
         }
         app.event(STATUS_BOX, enter(), &mut ctx);
@@ -2843,13 +2823,11 @@ mod tests {
             panic!("the TCP/IP sheet");
         };
         p.form.focus_id("manual_dns");
-        let ev = p.form.key(reprisekit::controls::form::Key::Space);
+        let ev = p.form.key(form::Key::Space);
         p.event(ev);
         p.form.focus_id("dns1");
         for ch in "9.9.9.9".chars() {
-            let ev = p.form.key(reprisekit::controls::form::Key::Edit(
-                reprisekit::textedit::EditKey::Insert(ch.into()),
-            ));
+            let ev = p.form.key(form::Key::Edit(EditKey::Insert(ch.into())));
             p.event(ev);
         }
         app.event(STATUS_BOX, enter(), &mut ctx);
@@ -2927,7 +2905,6 @@ mod tests {
 
     #[test]
     fn the_status_boxes_are_pinned_in_every_interface_at_1_and_2() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let d = wired_on_dhcp();
         let boxes = [
@@ -2958,8 +2935,7 @@ mod tests {
                 pin_window(&mut got, &key, &mut app, STATUS_BOX, &mut ctx);
             }
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/statusbox.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("statusbox", &got);
     }
 
     #[test]
@@ -2986,7 +2962,6 @@ mod tests {
 
     #[test]
     fn the_properties_sheet_is_pinned_in_every_interface_at_1_and_2() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let row = chooser::NetRow {
             ap: nm::AccessPoint {
@@ -3015,8 +2990,7 @@ mod tests {
             let mut ctx = themed(reprisekit::interfaces::theme_for(i), size, "Tahoma");
             pin_window(&mut got, i.name(), &mut app, PROPS, &mut ctx);
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/wifiprops.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("wifiprops", &got);
     }
 
     fn kept_keys() -> Vec<nm::KeptKey> {
@@ -3075,12 +3049,7 @@ mod tests {
         let b = app.notices.up_mut().unwrap();
         b.consent_focused(std::time::Instant::now() - form::CONSENT_ARM);
         let key = |alt| {
-            Event::Key(KeyInput {
-                sym: 'y' as u32,
-                utf8: Some("y".into()),
-                mods: repriseapp::Mods { alt, ..Default::default() },
-                edit: Some(reprisekit::textedit::EditKey::Insert("y".into())),
-            })
+            Event::Key(KeyInput::pressed('y' as u32, Some("y"), Mods { alt, ..Default::default() }))
         };
         app.event(win, key(false), &mut ctx);
         assert!(sent.try_recv().is_err(), "a consent box's letter needs Alt");
@@ -3109,8 +3078,7 @@ mod tests {
             let mut ctx = themed(Theme::default(), d.client, "Tahoma");
             pin_window(&mut got, state, &mut app, KEYS, &mut ctx);
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/savedkeys.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("savedkeys", &got);
     }
 
     #[test]
@@ -3158,12 +3126,7 @@ mod tests {
             "Forget k6ap? Its 2 saved profiles, with any keys or passwords, are deleted for every \
              user of this computer."
         );
-        let yes = Event::Key(KeyInput {
-            sym: 'y' as u32,
-            utf8: Some("y".into()),
-            mods: repriseapp::Mods::default(),
-            edit: Some(reprisekit::textedit::EditKey::Insert("y".into())),
-        });
+        let yes = Event::Key(KeyInput::pressed('y' as u32, Some("y"), Mods::default()));
         app.event(win, yes, &mut ctx);
         assert_eq!(
             next_cmd(&sent),
@@ -3235,12 +3198,7 @@ mod tests {
 
     fn typed_in(app: &mut NetApp, ctx: &mut Ctx, win: WinId, s: &str) {
         for c in s.chars() {
-            let k = KeyInput {
-                sym: c as u32,
-                utf8: Some(c.into()),
-                mods: Default::default(),
-                edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
-            };
+            let k = KeyInput::pressed(c as u32, Some(&c.to_string()), Default::default());
             to(app, ctx, win, Event::Key(k));
         }
     }
@@ -3304,7 +3262,6 @@ mod tests {
     /// Still waiting, and after an Enter that followed dropped keys.
     #[test]
     fn the_armed_login_pins_its_pixels_in_every_look() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -3327,8 +3284,7 @@ mod tests {
                 pin_window(&mut got, &key, &mut app, EAP, &mut ctx);
             }
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/eapdlg.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("eapdlg", &got);
     }
 
     #[test]
@@ -3361,7 +3317,6 @@ mod tests {
 
     #[test]
     fn the_key_prompt_pins_its_pixels_in_every_look() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -3392,8 +3347,7 @@ mod tests {
                 pin_window(&mut got, &key, &mut app, KEY, &mut ctx);
             }
         }
-        let pins = reprisekit::crate_dir!().join("tests/pins/keydlg.txt");
-        reprisekit::pins::check_file(&pins, &got);
+        reprisekit::check_pins!("keydlg", &got);
     }
 
     #[test]
@@ -3714,7 +3668,6 @@ mod tests {
     #[test]
     fn the_login_dialog_held_short_keeps_connect_and_cancel_inside() {
         use reprisekit::access::accesskit::Role;
-        use reprisekit::interface::Interface;
         for look in [Interface::Classic, Interface::Glass] {
             let (mut app, ctx, room) = short_login(look);
             let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
@@ -3738,7 +3691,6 @@ mod tests {
 
     #[test]
     fn the_login_dialog_held_short_narrows_beside_its_bar_and_scrolls_only_down() {
-        use reprisekit::interface::Interface;
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for text in [100, 125, 150] {
                 let (mut app, mut ctx, asked) = login_at(look, text);
@@ -3756,7 +3708,6 @@ mod tests {
 
     #[test]
     fn a_status_set_while_the_short_login_is_scrolled_up_scrolls_into_view() {
-        use reprisekit::interface::Interface;
         for look in [Interface::Classic, Interface::Glass] {
             let (mut app, mut ctx, _) = short_login(look);
             app.eap.as_mut().unwrap().form.focus_id("password");
@@ -3792,7 +3743,6 @@ mod tests {
 
     #[test]
     fn a_key_that_clears_the_status_leaves_the_short_login_where_it_was() {
-        use reprisekit::interface::Interface;
         let status =
             |app: &NetApp| match &app.eap.as_ref().unwrap().form.item("status").unwrap().control {
                 reprisekit::controls::form::Control::Lines(l) => l.clone(),
@@ -4000,7 +3950,6 @@ mod tests {
 
     #[test]
     fn every_control_in_every_window_has_a_name() {
-        use reprisekit::interface::Interface;
         let ctx = test_ctx(folder::CLIENT);
         let (mut app, _sent) = with_radios(&["/dev/1"]);
         scanned(&mut app, scanning(&[("/ap/1", "Lab"), ("/ap/2", "Cafe")]));
