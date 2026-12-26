@@ -4,7 +4,7 @@
 //! run in the C.UTF-8 locale (names and dates read back exactly) under CPU and memory limits, and
 //! die with the thread that started them. docs/security.md "Extracting archives" has the rules.
 
-use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, MAX_ENTRIES};
+use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, MAX_ENTRIES, climbs_out};
 use crate::flock::Locked;
 use crate::progress::Meter;
 use reprisebus::mutex::lock;
@@ -240,30 +240,21 @@ pub(crate) fn limit(cmd: &mut std::process::Command, cpu_secs: u64, file_bytes: 
 }
 
 /// Starts `argv` with its output piped, in the C.UTF-8 locale and under [`limit`]'s `cpu_secs`,
-/// with `keys` for an encrypted entry.
-fn spawn(argv: &[OsString], cpu_secs: u64, keys: &[Key]) -> Result<std::process::Child, Failure> {
-    #[cfg(test)]
-    tests::RUNS.with(|r| r.borrow_mut().push(argv.to_vec()));
-    extract::spawn_keyed(argv, true, keys, |cmd| {
-        cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
-        limit(cmd, cpu_secs, None);
-    })
-}
-
-/// [`spawn`] reading the zip open as `zip` through `/proc/self/fd`, which `argv` names.
-fn spawn_on(
+/// with `keys` for an encrypted entry, and `zip` open when `argv` names it by its descriptor.
+fn spawn(
     argv: &[OsString],
-    zip: &std::fs::File,
     cpu_secs: u64,
     keys: &[Key],
+    zip: Option<&std::fs::File>,
 ) -> Result<std::process::Child, Failure> {
     #[cfg(test)]
     tests::RUNS.with(|r| r.borrow_mut().push(argv.to_vec()));
-    let fd = std::os::fd::AsRawFd::as_raw_fd(zip);
     extract::spawn_keyed(argv, true, keys, |cmd| {
         cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
         limit(cmd, cpu_secs, None);
-        crate::subprocess::keep_open(cmd, fd);
+        if let Some(zip) = zip {
+            crate::subprocess::keep_open(cmd, std::os::fd::AsRawFd::as_raw_fd(zip));
+        }
     })
 }
 
@@ -363,7 +354,7 @@ fn tar_inside(archive: &Path, m: &Meter) -> bool {
         return false;
     }
     let argv = [OsString::from("bsdcat"), "--".into(), archive.into()];
-    let Ok(mut child) = spawn(&argv, BASE_CPU_SECS, &[]) else {
+    let Ok(mut child) = spawn(&argv, BASE_CPU_SECS, &[], None) else {
         return false;
     };
     drop(child.stderr.take());
@@ -411,7 +402,7 @@ fn seconds(archive: &Path, m: &Meter) -> Option<Vec<(PathBuf, i64)>> {
         .into_iter()
         .chain([at])
         .collect::<Vec<_>>();
-    let mut child = spawn(&argv, cpu_secs(archive_bytes(archive)), &[]).ok()?;
+    let mut child = spawn(&argv, cpu_secs(archive_bytes(archive)), &[], None).ok()?;
     let out = child.stdout.take()?;
     let mut err = child.stderr.take()?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -466,7 +457,7 @@ fn list_within(
 ) -> Result<(Vec<Entry>, u64), String> {
     let why = |f: Failure| f.why();
     let budget = cpu_secs(archive_bytes(archive));
-    let mut child = spawn(&extract::list_argv(archive), budget, &[]).map_err(why)?;
+    let mut child = spawn(&extract::list_argv(archive), budget, &[], None).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -487,7 +478,7 @@ fn list_within(
                     names += path.as_os_str().len();
                     left_out(Some(&path), link);
                 }
-                None if leaves(&name) => left_out(None, link),
+                None if climbs_out(&name) => left_out(None, link),
                 None => {}
             }
             return names <= most_names;
@@ -639,7 +630,7 @@ pub(crate) struct ZipLocks {
     /// An entry is a symbolic link or special file by its unix mode, whatever its name: one
     /// named as a folder (`x/`) lists as one.
     pub links: bool,
-    /// An entry's name starts at the root or has a `..` step ([`leaves`]).
+    /// An entry's name starts at the root or has a `..` step ([`climbs_out`]).
     pub outside: bool,
     /// An entry can vouch for a password ([`vouches`]).
     pub checkable: bool,
@@ -660,7 +651,7 @@ pub(crate) fn zip_locks(file: &Path) -> Option<ZipLocks> {
         }
         let kind = r.unix_mode.map_or(0, |m| m & 0o170000);
         locks.links |= ![0, 0o100000, 0o040000].contains(&kind);
-        locks.outside |= leaves(r.name);
+        locks.outside |= climbs_out(r.name);
         locks.checkable |= vouches(&r);
     }
     Some(locks)
@@ -887,7 +878,7 @@ pub(crate) fn zip_stored(file: &Path) -> Option<Vec<Stored>> {
     for r in zip_records(&dir) {
         let r = r?;
         let Some(path) = clean(r.name) else {
-            match leaves(r.name) {
+            match climbs_out(r.name) {
                 true => return None,
                 false => continue,
             }
@@ -1003,7 +994,7 @@ pub fn try_key(archive: &Path, key: &Key, m: &Meter) -> Result<bool, String> {
 fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<bool, String> {
     let budget = cpu_secs(archive_bytes(archive).saturating_add(KEY_CHECK_BYTES));
     let why = |f: Failure| f.why();
-    let mut child = spawn(argv, budget, std::slice::from_ref(key)).map_err(why)?;
+    let mut child = spawn(argv, budget, std::slice::from_ref(key), None).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -1055,7 +1046,7 @@ pub(crate) fn decrypts_whole(
         .chain([format!("/proc/self/fd/{fd}").into()])
         .collect();
     let why = |f: Failure| f.why();
-    let mut child = spawn_on(&argv, zip, cpu, std::slice::from_ref(key)).map_err(why)?;
+    let mut child = spawn(&argv, cpu, std::slice::from_ref(key), Some(zip)).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -1089,7 +1080,7 @@ fn now() -> i64 {
 
 /// The eight words a `bsdtar -tv --numeric-owner` line starts with (mode, links, uid, gid, size
 /// and a three-word date), then the rest: the name after a space.
-fn line_words(line: &[u8]) -> Option<([&[u8]; 8], &[u8])> {
+pub(crate) fn line_words(line: &[u8]) -> Option<([&[u8]; 8], &[u8])> {
     let mut rest = line;
     let mut words = [&line[..0]; 8];
     for w in &mut words {
@@ -1135,12 +1126,6 @@ fn left_out_name(line: &[u8]) -> Option<Vec<u8>> {
         _ => name,
     };
     Some(unescape(name))
-}
-
-/// Whether `name` starts at the root or has a `..` step.
-fn leaves(name: &[u8]) -> bool {
-    (Path::new(OsStr::from_bytes(name)).components())
-        .any(|c| matches!(c, Component::RootDir | Component::ParentDir))
 }
 
 /// The permission bits of a listing's line, read off its `-rwxr-xr-x` word.
@@ -2197,7 +2182,7 @@ pub fn links_left(archive: &Path, links: usize) -> Option<(String, String)> {
     (links > 0).then(|| (tr!("left-out-copy-title"), text()))
 }
 
-/// [`copy_tree_out`] into the empty folder of `scratch` on a job, the copies going on to `dest`.
+/// [`copy_tree_within`] into the empty folder of `scratch` on a job, the copies going on to `dest`.
 /// A cancelled one lands nothing, and a drag's is refused past `drag_most` bytes.
 pub fn copy_job(
     (archive, archives): (PathBuf, Listings),
@@ -2267,7 +2252,7 @@ pub fn read_head(
     let cap = usize::try_from(cap).unwrap_or(usize::MAX);
     let budget = cpu_secs(archive_bytes(archive).saturating_add(cap as u64));
     let keys = key.map_or(&[][..], std::slice::from_ref);
-    let mut child = spawn(&open_argv(archive, entry), budget, keys).map_err(|f| f.why())?;
+    let mut child = spawn(&open_argv(archive, entry), budget, keys, None).map_err(|f| f.why())?;
     let no_pipe = || extract::no_pipe().why();
     let out = child.stdout.take().ok_or_else(no_pipe)?;
     let mut err = child.stderr.take().ok_or_else(no_pipe)?;
@@ -2377,7 +2362,7 @@ fn write_entries(
     let budget = cpu_secs(archive_bytes(archive).saturating_add(bytes));
     let argv = members_argv(archive, files.iter().map(|(e, _)| e.path.as_path()));
     let keys = key.map_or(&[][..], std::slice::from_ref);
-    let mut child = spawn(&argv, budget, keys).map_err(tool)?;
+    let mut child = spawn(&argv, budget, keys, None).map_err(tool)?;
     let out = child.stdout.take().ok_or_else(|| tool(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| tool(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err));
@@ -2500,7 +2485,7 @@ impl Landing<'_> {
     }
 }
 
-/// A name [`copy_tree_out`] makes: a folder, with its own entry when the archive lists one, or a
+/// A name [`copy_tree_within`] makes: a folder, with its own entry when the archive lists one, or a
 /// file with its entry and that entry's index in the listing, and its own names in listing order
 /// (indices into [`TreePlan::nodes`]).
 struct Node<'a> {
@@ -2510,7 +2495,7 @@ struct Node<'a> {
     kids: Vec<usize>,
 }
 
-/// What [`copy_tree_out`] makes under its folder (node 0), as the compressed folder shows it:
+/// What [`copy_tree_within`] makes under its folder (node 0), as the compressed folder shows it:
 /// each name keeps its first listing, a folder another entry implies included, and an entry
 /// under a name first listed as a file is left out.
 struct TreePlan<'a> {
@@ -2634,18 +2619,6 @@ fn same_device(a: &Path, b: &Path) -> bool {
 /// system takes. When the copies then go on to the folder `dest`, they must fit there too: twice
 /// over when it shares `into`'s file system, unless a put moves them on ([`Scratch::beside`]). Cancelling `m` stops it, part way through a file
 /// too. Returns each picked entry's copy.
-pub fn copy_tree_out(
-    archive: &Path,
-    entries: &[Entry],
-    picked: &[PathBuf],
-    into: &Path,
-    dest: Option<&Path>,
-    m: &Meter,
-) -> Result<Vec<PathBuf>, String> {
-    copy_tree_within((archive, None), entries, picked, (into, dest), None, m)
-}
-
-/// [`copy_tree_out`], refused past `drag_most` bytes when it is a drag's.
 fn copy_tree_within(
     archive: (&Path, Option<&Key>),
     entries: &[Entry],
@@ -2836,7 +2809,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_left_out_name_with_a_dotdot_step_or_from_the_root_leaves_the_folder() {
-        let leaving = |l: &str| left_out_name(l.as_bytes()).is_some_and(|n| leaves(&n));
+        let leaving = |l: &str| left_out_name(l.as_bytes()).is_some_and(|n| climbs_out(&n));
         for (line, want) in [
             ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 x/.. -> t", true),
             ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 /l -> t", true),
@@ -3480,7 +3453,7 @@ pub(crate) mod tests {
     #[test]
     fn a_child_over_its_cpu_limit_reads_as_taking_too_long() {
         let argv = ["sh", "-c", "while :; do :; done"].map(OsString::from);
-        let mut child = spawn(&argv, 1, &[]).unwrap();
+        let mut child = spawn(&argv, 1, &[], None).unwrap();
         let status = child.wait().unwrap();
         assert!(ran_out(&status), "{status:?}");
         assert_eq!(cpu_secs(0), BASE_CPU_SECS);
@@ -3649,184 +3622,77 @@ pub(crate) mod tests {
         }
     }
 
-    /// A zip of each `(name, body, password)` of `parts` in turn (no password: not encrypted),
-    /// joined from zips bsdtar writes (no zip64, no comment), as `dir`'s `out`.
-    pub(crate) fn joined_zip(
-        dir: &Path,
-        parts: &[(&OsStr, &str, Option<&str>)],
-        out: &str,
-    ) -> PathBuf {
-        let zips: Vec<Vec<u8>> =
-            (parts.iter()).map(|&(name, body, pw)| one_zip(dir, name, body, pw)).collect();
-        join_zips(dir, &zips, out)
-    }
+    /// A text with the bytes a zip holds for it: itself, or encrypted by ZipCrypto, which checks a
+    /// password against one byte, so one wrong one in 256 passes.
+    pub(crate) type Held<'a> = (&'a [u8], &'a [u8]);
 
-    /// The zip bsdtar writes of the file `name` holding `body`, encrypted with ZipCrypto by `pw`.
-    fn one_zip(dir: &Path, name: &OsStr, body: &str, pw: Option<&str>) -> Vec<u8> {
-        std::fs::write(dir.join(name), body).unwrap();
-        let mut args: Vec<OsString> = Vec::new();
-        if let Some(pw) = pw {
-            let lock = ["--options", "zip:encryption=zipcrypt", "--passphrase", pw];
-            args.extend(lock.map(OsString::from));
-        }
-        args.extend(["-a", "-cf", "one.zip"].map(OsString::from));
-        args.push(name.into());
-        let st = Command::new("bsdtar").current_dir(dir).args(&args).status().unwrap();
-        assert!(st.success());
-        std::fs::remove_file(dir.join(name)).unwrap();
-        let zip = std::fs::read(dir.join("one.zip")).unwrap();
-        std::fs::remove_file(dir.join("one.zip")).unwrap();
-        zip
-    }
+    /// Refuses `pw2`.
+    const FIRST_BY_PW1: Held =
+        (b"first", b"\xef\xa3\x76\x10\x14\x1a\xfc\x5c\xb8\xcc\x94\xd0\xd1\x68\x06\x05\x76");
+    /// Refuses `pw1`.
+    const SECOND_BY_PW2: Held =
+        (b"second", b"\x9c\x6e\xb2\x2d\x44\x48\x1a\x06\x4a\xf0\xfd\x76\xfa\xdb\xec\xf5\xa2\x0e");
+    /// Lets `pw1` pass, which garbles it.
+    const SECOND_BY_PW2_GARBLED: Held =
+        (b"second", b"\xc2\x18\x84\x3a\x91\xd1\x50\xd0\x86\x27\x2c\x8a\x54\x71\x09\xf7\xc8\xc9");
+    pub(crate) const SECRET_BY_PW: Held =
+        (b"secret", b"\x52\xa2\x76\x19\x5f\x1b\xf8\xc8\x2b\xb6\xcd\x2f\x62\x06\x27\xb6\x59\xc5");
 
-    fn le(z: &[u8], at: usize, n: usize) -> usize {
-        (z[at..at + n].iter().rev()).fold(0usize, |v, &x| v << 8 | usize::from(x))
-    }
+    /// A file of a zip: its name, its flags, its extra field and its text.
+    pub(crate) type Raw<'a> = (&'a [u8], u16, &'a [u8], Held<'a>);
 
-    /// The single-file zips `zips` joined into one, as `dir`'s `out`.
-    fn join_zips(dir: &Path, zips: &[Vec<u8>], out: &str) -> PathBuf {
-        let (mut data, mut dir_bytes, mut count) = (Vec::new(), Vec::new(), 0);
-        for z in zips {
-            let end = z.len() - 22;
-            assert_eq!(&z[end..end + 4], b"PK\x05\x06");
-            let (n, size, off) = (le(z, end + 10, 2), le(z, end + 12, 4), le(z, end + 16, 4));
-            let mut cd = z[off..off + size].to_vec();
-            let mut at = 0;
-            while at < cd.len() {
-                let local = (le(&cd, at + 42, 4) + data.len()) as u32;
-                cd[at + 42..at + 46].copy_from_slice(&local.to_le_bytes());
-                at += 46 + le(&cd, at + 28, 2) + le(&cd, at + 30, 2) + le(&cd, at + 32, 2);
+    pub(crate) fn raw_zip((dir, out): (&Path, &str), files: &[Raw]) -> PathBuf {
+        let (mut z, mut central) = (Vec::new(), Vec::new());
+        for &(name, flags, extra, (plain, held)) in files {
+            let (time, date) = (4u16 << 11 | 5 << 5 | 3, 21u16 << 9 | 2 << 5 | 3);
+            let mut common = Vec::new();
+            for v in [20, flags, 0, time, date] {
+                common.extend(v.to_le_bytes());
             }
-            data.extend_from_slice(&z[..off]);
-            dir_bytes.extend_from_slice(&cd);
-            count += n;
+            for v in [crc32fast::hash(plain), held.len() as u32, plain.len() as u32] {
+                common.extend(v.to_le_bytes());
+            }
+            common.extend((name.len() as u16).to_le_bytes());
+            common.extend((extra.len() as u16).to_le_bytes());
+            let at = z.len() as u32;
+            z.extend([b"PK\x03\x04", &common[..], name, extra, held].concat());
+            let mode = (0o100644u32 << 16).to_le_bytes();
+            let place = [&[0; 6][..], &mode, &at.to_le_bytes()].concat();
+            central.extend([b"PK\x01\x02\x1e\x03", &common[..], &place, name, extra].concat());
         }
-        let dir_at = data.len() as u32;
-        let mut end = b"PK\x05\x06\0\0\0\0".to_vec();
-        end.extend_from_slice(&(count as u16).to_le_bytes());
-        end.extend_from_slice(&(count as u16).to_le_bytes());
-        end.extend_from_slice(&(dir_bytes.len() as u32).to_le_bytes());
-        end.extend_from_slice(&dir_at.to_le_bytes());
-        end.extend_from_slice(&[0, 0]);
+        let count = (files.len() as u16).to_le_bytes();
+        let place = [(central.len() as u32).to_le_bytes(), (z.len() as u32).to_le_bytes()].concat();
+        z.extend(central);
+        z.extend([b"PK\x05\x06\0\0\0\0", &count[..], &count, &place, &[0, 0]].concat());
         let zip = dir.join(out);
-        std::fs::write(&zip, [data, dir_bytes, end].concat()).unwrap();
+        std::fs::write(&zip, z).unwrap();
         zip
-    }
-
-    /// Whether `pw` passes the ZipCrypto check of the single-file zip `z`: the last byte of the
-    /// decrypted 12-byte header against the CRC's top byte, or the time's with a data descriptor
-    /// (APPNOTE 6.1).
-    fn zipcrypto_passes(z: &[u8], pw: &str) -> bool {
-        let crc32 = |crc: u32, b: u8| {
-            let mut c = (crc ^ u32::from(b)) & 0xff;
-            for _ in 0..8 {
-                c = (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg());
-            }
-            (crc >> 8) ^ c
-        };
-        let mut keys = [0x1234_5678u32, 0x2345_6789, 0x3456_7890];
-        let update = |keys: &mut [u32; 3], b: u8| {
-            keys[0] = crc32(keys[0], b);
-            keys[1] =
-                (keys[1].wrapping_add(keys[0] & 0xff)).wrapping_mul(134_775_813).wrapping_add(1);
-            keys[2] = crc32(keys[2], (keys[1] >> 24) as u8);
-        };
-        for &b in pw.as_bytes() {
-            update(&mut keys, b);
-        }
-        let (flags, time, crc) = (le(z, 6, 2), le(z, 10, 2), le(z, 14, 4));
-        let data = 30 + le(z, 26, 2) + le(z, 28, 2);
-        let mut last = 0;
-        for &b in &z[data..data + 12] {
-            let t = (keys[2] | 2) & 0xffff;
-            last = b ^ (t.wrapping_mul(t ^ 1) >> 8) as u8;
-            update(&mut keys, last);
-        }
-        let check = if flags & 8 != 0 { time >> 8 } else { crc >> 24 };
-        usize::from(last) == check
     }
 
     /// A zip of `a.txt` encrypted with `pw1` and `b.txt` with `pw2`, each password refused by
     /// the other file's check.
     pub(crate) fn two_password_zip(dir: &Path) -> PathBuf {
-        let parts = [
-            (OsStr::new("a.txt"), "first", Some("pw1")),
-            (OsStr::new("b.txt"), "second", Some("pw2")),
-        ];
-        // ZipCrypto checks a password against one byte of a random header, so 1 in 256 wrong
-        // ones pass it and decrypt the file garbled.
-        let refused = |zip: &Path, pw: &str, name: &str| {
-            let out = Command::new("bsdtar")
-                .args(["-xO", "--passphrase", pw, "-f"])
-                .arg(zip)
-                .arg(name)
-                .output()
-                .unwrap();
-            locked(&out.stderr)
-        };
-        for _ in 0..32 {
-            let zip = joined_zip(dir, &parts, "two.zip");
-            if refused(&zip, "pw1", "b.txt") && refused(&zip, "pw2", "a.txt") {
-                return zip;
-            }
-        }
-        panic!("no two-password zip in 32 refused both crossed passwords");
+        let files: [Raw; 2] = [(b"a.txt", 1, b"", FIRST_BY_PW1), (b"b.txt", 1, b"", SECOND_BY_PW2)];
+        raw_zip((dir, "two.zip"), &files)
     }
 
     /// A zip of `a.txt` encrypted with `pw1` and the file `b` with `pw2`, where `pw1` passes
     /// `b`'s check and decrypts it garbled, and `pw2` is refused by `a.txt`'s.
     pub(crate) fn garbling_zip(dir: &Path, b: &str) -> PathBuf {
-        if let Some(parent) = Path::new(b).parent() {
-            std::fs::create_dir_all(dir.join(parent)).unwrap();
-        }
-        let parts =
-            [(OsStr::new("a.txt"), "first", Some("pw1")), (OsStr::new(b), "second", Some("pw2"))];
-        let stderr = |zip: &Path, pw: &str, name: Option<&str>| {
-            let out = Command::new("bsdtar")
-                .args(["-xO", "--passphrase", pw, "-f"])
-                .arg(zip)
-                .args(name)
-                .stdin(std::process::Stdio::null())
-                .output()
-                .unwrap();
-            out.stderr
-        };
-        // 1 in 256 headers passes a wrong password: b's zip is made again until pw1 passes its
-        // check, and a's while pw2 passes a's.
-        let one = |&(name, body, pw): &(&OsStr, &str, Option<&str>)| one_zip(dir, name, body, pw);
-        let mut a = one(&parts[0]);
-        for _ in 0..4096 {
-            let b = one(&parts[1]);
-            if !zipcrypto_passes(&b, "pw1") {
-                continue;
-            }
-            let zip = join_zips(dir, &[a.clone(), b], "garbling.zip");
-            if !locked(&stderr(&zip, "pw2", Some("a.txt"))) {
-                a = one(&parts[0]);
-            } else if garbled(&stderr(&zip, "pw1", None)) {
-                return zip;
-            }
-        }
-        panic!("no zip in 4096 whose {b} pw1 garbles");
+        let files: [Raw; 2] =
+            [(b"a.txt", 1, b"", FIRST_BY_PW1), (b.as_bytes(), 1, b"", SECOND_BY_PW2_GARBLED)];
+        raw_zip((dir, "garbling.zip"), &files)
     }
 
     #[test]
     fn the_whole_zip_check_takes_no_unencrypted_file_for_an_open_one() {
         let t = tempfile::tempdir().unwrap();
-        // The encrypted file's flagged name is not UTF-8, so the check reads the whole zip.
-        let odd = OsString::from_vec(vec![b'f', 0xe9]);
-        let parts = [
-            (OsStr::new("plain.txt"), "plain text first", None),
-            (odd.as_os_str(), "secret", Some("pw")),
+        // A name in a code page, as it is no UTF-8, has the check read the whole zip.
+        let files: [Raw; 2] = [
+            (b"plain.txt", 0, b"", (b"plain text", b"plain text")),
+            (b"f\xe9", 1, b"", SECRET_BY_PW),
         ];
-        let zip = joined_zip(t.path(), &parts, "mixed.zip");
-        // Unflagged, as a zip from a program writing names in a code page holds them.
-        let mut bytes = std::fs::read(&zip).unwrap();
-        for (sig, flags) in [(b"PK\x03\x04", 6), (b"PK\x01\x02", 8)] {
-            let at = bytes.windows(4).rposition(|w| w == sig).unwrap();
-            bytes[at + flags + 1] &= !0x08;
-        }
-        std::fs::write(&zip, bytes).unwrap();
+        let zip = raw_zip((t.path(), "mixed.zip"), &files);
         assert_eq!(zip_locked(&zip, KEY_CHECKS), Some((true, vec![])), "no name to check");
         assert_eq!(try_key(&zip, &key("nope"), &Meter::default()), Ok(false));
         assert_eq!(try_key(&zip, &key("pw"), &Meter::default()), Ok(true));
@@ -3961,14 +3827,14 @@ pub(crate) mod tests {
             let at = (bytes.windows(4)).rposition(|w| w == b"PK\x01\x02").unwrap();
             let mut extra = vec![1, 0, 8 * in_zip64.len() as u8, 0];
             for field in in_zip64 {
-                let value = le(&bytes, at + field, 4) as u64;
+                let value = le(&bytes, at + field, 4).unwrap();
                 extra.extend(value.to_le_bytes());
                 bytes[at + field..at + field + 4].fill(0xff);
             }
             let more = extra.len() as u16;
             let end = bytes.len() - 22;
             for (count, by) in [(at + 30, more), (end + 12, more)] {
-                let sum = le(&bytes, count, 2) as u16 + by;
+                let sum = le(&bytes, count, 2).unwrap() as u16 + by;
                 bytes[count..count + 2].copy_from_slice(&sum.to_le_bytes());
             }
             bytes.splice(at + 50..at + 50, extra);
@@ -4076,6 +3942,17 @@ pub(crate) mod tests {
         ] {
             assert_eq!(holds_folder(&entries, Path::new(inner)), held, "{inner:?}");
         }
+    }
+
+    fn copy_tree_out(
+        archive: &Path,
+        entries: &[Entry],
+        picked: &[PathBuf],
+        into: &Path,
+        dest: Option<&Path>,
+        m: &Meter,
+    ) -> Result<Vec<PathBuf>, String> {
+        copy_tree_within((archive, None), entries, picked, (into, dest), None, m)
     }
 
     /// `pack.tar.gz` in `dir` holding `docs/` (with an awkward name and a nested folder), a top
@@ -4335,52 +4212,6 @@ pub(crate) mod tests {
         assert_eq!(zip_time(&record(b"UT\x09\x00\x01")), local, "a short field reads nothing");
     }
 
-    /// A stored zip of `f.txt` ("hi") dated 2001-02-03 04:05:06 in MS-DOS time, both of its
-    /// records carrying `extra`.
-    fn zip_with_extra(extra: &[u8]) -> Vec<u8> {
-        let data = b"hi";
-        let crc = !data.iter().fold(!0u32, |mut c, &b| {
-            c ^= u32::from(b);
-            for _ in 0..8 {
-                c = (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg());
-            }
-            c
-        });
-        let (time, date) = (4u16 << 11 | 5 << 5 | 3, 21u16 << 9 | 2 << 5 | 3);
-        let name = b"f.txt";
-        let common = |z: &mut Vec<u8>| {
-            for v in [20u16, 0, 0, time, date] {
-                z.extend(v.to_le_bytes());
-            }
-            for v in [crc, data.len() as u32, data.len() as u32] {
-                z.extend(v.to_le_bytes());
-            }
-            z.extend((name.len() as u16).to_le_bytes());
-            z.extend((extra.len() as u16).to_le_bytes());
-        };
-        let mut z = 0x0403_4b50u32.to_le_bytes().to_vec();
-        common(&mut z);
-        z.extend(name);
-        z.extend(extra);
-        z.extend(data);
-        let dir_at = z.len() as u32;
-        z.extend(0x0201_4b50u32.to_le_bytes());
-        z.extend(0x031eu16.to_le_bytes());
-        common(&mut z);
-        z.extend([0; 6]);
-        z.extend((0o100644u32 << 16).to_le_bytes());
-        z.extend(0u32.to_le_bytes());
-        z.extend(name);
-        z.extend(extra);
-        let dir_len = z.len() as u32 - dir_at;
-        z.extend(0x0605_4b50u32.to_le_bytes());
-        z.extend([0, 0, 0, 0, 1, 0, 1, 0]);
-        z.extend(dir_len.to_le_bytes());
-        z.extend(dir_at.to_le_bytes());
-        z.extend([0, 0]);
-        z
-    }
-
     #[test]
     fn a_zip_lists_and_copies_out_the_time_bsdtar_extracts_whatever_fields_it_carries() {
         use std::os::unix::fs::MetadataExt;
@@ -4412,8 +4243,7 @@ pub(crate) mod tests {
         ];
         for (what, extra) in cases {
             let t = tempfile::tempdir().unwrap();
-            let archive = t.path().join("f.zip");
-            std::fs::write(&archive, zip_with_extra(&extra)).unwrap();
+            let archive = raw_zip((t.path(), "f.zip"), &[(b"f.txt", 0, &extra, (b"hi", b"hi"))]);
             let into = t.path().join("x");
             std::fs::create_dir(&into).unwrap();
             bsdtar(&into, &["-xf", archive.to_str().unwrap()]);
