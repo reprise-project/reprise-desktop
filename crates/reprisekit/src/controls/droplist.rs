@@ -4,16 +4,19 @@
 //! [`crate::controls::searchterms`] a search box's terms.
 
 use crate::access::{self, Tree, accesskit};
+use crate::classic::widgets::BarHit;
 use crate::controls::combo::{self, ListItem};
 use crate::controls::hosted::{Anchor, Hosted, Spot};
+use crate::controls::scrollbar::RowScroll;
 use crate::look::Paint;
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
 use crate::text::TextRenderer;
 use accesskit::{Node, NodeId, Role};
+use std::cell::Cell;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DropList {
     rows: Vec<String>,
     /// The highlighted row; none until Up, Down or the pointer lights one.
@@ -21,10 +24,9 @@ pub struct DropList {
     /// The pointer lit [`DropList::hot`]: it goes out when the pointer leaves the rows, and a press
     /// takes it but Enter does not, for the list can open under a pointer that rests there.
     pointer: bool,
-    /// The first row in view as the wheel left it; Up and Down bring the highlight back in view.
     first: usize,
-    /// Up or Down moved the highlight since the wheel last turned.
-    follow: bool,
+    /// How many rows the last [`layout`] put in view; 0 before it.
+    shown: Cell<usize>,
     /// The list's corner where a host showing it on a popup put it.
     pub list_at: Option<(i32, i32)>,
     /// A host shows the list on a popup: the owner's draw leaves it out.
@@ -32,21 +34,6 @@ pub struct DropList {
     /// The least width the list takes, logical px ([`rows_need`]); a list wider than its field
     /// ends at the field's right edge.
     pub min_width: i32,
-}
-
-impl Default for DropList {
-    fn default() -> DropList {
-        DropList {
-            rows: Vec::new(),
-            hot: None,
-            pointer: false,
-            first: 0,
-            follow: true,
-            list_at: None,
-            hosted: false,
-            min_width: 0,
-        }
-    }
 }
 
 impl DropList {
@@ -90,12 +77,15 @@ impl DropList {
         if !self.is_open() {
             return false;
         }
-        self.follow = true;
         self.pointer = false;
         self.hot = match down {
             true => Some(self.hot.map_or(0, |i| (i + 1).min(self.rows.len() - 1))),
             false => self.hot.and_then(|i| i.checked_sub(1)),
         };
+        if let (Some(hot), rows @ 1..) = (self.hot, self.shown.get()) {
+            self.first = self.top(rows);
+            scroll_into_view(&mut self.first, hot, rows);
+        }
         true
     }
 
@@ -115,14 +105,9 @@ impl DropList {
         }
     }
 
-    /// The first row in view when `rows` show: where the wheel left it, moved as little as
-    /// keeping a highlight Up or Down moved in view needs.
+    /// The first row in view when `rows` show.
     pub fn top(&self, rows: usize) -> usize {
-        let mut top = self.first.min(self.rows.len().saturating_sub(rows.max(1)));
-        if let Some(hot) = self.hot.filter(|_| self.follow) {
-            scroll_into_view(&mut top, hot, rows);
-        }
-        top
+        self.first.min(self.rows.len().saturating_sub(rows.max(1)))
     }
 
     /// The wheel turned `lines` rows (down is positive) while `rows` show: true when the list
@@ -133,7 +118,6 @@ impl DropList {
         }
         let top = self.top(rows) as i64 + i64::from(lines);
         self.first = top.clamp(0, (self.rows.len() - rows) as i64) as usize;
-        self.follow = false;
         true
     }
 }
@@ -146,6 +130,7 @@ pub struct Layout {
     pub rows: usize,
     pub row_h: i32,
     pub scrollbar: Option<Rect>,
+    pub thumb_min: i32,
 }
 
 /// The width the rows take for the widest one's text at `px` ([`combo::items_need`]).
@@ -179,7 +164,8 @@ pub fn layout(dl: &DropList, field: Rect, room: Option<Rect>, cm: &ControlMetric
     let list = Rect::new(x, y, width, rows as i32 * row_h + 2);
     let scrollbar = (rows < n)
         .then(|| Rect::new(list.right() - 1 - cm.scroll, list.y + 1, cm.scroll, list.height - 2));
-    Layout { list, rows, row_h, scrollbar }
+    dl.shown.set(rows);
+    Layout { list, rows, row_h, scrollbar, thumb_min: cm.thumb_min }
 }
 
 /// The list's place under `field` ([`layout`]) while it shows.
@@ -192,10 +178,32 @@ pub fn open_layout(
     dl.is_open().then(|| layout(dl, field, room, cm))
 }
 
-/// The open list at (`x`, `y`): `Some` on the list, holding its row ([`hit`]) or `None` on its
-/// frame and scrollbar; `None` off the list.
-pub fn list_hit(dl: &DropList, lay: &Layout, x: i32, y: i32) -> Option<Option<usize>> {
-    (dl.is_open() && lay.list.contains(x, y)).then(|| hit(dl, lay, x, y))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    Row(usize),
+    Bar(BarHit),
+    Frame,
+}
+
+impl Hit {
+    pub fn row(self) -> Option<usize> {
+        match self {
+            Hit::Row(i) => Some(i),
+            Hit::Bar(_) | Hit::Frame => None,
+        }
+    }
+}
+
+/// None off the list and while it is closed.
+pub fn list_hit(dl: &DropList, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
+    if !dl.is_open() || !lay.list.contains(x, y) {
+        return None;
+    }
+    if let Some(sb) = lay.scrollbar.filter(|sb| sb.contains(x, y)) {
+        let at = RowScroll { top: dl.top(lay.rows), visible: lay.rows, total: dl.rows.len() };
+        return Some(Hit::Bar(at.hit(sb, lay.thumb_min, x, y).unwrap_or(BarHit::Track)));
+    }
+    Some(hit(dl, lay, x, y).map_or(Hit::Frame, Hit::Row))
 }
 
 /// The row at (`x`, `y`), when it is on one; a point on the frame or scrollbar is on none.

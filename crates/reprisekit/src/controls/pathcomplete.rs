@@ -201,7 +201,7 @@ impl PathComplete {
         true
     }
 
-    /// A press on the list: `None` is its frame or scrollbar, which closes it.
+    /// A press on the list: `None` is its frame, which closes it.
     pub fn take_or_close(&mut self, edit: &mut TextEdit, row: Option<usize>) {
         match row {
             Some(i) => self.take(edit, i),

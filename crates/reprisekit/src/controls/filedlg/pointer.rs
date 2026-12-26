@@ -42,8 +42,8 @@ impl FileDlg {
         }
         let lay = self.layout(text, px, r, &lay_cm);
         let complete = self.completion_layout(&lay);
-        if let Some(row) = droplist::list_hit(&self.complete.list, &complete, x, y) {
-            return row.map(Hit::Completion);
+        if let Some(on) = droplist::list_hit(&self.complete.list, &complete, x, y) {
+            return on.row().map(Hit::Completion);
         }
         if let Some((i, _)) = &self.shell.edit
             && shellview::rename_rect(&self.shell, &lay.shell, *i, text, px)

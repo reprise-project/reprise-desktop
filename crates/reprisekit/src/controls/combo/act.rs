@@ -63,12 +63,10 @@ impl Combo {
     pub fn key(&mut self, key: Key) -> Act {
         let edit = self.edit.is_some();
         if self.open.is_some() {
-            let page = self.rows as i32;
             match key {
                 Key::Up | Key::Down => self.step(key == Key::Down),
                 Key::Home | Key::End if !edit => self.jump(key == Key::End),
-                Key::PageUp => self.scroll(-page),
-                Key::PageDown => self.scroll(page),
+                Key::PageUp | Key::PageDown => self.page(key == Key::PageDown),
                 Key::Enter if !edit && self.take() => return Act::Picked(self.selected),
                 Key::Enter | Key::Escape | Key::Tab { .. } | Key::Drop => {
                     self.open = None;
