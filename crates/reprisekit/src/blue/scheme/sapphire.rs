@@ -652,35 +652,6 @@ pub const SAPPHIRE: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    scroll_track_h: ScrollTrackFaces {
-        normal: Face {
-            rim: Color::rgb(0xF9, 0xFB, 0xFF),
-            inner: Color::rgb(0xF9, 0xFB, 0xFF),
-            halo: None,
-            down: stops![0.0294: 0xD8E9FF, 0.0882: 0xE4EFFF, 0.7941: 0xF9FBFF, 0.9118: 0xF9FBFF,
-                0.9706: 0xD8E9FF],
-            across: stops![ramps::SCROLL_TRACK_H_NORMAL_ACROSS; 0xF6F9FF],
-            mark: None,
-        },
-        pressed: Face {
-            rim: Color::rgb(0xF2, 0xF7, 0xFF),
-            inner: Color::rgb(0xF2, 0xF7, 0xFF),
-            halo: None,
-            down: stops![0.0294: 0xB4C8E0, 0.0882: 0xC6DAF2, 0.3824: 0xD3E7FF, 0.5588: 0xE7F1FF,
-                0.7941: 0xF2F7FF, 0.9118: 0xF2F7FF, 0.9706: 0xB4C8E0],
-            across: stops![ramps::SCROLL_TRACK_H_PRESSED_ACROSS; 0xEAF3FF],
-            mark: None,
-        },
-        disabled: Face {
-            rim: Color::rgb(0xF9, 0xFB, 0xFF),
-            inner: Color::rgb(0xF9, 0xFB, 0xFF),
-            halo: None,
-            down: stops![0.0294: 0xD8E9FF, 0.0882: 0xE4EFFF, 0.7941: 0xF9FBFF, 0.9118: 0xF9FBFF,
-                0.9706: 0xD8E9FF],
-            across: stops![ramps::SCROLL_TRACK_H_DISABLED_ACROSS; 0xF6F9FF],
-            mark: None,
-        },
-    },
     edit_border: GreyedFaces {
         normal: Face { rim: Color::rgb(0xA7, 0xA6, 0xAA), ..Face::BLANK },
         disabled: Face {

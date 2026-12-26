@@ -341,7 +341,6 @@ pub struct Scheme {
     pub scroll_thumb_h: LitGreyedFaces,
     pub scroll_grip_v: ScrollGripFaces,
     pub scroll_track_v: ScrollTrackFaces,
-    pub scroll_track_h: ScrollTrackFaces,
     pub edit_border: GreyedFaces,
     pub list_border: Option<GreyedFaces>,
     pub combo_drop: LitGreyedFaces,

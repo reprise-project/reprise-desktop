@@ -619,33 +619,6 @@ pub const EMBER: Scheme = Scheme {
             ..Face::BLANK
         },
     },
-    scroll_track_h: ScrollTrackFaces {
-        normal: Face {
-            rim: Color::rgb(0xFC, 0xFC, 0xFC),
-            inner: Color::rgb(0xFC, 0xFC, 0xFC),
-            halo: None,
-            down: stops![0.0294: 0xEBEBEB, 0.7941: 0xFCFCFC, 0.9118: 0xFCFCFC, 0.9706: 0xEBEBEB],
-            across: stops![ramps::SCROLL_TRACK_H_NORMAL_ACROSS; 0xFAFAFA],
-            mark: None,
-        },
-        pressed: Face {
-            rim: Color::rgb(0xF8, 0xF8, 0xF8),
-            inner: Color::rgb(0xF8, 0xF8, 0xF8),
-            halo: None,
-            down: stops![0.0294: 0xCACACA, 0.0882: 0xDCDCDC, 0.7941: 0xF8F8F8, 0.9118: 0xF8F8F8,
-                0.9706: 0xCACACA],
-            across: stops![ramps::SCROLL_TRACK_H_PRESSED_ACROSS; 0xF4F4F4],
-            mark: None,
-        },
-        disabled: Face {
-            rim: Color::rgb(0xFC, 0xFC, 0xFC),
-            inner: Color::rgb(0xFC, 0xFC, 0xFC),
-            halo: None,
-            down: stops![0.0294: 0xEBEBEB, 0.7941: 0xFCFCFC, 0.9118: 0xFCFCFC, 0.9706: 0xEBEBEB],
-            across: stops![ramps::SCROLL_TRACK_H_DISABLED_ACROSS; 0xFAFAFA],
-            mark: None,
-        },
-    },
     edit_border: GreyedFaces {
         normal: Face { rim: Color::rgb(0x96, 0x96, 0x96), ..Face::BLANK },
         disabled: Face {
