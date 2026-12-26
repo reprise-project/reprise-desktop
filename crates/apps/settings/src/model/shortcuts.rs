@@ -312,11 +312,10 @@ pub(super) fn merge_shortcuts(
     Some((binds, programs))
 }
 
-/// The chord of each row that does something.
+/// The keys of each row but "none", which leaves its chord free.
 fn bound<'a>(binds: &'a [Shortcut], programs: &'a [ProgramShortcut]) -> Vec<&'a str> {
     let binds = binds.iter().filter(|b| b.action != repriseconf::keybind::NONE).map(|b| &b.keys);
-    let programs = programs.iter().map(|p| &p.keys).filter(|keys| !keys.is_empty());
-    binds.chain(programs).map(String::as_str).collect()
+    binds.chain(programs.iter().map(|p| &p.keys)).map(String::as_str).collect()
 }
 
 /// Whether a comment is above `t`'s header, beside it or among its keys.
