@@ -8,11 +8,12 @@ use std::net::{IpAddr, SocketAddr};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD as STANDARD;
+use reprisebus::prop;
 use reprisekit::tr;
 use zbus::Variant;
 use zeroize::Zeroizing;
 
-use crate::nm::{AGENT_FLAGS, Props, Psk, agent_flags, name_servers};
+use crate::nm::{AGENT_FLAGS, Props, Psk, agent_flags, dicts, name_servers, strings, text, uint};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Peer {
@@ -639,22 +640,6 @@ pub fn merge(current: HashMap<String, Props>, mut new: Settings) -> Settings {
     out
 }
 
-fn text(props: &Props, key: &str) -> String {
-    props.get(key).and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default()
-}
-
-fn uint(props: &Props, key: &str) -> Option<u32> {
-    props.get(key).and_then(|v| u32::try_from(v.clone()).ok())
-}
-
-fn dicts(props: &Props, key: &str) -> Vec<Props> {
-    props.get(key).and_then(|v| Vec::<Props>::try_from(v.clone()).ok()).unwrap_or_default()
-}
-
-fn strings(props: &Props, key: &str) -> Vec<String> {
-    props.get(key).and_then(|v| Vec::<String>::try_from(v.clone()).ok()).unwrap_or_default()
-}
-
 /// `secrets` is the `wireguard` group's `GetSecrets`. Without it the key fields come back empty,
 /// marked stored where the flags say NetworkManager keeps one.
 pub fn from_settings(
@@ -666,7 +651,7 @@ pub fn from_settings(
     let conn = group("connection");
     let wg = group("wireguard");
     let secret = secrets.and_then(|s| s.get("wireguard"));
-    let key_flags = agent_flags(uint(wg, "private-key-flags").unwrap_or(0));
+    let key_flags = agent_flags(uint(wg, "private-key-flags"));
     let secret_peers: HashMap<String, String> = secret
         .map(|s| {
             dicts(s, "peers")
@@ -679,7 +664,7 @@ pub fn from_settings(
         .iter()
         .map(|p| {
             let public_key = text(p, "public-key");
-            let flags = uint(p, "preshared-key-flags").unwrap_or(SECRET_NOT_REQUIRED);
+            let flags = prop(p, "preshared-key-flags").unwrap_or(SECRET_NOT_REQUIRED);
             let preshared_key =
                 Psk::new(secret_peers.get(&public_key).map(String::as_str).unwrap_or_default());
             let psk_flags = agent_flags(flags);
@@ -692,7 +677,7 @@ pub fn from_settings(
                 public_key,
                 endpoint: text(p, "endpoint"),
                 allowed_ips: strings(p, "allowed-ips"),
-                keepalive: uint(p, "persistent-keepalive")
+                keepalive: prop::<u32>(p, "persistent-keepalive")
                     .filter(|&k| k != 0)
                     .and_then(|k| u16::try_from(k).ok()),
             }
@@ -703,7 +688,7 @@ pub fn from_settings(
     for fam in ["ipv4", "ipv6"] {
         let g = group(fam);
         for a in dicts(g, "address-data") {
-            addresses.push(format!("{}/{}", text(&a, "address"), uint(&a, "prefix").unwrap_or(0)));
+            addresses.push(format!("{}/{}", text(&a, "address"), uint(&a, "prefix")));
         }
         dns.extend(name_servers(g));
     }
@@ -716,10 +701,10 @@ pub fn from_settings(
         private_key,
         addresses,
         dns,
-        listen_port: uint(wg, "listen-port")
+        listen_port: prop::<u32>(wg, "listen-port")
             .filter(|&p| p != 0)
             .and_then(|p| u16::try_from(p).ok()),
-        mtu: uint(wg, "mtu").filter(|&m| m != 0),
+        mtu: prop(wg, "mtu").filter(|&m: &u32| m != 0),
         peer_routes: None,
         route_table: None,
         fwmark: None,

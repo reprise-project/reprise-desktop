@@ -1,5 +1,7 @@
-//! NetworkManager's rules on keys and secret flags, and the keyring items' attributes, shared with
-//! reprise-netagent.
+//! NetworkManager's rules on keys and secret flags, its answer to a write that came too late, and
+//! the keyring items' attributes, shared with reprise-netagent.
+
+pub const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
 
 /// A secret's `*-flags` bit: a secret agent keeps it.
 pub const AGENT_OWNED: u32 = 0x1;

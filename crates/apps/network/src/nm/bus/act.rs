@@ -9,6 +9,7 @@ use super::wifi::{
     wpa3_gone,
 };
 use super::*;
+use crate::rules::VERSION_ID_MISMATCH;
 use reprisebus::polkit::PROMPT_TIMEOUT;
 use reprisekit::tr;
 use zbus::Variant;
@@ -300,7 +301,6 @@ async fn settings_of(
 
 /// `Update2`'s flag: write the profile to disk, as `Update` does.
 const UPDATE_TO_DISK: u32 = 0x1;
-const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
 
 /// A note when no agent can keep the key, which then goes into the keyfile of a profile that is the
 /// user's alone.
@@ -386,9 +386,8 @@ pub(super) async fn read_versioned(
     conn: &Connection,
     conn_path: &str,
 ) -> Result<(Option<u64>, HashMap<String, Props>), Failure> {
-    let version = get_all(conn, conn_path, CONNECTION_IFACE)
-        .await
-        .and_then(|p| p.get("VersionId").and_then(|v| u64::try_from(v.clone()).ok()));
+    let version =
+        get_all(conn, conn_path, CONNECTION_IFACE).await.and_then(|p| prop(&p, "VersionId"));
     Ok((version, settings_of(conn, conn_path).await?))
 }
 

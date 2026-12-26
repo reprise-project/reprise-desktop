@@ -1,6 +1,6 @@
 use super::*;
 use futures_util::future::join_all;
-use zbus::ObjectPath;
+use zbus::OwnedObjectPath;
 
 /// None when gone or refused, which leaves that part out of the snapshot and is logged.
 pub(super) async fn get_all(conn: &Connection, path: &str, iface: &str) -> Option<Props> {
@@ -9,7 +9,7 @@ pub(super) async fn get_all(conn: &Connection, path: &str, iface: &str) -> Optio
 }
 
 pub(super) fn object(props: &Props, key: &str) -> Option<String> {
-    let path = props.get(key).and_then(|v| ObjectPath::try_from(v.clone()).ok())?.to_string();
+    let path = prop::<OwnedObjectPath>(props, key)?.to_string();
     (path != "/").then_some(path)
 }
 
@@ -138,8 +138,7 @@ pub(super) async fn build(
         let link = link.unwrap_or_default();
         let active_ap = wifi.then(|| object(&link, "ActiveAccessPoint")).flatten();
         let dhcp = dhcp4_path.is_some();
-        let dhcp4 =
-            dhcp4.and_then(|d| d.get("Options").and_then(|v| Props::try_from(v.clone()).ok()));
+        let dhcp4 = dhcp4.and_then(|d| prop::<Props>(&d, "Options"));
         let radio = Radio::of(&props, &link);
         let known_ssids = known_on(saved, &radio, me);
         let hotspot = object(&props, "ActiveConnection")
@@ -198,8 +197,7 @@ pub(super) async fn build(
     let airplane = reprisebus::airplane::mode(
         flag(&manager_props, reprisebus::airplane::WIFI_KEY),
         flag(&manager_props, reprisebus::airplane::WWAN_KEY),
-        (manager_props.get(reprisebus::airplane::RADIO_FLAGS_KEY))
-            .and_then(|v| u32::try_from(v.clone()).ok()),
+        prop(&manager_props, reprisebus::airplane::RADIO_FLAGS_KEY),
         reprisebus::rfkill::switches(),
     );
     Snapshot {

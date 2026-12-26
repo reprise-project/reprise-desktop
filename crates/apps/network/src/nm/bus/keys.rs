@@ -230,10 +230,7 @@ pub(super) fn unsaved(
     slots: &[Slot],
 ) -> Option<crate::wg::Settings> {
     let mut changed: Vec<(String, String, Variant<'static>)> = Vec::new();
-    let mut vpn_data = (current.get("vpn"))
-        .and_then(|v| v.get("data"))
-        .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
-        .unwrap_or_default();
+    let mut vpn_data = vpn_data(&current);
     let mut peers = (current.get("wireguard")).map(|g| dicts(g, "peers")).unwrap_or_default();
     let (mut data_changed, mut peers_changed) = (false, false);
     for (setting, key) in slots {
