@@ -1835,7 +1835,9 @@ fn copy_then_remove(
         return Ok(LeftOut::whole(Why::Stopped));
     }
     // The new name is on the disk before the original goes.
-    if let Err(e) = crate::progress::flushing(|| dir.sync_all()) {
+    let flushed =
+        crate::ops::sync_renamed(to).and_then(|()| crate::progress::flushing(|| dir.sync_all()));
+    if let Err(e) = flushed {
         return Ok(LeftOut::whole(stuck(e)));
     }
     if let Some(made) = made.into_inner() {
@@ -5434,6 +5436,46 @@ mod tests {
         assert_eq!(moved.unwrap_err().raw_os_error(), Some(libc::EIO));
         assert_eq!(std::fs::read_to_string(from.join("a.txt")).unwrap(), "a");
         assert!(!to.exists(), "no copy is left");
+    }
+
+    #[test]
+    fn what_cannot_be_flushed_under_its_new_name_on_fat_stays_where_it_was() {
+        use crate::undo::{Reversed, Step, Undoable};
+        // Takes the item at the first path to the second: where it was, and whether it left there.
+        type Way = fn(&Path, &Path) -> (PathBuf, bool);
+        let moved: Way = |from, to| {
+            let left = move_whole_until(from, to, &AtomicBool::new(false)).unwrap();
+            (from.to_path_buf(), left.is_empty())
+        };
+        let undone: Way = |at, back| {
+            let (from, to) = (back.to_path_buf(), at.to_path_buf());
+            let step = Undoable::Move { from, to, listed: false, id: None, left: None, link: None };
+            let mut out = Reversed::default();
+            Step::alone(step).reverse(None, &mut out).unwrap();
+            (at.to_path_buf(), out.unmerged.is_empty())
+        };
+        let restored: Way = |from, to| {
+            let mut item = trash_in(&from.with_file_name("Trash"), from).unwrap();
+            item.original = to.to_path_buf();
+            let left = restore(&item).unwrap();
+            (item.files, left.is_empty())
+        };
+        for (way, run) in [("move", moved), ("Undo", undone), ("restore", restored)] {
+            for (fs, goes) in [(0x4d44, false), (0x2011_bab0, true), (0xef53, true)] {
+                for name in ["a.txt", "dir"] {
+                    let t = tempfile::tempdir().unwrap();
+                    std::fs::write(t.path().join("a.txt"), "a").unwrap();
+                    std::fs::create_dir(t.path().join("dir")).unwrap();
+                    let to = t.path().join("to");
+                    CROSS_MOUNTS.set(true);
+                    let (was, whole) =
+                        crate::testfs::unflushable(fs, || run(&t.path().join(name), &to));
+                    CROSS_MOUNTS.set(false);
+                    assert!(to.exists(), "{way} {name} {fs:x}: the flush comes after the rename");
+                    assert_eq!((whole, !was.exists()), (goes, goes), "{way} {name} {fs:x}");
+                }
+            }
+        }
     }
 
     #[test]

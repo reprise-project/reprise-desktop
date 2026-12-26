@@ -418,7 +418,7 @@ fn save(
     spot: Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<Option<std::fs::Metadata>> {
-    use std::os::unix::fs::MetadataExt;
+    use std::os::{fd::AsFd, unix::ffi::OsStrExt, unix::fs::MetadataExt};
     let meta = spot.meta.as_ref();
     if spot.linked && meta.is_none() {
         #[cfg(test)]
@@ -491,6 +491,8 @@ fn save(
             Replaced::InPlace(rewritten) => stat = rewritten,
         }
     }
+    let name = std::ffi::OsStr::from_bytes(spot.name.as_bytes());
+    super::sync_renamed(&super::at::proc_path(spot.dir.as_fd()).join(name))?;
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
     if let Ok(d) = open_at(Some(&spot.dir), c".", libc::O_RDONLY | libc::O_DIRECTORY, 0) {
         let _ = d.sync_all();

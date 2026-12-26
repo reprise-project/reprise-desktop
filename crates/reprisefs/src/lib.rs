@@ -395,6 +395,17 @@ pub(crate) mod testfs {
         }
     }
 
+    /// Runs `f` on a drive of the `statfs` type `fs` that takes no flush of a file system or of a
+    /// renamed item.
+    pub(crate) fn unflushable<T>(fs: u64, f: impl FnOnce() -> T) -> T {
+        crate::ops::FS_TYPE.set(Some(fs));
+        crate::progress::FLUSH_FAULT.set(Some(crate::progress::FlushFault::Eio));
+        let done = f();
+        crate::progress::FLUSH_FAULT.set(None);
+        crate::ops::FS_TYPE.set(None);
+        done
+    }
+
     /// The file at `path` as FAT shows it once the kernel read it in again: with another inode
     /// number, and its size, mode and modification time as they were.
     pub fn renumber(path: &std::path::Path) {

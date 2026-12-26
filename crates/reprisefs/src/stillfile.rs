@@ -412,23 +412,8 @@ fn encode_or_png(
 pub fn write_pasted(dir: &Path, file: &[u8], ext: &str, secs: i64) -> std::io::Result<PathBuf> {
     use std::io::Write;
     let name = pasted_name(&crate::locale::localtime(secs), ext);
-    write_into(&dir.join(name), |f| f.write_all(file))
+    crate::ops::write_numbered(&dir.join(name), |f| f.write_all(file))
         .map_err(|e| std::io::Error::new(e.kind(), reprisekit::ioerr::why(&e)))
-}
-
-/// Written to a hidden temp file beside `path`, synced, then renamed to the first free number, so
-/// no half-written file ever has the name.
-pub fn write_into(
-    path: &Path,
-    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
-) -> std::io::Result<PathBuf> {
-    let (mut file, tmp) = crate::ops::create_temp_beside(path, None)?;
-    let landed = write(&mut file)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| crate::ops::rename_numbered(&tmp, path));
-    landed.inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
 }
 
 #[cfg(test)]

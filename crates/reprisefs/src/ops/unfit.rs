@@ -13,9 +13,12 @@ const SERVED: [u64; 2] = [
     0xfe53_4d42, // SMB2
 ];
 
+/// The `statfs` type of FAT12, FAT16 and FAT32.
+pub(crate) const FAT: u64 = 0x4d44;
+
 /// `statfs` types of FAT and exFAT, which refuse every name [`unfit`] finds fault with.
 pub(crate) const FATS: [u64; 2] = [
-    0x4d44,      // FAT
+    FAT,
     0x2011_bab0, // exFAT
 ];
 

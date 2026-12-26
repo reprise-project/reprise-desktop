@@ -3807,6 +3807,20 @@ fn a_save_on_a_drive_that_cannot_rename_over_a_file_writes_in_place() {
 }
 
 #[test]
+fn a_save_on_fat_that_cannot_flush_the_file_under_its_name_fails() {
+    let over: fn(&Path) -> io::Result<()> = |doc| write_document(doc, b"new");
+    let beside: fn(&Path) -> io::Result<()> =
+        |doc| write_numbered(doc, |f| f.write_all(b"new")).map(drop);
+    for (save, how) in [(over, "over"), (beside, "beside")] {
+        for (fs, lands) in [(0x4d44, false), (0xef53, true)] {
+            let (_tmp, doc) = old_doc(0o644);
+            let saved = crate::testfs::unflushable(fs, || save(&doc));
+            assert_eq!(saved.is_ok(), lands, "{how} {fs:x}: {saved:?}");
+        }
+    }
+}
+
+#[test]
 fn a_save_whose_rename_fails_leaves_the_old_file_whole() {
     let (tmp, doc) = old_doc(0o644);
     super::fileio::RENAME_FAILS.set(&[(libc::EIO, false)]);
@@ -5536,6 +5550,22 @@ fn a_replaced_file_goes_to_the_bin_with_its_place_and_undo_and_redo_swap_them() 
             u.redo_in(Some(&b.bins)).unwrap().unwrap();
             assert_eq!(b.tree(), after, "{op:?}");
         }
+    }
+}
+
+#[test]
+fn a_move_over_a_file_on_fat_that_cannot_flush_the_new_name_keeps_the_original() {
+    for (fs, goes) in [(0x4d44, false), (0xef53, true)] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        crate::trash::CROSS_MOUNTS.set(true);
+        let put = || b.put("a.txt", DropOp::Move, &AtomicBool::new(false));
+        let landing = crate::testfs::unflushable(fs, put);
+        crate::trash::CROSS_MOUNTS.set(false);
+        assert_eq!(landing.unwrap().left.is_empty(), goes, "{fs:x}");
+        assert_eq!(b.p("src/a.txt").exists(), !goes, "{fs:x}");
+        assert_eq!(b.read("dest/a.txt"), "new", "{fs:x}");
     }
 }
 

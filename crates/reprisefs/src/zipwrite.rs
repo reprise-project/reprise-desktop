@@ -1344,6 +1344,7 @@ fn rewrite_watched(
     }
     let ours = out.metadata().map_err(io)?;
     replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
+    m.flush_wait(|| crate::ops::sync_renamed(zip)).map_err(io)?;
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = m.flush_wait(|| d.sync_all());
     }
@@ -3727,6 +3728,15 @@ mod tests {
             "a name taken since keeps the step to try again"
         );
         assert!(copy.exists());
+    }
+
+    #[test]
+    fn a_rewrite_on_fat_that_cannot_flush_the_zip_under_its_name_fails() {
+        for (fs, lands) in [(0x4d44, false), (0xef53, true)] {
+            let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+            let out = crate::testfs::unflushable(fs, || paste(&zip, &["b.txt"]));
+            assert_eq!(out.is_ok(), lands, "{fs:x}: {out:?}");
+        }
     }
 
     #[test]

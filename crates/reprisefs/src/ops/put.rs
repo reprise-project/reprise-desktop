@@ -1190,6 +1190,20 @@ pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -
     sync_tree(path, stop)
 }
 
+/// Flushes `item` once it was renamed, before its folder is flushed. FAT writes the place and size
+/// of an item's data with the item: till then its name leads to nothing, or to the file replaced.
+pub(crate) fn sync_renamed(item: &Path) -> io::Result<()> {
+    if item.parent().and_then(fs_type) != Some(super::unfit::FAT) {
+        return Ok(());
+    }
+    count_flush();
+    #[cfg(test)]
+    if let Some(crate::progress::FlushFault::Eio) = crate::progress::FLUSH_FAULT.get() {
+        return Err(io::Error::from_raw_os_error(libc::EIO));
+    }
+    crate::progress::flushing(|| std::fs::File::open(item)?.sync_all())
+}
+
 fn count_flush() {
     #[cfg(test)]
     FLUSHES.set(FLUSHES.get() + 1);
@@ -2238,7 +2252,8 @@ pub(super) fn replace_file(
         return Ok((swap, LeftOut::default()));
     };
     // The new name is on the disk before the original goes.
-    let left = match crate::progress::flushing(|| held.sync_all()) {
+    let flushed = sync_renamed(dest).and_then(|()| crate::progress::flushing(|| held.sync_all()));
+    let left = match flushed {
         Ok(()) => remove_moved(src, read.get()),
         Err(e) => kept_whole(src, e),
     };
