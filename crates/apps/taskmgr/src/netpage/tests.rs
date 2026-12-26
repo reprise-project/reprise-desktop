@@ -196,8 +196,7 @@ fn closed_connections_group_after_the_unknown_process() {
 
 #[test]
 fn a_hidden_page_builds_its_rows_only_once_shown() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     assert!(t.net.rows.is_empty());
@@ -207,8 +206,7 @@ fn a_hidden_page_builds_its_rows_only_once_shown() {
 
 #[test]
 fn a_process_is_named_with_its_role() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let mut s = with_net(crate::tests::snapshot());
     let ark = s.procs.iter_mut().find(|p| p.pid == ARK.0).unwrap();
     ark.role = Some(crate::roles::Role::Renderer);
@@ -219,8 +217,7 @@ fn a_process_is_named_with_its_role() {
 
 #[test]
 fn a_figure_title_sorts_largest_first() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
     let i = t.net.cols.order.iter().position(|&c| c == Col::Received).unwrap();
@@ -249,8 +246,7 @@ fn a_listener_s_backlog_sorts_with_the_blanks_and_named_hosts_come_first() {
 
 #[test]
 fn the_networking_page_reads_sockets_only_while_it_shows() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let (tx, rx) = std::sync::mpsc::channel();
     t.worker = Some(worker::Handle { tx, rx: std::sync::mpsc::channel().1 });
     let net = |rx: &std::sync::mpsc::Receiver<worker::Cmd>| -> Vec<bool> {
@@ -273,8 +269,7 @@ fn the_networking_page_reads_sockets_only_while_it_shows() {
 
 #[test]
 fn the_check_boxes_filter_and_group_the_list() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
     t.event(MAIN, alt('l'), &mut ctx);
@@ -288,8 +283,7 @@ fn the_check_boxes_filter_and_group_the_list() {
 
 #[test]
 fn go_to_process_selects_the_socket_s_process_and_greys_for_an_unknown_one() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
     let unknown = t.net.rows.iter().position(|r| r.name.is_none()).unwrap();
@@ -306,8 +300,7 @@ fn go_to_process_selects_the_socket_s_process_and_greys_for_an_unknown_one() {
 
 #[test]
 fn details_opens_the_sheet_of_the_socket_s_process() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
     click_row(&mut t, &mut ctx, 0);
@@ -317,8 +310,7 @@ fn details_opens_the_sheet_of_the_socket_s_process() {
 
 #[test]
 fn the_socket_columns_show_each_own_process_s_sockets_and_tcp_rates() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
     pick_columns(&mut t, &mut ctx, &["connections", "tcp_in", "tcp_out"]);
@@ -342,8 +334,7 @@ fn the_socket_columns_show_each_own_process_s_sockets_and_tcp_rates() {
 
 #[test]
 fn the_applications_socket_columns_add_up_a_program_s_processes() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let (tx, rx) = std::sync::mpsc::channel();
     t.worker = Some(worker::Handle { tx, rx: std::sync::mpsc::channel().1 });
     let cols = [TreeCol::Connections, TreeCol::TcpIn, TreeCol::TcpOut];

@@ -141,11 +141,11 @@ pub(crate) fn mgr() -> TaskMgr {
     t
 }
 
-pub(crate) fn loaded(ctx: &mut Ctx) -> TaskMgr {
+pub(crate) fn loaded(mut ctx: Ctx) -> (Ctx, TaskMgr) {
     let mut t = mgr();
-    t.take(snapshot(), ctx);
-    t.event(MAIN, Event::Resized, ctx);
-    t
+    t.take(snapshot(), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    (ctx, t)
 }
 
 pub(crate) fn key(sym: u32) -> Event {
@@ -235,8 +235,7 @@ pub(crate) fn open(t: &mut TaskMgr, ctx: &mut Ctx, page: Page) {
 
 #[test]
 fn each_app_scope_is_one_program_named_by_its_desktop_entry() {
-    let mut ctx = ctx();
-    let t = loaded(&mut ctx);
+    let (_, t) = loaded(ctx());
     assert_eq!(
         app_names(&t),
         ["Ark", "mystery", "Notepad"],
@@ -303,8 +302,7 @@ fn the_status_bar_panels_hold_their_widest_text_at_100_and_200_percent_and_in_a_
 
 #[test]
 fn only_your_own_processes_show_until_all_users_is_ticked() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     let count = |t: &TaskMgr, ctx: &Ctx| pages::status_bar(t, ctx).panels[0].text.clone();
     assert_eq!(t.proc_rows.len(), 3);
@@ -334,8 +332,7 @@ fn enabled(t: &TaskMgr, id: &str) -> bool {
 
 #[test]
 fn processes_sort_by_cpu_first_and_a_column_title_sorts_by_it() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     let names = |t: &TaskMgr| t.proc_rows.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&t), ["ark", "notepad", "helper"]);
@@ -352,8 +349,7 @@ fn processes_sort_by_cpu_first_and_a_column_title_sorts_by_it() {
 
 #[test]
 fn a_selection_follows_its_process_across_samples() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 1);
     assert_eq!(t.selected_proc().unwrap().pid, 40);
@@ -366,8 +362,7 @@ fn a_selection_follows_its_process_across_samples() {
 
 #[test]
 fn end_process_asks_first_and_offers_end_now_once_it_outlives_the_wait() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
@@ -403,8 +398,7 @@ fn end_process_asks_first_and_offers_end_now_once_it_outlives_the_wait() {
 
 #[test]
 fn end_process_asks_nothing_for_a_process_gone_since_the_sample() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.open_process = |_, _| Err(std::io::Error::from_raw_os_error(libc::ESRCH));
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
@@ -414,8 +408,7 @@ fn end_process_asks_nothing_for_a_process_gone_since_the_sample() {
 
 #[test]
 fn an_ended_program_is_no_longer_waited_on() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let unit = program(&t, "Ark").unit.clone().unwrap();
     t.wait_for(Target::Scope(unit), "Ark".into());
     t.ending[0].since -= END_WAIT;
@@ -428,8 +421,7 @@ fn an_ended_program_is_no_longer_waited_on() {
 
 #[test]
 fn a_question_about_a_process_that_exits_is_withdrawn_and_the_next_comes_up() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
@@ -456,8 +448,7 @@ fn a_question_about_a_process_that_exits_is_withdrawn_and_the_next_comes_up() {
 
 #[test]
 fn the_buttons_follow_the_selection() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     pages::follow_form(&mut t, &ctx);
     assert!(!enabled(&t, pages::END_TASK));
     click_row(&mut t, &mut ctx, 0);
@@ -477,8 +468,7 @@ fn the_buttons_follow_the_selection() {
 
 #[test]
 fn tab_steps_from_the_list_through_the_page_controls_to_the_tab_strip() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::TAB), &mut ctx);
@@ -509,9 +499,9 @@ fn tab_steps_from_the_list_through_the_page_controls_to_the_tab_strip() {
 
 #[test]
 fn a_list_given_the_keyboard_lands_on_its_first_row_and_rings_it_once_keys_show() {
-    let mut ctx = ctx();
+    let ctx = ctx();
     repriseapp::fake_focus_cues(false);
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx);
     let v = &t.apps.view;
     assert_eq!(v.selection.focus, Some(0), "the open page's list is on its first row");
     assert!(v.selection.is_empty(), "with nothing picked");
@@ -536,8 +526,7 @@ fn a_list_given_the_keyboard_lands_on_its_first_row_and_rings_it_once_keys_show(
 
 #[test]
 fn a_clicked_check_box_takes_the_keyboard_from_the_list() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
     let at = centre(t.form.item(pages::ALL_USERS).unwrap().rect);
@@ -553,8 +542,7 @@ fn a_clicked_check_box_takes_the_keyboard_from_the_list() {
 
 #[test]
 fn tab_after_a_clicked_button_goes_on_from_that_button() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
@@ -568,8 +556,7 @@ fn tab_after_a_clicked_button_goes_on_from_that_button() {
 
 #[test]
 fn enter_on_a_clicked_or_access_keyed_check_box_opens_no_log() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 0);
     let at = centre(t.form.item(pages::SYSTEM).unwrap().rect);
     click(&mut t, &mut ctx, at);
@@ -588,8 +575,7 @@ fn enter_on_a_clicked_or_access_keyed_check_box_opens_no_log() {
 
 #[test]
 fn delete_and_the_menu_key_leave_the_page_alone_while_the_tab_strip_has_the_keyboard() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
@@ -615,8 +601,7 @@ fn delete_and_the_menu_key_leave_the_page_alone_while_the_tab_strip_has_the_keyb
 
 #[test]
 fn a_focused_button_that_greys_hands_the_keyboard_on() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 2);
     for _ in 0..8 {
         if t.form.focus() == t.form.index_of(pages::START) {
@@ -688,12 +673,11 @@ fn sampling_stops_while_the_window_is_suspended_and_follows_the_update_speed() {
 
 #[test]
 fn a_page_or_column_not_read_yet_is_sampled_at_once_where_the_next_sample_is_far_off() {
-    let mut ctx = ctx();
     let nows = |rx: &std::sync::mpsc::Receiver<worker::Cmd>| {
         sent(rx).into_iter().filter(|s| *s == Sent::Now).count()
     };
     for (speed, far) in [(Speed::Paused, 1), (Speed::Low, 1), (Speed::Normal, 0)] {
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(ctx());
         let (tx, cmds) = std::sync::mpsc::channel();
         t.worker = Some(worker::Handle { tx, rx: std::sync::mpsc::channel().1 });
         t.speed = speed;
@@ -778,8 +762,7 @@ pub(crate) fn tick_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: &[usize]) {
 
 #[test]
 fn select_columns_opens_on_the_processes_and_applications_pages() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let item = |t: &TaskMgr| t.bar.menus[2].items()[4].clone();
     assert!(matches!(item(&t), MenuItem::Entry { enabled: true, .. }));
     open(&mut t, &mut ctx, Page::Performance);
@@ -806,8 +789,7 @@ fn select_columns_opens_on_the_processes_and_applications_pages() {
 
 #[test]
 fn picked_columns_show_in_table_order_with_command_line_last() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     ctx.size = (800, 460);
     t.event(MAIN, Event::Resized, &mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
@@ -858,8 +840,7 @@ fn a_disk_or_gpu_column_turns_its_reading_on_and_shows_each_process_s_figure() {
         (&["gpu"], (false, true), |p| p.gpu = Some(0.25), &["GPU"], &["25"]),
         (&["gpu_memory"], (false, true), |p| p.gpu_mem = Some(3 << 20), &["GPU Mem"], &["3,072 K"]),
     ] {
-        let mut ctx = ctx();
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(ctx());
         let (tx, cmds) = std::sync::mpsc::channel();
         let (_out, rx) = std::sync::mpsc::channel();
         t.worker = Some(worker::Handle { tx, rx });
@@ -886,8 +867,7 @@ fn a_disk_or_gpu_column_turns_its_reading_on_and_shows_each_process_s_figure() {
 #[test]
 fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(dir.path().join("taskmgr.toml"));
     open(&mut t, &mut ctx, Page::Processes);
     let r = pages::layout(&t, &ctx).list.unwrap();
@@ -922,8 +902,7 @@ fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
 #[test]
 fn a_column_dragged_to_its_own_width_under_a_wider_title_stays_there() {
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(dir.path().join("taskmgr.toml"));
     open(&mut t, &mut ctx, Page::Processes);
     let last = t.columns.order.len() - 1;
@@ -946,8 +925,7 @@ fn a_column_dragged_to_its_own_width_under_a_wider_title_stays_there() {
 
 #[test]
 fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let described = |t: &mut TaskMgr, ctx: &Ctx, name: &str| {
         let mut tree = Tree::window("Task Manager", ctx.size);
         Extended::access(t, MAIN, &mut tree, ctx);
@@ -971,8 +949,7 @@ fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
 
 #[test]
 fn hiding_the_sorted_column_sorts_by_image_name() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     set_proc_columns(&mut t, &mut ctx, vec![ProcColumn::Pid]);
     assert_eq!(titles(&t), ["Image Name", "PID"]);
     assert_eq!(t.procs.view.sort, Some((0, true)));
@@ -981,8 +958,7 @@ fn hiding_the_sorted_column_sorts_by_image_name() {
 #[test]
 fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_across_to_it() {
     reprisekit::pins::fonts();
-    let mut ctx = themed_ctx(Theme::default().with_text_size(125));
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(themed_ctx(Theme::default().with_text_size(125)));
     open(&mut t, &mut ctx, Page::Processes);
     let hidden: Vec<&str> = (ProcColumn::SPECS.iter())
         .filter(|s| !s.shown && s.col != ProcColumn::CommandLine)
@@ -1017,8 +993,7 @@ fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_acros
 #[test]
 fn a_sorted_last_column_past_the_lists_width_shows_its_title_whole_beside_the_arrow() {
     reprisekit::pins::fonts();
-    let mut ctx = themed_ctx(Theme::default().with_text_size(125));
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(themed_ctx(Theme::default().with_text_size(125)));
     open(&mut t, &mut ctx, Page::Processes);
     let hidden: Vec<&str> = (ProcColumn::SPECS.iter())
         .filter(|s| !s.shown && s.col != ProcColumn::CommandLine)
@@ -1075,8 +1050,7 @@ fn a_seven_digit_pid_and_a_sorted_title_show_whole() {
 fn columns_widths_and_view_picks_persist_in_the_state_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(path.clone());
     assert!(!path.exists(), "nothing written until something changes");
     open(&mut t, &mut ctx, Page::Processes);
@@ -1102,7 +1076,7 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
     t.event(MAIN, Event::Pointer(PointerInput::Motion { x: edge + 30, y }), &mut ctx);
     click_release(&mut t, &mut ctx, (edge + 30, y));
     assert_eq!(t.procs.view.columns[1].width, dragged, "the divider drag widened PID");
-    let mut again = loaded(&mut ctx);
+    let (_, mut again) = loaded(ctx);
     again.restore(path.clone());
     assert_eq!(titles(&again), titles(&t));
     assert_eq!(again.procs.view.columns[1].width, dragged);
@@ -1116,8 +1090,7 @@ fn a_kept_image_name_width_is_dropped_so_image_name_fills() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
     std::fs::write(&path, "[widths]\nname = 900\npid = 78\n").unwrap();
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (_, mut t) = loaded(ctx());
     t.restore(path);
     assert_eq!(t.columns.widths.get(&ProcColumn::Name), None);
     assert_eq!(t.columns.widths.get(&ProcColumn::Pid), Some(&78));
@@ -1143,8 +1116,7 @@ fn drag_title(t: &mut TaskMgr, ctx: &mut Ctx, from: usize, edge: usize, drop: bo
 fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(path.clone());
     open(&mut t, &mut ctx, Page::Processes);
     t.sort_by(4);
@@ -1161,7 +1133,7 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     let shown: Vec<ProcColumn> = shown.into_iter().map(|i| ProcColumn::SPECS[i].col).collect();
     assert_eq!(shown, t.columns.order, "Select Columns lists the dragged order");
     t.event(PICK, key(keysym::ESCAPE), &mut ctx);
-    let mut again = loaded(&mut ctx);
+    let (mut ctx, mut again) = loaded(ctx);
     again.restore(path);
     assert_eq!(titles(&again), titles(&t), "a restart keeps the order");
 
@@ -1177,8 +1149,7 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
 fn select_columns_move_up_and_down_set_the_order_ok_applies() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(path.clone());
     open(&mut t, &mut ctx, Page::Processes);
     t.act(Act::SelectColumns, &mut ctx);
@@ -1199,8 +1170,7 @@ fn select_columns_move_up_and_down_set_the_order_ok_applies() {
 
 #[test]
 fn a_program_whose_window_stopped_answering_reads_not_responding() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     hang(&mut t, 41, true, &mut ctx);
     assert_eq!(app_names(&t), ["Ark (Not Responding)", "mystery", "Notepad"]);
     hang(&mut t, 41, false, &mut ctx);
@@ -1348,8 +1318,7 @@ fn a_window_whose_client_was_gone_when_first_seen_is_never_offered_end_now() {
 
 #[test]
 fn end_task_again_after_a_cancel_waits_afresh_and_offers_end_now_for_a_hang() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let unit = program(&t, "Ark").unit.clone().unwrap();
     t.wait_for(Target::Scope(unit.clone()), "Ark".into());
     t.ending[0].since -= END_WAIT;
@@ -1405,8 +1374,7 @@ fn end_now_is_offered_when_the_desktop_says_after_the_wait_that_a_program_hangs_
         ("no word on its windows", None, late, None, false),
     ];
     for (case, windows, asked, says, waits) in rows {
-        let mut ctx = ctx();
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(ctx());
         let unit = program(&t, "Ark").unit.clone().unwrap();
         t.take(showing(vec![main()]), &mut ctx);
         t.wait_for(Target::Scope(unit), "Ark".into());
@@ -1432,8 +1400,7 @@ fn end_now_goes_once_the_program_answers_and_is_looked_at_each_second_until_then
         ("asks to save", Some(vec![main(), save()]), false),
     ];
     for (case, windows, stays) in rows {
-        let mut ctx = ctx();
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(ctx());
         let (tx, cmds) = std::sync::mpsc::channel();
         t.worker = Some(worker::Handle { tx, rx: std::sync::mpsc::channel().1 });
         t.speed = Speed::Paused;
@@ -1588,7 +1555,7 @@ fn delete_with_ctrl_or_alt_held_ends_no_task_and_asks_nothing() {
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert_eq!(ACTED.take(), [(7, WindowAct::EndTask)], "a bare Delete ends it");
 
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx);
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
@@ -1650,8 +1617,7 @@ fn record_end(unit: String, signal: bool, _: worker::Unheard) {
 
 #[test]
 fn end_task_on_a_program_that_answers_closes_its_windows_and_waits_for_it() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.end_task = record_end;
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
@@ -1870,8 +1836,7 @@ fn end_task_is_done_once_the_program_shows_no_window_though_it_keeps_running() {
 
 #[test]
 fn end_now_lets_go_of_the_processes_it_ended_at_once() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (_, mut t) = loaded(ctx());
     let fd = Rc::new(OwnedFd::from(std::fs::File::open("/dev/null").unwrap()));
     let held = Held { pid: 42, start: 0, fd: fd.clone() };
     t.wait_for(Target::Processes(vec![held.clone()]), "helper".into());
@@ -1887,8 +1852,7 @@ fn end_now_lets_go_of_the_processes_it_ended_at_once() {
 #[test]
 fn end_task_on_a_program_not_responding_offers_end_now_at_once_but_not_from_a_paused_list() {
     for speed in [Speed::Normal, Speed::Paused] {
-        let mut ctx = ctx();
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(ctx());
         t.end_task = record_end;
         t.speed = speed;
         hang(&mut t, 41, true, &mut ctx);
@@ -1911,8 +1875,7 @@ fn end_task_on_a_program_not_responding_offers_end_now_at_once_but_not_from_a_pa
 fn always_on_top_is_ticked_kept_and_follows_the_window_menu() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(path.clone());
     let ticked =
         |t: &TaskMgr| matches!(t.bar.menus[1].items()[0], MenuItem::Entry { checked: true, .. });
@@ -1921,20 +1884,19 @@ fn always_on_top_is_ticked_kept_and_follows_the_window_menu() {
     let act = t.menu_act(1, &[0]).expect("Options > Always On Top");
     t.act(act, &mut ctx);
     assert!(ticked(&t) && t.on_top() == Some(true));
-    let mut again = loaded(&mut ctx);
+    let (mut ctx, mut again) = loaded(ctx);
     again.restore(path.clone());
     assert_eq!(again.on_top(), Some(true), "it survives a restart");
     again.event(MAIN, Event::OnTop(false), &mut ctx);
     assert!(!ticked(&again), "the window menu unticks it");
-    let mut third = loaded(&mut ctx);
+    let (_, mut third) = loaded(ctx);
     third.restore(path);
     assert_eq!(third.on_top(), Some(false), "and that is kept too");
 }
 
 #[test]
 fn the_histories_take_each_sample() {
-    let mut ctx = ctx();
-    let t = loaded(&mut ctx);
+    let (_, t) = loaded(ctx());
     assert_eq!(t.cpu.latest(), Some(0.25));
     assert_eq!(t.cores.len(), 2);
     assert_eq!(t.mem.latest(), Some(0.25));
@@ -1965,8 +1927,7 @@ fn a_process_list_that_scrolls_has_no_horizontal_bar() {
 
 #[test]
 fn a_services_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Services);
     t.event(MAIN, Event::Resized, &mut ctx);
     let rows = (0..60)
@@ -1987,9 +1948,9 @@ fn a_services_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar(
 }
 
 /// One unit's name runs past Name's own width; also the width that shows it whole.
-fn long_unit_mgr(ctx: &mut Ctx) -> (TaskMgr, i32) {
-    let mut t = loaded(ctx);
-    open(&mut t, ctx, Page::Services);
+fn long_unit_mgr(ctx: Ctx) -> (Ctx, TaskMgr, i32) {
+    let (mut ctx, mut t) = loaded(ctx);
+    open(&mut t, &mut ctx, Page::Services);
     let mut rows = service_rows();
     rows.push(service(
         "app-org.reprise.RemoteDesktop@autostart.service",
@@ -1997,12 +1958,12 @@ fn long_unit_mgr(ctx: &mut Ctx) -> (TaskMgr, i32) {
         services::Status::Running,
         services::Startup::Automatic,
     ));
-    list_services(&mut t, ctx, rows, true);
-    pages::follow_form(&mut t, ctx);
+    list_services(&mut t, &mut ctx, rows, true);
+    pages::follow_form(&mut t, &ctx);
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
     let whole = listview::cells_width(&t.svc.list.view.rows, 0, &ctx.text, px, u);
     assert!(whole > spec(SvcCol::Name).width, "the name runs past 150: {whole}");
-    (t, whole)
+    (ctx, t, whole)
 }
 
 fn svc_widths(t: &TaskMgr) -> Vec<i32> {
@@ -2013,7 +1974,7 @@ fn svc_widths(t: &TaskMgr) -> Vec<i32> {
 fn services_name_shows_a_long_unit_whole_where_the_list_has_room() {
     let mut ctx = ctx();
     ctx.size = (640, 500);
-    let (mut t, whole) = long_unit_mgr(&mut ctx);
+    let (mut ctx, mut t, whole) = long_unit_mgr(ctx);
     let narrow = svc_widths(&t);
     assert_eq!(
         narrow[1],
@@ -2048,8 +2009,7 @@ fn services_status_startup_and_group_show_every_value_whole_in_every_interface_a
     for (i, bigger) in looks.into_iter().flat_map(|i| [(i, 0), (i, 4)]) {
         let mut theme = reprisekit::interfaces::theme_for(i);
         theme.fonts.size_px += bigger;
-        let mut ctx = themed_ctx(theme);
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(themed_ctx(theme));
         open(&mut t, &mut ctx, Page::Services);
         list_services(&mut t, &mut ctx, service_rows(), true);
         pages::follow_form(&mut t, &ctx);
@@ -2072,8 +2032,7 @@ fn services_status_startup_and_group_show_every_value_whole_in_every_interface_a
 fn services_titles_of_a_longer_language_show_whole_sorted_or_not_in_every_interface() {
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(i)));
         open(&mut t, &mut ctx, Page::Services);
         list_services(&mut t, &mut ctx, service_rows(), true);
         for col in &mut t.svc.list.view.columns {
@@ -2127,8 +2086,7 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
     let interfaces = [Interface::Classic, Interface::Blue, Interface::Glass];
     for (i, size) in interfaces.into_iter().flat_map(|i| [(i, 100), (i, 150)]) {
         let theme = reprisekit::interfaces::theme_for(i).with_text_size(size);
-        let mut ctx = themed_ctx(theme).with_size(pages::MIN);
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(themed_ctx(theme).with_size(pages::MIN));
         open(&mut t, &mut ctx, Page::Services);
         let lay = pages::layout(&t, &ctx);
         let inner = ctx.theme.text.within_rect(lay.inner);
@@ -2199,8 +2157,8 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
 fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_cut_it() {
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) =
+            loaded(themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN));
         open(&mut t, &mut ctx, Page::Services);
         let lay = pages::layout(&t, &ctx);
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
@@ -2249,8 +2207,8 @@ fn the_status_panels_hold_their_text_at_the_least_size_in_every_interface() {
     use reprisekit::controls::statusbar;
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) =
+            loaded(themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN));
         open(&mut t, &mut ctx, Page::Services);
         let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
         let r = Rect::new(0, 0, pages::MIN.0, statusbar::HEIGHT);
@@ -2397,8 +2355,7 @@ fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_e
 fn the_networking_check_boxes_take_lines_above_the_buttons_when_their_labels_do_not_fit() {
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(i)));
         open(&mut t, &mut ctx, Page::Networking);
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
         let english = pages::RowLabels::shown();
@@ -2445,8 +2402,8 @@ fn the_networking_check_boxes_take_lines_above_the_buttons_when_their_labels_do_
 fn tabs_that_wrap_to_two_rows_push_the_page_under_their_lower_row_in_every_interface() {
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) =
+            loaded(themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN));
         open(&mut t, &mut ctx, Page::Services);
         let one_row = pages::layout(&t, &ctx);
         for label in &mut t.tabs.labels {
@@ -2486,7 +2443,7 @@ fn tabs_that_wrap_to_two_rows_push_the_page_under_their_lower_row_in_every_inter
 fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
     let mut ctx = ctx();
     ctx.size = (1900, 1000);
-    let (mut t, whole) = long_unit_mgr(&mut ctx);
+    let (mut ctx, mut t, whole) = long_unit_mgr(ctx);
     assert_eq!(svc_widths(&t)[0], whole);
     let r = pages::layout(&t, &ctx).svc().list;
     let l = t.svc.list.layout(r, &ctx);
@@ -2505,8 +2462,7 @@ fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
 
 #[test]
 fn a_maximized_window_keeps_short_cells_beside_their_figures_on_every_list() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
     t.users.own = Some("2".into());
     crate::userpage::tests::list_users(&mut t, &mut ctx, true);
@@ -2559,20 +2515,19 @@ fn long_description_rows(times: usize) -> Vec<services::Service> {
 }
 
 /// Also the width that shows [`long_description_rows`]' long description whole.
-fn long_description_mgr(ctx: &mut Ctx, times: usize) -> (TaskMgr, i32) {
-    let mut t = loaded(ctx);
-    open(&mut t, ctx, Page::Services);
-    list_services(&mut t, ctx, long_description_rows(times), true);
-    pages::follow_form(&mut t, ctx);
+fn long_description_mgr(ctx: Ctx, times: usize) -> (Ctx, TaskMgr, i32) {
+    let (mut ctx, mut t) = loaded(ctx);
+    open(&mut t, &mut ctx, Page::Services);
+    list_services(&mut t, &mut ctx, long_description_rows(times), true);
+    pages::follow_form(&mut t, &ctx);
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
     let whole = listview::cells_width(&t.svc.list.view.rows, 1, &ctx.text, px, u);
-    (t, whole)
+    (ctx, t, whole)
 }
 
 #[test]
 fn a_maximized_services_list_widens_description_only_as_far_as_its_widest_cell() {
-    let mut ctx = ctx();
-    let (mut t, whole) = long_description_mgr(&mut ctx, 8);
+    let (mut ctx, mut t, whole) = long_description_mgr(ctx(), 8);
     let first = svc_widths(&t);
     assert!(first[1] < whole, "the first size cuts the long description: {first:?}, {whole}");
     ctx.size = (1900, 1000);
@@ -2590,7 +2545,7 @@ fn a_maximized_services_list_widens_description_only_as_far_as_its_widest_cell()
 fn a_maximized_services_list_gives_a_description_wider_than_the_room_all_of_it() {
     let mut ctx = ctx();
     ctx.size = (1900, 1000);
-    let (t, whole) = long_description_mgr(&mut ctx, 64);
+    let (ctx, t, whole) = long_description_mgr(ctx, 64);
     let r = pages::layout(&t, &ctx).svc().list;
     let lay = t.svc.list.layout(r, &ctx);
     let w = svc_widths(&t);
@@ -2624,7 +2579,7 @@ fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
         ctx.size = (1280, 600);
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(ctx);
         t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
         t.users.own = Some("2".into());
         crate::userpage::tests::list_users(&mut t, &mut ctx, true);
@@ -2652,8 +2607,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(i)));
         for v in [0.1, 0.6, 0.3, 0.9, 0.4] {
             t.cpu.push(v);
             t.mem.push(v / 2.0);
@@ -2832,8 +2786,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_pages() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
-        let mut t = loaded(&mut ctx);
+        let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(i)));
         t.take(with_others(notepads()), &mut ctx);
         open_ark(&mut t, &mut ctx);
         for k in 0..60 {
@@ -2909,8 +2862,7 @@ fn view_marks(t: &TaskMgr) -> Vec<bool> {
 
 #[test]
 fn the_cpu_graph_menu_picks_the_same_view_as_the_view_menu() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Performance);
     let lay = pages::layout(&t, &ctx).perf.unwrap();
     right_click(&mut t, &mut ctx, centre(perf::cpu_graph(&lay).unwrap()));
@@ -2939,8 +2891,7 @@ fn the_cpu_graph_menu_picks_the_same_view_as_the_view_menu() {
 
 #[test]
 fn alt_opens_the_menu_bar_but_not_after_a_switch_of_windows() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     for (switches, opens) in [(false, true), (true, false)] {
         let alt = KeyInput { sym: keysym::ALT_L, utf8: None, mods: Mods::default(), edit: None };
         t.event(MAIN, Event::Key(alt.clone()), &mut ctx);
@@ -2956,8 +2907,7 @@ fn alt_opens_the_menu_bar_but_not_after_a_switch_of_windows() {
 
 #[test]
 fn shift_f10_opens_the_graph_menu_and_f10_still_opens_the_menu_bar() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Performance);
     let shift_f10 = Event::Key(KeyInput {
         sym: keysym::F10,
@@ -2984,8 +2934,7 @@ thread_local! {
 
 #[test]
 fn new_task_opens_the_run_box_from_the_file_menu_and_the_applications_page() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.new_task = || RUNS.set(RUNS.get() + 1);
     let act = t.menu_act(0, &[0]).expect("File > New Task (Run...)");
     t.act(act, &mut ctx);
@@ -3012,8 +2961,7 @@ fn live_rows(t: &TaskMgr) -> Vec<Option<Act>> {
 
 #[test]
 fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.exe_of = ark_file;
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
     open(&mut t, &mut ctx, Page::Processes);
@@ -3133,7 +3081,7 @@ fn at_150_percent_text_the_application_icons_grow_with_their_column() {
     reprisekit::pins::fonts();
     let mut ctx = themed_ctx(Theme::default().with_text_size(150));
     ctx.size = ctx.theme.text.size(pages::CLIENT);
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx);
     let px = listview::icon_px(ctx.theme.text);
     let names: Vec<String> = t.lines.iter().filter_map(|l| l.icon.clone()).collect();
     assert!(!names.is_empty(), "the snapshot has rows with icons");
@@ -3159,8 +3107,7 @@ fn at_150_percent_text_the_application_icons_grow_with_their_column() {
 
 #[test]
 fn a_window_of_another_scale_leaves_the_lists_icons_alone() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let own = ("own".to_string(), 16);
     t.icons.insert(own.clone(), Some(Rc::new(Canvas::with_scale(16, 16, 1))));
     t.follow_scale(PICK, 2, &mut ctx);
@@ -3199,8 +3146,7 @@ fn at_200_percent_text_the_page_buttons_and_the_performance_heading_land_inside_
 #[test]
 fn the_process_tip_comes_up_under_the_pointer_at_scale_2() {
     use reprisekit::controls::tooltip::INFO_BELOW_POINTER;
-    let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(Interface::Glass));
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(themed_ctx(reprisekit::interfaces::theme_for(Interface::Glass)));
     open(&mut t, &mut ctx, Page::Processes);
     let at = row_point(&t, &ctx, 1);
     t.event(MAIN, Event::Pointer(PointerInput::Motion { x: at.0, y: at.1 }), &mut ctx);
@@ -3227,8 +3173,7 @@ fn the_process_tip_comes_up_under_the_pointer_at_scale_2() {
 
 #[test]
 fn the_process_tip_closes_when_another_process_sorts_under_the_pointer() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     let at = row_point(&t, &ctx, 0);
     t.event(MAIN, Event::Pointer(PointerInput::Motion { x: at.0, y: at.1 }), &mut ctx);
@@ -3297,19 +3242,18 @@ thread_local! {
     static LOGS: std::cell::RefCell<Vec<(Manager, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-pub(crate) fn services_mgr(ctx: &mut Ctx) -> TaskMgr {
-    let mut t = loaded(ctx);
+pub(crate) fn services_mgr(ctx: Ctx) -> (Ctx, TaskMgr) {
+    let (mut ctx, mut t) = loaded(ctx);
     t.svc.run_job = |job, _| JOBS.with_borrow_mut(|j| j.push(job));
     t.svc.read_log = |m, name, _| LOGS.with_borrow_mut(|l| l.push((m, name)));
-    open(&mut t, ctx, Page::Services);
-    list_services(&mut t, ctx, service_rows(), true);
-    t
+    open(&mut t, &mut ctx, Page::Services);
+    list_services(&mut t, &mut ctx, service_rows(), true);
+    (ctx, t)
 }
 
 #[test]
 fn a_services_list_read_again_stays_where_it_was_scrolled() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     let mut read = |t: &mut TaskMgr| {
         let unit = |i| format!("unit{i}.service");
         let rows = (0..60)
@@ -3345,8 +3289,7 @@ fn service_menu_rows(t: &TaskMgr) -> Vec<Option<Act>> {
 
 #[test]
 fn the_services_page_shows_each_service_by_name_with_its_status_and_startup() {
-    let mut ctx = ctx();
-    let t = services_mgr(&mut ctx);
+    let (_, t) = services_mgr(ctx());
     let cells: Vec<Vec<String>> = (t.svc.list.view.rows.iter()).map(|r| r.cells.clone()).collect();
     assert_eq!(
         cells[0],
@@ -3362,8 +3305,7 @@ fn the_services_page_shows_each_service_by_name_with_its_status_and_startup() {
 
 #[test]
 fn a_column_title_sorts_the_services_and_the_selection_stays() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 2);
     assert_eq!(t.selected_service().unwrap().name, "sync.service");
     t.sort_services(2);
@@ -3385,8 +3327,7 @@ fn a_column_title_sorts_the_services_and_the_selection_stays() {
 
 #[test]
 fn start_and_restart_run_at_once_and_stop_asks_first() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 2);
     assert!(enabled(&t, pages::START));
     assert!(!enabled(&t, pages::STOP));
@@ -3418,8 +3359,7 @@ fn start_and_restart_run_at_once_and_stop_asks_first() {
 
 #[test]
 fn a_system_service_s_buttons_and_menu_rows_wear_the_shield_for_a_standard_account() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     let mut running = service_rows();
     for r in &mut running {
         r.status = services::Status::Running;
@@ -3456,8 +3396,8 @@ fn shielded_buttons_fit_and_stay_in_place_as_the_selection_moves_in_every_interf
     reprisekit::pins::fonts();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for size in [pages::CLIENT, pages::MIN] {
-            let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(size);
-            let mut t = services_mgr(&mut ctx);
+            let (mut ctx, mut t) =
+                services_mgr(themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(size));
             crate::userpage::tests::list_users(&mut t, &mut ctx, true);
             for (page, ids) in [
                 (Page::Services, &[pages::START, pages::STOP, pages::RESTART][..]),
@@ -3483,8 +3423,7 @@ fn shielded_buttons_fit_and_stay_in_place_as_the_selection_moves_in_every_interf
 
 #[test]
 fn a_system_service_takes_no_job_polkit_refuses() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 1);
     assert_eq!(t.selected_service().unwrap().manager, Manager::System);
     pages::follow_form(&mut t, &ctx);
@@ -3503,8 +3442,7 @@ fn a_system_service_takes_no_job_polkit_refuses() {
 
 #[test]
 fn start_at_login_enables_or_disables_a_user_service() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 0);
     let menu = t.service_menu().unwrap();
     let login = (menu.iter())
@@ -3532,8 +3470,7 @@ fn start_at_login_enables_or_disables_a_user_service() {
 
 #[test]
 fn a_failed_job_says_why_and_a_dismissed_prompt_says_nothing() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     let done = |r| services::Msg::Done(job(Manager::System, "sshd.service", Verb::Start), r);
     t.svc.post.post(done(Err(Failed::Dismissed)));
     t.event(MAIN, Event::Wake, &mut ctx);
@@ -3549,8 +3486,7 @@ fn a_failed_job_says_why_and_a_dismissed_prompt_says_nothing() {
 
 #[test]
 fn turning_off_start_at_login_for_a_service_every_user_starts_says_why() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     let off = job(Manager::User, "pipewire.service", Verb::Disable);
     t.svc.post.post(services::Msg::Done(off, Err(Failed::Unchanged)));
     t.event(MAIN, Event::Wake, &mut ctx);
@@ -3572,8 +3508,7 @@ fn turning_off_start_at_login_for_a_service_every_user_starts_says_why() {
 
 #[test]
 fn a_list_that_could_not_be_read_says_so_until_a_read_answers() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     open(&mut t, &mut ctx, Page::Services);
     let (post, rx) = repriseapp::Poster::channel(repriseapp::waker());
     let reader = services::spawn(post);
@@ -3587,8 +3522,7 @@ fn a_list_that_could_not_be_read_says_so_until_a_read_answers() {
 
 #[test]
 fn a_list_read_before_the_box_changed_is_dropped() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.set_system_services(false);
     t.svc.post.post(services::Msg::Listed {
         rows: service_rows(),
@@ -3604,8 +3538,7 @@ fn a_list_read_before_the_box_changed_is_dropped() {
 
 #[test]
 fn open_log_shows_the_journal_lines_of_the_one_service() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::RETURN), &mut ctx);
     assert_eq!(LOGS.take(), [(Manager::User, "pipewire.service".to_string())]);
@@ -3654,8 +3587,7 @@ fn open_log_shows_the_journal_lines_of_the_one_service() {
 
 #[test]
 fn hiding_system_services_drops_their_rows_at_once() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (_, mut t) = services_mgr(ctx());
     t.svc.system = true;
     t.set_system_services(false);
     assert!((t.svc.rows.iter()).all(|s| s.manager == Manager::User), "only user services stay");
@@ -3666,8 +3598,7 @@ fn a_manager_change_reads_the_services_again_while_the_page_shows() {
     thread_local! {
         static FOLLOWS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let (reads, asked) = std::sync::mpsc::channel();
     t.svc.reader = Some(reads);
     t.svc.follow = Some(|_| FOLLOWS.set(FOLLOWS.get() + 1));
@@ -3696,8 +3627,7 @@ fn a_manager_change_reads_the_services_again_while_the_page_shows() {
 
 #[test]
 fn a_service_shows_its_unescaped_name_and_its_jobs_keep_the_real_one() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     let real = "app-reprise\\x2dbluetooth@1.service";
     let rows =
         vec![service(real, Manager::User, services::Status::Stopped, services::Startup::Manual)];
@@ -3763,8 +3693,7 @@ fn shown_names(t: &TaskMgr) -> Vec<String> {
 
 #[test]
 fn a_blink_draws_the_filters_caret_alone() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.event(MAIN, alt('i'), &mut ctx);
     t.event(MAIN, typed('s'), &mut ctx);
     let (whole, blink) = repriseapp::check_blink_for_tests(&mut t, MAIN, &mut ctx);
@@ -3773,8 +3702,7 @@ fn a_blink_draws_the_filters_caret_alone() {
 
 #[test]
 fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 2);
     assert_eq!(t.selected_service().unwrap().name, "sync.service");
     t.event(MAIN, alt('i'), &mut ctx);
@@ -3799,8 +3727,7 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
 
 #[test]
 fn down_from_the_filter_picks_the_first_result_or_keeps_the_pick() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.event(MAIN, alt('i'), &mut ctx);
     t.event(MAIN, typed('s'), &mut ctx);
     assert!(t.selected_service().is_none());
@@ -3818,8 +3745,7 @@ fn down_from_the_filter_picks_the_first_result_or_keeps_the_pick() {
 
 #[test]
 fn tab_passes_the_filter_row_before_the_services_list_both_ways() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     click_row(&mut t, &mut ctx, 0);
     let stop = |t: &TaskMgr| match t.form.focus() {
         Some(i) => t.form.items[i].id,
@@ -3854,8 +3780,7 @@ fn ctrl_key(sym: u32) -> Event {
 
 #[test]
 fn ctrl_f_and_ctrl_e_put_the_keyboard_in_the_services_filter_field_with_its_text_picked() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.event(MAIN, alt('i'), &mut ctx);
     t.event(MAIN, typed('s'), &mut ctx);
     for c in ['f', 'e', 'F'] {
@@ -3870,8 +3795,7 @@ fn ctrl_f_and_ctrl_e_put_the_keyboard_in_the_services_filter_field_with_its_text
 
 #[test]
 fn the_first_down_on_a_list_turned_to_by_ctrl_tab_picks_its_first_row() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     open(&mut t, &mut ctx, Page::Processes);
     repriseapp::fake_focus_cues(true);
     while t.page() != Page::Services {
@@ -3890,8 +3814,7 @@ fn the_first_down_on_a_list_turned_to_by_ctrl_tab_picks_its_first_row() {
 
 #[test]
 fn the_services_list_lands_on_its_first_row_only_while_it_holds_the_keyboard() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     let sel = |t: &TaskMgr| t.svc.list.view.selection.clone();
     assert_eq!(sel(&t).focus, Some(0), "the turned page's list is on row 0");
     assert!(sel(&t).is_empty(), "with nothing picked");
@@ -3910,8 +3833,7 @@ fn the_services_list_lands_on_its_first_row_only_while_it_holds_the_keyboard() {
 
 #[test]
 fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_field() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.event(MAIN, alt('i'), &mut ctx);
     for ch in "sy".chars() {
         t.event(MAIN, typed(ch), &mut ctx);
@@ -3949,8 +3871,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
 #[test]
 fn show_only_failed_lists_the_failed_services() {
     use services::{Startup, Status};
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     let mut rows = service_rows();
     rows.push(service("broken.service", Manager::User, Status::Failed, Startup::Manual));
     list_services(&mut t, &mut ctx, rows, true);
@@ -4283,8 +4204,7 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
 fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.restore(path.clone());
     assert_eq!(t.page(), Page::Applications);
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."), &mut ctx);
@@ -4311,7 +4231,7 @@ fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it()
     assert_eq!(t.apps.view.rows[0].cells.last().unwrap(), "");
     let kept = std::fs::read_to_string(&path).unwrap();
     assert!(kept.contains("command_line") && !kept.contains("swap"), "{kept}");
-    let mut again = loaded(&mut ctx);
+    let (_, mut again) = loaded(ctx);
     again.restore(path);
     assert_eq!(titles(&again), want, "a restart keeps them");
 }
@@ -4330,8 +4250,7 @@ fn esc(t: &mut TaskMgr, ctx: &mut Ctx) -> bool {
 
 #[test]
 fn escape_closes_the_window_once_nothing_else_takes_it() {
-    let mut ctx = ctx();
-    let mut t = services_mgr(&mut ctx);
+    let (mut ctx, mut t) = services_mgr(ctx());
     t.event(MAIN, alt('i'), &mut ctx);
     assert!(t.filter_focused());
     let k = KeyInput {
@@ -4378,8 +4297,7 @@ fn escape_closes_the_window_once_nothing_else_takes_it() {
 
 #[test]
 fn a_held_esc_that_closed_a_menu_or_a_box_never_closes_the_window() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.event(MAIN, key(keysym::F10), &mut ctx);
     assert!(t.bar.active.is_some());
     for _ in 0..4 {
@@ -4403,8 +4321,7 @@ fn a_held_esc_that_closed_a_menu_or_a_box_never_closes_the_window() {
 
 #[test]
 fn esc_closes_the_window_after_a_box_a_menu_opened_mid_press() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
@@ -4426,8 +4343,7 @@ fn esc_closes_the_window_after_a_box_a_menu_opened_mid_press() {
 
 #[test]
 fn show_details_for_all_processes_is_offered_to_an_administrator_only() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (_, mut t) = loaded(ctx());
     assert_eq!(t.menu_act(0, &[1]), None, "the separator follows New Task");
     assert_eq!(t.menu_act(0, &[2]), Some(Act::Quit));
     t.admin = true;
@@ -4438,8 +4354,7 @@ fn show_details_for_all_processes_is_offered_to_an_administrator_only() {
 
 #[test]
 fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_lost() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     t.admin = true;
     t.start_details = |told| {
         told.post(Err(elevated::Failure::Dismissed));
@@ -4484,8 +4399,7 @@ thread_local! {
 
 #[test]
 fn end_process_on_another_users_process_goes_through_the_helper_for_an_administrator() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let mut s = snapshot();
     s.procs.push(proc(300, "sshd", 0, 0.0, 4_096));
     t.take(s, &mut ctx);
@@ -4567,8 +4481,7 @@ fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
 
 #[test]
 fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let mut s = snapshot();
     s.procs.push(proc(300, "sshd", 0, 0.0, 4_096));
     t.take(s.clone(), &mut ctx);
@@ -4603,8 +4516,7 @@ fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
 
 #[test]
 fn every_control_on_every_page_and_in_select_columns_has_a_name() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     let mut found = Vec::new();
     for page in Page::ALL {
         open(&mut t, &mut ctx, page);
@@ -4628,8 +4540,7 @@ fn every_control_on_every_page_and_in_select_columns_has_a_name() {
 
 #[test]
 fn help_about_opens_the_about_box_and_esc_closes_it() {
-    let mut ctx = ctx();
-    let mut t = loaded(&mut ctx);
+    let (mut ctx, mut t) = loaded(ctx());
     assert_eq!(t.bar.titles[3].label, "Help");
     t.event(MAIN, Event::Key(alt_key('h')), &mut ctx);
     let mut a = alt_key('a');

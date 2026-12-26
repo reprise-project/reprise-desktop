@@ -37,13 +37,13 @@ fn unread(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx) {
     t.event(MAIN, Event::Wake, ctx);
 }
 
-fn users_mgr(ctx: &mut repriseapp::Ctx, may_manage: bool) -> TaskMgr {
-    let mut t = loaded(ctx);
+fn users_mgr(ctx: repriseapp::Ctx, may_manage: bool) -> (repriseapp::Ctx, TaskMgr) {
+    let (mut ctx, mut t) = loaded(ctx);
     t.users.own = Some("2".into());
     t.users.run_job = |job, _| JOBS.with_borrow_mut(|j| j.push(job));
-    open(&mut t, ctx, Page::Users);
-    list_users(&mut t, ctx, may_manage);
-    t
+    open(&mut t, &mut ctx, Page::Users);
+    list_users(&mut t, &mut ctx, may_manage);
+    (ctx, t)
 }
 
 fn select(t: &mut TaskMgr, ctx: &repriseapp::Ctx, id: &str) {
@@ -65,8 +65,7 @@ fn job(verb: Verb, id: &str, user: &str, route: Route) -> Job {
 
 #[test]
 fn the_buttons_follow_the_selected_session_and_polkit() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, true);
+    let (mut ctx, mut t) = users_mgr(ctx(), true);
     assert!(!enabled(&t, pages::LOG_OFF), "no session selected");
     select(&mut t, &ctx, "2");
     assert!(enabled(&t, pages::LOG_OFF) && enabled(&t, pages::DISCONNECT));
@@ -83,8 +82,7 @@ fn the_buttons_follow_the_selected_session_and_polkit() {
 
 #[test]
 fn log_off_asks_first_and_disconnect_runs_at_once() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, true);
+    let (mut ctx, mut t) = users_mgr(ctx(), true);
     select(&mut t, &ctx, "5");
     t.form_event(form::Event::Pressed(pages::LOG_OFF), &mut ctx);
     assert!(JOBS.take().is_empty(), "Log Off waits for the answer");
@@ -115,8 +113,7 @@ fn log_off_asks_first_and_disconnect_runs_at_once() {
 
 #[test]
 fn a_right_click_on_a_session_offers_what_the_buttons_do() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, true);
+    let (mut ctx, mut t) = users_mgr(ctx(), true);
     let row = |t: &TaskMgr, id| t.users.rows.iter().position(|r| r.session.id == id).unwrap();
     let at = row_point(&t, &ctx, row(&t, "5"));
     right_click(&mut t, &mut ctx, at);
@@ -138,8 +135,7 @@ fn a_right_click_on_a_session_offers_what_the_buttons_do() {
 
 #[test]
 fn a_failed_log_off_says_why_and_a_dismissed_prompt_says_nothing() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, true);
+    let (mut ctx, mut t) = users_mgr(ctx(), true);
     let asked = job(Verb::LogOff, "5", "Emma Kid (emma)", Route::Logind);
     t.users.busy.insert("5".into());
     t.users.post.post(users::Msg::Done(asked.clone(), Err(None)));
@@ -163,8 +159,7 @@ fn log_off_asked(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx, id: &str) -> (Strin
 
 #[test]
 fn another_user_s_session_shields_disconnect_and_log_off_for_a_standard_account() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, true);
+    let (mut ctx, mut t) = users_mgr(ctx(), true);
     for (id, admin, want) in
         [("5", false, true), ("5", true, false), ("12", false, false), ("2", false, false)]
     {
@@ -184,8 +179,7 @@ fn another_user_s_session_shields_disconnect_and_log_off_for_a_standard_account(
 
 #[test]
 fn the_user_s_other_session_logs_off_through_logind_and_is_named_as_theirs() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, false);
+    let (mut ctx, mut t) = users_mgr(ctx(), false);
     let (text, asked) = log_off_asked(&mut t, &mut ctx, "12");
     assert_eq!(asked, job(Verb::LogOff, "12", "Sam User (user)", Route::Logind));
     assert!(text.starts_with("Logging off your session 12 ends its programs"), "{text}");
@@ -197,8 +191,7 @@ fn the_user_s_other_session_logs_off_through_logind_and_is_named_as_theirs() {
 
 #[test]
 fn a_log_off_question_goes_with_its_session() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, true);
+    let (mut ctx, mut t) = users_mgr(ctx(), true);
     log_off_asked(&mut t, &mut ctx, "5");
     list_users(&mut t, &mut ctx, true);
     assert!(t.asks.up().is_some(), "still listed");
