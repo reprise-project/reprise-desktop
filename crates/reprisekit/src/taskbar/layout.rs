@@ -837,111 +837,29 @@ impl TaskbarLayout {
     }
 
     /// One button per entry of `stacks` (windows each stands for); 0 (a pinned app) takes an icon
-    /// button's size. Labelled buttons shrink to their least width, then the rest wait behind the »
-    /// cell ending the row.
+    /// button's size. The top row fills first; labelled buttons shrink to their least width, then the
+    /// rest wait behind the » cell ending the last row.
     pub fn lay_tasks(&mut self, m: &Metrics, shape: &TaskbarShape, stacks: &[u8], row: TaskRow) {
         if self.edge.is_side() {
             self.lay_column(shape, stacks, row);
             return;
         }
-        if self.rows > 1 {
-            self.lay_rows(m, shape, stacks, row);
-            return;
-        }
         let (icon_w, icon_pitch) = self.icon_step(shape);
         let limit = self.tasks_limit();
-        let bare = stacks.iter().filter(|&&s| s == 0).count() as i32;
-        let n = stacks.len() as i32 - bare;
         let gap = shape.labelled.gap;
         // A labelled button followed by a bare pinned icon is `icon_gap`
         // from it rather than `gap`.
         let icon_gap = icon_pitch - icon_w;
-        let before_bare = stacks.windows(2).filter(|p| p[0] != 0 && p[1] == 0).count() as i32;
-        let shared = || {
-            if n == 0 {
-                return 1;
-            }
-            let gaps = gap * (n - 1) + (icon_gap - gap) * before_bare;
-            ((limit - self.tasks_x - bare * icon_pitch - gaps) / n).min(m.task_button_max_width)
-        };
-        let (w, pitch) = match row {
-            TaskRow::Shared => {
-                let least = least_shared(shape, m.task_button_max_width);
-                let w = shared().max(least).max(1);
-                (w, w + gap)
-            }
-            TaskRow::AtLeast(min) => {
-                let w = shared().max(min).min(m.task_button_max_width).max(1);
-                (w, w + gap)
-            }
-            TaskRow::Icons => (icon_w, icon_pitch),
-        };
-        let after = pitch - w;
-        let room = shape.stack_room;
-        // A button's length along the row and its step to the next.
-        let step = |i: usize, w: i32| match stacks[i] {
-            0 => (icon_w, icon_pitch),
-            n if row == TaskRow::Icons && n >= 2 => (w + room, w + room + after),
-            _ if row != TaskRow::Icons && stacks.get(i + 1) == Some(&0) => (w, w + icon_gap),
-            _ => (w, w + after),
-        };
-        let mut steps: Vec<(i32, i32)> = (0..stacks.len()).map(|i| step(i, w)).collect();
-        let span = |steps: &[(i32, i32)]| {
-            steps.iter().map(|s| s.1).sum::<i32>() - steps.last().map_or(0, |s| s.1 - s.0)
-        };
-        self.tasks.clear();
-        self.stacks.clear();
-        self.more = None;
-        self.icons_only = row == TaskRow::Icons;
-        let mut end = limit;
-        let more_w = TASK_MORE_W + shape.icon_grow;
-        if self.tasks_x + span(&steps) > limit && limit - self.tasks_x >= more_w {
-            let more = Rect::new(limit - more_w, self.row.0, more_w, self.row.1);
-            end = more.x - gap;
-            self.more = Some(self.to_xy(more));
-            // The buttons shown take the room up to the », the odd pixels one each to the first
-            // ones, so no hole opens before it.
-            let shown = (1..=steps.len())
-                .take_while(|&k| self.tasks_x + span(&steps[..k]) <= end)
-                .last()
-                .unwrap_or(0);
-            let labelled: Vec<usize> = (0..shown).filter(|&i| stacks[i] != 0).collect();
-            if row != TaskRow::Icons && !labelled.is_empty() {
-                let n = labelled.len() as i32;
-                let spare = end - self.tasks_x - span(&steps[..shown]);
-                let (each, odd) = (w + spare / n, spare % n);
-                for (k, &i) in labelled.iter().enumerate() {
-                    let wide = (each + i32::from((k as i32) < odd)).min(m.task_button_max_width);
-                    steps[i] = step(i, wide.max(w));
-                }
-            }
-        }
-        let mut x = self.tasks_x;
-        for (&stack, (w, pitch)) in stacks.iter().zip(steps) {
-            if x + w > end {
-                break;
-            }
-            let r = self.to_xy(Rect::new(x, self.row.0, w, self.row.1));
-            self.tasks.push(r);
-            self.stacks.push(stack);
-            x += pitch;
-        }
-    }
-
-    /// `lay_tasks` on a bar of rows: the buttons fill the top row first, and those the last row
-    /// cannot hold wait behind its » cell.
-    fn lay_rows(&mut self, m: &Metrics, shape: &TaskbarShape, stacks: &[u8], row: TaskRow) {
-        let (icon_w, icon_pitch) = self.icon_step(shape);
-        let limit = self.tasks_limit();
-        let gap = shape.labelled.gap;
         let rows = self.rows as usize;
         let labelled = stacks.iter().filter(|&&s| s != 0).count();
         let per_row = labelled.div_ceil(rows) as i32;
         let bare_row = (stacks.len() - labelled).div_ceil(rows) as i32;
+        let before_bare = stacks.windows(2).filter(|p| p[0] != 0 && p[1] == 0).count();
         let shared = if per_row == 0 {
             1
         } else {
-            let room = limit - self.tasks_x - bare_row * icon_pitch - gap * (per_row - 1);
+            let gaps = gap * (per_row - 1) + (icon_gap - gap) * before_bare.div_ceil(rows) as i32;
+            let room = limit - self.tasks_x - bare_row * icon_pitch - gaps;
             (room / per_row).min(m.task_button_max_width)
         };
         let (w, after) = match row {
@@ -950,13 +868,15 @@ impl TaskbarLayout {
                 (shared.max(least).max(1), gap)
             }
             TaskRow::AtLeast(min) => (shared.max(min).min(m.task_button_max_width).max(1), gap),
-            TaskRow::Icons => (icon_w, icon_pitch - icon_w),
+            TaskRow::Icons => (icon_w, icon_gap),
         };
-        let step = |s: u8| match s {
+        // A button's length along the row and its step to the next.
+        let step = |i: usize, w: i32| match stacks[i] {
             0 => (icon_w, icon_pitch),
             n if row == TaskRow::Icons && n >= 2 => {
                 (w + shape.stack_room, w + shape.stack_room + after)
             }
+            _ if row != TaskRow::Icons && stacks.get(i + 1) == Some(&0) => (w, w + icon_gap),
             _ => (w, w + after),
         };
         let y = |r: i32| self.row.0 + r * self.row_pitch;
@@ -964,8 +884,8 @@ impl TaskbarLayout {
         let lay = |last_end: i32| {
             let mut out = Vec::with_capacity(stacks.len());
             let (mut r, mut x) = (0, self.tasks_x);
-            for &s in stacks {
-                let (bw, pitch) = step(s);
+            for i in 0..stacks.len() {
+                let (bw, pitch) = step(i, w);
                 let end = |r: i32| if r == self.rows - 1 { last_end } else { limit };
                 if x + bw > end(r) && x > self.tasks_x {
                     r += 1;
@@ -974,7 +894,7 @@ impl TaskbarLayout {
                 if r >= self.rows || x + bw > end(r) {
                     return (out, false);
                 }
-                out.push((Rect::new(x, y(r), bw, self.row.1), s));
+                out.push(Rect::new(x, y(r), bw, self.row.1));
                 x += pitch;
             }
             (out, true)
@@ -983,13 +903,31 @@ impl TaskbarLayout {
         let (mut laid, all) = lay(limit);
         self.more = None;
         if !all && limit - self.tasks_x >= more_w {
-            let more = Rect::new(limit - more_w, y(self.rows - 1), more_w, self.row.1);
+            let last = y(self.rows - 1);
+            let more = Rect::new(limit - more_w, last, more_w, self.row.1);
             self.more = Some(self.to_xy(more));
             laid = lay(more.x - gap).0;
+            // The last row's buttons take the room up to the », the odd pixels one each to the first
+            // ones, so no hole opens before it.
+            let from = laid.iter().position(|b| b.y == last).unwrap_or(laid.len());
+            let n = (from..laid.len()).filter(|&i| stacks[i] != 0).count() as i32;
+            if row != TaskRow::Icons && n > 0 {
+                let spare = more.x - gap - laid[laid.len() - 1].right();
+                let (mut x, mut odd) = (self.tasks_x, spare % n);
+                for i in from..laid.len() {
+                    if stacks[i] != 0 {
+                        let wide = w + spare / n + i32::from(odd > 0);
+                        laid[i].width = wide.min(m.task_button_max_width).max(w);
+                        odd -= 1;
+                    }
+                    laid[i].x = x;
+                    x += step(i, laid[i].width).1;
+                }
+            }
         }
         self.icons_only = row == TaskRow::Icons;
-        self.tasks = laid.iter().map(|&(r, _)| self.to_xy(r)).collect();
-        self.stacks = laid.iter().map(|&(_, s)| s).collect();
+        self.stacks = stacks[..laid.len()].to_vec();
+        self.tasks = laid.into_iter().map(|r| self.to_xy(r)).collect();
     }
 
     /// 1 on a side bar.
