@@ -433,6 +433,15 @@ fn plain_value(entry: &str) -> Option<Range<usize>> {
 pub struct Separators {
     pub group: String,
     pub decimal: String,
+    /// Digits in the group beside the decimal separator, and in each one further left.
+    pub sizes: (usize, usize),
+}
+
+impl Separators {
+    /// Grouped in threes.
+    pub fn new(group: impl Into<String>, decimal: impl Into<String>) -> Separators {
+        Separators { group: group.into(), decimal: decimal.into(), sizes: (3, 3) }
+    }
 }
 
 thread_local! {
@@ -497,8 +506,11 @@ fn numeric_locale(env: impl Fn(&str) -> Option<String>) -> Option<String> {
     ["LC_ALL", "LC_NUMERIC", "LANG"].iter().find_map(|n| env(n))
 }
 
+/// glibc's `GROUPING`, which the libc crate leaves out.
+const GROUPING: libc::nl_item = libc::THOUSEP + 1;
+
 /// None for C or POSIX, a locale that does not load, or one without a UTF-8 decimal separator.
-fn locale_separators(locale: &str) -> Option<Separators> {
+pub fn locale_separators(locale: &str) -> Option<Separators> {
     if is_posix(locale) {
         return None;
     }
@@ -520,10 +532,23 @@ fn locale_separators(locale: &str) -> Option<Separators> {
             }
         };
         let (decimal, group) = (item(libc::RADIXCHAR), item(libc::THOUSEP));
+        let sizes = libc::nl_langinfo_l(GROUPING, loc);
+        let sizes = match sizes.is_null() {
+            true => (3, 3),
+            false => group_sizes(std::ffi::CStr::from_ptr(sizes).to_bytes()),
+        };
         libc::freelocale(loc);
         let (decimal, group) = (decimal?, group?);
-        (!decimal.is_empty()).then_some(Separators { group, decimal })
+        (!decimal.is_empty()).then_some(Separators { group, decimal, sizes })
     }
+}
+
+/// [`Separators::sizes`] of glibc's `grouping`: a byte a group from the right, the last for all
+/// further ones, and `CHAR_MAX` for none.
+fn group_sizes(grouping: &[u8]) -> (usize, usize) {
+    let mut sizes = grouping.iter().take_while(|&&n| n < 127).map(|&n| usize::from(n));
+    let first = sizes.next().unwrap_or(3);
+    (first, sizes.next().unwrap_or(first))
 }
 
 fn separators_from(read: impl FnOnce() -> [String; 2]) -> Separators {
@@ -536,11 +561,11 @@ fn separators_from(read: impl FnOnce() -> [String; 2]) -> Separators {
     READING_SEPARATORS.set(true);
     let _reading = Reading;
     let [group, decimal] = read();
-    Separators { group, decimal }
+    Separators::new(group, decimal)
 }
 
 /// `value` as Fluent's `NUMBER()` asks: 0 to 3 fraction digits by default, as in
-/// `Intl.NumberFormat`, and digits grouped in threes unless `useGrouping: "false"`.
+/// `Intl.NumberFormat`, and digits grouped by `seps` unless `useGrouping: "false"`.
 pub fn format_number(value: f64, opts: &FluentNumberOptions, seps: &Separators) -> String {
     let min = opts.minimum_fraction_digits.unwrap_or(0);
     let max = opts.maximum_fraction_digits.unwrap_or(3).max(min);
@@ -551,8 +576,10 @@ pub fn format_number(value: f64, opts: &FluentNumberOptions, seps: &Separators) 
     if value < 0.0 && fixed.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
         out.push('-');
     }
+    let (first, rest) = seps.sizes;
     for (i, c) in int.chars().enumerate() {
-        if opts.use_grouping && i > 0 && (int.len() - i).is_multiple_of(3) {
+        let past = (int.len() - i).checked_sub(first);
+        if opts.use_grouping && i > 0 && past.is_some_and(|n| n.is_multiple_of(rest)) {
             out += &seps.group;
         }
         out.push(c);

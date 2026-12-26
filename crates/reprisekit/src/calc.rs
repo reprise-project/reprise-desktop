@@ -60,10 +60,8 @@ fn parse_any(text: &str) -> Option<(f64, usize)> {
     (p.at == p.tokens.len()).then_some((v, p.ops))
 }
 
-/// `text` with the locale's `seps` read as the calculator does: a group separator before exactly
-/// three digits goes (never after a lone leading 0); the decimal separator, or any other comma or
-/// point, is the point. None when a number then holds two points ("1.234,5" read with English
-/// separators).
+/// `text` without the group separators of the locale's `seps` (any space, where that is a space);
+/// any other comma or point is the point. None for a second point or a stray group separator.
 pub fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
     let one = |s: &str| {
         let mut c = s.chars();
@@ -71,14 +69,16 @@ pub fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
     };
     let (group, decimal) = (one(&seps.group), one(&seps.decimal));
     let chars: Vec<char> = text.chars().collect();
-    let digit = |j: usize| chars.get(j).is_some_and(char::is_ascii_digit);
+    let space = |c: char| matches!(c, ' ' | '\u{a0}' | '\u{2009}' | '\u{202f}');
+    let groups = |c: char| Some(c) == group || (space(c) && group.is_some_and(space));
+    let digits = |from: usize| chars[from..].iter().take_while(|c| c.is_ascii_digit()).count();
     let mut out = String::with_capacity(text.len());
     let mut in_fraction = false;
     let mut whole = String::new();
     let mut grouped = false;
     for (i, &c) in chars.iter().enumerate() {
         let point = Some(c) == decimal || matches!(c, '.' | ',');
-        if Some(c) != group && !point {
+        if !groups(c) && !point {
             if c.is_ascii_digit() {
                 if !in_fraction {
                     whole.push(c);
@@ -90,13 +90,23 @@ pub fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
             out.push(c);
             continue;
         }
-        let groups = Some(c) == group
+        let next = digits(i + 1);
+        let more = chars.get(i + 1 + next).is_some_and(|&c| groups(c)) && digits(i + 2 + next) > 0;
+        if groups(c)
             && !in_fraction
             && (grouped || ((1..=3).contains(&whole.len()) && whole != "0"))
-            && (1..=3).all(|k| digit(i + k))
-            && !digit(i + 4);
-        if groups {
+            && (next == seps.sizes.0 || (more && next == seps.sizes.1))
+        {
             grouped = true;
+            continue;
+        }
+        if !point {
+            if !space(c) {
+                return None;
+            }
+            (in_fraction, grouped) = (false, false);
+            whole.clear();
+            out.push(' ');
             continue;
         }
         if in_fraction {
@@ -138,8 +148,8 @@ pub fn format_sig(v: f64, sig: usize) -> String {
     if v == 0.0 {
         return "0".into();
     }
-    let digits = sig as i32 - (v.abs().log10().floor() as i32 + 1);
-    let r = if (0..=300).contains(&digits) {
+    let digits = (sig as i32 - (v.abs().log10().floor() as i32 + 1)).max(0);
+    let r = if digits <= 300 {
         let m = 10f64.powi(digits);
         (v * m).round() / m
     } else {
@@ -405,6 +415,33 @@ mod tests {
     }
 
     #[test]
+    fn numbers_group_as_the_locale_writes_them() {
+        let france = Separators::new("\u{202f}", ",");
+        let india = Separators { sizes: (3, 2), ..Separators::new(",", ".") };
+        let swiss = Separators::new("\u{2019}", ".");
+        for (seps, sum, answer) in [
+            (&france, "12\u{202f}+\u{202f}5", Some("17")),
+            (&france, "1 234+1", Some("1235")),
+            (&france, "1\u{a0}234+1", Some("1235")),
+            (&france, "1\u{2009}234+1", Some("1235")),
+            (&france, "1\u{202f}234\u{202f}567 + 0,5", Some("1234567.5")),
+            (&france, "2 3", None),
+            (&france, "2 3+1", None),
+            (&india, "12,34,567+1", Some("1234568")),
+            (&india, "1,234,567+1", Some("1234568")),
+            (&india, "12,34+1", Some("13.34")),
+            (&swiss, "1\u{2019}234+1", Some("1235")),
+            (&swiss, "1\u{2019}2+1", None),
+        ] {
+            assert_eq!(
+                ungrouped(sum, seps).and_then(|s| super::answer(&s)).as_deref(),
+                answer,
+                "{sum}"
+            );
+        }
+    }
+
+    #[test]
     fn answers_lose_float_noise_and_trailing_zeros() {
         assert_eq!(answer("2+3*4").as_deref(), Some("14"));
         assert_eq!(answer("0.1+0.2").as_deref(), Some("0.3"));
@@ -413,6 +450,7 @@ mod tests {
         assert_eq!(answer("1-1").as_deref(), Some("0"));
         assert_eq!(answer("2^70").as_deref(), Some("1.18059162072e21"));
         assert_eq!(answer("1/2^30").as_deref(), Some("9.31322574615e-10"));
+        assert_eq!(answer("10^13/3").as_deref(), Some("3333333333333"));
         assert_eq!(answer("10^15").as_deref(), Some("1000000000000000"));
         assert_eq!(answer("2^53").as_deref(), Some("9007199254740992"));
         assert_eq!(

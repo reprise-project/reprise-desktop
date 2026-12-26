@@ -1657,7 +1657,7 @@ mod tests {
 
     #[test]
     fn a_comma_decimal_locale_reads_writes_and_copies_its_comma() {
-        let seps = Separators { group: ".".into(), decimal: ",".into() };
+        let seps = Separators::new(".", ",");
         let row = |q| calc_row_in(q, &seps);
         assert_eq!(row("1,5+1"), Some(("= 2,5".into(), "2,5".into())));
         assert_eq!(row("2.5*2"), Some(("= 5".into(), "5".into())), "a point too");

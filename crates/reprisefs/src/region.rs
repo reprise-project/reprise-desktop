@@ -4,6 +4,8 @@
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 
+use reprisekit::i18n::{Separators, format_number, locale_separators};
+
 /// The locale variables a session may hold, `LANG` first.
 pub const VARS: [&str; 15] = [
     "LANG",
@@ -266,6 +268,7 @@ pub fn sample(locale: &str, secs: i64) -> Option<Sample> {
         | libc::LC_MEASUREMENT_MASK
         | libc::LC_PAPER_MASK;
     let l = Loaded::new(mask, locale)?;
+    let seps = locale_separators(locale).unwrap_or_else(|| Separators::new("", "."));
     let tm = crate::locale::localtime(secs);
     let long = crate::locale::long_format_for(
         &l.info(crate::locale::NL_TIME_NAME),
@@ -275,7 +278,7 @@ pub fn sample(locale: &str, secs: i64) -> Option<Sample> {
     Some(Sample {
         date: strftime(&l, &tm, &CString::new(long).unwrap_or_default()),
         time: strftime(&l, &tm, c"%X"),
-        number: grouped(AMOUNT, &l.info(libc::THOUSEP), &l.info(libc::RADIXCHAR)),
+        number: format_number(AMOUNT, &Default::default(), &seps),
         currency: money(&l, AMOUNT),
         metric: l.byte(NL_MEASUREMENT) != 2,
         paper: (l.word(NL_PAPER_WIDTH), l.word(NL_PAPER_HEIGHT)),
@@ -309,21 +312,6 @@ fn money(l: &Loaded, amount: f64) -> String {
         Ok(n) => String::from_utf8_lossy(&buf[..n]).trim().to_string(),
         Err(_) => String::new(),
     }
-}
-
-/// `v` with two decimals, its whole part grouped in threes by `group`.
-fn grouped(v: f64, group: &str, decimal: &str) -> String {
-    let fixed = format!("{v:.2}");
-    let (int, frac) = fixed.split_once('.').unwrap_or((&fixed, ""));
-    let mut out = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i).is_multiple_of(3) {
-            out.push_str(group);
-        }
-        out.push(c);
-    }
-    let decimal = if decimal.is_empty() { "." } else { decimal };
-    format!("{out}{decimal}{frac}")
 }
 
 #[cfg(test)]
@@ -433,13 +421,6 @@ mod tests {
         let time_only = session_env("LC_TIME=en_GB.UTF-8\n");
         assert!(!time_only.iter().any(|(k, _)| *k == "LANG"), "the inherited LANG stays");
         assert!(session_env("# nothing\n").is_empty());
-    }
-
-    #[test]
-    fn numbers_group_in_threes() {
-        assert_eq!(grouped(1_234_567.89, ",", "."), "1,234,567.89");
-        assert_eq!(grouped(1_234_567.89, ".", ","), "1.234.567,89");
-        assert_eq!(grouped(567.5, "", "."), "567.50");
     }
 
     #[test]
