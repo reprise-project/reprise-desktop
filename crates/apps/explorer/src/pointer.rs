@@ -93,7 +93,7 @@ impl Explorer {
         self.tree_thumb.release();
         self.taskpane.release();
         self.marquee_from = None;
-        self.rename_drag = false;
+        self.rename_press.release();
         self.address.press.release();
         self.navrow.end_sweep();
         self.sv.marquee = None;
@@ -443,7 +443,10 @@ impl Explorer {
                 if shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
                     .is_some_and(|r| r.contains(x, y))
                 {
-                    return self.rename_press(&sl, x, y, time, mods.shift, ctx);
+                    return match shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px) {
+                        Some(at) => self.press_rename_at(at, x, y, time, mods.shift, ctx),
+                        None => Reply::redraw(),
+                    };
                 }
                 let reply = self.commit_rename(ctx);
                 // The listing may have moved under the click; let the
@@ -676,22 +679,6 @@ impl Explorer {
         Reply::none()
     }
 
-    fn rename_press(
-        &mut self,
-        sl: &shellview::Layout,
-        x: i32,
-        y: i32,
-        time: u32,
-        shift: bool,
-        ctx: &Ctx,
-    ) -> Reply {
-        let px = ctx.theme.fonts.size_px;
-        match shellview::edit_index_at(&self.sv, sl, x, y, &ctx.text, px) {
-            Some(at) => self.press_rename_at(at, x, y, time, shift, ctx),
-            None => Reply::redraw(),
-        }
-    }
-
     fn press_rename_at(
         &mut self,
         at: usize,
@@ -701,15 +688,11 @@ impl Explorer {
         shift: bool,
         ctx: &Ctx,
     ) -> Reply {
-        let double = self.rename_clicks.press((), ctx.theme.metrics.click(x, y, time));
+        let mut press = self.rename_press;
         if let Some(ed) = self.rename_edit_mut() {
-            if double {
-                ed.select_word_at(at);
-            } else {
-                ed.place(at, shift);
-            }
+            press.press(ed, at, ctx.theme.metrics.click(x, y, time), shift);
         }
-        self.rename_drag = !double;
+        self.rename_press = press;
         Reply::redraw()
     }
 
@@ -723,8 +706,9 @@ impl Explorer {
             }
             _ => self.rename_index_at(x, y, ctx),
         };
+        let press = self.rename_press;
         let moved = match (at, self.rename_edit_mut()) {
-            (Some(at), Some(ed)) => ed.place(at, true),
+            (Some(at), Some(ed)) => press.motion(ed, at),
             _ => false,
         };
         Reply::redraw_if(moved)
@@ -841,7 +825,7 @@ impl Explorer {
         if self.drag.is_some() {
             return self.drag_motion(x, y, ctx);
         }
-        if self.rename_drag {
+        if self.rename_press.holding() {
             return self.drag_rename(x, y, ctx);
         }
         // While something holds the pointer only a held bar part follows it: no other surface
