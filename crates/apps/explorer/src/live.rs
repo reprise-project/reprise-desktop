@@ -476,7 +476,7 @@ impl Explorer {
             self.take_bin_tabs(ctx),
             self.take_config(ctx),
             self.take_preview(),
-            self.take_pane(ctx),
+            self.take_pane(),
             self.take_sheet_picture(ctx),
             self.take_icon_picture(ctx),
             self.take_checksums(),

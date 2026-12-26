@@ -1,26 +1,8 @@
 use super::*;
+use crate::tests::png;
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-
-/// [`Parts::installed`] with every fetch held until `gate`'s write lock drops, no thumbnail cache,
-/// and `sampled` set when the font sampler runs.
-fn held(gate: &Arc<RwLock<()>>, sampled: &Arc<AtomicBool>) -> Parts {
-    let installed = Parts::installed();
-    let (real, gate, flag) = (installed.fetch.clone(), gate.clone(), sampled.clone());
-    Parts {
-        fetch: Arc::new(move |p, cap| {
-            drop(gate.read());
-            real(p, cap)
-        }),
-        sample: Arc::new(move |_, _, _| {
-            flag.store(true, Ordering::SeqCst);
-            None
-        }),
-        cache: false,
-        ..installed
-    }
-}
 
 /// A guard giving up after 300 ms, counting nothing against other calls.
 fn short_guard() -> Guard {
@@ -51,35 +33,92 @@ fn text_of(l: &Loaded) -> Option<&str> {
     }
 }
 
-/// Text waits out the installed guard's own deadline. The other routes take a 300 ms guard, which
-/// a route with a deadline of its own would outlast.
 #[test]
 fn every_route_gives_up_at_the_one_deadline() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let installed = Duration::from_millis(2500)..Duration::from_secs(6);
-    let short = Duration::from_millis(250)..Duration::from_secs(2);
-    for (name, route, within) in [
-        ("a.txt", Route::Text, installed),
-        ("a.png", Route::Picture, short.clone()),
-        ("a.ttf", Route::Font, short.clone()),
-        ("a.dat", Route::Other, short),
+    for (name, route) in [
+        ("a.txt", Route::Text),
+        ("a.png", Route::Picture),
+        ("a.ttf", Route::Font),
+        ("a.dat", Route::Other),
     ] {
         let path = dir.path().join(name);
         std::fs::write(&path, "bytes").expect("write");
         let gate = Arc::new(RwLock::new(()));
-        let sampled = Arc::new(AtomicBool::new(false));
         let closed = gate.write().expect("lock");
-        let mut parts = held(&gate, &sampled);
-        if !matches!(route, Route::Text) {
+        let [fetches, guards, samples] = [(); 3].map(|()| Arc::new(AtomicUsize::new(0)));
+        let count = |of: &Arc<AtomicUsize>| of.load(Ordering::SeqCst);
+        let mut parts = Parts { cache: false, ..Parts::installed().held_by(&gate) };
+        // Text waits out the installed guard's own deadline.
+        if route != Route::Text {
             parts.guard = short_guard();
         }
+        let (fetch, guard) = (parts.fetch.clone(), parts.guard.clone());
+        let (fetched, guarded, sampled) = (fetches.clone(), guards.clone(), samples.clone());
+        parts.fetch = Arc::new(move |p, cap| {
+            fetched.fetch_add(1, Ordering::SeqCst);
+            fetch(p, cap)
+        });
+        parts.guard = Arc::new(move |p, call| {
+            guarded.fetch_add(1, Ordering::SeqCst);
+            guard(p, call)
+        });
+        parts.sample = Arc::new(move |_, _, _| {
+            sampled.fetch_add(1, Ordering::SeqCst);
+            None
+        });
         let started = Instant::now();
         let got = read(&parts, &request(&path, route));
-        let took = started.elapsed();
         assert!(matches!(got, Loaded::Nothing), "{route:?}: no preview");
-        assert!(within.contains(&took), "{route:?}: gave up after {took:?}");
-        assert!(!sampled.load(Ordering::SeqCst), "{route:?}: the sampler never ran");
+        assert!(
+            route != Route::Text || started.elapsed() >= Duration::from_millis(2500),
+            "the installed guard waits for its own deadline"
+        );
+        assert_eq!((count(&guards), count(&fetches), count(&samples)), (1, 1, 0), "{route:?}");
         drop(closed);
+    }
+}
+
+#[test]
+fn a_picture_decodes_fitted_text_reads_its_head_and_the_rest_is_nothing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let d = dir.path();
+    std::fs::write(d.join("a.png"), png(800, 200)).expect("write");
+    std::fs::write(d.join("notes.txt"), "one\ntwo\n").expect("write");
+    std::fs::write(d.join("README"), "plain words").expect("write");
+    std::fs::write(d.join("blob.bin"), [0u8, 1, 2, 3]).expect("write");
+    std::fs::write(d.join("empty"), "").expect("write");
+    let long = "x".repeat(TEXT_BYTES + 1000);
+    std::fs::write(d.join("big.txt"), &long).expect("write");
+    std::fs::write(d.join("broken.png"), "not a picture").expect("write");
+    let pipe = d.join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status().expect("mkfifo runs");
+    assert!(made.success());
+    let parts = Parts { cache: false, ..Parts::unhurried() };
+    let read_at = |name: &str, route| {
+        read(&parts, &Request { max: (400, 300), ..request(&d.join(name), route) })
+    };
+
+    match read_at("a.png", Route::Picture) {
+        Loaded::Picture(c) => assert_eq!((c.width, c.height), (400, 100), "fitted to the max"),
+        _ => panic!("a.png is a picture"),
+    }
+    for (name, route, text) in [
+        ("notes.txt", Route::Text, "one\ntwo\n"),
+        ("README", Route::Other, "plain words"),
+        ("big.txt", Route::Text, &long[..TEXT_BYTES]),
+    ] {
+        assert!(text_of(&read_at(name, route)) == Some(text), "{name}");
+    }
+    for (name, route) in [
+        ("blob.bin", Route::Other),
+        ("empty", Route::Other),
+        ("broken.png", Route::Picture),
+        ("missing", Route::Text),
+        ("", Route::Other),
+        ("pipe", Route::Text),
+    ] {
+        assert!(matches!(read_at(name, route), Loaded::Nothing), "{name:?}");
     }
 }
 

@@ -50,7 +50,7 @@ fn the_pane_names_nothing_picked_a_folder_and_several_items() {
     assert_eq!(note(&ex).as_deref(), Some("No preview available."));
     pick(&mut ex, &["notes.txt", "other.txt"], &mut ctx);
     assert_eq!(note(&ex).as_deref(), Some("No preview available."));
-    assert!(!ex.pane.as_ref().unwrap().reading(), "nothing to read");
+    assert!(!ex.pane.as_ref().unwrap().reads.busy(), "nothing to read");
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn a_selection_change_while_a_read_is_out_waits_for_it_and_reads_only_the_latest
     for name in ["blob.bin", "notes.txt", "blob.bin", "other.txt"] {
         pick(&mut ex, &[name], &mut ctx);
     }
-    let started = |ex: &Explorer| ex.pane.as_ref().map_or(0, |p| p.started);
+    let started = |ex: &Explorer| ex.pane.as_ref().map_or(0, |p| p.reads.started);
     assert_eq!(started(&ex), 1, "one read out while it blocks");
     assert_eq!(note(&ex).as_deref(), Some(""), "blank for the file wanted");
     drop(closed);
@@ -238,17 +238,8 @@ fn a_blocked_listing_pool_does_not_block_the_pane() {
 /// A pane whose reads block until the returned lock's write guard drops.
 fn gated(ctx: &Ctx) -> (Pane, Arc<std::sync::RwLock<()>>) {
     let gate = Arc::new(std::sync::RwLock::new(()));
-    let base = crate::panereader::Parts::unhurried();
-    let real = base.fetch.clone();
-    let held = gate.clone();
-    let parts = crate::panereader::Parts {
-        fetch: Arc::new(move |p, cap| {
-            drop(held.read());
-            real(p, cap)
-        }),
-        ..base
-    };
-    (Pane::with_parts(ctx, parts), gate)
+    let parts = crate::panereader::Parts::unhurried().held_by(&gate);
+    (Pane { reads: Reads::with_parts(parts, ctx.wake.clone()), ..Pane::new(ctx) }, gate)
 }
 
 #[test]
@@ -261,7 +252,7 @@ fn a_file_picked_behind_a_read_out_waits_blank_until_its_own_lands() {
     pick(&mut ex, &["notes.txt"], &mut ctx);
     pick(&mut ex, &["other.txt"], &mut ctx);
     assert_eq!(note(&ex).as_deref(), Some(""));
-    assert_eq!(ex.pane.as_ref().map(|p| p.started), Some(1), "one read out");
+    assert_eq!(ex.pane.as_ref().map(|p| p.reads.started), Some(1), "one read out");
     drop(closed);
     wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
     assert_eq!(text(&ex).as_deref(), Some("other file\n"), "its own read lands");
@@ -315,12 +306,12 @@ fn a_look_or_text_size_switch_keeps_the_one_read_out() {
     ctx.theme = glass_theme.with_text_size(200);
     ex.follow_scale(1, &mut ctx);
     let p = ex.pane.as_ref().expect("the pane");
-    assert_eq!((p.started, p.reading()), (1, true), "one read out");
+    assert_eq!((p.reads.started, p.reads.busy()), (1, true), "one read out");
     assert_eq!(p.mono_px(), 26);
     drop(closed);
     wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
     assert_eq!(text(&ex).as_deref(), Some("first line\nsecond line\n"));
-    assert_eq!(ex.pane.as_ref().map(|p| p.started), Some(1));
+    assert_eq!(ex.pane.as_ref().map(|p| p.reads.started), Some(1));
 }
 
 #[test]
@@ -349,4 +340,12 @@ fn a_compressed_folders_text_entry_shows_wrapped() {
     let lay = (p.qv.text_layout(&p.mono, &p.metrics, split(frame).1)).expect("text");
     assert!(lay.total > 1, "the line wraps into {} rows", lay.total);
     assert_eq!(lay.hscroll, None);
+
+    ex.toggle_preview(&mut ctx);
+    let window = |ex: &Explorer| match ex.preview.as_ref().expect("up").qv.body() {
+        Body::Text(e) => Some(e.text()),
+        _ => None,
+    };
+    wake_until(&mut ex, &mut ctx, |ex| window(ex).is_some());
+    assert_eq!(window(&ex), Some(long), "the preview window reads it too");
 }

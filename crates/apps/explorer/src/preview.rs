@@ -1,29 +1,25 @@
-//! Space's preview window over the selected item. The file is read on a listing thread, so one on a
-//! dead mount holds that thread and never the window.
+//! Space's preview window over the selected item.
 
 use crate::Explorer;
 use crate::icons::IconSlot;
+use crate::panereader::{Held, Reads, Request};
 use crate::place::Place;
-use repriseapp::listjob::Job;
 use repriseapp::{BTN_LEFT, Child, Ctx, Event, MAIN, PointerInput, Reply, WinId};
-use reprisefs::thumbnailers::{MAX_SIDE, RunError, Runner, Thumbnailer};
+use reprisefs::thumbnailers::{MAX_SIDE, Runner, Thumbnailer};
 use reprisefs::thumbnails::Thumbnails;
-use reprisekit::controls::filepreview::{
-    self, Action, Body, Facts, FilePreview, PAD, Route, SNIFF_BYTES, TEXT_BYTES,
-};
+use reprisekit::controls::filepreview::{self, Action, Body, Facts, FilePreview, PAD, Route};
 use reprisekit::controls::fontsample;
 use reprisekit::controls::multiedit::{Metrics, MultiEdit};
 use reprisekit::controls::shellview;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
 pub const PREVIEW: WinId = WinId::named("preview");
 
-/// The text box's face size at 100%.
+/// The text boxes' face size at 100%.
 const MONO_PX: u32 = 13;
 /// The work area's share the window may take, in percent of each side.
 const SHARE: i32 = 70;
@@ -33,7 +29,7 @@ pub(crate) struct Preview {
     shown: (Place, PathBuf),
     /// The icon the card wears where the entry drew none at its size, worn once it lands.
     icon: Option<IconSlot>,
-    job: Option<Job<Loaded>>,
+    reads: Reads,
     mono: TextRenderer,
     metrics: Metrics,
     /// The client size picked for the body, inside [`SHARE`] of the output.
@@ -48,57 +44,17 @@ pub(crate) enum Loaded {
     Nothing,
 }
 
-/// Pictures are fitted inside `max` device px at `scale`. A file with no preview of its own shows
-/// the largest thumbnail `cache` holds (another program's thumbnailer may have made one for a PDF
-/// or a video). Anything but a regular file is never opened, since the open may never return.
-pub(crate) fn read(
-    path: &Path,
-    route: Route,
-    cache: Option<&Thumbnails>,
-    jailed: &Jailed,
-    max: (u32, u32),
-    scale: i32,
-) -> Loaded {
-    let p = path.to_path_buf();
-    let Ok(meta) = repriseapp::thumbs::named_read(path, move || std::fs::metadata(&p)) else {
-        return Loaded::Nothing;
-    };
-    if !meta.is_file() {
-        return Loaded::Nothing;
+impl Loaded {
+    pub(crate) fn body(self) -> Option<Body> {
+        match self {
+            Loaded::Picture(c) => Some(Body::Picture(c)),
+            Loaded::Text(t) => Some(Body::Text(MultiEdit::new(&t))),
+            Loaded::Nothing => None,
+        }
     }
-    let read_text = || -> Option<String> {
-        let p = path.to_path_buf();
-        let head = repriseapp::thumbs::named_read(path, move || read_head(&p, route));
-        head.ok().flatten().map(|h| filepreview::text_of(&h))
-    };
-    let picture = || {
-        repriseapp::thumbs::picture_in(jailed.runner.as_ref(), &jailed.exe, path, max)
-            .map(|c| c.at_scale(scale))
-    };
-    let found = match route {
-        Route::Picture => picture().map(Loaded::Picture),
-        Route::Font => jailed.sample(path, max, scale).map(Loaded::Picture),
-        Route::Text | Route::Other => read_text().map(Loaded::Text),
-    };
-    found
-        .or_else(|| cached(path, &meta, cache?, max, scale).map(Loaded::Picture))
-        .unwrap_or(Loaded::Nothing)
 }
 
-/// The first [`TEXT_BYTES`] of the file at `path` when its first bytes read as text.
-fn read_head(path: &Path, route: Route) -> std::io::Result<Option<Vec<u8>>> {
-    let mut head = Vec::with_capacity(SNIFF_BYTES);
-    let mut f = reprisefs::ops::open_regular(path)?;
-    (&mut f).take(SNIFF_BYTES as u64).read_to_end(&mut head)?;
-    if !filepreview::looks_text(&head) || (route == Route::Other && head.is_empty()) {
-        return Ok(None);
-    }
-    f.take((TEXT_BYTES - head.len()) as u64).read_to_end(&mut head)?;
-    Ok(Some(head))
-}
-
-/// [`read`]'s picture without its stat or the cache, so a read on a mount that never answers gives
-/// up within [`repriseapp::thumbs::picture`]'s deadline.
+/// Gives up on a mount that never answers within [`repriseapp::thumbs::picture`]'s deadline.
 pub(crate) fn read_picture(
     path: &Path,
     jailed: &Jailed,
@@ -123,28 +79,16 @@ impl Jailed {
         Jailed { runner: Runner::jailed(), exe: reprisefs::thumbpipe::PROGRAM.into() }
     }
 
-    pub(crate) fn sample(&self, path: &Path, max: (u32, u32), scale: i32) -> Option<Canvas> {
-        self.sampled(max, scale, |runner, t| runner.run(t, path, 0))
-    }
-
-    /// [`Jailed::sample`] of a font file held in memory.
+    /// The sample of a font file held in memory.
     pub(crate) fn sample_of(&self, bytes: &[u8], max: (u32, u32), scale: i32) -> Option<Canvas> {
-        self.sampled(max, scale, |runner, t| runner.run_bytes(t, bytes, 0))
-    }
-
-    fn sampled(
-        &self,
-        max: (u32, u32),
-        scale: i32,
-        run: impl FnOnce(&Runner, &Thumbnailer) -> Result<Vec<u8>, RunError>,
-    ) -> Option<Canvas> {
         let (w, h) = (max.0.min(MAX_SIDE), max.1.min(MAX_SIDE));
         let exe = reprisefs::apps::exec_quote(self.exe.to_str()?);
         let t = Thumbnailer::command(
             "font-sample",
             format!("{exe} {FONT_SAMPLE} {w} {h} {scale} %i %o"),
         );
-        let png = run(self.runner.as_ref()?, &t).map_err(|e| log::debug!("font sample: {e:?}"));
+        let png = (self.runner.as_ref()?.run_bytes(&t, bytes, 0))
+            .map_err(|e| log::debug!("font sample: {e:?}"));
         let c = reprisekit::icontheme::png_to_canvas(&png.ok()?, MAX_SIDE).ok()?;
         Some(c.at_scale(scale))
     }
@@ -191,15 +135,11 @@ pub(crate) fn cached(
     })
 }
 
-pub(crate) fn read_file(path: &Path, route: Route, (max, scale): ((u32, u32), i32)) -> Loaded {
-    let cache = repriseapp::thumbs::cache_for(repriseconf::current().thumbnail_cache);
-    read(path, route, cache.as_ref(), &Jailed::installed(), max, scale)
-}
-
-fn text_box(ctx: &Ctx) -> (TextRenderer, Metrics) {
+/// The face and metrics of a preview's text box, its lines wrapped when `wrap`.
+pub(crate) fn text_box(ctx: &Ctx, wrap: bool) -> (TextRenderer, Metrics) {
     let px = ctx.theme.text.px(MONO_PX);
     let mono = TextRenderer::monospace(px);
-    let mut metrics = Metrics { bars_always: false, ..Metrics::for_font(&mono, px) };
+    let mut metrics = Metrics { bars_always: false, wrap, ..Metrics::for_font(&mono, px) };
     metrics.follow_look(&ctx.theme.controls());
     (mono, metrics)
 }
@@ -208,7 +148,7 @@ impl Explorer {
     /// The text boxes of the preview window and the pane set afresh, for a face that landed late.
     pub(crate) fn fonts_landed(&mut self, ctx: &mut Ctx) {
         if let Some(p) = self.preview.as_mut() {
-            (p.mono, p.metrics) = text_box(ctx);
+            (p.mono, p.metrics) = text_box(ctx, false);
         }
         if let Some(p) = self.pane.as_mut() {
             p.follow_text(ctx);
@@ -224,6 +164,15 @@ impl Explorer {
             size: crate::place::sized(it).then(|| reprisefs::props::format_size(it.size)),
             modified: e.modified.clone(),
         })
+    }
+
+    /// The entry of the compressed folder shown that `it` is.
+    pub(crate) fn held_of(&self, it: &reprisefs::listing::Item) -> Option<Held> {
+        let Place::Archive(file, _) = &self.place else {
+            return None;
+        };
+        let entry = it.path.strip_prefix(file).ok()?.to_path_buf();
+        Some(Held { archive: file.clone(), entry, archives: self.archives.clone() })
     }
 
     pub(crate) fn toggle_preview(&mut self, ctx: &mut Ctx) -> Reply {
@@ -243,7 +192,6 @@ impl Explorer {
         else {
             return Reply::none();
         };
-        let route = filepreview::route(it.mime.as_deref());
         let folder = e.is_folder();
         let slot = e.icon48.is_none().then(|| {
             let pick = crate::icons::file_pick(&self.globs, &it.path, folder);
@@ -260,38 +208,40 @@ impl Explorer {
             ((within.0 - 2 * PAD).max(1) * scale) as u32,
             ((within.1 - 2 * PAD).max(1) * scale) as u32,
         );
-        let job = match self.pictures.get(&it.path).filter(|_| folder) {
-            Some(picture) => {
-                let p = picture.clone();
-                Some(Job::spawn(Some(&ctx.wake), move || {
-                    let read = read_picture(&p, &Jailed::installed(), max, scale);
-                    read.map_or(Loaded::Nothing, Loaded::Picture)
-                }))
+        // A folder shows the picture its icon wears.
+        let (key, route) = match self.pictures.get(&it.path).filter(|_| folder) {
+            Some(picture) => ((picture.clone(), 0, None, None), Route::Picture),
+            None => {
+                let route = filepreview::route(it.mime.as_deref());
+                ((it.path.clone(), it.size, it.modified, it.changed), route)
             }
-            None => (!folder).then(|| {
-                let p = it.path.clone();
-                Job::spawn(Some(&ctx.wake), move || read_file(&p, route, (max, scale)))
-            }),
         };
-        let landed = job.as_ref().and_then(|j| j.wait(wait));
-        let (mono, metrics) = match self.preview.take() {
-            Some(p) => (p.mono, p.metrics),
-            None => text_box(ctx),
+        let reads = !folder || key.0 != it.path;
+        let req = Request { key, route, max, scale, entry: self.held_of(it) };
+        let shown = (self.place.clone(), it.path.clone());
+        let (mono, metrics, reader) = match self.preview.take() {
+            Some(p) => (p.mono, p.metrics, p.reads),
+            None => {
+                let (mono, metrics) = text_box(ctx, false);
+                (mono, metrics, Reads::new(ctx.wake.clone()))
+            }
         };
         let mut p = Preview {
             qv: FilePreview::new(facts, icon),
-            shown: (self.place.clone(), it.path.clone()),
+            shown,
             icon: slot,
-            job: if landed.is_some() { None } else { job },
+            reads: reader,
             mono,
             metrics,
             size: filepreview::CARD,
             within,
         };
-        if let Some(l) = landed {
-            p.land(l);
+        match reads {
+            true => p.reads.want(req),
+            false => p.reads.want_none(),
         }
-        p.size = p.qv.size(&p.mono, &p.metrics, within);
+        let landed = p.reads.wait(wait);
+        p.land(landed.unwrap_or(Loaded::Nothing));
         self.preview = Some(p);
         Reply { redraw_wins: vec![PREVIEW], ..Reply::redraw() }
     }
@@ -299,10 +249,8 @@ impl Explorer {
     /// A read that landed after the wait.
     pub(crate) fn take_preview(&mut self) -> Option<Reply> {
         let p = self.preview.as_mut()?;
-        let landed = p.job.as_ref()?.take()?;
-        p.job = None;
+        let landed = p.reads.take()?;
         p.land(landed);
-        p.size = p.qv.size(&p.mono, &p.metrics, p.within);
         Some(Reply { redraw_wins: vec![PREVIEW], ..Reply::none() })
     }
 
@@ -457,12 +405,12 @@ impl Explorer {
 }
 
 impl Preview {
+    /// Shows what was read, at its own size.
     fn land(&mut self, l: Loaded) {
-        match l {
-            Loaded::Picture(c) => self.qv.set_body(Body::Picture(c)),
-            Loaded::Text(t) => self.qv.set_body(Body::Text(MultiEdit::new(&t))),
-            Loaded::Nothing => {}
+        if let Some(body) = l.body() {
+            self.qv.set_body(body);
         }
+        self.size = self.qv.size(&self.mono, &self.metrics, self.within);
     }
 }
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::place::Place;
-use crate::tests::test_ctx;
+use crate::tests::{png, test_ctx};
 use reprisekit::controls::shellview::Mode;
 use reprisekit::textedit::keysym;
 
@@ -10,17 +10,6 @@ fn key(sym: u32) -> Event {
         (sym == keysym::SPACE).then_some(" "),
         repriseapp::Mods::default(),
     ))
-}
-
-fn png(w: u32, h: u32) -> Vec<u8> {
-    let mut c = Canvas::new(w, h);
-    c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(0x20, 0x80, 0x40));
-    reprisekit::raster::to_png(&c)
-}
-
-fn read_at(path: &Path, route: Route) -> Loaded {
-    let jailed = Jailed { runner: None, exe: "/nonexistent".into() };
-    read(path, route, None, &jailed, (400, 300), 1)
 }
 
 /// A helper script copying `sample` to its output, run unconfined in `dir`.
@@ -49,16 +38,15 @@ fn a_font_sample_is_drawn_by_the_helper_and_none_without_a_jail() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let sample = dir.path().join("sample.png");
     std::fs::write(&sample, png(120, 80)).expect("write");
-    let font = dir.path().join("face.ttf");
-    std::fs::write(&font, "not a font Explorer ever parses").expect("write");
     let mut jailed = fake_helper(dir.path(), &sample);
-    let at = |jailed: &Jailed| read(&font, Route::Font, None, jailed, (400, 300), 1);
-    match at(&jailed) {
-        Loaded::Picture(c) => assert_eq!((c.width, c.height), (120, 80)),
-        _ => panic!("the helper's sample lands"),
-    }
+    let at = |jailed: &Jailed| {
+        jailed
+            .sample_of(b"not a font Explorer ever parses", (400, 300), 1)
+            .map(|c| (c.width, c.height))
+    };
+    assert_eq!(at(&jailed), Some((120, 80)));
     jailed.runner = None;
-    assert!(matches!(at(&jailed), Loaded::Nothing), "no jail, no sample");
+    assert_eq!(at(&jailed), None, "no jail, no sample");
 }
 
 #[test]
@@ -75,54 +63,13 @@ fn a_jpeg_xl_or_avif_is_drawn_by_the_helper_and_none_without_a_jail() {
         let photo = dir.path().join(name);
         std::fs::write(&photo, bytes).expect("write");
         let mut jailed = fake_helper(dir.path(), &sample);
-        let at = |jailed: &Jailed| read(&photo, Route::Picture, None, jailed, (400, 300), 1);
-        match at(&jailed) {
-            Loaded::Picture(c) => assert_eq!((c.width, c.height), (120, 80), "{name}"),
-            _ => panic!("{name}: the helper's picture lands"),
-        }
+        let at = |jailed: &Jailed| {
+            read_picture(&photo, jailed, (400, 300), 1).map(|c| (c.width, c.height))
+        };
+        assert_eq!(at(&jailed), Some((120, 80)), "{name}");
         jailed.runner = None;
-        assert!(matches!(at(&jailed), Loaded::Nothing), "{name}: no jail, no picture");
+        assert_eq!(at(&jailed), None, "{name}: no jail, no picture");
     }
-}
-
-#[test]
-fn a_picture_decodes_fitted_text_reads_its_head_and_the_rest_keeps_the_card() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let d = dir.path();
-    std::fs::write(d.join("a.png"), png(800, 200)).expect("write");
-    std::fs::write(d.join("notes.txt"), "one\ntwo\n").expect("write");
-    std::fs::write(d.join("README"), "plain words").expect("write");
-    std::fs::write(d.join("blob.bin"), [0u8, 1, 2, 3]).expect("write");
-    std::fs::write(d.join("empty"), "").expect("write");
-    std::fs::write(d.join("big.txt"), "x".repeat(TEXT_BYTES + 1000)).expect("write");
-    std::fs::write(d.join("broken.png"), "not a picture").expect("write");
-
-    match read_at(&d.join("a.png"), Route::Picture) {
-        Loaded::Picture(c) => assert_eq!((c.width, c.height), (400, 100), "fitted to the max"),
-        _ => panic!("a.png is a picture"),
-    }
-    match read_at(&d.join("notes.txt"), Route::Text) {
-        Loaded::Text(t) => assert_eq!(t, "one\ntwo\n"),
-        _ => panic!("notes.txt is text"),
-    }
-    match read_at(&d.join("README"), Route::Other) {
-        Loaded::Text(t) => assert_eq!(t, "plain words", "an untyped file sniffed as text"),
-        _ => panic!("README is text"),
-    }
-    match read_at(&d.join("big.txt"), Route::Text) {
-        Loaded::Text(t) => assert_eq!(t.len(), TEXT_BYTES, "the head alone"),
-        _ => panic!("big.txt is text"),
-    }
-    for (name, route) in [
-        ("blob.bin", Route::Other),
-        ("empty", Route::Other),
-        ("broken.png", Route::Picture),
-        ("broken.png", Route::Font),
-        ("missing", Route::Text),
-    ] {
-        assert!(matches!(read_at(&d.join(name), route), Loaded::Nothing), "{name} keeps the card");
-    }
-    assert!(matches!(read_at(d, Route::Other), Loaded::Nothing), "a folder is not opened");
 }
 
 #[test]
@@ -142,15 +89,6 @@ fn the_font_sample_helper_writes_the_sample_inside_the_max() {
     let args = ["400", "300", "1"].map(std::ffi::OsString::from);
     let args = [&args[..], &[broken.into(), out.into()]].concat();
     assert!(serve_font_sample(&args).is_err(), "a broken font has no face");
-}
-
-#[test]
-fn a_named_pipe_is_never_opened() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let fifo = dir.path().join("pipe");
-    let made = std::process::Command::new("mkfifo").arg(&fifo).status().expect("mkfifo runs");
-    assert!(made.success());
-    assert!(matches!(read_at(&fifo, Route::Text), Loaded::Nothing));
 }
 
 fn explorer_over(names: &[&str], ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
@@ -306,4 +244,34 @@ fn preview_follows_the_selection_and_enter_opens_what_it_shows() {
     std::fs::remove_file(dir.path().join("b.txt")).expect("remove");
     relist(&mut ex, 0, &mut ctx);
     assert!(ex.preview.is_none(), "a listing without b.txt closes it");
+}
+
+/// The text the preview window shows.
+fn text(ex: &Explorer) -> Option<String> {
+    match ex.preview.as_ref()?.qv.body() {
+        Body::Text(t) => Some(t.text()),
+        _ => None,
+    }
+}
+
+#[test]
+fn files_passed_while_a_read_is_out_are_not_read() {
+    let mut ctx = test_ctx();
+    let names = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
+    let (dir, mut ex) = explorer_over(&names, &mut ctx);
+    names.iter().for_each(|n| std::fs::write(dir.path().join(n), n).expect("write"));
+    ex.sv.selection.set_only(Some(0));
+    ex.key(press_space(), &mut ctx);
+    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
+    let closed = gate.write().expect("lock");
+    let parts = crate::panereader::Parts::unhurried().held_by(&gate);
+    ex.preview.as_mut().expect("up").reads = Reads::with_parts(parts, ctx.wake.clone());
+    for _ in &names[1..] {
+        ex.event(MAIN, key(keysym::DOWN), &mut ctx);
+    }
+    let started = |ex: &Explorer| ex.preview.as_ref().expect("up").reads.started;
+    assert_eq!((shown(&ex).as_deref(), started(&ex)), (Some("e.txt"), 1));
+    drop(closed);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
+    assert_eq!((text(&ex).as_deref(), started(&ex)), (Some("e.txt"), 2), "b, then only e");
 }
