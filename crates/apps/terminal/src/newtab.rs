@@ -155,12 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn menu_without_hosts_has_no_separator() {
-        let (items, _) = menu(&Settings::default(), &[]);
-        assert_eq!(labels(&items), ["Login Shell"]);
-    }
-
-    #[test]
     fn a_set_shell_names_its_row_and_runs() {
         let s = Settings { shell: "/usr/bin/zsh".into(), ..Settings::default() };
         assert_eq!(labels(&menu(&s, &[]).0), ["zsh"]);

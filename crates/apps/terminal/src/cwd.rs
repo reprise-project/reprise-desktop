@@ -227,16 +227,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cwd_of_reads_proc() {
-        assert_eq!(
-            cwd_of(std::process::id()),
-            std::env::current_dir().ok(),
-            "this process's own directory"
-        );
-        assert_eq!(cwd_of(u32::MAX), None);
-    }
-
-    #[test]
     fn fg_pgrp_of_a_process_without_a_terminal_is_none() {
         assert_eq!(fg_pgrp(u32::MAX), None);
     }

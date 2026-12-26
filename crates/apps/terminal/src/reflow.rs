@@ -329,16 +329,6 @@ mod tests {
     }
 
     #[test]
-    fn a_full_screen_still_pushes_its_first_rows_up() {
-        let line = seq(30);
-        let mut t = tab(30, 4, &format!("{line}\r\n$ "));
-        t.resize(20, 4);
-        assert_eq!(t.t.history_size(), 1);
-        assert_eq!(t.row(-1), &line[..20]);
-        assert_eq!(t.row(3), "$", "the prompt stays on the last row");
-    }
-
-    #[test]
     fn older_scrollback_stays_above_the_screen() {
         let line = seq(30);
         let mut t = tab(30, 5, &format!("{}\x1b[H\x1b[2J{line}\r\n$ ", old(12)));

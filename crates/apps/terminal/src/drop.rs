@@ -60,6 +60,7 @@ mod tests {
             PathBuf::from("/home/u/it's"),
         ]);
         assert_eq!(typed(&files), "/home/u/notes.txt '/home/u/My Files' '/home/u/it'\\''s' ");
+        assert_eq!(typed(&Dropped::Text("echo hi".into())), "echo hi", "text as it came");
     }
 
     #[test]
@@ -75,11 +76,6 @@ mod tests {
              'https://x.test/$(id)' ",
             "another host's file is not here and is left out"
         );
-    }
-
-    #[test]
-    fn text_types_as_it_came() {
-        assert_eq!(typed(&Dropped::Text("echo hi".into())), "echo hi");
     }
 
     #[test]
