@@ -439,13 +439,10 @@ fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
 }
 
 /// A group named for its kind, holding what the widget reads out.
-#[expect(clippy::too_many_arguments)]
 pub fn access(
     content: &Content,
     r: Rect,
     cm: &ControlMetrics,
-    text: &TextRenderer,
-    px: u32,
     tree: &mut Tree,
     parent: NodeId,
     key: impl std::hash::Hash,
@@ -462,7 +459,7 @@ pub fn access(
             let title_h = cm.text.len(TITLE_H);
             let (gw, gh) = calendar::size(cm);
             let grid = Rect::new(inner.x, inner.y + title_h + TITLE_GAP, gw, gh);
-            calendar::access(cal, &calendar::layout(grid, cm), text, px, tree, id, "month");
+            calendar::access(cal, &calendar::layout(grid, cm), tree, id, "month");
         }
         Content::Meter(m) => {
             for (label, now) in

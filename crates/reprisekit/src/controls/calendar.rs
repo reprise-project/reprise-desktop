@@ -742,12 +742,11 @@ fn picked(cal: &Calendar) -> Calendar {
     shown
 }
 
-/// A read-only date input whose text is the picked day, or the month alone while no day is picked.
+/// A read-only date input named by the picked day, or by the month while no day is picked. It has
+/// no text: a reader says the character at the caret of one that takes the focus.
 pub fn access(
     cal: &Calendar,
     lay: &Layout,
-    text: &TextRenderer,
-    px: u32,
     tree: &mut Tree,
     parent: NodeId,
     key: impl std::hash::Hash,
@@ -755,14 +754,13 @@ pub fn access(
     let mut n = access::node(Role::DateInput, lay.frame);
     access::focusable(&mut n, cal.enabled);
     n.set_read_only();
-    let value = match cal.day {
+    let shown = match cal.day {
         Some(d) => cal.date_text(d),
         None => cal.title(),
     };
-    // A node for each day: of a text that changes a reader says only the digits that do.
-    let id = tree.push(parent, (key, &value), n);
-    access::value_run(tree, id, lay.band, &value, 0..0, text, px);
-    id
+    n.set_label(shown.as_str());
+    // A node for each day, which so takes the focus: a reader says its name.
+    tree.push(parent, (key, shown), n)
 }
 
 /// [`access`] for a form's calendar, whose arrow keys step the picked day: while enabled a reader
@@ -770,13 +768,11 @@ pub fn access(
 pub fn field_access(
     cal: &Calendar,
     lay: &Layout,
-    text: &TextRenderer,
-    px: u32,
     tree: &mut Tree,
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    let id = access(cal, lay, text, px, tree, parent, key);
+    let id = access(cal, lay, tree, parent, key);
     if cal.enabled
         && let Some(n) = tree.get_mut(id)
     {
@@ -790,8 +786,6 @@ pub fn field_access(
 pub fn popup_access(
     cal: &Calendar,
     cm: &ControlMetrics,
-    text: &TextRenderer,
-    px: u32,
     tree: &mut Tree,
     parent: NodeId,
 ) -> NodeId {
@@ -822,7 +816,7 @@ pub fn popup_access(
         Some((y, m, d)) if y == cal.year && m == cal.month => Some(d),
         _ => None,
     });
-    let grid = field_access(&shown, &lay.grid, text, px, tree, parent, "grid");
+    let grid = field_access(&shown, &lay.grid, tree, parent, "grid");
     if let (Some(a), Some(list)) = (&cal.agenda, &lay.agenda) {
         agenda::access(a, cal, list, tree, parent);
     }
@@ -912,15 +906,14 @@ mod tests {
     /// stays read-only.
     #[test]
     fn a_forms_enabled_calendar_reads_as_changeable_and_a_greyed_one_as_disabled() {
-        let text = TextRenderer::load(&FontConfig::default());
         let lay = layout(Rect::new(0, 0, 200, 150), &ControlMetrics::CLASSIC);
         let mut cal = Calendar::new(2026, 9, Some(25), 0);
         let mut got = Vec::new();
         for enabled in [true, false] {
             cal.enabled = enabled;
             let mut t = Tree::window("Date and Time", (300, 200));
-            let field = field_access(&cal, &lay, &text, 11, &mut t, access::ROOT, "field");
-            let shown = access(&cal, &lay, &text, 11, &mut t, access::ROOT, "shown");
+            let field = field_access(&cal, &lay, &mut t, access::ROOT, "field");
+            let shown = access(&cal, &lay, &mut t, access::ROOT, "shown");
             for (how, id) in [("field", field), ("shown", shown)] {
                 let n = t.get(id).unwrap();
                 assert_eq!(n.role(), Role::DateInput);
@@ -944,18 +937,16 @@ mod tests {
 
     #[test]
     fn the_popup_reads_today_in_its_own_month_only() {
-        let text = TextRenderer::load(&FontConfig::default());
         let read = |cal: &Calendar| {
             let cm = ControlMetrics::CLASSIC;
             let mut t = Tree::window("", popup_size(&cm, false));
-            let grid = popup_access(cal, &cm, &text, 11, &mut t, access::ROOT);
-            let run = t.get(grid).unwrap().children()[0];
-            (grid, t.get(run).unwrap().value().map(str::to_owned))
+            let grid = popup_access(cal, &cm, &mut t, access::ROOT);
+            (grid, t.get(grid).unwrap().label().map(str::to_owned))
         };
         let mut cal = Calendar::new(2026, 9, None, 0);
         cal.today = Some((2026, 9, 25));
-        let (today, value) = read(&cal);
-        assert_eq!(value.as_deref(), Some("September 25, 2026"));
+        let (today, name) = read(&cal);
+        assert_eq!(name.as_deref(), Some("September 25, 2026"));
         cal.step_month(1);
         assert_eq!(read(&cal).1.as_deref(), Some(cal.title().as_str()));
         cal.step_month(-1);
@@ -1000,9 +991,8 @@ mod tests {
         let mut cal = bare();
         cal.date = vec!["Thursday, November 26, 2026".into()];
         assert_eq!(popup_hit(&cm, &cal, 20, 10), PopupHit::Today);
-        let text = TextRenderer::load(&FontConfig::default());
         let mut t = Tree::window("", popup_size(&cm, false));
-        popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
+        popup_access(&cal, &cm, &mut t, access::ROOT);
         for (role, name) in [
             (Role::Label, "Thursday, November 26, 2026"),
             (Role::Button, "Previous month"),
@@ -1023,9 +1013,8 @@ mod tests {
         let unfocused = draw_popup(&theme, &text, &cal, PopupHit::Panel);
         cal.popup_key(Key::Right);
         let mut t = Tree::window("", popup_size(&cm, false));
-        let grid = popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
-        let run = t.get(grid).unwrap().children()[0];
-        assert_eq!(t.get(run).unwrap().value(), Some("November 27, 2026"));
+        let grid = popup_access(&cal, &cm, &mut t, access::ROOT);
+        assert_eq!(t.get(grid).unwrap().label(), Some("November 27, 2026"));
         let focused = draw_popup(&theme, &text, &cal, PopupHit::Panel);
         let lay = popup_layout(&cm, false);
         let changed = unfocused.differing_rect(&focused);
@@ -1468,7 +1457,7 @@ mod tests {
             "the hands at 12 cross the face above its middle"
         );
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 327, 202)));
-        popup_access(&cal, &cm, &text, 11, &mut tree, crate::access::ROOT);
+        popup_access(&cal, &cm, &mut tree, crate::access::ROOT);
         assert!(tree.nodes().any(|(_, n)| n.label() == Some("Clock")), "the clock is named");
     }
 
@@ -1499,7 +1488,7 @@ mod tests {
             "in the title's ink"
         );
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 327, 202)));
-        popup_access(&cal, &glass.controls(), &text, 11, &mut tree, crate::access::ROOT);
+        popup_access(&cal, &glass.controls(), &mut tree, crate::access::ROOT);
         assert!(tree.find(Role::Label, "14:05").is_some());
     }
 
@@ -1672,7 +1661,7 @@ mod tests {
         let date = plain.differing_rect(&undated);
         assert!(lay.date.contains(date.x, date.y), "the date line draws in its row");
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 174, 202)));
-        popup_access(&cal, &cm, &text, 11, &mut tree, crate::access::ROOT);
+        popup_access(&cal, &cm, &mut tree, crate::access::ROOT);
         let link = tree.find(Role::Link, &settings()).expect("the link's node");
         assert!(tree.get(link).unwrap().supports_action(accesskit::Action::Click));
         assert!(

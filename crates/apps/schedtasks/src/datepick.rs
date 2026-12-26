@@ -62,8 +62,7 @@ impl DatePick {
                     today: Some(today),
                     ..Calendar::new(y, mo, Some(d), first_weekday)
                 }),
-            )
-            .named(tr!("date-title")),
+            ),
             button(OK, right - 2 * BUTTON_W - 6, &reprisekit::kit_tr!("ok"), true),
             button(CANCEL, right - BUTTON_W, &reprisekit::kit_tr!("cancel"), false),
         ]);
