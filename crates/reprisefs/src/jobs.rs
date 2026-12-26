@@ -195,7 +195,8 @@ pub(crate) fn flush_at_end(
         });
         m.flushed(r);
     }
-    m.flush_error().map(ops::PutError::Io)
+    let error = m.flush_error()?;
+    Some(ops::PutError::Io(crate::places::drive_away(dir).unwrap_or(error)))
 }
 
 /// How long the flush of a rename may wait for more of them.
@@ -366,6 +367,8 @@ impl PutJob {
         let (after_swap, no_exchange) = (ops::AFTER_SWAP.get(), ops::NO_EXCHANGE.get());
         #[cfg(test)]
         let flush_fault = progress::FLUSH_FAULT.get();
+        #[cfg(test)]
+        let pulled = crate::places::PULLED.with_borrow(Clone::clone);
         reprisebus::thread::start("reprisefs-put", move || {
             #[cfg(test)]
             crate::trash::CROSS_MOUNTS.set(cross_mounts);
@@ -383,6 +386,8 @@ impl PutJob {
             ops::NO_EXCHANGE.set(no_exchange);
             #[cfg(test)]
             progress::FLUSH_FAULT.set(flush_fault);
+            #[cfg(test)]
+            crate::places::PULLED.set(pulled);
             let _settle = settle;
             let stop = &m.cancel;
             ops::collect_left();
@@ -610,7 +615,9 @@ impl PutJob {
             let unflushed = (wrote && !m.cancelled())
                 .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
                 .flatten()
-                .or(progress::metered(&m, || lock(&m.renames).end()).err().map(ops::PutError::Io));
+                .or(progress::metered(&m, || lock(&m.renames).end())
+                    .err()
+                    .map(|e| ops::PutError::Io(crate::places::drive_away(&dir).unwrap_or(e))));
             if let Some(error) = unflushed
                 && !ended.load(Ordering::Acquire)
             {
@@ -2267,26 +2274,32 @@ mod tests {
     fn a_drive_copy_with_a_failing_flush_reports_failure() {
         ONTO_A_DRIVE.set(Some(true));
         progress::FLUSH_FAULT.set(Some(progress::FlushFault::Eio));
-        let t = tempfile::tempdir().unwrap();
-        let dest = t.path().join("dest");
-        std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(t.path().join("a"), "a").unwrap();
-        let (wtx, woke) = channel();
-        let job = PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest, move || {
-            let _ = wtx.send(());
-        });
-        let got = run(job, woke);
-        assert!(
-            matches!(
-                got.as_slice(),
-                [
-                    PutEvent::Landed { index: 0, .. },
-                    PutEvent::Unflushed { error: ops::PutError::Io(e) },
-                    PutEvent::Finished,
-                ] if e.raw_os_error() == Some(libc::EIO)
-            ),
-            "the item lands, then the flush's EIO comes before Finished: {got:?}"
-        );
+        let eio = ops::PutError::Io(std::io::Error::from_raw_os_error(libc::EIO)).to_string();
+        for (pulled, why) in [(false, &*eio), (true, "the drive STICK is not connected")] {
+            let t = tempfile::tempdir().unwrap();
+            let dest = t.path().join("STICK");
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(t.path().join("a"), "a").unwrap();
+            crate::places::PULLED.set(pulled.then(|| dest.clone()));
+            let (wtx, woke) = channel();
+            let job =
+                PutJob::start(vec![item(t.path().join("a"), DropOp::Copy)], dest, move || {
+                    let _ = wtx.send(());
+                });
+            let got = run(job, woke);
+            crate::places::PULLED.set(None);
+            assert!(
+                matches!(
+                    got.as_slice(),
+                    [
+                        PutEvent::Landed { index: 0, .. },
+                        PutEvent::Unflushed { error },
+                        PutEvent::Finished,
+                    ] if error.to_string() == why
+                ),
+                "the item lands, then the flush's failure comes before Finished: {got:?}"
+            );
+        }
     }
 
     #[test]

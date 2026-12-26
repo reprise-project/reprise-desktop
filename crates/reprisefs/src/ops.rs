@@ -224,7 +224,7 @@ pub(crate) fn check_write(dir: &Path) -> io::Result<()> {
 }
 
 /// `why` without its full stop, for a message that ends in one of its own.
-pub(crate) fn unstopped(why: &str) -> &str {
+pub fn unstopped(why: &str) -> &str {
     why.strip_suffix('.').unwrap_or(why)
 }
 

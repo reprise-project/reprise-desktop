@@ -465,7 +465,7 @@ folders = Folders
 chrome-crumb-menu-empty = (Empty)
 
 removing-poll-removal-error-restoring-file-or-folder = Error Restoring File or Folder
-removing-poll-removal-cannot-restore-name-error = Cannot restore { $name }: { $error }
+removing-poll-removal-cannot-restore-name-error = Cannot restore '{ $name }': { $error }.
 removing-poll-removal-error-changing-permissions = Error Changing Permissions
 removing-poll-removal-cannot-change-permissions = Cannot change who can open { $name }: { $error }
 # A question before the change of who can open everything inside a folder, when it is too large for

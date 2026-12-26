@@ -2281,7 +2281,7 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     answer_yes(&mut h);
     let (title, text) = asked(&mut h, &mut dlg, &mut icons);
     assert_eq!(title, "Error Deleting File or Folder");
-    assert!(text.starts_with("Cannot delete b.txt: "), "{text}");
+    assert!(text.starts_with("Cannot delete 'b.txt': "), "{text}");
 }
 
 #[test]

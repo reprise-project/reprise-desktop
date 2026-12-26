@@ -602,7 +602,7 @@ undo-unread = { $since ->
     [bin-restored] '{ $name }' could not be read when it was restored, so it may have changed since
    *[copied] '{ $name }' could not be read when it was copied, so it may have changed since
 }
-delete-failed = Cannot delete { $name }: { $why }
+delete-failed = Cannot delete '{ $name }': { $why }.
 # The line over the names of the $count items that failed for one reason.
 delete-failed-many =
     { $count ->
