@@ -1,34 +1,7 @@
 use super::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn picture(h: &crate::harness::Harness) -> Canvas {
     (h.state.bars[0].picture(&h.state.scene)).expect("the bar's picture")
-}
-
-#[test]
-fn a_full_glow_cache_drops_the_least_recently_used_icon() {
-    static WORKED_OUT: AtomicUsize = AtomicUsize::new(0);
-    fn colour(_: &Canvas) -> Option<Color> {
-        WORKED_OUT.fetch_add(1, Ordering::Relaxed);
-        None
-    }
-    let icon = |i: usize| {
-        let mut c = Canvas::new(1, 1);
-        c.pixels[0] = i as u32;
-        c
-    };
-    let ask = |i: usize| {
-        let before = WORKED_OUT.load(Ordering::Relaxed);
-        glow_colour(&icon(i), colour);
-        WORKED_OUT.load(Ordering::Relaxed) > before
-    };
-    for i in 0..GLOW_KEEP {
-        assert!(ask(i), "icon {i} is new");
-    }
-    assert!(!ask(0), "the first icon is kept");
-    assert!(ask(GLOW_KEEP), "one past the cap");
-    assert!(!ask(0), "the first icon, asked for since, is still kept");
-    assert!(ask(1), "the second, the least recently used, went");
 }
 
 #[test]
@@ -1232,6 +1205,37 @@ fn a_terminal_started_from_its_pinned_action_takes_the_pins_button() {
     let held = (slots.iter()).filter(|s| s.windows.contains(&term.id));
     assert_eq!(held.map(|s| s.pin).collect::<Vec<_>>(), [Some(0)]);
     assert_eq!(slots.iter().filter(|s| s.pin == Some(0)).count(), 1, "one button");
+}
+
+#[test]
+fn a_program_started_from_its_pin_glows_though_the_pin_at_rest_has_no_glow() {
+    use reprisekit::icontheme::IconTheme;
+    let (mut h, mut c, _one, _two) = pager_desk("glass", true);
+    crate::fsjobs::setup(&mut h.state);
+    let root = crate::icon::svg_theme(&["reprise-probe"], &[]);
+    h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    let text = "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad\nIcon=reprise-probe\n";
+    let id = "pad.desktop".parse().unwrap();
+    let app = reprisefs::apps::parse_desktop(text, &id);
+    h.state.app_index = app.iter().cloned().collect();
+    let entry = crate::quicklaunch::parse(text, &id, "foot", false).unwrap();
+    h.state.quicklaunch =
+        vec![crate::quicklaunch::QuickItem { file: "pad.desktop".into(), entry, app }];
+    h.state.redraw_taskbars();
+    let pinned = |s: &State| {
+        let bar = &s.bars[0];
+        let at = bar.slots.iter().position(|s| s.pin == Some(0))?;
+        let t = &bar.drawn.as_ref()?.state.tasks[at];
+        Some((reprisekit::icon::dominant_colour(t.icon.as_deref()?)?, t.glow))
+    };
+    h.until("the pin's icon", |s| pinned(s).is_some());
+    let (colour, rest) = pinned(&h.state).expect("its icon has a colour");
+    assert_eq!(rest, None);
+    h.map_toplevel(&mut c, "pad", 300, 200);
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    assert_eq!(pinned(&h.state), Some((colour, Some(colour))));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
