@@ -373,10 +373,11 @@ pub(super) async fn notification_icons(
         if let Some(data) = data.filter(|d| !d.sources.is_empty()) {
             return (data, false);
         }
-        let path = (hints.image_path.as_deref()).map(|p| match p.strip_prefix("file://") {
-            Some(rest) => String::from_utf8_lossy(&reprisefs::trash::percent_decode(rest)).into(),
-            None => p.to_string(),
-        });
+        let path =
+            (hints.image_path.as_deref()).map(|p| match reprisefs::dropdata::file_uri_path(p) {
+                Some(path) => path.to_string_lossy().into_owned(),
+                None => p.to_string(),
+            });
         let named = path.as_deref().is_some_and(|p| !p.starts_with('/'));
         (source(path).await, named)
     };

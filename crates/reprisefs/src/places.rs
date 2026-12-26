@@ -983,35 +983,10 @@ fn disk_label(device: &str) -> Option<String> {
             dest
         };
         if resolved.canonicalize().ok().as_deref() == Some(target.as_path()) {
-            return Some(udev_unescape(&entry.file_name().to_string_lossy()));
+            return Some(reprisebus::services::unescape(&entry.file_name().to_string_lossy()));
         }
     }
     None
-}
-
-/// A `/dev/disk/by-label` name as the label reads: udev writes a space as `\x20`, a slash as
-/// `\x2f` and other bytes it will not put in a name as `\xNN`.
-fn udev_unescape(name: &str) -> String {
-    let (b, mut out) = (name.as_bytes(), Vec::with_capacity(name.len()));
-    let mut i = 0;
-    while i < b.len() {
-        let hex = (b.get(i..i + 4))
-            .filter(|w| w.starts_with(b"\\x"))
-            .and_then(|w| std::str::from_utf8(&w[2..]).ok())
-            .filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()))
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match hex {
-            Some(byte) => {
-                out.push(byte);
-                i += 4;
-            }
-            None => {
-                out.push(b[i]);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A file system's space in bytes.
@@ -1269,14 +1244,6 @@ mod tests {
             places.iter().filter(|p| p.pin.is_some()).map(|p| p.label.as_str()).collect();
         assert_eq!(pinned, ["Music"]);
         assert_eq!(places.len(), DIALOG_PLACE_ICONS.len() + 1);
-    }
-
-    #[test]
-    fn a_udev_escaped_label_reads_as_written() {
-        assert_eq!(udev_unescape("My\\x20Passport"), "My Passport");
-        assert_eq!(udev_unescape("A\\x2fB"), "A/B");
-        assert_eq!(udev_unescape("Caf\\xc3\\xa9"), "Café");
-        assert_eq!(udev_unescape("plain\\x2"), "plain\\x2");
     }
 
     #[test]

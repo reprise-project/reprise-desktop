@@ -3,6 +3,7 @@
 
 use super::{Device, Launcher, Setting, other};
 use reprisefs::apps::DesktopId;
+use reprisefs::dropdata::file_uri_path;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -156,8 +157,8 @@ fn wallpaper(applets: &KConfig, dark: bool) -> Option<Setting> {
         }
     }
     let (_, image, mode) = found?;
-    let path = match image.strip_prefix("file://") {
-        Some(p) => String::from_utf8(reprisefs::trash::percent_decode(p)).ok()?,
+    let path = match file_uri_path(&image) {
+        Some(p) => p.into_os_string().into_string().ok()?,
         None => image,
     };
     let path = match Path::new(&path).is_dir() {
@@ -203,9 +204,8 @@ fn launchers(applets: &KConfig) -> Vec<Launcher> {
             if let Some(id) = l.strip_prefix("applications:") {
                 return DesktopId::from_file_name(id).map(Launcher::Id);
             }
-            if let Some(p) = l.strip_prefix("file://") {
-                let name = Path::new(p).file_name()?.to_str()?;
-                return DesktopId::from_file_name(name).map(Launcher::Id);
+            if let Some(p) = file_uri_path(l) {
+                return DesktopId::from_file_name(p.file_name()?.to_str()?).map(Launcher::Id);
             }
             match l {
                 "preferred://browser" => Some(Launcher::Default("x-scheme-handler/http")),

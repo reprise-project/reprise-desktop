@@ -3,7 +3,6 @@
 
 use crate::apps::{self, AppEntry};
 use roxmltree::{Document, Node, ParsingOptions};
-use std::ffi::OsString;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -111,9 +110,7 @@ fn attr<'a>(el: Node<'a, 'a>, name: &str) -> &'a str {
 
 /// The local file a bookmark's href names; None for another scheme.
 fn bookmark_file(el: Node) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
-    let path = el.attribute("href")?.strip_prefix("file://")?;
-    Some(OsString::from_vec(crate::trash::percent_decode(path)).into())
+    crate::dropdata::file_uri_path(el.attribute("href")?)
 }
 
 /// The `file://` bookmarks, newest `modified` first; none of a file that is no XML.

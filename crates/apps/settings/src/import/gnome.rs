@@ -214,12 +214,10 @@ fn shortcuts(keys: &HashMap<(String, String), Variant>) -> Vec<String> {
 
 /// A dconf `file://` URI's path, or the text when it is a plain path.
 fn uri_path(uri: &str) -> Option<String> {
-    let path = match uri.strip_prefix("file://") {
-        Some(p) => String::from_utf8(reprisefs::trash::percent_decode(p)).ok()?,
-        None if uri.starts_with('/') => uri.to_string(),
-        None => return None,
-    };
-    Some(path)
+    match reprisefs::dropdata::file_uri_path(uri) {
+        Some(p) => p.into_os_string().into_string().ok(),
+        None => uri.starts_with('/').then(|| uri.to_string()),
+    }
 }
 
 /// "20.5" hours as "20:30".

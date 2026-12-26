@@ -148,7 +148,11 @@ impl Job {
         let printer_uri = g.string("job-printer-uri");
         Job {
             id: g.int("job-id").unwrap_or(0),
-            printer: printer_uri.rsplit('/').next().map(unescape).unwrap_or_default(),
+            printer: printer_uri
+                .rsplit('/')
+                .next()
+                .map(reprisebus::avahi::unpercent)
+                .unwrap_or_default(),
             name: g.string("job-name"),
             owner: g.string("job-originating-user-name"),
             state: JobState::from_enum(g.int("job-state").unwrap_or(3)),
@@ -178,24 +182,6 @@ impl Job {
             JobState::Completed => tr!("job-printed"),
         }
     }
-}
-
-fn unescape(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -14,23 +14,7 @@ fn cut(s: &str) -> String {
 
 fn file_name(url: &str) -> String {
     let last = url.trim_end_matches('/').rsplit('/').next().unwrap_or("");
-    let bytes = last.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
-        {
-            out.push((h * 16 + l) as u8);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8_lossy(&reprisefs::trash::percent_decode(last)).into_owned()
 }
 
 /// Its title, else the file it plays, else its name.
