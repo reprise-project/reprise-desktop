@@ -726,7 +726,7 @@ pub fn access(
         let r = a.tile_rect(lay, k);
         let mut o = access::titled(Role::ListBoxOption, r, &format!("{}. {}", t.number, t.name));
         o.set_selected(a.selected == k);
-        o.set_description(format!("At {}, {}", t.pos.0, t.pos.1));
+        o.set_description(tr!("arrange-monitor-place", x = t.pos.0, y = t.pos.1));
         tree.push(id, (key, k), o);
     }
     id

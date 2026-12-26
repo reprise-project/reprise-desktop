@@ -348,10 +348,15 @@ pub enum PopupKey {
 }
 
 impl Calendar {
-    /// Enter or Space: a click on the month button or link with the keyboard, none on the grid.
+    /// Enter or Space: a click on the month button or link with the keyboard, on the grid on the
+    /// day's first event.
     pub fn popup_activate(&self) -> Option<PopupHit> {
         match self.stop {
-            PopupStop::Grid => None,
+            PopupStop::Grid => {
+                let agenda = self.agenda.as_ref().filter(|a| a.opens)?;
+                let first = agenda.rows().first().copied();
+                matches!(first, Some(agenda::Row::Event(_))).then_some(PopupHit::Event(0))
+            }
             PopupStop::Settings => Some(PopupHit::Settings),
             PopupStop::Prev => Some(PopupHit::Prev),
             PopupStop::Next => Some(PopupHit::Next),

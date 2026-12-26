@@ -1141,6 +1141,8 @@ filesheet-attrs-subfolders-asked = When you apply these changes you will be aske
 classic-taskbar-start = Start
 
 arrange-monitor-arrangement = Display arrangement
+# What a screen reader says of a monitor: its corner on the desktop, in pixels.
+arrange-monitor-place = At { NUMBER($x, useGrouping: "false") }, { NUMBER($y, useGrouping: "false") }
 
 ## A view's column picker: Task Manager's Select Columns, Explorer's Choose Details
 columnpick-move-up = Move &Up

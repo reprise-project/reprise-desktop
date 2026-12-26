@@ -282,6 +282,7 @@ mod tests {
         let mid = |r: Rect| (r.x + r.width / 2, r.y + r.height / 2);
         let (x, y) = mid(list.rows[3]);
         assert_eq!(popup_hit(&cm, &cal, x, y), PopupHit::Event(3), "the count opens too");
+        assert_eq!(cal.popup_activate(), Some(PopupHit::Event(0)), "so does Enter on the day");
         let (x, y) = mid(list.heading);
         assert_eq!(popup_hit(&cm, &cal, x, y), PopupHit::Panel);
         let cell = lay.grid.cell(cal.cell_of(20));
@@ -289,9 +290,11 @@ mod tests {
         let empty = popup(0);
         let (x, y) = mid(list.rows[0]);
         assert_eq!(popup_hit(&cm, &empty, x, y), PopupHit::Panel, "No events is inert");
+        assert_eq!(empty.popup_activate(), None);
         let mut nothing_opens = popup(3);
         nothing_opens.agenda.as_mut().unwrap().opens = false;
         assert_eq!(popup_hit(&cm, &nothing_opens, x, y), PopupHit::Panel);
+        assert_eq!(nothing_opens.popup_activate(), None);
         let bare = Calendar::new(2026, 11, None, 0);
         assert_eq!(
             popup_hit(&cm, &bare, cell.x + 2, cell.y + 2),

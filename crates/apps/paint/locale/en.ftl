@@ -88,6 +88,36 @@ hint-polygon = Click each corner; double-click to close.
 hint-ellipse = Drag an ellipse; { $shift } makes a circle.
 hint-round-rect = Drag a rounded box; { $shift } makes a square.
 
+## The colour box: what a screen reader calls each colour.
+color-black = Black
+color-grey = Grey
+color-dark-red = Dark Red
+color-olive = Olive
+color-green = Green
+color-teal = Teal
+color-navy = Navy
+color-purple = Purple
+color-khaki = Khaki
+color-dark-teal = Dark Teal
+color-sky-blue = Sky Blue
+color-dark-blue = Dark Blue
+color-violet = Violet
+color-brown = Brown
+color-white = White
+color-silver = Silver
+color-red = Red
+color-yellow = Yellow
+color-lime = Lime
+color-cyan = Cyan
+color-blue = Blue
+color-magenta = Magenta
+color-pale-yellow = Pale Yellow
+color-spring-green = Spring Green
+color-pale-cyan = Pale Cyan
+color-periwinkle = Periwinkle
+color-rose = Rose
+color-orange = Orange
+
 ## Options well entries
 option-width = { $n } pixel line
 option-tip-round = Round, { $n } pixels
