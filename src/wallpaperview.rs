@@ -1159,6 +1159,7 @@ impl State {
         if self.slideshow.as_ref().is_some_and(|s| s.picking) {
             return false;
         }
+        let out = self.copy_source(out).unwrap_or(out);
         let name = out.name();
         let position = self.config.wallpaper.position_for(&name);
         self.wallpaper.as_ref().is_none_or(|w| {
@@ -2688,6 +2689,7 @@ mod tests {
         scaled(&mut h, &a, 1.25, (400, 250));
         assert_eq!(h.state.copy_source(&b), Some(&a));
         until_shown_at(&mut h, (640, 400));
+        assert!(h.state.wallpaper_ready(&b), "the copy shows it too");
     }
 
     #[test]
