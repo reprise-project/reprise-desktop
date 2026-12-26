@@ -1056,10 +1056,20 @@ mod tests {
         finger: fn(&str) -> bool,
         failures: &'static Failures,
     ) -> (Session, Receiver<Report>) {
+        start_for("alice", sock, finger, failures)
+    }
+
+    /// A conversation for `user` in alice's session.
+    fn start_for(
+        user: &str,
+        sock: &Path,
+        finger: fn(&str) -> bool,
+        failures: &'static Failures,
+    ) -> (Session, Receiver<Report>) {
         let (poster, rx) = Poster::channel(repriseapp::waker());
-        let user = || Some("alice".into());
+        let alice = || Some("alice".into());
         let (sock, cookie) = (sock.to_path_buf(), "c-1".into());
-        let session = authenticate_at(sock, user, finger, failures, "alice".into(), cookie, poster);
+        let session = authenticate_at(sock, alice, finger, failures, user.into(), cookie, poster);
         (session.expect("the thread starts"), rx)
     }
 
@@ -1508,5 +1518,52 @@ mod tests {
         let (_retry, _rx) = start();
         accept(&listener);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn another_users_unanswered_end_does_not_hold_the_session_users_next_box() {
+        let dir = scratch("other-failure");
+        let sock = dir.join("agent-helper.socket");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let failures = failures();
+        let (admin, rx) = start_for("root", &sock, |_| true, failures);
+        assert!(admin.answer(own_field(), Zeroizing::new("typed".into())));
+        assert!(BufReader::new(accept(&listener)).lines().nth(1).is_some(), "the header");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(60)),
+            Ok(Report::Done(Verdict::Unreachable))
+        );
+        let (_session, _rx) = start(&sock, |_| true, failures);
+        accept(&listener);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_read_has_no_time_limit_while_the_helper_waits_for_a_finger() {
+        let dir = scratch("finger-wait");
+        let sock = dir.join("agent-helper.socket");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let (_session, rx) = start(&sock, |_| true, failures());
+        let mut helper = accept(&listener);
+        for (line, limit) in [
+            ("PAM_TEXT_INFO Place your finger on the reader", None),
+            ("PAM_PROMPT_ECHO_OFF Password: ", Some(HELPER_TIMEOUT)),
+        ] {
+            writeln!(helper, "{line}").unwrap();
+            rx.recv_timeout(Duration::from_secs(60)).expect("its report");
+            assert_eq!(read_limit(&sock), limit, "{line}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The read time limit on this process's connection to `sock`.
+    fn read_limit(sock: &Path) -> Option<Duration> {
+        use rustix::process::{PidfdFlags, PidfdGetfdFlags, getpid, pidfd_getfd, pidfd_open};
+        let me = pidfd_open(getpid(), PidfdFlags::empty()).unwrap();
+        let connection = (0..1024)
+            .filter_map(|fd| pidfd_getfd(&me, fd, PidfdGetfdFlags::empty()).ok())
+            .map(UnixStream::from)
+            .find(|s| s.peer_addr().is_ok_and(|a| a.as_pathname() == Some(sock)));
+        connection.expect("a connection to the helper").read_timeout().unwrap()
     }
 }
