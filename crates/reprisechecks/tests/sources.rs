@@ -164,6 +164,20 @@ const RULES: &[Rule] = &[
         instead: "reprisefs::names::shown_line or reprisekit::text::invisible",
     },
     Rule {
+        banned: &[
+            "Action::reads(\"",
+            "Action::changes(\"",
+            "Dialog::error(\"",
+            "Dialog::notice(\"",
+            "self.tell(\"",
+        ],
+        part: Part::Product,
+        under: "",
+        home: "",
+        right: &[],
+        instead: "tr! or kit_tr!, as this is the title of a box",
+    },
+    Rule {
         banned: &["while *.is_char_boundary("],
         part: Part::Code,
         under: "",
@@ -185,7 +199,8 @@ fn lines<'a>(path: &str, text: &'a str, part: &Part) -> Vec<(usize, &'a str)> {
     let mut last = "";
     (text.lines().enumerate())
         .take_while(|(_, l)| {
-            let unit_tests = last == "#[cfg(test)]" && l.starts_with("mod ") && l.ends_with('{');
+            let module = l.strip_prefix("pub(crate) ").unwrap_or(l).starts_with("mod ");
+            let unit_tests = last == "#[cfg(test)]" && module && l.ends_with('{');
             last = l;
             !(matches!(part, Part::Product) && unit_tests)
         })
