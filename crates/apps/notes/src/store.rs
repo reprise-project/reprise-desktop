@@ -3,7 +3,6 @@
 
 use reprisefs::notes::is_text;
 use reprisekit::controls::stickynote::Colour;
-use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -39,20 +38,6 @@ pub fn load(dir: &Path) -> Vec<Saved> {
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
-}
-
-/// Of every note text, readable or not.
-pub fn ids(dir: &Path) -> HashSet<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return HashSet::new();
-    };
-    (entries.flatten())
-        .filter_map(|e| {
-            let path = e.path();
-            let id = path.file_stem()?.to_str()?;
-            is_text(&path).then(|| id.to_string())
-        })
-        .collect()
 }
 
 /// Writes `note`'s two files, each replaced whole.
