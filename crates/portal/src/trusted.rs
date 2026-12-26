@@ -121,13 +121,19 @@ pub fn request_sender(handle: &str) -> Option<String> {
     sender_under(handle, "/org/freedesktop/portal/desktop/request/")
 }
 
-fn sender_under(handle: &str, prefix: &str) -> Option<String> {
-    let rest = handle.strip_prefix(prefix)?;
-    let (sender, token) = rest.split_once('/')?;
-    if sender.is_empty() || token.is_empty() {
-        return None;
+/// Whose share of a limit a call with request `handle` takes: the app's, or the connection's for a
+/// program without an app id.
+pub fn share_of(app_id: &str, handle: &str) -> String {
+    match app_id {
+        "" => request_sender(handle).unwrap_or_default(),
+        id => id.to_owned(),
     }
-    Some(format!(":{}", sender.replace('_', ".")))
+}
+
+fn sender_under(handle: &str, prefix: &str) -> Option<String> {
+    let (sender, token) = handle.strip_prefix(prefix)?.split_once('/')?;
+    let unique = !sender.is_empty() && sender.bytes().all(|b| b.is_ascii_digit() || b == b'_');
+    (unique && !token.is_empty()).then(|| format!(":{}", sender.replace('_', ".")))
 }
 
 /// The pid behind the connection that made the session at `session_handle`; None when it has
@@ -284,6 +290,7 @@ mod tests {
             "/org/freedesktop/portal/desktop/request/1_42/token",
             "/org/freedesktop/portal/desktop/session/1_42",
             "/org/freedesktop/portal/desktop/session//token",
+            "/org/freedesktop/portal/desktop/session/x_1/token",
             "/org/example/session/1_42/token",
         ] {
             assert_eq!(s(bad), None, "{bad}");
