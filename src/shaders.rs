@@ -1,6 +1,6 @@
 //! Effect shaders compile when first drawn with, so a session holds only the programs it uses. A
-//! warm-up after the first frame and after a config change compiles the ones the config draws with,
-//! one at a time while every output is quiet, so a switcher or saver opening later does not stall.
+//! warm-up after the first frame compiles the ones the config draws with, one at a time, so a
+//! switcher or saver opening later does not stall.
 //!
 //! Mesa keeps 5.7 MB of compiler tables from the first compile until told to let go of them, which
 //! each made effect and the end of the warm-up do.
@@ -15,15 +15,10 @@ use smithay::reexports::calloop::timer::TimeoutAction;
 use crate::compositor::State;
 use crate::config::Config;
 
-/// From the first frame or a config change to the warm-up.
+/// From the first frame to the warm-up.
 const WARM_AFTER: Duration = Duration::from_secs(3);
-/// Between two warm-up steps, and while an output draws.
-const NEXT_TRY: Duration = Duration::from_millis(250);
-/// Every output must have been without a frame, and have none due, this long before a compile: a
-/// video leaves shorter gaps.
-const QUIET: Duration = Duration::from_millis(500);
-/// After this long a compile takes any gap between frames: a video is never quiet.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// Between two warm-up steps.
+const NEXT_STEP: Duration = Duration::from_millis(250);
 
 /// Made on the first [`Self::get`]. A failed compile is kept, so it is tried and logged once; a
 /// context that does not activate is tried again.
@@ -130,87 +125,26 @@ pub fn wanted(config: &Config) -> Vec<Effect> {
     .collect()
 }
 
-/// The warm-up last scheduled; one of an older generation stops.
-pub struct Warm {
-    wanted: Vec<Effect>,
-    generation: u64,
-}
-
-/// The first drawn frame schedules the warm-up.
+/// The first drawn frame schedules the warm-up, which at its end lets go of the compiler.
 pub fn rendered(state: &mut State) {
-    if state.backend.as_ref().is_some_and(|b| b.warm.is_none()) {
-        schedule(state);
-    }
-}
-
-/// Before a first frame there is nothing to do.
-pub fn config_changed(state: &mut State) {
-    let wanted = wanted(&state.config);
-    let warm = state.backend.as_ref().and_then(|b| b.warm.as_ref());
-    if warm.is_some_and(|w| w.wanted != wanted) {
-        schedule(state);
-    }
-}
-
-fn schedule(state: &mut State) {
-    let wanted = wanted(&state.config);
-    let Some(b) = state.backend.as_mut() else {
+    let Some(b) = state.backend.as_mut().filter(|b| !b.warmed) else {
         return;
     };
-    let generation = b.warm.as_ref().map_or(0, |w| w.generation + 1);
-    b.warm = Some(Warm { wanted: wanted.clone(), generation });
-    let mut left = wanted;
-    let mut since = None;
+    b.warmed = true;
+    let mut left = wanted(&state.config).into_iter();
     crate::timers::every(&state.handle, WARM_AFTER, move |state| {
-        step(state, generation, &mut left, &mut since)
-    });
-}
-
-/// Compiles the next of `left`, or after the last lets go of the compiler; `since` is when the step
-/// began waiting.
-fn step(
-    state: &mut State,
-    generation: u64,
-    left: &mut Vec<Effect>,
-    since: &mut Option<Instant>,
-) -> TimeoutAction {
-    let State { backend, glass, water, virtual_outputs, .. } = state;
-    let Some(b) = backend.as_mut() else {
-        return TimeoutAction::Drop;
-    };
-    if b.warm.as_ref().map(|w| w.generation) != Some(generation) {
-        return TimeoutAction::Drop;
-    }
-    let now = Instant::now();
-    let quiet = quiet_for(now.saturating_duration_since(*since.get_or_insert(now)));
-    if b.drawing(now, quiet) || crate::virtualout::drawing(virtual_outputs, now, quiet) {
-        return TimeoutAction::ToDuration(NEXT_TRY);
-    }
-    *since = None;
-    if left.is_empty() {
+        let State { backend, glass, water, .. } = state;
+        let Some(b) = backend.as_mut() else {
+            return TimeoutAction::Drop;
+        };
+        if let Some(effect) = left.next() {
+            make(glass, water, &mut b.renderer, effect);
+            return TimeoutAction::ToDuration(NEXT_STEP);
+        }
         release_compiler(&mut b.renderer);
         reprisefs::malloc::trim();
-        return TimeoutAction::Drop;
-    }
-    make(glass, water, &mut b.renderer, left.remove(0));
-    TimeoutAction::ToDuration(NEXT_TRY)
-}
-
-fn quiet_for(waited: Duration) -> Duration {
-    if waited < PATIENCE { QUIET } else { Duration::ZERO }
-}
-
-/// `asked`: a frame is asked for or in flight; `next`: one is due then; `last`: one was shown then.
-pub fn busy(
-    asked: bool,
-    next: Option<Instant>,
-    last: Option<Instant>,
-    now: Instant,
-    quiet: Duration,
-) -> bool {
-    asked
-        || next.is_some_and(|t| t.saturating_duration_since(now) < quiet)
-        || last.is_some_and(|t| now.saturating_duration_since(t) < quiet)
+        TimeoutAction::Drop
+    });
 }
 
 /// Does nothing when they were already made or tried.
@@ -305,29 +239,6 @@ mod tests {
         ] {
             assert_eq!(wanted(&config(text)), effects, "{text}");
         }
-    }
-
-    #[test]
-    fn an_output_is_busy_until_quiet_and_a_far_frame_timer_or_a_patient_compile_ignores_it() {
-        let now = Instant::now();
-        let ms = Duration::from_millis;
-        let quiet = quiet_for(ms(0));
-        assert_eq!(quiet, QUIET);
-        assert!(busy(true, None, None, now, quiet), "a frame asked for");
-        assert!(busy(false, Some(now + ms(100)), None, now, quiet), "a step due soon");
-        assert!(
-            !busy(false, Some(now + ms(2000)), None, now, quiet),
-            "a timer firing in 2 s leaves a gap"
-        );
-        assert!(busy(false, None, Some(now - ms(100)), now, quiet), "just flipped");
-        assert!(!busy(false, None, Some(now - QUIET), now, quiet), "quiet for 500 ms");
-        let patient = quiet_for(PATIENCE);
-        assert_eq!(patient, Duration::ZERO);
-        assert!(
-            !busy(false, Some(now), Some(now), now, patient),
-            "after waiting 5 s only a frame asked or in flight holds a compile back"
-        );
-        assert!(busy(true, None, None, now, patient));
     }
 
     #[test]
