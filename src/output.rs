@@ -389,25 +389,8 @@ impl State {
         spot(output).laid_out.set(None);
         reprisescene::set_copied(output, None);
         let bar = self.bars.iter().find(|b| &b.output == output).map(|b| b.tree);
-        let on_it = match self.interaction {
-            crate::input::Interaction::TaskPress { bar: b, .. }
-            | crate::input::Interaction::QuickPress { bar: b, .. }
-            | crate::input::Interaction::ArrowPress { bar: b }
-            | crate::input::Interaction::TrayPress { bar: b, .. }
-            | crate::input::Interaction::BarMove { bar: b, .. }
-            | crate::input::Interaction::BarSize { bar: b, .. } => Some(b) == bar,
-            _ => false,
-        };
-        if on_it {
-            if matches!(
-                self.interaction,
-                crate::input::Interaction::BarMove { .. }
-                    | crate::input::Interaction::BarSize { .. }
-            ) {
-                self.cancel_bar_drag();
-            }
-            self.interaction = crate::input::Interaction::Idle;
-            self.set_cursor("default");
+        if bar.is_some() && self.interaction.bar() == bar {
+            self.abort_interaction();
         }
     }
 

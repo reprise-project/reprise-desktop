@@ -1233,6 +1233,27 @@ fn a_program_started_from_its_pin_glows_though_the_pin_at_rest_has_no_glow() {
 }
 
 #[test]
+fn a_quick_launch_drag_ends_with_the_output_of_its_bar() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let two = h.output("TEST-2", 1024, 768);
+    let text = "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad\n";
+    h.state.quicklaunch = vec![crate::harness::pinned("pad.desktop", text)];
+    h.state.bar_shared.locked = false;
+    h.state.redraw_taskbars();
+    let bar = h.state.bars.iter().find(|b| b.output == two).expect("its bar");
+    let r = h.state.bar_placement(&two).cell(bar.layout.quick[0]);
+    let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(x + 60.0, y - 100.0);
+    assert!(h.state.bar_shared.quick_ghost.is_some(), "dragged");
+    h.unplug(&two);
+    assert!(h.state.bar_shared.quick_ghost.is_none());
+    assert!(matches!(h.state.interaction, crate::input::Interaction::Idle));
+}
+
+#[test]
 fn a_cancelled_press_or_a_closed_window_unlights_the_pager_and_moves_nothing() {
     let (mut h, mut c, _one, two) = pager_desk("blue", false);
     let escape = |h: &mut crate::harness::Harness| h.tap_key(crate::harness::keys::KEY_ESC);
