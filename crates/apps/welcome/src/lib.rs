@@ -391,7 +391,7 @@ impl WelcomeApp {
             || landed.monitor.is_some()
             || landed.scanned.is_some();
         if let Some(found) = landed.scanned {
-            self.wallpaper_paths = settings::merge_scan(found, &self.wallpaper_paths);
+            self.wallpaper_paths = settings::add_missing(found, &self.wallpaper_paths);
             self.listed = false;
         }
         if let Some((key, thumbs)) = landed.thumbs
@@ -535,8 +535,7 @@ impl WelcomeApp {
             {
                 had.push(p);
             }
-            let scan = move || settings::merge_scan(settings::scan(), &had);
-            self.off_loop(scan, |l, found| l.scanned = Some(found));
+            self.off_loop(move || settings::scan(&had), |l, found| l.scanned = Some(found));
         }
         self.follow_background(ctx);
     }

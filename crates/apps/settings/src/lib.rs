@@ -1381,9 +1381,7 @@ impl App for SettingsApp {
             self.localed_reading = Some(self.spawn(keyboardhost::read_localed));
         }
         let had = self.wallpapers.clone();
-        self.scan = Some(self.spawn(move || {
-            wallpapers::merge(wallpapers::scan(&wallpapers::dirs(), &wallpapers::skipped()), &had)
-        }));
+        self.scan = Some(self.spawn(move || wallpapers::scan(&had)));
         self.want_preview();
         self.scan_profiles();
         repriseapp::Start::Continue

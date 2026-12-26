@@ -195,13 +195,6 @@ pub fn row_icons(icons: &mut IconCache, px: i32) -> RowIcons {
     (none.map(Rc::new), icons.get("image-x-generic", px).map(Rc::new))
 }
 
-/// Reads the folders: off the loop.
-pub fn scan() -> Vec<PathBuf> {
-    crate::wallpapers::scan(&crate::wallpapers::dirs(), &crate::wallpapers::skipped())
-}
-
-pub use crate::wallpapers::merge as merge_scan;
-
 /// `want` is a [`Shown::monitor_file`]. Off the loop.
 pub fn decode(want: &str) -> MonitorPicture {
     let (w, h) = backgroundpage::DECODE_MAX;
@@ -220,8 +213,7 @@ pub fn decode(want: &str) -> MonitorPicture {
 }
 
 pub use crate::backgroundpage::Picture as MonitorPicture;
-pub use crate::wallpapers::filter;
-pub use crate::wallpapers::refusal;
+pub use crate::wallpapers::{add_missing, filter, refusal, scan};
 
 pub fn ready_keys(text: &str) -> ReadyKeys {
     let s = model::load(text);
