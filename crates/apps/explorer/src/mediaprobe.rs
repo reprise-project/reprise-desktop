@@ -1489,7 +1489,7 @@ mod tests {
             tasks,
             &ctx.theme.controls(),
         );
-        let details = tl.bodies.last().expect("a Details section");
+        let details = tl.sections.last().expect("a Details section").body;
         assert!(details.bottom() <= tl.frame.bottom(), "the song's details rows show whole");
         for s in [1, 2] {
             let mut c = reprisekit::raster::Canvas::with_scale(792, 573, s);

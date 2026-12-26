@@ -554,7 +554,7 @@ impl Folder {
                 pane_r,
                 &ctx.theme.controls(),
             );
-            let hit = taskpane::hit(&self.pane, &lay, x, y);
+            let hit = taskpane::hit(&lay, x, y);
             let ev = self.pane.click(hit, &lay);
             return self.pane_event(ev, s);
         }
@@ -1373,21 +1373,21 @@ mod tests {
             &ctx.theme.look.controls_at_100(),
         );
         let mut click = |r: Rect| f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx);
-        assert_eq!(click(lay.rows[TASKS][TASK_WIREGUARD]), Outcome::NewWireGuard);
-        assert_eq!(click(lay.rows[TASKS][TASK_IMPORT]), Outcome::Import);
+        assert_eq!(click(lay.sections[TASKS].links[TASK_WIREGUARD].row), Outcome::NewWireGuard);
+        assert_eq!(click(lay.sections[TASKS].links[TASK_IMPORT].row), Outcome::Import);
         assert_eq!(
-            click(lay.rows[TASKS][TASK_HOTSPOT]),
+            click(lay.sections[TASKS].links[TASK_HOTSPOT].row),
             Outcome::CreateHotspot("/dev/2".into()),
             "the radio"
         );
-        assert_eq!(click(lay.rows[TASKS][TASK_KEYS]), Outcome::SavedKeys);
+        assert_eq!(click(lay.sections[TASKS].links[TASK_KEYS].row), Outcome::SavedKeys);
         assert_eq!(
-            click(lay.rows[OTHER][0]),
+            click(lay.sections[OTHER].links[0].row),
             Outcome::Spawn(vec!["reprise-settings".into()]),
             "Control Panel opens Settings"
         );
         assert_eq!(
-            click(lay.rows[OTHER][3]),
+            click(lay.sections[OTHER].links[3].row),
             Outcome::Spawn(vec!["reprise-explorer".into(), "Computer".into()])
         );
         let mut on = s.clone();
@@ -1402,7 +1402,7 @@ mod tests {
         on.devices[1].hotspot_clients = Some(2);
         f.refresh(&on, None);
         assert_eq!(f.list.view.rows[1].cells[2], "Hotspot: Desk (2 devices)");
-        let head = lay.headers[0];
+        let head = lay.sections[0].header;
         assert_eq!(f.press(one(head.x + 2, head.y + 2), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert!(!f.pane.sections[0].open, "the header folded the section");
     }
@@ -1507,7 +1507,7 @@ mod tests {
         let controls = ctx.theme.look.controls_at_100();
         let lay = taskpane::layout(&f.pane, &ctx.text, ctx.theme.fonts.size_px, pane_r, &controls);
         let click = |f: &mut Folder, j: usize| {
-            let r = lay.rows[TASKS][j];
+            let r = lay.sections[TASKS].links[j].row;
             f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx)
         };
         let dev = || "/dev/1".to_string();
@@ -1534,7 +1534,7 @@ mod tests {
             ]
         );
         let lay = taskpane::layout(&f.pane, &ctx.text, ctx.theme.fonts.size_px, pane_r, &controls);
-        let r = lay.rows[TASKS][OWN + 2];
+        let r = lay.sections[TASKS].links[OWN + 2].row;
         assert_eq!(
             f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx),
             Outcome::VpnProperties("/settings/7".into())

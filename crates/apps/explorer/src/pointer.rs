@@ -204,8 +204,7 @@ impl Explorer {
                 self.nav_row_leave();
                 self.bar.leave();
                 self.explorer_bar.hot_close = false;
-                self.taskpane.hot = None;
-                self.taskpane.hot_header = None;
+                self.taskpane.hover(None);
                 self.tree.bars.leave();
                 self.tree.unhover();
                 self.sv.unhover();
@@ -417,7 +416,7 @@ impl Explorer {
             && r.contains(x, y)
         {
             let tl = taskpane::layout(&self.taskpane, &ctx.text, px, r, &ctx.theme.controls());
-            let hit = taskpane::hit(&self.taskpane, &tl, x, y);
+            let hit = taskpane::hit(&tl, x, y);
             let ev = self.taskpane.click(hit, &tl);
             return self.taskpane_event(ev, ctx);
         }
@@ -1104,20 +1103,9 @@ impl Explorer {
         let hit = lay.tasks.filter(|r| r.contains(x, y)).map(|r| {
             let px = ctx.theme.fonts.size_px;
             let tl = taskpane::layout(&self.taskpane, &ctx.text, px, r, &ctx.theme.controls());
-            taskpane::hit(&self.taskpane, &tl, x, y)
+            taskpane::hit(&tl, x, y)
         });
-        let header = match hit {
-            Some(taskpane::Hit::Header(i)) => Some(i),
-            _ => None,
-        };
-        let link = match hit {
-            Some(taskpane::Hit::Row(i, j)) => Some((i, j)),
-            _ => None,
-        };
-        let changed = self.taskpane.hot_header != header || self.taskpane.hot != link;
-        self.taskpane.hot_header = header;
-        self.taskpane.hot = link;
-        changed
+        self.taskpane.hover(hit)
     }
 
     /// Ctrl+wheel steps the view through the View menu's modes, a notch at a time, and the scrolls

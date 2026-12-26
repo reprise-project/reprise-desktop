@@ -96,6 +96,23 @@ pub enum Stop {
     Row(usize, usize),
 }
 
+/// Where one section lies. A hidden one has no height, a folded one an empty body.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Laid {
+    pub header: Rect,
+    pub body: Rect,
+    pub links: Vec<Link>,
+    pub lines: Vec<(Cut<'static>, bool)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub row: Rect,
+    /// What a click takes: the row's icon and its widest line, not the blank row after them.
+    pub target: Rect,
+    pub lines: Vec<Cut<'static>>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Layout {
     pub frame: Rect,
@@ -104,13 +121,7 @@ pub struct Layout {
     pub line_h: i32,
     /// A link's icon edge: [`icon_px`] when a link wears an icon, else the 100% column.
     pub icon: i32,
-    pub headers: Vec<Rect>,
-    pub rows: Vec<Vec<Rect>>,
-    /// What a click takes: a row's icon and its widest line, not the blank row after them.
-    pub targets: Vec<Vec<Rect>>,
-    pub link_lines: Vec<Vec<Vec<Cut<'static>>>>,
-    pub lines: Vec<Vec<(Cut<'static>, bool)>>,
-    pub bodies: Vec<Rect>,
+    pub sections: Vec<Laid>,
     pub content_h: i32,
     /// [`TaskPane::top`] held inside `0..=max_top()`.
     pub top: i32,
@@ -228,67 +239,42 @@ fn lay_in(
     };
     let mut y = r.y + tm.top - top;
     for s in &tp.sections {
-        if s.hidden() {
-            lay.headers.push(Rect::new(sect_x, y, sect_w, 0));
-            lay.bodies.push(Rect::new(sect_x, y, sect_w, 0));
-            lay.rows.push(Vec::new());
-            lay.targets.push(Vec::new());
-            lay.link_lines.push(Vec::new());
-            lay.lines.push(Vec::new());
-            y += GAP;
-            continue;
-        }
-        lay.headers.push(Rect::new(sect_x, y, sect_w, tm.header));
-        y += tm.header;
-        if !s.open {
-            lay.bodies.push(Rect::new(sect_x, y, sect_w, 0));
-            lay.rows.push(Vec::new());
-            lay.targets.push(Vec::new());
-            lay.link_lines.push(Vec::new());
-            lay.lines.push(Vec::new());
-            y += GAP;
-            continue;
-        }
-        let mut rows = Vec::new();
-        let mut targets = Vec::new();
-        let mut row_lines = Vec::new();
-        let mut body_lines = Vec::new();
+        let header = Rect::new(sect_x, y, sect_w, if s.hidden() { 0 } else { tm.header });
+        y += header.height;
+        let mut laid = Laid { header, ..Default::default() };
         let body_h = match &s.body {
+            _ if s.hidden() || !s.open => 0,
             Body::Links(links) => {
                 let mut ry = y + BODY_TOP_PAD;
                 for row in links {
-                    let wrapped = wrap(text, &row.text, text_w, px);
-                    let h = (wrapped.len().max(1) as i32 * tm.line).max(icon) + ROW_PAD;
-                    let row_r = Rect::new(sect_x + TEXT_INSET, ry, sect_w - TEXT_INSET, h);
-                    let ink = (wrapped.iter())
+                    let lines = wrap(text, &row.text, text_w, px);
+                    let h = (lines.len().max(1) as i32 * tm.line).max(icon) + ROW_PAD;
+                    let row = Rect::new(sect_x + TEXT_INSET, ry, sect_w - TEXT_INSET, h);
+                    let ink = (lines.iter())
                         .map(|l| text.pinned(l.lang).measure(&l.text, false, px))
                         .max();
-                    let reach = text_x - row_r.x + ink.unwrap_or(0);
-                    targets.push(Rect::new(row_r.x, ry, reach.min(row_r.width), h));
-                    rows.push(row_r);
-                    row_lines.push(wrapped);
+                    let reach = text_x - row.x + ink.unwrap_or(0);
+                    let target = Rect::new(row.x, ry, reach.min(row.width), h);
+                    laid.links.push(Link { row, target, lines });
                     ry += h;
                 }
                 ry - y + LINKS_BOTTOM_PAD + 1
             }
             Body::Lines(lines) => {
-                body_lines = lines_of(text, lines, lines_width(sect_w), px);
-                let text_h: i32 = body_lines.iter().map(|(l, _)| line_h(&l.text, tm.line)).sum();
+                laid.lines = lines_of(text, lines, lines_width(sect_w), px);
+                let text_h: i32 = laid.lines.iter().map(|(l, _)| line_h(&l.text, tm.line)).sum();
                 BODY_TOP_PAD + text_h + LINES_BOTTOM_PAD + 1
             }
         };
-        lay.bodies.push(Rect::new(sect_x, y, sect_w, body_h));
-        lay.rows.push(rows);
-        lay.targets.push(targets);
-        lay.link_lines.push(row_lines);
-        lay.lines.push(body_lines);
+        laid.body = Rect::new(sect_x, y, sect_w, body_h);
+        lay.sections.push(laid);
         y += body_h + GAP;
     }
     lay.content_h = y + top - r.y;
     lay
 }
 
-pub fn hit(tp: &TaskPane, lay: &Layout, x: i32, y: i32) -> Hit {
+pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
     if let Some(sb) = lay.scrollbar
         && sb.contains(x, y)
     {
@@ -310,25 +296,30 @@ pub fn hit(tp: &TaskPane, lay: &Layout, x: i32, y: i32) -> Hit {
             Hit::Scrollbar
         };
     }
-    for (i, h) in lay.headers.iter().enumerate() {
-        if h.contains(x, y) {
+    for (i, laid) in lay.sections.iter().enumerate() {
+        if laid.header.contains(x, y) {
             return Hit::Header(i);
         }
-    }
-    for (i, targets) in lay.targets.iter().enumerate() {
-        if !tp.sections.get(i).is_some_and(|s| s.open) {
-            continue;
-        }
-        for (j, target) in targets.iter().enumerate() {
-            if target.contains(x, y) {
-                return Hit::Row(i, j);
-            }
+        if let Some(j) = laid.links.iter().position(|l| l.target.contains(x, y)) {
+            return Hit::Row(i, j);
         }
     }
     Hit::Nothing
 }
 
 impl TaskPane {
+    /// `None` off the pane. True when another part lights.
+    pub fn hover(&mut self, hit: Option<Hit>) -> bool {
+        let (header, link) = match hit {
+            Some(Hit::Header(i)) => (Some(i), None),
+            Some(Hit::Row(i, j)) => (None, Some((i, j))),
+            _ => (None, None),
+        };
+        let changed = (self.hot_header, self.hot) != (header, link);
+        (self.hot_header, self.hot) = (header, link);
+        changed
+    }
+
     /// In Tab order.
     pub fn stops(&self) -> Vec<Stop> {
         let mut out = Vec::new();
@@ -463,8 +454,8 @@ impl TaskPane {
 
 fn stop_rect(lay: &Layout, stop: Stop) -> Option<Rect> {
     match stop {
-        Stop::Header(i) => lay.headers.get(i).copied(),
-        Stop::Row(i, j) => lay.rows.get(i).and_then(|r| r.get(j)).copied(),
+        Stop::Header(i) => lay.sections.get(i).map(|l| l.header),
+        Stop::Row(i, j) => lay.sections.get(i)?.links.get(j).map(|l| l.row),
     }
 }
 
@@ -472,13 +463,11 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
     let Paint { cs, s, .. } = *p;
     c.fill_rect(lay.frame.scaled(s), cs.window);
     look::draw_back(c, p, lay.back.scaled(s));
-    for (i, sect) in tp.sections.iter().enumerate() {
-        let (Some(&head), Some(&body)) = (lay.headers.get(i), lay.bodies.get(i)) else {
-            continue;
-        };
+    for (i, (sect, laid)) in tp.sections.iter().zip(&lay.sections).enumerate() {
         if sect.hidden() {
             continue;
         }
+        let (head, body) = (laid.header, laid.body);
         let hr = head.scaled(s);
         let title = Rect::new(
             hr.x + TEXT_INSET * s,
@@ -494,13 +483,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
         look::draw_body(c, p, body.scaled(s));
         match &sect.body {
             Body::Links(links) => {
-                for (j, row) in links.iter().enumerate() {
-                    let (Some(&rr), Some(wrapped)) = (
-                        lay.rows.get(i).and_then(|r| r.get(j)),
-                        lay.link_lines.get(i).and_then(|l| l.get(j)),
-                    ) else {
-                        continue;
-                    };
+                for (j, (row, link)) in links.iter().zip(&laid.links).enumerate() {
+                    let rr = link.row;
                     if row.shield {
                         use crate::art::shield;
                         let slot = lay.icon * s;
@@ -520,7 +504,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                     let hot = row.enabled && tp.hot == Some((i, j));
                     let ink = look::link_ink(p, row.enabled, hot);
                     let mut ly = rr.y;
-                    for line in wrapped {
+                    for line in &link.lines {
                         let lr = Rect::new(tx * s, ly * s, tw * s, lay.line_h * s);
                         let ink_r = text.line_box(lr, false, px);
                         text.pinned(line.lang).draw_tall(
@@ -545,7 +529,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                 let tx = body.x + TEXT_INSET + lay.text_dx;
                 let tw = (text_right(body.x, body.width) - tx).max(1);
                 let mut ly = body.y + BODY_TOP_PAD;
-                for (line, bold) in lay.lines.get(i).into_iter().flatten() {
+                for (line, bold) in &laid.lines {
                     let lr = Rect::new(tx * s, ly * s, tw * s, lay.line_h * s);
                     let lr = text.line_box(lr, *bold, px);
                     text.pinned(line.lang).draw_tall(
@@ -596,13 +580,11 @@ pub fn draw_gap(c: &mut Canvas, p: &Paint, lay: &Layout, gap: Rect) {
 pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> Option<NodeId> {
     let pane = tree.push(parent, "tasks", access::node(Role::Pane, lay.frame));
     let mut focus = None;
-    for (k, s) in tp.sections.iter().enumerate() {
+    for (k, (s, laid)) in tp.sections.iter().zip(&lay.sections).enumerate() {
         if s.hidden() {
             continue;
         }
-        let head = lay.headers.get(k).copied().unwrap_or_default();
-        let body = lay.bodies.get(k).copied().unwrap_or_default();
-        let mut g = access::named(Role::Group, head.union(&body), &s.title);
+        let mut g = access::named(Role::Group, laid.header.union(&laid.body), &s.title);
         g.set_expanded(s.open);
         let g = tree.push(pane, k, g);
         if tp.focus == Some(Stop::Header(k)) {
@@ -613,10 +595,8 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
         }
         match &s.body {
             Body::Links(rows) => {
-                for (i, row) in rows.iter().enumerate() {
-                    let r =
-                        lay.targets.get(k).and_then(|rs| rs.get(i)).copied().unwrap_or_default();
-                    let mut n = access::titled(Role::Link, r, &row.text);
+                for (i, (row, link)) in rows.iter().zip(&laid.links).enumerate() {
+                    let mut n = access::titled(Role::Link, link.target, &row.text);
                     access::focusable(&mut n, row.enabled);
                     if row.shield {
                         n.set_description(tr!("shield-button-description"));
@@ -628,9 +608,8 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
                 }
             }
             Body::Lines(_) => {
-                let lines = lay.lines.get(k).map(Vec::as_slice).unwrap_or_default();
-                let text: Vec<&str> = lines.iter().map(|(l, _)| &*l.text).collect();
-                tree.push(g, "lines", access::static_text(body, &text.join(" "), true));
+                let text: Vec<&str> = laid.lines.iter().map(|(l, _)| &*l.text).collect();
+                tree.push(g, "lines", access::static_text(laid.body, &text.join(" "), true));
             }
         }
     }
@@ -646,7 +625,6 @@ mod tests {
     const PANE: Rect = Rect::new(0, 82, 200, 500);
     const HEADER0_Y: i32 = 95;
     const BODY0_BORDER: i32 = 204;
-    const HEADER1_Y: i32 = 220;
     const ROW_TOPS: [i32; 3] = [128, 148, 178];
     const SECTION_L: i32 = 12;
     const SECTION_R: i32 = 197;
@@ -711,8 +689,8 @@ mod tests {
             ],
         );
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        let sect_w = lay.bodies[2].width;
-        let wrapped = &lay.lines[2];
+        let sect_w = lay.sections[2].body.width;
+        let wrapped = &lay.sections[2].lines;
         assert_eq!(wrapped.len(), 5);
         assert_eq!((&*wrapped[0].0.text, wrapped[0].1), ("My Documents", true));
         assert_eq!((&*wrapped[2].0.text, wrapped[2].1), ("", false), "the gap stays one line");
@@ -734,7 +712,7 @@ mod tests {
             "no word is lost"
         );
         assert_eq!(
-            lay.bodies[2].height,
+            lay.sections[2].body.height,
             BODY_TOP_PAD + 4 * TaskMetrics::CLASSIC.line + GROUP_GAP + LINES_BOTTOM_PAD + 1
         );
     }
@@ -745,19 +723,19 @@ mod tests {
         let (theme, text) = renderer();
         let tp = pane();
         let lay = layout(&tp, &text, theme.fonts.size_px, PANE, &ControlMetrics::CLASSIC);
-        let rows = &lay.rows[0];
+        let rows: Vec<Rect> = lay.sections[0].links.iter().map(|l| l.row).collect();
         assert_eq!(rows.iter().map(|r| r.y).collect::<Vec<_>>(), ROW_TOPS);
         assert_eq!(rows[0].height, ROW_H);
         assert_eq!(rows[1].height, 30);
         assert_eq!(rows[2].height, ROW_H);
         assert_eq!(rows[0].x, ICON_X);
-        let two = &lay.rows[1];
+        let two = &lay.sections[1].links;
         assert_eq!(two.len(), 4);
-        assert!(two.windows(2).all(|w| w[1].y - w[0].y == ROW_H));
-        let text_w =
-            text_right(lay.bodies[0].x, lay.bodies[0].width) - (rows[1].x + ICON + ICON_GAP);
+        assert!(two.windows(2).all(|w| w[1].row.y - w[0].row.y == ROW_H));
+        let text_w = text_right(lay.sections[0].body.x, lay.sections[0].body.width)
+            - (rows[1].x + ICON + ICON_GAP);
         assert_eq!(text_w, 137);
-        assert_eq!(lay.link_lines[0][1], vec!["Publish this folder to the", "Web"]);
+        assert_eq!(lay.sections[0].links[1].lines, vec!["Publish this folder to the", "Web"]);
     }
 
     #[test]
@@ -768,11 +746,11 @@ mod tests {
         let open = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
         tp.sections[0].open = false;
         let shut = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        assert_eq!(shut.bodies[0].height, 0);
-        assert!(shut.rows[0].is_empty());
-        assert_eq!(shut.headers[0], open.headers[0]);
-        assert_eq!(shut.headers[1].y, open.headers[0].bottom() + GAP);
-        assert_eq!(shut.content_h, open.content_h - open.bodies[0].height);
+        assert_eq!(shut.sections[0].body.height, 0);
+        assert!(shut.sections[0].links.is_empty());
+        assert_eq!(shut.sections[0].header, open.sections[0].header);
+        assert_eq!(shut.sections[1].header.y, open.sections[0].header.bottom() + GAP);
+        assert_eq!(shut.content_h, open.content_h - open.sections[0].body.height);
     }
 
     #[test]
@@ -795,13 +773,13 @@ mod tests {
             ],
         );
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.lines[2].len(), 8, "the date wraps once");
-        assert_eq!(lay.bodies[2].height, 101);
+        assert_eq!(lay.sections[2].lines.len(), 8, "the date wraps once");
+        assert_eq!(lay.sections[2].body.height, 101);
         crate::pins::fonts();
         let cs = &theme.colors;
         let mut c = Canvas::new(200, 700);
         draw(&mut c, &text, &classic_paint(cs, 1), &tp, &lay, px);
-        let body = lay.bodies[2];
+        let body = lay.sections[2].body;
         let white = cs.window.argb();
         let ink = |y: i32| (body.x + 2..body.right() - 2).any(|x| c.get(x, y) != white);
         let size_top = body.y + 77;
@@ -817,10 +795,10 @@ mod tests {
         let mut tp = pane();
         tp.sections[0] = Section::links("File and Folder Tasks", Vec::new());
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        assert_eq!(lay.headers[1].y, PANE.y + 28);
-        assert_eq!(lay.headers[0].height, 0);
-        assert_eq!(lay.bodies[0].height, 0);
-        assert_eq!(hit(&tp, &lay, 100, HEADER0_Y + 5), Hit::Nothing);
+        assert_eq!(lay.sections[1].header.y, PANE.y + 28);
+        assert_eq!(lay.sections[0].header.height, 0);
+        assert_eq!(lay.sections[0].body.height, 0);
+        assert_eq!(hit(&lay, 100, HEADER0_Y + 5), Hit::Nothing);
 
         let cs = &theme.colors;
         let mut c = Canvas::new(200, 600);
@@ -856,12 +834,12 @@ mod tests {
             .filter_map(|(_, n)| n.bounds())
             .collect();
         assert!(!links.is_empty());
-        let targets = lay.targets.iter().flatten();
+        let targets = lay.sections.iter().flat_map(|s| &s.links).map(|l| l.target);
         for (b, t) in links.iter().zip(targets) {
-            assert_eq!(*b, crate::access::bounds(*t), "the node is the link's hit box");
+            assert_eq!(*b, crate::access::bounds(t), "the node is the link's hit box");
             let (x, y) = (((b.x0 + b.x1) / 2.0) as i32, ((b.y0 + b.y1) / 2.0) as i32);
             assert!(
-                matches!(hit(&tp, &lay, x, y), Hit::Row(..)),
+                matches!(hit(&lay, x, y), Hit::Row(..)),
                 "the node's centre ({x}, {y}) runs the link"
             );
         }
@@ -1009,8 +987,8 @@ mod tests {
                     };
                     let r = Rect::new(0, 0, base.text.len(200), base.text.len(240));
                     let lay = layout(&tp, &text, px, r, &cm);
-                    let unlabelled =
-                        Layout { link_lines: vec![vec![Vec::new(); labels.len()]], ..lay.clone() };
+                    let mut unlabelled = lay.clone();
+                    (unlabelled.sections[0].links.iter_mut()).for_each(|l| l.lines.clear());
                     assert_eq!(lay.icon, icon, "{i:?} at {pct}%");
                     let theme = base.scaled(s);
                     let drawn = |lay: &Layout| {
@@ -1037,7 +1015,7 @@ mod tests {
                             .map(|c| (i, pct, s, c.text)),
                     );
                     let at = format!("{i:?} at {pct}% scale {s}");
-                    for rr in &lay.rows[0] {
+                    for rr in lay.sections[0].links.iter().map(|l| l.row) {
                         let row = rr.scaled(s);
                         assert!(
                             (icon + ROW_PAD) * s <= row.height,
@@ -1158,8 +1136,8 @@ mod tests {
                     c
                 };
                 let (plain, shielded) = (drawn(&pane(false)), drawn(&pane(true)));
-                let slots: Vec<Rect> = (lay.rows[0].iter())
-                    .map(|rr| Rect::new(rr.x, rr.y, lay.icon, lay.icon).scaled(s))
+                let slots: Vec<Rect> = (lay.sections[0].links.iter())
+                    .map(|l| Rect::new(l.row.x, l.row.y, lay.icon, lay.icon).scaled(s))
                     .collect();
                 for slot in &slots {
                     let inked = (slot.x..slot.right())
@@ -1197,21 +1175,21 @@ mod tests {
         let mut tp = pane();
         let px = theme.fonts.size_px;
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        let h = hit(&tp, &lay, 100, HEADER0_Y + 5);
+        let h = hit(&lay, 100, HEADER0_Y + 5);
         assert_eq!(h, Hit::Header(0));
         assert_eq!(tp.click(h, &lay), Event::Toggle(0));
         assert!(!tp.sections[0].open);
         assert_eq!(tp.click(h, &lay), Event::Toggle(0));
         assert!(tp.sections[0].open);
-        let h = hit(&tp, &lay, LINK_INK_X, ROW_TOPS[1] + 4);
+        let h = hit(&lay, LINK_INK_X, ROW_TOPS[1] + 4);
         assert_eq!(h, Hit::Row(0, 1));
         assert_eq!(tp.click(h, &lay), Event::Row(0, 1));
         if let Body::Links(rows) = &mut tp.sections[0].body {
             rows[1].enabled = false;
         }
         assert_eq!(tp.click(h, &lay), Event::None);
-        assert_eq!(hit(&tp, &lay, 100, BODY0_BORDER + 6), Hit::Nothing);
-        assert_eq!(hit(&tp, &lay, 100, PANE.y + 2), Hit::Nothing);
+        assert_eq!(hit(&lay, 100, BODY0_BORDER + 6), Hit::Nothing);
+        assert_eq!(hit(&lay, 100, PANE.y + 2), Hit::Nothing);
     }
 
     #[test]
@@ -1222,12 +1200,12 @@ mod tests {
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
         let y = ROW_TOPS[0] + 4;
         let ink_end = LINK_INK_X + text.measure("Make a new folder", false, px);
-        assert_eq!(hit(&tp, &lay, ICON_X + 2, y), Hit::Row(0, 0));
-        assert_eq!(hit(&tp, &lay, ink_end - 3, y), Hit::Row(0, 0));
-        assert_eq!(hit(&tp, &lay, ink_end + 2, y), Hit::Nothing);
-        assert_eq!(hit(&tp, &lay, SECTION_R - 20, y), Hit::Nothing);
+        assert_eq!(hit(&lay, ICON_X + 2, y), Hit::Row(0, 0));
+        assert_eq!(hit(&lay, ink_end - 3, y), Hit::Row(0, 0));
+        assert_eq!(hit(&lay, ink_end + 2, y), Hit::Nothing);
+        assert_eq!(hit(&lay, SECTION_R - 20, y), Hit::Nothing);
         let second_line = ROW_TOPS[1] + lay.line_h + 4;
-        assert_eq!(hit(&tp, &lay, LINK_INK_X + 2, second_line), Hit::Row(0, 1));
+        assert_eq!(hit(&lay, LINK_INK_X + 2, second_line), Hit::Row(0, 1));
     }
 
     #[test]
@@ -1247,11 +1225,11 @@ mod tests {
                 200
             )
         );
-        assert_eq!(lay.headers[0].width, 186 - ControlMetrics::CLASSIC.scroll);
+        assert_eq!(lay.sections[0].header.width, 186 - ControlMetrics::CLASSIC.scroll);
         assert!(lay.content_h > short.height);
-        assert_eq!(hit(&tp, &lay, sb.x + 2, sb.y + 2), Hit::ScrollUp);
-        assert_eq!(hit(&tp, &lay, sb.x + 2, sb.bottom() - 2), Hit::ScrollDown);
-        assert_eq!(hit(&tp, &lay, sb.x + 2, sb.y + 60), Hit::Scrollbar);
+        assert_eq!(hit(&lay, sb.x + 2, sb.y + 2), Hit::ScrollUp);
+        assert_eq!(hit(&lay, sb.x + 2, sb.bottom() - 2), Hit::ScrollDown);
+        assert_eq!(hit(&lay, sb.x + 2, sb.y + 60), Hit::Scrollbar);
         let mut tp2 = tp.clone();
         assert_eq!(tp2.click(Hit::ScrollDown, &lay), Event::Redraw);
         assert_eq!(tp2.top, ROW_H);
@@ -1262,7 +1240,7 @@ mod tests {
         assert_eq!(tp2.top, 0, "never above the first section");
         tp2.top = 40;
         let scrolled = layout(&tp2, &text, px, short, &ControlMetrics::CLASSIC);
-        assert_eq!(scrolled.headers[0].y, lay.headers[0].y - 40);
+        assert_eq!(scrolled.sections[0].header.y, lay.sections[0].header.y - 40);
         assert_eq!(scrolled.content_h, lay.content_h);
     }
 
@@ -1276,11 +1254,11 @@ mod tests {
         assert!(!tp.scroll(60, &lay), "a pane that fits stays put");
         assert_eq!(tp.click(Hit::ScrollDown, &lay), Event::None);
         let after = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        assert_eq!(after.headers[0].y, lay.headers[0].y);
+        assert_eq!(after.sections[0].header.y, lay.sections[0].header.y);
         tp.top = 60;
         let stale = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
         assert_eq!(
-            stale.headers[0].y, lay.headers[0].y,
+            stale.sections[0].header.y, lay.sections[0].header.y,
             "a top past the content lays out from the top"
         );
     }
@@ -1296,7 +1274,7 @@ mod tests {
             tp.click(Hit::ScrollDown, &lay);
         }
         let lay = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
-        let last = lay.bodies.last().expect("the pane has sections");
+        let last = lay.sections.last().expect("the pane has sections").body;
         assert_eq!(
             last.bottom(),
             short.bottom() - GAP,
@@ -1306,24 +1284,10 @@ mod tests {
         assert_eq!(tp.click(Hit::ScrollUp, &lay), Event::Redraw);
         let back = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
         assert_eq!(
-            back.headers[0].y,
-            lay.headers[0].y + SCROLL_STEP,
+            back.sections[0].header.y,
+            lay.sections[0].header.y + SCROLL_STEP,
             "one step up moves the sections at once"
         );
-    }
-
-    #[test]
-    fn a_layout_missing_a_sections_rows_draws_its_header_without_links() {
-        let (theme, text) = renderer();
-        let tp = pane();
-        let px = theme.fonts.size_px;
-        let mut lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
-        let desktop = lay.rows[1][0];
-        lay.rows.truncate(1);
-        let mut c = Canvas::new(200, 582);
-        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &tp, &lay, px);
-        assert_eq!(c.get(100, HEADER1_Y), theme.colors.button_face.argb());
-        assert_eq!(c.get(desktop.x, desktop.y), theme.colors.window.argb());
     }
 
     fn blue_pane(

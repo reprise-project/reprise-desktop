@@ -583,7 +583,7 @@ impl Folder {
         }
         if pane_r.contains(x, y) && button == BTN_LEFT {
             let lay = self.pane_layout(ctx);
-            let hit = taskpane::hit(&self.pane, &lay, x, y);
+            let hit = taskpane::hit(&lay, x, y);
             let ev = self.pane.click(hit, &lay);
             return self.pane_event(ev);
         }
@@ -674,20 +674,9 @@ impl Folder {
         let moved = self.list.motion(x, y, list_r, ctx);
         let hit = pane_r.contains(x, y).then(|| {
             let lay = self.pane_layout(ctx);
-            taskpane::hit(&self.pane, &lay, x, y)
+            taskpane::hit(&lay, x, y)
         });
-        let header = match hit {
-            Some(taskpane::Hit::Header(i)) => Some(i),
-            _ => None,
-        };
-        let link = match hit {
-            Some(taskpane::Hit::Row(i, j)) => Some((i, j)),
-            _ => None,
-        };
-        let lit = self.pane.hot_header != header || self.pane.hot != link;
-        self.pane.hot_header = header;
-        self.pane.hot = link;
-        redraw(moved || lit)
+        redraw(moved | self.pane.hover(hit))
     }
 
     pub fn release(&mut self, button: u32, ctx: &Ctx) -> Outcome {
@@ -696,10 +685,7 @@ impl Folder {
     }
 
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
-        let lit = self.pane.hot.is_some() || self.pane.hot_header.is_some();
-        self.pane.hot = None;
-        self.pane.hot_header = None;
-        redraw(self.list.leave(ctx) || lit)
+        redraw(self.list.leave(ctx) | self.pane.hover(None))
     }
 
     pub fn wheel(&mut self, rows: i32, ctx: &Ctx) -> Outcome {
@@ -1079,12 +1065,12 @@ mod tests {
         let (x, y) = row_point(&f, &ctx, 1);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         let lay = f.pane_layout(&ctx);
-        let r = lay.rows[TASKS][3];
+        let r = lay.sections[TASKS].links[3].row;
         assert_eq!(
             f.press(one(r.x + 4, r.y + 4), BTN_LEFT, &s, &ctx),
             Outcome::Do(Cmd::Resume("Laser".into()))
         );
-        let r = lay.rows[TASKS][6];
+        let r = lay.sections[TASKS].links[6].row;
         assert_eq!(f.press(one(r.x + 4, r.y + 4), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert!(f.editing(), "Rename this printer opened the box");
     }

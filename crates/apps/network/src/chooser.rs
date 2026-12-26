@@ -422,7 +422,7 @@ impl Chooser {
                 pane_r,
                 &ctx.theme.controls(),
             );
-            let hit = taskpane::hit(&self.pane, &lay, x, y);
+            let hit = taskpane::hit(&lay, x, y);
             return match self.pane.click(hit, &lay) {
                 taskpane::Event::Row(0, 0) => Outcome::Rescan,
                 taskpane::Event::None => Outcome::None,
@@ -1733,9 +1733,9 @@ mod tests {
             pane_r,
             &ctx.theme.controls(),
         );
-        let row = lay.rows[0][0];
+        let row = lay.sections[0].links[0].row;
         assert_eq!(c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx), Outcome::Rescan);
-        let row = lay.rows[0][1];
+        let row = lay.sections[0].links[1].row;
         assert_eq!(c.press(one(row.x + 2, row.y + 2), BTN_LEFT, &ctx), Outcome::None);
     }
 
