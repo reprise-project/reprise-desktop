@@ -454,6 +454,8 @@ pub struct State {
     pub menus: Vec<Menu>,
     /// A Start menu row held by the left button (`Interaction::StartRowDrag`).
     pub start_drag: Option<crate::menuview::StartDrag>,
+    /// The left button in the Start menu's rename box.
+    pub(crate) start_rename_held: reprisekit::textedit::FieldPress,
     /// The Start menu's rows changed while a rename box was open: the menu opens again on them
     /// once the box closes.
     pub start_rows_stale: bool,
@@ -972,6 +974,7 @@ impl State {
             quick_reads: 0,
             menus: Vec::new(),
             start_drag: None,
+            start_rename_held: Default::default(),
             start_rows_stale: false,
             start_lit: None,
             icon_jobs: Default::default(),

@@ -15,6 +15,7 @@ use reprisekit::controls::rebar;
 use reprisekit::controls::toolbar::{self, Item};
 use reprisekit::controls::updown;
 use reprisekit::text::Align;
+use reprisekit::textedit::sweep_to;
 
 pub(crate) use repriseapp::menutools::Tools;
 
@@ -292,7 +293,7 @@ impl Viewer {
         &mut self,
         x: i32,
         y: i32,
-        shift: bool,
+        (time, shift): (u32, bool),
         ctx: &Ctx,
     ) -> Option<Reply> {
         let ch = (self.chrome(ctx)).filter(|ch| y >= ch.rebar.y && y < ch.bottom);
@@ -307,6 +308,9 @@ impl Viewer {
                 Some(updown::Hit::Edit(at)) => {
                     self.focus = Focus::Field;
                     self.field.place(at, shift);
+                    if let Some(e) = self.field.open_edit_mut() {
+                        self.field_press.press(e, at, ctx.theme.metrics.click(x, y, time), shift);
+                    }
                     return Some(Reply::redraw());
                 }
                 None => {}
@@ -317,6 +321,21 @@ impl Viewer {
             Some(toolbar::Hit::More) => Some(self.open_more(ch.fit.more?, &ch.fit, ctx)),
             hit => Some(self.tools.press(hit.and_then(toolbar::Hit::item), up)),
         }
+    }
+
+    /// The pointer moved with a press in the page field held.
+    pub(crate) fn field_sweep(&mut self, x: i32, ctx: &Ctx) -> Reply {
+        let px = ctx.theme.fonts.size_px;
+        let Some((field, _)) = self.page_field(ctx) else {
+            return Reply::none();
+        };
+        let r = field.edit;
+        let at = updown::hit(&self.field, &field, x.clamp(r.x, r.right() - 1), r.y, &ctx.text, px);
+        let (Some(updown::Hit::Edit(at)), Some(e)) = (at, self.field.open_edit_mut()) else {
+            return Reply::none();
+        };
+        let to = sweep_to(e, r, x, at);
+        Reply { redraw: self.field_press.motion(e, to), ..Reply::none() }
     }
 
     pub(crate) fn toolbar_release(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {

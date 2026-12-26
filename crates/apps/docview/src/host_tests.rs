@@ -1478,6 +1478,31 @@ fn the_keys_and_the_page_field_go_from_page_to_page() {
         Some("3"),
         "a Shift press selects from the caret"
     );
+    let picked = |v: &Viewer| v.field.edit().map(|e| e.selected_text().to_string());
+    v.field.place(0, false);
+    let at = |x, time| match press {
+        PointerInput::Press { y, button, .. } => {
+            PointerInput::Press { x, y, button, time, mods: Mods::default() }
+        }
+        _ => unreachable!(),
+    };
+    let (left, right) = (r.x + 2, r.right() - 4);
+    let up = |x| PointerInput::Release {
+        x,
+        y: r.y,
+        button: repriseapp::BTN_LEFT,
+        mods: Mods::default(),
+    };
+    pointer(&mut v, at(left, 5000), &mut ctx);
+    pointer(&mut v, PointerInput::Motion { x: right, y: r.y + 60 }, &mut ctx);
+    assert_eq!(picked(&v).as_deref(), Some("3"), "a drag selects");
+    pointer(&mut v, up(right), &mut ctx);
+    pointer(&mut v, at(left, 9000), &mut ctx);
+    pointer(&mut v, up(left), &mut ctx);
+    assert_eq!(picked(&v).as_deref(), Some(""));
+    pointer(&mut v, at(left, 9100), &mut ctx);
+    assert_eq!(picked(&v).as_deref(), Some("3"), "a double click selects");
+    pointer(&mut v, up(left), &mut ctx);
     let page = on_page(&mut v, &ctx, 0, (20.0, 50.0));
     click(&mut v, page, 1, &mut ctx);
     assert_eq!((v.focus, v.field.value()), (Focus::Pages, 1), "a click on the page");

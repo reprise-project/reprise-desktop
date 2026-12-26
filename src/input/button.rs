@@ -412,7 +412,11 @@ impl State {
             }
             // A program row or a Start menu row of the file may be dragged, so it acts on the
             // release.
-            Hit::Menu { depth, row } => self.menu_row_press(depth, row, button),
+            Hit::Menu { depth, row } => {
+                if !self.start_rename_press((depth, row), button, time.millis()) {
+                    self.menu_row_press(depth, row, button);
+                }
+            }
             Hit::Dialog { index, button: dialog_button } => match button {
                 BTN_LEFT => self.dialog_press(index, dialog_button, time.millis()),
                 BTN_RIGHT => self.dialog_right_press(index, dialog_button, at),

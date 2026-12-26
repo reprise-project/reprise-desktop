@@ -328,19 +328,10 @@ impl State {
         self.arm_drag(sources, button, None);
     }
 
-    /// A program row or a Start menu row of the user's file arms a drag and is picked on release if
-    /// the pointer stays put; any other row acts now, left button only. A press off a rename box
-    /// saves it first.
+    /// A program row or a Start menu row of the user's file arms a drag, picked on a release where
+    /// it was pressed; any other row acts now, left button only. An open rename box is saved.
     pub fn menu_row_press(&mut self, depth: usize, row: Option<usize>, button: u32) {
-        if let Some(d) = self.start_renaming() {
-            if d == depth && row.is_some() && self.menus[d].rename.as_ref().map(|r| r.0) == row {
-                if button == BTN_LEFT {
-                    self.start_rename_press(self.pointer_location());
-                }
-                return;
-            }
-            self.commit_start_rename();
-        }
+        self.commit_start_rename();
         if button == BTN_RIGHT
             && let Some(row) = row
             && let Some(MenuKind::QuickOverflow { files, .. }) =

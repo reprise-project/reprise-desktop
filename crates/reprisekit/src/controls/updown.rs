@@ -194,7 +194,7 @@ impl UpDown {
         self.edit.as_ref()
     }
 
-    pub(super) fn open_edit_mut(&mut self) -> Option<&mut TextEdit> {
+    pub fn open_edit_mut(&mut self) -> Option<&mut TextEdit> {
         self.edit.as_mut()
     }
 
