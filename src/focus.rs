@@ -431,6 +431,7 @@ impl State {
             self.stack_family(k, k);
         }
         self.stack_prompts();
+        crate::peek::hoist(self);
         crate::autohideview::poke(self);
         crate::notifyview::suppress_changed(self);
         self.sync_vrr();
