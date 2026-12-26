@@ -390,7 +390,7 @@ impl State {
         } else {
             Vec::new()
         };
-        let live = crate::loginlink::desk_offers(self);
+        let acts = self.offered_acts();
         let State { launcher, app_index, app_files, icons, windows, .. } = self;
         let Some(v) = launcher.as_mut() else {
             return;
@@ -425,7 +425,7 @@ impl State {
             })
             .collect();
         v.model.set_windows(window_rows, first);
-        v.settings = found_settings(&query, app_index, &matches, launcher::MAX_SETTINGS, live);
+        v.settings = found_settings(&query, app_index, &matches, launcher::MAX_SETTINGS, &acts);
         let settings = v
             .settings
             .iter()

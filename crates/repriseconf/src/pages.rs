@@ -635,9 +635,14 @@ mod tests {
     }
 
     #[test]
-    fn the_app_permissions_list_is_found_by_what_it_holds() {
-        for q in ["permission", "capture", "screenshot", "background", "location"] {
-            assert!(Page::Privacy.find(q).is_some(), "{q}");
+    fn a_page_is_found_by_what_people_call_what_it_holds() {
+        for (page, words) in [
+            (Page::Privacy, &["permission", "capture", "screenshot", "background", "location"][..]),
+            (Page::Display, &["projector", "mirror", "second screen"]),
+        ] {
+            for q in words {
+                assert!(page.find(q).is_some(), "{page:?}: {q}");
+            }
         }
     }
 

@@ -252,6 +252,13 @@ start-search-words-shut-down = shutdown, turn off, turn off computer, turn off t
 start-search-words-log-off = logoff, log out, logout, sign out, sign off
 start-search-words-lock = lock screen, lock the screen, lock computer
 start-search-words-switch-user = switch users, change user, switch account, switch accounts
+start-search-words-sleep = suspend, stand by, standby, go to sleep
+start-search-words-hibernate = hibernation, suspend to disk
+# What people type for "Uninstall a program" besides its name, comma separated, found by the start of
+# one.
+start-search-words-uninstall = uninstall, remove program, remove programs, delete program, delete programs, add or remove programs
+# What people type for the list of installed programs, comma separated, found by a whole one.
+start-search-words-installed = programs, installed
 start-search-files = Files
 start-search-contents = Contents
 
