@@ -393,8 +393,8 @@ pub struct Tray {
     activated: Option<Clicked>,
     pub submenus: Submenus,
     held: Option<drag::Held>,
-    /// Wheel motion short of a whole notch: (cell index, horizontal axis, carry).
-    wheel: Option<(usize, bool, reprisekit::pointer::WheelCarry)>,
+    /// Wheel motion short of a whole notch: (cell index, [vertical, horizontal]).
+    wheel: Option<(usize, [reprisekit::pointer::WheelCarry; 2])>,
     /// `item_icon`'s answers by (item id, px, needs attention), dropped when an item's icons
     /// change: a redraw must not rescale every pixmap.
     icon_cache: HashMap<(String, i32, bool), Option<Arc<reprisekit::icon::TrayIcon>>>,

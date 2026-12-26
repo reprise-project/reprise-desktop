@@ -195,11 +195,11 @@ pub fn scroll(
     };
     // A remainder belongs to the cell and the axis it came from.
     let mut carry = match tray.wheel {
-        Some((cell, h, carry)) if cell == index && h == horizontal => carry,
+        Some((cell, carry)) if cell == index => carry,
         _ => Default::default(),
     };
-    let steps = -carry.notches(discrete, continuous);
-    tray.wheel = Some((index, horizontal, carry));
+    let steps = -carry[usize::from(horizontal)].notches(discrete, continuous);
+    tray.wheel = Some((index, carry));
     let Some(id) = tray.item_at(&row, index).map(|i| i.id.clone()) else {
         return;
     };
