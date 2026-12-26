@@ -1,4 +1,5 @@
 use super::TextRenderer;
+use unicode_segmentation::UnicodeSegmentation;
 
 pub fn wrap(text: &TextRenderer, body: &str, max_w: i32, size: u32) -> Vec<String> {
     wrap_bold(text, body, max_w, size, false)
@@ -32,7 +33,8 @@ pub fn wrap_capped(
         lines.truncate(max);
         if let Some(last) = lines.last_mut() {
             while !last.is_empty() && text.measure(&format!("{last}..."), bold, size) > max_w {
-                last.pop();
+                let last_char = last.grapheme_indices(true).next_back().map_or(0, |(i, _)| i);
+                last.truncate(last_char);
             }
             *last = format!("{}...", last.trim_end());
         }
@@ -105,17 +107,17 @@ fn breaks(c: char) -> bool {
 }
 
 /// Bytes of `word` that go on a line: through the last `/`, `\`, `-`, `_` or `.` past its first
-/// char that fits, else the widest prefix, never less than one char.
+/// char that fits, else the widest prefix, never less than one char. A char is a grapheme cluster.
 fn word_break(word: &str, max_w: i32, measure: impl Fn(&str) -> i32) -> usize {
     let mut fits = 0;
     let mut after_sep = 0;
-    for (i, c) in word.char_indices() {
-        let end = i + c.len_utf8();
+    for (i, g) in word.grapheme_indices(true) {
+        let end = i + g.len();
         if fits > 0 && measure(&word[..end]) > max_w {
             break;
         }
         fits = end;
-        if i > 0 && matches!(c, '/' | '\\' | '-' | '_' | '.') {
+        if i > 0 && matches!(g, "/" | "\\" | "-" | "_" | ".") {
             after_sep = end;
         }
     }
