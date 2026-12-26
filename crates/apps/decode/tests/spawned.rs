@@ -138,21 +138,24 @@ fn spawned_a_heic_decodes_through_the_confined_helper_or_its_library_is_named_mi
 }
 
 #[test]
-fn spawned_a_tiff_webp_and_gif_decode_through_the_confined_helper() {
-    use image::ImageFormat::{Gif, Tiff, WebP};
+fn spawned_each_photo_format_decodes_through_the_confined_helper() {
+    use image::ImageFormat::{Bmp, Gif, Jpeg, Png, Tiff, WebP};
     let (w, h) = (640, 480);
-    let px = |x: u32, y: u32| image::Rgba([(x / 160 * 60) as u8, (y / 120 * 60) as u8, 200, 255]);
-    let picture = image::RgbaImage::from_fn(w, h, px);
-    for format in [Tiff, WebP, Gif] {
+    let px = |x: u32, y: u32| image::Rgb([(x / 160 * 60) as u8, (y / 120 * 60) as u8, 200]);
+    let picture = image::RgbImage::from_fn(w, h, px);
+    for format in [Tiff, WebP, Gif, Png, Jpeg, Bmp] {
         let mut file = io::Cursor::new(Vec::new());
         picture.write_to(&mut file, format).unwrap();
         let file = file.into_inner();
+        let here = image::load_from_memory_with_format(&file, format).unwrap().into_rgba8();
         let (reply, ran) = decode_as(Format::Photo, &file);
         let Reply::Picture(p) = reply else { panic!("{format:?}: {reply:?}, said {}", ran.said) };
         assert_eq!((p.width, p.height), (w, h), "{format:?}");
-        assert!(p.rgba() == picture.as_raw(), "{format:?}: the pixels differ");
+        assert!(p.rgba() == here.as_raw(), "{format:?}: the pixels differ");
         let (cut, _) = decode_as(Format::Photo, &file[..file.len() / 2]);
-        assert!(matches!(cut, Reply::Unreadable(_)), "{format:?}: {cut:?}");
+        // The decoder paints what a cut JPEG lacks grey.
+        let refused = matches!(cut, Reply::Unreadable(_));
+        assert_eq!(refused, format != Jpeg, "{format:?}");
     }
 }
 

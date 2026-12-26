@@ -79,7 +79,7 @@ If an external locker (one `[power] locker` starts, or any other `ext-session-lo
 - **PAM workers.** One root worker per login manages `pam_authenticate` through `pam_close_session` and drops privileges for the session. The session id a worker reports from the PAM environment counts only once logind lists that session as the worker's user on its VT.
 - **Login screen.** Runs as `reprise-greeter` (no password, no login shell) with `no_new_privs` on VT 1 and no Wayland socket. `Super+Alt+S` launches `/usr/bin/orca` over a sandboxed `WAYLAND_SOCKET`.
 - **Sessions.** Run as each user through their login shell with PAM environment variables.
-- **Settings helper (`reprise-login-settings`).** Runs as root via `pkexec` on each save (polkit action `org.reprise.login.configure`), reading config and background image bytes on stdin and stripping image metadata.
+- **Settings helper (`reprise-login-settings`).** Runs as root via `pkexec` on each save (polkit action `org.reprise.login.configure`), reading config and background image bytes on stdin. The picture is decoded by the confined `reprise-decode` ([Programs and files](#programs-and-files)) as `nobody`, within 60 s. Root writes only the pixels it gets back, as a new PNG that every user can read. A picture that does not decode changes nothing.
 
 Unix sockets in `/run/reprise-login` (`0755`, root):
 

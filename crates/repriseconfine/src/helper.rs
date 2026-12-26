@@ -82,11 +82,17 @@ pub fn find(name: &str) -> Result<PathBuf, String> {
     Err(format!("no {name} ({})", tried.join("; ")))
 }
 
+/// The user and the group `nobody`.
+const NOBODY: u32 = 65534;
+
 /// `program` with no environment but LD_LIBRARY_PATH (for build-tree runs), so nothing like
-/// GLIBC_TUNABLES reaches the confined process.
+/// GLIBC_TUNABLES reaches the confined process. Root starts it as [`NOBODY`], in no other group.
 pub fn command(program: &Path) -> Command {
     let mut c = Command::new(program);
     c.env_clear();
+    if rustix::process::geteuid().is_root() {
+        c.uid(NOBODY).gid(NOBODY);
+    }
     if let Some(dirs) = std::env::var_os("LD_LIBRARY_PATH") {
         c.env("LD_LIBRARY_PATH", dirs);
     }
@@ -749,6 +755,31 @@ mod tests {
         let cwd = std::env::current_dir().unwrap().as_os_str().len();
         let size: usize = size.trim().parse().unwrap();
         assert!(size <= ld + cwd + 48, "{size} bytes of environment");
+    }
+
+    #[test]
+    fn root_starts_no_helper_with_its_own_rights() {
+        const CHILD: &str = "REPRISE_HELPER_OF_ROOT";
+        if std::env::var_os(CHILD).is_some() {
+            // Only root is mapped in the namespace, so the change to nobody fails in it.
+            let started = run(sh("id -u"), io::empty(), cap(16), LONG);
+            assert!(started.is_err(), "{started:?}");
+            return;
+        }
+        let as_root = || {
+            let mut c = Command::new("unshare");
+            c.args(["--user", "--map-root-user"]);
+            c
+        };
+        if !as_root().arg("true").status().is_ok_and(|s| s.success()) {
+            eprintln!("SKIPPED: no user namespace here");
+            return;
+        }
+        let name = "helper::tests::root_starts_no_helper_with_its_own_rights";
+        let mut child = as_root();
+        child.arg(std::env::current_exe().unwrap()).args(["--exact", name]).env(CHILD, "1");
+        let out = child.output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     }
 
     #[test]

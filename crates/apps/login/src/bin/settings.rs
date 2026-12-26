@@ -8,7 +8,8 @@
 //! stores the picture as a PNG, and reloads `reprise-login.service` when it runs.
 //!
 //! Exits: 0 saved; 2 refused, a reason per stderr line; 3 the file changed since it was read;
-//! 1 any other failure, another save holding the lock for 5 s included.
+//! 4 the picture did not decode; 1 any other failure, another save holding the lock for 5 s
+//! included.
 
 use std::ffi::CString;
 use std::io::Read as _;
@@ -38,7 +39,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let picture = Path::new(BACKGROUND_PICTURE);
-    match machinewrite::apply(&input, Path::new(MACHINE_CONFIG), picture) {
+    match machinewrite::apply(&input, Path::new(MACHINE_CONFIG), picture, &machinewrite::decode) {
         Ok(()) => {}
         Err(Error::Invalid(warnings)) => {
             for w in warnings {
@@ -49,6 +50,10 @@ fn main() -> ExitCode {
         Err(Error::Changed) => {
             eprintln!("{MACHINE_CONFIG} changed since the settings were read");
             return ExitCode::from(3);
+        }
+        Err(Error::Picture(why)) => {
+            eprintln!("the background picture: {why}");
+            return ExitCode::from(4);
         }
         Err(Error::Busy) => {
             eprintln!("another save of {MACHINE_CONFIG} is under way; try again");

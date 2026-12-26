@@ -870,6 +870,7 @@ loginhost-unusable =
 
     { $warnings }
 loginhost-bad-background = { $path } can't be the login screen's background: { $why }.
+loginhost-picture-not-decoded = The picture for the login screen's background could not be read. Try again, or pick another picture.
 loginhost-picture-too-large = '{ $name }' is larger than { $mb } MB, too large for the login screen.
 loginhost-picture-not-supported = '{ $name }' is not a PNG, JPEG or BMP picture, which the login screen shows.
 loginhost-cannot-open = Cannot open '{ $name }': { $why }.

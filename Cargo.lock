@@ -5337,7 +5337,10 @@ dependencies = [
  "libc",
  "log",
  "reprise-accounts-helper",
+ "reprise-decode",
+ "reprise-decode-protocol",
  "reprisebus",
+ "repriseconfine",
  "repriselogin",
  "reprisepam",
  "rustix 1.1.6",
@@ -5965,6 +5968,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "log",
+ "rustix 1.1.6",
 ]
 
 [[package]]

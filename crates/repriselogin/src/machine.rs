@@ -16,7 +16,7 @@ pub use outputs::{
     monitor_ok, roomy,
 };
 #[cfg(feature = "picture")]
-pub use picture::decode_picture;
+pub use picture::check_picture;
 
 pub const MACHINE_CONFIG: &str = "/etc/reprise/login.toml";
 /// Root's, readable by all; `reprise-login-settings` writes it.

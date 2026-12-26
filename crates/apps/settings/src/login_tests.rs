@@ -713,6 +713,13 @@ fn each_helper_exit_tells_its_own_message() {
             .into())
     );
     assert_eq!(
+        told(4, "the background picture: the decoder crashed (SIGSEGV)\n"),
+        Err("The login manager's settings could not be saved.\n\n\
+             The picture for the login screen's background could not be read. Try again, or pick \
+             another picture."
+            .into())
+    );
+    assert_eq!(
         exits(126, "Error executing command as another user: Request dismissed\n"),
         Err(Unsaved::Dismissed),
         "the prompt dismissed"
@@ -1323,7 +1330,14 @@ fn a_picture_the_helper_would_refuse_is_named_before_the_password() {
     let whole = png();
     let mut wide = io::Cursor::new(Vec::new());
     (image::GrayImage::new(16385, 1).write_to(&mut wide, image::ImageFormat::Png)).unwrap();
+    let mut many = io::Cursor::new(Vec::new());
+    (image::RgbImage::new(1, 1).write_to(&mut many, image::ImageFormat::Bmp)).unwrap();
+    let mut many = many.into_inner();
+    // The width and the height, after the file header and the size of the next one.
+    many[18..22].copy_from_slice(&8001u32.to_le_bytes());
+    many[22..26].copy_from_slice(&8000u32.to_le_bytes());
     for (name, bytes, why) in [
+        ("many.bmp", many, "the picture has more than 64 million pixels"),
         ("cut.png", whole[..whole.len() - 20].to_vec(), "the picture is damaged or cut short"),
         ("wide.png", wide.into_inner(), "the picture is wider or taller than 16384 pixels"),
     ] {

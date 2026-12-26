@@ -20,7 +20,9 @@ path = "src/bin/settings.rs"
 
 [dependencies]
 reprise-accounts-helper = { path = "../accounts-helper" }
-repriselogin = { path = "../../repriselogin", features = ["picture"] }
+reprise-decode-protocol = { path = "../../reprisedecodeproto" }
+repriseconfine = { path = "../../repriseconfine" }
+repriselogin = { path = "../../repriselogin" }
 reprisepam = { path = "../../reprisepam" }
 serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
@@ -36,5 +38,6 @@ tokio = { workspace = true, features = ["rt", "net", "time", "macros", "io-util"
 zbus.workspace = true
 
 [dev-dependencies]
+reprise-decode = { path = "../decode" }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

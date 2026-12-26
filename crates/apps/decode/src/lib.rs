@@ -63,7 +63,7 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write, r: Request) -> io::
         Format::Jxl => (jxl::first_frame(&bytes, r.pixels, r.deadline), "a JPEG XL"),
         Format::Avif => (avif::first_frame(&bytes, r.pixels, r.deadline), "an AVIF"),
         Format::Heic => (hevc::first_frame(&bytes, r.pixels, r.deadline), "a HEIC"),
-        Format::Photo => (photo::first_frame(&bytes, r.pixels), "a TIFF, WebP or GIF"),
+        Format::Photo => (photo::first_frame(&bytes, r.pixels), "a photo"),
     };
     drop(bytes);
     let reply = match decoded {

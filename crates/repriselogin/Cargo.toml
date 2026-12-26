@@ -11,7 +11,7 @@ description = "The wire protocol of reprise-login with its greeter, user session
 workspace = true
 
 [features]
-# `machine::decode_picture`, for reprise-login-settings and Settings.
+# `machine::check_picture`, for Settings.
 picture = ["dep:image"]
 
 [dependencies]
