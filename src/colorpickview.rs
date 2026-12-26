@@ -628,6 +628,17 @@ mod tests {
     }
 
     #[test]
+    fn no_color_picker_opens_under_the_lock() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        assert_eq!(open_over_flat(&mut h), ["TEST-1"]);
+        h.state.cancel_color_pick();
+        crate::lockview::lock(&mut h.state);
+        assert!(open_over_flat(&mut h).is_empty(), "no still is taken");
+        assert!(h.state.panels.colorpick.is_none());
+    }
+
+    #[test]
     fn the_color_picker_closes_as_lock_mode_begins_and_as_it_ends() {
         let mut h = Harness::new();
         h.output("eDP-1", 1920, 1080);
