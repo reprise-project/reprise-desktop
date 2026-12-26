@@ -1495,25 +1495,25 @@ impl FileDlg {
             form::Key::Edit(ek) => form::flat_key(ek)?,
             k => k.clone(),
         };
-        Some(match key {
-            form::Key::Up | form::Key::Down => {
-                let step = if matches!(key, form::Key::Up) { -1 } else { 1 };
-                match tree.step(step, &tl) {
-                    true => Event::Redraw,
-                    false => Event::None,
-                }
-            }
+        let rows = tl.rows as i64;
+        let moved = match key {
+            form::Key::Up => tree.step(-1, &tl),
+            form::Key::Down => tree.step(1, &tl),
+            form::Key::PageUp => tree.step(-rows, &tl),
+            form::Key::PageDown => tree.step(rows, &tl),
+            form::Key::Home => tree.step(i64::MIN / 2, &tl),
+            form::Key::End => tree.step(i64::MAX / 2, &tl),
             form::Key::Right => {
                 tree.expand_selected(&tl);
-                Event::Redraw
+                true
             }
-            form::Key::Left => match tree.collapse_selected(&tl) {
-                true => Event::Redraw,
-                false => Event::None,
-            },
-            form::Key::Enter | form::Key::Space => self.open_pane_row(),
+            form::Key::Left => tree.collapse_selected(&tl),
+            form::Key::Char(ch) => tree.jump(ch, &tl)?,
+            form::Key::Space if tree.typed.takes(' ') => tree.jump(' ', &tl)?,
+            form::Key::Enter | form::Key::Space => return Some(self.open_pane_row()),
             _ => return None,
-        })
+        };
+        Some(if moved { Event::Redraw } else { Event::None })
     }
 
     pub(super) fn chrome_shortcut(&mut self, sym: u32, ctrl: bool, alt: bool) -> Option<Event> {
