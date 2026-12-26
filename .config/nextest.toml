@@ -1,7 +1,8 @@
 nextest-version = { required = "0.9.149" }
 
 [test-groups]
-# Each headless EGL context (llvmpipe in CI) starts its own render thread pool.
+# Each headless EGL context (llvmpipe in CI) starts its own render thread pool. A test that makes
+# one outside this group fails: name it `gl_..`, or list its module below when most tests do.
 headless-gl = { max-threads = 2 }
 
 [profile.default]
@@ -12,8 +13,8 @@ final-status-level = "slow"
 # The only retries: a GL context can fail to come up under load. Pixel and font tests are deterministic.
 [[profile.default.overrides]]
 filter = '''
-binary_id(reprisefx::gpu) | binary_id(reprisefx::fluid) | binary_id(reprisefx::water) | binary_id(reprisefx::strokes)
-| (package(=reprise) & test(/^(magnifier|dmaupload|gpufence|livepreview|waterview|offscreen|readback|glass::tests)::/))
+package(=reprisefx) | test(/::gl_/)
+| (package(=reprise) & test(/^(capture|dimfold|dmaupload|glass::tests|gpufence|livepreview|magnifier|mirror|offscreen|readback|shaders|shmtex|snapshot|waterview)::/))
 '''
 test-group = "headless-gl"
 retries = { backoff = "fixed", count = 2, delay = "1s" }

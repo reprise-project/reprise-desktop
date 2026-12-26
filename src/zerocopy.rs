@@ -791,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn a_commit_copies_its_damage_and_keeps_the_rest_and_the_alpha() {
+    fn gl_a_commit_copies_its_damage_and_keeps_the_rest_and_the_alpha() {
         let mut renderer = reprisefx::headless::renderer();
         // Each row differs and the damage sits in the top row, so a flip shows.
         let first: Vec<u32> = (0..4 * 3).map(|i| 0x8010_2030 + (i / 4) * 0x10).collect();
