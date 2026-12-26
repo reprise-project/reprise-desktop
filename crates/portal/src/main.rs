@@ -2184,15 +2184,14 @@ fn main() {
         appchoose::run_dialog();
         return;
     }
-    // Serve only a session whose compositor is Reprise, and only as long
-    // as it runs (see `owner`). Refusing is no failure of the unit: it
-    // exits cleanly without taking the bus name.
+    // Serve only a session whose compositor is Reprise, and only as long as it runs (see `owner`).
+    // A clean exit without the name leaves dbus-broker waiting for it: every later call hangs.
     let pid = match owner::compositor() {
         Ok(pid) => pid,
         Err(e) => {
             log::warn!("{e}; not serving outside a Reprise session");
             owner::release_frontend();
-            return;
+            std::process::exit(owner::NOT_SERVING);
         }
     };
     log::info!("serving {BUS_NAME}");
