@@ -1,8 +1,8 @@
 //! A process with an SVG decoder set draws every SVG icon through it, never itself.
 
 use reprisekit::icontheme::{
-    IconCache, IconTheme, SvgDrawn, decode, decode_bytes, decode_bytes_at, load_icon,
-    set_svg_decoder,
+    IconCache, IconTheme, SvgDrawn, decode, decode_bytes, decode_bytes_at, decode_file_at,
+    load_icon, set_svg_decoder,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -90,10 +90,13 @@ fn a_process_with_an_svg_decoder_draws_every_svg_icon_through_it() {
     let file = dir.join("red.svg");
     std::fs::write(&file, RED).unwrap();
     assert_eq!(decode(&file, 24).map(|c| c.get(12, 12)), Some(GREEN));
+    let drawn = decode_file_at(&file, &[16, 32, 48], 2);
+    let sides: Vec<_> = drawn.iter().map(|c| c.as_ref().map(|c| c.width)).collect();
+    assert_eq!(sides, [Some(16), Some(32), Some(48)]);
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(
         *ASKED.lock().unwrap(),
-        [vec![16], vec![16], vec![16], vec![16], vec![16, 32], vec![24]],
+        [vec![16], vec![16], vec![16], vec![16], vec![16, 32], vec![24], vec![32, 64, 96]],
         "one call per icon, every size that fits in it"
     );
 }

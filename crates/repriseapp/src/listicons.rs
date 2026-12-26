@@ -9,7 +9,7 @@ use crate::Waker;
 use reprisefs::listing::Item;
 use reprisekit::controls::shellview::{self, Entry};
 use reprisekit::icontheme::{
-    IconCache, IconTheme, LISTING_PX, ListingIcons, decode_file, load_icon,
+    IconCache, IconTheme, LISTING_PX, ListingIcons, decode_file_at, load_icon,
 };
 use reprisekit::raster::Canvas;
 
@@ -18,15 +18,15 @@ type Art = Vec<(String, Vec<(i32, Option<Canvas>)>)>;
 
 /// A theme name among `files` loads from `theme`.
 fn decode_art(files: Vec<String>, sizes: &[i32], scale: i32, theme: Option<&IconTheme>) -> Art {
-    let load = |f: &str, px| match theme.filter(|_| !f.starts_with('/')) {
-        Some(theme) => load_icon(theme, f, px, scale),
-        None => decode_file(Path::new(f), px, scale),
+    let load = |f: &str| match theme.filter(|_| !f.starts_with('/')) {
+        Some(theme) => sizes.iter().map(|&px| load_icon(theme, f, px, scale)).collect(),
+        None => decode_file_at(Path::new(f), sizes, scale),
     };
     files
         .into_iter()
         .map(|f| {
-            let a = sizes.iter().map(|&px| (px, load(&f, px))).collect();
-            (f, a)
+            let art = sizes.iter().copied().zip(load(&f)).collect();
+            (f, art)
         })
         .collect()
 }
