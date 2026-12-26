@@ -285,7 +285,12 @@ impl CopyProgress {
     }
 
     /// `now_ms` counts from the job's start; true when the dialog draws differently.
-    pub fn update(&mut self, status: Status, now_ms: u64) -> bool {
+    pub fn update(&mut self, mut status: Status, now_ms: u64) -> bool {
+        let written = status.total_bytes > 0 && status.bytes >= status.total_bytes;
+        // A move flushes each item before it lands, still in the copying phase.
+        if status.phase == Phase::Copying && written && !held(&status) && !self.kind.by_items() {
+            status.phase = Phase::Finishing;
+        }
         let running = status.phase == Phase::Copying && !status.paused && !status.asking;
         let dt = self.clock.map_or(0, |c| now_ms.saturating_sub(c));
         let frame = self.anim_ms / FRAME_MS;
@@ -1202,11 +1207,13 @@ mod tests {
 
     #[test]
     fn finishing_fills_the_bar_and_names_the_drive() {
-        let mut cp = CopyProgress::new(Kind::Move, "a", "KINGSTON", SKY);
-        cp.update(Status { phase: Phase::Finishing, ..copying(90, 100) }, 0);
-        assert_eq!(cp.fraction(), 1.0);
-        assert_eq!(cp.remaining(), "Finishing: writing to KINGSTON...");
-        assert_eq!(cp.title(), "Moving...");
+        for (phase, bytes) in [(Phase::Finishing, 90), (Phase::Copying, 100)] {
+            let mut cp = CopyProgress::new(Kind::Move, "a", "KINGSTON", SKY);
+            cp.update(Status { phase, ..copying(bytes, 100) }, 0);
+            assert_eq!(cp.fraction(), 1.0, "{phase:?}");
+            assert_eq!(cp.remaining(), "Finishing: writing to KINGSTON...", "{phase:?}");
+            assert_eq!(cp.title(), "Moving...");
+        }
     }
 
     #[test]
