@@ -68,12 +68,10 @@ impl Form {
             (Control::Combo(c), Part::Edit(_)) if c.enabled => Light::Field,
             (Control::HotKey(h), Part::Body) if h.enabled => Light::Body,
             (Control::Memo(m), Part::Memo(_)) if m.enabled => Light::Body,
-            // Only a vertical bar steps on a tick, which has no text to measure a cell with.
-            (Control::Memo(m), Part::MemoBar { hit, span, .. })
-                if m.enabled && span.axis() == Axis::Vertical =>
-            {
-                Light::Bar(hit.part()?)
-            }
+            (Control::Memo(m), Part::MemoBar { hit, span, .. }) if m.enabled => match span.axis() {
+                Axis::Vertical => Light::Bar(hit.part()?),
+                Axis::Horizontal => Light::Across(hit.part()?),
+            },
             (Control::IconList(_), Part::IconList(iconlist::Hit::Bar(b))) => Light::Bar(b.part()?),
             (Control::IconList(_), Part::IconList(_)) => Light::Body,
             (Control::Arrange(a), Part::Tile { .. }) if a.enabled => Light::Body,
@@ -1059,19 +1057,26 @@ impl Form {
     pub fn tick(&mut self, now: Instant) -> Event {
         let lit = self.pointer.lit().and_then(|((_, l), how)| match l {
             Light::Bar(part) => Some(((Axis::Vertical, part), how)),
+            Light::Across(part) => Some(((Axis::Horizontal, part), how)),
             _ => None,
         });
-        let Some(Drag::Bar { item, thumb } | Drag::Memo { item, thumb, .. }) = &mut self.drag
-        else {
-            return Event::None;
+        let (item, thumb, span) = match &mut self.drag {
+            Some(Drag::Bar { item, thumb }) => (*item, thumb, None),
+            Some(Drag::Memo { item, thumb, span }) => (*item, thumb, Some(*span)),
+            _ => return Event::None,
         };
-        let item = *item;
         let Some((_, hit)) = thumb.tick(now, lit) else {
             return Event::None;
         };
-        // An icon list steps a column, which the wheel takes a notch for.
-        let line = match self.items[item].control {
-            Control::IconList(_) => WHEEL_ROWS,
+        let line = match (&self.items[item].control, span) {
+            (Control::Memo(memo), Some(span)) => {
+                let to = span.step(self.memo_view_1x(memo), Press::of(hit));
+                let to = self.memo_view_device(memo, to);
+                let moved = memo.view.replace(to) != to;
+                return if moved { Event::Redraw } else { Event::None };
+            }
+            // It steps a column, which the wheel takes a notch for.
+            (Control::IconList(_), _) => WHEEL_ROWS,
             _ => 1,
         };
         let by = Press::of(hit).by(line.into(), 0) as i32;

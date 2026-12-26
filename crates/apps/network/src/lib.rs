@@ -980,6 +980,7 @@ impl NetApp {
             }
             Event::Pointer(PointerInput::Motion { x, y }) => self.folder.motion(x, y, ctx),
             Event::Pointer(PointerInput::Release { .. }) => self.folder.release(ctx),
+            Event::Tick => self.folder.tick(ctx),
             Event::Pointer(PointerInput::Leave) => self.folder.leave(ctx),
             Event::Pointer(PointerInput::Scroll { rows, .. }) => self.folder.wheel(rows, ctx),
             Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => {
@@ -988,6 +989,7 @@ impl NetApp {
             Event::Blink if self.folder.blinks() => folder::Outcome::Redraw,
             _ => return Reply::none(),
         };
+        ctx.tick_while(self.folder.pane.bar.ticking());
         self.folder_outcome(out, ctx)
     }
 
@@ -1416,11 +1418,13 @@ impl NetApp {
                 }
                 Event::Pointer(PointerInput::Motion { x, y }) => c.motion(x, y, ctx),
                 Event::Pointer(PointerInput::Release { .. }) => c.release(ctx),
+                Event::Tick => c.tick(ctx),
                 Event::Pointer(PointerInput::Leave) => c.leave(ctx),
                 Event::Pointer(PointerInput::Scroll { rows, .. }) => c.scroll(rows),
                 _ => return Reply::none(),
             }
         };
+        ctx.tick_while(self.chooser.as_ref().is_some_and(chooser::Chooser::ticking));
         self.chooser_outcome(out)
     }
 
@@ -3544,6 +3548,25 @@ mod tests {
     }
 
     #[test]
+    fn a_held_arrow_scrolls_the_networks_on_until_the_release() {
+        let (mut app, _sent) = with_radios(&["/dev/1"]);
+        let names: Vec<_> = (0..40).map(|i| (format!("/ap/{i}"), format!("Net {i}"))).collect();
+        let aps: Vec<_> = names.iter().map(|(p, n)| (p.as_str(), n.as_str())).collect();
+        scanned(&mut app, scanning(&aps));
+        app.open_chooser("/dev/1");
+        let mut ctx = test_ctx((chooser::CLIENT.0, 200));
+        app.event(CHOOSER, Event::Resized, &mut ctx);
+        let (pane, list) = app.chooser.as_ref().unwrap().layout(&ctx);
+        for (r, in_pane) in [(pane, true), (list, false)] {
+            let down = (r.right() - 7, r.bottom() - 7);
+            repriseapp::hold_arrow_for_tests(&mut app, CHOOSER, down, &mut ctx, |a| {
+                let c = a.chooser.as_ref().unwrap();
+                if in_pane { c.pane.top as usize } else { c.list.top }
+            });
+        }
+    }
+
+    #[test]
     fn a_key_prompt_keeps_its_text_when_its_network_leaves_the_scan_and_names_no_access_point() {
         let mut ctx = test_ctx(folder::CLIENT);
         let (mut app, sent) = with_radios(&["/dev/1"]);
@@ -3866,6 +3889,17 @@ mod tests {
             all
         };
         assert!(drawn(&mut app, &s));
+        let mut held = test_ctx((420, 120));
+        let (r, main) = (app.folder.layout(&held), repriseapp::MAIN);
+        let list = app.folder.list.layout(r.1, &held).scrollbar.expect("the VPNs overflow");
+        for (r, pane) in [(r.0, true), (list, false)] {
+            let down = (r.right() - 5, r.bottom() - 5);
+            repriseapp::hold_arrow_for_tests(&mut app, main, down, &mut held, |a| match pane {
+                true => a.folder.pane.top as usize,
+                false => a.folder.list.view.top,
+            });
+        }
+        app.folder.list.view.top = 0;
         app.folder.list.view.selection.set_only(Some(0));
         app.folder.wheel(40, &test_ctx((420, 200)));
         let top = app.folder.list.view.top;

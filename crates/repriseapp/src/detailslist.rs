@@ -2,7 +2,7 @@
 //! it, so each window keeps only what its rows mean.
 
 use crate::keys::{self, BoxPaste};
-use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput, PointerInput, Reply};
+use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
 use reprisekit::controls::listview::{self, Column, ListView, Row, Rows};
 use reprisekit::look::widgets::item;
@@ -10,6 +10,7 @@ use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::selection::{Mods, TypeAhead};
 use reprisekit::textedit::{FieldPress, TextEdit, keysym};
+use std::time::Instant;
 
 pub struct List<R: Rows = Vec<Row>> {
     pub view: ListView<R>,
@@ -22,7 +23,10 @@ pub struct List<R: Rows = Vec<Row>> {
 }
 
 /// None for what no list takes: another button, a finger, the pointer leaving.
-pub fn list_input(p: &PointerInput) -> Option<listview::Input> {
+pub fn list_input(ev: &Event) -> Option<listview::Input> {
+    let Event::Pointer(p) = ev else {
+        return (*ev == Event::Tick).then(|| listview::Input::Tick(Instant::now()));
+    };
     Some(match *p {
         PointerInput::Press { x, y, button: BTN_LEFT, .. } => listview::Input::Press(x, y),
         PointerInput::Motion { x, y } => listview::Input::Motion(x, y),
@@ -180,7 +184,7 @@ impl<R: Rows + Default> List<R> {
     }
 
     fn bar_at(&self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> Option<(Axis, ScrollHit)> {
-        if !ctx.styled() || !r.contains(x, y) {
+        if !r.contains(x, y) {
             return None;
         }
         let lay = self.layout(r, ctx);
@@ -230,9 +234,17 @@ impl<R: Rows + Default> List<R> {
                 let at = (self.view.top_in(&lay), self.view.left_in(&lay));
                 let press = listview::Input::Press(x, y);
                 self.view.pointer(press, &lay, r, false);
+                ctx.tick_while(self.view.thumb.ticking());
                 moved((self.view.top_in(&lay), self.view.left_in(&lay)) != at)
             }
         }
+    }
+
+    /// True when a held arrow scrolled.
+    pub fn tick(&mut self, r: Rect, ctx: &Ctx) -> bool {
+        ctx.tick_while(self.view.thumb.ticking());
+        let (lay, tick) = (self.layout(r, ctx), listview::Input::Tick(Instant::now()));
+        self.view.pointer(tick, &lay, r, false) == Some(listview::Took::Moved)
     }
 
     /// True when something moved or lit.

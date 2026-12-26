@@ -19,6 +19,7 @@ use crate::selection::TypeAhead;
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits};
 use accesskit::{NodeId, Role};
+use std::time::Instant;
 
 pub const TILE_H: i32 = 52;
 
@@ -56,7 +57,7 @@ pub struct TileList {
     pub typed: TypeAhead,
     /// The host sets it while the list holds the keyboard.
     pub focus_ring: bool,
-    bar: RowBar,
+    pub bar: RowBar,
     clicks: DoubleClick<usize>,
 }
 
@@ -320,6 +321,12 @@ impl TileList {
 
     pub fn leave(&mut self) -> bool {
         self.bar.leave()
+    }
+
+    /// True when a held arrow scrolled.
+    pub fn tick(&mut self, now: Instant, rect: Rect, u: TextUnits) -> bool {
+        let rows = self.bar.tick(now) as i32;
+        self.scroll(rows, rect, u)
     }
 
     pub fn scroll(&mut self, rows: i32, rect: Rect, u: TextUnits) -> bool {

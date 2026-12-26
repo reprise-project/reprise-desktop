@@ -587,8 +587,10 @@ pub struct FileDlg {
     marquee: Option<shellview::MarqueeDrag>,
     /// A Details divider held: its column, the press's x and the column's width at the press.
     resizing: Option<(usize, i32, i32)>,
-    /// The scrollbar whose thumb the pointer holds.
+    /// The scrollbar whose thumb or arrow the pointer holds.
     thumb: Option<(Bar, ThumbDrag)>,
+    /// The part under the last press, and whether the pointer is on it, kept while `thumb` holds.
+    pressed: Option<(Hit, bool)>,
     /// The left button in File name.
     name_press: FieldPress,
     /// The left button in the rename box.
@@ -809,6 +811,7 @@ impl FileDlg {
             marquee: None,
             resizing: None,
             thumb: None,
+            pressed: None,
             name_press: FieldPress::default(),
             rename_press: FieldPress::default(),
             expected: None,

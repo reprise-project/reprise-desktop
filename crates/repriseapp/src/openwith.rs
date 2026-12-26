@@ -98,6 +98,7 @@ impl ChooserInput {
             Event::Pointer(PointerInput::Scroll { x, y, rows }) => {
                 ow.wheel(ow.hit(lay, *x, *y), *rows)
             }
+            Event::Tick => ow.tick(std::time::Instant::now()),
             _ => openwith::Event::None,
         }
     }

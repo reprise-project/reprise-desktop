@@ -143,7 +143,7 @@ pub enum Outcome {
 pub struct Window {
     pub form: Form,
     /// Rows are greyed where this account cannot install the update.
-    list: ListView,
+    pub list: ListView,
     rows: Vec<Update>,
     /// The keys of the updates left out one by one.
     unchecked: BTreeSet<String>,

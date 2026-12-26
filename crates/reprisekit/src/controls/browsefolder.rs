@@ -5,16 +5,18 @@
 use crate::access::{self, Tree};
 use crate::classic::widgets::BarHit;
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::controls::treeview::{self, Path, TreeView};
 use crate::controls::{fit, form};
 use crate::cues::Cues;
 use crate::look::Paint;
 use crate::look::widgets::{draw_button, draw_dialog_band, draw_size_grip, item};
-use crate::pointer::{Click, Pointer};
+use crate::pointer::{Axis, Click, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::text::{self, Align, TextRenderer, access_key};
 use crate::textedit::{EditKey, FieldPress, TextEdit};
 use crate::theme::ColorScheme;
+use std::time::Instant;
 
 pub const CLIENT: (i32, i32) = (318, 351);
 pub const MIN: (i32, i32) = (310, 262);
@@ -46,7 +48,6 @@ const ACCEPT: Rect = Rect::new(147, 317, 75, 23);
 const CANCEL: Rect = Rect::new(228, 317, 75, 23);
 const GRIP: i32 = 16;
 const LINE_H: i32 = 13;
-const HSCROLL_STEP: i32 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
@@ -83,12 +84,6 @@ pub enum Event {
     Resize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Thumb {
-    Vertical(i32),
-    Horizontal(i32),
-}
-
 pub struct BrowseFolder {
     pub prompt: String,
     pub accept: String,
@@ -100,7 +95,7 @@ pub struct BrowseFolder {
     /// None until the host says the dialog was opened from the keyboard or [`BrowseFolder::cue`]
     /// brings them out.
     cues: Cues,
-    thumb: Option<Thumb>,
+    pub thumb: ThumbDrag,
     buttons: Pointer<Focus>,
     /// Rename boxes opened so far, and the one the last paste ask was made in.
     renames: u32,
@@ -131,7 +126,7 @@ impl BrowseFolder {
             new_folder_enabled: true,
             size: CLIENT,
             cues: Cues::NONE,
-            thumb: None,
+            thumb: ThumbDrag::default(),
             buttons: Pointer::new(),
             renames: 0,
             edit_press: FieldPress::default(),
@@ -373,36 +368,8 @@ impl BrowseFolder {
                 self.set_focus(Focus::Tree);
                 self.toggle(i, tl)
             }
-            Hit::Tree(treeview::Hit::VBar(b)) => {
-                let rows = tl.rows as i64;
-                match b {
-                    BarHit::Back => self.tree.scroll(-1, tl),
-                    BarHit::Forward => self.tree.scroll(1, tl),
-                    BarHit::PageBack => self.tree.scroll(-rows, tl),
-                    BarHit::PageForward => self.tree.scroll(rows, tl),
-                    BarHit::Thumb(grab) => {
-                        self.thumb = Some(Thumb::Vertical(grab));
-                        return Event::None;
-                    }
-                    BarHit::Track => false,
-                };
-                Event::Redraw
-            }
-            Hit::Tree(treeview::Hit::HBar(b)) => {
-                let page = tl.body.width;
-                match b {
-                    BarHit::Back => self.tree.hscroll(-HSCROLL_STEP, tl),
-                    BarHit::Forward => self.tree.hscroll(HSCROLL_STEP, tl),
-                    BarHit::PageBack => self.tree.hscroll(-page, tl),
-                    BarHit::PageForward => self.tree.hscroll(page, tl),
-                    BarHit::Thumb(grab) => {
-                        self.thumb = Some(Thumb::Horizontal(grab));
-                        return Event::None;
-                    }
-                    BarHit::Track => false,
-                };
-                Event::Redraw
-            }
+            Hit::Tree(treeview::Hit::VBar(b)) => self.press_bar(Axis::Vertical, b, tl),
+            Hit::Tree(treeview::Hit::HBar(b)) => self.press_bar(Axis::Horizontal, b, tl),
             Hit::Tree(treeview::Hit::Nothing) | Hit::Edit => Event::None,
             Hit::NewFolder | Hit::Accept | Hit::Cancel => {
                 let b = button_of(hit).expect("a button hit");
@@ -414,6 +381,23 @@ impl BrowseFolder {
                 Event::Redraw
             }
             Hit::Grip => Event::Resize,
+        }
+    }
+
+    fn press_bar(&mut self, axis: Axis, hit: BarHit, tl: &treeview::Layout) -> Event {
+        self.tree.bars.press_bar(hit.part().map(|p| (axis, p)));
+        match self.thumb.press(axis, hit) {
+            Press::Grab => return Event::None,
+            by => self.tree.bar_by(axis, by, tl),
+        };
+        Event::Redraw
+    }
+
+    /// While `thumb` says that an arrow is held.
+    pub fn tick(&mut self, now: Instant, lay: &Layout) -> Event {
+        match self.thumb.tick(now, self.tree.bars.lit()) {
+            Some((axis, hit)) if self.tree.bar_by(axis, Press::of(hit), &lay.tree) => Event::Redraw,
+            _ => Event::None,
         }
     }
 
@@ -435,26 +419,20 @@ impl BrowseFolder {
             };
             return if moved { Event::Redraw } else { Event::None };
         }
-        let over = self.hit(lay, x, y).and_then(button_of).filter(|_| self.thumb.is_none());
+        let bar = self.thumb.holding() || self.thumb.ticking();
+        if bar {
+            self.tree.bars.motion(self.tree.hit(tl, x, y).bar());
+        }
+        let over = self.hit(lay, x, y).and_then(button_of).filter(|_| !bar);
         let lit = self.buttons.motion(over);
-        let free = self.thumb.is_none() && !self.buttons.holding();
+        let free = !bar && !self.buttons.holding();
         let hot = if free { self.tree.hover(tl, text, px, x, y) } else { self.tree.unhover() };
-        let moved = match self.thumb {
-            Some(Thumb::Vertical(grab)) => {
-                let top = self.tree.top_at(tl, y, grab);
-                std::mem::replace(&mut self.tree.top, top) != top
-            }
-            Some(Thumb::Horizontal(grab)) => {
-                let left = self.tree.left_at(tl, x, grab);
-                std::mem::replace(&mut self.tree.left, left) != left
-            }
-            None => false,
-        };
+        let moved = self.tree.drag_bar(&self.thumb, (x, y), tl);
         if moved || lit || hot { Event::Redraw } else { Event::None }
     }
 
     pub fn release(&mut self) -> Event {
-        self.thumb = None;
+        self.thumb.release();
         self.edit_press.release();
         let held = self.buttons.holding();
         match self.buttons.release() {
@@ -725,6 +703,7 @@ fn draw_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::scrollbar::REPEAT_AFTER;
     use crate::controls::treeview::{Node, Style};
     use crate::look::classic_paint;
     use crate::theme::{FontConfig, Theme};
@@ -1335,6 +1314,17 @@ mod tests {
         d.release();
         assert_eq!(d.motion(&lay, &t, 11, x, y + 80), Event::None);
         assert_eq!(d.tree.top, dragged, "a released thumb stays put");
+        let up = d.hit(&lay, sb.x + 5, sb.y + 3);
+        d.click(&lay, up);
+        let t0 = Instant::now();
+        assert_eq!(d.tick(t0, &lay), Event::None, "the first tick sets the pause");
+        assert_eq!(d.tick(t0 + REPEAT_AFTER, &lay), Event::Redraw);
+        assert_eq!(d.tree.top, dragged - 2, "the press and one repeat");
+        d.motion(&lay, &t, 11, lay.accept.x + 20, lay.accept.y + 10);
+        assert_eq!(d.tick(t0 + 2 * REPEAT_AFTER, &lay), Event::None, "off the arrow");
+        assert_eq!(d.buttons.of(Focus::Accept), crate::pointer::Interaction::Idle);
+        d.release();
+        assert!(!d.thumb.ticking());
     }
 
     #[test]

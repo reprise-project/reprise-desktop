@@ -230,6 +230,7 @@ impl App for Choose {
                 self.input_state.event(&mut self.ow, &lay, &ev, &ctx.theme.metrics)
             }
         };
+        ctx.tick_while(self.ow.bar.ticking());
         match out {
             openwith::Event::None | openwith::Event::Browse => Reply::none(),
             openwith::Event::Redraw => Reply::redraw(),
@@ -496,6 +497,20 @@ mod tests {
         assert_eq!(app.input.choices, update.choices);
         assert_eq!(app.row_icons.len(), 5, "one icon slot per row");
         assert!(app.pending.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_held_arrow_scrolls_the_programs_on_until_the_release() {
+        let ids: Vec<String> = (0..40).map(|i| format!("p{i}")).collect();
+        let apps = ids.iter().map(|id| e(&format!("{id}.desktop"), id, &[])).collect();
+        let mut app = choose(Input { choices: ids, ..Default::default() }, apps);
+        let mut ctx = crate::dialog::test_ctx(100);
+        ctx.size = openwith::client(&ctx.forms().controls());
+        app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        app.arm.focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
+        let sb = app.layout(&ctx).list.scrollbar.expect("40 programs overflow the list");
+        let (main, down) = (repriseapp::MAIN, (sb.x + 5, sb.bottom() - 3));
+        repriseapp::hold_arrow_for_tests(&mut app, main, down, &mut ctx, |a| a.ow.list.top);
     }
 
     #[test]

@@ -321,7 +321,7 @@ impl Lists {
         }
     }
 
-    fn list_mut(&mut self, tab: Tab) -> &mut List {
+    pub(super) fn list_mut(&mut self, tab: Tab) -> &mut List {
         match tab {
             Tab::Files => &mut self.files.list,
             _ => &mut self.threads.list,
@@ -444,6 +444,7 @@ impl Sheet {
                 let moved = self.lists.list_mut(tab).wheel_across(*cols, r, ctx);
                 Took::Taken { redraw: moved }
             }
+            Event::Tick => Took::Pass { redraw: self.lists.list_mut(tab).tick(r, ctx) },
             Event::Key(k) => {
                 if propsheet::page_step(k.sym, k.mods.ctrl, k.mods.shift).is_some() {
                     self.focus_list(false);

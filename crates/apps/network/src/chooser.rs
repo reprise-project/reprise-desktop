@@ -633,6 +633,16 @@ impl Chooser {
         if sorted || lit { Outcome::Redraw } else { Outcome::None }
     }
 
+    pub fn ticking(&self) -> bool {
+        self.list.bar.ticking() || self.pane.bar.ticking()
+    }
+
+    pub fn tick(&mut self, ctx: &Ctx) -> Outcome {
+        let (now, lay) = (Instant::now(), self.pane_layout(ctx));
+        let list = self.list.tick(now, self.list_r(), self.units);
+        if self.pane.tick(now, &lay) || list { Outcome::Redraw } else { Outcome::None }
+    }
+
     pub fn scroll(&mut self, rows: i32) -> Outcome {
         if self.list.scroll(rows, self.list_r(), self.units) {
             Outcome::Redraw

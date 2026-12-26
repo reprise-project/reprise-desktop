@@ -68,11 +68,11 @@ fn past_the_lists_edge_a_tick_scrolls_it_and_the_band_takes_what_came_in() {
     let (lay, corner) = list(&d);
     d.click_at(R, BACKGROUND, Mods::default(), (lay.body.x + 2, corner.1));
     drag_to(&mut d, (lay.body.x + 40, lay.body.y + 2));
-    assert!(!d.marquee_scrolls(R), "inside the list");
+    assert!(!d.ticking(R), "inside the list");
     let before = picked(&d).len();
     drag_to(&mut d, (lay.body.right() + 10, lay.body.y + 2));
-    assert!(d.marquee_scrolls(R));
-    assert!(d.marquee_tick(&text(), 11, R));
+    assert!(d.ticking(R));
+    assert!(d.tick(Instant::now(), &text(), 11, R));
     assert!(d.shell.left > 0, "List scrolls sideways");
     assert!(picked(&d).len() > before);
     assert!(picked(&d).contains(&"00.txt"), "the press's column stays in the band");

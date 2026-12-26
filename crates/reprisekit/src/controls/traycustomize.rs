@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::classic::widgets::BarHit;
 use crate::controls::combo::{self, Combo};
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::{PageScroll, ThumbDrag};
+use crate::controls::scrollbar::{PageScroll, RowBar, ThumbDrag};
 use crate::icon::IconSource;
 use crate::pointer::Pointer;
 use crate::theme::Theme;
@@ -290,7 +290,7 @@ pub struct TrayCustomize {
     pointer: Pointer<Focus>,
     /// The page row whose combo the pointer rests on (Glass).
     hot_row: Option<usize>,
-    thumb: ThumbDrag,
+    bar: RowBar,
     combo_thumb: ThumbDrag,
     /// The most client the host has room for, in px at the text size; `None` has room for all.
     pub room: Option<(i32, i32)>,
@@ -331,7 +331,7 @@ impl TrayCustomize {
             metrics,
             pointer: Pointer::new(),
             hot_row: None,
-            thumb: ThumbDrag::default(),
+            bar: RowBar::default(),
             combo_thumb: ThumbDrag::default(),
             room: None,
             intro: Vec::new(),

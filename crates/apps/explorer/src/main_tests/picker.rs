@@ -382,3 +382,21 @@ fn the_pickers_tree_leaves_out_the_recycle_bin_and_network() {
         ex.dismiss_up(&mut ctx);
     }
 }
+
+#[test]
+fn a_held_arrow_scrolls_the_picker_on_until_the_release() {
+    let (mut ctx, _dir, mut ex) = browse_fixture(test_ctx());
+    ex.open_browse(crate::browse::Pick::Move, &mut ctx);
+    let Some(Dialog::Browse(b)) = ex.dialogs.up_mut() else {
+        panic!("the picker is up");
+    };
+    let row = |i| reprisekit::controls::treeview::Node::new(&format!("Folder {i}"), false);
+    b.bf.tree.roots.extend((0..60).map(row));
+    let sb = browse_state(&ex, &ctx).0.tree.scrollbar.expect("60 folders overflow the tree");
+    let top = |ex: &Explorer| match ex.dialog() {
+        Some(Dialog::Browse(b)) => b.bf.tree.top,
+        _ => panic!("the picker stays"),
+    };
+    let down = (sb.x + 5, sb.bottom() - 3);
+    hold_arrow(ex, DIALOG, down, &mut ctx, top);
+}

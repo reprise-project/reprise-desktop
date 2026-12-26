@@ -897,6 +897,7 @@ impl DiskUsage {
                     let r = self.list_rect(ctx);
                     self.list.follow_pointer(p, r, ctx).redraw
                 }
+                Event::Tick => self.list.tick(self.list_rect(ctx), ctx),
                 _ => false,
             };
         match repriseapp::keys::form_input(&mut self.form, &ev, ctx) {

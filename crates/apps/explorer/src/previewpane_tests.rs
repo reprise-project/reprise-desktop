@@ -348,3 +348,19 @@ fn a_compressed_folders_text_entry_shows_wrapped() {
     wake_until(&mut ex, &mut ctx, |ex| window(ex).is_some());
     assert_eq!(window(&ex), Some(long), "the preview window reads it too");
 }
+
+#[test]
+fn a_held_arrow_scrolls_the_panes_text_on_until_the_release() {
+    let mut ctx = glass(false);
+    let (dir, mut ex) = shown(&mut ctx);
+    std::fs::write(dir.path().join("notes.txt"), "line\n".repeat(200)).expect("write");
+    pick(&mut ex, &["notes.txt"], &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some_and(|t| !t.is_empty()));
+    let frame = ex.shell_layout(&ctx).and_then(|sl| sl.preview).expect("the pane");
+    let p = ex.pane.as_ref().unwrap();
+    let lay = p.qv.text_layout(&p.mono, &p.metrics, split(frame).1).expect("text");
+    let sb = lay.vscroll.expect("200 lines overflow the pane");
+    let down = (sb.x + 5, sb.bottom() - 3);
+    let top = |ex: &Explorer| ex.pane.as_ref().unwrap().qv.view.top;
+    crate::tests::hold_arrow(ex, repriseapp::MAIN, down, &mut ctx, top);
+}

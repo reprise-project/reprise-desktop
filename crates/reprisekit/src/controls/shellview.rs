@@ -61,8 +61,8 @@ pub use note::{Note, no_match, note_rects, on_note_button};
 pub(crate) use rename::draw_wrapped_rename;
 pub use rename::{edit_index_at, rename_rect};
 pub use scroll::{
-    drag_hthumb, drag_thumb, ensure_visible, follow, hpage, hscroll, hstep, page, reveal, scroll,
-    scroll_across, top_in, wheel,
+    bar_by, drag_hthumb, drag_thumb, ensure_visible, follow, hpage, hscroll, hstep, page, reveal,
+    scroll, scroll_across, top_in, wheel,
 };
 pub use scrolled::Place;
 

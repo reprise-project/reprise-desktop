@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Instant;
 
 use crate::access::{
     self, Tree,
@@ -7,7 +8,7 @@ use crate::access::{
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::grouplist::{self, GroupList, Row};
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::ThumbDrag;
+use crate::controls::scrollbar::RowBar;
 use crate::controls::{form, label_rect};
 use crate::cues::Cues;
 use crate::look::Paint;
@@ -15,7 +16,7 @@ use crate::look::widgets::{
     draw_button, draw_checkbox, draw_checkbox_disabled, draw_disabled_label, draw_focus_ring,
     draw_group_box, draw_label,
 };
-use crate::pointer::{Axis, Pointer};
+use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
 use crate::style::Part;
 use crate::text::{Align, TextRenderer, access_key, split_mnemonic, wrap_capped};
@@ -164,7 +165,7 @@ pub struct OpenWith {
     pub browse_enabled: bool,
     pub focus: Focus,
     pointer: Pointer<Focus>,
-    thumb: ThumbDrag,
+    pub bar: RowBar,
     /// The list's rows in view at the last layout's text size: what the keys page and scroll by.
     rows: std::cell::Cell<usize>,
     /// The client height the box must fit in: the list gives up height, down to [`MIN_ROWS`] rows.
@@ -282,7 +283,7 @@ impl OpenWith {
             browse_enabled: true,
             focus: Focus::List,
             pointer: Pointer::new(),
-            thumb: ThumbDrag::default(),
+            bar: RowBar::default(),
             rows: std::cell::Cell::new(ROWS),
             room: None,
         }
@@ -443,7 +444,7 @@ impl OpenWith {
                 let Some(bar) = h.bar() else {
                     return Event::None;
                 };
-                let by = self.thumb.press(Axis::Vertical, bar).by(1, self.rows.get() as i64);
+                let by = self.bar.press(bar).by(1, self.rows.get() as i64);
                 redraw_if(self.list.scroll(by as i32, self.rows.get()))
             }
             Hit::Always => self.arm(Focus::Always),
@@ -487,11 +488,17 @@ impl OpenWith {
     }
 
     pub fn holding(&self) -> bool {
-        self.pointer.holding() || self.thumb.holding()
+        self.pointer.holding() || self.bar.holding()
+    }
+
+    /// While `bar` says that an arrow is held.
+    pub fn tick(&mut self, now: Instant) -> Event {
+        let rows = self.bar.tick(now) as i32;
+        redraw_if(self.list.scroll(rows, self.rows.get()))
     }
 
     pub fn drag(&mut self, lay: &Layout, y: i32) -> Option<Event> {
-        let grab = self.thumb.grab(Axis::Vertical)?;
+        let grab = self.bar.grab()?;
         let top = grouplist::top_at(&self.list, &lay.list, y, grab);
         let moved = top != self.list.top;
         self.list.top = top;
@@ -509,6 +516,10 @@ impl OpenWith {
     }
 
     pub fn motion(&mut self, hit: Option<Hit>) -> Event {
+        self.bar.hover(match hit {
+            Some(Hit::List(h)) => h.bar(),
+            _ => None,
+        });
         if self.pointer.holding() && self.pointer.motion(Self::button(hit)) {
             Event::Redraw
         } else {
@@ -517,7 +528,7 @@ impl OpenWith {
     }
 
     pub fn release(&mut self, hit: Option<Hit>) -> Event {
-        if self.thumb.release() {
+        if self.bar.release() {
             return Event::Redraw;
         }
         if !self.pointer.holding() {
@@ -852,6 +863,7 @@ impl OpenWith {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::scrollbar::REPEAT_AFTER;
     use crate::look::classic_paint;
     use crate::pointer::Interaction;
     use crate::theme::ColorScheme;
@@ -1443,6 +1455,13 @@ mod tests {
         assert_eq!(o.click(above), Event::Redraw);
         assert_eq!(o.list.top, 0, "a page back");
         assert!(!o.holding(), "the track grabs nothing");
+        o.click(o.hit(&l, sb.x + 8, sb.bottom() - 3));
+        let t0 = Instant::now();
+        assert_eq!(o.tick(t0), Event::None, "the first tick sets the pause");
+        assert_eq!(o.tick(t0 + REPEAT_AFTER), Event::Redraw);
+        assert_eq!(o.list.top, 2, "the press and one repeat");
+        o.motion(None);
+        assert_eq!(o.tick(t0 + 2 * REPEAT_AFTER), Event::None, "off the arrow");
     }
 
     #[test]

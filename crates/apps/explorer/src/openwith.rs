@@ -53,6 +53,7 @@ impl Explorer {
             &self.forms.controls(),
         );
         let out = cp.input.event(&mut cp.ow, &lay, &ev, &ctx.theme.metrics);
+        ctx.tick_while(cp.ow.bar.ticking());
         match out {
             openwith::Event::None => Reply::none(),
             openwith::Event::Redraw => Reply::redraw(),

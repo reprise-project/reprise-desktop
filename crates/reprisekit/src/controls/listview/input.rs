@@ -3,10 +3,11 @@
 
 use super::{Hit, Layout, ListView, Rows};
 use crate::controls::form;
-use crate::controls::scrollbar::ThumbDrag;
+use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::pointer::{Axis, Shape};
 use crate::raster::Rect;
 use crate::selection::Mods;
+use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
@@ -15,6 +16,8 @@ pub enum Input {
     Release(i32, i32),
     /// The wheel at (`x`, `y`), turned `rows` rows (positive is down).
     Scroll(i32, i32, i32),
+    /// Sent while `thumb` says that an arrow is held.
+    Tick(Instant),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +46,7 @@ impl<R: Rows> ListView<R> {
                     self.press_check(hit);
                 }
                 self.thumb = ThumbDrag::default();
+                self.bars.press_bar(hit.bar());
                 self.resizing = None;
                 match hit {
                     Hit::Check(i) | Hit::Row(i) => self.select(Some(i), lay),
@@ -51,11 +55,11 @@ impl<R: Rows> ListView<R> {
                     }
                     Hit::VBar(b) => {
                         let by = self.thumb.press(Axis::Vertical, b);
-                        self.scroll(by.by(1, lay.rows as i64), lay);
+                        self.bar_by(Axis::Vertical, by, lay);
                     }
                     Hit::HBar(b) => {
                         let by = self.thumb.press(Axis::Horizontal, b);
-                        self.hscroll(by.by(NUDGE.into(), lay.body.width.into()) as i32, lay);
+                        self.bar_by(Axis::Horizontal, by, lay);
                     }
                     _ => {}
                 }
@@ -66,6 +70,9 @@ impl<R: Rows> ListView<R> {
                 Some(moved(self.motion_check(hit)))
             }
             Input::Motion(x, y) => {
+                if self.thumb.ticking() {
+                    self.bars.motion(self.hit(lay, x, y).bar());
+                }
                 if let Some((i, from, width, _)) = self.resizing {
                     let before = self.columns.get(i).map(|c| c.width);
                     let u = lay.text;
@@ -98,7 +105,20 @@ impl<R: Rows> ListView<R> {
             Input::Scroll(x, y, rows) if rect.contains(x, y) => {
                 Some(moved(self.scroll(rows as i64, lay)))
             }
+            Input::Tick(now) => {
+                let (axis, hit) = self.thumb.tick(now, self.bars.lit())?;
+                Some(moved(self.bar_by(axis, Press::of(hit), lay)))
+            }
             _ => None,
+        }
+    }
+
+    fn bar_by(&mut self, axis: Axis, by: Press, lay: &Layout) -> bool {
+        match axis {
+            Axis::Vertical => self.scroll(by.by(1, lay.rows as i64), lay),
+            Axis::Horizontal => {
+                self.hscroll(by.by(NUDGE.into(), lay.body.width.into()) as i32, lay)
+            }
         }
     }
 
@@ -174,6 +194,7 @@ mod tests {
     use crate::classic::widgets::scrollbar_parts;
     use crate::controls::listview::{Column, Row, layout};
     use crate::controls::metrics::ControlMetrics;
+    use crate::controls::scrollbar::REPEAT_AFTER;
 
     const R: Rect = Rect::new(0, 0, 200, 100);
 
@@ -312,7 +333,15 @@ mod tests {
         let forward = (hb.right() - 3, hb.y + 3);
         lv.pointer(Input::Press(forward.0, forward.1), &lay, R, true);
         assert_eq!(lv.left, NUDGE);
-        lv.pointer(Input::Release(forward.0, forward.1), &lay, R, true);
+        let t0 = Instant::now();
+        let tick = |lv: &mut ListView, at| lv.pointer(Input::Tick(at), &lay, R, true);
+        assert_eq!(tick(&mut lv, t0), None, "the first tick sets the pause");
+        assert_eq!(tick(&mut lv, t0 + REPEAT_AFTER), Some(Took::Moved));
+        assert_eq!(lv.left, 2 * NUDGE);
+        lv.pointer(Input::Motion(5, 5), &lay, R, true);
+        assert_eq!(tick(&mut lv, t0 + 2 * REPEAT_AFTER), None, "off the arrow");
+        lv.pointer(Input::Release(5, 5), &lay, R, true);
+        lv.left = NUDGE;
         let (visible, total) = (lay.body.width as usize, lay.total_w as usize);
         let p = scrollbar_parts(hb, 1, NUDGE as usize, visible, total, true, lay.thumb_min);
         let thumb = p.thumb.expect("a thumb");

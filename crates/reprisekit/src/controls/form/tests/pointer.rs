@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls::scrollbar::REPEAT_AFTER;
 
 fn lit_form() -> Form {
     let mut f = form();
@@ -605,7 +606,7 @@ fn a_motion_on_a_form_with_a_check_box_measures_no_list_rows() {
 #[test]
 fn a_held_list_arrow_scrolls_on_ticks_until_the_release() {
     use crate::classic::widgets::BarHit;
-    use crate::controls::scrollbar::{REPEAT_AFTER, REPEAT_EVERY};
+    use crate::controls::scrollbar::REPEAT_EVERY;
     let names: Vec<String> = (0..20).map(|i| format!("item {i}")).collect();
     let icons = iconlist::IconList::new(names.clone(), vec![None; 20], None);
     let r = Rect::new(10, 10, 140, 80);
@@ -636,4 +637,30 @@ fn a_held_list_arrow_scrolls_on_ticks_until_the_release() {
         f.release();
         assert!(!f.ticking());
     }
+}
+
+#[test]
+fn a_held_arrow_of_a_memos_bottom_bar_goes_on_by_the_presss_step() {
+    let t = tr();
+    let r = Rect::new(10, 10, 140, 80);
+    let f = &mut Form::new(vec![Item::memo("log", r, &"a long line ".repeat(20), true)]);
+    drawn(f, &Theme::default());
+    let on_arrow = |x: &i32| {
+        use crate::classic::widgets::BarHit::Forward;
+        let hit = f.hit(*x, r.bottom() - 6, &t, PX);
+        matches!(hit.map(|h| h.part), Some(Part::MemoBar { hit: Forward, .. }))
+    };
+    let x = (r.x..r.right()).find(on_arrow).expect("a bottom bar");
+    let left = |f: &Form| match &f.items[0].control {
+        Control::Memo(m) => m.view.get().left,
+        _ => unreachable!(),
+    };
+    f.click(f.hit(x, r.bottom() - 6, &t, PX));
+    let (t0, step) = (std::time::Instant::now(), left(f));
+    assert!(step > 0 && f.ticking());
+    assert_eq!(f.tick(t0), Event::None, "the first tick sets the pause");
+    assert_eq!(f.tick(t0 + REPEAT_AFTER), Event::Redraw);
+    assert_eq!(left(f), 2 * step);
+    f.motion(0, 0, None);
+    assert_eq!(f.tick(t0 + 2 * REPEAT_AFTER), Event::None, "off the arrow");
 }

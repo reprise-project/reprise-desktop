@@ -2,9 +2,9 @@ use super::details::{details_in, with_details};
 use super::{Layout, Mode, ShellView};
 use crate::classic::widgets::{ScrollParts, scrollbar_parts, scrollbar_pos_at};
 use crate::controls::listview;
-use crate::controls::scrollbar::{self, PageScroll};
+use crate::controls::scrollbar::{self, PageScroll, Press};
 use crate::controls::shellgrid;
-use crate::pointer::{COLUMN_PX, WHEEL_ROWS};
+use crate::pointer::{Axis, COLUMN_PX, WHEEL_ROWS};
 use crate::raster::Rect;
 
 /// Scrolls the focused cell into view, for a host to call after a pick made without a `Layout`,
@@ -111,6 +111,17 @@ pub fn page(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
             let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text).cell.1.max(1);
             scroll(sv, by * (lay.body.height / pitch).max(1), lay)
         }
+    }
+}
+
+/// A step of the bar along `axis`. True when the offset moved.
+pub fn bar_by(sv: &mut ShellView, axis: Axis, by: Press, lay: &Layout) -> bool {
+    match (axis, by) {
+        (Axis::Vertical, Press::Lines(n)) => scroll(sv, n as i32, lay),
+        (Axis::Vertical, Press::Pages(n)) => page(sv, n as i32, lay),
+        (Axis::Horizontal, Press::Lines(n)) => hstep(sv, n as i32, lay),
+        (Axis::Horizontal, Press::Pages(n)) => hpage(sv, n as i32, lay),
+        (_, Press::Grab | Press::Nothing) => false,
     }
 }
 

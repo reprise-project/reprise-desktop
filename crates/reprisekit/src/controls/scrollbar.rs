@@ -101,18 +101,24 @@ impl ThumbDrag {
         self.next.is_some()
     }
 
+    /// A host tick at `now`: whether the held arrow repeats, wherever the pointer is.
+    pub fn due(&mut self, now: Instant) -> bool {
+        let Some(next) = self.next.as_mut() else {
+            return false;
+        };
+        let due = next.is_some_and(|at| at <= now);
+        if due || next.is_none() {
+            *next = Some(now + if due { REPEAT_EVERY } else { REPEAT_AFTER });
+        }
+        due
+    }
+
     /// A host tick at `now`: the arrow to scroll by as if it was pressed again, once the held one
     /// repeats and while `lit`, the bars' lit part, says that the pointer is on it.
     pub fn tick(&mut self, now: Instant, lit: Lit<(Axis, ScrollHit)>) -> Option<(Axis, BarHit)> {
-        let next = self.next.as_mut()?;
-        let Some(at) = *next else {
-            *next = Some(now + REPEAT_AFTER);
-            return None;
-        };
-        if now < at {
+        if !self.due(now) {
             return None;
         }
-        *next = Some(now + REPEAT_EVERY);
         match lit? {
             ((axis, ScrollHit::Back), Interaction::Pressed) => Some((axis, BarHit::Back)),
             ((axis, ScrollHit::Forward), Interaction::Pressed) => Some((axis, BarHit::Forward)),
@@ -164,7 +170,7 @@ impl RowBar {
 
     /// The pointer left the bar's surface. True when the lit part changed.
     pub fn leave(&mut self) -> bool {
-        self.bars.leave()
+        self.bars.motion(None)
     }
 
     pub fn lit(&self) -> Lit<ScrollHit> {
@@ -326,6 +332,9 @@ mod tests {
         assert!(b.release());
         assert!(!b.holding());
         assert_eq!(b.tick(t0 + REPEAT_AFTER + 3 * REPEAT_EVERY), 0);
+        b.press(BarHit::Back);
+        b.leave();
+        assert_eq!((b.ticking(), b.lit()), (true, None), "off the bar's surface");
         assert_eq!(b.press(BarHit::PageBack).by(1, 6), -6, "the track pages");
         assert!(!b.holding(), "the track holds nothing");
     }

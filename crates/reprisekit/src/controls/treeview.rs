@@ -21,7 +21,7 @@ use crate::classic::widgets::{self, Axis, ScrollHit, axis_lit};
 use crate::classic::widgets::{BarHit, ScrollParts, bar_hit};
 use crate::controls::listview;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::scrollbar::{self, RowScroll};
+use crate::controls::scrollbar::{self, Press, RowScroll, ThumbDrag};
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_hscrollbar, draw_scrollbar};
@@ -857,6 +857,28 @@ impl TreeView {
         let max = self.max_top(lay).max(self.top) as i64;
         let top = (self.top as i64 + by).clamp(0, max) as usize;
         self.set_top(top)
+    }
+
+    /// A step of the bar along `axis`. True when it scrolled.
+    pub fn bar_by(&mut self, axis: Axis, by: Press, lay: &Layout) -> bool {
+        let page = lay.body.width.into();
+        match axis {
+            Axis::Vertical => self.scroll(by.by(1, lay.rows as i64), lay),
+            Axis::Horizontal => self.hscroll(by.by(listview::NUDGE.into(), page) as i32, lay),
+        }
+    }
+
+    /// The held thumb follows the pointer to (`x`, `y`). True when it scrolled.
+    pub fn drag_bar(&mut self, held: &ThumbDrag, (x, y): (i32, i32), lay: &Layout) -> bool {
+        if let Some(grab) = held.grab(Axis::Vertical) {
+            let top = self.top_at(lay, y, grab);
+            return self.set_top(top);
+        }
+        let Some(grab) = held.grab(Axis::Horizontal) else {
+            return false;
+        };
+        let left = self.left_at(lay, x, grab);
+        std::mem::replace(&mut self.left, left) != left
     }
 
     /// The way a drag of files at `at` scrolls the tree by resting near its top or bottom.

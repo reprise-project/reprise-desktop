@@ -1,6 +1,6 @@
 use crate::classic::widgets::{BarHit, LINE_H, scrollbar_parts, scrollbar_pos_at};
 use crate::controls::{combo, form};
-use crate::pointer::{Axis, WHEEL_ROWS};
+use crate::pointer::WHEEL_ROWS;
 use crate::text::access_key;
 
 use super::layout::Layout;
@@ -189,7 +189,7 @@ impl TrayCustomize {
             }
             Hit::Bar(bar) if self.list_enabled() => {
                 let page = self.page() as i64;
-                let by = self.thumb.press(Axis::Vertical, bar).by(1, page);
+                let by = self.bar.press(bar).by(1, page);
                 redraw_if(self.scroll(by as i32) || matches!(bar, BarHit::Thumb(_)))
             }
             Hit::PageBar(bar) => {
@@ -216,20 +216,20 @@ impl TrayCustomize {
 
     pub fn holding(&self) -> bool {
         self.pointer.holding()
-            || self.thumb.holding()
+            || self.bar.holding()
             || self.combo_thumb.holding()
             || self.page_scroll.bar.holding()
     }
 
-    /// While the page's arrow is held the host sends [`TrayCustomize::tick`].
+    /// While an arrow is held the host sends [`TrayCustomize::tick`].
     pub fn ticking(&self) -> bool {
-        self.page_scroll.bar.ticking()
+        self.page_scroll.bar.ticking() || self.bar.ticking()
     }
 
-    /// A held page arrow steps once it repeats.
+    /// A held arrow steps once it repeats.
     pub fn tick(&mut self, now: std::time::Instant) -> Event {
-        let to = self.page_scroll.tick(now);
-        redraw_if(to.is_some_and(|to| self.scroll_page_to(to)))
+        let (rows, to) = (self.bar.tick(now) as i32, self.page_scroll.tick(now));
+        redraw_if(self.scroll(rows) || to.is_some_and(|to| self.scroll_page_to(to)))
     }
 
     /// `None` with no thumb held.
@@ -244,7 +244,7 @@ impl TrayCustomize {
         if let (Some((_, cl)), true) = (&lay.combo, self.combo_thumb.holding()) {
             return Some(redraw_if(self.combo.drag_bar(cl, &self.combo_thumb, y)));
         }
-        let grab = self.thumb.grab(Axis::Vertical)?;
+        let grab = self.bar.grab()?;
         let sb = lay.vbar?;
         let slots = self.slots();
         let parts = scrollbar_parts(sb, 1, self.top, lay.page, slots.len(), false, lay.thumb_min);
@@ -266,6 +266,10 @@ impl TrayCustomize {
     pub fn motion(&mut self, hit: Option<Hit>) -> Event {
         let held = self.pointer.holding();
         let mut changed = self.pointer.motion(Self::button(hit));
+        self.bar.hover(match hit {
+            Some(Hit::Bar(b)) => Some(b),
+            _ => None,
+        });
         changed |= self.page_scroll.bar.hover(match hit {
             Some(Hit::PageBar(b)) => Some(b),
             _ => None,
@@ -298,7 +302,7 @@ impl TrayCustomize {
 
     /// The held push button or box acts if the release lands on it.
     pub fn release(&mut self, hit: Option<Hit>) -> Event {
-        if self.thumb.release() | self.combo_thumb.release() | self.page_scroll.bar.release() {
+        if self.bar.release() | self.combo_thumb.release() | self.page_scroll.bar.release() {
             return Event::Redraw;
         }
         if !self.pointer.holding() {

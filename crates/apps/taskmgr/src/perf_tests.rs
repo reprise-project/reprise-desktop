@@ -333,6 +333,22 @@ fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_bac
     let row = t.perf.sensors.view.selection.focus;
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_ne!(t.perf.sensors.view.selection.focus, row, "Down moves in the sensors");
+    let more = t.perf.sensors.view.rows[0].clone();
+    t.perf.sensors.view.rows.extend(vec![more; 60]);
+    ctx.size.1 = 260;
+    let lay = pages::layout(&t, &ctx).perf.unwrap();
+    let sensors = t.perf.sensors.layout(lay.sensors.unwrap(), &ctx).scrollbar.expect("a bar");
+    let devices = tilelist::layout(&t.perf.list, lay.list, &ctx.theme.controls());
+    let devices = devices.scrollbar.expect("a bar");
+    t.perf.list.top = 0;
+    for (sb, in_pane) in [(sensors, true), (devices, false)] {
+        let down = (sb.x + 5, sb.bottom() - 5);
+        repriseapp::hold_arrow_for_tests(&mut t, MAIN, down, &mut ctx, |t| match in_pane {
+            true => t.perf.sensors.view.top,
+            false => t.perf.list.top,
+        });
+    }
+    t.focus(Stop::Pane);
     assert_eq!(t.perf.selected(), &Key::Sensors, "and not in the sidebar");
     t.event(MAIN, key(keysym::TAB), &mut ctx);
     assert!(t.tabs.focused, "then the tab strip");
@@ -821,6 +837,8 @@ fn dragging_the_figures_thumb_scrolls_the_column_and_the_release_lets_go() {
     pages::follow_form(&mut t, &ctx);
     let col = pages::layout(&t, &ctx).perf.unwrap().column.unwrap();
     let bar = col.view.bar.expect("the Disk pane's figures scroll");
+    let down = (bar.x + 3, bar.bottom() - 3);
+    repriseapp::hold_arrow_for_tests(&mut t, MAIN, down, &mut ctx, |t| t.perf.figs.offset());
     let thumb_min = ctx.theme.controls().thumb_min;
     let thumb = t.perf.figs.bar_parts(&col.frame, bar, thumb_min).thumb.unwrap();
     let (x, y) = centre(thumb);

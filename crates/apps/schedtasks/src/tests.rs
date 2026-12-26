@@ -432,7 +432,9 @@ fn the_window_opens_wide_enough_for_every_column() {
         let mut w = window();
         w.tell(Update::Tasks(Ok(vec![backup(); 60])));
         let lay = w.app.list.layout(w.app.list_rect(&ctx), &ctx);
-        assert!(lay.scrollbar.is_some(), "60 rows scroll at {pct}%");
+        let sb = lay.scrollbar.expect("60 rows scroll");
+        let down = (sb.x + 3, sb.bottom() - 3);
+        repriseapp::hold_arrow_for_tests(&mut w.app, MAIN, down, &mut ctx, |a| a.list.view.top);
         assert!(
             lay.hscroll.is_none() && lay.total_w <= lay.body.width,
             "every column shows at {pct}%: {} of {} px",

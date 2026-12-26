@@ -22,6 +22,7 @@ use reprisekit::pointer::DoubleClick;
 use reprisekit::textedit::keysym;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
@@ -306,6 +307,7 @@ impl Explorer {
                 b.bf.release()
             }
             Event::Pointer(PointerInput::Leave) => b.bf.leave(),
+            Event::Tick => b.bf.tick(Instant::now(), &lay),
             Event::Pointer(PointerInput::Scroll { x, y, rows }) => b.bf.wheel(&lay, x, y, rows),
             Event::Blink if b.bf.tree.edit.is_some() => browsefolder::Event::Redraw,
             Event::Resized => {
@@ -319,6 +321,7 @@ impl Explorer {
             }
             _ => browsefolder::Event::None,
         };
+        ctx.tick_while(b.bf.thumb.ticking());
         let reply = match out {
             browsefolder::Event::None if cued => Reply::redraw(),
             browsefolder::Event::None => Reply::none(),

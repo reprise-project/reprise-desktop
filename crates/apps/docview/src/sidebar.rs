@@ -251,22 +251,14 @@ impl Viewer {
         if self.outline_thumb.ticking() {
             self.outline.bars.press_bar(bar.part().map(|p| (axis, p)));
         }
-        self.outline_by(axis, by, tl);
-    }
-
-    fn outline_by(&mut self, axis: Axis, by: Press, tl: &treeview::Layout) -> bool {
-        let page = i64::from(tl.body.width);
-        match axis {
-            Axis::Vertical => self.outline.scroll(by.by(1, tl.rows as i64), tl),
-            Axis::Horizontal => self.outline.hscroll(by.by(16, page) as i32, tl),
-        }
+        self.outline.bar_by(axis, by, tl);
     }
 
     /// While an arrow of its bars is held. True when something moved.
     pub(crate) fn side_tick(&mut self, now: Instant, ctx: &Ctx) -> bool {
         if let Some(tl) = self.outline_layout(ctx) {
             let step = self.outline_thumb.tick(now, self.outline.bars.lit());
-            return step.is_some_and(|(axis, hit)| self.outline_by(axis, Press::of(hit), &tl));
+            return step.is_some_and(|(axis, hit)| self.outline.bar_by(axis, Press::of(hit), &tl));
         }
         self.thumbs_frame(ctx).is_some_and(|t| self.thumbs.tick(now, &t.lay))
     }
@@ -291,15 +283,7 @@ impl Viewer {
                 let over = self.outline.hit(&tl, x, y).bar();
                 return self.outline.bars.motion(over);
             }
-            if let Some(grab) = self.outline_thumb.grab(Axis::Vertical) {
-                let top = self.outline.top_at(&tl, y, grab);
-                return std::mem::replace(&mut self.outline.top, top) != top;
-            }
-            if let Some(grab) = self.outline_thumb.grab(Axis::Horizontal) {
-                let left = self.outline.left_at(&tl, x, grab);
-                return std::mem::replace(&mut self.outline.left, left) != left;
-            }
-            return false;
+            return self.outline.drag_bar(&self.outline_thumb, (x, y), &tl);
         }
         match self.thumbs_frame(ctx) {
             Some(t) => self.thumbs.motion(x, y, &t.lay),

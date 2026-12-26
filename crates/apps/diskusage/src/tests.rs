@@ -1316,3 +1316,18 @@ fn the_size_column_shows_another_drive_whole_in_every_font_and_text_size() {
         assert!(width >= need, "{look}: Size is {width}, the text takes {need}");
     }
 }
+
+#[test]
+fn a_held_arrow_scrolls_the_list_on_until_the_release() {
+    let t = tempfile::tempdir().unwrap();
+    for i in 0..60 {
+        fs::create_dir(t.path().join(format!("d{i}"))).unwrap();
+    }
+    let mut d = counted(t.path());
+    d.sync();
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    let lay = d.list.layout(d.list_rect(&ctx), &ctx);
+    let sb = lay.scrollbar.expect("60 folders overflow the list");
+    let down = (sb.x + 3, sb.bottom() - 3);
+    repriseapp::hold_arrow_for_tests(&mut d, MAIN, down, &mut ctx, |d| d.list.view.top);
+}

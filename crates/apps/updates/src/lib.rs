@@ -451,8 +451,7 @@ impl UpdatesApp {
         let cm = ctx.theme.controls();
         let input = match *ev {
             Event::Key(ref k) => return self.window.list_key(&dialog_key(k)?, &cm),
-            Event::Pointer(ref p) => detailslist::list_input(p)?,
-            _ => return None,
+            _ => detailslist::list_input(ev)?,
         };
         self.window.list_pointer(input, &cm)
     }
@@ -507,6 +506,7 @@ impl App for UpdatesApp {
         if left {
             self.window.list_leave();
         }
+        reply.tick |= self.window.list.thumb.ticking();
         match self.window.lacks() {
             0 if matches!(self.phase, Phase::Needs(..) | Phase::Failed(_)) => {}
             0 => self.grown = (0, 0),
@@ -1274,5 +1274,26 @@ mod tests {
         let mut app = UpdatesApp { msgs: Some(rx), ..UpdatesApp::new(true) };
         tx.send((reprisetray::Rows::clicked(&tray::TrayMsg::Open), Some(handoff.clone()))).unwrap();
         assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
+    }
+
+    #[test]
+    fn a_held_arrow_scrolls_the_updates_on_until_the_release() {
+        let theme = reprisekit::theme::Theme::default();
+        let text = std::rc::Rc::new(reprisekit::text::TextRenderer::load(&theme.fonts));
+        let icons = reprisekit::icontheme::IconTheme::load("test", &[]);
+        let icons = reprisekit::icontheme::IconCache::new(icons);
+        let mut ctx = Ctx::new(theme, text, icons, repriseapp::waker()).with_size(window::CLIENT);
+        let mut app = UpdatesApp::new(false);
+        app.worker_msg(found(Ok((0..60).map(|i| update(&format!("p{i}"))).collect())));
+        app.sync_window(&ctx);
+        let (x, cm) = (window::CLIENT.0 - 20, ctx.theme.controls());
+        let w = &mut app.window;
+        let is_down = |&y: &i32| {
+            w.list_pointer(reprisekit::controls::listview::Input::Press(x, y), &cm);
+            w.list.thumb.ticking()
+        };
+        let y = (0..window::CLIENT.1).rev().find(is_down).expect("60 updates overflow the list");
+        let top = |a: &UpdatesApp| a.window.list.top;
+        repriseapp::hold_arrow_for_tests(&mut app, repriseapp::MAIN, (x, y), &mut ctx, top);
     }
 }
