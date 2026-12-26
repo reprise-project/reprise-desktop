@@ -121,7 +121,7 @@ impl State {
 
     pub fn start_task_manager(&mut self) {
         let cmd = (self.config.task_manager.clone()).unwrap_or_else(|| TASK_MANAGER.into());
-        self.spawn_activated(&cmd);
+        self.spawn_command_activated(&cmd);
     }
 
     fn taskbar_command(&mut self, cmd: TaskbarCommand) {

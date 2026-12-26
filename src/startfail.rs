@@ -60,9 +60,10 @@ impl Told {
     }
 
     /// The file name of the program Start Again runs.
-    fn program(&self) -> Option<&OsStr> {
+    fn program(&self) -> Option<OsString> {
         match &self.again {
-            OwnAction::Start(o) => Path::new(o.argv.first()?).file_name(),
+            OwnAction::Start(o) => Some(Path::new(o.argv.first()?).file_name()?.to_owned()),
+            OwnAction::Line(cmd) => crate::spawn::line_program(cmd).map(Into::into),
             _ => None,
         }
     }
@@ -341,6 +342,17 @@ impl State {
         })
     }
 
+    /// Of a start of the command line `cmd` as `app`. None without a desktop entry, whose error is
+    /// the shell's, and for an interpreter, whose entry would be another program's.
+    pub(crate) fn told_of_line(&self, cmd: &str, app: &AppId) -> Option<Told> {
+        let entry = reprisefs::apps::entry_for_app_id(&self.app_index, app, |_| true)?;
+        let program = crate::spawn::line_program(cmd)?;
+        (!reprisefs::apps::wraps(&program)).then(|| Told {
+            name: crate::dialog::shown_program(&entry.name),
+            again: OwnAction::Line(cmd.to_string()),
+        })
+    }
+
     /// Of a start of `argv` in `dir`. The entry of `app` starts again without a file, a command
     /// line without an entry as it is.
     pub(crate) fn told(&self, app: Option<&AppId>, argv: &[OsString], dir: Option<&Path>) -> Told {
@@ -438,6 +450,8 @@ mod tests {
         };
         let open = |close_asked| Open { window: WindowId::next(), close_asked };
         let (tool, paint, flatpak) = (ran("tool"), ran("/usr/bin/reprise-paint"), ran("flatpak"));
+        let again = OwnAction::Line("'/usr/bin/reprise-paint'".to_string());
+        let typed = Told { name: "Paint".into(), again };
         let shown = vec![open(None)];
         let late = now.checked_sub(SOON).unwrap();
         for (told, windows, end, crash) in [
@@ -447,6 +461,7 @@ mod tests {
             (&tool, shown.clone(), exited(1, PANICKED), false),
             (&paint, shown.clone(), exited(1, PANICKED), true),
             (&paint, shown.clone(), exited(1, 1), false),
+            (&typed, shown.clone(), exited(1, PANICKED), true),
             (&flatpak, shown.clone(), exited(1, 128 + libc::SIGSEGV), true),
             (&flatpak, shown.clone(), exited(1, 128 + libc::SIGTERM), false),
             (&tool, vec![], killed(1, libc::SIGSEGV), false),
@@ -548,6 +563,41 @@ mod tests {
                 let id = crate::notifyview::last_own(&h.state);
                 crate::notifyview::invoke(&mut h.state, id, "again");
                 assert_eq!(crate::spawn::recorded(), ["tool", "tool"]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_of_a_desktop_entrys_program_tells_and_runs_again_as_it_was() {
+        const PID: i32 = 172_000_052;
+        let mut h = crate::harness::Harness::new();
+        h.state.app_index = vec![
+            crate::harness::app("tool.desktop", "Tool", "tool %f"),
+            crate::harness::app("other.desktop", "Other", "python3 /opt/other.py"),
+        ];
+        for (line, tells) in [
+            ("tool -x /t/a.txt", true),
+            ("'/build/tool'", true),
+            ("missing -x", false),
+            ("python3 mine.py", false),
+        ] {
+            crate::spawn::record_as(PID);
+            h.state.spawn_command_activated(line);
+            let mut told = Vec::new();
+            lock(&WATCHED).retain(|w| {
+                let mine = w.pid == PID as u32;
+                told.extend(mine.then(|| w.told.clone()));
+                !mine
+            });
+            assert_eq!(told.len(), usize::from(tells), "{line}");
+            for told in told {
+                assert_eq!(told.name, "Tool", "{line}");
+                assert_eq!(told.again, OwnAction::Line(line.into()));
+                h.state.tell_crashed(told);
+                let id = crate::notifyview::last_own(&h.state);
+                crate::spawn::record();
+                crate::notifyview::invoke(&mut h.state, id, "again");
+                assert_eq!(crate::spawn::recorded(), ["tool"], "{line}");
             }
         }
     }
