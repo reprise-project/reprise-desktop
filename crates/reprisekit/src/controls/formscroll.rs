@@ -454,9 +454,9 @@ impl FormScroll {
     /// before `view`, so a reader meets them in that order.
     fn read_kept_first(&self, form: &Form, tree: &mut Tree, parent: NodeId, view: NodeId) {
         let first = (form.items.iter()).position(|it| !self.keep.contains(&it.id));
-        let ahead: Vec<NodeId> = (form.items.iter().enumerate())
+        let ahead: Vec<NodeId> = (form.items.iter())
             .take(first.unwrap_or(0))
-            .map(|(i, it)| Tree::id_of(parent, (it.id, i)))
+            .map(|it| Tree::id_of(parent, it.id))
             .collect();
         let Some(kids) = tree.get(parent).map(|n| n.children().to_vec()) else {
             return;

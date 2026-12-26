@@ -210,7 +210,9 @@ pub fn draw<'a>(
         let (title_r, subtitle_r) = interior_text(u);
         let r = text.line_box(title_r.scaled(s), true, px);
         let band = Rect::new(0, 0, cw, header_h);
-        text.draw_tall(c, r, band, title, true, cs.window_text, Align::Left, px);
+        let t = text.lang_of(title);
+        let shown = t.ellipsize(title, r.width, true, px);
+        t.draw_tall(c, r, band, &shown, true, cs.window_text, Align::Left, px);
         (subtitle_r, header_h)
     };
     if let Some(subtitle) = subtitle {
@@ -302,7 +304,9 @@ impl Wizard {
             true => (head_text(u), u.len(INTERIOR_BODY.y)),
             false => (interior_text(u), u.len(HEADER_H)),
         };
-        tree.push(parent, "title", access::heading(title_r, title));
+        let mut heading = access::heading(title_r, title);
+        heading.set_live(accesskit::Live::Polite);
+        tree.push(parent, "title", heading);
         if let Some(subtitle) = subtitle {
             let r = subtitle_span(text, subtitle, subtitle_r, end, px);
             tree.push(parent, "subtitle", access::static_text(r, subtitle, true));
@@ -495,6 +499,23 @@ mod tests {
     }
 
     #[test]
+    fn a_title_longer_than_its_row_ends_in_dots() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let drawn = |title: &str| {
+            let w = Wizard::new(Header { title: title.into(), ..header() }, vec![], true, false);
+            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+            draw(&mut c, &text, &theme.paint(), &w, theme.fonts.size_px);
+            fnv(&c)
+        };
+        let long = "Adding Headphones ".repeat(6);
+        let (r, _) = interior_text(theme.text);
+        let shown = text.ellipsize(&long, r.width, true, theme.fonts.size_px).to_string();
+        assert!(shown.ends_with("..."), "{shown}");
+        assert_eq!(drawn(&long), drawn(&shown));
+    }
+
+    #[test]
     fn a_page_without_a_subtitle_draws_only_its_title_and_pins_at_scale_1_and_2() {
         use crate::access::accesskit::Role;
         use crate::interface::Interface;
@@ -658,6 +679,7 @@ mod tests {
             (tree.nodes()).find(|(_, n)| n.role() == Role::Heading).expect("the title");
         let b = title.bounds().unwrap();
         assert_eq!((b.x0, b.y0, b.x1), (38.0, 0.0, f64::from(CLIENT.0 - 60)));
+        assert!(title.live().is_some(), "read out as the page turns");
         let back = tree.find(Role::Button, "Back").expect("Back by its name");
         assert!(!tree.get(back).unwrap().is_disabled());
 

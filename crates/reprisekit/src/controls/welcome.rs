@@ -703,10 +703,17 @@ mod tests {
         let theme = Theme::default();
         let (mut w, text) = welcome(&theme);
         assert_eq!(w.page, Page::Interface);
-        let next = form::Event::Pressed(wizard::NEXT);
+        let focus = |w: &Welcome| {
+            let mut tree = Tree::window("", wizard::CLIENT);
+            w.access(&mut tree, &text, theme.fonts.size_px);
+            tree.focus()
+        };
+        w.wizard.form.focus_id(wizard::NEXT);
+        let (next, at) = (form::Event::Pressed(wizard::NEXT), focus(&w));
         for page in &Page::ALL[2..] {
             assert_eq!(w.event(next, &text, &theme), Outcome::Redraw);
             assert_eq!(w.page, *page);
+            assert_eq!(focus(&w), at, "a focus that moves cuts the title off as it is read");
         }
         assert_eq!(w.event(next, &text, &theme), Outcome::Close, "Finish");
         assert_eq!(w.picks, picks());
