@@ -677,36 +677,10 @@ mod tests {
     }
 
     fn png_chunks(w: u32, h: u32, chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
-        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-        let mut ihdr = Vec::new();
-        ihdr.extend_from_slice(&w.to_be_bytes());
-        ihdr.extend_from_slice(&h.to_be_bytes());
-        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-        let mut chunk = |kind: &[u8; 4], data: &[u8]| {
-            png.extend_from_slice(&(data.len() as u32).to_be_bytes());
-            let start = png.len();
-            png.extend_from_slice(kind);
-            png.extend_from_slice(data);
-            let crc = crc32(&png[start..]);
-            png.extend_from_slice(&crc.to_be_bytes());
-        };
-        chunk(b"IHDR", &ihdr);
-        for (kind, data) in chunks {
-            chunk(kind, data);
-        }
-        chunk(b"IDAT", &[]);
-        png
-    }
-
-    fn crc32(data: &[u8]) -> u32 {
-        let mut c = 0xFFFF_FFFFu32;
-        for &b in data {
-            c ^= b as u32;
-            for _ in 0..8 {
-                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-            }
-        }
-        !c
+        let ihdr = [&w.to_be_bytes()[..], &h.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
+        let all = [&[(b"IHDR", &ihdr[..])], chunks, &[(b"IDAT", &[])]].concat();
+        let all = all.iter().flat_map(|(kind, data)| pngturn::chunk(**kind, data).unwrap());
+        b"\x89PNG\r\n\x1a\n".iter().copied().chain(all).collect()
     }
 
     fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {

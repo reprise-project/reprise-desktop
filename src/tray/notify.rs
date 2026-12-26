@@ -549,24 +549,9 @@ mod tests {
 
     /// A PNG of `w` x `h` with no image data: a decoder that reads past the header fails on it.
     fn png_header(w: u32, h: u32) -> Vec<u8> {
-        fn crc(bytes: &[u8]) -> u32 {
-            let mut c = !0u32;
-            for &b in bytes {
-                c ^= u32::from(b);
-                for _ in 0..8 {
-                    c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-                }
-            }
-            !c
-        }
-        let mut chunk = b"IHDR".to_vec();
-        chunk.extend(w.to_be_bytes());
-        chunk.extend(h.to_be_bytes());
-        chunk.extend([8, 6, 0, 0, 0]);
+        let ihdr = [&w.to_be_bytes()[..], &h.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        png.extend(13u32.to_be_bytes());
-        png.extend(&chunk);
-        png.extend(crc(&chunk).to_be_bytes());
+        png.extend(reprisefs::pngturn::chunk(*b"IHDR", &ihdr).unwrap());
         png
     }
 
