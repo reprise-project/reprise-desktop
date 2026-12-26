@@ -211,7 +211,7 @@ impl State {
         self.clip_files(move |state, clip| state.paste_clip(clip, &target, shortcut, keep_here));
     }
 
-    /// As Open With would open them.
+    /// As a drop on the launcher would open them.
     pub fn paste_open(&mut self, app: reprisefs::apps::AppEntry) {
         if self.desktop_locked() {
             return;
@@ -219,7 +219,7 @@ impl State {
         self.clip_files(move |state, clip| state.open_files_in(app, clip.paths.clone()));
     }
 
-    /// As Open With would open them.
+    /// For a launcher, whose program is checked first ([`reprisefs::apps::launch_plan`]).
     pub fn open_files_in(&mut self, app: reprisefs::apps::AppEntry, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;

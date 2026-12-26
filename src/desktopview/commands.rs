@@ -762,18 +762,25 @@ impl State {
         let Some(app) = self.app_index.iter().find(|a| a.id == *app).cloned() else {
             return;
         };
+        self.open_all_with(paths, app, true);
+    }
+
+    fn open_all_with(&mut self, docs: Vec<PathBuf>, app: AppEntry, recent: bool) {
         if let Some(image) = reprisefs::appimage::of_entry(&app) {
             let how = Confirm::on_open(self.config.confirm_scripts);
-            let open = InImage { image, docs: paths, recent: true };
-            return self.open_in_image(open, how);
+            return self.open_in_image(InImage { image, docs, recent }, how);
         }
-        for path in &paths {
-            match apps::open_argv(&app, &self.config.terminal, path) {
-                Ok(argv) => self.spawn_app_activated(&argv, &app.id.app_id(), app.path.as_deref()),
-                Err(refused) => return self.exec_refused(&refused),
+        match apps::open_argvs(&app, &self.config.terminal, &docs) {
+            Ok(argvs) => {
+                for argv in argvs {
+                    self.spawn_app_activated(&argv, &app.id.app_id(), app.path.as_deref());
+                }
             }
+            Err(refused) => return self.exec_refused(&refused),
         }
-        self.record_recent(paths, Some(app));
+        if recent {
+            self.record_recent(docs, Some(app));
+        }
     }
 
     /// On a file job; nothing of `path` runs. A box says in which folder it is.
@@ -805,15 +812,14 @@ impl State {
         });
     }
 
-    /// Prints through Explorer, or opens each in its editor ([`reprisefs::props::editor`]). Text
-    /// without a default editor asks with Open With; a file with no editor is left out.
+    /// Prints through Explorer, or opens each in its editor ([`reprisefs::props::editor`]). Without
+    /// a default editor the first text asks with Open With; a file with no editor is left out.
     pub(crate) fn print_or_edit(&mut self, paths: Vec<PathBuf>, print: bool) {
         use reprisefs::props::Editor;
         if print {
             return self.print_files(&paths);
         }
-        let mut text_editor = None;
-        let mut in_image: Option<InImage> = None;
+        let mut texts = Vec::new();
         for path in paths {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let mime = self.with_mime(|db| db.mime_of_name(&name));
@@ -822,33 +828,17 @@ impl State {
                     let paint = apps::AppId::from_static("reprise-paint");
                     let argv = reprisefs::program::paint_argv(&path);
                     self.spawn_app_activated(&argv, &paint, None);
-                    continue;
                 }
-                Some(Editor::Text) => {}
-                None => continue,
-            }
-            let editor = text_editor.get_or_insert_with(|| self.default_program("text/plain"));
-            let Some(editor) = editor else {
-                self.choose_program(&path);
-                continue;
-            };
-            if let Some(image) = reprisefs::appimage::of_entry(editor) {
-                let open = in_image.get_or_insert_with(|| InImage {
-                    image,
-                    docs: Vec::new(),
-                    recent: false,
-                });
-                open.docs.push(path);
-                continue;
-            }
-            match reprisefs::props::open_file(&path, editor, &self.config.terminal) {
-                Ok(open) => self.spawn_opening_activated(&open),
-                Err(refused) => return self.exec_refused(&refused),
+                Some(Editor::Text) => texts.push(path),
+                None => {}
             }
         }
-        if let Some(open) = in_image {
-            let how = Confirm::on_open(self.config.confirm_scripts);
-            self.open_in_image(open, how);
+        let Some(first) = texts.first() else {
+            return;
+        };
+        match self.default_program("text/plain") {
+            Some(editor) => self.open_all_with(texts, editor, false),
+            None => self.choose_program(first),
         }
     }
 

@@ -2962,13 +2962,10 @@ impl Explorer {
             return self.open_in_image(image, paths, run_question(), ctx);
         }
         let terminal = repriseconf::current().terminal.clone();
-        let mut argvs = Vec::new();
-        for path in &paths {
-            match reprisefs::apps::open_argv(&app, &terminal, path) {
-                Ok(argv) => argvs.push(argv),
-                Err(refused) => return self.exec_refused(&refused, ctx),
-            }
-        }
+        let argvs = match reprisefs::apps::open_argvs(&app, &terminal, &paths) {
+            Ok(argvs) => argvs,
+            Err(refused) => return self.exec_refused(&refused, ctx),
+        };
         let (scope, dir) = (Some(app.id.app_id()), app.path.clone());
         Reply { redraw: true, ..self.start_app(argvs, scope, dir, &app.name) }
     }

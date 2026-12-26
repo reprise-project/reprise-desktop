@@ -1836,6 +1836,30 @@ pub fn open_argv(
     open_address_argv(entry, terminal, path, "")
 }
 
+/// [`open_argv`] for several: one line for all in a `%F` or `%U`, else one per path.
+pub fn open_argvs(
+    entry: &AppEntry,
+    terminal: &str,
+    paths: &[PathBuf],
+) -> Result<Vec<Vec<OsString>>, ExecRefused> {
+    match file_code(&entry.exec_line) {
+        Some(code @ ('F' | 'U')) => {
+            Ok(vec![open_args_argv(entry, terminal, file_args(code, paths))?])
+        }
+        _ => paths.iter().map(|p| open_argv(entry, terminal, p)).collect(),
+    }
+}
+
+/// The paths' own bytes for a `%f` or `%F`, else their `file://` URIs.
+fn file_args(code: char, paths: &[impl AsRef<Path>]) -> Vec<OsString> {
+    (paths.iter().map(AsRef::as_ref))
+        .map(|path| match code {
+            'f' | 'F' => path.as_os_str().to_owned(),
+            _ => format!("file://{}", crate::trash::percent_encode(path)).into(),
+        })
+        .collect()
+}
+
 /// [`open_argv`] with `part`, an address's `?query` and `#part`, after a `%u`'s URI.
 pub(crate) fn open_address_argv(
     entry: &AppEntry,
