@@ -530,6 +530,8 @@ favorites-take-favorites-failed-explorer-cannot-save-your-favorites-e =
     { $e }
 
 extracting-to-clipboard = Clipboard
+# Where a file of a compressed folder is copied to be opened, after "to" in its progress dialog.
+extracting-to-open = Temporary files
 
 props-title = Properties
 props-cannot-show = Cannot show the properties of { $name }: { $e }

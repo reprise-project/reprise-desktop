@@ -2244,13 +2244,14 @@ pub fn copy_job(
 }
 
 /// Copies the file `entry` of `archive` read-only into the empty [`scratch`] or [`Scratch`] folder
-/// `into`, finished with it. Refused past [`make_room`], or when its size is not the listed one.
+/// `into`, finished with it. None is left past [`make_room`], of another size or once `m` stops it.
 pub fn copy_out(
     archive: (&Path, Option<&Key>),
     entry: &Entry,
     into: &Path,
+    m: &Meter,
 ) -> Result<PathBuf, String> {
-    let copy = copy_out_within(archive, entry, into, make_room(into, entry.size, archive.0))?;
+    let copy = copy_out_within(archive, entry, into, make_room(into, entry.size, archive.0), m)?;
     wrote::finish(into).map_err(io)?;
     Ok(copy)
 }
@@ -2309,13 +2310,31 @@ fn copy_out_within(
     entry: &Entry,
     into: &Path,
     room: u64,
+    m: &Meter,
 ) -> Result<PathBuf, String> {
+    use crate::progress::{Phase, Totals};
     let name = entry.path.file_name().ok_or_else(|| tr!("archive-unread"))?;
     if entry.size > room {
         return Err(store::no_room(into, entry.size, room));
     }
     let to = into.join(name);
-    write_entries(archive, into, &[(entry, to.clone())], |_| 0o400, &Meter::default(), |_| {})?;
+    m.add_totals(Totals { bytes: entry.size, items: 1 });
+    m.set_phase(Phase::Copying);
+    m.set_current(name);
+    let mut done = Totals::default();
+    write_entries(
+        archive,
+        into,
+        &[(entry, to.clone())],
+        |_| 0o400,
+        m,
+        |put| {
+            if let Put::Wrote(_, n) = put {
+                done.bytes = done.bytes.saturating_add(n);
+                m.settle(done);
+            }
+        },
+    )?;
     Ok(to)
 }
 
@@ -2936,7 +2955,8 @@ pub(crate) mod tests {
                     .find(|e| e.path == Path::new(n))
                     .unwrap_or_else(|| panic!("{name} lists {n:?}: {entries:?}"));
                 let into = tempfile::tempdir().unwrap();
-                let got = copy_out((&archive, None), e, into.path()).expect("copied");
+                let got =
+                    copy_out((&archive, None), e, into.path(), &Meter::default()).expect("copied");
                 assert_eq!(std::fs::read_to_string(&got).unwrap(), format!("<{n}>"), "{name}");
                 let mode = std::fs::metadata(&got).unwrap().permissions().mode() & 0o777;
                 assert_eq!(mode, 0o400, "the copy opens read-only");
@@ -2969,7 +2989,7 @@ pub(crate) mod tests {
         );
         let into = tempfile::tempdir().unwrap();
         assert!(
-            copy_out((&zip, None), &entries[0], into.path()).is_err(),
+            copy_out((&zip, None), &entries[0], into.path(), &Meter::default()).is_err(),
             "the data is damaged: only reading it fails"
         );
     }
@@ -2990,7 +3010,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_copy_out_larger_than_listed_or_than_the_room_is_refused_and_removed() {
+    fn a_copy_out_cancelled_or_larger_than_listed_or_than_the_room_leaves_nothing() {
         let t = tempfile::tempdir().unwrap();
         std::fs::write(t.path().join("big"), "0123456789").unwrap();
         bsdtar(t.path(), &["-cf", "t.tar", "big"]);
@@ -2998,12 +3018,18 @@ pub(crate) mod tests {
         let into = t.path().join("into");
         std::fs::create_dir(&into).unwrap();
         let lying = entry("big", Kind::File, 4);
-        assert!(copy_out_within((&tar, None), &lying, &into, u64::MAX).is_err());
+        assert!(copy_out_within((&tar, None), &lying, &into, u64::MAX, &Meter::default()).is_err());
         assert!(!into.join("big").exists(), "a refused copy leaves nothing");
         let honest = entry("big", Kind::File, 10);
-        assert!(copy_out_within((&tar, None), &honest, &into, 9).is_err());
+        assert!(copy_out_within((&tar, None), &honest, &into, 9, &Meter::default()).is_err());
         assert!(!into.join("big").exists());
-        assert!(copy_out_within((&tar, None), &honest, &into, 10).is_ok());
+        let m = Meter::default();
+        assert!(copy_out_within((&tar, None), &honest, &into, 10, &m).is_ok());
+        assert_eq!((m.snapshot().bytes, m.snapshot().total_bytes), (10, 10));
+        std::fs::remove_file(into.join("big")).unwrap();
+        m.cancel();
+        assert!(copy_out((&tar, None), &honest, &into, &m).is_err());
+        assert!(!into.join("big").exists());
     }
 
     #[test]
@@ -3022,12 +3048,12 @@ pub(crate) mod tests {
         let entries = listed(&tar);
         let first = |p: &str| entries.iter().find(|e| e.path == Path::new(p)).unwrap();
         let into = tempfile::tempdir().unwrap();
-        let a = copy_out((&tar, None), first("a"), into.path()).unwrap();
+        let a = copy_out((&tar, None), first("a"), into.path(), &Meter::default()).unwrap();
         assert_eq!(std::fs::read_to_string(a).unwrap(), "first");
         let file_b =
             (entries.iter()).find(|e| e.path == Path::new("b") && e.kind == Kind::File).unwrap();
         assert!(
-            copy_out((&tar, None), file_b, into.path()).is_err(),
+            copy_out((&tar, None), file_b, into.path(), &Meter::default()).is_err(),
             "the folder `b` is the first match, so the copy comes out short and is refused"
         );
         assert!(!into.path().join("b").exists());
@@ -3044,7 +3070,7 @@ pub(crate) mod tests {
         std::fs::write(&victim, "old").unwrap();
         std::os::unix::fs::symlink(&victim, into.join("f")).unwrap();
         let e = entry("f", Kind::File, 3);
-        assert!(copy_out((&t.path().join("t.tar"), None), &e, &into).is_err());
+        assert!(copy_out((&t.path().join("t.tar"), None), &e, &into, &Meter::default()).is_err());
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "old");
     }
 
@@ -3568,7 +3594,7 @@ pub(crate) mod tests {
             let into = tempfile::tempdir().unwrap();
             let e = entry("a.txt", Kind::File, 6);
             assert_eq!(
-                copy_out((&zip, None), &e, into.path()),
+                copy_out((&zip, None), &e, into.path(), &Meter::default()),
                 Err("it is password-protected.".into()),
                 "bsdtar asks for no passphrase ({how})"
             );
@@ -3605,11 +3631,12 @@ pub(crate) mod tests {
             let a = (entries.iter()).find(|e| e.path == Path::new("a.txt")).expect("a.txt");
             let into = tempfile::tempdir().unwrap();
             let held = window.key(&zip);
-            let got = copy_out((&zip, held.as_ref()), a, into.path()).expect("copied");
+            let got =
+                copy_out((&zip, held.as_ref()), a, into.path(), &Meter::default()).expect("copied");
             assert_eq!(std::fs::read_to_string(got).unwrap(), "secret", "{how}");
             let other = tempfile::tempdir().unwrap();
             assert_eq!(
-                copy_out((&zip, Some(&key("nope"))), a, other.path()),
+                copy_out((&zip, Some(&key("nope"))), a, other.path(), &Meter::default()),
                 Err("the password given does not open it.".into()),
                 "{how}"
             );
@@ -4180,7 +4207,8 @@ pub(crate) mod tests {
             };
             assert_eq!(entries[0].modified, Some(old), "{name} lists the second");
             let into = tempfile::tempdir().unwrap();
-            let got = copy_out((&archive, None), &entries[0], into.path()).expect("copied");
+            let got = copy_out((&archive, None), &entries[0], into.path(), &Meter::default())
+                .expect("copied");
             let copied = std::fs::metadata(&got).unwrap().mtime();
             assert_eq!(copied, old, "{name}'s copy keeps the second");
             bsdtar(into.path(), &["-xf", archive.to_str().unwrap()]);
@@ -4394,7 +4422,8 @@ pub(crate) mod tests {
             let entries = l.entries(&archive).expect("listed");
             assert_eq!(entries[0].modified, Some(want), "{what}: listed");
             let out = tempfile::tempdir().unwrap();
-            let got = copy_out((&archive, None), &entries[0], out.path()).expect("copied");
+            let got = copy_out((&archive, None), &entries[0], out.path(), &Meter::default())
+                .expect("copied");
             let copied = std::fs::metadata(&got).unwrap().mtime();
             assert_eq!(copied, want, "{what}: copied out");
         }
@@ -4789,7 +4818,7 @@ pub(crate) mod tests {
         let entries = Arc::new(listed(&archive));
         let top = (entries.iter()).find(|e| e.path == Path::new("top.txt")).unwrap();
         let opened = scratch_in(&base, 3600, &Store::Cache).unwrap();
-        copy_out((&archive, None), top, &opened).unwrap();
+        copy_out((&archive, None), top, &opened, &Meter::default()).unwrap();
         let dragged = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = dragged.path().to_path_buf();
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();

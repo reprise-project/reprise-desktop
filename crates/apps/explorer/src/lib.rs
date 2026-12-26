@@ -298,6 +298,14 @@ pub(crate) struct Reading {
     asked: bool,
 }
 
+/// An opened file whose opening ([`Explorer::open_file`]) has not answered.
+struct Opening {
+    at: PathBuf,
+    job: Job<Opened>,
+    /// For a file that a compressed folder's copy opens.
+    progress: Option<copydlg::Progress>,
+}
+
 /// Work that waits on a place's listing ([`Explorer::once_listed`]).
 #[derive(Debug)]
 pub(crate) enum AfterRead {
@@ -802,8 +810,7 @@ pub struct Explorer {
     /// The place shown when a symlinked folder was opened, and its target's resolve
     /// ([`Explorer::open_folder`]), still unanswered.
     following: Option<(Place, Follow, Job<PathBuf>)>,
-    /// Opened files whose opening ([`Explorer::open_file`]) has not answered.
-    opening: Vec<(PathBuf, Job<Opened>)>,
+    opening: Vec<Opening>,
     picks: Vec<openmany::Pick>,
     /// Starts waiting on their tokens, in the order asked ([`Explorer::launch`]).
     launches: std::collections::VecDeque<Launch>,
@@ -3392,6 +3399,13 @@ impl Explorer {
                 crc: None,
             };
             let (file, by_type) = (file.to_path_buf(), self.opening(false, open, to));
+            // A second double click waits for the copy of the first.
+            if self.opening.iter().any(|o| o.at == it.path) {
+                return Reply::none();
+            }
+            let from = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let meter = Arc::<reprisefs::progress::Meter>::default();
+            let m = meter.clone();
             let archives = self.archives.clone();
             let (globs, apps) = (self.globs.clone(), self.app_index.clone());
             let copy = move || {
@@ -3401,7 +3415,7 @@ impl Explorer {
                     Err(e) => return Opened::NotCopied(e.to_string()),
                 };
                 let key = archives.key(&file);
-                let copied = reprisefs::archive::copy_out((&file, key.as_ref()), &entry, &dir);
+                let copied = reprisefs::archive::copy_out((&file, key.as_ref()), &entry, &dir, &m);
                 drop(key);
                 let copy = match copied {
                     Ok(copy) => copy,
@@ -3428,7 +3442,14 @@ impl Explorer {
                 }
                 Opened::Copied(copy.clone(), Box::new(by_type(copy.into(), how)))
             };
-            return self.open_off_loop(it.path.clone(), copy, ctx);
+            let reply = self.open_off_loop(it.path.clone(), copy, ctx);
+            if let Some(opening) = self.opening.iter_mut().find(|o| o.at == it.path) {
+                let to = tr!("extracting-to-open");
+                let kind = reprisekit::controls::copyprogress::Kind::Extract;
+                opening.progress = Some(copydlg::Progress::new(meter, kind, from, to));
+                fileops::wake_to_show(ctx);
+            }
+            return reply;
         }
         self.open_file(&it.path, it.exec, open, how, to, ctx)
     }
@@ -3829,7 +3850,7 @@ impl Explorer {
         match self.read_job(ctx, read) {
             Ok(opened) => self.opened(&at, opened, ctx),
             Err(job) => {
-                self.opening.push((at, job));
+                self.opening.push(Opening { at, job, progress: None });
                 Reply::none()
             }
         }
@@ -3839,9 +3860,10 @@ impl Explorer {
     /// [`Reply::and`] joins them.
     pub(crate) fn take_opened(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut done = Vec::new();
-        self.opening.retain(|(path, job)| match job.take() {
+        self.opening.retain(|o| match o.job.take() {
             Some(opened) => {
-                done.push((path.clone(), opened));
+                let cancelled = o.progress.as_ref().is_some_and(|p| p.meter.cancelled());
+                done.push((o.at.clone(), (!cancelled).then_some(opened)));
                 false
             }
             None => true,
@@ -3849,9 +3871,14 @@ impl Explorer {
         if done.is_empty() {
             return None;
         }
+        // The dialog goes on to the next copy.
+        self.show_progress_dialogs();
+        self.publish_task_progress();
         let mut reply = Reply::redraw();
         for (path, opened) in done {
-            reply = reply.and(self.opened(&path, opened, ctx));
+            if let Some(opened) = opened {
+                reply = reply.and(self.opened(&path, opened, ctx));
+            }
         }
         Some(reply)
     }
@@ -4312,7 +4339,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     if win == preview::PREVIEW {
         return ex.preview_event(ev, ctx);
     }
-    if [copydlg::COPY, copydlg::REMOVE, copydlg::EXTRACT].contains(&win) {
+    if copydlg::WINDOWS.contains(&win) {
         return ex.progress_event(win, ev, ctx);
     }
     // A repeat would open what the first press gave the keyboard to.
@@ -4578,7 +4605,7 @@ impl App for Lazy {
             ex.draw_preview(c, ctx);
             return;
         }
-        if [copydlg::COPY, copydlg::REMOVE, copydlg::EXTRACT].contains(&win) {
+        if copydlg::WINDOWS.contains(&win) {
             ex.draw_progress(win, c);
             return;
         }
@@ -4773,7 +4800,7 @@ impl repriseapp::Extended for Lazy {
                 ex.fit_chooser(ctx);
                 ex.access_dialog(tree, ctx)
             }
-            copydlg::COPY | copydlg::REMOVE | copydlg::EXTRACT => ex.access_progress(win, tree),
+            _ if copydlg::WINDOWS.contains(&win) => ex.access_progress(win, tree),
             w if ex.browse_errors.owns(w) => {
                 ex.browse_errors.access(tree, &ex.dialog_text, &ex.forms)
             }

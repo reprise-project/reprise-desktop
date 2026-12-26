@@ -17,6 +17,9 @@ use std::time::Instant;
 pub const COPY: WinId = WinId::named("copy progress");
 pub const REMOVE: WinId = WinId::named("remove progress");
 pub const EXTRACT: WinId = WinId::named("extract progress");
+/// The oldest file still coming out of a compressed folder to be opened ([`crate::Opening`]).
+pub const OPEN: WinId = WinId::named("open progress");
+pub const WINDOWS: [WinId; 4] = [COPY, REMOVE, EXTRACT, OPEN];
 /// The desktop file a task button's progress is sent for.
 pub(crate) const DESKTOP_ID: &str = "reprise-explorer";
 
@@ -120,6 +123,7 @@ impl Explorer {
             COPY => self.put.as_ref().map(|p| &p.progress),
             REMOVE => self.removing.as_ref().map(|r| &r.progress),
             EXTRACT => self.extracting.as_ref().map(|e| &e.progress),
+            OPEN => self.opening.iter().find_map(|o| o.progress.as_ref()),
             _ => None,
         }
     }
@@ -129,6 +133,7 @@ impl Explorer {
             COPY => self.put.as_mut().map(|p| &mut p.progress),
             REMOVE => self.removing.as_mut().map(|r| &mut r.progress),
             EXTRACT => self.extracting.as_mut().map(|e| &mut e.progress),
+            OPEN => self.opening.iter_mut().find_map(|o| o.progress.as_mut()),
             _ => None,
         }
     }
@@ -144,7 +149,8 @@ impl Explorer {
         match win {
             COPY => self.put_queue.len(),
             EXTRACT => self.extract_queue.len(),
-            _ => self.remove_queue.len(),
+            REMOVE => self.remove_queue.len(),
+            _ => 0,
         }
     }
 
@@ -169,7 +175,7 @@ impl Explorer {
     }
 
     pub(crate) fn show_progress_dialogs(&mut self) {
-        for win in [COPY, REMOVE, EXTRACT] {
+        for win in WINDOWS {
             if let Some(p) = self.progress_mut(win) {
                 p.show();
             }
@@ -177,7 +183,7 @@ impl Explorer {
     }
 
     pub(crate) fn progress_children(&self) -> Vec<Child> {
-        [COPY, REMOVE, EXTRACT]
+        WINDOWS
             .into_iter()
             .filter_map(|win| {
                 let shown = self.progress(win)?.shown.as_ref()?;
@@ -190,7 +196,7 @@ impl Explorer {
     /// whose job has moved since (Resume, an answer, a cancel, another job queued), each due one
     /// tick to read it.
     pub(crate) fn held_progress_moved(&self) -> Vec<WinId> {
-        [COPY, REMOVE, EXTRACT]
+        WINDOWS
             .into_iter()
             .filter(|&win| {
                 let Some(p) = self.progress(win) else {
@@ -213,10 +219,8 @@ impl Explorer {
 
     /// All jobs share one app id, so their [`combined`] state is one value.
     pub(crate) fn publish_task_progress(&mut self) {
-        let jobs: Vec<_> = [COPY, REMOVE, EXTRACT]
-            .into_iter()
-            .filter_map(|win| self.progress(win)?.task_state())
-            .collect();
+        let jobs: Vec<_> =
+            WINDOWS.into_iter().filter_map(|win| self.progress(win)?.task_state()).collect();
         let now = combined(&jobs);
         let key = now.map(|(f, paused)| ((f * 100.0) as u32, paused));
         if key != self.task_progress {
@@ -229,6 +233,8 @@ impl Explorer {
         let shown = match win {
             COPY => self.put.as_mut().and_then(|p| p.progress.shown.as_mut()),
             EXTRACT => (self.extracting.as_mut()).and_then(|e| e.progress.shown.as_mut()),
+            OPEN => (self.opening.iter_mut().find_map(|o| o.progress.as_mut()))
+                .and_then(|p| p.shown.as_mut()),
             _ => self.removing.as_mut().and_then(|r| r.progress.shown.as_mut()),
         };
         let Some(shown) = shown else {
@@ -261,6 +267,11 @@ impl Explorer {
                 match win {
                     COPY => self.cancel_puts(),
                     EXTRACT => self.cancel_extracts(),
+                    OPEN => {
+                        if let Some(p) = self.progress(OPEN) {
+                            p.meter.cancel();
+                        }
+                    }
                     _ => self.cancel_removals(ctx),
                 }
                 Reply::redraw()
@@ -285,6 +296,8 @@ impl Explorer {
         let shown = match win {
             COPY => self.put.as_mut().and_then(|p| p.progress.shown.as_mut()),
             EXTRACT => (self.extracting.as_mut()).and_then(|e| e.progress.shown.as_mut()),
+            OPEN => (self.opening.iter_mut().find_map(|o| o.progress.as_mut()))
+                .and_then(|p| p.shown.as_mut()),
             _ => self.removing.as_mut().and_then(|r| r.progress.shown.as_mut()),
         };
         if let Some(shown) = shown {

@@ -92,7 +92,7 @@ impl Explorer {
         let (closing, asks) = (self.closing, !self.dialogs.is_empty());
         let (opening, wait) = (&self.opening, self.action_deadline);
         let start = |pick: &mut Pick| {
-            let reads = opening.iter().any(|(at, _)| pick.paths.contains(at));
+            let reads = opening.iter().any(|o| pick.paths.contains(&o.at));
             let reads = reads
                 && now
                     < *pick.reads_end.get_or_insert_with(|| {
