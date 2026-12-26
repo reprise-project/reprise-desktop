@@ -271,7 +271,6 @@ impl State {
     pub(crate) fn send_paste(&mut self) {
         // Before the keyring check and the mask: the enter may rearm the keyring prompt.
         self.follow_client_keyboard();
-        let keyboard = self.keyboard();
         if self.client_hearing_keys().is_none() || self.keyring_refuses_text() {
             return;
         }
@@ -283,12 +282,8 @@ impl State {
             held.depressed |= shift;
         }
         held.latched = 0;
-        let code = keyboard
-            .with_xkb_state(self, |ctx| {
-                let x = ctx.xkb().lock().unwrap();
-                // SAFETY: the state and keymap are only read; no reference
-                // outlives the lock.
-                let (s, km) = unsafe { (x.state(), x.keymap()) };
+        let code = self
+            .with_xkb(|s, km| {
                 let layout = s.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE);
                 (km.min_keycode().raw().max(8)..=km.max_keycode().raw()).find(|&kc| {
                     km.key_get_syms_by_level(Keycode::new(kc), layout, 0)

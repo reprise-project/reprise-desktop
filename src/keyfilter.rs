@@ -634,14 +634,9 @@ impl State {
     /// For a key the held ones made a layout switch: with a `grp:` option the second of left Alt
     /// and left Shift is one.
     fn first_level_modifier(&mut self, code: u32) -> Option<(u32, u32)> {
-        let keyboard = self.keyboard();
-        keyboard.with_xkb_state(self, |ctx| {
-            let x = ctx.xkb().lock().unwrap();
-            // SAFETY: the state is only read; no reference to it outlives the lock.
-            let state = unsafe { x.state() };
+        self.with_xkb(|state, keymap| {
             let code = Keycode::new(code);
             let layout = state.key_get_layout(code);
-            let keymap = state.get_keymap();
             let syms = keymap.key_get_syms_by_level(code, layout, 0);
             syms.iter().find_map(|s| modifier_key(s.raw()))
         })

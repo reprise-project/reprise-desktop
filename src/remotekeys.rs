@@ -332,16 +332,6 @@ impl State {
             layouts.key_standing_for(sym)?.checked_sub(8)
         })
     }
-
-    fn with_xkb<T>(&mut self, f: impl Fn(&xkb::State, &xkb::Keymap) -> Option<T>) -> Option<T> {
-        let keyboard = self.keyboard();
-        keyboard.with_xkb_state(self, |ctx| {
-            let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the state and keymap are only read; no reference outlives the lock.
-            let (state, keymap) = unsafe { (xkb.state(), xkb.keymap()) };
-            f(state, keymap)
-        })
-    }
 }
 
 fn key_in(keymap: &xkb::Keymap, layout: u32, sym: u32) -> Option<(u32, u32)> {
