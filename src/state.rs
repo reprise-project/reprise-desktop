@@ -242,14 +242,7 @@ fn unpatch(path: &Path, name: &str) {
     if held(path) {
         return;
     }
-    let edited = repriseconf::edit(path, |text| {
-        let mut table = toml::from_str::<toml::Table>(text).map_err(|_| ())?;
-        if table.remove(name).is_none() {
-            return Ok(text.to_string());
-        }
-        toml::to_string(&table).map_err(|e| log::warn!("state: could not serialize: {e}"))
-    });
-    if let Err(e) = edited {
+    if let Err(e) = repriseconf::statefile::drop_key(path, name) {
         log::warn!("state: could not write {}: {e}", path.display());
     }
 }

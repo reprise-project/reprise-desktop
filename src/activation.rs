@@ -1166,10 +1166,9 @@ impl State {
             return self.open_dialog_over_id(d, Some(from));
         }
         self.close_dialog_at(i);
-        crate::dialog::remember(&mut self.dialogs.run_history, cmd);
-        if let Some(read) = self.state_read() {
-            crate::state::save_dialogs(read, &self.dialogs.run_history);
-        }
+        let mut history = std::mem::take(&mut self.dialogs.run_history);
+        crate::dialog::remember(&mut history, cmd);
+        self.keep_run_history(history);
         match line {
             RunLine::Folder(dir) => {
                 self.spawn_argv_activated(&reprisefs::apps::open_folder_argv(&dir))
