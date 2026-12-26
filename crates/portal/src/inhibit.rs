@@ -812,7 +812,8 @@ async fn sleep_inhibit(who: &str, why: &str) -> zbus::Result<OwnedFd> {
             LOGIND_PATH,
             Some(LOGIND_MANAGER),
             "Inhibit",
-            // logind lets this user's sleep over a weak one; Reprise asks for that at a shut lid only.
+            // logind lets this user's sleep over a weak one: a shut lid's, a critical battery's.
+            // Reprise reads the holds before any other.
             &("sleep", who, why, "block-weak"),
         )
         .await?;
