@@ -2,8 +2,6 @@
 //! so a host run can skip them (`cargo test -- --skip spawned_`); they run on test machines.
 //! `REPRISE_DECODE_BIN` points the tests at a reprise-decode away from the build tree.
 
-#[path = "../src/avif_pictures.rs"]
-mod avif_pictures;
 #[path = "../src/pictures.rs"]
 mod pictures;
 
@@ -93,8 +91,7 @@ fn spawned_each_picture_decodes_through_the_confined_helper_as_in_process() {
 
 #[test]
 fn spawned_each_avif_decodes_through_the_confined_helper_as_in_process() {
-    use avif_pictures::*;
-    use rav1e::prelude::ChromaSampling;
+    use reprisepictures::*;
     let (w, h) = (64, 48);
     let deep = Coding {
         bits: 10,
@@ -184,11 +181,11 @@ fn spawned_a_broken_file_or_one_past_the_limits_says_so() {
 
 #[test]
 fn spawned_the_heaviest_picture_at_nine_tenths_of_its_pixels_fits_the_address_space() {
-    use avif_pictures::*;
+    use reprisepictures::*;
     // rav1d holds it twice at 12 bits, with and without the grain, beside its RGBA.
     let c = Coding {
         bits: 12,
-        sampling: rav1e::prelude::ChromaSampling::Cs444,
+        sampling: ChromaSampling::Cs444,
         quantizer: 40,
         grain: true,
         ..Coding::EXACT

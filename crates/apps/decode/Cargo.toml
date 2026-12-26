@@ -27,6 +27,4 @@ reprisesvg = { path = "../../reprisesvg" }
 [dev-dependencies]
 # Builds the JPEG XL test pictures.
 jpegxl-sys.workspace = true
-# Build the AVIF test pictures.
-ravif = { version = "0.13", default-features = false }
-rav1e = { version = "0.8.1", default-features = false }
+reprisepictures = { path = "../../reprisepictures" }

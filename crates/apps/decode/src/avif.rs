@@ -647,8 +647,7 @@ impl Drop for Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::avif_pictures::*;
-    use rav1e::prelude::ChromaSampling;
+    use reprisepictures::*;
 
     const NO_HURRY: Duration = Duration::from_secs(60);
     const BUDGET: u64 = 1 << 24;

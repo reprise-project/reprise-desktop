@@ -5,8 +5,6 @@
 //! ([`hevc`]).
 
 pub mod avif;
-#[cfg(test)]
-mod avif_pictures;
 mod colour;
 pub mod confine;
 pub mod heif;
@@ -119,7 +117,7 @@ mod tests {
 
     #[test]
     fn an_avif_request_gets_the_picture_or_why_not() {
-        use crate::avif_pictures::*;
+        use reprisepictures::*;
         let rgb = noise_rgb(8, 6, 8);
         let file = single(av1_rgb(8, 6, &rgb, Coding::EXACT), vec![ispe(8, 6)]);
         let Reply::Picture(p) = ask(Format::Avif, &file, PIXELS) else { panic!("a picture") };

@@ -1,0 +1,15 @@
+[package]
+name = "reprisepictures"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "AVIF pictures for the tests of reprise-decode"
+
+[lints]
+workspace = true
+
+[dependencies]
+ravif = { version = "0.13", default-features = false }
+rav1e = { version = "0.8.1", default-features = false }

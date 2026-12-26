@@ -314,7 +314,7 @@ impl Frame for Image<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::avif_pictures::{Item, bx, grid, irot, ispe, nclx, still};
+    use reprisepictures::{Item, bx, grid, irot, ispe, nclx, still};
 
     /// A 64x48 picture, its left half red and its right half blue: the VPS, SPS and PPS.
     const SETS: [&[u8]; 3] = [
