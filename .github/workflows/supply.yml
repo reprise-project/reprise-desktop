@@ -15,7 +15,7 @@ permissions:
 jobs:
   deny:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 10
     # ci.yml's image, built on the same Arch base, comes from ghcr.io: a Docker Hub outage
     # leaves this job runnable.
     container:
@@ -23,13 +23,7 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    # The archive date pins cargo-deny with deny.toml, as ci.yml pins its packages; the
-    # advisories still come live. .github/cargo-deny.sh falls back when the archive is down.
-    env:
-      ARCH_ARCHIVE: 2026/12/09
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install cargo-deny
-        run: bash .github/cargo-deny.sh
       # Every member is a root: without --workspace only the root package `reprise` is.
       - run: cargo deny --workspace --locked check
