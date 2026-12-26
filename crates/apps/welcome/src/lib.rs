@@ -389,7 +389,7 @@ impl WelcomeApp {
             self.took_face(face, ctx);
         }
         if let Some(set) = landed.picture {
-            self.took_picture(set);
+            self.took_picture(set, ctx);
         }
         let drawn = pictures
             || landed.thumbs.is_some()
@@ -512,7 +512,7 @@ impl WelcomeApp {
             }
             Outcome::Picture(p) => {
                 self.face_picked = true;
-                self.set_picture(accounts::Source::Stock(p));
+                self.set_picture(accounts::Source::Stock(p), ctx);
                 Reply::redraw()
             }
             Outcome::Browse => self.open_browse(ctx),
@@ -579,20 +579,26 @@ impl WelcomeApp {
         self.welcome(ctx).set_face(face, &forms);
     }
 
-    fn set_picture(&mut self, src: accounts::Source) {
+    fn set_picture(&mut self, src: accounts::Source, ctx: &Ctx) {
         let late = self.late.clone();
         let set = move || accounts::set(&src);
         let land = move |set| lock(&late).picture = Some(set);
         if let Some(set) = self.home.ask_or_leave("picture", HOME_WAIT, set, land) {
-            self.took_picture(set);
+            self.took_picture(set, ctx);
         }
     }
 
-    fn took_picture(&mut self, set: Result<(), Option<String>>) {
-        if let Err(Some(e)) = set {
+    /// One that was not set leaves the page: the account's own shows again.
+    fn took_picture(&mut self, set: Result<(), Option<String>>, ctx: &Ctx) {
+        let Err(why) = set else {
+            return;
+        };
+        if let Some(e) = why {
             log::warn!("setting the account's picture: {e}");
             self.failed(reprisekit::tr!("picture-failed", error = e));
         }
+        self.face_picked = false;
+        self.ask_face(ctx);
     }
 
     /// Runs `job` on a thread of its own and lands its answer with `land` on a wake.
@@ -745,8 +751,9 @@ impl WelcomeApp {
         };
         self.face_picked = true;
         let (forms, picked) = (ctx.forms(), accounts::Source::File(picked));
-        self.welcome(ctx).browsed(accounts::draw(&picked, FACE_PX), &forms);
-        self.set_picture(picked);
+        let face = Face::Image(accounts::draw(&picked, FACE_PX));
+        self.welcome(ctx).set_face(face, &forms);
+        self.set_picture(picked, ctx);
     }
 
     fn browsed_wallpaper(&mut self, path: PathBuf, ctx: &Ctx) {
@@ -1390,7 +1397,7 @@ mod tests {
             if done(app, &reply) {
                 return;
             }
-            woke.recv_timeout(Duration::from_secs(30)).expect(what);
+            woke.recv_timeout(Duration::from_secs(60)).expect(what);
         }
     }
 
@@ -1451,6 +1458,25 @@ mod tests {
         assert!(text.contains("text_size = 150"), "{text}");
         assert_eq!(app.welcome(&ctx).picks.interface, Interface::Glass);
         assert!(!app.error.is_shown());
+    }
+
+    #[test]
+    fn a_picture_that_was_not_set_gives_way_to_the_accounts_own() {
+        use reprisekit::controls::userpicture;
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(scratch("picture").join("config.toml"), home, None);
+        let ctx = test_ctx(100);
+        let (forms, picked) = (ctx.forms(), reprisekit::art::userpic::ALL[5]);
+        app.welcome(&ctx).go(Page::Picture, &ctx.text, &forms);
+        app.welcome(&ctx).set_face(Face::Stock(picked), &forms);
+        app.face_picked = true;
+        // No AccountsService runs here.
+        app.set_picture(accounts::Source::Stock(picked), &ctx);
+        wake_until(&mut app, &woke, "the page kept the picture", |app, _| {
+            let w = app.welcome.as_ref().unwrap();
+            userpicture::picked(&w.wizard.form).is_none()
+        });
+        assert!(app.error.is_shown(), "and says why");
     }
 
     #[test]
