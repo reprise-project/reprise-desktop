@@ -283,7 +283,7 @@ fn argb(pixmap: &Pixmap) -> impl Iterator<Item = u32> + '_ {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::fixture;
     use crate::proto::Password;
@@ -294,26 +294,27 @@ mod tests {
         Limits { file: file.len() as u64, cpu_seconds: 60 }
     }
 
-    fn run(file: &[u8], asks: &[Ask]) -> Vec<u8> {
-        let mut input = proto::hello(&Password::default()).to_vec();
+    /// What one run of [`serve`] says to opening `file` and to `requests`.
+    pub(crate) fn replies(file: &[u8], password: &Password, requests: &[Request]) -> Vec<u8> {
+        let mut input = proto::hello(password).to_vec();
         input.extend_from_slice(file);
-        for a in asks {
-            input.extend(proto::frame(&Request::Draw(*a)));
+        for r in requests {
+            input.extend(proto::frame(r));
         }
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
         out
     }
 
+    fn drawn(file: &[u8], asks: &[Ask]) -> Vec<u8> {
+        let asks: Vec<Request> = asks.iter().map(|a| Request::Draw(*a)).collect();
+        replies(file, &Password::default(), &asks)
+    }
+
     #[test]
     fn a_text_ask_gets_the_page_glyphs_and_one_past_the_last_page_fails() {
         let file = fixture::pages(&[(200, 100), (100, 300)]);
-        let mut input = proto::hello(&Password::default()).to_vec();
-        input.extend_from_slice(&file);
-        input.extend(proto::frame(&Request::Text(1)));
-        input.extend(proto::frame(&Request::Text(2)));
-        let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, limits(&file), Mapped::default()).unwrap();
+        let out = replies(&file, &Password::default(), &[Request::Text(1), Request::Text(2)]);
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         let glyphs = proto::read_glyphs(&mut r, (100.0, 300.0)).unwrap().unwrap();
@@ -345,12 +346,8 @@ mod tests {
     #[test]
     fn a_copy_ask_copies_its_pages_into_a_job_that_reads_their_text() {
         let file = fixture::annotated(&[(200, 100), (100, 300), (50, 50)], 2);
-        let mut input = proto::hello(&Password::default()).to_vec();
-        input.extend_from_slice(&file);
         let copy = Request::Copy { from: 1, to: 4, first: 3 };
-        input.extend(proto::frame(&copy));
-        let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, limits(&file), Mapped::default()).unwrap();
+        let out = replies(&file, &Password::default(), &[copy]);
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         let copied = proto::read_copied(&mut r, 3).unwrap().unwrap();
@@ -386,7 +383,7 @@ mod tests {
         let file = fixture::pages(&[(200, 100), (100, 300)]);
         let whole = Ask { page: 0, scale: 1.0, rect: [0, 0, 200, 100], turn: Turn::UP };
         let corner = Ask { page: 1, scale: 2.0, rect: [0, 500, 60, 100], turn: Turn::UP };
-        let out = run(&file, &[whole, corner]);
+        let out = drawn(&file, &[whole, corner]);
         let mut r = out.as_slice();
         let doc = proto::read_opened(&mut r).unwrap().unwrap();
         assert_eq!(doc.pages, vec![(200.0, 100.0), (100.0, 300.0)]);
@@ -407,7 +404,7 @@ mod tests {
         let file = fixture::pages(&[(200, 100)]);
         let right = Ask { page: 0, scale: 1.0, rect: [0, 0, 100, 200], turn: Turn::UP.right() };
         let wide = Ask { rect: [0, 0, 200, 100], ..right };
-        let out = run(&file, &[right, wide]);
+        let out = drawn(&file, &[right, wide]);
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         let px = proto::read_picture(&mut r, &right).unwrap().unwrap();
@@ -429,7 +426,7 @@ mod tests {
             Ask { scale: 0.0, ..ok },
             ok,
         ];
-        let out = run(&file, &asks);
+        let out = drawn(&file, &asks);
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         for a in &asks[..3] {
@@ -440,7 +437,7 @@ mod tests {
 
     #[test]
     fn an_encrypted_and_a_malformed_file_each_say_why() {
-        let opened = |file: &[u8]| proto::read_opened(&mut run(file, &[]).as_slice()).unwrap();
+        let opened = |file: &[u8]| proto::read_opened(&mut drawn(file, &[]).as_slice()).unwrap();
         assert_eq!(opened(&fixture::encrypted()), Err(NotOpened::Encrypted));
         assert!(matches!(opened(b"%PDF-1.7\nnot really"), Err(NotOpened::Unreadable(_))));
     }
@@ -448,20 +445,15 @@ mod tests {
     #[test]
     fn a_protected_file_opens_with_its_password_alone_and_copies_decrypted() {
         let file = fixture::protected();
-        let replies = |password: &str, request: &[u8]| {
+        let replies = |password: &str, requests: &[Request]| {
             let password = Password::new(zeroize::Zeroizing::new(password.into()));
-            let mut input = proto::hello(&password).to_vec();
-            input.extend_from_slice(&file);
-            input.extend_from_slice(request);
-            let mut out = Vec::new();
-            serve(&mut input.as_slice(), &mut out, limits(&file), Mapped::default()).unwrap();
-            out
+            replies(&file, &password, requests)
         };
         for wrong in ["", "olive", "Olive-42"] {
             let opened = proto::read_opened(&mut replies(wrong, &[]).as_slice()).unwrap();
             assert_eq!(opened, Err(NotOpened::Encrypted), "{wrong:?}");
         }
-        let out = replies(fixture::PASSWORD, &proto::frame(&Request::Text(0)));
+        let out = replies(fixture::PASSWORD, &[Request::Text(0)]);
         let mut r = out.as_slice();
         let doc = proto::read_opened(&mut r).unwrap().unwrap();
         assert_eq!(doc.pages, [(612.0, 792.0)]);
@@ -470,7 +462,7 @@ mod tests {
         assert_eq!(text, "Page 1");
 
         let copy = Request::Copy { from: 0, to: 1, first: 3 };
-        let out = replies(fixture::PASSWORD, &proto::frame(&copy));
+        let out = replies(fixture::PASSWORD, &[copy]);
         let mut r = out.as_slice();
         proto::read_opened(&mut r).unwrap().unwrap();
         let copied = proto::read_copied(&mut r, 1).unwrap().unwrap();
