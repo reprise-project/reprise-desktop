@@ -287,7 +287,7 @@ fn subscribed(r: zbus::Result<()>) -> zbus::Result<()> {
 }
 
 /// localed's keyboard, `us` when it names none.
-fn keyboard_from(read: Option<reprisebus::locale::Keyboard>) -> Keyboard {
+pub fn keyboard_from(read: Option<reprisebus::locale::Keyboard>) -> Keyboard {
     match read {
         Some(k) => Keyboard { layout: k.layout, variant: k.variant, options: k.options },
         None => Keyboard { layout: "us".into(), ..Keyboard::default() },
@@ -555,12 +555,8 @@ impl Logind {
         Ok(hints)
     }
 
-    pub async fn keyboard(&self) -> Keyboard {
-        let read = reprisebus::locale::keyboard(&self.conn).await;
-        keyboard_from(read.unwrap_or_else(|e| {
-            log::warn!("localed's keyboard: {e}; the login screen types as us");
-            None
-        }))
+    pub async fn keyboard(&self) -> zbus::Result<Keyboard> {
+        reprisebus::locale::keyboard(&self.conn).await.map(keyboard_from)
     }
 }
 

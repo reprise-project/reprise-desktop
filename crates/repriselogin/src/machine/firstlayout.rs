@@ -5,7 +5,7 @@
 use super::outputs::{self, LoginOutput, monitor_ok};
 
 /// Root's, readable by all.
-pub const FIRST_LAYOUT: &str = "/var/lib/reprise-login/displays.toml";
+pub const FIRST_LAYOUT: &str = "/run/reprise-login/displays.toml";
 /// In bytes.
 pub const MAX_FIRST_LAYOUT: u64 = 64 * 1024;
 
