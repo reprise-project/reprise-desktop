@@ -1,9 +1,8 @@
 use super::*;
 use crate::access::{self, accesskit::Role};
 use crate::controls::breadcrumb::Crumb;
-use crate::interface::Interface;
-use crate::interfaces;
 use crate::pins::fnv;
+use crate::pins::glass_theme;
 use crate::pointer::Click;
 use crate::theme::{Color, TextUnits, Theme};
 
@@ -15,13 +14,8 @@ fn stub() -> TextRenderer {
     TextRenderer::stub(PX, |_| 6)
 }
 
-fn glass(mode: crate::glass::Mode) -> Theme {
-    let g = crate::glass::Settings { mode, ..Default::default() };
-    interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
-}
-
 fn cm() -> ControlMetrics {
-    glass(crate::glass::Mode::Light).look.controls_at_100().grown(TextUnits::default())
+    glass_theme(crate::glass::Mode::Light).look.controls_at_100().grown(TextUnits::default())
 }
 
 fn lay() -> Layout {
@@ -49,7 +43,7 @@ fn hit_at(nr: &NavRow, field: Option<&AddressBar>, (x, y): (i32, i32)) -> Option
 #[test]
 fn at_the_least_width_the_address_keeps_its_least_and_nothing_overlaps() {
     for pct in [100, 150, 200] {
-        let cm = glass(crate::glass::Mode::Light).with_text_size(pct).controls();
+        let cm = glass_theme(crate::glass::Mode::Light).with_text_size(pct).controls();
         let w = min_width(&cm);
         let l = layout(Rect::new(0, 0, w, height(&cm)), &cm);
         assert_eq!(l.address.width, cm.text.len(ADDRESS_MIN), "{pct}%");
@@ -183,7 +177,7 @@ fn the_split_layout_at_the_default_width_is_the_plain_one_with_the_gap_a_splitte
 #[test]
 fn a_split_search_field_keeps_its_least_and_leaves_the_address_its_least() {
     for pct in [100, 150, 200] {
-        let cm = glass(crate::glass::Mode::Light).with_text_size(pct).controls();
+        let cm = glass_theme(crate::glass::Mode::Light).with_text_size(pct).controls();
         let row = Rect::new(0, 0, ROW_W, height(&cm));
         let wide = split_layout(row, 5000, &cm);
         assert_eq!(wide.address.width, cm.text.len(ADDRESS_MIN), "{pct}%");
@@ -223,7 +217,7 @@ fn a_held_splitter_gives_the_width_under_the_pointer_and_lets_go_on_release() {
 #[test]
 fn a_drag_at_any_text_size_lands_the_splitter_on_the_pointer_and_keeps_the_address_least() {
     for pct in [100, 150, 200] {
-        let cm = glass(crate::glass::Mode::Light).with_text_size(pct).controls();
+        let cm = glass_theme(crate::glass::Mode::Light).with_text_size(pct).controls();
         let row = Rect::new(0, 0, ROW_W, height(&cm));
         let l = split_layout(row, searchfield::NAV_WIDTH, &cm);
         let s = l.splitter.expect("the splitter");
@@ -300,7 +294,7 @@ fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
         [("rest", trail(), None), ("crumb hot", hot, None), ("search", typed, Some(Focus::Search))];
     let mut got = Vec::new();
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let theme = glass(mode);
+        let theme = glass_theme(mode);
         for (name, nr, focus) in &states {
             for s in [1, 2] {
                 let c = drawn(&theme, nr, *focus, s);
@@ -313,7 +307,7 @@ fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
 
 #[test]
 fn under_glass_the_closing_rows_carry_the_client_top_edge_on_the_glass() {
-    let theme = glass(crate::glass::Mode::Light);
+    let theme = glass_theme(crate::glass::Mode::Light);
     let h = height(&theme.controls());
     let closing = theme.controls().rebar.closing;
     for s in [1, 2] {

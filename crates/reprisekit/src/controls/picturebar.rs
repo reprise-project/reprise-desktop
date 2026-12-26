@@ -313,15 +313,10 @@ mod tests {
     use super::*;
     use crate::glass::Mode;
     use crate::interface::Interface;
-    use crate::interfaces::{theme_for, theme_with};
+    use crate::interfaces::theme_for;
 
     fn all_live() -> PictureBar {
         PictureBar { live: [true; 9], fitted: true, ..PictureBar::default() }
-    }
-
-    fn glass(mode: Mode) -> crate::theme::Theme {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g)
     }
 
     const W: i32 = 560;
@@ -433,7 +428,7 @@ mod tests {
     }
 
     fn render(bar: &PictureBar, mode: Mode, s: i32) -> Canvas {
-        let base = glass(mode);
+        let base = crate::pins::glass_theme(mode);
         let l = layout(Rect::new(0, 0, W, HEIGHT));
         let theme = base.scaled(s);
         let mut c = Canvas::new((W * s) as u32, (HEIGHT * s) as u32);

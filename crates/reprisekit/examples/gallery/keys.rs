@@ -3,7 +3,7 @@
 use crate::interfaces::{glass, theme_for};
 use reprisekit::controls::keysheet::{self, Binding, Group, KeySheet};
 use reprisekit::controls::launcher::{self, Launcher, Matches, Row};
-use reprisekit::glass::{Mode, Settings};
+use reprisekit::glass::Mode;
 use reprisekit::interface::Interface;
 use reprisekit::keys::Key;
 use reprisekit::look::panel;
@@ -116,7 +116,7 @@ pub fn key_sheet(scale: i32) -> Canvas {
     let glass: Vec<(Canvas, i32, i32)> = [Mode::Light, Mode::Dark]
         .into_iter()
         .map(|mode| {
-            let g = Settings { mode, ..Default::default() };
+            let g = reprisekit::pins::glass(mode);
             let theme = glass(&g).scaled(scale);
             let text = TextRenderer::load(&theme.fonts);
             let m = panel::margin(&theme);

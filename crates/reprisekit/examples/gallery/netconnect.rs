@@ -13,8 +13,7 @@ fn looks() -> Vec<(String, Theme)> {
         ("Blue".to_string(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])),
     ];
     for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
-        let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        let t = interfaces::glass(&g);
+        let t = interfaces::glass_theme(mode);
         out.push((format!("Glass {mode:?}"), t));
     }
     out

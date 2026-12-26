@@ -317,7 +317,7 @@ fn shift_arrow_extends_the_selection() {
     let mut lv = view(6);
     let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
     lv.select(Some(1), &lay);
-    let shift = Mods { ctrl: false, shift: true };
+    let shift = Mods::SHIFT;
     lv.step(2, &lay, shift);
     assert_eq!(lv.selection.set.iter().copied().collect::<Vec<_>>(), [1, 2, 3]);
     assert_eq!(lv.selection.focus, Some(3));
@@ -685,7 +685,7 @@ fn a_list_views_states_pin_in_each_look_at_scale_1_and_2() {
     use crate::interfaces::theme_for;
     fn pick(lv: &mut ListView, lay: &Layout) {
         lv.select(Some(1), lay);
-        lv.selection.click(3, Mods { ctrl: true, shift: false });
+        lv.selection.click(3, Mods::CTRL);
     }
     fn rename(lv: &mut ListView, _: &Layout) {
         lv.edit = Some((1, TextEdit::new("notes.txt", true)));
@@ -1002,12 +1002,7 @@ fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
     for style in crate::glass::Style::ALL {
         for mode in crate::glass::Mode::ALL {
             let g = crate::glass::Settings { mode, style, ..Default::default() };
-            let theme = crate::interfaces::theme_with(
-                crate::interface::Interface::Glass,
-                Default::default(),
-                false,
-                &g,
-            );
+            let theme = crate::interfaces::glass(&g);
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
             let lay = layout(&lv, r, &p.look.controls_at_100());
@@ -1404,13 +1399,7 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
     let r = Rect::new(0, 0, 300, 120);
     let mut got = Vec::new();
     for mode in crate::glass::Mode::ALL {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let theme = crate::interfaces::theme_with(
-            crate::interface::Interface::Glass,
-            Default::default(),
-            false,
-            &g,
-        );
+        let theme = crate::pins::glass_theme(mode);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
         let lay = layout(&lv, r, &p.look.controls_at_100());
@@ -2036,8 +2025,7 @@ fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
         (crate::glass::Mode::Light, None),
         (crate::glass::Mode::Dark, Some(crate::glass::DARK_DIMMED_ON_SELECTION)),
     ] {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        let theme = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let theme = crate::pins::glass_theme(mode);
         let lay = layout(&lv, r, &theme.look.controls_at_100());
         lv.select(Some(0), &lay);
         for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {

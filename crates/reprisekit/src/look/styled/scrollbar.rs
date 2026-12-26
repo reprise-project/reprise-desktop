@@ -438,7 +438,7 @@ mod tests {
     fn a_glass_or_onyx_arrow_held_at_its_end_of_travel_stays_hot() {
         let styled = crate::glass::Style::ALL.map(|style| {
             let g = crate::glass::Settings { style, ..Default::default() };
-            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
+            crate::interfaces::glass(&g)
         });
         let blue = theme_for(Interface::Blue);
         let (held, hot) = (Interaction::Pressed, Interaction::Hot);

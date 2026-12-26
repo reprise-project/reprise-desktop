@@ -685,8 +685,7 @@ mod tests {
             .expect("page 1 has a row");
         for c in Contrast::ALL {
             let glass = crate::glass::Settings { contrast: Some(c), ..Default::default() };
-            let theme =
-                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &glass);
+            let theme = crate::interfaces::glass(&glass);
             let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
             let mut canvas = Canvas::new(160, 140).filled(cs.button_face);
             draw(&mut canvas, &text, &p, &list, &strip(1, false), &lay, false, px);
@@ -1000,8 +999,7 @@ mod tests {
         for mode in crate::glass::Mode::ALL {
             let g = crate::glass::Settings { mode, ..g };
             for s in [1, 2] {
-                let base =
-                    crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+                let base = crate::interfaces::glass(&g);
                 let theme = base.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let (p, px) = (theme.paint(), theme.fonts.size_px);
@@ -1017,7 +1015,7 @@ mod tests {
                 }
             }
         }
-        let theme = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let theme = crate::interfaces::glass(&g);
         let text = TextRenderer::load(&theme.fonts);
         let (p, px) = (theme.paint(), theme.fonts.size_px);
         let cm = p.look.controls_at_100().grown(p.text);

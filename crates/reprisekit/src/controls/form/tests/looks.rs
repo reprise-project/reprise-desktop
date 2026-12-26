@@ -269,12 +269,7 @@ fn a_focused_task_on_an_onyx_pane_rings_in_the_task_ink() {
     for mode in crate::glass::Mode::ALL {
         let g =
             crate::glass::Settings { mode, style: crate::glass::Style::Onyx, ..Default::default() };
-        let theme = crate::interfaces::theme_with(
-            crate::interface::Interface::Glass,
-            Default::default(),
-            false,
-            &g,
-        );
+        let theme = crate::interfaces::glass(&g);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
         let inks = crate::look::widgets::page::inks(&p).expect("Onyx has page inks");

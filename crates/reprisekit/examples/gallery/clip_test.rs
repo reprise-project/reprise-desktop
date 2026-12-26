@@ -47,5 +47,5 @@ fn every_page_at_200_percent_text_cuts_no_line_beyond_the_listed_ones() {
     let found: Vec<_> = cut.into_iter().map(|(key, (n, at))| (format!("{key} x{n}"), at)).collect();
     let what = "lines whose rect cuts their ink at 200% text";
     pins::check_list(&pins.join("text_clip_200.txt"), &found, what);
-    pins::check_file(&pins.join("gallery_text_200.txt"), &drawn);
+    reprisekit::check_pins!("gallery_text_200", &drawn);
 }

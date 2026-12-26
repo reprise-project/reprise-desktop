@@ -46,12 +46,12 @@ fn typed(ch: char) -> KeyInput {
 }
 
 fn alt(sym: u32) -> KeyInput {
-    let mods = Mods { alt: true, ..Mods::default() };
+    let mods = Mods::ALT;
     key_with(sym, mods, None)
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    let mods = Mods { ctrl: true, ..Mods::default() };
+    let mods = Mods::CTRL;
     key_with(ch as u32, mods, None)
 }
 
@@ -245,7 +245,7 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
     for ch in "wire".chars() {
         n.key(&typed(ch));
     }
-    let shift = Mods { shift: true, ..Mods::default() };
+    let shift = Mods::SHIFT;
     n.key(&key_with(keysym::HOME, shift, None));
     n.key_up(&key(keysym::SHIFT_L));
     assert_eq!(crate::keys::take_clipboard().copy_primary.as_deref(), Some("wire"));

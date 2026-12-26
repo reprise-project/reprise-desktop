@@ -679,7 +679,7 @@ mod tests {
     #[test]
     fn glass_samples_dim_a_white_desktop_only_under_white_labels() {
         use crate::backdrop::Dim;
-        use crate::glass::{Mode, Settings};
+        use crate::glass::Mode;
         use crate::interfaces::sample_theme;
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
@@ -700,7 +700,7 @@ mod tests {
         let border = (339, 60);
         let mut got = Vec::new();
         for (mode, m) in [(Mode::Dark, "dark"), (Mode::Light, "light")] {
-            let g = Settings { mode, ..Settings::default() };
+            let g = crate::pins::glass(mode);
             for (desk, d) in [(Color::rgb(255, 255, 255), "white"), (Color::rgb(0, 0, 0), "black")]
             {
                 let theme = sample_theme(Interface::Glass, "", false, &g, Some(desk));
@@ -1309,7 +1309,7 @@ mod tests {
 
     fn windowed_themes() -> Vec<(String, Theme)> {
         use crate::glass::{Frame, Mode, Settings};
-        use crate::interfaces::{blue_theme, theme_with};
+        use crate::interfaces::blue_theme;
         let mut all = vec![("classic".to_string(), Theme::default())];
         for v in crate::blue::Variant::ALL {
             all.push((format!("blue {v:?}"), blue_theme(v)));
@@ -1320,7 +1320,7 @@ mod tests {
             ("glass square", Mode::Light, Frame::Square),
         ] {
             let s = Settings { mode, frame, ..Settings::default() };
-            let t = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &s);
+            let t = crate::interfaces::glass(&s);
             all.push((name.to_string(), t));
         }
         all
@@ -1703,12 +1703,7 @@ mod tests {
             [(Mode::Light, Color::rgb(0, 0, 0)), (Mode::Dark, Color::rgb(0xFF, 0xFF, 0xFF))]
         {
             let g = Settings { mode, transparency: false, ..Settings::default() };
-            let base = crate::interfaces::theme_with(
-                Interface::Glass,
-                crate::blue::Variant::Blue,
-                false,
-                &g,
-            );
+            let base = crate::interfaces::glass(&g);
             let style = base.look.style().unwrap();
             assert_eq!(style.bar_text, want, "{mode:?}");
             let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
@@ -1758,12 +1753,7 @@ mod tests {
             [(Mode::Light, Color::rgb(0, 0, 0)), (Mode::Dark, Color::rgb(0xFF, 0xFF, 0xFF))]
         {
             let g = Settings { mode, transparency: false, ..Settings::default() };
-            let base = crate::interfaces::theme_with(
-                Interface::Glass,
-                crate::blue::Variant::Blue,
-                false,
-                &g,
-            );
+            let base = crate::interfaces::glass(&g);
             let counts = TaskbarCounts { tray: 3, ..TaskbarCounts::default() };
             let style = base.look.style().unwrap();
             let l = TaskbarLayout::compute(&base.metrics, &style.taskbar, 400, true, counts, 60);
@@ -1805,7 +1795,7 @@ mod tests {
         };
         let glass = |style| {
             let g = Settings { style, ..Settings::default() };
-            crate::interfaces::theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g)
+            crate::interfaces::glass(&g)
         };
         let mut got = Vec::new();
         for (name, base) in [
@@ -1955,12 +1945,7 @@ mod tests {
         for (name, frame) in [("rounded", Frame::Rounded), ("square", Frame::Square)] {
             let theme = |mode| {
                 let g = Settings { mode, frame, ..Settings::default() };
-                crate::interfaces::theme_with(
-                    Interface::Glass,
-                    crate::blue::Variant::Blue,
-                    false,
-                    &g,
-                )
+                crate::interfaces::glass(&g)
             };
             let (dark, light) = (theme(Mode::Dark), theme(Mode::Light));
             for s in [1, 2] {

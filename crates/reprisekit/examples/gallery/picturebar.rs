@@ -49,8 +49,7 @@ fn looks() -> Vec<(String, Theme)> {
     reprisekit::glass::Mode::ALL
         .into_iter()
         .map(|mode| {
-            let g = reprisekit::glass::Settings { mode, ..Default::default() };
-            let t = interfaces::glass(&g);
+            let t = interfaces::glass_theme(mode);
             (format!("Glass {mode:?}"), t)
         })
         .collect()

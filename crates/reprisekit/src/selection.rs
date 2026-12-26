@@ -13,6 +13,12 @@ pub struct Mods {
     pub shift: bool,
 }
 
+impl Mods {
+    pub const CTRL: Mods = Mods { ctrl: true, shift: false };
+    pub const SHIFT: Mods = Mods { ctrl: false, shift: true };
+    pub const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true };
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     pub set: BTreeSet<usize>,
@@ -571,20 +577,20 @@ mod tests {
     fn ctrl_click_toggles_and_anchors_on_the_clicked_item() {
         let mut s = Selection::default();
         s.click(2, Mods::default());
-        s.click(7, Mods { ctrl: true, shift: false });
+        s.click(7, Mods::CTRL);
         assert_eq!(s.set, BTreeSet::from([2, 7]));
         assert_eq!(s.anchor, Some(7));
         assert_eq!(s.focus, Some(7));
 
-        s.click(7, Mods { ctrl: true, shift: false });
+        s.click(7, Mods::CTRL);
         assert_eq!(s.set, BTreeSet::from([2]));
         assert_eq!(s.anchor, Some(7));
     }
 
     #[test]
     fn a_shift_click_after_a_ctrl_click_ranges_from_the_ctrl_clicked_item() {
-        let ctrl = Mods { ctrl: true, shift: false };
-        let shift = Mods { ctrl: false, shift: true };
+        let ctrl = Mods::CTRL;
+        let shift = Mods::SHIFT;
         let mut s = Selection::default();
         s.click(10, Mods::default());
         s.click(300, ctrl);
@@ -594,7 +600,7 @@ mod tests {
         let mut s = Selection::default();
         s.click(10, Mods::default());
         s.click(300, ctrl);
-        s.click(305, Mods { ctrl: true, shift: true });
+        s.click(305, Mods::CTRL_SHIFT);
         assert_eq!(
             s.set,
             std::iter::once(10).chain(300..=305).collect(),
@@ -606,30 +612,30 @@ mod tests {
     fn shift_click_selects_the_range_from_anchor() {
         let mut s = Selection::default();
         s.click(2, Mods::default());
-        s.click(5, Mods { ctrl: false, shift: true });
+        s.click(5, Mods::SHIFT);
         assert_eq!(s.set, BTreeSet::from([2, 3, 4, 5]));
         assert_eq!(s.anchor, Some(2));
         assert_eq!(s.focus, Some(5));
 
         let mut r = Selection::default();
         r.click(5, Mods::default());
-        r.click(2, Mods { ctrl: false, shift: true });
+        r.click(2, Mods::SHIFT);
         assert_eq!(r.set, BTreeSet::from([2, 3, 4, 5]));
     }
 
     #[test]
     fn shift_click_without_an_anchor_is_a_plain_click() {
         let mut s = Selection::default();
-        s.click(4, Mods { ctrl: false, shift: true });
+        s.click(4, Mods::SHIFT);
         assert_eq!(s.set, BTreeSet::from([4]));
         assert_eq!(s.anchor, Some(4));
         assert_eq!(s.focus, Some(4));
 
         let mut s = Selection::default();
         s.select_all(3);
-        s.click(1, Mods { ctrl: true, shift: true });
+        s.click(1, Mods::CTRL_SHIFT);
         assert_eq!(s.set, (0..3).collect(), "Ctrl+Shift takes nothing away");
-        s.move_focus(2, Mods { ctrl: true, shift: true });
+        s.move_focus(2, Mods::CTRL_SHIFT);
         assert_eq!(s.set, BTreeSet::from([1, 2]), "the arrows select the range alone");
     }
 
@@ -638,7 +644,7 @@ mod tests {
         let mut s = Selection::default();
         s.set_only(Some(3));
         assert_eq!((&s.set, s.single()), (&BTreeSet::from([3]), Some(3)));
-        s.click(4, Mods { ctrl: true, shift: false });
+        s.click(4, Mods::CTRL);
         assert_eq!(s.single(), None, "two");
         s.set_only(None);
         assert_eq!(s.single(), None);
@@ -659,7 +665,7 @@ mod tests {
 
     #[test]
     fn a_shift_range_in_a_shown_order_runs_in_that_order() {
-        let shift = Mods { ctrl: false, shift: true };
+        let shift = Mods::SHIFT;
         let order = [0, 3, 1, 2];
         let mut s = Selection::default();
         s.click_in(&order, 0, Mods::default());
@@ -672,7 +678,7 @@ mod tests {
         s.click_in(&[], 1, shift);
         assert_eq!(s.set, BTreeSet::from([0, 1]), "no order is index order");
 
-        let ctrl = Mods { ctrl: true, shift: false };
+        let ctrl = Mods::CTRL;
         let mut s = Selection::default();
         s.click(7, Mods::default());
         s.click_in(&order, 3, ctrl);
@@ -686,12 +692,12 @@ mod tests {
         let mut s = Selection::default();
         s.click(2, Mods::default());
 
-        s.move_focus(5, Mods { ctrl: false, shift: true });
+        s.move_focus(5, Mods::SHIFT);
         assert_eq!(s.set, BTreeSet::from([2, 3, 4, 5]));
         assert_eq!(s.anchor, Some(2));
         assert_eq!(s.focus, Some(5));
 
-        s.move_focus(8, Mods { ctrl: true, shift: false });
+        s.move_focus(8, Mods::CTRL);
         assert_eq!(s.set, BTreeSet::from([2, 3, 4, 5]), "ctrl only moves focus");
         assert_eq!(s.focus, Some(8));
 
@@ -703,7 +709,7 @@ mod tests {
 
     #[test]
     fn an_entered_list_ranges_shift_from_its_focus_and_a_ctrl_click_anchors_it() {
-        let (ctrl, shift) = (Mods { ctrl: true, shift: false }, Mods { ctrl: false, shift: true });
+        let (ctrl, shift) = (Mods::CTRL, Mods::SHIFT);
         let fresh = || {
             let mut s = Selection::default();
             s.enter(400);

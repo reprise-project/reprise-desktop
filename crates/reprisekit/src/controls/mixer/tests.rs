@@ -765,11 +765,8 @@ fn a_readers_click_picks_each_row_of_an_open_output_combo() {
 }
 
 fn glass_themes() -> [(&'static str, Theme); 2] {
-    let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
-    [
-        ("light", theme_for(Interface::Glass)),
-        ("dark", crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark)),
-    ]
+    let dark = crate::pins::glass(crate::glass::Mode::Dark);
+    [("light", theme_for(Interface::Glass)), ("dark", crate::interfaces::glass(&dark))]
 }
 
 /// The output device, a program with a long name and a muted one, each with an icon and a level.

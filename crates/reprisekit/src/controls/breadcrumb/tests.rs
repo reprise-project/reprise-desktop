@@ -1,5 +1,4 @@
 use super::*;
-use crate::interface::Interface;
 use crate::interfaces;
 use crate::pointer::Click;
 use crate::theme::{Color, Theme};
@@ -33,16 +32,14 @@ fn home_music() -> Breadcrumb {
 }
 
 fn cm() -> ControlMetrics {
-    glass(crate::glass::Mode::Light).look.controls_at_100().grown(TextUnits::default())
+    crate::pins::glass_theme(crate::glass::Mode::Light)
+        .look
+        .controls_at_100()
+        .grown(TextUnits::default())
 }
 
 fn lay(b: &Breadcrumb, field: Rect) -> Layout {
     layout(b, field, &stub(), PX, &cm())
-}
-
-fn glass(mode: crate::glass::Mode) -> Theme {
-    let g = crate::glass::Settings { mode, ..Default::default() };
-    interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
 }
 
 fn mid(r: Rect) -> (i32, i32) {
@@ -395,7 +392,7 @@ fn breadcrumb_states_pin_in_glass_light_and_dark_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let theme = glass(mode);
+        let theme = crate::pins::glass_theme(mode);
         for (state, b) in states() {
             for s in [1, 2] {
                 got.push((format!("{mode:?} {state} {s}"), fnv(&drawn(&theme, &b, FIELD, s))));
@@ -421,7 +418,7 @@ fn a_lit_crumb_leaves_the_high_contrast_fields_lit_edge_whole() {
     for style in crate::glass::Style::ALL {
         for c in Contrast::ALL {
             let g = crate::glass::Settings { style, contrast: Some(c), ..Default::default() };
-            let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let theme = interfaces::glass(&g);
             let edge = c.colors().window_text.argb();
             let mut b = home_music();
             b.hover(Hit::Segment(1));

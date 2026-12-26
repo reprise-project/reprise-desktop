@@ -613,7 +613,7 @@ mod tests {
     #[test]
     fn shift_turns_the_wheel_over_a_view_that_scrolls_sideways() {
         let bar = Rect::new(100, 200, 80, 16);
-        let shift = Mods { shift: true, ..Mods::default() };
+        let shift = Mods::SHIFT;
         for (mods, at, turns) in [
             (shift, (100, 0), true),
             (shift, (179, 215), true),

@@ -78,10 +78,7 @@ pub fn put_bar(
 pub fn render_task_progress(scale: i32) -> Canvas {
     use reprisekit::taskbar::TaskProgress;
     let text = TextRenderer::load(&FontConfig::default());
-    let glass_dark = interfaces::glass(&reprisekit::glass::Settings {
-        mode: reprisekit::glass::Mode::Dark,
-        ..reprisekit::glass::Settings::default()
-    });
+    let glass_dark = interfaces::glass_theme(reprisekit::glass::Mode::Dark);
     let themes = [
         interfaces::theme_for(Interface::Classic),
         interfaces::blue_theme(reprisekit::blue::Variant::Blue),
@@ -174,10 +171,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
     themes.extend(reprisekit::blue::Variant::ALL.into_iter().map(interfaces::blue_theme));
     themes.extend([
         glass_with(Default::default()),
-        glass_with(reprisekit::glass::Settings {
-            mode: reprisekit::glass::Mode::Dark,
-            ..Default::default()
-        }),
+        glass_with(reprisekit::pins::glass(reprisekit::glass::Mode::Dark)),
         glass_with(reprisekit::glass::Settings {
             material: reprisekit::glass::Material::Smoked,
             ..Default::default()
@@ -772,10 +766,7 @@ pub fn render_orb_glow(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes((3 * (w + gap) + gap) * n, 4 * row_h * n);
     for (li, mode) in looks.into_iter().enumerate() {
-        let one = interfaces::glass(&reprisekit::glass::Settings {
-            mode,
-            ..reprisekit::glass::Settings::default()
-        });
+        let one = interfaces::glass_theme(mode);
         for (ii, icon) in [None, Some(quads.clone())].into_iter().enumerate() {
             for (col, (hot, held)) in
                 [(false, false), (true, false), (true, true)].into_iter().enumerate()

@@ -591,12 +591,7 @@ mod tests {
     }
 
     fn open_list(mode: crate::glass::Mode, s: i32) -> (Canvas, Combo, combo::Layout) {
-        let theme = crate::interfaces::theme_with(
-            Interface::Glass,
-            crate::blue::Variant::default(),
-            false,
-            &crate::glass::Settings { mode, ..crate::glass::Settings::default() },
-        );
+        let theme = crate::pins::glass_theme(mode);
         let p = crate::look::Paint { s, ..theme.paint() };
         let mut cb = Combo::new(&["Show", "Hide", "Only"], 0, 8);
         cb.toggle();

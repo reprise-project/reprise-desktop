@@ -204,14 +204,12 @@ pub fn render_overview() -> Canvas {
 /// In each look over the stripes; the last row is Classic at scale 2.
 pub fn render_caption_tabs(pct: u32) -> Canvas {
     use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry, TabHit};
-    let dark =
-        reprisekit::glass::Settings { mode: reprisekit::glass::Mode::Dark, ..Default::default() };
     let themes = [
         (interfaces::classic(), 1),
         (interfaces::theme_for(Interface::Blue), 1),
         (interfaces::blue_theme(reprisekit::blue::Variant::Silver), 1),
         (interfaces::theme_for(Interface::Glass), 1),
-        (interfaces::glass(&dark), 1),
+        (interfaces::glass_theme(reprisekit::glass::Mode::Dark), 1),
         (interfaces::classic(), 2),
     ];
     let text = TextRenderer::load(&FontConfig::default());

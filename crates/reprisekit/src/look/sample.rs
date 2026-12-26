@@ -283,8 +283,7 @@ mod tests {
             contrast: Some(crate::glass::contrast::Contrast::Black),
             ..Default::default()
         };
-        let onyx_black =
-            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx_black);
+        let onyx_black = crate::interfaces::glass(&onyx_black);
         for (name, theme) in [
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
@@ -393,13 +392,13 @@ mod tests {
 
     #[test]
     fn under_glass_the_message_boxs_ok_sits_on_a_band() {
-        use crate::glass::{Mode, Settings};
+        use crate::glass::Mode;
         use crate::interface::Interface;
-        use crate::interfaces::{theme_for, theme_with};
-        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
+        use crate::interfaces::theme_for;
+        let dark = crate::pins::glass(Mode::Dark);
         let themes = [
             ("glass", theme_for(Interface::Glass)),
-            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
+            ("glass dark", crate::interfaces::glass(&dark)),
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
         ];

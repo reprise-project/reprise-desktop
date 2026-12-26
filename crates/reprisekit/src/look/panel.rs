@@ -76,11 +76,6 @@ mod tests {
     use crate::interfaces::theme_for;
     use crate::raster::Rect;
 
-    fn glass_theme(mode: crate::glass::Mode) -> Theme {
-        let g = crate::glass::Settings { mode, ..Default::default() };
-        crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
-    }
-
     fn over_white(px: u32) -> u32 {
         let a = px >> 24;
         let g = (px >> 8) & 0xFF;
@@ -91,7 +86,7 @@ mod tests {
     fn an_inked_panel_darkens_a_white_backdrop_round_its_ink_in_both_modes() {
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
             for s in [1, 2] {
-                let theme = glass_theme(mode).scaled(s);
+                let theme = crate::pins::glass_theme(mode).scaled(s);
                 let ink = |c: &mut Canvas, _| {
                     c.fill_rect(Rect::new(40 * s, 20 * s, 4 * s, 4 * s), INK);
                 };

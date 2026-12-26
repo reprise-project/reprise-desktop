@@ -681,7 +681,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     };
     let mut multi = dialog_in(filedlg::DlgMode::Open, "Open", true, false);
     let r = Rect::new(0, 0, filedlg::CLIENT.0, filedlg::CLIENT.1);
-    let ctrl = reprisekit::selection::Mods { ctrl: true, shift: false };
+    let ctrl = reprisekit::selection::Mods::CTRL;
     for (i, mods) in [(1, Default::default()), (3, ctrl)] {
         multi.click(r, Some(filedlg::Hit::Shell(shellview::Hit::Entry(i))), mods);
     }

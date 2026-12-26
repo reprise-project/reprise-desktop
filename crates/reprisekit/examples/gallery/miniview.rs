@@ -12,8 +12,7 @@ fn looks() -> Vec<Theme> {
     let mut out =
         vec![interfaces::classic(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])];
     for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
-        let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        out.push(interfaces::glass(&g));
+        out.push(interfaces::glass_theme(mode));
     }
     out
 }

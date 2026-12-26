@@ -366,8 +366,7 @@ mod tests {
                 got.push((format!("{i:?} {scale}"), fnv(&drawn(i, scale).0)));
             }
         }
-        let g = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
-        let dark = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let dark = crate::pins::glass_theme(crate::glass::Mode::Dark);
         for scale in [1, 2] {
             let c = drawn_in(dark.clone(), scale).0;
             got.push((format!("Glass Dark {scale}"), fnv(&c)));

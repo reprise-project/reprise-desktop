@@ -31,10 +31,7 @@ fn icon(colour: Color) -> Canvas {
 pub fn render(scale: i32) -> Canvas {
     let looks: Vec<Theme> = [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark]
         .into_iter()
-        .map(|mode| {
-            let g = reprisekit::glass::Settings { mode, ..Default::default() };
-            interfaces::glass(&g)
-        })
+        .map(interfaces::glass_theme)
         .collect();
     let playback = [
         line("master", "Speakers", 42, Check::MuteAll, false),

@@ -523,8 +523,7 @@ mod tests {
                 }
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/unlock_long.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("unlock_long", &got);
     }
 
     /// Its icon theme has the drive icon at 32 and 64 px.
@@ -636,13 +635,13 @@ mod tests {
     /// Classic and Blue keep one face.
     #[test]
     fn under_glass_the_buttons_sit_on_a_band() {
-        use reprisekit::glass::{Mode, Settings};
+        use reprisekit::glass::Mode;
         use reprisekit::interface::Interface;
-        use reprisekit::interfaces::{theme_for, theme_with};
-        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
+        use reprisekit::interfaces::theme_for;
+        let dark = reprisekit::pins::glass(Mode::Dark);
         let themes = [
             ("glass", theme_for(Interface::Glass)),
-            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
+            ("glass dark", reprisekit::interfaces::glass(&dark)),
             ("classic", theme_for(Interface::Classic)),
             ("blue", theme_for(Interface::Blue)),
         ];
@@ -676,8 +675,7 @@ mod tests {
                 }
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/unlock_band.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("unlock_band", &got);
     }
 
     #[test]
@@ -726,8 +724,7 @@ mod tests {
                 assert_ne!(waiting.1, ready.1, "{name} {i}: OK greys while it waits");
             }
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/unlock_armed.txt");
-        reprisekit::pins::check_file(&file, &got);
+        reprisekit::check_pins!("unlock_armed", &got);
     }
 
     #[test]

@@ -20,8 +20,7 @@ const OUTLINE_W: i32 = 150;
 fn looks() -> Vec<Theme> {
     let mut out = vec![interfaces::classic(), interfaces::theme_for(Interface::Blue)];
     for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
-        let g = reprisekit::glass::Settings { mode, ..Default::default() };
-        out.push(interfaces::glass(&g));
+        out.push(interfaces::glass_theme(mode));
     }
     out
 }

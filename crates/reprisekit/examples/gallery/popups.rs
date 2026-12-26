@@ -16,8 +16,7 @@ use reprisekit::textedit::{Caret, EditKey, Preedit, TextEdit};
 use reprisekit::theme::{Color, FontConfig, Theme};
 
 pub fn render_glass_notify(mode: reprisekit::glass::Mode, n: i32) -> Canvas {
-    let settings = reprisekit::glass::Settings { mode, ..Default::default() };
-    render_glass_notify_sheets(&interfaces::glass(&settings).scaled(n))
+    render_glass_notify_sheets(&interfaces::glass_theme(mode).scaled(n))
 }
 
 /// Lozenge, Halo and Droplet, each in its states and in a stack with its chip.
@@ -338,13 +337,12 @@ pub fn render_glass_clock_popup(pct: u32) -> Canvas {
 /// In its 132x100 rect, light and dark, at scale `n`.
 pub fn render_glass_sheet_clock(n: i32) -> Canvas {
     use reprisekit::art::clockface::Face;
-    use reprisekit::glass::{Mode, Settings};
+    use reprisekit::glass::Mode;
     use reprisekit::look::widgets::draw_sheet_clock;
     const CELL: (i32, i32) = (160, 128);
     let mut c = Canvas::new((2 * CELL.0 * n) as u32, (CELL.1 * n) as u32);
     for (i, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
-        let g = Settings { mode, ..Default::default() };
-        let theme = interfaces::glass(&g);
+        let theme = interfaces::glass_theme(mode);
         let x = i as i32 * CELL.0;
         c.fill_rect(Rect::new(x, 0, CELL.0, CELL.1).scaled(n), theme.colors.button_face);
         let p = reprisekit::look::Paint { s: n, ..theme.paint() };
@@ -1169,11 +1167,7 @@ pub fn render_glass_launcher(pct: u32) -> Canvas {
 }
 
 pub fn render_glass_launcher_dark(n: i32) -> Canvas {
-    let g = reprisekit::glass::Settings {
-        mode: reprisekit::glass::Mode::Dark,
-        ..reprisekit::glass::Settings::default()
-    };
-    let theme = interfaces::glass(&g).scaled(n);
+    let theme = interfaces::glass_theme(reprisekit::glass::Mode::Dark).scaled(n);
     let text = TextRenderer::load(&FontConfig::default());
     let m = reprisekit::look::panel::margin(&theme);
     let mut l = launcher_sample();

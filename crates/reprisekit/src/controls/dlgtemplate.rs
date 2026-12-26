@@ -593,13 +593,13 @@ mod tests {
 
     #[test]
     fn under_glass_a_delete_prompt_holds_its_buttons_on_a_band() {
-        use crate::glass::{Mode, Settings};
+        use crate::glass::Mode;
         use crate::interface::Interface;
-        use crate::interfaces::{theme_for, theme_with};
-        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
+        use crate::interfaces::theme_for;
+        let dark = crate::pins::glass(Mode::Dark);
         let themes = [
             ("glass", theme_for(Interface::Glass)),
-            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
+            ("glass dark", crate::interfaces::glass(&dark)),
             ("classic", theme_for(Interface::Classic)),
             ("blue", theme_for(Interface::Blue)),
         ];
