@@ -84,6 +84,8 @@ size-gb = { NUMBER($gb, minimumFractionDigits: 1, maximumFractionDigits: 1) } GB
 scan-device-repeated = { $label } ({ $device })
 
 ## Printing
+# In Print's Comment row, while the printers on this list can be used and others may still join it.
+print-looking = Looking for printers on the network...
 print-not-running = The printing service (CUPS) is not running.
 print-denied = The printing service did not let this account print.
 # why is the printing service's own message.

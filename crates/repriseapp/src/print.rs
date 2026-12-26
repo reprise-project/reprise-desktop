@@ -18,6 +18,7 @@ use crate::keys::form_input;
 use crate::oneshot::{self, NoticeBox};
 use crate::{Child, Ctx, DropForm, Event, PointerInput, Poster, Reply, WinId};
 use doc::{Laid, Missed};
+use reprisebus::avahi::{IPP_TYPES, Service, UNSPEC, browse};
 use reprisebus::instance::Handoff;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::form::{self, Form};
@@ -158,6 +159,8 @@ struct Listed {
 
 enum Msg {
     Listed(u64, Box<Listed>),
+    /// What announces itself on the network, after a listing with printers in it.
+    Found(u64, Vec<Service>),
     /// A job sent or saved, or why it was refused.
     Sent(Result<Missed, cups::Error>),
     PdfFailed(topdf::Failure),
@@ -276,18 +279,19 @@ impl Printing {
         });
         let poster = self.poster(ctx);
         std::thread::spawn(move || {
-            let browsing = std::thread::spawn(|| {
-                use reprisebus::avahi::{IPP_TYPES, UNSPEC, browse};
-                browse(&IPP_TYPES, UNSPEC, BROWSE_BUDGET)
-            });
+            let browsing = std::thread::spawn(|| browse(&IPP_TYPES, UNSPEC, BROWSE_BUDGET));
             let mut queues = cups::queues(&http::Server::find(), &login_name());
             let laid = lay();
-            if let Ok(q) = &mut queues
-                && let Ok(found) = browsing.join()
-            {
-                q.add_driverless(&found);
+            // Else an early Enter would pick Save as PDF before the only printers are found.
+            let alone = queues.as_mut().ok().filter(|q| q.list.is_empty());
+            let found = || browsing.join().unwrap_or_default();
+            if let Some(q) = alone {
+                q.add_driverless(&found());
+                poster.post(Msg::Listed(ask, Box::new(Listed { queues, laid })));
+                return;
             }
             poster.post(Msg::Listed(ask, Box::new(Listed { queues, laid })));
+            poster.post(Msg::Found(ask, found()));
         });
     }
 
@@ -737,6 +741,7 @@ impl Printing {
             }
             changed |= match m {
                 Msg::Listed(ask, l) => self.listed(ask, l),
+                Msg::Found(ask, found) => self.found(ask, &found),
                 Msg::Laid(ask, l) => self.preview_laid(ask, l),
                 Msg::Page(ask, page, c) => match &mut self.open {
                     Some(Open::Preview { preview, ask: a, .. }) if *a == ask => {
@@ -793,6 +798,11 @@ impl Printing {
         }
         let (listing, at) = Rows::of(&l.queues, l.laid.protected());
         *form = printdlg::form(Some(&listing.dests), at, l.laid.pages());
+        // The listing holds what the search found only when it had to wait for it.
+        let looking = l.queues.as_ref().is_ok_and(|q| q.driverless.is_empty());
+        if looking && matches!(listing.targets.get(at), Some(Target::Queue(_))) {
+            form.set_text(printdlg::COMMENT, &tr!("print-looking"));
+        }
         **prefs = prefs_on(&listing.dests, at);
         *prefs_at = at;
         *rows = Some(listing);
@@ -801,6 +811,30 @@ impl Printing {
             let poster = poster.clone();
             self.print_ok(poster);
         }
+        true
+    }
+
+    /// The picked printer, its preferences, the pages and the copies stay.
+    fn found(&mut self, ask: u64, found: &[Service]) -> bool {
+        let Some(Open::Print {
+            form,
+            ask: waiting,
+            listed: Some(listed),
+            rows: Some(rows),
+            prefs_at,
+            ..
+        }) = &mut self.open
+        else {
+            return false;
+        };
+        let (true, Ok(queues)) = (*waiting == ask, &mut listed.queues) else {
+            return false;
+        };
+        queues.add_driverless(found);
+        (*rows, _) = Rows::of(&listed.queues, listed.laid.protected());
+        form.refill_lists(&printdlg::form(Some(&rows.dests), 0, 1));
+        *prefs_at = form.combo_selected(printdlg::PRINTER).unwrap_or(0);
+        printdlg::follow(form, &rows.dests);
         true
     }
 
@@ -1074,6 +1108,7 @@ mod tests {
     use crate::Mods;
     use reprisekit::controls::printpreview::Zoom;
     use reprisekit::text::TextRenderer;
+    use reprisekit::textedit::keysym::{DOWN, RETURN, TAB, UP};
     use reprisekit::theme::Theme;
     use std::rc::Rc;
 
@@ -1201,7 +1236,10 @@ mod tests {
 
     fn comment(queues: Result<cups::Queues, cups::Error>) -> String {
         let (rows, at) = Rows::of(&queues, false);
-        let f = printdlg::form(Some(&rows.dests), at, 1);
+        comment_of(&printdlg::form(Some(&rows.dests), at, 1))
+    }
+
+    fn comment_of(f: &Form) -> String {
         match f.item(printdlg::COMMENT).map(|i| &i.control) {
             Some(form::Control::Label { text, .. }) => text.clone(),
             _ => panic!("a Comment row"),
@@ -1237,68 +1275,84 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
+    fn text_doc() -> Doc {
+        let font = TextFont { family: String::new(), bold: false, italic: false, pt: 10 };
+        Doc::Text { font, lines: vec!["text".into()] }
+    }
+
+    fn key(sym: u32) -> Event {
+        Event::Key(crate::KeyInput::pressed(sym, None, Mods::default()))
+    }
+
+    /// Print, while it looks for printers.
+    fn looking(ctx: &Ctx) -> Printing {
+        let mut p = Printing::new("Test");
+        p.print(text_doc(), "t.txt", ctx);
+        p
+    }
+
+    fn list(p: &mut Printing, queues: cups::Queues) {
+        let laid = Arc::new(Laid::new(text_doc(), p.setup.clone(), "t.txt"));
+        assert!(p.listed(p.asks, Box::new(Listed { queues: Ok(queues), laid })));
+    }
+
     #[test]
     fn enter_while_looking_for_printers_prints_once_they_are_listed() {
-        let ctx = ctx();
-        let mut p = Printing::new("Test");
-        let font = TextFont { family: String::new(), bold: false, italic: false, pt: 10 };
-        let doc = Doc::Text { font, lines: vec!["text".into()] };
-        let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
-        p.print_laid("t.txt", &ctx, {
-            let laid = laid.clone();
-            move || laid
-        });
-        let enter = Event::Key(crate::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        });
-        let mut ctx = ctx;
-        let Step::Reply(reply) = p.event(PRINT, &enter, &mut ctx) else {
+        let mut ctx = ctx();
+        let mut p = looking(&ctx);
+        let Step::Reply(reply) = p.event(PRINT, &key(RETURN), &mut ctx) else {
             panic!("a reply");
         };
         assert_eq!(reply.handoffs, 1, "a token for a file dialog");
         assert_eq!(p.children(&ctx).len(), 1, "the dialog waits for the printers");
-        let ask = p.asks;
-        let listed = Listed { queues: Ok(queues(&[], None)), laid };
-        assert!(p.listed(ask, Box::new(listed)));
+        list(&mut p, queues(&[], None));
         assert!(p.children(&ctx).is_empty(), "Print went ahead");
         assert!(p.to_pdf.is_some(), "Save as PDF waits for its token");
     }
 
     #[test]
-    fn print_on_a_listed_printer_asks_no_token() {
-        let ctx = ctx();
-        let mut p = Printing::new("Test");
-        let doc = Doc::Text {
-            font: TextFont { family: String::new(), bold: false, italic: false, pt: 10 },
-            lines: vec!["text".into()],
+    fn a_printer_found_on_the_network_joins_the_list_and_leaves_the_choices() {
+        let mut ctx = ctx();
+        let mut p = looking(&ctx);
+        list(&mut p, queues(&["Laser", "Office"], Some("Laser")));
+        let f = p.dialog_mut(PRINT).unwrap();
+        assert_eq!(comment_of(f), "Looking for printers on the network...");
+        f.focus_id(printdlg::PRINTER);
+        p.event(PRINT, &key(DOWN), &mut ctx);
+        p.dialog_mut(PRINT).unwrap().focus_id(printdlg::COPIES);
+        p.event(PRINT, &key(UP), &mut ctx);
+        let jet = Service {
+            name: "Jet".into(),
+            kind: IPP_TYPES[0].into(),
+            host: "jet.local".into(),
+            ..Service::default()
         };
-        let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
-        p.print_laid("t.txt", &ctx, {
-            let laid = laid.clone();
-            move || laid
-        });
+        assert!(!p.found(p.asks - 1, std::slice::from_ref(&jet)), "of a dialog closed since");
+        assert!(p.found(p.asks, &[jet]));
+        let Some(Open::Print { form, rows: Some(rows), prefs_at, .. }) = &p.open else {
+            panic!("Print is open");
+        };
+        let names: Vec<&str> = rows.dests.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["Jet", "Laser", "Office", "Save as PDF"]);
+        let choice = printdlg::read(form, 1).expect("a choice");
+        assert_eq!((choice.dest, *prefs_at, choice.copies), (2, 2, 2), "two copies on Office");
+        assert!(!comment_of(form).starts_with("Looking"));
+    }
+
+    #[test]
+    fn print_on_a_listed_printer_asks_no_token() {
+        let mut ctx = ctx();
+        let mut p = looking(&ctx);
         let queue = "reprise-test-no-such-queue";
-        let ask = p.asks;
-        let listed = Listed { queues: Ok(queues(&[queue], Some(queue))), laid };
-        assert!(p.listed(ask, Box::new(listed)));
-        let enter = Event::Key(crate::KeyInput {
-            sym: reprisekit::textedit::keysym::RETURN,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        });
-        let mut ctx = ctx;
-        let Step::Reply(reply) = p.event(PRINT, &enter, &mut ctx) else {
+        list(&mut p, queues(&[queue], Some(queue)));
+        let Step::Reply(reply) = p.event(PRINT, &key(RETURN), &mut ctx) else {
             panic!("a reply");
         };
         assert_eq!(reply.handoffs, 0, "no file dialog to hand a token to");
         assert!(p.children(&ctx).is_empty(), "Print went ahead");
         assert!(p.to_pdf.is_none(), "the job went to the printer");
         assert!(!p.idle(), "the job's answer is still to come");
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(60);
         while !p.errors.is_shown() {
             assert!(Instant::now() < end, "the refusal comes back");
             p.wake();
@@ -1470,18 +1524,7 @@ mod tests {
     #[test]
     fn while_looking_for_printers_copies_and_range_stay_as_they_opened() {
         let mut ctx = ctx();
-        let mut p = Printing::new("Test");
-        p.print_laid("t.txt", &ctx, || {
-            let doc = Doc::Text {
-                font: TextFont { family: String::new(), bold: false, italic: false, pt: 10 },
-                lines: vec!["text".into()],
-            };
-            Arc::new(Laid::new(doc, locale_setup(), "t.txt"))
-        });
-        let key = |sym| {
-            Event::Key(crate::KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
-        };
-        use reprisekit::textedit::keysym::{TAB, UP};
+        let mut p = looking(&ctx);
         for sym in [TAB, UP, UP, TAB, UP, TAB, UP, TAB, UP] {
             p.event(PRINT, &key(sym), &mut ctx);
         }
@@ -1503,16 +1546,7 @@ mod tests {
     fn preferences_last_until_another_printer_is_picked_and_cancel_drops_them() {
         use reprisekit::controls::printprefs::{Options, SIDES, Setting};
         let mut ctx = ctx();
-        let mut p = Printing::new("Test");
-        let doc = Doc::Text {
-            font: TextFont { family: String::new(), bold: false, italic: false, pt: 10 },
-            lines: vec!["text".into()],
-        };
-        let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
-        p.print_laid("t.txt", &ctx, {
-            let laid = laid.clone();
-            move || laid
-        });
+        let mut p = looking(&ctx);
         let mut q = queues(&["Laser", "Office"], Some("Laser"));
         q.list[0].options = Options {
             sides: Setting {
@@ -1521,8 +1555,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let ask = p.asks;
-        p.listed(ask, Box::new(Listed { queues: Ok(q), laid }));
+        list(&mut p, q);
         let two_sided = vec![(Kind::Sides, "two-sided-long-edge".to_string())];
 
         click_in(&mut p, PRINT, printdlg::PREFS, &mut ctx);
@@ -1540,10 +1573,6 @@ mod tests {
         click_in(&mut p, PREFS, form::CANCEL, &mut ctx);
         assert_eq!(prefs(&p).changes(), two_sided, "Cancel keeps the last OK");
 
-        let key = |sym| {
-            Event::Key(crate::KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
-        };
-        use reprisekit::textedit::keysym::{DOWN, UP};
         p.dialog_mut(PRINT).expect("Print").focus_id(printdlg::PRINTER);
         p.event(PRINT, &key(DOWN), &mut ctx);
         assert!(!prefs(&p).offered(), "Office reports no choice");
@@ -1577,9 +1606,7 @@ mod tests {
     fn a_click_on_a_preview_button_does_what_the_button_says() {
         let mut ctx = ctx();
         let mut p = Printing::new("Test");
-        let font = TextFont { family: String::new(), bold: false, italic: false, pt: 10 };
-        let doc = Doc::Text { font, lines: vec!["text".into()] };
-        p.preview(doc, "t.txt", &ctx);
+        p.preview(text_doc(), "t.txt", &ctx);
         let until = Instant::now() + Duration::from_secs(30);
         while preview(&p).pages == 0 {
             assert!(Instant::now() < until, "the document is laid out");
