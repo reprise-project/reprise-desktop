@@ -318,6 +318,9 @@ pub enum RunError {
     /// The jail does not start here, or not around this file: nothing ran, so the file is not
     /// marked failed.
     NoJail(String),
+    /// Something else kept it from running: no scratch folder, no program, or one that cannot
+    /// load its libraries. The file is not marked failed.
+    NotRun(String),
     /// It ran and left no usable PNG.
     Failed(String),
     /// Killed at the deadline, which a busy machine can cause, or with its batch
@@ -502,9 +505,16 @@ pub struct Runner {
     /// The input of this file name gets its own deadline.
     #[cfg(test)]
     pub(crate) short: Option<(&'static str, Duration)>,
-    /// Whether the jail starts here; unset until a probe ends in time.
-    starts: Mutex<Option<Result<(), String>>>,
+    starts: Starts,
+    /// The ids of the thumbnailers that ended with 126 or 127: not started again by this runner.
+    broken: Mutex<Vec<String>>,
 }
+
+/// What the last test of the jail said, a failure with its time; unset until one ends in time.
+type Starts = Arc<Mutex<Option<Result<(), (Instant, String)>>>>;
+
+/// How long a jail that failed its test counts as failed.
+const TEST_AGAIN: Duration = Duration::from_secs(30);
 
 impl Runner {
     /// Slots and scratch folders in `dir`.
@@ -517,7 +527,8 @@ impl Runner {
             lanes: 1,
             #[cfg(test)]
             short: None,
-            starts: Mutex::new(None),
+            starts: Starts::default(),
+            broken: Mutex::default(),
         }
     }
 
@@ -534,30 +545,42 @@ impl Runner {
     /// In `$XDG_RUNTIME_DIR`, else the temp folder. None without bubblewrap: no thumbnailer runs
     /// unconfined.
     pub fn jailed() -> Option<Runner> {
+        static STARTS: LazyLock<Starts> = LazyLock::new(Starts::default);
         let jail = Jail::find(std::env::var_os("PATH").as_deref())?;
         let dir = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .unwrap_or_else(std::env::temp_dir);
-        Some(Runner::new(&dir, DEADLINE, jail))
+        Some(Runner { starts: STARTS.clone(), ..Runner::new(&dir, DEADLINE, jail) })
     }
 
     /// A PNG fitted inside `size` px. Only its header is checked (at most [`MAX_SIDE`] a side);
     /// decoding the pixels is up to the caller.
     pub fn run(&self, t: &Thumbnailer, input: &Path, size: u32) -> Result<Vec<u8>, RunError> {
+        if reprisebus::mutex::lock(&self.broken).contains(&t.id) {
+            return Err(RunError::NotRun(format!("{}: it does not start", t.id)));
+        }
         let _slot = self.slot().ok_or(RunError::Busy)?;
-        let scratch = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
+        let scratch = self.scratch()?;
         self.jail_starts(&scratch.0)?;
         let output = scratch.0.join("thumbnail.png");
         let argv = t.argv(input, &output, size);
         let status = self.wait(argv, &t.helpers, input, &scratch.0).map_err(|e| match e {
             subprocess::Error::Timeout => RunError::TimedOut,
-            e => fail(&t.id, e),
+            e => RunError::NotRun(format!("{}: {e}", t.id)),
         })?;
         if !status.success() {
             // bubblewrap's own setup may have failed before the thumbnailer ran.
             self.jail_runs_true(input, &scratch.0)?;
-            return Err(RunError::Failed(format!("{}: {status}", t.id)));
+            let why = format!("{}: {status}", t.id);
+            // The shell's and the loader's word for a program that cannot start, as while an
+            // update replaces its libraries.
+            if matches!(status.code(), Some(126 | 127)) {
+                log::warn!("thumbnailer {why}; its files keep their icons in this window");
+                reprisebus::mutex::lock(&self.broken).push(t.id.clone());
+                return Err(RunError::NotRun(why));
+            }
+            return Err(RunError::Failed(why));
         }
         // The jail could write here: a link it left must not be followed out.
         let png = crate::ops::read_regular_nofollow(&output, MAX_PNG_BYTES)
@@ -575,10 +598,15 @@ impl Runner {
     /// [`Runner::run`] on a picture held in memory: `bytes` go into a private folder beside the
     /// run's for as long as it lasts, never onto the user's drive.
     pub fn run_bytes(&self, t: &Thumbnailer, bytes: &[u8], size: u32) -> Result<Vec<u8>, RunError> {
-        let held = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
+        let held = self.scratch()?;
         let input = held.0.join("picture");
-        std::fs::write(&input, bytes).map_err(|e| fail("no copy of the picture", e))?;
+        (std::fs::write(&input, bytes))
+            .map_err(|e| RunError::NotRun(format!("no copy of the picture: {e}")))?;
         self.run(t, &input, size)
+    }
+
+    fn scratch(&self) -> Result<Scratch, RunError> {
+        Scratch::new(&self.scratch).map_err(|e| RunError::NotRun(format!("no scratch folder: {e}")))
     }
 
     /// Runs `argv` once for each of `inputs`, given as its last argument, and answers what each
@@ -596,7 +624,7 @@ impl Runner {
         stop: &AtomicBool,
     ) -> Result<Vec<Option<Result<String, RunError>>>, RunError> {
         let _slot = self.slot().ok_or(RunError::Busy)?;
-        let scratch = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
+        let scratch = self.scratch()?;
         self.jail_starts(&scratch.0)?;
         let name = argv.first().map(|p| file_name(p)).unwrap_or_default();
         let script = (self.batch_script(argv, inputs))
@@ -690,16 +718,19 @@ one() {{
         Some(script)
     }
 
-    /// Asks once per process; a timeout does not count.
     fn jail_starts(&self, scratch: &Path) -> Result<(), RunError> {
         let mut known = reprisebus::mutex::lock(&self.starts);
-        if let Some(known) = known.as_ref() {
-            return known.clone().map_err(RunError::NoJail);
+        match known.as_ref() {
+            Some(Ok(())) => return Ok(()),
+            Some(Err((at, why))) if at.elapsed() < TEST_AGAIN => {
+                return Err(RunError::NoJail(why.clone()));
+            }
+            _ => {}
         }
         let probe = self.jail_runs_true(scratch, scratch);
         match &probe {
             Ok(()) => *known = Some(Ok(())),
-            Err(RunError::NoJail(why)) => *known = Some(Err(why.clone())),
+            Err(RunError::NoJail(why)) => *known = Some(Err((Instant::now(), why.clone()))),
             Err(_) => {}
         }
         probe
@@ -866,10 +897,15 @@ impl Scratch {
                 .name("thumbnailer-sweep".into())
                 .spawn(move || sweep(&parent, me(), SWEEP_MAX));
         });
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = parent.join(format!("{SCRATCH_PREFIX}{}-{n}", std::process::id()));
-        std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-        Ok(Scratch(dir))
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let dir = parent.join(format!("{SCRATCH_PREFIX}{}-{n}", std::process::id()));
+            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+                // A killed process that had this pid left it.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                made => return made.map(|()| Scratch(dir)),
+            }
+        }
     }
 }
 

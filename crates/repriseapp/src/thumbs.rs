@@ -630,6 +630,10 @@ fn thumbnail(
                 no_jail(&why);
                 return None;
             }
+            Err(RunError::NotRun(why)) => {
+                log::debug!("thumbnail {}: {why}", path.display());
+                return None;
+            }
             Err(RunError::Failed(why)) => {
                 log::debug!("thumbnail {}: {why}", path.display());
                 None
@@ -1590,16 +1594,19 @@ mod tests {
     }
 
     #[test]
-    fn a_jpeg_xl_the_helper_cannot_read_is_marked_failed() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut decoders = Decoders::default_set();
-        let (mut make, in_process) = with_jxl_helper(&mut decoders, dir.path(), "exit 1");
-        let photo = dir.path().join("photo.jxl");
-        std::fs::write(&photo, JXL_BYTES).unwrap();
-        let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
-        assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
-        assert!(cache.failed(&photo, &std::fs::metadata(&photo).unwrap()));
-        assert_eq!((jxl_runs(dir.path()).len(), in_process.load(Ordering::SeqCst)), (1, 0));
+    fn a_jpeg_xl_the_helper_cannot_read_is_marked_failed_unless_the_helper_did_not_start() {
+        for (helper, failed) in [("exit 1", true), ("exit 127", false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut decoders = Decoders::default_set();
+            let (mut make, in_process) = with_jxl_helper(&mut decoders, dir.path(), helper);
+            let photo = dir.path().join("photo.jxl");
+            std::fs::write(&photo, JXL_BYTES).unwrap();
+            let mut cache = Thumbnails::at(dir.path().join("cache"), PROGRAM, 1 << 20);
+            assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
+            let meta = std::fs::metadata(&photo).unwrap();
+            assert_eq!(cache.failed(&photo, &meta), failed, "{helper}");
+            assert_eq!((jxl_runs(dir.path()).len(), in_process.load(Ordering::SeqCst)), (1, 0));
+        }
     }
 
     #[test]
