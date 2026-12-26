@@ -291,7 +291,7 @@ impl Explorer {
         for (i, t) in self.tabs.list.iter_mut().enumerate().filter(|(i, _)| *i != open) {
             t.history.rewrite(|p| p.renamed(from, to));
             for s in &mut t.selected {
-                if let Some(there) = crate::place::renamed_path(s, from, to) {
+                if let Some(there) = reprisefs::names::renamed_path(s, from, to) {
                     *s = there;
                 }
             }

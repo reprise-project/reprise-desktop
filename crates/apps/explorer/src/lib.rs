@@ -465,9 +465,9 @@ pub struct Explorer {
     looks: ReadIcons,
     /// A search still running after [`LIST_WAIT`] ([`Explorer::take_search`]).
     pub(crate) search_job: Option<Job<search::Found>>,
-    /// An item renamed over search results, to select once they are searched again, and the
+    /// The items renamed over search results, to select once they are searched again, and the
     /// selection until then: one picked meanwhile stays.
-    pub(crate) renamed: Option<(PathBuf, Vec<PathBuf>)>,
+    pub(crate) renamed: Option<(Vec<PathBuf>, Vec<PathBuf>)>,
     /// The tool behind a search: [`reprisefs::search::try_run`], or a test's own.
     pub(crate) search_run: search::Runner,
     /// The number of the last search's listing ([`departures::Departures::begin`]).

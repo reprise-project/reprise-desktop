@@ -5,6 +5,7 @@ use crate::space::Spaces;
 use repriseapp::listicons::ReadIcons;
 use reprisebus::mutex::lock;
 use reprisefs::listing::Item;
+use reprisefs::names::renamed_path;
 use reprisefs::netshare::browse::{self, ROOT};
 use reprisefs::netshare::{Address, Problem, Share};
 use reprisefs::opened::Opened;
@@ -222,15 +223,6 @@ fn named_path(text: &str, shares: &[Share]) -> Option<PathBuf> {
     (shares.iter()).find_map(|s| match text.strip_prefix(s.name.as_str())? {
         "" => Some(s.path.clone()),
         rest => Some(s.path.join(rest.strip_prefix('/')?)),
-    })
-}
-
-/// Where `p` is after `from` was renamed or moved to `to`; None when it is not `from` nor under it.
-pub fn renamed_path(p: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
-    let rest = p.strip_prefix(from).ok()?;
-    Some(match rest.as_os_str().is_empty() {
-        true => to.to_path_buf(),
-        false => to.join(rest),
     })
 }
 

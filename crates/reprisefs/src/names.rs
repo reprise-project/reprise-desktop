@@ -4,7 +4,7 @@
 use crate::apps::{self, MimeDb};
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The longest file name, in bytes, that Linux file systems take.
 pub(crate) const NAME_MAX: usize = 255;
@@ -12,6 +12,15 @@ pub(crate) const NAME_MAX: usize = 255;
 /// Lossy for a name that is not UTF-8, empty for a path without one.
 pub fn of(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Where `p` is after `from` was renamed or moved to `to`; None when it is not `from` nor under it.
+pub fn renamed_path(p: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let rest = p.strip_prefix(from).ok()?;
+    Some(match rest.as_os_str().is_empty() {
+        true => to.to_path_buf(),
+        false => to.join(rest),
+    })
 }
 
 /// The longest start of `bytes` of at most `max` bytes that splits no UTF-8 character.
