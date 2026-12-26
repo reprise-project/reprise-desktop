@@ -151,7 +151,8 @@ impl State {
         if !self.toplevels.unresolved.remove(&w) {
             return;
         }
-        let Some(Ok(Some(app))) = self.win(w).map(crate::sandbox::window_app) else {
+        let app = self.win(w).map(|w| crate::sandbox::window_app(w, &self.xwayland.proc));
+        let Some(Ok(Some(app))) = app else {
             return;
         };
         let t = &mut self.toplevels;

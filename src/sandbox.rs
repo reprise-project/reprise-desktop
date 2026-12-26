@@ -417,16 +417,22 @@ pub fn window_context_app(win: &crate::window::Window) -> Option<String> {
 }
 
 /// The Flatpak app id of the sandbox `win`'s client runs in; an X11 window's is its X client's,
-/// by [`crate::window::Window::x11_live_pid`]. Err when that has no pid.
-pub fn window_app(win: &crate::window::Window) -> Result<Option<String>, ()> {
-    match win.x11() {
-        Some(_) => {
-            let app = reprisefs::flatpak::app_of_pid(win.x11_live_pid().ok_or(())? as u32);
-            win.x11_live_pid().ok_or(())?;
-            Ok(app)
-        }
-        None => {
-            Ok(win.wl_client().and_then(|c| c.get_data::<ClientState>()?.sandbox.flatpak_app()))
+/// placed under `proc`. Err for an X client in any other sandbox, or one that cannot be placed.
+pub fn window_app(
+    win: &crate::window::Window,
+    proc: &std::path::Path,
+) -> Result<Option<String>, ()> {
+    if win.x11().is_none() {
+        return Ok(win
+            .wl_client()
+            .and_then(|c| c.get_data::<ClientState>()?.sandbox.flatpak_app()));
+    }
+    let (pid, pidfd) = win.x11_pid.zip(win.x11_pidfd.as_ref()).ok_or(())?;
+    match placement(pidfd.as_fd(), pid, proc) {
+        Placement::Host { .. } => Ok(None),
+        Placement::Flatpak { app_id: Some(app) } => Ok(Some(app)),
+        Placement::Flatpak { app_id: None } | Placement::Snap { .. } | Placement::Unknown => {
+            Err(())
         }
     }
 }

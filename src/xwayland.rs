@@ -133,7 +133,7 @@ pub struct Xwayland {
     /// The stacking order the running window manager was last given.
     told_stack: stack::Told,
     /// Where the X clients' processes are read: `/proc` outside tests.
-    proc: std::path::PathBuf,
+    pub(crate) proc: std::path::PathBuf,
 }
 
 /// How long an X server must have run for its death not to count as a failed start.
@@ -1740,6 +1740,38 @@ mod tests {
         assert_eq!(shown.as_deref(), Some("giraffe_giraffe"));
         let menu = h.map_x11_override(&x, 80, 40, None);
         assert_eq!(app(&h, menu), None);
+    }
+
+    #[test]
+    fn text_from_an_x11_window_of_any_sandbox_is_marked() {
+        use crate::dnd::X11Mark;
+
+        let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
+        let own = std::process::id().to_string();
+        let test_proc = crate::sandbox::test_proc;
+        let unplaced = test_proc("app-foot.scope", None);
+        std::fs::remove_dir(unplaced.join(&own).join("root")).unwrap();
+        let fifo = test_proc("app-foot.scope", None);
+        reprisebus::testbus::mkfifo(&fifo.join(&own).join("root/.flatpak-info"));
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11();
+        let w = h.map_x11(&x, "love", 300, 200);
+        h.state.focus_window(w);
+        let info = "[Application]\nname=org.example.Racer\n";
+        for (what, proc, sandboxed) in [
+            ("a host program", test_proc("app-reprise-love-1.scope", None), false),
+            ("a Flatpak", test_proc("app-foot.scope", Some(info)), true),
+            ("a snap", test_proc(snap, None), true),
+            ("in a pid namespace, its root unread", unplaced, true),
+            ("a .flatpak-info that never answers", fifo, true),
+        ] {
+            h.state.xwayland.proc = proc;
+            assert_eq!(h.state.clip_owner_sandboxed(), sandboxed, "{what}: a copy");
+            let (mark, _) = h.state.x11_drag_mark(&["UTF8_STRING".into()]);
+            let want = if sandboxed { X11Mark::Held } else { X11Mark::Cleared };
+            assert_eq!(mark, want, "{what}: a drag");
+        }
     }
 
     #[test]
