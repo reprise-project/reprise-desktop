@@ -11,8 +11,8 @@ use reprisekit::logon::Part;
 const POWER: u32 = 116;
 const SLEEP: u32 = 142;
 
-/// Without a fingerprint conversation, `alone` answering. When `linked`, under reprise-login, with
-/// the daemon's end of the link returned.
+/// With no fingerprint reader and no unsaved work, `alone` answering; `linked` puts it under
+/// reprise-login and returns the daemon's end of the link.
 fn locked_with(
     interface: &str,
     alone: fn() -> bool,
@@ -23,6 +23,7 @@ fn locked_with(
     h.output("TEST-1", 1024, 768);
     h.state.lock.helpers.finger = |_| None;
     h.state.lock.helpers.alone = alone;
+    h.state.lock.helpers.unsaved = || false;
     let daemon = linked.then(|| {
         let (ours, theirs) = UnixStream::pair().unwrap();
         crate::loginlink::install(&mut h.state, crate::loginlink::LoginLink::from_stream(ours));
@@ -54,14 +55,14 @@ fn press_from(h: &mut Harness, source: InputSource, p: Part) {
 }
 
 fn pick_from(h: &mut Harness, source: InputSource, p: LockPower) {
-    h.from(source, |s| pick(s, p));
+    h.from(source, |s| pick(s, p, None));
 }
 
 /// Waits for the power menu.
 fn menu_rows(h: &mut Harness) -> Vec<LockPower> {
     h.until("the power menu opens", menu_open);
     match &h.state.menus[0].kind {
-        MenuKind::LockPower(rows) => rows.clone(),
+        MenuKind::LockPower { rows, .. } => rows.iter().flatten().copied().collect(),
         _ => unreachable!(),
     }
 }
@@ -228,6 +229,82 @@ fn a_turn_off_picked_while_alone_ends_the_session() {
     h.state.config.power.poweroff = "true".into();
     pick_from(&mut h, InputSource::Physical, LockPower::TurnOff);
     h.until("the session ends", ending);
+}
+
+#[test]
+fn over_unsaved_work_restart_and_turn_off_ask_once_more_with_cancel_as_the_default() {
+    type Step = fn(&mut Harness);
+    fn asked(s: &State) -> bool {
+        (s.menus.iter()).any(|m| matches!(m.kind, MenuKind::LockPower { asked: Some(_), .. }))
+    }
+    let in_time: Step = |_| crate::harness::clock::advance(CONSENT_ARM);
+    let enter: Step = |h| h.tap_key(KEY_ENTER);
+    let down: Step = |h| h.tap_key(KEY_DOWN);
+    let click: Step = |h| {
+        let m = &h.state.menus[0];
+        let r = m.layout.rows[2];
+        let at = (f64::from(m.x + r.x + r.width / 2), f64::from(m.y + r.y + r.height / 2));
+        h.from(InputSource::Physical, |s| {
+            lockview::button(s, Side::Console, BTN_LEFT, at.into());
+        });
+    };
+    let critical: Step =
+        |h| crate::sessionend::begin_critical(&mut h.state, crate::sessionend::Act::TurnOff);
+    /// What is done, whether the session ends then, whether the question is up then.
+    type Row<'a> = (&'a str, &'a [Step], bool, bool);
+    let rows: [Row; 8] = [
+        ("nothing", &[in_time], false, true),
+        ("Enter", &[in_time, enter], false, false),
+        ("Escape", &[in_time, |h| h.tap_key(KEY_ESC)], false, false),
+        ("the power button", &[in_time, |h| h.tap_key(POWER)], false, false),
+        ("its row by key", &[in_time, down, enter], true, false),
+        ("its row by click", &[in_time, click], true, false),
+        ("the second press of a double click", &[click], false, true),
+        ("a critical battery", &[critical], true, true),
+    ];
+    for interface in ["classic", "blue", "glass"] {
+        for (row, steps, ends, up) in rows {
+            let (mut h, _daemon) = locked_in(interface, || true);
+            h.state.lock.helpers.unsaved = || true;
+            h.state.config.power.reboot = "true".into();
+            h.state.config.power.poweroff = "true".into();
+            pick_from(&mut h, InputSource::Physical, LockPower::Restart);
+            h.until("the question", asked);
+            let tree = h.state.menus_access().expect("the menu's tree");
+            let lit = tree.get(tree.focus()).and_then(|n| n.label());
+            assert_eq!(lit, Some(kit_tr!("cancel").as_str()), "{interface}, {row}");
+            steps.iter().for_each(|step| step(&mut h));
+            if ends {
+                h.until("the session ends", ending);
+            }
+            h.run_for(20);
+            assert_eq!((ending(&h.state), asked(&h.state)), (ends, up), "{interface}, {row}");
+            crate::crash::not_ending();
+        }
+    }
+}
+
+#[test]
+fn a_confirmed_turn_off_goes_on_while_an_earlier_end_waits_at_its_box_under_the_lock() {
+    let (mut h, _daemon) = locked(|| true);
+    h.state.config.power.poweroff = "true".into();
+    lockview::unlock(&mut h.state);
+    let mut c = h.connect();
+    h.map_titled(&mut c, "org.example.Writer", "Report", (400, 300));
+    crate::sessionend::begin(&mut h.state, Goal::Restart, Some("true".into()), Origin::Desktop);
+    crate::harness::clock::advance(std::time::Duration::from_secs(5));
+    h.until("the end's box", |s| !s.dialogs.views.is_empty());
+    lockview::lock(&mut h.state);
+    pick_from(&mut h, InputSource::Physical, LockPower::TurnOff);
+    h.until("the question", menu_open);
+    assert!(!h.state.session_fade.fading_out());
+    crate::harness::clock::advance(CONSENT_ARM);
+    for code in [KEY_DOWN, KEY_ENTER] {
+        h.tap_key(code);
+    }
+    h.until("the session ends", |s| s.session_fade.fading_out());
+    assert!(h.state.ending.is_none() && h.state.dialogs.views.is_empty());
+    crate::crash::not_ending();
 }
 
 #[test]

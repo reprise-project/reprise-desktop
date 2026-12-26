@@ -103,7 +103,7 @@ impl State {
             MenuPick::NightLight(row) => crate::nightlight::pick(self, row),
             MenuPick::Sharing(sharer) => crate::sharingmenu::pick(self, sharer),
             MenuPick::GreeterPower(a) => crate::greeterview::power(self, a),
-            MenuPick::LockPower(p) => crate::lockpower::pick(self, p),
+            MenuPick::LockPower { power, asked } => crate::lockpower::pick(self, power, asked),
             MenuPick::SecurityPower(p) => crate::securityview::power_pick(self, p),
             MenuPick::RestartInto(t) => crate::restartinto::pick(self, t),
             MenuPick::Dnd(row) => crate::notifydnd::pick(self, row),

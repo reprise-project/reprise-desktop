@@ -160,8 +160,11 @@ pub enum MenuKind {
     Sharing(Vec<crate::capture::Share>),
     /// What each row asks of reprise-login.
     GreeterPower(Vec<repriselogin::greeter::PowerAction>),
-    /// In `layers.lock`.
-    LockPower(Vec<crate::lockpower::LockPower>),
+    /// In `layers.lock`. `asked`: since when it is the question over unsaved work.
+    LockPower {
+        rows: Vec<Option<crate::lockpower::LockPower>>,
+        asked: Option<Instant>,
+    },
     /// The lock's rows, run from the session.
     SecurityPower(Vec<crate::lockpower::LockPower>),
     /// Also for the Shut down options' Restart into ([`crate::restartinto::menu_items`]).
@@ -207,7 +210,7 @@ impl MenuKind {
             MenuKind::NightLight(_) => "NightLight",
             MenuKind::Sharing(_) => "Sharing",
             MenuKind::GreeterPower(_) => "GreeterPower",
-            MenuKind::LockPower(_) => "LockPower",
+            MenuKind::LockPower { .. } => "LockPower",
             MenuKind::SecurityPower(_) => "SecurityPower",
             MenuKind::RestartInto(_) => "RestartInto",
             MenuKind::Dnd(_) => "Dnd",
@@ -246,7 +249,7 @@ pub enum MenuPick {
     NightLight(crate::nightlight::Row),
     Sharing(crate::capture::Sharer),
     GreeterPower(repriselogin::greeter::PowerAction),
-    LockPower(crate::lockpower::LockPower),
+    LockPower { power: crate::lockpower::LockPower, asked: Option<Instant> },
     SecurityPower(crate::lockpower::LockPower),
     RestartInto(crate::restartinto::BootTarget),
     Dnd(crate::notifydnd::Row),
@@ -312,7 +315,9 @@ impl MenuKind {
             MenuKind::NightLight(rows) => MenuPick::NightLight(at(rows, idx)?),
             MenuKind::Sharing(shares) => MenuPick::Sharing(shares.get(idx)?.sharer.clone()),
             MenuKind::GreeterPower(rows) => MenuPick::GreeterPower(*rows.get(idx)?),
-            MenuKind::LockPower(rows) => MenuPick::LockPower(*rows.get(idx)?),
+            MenuKind::LockPower { rows, asked } => {
+                MenuPick::LockPower { power: at(rows, idx)?, asked: *asked }
+            }
             MenuKind::SecurityPower(rows) => MenuPick::SecurityPower(*rows.get(idx)?),
             MenuKind::RestartInto(targets) => {
                 MenuPick::RestartInto(crate::restartinto::target_at(targets, idx)?)

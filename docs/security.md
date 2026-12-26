@@ -120,7 +120,7 @@ The built-in lock screen accepts only the session user. It asks the PAM service 
 
 PAM alone slows down local guesses: `pam_unix` waits 2 s after a failure, and distros like Arch add `pam_faillock`. Ubuntu's `.deb` only refuses an account that `common-auth` locked ([install](install.md#install-on-ubuntu-2604)). Remote viewers have their own throttle ([Lock mode](#lock-mode)).
 
-The lock screen offers Restart and Turn Off only under `reprise-login`, while no other session runs and `autologin_user` is unset. If PAM breaks, switch to another VT and run `loginctl unlock-session`.
+The lock screen offers Restart and Turn Off only under `reprise-login`, while no other session runs and `autologin_user` is unset. They ask once more when a program reports unsaved work, without naming it. If PAM breaks, switch to another VT and run `loginctl unlock-session`.
 
 ## Login manager
 

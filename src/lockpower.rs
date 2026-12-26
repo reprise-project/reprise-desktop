@@ -1,16 +1,19 @@
 //! The lock's power menu: Stand By, plus Restart and Turn Off under reprise-login when neither
-//! someone else's work nor an autologin stands in the way ([`alone`]).
+//! someone else's work nor an autologin stands in the way ([`alone`]). Both ask once more over
+//! unsaved work ([`warn`]).
 
 use std::path::Path;
+use std::time::Instant;
 
 use reprisekit::controls::endsession::Goal;
-use reprisekit::kit_tr;
+use reprisekit::controls::form::CONSENT_ARM;
+use reprisekit::{kit_tr, tr};
 
 use crate::compositor::State;
 use crate::console::Side;
 use crate::inputproto::InputSource;
 use crate::lockview::{self, Origin};
-use crate::menuview::MenuKind;
+use crate::menuview::{MenuKind, Rows};
 use crate::startmenu::MenuItem;
 
 /// Each runs its `[power]` command through `sessionend`, so logind's block inhibitors hold.
@@ -84,9 +87,33 @@ fn show(state: &mut State, alone: bool) {
     if rows.is_empty() {
         return;
     }
-    let items = (rows.iter()).map(|r| MenuItem::item(&label(*r))).collect();
+    let rows = rows.into_iter().map(|r| (MenuItem::item(&label(r)), Some(r))).collect();
+    open_menu(state, rows, None);
+}
+
+fn open_menu(state: &mut State, rows: Rows<LockPower>, asked: Option<Instant>) {
+    let (items, rows) = crate::menuview::split(rows);
     let host = lockview::host(Side::Console);
-    crate::logonview::open_power_menu(state, host, items, MenuKind::LockPower(rows));
+    crate::logonview::open_power_menu(state, host, items, MenuKind::LockPower { rows, asked });
+}
+
+/// Anyone at the computer reads it: it names no program, window or file.
+fn warn(state: &mut State, p: LockPower) {
+    if !lockview::screen_shows(state, Side::Console) {
+        return;
+    }
+    let text = tr!("pow-lock-unsaved");
+    let rows = vec![
+        (MenuItem::heading(text.clone()), None),
+        (MenuItem::item(&kit_tr!("cancel")), None),
+        (MenuItem::item(&label(p)), Some(p)),
+    ];
+    open_menu(state, rows, Some(Instant::now()));
+    if let Some(m) = state.menus.first_mut() {
+        m.name = Some(text);
+    }
+    state.enter_menu_keys();
+    state.light_first_row(0);
 }
 
 fn rows(standby: bool, alone: bool) -> Vec<LockPower> {
@@ -104,8 +131,9 @@ pub(crate) fn label(p: LockPower) -> String {
     }
 }
 
-/// Restart and Turn Off ask `Helpers::alone` again first.
-pub fn pick(state: &mut State, p: LockPower) {
+/// Restart and Turn Off ask `Helpers::alone` again first, then `Helpers::unsaved`, unless [`warn`]
+/// `asked` already. An end that waits under the lock waits for unsaved work.
+pub fn pick(state: &mut State, p: LockPower, asked: Option<Instant>) {
     if !offered(state, Side::Console) || !at_the_computer(state) {
         return;
     }
@@ -113,31 +141,43 @@ pub fn pick(state: &mut State, p: LockPower) {
         let cmd = state.config.power.standby.clone();
         return crate::sessionend::sleep(state, crate::sessionend::Act::StandBy, cmd);
     }
+    // The second press of a double click on the menu's row lands on the question's.
+    if asked.is_some_and(|at| at.elapsed() < CONSENT_ARM) {
+        return warn(state, p);
+    }
     let alone = alone_check(state);
+    let unsaved = state.lock.helpers.unsaved;
+    let waits = state.ending.is_some();
     state.spawn_job(move || {
         let alone = alone();
-        Box::new(move |state: &mut State| end(state, p, alone))
+        let warns = alone && asked.is_none() && (waits || unsaved());
+        Box::new(move |state: &mut State| end(state, p, alone, warns))
     });
 }
 
-fn end(state: &mut State, p: LockPower, alone: bool) {
+fn end(state: &mut State, p: LockPower, alone: bool, warns: bool) {
     if !offered(state, Side::Console) || !state.console_locked() {
         return;
     }
     if !alone {
         return lockview::refused(state, kit_tr!("logon-unlock-to-power"));
     }
+    if warns {
+        return warn(state, p);
+    }
     let cfg = &state.config.power;
     let (goal, cmd) = match p {
         LockPower::Restart => (Goal::Restart, cfg.reboot.clone()),
         _ => (Goal::TurnOff, cfg.poweroff.clone()),
     };
+    // One that waits at its box, which nobody can answer here, would only be joined.
+    crate::sessionend::take_down(state);
     crate::sessionend::begin(state, goal, Some(cmd), Origin::Console);
 }
 
 /// No other menu opens while locked.
 pub fn menu_open(state: &State) -> bool {
-    (state.menus.iter()).any(|m| matches!(m.kind, MenuKind::LockPower(_)))
+    (state.menus.iter()).any(|m| matches!(m.kind, MenuKind::LockPower { .. }))
 }
 
 pub fn close(state: &mut State) {

@@ -1067,12 +1067,18 @@ fn come_back(state: &mut State) {
     }
 }
 
-/// Go on with the end; `override_inhibitors` for a critical battery. What it closed comes back if
-/// the computer stays on after all ([`resume`]).
+/// Go on with the end; `override_inhibitors` for a critical battery.
 fn finish(state: &mut State, override_inhibitors: bool, critical: bool) {
-    let Some(mut e) = state.ending.take() else {
+    let Some(e) = take_down(state) else {
         return;
     };
+    go_on(state, e.goal, e.cmd, e.into, e.updates, override_inhibitors, e.password, critical);
+}
+
+/// End the wait of the end under way, unless it is critical, for the next action. What it closed
+/// comes back if the computer stays on after all ([`resume`]).
+pub fn take_down(state: &mut State) -> Option<Ending> {
+    let mut e = state.ending.take_if(|e| !e.stage.critical())?;
     keep_session(state);
     stop_poll(state, &mut e);
     for a in std::mem::take(&mut e.parting.asked) {
@@ -1082,7 +1088,7 @@ fn finish(state: &mut State, override_inhibitors: bool, critical: bool) {
     if let Some(i) = prompt_index(state) {
         state.close_dialog_at(i);
     }
-    go_on(state, e.goal, e.cmd, e.into, e.updates, override_inhibitors, e.password, critical);
+    Some(e)
 }
 
 /// Wait for screenshot files under way, [`SAVE_SHOTS`] at most, fade the screen out, then end: stop
@@ -2590,6 +2596,32 @@ async fn poll(
     {
         log::warn!("portal: {e}");
     }
+}
+
+/// Whether a program tells the portal that it holds off a session end, as one with unsaved work
+/// does. Blocks for [`PROMPT_AFTER`](machine::PROMPT_AFTER) at most; no answer by then is a no.
+pub fn unsaved_work() -> bool {
+    zbus::block_on(held_for_work(machine::PROMPT_AFTER, connect)).unwrap_or_else(|e| {
+        log::warn!("lock: no word whether programs have unsaved work: {e}");
+        false
+    })
+}
+
+async fn held_for_work(
+    limit: Duration,
+    connect: impl AsyncFnMut() -> zbus::Result<zbus::Connection>,
+) -> zbus::Result<bool> {
+    // Its connection leaves the bus with it, and the portal moves its monitors back to running.
+    let mut asker = PortalAsker::new(connect);
+    reprisebus::within(limit, async {
+        if !asker.holders().await?.is_empty() {
+            return Ok(true);
+        }
+        // As a GTK program's hold can reach the portal just after its query-end answer.
+        async_io::Timer::after(POLL).await;
+        Ok(!asker.holders().await?.is_empty())
+    })
+    .await
 }
 
 /// logind's holds on `verb`.
@@ -5627,7 +5659,10 @@ mod tests {
 
     /// A portal serving `end` on `bus`, owning the frontend's name too, so an ending query goes
     /// ahead.
-    async fn fake_portal(bus: &reprisebus::testbus::Bus, end: ClosingEnd) -> zbus::Connection {
+    async fn fake_portal(
+        bus: &reprisebus::testbus::Bus,
+        end: impl zbus::object_server::Interface,
+    ) -> zbus::Connection {
         reprisebus::testbus::service(&bus.1, PORTAL, |b| {
             b.name(FRONTEND).serve_at(PORTAL_PATH, end)
         })
@@ -5654,6 +5689,48 @@ mod tests {
             portal_holders(&c, Told::Over, false).await.unwrap();
         });
         assert_eq!(*calls.lock().unwrap(), ["Query(true)", "Closing", "Query(false)"]);
+    }
+
+    #[test]
+    fn the_lock_asks_the_portal_twice_for_unsaved_work_and_waits_for_no_silent_program() {
+        /// How often it was asked, and whether each query lists a hold; None never answers.
+        struct Holds(Arc<AtomicUsize>, Vec<Option<bool>>);
+        #[zbus::interface(name = "org.reprise.SessionEnd")]
+        impl Holds {
+            async fn query(&self, ending: bool) -> Vec<(String, String, u32)> {
+                assert!(ending);
+                match self.1[self.0.fetch_add(1, Ordering::SeqCst)] {
+                    None => std::future::pending().await,
+                    Some(true) => notepad_hold(),
+                    Some(false) => Vec::new(),
+                }
+            }
+        }
+        let long = Duration::from_secs(60);
+        for (row, holds, limit, unsaved) in [
+            ("a hold", vec![Some(true)], long, Ok(true)),
+            ("one on its way", vec![Some(false), Some(true)], long, Ok(true)),
+            ("none", vec![Some(false); 2], long, Ok(false)),
+            ("no answer", vec![None], Duration::from_millis(200), Err(())),
+        ] {
+            let bus = reprisebus::testbus::bus_with_no_services();
+            let (asked, queries) = (Arc::new(AtomicUsize::new(0)), holds.len());
+            let portal = zbus::block_on(fake_portal(&bus, Holds(asked.clone(), holds)));
+            let mut asker = String::new();
+            let begun = Instant::now();
+            let heard = zbus::block_on(held_for_work(limit, async || {
+                let c = reprisebus::testbus::connect(&bus.1).await;
+                asker = c.unique_name().expect("a bus").to_string();
+                Ok(c)
+            }));
+            let late = begun.elapsed() >= reprisebus::testbus::REPLY;
+            assert!(limit == long || !late, "{row}: the call's own timeout ended it");
+            assert_eq!(heard.map_err(|_| ()), unsaved, "{row}");
+            assert_eq!(asked.load(Ordering::SeqCst), queries, "{row}");
+            reprisebus::testbus::until("the asker leaves the bus", || {
+                zbus::block_on(reprisebus::on_bus(&portal, &asker)) == Some(false)
+            });
+        }
     }
 
     #[test]

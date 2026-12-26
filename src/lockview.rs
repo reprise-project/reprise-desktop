@@ -116,6 +116,8 @@ pub struct Helpers {
     pub switch_wait: Duration,
     /// Whether the power menu offers Restart and Turn Off (`lockpower::alone`); runs off the loop.
     pub alone: fn() -> bool,
+    /// Whether they ask once more (`sessionend::unsaved_work`); runs off the loop.
+    pub unsaved: fn() -> bool,
 }
 
 impl Default for Helpers {
@@ -127,6 +129,7 @@ impl Default for Helpers {
             finger_retry: Duration::from_secs(2),
             switch_wait: Duration::from_secs(5),
             alone: crate::lockpower::alone,
+            unsaved: crate::sessionend::unsaved_work,
         }
     }
 }
