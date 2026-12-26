@@ -1,9 +1,9 @@
 //! Connecting to the compositor and running the event loop.
 
+use crate::changed::Due;
 use crate::deliver::blink_target;
 use crate::fielddrop::FILE_NAME;
 use crate::look::{Look, publish_look, publish_theme, sized, text_for};
-use crate::motion::Only;
 use crate::reply::BY_REPRISE;
 use crate::sizing::opening_size;
 use crate::tabgroup::reprise_tabs_v1;
@@ -77,7 +77,7 @@ impl Host {
 
     /// A window that was clean draws at once where its caret blinks ([`motion::SlotBlink::area`]).
     fn blink(&mut self) -> TimeoutAction {
-        let slot = |win| self.slots.iter().find(|s| s.id == win);
+        let slot = |win| self.slot(win);
         let blinks = |win| slot(win).is_some_and(|s| self.blinks(s));
         let target = blink_target(self.focus, self.pointer_in, blinks).and_then(slot).map(|s| {
             let clean = !s.owes_frame() && !s.frame_pending && s.configured;
@@ -93,7 +93,7 @@ impl Host {
             if let Some(caret) = caret
                 && self.slot_mut(win).is_some_and(alone)
             {
-                self.draw_frame(win, &qh, Some(Only::Rects(&[caret])));
+                self.draw_frame(win, &qh, Due::Rects(vec![caret]));
             }
         }
         if self.slots.iter().any(|s| self.blinks(s)) {
@@ -416,7 +416,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 host.place_menu();
                 for id in ready {
                     if let Some(due) = host.slot_mut(id).and_then(|s| s.take_due()) {
-                        host.draw_due(id, &qh, due);
+                        host.draw_frame(id, &qh, due);
                     }
                 }
                 host.bind_keyboard(&conn, &qh);

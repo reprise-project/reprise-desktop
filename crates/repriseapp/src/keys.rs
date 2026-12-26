@@ -329,7 +329,7 @@ fn hotkey_input(
         _ => k.sym,
     };
     let name = repriseconf::keybind::key_name(sym).unwrap_or_default();
-    let held = hotkey::Mods { logo, ctrl: k.mods.ctrl, alt: k.mods.alt, shift: k.mods.shift };
+    let held = hotkey::Mods { logo, ..k.mods.into() };
     form.hotkey_key(sym, &name, held, down)
 }
 
@@ -345,7 +345,7 @@ pub fn hotkey_pointer(form: &mut Form, ev: &Event, logo: bool) -> Option<form::E
         }
         _ => return None,
     };
-    let held = hotkey::Mods { logo, ctrl: mods.ctrl, alt: mods.alt, shift: mods.shift };
+    let held = hotkey::Mods { logo, ..(*mods).into() };
     form.hotkey_mouse(input, held, at)
 }
 

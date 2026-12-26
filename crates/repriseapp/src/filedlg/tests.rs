@@ -3113,7 +3113,7 @@ fn enter_search(
     keys.push(key(reprisekit::textedit::keysym::RETURN, false, None));
     for k in keys {
         if let Step::Out(out) = h.event(dlg, &k, text, forms, CLIENT, metrics) {
-            h.handle(dlg, out, icons);
+            h.handle(dlg, out, icons, type_keep);
         }
     }
 }
@@ -3228,7 +3228,7 @@ fn closing_the_dialog_stops_the_search_under_way() {
     assert!(dlg.searching().is_some(), "the dialog waits for the search");
     settle(&mut h, &mut dlg, &mut icons, |_| started.load(Ordering::Relaxed));
     let cancel = reprisekit::controls::filedlg::Event::Cancel;
-    assert!(matches!(h.handle(&mut dlg, cancel, &mut icons), Driven::Cancelled));
+    assert!(matches!(h.handle(&mut dlg, cancel, &mut icons, type_keep), Driven::Cancelled));
     settle(&mut h, &mut dlg, &mut icons, |_| stopped.load(Ordering::Relaxed));
     assert_eq!(dlg.searching(), None);
     let _ = std::fs::remove_dir_all(&t);

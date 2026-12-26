@@ -1,5 +1,6 @@
 //! Making, syncing and sizing the main window, child windows and the flyout.
 
+use crate::changed::Due;
 use crate::hands::LIFE;
 use crate::reply::{by_reprise, spawn_handing, spawn_reported};
 use crate::runloop::NoEvents;
@@ -139,7 +140,7 @@ impl Host {
         if self.main_export.is_some() {
             return;
         }
-        let main = self.slots.iter().find(|s| s.id == MAIN);
+        let main = self.slot(MAIN);
         let (Some(exporter), Some(main)) = (&self.exporter_v2, main) else {
             return;
         };
@@ -151,7 +152,7 @@ impl Host {
         let (Some(activation), Some(seat)) = (&self.activation, &self.seat) else {
             return;
         };
-        let slot = |w: WinId| self.slots.iter().find(|s| s.id == w);
+        let slot = |w: WinId| self.slot(w);
         let surface =
             (self.focus.and_then(slot)).or_else(|| slot(id)).map(|s| s.window.wl_surface().clone());
         activation.request_token(
@@ -368,7 +369,7 @@ impl Host {
     /// pinned at its program's pick, a resizable one held at its minimum. Both stay inside the
     /// bounds.
     pub(crate) fn limits(&self, id: WinId) -> Option<Limits> {
-        let s = self.slots.iter().find(|s| s.id == id)?;
+        let s = self.slot(id)?;
         let (min, max) = if id == MAIN {
             if self.app.fixed() {
                 (s.fit.picked, Some(s.fit.picked))
@@ -391,7 +392,7 @@ impl Host {
     fn natural(&self, id: WinId) -> Option<(i32, i32)> {
         if id == MAIN {
             if self.app.fixed() {
-                return self.slots.iter().find(|s| s.id == MAIN).map(|s| s.fit.picked);
+                return self.slot(MAIN).map(|s| s.fit.picked);
             }
             return Some(opening_size(&*self.app, &self.ctx).0);
         }
@@ -417,7 +418,7 @@ impl Host {
 
     /// Child `c`'s client size: what a property sheet in it asked for, else its [`Child::size`].
     fn child_size(&self, c: &Child) -> (i32, i32) {
-        let sheet = self.slots.iter().find(|s| s.id == c.id).and_then(|s| s.sheet);
+        let sheet = self.slot(c.id).and_then(|s| s.sheet);
         sane_size(sheet.unwrap_or(c.size))
     }
 
@@ -523,7 +524,7 @@ impl Host {
                 continue;
             }
             let wanted = self.parent_of(c.id);
-            let parent_slot = wanted.and_then(|p| self.slots.iter().find(|s| s.id == p));
+            let parent_slot = wanted.and_then(|p| self.slot(p));
             let (parent_id, parent) = match placement(wanted, parent_slot.map(|s| s.mapped)) {
                 // xdg-shell drops a parent that is not mapped yet; `draw` calls back here once
                 // it is.
@@ -584,7 +585,7 @@ impl Host {
             self.reparent(c.id);
             let caption = self.caption_of(c.id);
             let password = self.app.takes_password(c.id);
-            let tagged = (self.slots.iter().find(|s| s.id == c.id)).and_then(|s| {
+            let tagged = self.slot(c.id).and_then(|s| {
                 let (caption, password) = (s.caption, s.password);
                 Some((s.window.toplevel()?.clone(), Tagged { caption, password }))
             });
@@ -635,10 +636,10 @@ impl Host {
     /// is mapped.
     fn reparent(&mut self, id: WinId) {
         let want = self.parent_of(id);
-        let Some(s) = self.slots.iter().find(|s| s.id == id) else {
+        let Some(s) = self.slot(id) else {
             return;
         };
-        let parent_slot = want.and_then(|p| self.slots.iter().find(|s| s.id == p));
+        let parent_slot = want.and_then(|p| self.slot(p));
         let Some(to) = reparent_to(s.parent, want, parent_slot.map(|s| s.mapped)) else {
             return;
         };
@@ -658,11 +659,7 @@ impl Host {
     /// Ask for unparented child `id`'s new `window` to join its
     /// [`Extended::tab_with`](crate::Extended::tab_with) window's tab group, before its first commit.
     fn join_tabs(&self, window: &Window, id: WinId) {
-        let leader = self
-            .app
-            .tab_with(id)
-            .and_then(|l| self.slots.iter().find(|s| s.id == l))
-            .and_then(|s| s.window.toplevel());
+        let leader = self.app.tab_with(id).and_then(|l| self.toplevel(l));
         if let (Some(tabs), Some(leader)) = (&self.tab_groups, leader) {
             tabs.join(window.xdg_toplevel(), leader.xdg_toplevel());
         }
@@ -674,7 +671,7 @@ impl Host {
         let Some(want) = self.app.on_top().filter(|&w| w != self.on_top) else {
             return;
         };
-        let main = self.slots.iter().find(|s| s.id == MAIN);
+        let main = self.slot(MAIN);
         if let (Some(m), Some(w)) = (&self.window_manager, main.and_then(|s| s.window.toplevel())) {
             m.set_on_top(w.xdg_toplevel(), u32::from(want));
             self.on_top = want;
@@ -732,7 +729,7 @@ impl Host {
         else {
             return;
         };
-        let Some(s) = self.slots.iter().find(|s| s.id == win) else {
+        let Some(s) = self.slot(win) else {
             return;
         };
         let i = manager.inhibit_shortcuts(s.window.wl_surface(), seat, &self.qh, InhibitorOf(win));
@@ -748,7 +745,7 @@ impl Host {
             i.destroy();
             return;
         }
-        let main = self.slots.iter().find(|s| s.id == MAIN);
+        let main = self.slot(MAIN);
         if let (Some(manager), Some(main)) = (&self.idle_manager, main) {
             let surface = main.window.wl_surface();
             self.awake = Some(manager.create_inhibitor(surface, &self.qh, NoEvents));
@@ -833,7 +830,7 @@ impl Host {
             && toplevel
             && let (Some(token), Some(activation)) =
                 (wire::token(self.start_token.take()), &self.activation)
-            && let Some(s) = self.slots.iter().find(|s| s.id == id)
+            && let Some(s) = self.slot(id)
         {
             activation.activate::<Host>(s.window.wl_surface(), token);
         }
@@ -843,25 +840,19 @@ impl Host {
         if let Some(s) = self.slot_mut(id) {
             s.dirty = false;
         }
-        self.draw(id, qh);
+        self.draw_frame(id, qh, Due::Whole);
     }
 
     /// Resize window `win` from `edge` with the held left press.
     pub(crate) fn begin_resize(&mut self, win: WinId, edge: xdg_toplevel::ResizeEdge) {
-        let Some(seat) = &self.seat else {
-            return;
-        };
-        if let Some(w) = self.slots.iter().find(|s| s.id == win).and_then(|s| s.window.toplevel()) {
+        if let (Some(seat), Some(w)) = (&self.seat, self.toplevel(win)) {
             w.resize(seat, self.press_serial, edge);
         }
     }
 
     /// Move window `win` with the held left press.
     pub(crate) fn begin_move(&mut self, win: WinId) {
-        let Some(seat) = &self.seat else {
-            return;
-        };
-        if let Some(w) = self.slots.iter().find(|s| s.id == win).and_then(|s| s.window.toplevel()) {
+        if let (Some(seat), Some(w)) = (&self.seat, self.toplevel(win)) {
             w.move_(seat, self.press_serial);
         }
     }
@@ -991,8 +982,7 @@ impl ActivationHandler for Host {
     fn new_token(&mut self, token: String, data: &RequestData<TokenFor>) {
         match &data.udata {
             TokenFor::Raise(id) => {
-                let surface =
-                    (self.slots.iter().find(|s| s.id == *id)).map(|s| s.window.wl_surface());
+                let surface = self.slot(*id).map(|s| s.window.wl_surface());
                 if let (Some(surface), Some(activation)) = (surface, &self.activation) {
                     activation.activate::<Host>(surface, token);
                 }

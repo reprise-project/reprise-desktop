@@ -682,8 +682,8 @@ enum Then {
     TooBig(TooBig, Vec<PathBuf>),
 }
 
-/// Starts a read of a folder with the last [`Host::list`]'s filter and sizes.
-/// Starts a read of a folder, listing hidden entries with the `bool`.
+/// Starts a read of a folder with the last [`Host::list`]'s filter and sizes, listing hidden
+/// entries with the `bool`.
 type StartRead = Box<dyn Fn(&Path, bool) -> Job<Read>>;
 
 /// Runs a search as the last [`Host::search`] ran, keeping what it kept: its serial and text.
@@ -2362,7 +2362,7 @@ impl Host {
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
             Step::Refit => Driven::Reply(Box::new(crate::Reply::refit())),
             Step::None => Driven::Reply(Box::new(crate::Reply::none())),
-            Step::Out(out) => self.handle_keeping(dlg, out, &mut ctx.icons, &keep),
+            Step::Out(out) => self.handle(dlg, out, &mut ctx.icons, &keep),
         };
         // A completion that landed during the event moved Files of type: the reply draws the
         // rows the next event is hit-tested against.
@@ -2375,16 +2375,7 @@ impl Host {
     }
 
     /// The part of [`Host::drive`] after the dialog gave out `out`.
-    pub fn handle(
-        &mut self,
-        dlg: &mut FileDlg,
-        out: reprisekit::controls::filedlg::Event,
-        icons: &mut IconCache,
-    ) -> Driven {
-        self.handle_keeping(dlg, out, icons, type_keep)
-    }
-
-    fn handle_keeping<K>(
+    pub fn handle<K>(
         &mut self,
         dlg: &mut FileDlg,
         out: reprisekit::controls::filedlg::Event,

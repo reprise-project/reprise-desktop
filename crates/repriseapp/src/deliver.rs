@@ -7,7 +7,6 @@ use crate::windows::send_tag;
 use crate::{DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, filedlg, keys};
 use reprisekit::anim::CaretBlink;
 use reprisekit::controls::menu::MenuCtx;
-use reprisekit::raster::Rect;
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_toplevel;
 use std::time::Duration;
 
@@ -203,7 +202,7 @@ impl Host {
         if self.app.keeps_canvas(win) {
             return false;
         }
-        let within = self.menu_within(self.slots[i].fit.size);
+        let within = self.ctx.menu_within();
         let cx = MenuCtx { text: &self.ctx.text, theme: &self.ctx.theme, within };
         let paste = self.clipboard_text();
         let out = self.edit_menu.event(win, ev, self.slots[i].spot.as_ref(), paste, &cx);
@@ -220,11 +219,6 @@ impl Host {
                 true
             }
         }
-    }
-
-    pub(crate) fn menu_within(&self, size: (i32, i32)) -> Rect {
-        let (w, h) = self.ctx.output_size.unwrap_or(size);
-        Rect::new(0, 0, w, h)
     }
 
     /// None unless `ev` is a drag over the window's drop form or a tick while one rests on it.
@@ -492,7 +486,7 @@ impl Host {
             self.raise(id);
         }
         if let (Some(id), Some(bell)) = (reply.bell, &self.system_bell)
-            && let Some(s) = self.slots.iter().find(|s| s.id == id)
+            && let Some(s) = self.slot(id)
         {
             bell.ring(Some(s.window.wl_surface()));
         }
