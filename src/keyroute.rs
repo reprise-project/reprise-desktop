@@ -307,6 +307,16 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     if modes.saver_preview && k.pressed {
         return disarm(KeyRoute::Swallow);
     }
+    // These keep the presses for themselves, but not the lock key.
+    let keeps = modes.region_open
+        || modes.keyboard_interaction
+        || modes.snap_picker_keys
+        || modes.notify_reply_focused
+        || modes.up(Popup::Overview)
+        || modes.up(Popup::Projector);
+    if keeps && k.pressed && bound(k, binds).contains(&Action::Lock) {
+        return disarm(KeyRoute::Binds(vec![Action::Lock]));
+    }
     if modes.region_open && k.pressed {
         return plain(match k.latin.or(k.syms.first().copied()) {
             Some(s) => KeyRoute::Region(s),
