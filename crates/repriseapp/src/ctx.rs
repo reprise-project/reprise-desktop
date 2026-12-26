@@ -45,6 +45,9 @@ pub struct Ctx {
     pub(crate) want_export: std::cell::Cell<bool>,
     /// The largest output's logical size; `None` until the compositor names one.
     pub output_size: Option<(i32, i32)>,
+    /// The largest client area this window may take, its screen less the taskbar and its frame.
+    /// `None` until the compositor names one.
+    pub(crate) bounds: Option<(i32, i32)>,
     /// Every output's connector name ("DP-1"), as `[[outputs]] name` matches it.
     pub screens: Vec<String>,
     /// The output the main window entered first of those it is on.
@@ -88,6 +91,7 @@ impl Ctx {
             main_handle: None,
             want_export: Default::default(),
             output_size: None,
+            bounds: None,
             screens: Vec::new(),
             screen: None,
             tool_frames: Vec::new(),
@@ -146,11 +150,11 @@ impl Ctx {
         TextUnits::new(reprisekit::theme::text_px(base, self.text_size), base)
     }
 
-    /// What a menu shown on popups fits its width to and stays inside: the largest output, or the
-    /// window before an output is known. A menu drawn in the window fits the window instead.
+    /// For a menu on popups, not one drawn in the window: the largest output, no taller than
+    /// [`Ctx::bounds`]. The window before an output is known.
     pub fn menu_within(&self) -> Rect {
         let (w, h) = self.output_size.unwrap_or(self.size);
-        Rect::new(0, 0, w, h)
+        Rect::new(0, 0, w, self.bounds.map_or(h, |b| h.min(b.1)))
     }
 
     /// The frame of tool window `win` ([`Caption::Tool`](crate::Caption::Tool)),
@@ -171,6 +175,7 @@ impl Ctx {
 
     pub(crate) fn aim(&mut self, s: &Slot) {
         self.size = s.fit.size;
+        self.bounds = s.fit.bounds;
         self.maximized = s.maximized;
         self.at_pick = s.fit.at_pick();
         self.flyout = s.flyout;
