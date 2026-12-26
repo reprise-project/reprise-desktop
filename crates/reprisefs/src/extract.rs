@@ -345,7 +345,7 @@ pub(crate) enum Failure {
     Climbs(String),
     /// Why Reprise will not extract it.
     Refused(String),
-    /// An encrypted zip, read with no password.
+    /// An encrypted zip, read with no password; once asked for, its box was cancelled.
     Locked,
     /// An encrypted zip the passwords given do not open whole.
     WrongKey,
@@ -434,7 +434,7 @@ impl ArchiveJob {
         ArchiveJob { events, meter, finished: false, given: Given::default() }
     }
 
-    /// Answers `asked`'s [`ArchiveEvent::Locked`]; None, for a cancelled box, refuses the archive.
+    /// Answers `asked`'s [`ArchiveEvent::Locked`]; None, for a cancelled box, leaves the archive out.
     pub fn unlock(&self, key: Option<Key>, asked: Asked) {
         *lock(&self.given) = key;
         asked.answer(Decision::Retry);
@@ -547,7 +547,6 @@ fn run(
                                 keys[index].push(typed);
                                 go_apart(&mut apart[index], failed, keys[index].len() - 1);
                             }
-                            Err(Failure::Locked) => break Err(Failure::WrongKey),
                             Err(e) => break Err(e),
                         }
                     }
@@ -566,7 +565,7 @@ fn run(
                 if !left.is_empty() && !send(ArchiveEvent::Left { index, left }) {
                     return;
                 }
-                ArchiveEvent::Landed {
+                Some(ArchiveEvent::Landed {
                     undo: match made {
                         true => crate::undo::landed(&into).map_or(ForUndo::Nothing, |l| {
                             ForUndo::Entry(Box::new(Undoable::Landed(
@@ -579,20 +578,21 @@ fn run(
                     },
                     index,
                     into,
-                }
+                })
             }
             Err(_) if m.cancelled() => break,
-            Err(e) => ArchiveEvent::Failed {
+            Err(Failure::Locked) => None,
+            Err(e) => Some(ArchiveEvent::Failed {
                 index,
                 text: e.text(&name(a).to_string_lossy()),
                 why: Some(e.why()),
-            },
+            }),
         };
-        let failed = matches!(ev, ArchiveEvent::Failed { .. });
+        let failed = matches!(ev, Some(ArchiveEvent::Failed { .. }));
         if failed {
             m.ask(why);
         }
-        if !send(ev) {
+        if ev.is_some_and(|ev| !send(ev)) {
             return;
         }
         if failed {
@@ -2792,7 +2792,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_cancelled_password_or_a_self_extracting_zip_is_refused_as_password_protected() {
+    fn a_cancelled_password_leaves_its_zip_out_and_a_self_extracting_one_is_refused() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         std::fs::write(d.join("a.txt"), "secret").unwrap();
@@ -2812,26 +2812,25 @@ pub(crate) mod tests {
         let zip = std::fs::read(d.join("locked.zip")).unwrap();
         std::fs::write(d.join("sfx.zip"), [b"MZ-stub-".as_slice(), &zip].concat()).unwrap();
         std::fs::create_dir(d.join("out")).unwrap();
-        for name in ["locked.zip", "sfx.zip"] {
-            let got = run_keyed(
-                vec![Archive { src: d.join(name), here: false, to: Some(d.join("out")) }],
-                Decision::Abort,
-                &[None],
-            );
-            let failed = match &got[..] {
-                [ArchiveEvent::Locked { index: 0, ask: Ask::First }, rest @ ..]
-                    if name == "locked.zip" =>
-                {
-                    rest
-                }
-                rest => rest,
-            };
-            assert!(
-                matches!(failed, [ArchiveEvent::Failed { index: 0, text, .. }, ArchiveEvent::Finished]
-                    if text.ends_with("it is password-protected.")),
-                "{name}: {got:?}"
-            );
-        }
+        bsdtar(d, &["-a", "-cf", "plain.zip", "a.txt"]);
+        let items = ["locked.zip", "sfx.zip", "plain.zip"].map(|n| Archive {
+            src: d.join(n),
+            here: false,
+            to: Some(d.join("out")),
+        });
+        let got = run_keyed(items.into(), Decision::Skip, &[None]);
+        assert!(
+            matches!(
+                &got[..],
+                [
+                    ArchiveEvent::Locked { index: 0, ask: Ask::First },
+                    ArchiveEvent::Failed { index: 1, text, .. },
+                    ArchiveEvent::Landed { index: 2, .. },
+                    ArchiveEvent::Finished,
+                ] if text.ends_with("it is password-protected.")
+            ),
+            "{got:?}"
+        );
         assert!(!d.join("out/locked").exists() && !d.join("out/sfx").exists());
     }
 
