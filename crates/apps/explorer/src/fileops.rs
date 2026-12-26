@@ -2259,19 +2259,23 @@ impl Explorer {
         let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
         let entries = self.archives.kept(&zip).unwrap_or_default();
         let no_undo = reprisefs::zipwrite::delete_undo(&entries, &roots).err();
-        self.zip_delete_box((zip, roots), (kind, &name, icon), no_undo.as_ref())
+        self.zip_delete_box((zip, roots, entries), (kind, &name, icon), no_undo.as_ref())
     }
 
-    /// The Confirm box of a Delete of the entries `roots` of `zip`, which removes them for good
-    /// when `no_undo` says why Undo cannot take it back.
+    /// The Confirm box of a Delete of the entries `roots` of `zip`, listed as `entries`, which
+    /// removes them for good when `no_undo` says why Undo cannot take it back.
     fn zip_delete_box(
         &mut self,
-        (zip, roots): (PathBuf, Vec<PathBuf>),
+        (zip, roots, entries): (
+            PathBuf,
+            Vec<PathBuf>,
+            std::sync::Arc<Vec<reprisefs::archive::Entry>>,
+        ),
         (kind, name, icon): (ConfirmKind, &str, IconSlot),
         no_undo: Option<&reprisefs::zipwrite::NoUndo>,
     ) -> Reply {
         let count = roots.len();
-        let asks = Asks::InZip { zip, paths: roots, for_good: no_undo.is_some() };
+        let asks = Asks::InZip { zip, paths: roots, shown: no_undo.map(|_| entries) };
         let mut c = self.delete_question(kind, name, count, BinLack::None, icon, asks);
         (c.title, c.text) = reprisefs::bincap::zip_delete_prompt(kind, name, count, no_undo);
         self.raise(Dialog::Confirm(c))
@@ -2297,7 +2301,7 @@ impl Explorer {
         let name = roots.first().map(|r| reprisefs::bincap::label(r)).unwrap_or_default();
         let kind = ConfirmKind::of(roots.len(), is_dir);
         let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
-        self.zip_delete_box((zip, roots), (kind, &name, icon), Some(no_undo))
+        self.zip_delete_box((zip, roots, entries), (kind, &name, icon), Some(no_undo))
     }
 
     /// Empty Recycle Bin, with or without a folder window: asks over what the bins hold, hidden

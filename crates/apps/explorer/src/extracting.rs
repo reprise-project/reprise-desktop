@@ -116,11 +116,12 @@ pub(crate) enum Batch {
         under: PathBuf,
         made: reprisefs::zipwrite::Made,
     },
-    /// Delete on the entries `roots` of a zip, for good when its Confirm box said so.
+    /// Delete on the entries `roots` of a zip, for good with `shown`, the listing its Confirm box
+    /// was about.
     DeleteInZip {
         zip: PathBuf,
         roots: Vec<PathBuf>,
-        for_good: bool,
+        shown: Option<Arc<Vec<archive::Entry>>>,
     },
     /// Rename of the entry `from` of a zip to `name` in its folder.
     RenameInZip {
@@ -482,12 +483,12 @@ impl Explorer {
                 let kind = Kind::Password(password.rekey());
                 (ArchiveJob::password(zip, password, wake), kind, from, to)
             }
-            Batch::DeleteInZip { zip, roots, for_good } => {
+            Batch::DeleteInZip { zip, roots, shown } => {
                 use reprisefs::zipwrite::Keep;
                 let of = name(Some(&zip));
-                let keep = match for_good {
-                    true => Keep::ForGood,
-                    false => Keep::Copy(self.undos.clone()),
+                let keep = match shown {
+                    Some(shown) => Keep::ForGood(shown),
+                    None => Keep::Copy(self.undos.clone()),
                 };
                 let job = ArchiveJob::delete_in_zip(zip, roots, keep, wake);
                 (job, Kind::InZip(InZip::Delete), of.clone(), of)
