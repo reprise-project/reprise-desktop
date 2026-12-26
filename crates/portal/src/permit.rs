@@ -35,8 +35,7 @@ const MAX_ITEMS: usize = 6;
 const LIST_H: i32 = MAX_ITEMS as i32 * listbox::ROW_H + 4;
 /// The most characters of an app's name a prompt shows, "..." included.
 const WHO_CHARS: usize = 40;
-/// The first listed line: 8 px under the prompt's row, leaving 8 px over
-/// the moved note.
+/// The first listed line: 8 px under the prompt's row, leaving 8 px over the moved note.
 const ITEMS_Y: i32 = 12 + LINE_H + 8;
 /// The space a preview takes: the monitor and a line's gap under it.
 const PREVIEW_H: i32 = MONITOR_SIZE.1 + LINE_H;
@@ -153,10 +152,9 @@ impl Kind {
     }
 }
 
-/// What the user answered. `remember` is true only when the dialog
-/// offered the check box and the user ticked it. `Deny` is the Deny
-/// button; `Dismissed` is no answer: Esc, the window closed, a frontend
-/// Close, or a prompt that failed to start or crashed.
+/// What the user answered. `remember` is true only when the dialog offered the check box and the
+/// user ticked it. `Deny` is the Deny button; `Dismissed` is no answer: Esc, the window closed, a
+/// frontend Close, or a prompt that failed to start or crashed.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Answer {
     Deny,
@@ -1141,7 +1139,6 @@ mod tests {
         (input, f)
     }
 
-    /// What pressing Allow on `f` answers.
     fn allow_answers(f: Form) -> Answer {
         let answer = Arc::new(Mutex::new(RemoteAnswer::default()));
         let mut p = prompt(Kind::Wallpaper, f, CLIENT, None, None, answer.clone());

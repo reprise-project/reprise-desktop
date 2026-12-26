@@ -52,7 +52,6 @@ pub enum Reply {
     Guest,
     /// The index into the question's choices.
     Choice(usize),
-    /// Ends the mount.
     Abort,
 }
 

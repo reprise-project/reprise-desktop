@@ -167,8 +167,7 @@ impl Textures {
         let _pushed = registered.push()?;
         for texture in textures {
             let mut resource = std::ptr::null_mut();
-            // SAFETY: a texture name of `gl`, current; the resource is unregistered
-            // on drop.
+            // SAFETY: a texture name of `gl`, current; the resource is unregistered on drop.
             let ret = unsafe {
                 (api.register)(&mut resource, texture.0.get(), glow::TEXTURE_2D, READ_ONLY)
             };

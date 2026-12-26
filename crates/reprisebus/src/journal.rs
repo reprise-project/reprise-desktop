@@ -26,8 +26,8 @@ pub fn init_logger_to(default_filter: &str, out: std::fs::File) {
 pub fn builder(default_filter: &str, prefixed: bool) -> Builder {
     let mut b =
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default_filter));
-    // `tracing` logs a new span at the span's own level, and Smithay opens one at warn here for each
-    // program that starts. After RUST_LOG, whose filter takes the place of the default one.
+    // `tracing` logs a new span at the span's own level, and Smithay opens one at warn here for
+    // each program that starts. After RUST_LOG, whose filter takes the place of the default one.
     b.filter_module("smithay::wayland::output::handlers", log::LevelFilter::Error);
     if prefixed {
         b.format(|buf, r| {

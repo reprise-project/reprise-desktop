@@ -1,7 +1,6 @@
-//! A caller's extra questions on a portal dialog (Access and FileChooser
-//! `choices`, D-Bus `a(ssa(ss)s)`): a check box when a choice has no
-//! options, else its label and a combo box. The answers go back as
-//! `a(ss)`: `"true"`/`"false"` for a check box, the option id for a combo.
+//! A caller's extra questions on a portal dialog (Access and FileChooser `choices`, D-Bus
+//! `a(ssa(ss)s)`): a check box when a choice has no options, else its label and a combo box. The
+//! answers go back as `a(ss)`: `"true"`/`"false"` for a check box, the option id for a combo.
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo::{self, COMBO_H, Combo};
@@ -76,8 +75,7 @@ pub fn labelled_rows(
     let mut items = Vec::new();
     let (mut y, mut bottom) = (y, y);
     for (i, c) in choices.iter().take(IDS.len()).enumerate() {
-        // A form label reads `&` as an access key; a caller's is text,
-        // on one line.
+        // A form label reads `&` as an access key; a caller's is text, on one line.
         let plain = crate::dialog::one_line(&c.label);
         let escaped = reprisekit::text::escape_mnemonic(&plain);
         if c.options.is_empty() {
@@ -190,10 +188,9 @@ mod tests {
         assert_eq!(bottom, combo.bottom());
     }
 
-    /// The file dialog's rows: combos end with the fields (246 px from x) unless an option needs
-    /// the room to the right margin (354 px).
     #[test]
     fn a_combo_takes_the_room_only_for_an_option_that_needs_it() {
+        // Combos end with the fields, 246 px from x; the right margin is at 354.
         let text = TextRenderer::load(&FontConfig::default());
         let long = Choice {
             options: vec![("w".into(), "Western European (Windows-1252, ISO-8859-15)".into())],

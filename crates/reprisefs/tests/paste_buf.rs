@@ -1,6 +1,5 @@
-//! A `PasteBuf` never hands the allocator a block that still holds the pasted bytes.
-//! Its own binary: the check is a global allocator that scans every block as
-//! it is freed.
+//! A `PasteBuf` never hands the allocator a block that still holds the pasted bytes. Its own
+//! binary: the check is a global allocator that scans every block as it is freed.
 
 use reprisefs::pipe::PasteBuf;
 use zeroize::Zeroize;

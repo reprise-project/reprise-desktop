@@ -1036,9 +1036,9 @@ smb://nas/My%20Files\n";
         );
     }
 
-    /// The address outlives the mount, and GTK reads it.
     #[test]
     fn a_folder_on_a_share_is_pinned_by_its_address() {
+        // The address outlives the mount, and GTK reads it.
         let share = Path::new("/run/user/1000/gvfs/smb-share:server=nas,share=public");
         let mut b = Bookmarks::default();
         assert!(b.add(share, "public on nas") && b.pin(&share.join("My Letters")));

@@ -166,10 +166,9 @@ pub fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-/// Whether `dir` is `src` itself or somewhere under it. Copying a folder
-/// into its own tree would copy the copy, and so on until the name runs
-/// out of room, so [`put_in`] refuses it. With `as_link`, a link is
-/// the link: only its folder is resolved, so its target is never looked at.
+/// Whether `dir` is `src` itself or somewhere under it. Copying a folder into its own tree would
+/// copy the copy, and so on until the name runs out of room, so [`put_in`] refuses it. With
+/// `as_link`, a link is the link: only its folder is resolved, so its target is never looked at.
 /// Besides the paths, each folder from `dir` up is compared with `src` by device and inode, which
 /// catches `src` reached through a bind mount, or under another case on a drive that ignores case.
 pub fn inside(src: &Path, dir: &Path, as_link: bool) -> bool {
@@ -202,10 +201,9 @@ fn under_by_id(
     dir.ancestors().any(|p| id_of(p) == Some(id))
 }
 
-/// Whether this process may create entries in `dir`: write and search
-/// permission for its effective ids, as the kernel judges them, so root
-/// ownership, ACLs and a read-only mount all count. False for a path that
-/// holds a NUL.
+/// Whether this process may create entries in `dir`: write and search permission for its effective
+/// ids, as the kernel judges them, so root ownership, ACLs and a read-only mount all count. False
+/// for a path that holds a NUL.
 pub fn can_write(dir: &Path) -> bool {
     check_write(dir).is_ok()
 }
@@ -229,8 +227,7 @@ pub fn unstopped(why: &str) -> &str {
     why.strip_suffix('.').unwrap_or(why)
 }
 
-/// `dir/name`, numbered `name (2)`... ([`crate::names::first_free`]) if
-/// taken.
+/// `dir/name`, numbered `name (2)`... ([`crate::names::first_free`]) if taken.
 pub fn unique_path(dir: &Path, name: impl AsRef<OsStr>) -> PathBuf {
     dir.join(crate::names::first_free(name.as_ref(), |c| dir.join(c).exists()))
 }
@@ -255,10 +252,9 @@ pub fn try_numbered<T>(
     Err(last.expect("the loop ran"))
 }
 
-/// Create a new file at the first free name of [`unique_path`]'s
-/// numbering, for a writer whose name another user or a sandboxed app can
-/// predict. `O_EXCL` means a file or symlink already at a name is never
-/// opened or followed: that name counts as taken and the next is tried.
+/// Create a new file at the first free name of [`unique_path`]'s numbering, for a writer whose name
+/// another user or a sandboxed app can predict. `O_EXCL` means a file or symlink already at a name
+/// is never opened or followed: that name counts as taken and the next is tried.
 pub fn create_new_numbered(dir: &Path, name: &str) -> io::Result<(std::fs::File, PathBuf)> {
     try_numbered(dir, OsStr::new(name), false, |path| {
         std::fs::OpenOptions::new().write(true).create_new(true).open(path)
@@ -335,10 +331,9 @@ pub(crate) fn members(paths: &[PathBuf]) -> (&Path, Vec<OsString>) {
     (dir, names)
 }
 
-/// Delete `path`: into its drive's trash through `trashing`, or
-/// for good through [`crate::trash::erase_with_record`], as `plan` says.
-/// A path already gone is not an error when trashing. One on a drive
-/// without a Recycle Bin is refused with `CrossesDevices`; the caller asks
+/// Delete `path`: into its drive's trash through `trashing`, or for good through
+/// [`crate::trash::erase_with_record`], as `plan` says. A path already gone is not an error when
+/// trashing. One on a drive without a Recycle Bin is refused with `CrossesDevices`; the caller asks
 /// to erase it instead.
 pub(crate) fn delete(
     path: &Path,

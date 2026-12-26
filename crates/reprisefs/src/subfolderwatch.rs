@@ -369,9 +369,9 @@ mod tests {
         assert_eq!(changed_soon(&mut w), vec![sub]);
     }
 
-    /// As when the folder sits on a mount that stopped answering.
     #[test]
     fn an_add_a_later_set_left_out_watches_nothing() {
+        // As when the folder sits on a mount that stopped answering.
         let dir = tempfile::tempdir().unwrap();
         let mut w = SubfolderWatch::new(|_| false, || {}).expect("inotify");
         let late = w.set(&[dir.path().to_path_buf()]);

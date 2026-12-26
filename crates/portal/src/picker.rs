@@ -1,7 +1,6 @@
 //! The share and screenshot dialog, run as our own child (`reprise-portal --pick`): `pick` feeds it
-//! an `Input` on stdin, reads a `Choice` on stdout, nothing when it closed without one, and kills it
-//! when the frontend cancels.
-//! Cancel is the default button, so Enter never shares by accident.
+//! an `Input` on stdin, reads a `Choice` on stdout, nothing when it closed without one, and kills
+//! it when the frontend cancels. Cancel is the default button, so Enter never shares by accident.
 
 use crate::dialog::{self, Prompt};
 use crate::wayland::Target;
@@ -656,11 +655,9 @@ mod tests {
         }
     }
 
-    /// On a 720x450 work area (a 1440x900 screen at scale 2) the buttons stay in the client at
-    /// 100% and 200% text; at 200% the form scrolls down to the Remember or Delay row. At 150% and
-    /// 200% the dialog opens with the picked source in view.
     #[test]
     fn a_short_work_area_keeps_the_buttons_in_the_window() {
+        // 720x450 is a 1440x900 screen at scale 2.
         use reprisekit::frame::{Chrome, FrameGeometry};
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100, 150, 200] {
@@ -1283,9 +1280,9 @@ mod tests {
         assert!(chosen.lock().unwrap().is_some(), "a Share alone shares");
     }
 
-    /// The narrow client moves Share to where Cancel was.
     #[test]
     fn a_readers_cancel_between_a_resize_and_its_draw_cancels() {
+        // The narrow client moves Share to where Cancel was.
         use reprisekit::access::accesskit::Role;
         let mut ctx = crate::dialog::test_ctx(100);
         let i = Interface::Classic;
@@ -1553,11 +1550,9 @@ mod tests {
         }
     }
 
-    /// Only on a client under 230 px tall, and taller by as much as the scrollbars grew with the
-    /// text, may the consent line or the picked row go short: the line is at the view's top then
-    /// and the row the tree's first.
     #[test]
     fn the_dialog_opens_with_the_consent_line_and_then_the_picked_source_in_view() {
+        // Only a client under 230 px tall (more with large text) may cut the line or the row short.
         let mut long = rows();
         long.extend((0..12).map(|k| Row {
             screen: false,
@@ -1654,10 +1649,9 @@ mod tests {
         assert!(wrong.is_empty(), "{} opens:\n{}", wrong.len(), wrong.join("\n"));
     }
 
-    /// A reader's Focus on the consent line or the Sources group, which take no focus, leaves the
-    /// dialog where it is while the picked source shows whole, wherever it is scrolled to.
     #[test]
     fn a_readers_focus_that_moves_nothing_scrolls_nothing() {
+        // The consent line and the Sources group take no focus.
         let mut checked = 0;
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [125, 150, 175, 200] {

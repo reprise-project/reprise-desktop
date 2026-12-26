@@ -18,10 +18,9 @@ use reprisekit::raster::Canvas;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-/// The caller's ids as chooser rows: those whose desktop entry opens
-/// `content_type` or is its `default` (a desktop-file id) are recommended,
-/// the rest follow; each group by name. An id matches an entry with or
-/// without its `.desktop`; one with no entry is listed by its id. A
+/// The caller's ids as chooser rows: those whose desktop entry opens `content_type` or is its
+/// `default` (a desktop-file id) are recommended, the rest follow; each group by name. An id
+/// matches an entry with or without its `.desktop`; one with no entry is listed by its id. A
 /// `NoDisplay` entry with a shown twin among the choices gets no row
 /// ([`reprisefs::apps::listed_as`]). Without a type every choice is recommended.
 pub fn group(

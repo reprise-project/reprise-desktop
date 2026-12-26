@@ -5,8 +5,7 @@ use reprisekit::tr;
 use std::sync::OnceLock;
 
 pub fn localtime(secs: i64) -> libc::tm {
-    // SAFETY: `libc::tm` is plain data, and `localtime_r` writes only the
-    // local `tm`.
+    // SAFETY: `libc::tm` is plain data, and `localtime_r` writes only the local `tm`.
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
         let t = secs as libc::time_t;
@@ -17,8 +16,7 @@ pub fn localtime(secs: i64) -> libc::tm {
 
 /// The inverse of `localtime`; -1 when libc cannot represent it, which a caller treats as no date.
 pub fn mktime(y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> i64 {
-    // SAFETY: `libc::tm` is plain data, and `mktime` reads and normalizes
-    // only the local `tm`.
+    // SAFETY: `libc::tm` is plain data, and `mktime` reads and normalizes only the local `tm`.
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
         tm.tm_year = y - 1900;
@@ -274,10 +272,9 @@ fn date_order(fmt: &[u8]) -> &'static str {
 
 fn strftime_in(loc: Option<&TimeLocale>, tm: &libc::tm, fmt: &CStr) -> String {
     let mut buf = [0u8; 256];
-    // SAFETY: `buf` is writable for `buf.len()` bytes, `fmt` is
-    // NUL-terminated, `tm` is a valid broken-down time and `loc` a live
-    // locale object; strftime writes at most that many bytes and returns
-    // 0 when the text does not fit.
+    // SAFETY: `buf` is writable for `buf.len()` bytes, `fmt` is NUL-terminated, `tm` is a valid
+    // broken-down time and `loc` a live locale object; strftime writes at most that many bytes and
+    // returns 0 when the text does not fit.
     let n = unsafe {
         match loc {
             Some(l) => libc::strftime_l(buf.as_mut_ptr().cast(), buf.len(), fmt.as_ptr(), tm, l.0),
@@ -297,8 +294,7 @@ unsafe impl Sync for TimeLocale {}
 
 impl TimeLocale {
     fn load(name: &CStr) -> Option<TimeLocale> {
-        // SAFETY: `name` is NUL-terminated; a null base asks for a fresh
-        // object.
+        // SAFETY: `name` is NUL-terminated; a null base asks for a fresh object.
         let loc =
             unsafe { libc::newlocale(libc::LC_TIME_MASK, name.as_ptr(), std::ptr::null_mut()) };
         (!loc.is_null()).then(|| TimeLocale(loc))
@@ -355,8 +351,7 @@ fn uses_12h(name: &CStr) -> Option<bool> {
 
 /// `localtime` keeps the zone it first loaded; after this it follows a changed /etc/localtime.
 pub fn refresh_zone() {
-    // SAFETY: `tzset` takes no arguments and only updates libc's own zone
-    // state.
+    // SAFETY: `tzset` takes no arguments and only updates libc's own zone state.
     unsafe { tzset() };
 }
 
@@ -376,10 +371,9 @@ const NL_TIME_WEEK_1STDAY: libc::nl_item = 0x20066;
 const NL_TIME_FIRST_WEEKDAY: libc::nl_item = 0x20068;
 
 fn locale_first_weekday(name: &CStr) -> Option<u32> {
-    // SAFETY: `name` is NUL-terminated and `loc` is a fresh locale object
-    // this function owns until `freelocale`. `_NL_TIME_WEEK_1STDAY` is a
-    // number stored in the pointer itself, never dereferenced;
-    // `_NL_TIME_FIRST_WEEKDAY` points at one byte.
+    // SAFETY: `name` is NUL-terminated and `loc` is a fresh locale object this function owns until
+    // `freelocale`. `_NL_TIME_WEEK_1STDAY` is a number stored in the pointer itself, never
+    // dereferenced; `_NL_TIME_FIRST_WEEKDAY` points at one byte.
     unsafe {
         let loc = libc::newlocale(libc::LC_TIME_MASK, name.as_ptr(), std::ptr::null_mut());
         if loc.is_null() {
@@ -420,9 +414,9 @@ mod tests {
         }
     }
 
-    /// A test process never calls setlocale, so its global locale is C.
     #[test]
     fn strftime_names_the_month_in_the_locale_it_is_given() {
+        // A test process never calls setlocale, so its global locale is C.
         let tm = localtime(mktime(2026, 10, 4, 12, 0, 0));
         let c = TimeLocale::load(c"C").expect("the C locale");
         assert_eq!(strftime_in(Some(&c), &tm, c"%B %d, %Y"), "October 04, 2026");

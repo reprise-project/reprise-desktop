@@ -1299,9 +1299,9 @@ mod tests {
         Event::Token { id, token: token.into() }
     }
 
-    /// The token comes first. Another's balloon, another action or a closed balloon is nothing.
     #[test]
     fn a_click_on_a_clickable_balloon_comes_back_as_its_tag() {
+        // The token comes first.
         let token = Token::default();
         let mut b = Balloons::default();
         up(&mut b, 7, 42, false);
@@ -1409,9 +1409,9 @@ mod tests {
         })
     }
 
-    /// The host's `parse_layout` reads `(i, a{sv}, av)` children with these exact property names.
     #[test]
     fn nodes_serialize_as_dbusmenu_children() {
+        // The host's `parse_layout` reads `(i, a{sv}, av)` children with these exact names.
         let mute = node_value(&Node::toggle(2, "Mute", true));
         let Variant::Structure(s) = &*mute else {
             panic!("a menu row is not a structure");

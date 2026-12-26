@@ -43,8 +43,7 @@ use wayland_protocols_wlr::output_management::v1::client::{
     zwlr_output_mode_v1::ZwlrOutputModeV1,
 };
 
-/// `wl_shm` numbers these two 0 and 1; every other shm format is its
-/// DRM fourcc.
+/// `wl_shm` numbers these two 0 and 1; every other shm format is its DRM fourcc.
 const DRM_FORMAT_ARGB8888: u32 = 0x3432_5241;
 const DRM_FORMAT_XRGB8888: u32 = 0x3432_5258;
 
@@ -1165,8 +1164,7 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, Which> for State {
     ) {
         let s = state.session(*which);
         match event {
-            // The size comes first in every constraints round,
-            // so it starts the lists over.
+            // The size comes first in every constraints round, so it starts the lists over.
             ext_image_copy_capture_session_v1::Event::BufferSize { width, height } => {
                 s.size = (width, height);
                 s.shm_formats.clear();

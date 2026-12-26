@@ -36,8 +36,7 @@ pub fn save(app_id: &str, t: &Target) {
     save_to(&path(), app_id, t);
 }
 
-/// Serializes the read-modify-write, so two Starts finishing together each
-/// keep their pick.
+/// Serializes the read-modify-write, so two Starts finishing together each keep their pick.
 static SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn save_to(p: &Path, app_id: &str, t: &Target) {

@@ -1,7 +1,6 @@
-//! MIME type relations from shared-mime-info's `aliases` and `subclasses`
-//! files, plus the implied rules: each `text/*` is a `text/plain`, and each
-//! type but `inode/*` is an `application/octet-stream`. With them its
-//! `generic-icons`, the icon of a type's sort.
+//! MIME type relations from shared-mime-info's `aliases` and `subclasses` files, plus the implied
+//! rules: each `text/*` is a `text/plain`, and each type but `inode/*` is an
+//! `application/octet-stream`. With them its `generic-icons`, the icon of a type's sort.
 
 use reprisebus::mutex::lock;
 use reprisexdg::under_home;

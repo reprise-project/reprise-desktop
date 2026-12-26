@@ -671,9 +671,9 @@ mod tests {
         assert!(cache.get(&src, &meta, 256).is_none());
     }
 
-    /// `Thumb::Size` and the image size are optional.
     #[test]
     fn a_thumbnail_another_program_wrote_is_read() {
+        // `Thumb::Size` and the image size are optional.
         let (dir, src, cache) = setup(1 << 20);
         let meta = std::fs::metadata(&src).unwrap();
         let entry = cache.entry(&src, EDGE).unwrap();

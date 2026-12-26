@@ -60,7 +60,6 @@ fn keeps(file: [Option<bool>; 2], cache: impl FnOnce() -> Option<bool>) -> bool 
     file == [Some(false); 2] || cache() == Some(true)
 }
 
-/// The mount a path is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct MountOf {
     /// Its id in mountinfo, which a later mount may get again.

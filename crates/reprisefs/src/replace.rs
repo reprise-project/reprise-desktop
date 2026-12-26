@@ -1,14 +1,12 @@
-//! The replace prompt's decisions. A copy or move landing on a name the
-//! destination holds asks first: Confirm File Replace, or Confirm Folder Replace
-//! (a merge), whose Yes then asks Confirm File Replace for each file inside the
-//! merge would put over a file. The host finds each item's [`Found`] clash, walks an [`Asker`]
-//! through the questions, and the answers become one [`Verdict`] per item for the
-//! batch ([`crate::ops::put_in_with`]). A Yes replaces only what the prompt
-//! showed: each clash keeps a [`Seen`], and a file that changed since is not
-//! replaced but numbered past, or inside a merge kept with the one coming in left out, and the job
-//! names it at its end. Keep both puts the item last in the batch, numbered past every
-//! name taken by then ("a (2).txt"); on a file inside a merge, it puts that file beside the one
-//! there, numbered past it.
+//! The replace prompt's decisions. A copy or move landing on a name the destination holds asks
+//! first: Confirm File Replace, or Confirm Folder Replace (a merge), whose Yes then asks Confirm
+//! File Replace for each file inside the merge would put over a file. The host finds each item's
+//! [`Found`] clash, walks an [`Asker`] through the questions, and the answers become one
+//! [`Verdict`] per item for the batch ([`crate::ops::put_in_with`]). A Yes replaces only what the
+//! prompt showed: each clash keeps a [`Seen`], and a file that changed since is not replaced but
+//! numbered past, or inside a merge kept with the one coming in left out, and the job names it at
+//! its end. Keep both puts the item last in the batch, numbered past every name taken by then ("a
+//! (2).txt"); on a file inside a merge, it puts that file beside the one there, numbered past it.
 //!
 //! A copy into its own folder never asks ("Copy of x"); nor do shortcuts and
 //! launchers, which number past a taken name.
@@ -28,9 +26,8 @@ pub enum Clash {
     Folder,
 }
 
-/// What a clash was about, as the prompt saw it: size and modified and changed
-/// times. A replacement goes ahead only while the name still holds exactly this;
-/// a folder is only ever the same folder.
+/// What a clash was about, as the prompt saw it: size and modified and changed times. A replacement
+/// goes ahead only while the name still holds exactly this; a folder is only ever the same folder.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
     dev: u64,
@@ -151,10 +148,9 @@ impl Replacing {
     }
 }
 
-/// Whether a put asks before it lands. `same_dir`: a put into the source's own
-/// folder; `src_dir`: the source is a folder; `dest_dir`: what holds the name
-/// (None if free). A file onto a folder or the reverse asks nothing: the put
-/// refuses it.
+/// Whether a put asks before it lands. `same_dir`: a put into the source's own folder; `src_dir`:
+/// the source is a folder; `dest_dir`: what holds the name (None if free). A file onto a folder or
+/// the reverse asks nothing: the put refuses it.
 pub fn clash(
     op: DropOp,
     is_app: bool,
@@ -757,7 +753,6 @@ impl Asker {
         }
     }
 
-    /// Records answer `a` to the question asked.
     fn apply(&mut self, a: Answer) {
         let i = self.verdicts.len();
         let Some(Some(found)) = self.clashes.get(i) else {
@@ -1116,8 +1111,6 @@ mod tests {
         assert_eq!(unlisted, None, "a lookup that still answers asks nothing");
     }
 
-    /// Two items of one batch with the same name: only the first asks,
-    /// files and folders alike; the second lands numbered.
     #[test]
     fn a_batch_asks_once_per_name() {
         let t = tempfile::tempdir().unwrap();
@@ -1201,8 +1194,6 @@ mod tests {
         assert_eq!(beside, None);
     }
 
-    /// Items without a clash go through; each clash waits for its
-    /// answer, in item order.
     #[test]
     fn yes_and_no_answer_one_clash_each() {
         let mut a = Asker::new(vec![None, c(Clash::File), None, c(Clash::Folder)]);
@@ -1221,8 +1212,6 @@ mod tests {
         assert_eq!(a.answer(Answer::No), Step::Done(vec![Verdict::Beside, Verdict::Skip]));
     }
 
-    /// Keep both on a file inside a merge lists it to land beside the file there, and the merge
-    /// asks on about the next file.
     #[test]
     fn keep_both_inside_a_merge_puts_that_file_beside() {
         let mut a = Asker::new(vec![merging(&["a.txt", "q1/b.txt"]), c(Clash::File)]);
@@ -1240,8 +1229,6 @@ mod tests {
         assert_eq!(v[1], Verdict::Skip);
     }
 
-    /// A folder's Yes asks about each file inside it the merge would put over a file, and only
-    /// the files answered Yes are replaced; a folder's No asks nothing inside.
     #[test]
     fn a_merged_folder_asks_for_each_file_inside() {
         let mut a = Asker::new(vec![merging(&["a.txt", "q1/b.txt", "c.txt"]), c(Clash::File)]);
@@ -1259,8 +1246,6 @@ mod tests {
         assert_eq!(a.answer(Answer::No), ask(1, Clash::File, None), "no file asked");
     }
 
-    /// An answer for all on a file inside a merge stands for the files still to come there, on
-    /// the batch's later files and in its later merges, while the answers given before stay.
     #[test]
     fn an_answer_for_all_files_leaves_the_folders_to_be_asked() {
         let batch = || {
@@ -1309,8 +1294,6 @@ mod tests {
         }
     }
 
-    /// An answer for all on a folder stands for the later folders alone: each file inside a merge,
-    /// and each file of the batch, is still asked about.
     #[test]
     fn an_answer_for_all_folders_answers_no_file() {
         let mut a = Asker::new(vec![merging(&["a.txt"]), merging(&["b.txt"]), c(Clash::File)]);
@@ -1327,8 +1310,6 @@ mod tests {
         assert_eq!(a.answer(Answer::Yes), Step::Done(vec![Verdict::Skip, R, Verdict::Skip]));
     }
 
-    /// Keep both for all stops at a question that does not take it, which is asked; there it is no
-    /// answer.
     #[test]
     fn keep_both_for_all_asks_where_it_cannot_be_done() {
         let batch = vec![c(Clash::File), merging(&["a.txt"]), c(Clash::File)];
@@ -1452,7 +1433,6 @@ mod tests {
         assert_eq!(every_file(&found), BTreeSet::from_iter(all()), "in a zip each is");
     }
 
-    /// The room of the drive that a link leads to counts, not that of the drive the link is on.
     #[test]
     fn a_put_through_a_link_needs_room_on_the_drive_it_leads_to() {
         let (t, far) = crate::testfs::two_drives();
@@ -1554,7 +1534,6 @@ mod tests {
         assert_eq!(look(), 0);
     }
 
-    /// Cancel stops the batch whatever stands, and stands for nothing itself.
     #[test]
     fn cancel_for_all_is_a_cancel() {
         let mut a = Asker::new(vec![c(Clash::File), c(Clash::File)]);
@@ -1562,7 +1541,6 @@ mod tests {
         assert_eq!(a.answer_all(Answer::Yes), Step::Cancelled);
     }
 
-    /// An answer for all is offered only while a later question of the same kind may follow.
     #[test]
     fn the_last_question_of_a_kind_repeats_nothing() {
         let (file, folder) = (|| c(Clash::File), || c(Clash::Folder));
@@ -1586,7 +1564,6 @@ mod tests {
         assert!(!a.repeats(), "b.txt is the last");
     }
 
-    /// Cancel on a file inside a merge stops the whole batch.
     #[test]
     fn cancel_inside_a_merge_stops_the_batch() {
         let mut a = Asker::new(vec![merging(&["a.txt", "b.txt"]), None]);
@@ -1594,10 +1571,9 @@ mod tests {
         assert_eq!(a.answer(Answer::Cancel), Step::Cancelled);
     }
 
-    /// A folder clash lists, from the disk, the files inside its merge would put over a file:
-    /// not a file only one side has, nor a file meeting a folder.
     #[test]
     fn a_folder_clash_lists_the_files_its_merge_would_replace() {
+        // Not a file only one side has, nor a file meeting a folder.
         let t = tempfile::tempdir().unwrap();
         let (a, b) = (t.path().join("a/R"), t.path().join("b/R"));
         for d in [&a, &b] {
@@ -1630,8 +1606,6 @@ mod tests {
         assert_eq!(a.answer(Answer::Yes), Step::Cancelled);
     }
 
-    /// A file is still what was seen only unchanged; a folder stays the
-    /// same folder while its contents change.
     #[test]
     fn a_file_must_be_unchanged_and_a_folder_only_the_same() {
         let t = tempfile::tempdir().unwrap();
@@ -1720,8 +1694,6 @@ mod tests {
         assert!(!same_bytes(&b, &a, &go, hung));
     }
 
-    /// The later files found the same are answered No without being asked about, whatever answer
-    /// stands for all files, and the rest is asked about or takes that answer.
     #[test]
     fn later_files_found_the_same_are_skipped_unasked() {
         let file = |i: usize| (i, None);

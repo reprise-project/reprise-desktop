@@ -56,7 +56,6 @@ impl Orient {
         }
     }
 
-    /// `self`, then `next`.
     pub fn then(self, next: Orient) -> Orient {
         // A mirror after a turn is the mirror first and the turn the other way.
         let turns = match next.mirror {

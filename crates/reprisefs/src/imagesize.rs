@@ -280,8 +280,7 @@ fn webp(head: &[u8]) -> Option<(u32, u32)> {
             Some(((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1))
         }
         b"VP8X" => {
-            // Flags and three reserved bytes, then canvas width - 1 and
-            // height - 1 in 24 bits each.
+            // Flags and three reserved bytes, then canvas width - 1 and height - 1 in 24 bits each.
             let u24 = |at: usize| -> Option<u32> {
                 let b = data.get(at..at + 3)?;
                 Some(u32::from_le_bytes([b[0], b[1], b[2], 0]))

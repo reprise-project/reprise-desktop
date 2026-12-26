@@ -547,7 +547,6 @@ pub(crate) enum ClearingStep {
     Moved,
     /// Its record is gone too.
     Unlisted,
-    /// Its erase begins.
     Erasing,
 }
 

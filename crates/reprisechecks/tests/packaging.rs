@@ -1,7 +1,6 @@
-//! What a package needs and no build tells: the programs and entries it holds, the files under
-//! /etc it keeps, the packages CI installs, what an upgrade restarts, the notices, the .deb's
-//! password stacks and the time zone rule. package() installs whole folders, so a new file needs
-//! no line.
+//! What a package needs and no build tells: the programs and entries it holds, the files under /etc
+//! it keeps, the packages CI installs, what an upgrade restarts, the notices, the .deb's password
+//! stacks and the time zone rule. package() installs whole folders, so a new file needs no line.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -60,10 +59,9 @@ const NO_WINDOW_AT_START: [&str; 8] = [
     "reprise-screenshot",
 ];
 
-/// Every other entry asks for startup notification, and its program runs on repriseapp, which
-/// presents `XDG_ACTIVATION_TOKEN` for its first window.
 #[test]
 fn every_entry_with_a_window_at_start_asks_for_startup_notification() {
+    // repriseapp presents `XDG_ACTIVATION_TOKEN` for a program's first window.
     for e in desktop_entries() {
         let text = std::fs::read_to_string(root().join(format!("data/apps/{e}.desktop"))).unwrap();
         let notify = text.lines().any(|l| l == "StartupNotify=true");
@@ -204,10 +202,9 @@ fn the_deb_postinst_applies_every_sysusers_and_tmpfiles_file() {
 
 const FRONT_RESTART: &str = "systemctl try-restart reprise-login-rdp.service";
 
-/// The Remote Desktop front outlives a session, and a hand-over replays its accept in the
-/// session's reprise-rdp, so both must run one build.
 #[test]
 fn an_upgrade_restarts_a_running_remote_desktop_front() {
+    // A hand-over replays its accept in the session's reprise-rdp: both must be of one build.
     let postinst = std::fs::read_to_string(root().join("packaging/deb/postinst")).unwrap();
     let line = format!(r#"[ -n "$2" ] && {FRONT_RESTART} || true"#);
     assert!(
@@ -338,10 +335,9 @@ fn the_deb_password_stacks_check_faillock_and_the_password_with_pam_unix_and_no_
     std::fs::remove_dir_all(&tree).unwrap();
 }
 
-/// A child writes the stub: a write handle opened here would leak into a child a parallel test
-/// forks, failing the exec with ETXTBSY.
 #[test]
 fn link_apps_links_every_program_name_to_reprise_apps() {
+    // A child writes the stub: a handle open here leaks into another test's fork (ETXTBSY).
     let dir = std::env::temp_dir().join(format!("reprise-link-apps-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let names = reprisefs::multicall::PROGRAMS.map(|p| format!("  {p}\n"));

@@ -15,9 +15,8 @@ const RESULT_ALLOW_ONCE: u32 = 2;
 /// Where xdg-desktop-portal puts NotifyBackground's handles, unlike every other request's.
 const NOTIFY_PREFIX: &str = "/org/freedesktop/portal/desktop/notify/";
 
-/// How long after a change to the list of sandboxed apps with a window the
-/// list is read again for RunningApplicationsChanged, so a window swapped for
-/// another within it sends nothing.
+/// How long after a change to the list of sandboxed apps with a window the list is read again for
+/// RunningApplicationsChanged, so a window swapped for another within it sends nothing.
 const SETTLE: Duration = Duration::from_millis(500);
 
 pub struct Background {
@@ -111,8 +110,7 @@ pub async fn announce(conn: zbus::Connection, link: crate::inputlink::Link) {
     }
 }
 
-/// Whether `now` differs from the set last announced, taking it as the
-/// new `emitted` when it does.
+/// Whether `now` differs from the set last announced, taking it as the new `emitted` when it does.
 fn settled(emitted: &mut BTreeSet<String>, now: BTreeSet<String>) -> bool {
     if *emitted == now {
         return false;

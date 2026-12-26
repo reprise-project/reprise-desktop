@@ -153,7 +153,6 @@ pub fn climbs_out(entry: &[u8]) -> bool {
         .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
 }
 
-/// What an archive's listing holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Listed {
     pub(crate) entries: u64,
@@ -1663,8 +1662,8 @@ pub(crate) fn spawn_keyed_io(
     let tool = |e: std::io::Error| Failure::of(&e);
     let (read, mut write) = std::io::pipe().map_err(tool)?;
     // [`MOST_KEYS`] lines take up to 8 KiB. A pipe gets 64 KiB, or one page once the user's pipes
-    // pass `pipe-user-pages-soft`: it asks for room, and the writes never block, failing
-    // instead when the room is not given.
+    // pass `pipe-user-pages-soft`: it asks for room, and the writes never block, failing instead
+    // when the room is not given.
     // SAFETY: fcntl on a descriptor this function owns.
     unsafe { libc::fcntl(write.as_raw_fd(), libc::F_SETPIPE_SZ, 16 << 10) };
     // SAFETY: fcntl on a descriptor this function owns.

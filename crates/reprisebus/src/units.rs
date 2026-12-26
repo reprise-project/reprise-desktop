@@ -313,7 +313,6 @@ fn graphical(conn: &zbus::Connection) -> zbus::Result<Graphical> {
     })
 }
 
-/// The job queued on a unit.
 fn job(unit: &Props) -> Option<zbus::OwnedObjectPath> {
     let (id, path) = prop::<(u32, _)>(unit, "Job")?;
     (id != 0).then_some(path)

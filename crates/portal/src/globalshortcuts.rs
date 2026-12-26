@@ -76,9 +76,8 @@ enum Step {
         first: bool,
         new: Vec<String>,
     },
-    /// A sandboxed app whose entries a host program wrote last
-    /// ([`shortcutconf::bound_sandboxed`]): the prompt lists every shortcut, and only an Allow
-    /// writes.
+    /// A sandboxed app whose entries a host program wrote last ([`shortcutconf::bound_sandboxed`]):
+    /// the prompt lists every shortcut, and only an Allow writes.
     AskAll(Vec<String>),
     Write,
 }
@@ -378,8 +377,7 @@ impl GlobalShortcuts {
     ) -> zbus::fdo::Result<(u32, Results)> {
         self.frontend.check(&hdr).await?;
         crate::check_session(&session_handle)?;
-        // Bindings are kept per app id; a program without one has nowhere
-        // to keep them.
+        // Bindings are kept per app id; a program without one has nowhere to keep them.
         if app_id.is_empty() {
             log::warn!("GlobalShortcuts: refusing a program with no app id");
             return Ok((RESPONSE_OTHER, Results::new()));
@@ -416,10 +414,9 @@ impl GlobalShortcuts {
         Ok((opened.await?, Results::new()))
     }
 
-    /// Binds `shortcuts` for the session's app. The app's first bind asks
-    /// the user; a Deny is kept, and later binds answer Cancelled without
-    /// asking. Once allowed, a bind asks only about ids the app has not bound
-    /// before (`granted`). A prompt closed without an answer asks again next
+    /// Binds `shortcuts` for the session's app. The app's first bind asks the user; a Deny is kept,
+    /// and later binds answer Cancelled without asking. Once allowed, a bind asks only about ids
+    /// the app has not bound before (`granted`). A prompt closed without an answer asks again next
     /// time. A first bind that adds no shortcut answers OK with none and asks nothing.
     #[allow(clippy::too_many_arguments)]
     async fn bind_shortcuts(
@@ -514,9 +511,8 @@ impl GlobalShortcuts {
     ) -> zbus::Result<()>;
 }
 
-/// The compositor's events for one session as its signals, with the
-/// session path first. A key change reaches a session only once it has
-/// bound something. Ends when the session's handle drops.
+/// The compositor's events for one session as its signals, with the session path first. A key
+/// change reaches a session only once it has bound something. Ends when the session's handle drops.
 async fn relay(
     conn: zbus::Connection,
     sessions: Sessions,

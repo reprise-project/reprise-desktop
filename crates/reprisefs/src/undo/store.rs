@@ -1577,9 +1577,9 @@ mod tests {
         }
     }
 
-    /// Until each has ended the history does not name what it sent to the bin.
     #[test]
     fn of_a_put_and_an_undo_at_once_the_last_makes_room_in_the_bin() {
+        // Until each has ended the history does not name what it sent to the bin.
         for put_ends_first in [true, false] {
             let (t, a, b) = two_windows();
             let bin = FullBin::new(t.path());
@@ -1616,9 +1616,9 @@ mod tests {
         }
     }
 
-    /// The Delete waits for nobody: the bin is over its limit until the undo ends.
     #[test]
     fn a_delete_takes_nothing_from_the_bin_that_a_running_undo_is_to_put_back() {
+        // The Delete waits for nobody: the bin is over its limit until the undo ends.
         let (t, a, b) = two_windows();
         let mut bin = FullBin::new(t.path());
         bin.bins.history = b.clone();
@@ -1642,9 +1642,9 @@ mod tests {
         assert_eq!(b.label(), None, "and what it took leaves the history");
     }
 
-    /// The Delete's entry comes into the history only at its end, after the put has ended.
     #[test]
     fn a_put_that_ends_beside_a_delete_takes_nothing_that_the_delete_sent_to_the_bin() {
+        // The Delete's entry comes into the history only at its end, after the put has ended.
         let (t, a, b) = two_windows();
         let bin = FullBin::new(t.path());
         let mut delete = b.hold_bins();

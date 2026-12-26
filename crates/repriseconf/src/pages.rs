@@ -119,7 +119,6 @@ impl Heading {
         GROUPS.iter().find(|(_, rows)| rows.contains(&entry)).map(|(h, _)| *h)
     }
 
-    /// The first page under the heading, which the heading opens on.
     pub fn first_page(self) -> Option<Page> {
         let (_, rows) = GROUPS.iter().find(|(h, _)| *h == self)?;
         rows.iter().find_map(|e| match e {

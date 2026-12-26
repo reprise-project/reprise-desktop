@@ -186,8 +186,7 @@ fn read_at(dir: &std::fs::File) -> std::io::Result<Option<Old>> {
     let text = crate::ops::read_opened(&file, MAX)?;
     // A `.hidden` is never a program: setuid, setgid, sticky and exec bits stay behind.
     let mode = file.metadata()?.permissions().mode() & 0o666;
-    // SAFETY: the fd is open, the name NUL-terminated; a zero-length
-    // query writes nothing.
+    // SAFETY: the fd is open, the name NUL-terminated; a zero-length query writes nothing.
     let created = unsafe {
         libc::fgetxattr(file.as_raw_fd(), CREATED_XATTR.as_ptr(), std::ptr::null_mut(), 0)
     } >= 0;

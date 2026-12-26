@@ -38,7 +38,6 @@ reprisexdg::names! {
     pub enum RateMode {
         /// A constant quality, the bitrate following the picture.
         Quality = "quality",
-        /// A bitrate on average.
         Average = "average",
         /// A bitrate held through each second, frames repeated on a still screen.
         Constant = "constant",

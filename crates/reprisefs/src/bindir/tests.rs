@@ -134,9 +134,9 @@ fn making_room_never_walks_a_linked_files() {
     victim_whole(&d);
 }
 
-/// What a drive that goes away keeps of it cannot be shown here.
 #[test]
 fn every_record_is_handed_to_the_drive_as_it_is_written() {
+    // What a drive that goes away keeps of it cannot be shown here.
     let t = tempfile::tempdir().unwrap();
     let bins = Bins::new(t.path().join("Trash"), Vec::new());
     let x = t.file("x.txt", "x");
@@ -261,10 +261,9 @@ fn a_drive_restore_never_follows_a_link_on_the_drive() {
     assert!(t.info.exists());
 }
 
-/// A restore into an open folder names it by the path it was opened as while that path is
-/// still the folder, though the kernel names it otherwise, and by where it is once it moved.
 #[test]
 fn a_restore_into_an_open_folder_names_it_as_opened_until_it_moves() {
+    // The kernel may name the folder otherwise than by the path it was opened as.
     let d = drive();
     let real = d.top.folder("Work");
     let linked = d.t.path().join("linked");

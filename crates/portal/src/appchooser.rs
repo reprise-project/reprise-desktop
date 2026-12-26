@@ -32,8 +32,7 @@ pub struct Update {
     pub choices: Vec<String>,
 }
 
-/// What the chooser answers. A killed or failed child reads as the
-/// default: nothing picked.
+/// What the chooser answers. A killed or failed child reads as the default: nothing picked.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Output {
     pub choice: Option<String>,
@@ -315,9 +314,8 @@ fn uri_host(uri: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_string())
 }
 
-/// The file line for a URI: its path's last segment, unescaped, without
-/// the query or fragment; empty when the path names nothing
-/// ("file:///", "https://host/").
+/// The file line for a URI: its path's last segment, unescaped, without the query or fragment;
+/// empty when the path names nothing ("file:///", "https://host/").
 fn uri_name(uri: &str) -> String {
     let uri = uri.split(['?', '#']).next().unwrap_or_default();
     // Past "scheme://authority" only the path is left.

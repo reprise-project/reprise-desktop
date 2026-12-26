@@ -76,7 +76,6 @@ fn inherits(dirs: &[PathBuf], theme: &str) -> Vec<String> {
 /// Ends a cycle or a deep chain.
 const MAX_THEMES: usize = 10;
 
-/// What the themes have under a name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lookup {
     Found(PathBuf),

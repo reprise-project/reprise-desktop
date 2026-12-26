@@ -69,9 +69,8 @@ fn frontend_desktop() -> Option<String> {
     reprisebus::pidfd::started_with(pid, "XDG_CURRENT_DESKTOP")
 }
 
-/// The session is not Reprise's: the frontend may still route for a Reprise
-/// session that ended uncleanly. Restart it when that changes its routing.
-/// Best effort.
+/// The session is not Reprise's: the frontend may still route for a Reprise session that ended
+/// uncleanly. Restart it when that changes its routing. Best effort.
 pub fn release_frontend() {
     let frontend = frontend_desktop();
     let manager = units::user_environment().ok();

@@ -52,7 +52,6 @@ reprisexdg::names! {
     pub enum ShotScreen {
         #[default]
         All = "all",
-        /// The screen under the pointer.
         Pointer = "pointer",
     }
 }

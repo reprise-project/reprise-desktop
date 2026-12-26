@@ -286,8 +286,7 @@ pub enum WindowAct {
     Activate,
     Minimize,
     Maximize,
-    /// Ask it to close, as its X button does: one not answering gets the compositor's End
-    /// Program.
+    /// Ask it to close, as its X button does: one not answering gets the compositor's End Program.
     Close,
     /// [`WindowAct::Close`] with no End Program: Task Manager offers End Now itself.
     EndTask,

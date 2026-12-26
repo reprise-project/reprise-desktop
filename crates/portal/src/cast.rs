@@ -76,8 +76,7 @@ pub enum CursorMode {
 /// 256 on some.
 const MAX_CURSOR_PX: u32 = 256;
 
-/// The most regions a frame's `SPA_META_VideoDamage` lists; more become
-/// their bounding box.
+/// The most regions a frame's `SPA_META_VideoDamage` lists; more become their bounding box.
 const MAX_DAMAGE_RECTS: usize = 16;
 
 /// The first wait of a driving stream with no free buffer before an empty graph cycle, in which
@@ -143,10 +142,9 @@ impl Cast {
         let node = match report {
             Ok(r) => r,
             Err(e) => {
-                // The thread may still be running its loop with the capture
-                // session (and the compositor's privacy indicator) open:
-                // tell it to quit, but do not wait, since a thread stuck
-                // before the loop would never see the message.
+                // The thread may still be running its loop with the capture session (and the
+                // compositor's privacy indicator) open: tell it to quit, but do not wait, since a
+                // thread stuck before the loop would never see the message.
                 let _ = stop.send(());
                 drop(thread);
                 return Err(e);
@@ -207,8 +205,7 @@ impl Cast {
     }
 }
 
-/// Dropping a cast without `stop` tells the thread to quit and does not
-/// wait for it.
+/// Dropping a cast without `stop` tells the thread to quit and does not wait for it.
 impl Drop for Cast {
     fn drop(&mut self) {
         let _ = self.stop.send(());
@@ -226,8 +223,7 @@ struct Data {
     /// The negotiated dma-buf modifier and the plane count of a bo with
     /// it; `None` once the format is negotiated means MemFd.
     modifier: Option<(u64, u32)>,
-    /// The wl_buffer behind each PipeWire buffer, keyed by the buffer's
-    /// address.
+    /// The wl_buffer behind each PipeWire buffer, keyed by the buffer's address.
     buffers: Vec<(usize, Buffer)>,
     /// Metadata cursor mode: the buffer the cursor's image is captured
     /// into and the meta's size for it.
@@ -281,7 +277,6 @@ impl Buffer {
         }
     }
 
-    /// The width and height the buffer was made for.
     fn size(&self) -> (u32, u32) {
         match self {
             Buffer::Shm(b) => (b.width, b.height),
@@ -307,11 +302,9 @@ struct CursorPlane {
     /// The last id stamped; a new one tells the consumer the bitmap
     /// changed (the image is re-sent every frame, so it always does).
     id: u32,
-    /// The cursor frame out with the compositor; `buf` is not read
-    /// while it is.
+    /// The cursor frame out with the compositor; `buf` is not read while it is.
     asked: Option<Asked>,
-    /// The image of the last cursor frame answered, stamped until the
-    /// next one comes.
+    /// The image of the last cursor frame answered, stamped until the next one comes.
     image: Option<Vec<u8>>,
     /// The position last stamped, to tell whether a frame with nothing
     /// else changed must still go out for the cursor.
@@ -547,9 +540,8 @@ impl Data {
     }
 }
 
-/// When the next frame may be asked: asks for frames that go out are at
-/// least one `period` apart. A re-ask after an unchanged frame counts once
-/// its frame goes out.
+/// When the next frame may be asked: asks for frames that go out are at least one `period` apart. A
+/// re-ask after an unchanged frame counts once its frame goes out.
 #[derive(Default)]
 struct Pace {
     /// One frame at the consumer's maximum rate; `None` leaves asks unpaced.
@@ -899,10 +891,9 @@ fn modifier_prop(pod: &Pod) -> Option<ModifierProp> {
     }
 }
 
-/// Back a PipeWire buffer: a dma-buf when one was negotiated and the
-/// buffer allows it (`datas[0].type_` is the mask of allowed types under
-/// `ALLOC_BUFFERS`), a memfd otherwise or when the allocation fails.
-/// Errs when the buffer got neither.
+/// Back a PipeWire buffer: a dma-buf when one was negotiated and the buffer allows it
+/// (`datas[0].type_` is the mask of allowed types under `ALLOC_BUFFERS`), a memfd otherwise or when
+/// the allocation fails. Errs when the buffer got neither.
 fn on_add_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> Result<(), String> {
     let (w, h) = (d.constraints.width, d.constraints.height);
     // SAFETY: PipeWire passes add_buffer a live pw_buffer whose spa_buffer
@@ -947,8 +938,7 @@ fn on_add_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> Result<(), String
         return Err(format!("the buffer allows neither dma-buf nor memfd ({allowed:#x})"));
     }
     let shm = d.wl.shm_buffer(w, h, d.format)?;
-    // SAFETY: `datas` has at least one entry, and ALLOC_BUFFERS gives it a
-    // chunk.
+    // SAFETY: `datas` has at least one entry, and ALLOC_BUFFERS gives it a chunk.
     unsafe {
         let data = &mut *(*sb).datas;
         data.type_ = spa_sys::SPA_DATA_MemFd;
@@ -988,8 +978,8 @@ fn on_remove_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) {
     d.buffers.retain(|(k, _)| *k != buf as usize);
     d.stale.lost(buf as usize);
     // The fds belong to the buffers just dropped.
-    // SAFETY: PipeWire passes remove_buffer the live pw_buffer it passed
-    // add_buffer; its `datas` has `n_datas` entries.
+    // SAFETY: PipeWire passes remove_buffer the live pw_buffer it passed add_buffer; its `datas`
+    // has `n_datas` entries.
     unsafe {
         let sb = (*buf).buffer;
         for i in 0..(*sb).n_datas as usize {
@@ -998,9 +988,8 @@ fn on_remove_buffer(d: &mut Data, buf: *mut pw_sys::pw_buffer) {
     }
 }
 
-/// Every process event, compositor reply and timer wake: hand the answered
-/// buffer on, then ask for a frame into the next free one once the pace
-/// allows.
+/// Every process event, compositor reply and timer wake: hand the answered buffer on, then ask for
+/// a frame into the next free one once the pace allows.
 fn on_process(stream: &pipewire::stream::Stream, d: &mut Data) {
     let mut queued = None;
     match wake(&mut d.wl, d.asked.is_some()) {
@@ -1041,8 +1030,7 @@ fn on_process(stream: &pipewire::stream::Stream, d: &mut Data) {
         d.wl.flush();
         return;
     }
-    // SAFETY: the buffer is kept in `d.asked` until `hand_on` queues it
-    // back, or queued back here.
+    // SAFETY: the buffer is kept in `d.asked` until `hand_on` queues it back, or queued back here.
     let mut buf = unsafe { dequeue(stream, d.buffers.len()) };
     if !buf.is_null() && queued == Some(buf as usize) {
         // A second listing of the frame just queued, its stale io id recycled by a
@@ -1057,10 +1045,10 @@ fn on_process(stream: &pipewire::stream::Stream, d: &mut Data) {
     if !buf.is_null() {
         match d.buffers.iter().position(|(k, _)| *k == buf as usize) {
             Some(i) if fits(d.buffers[i].1.size(), &d.constraints) => ask(d, i, buf as usize),
-            // A buffer from before the size changed waits out the renegotiation with the
-            // consumers, going out empty on the retry's cycle.
-            // SAFETY: `buf` was dequeued just above and is in `d.buffers`, so each data entry
-            // has a chunk.
+            // A buffer from before the size changed waits out the renegotiation with the consumers,
+            // going out empty on the retry's cycle.
+            // SAFETY: `buf` was dequeued just above and is in `d.buffers`, so each data entry has a
+            // chunk.
             Some(_) => unsafe {
                 stale = true;
                 corrupted((*buf).buffer);
@@ -1156,8 +1144,7 @@ fn ask(d: &mut Data, i: usize, buf: usize) {
     d.pace.asked = Some(Instant::now());
 }
 
-/// Queue `buf` for the consumers; a driving stream starts the graph cycle
-/// that carries it.
+/// Queue `buf` for the consumers; a driving stream starts the graph cycle that carries it.
 ///
 /// # Safety
 /// `buf` was dequeued from `stream` and not queued since.
@@ -1223,10 +1210,9 @@ fn wake(wl: &mut Wayland, out: bool) -> Wake {
     }
 }
 
-/// Queue `buf` back on `stream` with the compositor's `result` for it:
-/// the frame, or an empty or corrupted chunk. An unchanged frame is not
-/// queued: `buf` goes back to the compositor for the next one, or, if
-/// `may_hold`, is held in `d.held` while a cursor image is out.
+/// Queue `buf` back on `stream` with the compositor's `result` for it: the frame, or an empty or
+/// corrupted chunk. An unchanged frame is not queued: `buf` goes back to the compositor for the
+/// next one, or, if `may_hold`, is held in `d.held` while a cursor image is out.
 fn hand_on(
     stream: &pipewire::stream::Stream,
     d: &mut Data,
@@ -1246,9 +1232,8 @@ fn hand_on(
             d.whole = true;
         }
     }
-    // SAFETY: `buf` was dequeued and is ours until queued back; it is in
-    // `d.buffers`, so on_add_buffer saw at least one data entry, which
-    // ALLOC_BUFFERS gives a chunk.
+    // SAFETY: `buf` was dequeued and is ours until queued back; it is in `d.buffers`, so
+    // on_add_buffer saw at least one data entry, which ALLOC_BUFFERS gives a chunk.
     unsafe {
         let sb = (*buf).buffer;
         match result {
@@ -1363,11 +1348,9 @@ unsafe fn cursor_image_out(sb: *mut spa_sys::spa_buffer, d: &Data) -> bool {
         && !d.wl.cursor_answered()
 }
 
-/// Fill the `SPA_META_VideoDamage` with `rects` if the consumer asked
-/// for one.
+/// Fill the `SPA_META_VideoDamage` with `rects` if the consumer asked for one.
 unsafe fn stamp_damage(sb: *mut spa_sys::spa_buffer, size: (u32, u32), rects: &[Rect]) {
-    // SAFETY: `sb` is the buffer the caller dequeued from the stream and
-    // still holds.
+    // SAFETY: `sb` is the buffer the caller dequeued from the stream and still holds.
     let Some(meta) = (unsafe { find_meta(sb, spa_sys::SPA_META_VideoDamage) }) else {
         return;
     };
@@ -1427,8 +1410,7 @@ unsafe fn cursor_moved(sb: *mut spa_sys::spa_buffer, d: &Data) -> bool {
     let Some(plane) = d.cursor.as_ref() else {
         return false;
     };
-    // SAFETY: `sb` is the buffer the caller dequeued from the stream and
-    // still holds.
+    // SAFETY: `sb` is the buffer the caller dequeued from the stream and still holds.
     if unsafe { find_meta(sb, spa_sys::SPA_META_Cursor) }.is_none() {
         return false;
     }
@@ -1498,8 +1480,7 @@ fn write_damage_meta(out: &mut [u8], rects: &[Rect]) {
 /// Stamps the pointer's position, hotspot and image if the consumer asked for the meta. The image
 /// is the last cursor frame answered; the next is asked for here, so nothing waits.
 unsafe fn stamp_cursor(sb: *mut spa_sys::spa_buffer, d: &mut Data) {
-    // SAFETY: `sb` is the buffer the caller dequeued from the stream and
-    // still holds.
+    // SAFETY: `sb` is the buffer the caller dequeued from the stream and still holds.
     let Some(meta) = (unsafe { find_meta(sb, spa_sys::SPA_META_Cursor) }) else {
         return;
     };
@@ -1525,9 +1506,8 @@ unsafe fn stamp_cursor(sb: *mut spa_sys::spa_buffer, d: &mut Data) {
         pixels,
     });
     write_cursor_meta(
-        // SAFETY: `meta` is an entry of `sb`'s meta array whose `data`
-        // `find_meta` checked is non-null; it holds `size` bytes that
-        // nothing else touches while we hold the buffer.
+        // SAFETY: `meta` is an entry of `sb`'s meta array whose `data` `find_meta` checked is
+        // non-null; it holds `size` bytes that nothing else touches while we hold the buffer.
         unsafe { std::slice::from_raw_parts_mut((*meta).data as *mut u8, (*meta).size as usize) },
         plane.id,
         info,
@@ -1560,8 +1540,7 @@ fn keep_cursor_image(
 
 /// The first meta of `type_` in `sb` that has memory behind it.
 unsafe fn find_meta(sb: *mut spa_sys::spa_buffer, type_: u32) -> Option<*mut spa_sys::spa_meta> {
-    // SAFETY: relies on the caller passing a live `sb`; its `metas` array
-    // has `n_metas` entries.
+    // SAFETY: relies on the caller passing a live `sb`; its `metas` array has `n_metas` entries.
     unsafe {
         (0..(*sb).n_metas as usize)
             .map(|i| (*sb).metas.add(i))
@@ -1626,8 +1605,7 @@ fn write_cursor_meta(out: &mut [u8], id: u32, info: CursorInfo, bitmap: Option<B
                 stride: b.stride as i32,
                 offset: bm_len as u32,
             };
-            // SAFETY: both structs are plain C data; the byte views are
-            // exactly their sizes.
+            // SAFETY: both structs are plain C data; the byte views are exactly their sizes.
             let bm_bytes =
                 unsafe { std::slice::from_raw_parts(&bm as *const _ as *const u8, bm_len) };
             out[cur_len..cur_len + bm_len].copy_from_slice(bm_bytes);
@@ -1640,8 +1618,7 @@ fn write_cursor_meta(out: &mut [u8], id: u32, info: CursorInfo, bitmap: Option<B
     out[..cur_len].copy_from_slice(cur_bytes);
 }
 
-/// The SPA video format of a wl_shm format (BGRA for ARGB8888, as the
-/// stream's own mapping).
+/// The SPA video format of a wl_shm format (BGRA for ARGB8888, as the stream's own mapping).
 fn spa_video_format(f: wl_shm::Format) -> u32 {
     spa_format(f).unwrap_or(spa_sys::SPA_VIDEO_FORMAT_BGRA)
 }
@@ -1714,10 +1691,9 @@ enum Modifiers<'a> {
     Choice(&'a [u64]),
 }
 
-/// The `EnumFormat` pods, most wanted first: the fixated dma-buf format
-/// if there is one, then (with a device) one pod per dma-buf format
-/// with its explicit modifiers as a choice, then the shm formats with
-/// `preferred` ahead of the rest.
+/// The `EnumFormat` pods, most wanted first: the fixated dma-buf format if there is one, then (with
+/// a device) one pod per dma-buf format with its explicit modifiers as a choice, then the shm
+/// formats with `preferred` ahead of the rest.
 fn format_params(
     c: &Constraints,
     preferred: wl_shm::Format,

@@ -531,8 +531,6 @@ mod tests {
     use reprisebus::testbus::until;
     use reprisebus::testsession::TestDir as _;
 
-    /// The thread's half of the coalescing: however many events it sees, it sets one flag, and the
-    /// view takes it exactly once.
     #[test]
     fn the_changed_flag_is_set_once_and_taken_once() {
         let mut watch = Watch::new(|| {}).expect("inotify");
@@ -552,10 +550,9 @@ mod tests {
         assert_eq!(settle(Some(MIN_GAP - COALESCE / 2)), COALESCE);
     }
 
-    /// Re-watching (what every listing does) removes the old descriptor, and the kernel reports
-    /// that removal as an event on the fd.
     #[test]
     fn rewatching_a_folder_is_not_a_change() {
+        // The kernel reports the removal of the old descriptor as an event on the fd.
         let mut watch = Watch::new(|| {}).expect("inotify");
         let dir = tempfile::tempdir().expect("tempdir");
         watch.watch(dir.path()).run();
@@ -570,10 +567,9 @@ mod tests {
         assert!(watch.take_changed());
     }
 
-    /// A file being written to is not a change until it closes: a download's every write would
-    /// otherwise re-list the folder.
     #[test]
     fn writes_to_an_open_file_wait_for_its_close() {
+        // A download's every write would otherwise re-list the folder.
         use std::io::Write;
         let mut watch = Watch::new(|| {}).expect("inotify");
         let dir = tempfile::tempdir().expect("tempdir");
@@ -599,7 +595,6 @@ mod tests {
         });
     }
 
-    /// A folder watched for one entry wakes for that entry only.
     #[test]
     fn a_named_watch_counts_only_its_entry() {
         let mut watch = Watch::new(|| {}).expect("inotify");
@@ -673,10 +668,9 @@ mod tests {
             .any(|fd| std::fs::read_to_string(fd.path()).is_ok_and(|s| s.contains(&entry)))
     }
 
-    /// Each view's watch is an inotify instance, and a user gets max_user_instances of them. The
-    /// thread closes the instance after the drop, so the test waits for it.
     #[test]
     fn a_dropped_watch_frees_its_inotify_instance() {
+        // The thread closes the instance after the drop, so the test waits for it.
         let dir = tempfile::tempdir().expect("tempdir");
         let mut watch = Watch::new(|| {}).expect("inotify");
         watch.watch(dir.path()).run();
@@ -685,10 +679,9 @@ mod tests {
         until("the dropped watch's instance closes", || !watched(dir.path()));
     }
 
-    /// The view moved on before the add ran, as when the folder sits on a mount that stopped
-    /// answering: the add watches nothing, and the folder shown now stays watched.
     #[test]
     fn an_add_the_view_moved_on_from_watches_nothing() {
+        // As when the folder sits on a mount that stopped answering.
         let mut watch = Watch::new(|| {}).expect("inotify");
         let (left, shown) =
             (tempfile::tempdir().expect("tempdir"), tempfile::tempdir().expect("tempdir"));
@@ -759,10 +752,9 @@ mod tests {
         assert_eq!(watch.take_gone(), None, "taken once");
     }
 
-    /// The thread can read a rename's MOVED_FROM and MOVED_TO in one read and its MOVE_SELF in the
-    /// next, with the view taking the new path in between.
     #[test]
     fn a_rename_read_in_two_parts_is_gone_to_its_new_name_once() {
+        // MOVE_SELF comes in the read after MOVED_FROM and MOVED_TO; the view has the path by then.
         let mut watch = Watch::new(|| {}).expect("inotify");
         let top = tempfile::tempdir().expect("tempdir");
         let old = top.folder("old");
@@ -795,9 +787,9 @@ mod tests {
         (top, shown, watch)
     }
 
-    /// More events than one read of the queue holds.
     #[test]
     fn a_bulk_rename_is_read_whole() {
+        // More events than one read of the queue holds.
         let names: Vec<String> = (0..300).map(|i| format!("picture {i}.part")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let (_top, dir, mut watch) = shown_with(&names);

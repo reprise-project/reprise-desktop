@@ -247,9 +247,8 @@ impl Secrets {
         }
     }
 
-    /// The items whose attributes include every one of `attributes`. When every match is locked
-    /// and `unlock` is given, the service's prompt unlocks them first; dismissed, they stay
-    /// locked.
+    /// The items whose attributes include every one of `attributes`. When every match is locked and
+    /// `unlock` is given, the service's prompt unlocks them first; dismissed, they stay locked.
     pub async fn search(
         &self,
         attributes: &HashMap<&str, &str>,

@@ -1971,8 +1971,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The largest per-channel difference between `want` and the median colour shown over
-    /// `pixels`.
+    /// The largest per-channel difference between `want` and the median colour shown over `pixels`.
     fn median_error(
         shown: &impl Fn(u32, u32) -> [u8; 3],
         pixels: impl Iterator<Item = (u32, u32)>,

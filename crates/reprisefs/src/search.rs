@@ -549,7 +549,6 @@ fn keep_meta(f: &Filter, path: &Path) -> bool {
         && f.kind.as_ref().is_none_or(|k| k.admits(path, &m))
 }
 
-/// What a search found.
 #[derive(Debug, Default, PartialEq)]
 pub struct Found {
     pub paths: Vec<PathBuf>,
@@ -563,11 +562,10 @@ impl From<Vec<PathBuf>> for Found {
     }
 }
 
-/// Runs the search and returns the paths that pass [`keep`] and the filter,
-/// in the tool's order, less those a `.hidden` lists unless the filter wants
-/// hidden entries. Stops at `q.limit`, `q.budget` or `cancel`, killing the
-/// tool. Each tool [`detect`] lists adds what those before it did not find.
-/// Empty text with nothing to narrow it finds nothing.
+/// Runs the search and returns the paths that pass [`keep`] and the filter, in the tool's order,
+/// less those a `.hidden` lists unless the filter wants hidden entries. Stops at `q.limit`,
+/// `q.budget` or `cancel`, killing the tool. Each tool [`detect`] lists adds what those before it
+/// did not find. Empty text with nothing to narrow it finds nothing.
 pub fn run(q: &Query, cancel: &AtomicBool) -> Vec<PathBuf> {
     try_run(q, cancel).unwrap_or_default().paths
 }

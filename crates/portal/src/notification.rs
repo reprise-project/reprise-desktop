@@ -15,8 +15,7 @@ const SERVER: &str = "org.freedesktop.Notifications";
 const SERVER_PATH: &str = "/org/freedesktop/Notifications";
 const DEFAULT_KEY: &str = "default";
 const REPLY_KEY: &str = "inline-reply";
-/// The button purpose that asks for a reply field, and the category it
-/// belongs to.
+/// The button purpose that asks for a reply field, and the category it belongs to.
 const REPLY_PURPOSE: &str = "im.reply-with-text";
 const IM_CATEGORY: &str = "im.received";
 const MAX_BUTTONS: usize = 15;
@@ -325,13 +324,11 @@ pub fn action_list(p: &Parsed) -> Vec<String> {
     out
 }
 
-/// The `image-data` hint: width, height, row stride, has alpha, bits per
-/// sample, channels, pixels.
+/// The `image-data` hint: width, height, row stride, has alpha, bits per sample, channels, pixels.
 type ImageData = (i32, i32, i32, bool, i32, i32, Vec<u8>);
 
-/// An encoded picture as the server's `image-data` hint,
-/// `(iiibiiay)` of straight RGBA; None when it does not decode or is
-/// larger than `MAX_ICON_SIDE` on a side.
+/// An encoded picture as the server's `image-data` hint, `(iiibiiay)` of straight RGBA; None when
+/// it does not decode or is larger than `MAX_ICON_SIDE` on a side.
 fn image_data(bytes: &[u8]) -> Option<ImageData> {
     let mut reader =
         image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
@@ -392,10 +389,9 @@ fn platform_data(token: Option<&str>) -> HashMap<&'static str, Variant<'_>> {
     token.map(|t| ("activation-token", Variant::from(t))).into_iter().collect()
 }
 
-/// What a click on `server_id`'s `key` runs, with the app id and the
-/// app's notification id; None for a notification that is not ours.
-/// Read as the click comes in, since the server's `NotificationClosed`
-/// for it follows at once.
+/// What a click on `server_id`'s `key` runs, with the app id and the app's notification id; None
+/// for a notification that is not ours. Read as the click comes in, since the server's
+/// `NotificationClosed` for it follows at once.
 fn clicked(book: &Book, server_id: u32, key: &str) -> Option<(Key, Option<Action>)> {
     let (of, s) = book.of(server_id)?;
     Some((of.clone(), s.route(key)?))
