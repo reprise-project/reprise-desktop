@@ -5,7 +5,9 @@
 //! the event loop. Nothing is built until an assistive tool asks for the tree, or the magnifier for
 //! the focused control (`focusreport`).
 
-use reprisekit::access::{Gesture, Published, Request, Reveal, Route, Target, Tree, accesskit};
+use reprisekit::access::{
+    Act, Gesture, Published, Request, Reveal, Route, Target, Tree, accesskit,
+};
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 
 use crate::{BTN_LEFT, BTN_RIGHT, DropForm, Event, Host, Mods, PointerInput, WinId};
@@ -179,9 +181,12 @@ pub enum Reader {
     Reveal { at: (i32, i32), row: usize, node: Rect, view: bool },
     /// As Tab would, pressing nothing.
     Focus((i32, i32)),
+    /// The caret at byte `caret` of the value of the field at `at`, with a selection from byte
+    /// `anchor`. The field takes the keyboard.
+    Select { at: (i32, i32), anchor: usize, caret: usize },
 }
 
-/// What a screen reader's Focus and ScrollIntoView reach without a click.
+/// What a screen reader's Focus, ScrollIntoView and caret reach without a click.
 pub enum ReaderForm<'a> {
     Form(DropForm<'a>),
     Sheet(&'a mut PropSheet),
@@ -200,6 +205,10 @@ impl ReaderForm<'_> {
                 let px = d.px.unwrap_or_else(|| d.form.units().px(base));
                 d.form.focus_at(x, y, text, px) != form::Event::None
             }
+            (ReaderForm::Form(d), Reader::Select { at, anchor, caret }) => {
+                let px = d.px.unwrap_or_else(|| d.form.units().px(base));
+                d.form.select_at(at, (anchor, caret), text, px) != form::Event::None
+            }
             (ReaderForm::Sheet(s), Reader::Reveal { at: (x, y), row, node, view }) => {
                 let px = s.open().units().px(base);
                 (!view && s.reveal(x, y, row, text, px) != propsheet::Event::None) || s.show(node)
@@ -207,6 +216,10 @@ impl ReaderForm<'_> {
             (ReaderForm::Sheet(s), Reader::Focus((x, y))) => {
                 let px = s.open().units().px(base);
                 s.focus_at(x, y, text, px) != propsheet::Event::None
+            }
+            (ReaderForm::Sheet(s), Reader::Select { at, anchor, caret }) => {
+                let px = s.open().units().px(base);
+                s.select_at(at, (anchor, caret), text, px) != propsheet::Event::None
             }
         }
     }
@@ -297,9 +310,29 @@ impl Host {
     /// A `live` click goes through [`Host::pointer`], one replayed after a paste straight to the
     /// window.
     pub(crate) fn reader_request(&mut self, win: WinId, req: Request, live: bool) {
+        // On the tree the reader chose in: the one that `reader_target` builds may hold other runs.
+        let picked = match req.act {
+            Act::Select(sel) => {
+                let slot = self.slot_mut(win);
+                let Some(picked) =
+                    slot.and_then(|s| s.access.state.published.selected(req.node, sel))
+                else {
+                    log::debug!("no text in {:?} for a caret; dropped", req.node);
+                    return;
+                };
+                Some(picked)
+            }
+            _ => None,
+        };
         let Some(target) = reader_target(&mut Window(self, win), req) else {
             return;
         };
+        if let Some((anchor, caret)) = picked {
+            self.caret_blink.stir();
+            let at = (target.at.0 as i32, target.at.1 as i32);
+            self.reader_act(win, Reader::Select { at, anchor, caret });
+            return;
+        }
         let Some(g) = reprisekit::access::gesture(req.act, target) else {
             return;
         };
@@ -345,6 +378,8 @@ impl Host {
         self.ctx.aim(s);
         if self.app.reader(win, act, &self.ctx) {
             self.mark_dirty(win);
+        } else {
+            log::debug!("{act:?} changed nothing");
         }
     }
 }

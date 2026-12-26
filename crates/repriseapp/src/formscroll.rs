@@ -90,7 +90,7 @@ pub fn after_input(
     reply
 }
 
-/// A reader's Focus moves the keyboard as Tab would and scrolls it into view; its
+/// A reader's Focus or caret moves the keyboard as Tab would and scrolls it into view; its
 /// ScrollIntoView scrolls a list's row in, or the form to the control the view hides.
 pub fn reader(fit: Option<&mut FormScroll>, form: &mut Form, act: Reader, ctx: &Ctx) -> bool {
     let (px, text) = (form.units().px(ctx.base_px()), &ctx.text);
@@ -101,6 +101,11 @@ pub fn reader(fit: Option<&mut FormScroll>, form: &mut Form, act: Reader, ctx: &
         }
         Reader::Focus((x, y)) => {
             let moved = form.focus_at(x, y, text, px) != form::Event::None;
+            let shown = fit.is_some_and(|f| f.reveal_focus(form));
+            moved || shown
+        }
+        Reader::Select { at, anchor, caret } => {
+            let moved = form.select_at(at, (anchor, caret), text, px) != form::Event::None;
             let shown = fit.is_some_and(|f| f.reveal_focus(form));
             moved || shown
         }

@@ -1362,7 +1362,7 @@ fn push_access(
             && p == &row.path
             && let Some(r) = tv.edit_bounds(lay, text, px)
         {
-            focus = widgets::access_edit(ed, 0, false, r, true, text, px, tree, item_id, "rename");
+            focus = widgets::access_edit(ed, 0, r, true, text, px, tree, item_id, "rename");
         }
     }
     focus

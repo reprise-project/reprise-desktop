@@ -1137,7 +1137,7 @@ pub fn access(
             lay.text.width + 2 * FIELD_PAD,
             lay.field.height,
         );
-        focus = access_edit(edit, first, false, field, combo.enabled, text, px, tree, id, "edit");
+        focus = access_edit(edit, first, field, combo.enabled, text, px, tree, id, "edit");
         if let (Some(name), Some(n)) = (name, tree.get_mut(Tree::id_of(id, "edit"))) {
             n.set_label(name);
         }

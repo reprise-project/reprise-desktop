@@ -288,6 +288,7 @@ impl repriseapp::Extended for Choose {
         let ev = match act {
             Reader::Reveal { row, .. } => self.ow.reveal(row),
             Reader::Focus(at) => self.input_state.reader_focus(&mut self.ow, &lay, at),
+            Reader::Select { .. } => return false,
         };
         ev != openwith::Event::None
     }

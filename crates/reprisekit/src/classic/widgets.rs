@@ -968,13 +968,12 @@ pub fn draw_group_box(
     }
 }
 
-/// `first` is the scroll offset the last draw kept. A masked field passes `secret`, so a reader
-/// hears bullets, never the value.
+/// `first` is the scroll offset the last draw kept, in the bullets of a secret field, which reads
+/// out those, never the value.
 #[allow(clippy::too_many_arguments)]
 pub fn access_edit(
     edit: &TextEdit,
     first: usize,
-    secret: bool,
     r: Rect,
     enabled: bool,
     text: &TextRenderer,
@@ -983,7 +982,7 @@ pub fn access_edit(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    let role = if secret { Role::PasswordInput } else { Role::TextInput };
+    let role = if edit.is_secret() { Role::PasswordInput } else { Role::TextInput };
     let mut n = access::node(role, r);
     access::focusable(&mut n, enabled);
     if edit.is_read_only() {
@@ -993,6 +992,8 @@ pub fn access_edit(
         n.set_placeholder(edit.cue());
     }
     let id = tree.push(parent, key, n);
+    let masked = edit.is_secret().then(|| edit.masked());
+    let edit = masked.as_ref().unwrap_or(edit);
     let inner = r.inset(FIELD_PAD);
     let first = if edit.text().is_char_boundary(first.min(edit.text().len())) {
         first.min(edit.text().len())

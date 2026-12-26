@@ -573,6 +573,24 @@ impl PropSheet {
         Event::Redraw
     }
 
+    /// See [`Form::select_at`].
+    pub fn select_at(
+        &mut self,
+        at: (i32, i32),
+        range: (usize, usize),
+        text: &TextRenderer,
+        px: u32,
+    ) -> Event {
+        let moved = self.focus_at(at.0, at.1, text, px);
+        let Some(Hit::Control(_)) = self.hit(at.0, at.1, text, px) else {
+            return moved;
+        };
+        match self.open_mut().select_at(at, range, text, px) {
+            form::Event::None => moved,
+            _ => Event::Redraw,
+        }
+    }
+
     /// A reader asked to see row `row` of the list at (`x`, `y`): it scrolls in, nothing is picked.
     pub fn reveal(&mut self, x: i32, y: i32, row: usize, text: &TextRenderer, px: u32) -> Event {
         let moved = match self.hit(x, y, text, px) {

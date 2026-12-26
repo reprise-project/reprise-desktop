@@ -390,7 +390,7 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    access_edit(&as_edit(hk, focused), 0, false, field, hk.enabled, text, px, tree, parent, key)
+    access_edit(&as_edit(hk, focused), 0, field, hk.enabled, text, px, tree, parent, key)
 }
 
 #[cfg(test)]

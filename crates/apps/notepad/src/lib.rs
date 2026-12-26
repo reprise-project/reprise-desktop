@@ -642,6 +642,16 @@ impl Extended for Notepad {
         Some(FileDrop { dlg, host: &mut self.host })
     }
 
+    fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        match (win, act) {
+            (repriseapp::MAIN, repriseapp::Reader::Select { anchor, caret, .. }) => {
+                self.edit.select(self.edit.pos_of(anchor), self.edit.pos_of(caret));
+                true
+            }
+            _ => repriseapp::reader_forms(self, win, act, ctx),
+        }
+    }
+
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
         self.aim(win, ctx);
         self.follow(ctx);

@@ -294,6 +294,28 @@ fn a_focused_memo_is_the_focused_edit() {
 }
 
 #[test]
+fn a_readers_caret_lands_in_a_line_a_combo_and_a_memo_and_brings_the_keyboard() {
+    let text = TextRenderer::load(&Theme::default().fonts);
+    let mut combo = Item::combo("c", 0, 30, 120, &["one"], 3);
+    if let Control::Combo(c) = &mut combo.control {
+        c.edit = Some(TextEdit::new("n\u{e9} xy", false));
+    }
+    let mut f = Form::new(vec![
+        Item::edit("e", Rect::new(0, 0, 120, 21), "n\u{e9} xy", true),
+        combo,
+        Item::memo("m", Rect::new(0, 60, 120, 80), "n\u{e9}\nxy", true),
+        Item::edit("off", Rect::new(0, 150, 120, 21), "n\u{e9} xy", false),
+    ]);
+    for (id, y) in [("m", 90), ("c", 40), ("e", 10)] {
+        assert_eq!(f.select_at((20, y), (4, 5), &text, 11), Event::Redraw, "{id}");
+        assert_eq!(f.focus().map(|i| f.items[i].id), Some(id));
+        assert_eq!(f.focused_edit().and_then(|e| e.copy_text()).as_deref(), Some("x"), "{id}");
+    }
+    assert_eq!(f.select_at((20, 160), (4, 5), &text, 11), Event::None, "a greyed field");
+    assert_eq!(f.focus().map(|i| f.items[i].id), Some("e"));
+}
+
+#[test]
 fn the_wheel_scrolls_a_memos_view_and_not_its_caret() {
     let theme = Theme::default();
     let text: Vec<String> = (0..12).map(|k| format!("line {k}")).collect();
