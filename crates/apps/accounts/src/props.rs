@@ -1072,7 +1072,7 @@ mod tests {
             p.sheet.tabs.open = *tab;
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &p.sheet, false, 11);
+            propsheet::draw(&mut c, &text, &theme.paint(), &p.sheet, 11);
             out.blit_canvas(i as i32 * w, 0, &c);
         }
         reprisekit::raster::write_preview(&out, "accounts-props-preview.png");

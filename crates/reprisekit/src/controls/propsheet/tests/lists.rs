@@ -572,7 +572,7 @@ fn a_blank_on_a_blue_page_shows_the_page() {
     let mut c = Canvas::new(338, 376);
     c.fill_rect(c.bounds(), face);
     let mut bare = c.clone();
-    draw(&mut c, &text, &p, &sheet, false, px);
+    draw(&mut c, &text, &p, &sheet, px);
     draw_page(&mut bare, &p, sheet.layout(&text, px).page);
     for y in blank.y..blank.bottom() {
         for x in blank.x..blank.right() {

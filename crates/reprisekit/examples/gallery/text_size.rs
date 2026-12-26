@@ -92,7 +92,7 @@ pub fn render_text_size(pct: u32) -> Canvas {
         c.blit_canvas(x, 10, &form_box(theme, &text, (bw, bh), &f));
         let sheet = PropSheet::new(&["General"], vec![page()], sheet_size);
         let sheet_c = dialog(theme, (sw, sh), |c, p, px| {
-            propsheet::draw(c, &text, p, &sheet, true, px);
+            propsheet::draw(c, &text, p, &sheet, px);
         });
         c.blit_canvas(x, mh + 20, &sheet_c);
         c.blit_canvas(x, mh + sh + 30, &text_size_controls(theme, &text));

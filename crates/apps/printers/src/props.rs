@@ -975,7 +975,7 @@ mod tests {
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
             let paint = theme.paint();
-            propsheet::draw(&mut c, &text, &paint, &p.sheet, true, theme.fonts.size_px);
+            propsheet::draw(&mut c, &text, &paint, &p.sheet, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, &format!("printers-props-{tab}.png"));
         }
     }

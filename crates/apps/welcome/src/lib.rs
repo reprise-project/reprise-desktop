@@ -31,6 +31,7 @@ use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg};
 use reprisekit::controls::listbox;
 use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::welcome::{self, Face, Link, Outcome, Page, Picks, Wallpapers, Welcome};
+use reprisekit::controls::wizard;
 use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
 use reprisekit::wallpapers::Builtin;
@@ -965,7 +966,7 @@ impl App for WelcomeApp {
         let p = forms.paint();
         self.ask_picture_thumbs(ctx);
         let w = self.welcome(ctx);
-        welcome::draw(c, &ctx.text, &p, w, true, forms.fonts.size_px);
+        wizard::draw(c, &ctx.text, &p, &w.wizard, forms.fonts.size_px);
     }
 }
 

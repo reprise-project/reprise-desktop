@@ -92,7 +92,7 @@ impl SettingsApp {
         }
         self.sync_trail();
         c.fill_rect(c.bounds(), cs.button_face);
-        propsheet::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &self.sheet, true, form_px);
+        propsheet::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &self.sheet, form_px);
         let open = self.sheet.tabs.open;
         let cleared = self.sheet.resting_link().is_some();
         if !cleared {

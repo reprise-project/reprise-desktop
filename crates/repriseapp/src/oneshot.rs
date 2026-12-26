@@ -485,7 +485,7 @@ pub fn draw_form(c: &mut Canvas, form: &Form, ctx: &Ctx) {
 pub fn draw_sheet(c: &mut Canvas, sheet: &PropSheet, ctx: &Ctx) {
     let forms = ctx.forms();
     c.fill_rect(c.bounds(), forms.colors.button_face);
-    propsheet::draw(c, &ctx.text, &forms.paint(), sheet, true, forms.fonts.size_px);
+    propsheet::draw(c, &ctx.text, &forms.paint(), sheet, forms.fonts.size_px);
 }
 
 pub fn access_form(form: &Form, tree: &mut Tree, text: &TextRenderer, px: u32) {

@@ -246,7 +246,7 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
         let (sw, sh) = sheet.size;
         let sh = sh + sheet.row_height();
         let sc = dialog(&theme, (sw, sh), |c, p, px| {
-            propsheet::draw(c, &text, p, &sheet, true, px);
+            propsheet::draw(c, &text, p, &sheet, px);
         });
         c.blit_canvas((5 + k as i32 * w) * scale, 5 * scale, &sc);
     }

@@ -1665,7 +1665,7 @@ impl Terminal {
         let px = forms.fonts.size_px;
         c.fill_rect(c.bounds(), forms.colors.button_face);
         match win {
-            OPTIONS => propsheet::draw(c, &ctx.text, &paint, &o.sheet, true, px),
+            OPTIONS => propsheet::draw(c, &ctx.text, &paint, &o.sheet, px),
             FONT => {
                 if let Some(b) = &o.font_box {
                     let size = fontdlg::size(&b.form).unwrap_or(self.settings.size);

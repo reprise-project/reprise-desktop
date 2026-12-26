@@ -30,7 +30,7 @@ fn a_grown_sheet_lays_its_page_tabs_and_buttons_out_with_the_text() {
         let apply = s.open().rect(APPLY).unwrap();
         assert_eq!(apply, l.apply, "{px}: the page's button is where the layout says");
         let mut c = Canvas::new(3 + u.len(398) as u32, 21 + u.len(424) as u32);
-        draw(&mut c, &text, &p, &s, false, px);
+        draw(&mut c, &text, &p, &s, px);
         let ok = l.ok;
         let hit = s.hit(ok.x + ok.width / 2, ok.y + ok.height / 2, &text, px);
         assert!(matches!(hit, Some(Hit::Control(_))), "{px}");
@@ -80,7 +80,7 @@ fn a_short_client_keeps_its_buttons_and_scrolls_the_page() {
         "Low takes no pointer over the buttons' row"
     );
     let mut c = Canvas::new(u.len(398) as u32, u.len(300) as u32);
-    draw(&mut c, &text, &p, &s, false, px);
+    draw(&mut c, &text, &p, &s, px);
 
     assert_eq!(s.wheel(None, 100), Event::Redraw);
     assert_eq!(s.page_offset(), (0, -101), "scrolled until Low's bottom meets the page's");
@@ -121,7 +121,7 @@ fn a_rewrapped_note_pushes_the_page_down_and_scrolls_it() {
     s.drawn_with(&p);
     assert!(!s.fit((398, 424)), "the sheet is whole");
     let mut c = Canvas::new(398, 424);
-    draw(&mut c, &text, &p, &s, false, px);
+    draw(&mut c, &text, &p, &s, px);
     let note = s.open().rect("note").unwrap();
     assert_eq!(note.height, 3 * LINE_H, "the note takes its third line");
     assert_eq!(s.open().rect("low").unwrap().y, 373 + LINE_H);
@@ -136,7 +136,7 @@ fn a_rewrapped_note_pushes_the_page_down_and_scrolls_it() {
         Item::check("low", 20, 373, "Low"),
     ]);
     s.set_page(0, roomy);
-    draw(&mut c, &text, &p, &s, false, px);
+    draw(&mut c, &text, &p, &s, px);
     s.fit((398, 424));
     assert_eq!(s.page_offset().1, 0, "nothing left to scroll");
     assert_eq!(s.open().rect("low").unwrap().y, 373, "a note that fits moves nothing");
@@ -258,7 +258,7 @@ fn a_narrow_client_keeps_its_buttons_and_scrolls_the_page_sideways() {
     assert_eq!(hbar.bottom(), l.page.bottom() - PAGE_EDGE);
     assert_eq!(hbar.right(), l.page.right() - PAGE_EDGE);
     let mut c = Canvas::new(u.len(300) as u32, u.len(424) as u32);
-    draw(&mut c, &text, &p, &s, false, px);
+    draw(&mut c, &text, &p, &s, px);
     let right = s.open().rect("right").unwrap();
     assert!(right.right() > hbar.right(), "Right reaches past the page's edge");
 
@@ -309,7 +309,7 @@ fn the_page_scrollbar_covers_no_control() {
     let flush = s.open().rect("flush").unwrap();
     assert!(flush.right() <= bar.x, "{flush:?} clears the bar at {bar:?}");
     let mut c = Canvas::new(u.len(398) as u32, u.len(300) as u32);
-    draw(&mut c, &text, &p, &s, false, px);
+    draw(&mut c, &text, &p, &s, px);
 
     // 16 px at 100%: the 32 px bar a 200% page wears.
     let s = at(edge - 16);
@@ -618,9 +618,9 @@ fn a_page_cut_short_scrolls_to_a_low_labels_ink_at_200_percent() {
         s.drawn_with(&p);
         s.fit((398, 424 - cut));
         let mut c = Canvas::new(u.len(398) as u32, u.len(424) as u32);
-        draw(&mut c, &text, &p, &s, false, px);
+        draw(&mut c, &text, &p, &s, px);
         s.wheel(None, 100);
-        draw(&mut c, &text, &p, &s, false, px);
+        draw(&mut c, &text, &p, &s, px);
         let lay = s.layout(&text, px);
         let line = s.open().rect("low").unwrap();
         let ink = text.baseline(line, false, px).unwrap() + text.ink_below(label, false, px);

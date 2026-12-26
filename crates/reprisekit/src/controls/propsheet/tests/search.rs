@@ -97,7 +97,7 @@ fn the_search_field_draws_in_every_look() {
                 let (w, h) = ((s.size.0 * sc) as u32, (s.size.1 * sc) as u32);
                 let mut c = Canvas::new(w, h);
                 c.fill_rect(c.bounds(), theme.colors.button_face);
-                draw(&mut c, &text, &p, &s, false, px);
+                draw(&mut c, &text, &p, &s, px);
                 let l = s.layout(&text, px);
                 let field = l.search.expect("a list sheet's field");
                 let mut want = Canvas::new(w, h);

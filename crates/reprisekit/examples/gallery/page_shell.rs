@@ -668,9 +668,9 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
         interior.arrange(&p);
         let (cw, ch) = wizard::CLIENT;
         let mut ce = Canvas::new(cw as u32, ch as u32);
-        wizard::draw(&mut ce, text, &p, &first, true, px);
+        wizard::draw(&mut ce, text, &p, &first, px);
         let mut ci = Canvas::new(cw as u32, ch as u32);
-        wizard::draw(&mut ci, text, &p, &interior, true, px);
+        wizard::draw(&mut ci, text, &p, &interior, px);
         c.blit_over(10, 5180, &ce);
         c.blit_over(10, 5180 + ch + 10, &ci);
     }

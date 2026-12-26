@@ -188,7 +188,6 @@ pub fn draw<'a>(
     text: &TextRenderer,
     p: &Paint<'a>,
     w: &Wizard,
-    cues: bool,
     px: u32,
 ) -> Paint<'a> {
     let Paint { cs, s, text: u, .. } = *p;
@@ -238,7 +237,7 @@ pub fn draw<'a>(
     if !dialog_banded(p) {
         c.etched_hline_t(0, cw, rule_y, cs, s);
     }
-    form::draw(c, text, &banded, &w.form, cues, px);
+    form::draw(c, text, &banded, &w.form, true, px);
     w.fit.draw(c, &banded, &w.form);
     banded
 }
@@ -464,7 +463,7 @@ mod tests {
                     let t = theme.with_form_text(150).scaled(s);
                     let text = TextRenderer::load(&t.fonts);
                     let mut c = Canvas::new((client.0 * s) as u32, (client.1 * s) as u32);
-                    draw(&mut c, &text, &t.paint(), &w, true, t.fonts.size_px);
+                    draw(&mut c, &text, &t.paint(), &w, t.fonts.size_px);
                     let next = t.text.rect(w.form.item(NEXT).unwrap().rect).scaled(s);
                     let back = c.get(next.x - 2 * s, next.bottom() - s);
                     let foot = (next.bottom() - next.height / 4..next.bottom())
@@ -495,7 +494,7 @@ mod tests {
                     let mut w = Wizard::new(header(), items, first, last);
                     w.arrange(&t.paint());
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                    draw(&mut c, &text, &t.paint(), &w, true, t.fonts.size_px);
+                    draw(&mut c, &text, &t.paint(), &w, t.fonts.size_px);
                     got.push((format!("{} {name} {s}", i.name()), fnv(&c)));
                 }
             }
@@ -521,7 +520,7 @@ mod tests {
                 let drawn = |mut w: Wizard| {
                     w.arrange(&t.paint());
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                    draw(&mut c, &text, &t.paint(), &w, true, px);
+                    draw(&mut c, &text, &t.paint(), &w, px);
                     let mut tree = Tree::window("wizard", CLIENT);
                     w.access(&mut tree, access::ROOT, &text, px);
                     let texts = (tree.nodes()).filter(|(_, n)| n.role() == Role::Label).count();
@@ -672,7 +671,7 @@ mod tests {
 
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         let px = theme.fonts.size_px;
-        draw(&mut c, &text, &theme.paint(), &w, false, px);
+        draw(&mut c, &text, &theme.paint(), &w, px);
         let cs = &theme.colors;
         let heading = page::inks(&theme.paint()).unwrap().heading;
         assert!(
@@ -790,7 +789,7 @@ mod tests {
                     let t = theme.scaled(s);
                     let text = TextRenderer::load(&t.fonts);
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                    draw(&mut c, &text, &t.paint(), &w, true, t.fonts.size_px);
+                    draw(&mut c, &text, &t.paint(), &w, t.fonts.size_px);
                     got.push((format!("{look} {name} @{s}"), fnv(&c)));
                 }
             }
@@ -817,7 +816,7 @@ mod tests {
             false,
         );
         let mut cf = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        draw(&mut cf, &text, &classic_paint(cs, 1), &first, true, px);
+        draw(&mut cf, &text, &classic_paint(cs, 1), &first, px);
         crate::raster::write_preview(&cf, "wizard-first.png");
 
         let interior = Wizard::new(
@@ -831,7 +830,7 @@ mod tests {
             false,
         );
         let mut ci = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        draw(&mut ci, &text, &classic_paint(cs, 1), &interior, true, px);
+        draw(&mut ci, &text, &classic_paint(cs, 1), &interior, px);
         crate::raster::write_preview(&ci, "wizard-interior.png");
     }
 
@@ -849,7 +848,7 @@ mod tests {
                     w.header.icon = Some(icon);
                     w.arrange(&theme.paint());
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                    draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
+                    draw(&mut c, &text, &theme.paint(), &w, theme.fonts.size_px);
                     c
                 };
                 let hash = dark_glyph_hash(&format!("{name} @{s}"), 48 * s, 1, drawn);
@@ -881,7 +880,7 @@ mod tests {
             let text = TextRenderer::load(&t.fonts);
             let (cw, ch) = (theme.text.len(CLIENT.0), theme.text.len(CLIENT.1));
             let mut c = Canvas::new((cw * s) as u32, (ch * s) as u32);
-            draw(&mut c, &text, &t.paint(), &w, true, t.fonts.size_px);
+            draw(&mut c, &text, &t.paint(), &w, t.fonts.size_px);
             c
         });
         crate::pins::check("controls/wizard_accents", &got);

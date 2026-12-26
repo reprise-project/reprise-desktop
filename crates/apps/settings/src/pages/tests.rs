@@ -1222,7 +1222,7 @@ fn render_the_pages() {
         sheet.reveal_open();
         let mut c = Canvas::new(sheet.size.0 as u32, sheet.size.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(&mut c, &text, &theme.paint(), &sheet, true, px);
+        propsheet::draw(&mut c, &text, &theme.paint(), &sheet, px);
         if p == Page::Startup {
             draw_list(&mut c, &text, &theme, &lv, sheet.on_page(list(Area::MIN)), px, 1);
         }
@@ -1238,7 +1238,7 @@ fn render_the_pages() {
     glass.tabs.open = Page::Appearance.index();
     let mut c = Canvas::new(glass.size.0 as u32, glass.size.1 as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    propsheet::draw(&mut c, &text, &theme.paint(), &glass, true, px);
+    propsheet::draw(&mut c, &text, &theme.paint(), &glass, px);
     reprisekit::raster::write_preview(&c, "reprise-settings-appearance-glass.png");
 }
 
@@ -1259,7 +1259,7 @@ fn a_page_drawn_band_by_band_is_the_page_drawn_whole() {
             sheet.reveal_open();
             let draw = |c: &mut Canvas| {
                 c.fill_rect(c.bounds(), theme.colors.button_face);
-                propsheet::draw(c, text, &theme.paint(), &sheet, true, theme.fonts.size_px);
+                propsheet::draw(c, text, &theme.paint(), &sheet, theme.fonts.size_px);
                 c.take_glass_top()
             };
             let mut whole = Canvas::new(w as u32, h as u32);

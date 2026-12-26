@@ -814,7 +814,7 @@ fn render_the_sheets() {
         let (w, h) = p.sheet.size;
         let mut c = Canvas::new(w as u32, h as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        reprisekit::controls::propsheet::draw(&mut c, &t, &theme.paint(), &p.sheet, true, px());
+        reprisekit::controls::propsheet::draw(&mut c, &t, &theme.paint(), &p.sheet, px());
         reprisekit::raster::write_preview(&c, out);
     }
 }

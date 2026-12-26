@@ -849,7 +849,7 @@ mod tests {
             s.sheet.tabs.open = tab;
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, name);
         }
     }

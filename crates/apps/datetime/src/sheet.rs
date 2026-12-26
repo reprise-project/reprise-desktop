@@ -678,7 +678,7 @@ mod tests {
             s.sheet.tabs.open = tab;
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
             out.blit_canvas(tab as i32 * w, 0, &c);
         }
         reprisekit::raster::write_preview(&out, "datetime-preview.png");
@@ -717,7 +717,7 @@ mod tests {
             let (w, h) = CLIENT;
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
             let page = &s.sheet.pages[TAB_DATE];
             let (ntp, line) = (page.rect("ntp").unwrap(), page.rect("regional").unwrap());
             assert!(line.y > ntp.bottom(), "{name}: under the check box");
@@ -757,7 +757,7 @@ mod tests {
                 s.sheet.fit((s.sheet.size.0, CLIENT.1 - cut));
                 let (w, h) = s.sheet.client();
                 let mut c = Canvas::new(w as u32, h as u32);
-                propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, px);
+                propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, px);
                 if cut > 10 {
                     s.sheet.wheel(None, 100);
                 }
@@ -790,7 +790,7 @@ mod tests {
             let (w, h) = CLIENT;
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, theme.fonts.size_px);
             got.push((name.to_string(), fnv(&c)));
         }
         reprisekit::pins::check_file(

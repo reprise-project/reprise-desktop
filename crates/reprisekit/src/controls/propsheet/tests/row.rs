@@ -367,7 +367,7 @@ fn draw_glass(s: &PropSheet, theme: &Theme, k: i32) -> Canvas {
     let (w, h) = s.client();
     let mut c = Canvas::new((w * k) as u32, (h * k) as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    draw(&mut c, &text, &scaled.paint(), s, false, px);
+    draw(&mut c, &text, &scaled.paint(), s, px);
     c
 }
 

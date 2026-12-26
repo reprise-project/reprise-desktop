@@ -12,7 +12,6 @@ use crate::controls::userpicture;
 use crate::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
 use crate::interface::Interface;
 use crate::keycap::shown_chord;
-use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, wrap};
 use crate::theme::Theme;
@@ -669,10 +668,6 @@ fn text_and_links<'a>(
     items
 }
 
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, w: &Welcome, cues: bool, px: u32) {
-    wizard::draw(c, text, p, &w.wizard, cues, px);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1143,7 +1138,7 @@ mod tests {
                 for page in pages() {
                     show(&mut w, page, &text, &theme);
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                    draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
+                    wizard::draw(&mut c, &text, &theme.paint(), &w.wizard, theme.fonts.size_px);
                     got.push((format!("{name} {page:?} {s}"), fnv(&c)));
                 }
             }
@@ -1168,8 +1163,14 @@ mod tests {
                         show(&mut w, page, &text, &theme);
                         let (cw, ch) = theme.text.size(CLIENT);
                         let mut c = Canvas::new((cw * s) as u32, (ch * s) as u32);
-                        let ((), cuts) = crate::pins::clipped_ink(|| {
-                            draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px)
+                        let (_, cuts) = crate::pins::clipped_ink(|| {
+                            wizard::draw(
+                                &mut c,
+                                &text,
+                                &theme.paint(),
+                                &w.wizard,
+                                theme.fonts.size_px,
+                            )
                         });
                         cut.extend(cuts.into_iter().map(|c| (i, pct, s, page, c.text, c.rows)));
                     }

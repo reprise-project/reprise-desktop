@@ -886,14 +886,7 @@ mod tests {
         let page = Form::new(vec![Item::check("check", 20, 50, "Check")]);
         let mut sheet = PropSheet::new(&["General"], vec![page], (398, 424));
         let mut c = Canvas::new(398, 424);
-        reprisekit::controls::propsheet::draw(
-            &mut c,
-            &ctx.text,
-            &ctx.theme.paint(),
-            &sheet,
-            false,
-            px,
-        );
+        reprisekit::controls::propsheet::draw(&mut c, &ctx.text, &ctx.theme.paint(), &sheet, px);
         let ev = sheet_input(&mut sheet, &motion(25, 55), &ctx);
         assert_eq!(ev, Some(propsheet::Event::Redraw));
         assert_eq!(sheet_input(&mut sheet, &leave, &ctx), Some(propsheet::Event::Redraw));
@@ -1279,7 +1272,7 @@ mod tests {
         let page = Form::new(vec![Item::edit("e", Rect::new(20, 50, 100, 21), "x", true)]);
         let mut sheet = PropSheet::new(&["General"], vec![page], (398, 424));
         let mut c = Canvas::new(398, 424);
-        propsheet::draw(&mut c, &ctx.text, &ctx.theme.paint(), &sheet, false, px);
+        propsheet::draw(&mut c, &ctx.text, &ctx.theme.paint(), &sheet, px);
         let r = sheet.open().rect("e").expect("the page's edit");
         sheet_input(&mut sheet, &motion(r.x + 10, r.y + 8), &ctx);
         assert_eq!(take_pointer(), Shape::Text);

@@ -1336,7 +1336,7 @@ impl Explorer {
                 cp.ow.draw(c, text, &paint, &lay, cp.icon.as_ref(), &rows, cues, px);
             }
             Some(Dialog::NewShortcut(w)) => {
-                reprisekit::controls::newshortcut::draw(c, text, &paint, &w.wizard, true, px)
+                reprisekit::controls::wizard::draw(c, text, &paint, &w.wizard.wizard, px);
             }
             Some(Dialog::BatchRename(b)) => {
                 oneshot::draw_form(c, &b.form, ctx);
