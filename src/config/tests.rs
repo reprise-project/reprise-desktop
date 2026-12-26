@@ -258,7 +258,7 @@ fn errors_are_reported() {
 
 #[test]
 fn load_missing_file_gives_defaults() {
-    let (c, notice, _) = Config::load(Some(std::path::Path::new("/nonexistent/reprise.toml")));
+    let (c, notice, _) = Config::load(std::path::Path::new("/nonexistent/reprise.toml"));
     assert_eq!(c.terminal, "reprise-terminal");
     assert_eq!(notice, None, "a missing file is not worth a notice");
 }
@@ -267,7 +267,7 @@ fn load_missing_file_gives_defaults() {
 fn load_malformed_file_falls_back() {
     let path = std::env::temp_dir().join(format!("reprise-bad-config-{}.toml", std::process::id()));
     std::fs::write(&path, "terminal = \n[colors]\nactive_title = \"zzz\"\n").unwrap();
-    let (c, notice, _) = Config::load(Some(&path));
+    let (c, notice, _) = Config::load(&path);
     std::fs::remove_file(&path).unwrap();
     assert_eq!(c, Config::default());
     let notice = notice.expect("a file that is not TOML gets a notice");
@@ -290,7 +290,7 @@ fn only_a_file_that_is_there_and_loads_without_a_notice_is_read_whole() {
             Some(t) => std::fs::write(&path, t).unwrap(),
             None => std::fs::remove_file(&path).unwrap(),
         }
-        let (_, notice, table) = Config::load(Some(&path));
+        let (_, notice, table) = Config::load(&path);
         Config::read_whole(notice.as_ref(), &table)
     };
     assert!(whole(Some("[wallpaper]\nimage = \"/p/a.png\"\n")));
@@ -302,7 +302,7 @@ fn only_a_file_that_is_there_and_loads_without_a_notice_is_read_whole() {
 #[test]
 fn load_unreadable_file_gives_defaults_and_a_notice() {
     let dir = std::env::temp_dir();
-    let (c, notice, _) = Config::load(Some(&dir));
+    let (c, notice, _) = Config::load(&dir);
     assert_eq!(c, Config::default());
     assert!(notice.is_some());
 }
@@ -350,7 +350,7 @@ fn load_drops_only_the_keys_that_fail() {
     let path =
         std::env::temp_dir().join(format!("reprise-skew-config-{}.toml", std::process::id()));
     std::fs::write(&path, text).unwrap();
-    let (loaded, notice, _) = Config::load(Some(&path));
+    let (loaded, notice, _) = Config::load(&path);
     std::fs::remove_file(&path).unwrap();
     assert_eq!(loaded, c);
     let notice = notice.expect("dropped keys get a notice").body;

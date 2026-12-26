@@ -367,9 +367,10 @@ fn main() {
     exe();
     // Before the journal takes stdout, so --version and --help print where they were asked.
     let cli = Cli::parse();
-    let locale = spawn::take_user_locale();
     reprisefs::malloc::pin_mmap_threshold();
+    // Before the first thread, which inherits the mask.
     spawn::block_signals();
+    let locale = spawn::take_user_locale();
     // zbus logs every served call at info and Smithay its GL devices; both pass their spans to
     // `log` under `tracing::span`. RUST_LOG turns them back on.
     let filter = "info,zbus=warn,smithay=warn,tracing::span=warn";
@@ -421,8 +422,7 @@ fn main() {
     let config_path = std::path::absolute(&config_path).unwrap_or(config_path);
     reprisefs::configfile::set_path(Some(config_path.clone()));
     let first_login = cli.after_crash.is_none() && startread::first_login(&config_path);
-    let config_stamp = configwatch::stamp(&config_path);
-    let (config, config_notice, config_file) = config::Config::load(cli.config.as_deref());
+    let (config_stamp, (config, config_notice, config_file)) = startread::config(&config_path);
     config.warn_retired();
     if let Some(notice) = &config_notice {
         log::warn!("{}", notice.body);

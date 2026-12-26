@@ -804,6 +804,7 @@ misc-debug-memory = Memory
 misc-config-notice-title = Configuration
 misc-config-keeps-settings = Reprise keeps the settings from before.
 misc-config-started-defaults = Reprise started with the defaults.
+misc-config-late-at-start = The folder of config.toml did not answer, so Reprise started with the defaults. Your settings apply once it answers.
 misc-config-error-at = { " " }line { $line }, column { $column }
 # $at is misc-config-error-at or empty, $then says what Reprise runs with
 misc-config-broken =

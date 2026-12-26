@@ -109,7 +109,7 @@ pub fn setup(state: &mut State, startup: Stamp) {
 }
 
 /// None when the file is missing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stamp(Option<(u64, u64, u64, Option<SystemTime>)>);
 
 /// Taken before the startup read, so a write before the first watch differs from it.
