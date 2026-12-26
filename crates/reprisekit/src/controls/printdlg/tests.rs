@@ -124,7 +124,7 @@ fn typing_a_page_picks_pages_and_a_range_past_the_end_is_refused() {
     let mut f = form(Some(&d), 0, 5);
     f.focus_id(FROM);
     f.select_edit_text(FROM);
-    f.key(Key::Char('2'));
+    f.key(Key::Edit(crate::textedit::EditKey::Insert('2'.into())));
     changed(&mut f, &d, FROM);
     assert_eq!(f.checked(PAGES), Some(true));
     assert_eq!(f.checked(ALL), Some(false));
@@ -132,7 +132,7 @@ fn typing_a_page_picks_pages_and_a_range_past_the_end_is_refused() {
     assert_eq!(Range::Pages(2, 5).of(5), 1..5);
     f.focus_id(TO);
     f.select_edit_text(TO);
-    f.key(Key::Char('9'));
+    f.key(Key::Edit(crate::textedit::EditKey::Insert('9'.into())));
     assert_eq!(read(&f, 5), Err(Refusal::BadRange { pages: 5 }));
 }
 
@@ -175,7 +175,7 @@ fn more_pages_than_one_job_prints_are_refused_and_a_range_of_them_goes() {
     f.focus_id(FROM);
     f.select_edit_text(FROM);
     for k in "21".chars() {
-        f.key(Key::Char(k));
+        f.key(Key::Edit(crate::textedit::EditKey::Insert(k.into())));
     }
     changed(&mut f, &d, FROM);
     assert_eq!(

@@ -222,9 +222,7 @@ mod tests {
         let p = ex.props.as_mut().unwrap();
         let page = filesheet::checksums_of(&mut p.sheet.pages).unwrap();
         page.focus_id(filesheet::SUMS_COMPARE);
-        for c in " 900150983CD24FB0D6963F7D28E17F72 ".chars() {
-            page.key(form::Key::Char(c));
-        }
+        crate::props_dialog::tests::type_into(page, " 900150983CD24FB0D6963F7D28E17F72 ");
         page_event(&mut ex, form::Event::Changed(filesheet::SUMS_COMPARE), &mut ctx);
         let p = ex.props.as_mut().unwrap();
         let page = filesheet::checksums_of(&mut p.sheet.pages).unwrap();

@@ -30,7 +30,7 @@ use reprisekit::access::{ROOT as ACCESS_ROOT, Tree};
 use reprisekit::classic::widgets::BUTTON_H;
 use reprisekit::controls::editmenu;
 use reprisekit::controls::filedlg::{self, DlgMode, FileDlg};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{Column, Rows};
 use reprisekit::controls::menu::MenuItem;
@@ -386,11 +386,7 @@ impl SchedTasks {
             })
             .collect();
         self.cmdbar.set(commands);
-        if let Some(Control::Button { label: l, .. }) =
-            self.form.item_mut(TOGGLE).map(|i| &mut i.control)
-        {
-            *l = label;
-        }
+        self.form.set_text(TOGGLE, &label);
     }
 
     /// A look switch rebuilds the form.

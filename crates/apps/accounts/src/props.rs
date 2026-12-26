@@ -205,14 +205,10 @@ fn password_page(user: &User, remote: Option<&Section>) -> Form {
 /// Your account without a password has no current one to type, so the field greys.
 fn follow_mode(page: &mut Form, user: &User) {
     let current = !(user.you && user.password_mode == PasswordMode::Empty);
-    let focused = page.focus() == page.index_of(CURRENT);
     page.set_enabled(CURRENT_L, current);
-    page.set_enabled(CURRENT, current);
+    page.set_enabled_or(CURRENT, current, NEW);
     if !current {
         wipe(page, CURRENT);
-        if focused {
-            page.focus_id(NEW);
-        }
     }
 }
 
@@ -782,7 +778,7 @@ mod tests {
         let page = p.sheet.open_mut();
         page.focus_id(id);
         for ch in s.chars() {
-            let ev = page.key(form::Key::Char(ch));
+            let ev = page.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             assert_eq!(
                 ev,
                 form::Event::Changed(match id {

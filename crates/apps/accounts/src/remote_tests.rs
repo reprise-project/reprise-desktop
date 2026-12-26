@@ -395,7 +395,7 @@ fn typing_on_the_page_survives_the_section_changing() {
     let p = a.props.as_mut().unwrap();
     let page = &mut p.sheet.pages[TAB_PASSWORD];
     page.focus_id("current");
-    let ev = page.key(form::Key::Char('x'));
+    let ev = page.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert('x'.into())));
     p.event(reprisekit::controls::propsheet::Event::Page(TAB_PASSWORD, ev), |_| Err(String::new()));
     press(&mut a, remotepassword::CREATE);
     send(&mut a, &SET_NEW);

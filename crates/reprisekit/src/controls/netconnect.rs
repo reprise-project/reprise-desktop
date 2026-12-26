@@ -188,11 +188,8 @@ pub fn follow(form: &mut Form) {
         Some(_) => !form.edit_text(ADDRESS).trim().is_empty(),
         None => !form.edit_text(USER).is_empty() || !enabled(form, USER),
     };
-    let focused = form.focus() == form.index_of(OK);
-    form.set_enabled(OK, ready);
-    if focused && !ready {
-        form.focus_id(if form.item(ADDRESS).is_some() { ADDRESS } else { USER });
-    }
+    let field = if form.item(ADDRESS).is_some() { ADDRESS } else { USER };
+    form.set_enabled_or(OK, ready, field);
 }
 
 pub fn enabled(form: &Form, id: &str) -> bool {
@@ -303,13 +300,13 @@ mod tests {
         let msg = lines("Type the address.");
         let mut f = connect_form(&msg, "sftp://user@old/tmp", None);
         assert_eq!(f.focus(), f.index_of(ADDRESS));
-        f.key(Key::Char('s'));
+        f.key(Key::Edit(crate::textedit::EditKey::Insert('s'.into())));
         assert_eq!(f.edit_text(ADDRESS), "s");
         let mut f = connect_form(&msg, "sftp://user@old/tmp", None);
         assert_eq!(f.key(Key::Enter), Event::Default);
         assert_eq!(f.edit_text(ADDRESS), "sftp://user@old/tmp");
         let mut f = connect_form(&msg, "", None);
-        f.key(Key::Char('s'));
+        f.key(Key::Edit(crate::textedit::EditKey::Insert('s'.into())));
         assert_eq!(f.edit_text(ADDRESS), "s");
     }
 

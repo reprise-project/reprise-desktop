@@ -219,12 +219,7 @@ impl AddItemDialog {
 
     fn sync(&mut self) {
         let valid = self.value().is_some();
-        let focused = self.form.focus() == self.form.index_of(OK);
         self.form.set_enabled(OK, valid);
-        // A greyed button is no tab stop, so the focus cannot stay on it.
-        if focused && !valid {
-            self.form.focus_edge(false);
-        }
     }
 }
 

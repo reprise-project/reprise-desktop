@@ -745,7 +745,9 @@ mod tests {
         for (id, text) in [("key", "pw"), ("key1", "1111"), ("key2", "2222")] {
             b.form_mut().focus_id(id);
             for c in text.chars() {
-                let ev = b.form_mut().key(form::Key::Char(c));
+                let ev = b
+                    .form_mut()
+                    .key(form::Key::Edit(reprisekit::textedit::EditKey::Insert(c.into())));
                 b.event(ev);
             }
         }

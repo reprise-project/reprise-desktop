@@ -219,14 +219,6 @@ impl UpDown {
         self.edit_mut().press_for_menu(at);
     }
 
-    pub fn digit(&mut self, d: char) -> bool {
-        d.is_ascii_digit() && self.key(&EditKey::Insert(d.to_string())) == Some(true)
-    }
-
-    pub fn backspace(&mut self) -> bool {
-        self.key(&EditKey::Backspace { word: false }) == Some(true)
-    }
-
     pub fn shown(&self) -> String {
         match &self.edit {
             Some(e) => e.text().to_string(),
@@ -488,6 +480,16 @@ mod tests {
     use crate::interface::Interface;
     use crate::look::classic_paint;
     use crate::theme::{FontConfig, Theme};
+
+    impl UpDown {
+        fn digit(&mut self, d: char) -> bool {
+            self.key(&EditKey::Insert(d.into())) == Some(true)
+        }
+
+        fn backspace(&mut self) -> bool {
+            self.key(&EditKey::Backspace { word: false }) == Some(true)
+        }
+    }
 
     #[test]
     fn a_reader_reads_the_spin_buttons_digits_as_its_text_where_they_draw() {

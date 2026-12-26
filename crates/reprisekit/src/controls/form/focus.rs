@@ -256,10 +256,6 @@ impl Form {
         if self.step_no_wrap(i, false) { Event::Redraw } else { Event::None }
     }
 
-    pub(super) fn changed(&self, i: usize, changed: bool) -> Event {
-        if changed { Event::Changed(self.items[i].id) } else { Event::Redraw }
-    }
-
     pub(super) fn pick_radio(&mut self, i: usize) -> bool {
         let Control::Radio { group, .. } = &self.items[i].control else {
             return false;

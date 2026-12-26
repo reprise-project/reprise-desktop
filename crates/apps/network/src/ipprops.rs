@@ -243,10 +243,10 @@ mod tests {
     fn type_into(p: &mut IpProps, id: &str, text: &str) {
         p.form.focus_id(id);
         p.form.select_edit_text(id);
-        let ev = p.form.key(Key::Backspace);
+        let ev = p.form.key(Key::Edit(reprisekit::textedit::EditKey::Backspace { word: false }));
         p.event(ev);
         for ch in text.chars() {
-            let ev = p.form.key(Key::Char(ch));
+            let ev = p.form.key(Key::Edit(reprisekit::textedit::EditKey::Insert(ch.into())));
             p.event(ev);
         }
     }
