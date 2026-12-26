@@ -9,13 +9,18 @@ reprisekit::strings!("import");
 use reprise_settings::import::{self, Plan};
 use repriseapp::detailslist;
 use repriseapp::keys::{dialog_key, form_input};
+use repriseapp::listjob::{OPEN_WAIT, landed, thread};
 use repriseapp::{App, Caption, Ctx, DropForm, Event, PointerInput, ReaderForm, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::importsheet::{self, Outcome, Sheet};
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
+
+/// With [`ImportApp::dconf_missing`].
+type Found = (Vec<Plan>, Option<&'static str>);
 
 struct ImportApp {
     config: PathBuf,
@@ -23,22 +28,36 @@ struct ImportApp {
     plans: Vec<Plan>,
     /// The package with the missing `dconf` program, when GNOME left settings only it reads.
     dconf_missing: Option<&'static str>,
+    /// The search, while the window opened without its answer.
+    looking: Option<Receiver<Found>>,
     /// Built at the first event, with the window's text renderer.
     sheet: Option<Sheet>,
 }
 
 impl ImportApp {
     fn new(config: PathBuf, quick: Option<PathBuf>, plans: Vec<Plan>) -> Self {
-        ImportApp { config, quick, plans, dconf_missing: None, sheet: None }
+        ImportApp { config, quick, plans, dconf_missing: None, looking: None, sheet: None }
+    }
+
+    /// Past [`OPEN_WAIT`] the window says that the search goes on, and a wake takes its answer.
+    fn look(&mut self, found: Receiver<Found>) {
+        match found.recv_timeout(OPEN_WAIT) {
+            Ok(found) => (self.plans, self.dconf_missing) = found,
+            Err(_) => self.looking = Some(found),
+        }
     }
 
     /// Laid out again first when the text size moved.
     fn sheet(&mut self, ctx: &Ctx) -> &mut Sheet {
         let forms = ctx.forms();
         let (plans, dconf_missing) = (&self.plans, self.dconf_missing);
+        let looking = self.looking.is_some();
         let s = self.sheet.get_or_insert_with(|| {
             let mut s = Sheet::new(plans.iter().map(Plan::source).collect(), &ctx.text, &forms);
-            if let (true, Some(package)) = (plans.is_empty(), dconf_missing) {
+            if looking {
+                s.list.note = None;
+                s.done(tr!("looking"), false, &ctx.text, &forms);
+            } else if let (true, Some(package)) = (plans.is_empty(), dconf_missing) {
                 s.done(tr!("no-dconf", package = package), false, &ctx.text, &forms);
             }
             s
@@ -61,6 +80,14 @@ impl ImportApp {
         let forms = ctx.forms();
         let out = match ev {
             Event::CloseRequest => Outcome::Close,
+            Event::Wake => {
+                let Some(found) = landed(&mut self.looking, Default::default) else {
+                    return Reply::none();
+                };
+                (self.plans, self.dconf_missing) = found;
+                self.sheet = None;
+                return Reply::redraw();
+            }
             Event::Blink => {
                 self.sheet(ctx).form.blink(ctx.caret_on);
                 return Reply::redraw();
@@ -115,6 +142,12 @@ impl App for ImportApp {
 
     fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
         Sheet::size(ctx.form_units())
+    }
+
+    fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        let config = self.config.clone();
+        self.look(thread("import-find", Some(&waker), move || find(&config)));
+        repriseapp::Start::Continue
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -175,17 +208,20 @@ impl repriseapp::Extended for ImportApp {
     }
 }
 
-pub fn main(_args: Vec<OsString>) {
-    reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let config = repriseconf::config_path();
-    let text = std::fs::read_to_string(&config).unwrap_or_default();
+fn find(config: &Path) -> Found {
+    let text = std::fs::read_to_string(config).unwrap_or_default();
     let sys = import::Live::new();
     let found = import::find();
     let plans = (found.desktops.into_iter())
         .map(|(name, settings)| import::plan(name, &settings, &text, &sys))
         .collect();
-    let mut app = ImportApp::new(config, reprisefs::quicklaunch::dir(), plans);
-    app.dconf_missing = found.dconf_missing;
+    (plans, found.dconf_missing)
+}
+
+pub fn main(_args: Vec<OsString>) {
+    reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
+    let quick = reprisefs::quicklaunch::dir();
+    let app = ImportApp::new(repriseconf::config_path(), quick, Vec::new());
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
 
@@ -246,6 +282,19 @@ mod tests {
         assert!(!text.contains("text_size"), "an unchecked row writes nothing: {text}");
         let s = app.sheet(&ctx);
         assert_eq!(s.stage, importsheet::Stage::Done("Imported 1 GNOME setting.".into()));
+    }
+
+    #[test]
+    fn a_window_opened_before_the_search_ends_says_so_and_then_shows_what_was_found() {
+        let mut app = ImportApp::new(scratch("late").join("config.toml"), None, Vec::new());
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.look(rx);
+        let mut ctx = test_ctx(100);
+        let looking = importsheet::Stage::Done("Looking for settings...".into());
+        assert_eq!(app.sheet(&ctx).stage, looking);
+        tx.send((vec![plan()], None)).unwrap();
+        assert!(app.event(repriseapp::MAIN, Event::Wake, &mut ctx).redraw);
+        assert_eq!(app.sheet(&ctx).checked(), [0, 1]);
     }
 
     #[test]
