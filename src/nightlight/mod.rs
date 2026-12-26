@@ -17,7 +17,7 @@ use smithay::{
 
 use crate::compositor::State;
 use crate::config::{NightLightConfig, NightSchedule};
-use crate::gammacontrol::{GammaControlHandler, GammaControlState};
+use crate::gammacontrol::GammaControlState;
 use crate::menuview::{MenuFrom, MenuKind, Rows, split};
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle};
@@ -75,10 +75,7 @@ impl NightLight {
             zone: Zone::default(),
             outputs: Vec::new(),
             timer: None,
-            control: GammaControlState::new::<State, _>(
-                dh,
-                crate::sandbox::filter("zwlr_gamma_control_manager_v1"),
-            ),
+            control: GammaControlState::new(dh),
         }
     }
 }
@@ -564,17 +561,16 @@ fn tip_text(paused_until: Option<i64>, kelvin: Option<u32>, next_start: Option<i
     }
 }
 
-impl GammaControlHandler for State {
-    fn gamma_control_state(&mut self) -> &mut GammaControlState {
-        &mut self.night.control
-    }
-
-    fn gamma_size(&mut self, output: &Output) -> Option<u32> {
+impl State {
+    /// Entries per channel of the ramp a gamma client may set; None when `output` takes none.
+    pub(crate) fn gamma_size(&self, output: &Output) -> Option<u32> {
         crate::backend::output_power(self, output)?;
         Some(crate::backend::gamma_size(self, output).map_or(TINT_RAMP_SIZE, |s| s as u32))
     }
 
-    fn set_gamma(&mut self, output: &Output, ramp: Option<Vec<u16>>) -> bool {
+    /// A gamma client's red, green and blue, [`State::gamma_size`] each; None when it let go.
+    /// Returns whether `output` took it.
+    pub(crate) fn set_gamma(&mut self, output: &Output, ramp: Option<Vec<u16>>) -> bool {
         let took = if crate::backend::gamma_size(self, output).is_some() {
             crate::backend::set_gamma(self, output, ramp.as_deref())
         } else {
@@ -790,12 +786,7 @@ mod tests {
                 "{} keeps the desktop's own colours",
                 o.name()
             );
-            assert_eq!(
-                GammaControlHandler::gamma_size(&mut h.state, o),
-                None,
-                "{} offers a gamma client no ramp",
-                o.name()
-            );
+            assert_eq!(h.state.gamma_size(o), None, "{} offers a gamma client no ramp", o.name());
         }
     }
 
