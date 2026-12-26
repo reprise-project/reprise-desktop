@@ -148,7 +148,7 @@ pub(super) fn access(
     let (Some(note), Some((line, buttons))) = (&sv.note, note_rects(sv, lay, text, px)) else {
         return;
     };
-    tree.push(list, "note", access::static_text(line, &note.text, true));
+    tree.push(list, "note", access::live_text(line, &note.text));
     for (i, (label, b)) in note.labels.iter().zip(buttons).enumerate() {
         tree.push(list, ("note-button", i), access::button(b, label, true, false));
     }

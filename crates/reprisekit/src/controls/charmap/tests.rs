@@ -252,6 +252,7 @@ fn a_search_tells_what_the_font_lacks() {
         _ => unreachable!(),
     };
     assert_eq!(label(&f, NAME), "No character here matches the search.");
+    assert!(f.item(NAME).unwrap().live);
     say_others(&mut f, &map, Some(&("Symbols".into(), 3)));
     assert_eq!(label(&f, OTHERS), "Symbols has 3 more characters that match.");
     say_others(&mut f, &map, None);

@@ -643,9 +643,7 @@ pub fn access(
     }
     // A steady id: a reader speaks the note once, not again on each keystroke.
     if list.shows_none() {
-        let mut n = access::static_text(lay.inner, &tr!("shellview-no-match"), true);
-        n.set_live(accesskit::Live::Polite);
-        tree.push(id, "no-match", n);
+        tree.push(id, "no-match", access::live_text(lay.inner, &tr!("shellview-no-match")));
     }
     nodes
 }
