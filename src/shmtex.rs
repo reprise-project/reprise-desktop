@@ -563,6 +563,7 @@ unsafe fn copy_into(gl: &ffi::Gles2, from: u32, image: EGLImage, w: i32, h: i32)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::backend::renderer::utils::import_surface_tree;
     use smithay::utils::DeviceFd;
     use std::os::fd::OwnedFd;
 
@@ -700,7 +701,6 @@ mod tests {
 
     #[test]
     fn a_frame_gives_back_the_buffers_it_drew() {
-        use smithay::backend::renderer::utils::import_surface_tree;
         let mut renderer = reprisefx::headless::renderer();
         let Some(mut shm) = textures(&mut renderer) else {
             return;
@@ -717,7 +717,6 @@ mod tests {
 
     #[test]
     fn an_uploaded_buffer_goes_back_to_its_client_unless_a_cursor_shows_it() {
-        use smithay::backend::renderer::utils::import_surface_tree;
         use smithay::wayland::compositor::give_role;
         let mut renderer = reprisefx::headless::renderer();
         let ctx = renderer.context_id();

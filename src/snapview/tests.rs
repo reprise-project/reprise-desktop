@@ -3,6 +3,8 @@ use crate::snap::{ActiveLayout, ZoneLayout};
 
 use super::groups::{followed, partner_sides};
 use super::*;
+use crate::harness::{Harness, LEFT};
+use reprisekit::controls::menu::MenuItem;
 
 const WORK: Rect = Rect::new(0, 0, 1920, 1032);
 
@@ -701,7 +703,6 @@ fn a_group_keeps_its_own_splits_through_a_refit() {
 
 #[test]
 fn a_size_cut_short_by_a_snap_leaves_the_next_press_on_an_edge_in_its_zone() {
-    use crate::harness::{Harness, LEFT};
     let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let r = h.state.win(t.id).expect("window").frame_rect();
@@ -739,7 +740,6 @@ fn super_arrow(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClie
 
 #[test]
 fn a_snapped_window_held_within_the_slop_keeps_its_zone_and_group() {
-    use crate::harness::{Harness, LEFT};
     let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let zone = h.state.win(t.id).expect("window").frame_rect();
@@ -813,7 +813,6 @@ fn super_arrows_step_through_the_zones_to_the_next_output_and_back_out() {
 
 #[test]
 fn the_window_menus_restore_takes_a_snapped_window_back_to_its_size_from_before() {
-    use reprisekit::controls::menu::MenuItem;
     let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     let before = h.state.win(t.id).expect("window").frame_rect();
     super_arrow(&mut h, &mut c, KEY_LEFT);
@@ -886,7 +885,6 @@ fn a_lone_snapped_window_sized_from_its_inner_edge_stays_snapped() {
 
 #[test]
 fn a_lone_snapped_windows_inner_edge_stops_short_of_the_screen_and_its_next_zone_starts_over() {
-    use crate::harness::LEFT;
     let (mut h, mut c, t) = crate::harness::Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     let r = h.state.win(t.id).expect("window").frame_rect();
@@ -1118,7 +1116,6 @@ fn the_glass_snap_preview_lies_just_under_the_dragged_window() {
 
 #[test]
 fn the_snap_bar_asks_for_frames_only_on_its_output() {
-    use crate::harness::{Harness, LEFT};
     let mut h = Harness::with_toml("[effects]\nreduce_motion = true\n");
     let one = h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
@@ -1147,7 +1144,6 @@ fn the_snap_bar_asks_for_frames_only_on_its_output() {
 #[test]
 fn the_snap_bar_thumbnail_asks_for_frames_only_where_it_and_its_window_show() {
     use crate::backend::take_asked_outputs;
-    use crate::harness::{Harness, LEFT};
     let mut h = Harness::with_toml("[effects]\nreduce_motion = true\n");
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
@@ -1202,7 +1198,6 @@ fn a_drag_to_the_side_of_an_output_with_no_work_area_left_snaps_nothing() {
 
 #[test]
 fn a_rolled_up_snapped_window_stays_rolled_up_as_its_work_area_moves() {
-    use crate::harness::Harness;
     let (mut h, mut c, t) = Harness::new().screen_and_window("test.app", 300, 200);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(h.state.wm.snap.group_of(t.id).is_some(), "snapped");
@@ -1274,7 +1269,6 @@ fn super_shift_arrows_carry_a_window_that_fits_to_the_other_output_at_its_size()
 
 #[test]
 fn the_window_menus_move_to_screen_lists_the_other_output_and_carries_the_window_there() {
-    use reprisekit::controls::menu::MenuItem;
     let (mut h, mut c, w, small, big) = two_sizes();
     h.state.move_to(w, 100, 120);
     h.roundtrip(&mut c);
@@ -1300,7 +1294,6 @@ fn the_window_menus_move_to_screen_lists_the_other_output_and_carries_the_window
 
 #[test]
 fn move_to_screen_numbers_two_identical_monitors_as_display_settings_does() {
-    use reprisekit::controls::menu::MenuItem;
     let mut h = crate::harness::Harness::new();
     h.head("TEST-1", 1024, 768);
     h.head("TEST-2", 1024, 768);

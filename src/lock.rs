@@ -233,6 +233,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::lockfinger::Line;
     use std::ffi::c_int;
 
     fn status(code: c_int) -> Result<(), PamError> {
@@ -311,7 +312,6 @@ mod tests {
 
     #[test]
     fn the_finger_prompt_shows_until_pam_answers_and_only_success_unlocks() {
-        use crate::lockfinger::Line;
         let mut m = screen();
         m.key(reprisekit::logon::LogonKey::Text("hunt"));
         let prompt = "Place your finger on the fingerprint reader";
@@ -328,7 +328,6 @@ mod tests {
 
     #[test]
     fn a_failed_finger_conversation_never_unlocks_and_leaves_the_password() {
-        use crate::lockfinger::Line;
         for rc in [
             ffi::PAM_AUTHINFO_UNAVAIL,
             7, // PAM_AUTH_ERR: pam_faillock's preauth on a locked account

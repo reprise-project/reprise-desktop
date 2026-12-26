@@ -35,7 +35,11 @@ fn date_text_names_the_weekday_and_the_month_where_its_pattern_does() {
         assert!(s.contains(&name(c"%B")), "{s} holds the month");
     }
 }
-use reprisekit::taskbar::TASK_GAP;
+use crate::raster::Canvas;
+use crate::startmenu::{MenuLayout, MenuStyle, draw_menu};
+use crate::text::TextRenderer;
+use crate::theme::{FontConfig, Theme};
+use reprisekit::taskbar::{BarSpan, ClockText, Edge, TASK_GAP};
 
 #[test]
 fn a_glow_that_fades_or_lags_the_pointer_wants_a_redraw() {
@@ -67,10 +71,6 @@ fn entering_a_task_button_fades_its_spot_in_from_dark() {
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_taskbar_menu() {
-    use crate::raster::Canvas;
-    use crate::startmenu::{MenuLayout, MenuStyle, draw_menu};
-    use crate::text::TextRenderer;
-    use crate::theme::{FontConfig, Theme};
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
     let (items, _) = split(taskbar_menu(true, false, None, None));
@@ -86,10 +86,6 @@ fn render_taskbar_menu() {
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_window_list() {
-    use crate::raster::Canvas;
-    use crate::startmenu::{MenuLayout, MenuStyle, draw_menu};
-    use crate::text::TextRenderer;
-    use crate::theme::{FontConfig, Theme};
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
     let titled = ["~/projects - foot", "~/notes - foot", "htop - foot"]
@@ -182,7 +178,6 @@ fn keys(ids: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_bar_of_rows_groups_only_once_every_row_is_full() {
-    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
     let m = reprisekit::theme::Metrics::default();
     let shape = TaskbarShape::CLASSIC;
     let mut apps = keys(&["a", "a"]);
@@ -201,7 +196,6 @@ fn a_bar_of_rows_groups_only_once_every_row_is_full() {
 
 #[test]
 fn a_side_bar_groups_when_its_column_is_full() {
-    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
     let m = reprisekit::theme::Metrics::default();
     let shape = TaskbarShape::CLASSIC;
     let apps = keys(&["a", "a", "b", "c", "d", "e", "f", "g", "h", "i"]);
@@ -235,7 +229,6 @@ fn a_side_bar_groups_when_its_column_is_full() {
 #[test]
 fn an_icon_only_glass_column_groups_by_its_icon_buttons_gap() {
     use reprisekit::interface::Interface;
-    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
     let glass = reprisekit::interfaces::theme_for(Interface::Glass);
     let (m, shape) = (&glass.metrics, glass.taskbar_shape());
     let column = |tasks: usize| {
@@ -354,7 +347,6 @@ fn never_stops_shrinking_where_when_full_would_group() {
 
 #[test]
 fn a_top_bar_lays_its_task_row_against_the_screen_edge() {
-    use reprisekit::taskbar::Edge;
     let m = reprisekit::theme::Metrics::default();
     let shape = TaskbarShape::CLASSIC;
     let apps = keys(&["a", "b", "a", "c"]);
@@ -561,7 +553,6 @@ fn lay_slots_puts_idle_pins_in_icon_slots() {
 
 #[test]
 fn a_full_row_or_column_swaps_the_active_windows_button_into_the_last_place_shown() {
-    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
     let m = reprisekit::theme::Metrics::default();
     let shape = TaskbarShape::CLASSIC;
     let names: Vec<String> = (0..10).map(|i| format!("app{i}")).collect();
@@ -1099,9 +1090,6 @@ fn a_dialogs_button_goes_in_creation_order() {
 /// On a 28 px bar: 160x22 at x 222, three past its window's.
 #[test]
 fn a_dialogs_button_draws_as_a_task_button() {
-    use crate::raster::Canvas;
-    use crate::text::TextRenderer;
-    use crate::theme::{FontConfig, Theme};
     let mut theme = Theme::default();
     theme.metrics.taskbar_height = 28;
     let cs = theme.colors.clone();

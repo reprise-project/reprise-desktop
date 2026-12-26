@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::Trigger;
 use crate::magnifier::ZoomStep;
+use crate::snap::Dir;
 
 #[test]
 fn every_media_key_is_reserved_for_the_desktop() {
@@ -1029,7 +1030,6 @@ fn a_menu_key_mid_drag_spends_no_held_modifier() {
 #[test]
 fn only_the_binds_that_bring_a_target_within_reach_run_during_a_drag() {
     use crate::desktops::Step;
-    use crate::snap::Dir;
     for a in [
         Action::Cycle,
         Action::StartMenu,
@@ -1061,7 +1061,6 @@ fn only_the_binds_that_bring_a_target_within_reach_run_during_a_drag() {
 #[test]
 fn a_bind_that_opens_a_surface_ends_a_held_gesture() {
     use crate::desktops::Step;
-    use crate::snap::Dir;
     let menus = Modes { popups: vec![Popup::Menu], ..Modes::default() };
     for m in [Modes::default(), menus] {
         for sym in [KEY_space, KEY_v, KEY_period, KEY_r] {
@@ -1114,7 +1113,6 @@ fn modifiers_pressed_during_a_drag_fire_no_chord_after_it() {
 
 #[test]
 fn snap_assist_lets_the_snap_and_super_binds_through_and_the_overview_does_not() {
-    use crate::snap::Dir;
     let bind = vec![
         crate::config::keybinds::bind("Super+Left", Action::Snap(Dir::Left)),
         Keybind { mods: MOD_LOGO, trigger: Trigger::Key(KEY_d), action: Action::ShowDesktop },

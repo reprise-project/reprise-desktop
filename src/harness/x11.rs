@@ -392,7 +392,7 @@ impl Harness {
 
     /// `x` grabs the pointer on X window `xid`, confined to it when `confine` is set.
     pub fn x_grab(&mut self, x: &X11Client, xid: u32, confine: bool) {
-        use x11rb::protocol::xproto::{EventMask, GrabMode, GrabStatus};
+        use x11rb::protocol::xproto::{GrabMode, GrabStatus};
         let confine_to = if confine { xid } else { x11rb::NONE };
         let got = x_answer(self, x, &GrabStatus::SUCCESS, |c| {
             let mask = EventMask::POINTER_MOTION | EventMask::BUTTON_PRESS;

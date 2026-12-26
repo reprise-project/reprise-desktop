@@ -14,15 +14,19 @@ use super::*;
 use crate::desktop::Target;
 use crate::dialog::{Outcome, Pin, Style};
 use crate::dirwatch::Want;
+use crate::dragview::{DragSource, DropOp, DropTarget};
 use crate::fsjobs::Queue;
+use crate::keyroute::{KeyPress, KeyRoute};
 use crate::menuview::{Rows, split};
 use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisebus::testsession::TestDir as _;
 use reprisefs::dropdata::Mark;
 use reprisefs::itemmenu::{Facts, Kind, Verb};
-use reprisefs::program::ScriptOpen;
+use reprisefs::program::{Confirm, ScriptOpen};
 use reprisekit::controls::copyprogress::Rekey;
+use reprisekit::selection::Mods;
+use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn the_home_trash_watch_follows_its_folder() {
@@ -337,7 +341,6 @@ fn a_drive_mounted_again_where_a_stuck_one_left_is_read_afresh() {
 
 #[test]
 fn a_drive_top_the_user_cannot_read_is_not_watched() {
-    use std::os::unix::fs::PermissionsExt;
     let top = std::env::temp_dir().join(format!("reprise-drive-tops-{}", std::process::id()));
     let (open, shut) = (top.join("open"), top.join("shut"));
     std::fs::create_dir_all(&open).unwrap();
@@ -346,7 +349,6 @@ fn a_drive_top_the_user_cannot_read_is_not_watched() {
     struct Cleanup(PathBuf, PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
-            use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&self.1, std::fs::Permissions::from_mode(0o700));
             let _ = std::fs::remove_dir_all(&self.0);
         }
@@ -987,7 +989,7 @@ fn a_band_edge_cropped_from_its_strip_matches_one_drawn_in_place() {
 
 #[test]
 fn the_drop_menu_bolds_the_natural_row_and_greys_what_the_drag_disallows() {
-    use crate::dragview::{Allowed, DropOp};
+    use crate::dragview::Allowed;
     let bold = |items: &[MenuItem]| -> Vec<bool> {
         items.iter().map(|i| matches!(i, MenuItem::Entry { bold: true, .. })).collect()
     };
@@ -1095,8 +1097,6 @@ fn a_band_below_an_icons_label_leaves_it_and_selects_the_icons_it_crosses() {
 
 #[test]
 fn keys_on_a_selection_whose_focused_icon_was_ctrl_clicked_off_act_on_the_selection() {
-    use crate::keyroute::{KeyPress, KeyRoute};
-    use reprisekit::selection::Mods;
     let (mut h, _) = desktop_in("desktop-ctrl-off", &["a.txt", "b.txt"]);
     let (a, b) = (icon(&h, "a.txt"), icon(&h, "b.txt"));
     let centre = |h: &crate::harness::Harness, i: usize| {
@@ -1129,7 +1129,6 @@ fn keys_on_a_selection_whose_focused_icon_was_ctrl_clicked_off_act_on_the_select
 
 #[test]
 fn a_band_over_an_icon_and_back_off_leaves_no_icon_for_the_keys() {
-    use crate::keyroute::{KeyPress, KeyRoute};
     let (mut h, _) = desktop_in("desktop-band-back", &["notes.txt"]);
     let notes = icon(&h, "notes.txt");
     let cell = h.state.desktop.as_ref().unwrap().cells[notes];
@@ -1299,7 +1298,6 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
 
 #[test]
 fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
-    use reprisefs::program::Confirm;
     let mime = reprisefs::apps::mime_globs().mime_of_name("stick.img");
     let image = mime.as_deref().is_some_and(reprisefs::udisks::is_disk_image);
     assert!(image, "shared-mime-info gives .img {mime:?}");
@@ -1318,7 +1316,6 @@ fn opening_a_disk_image_asks_before_mounting_it_and_starts_nothing() {
 
 #[test]
 fn opening_a_file_no_program_takes_starts_explorers_open_with() {
-    use reprisefs::program::Confirm;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1345,8 +1342,7 @@ fn wine_index(types: &str) -> Vec<reprisefs::apps::AppEntry> {
 /// Allow and Run sets the owner's bit alone, only on the file the box showed.
 #[test]
 fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
-    use reprisefs::program::{Asked, Confirm, Question};
-    use std::os::unix::fs::PermissionsExt;
+    use reprisefs::program::{Asked, Question};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch_dir("open-unmarked");
@@ -1380,7 +1376,7 @@ fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
 
 #[test]
 fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
-    use reprisefs::program::{Asked, Confirm, Program, Question};
+    use reprisefs::program::{Asked, Program, Question};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch_dir("open-document");
@@ -1428,7 +1424,6 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
 
 #[test]
 fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels() {
-    use reprisefs::program::Confirm;
     use reprisekit::controls::form::Key;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1460,10 +1455,8 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
 /// is up is asked about again, unmarked and with its mode kept.
 #[test]
 fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
-    use reprisefs::program::Confirm;
     use reprisekit::controls::form::{Event, Key};
     use reprisekit::controls::msgbox;
-    use std::os::unix::fs::PermissionsExt;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1727,7 +1720,7 @@ fn open_with_and_edit_start_a_program_that_takes_a_list_once_for_all_files() {
 
 #[test]
 fn more_than_ten_icons_open_only_after_a_yes() {
-    use reprisefs::program::{OPEN_UNASKED, ScriptOpen};
+    use reprisefs::program::OPEN_UNASKED;
     crate::spawn::record();
     let (mut h, desk) = desktop_in("open-many", &[]);
     let tool = desk.file("tool.sh", "#!/bin/sh\n");
@@ -1878,7 +1871,6 @@ fn a_menu_entry_of_an_appimage_that_is_gone_offers_to_go_from_the_menu() {
 
 /// An executable AppImage in the scratch folder and its Start menu entry, for plain text files.
 fn appimage_for_text(name: &str) -> (PathBuf, apps::AppEntry) {
-    use std::os::unix::fs::PermissionsExt;
     let image = crate::harness::scratch().join(name);
     std::fs::write(&image, b"\x7fELF").unwrap();
     std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1904,7 +1896,6 @@ fn asked_to_open_in(h: &crate::harness::Harness) -> (PathBuf, Vec<PathBuf>) {
 
 #[test]
 fn a_file_opened_in_an_appimage_of_the_menu_waits_for_the_appimages_question() {
-    use reprisefs::program::Confirm;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1936,8 +1927,6 @@ fn a_file_opened_in_an_appimage_of_the_menu_waits_for_the_appimages_question() {
 
 #[test]
 fn an_appimage_of_the_menu_takes_files_dropped_on_its_icon() {
-    use crate::dragview::{DragSource, DropTarget};
-    use reprisefs::ops::DropOp;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -1988,7 +1977,6 @@ fn an_appimage_of_the_menu_takes_files_dropped_on_its_icon() {
 
 #[test]
 fn a_shortcut_to_a_file_that_is_gone_says_so() {
-    use reprisefs::program::Confirm;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -2188,8 +2176,6 @@ fn a_box_about_a_program_shows_its_name_as_one_short_line() {
 
 #[test]
 fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
-    use reprisefs::program::Confirm;
-    use std::os::unix::fs::PermissionsExt;
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -2213,7 +2199,6 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
 
 #[test]
 fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching() {
-    use reprisefs::program::Confirm;
     use reprisekit::controls::{form, msgbox};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
@@ -2275,7 +2260,6 @@ fn a_file_whose_icon_name_never_decodes_wears_the_next_name() {
 
 #[test]
 fn a_new_item_the_desktop_refuses_says_why_in_an_error_box() {
-    use std::os::unix::fs::PermissionsExt;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let desk = crate::harness::scratch_dir("desktop-new-refused");
@@ -2586,7 +2570,6 @@ fn the_arrange_menu_pins_in_every_look_at_scale_1_and_2() {
 fn pin_menus(menus: &[(&str, Vec<MenuItem>)], pins: &str) {
     use reprisekit::controls::menu::{MenuStyle, draw_menu};
     use reprisekit::interface::Interface;
-    reprisekit::pins::fonts();
     let mut got = Vec::new();
     for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let base = reprisekit::interfaces::theme_for(interface);
@@ -3130,7 +3113,6 @@ fn recycle_bin_properties_start_explorer_and_open_no_dialog() {
 
 #[test]
 fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
-    use crate::dragview::{DragSource, DropOp, DropTarget};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -3169,7 +3151,6 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
 
 #[test]
 fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_none() {
-    use crate::dragview::{DragSource, DropOp, DropTarget};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -3281,7 +3262,6 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
 
 #[test]
 fn files_dropped_on_a_launcher_icon_open_in_its_program() {
-    use crate::dragview::{DragSource, DropOp, DropTarget};
     crate::spawn::record();
     let bin = crate::harness::scratch_dir("launcher-drop");
     let editor = reprisebus::testbus::script(&bin, "editor", "");
@@ -3423,7 +3403,6 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
 
 #[test]
 fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
-    use crate::dragview::{DropOp, DropTarget};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -3456,7 +3435,6 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
 
 #[test]
 fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected() {
-    use crate::dragview::{DragSource, DropOp, DropTarget};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-beside", &["a.txt", "z.txt"]);
     let old = icon(&h, "a.txt");
@@ -3487,7 +3465,6 @@ fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected
 
 #[test]
 fn a_pasted_folder_or_a_name_two_files_want_lands_beside_the_old_icon_and_is_selected() {
-    use crate::dragview::{DragSource, DropOp, DropTarget};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-numbers", &["a.txt"]);
     let from = desk.with_file_name("desktop-paste-numbers-from");
@@ -3524,7 +3501,6 @@ fn a_pasted_folder_or_a_name_two_files_want_lands_beside_the_old_icon_and_is_sel
 
 #[test]
 fn a_new_file_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
-    use crate::dragview::{DragSource, DropOp, DropTarget};
     use reprisefs::dropdata::Dropped;
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-full", &["a.txt"]);
@@ -3555,7 +3531,6 @@ fn a_new_file_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
 
 #[test]
 fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
-    use crate::dragview::{DropOp, DropTarget};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-two", &["a.txt", "b.txt", "c.txt"]);
     let paste = |h: &mut crate::harness::Harness, name: &str| {
@@ -3586,7 +3561,6 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
 
 #[test]
 fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
-    use crate::dragview::{DropOp, DropTarget};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-paste-launcher", &[]);
     let src = desk
@@ -3611,7 +3585,6 @@ fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
 #[test]
 fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved() {
     use crate::clipboard::{FileClip, file_offers};
-    use crate::dragview::{DragSource, DropOp, DropTarget};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -3642,7 +3615,6 @@ fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved(
 
 #[test]
 fn a_start_menu_program_dropped_on_the_desktop_is_copied_there_without_explorer() {
-    use crate::dragview::{DragSource, DropOp, DropTarget};
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -3667,7 +3639,6 @@ fn a_start_menu_program_dropped_on_the_desktop_is_copied_there_without_explorer(
 
 #[test]
 fn single_click_opens_an_icon_on_a_release_without_a_drag() {
-    use reprisekit::selection::Mods;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     create(&mut h.state, "/home/u/Desktop".into(), Default::default(), None);
@@ -3709,7 +3680,6 @@ fn picked_names(h: &crate::harness::Harness) -> Vec<String> {
 
 #[test]
 fn a_single_click_opens_the_icon_pressed_after_a_file_lands_before_it() {
-    use reprisekit::selection::Mods;
     let (mut h, desk) = desktop_in("desktop-press-single", &["b.txt", "c.txt"]);
     h.state.config.folders.single_click = true;
     let pending = |h: &crate::harness::Harness| h.state.desktop.as_ref().unwrap().click_open;
@@ -3724,7 +3694,6 @@ fn a_single_click_opens_the_icon_pressed_after_a_file_lands_before_it() {
 
 #[test]
 fn a_held_back_click_selects_the_icon_pressed_after_a_file_lands_before_it() {
-    use reprisekit::selection::Mods;
     let (mut h, desk) = desktop_in("desktop-press-held", &["b.txt", "c.txt"]);
     let both = |h: &mut crate::harness::Harness| {
         let set = BTreeSet::from([icon(h, "b.txt"), icon(h, "c.txt")]);
@@ -3747,7 +3716,6 @@ fn a_held_back_click_selects_the_icon_pressed_after_a_file_lands_before_it() {
 
 #[test]
 fn a_ctrl_marquee_keeps_the_icons_the_press_found_after_a_file_lands_before_them() {
-    use reprisekit::selection::Mods;
     let (mut h, desk) = desktop_in("desktop-press-marquee", &["b.txt", "c.txt"]);
     let b = icon(&h, "b.txt");
     h.state.select_icon(Some(b));
@@ -4059,7 +4027,6 @@ fn last_box(h: &crate::harness::Harness) -> String {
 /// Nothing but a folder reaches `xdg-open`, which would start a program's handler unasked.
 #[test]
 fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_xdg_open() {
-    use std::os::unix::fs::PermissionsExt;
     crate::harness::stand_in_xdg_open();
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
@@ -4135,7 +4102,6 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
 
 #[test]
 fn a_menu_entry_or_action_that_opens_a_program_asks_as_the_files_icon_does() {
-    use std::os::unix::fs::PermissionsExt;
     crate::harness::stand_in_xdg_open();
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
@@ -4213,7 +4179,6 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
 #[test]
 fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
     use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let quick = crate::harness::scratch().join("lost-quick");
@@ -4383,7 +4348,6 @@ fn changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does() {
 
 #[test]
 fn escape_ends_a_marquee_and_brings_back_the_selection_the_press_cleared() {
-    use reprisekit::selection::Mods;
     let (mut h, desk) = desktop_in("desktop-marquee-escape", &["b.txt", "c.txt", "d.txt"]);
     let set = BTreeSet::from([icon(&h, "b.txt"), icon(&h, "c.txt")]);
     h.state.desktop.as_mut().unwrap().selection.set = set;
@@ -4402,7 +4366,6 @@ fn escape_ends_a_marquee_and_brings_back_the_selection_the_press_cleared() {
 
 #[test]
 fn an_arrow_key_after_a_click_on_the_empty_desktop_goes_on_from_the_last_icon() {
-    use reprisekit::selection::Mods;
     let (mut h, _) = desktop_in("desktop-empty-click", &["a.txt", "b.txt", "c.txt"]);
     let b = icon(&h, "b.txt");
     h.state.select_icon(Some(b));

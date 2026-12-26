@@ -531,7 +531,6 @@ pub(crate) mod tests {
 
     #[test]
     fn an_app_icon_file_is_never_read_on_the_loop() {
-        use reprisekit::icontheme::IconTheme;
         let file = "/srv/icons/viewer.png";
         let index = [reprisefs::apps::AppEntry {
             plain_name: None,
@@ -568,7 +567,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_client_icon_name_resolves_in_the_theme_but_never_as_a_path() {
-        use reprisekit::icontheme::IconTheme;
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         let theme = icons.theme();
         let art = |n: &str| (n.to_string(), 16, Some(Canvas::new(16, 16)));
@@ -635,7 +633,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_quick_launch_icon_file_is_never_read_on_the_loop() {
-        use reprisekit::icontheme::IconTheme;
         let file = "/srv/icons/editor.svg";
         let text =
             format!("[Desktop Entry]\nType=Application\nName=Editor\nExec=ed\nIcon={file}\n");
@@ -650,7 +647,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_quick_launch_item_with_no_icon_or_an_unknown_one_shows_the_program_icon() {
-        use reprisekit::icontheme::IconTheme;
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         let theme = icons.theme();
         let art = (STAND_IN.to_string(), 16, Some(Canvas::new(16, 16)));
@@ -674,6 +670,7 @@ pub(crate) mod tests {
     }
 
     use crate::startmenu::MenuItem;
+    use reprisekit::icontheme::IconTheme;
 
     #[test]
     fn a_cold_svg_menu_icon_decodes_off_the_loop_and_lands_on_its_output_only() {

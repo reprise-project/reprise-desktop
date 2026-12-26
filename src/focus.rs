@@ -1594,7 +1594,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_box_mapping_as_its_programs_answered_box_leaves_takes_the_keyboard_back() {
-        use crate::window::FIXED_DIALOG_TAG;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut term = h.connect_as(TERMINAL);
@@ -1716,7 +1715,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_box_mapping_late_or_after_the_user_moved_on_maps_behind() {
-        use crate::window::FIXED_DIALOG_TAG;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut term = h.connect_as(TERMINAL);
@@ -1853,8 +1851,6 @@ pub(crate) mod tests {
             assert_eq!(h.state.focused, Some(heir), "over an X11 one: {x11_heir}");
             if x11_heir {
                 // It names the window in front as its parent.
-                use x11rb::protocol::xproto::PropMode;
-                use x11rb::wrapper::ConnectionExt as _;
                 let xid = h.hide_x11(&x, splash);
                 let parent = [h.x11_id(heir)];
                 let (kind, window) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
@@ -1940,9 +1936,6 @@ pub(crate) mod tests {
 
     #[test]
     fn the_window_an_x11_window_names_for_its_user_time_is_read_as_it_maps() {
-        use x11rb::connection::Connection;
-        use x11rb::protocol::xproto::PropMode;
-        use x11rb::wrapper::ConnectionExt as _;
         let (mut h, x, _term, _) = beside_x11(false);
         let editor = h.map_x11(&x, "editor", 400, 300);
         h.state.focus_window(editor);
@@ -2077,8 +2070,6 @@ pub(crate) mod tests {
 
     /// [`send_ask`], and Reprise has heard it.
     pub(crate) fn ask_active(h: &mut crate::harness::Harness, x: &X11Client, window: u32) {
-        use x11rb::protocol::xproto::PropMode;
-        use x11rb::wrapper::ConnectionExt as _;
         send_ask(x, window);
         // The window manager hears a client's requests in order, so the title comes after the ask.
         static ASKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -2214,11 +2205,13 @@ pub(crate) mod tests {
     }
 
     use crate::harness::x11::{X11Client, x_answer, x_once};
-    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, InputFocus};
+    use crate::window::FIXED_DIALOG_TAG;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, InputFocus, PropMode};
+    use x11rb::wrapper::ConnectionExt as _;
 
     /// `x` moves the X input focus to `window`, as XSetInputFocus does.
     fn move_x_focus(x: &X11Client, window: u32) {
-        use x11rb::connection::Connection;
         (x.conn())
             .set_input_focus(InputFocus::NONE, window, x11rb::CURRENT_TIME)
             .expect("set_input_focus");
@@ -2259,7 +2252,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_program_that_takes_the_x_focus_again_each_time_is_answered_at_a_slow_rate() {
-        use x11rb::connection::Connection;
         use x11rb::protocol::{Event, xproto};
         const FOR: std::time::Duration = std::time::Duration::from_millis(500);
         let (mut h, x, _term, _) = beside_x11(true);
@@ -2322,7 +2314,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_window_that_loses_the_x_focus_soon_after_taking_it_is_asked_again() {
-        use x11rb::connection::Connection;
         use x11rb::protocol::Event;
         let (mut h, x, _term, heir) = beside_x11(false);
         let asker = map_asker(&mut h, &x);
@@ -2362,7 +2353,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_program_moves_the_x_focus_among_its_own_windows() {
-        use x11rb::connection::Connection;
         let (mut h, x, _term, _) = beside_x11(false);
         let main = h.map_x11(&x, "editor", 400, 300);
         let tools = h.map_x11(&x, "tools", 200, 100);

@@ -1610,6 +1610,7 @@ mod tests {
     use crate::harness::keys::*;
     use crate::input::Interaction;
     use reprisekit::logon;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
     fn a_panic_while_the_lock_covers_the_outputs_restarts_locked() {
@@ -1880,7 +1881,7 @@ mod tests {
 
     #[test]
     fn a_failed_fingerprint_conversation_starts_again_with_a_growing_wait() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
         static STARTS: AtomicUsize = AtomicUsize::new(0);
         let mut h = locked(|_, _| sh("exit 0"));
         h.state.lock.helpers.finger = |_| {
@@ -1898,7 +1899,6 @@ mod tests {
 
     #[test]
     fn a_fingerprint_conversation_that_keeps_ending_without_a_result_stops_starting() {
-        use std::sync::atomic::{AtomicU32, Ordering};
         static STARTS: AtomicU32 = AtomicU32::new(0);
         let mut h = locked(|_, _| sh("exit 0"));
         h.state.lock.helpers.finger = |_| {
@@ -1916,7 +1916,6 @@ mod tests {
 
     #[test]
     fn a_busy_or_sleeping_reader_is_tried_again() {
-        use std::sync::atomic::{AtomicU32, Ordering};
         static STARTS: AtomicU32 = AtomicU32::new(0);
         let mut h = locked(|_, _| sh("exit 0"));
         h.state.lock.helpers.finger = |_| {
@@ -1942,7 +1941,6 @@ mod tests {
 
     #[test]
     fn a_resume_tries_a_reader_that_is_still_coming_back_a_few_times() {
-        use std::sync::atomic::{AtomicU32, Ordering};
         static STARTS: AtomicU32 = AtomicU32::new(0);
         let mut h = locked(|_, _| sh("exit 0"));
         h.state.lock.helpers.finger_retry = Duration::from_millis(1);

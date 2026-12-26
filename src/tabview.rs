@@ -1201,6 +1201,7 @@ fn after<T: PartialEq>(members: &[T], leader: T) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::take_asked_outputs;
 
     #[test]
     fn a_joining_window_goes_right_after_its_leader() {
@@ -1225,7 +1226,6 @@ mod tests {
 
     #[test]
     fn an_armed_tab_drop_asks_for_frames_only_where_its_windows_show() {
-        use crate::backend::take_asked_outputs;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
@@ -1423,7 +1423,6 @@ mod tests {
 
     #[test]
     fn a_tab_switch_asks_for_frames_only_where_its_group_shows() {
-        use crate::backend::take_asked_outputs;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);

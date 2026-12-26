@@ -1459,10 +1459,13 @@ impl ClientData for ClientState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::{Harness, TestClient, Toplevel};
+    use smithay::output::Scale;
     use smithay::reexports::wayland_server::{
         Client, DataInit, Dispatch, GlobalDispatch, New, backend::ClientData,
         protocol::wl_output::WlOutput,
     };
+    use smithay::utils::Transform;
     use std::io::{Read, Write};
     use std::sync::Arc;
     use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1::WpAlphaModifierV1;
@@ -1593,7 +1596,6 @@ mod tests {
 
     #[test]
     fn a_commit_from_a_window_its_output_does_not_draw_asks_for_no_frame() {
-        use crate::harness::{Harness, TestClient, Toplevel};
         fn asks(h: &mut Harness, c: &mut TestClient, t: Toplevel) -> bool {
             crate::backend::take_asks();
             h.draw_self(c, t, 0xff40_4040);
@@ -1650,7 +1652,6 @@ mod tests {
 
     #[test]
     fn a_commit_from_a_window_under_an_opaque_fullscreen_one_asks_for_no_frame() {
-        use crate::harness::{Harness, TestClient, Toplevel};
         fn asks(h: &mut Harness, c: &mut TestClient, t: Toplevel) -> bool {
             crate::backend::take_asks();
             h.draw_self(c, t, 0xff40_4040);
@@ -1717,7 +1718,6 @@ mod tests {
 
     #[test]
     fn a_commit_that_only_changes_the_alpha_multiplier_asks_a_frame() {
-        use crate::harness::Harness;
         let (mut h, mut c, t) = Harness::new().screen_and_window("printer", 200, 100);
         let f = h.map_toplevel(&mut c, "player", 300, 200);
         h.state.set_fullscreen(f.id, true);
@@ -1758,8 +1758,6 @@ mod tests {
 
     #[test]
     fn a_surface_hears_the_scale_and_turn_of_the_output_it_shows_on() {
-        use smithay::output::Scale;
-        use smithay::utils::Transform;
         let mut h = crate::harness::Harness::new();
         let out = h.output("TEST-1", 1024, 768);
         out.change_current_state(None, Some(Transform::_90), Some(Scale::Integer(2)), None);
@@ -1803,8 +1801,6 @@ mod tests {
 
     #[test]
     fn a_cursor_surface_hears_the_scale_of_the_output_under_the_pointer_upright() {
-        use smithay::output::Scale;
-        use smithay::utils::Transform;
         let mut h = crate::harness::Harness::new();
         let a = h.output("TEST-1", 1024, 768);
         let b = h.output("TEST-2", 1024, 768);

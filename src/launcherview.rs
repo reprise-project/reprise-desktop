@@ -864,8 +864,6 @@ mod tests {
 
     #[test]
     fn a_pointer_drags_the_lists_thumb_and_lets_go_on_release() {
-        use crate::input::Interaction;
-
         for interface in ["classic", "blue", "glass"] {
             for scale in [1, 2] {
                 let at = format!("{interface} @{scale}");

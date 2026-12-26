@@ -440,6 +440,7 @@ mod tests {
     use crate::menuview::RowIcons;
     use crate::startmenu::MenuStyle;
     use reprisebus::testsession::TestDir as _;
+    use std::os::unix::fs::OpenOptionsExt;
     use std::time::{Duration, Instant};
 
     fn xbel(paths: &[&Path]) -> String {
@@ -482,7 +483,6 @@ mod tests {
     /// The check blocks on a path that does not answer.
     #[test]
     fn recent_files_list_while_the_check_hangs() {
-        use std::os::unix::fs::OpenOptionsExt;
         let dir = crate::harness::scratch_dir("recentdocs");
         std::fs::create_dir_all(dir.join("folder")).unwrap();
         let (kept, gone, folder, hang, later) = (
@@ -528,7 +528,6 @@ mod tests {
     /// The stuck check landing later is stale.
     #[test]
     fn a_check_stuck_on_a_dead_mount_lets_a_newer_check_drop_a_deleted_file() {
-        use std::os::unix::fs::OpenOptionsExt;
         let dir = crate::harness::scratch_dir("recentdead");
         let mount = dir.folder("mnt");
         let (hang, remote, local) = (mount.join("hang"), mount.join("b.txt"), dir.join("a.txt"));

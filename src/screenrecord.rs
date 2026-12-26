@@ -808,6 +808,7 @@ fn file_name(tm: &libc::tm) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::ExitStatusExt;
 
     #[test]
     fn the_record_key_takes_the_screen_under_the_pointer_and_in_lock_mode_a_remote_one() {
@@ -930,7 +931,6 @@ mod tests {
 
     #[test]
     fn a_recorder_deaf_to_stop_is_killed_and_forgotten_after_the_grace() {
-        use std::os::unix::process::ExitStatusExt;
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
         let mut deaf =
@@ -969,7 +969,6 @@ mod tests {
 
     #[test]
     fn a_stopped_recorder_still_working_is_waited_for_until_its_cap() {
-        use std::os::unix::process::ExitStatusExt;
         let mut h = crate::harness::Harness::new();
         let mut busy = busy_recorder(&mut h);
         let pid = busy.id();
@@ -1011,7 +1010,6 @@ mod tests {
 
     #[test]
     fn a_second_stop_after_the_grace_kills_a_finishing_recorder_and_keeps_its_file() {
-        use std::os::unix::process::ExitStatusExt;
         let mut h = crate::harness::Harness::new();
         let mut busy = busy_recorder(&mut h);
         let killed = h.state.recording.as_ref().unwrap().killed.clone();

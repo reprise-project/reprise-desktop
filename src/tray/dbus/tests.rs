@@ -22,6 +22,7 @@ use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering::SeqCst;
 use zbus::Variant;
 
 fn child(id: i32, props: Vec<(&str, Variant<'static>)>) -> Variant<'static> {
@@ -1953,7 +1954,6 @@ fn decoders(threads: usize, per_app: usize, within: Duration) -> decoders::Decod
 
 #[test]
 fn a_flood_of_icon_decodes_runs_at_most_six_at_once() {
-    use std::sync::atomic::Ordering::SeqCst;
     let decoders = decoders::Decoders::new(decoders::Limits { within: CEILING, ..DECODE_LIMITS });
     let (live, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let runs = (0..32).map(|i| {
@@ -1975,7 +1975,6 @@ fn a_flood_of_icon_decodes_runs_at_most_six_at_once() {
 
 #[test]
 fn hung_icon_reads_keep_their_places_and_the_decodes_past_them_give_up() {
-    use std::sync::atomic::Ordering::SeqCst;
     let mut decoders = decoders(2, 64, CEILING);
     decoders.limits.within = DECODE_LIMITS.within;
     let started = Arc::new(AtomicUsize::new(0));
@@ -2059,7 +2058,6 @@ fn a_panicking_decode_leaves_its_place_to_the_next() {
 
 #[test]
 fn a_burst_of_notification_pictures_waits_for_the_decoders_and_each_arrives() {
-    use std::sync::atomic::Ordering::SeqCst;
     let dir = crate::harness::scratch_dir("notify-burst");
     let file = dir.join("avatar.png");
     image::RgbaImage::from_pixel(48, 48, image::Rgba([0x20, 0x40, 0x80, 0xFF]))

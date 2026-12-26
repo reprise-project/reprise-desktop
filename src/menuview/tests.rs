@@ -4,6 +4,7 @@ use crate::keys;
 use crate::popups::Popup;
 use crate::startmenu::KeyStops;
 use reprisebus::testsession::TestDir as _;
+use reprisekit::icontheme::{IconCache, IconTheme};
 
 #[test]
 fn the_edit_menu_over_the_start_panel_unrolls_facing_the_press() {
@@ -254,7 +255,6 @@ fn show_desktop_back_leaves_the_desktop_the_keyboard_when_no_window_on_its_scree
 
 #[test]
 fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focused_as_before() {
-    use crate::config::Action;
     let (mut h, mut c) = two_outputs();
     let [notepad, explorer, settings, terminal, clock] =
         ["notepad", "explorer", "settings", "terminal", "clock"]
@@ -456,7 +456,6 @@ fn restart_into_opens_no_submenu_once_there_is_nowhere_to_restart_into() {
 
 #[test]
 fn an_overflow_rows_pick_names_its_bar_and_button() {
-    use crate::taskbar::TaskKey;
     let mut scene = crate::compositor::DeskScene::new();
     let bar = scene.tree_create(scene.root());
     let w = WindowId::next();
@@ -544,7 +543,6 @@ fn green_icon(root: &std::path::Path, name: &str) {
 
 #[test]
 fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() {
-    use reprisekit::icontheme::{IconCache, IconTheme};
     let mut h = crate::harness::Harness::new();
     let output = h.output("TEST-1", 1024, 768);
     let px = h.state.context_icon_px(&output);
@@ -569,7 +567,6 @@ fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() 
 
 #[test]
 fn a_quick_overflow_row_whose_icon_file_fails_to_decode_shows_the_program_icon() {
-    use reprisekit::icontheme::{IconCache, IconTheme};
     let root = crate::icon::svg_theme(&[crate::icon::STAND_IN], &[]);
     let broken = root.file("broken.png", b"not a png");
     let mut h = crate::harness::Harness::new();
@@ -586,7 +583,6 @@ fn a_quick_overflow_row_whose_icon_file_fails_to_decode_shows_the_program_icon()
 
 #[test]
 fn a_quick_overflow_row_whose_icon_a_new_theme_lacks_shows_the_program_icon() {
-    use reprisekit::icontheme::{IconCache, IconTheme};
     let stand_in = crate::icon::STAND_IN;
     let first = crate::icon::svg_theme(&[stand_in], &[]);
     green_icon(&first, "reprise-probe");
@@ -610,7 +606,6 @@ fn a_quick_overflow_row_whose_icon_a_new_theme_lacks_shows_the_program_icon() {
 
 #[test]
 fn a_menu_row_asks_for_its_pending_icon_once() {
-    use reprisekit::icontheme::{IconCache, IconTheme};
     let root = crate::icon::svg_theme(&["reprise-probe"], &[]);
     let mut h = crate::harness::Harness::new();
     h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
@@ -623,7 +618,6 @@ fn a_menu_row_asks_for_its_pending_icon_once() {
 
 #[test]
 fn a_task_overflow_row_whose_window_icon_fails_shows_its_app_icon() {
-    use reprisekit::icontheme::{IconCache, IconTheme};
     let root = crate::icon::svg_theme(&[], &["reprise-broken"]);
     green_icon(&root, "editor");
     let mut h = crate::harness::Harness::new();
@@ -646,7 +640,7 @@ fn a_task_overflow_row_whose_window_icon_fails_shows_its_app_icon() {
 
 #[test]
 fn a_window_list_hangs_off_its_button_or_the_more_cell() {
-    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge, TaskbarCounts, TaskbarLayout};
+    use reprisekit::taskbar::{Bands, BarSpan, ClockText, TaskbarCounts, TaskbarLayout};
     let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
     let span = BarSpan { edge: Edge::Left, length: 400, thickness: 60 };
     let counts = TaskbarCounts { tasks: 8, ..TaskbarCounts::default() };
@@ -696,7 +690,6 @@ fn escape_in_a_start_panel_popup_closes_the_popup_only() {
 
 #[test]
 fn the_start_menu_docks_on_the_screen_side_of_the_bar() {
-    use reprisekit::taskbar::{Edge, StartMenuDock};
     let screen = Rect::new(0, 0, 1920, 1080);
     let at = |dock: StartMenuDock, edge: Edge, height: i32| {
         let p = crate::barplace::place(screen, edge, 30);
@@ -716,7 +709,6 @@ fn the_start_menu_docks_on_the_screen_side_of_the_bar() {
 
 #[test]
 fn a_hidden_bars_start_menu_stands_on_its_reveal_line() {
-    use reprisekit::taskbar::{Edge, StartMenuDock};
     let screen = Rect::new(0, 0, 1920, 1080);
     let at = |dock: StartMenuDock, edge: Edge, height: i32| {
         let p = crate::barplace::place_hiding(screen, edge, 30, Some(1.0));
@@ -794,7 +786,6 @@ fn documents_folders_have_their_infotips() {
 
 #[test]
 fn beside_a_side_bar_the_start_menu_hangs_level_with_start() {
-    use reprisekit::taskbar::{Edge, StartMenuDock};
     let screen = Rect::new(0, 0, 1920, 1080);
     let at = |dock, edge, start: Rect, height| {
         let p = crate::barplace::place(screen, edge, 60);

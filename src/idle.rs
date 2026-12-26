@@ -935,6 +935,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1;
 
     #[test]
     fn the_dim_darkens_on_the_outputs_frames_over_lock_fade() {
@@ -1131,7 +1132,6 @@ mod tests {
 
     #[test]
     fn ten_thousand_inhibitors_scan_once_per_turn() {
-        use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1;
         let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let bare = h.bare_client_surface(&mut c);
         let manager: ZwpIdleInhibitManagerV1 = c.bind("zwp_idle_inhibit_manager_v1", 1);
@@ -1183,7 +1183,6 @@ mod tests {
 
     #[test]
     fn a_destroyed_surface_drops_its_live_inhibitors() {
-        use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1;
         let (mut h, mut c) = crate::harness::Harness::new().screen_and_client();
         let bare = h.bare_client_surface(&mut c);
         let manager: ZwpIdleInhibitManagerV1 = c.bind("zwp_idle_inhibit_manager_v1", 1);

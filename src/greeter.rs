@@ -325,6 +325,8 @@ pub fn wire_interface(i: reprisekit::interface::Interface) -> repriselogin::Inte
 mod tests {
     use super::*;
     use crate::harness::Harness;
+    use reprisekit::interface::Interface as Kit;
+    use repriselogin::Interface as I;
     use repriselogin::greeter::Keyboard;
 
     fn greeting() -> Greeting {
@@ -380,7 +382,6 @@ mod tests {
 
     #[test]
     fn glass_lies_over_its_default_wallpaper_and_the_others_over_none() {
-        use reprisekit::interface::Interface as Kit;
         let glass = config_from(&greeting());
         let want = reprisekit::interfaces::default_wallpaper(Kit::Glass)
             .map(|b| reprisekit::interfaces::resolve_wallpaper(b, &Default::default()).uri());
@@ -588,7 +589,6 @@ mod tests {
 
     #[test]
     fn the_login_screen_wears_the_greetings_scheme_on_each_interface() {
-        use repriselogin::Interface as I;
         let classic = config_from(&in_scheme(I::Classic, "High Contrast Black"));
         assert_eq!(
             classic.theme.colors,
@@ -611,7 +611,6 @@ mod tests {
 
     #[test]
     fn a_scheme_the_interface_lacks_leaves_its_default() {
-        use repriselogin::Interface as I;
         for (i, name) in [
             (I::Glass, "Brick"),
             (I::Blue, "High Contrast Black"),
@@ -631,7 +630,6 @@ mod tests {
 
     #[test]
     fn a_high_contrast_scheme_leaves_out_the_background_picture() {
-        use repriselogin::Interface as I;
         for i in [I::Classic, I::Glass] {
             let g = Greeting {
                 background: Some(Background::Picture),
@@ -662,8 +660,6 @@ mod tests {
 
     #[test]
     fn the_high_contrast_switch_on_outranks_the_greetings_scheme() {
-        use reprisekit::interface::Interface as Kit;
-        use repriselogin::Interface as I;
         let black = reprisekit::schemes::scheme("High Contrast Black").unwrap();
         let classic = config_from(&switched(I::Classic, Some("Brick"), true));
         assert_eq!(classic.color_scheme.as_deref(), Some("High Contrast Black"));
@@ -680,7 +676,6 @@ mod tests {
 
     #[test]
     fn the_high_contrast_switch_off_drops_only_a_high_contrast_scheme() {
-        use repriselogin::Interface as I;
         let off = config_from(&switched(I::Classic, Some("High Contrast #1"), false));
         assert_eq!(off.color_scheme, None);
         assert_eq!(off.theme, reprisekit::interfaces::theme_for(interface(I::Classic)));

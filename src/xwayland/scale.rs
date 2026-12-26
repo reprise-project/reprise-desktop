@@ -1264,7 +1264,7 @@ mod tests {
     /// Sets a 16x16 cursor with its hotspot at `hot` on X window `xid`, applied when it returns:
     /// one Xwayland takes after a pointer enter waits on a frame callback the harness never sends.
     fn define_cursor(h: &mut Harness, x: &X11Client, xid: u32, hot: (u16, u16)) {
-        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, CreateGCAux, Rectangle};
+        use x11rb::protocol::xproto::{CreateGCAux, Rectangle};
         let conn = x.conn();
         let bits = conn.generate_id().unwrap();
         conn.create_pixmap(1, bits, x.root(), 16, 16).unwrap();

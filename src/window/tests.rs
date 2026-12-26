@@ -1,6 +1,5 @@
 #[test]
 fn a_batch_draws_each_frame_once_at_the_outer_end() {
-    use super::{FrameBatch, WindowId};
     let (a, b) = (WindowId::next(), WindowId::next());
     let mut batch = FrameBatch::default();
     assert!(!batch.put_off(a), "outside a batch a frame draws at once");
@@ -40,8 +39,6 @@ fn a_covered_windows_own_resize_asks_for_its_frame_sticking_out() {
 
 #[test]
 fn a_frame_never_starts_above_a_top_bars_foot() {
-    use super::below_top_bar;
-    use reprisekit::taskbar::Edge;
     let out = crate::raster::Rect::new(0, 0, 800, 600);
     let top = crate::barplace::place(out, Edge::Top, 30);
     assert_eq!(below_top_bar(5, &top), 30);
@@ -56,9 +53,6 @@ fn a_frame_never_starts_above_a_top_bars_foot() {
 
 #[test]
 fn a_rect_keeps_its_size_when_a_top_bar_pushes_it_down() {
-    use super::rect_below_top_bar;
-    use crate::raster::Rect;
-    use reprisekit::taskbar::Edge;
     let out = Rect::new(0, 0, 800, 600);
     let r = Rect::new(40, 5, 300, 200);
     let top = crate::barplace::place(out, Edge::Top, 30);
@@ -98,7 +92,6 @@ fn molten_stacks_the_shadow_over_the_glass() {
 
 #[test]
 fn the_shadow_cache_draws_each_key_once() {
-    use super::ShadowCache;
     use reprisekit::glass::shadow;
     use std::rc::Rc;
     let mut cache = ShadowCache::default();
@@ -153,12 +146,23 @@ fn client_limits_keep_zero_max_unbounded_and_cap_at_32767() {
 use super::draw::{client_glass_rects, client_holes};
 use super::owners::{owner_chain_has, walk_owned};
 use super::*;
+use crate::backend::{take_asks, take_scene_outputs};
 use crate::harness::keys::*;
-use crate::harness::{Harness, TestClient, Toplevel};
+use crate::harness::{Harness, LEFT, TestClient, Toplevel};
+use crate::menuview::MenuKind;
 use crate::raster::Rect;
+use crate::taskbar::WindowListRow;
 use crate::theme::Metrics;
+use reprisebus::tray::WindowAct;
 use reprisekit::classic::frame::Edges;
+use reprisekit::taskbar::Edge;
+use smithay::desktop::{PopupKind, PopupManager};
 use smithay::output::{Mode, Output};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as Xdg;
+use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
+use wayland_protocols::xdg::shell::client::xdg_positioner::{
+    Anchor, ConstraintAdjustment, Gravity,
+};
 
 #[test]
 fn the_frames_glass_leaves_clear_only_the_client_outside_its_blur_region() {
@@ -310,7 +314,7 @@ fn walk_owned_follows_a_100000_deep_chain() {
 
 #[test]
 fn chrome_follows_ownership_and_size_hints() {
-    use reprisekit::classic::frame::{ButtonSet, Chrome};
+    use reprisekit::classic::frame::ButtonSet;
     let none = DialogTag::None;
     assert_eq!(chrome_for(false, true, true, none), Chrome::WINDOW);
     assert_eq!(chrome_for(true, false, true, none), Chrome::DIALOG);
@@ -325,7 +329,6 @@ fn chrome_follows_ownership_and_size_hints() {
 
 #[test]
 fn a_tagged_dialog_gets_its_caption_owned_or_not() {
-    use reprisekit::classic::frame::Chrome;
     let (help, prompt) = (DialogTag::Help, DialogTag::Prompt);
     assert_eq!(chrome_for(false, false, true, help), Chrome::HELP_DIALOG);
     assert_eq!(chrome_for(true, false, true, help), Chrome::HELP_DIALOG);
@@ -642,11 +645,6 @@ fn menu_by_the_bar(
     edge: reprisekit::taskbar::Edge,
     leftwards: bool,
 ) -> (crate::raster::Rect, crate::raster::Rect) {
-    use crate::raster::Rect;
-    use smithay::desktop::{PopupKind, PopupManager};
-    use wayland_protocols::xdg::shell::client::xdg_positioner::{
-        Anchor, ConstraintAdjustment, Gravity,
-    };
     let mut config = crate::config::Config::default();
     config.taskbar.position = edge;
     let mut h = crate::harness::Harness::with_config(config);
@@ -693,11 +691,6 @@ fn menu_by_the_bar(
 
 #[test]
 fn a_menu_anchored_on_the_part_of_a_window_over_the_next_screen_opens_there() {
-    use crate::raster::Rect;
-    use smithay::desktop::{PopupKind, PopupManager};
-    use wayland_protocols::xdg::shell::client::xdg_positioner::{
-        Anchor, ConstraintAdjustment, Gravity,
-    };
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let right = h.output("TEST-2", 1024, 768);
@@ -1014,7 +1007,6 @@ fn a_window_that_sized_itself_keeps_that_size_when_restored() {
 
 #[test]
 fn a_client_name_is_read_up_to_1024_chars() {
-    use super::{NAME_CAP, capped};
     assert_eq!(NAME_CAP, 1024);
     let long: String = "中".repeat(3000);
     assert_eq!(capped(long).chars().count(), 1024);
@@ -1109,7 +1101,6 @@ fn a_toplevel_that_takes_back_its_maximize_before_mapping_is_left_its_own_size()
 
 #[test]
 fn a_fixed_size_toplevel_asking_to_open_maximized_is_refused_and_sized_to_its_fixed_size() {
-    use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as Xdg;
     let mut h = forgetful();
     let mut c = h.connect();
     let t = h.open_toplevel(&mut c, "fixed", |t| {
@@ -1531,7 +1522,6 @@ fn escape_on_an_x11_keyboard_size_with_no_arrow_clears_the_anchor() {
 /// A window on B-1 pressed and released on its right border: an xdg toplevel with no motion, or
 /// for `x11` an X11 window dragged wider whose size lands before the release. Then B-1 goes.
 fn released_border_clears_the_anchor(x11: bool) {
-    use crate::harness::LEFT;
     let mut h = crate::harness::Harness::new();
     let a = h.output("A-1", 1920, 1080);
     let b = h.output("B-1", 1920, 1080);
@@ -1806,7 +1796,6 @@ fn shows(win: &super::Window, s: Shown) -> bool {
 /// What disagrees among `w`'s state fields, its frame, the scene, the focus and the client's
 /// pending xdg state.
 fn state_faults(h: &crate::harness::Harness, w: super::WindowId) -> Vec<&'static str> {
-    use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as Xdg;
     let s = &h.state;
     let win = s.win(w).unwrap();
     let (max, full, suspended) = win.xdg().unwrap().with_pending_state(|p| {
@@ -1917,7 +1906,6 @@ fn rolling_up_keeps_the_width_and_client_size_and_asks_the_client_nothing() {
 
 #[test]
 fn a_rolled_up_window_gives_its_client_no_input_and_keeps_its_caption() {
-    use reprisekit::classic::frame::FrameHit;
     let (mut h, mut c, t) = shade_setup();
     let surface = c.side.shells[t.shell].surface.clone();
     assert_eq!(c.side.keyboard_focus.as_ref(), Some(&surface));
@@ -2016,7 +2004,6 @@ fn bringing_a_rolled_up_window_up_from_its_task_button_rolls_it_down() {
 
 #[test]
 fn a_minimize_asks_only_the_outputs_it_changes() {
-    use crate::backend::{take_asks, take_scene_outputs};
     let config =
         crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").expect("config");
     let mut h = crate::harness::Harness::with_config(config);
@@ -2087,7 +2074,6 @@ fn main_elsewhere(h: &mut crate::harness::Harness, c: &mut crate::harness::TestC
 
 #[test]
 fn a_window_without_a_task_button_maps_hides_and_closes_asking_only_its_output() {
-    use crate::backend::{take_asks, take_scene_outputs};
     let (mut h, mut c) = side_by_side();
     main_elsewhere(&mut h, &mut c);
     let t = h.map_toplevel_after(&mut c, "app", 300, 200, |h, c, t| {
@@ -2179,7 +2165,6 @@ fn a_window_whose_surface_goes_before_its_role_asks_its_output() {
 
 #[test]
 fn putting_a_window_on_top_asks_only_its_output() {
-    use crate::backend::take_scene_outputs;
     let (mut h, _c, a, b) = one_on_each();
     h.state.set_on_top(a.id, true);
     assert_eq!(take_scene_outputs(), ["TEST-1"]);
@@ -2189,7 +2174,6 @@ fn putting_a_window_on_top_asks_only_its_output() {
 
 #[test]
 fn rolling_a_window_up_and_down_asks_only_its_output() {
-    use crate::backend::take_scene_outputs;
     let (mut h, _c, a, _b) = one_on_each();
     h.state.set_shaded(a.id, true);
     assert!(h.state.win(a.id).is_some_and(|w| w.shaded));
@@ -2200,7 +2184,6 @@ fn rolling_a_window_up_and_down_asks_only_its_output() {
 
 #[test]
 fn a_window_taking_its_own_frame_asks_only_its_output() {
-    use crate::backend::take_scene_outputs;
     let (mut h, _c, _a, b) = one_on_each();
     h.state.set_csd(b.id, true);
     assert!(h.state.win(b.id).is_some_and(|w| w.csd));
@@ -2563,8 +2546,6 @@ fn task_button(h: &mut crate::harness::Harness, w: super::WindowId) {
 /// The taskbar's keys on the button holding `w`, then Enter, and Enter on `w`'s row when the
 /// button lists a group.
 fn enter_on_task_button(h: &mut crate::harness::Harness, w: super::WindowId) {
-    use crate::menuview::MenuKind;
-    use crate::taskbar::WindowListRow;
     let bar = &h.state.bars[0];
     let i =
         (bar.slots.iter()).position(|s| s.windows.contains(&w)).expect("the window's task button");
@@ -2998,7 +2979,6 @@ fn a_modal_box_whose_role_was_made_before_its_sibling_comes_up_over_it_when_mapp
     let (mut c, paint) = h.client("test.app", 400, 300);
     let mut save_as = None;
     let replace = h.map_toplevel_after(&mut c, "test.app", 120, 60, |hs, c, t| {
-        use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
         let owner = c.side.shells[paint.shell].toplevel.clone();
         let toplevel = c.side.shells[t.shell].toplevel.clone();
         toplevel.set_parent(Some(&owner));
@@ -3043,8 +3023,6 @@ fn map_consent_over(
     p: &mut crate::harness::TestClient,
     parent: crate::harness::Toplevel,
 ) -> crate::harness::Toplevel {
-    use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
-    use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
     h.map_toplevel_after(p, crate::mapfocus::CONSENT_APP_ID, 300, 150, |hs, p, t| {
         let toplevel = p.side.shells[t.shell].toplevel.clone();
         let wm: XdgWmDialogV1 = p.bind("xdg_wm_dialog_v1", 1);
@@ -3161,7 +3139,6 @@ fn a_focused_modal_box_stacks_over_an_on_top_window_until_the_focus_leaves() {
 
 #[test]
 fn a_box_answering_end_task_stacks_over_an_on_top_task_manager_while_it_has_the_keyboard() {
-    use crate::window::FIXED_DIALOG_TAG;
     const EDITOR: i32 = i32::MAX - 820;
     const TASKMGR: i32 = i32::MAX - 821;
     let mut h = forgetful();
@@ -3353,7 +3330,6 @@ fn map_loose_modal(
     h: &mut crate::harness::Harness,
     c: &mut crate::harness::TestClient,
 ) -> crate::harness::Toplevel {
-    use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
     h.map_toplevel_after(c, "test.app", 120, 60, |hs, c, t| {
         let toplevel = c.side.shells[t.shell].toplevel.clone();
         let wm: XdgWmDialogV1 = c.bind("xdg_wm_dialog_v1", 1);
@@ -3928,9 +3904,7 @@ fn a_half_snapped_frame_switch_keeps_its_zone() {
 
 #[test]
 fn a_minimized_window_closed_from_outside_comes_up_when_its_save_box_maps() {
-    use crate::menuview::MenuKind;
     use crate::winmenu::WindowMenuRow;
-    use reprisebus::tray::WindowAct;
     const EDITOR: i32 = i32::MAX - 917;
     const TASKMGR: i32 = i32::MAX - 918;
     #[derive(Debug, Clone, Copy)]
@@ -3984,8 +3958,6 @@ fn a_minimized_window_closed_from_outside_comes_up_when_its_save_box_maps() {
 
 #[test]
 fn close_group_on_minimized_windows_that_close_without_asking_brings_none_up() {
-    use crate::menuview::MenuKind;
-    use crate::taskbar::WindowListRow;
     let mut config = crate::config::Config::default();
     config.taskbar.pinned = false;
     config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
@@ -4018,7 +3990,6 @@ fn close_group_on_minimized_windows_that_close_without_asking_brings_none_up() {
 
 #[test]
 fn the_save_box_of_a_hidden_tab_closed_from_outside_brings_the_tab_up() {
-    use reprisebus::tray::WindowAct;
     let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("test.a", 500, 300);
     let b = h.map_toplevel(&mut c, "test.b", 500, 300);
     h.state.join_tabs(b.id, a.id, usize::MAX, false);
@@ -4037,7 +4008,6 @@ fn the_save_box_of_a_hidden_tab_closed_from_outside_brings_the_tab_up() {
 
 #[test]
 fn a_hidden_tab_closed_on_the_strip_comes_up_when_its_save_box_maps() {
-    use crate::harness::LEFT;
     use crate::input::BTN_MIDDLE;
     for (button, on_close_box) in [(LEFT, true), (BTN_MIDDLE, false)] {
         let (mut h, mut c, a) =
@@ -4169,7 +4139,6 @@ fn snap_assist_on_the_next_zone_still_goes_for_a_window_closed_on_the_zone_befor
 
 #[test]
 fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab() {
-    use reprisebus::tray::WindowAct;
     use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server as wlr;
     use wlr::zwlr_foreign_toplevel_handle_v1::Request;
     type Way = (&'static str, fn(&mut crate::compositor::State, super::WindowId));
@@ -4202,7 +4171,6 @@ fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab() {
 
 #[test]
 fn a_key_into_the_shown_tab_after_a_close_keeps_the_closed_tabs_box_hidden() {
-    use reprisebus::tray::WindowAct;
     let (mut h, mut c, a) = crate::harness::Harness::new().screen_and_window("test.a", 500, 300);
     let b = h.map_toplevel(&mut c, "test.b", 500, 300);
     h.state.join_tabs(b.id, a.id, usize::MAX, false);
@@ -4234,8 +4202,6 @@ fn close_group_brings_up_each_minimized_window_of_one_program_that_answers() {
 /// `N` minimized windows of one program, closed through their button's Close Group.
 fn close_group_of_minimized<const N: usize>()
 -> (crate::harness::Harness, crate::harness::TestClient, [crate::harness::Toplevel; N]) {
-    use crate::menuview::MenuKind;
-    use crate::taskbar::WindowListRow;
     let mut config = crate::config::Config::default();
     config.taskbar.pinned = false;
     config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
@@ -4586,8 +4552,6 @@ fn a_window_asking_to_open_maximized_and_drawing_taller_than_the_work_area_hears
 
 #[test]
 fn a_modal_box_left_open_by_a_client_that_hangs_up_leaves_its_surface_held_by_nothing() {
-    use smithay::wayland::compositor::with_states;
-    use std::sync::Arc;
     struct Marker(#[allow(dead_code)] Arc<()>);
     let (mut h, mut c, main) =
         crate::harness::Harness::new().screen_and_window("test.app", 400, 300);

@@ -3525,7 +3525,6 @@ pub(crate) mod tests {
     /// A click near `t`'s bottom right corner without turning the loop, so no job's answer lands
     /// before it.
     fn click_unturned(h: &mut Harness, t: Toplevel) {
-        use smithay::backend::input::{ButtonState, InputTime};
         let w = h.state.win(t.id).expect("the window");
         let r = w.geom.client;
         let at = (f64::from(w.x + r.x + r.width - 8), f64::from(w.y + r.y + r.height - 8));
@@ -4197,6 +4196,8 @@ pub(crate) mod tests {
     }
 
     use crate::harness::{Harness, TestClient, Toplevel};
+    use smithay::backend::input::{ButtonState, InputTime};
+    use std::os::unix::fs::PermissionsExt;
 
     /// On a touchscreen: a program's `target` window behind `busy`, another program's, which holds
     /// the keyboard, and a launcher whose 200x30 panel in the top-left corner takes no keyboard.
@@ -4480,7 +4481,6 @@ pub(crate) mod tests {
     #[test]
     fn in_lock_mode_a_remote_click_on_a_launcher_lets_it_raise_a_window() {
         use crate::inputproto::InputSource;
-        use smithay::backend::input::{ButtonState, InputTime};
         let mut h = Harness::new();
         h.output("eDP-1", 1920, 1080);
         let (_portal, _lock) = h.begin_lock_mode(&[(0, 0, 1280, 720, 100)]);
@@ -4692,7 +4692,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_line_opens_a_document_and_names_a_missing_program_over_the_open_box() {
-        use std::os::unix::fs::PermissionsExt;
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
         let run = |h: &mut crate::harness::Harness| {
@@ -4988,7 +4987,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_line_in_quotes_or_with_spaces_never_runs_the_lines_of_a_document() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::harness::scratch_dir("run-document");
         for name in ["my notes.txt", "notes.txt"] {
             let doc = dir.join(name);
@@ -5015,7 +5013,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_line_that_starts_with_a_programs_path_stays_a_command() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::harness::scratch_dir("run-command");
         std::fs::create_dir_all(dir.join("tool data")).unwrap();
         let tool = dir.file("tool", "#!/bin/sh\n");
@@ -5030,7 +5027,6 @@ pub(crate) mod tests {
 
     /// Key `code` down and up without turning the loop, so no check lands in between.
     fn tap(h: &mut crate::harness::Harness, code: u32) {
-        use smithay::backend::input::InputTime;
         for pressed in [true, false] {
             h.state.with_source(crate::inputproto::InputSource::Physical, |s| {
                 s.handle_key((code + 8).into(), pressed, InputTime::now())
@@ -5210,7 +5206,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_line_records_a_document_but_not_a_program() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::harness::scratch_dir("run-line");
         let (doc, prog) = (dir.join("notes.txt"), dir.join("backup.sh"));
         std::fs::write(&doc, "").unwrap();

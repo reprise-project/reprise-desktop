@@ -1,13 +1,16 @@
 use super::gamma::{GammaStep, Lut, gamma_step, lut_from_blob};
 use super::links::{LINK_TRIES, LinkStep, link_mode, link_step};
 use super::outputs::{Scan, ScanAction, asks_scan, replaced_monitor, replug, scan_action};
-use super::render::{Due, due_now, frame_flags, waits_for_frame};
+use super::render::{Due, capture_drew, due_now, frame_flags, waits_for_frame};
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
 use super::{Ask, CrtcNow, name_gpu, pick_gpu};
+use crate::capture::Drew;
 use crate::config::OutputMode;
+use crate::glass::{Drawn, Under};
 use crate::output::ModeInfo;
 use crate::reblur::holds;
+use crate::waterview::Stepped;
 use smithay::output::{PhysicalProperties, Subpixel};
 use smithay::utils::{Point, Rectangle};
 use std::time::Duration;
@@ -78,8 +81,6 @@ fn only_pointer_asks_make_a_pointer_only_frame() {
 
 #[test]
 fn a_pointer_only_frame_shows_captures_only_the_pointer_while_scene_and_water_keep() {
-    use super::render::capture_drew;
-    use crate::{capture::Drew, waterview::Stepped};
     let still = Stepped::default();
     let moved = Stepped { moved: true, ..Stepped::default() };
     let fell = Stepped { fell: true, ..Stepped::default() };
@@ -93,7 +94,7 @@ fn a_pointer_only_frame_shows_captures_only_the_pointer_while_scene_and_water_ke
 #[test]
 fn a_cursor_move_the_commit_thread_never_takes_ends_lost() {
     use super::render::cursor_moved;
-    use crate::capture::{Drew, Ended};
+    use crate::capture::Ended;
     use smithay::backend::drm::compositor::CursorMove;
     for drew in [Drew::Pointer, Drew::Scene] {
         assert_eq!(cursor_moved(CursorMove::Unavailable, drew, |_| true), None);
@@ -139,8 +140,6 @@ fn a_capture_alone_asks_a_pointer_frame_that_shows_captures_the_scene() {
 
 #[test]
 fn a_capture_merged_with_a_content_ask_draws_one_whole_frame_that_fills_it() {
-    use super::render::capture_drew;
-    use crate::{capture::Drew, waterview::Stepped};
     let content_first = pending(&[Ask::Content], true);
     let mut capture_first = pending(&[], true);
     capture_first.asked.add(Ask::Content);
@@ -168,7 +167,6 @@ fn a_capture_merged_with_a_catch_up_blurs_the_owed_glass_in_that_frame() {
 
 #[test]
 fn a_catch_up_frame_stays_one_only_while_the_other_asks_leave_glass_as_it_was() {
-    use crate::glass::{Drawn, Under};
     assert!(asked(&[Ask::CatchUp]).catch_up);
     for other in [Ask::Pointer, Ask::Cursor, Ask::Timed, Ask::Glass] {
         assert!(asked(&[Ask::CatchUp, other]).catch_up, "{other:?} after");
@@ -191,9 +189,7 @@ fn a_catch_up_frame_stays_one_only_while_the_other_asks_leave_glass_as_it_was() 
 
 #[test]
 fn only_scene_content_and_commit_asks_may_change_what_lies_under_glass() {
-    use crate::glass::{Drawn, Under};
     use reprisescene::NodeId;
-    use smithay::utils::Rectangle;
     let mut scene = crate::compositor::DeskScene::new();
     let (a, b): (NodeId, NodeId) =
         (scene.tree_create(scene.root()).into(), scene.tree_create(scene.root()).into());

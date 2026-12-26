@@ -740,6 +740,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::take_asked_outputs;
     use reprisekit::taskbar::Edge;
     use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
 
@@ -1005,7 +1006,6 @@ mod tests {
 
     #[test]
     fn a_flyout_asks_for_frames_only_on_its_output() {
-        use crate::backend::take_asked_outputs;
         let mut h = two_outputs();
         let mut c = h.connect();
         take_asked_outputs();
@@ -1019,7 +1019,6 @@ mod tests {
 
     #[test]
     fn a_panels_menu_asks_for_frames_only_on_its_output() {
-        use crate::backend::take_asked_outputs;
         let mut h = two_outputs();
         let mut c = h.connect();
         take_asked_outputs();

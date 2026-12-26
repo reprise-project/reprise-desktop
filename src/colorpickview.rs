@@ -320,7 +320,9 @@ mod tests {
     use crate::consent::answering::Portal;
     use crate::harness::Harness;
     use crate::harness::keys::*;
+    use crate::inputproto::InputSource;
     use reprisekit::textedit::keysym;
+    use smithay::backend::input::ButtonState;
 
     fn flat(logical: (i32, i32), argb: u32) -> Still {
         Still {
@@ -379,8 +381,6 @@ mod tests {
 
     #[test]
     fn app_input_does_not_answer_a_portal_colour_pick() {
-        use crate::inputproto::InputSource;
-        use smithay::backend::input::ButtonState;
         let app = |h: &mut Harness, f: &dyn Fn(&mut State)| h.from(InputSource::App, f);
         let now = InputTime::now;
         let mut h = Harness::new();
@@ -402,9 +402,6 @@ mod tests {
 
     #[test]
     fn a_held_arrow_walks_the_loupe_for_the_user_and_not_for_an_app() {
-        use crate::consent::answering::Portal;
-        use crate::inputproto::InputSource;
-
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut portal = Portal::new(&mut h);
@@ -556,7 +553,6 @@ mod tests {
     #[test]
     fn in_lock_mode_a_remote_right_click_cancels_the_color_picker() {
         use crate::console::tests::{in_lock_mode, lock_input};
-        use smithay::backend::input::ButtonState;
         let (mut h, _portal, _lock) = in_lock_mode();
         let s = &mut h.state;
         let tree = s.scene.tree_create(s.layers.overlay);

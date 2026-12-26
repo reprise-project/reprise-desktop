@@ -437,7 +437,6 @@ fn a_window_under_its_modal_dialog_gets_the_dialog_in_place_of_its_menu() {
 
 #[test]
 fn a_press_no_program_hears_closes_the_focused_windows_lists_without_a_grab() {
-    use reprisekit::classic::frame::FrameHit;
     let (mut h, mut c, t) = one_window();
     let window = c.side.shells[t.shell].surface.clone();
     let tooltip = h.map_popup_ungrabbed(&mut c, t, (30, 10));
