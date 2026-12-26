@@ -10,6 +10,7 @@ pub fn app_of_pid(pid: u32) -> Option<String> {
 pub use reprisebus::peer::app_of_flatpak_info as app_of_info;
 
 use reprisebus::polkit::{self, Verdict};
+use reprisexdg::keyfile::group;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -101,29 +102,14 @@ fn added(conf: &str) -> Vec<Added> {
     let ids = (conf.lines())
         .filter_map(|l| l.trim().strip_prefix("[Installation \"")?.strip_suffix("\"]"));
     ids.filter_map(|id| {
-        let group = format!("Installation \"{id}\"");
+        let keys = group(conf, &format!("[Installation \"{id}\"]"));
         Some(Added {
             id: id.to_string(),
-            path: PathBuf::from(value(conf, &group, "Path")?),
-            display_name: value(conf, &group, "DisplayName").map(str::to_string),
+            path: PathBuf::from(keys.get("Path")?.as_ref()),
+            display_name: keys.get("DisplayName").map(ToString::to_string),
         })
     })
     .collect()
-}
-
-fn value<'a>(text: &'a str, group: &str, key: &str) -> Option<&'a str> {
-    let mut at = "";
-    for line in text.lines().map(str::trim) {
-        if let Some(g) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            at = g;
-        } else if at == group
-            && let Some((k, v)) = line.split_once('=')
-            && k.trim() == key
-        {
-            return Some(v.trim());
-        }
-    }
-    None
 }
 
 /// Those whose sandbox may open a Wayland connection, by id, sorted and each once.
@@ -144,9 +130,10 @@ pub fn wayland_apps(installations: &[PathBuf]) -> Vec<String> {
 fn wayland_app(dir: &Path) -> Option<String> {
     let id = dir.file_name()?.to_str().filter(|id| valid_app_id(id))?;
     let text = std::fs::read_to_string(dir.join("current/active/metadata")).ok()?;
-    let sockets = value(&text, "Context", "sockets").unwrap_or("");
-    let wayland = sockets.split(';').any(|s| s.trim() == "wayland");
-    (wayland && value(&text, "Application", "name") == Some(id)).then(|| id.to_string())
+    let context = group(&text, "[Context]");
+    let wayland = context.get("sockets")?.split(';').any(|s| s.trim() == "wayland");
+    let named = group(&text, "[Application]").get("name").is_some_and(|n| n == id);
+    (wayland && named).then(|| id.to_string())
 }
 
 /// Flatpak's app id rules: at most 255 bytes, three or more dot-separated elements of ASCII

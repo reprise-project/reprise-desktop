@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use futures_util::future::join_all;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use reprisexdg::keyfile::{self, Group};
 use zbus::{Connection, DeserializeDict, Message, OwnedObjectPath, Type};
 
 pub use ical::Occurrence;
@@ -125,31 +126,34 @@ fn decode<T: serde::de::DeserializeOwned + Type>(m: &Message) -> Result<T, Strin
 
 /// Of `sources` (UID, key file), those with a selected `[Calendar]` group, enabled along with every
 /// parent.
-fn shown_calendars<'a>(sources: &'a [(String, String)]) -> Vec<String> {
-    let files: HashMap<&'a str, KeyFile<'a>> =
-        (sources.iter()).map(|(uid, data)| (uid.as_str(), KeyFile::parse(data))).collect();
-    let enabled = |mut uid: &'a str| {
-        for _ in 0..files.len() + 1 {
-            let Some(f) = files.get(uid) else {
-                return true;
-            };
-            if f.get("Data Source", "Enabled") == Some("false") {
-                return false;
-            }
-            match f.get("Data Source", "Parent") {
-                Some(p) if !p.is_empty() => uid = p,
-                _ => return true,
-            }
-        }
-        false
-    };
+fn shown_calendars(sources: &[(String, String)]) -> Vec<String> {
+    let files: HashMap<&str, _> =
+        (sources.iter()).map(|(uid, data)| (uid.as_str(), keyfile::groups(data))).collect();
     let mut out: Vec<String> = (files.iter())
-        .filter(|(_, f)| f.has("Calendar") && f.get("Calendar", "Selected") != Some("false"))
-        .filter(|(uid, _)| enabled(uid))
+        .filter_map(|(uid, f)| Some((uid, f.get("[Calendar]")?)))
+        .filter(|(_, calendar)| calendar.get("Selected").is_none_or(|v| v != "false"))
+        .filter(|(uid, _)| enabled(&files, uid))
         .map(|(uid, _)| uid.to_string())
         .collect();
     out.sort();
     out
+}
+
+/// Source `uid` and every parent of it.
+fn enabled<'a>(files: &'a HashMap<&str, HashMap<&str, Group>>, mut uid: &'a str) -> bool {
+    for _ in 0..files.len() + 1 {
+        let Some(f) = files.get(uid).and_then(|f| f.get("[Data Source]")) else {
+            return true;
+        };
+        if f.get("Enabled").is_some_and(|v| v == "false") {
+            return false;
+        }
+        match f.get("Parent") {
+            Some(p) if !p.is_empty() => uid = p,
+            _ => return true,
+        }
+    }
+    false
 }
 
 /// Opens calendar `uid` through `factory` and closes it again.
@@ -185,35 +189,6 @@ async fn objects(
         log::debug!("calendar {uid}: close: {e}");
     }
     got
-}
-
-/// `[Group]` headers over `Key=value` lines; translated keys are skipped.
-struct KeyFile<'a>(Vec<(&'a str, &'a str, &'a str)>);
-
-impl<'a> KeyFile<'a> {
-    fn parse(text: &'a str) -> KeyFile<'a> {
-        let mut group = "";
-        let mut out = Vec::new();
-        for line in text.lines().map(str::trim) {
-            if let Some(g) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                group = g;
-            } else if let Some((k, v)) = line.split_once('=')
-                && !line.starts_with('#')
-                && !k.contains('[')
-            {
-                out.push((group, k.trim(), v.trim()));
-            }
-        }
-        KeyFile(out)
-    }
-
-    fn has(&self, group: &str) -> bool {
-        self.0.iter().any(|(g, ..)| *g == group)
-    }
-
-    fn get(&self, group: &str, key: &str) -> Option<&'a str> {
-        (self.0.iter()).find(|(g, k, _)| *g == group && *k == key).map(|(.., v)| *v)
-    }
 }
 
 /// The interfaces of one object of `GetManagedObjects`' reply.
