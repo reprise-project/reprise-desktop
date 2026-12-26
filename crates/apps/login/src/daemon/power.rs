@@ -7,7 +7,7 @@ use reprise_accounts_helper::switch::ADMIN_GROUPS;
 use repriselogin::greeter::{ErrorKind, GreeterReply, PowerAction};
 
 use super::{
-    Conversation, Daemon, Effect, LookUpKey, Phase, Purpose, REFUSE_DELAY, Timer, WorkerId,
+    Conversation, Daemon, Effect, LookUpKey, Looked, Phase, Purpose, REFUSE_DELAY, Timer, WorkerId,
 };
 use crate::worker::AUTH_FAILED;
 
@@ -42,8 +42,7 @@ impl Daemon {
         &mut self,
         now: Instant,
         worker: WorkerId,
-        uid: Option<u32>,
-        member: bool,
+        found: Looked,
         out: &mut Vec<Effect>,
     ) {
         let Some(Conversation {
@@ -58,8 +57,13 @@ impl Daemon {
         if w != worker {
             return;
         }
-        if !(member && uid == Some(pam_uid)) {
-            log::info!("{user} is not an administrator; the computer stays on");
+        if found != (Looked::Account { uid: pam_uid, member: true }) {
+            match found {
+                Looked::Failed => {
+                    log::warn!("{user}'s group look-up failed; the computer stays on")
+                }
+                _ => log::info!("{user} is not an administrator; the computer stays on"),
+            }
             return self.refuse_admin(now, worker, out);
         }
         let c = self.conversation.take().expect("conversation");

@@ -28,8 +28,10 @@ fn admin_groups(user: &str) -> Vec<Effect> {
     }]
 }
 
-fn member(uid: Option<u32>, member: bool) -> Input {
-    Input::Member { key: LookUpKey::Admin(CHECK), uid, member, failed: false }
+const ANNA_ADMIN: Looked = Looked::Account { uid: 1000, member: true };
+
+fn looked(found: Looked) -> Input {
+    Input::Member { key: LookUpKey::Admin(CHECK), found }
 }
 
 fn auth_failed() -> Effect {
@@ -76,7 +78,7 @@ fn an_administrators_password_shuts_down() {
     assert_eq!(run.worker(2, authed("anna", 1000)), admin_groups("anna"));
     assert_eq!(run.exited(2), vec![], "the check worker ends by itself");
     assert_eq!(
-        run.on(member(Some(1000), true)),
+        run.on(looked(ANNA_ADMIN)),
         vec![Effect::Reply(GreeterReply::Success), Effect::Power(PowerAction::PowerOff),],
         "Success goes out before the power action"
     );
@@ -138,14 +140,19 @@ fn assert_refused_at_the_delay(run: &mut Run) {
 
 #[test]
 fn a_non_administrator_is_refused_like_a_wrong_password() {
-    // Not in the group, an account gone since PAM, and a uid other than PAM's.
-    for (uid, is_member) in [(Some(1001), false), (None, false), (Some(1005), true)] {
+    // Not in the group, an account gone since PAM, a uid other than PAM's, and no answer.
+    for found in [
+        Looked::Account { uid: 1001, member: false },
+        Looked::Missing,
+        Looked::Account { uid: 1005, member: true },
+        Looked::Failed,
+    ] {
         let mut run = answered_as("bert");
         assert_eq!(
             after(&mut run, Duration::from_millis(100)).worker(2, authed("bert", 1001)),
             admin_groups("bert")
         );
-        let effects = run.on(member(uid, is_member));
+        let effects = run.on(looked(found));
         assert_held(&effects);
         assert_refused_at_the_delay(&mut run);
     }
@@ -213,7 +220,7 @@ fn a_cancelled_administrator_check_turns_nothing_off() {
         run.greeter(GreeterRequest::CancelSession),
         vec![Effect::Kill(CHECK), Effect::Reply(GreeterReply::Success)]
     );
-    assert_eq!(run.on(member(Some(1000), true)), vec![]);
+    assert_eq!(run.on(looked(ANNA_ADMIN)), vec![]);
 }
 
 #[test]
@@ -245,5 +252,5 @@ fn a_greeter_gone_mid_check_turns_nothing_off() {
     assert_eq!(run.worker(2, authed("anna", 1000)), admin_groups("anna"));
     run.exited(1);
     assert!(run.d.conversation.is_none());
-    assert_eq!(run.on(member(Some(1000), true)), []);
+    assert_eq!(run.on(looked(ANNA_ADMIN)), []);
 }

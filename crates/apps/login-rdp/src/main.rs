@@ -282,10 +282,10 @@ async fn connection(arrival: Arrival, ctx: Rc<Ctx>, conns: Conns, limits: Rc<Ref
         return;
     };
     match verdict {
-        Some(FrontEvent::Denied { backoff_s, .. }) => {
+        Some(FrontEvent::Denied { backoff_s, verified, .. }) => {
             log::info!("{peer}: the logon was refused");
             back_off(&limits, peer, backoff_s);
-            accept::deny(pending).await;
+            accept::deny(pending, verified).await;
         }
         Some(FrontEvent::Accepted { .. }) => hand_off(&ctx, peer, pending),
         Some(_) | None => {}

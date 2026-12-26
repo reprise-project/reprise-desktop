@@ -94,7 +94,7 @@ fn looked_up(conn: u64, user: &str) -> Vec<Effect> {
 }
 
 fn member(conn: u64, uid: u32) -> Input {
-    Input::Member { key: LookUpKey::Conn(conn), uid: Some(uid), member: true, failed: false }
+    Input::Member { key: LookUpKey::Conn(conn), found: Looked::Account { uid, member: true } }
 }
 
 fn remote_spawn(w: u32, mode: Mode, user: &str, from: u8) -> Vec<Effect> {
@@ -130,7 +130,12 @@ pub(super) fn front(event: FrontEvent) -> Effect {
 }
 
 fn denied(conn: u64, backoff_s: u32) -> Vec<Effect> {
-    vec![front(FrontEvent::Denied { conn, backoff_s })]
+    vec![front(FrontEvent::Denied { conn, backoff_s, verified: false })]
+}
+
+/// Refused after its `Verified`.
+fn denied_verified(conn: u64) -> Effect {
+    front(FrontEvent::Denied { conn, backoff_s: 0, verified: true })
 }
 
 pub(super) fn ready(conn: u64, user: &str) -> Input {

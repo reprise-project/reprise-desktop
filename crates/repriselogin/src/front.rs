@@ -48,7 +48,7 @@ pub enum FrontEvent {
     Passwords { users: Vec<NlaUser> },
     Verified { conn: u64 },
     Accepted { conn: u64 },
-    Denied { conn: u64, backoff_s: u32 },
+    Denied { conn: u64, backoff_s: u32, verified: bool },
 }
 
 /// `nt_hash` is 32 uppercase hex characters.
@@ -80,8 +80,8 @@ mod tests {
     fn wire_shapes_are_pinned() {
         assert_eq!(body(&FrontRequest::Hello), r#""hello""#);
         assert_eq!(
-            body(&FrontEvent::Denied { conn: 7, backoff_s: 4 }),
-            r#"{"denied":{"conn":7,"backoff_s":4}}"#
+            body(&FrontEvent::Denied { conn: 7, backoff_s: 4, verified: false }),
+            r#"{"denied":{"conn":7,"backoff_s":4,"verified":false}}"#
         );
         assert_eq!(
             body(&FrontEvent::Passwords {

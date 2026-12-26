@@ -157,6 +157,7 @@ Common entries:
 - `ADDRESS: refused: the client requires NLA or RDP security; choose TLS security in its settings`: switch the client to TLS.
 - `ADDRESS: refused: the client left when offered TLS security, so it requires NLA, ...`: set a Remote Desktop password for that user, or switch the client to TLS.
 - `ADDRESS: closed; IP has N s of back-off left after failed logins`: too many failed logins from that address.
+- `a remote login from ADDRESS did not reach its session within 8s`: the session started too slowly, as the first one after a boot can. It goes on starting, so log in again to join it.
 - `pam_unix(reprise-rdp:account): setuid failed: Operation not permitted`: harmless, at each accepted password.
 - `the encoder probe ended without an answer` or `the encoder probe: it did not end in time`: a graphics driver crashed or hung. The server tests again after 1 s and 10 s; until one test succeeds, clients get bitmaps.
 - `encoder NAME is unavailable here; using LABEL`, `LABEL failed, using LABEL instead` and `H.264 failed, sending bitmaps from now on`: the encoder needs a package from [install.md](install.md#optional).

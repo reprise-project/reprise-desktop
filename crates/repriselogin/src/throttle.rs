@@ -88,6 +88,11 @@ impl<K: Eq + Hash + Clone> Throttle<K> {
     pub fn succeeded(&mut self, peer: K, attempt: Attempt, now: Instant) {
         self.forget(now);
         self.peers.remove(&peer);
+        self.spare_others(attempt);
+    }
+
+    /// Takes `attempt`'s failure out of the pause of every login; its own source still backs off.
+    pub fn spare_others(&mut self, attempt: Attempt) {
         if let Some(i) = self.recent.iter().rposition(|&t| t == attempt.0) {
             self.recent.remove(i);
         }

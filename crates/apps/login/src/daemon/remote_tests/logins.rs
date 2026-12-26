@@ -208,12 +208,15 @@ fn two_logins_for_one_user_while_their_session_starts_share_it() {
 
 #[test]
 fn every_refusal_waits_the_refuse_delay() {
-    let not_member =
-        Input::Member { key: LookUpKey::Conn(7), uid: Some(ANNA), member: false, failed: false };
-    let unknown =
-        Input::Member { key: LookUpKey::Conn(7), uid: None, member: false, failed: false };
-    let root = Input::Member { key: LookUpKey::Conn(7), uid: Some(0), member: true, failed: false };
-    for answer in [not_member, unknown, root] {
+    let not_member = Input::Member {
+        key: LookUpKey::Conn(7),
+        found: Looked::Account { uid: ANNA, member: false },
+    };
+    let unknown = Input::Member { key: LookUpKey::Conn(7), found: Looked::Missing };
+    let root =
+        Input::Member { key: LookUpKey::Conn(7), found: Looked::Account { uid: 0, member: true } };
+    let failed_look_up = Input::Member { key: LookUpKey::Conn(7), found: Looked::Failed };
+    for answer in [not_member, unknown, root, failed_look_up] {
         let mut run = remote_run(enabled());
         assert_eq!(run.on(tls(7, "anna", "pw")), looked_up(7, "anna"));
         assert_eq!(run.on(answer), []);
@@ -244,47 +247,41 @@ fn a_refusal_decided_after_the_refuse_delay_goes_out_at_once() {
 }
 
 #[test]
-fn tls_failures_back_off_the_address_and_a_pause_stops_every_tls_login() {
-    let mut run = remote_run(enabled());
-    let not_member = |conn| Input::Member {
-        key: LookUpKey::Conn(conn),
-        uid: Some(ANNA),
-        member: false,
-        failed: false,
-    };
-    for conn in 1..=4 {
-        assert_eq!(run.on(tls(conn, "anna", "pw")), looked_up(conn, "anna"));
-        run.on(not_member(conn));
-    }
-    assert_eq!(
-        run.on(tls(5, "anna", "pw")),
-        armed(5),
-        "the fifth login after four failures is refused without a look-up"
-    );
-    match run.after(REFUSE_DELAY).fire(Timer::Refuse(5)).as_slice() {
-        [Effect::ToFront(FrontEvent::Denied { conn: 5, backoff_s })] => assert!(*backoff_s > 0),
-        other => panic!("{other:?}"),
-    }
+fn refused_logins_back_off_their_address_and_pause_every_other_unless_the_look_up_failed() {
+    for (found, pauses) in [
+        (Looked::Account { uid: ANNA, member: false }, true),
+        (Looked::Missing, true),
+        (Looked::Failed, false),
+    ] {
+        let mut run = remote_run(enabled());
+        for conn in 1..=4 {
+            assert_eq!(run.on(tls(conn, "anna", "pw")), looked_up(conn, "anna"));
+            run.on(Input::Member { key: LookUpKey::Conn(conn), found });
+        }
+        assert_eq!(run.on(tls(5, "anna", "pw")), armed(5), "{found:?}: no look-up, it must wait");
+        assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(5)), denied(5, 2), "{found:?}");
 
-    let mut run = remote_run(enabled());
-    for n in 1..=PAUSE_AFTER as u8 {
-        let conn = u64::from(n);
-        assert_eq!(run.on(tls_from(conn, n, "anna", "pw")), looked_up(conn, "anna"));
-        run.on(not_member(conn));
-        run.after(Duration::from_secs(30));
+        let mut run = remote_run(enabled());
+        for n in 1..=PAUSE_AFTER as u8 {
+            let conn = u64::from(n);
+            assert_eq!(run.on(tls_from(conn, n, "anna", "pw")), looked_up(conn, "anna"));
+            run.on(Input::Member { key: LookUpKey::Conn(conn), found });
+            run.after(Duration::from_secs(30));
+        }
+        let want = if pauses { armed(11) } else { looked_up(11, "anna") };
+        let effects = run.on(tls_from(11, 11, "anna", "pw"));
+        assert_eq!(effects, want, "{found:?}: an address that never failed");
+        if pauses {
+            assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(11)), denied(11, 0));
+        }
     }
-    let effects = run.on(tls_from(11, 11, "anna", "pw"));
-    assert_eq!(effects, armed(11), "a pause refuses an address that never failed");
-    assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(11)), denied(11, 0));
 }
 
 #[test]
 fn tls_and_nla_logins_back_off_and_pause_each_on_their_own_failures() {
     let not_member = |conn| Input::Member {
         key: LookUpKey::Conn(conn),
-        uid: Some(ANNA),
-        member: false,
-        failed: false,
+        found: Looked::Account { uid: ANNA, member: false },
     };
     type Login = fn(u64, u8, &str, &str) -> Input;
     let kinds: [(&str, Login, Login); 2] =
@@ -332,7 +329,7 @@ fn max_sessions_refuses_a_new_session_but_not_an_existing_one() {
     let mut run = anna_recovered(remote, "c1", Mode::Login.service());
     let effects = run.verify(7, 1, "carl", CARL);
     assert_eq!(effects, [front(FrontEvent::Verified { conn: 7 }), to_worker(1, ToWorker::Cancel)]);
-    assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
+    assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), [denied_verified(7)]);
     assert_eq!(
         run.verify(8, 2, "anna", ANNA),
         [
@@ -348,10 +345,7 @@ fn a_hand_over_not_taken_by_the_deadline_is_denied_and_the_session_kept() {
     let mut run = remote_run(enabled());
     run.anna_in_background(7, 2);
     let effects = run.after(HANDOVER_DEADLINE).fire(Timer::Handover(7));
-    assert_eq!(
-        effects,
-        [front(FrontEvent::Denied { conn: 7, backoff_s: 0 }), Effect::DropConn { conn: 7 },]
-    );
+    assert_eq!(effects, [denied_verified(7), Effect::DropConn { conn: 7 },]);
     assert!(run.d.sessions.by_id("c2").is_some());
     assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), []);
     assert_eq!(run.on(ready(7, "anna")).last(), Some(&Effect::DropConn { conn: 7 }));
@@ -541,7 +535,7 @@ fn wrong_logins_are_logged_with_their_address_but_not_each_and_never_with_what_w
         }
         if conn == 1 {
             let key = LookUpKey::Conn(conn);
-            run.on(Input::Member { key, uid: None, member: false, failed: false });
+            run.on(Input::Member { key, found: Looked::Missing });
             continue;
         }
         let effects = run.on(member(conn, ANNA));
@@ -655,8 +649,7 @@ fn a_login_whose_user_has_the_most_hand_overs_untaken_is_denied_and_leaves_its_p
     for conn in 1..=4 {
         assert_eq!(run.on(ready(conn, "anna")), [Effect::Forward { conn, uid: ANNA }]);
     }
-    let mut want = denied(5, 0);
-    want.push(Effect::DropConn { conn: 5 });
+    let want = [denied_verified(5), Effect::DropConn { conn: 5 }];
     assert_eq!(run.on(ready(5, "anna")), want);
     assert_eq!(run.on(tls(5, "anna", "pw")), looked_up(5, "anna"), "conn 5 is free again");
 }
@@ -693,9 +686,7 @@ fn every_refusal_from_one_address_carries_the_back_off_of_its_authenticate() {
             run.on(tls(conn, "anna", "pw"));
             run.on(Input::Member {
                 key: LookUpKey::Conn(conn),
-                uid: Some(ANNA),
-                member: false,
-                failed: false,
+                found: Looked::Account { uid: ANNA, member: false },
             });
         }
         run.on(tls(4, "anna", "pw"));
@@ -709,14 +700,14 @@ fn every_refusal_from_one_address_carries_the_back_off_of_its_authenticate() {
             run.after(Duration::from_millis(50));
             run.on(Input::Member {
                 key: LookUpKey::Conn(4),
-                uid: Some(ANNA),
-                member: false,
-                failed: false,
+                found: Looked::Account { uid: ANNA, member: false },
             });
             run.after(REFUSE_DELAY - Duration::from_millis(50));
         }
         match run.fire(Timer::Refuse(4)).as_slice() {
-            [Effect::ToFront(FrontEvent::Denied { conn: 4, backoff_s })] => *backoff_s,
+            [Effect::ToFront(FrontEvent::Denied { conn: 4, backoff_s, verified: false })] => {
+                *backoff_s
+            }
             other => panic!("{other:?}"),
         }
     };
@@ -766,12 +757,7 @@ fn addresses_in_one_ipv6_64_back_off_together() {
             secret: Secret::Password(Zeroizing::new("pw".into())),
         })
     };
-    let no_account = |conn| Input::Member {
-        key: LookUpKey::Conn(conn),
-        uid: None,
-        member: false,
-        failed: false,
-    };
+    let no_account = |conn| Input::Member { key: LookUpKey::Conn(conn), found: Looked::Missing };
     let looks_up = |effects: &[Effect]| effects.iter().any(|e| matches!(e, Effect::LookUp { .. }));
     let mut run = remote_run(enabled());
     for conn in 1..=4 {

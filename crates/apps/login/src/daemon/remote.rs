@@ -19,8 +19,8 @@ use zeroize::Zeroizing;
 
 use super::account::{Accounts, Heard, hear};
 use super::{
-    Conversation, Daemon, Effect, GREETER_VT, Job, NO_VT, Phase, START_WAIT, SessionWorker, Timer,
-    WORKER_ENDED, WorkerId, World,
+    Conversation, Daemon, Effect, GREETER_VT, Job, LOOK_UP_FAILED, Looked, NO_VT, Phase,
+    START_WAIT, SessionWorker, Timer, WORKER_ENDED, WorkerId, World,
 };
 use crate::table::SessionEntry;
 use crate::vt;
@@ -188,9 +188,18 @@ struct Login {
     /// `Denied`'s back-off as the address stood after this `Authenticate`, so it is the
     /// same whatever refuses the login and whenever.
     backoff_s: u32,
+    /// `Verified` went out.
+    verified: bool,
     step: Step,
     /// Its group look-up is still out, given up or not; it counts among `MAX_REMOTE_CHECKS`.
     looking_up: bool,
+}
+
+impl Login {
+    fn denied(&self, conn: u64) -> Effect {
+        let &Login { backoff_s, verified, .. } = self;
+        Effect::ToFront(FrontEvent::Denied { conn, backoff_s, verified })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -309,25 +318,23 @@ impl Daemon {
         }
     }
 
-    #[expect(clippy::too_many_arguments, reason = "the fields of one Input::Member")]
     pub(super) fn listed_member(
         &mut self,
         now: Instant,
         uid: u32,
         generation: u32,
-        found: Option<u32>,
-        member: bool,
-        failed: bool,
+        found: Looked,
         out: &mut Vec<Effect>,
     ) {
         let l = &mut self.remote.listing;
         if generation != l.generation || !l.awaiting.remove(&uid) {
             return;
         }
+        let failed = found == Looked::Failed;
         l.failed |= failed;
         if let Some(p) = self.remote.passwords.iter().find(|p| p.uid == uid) {
             let (user, group) = (&p.user, &self.config.remote.group);
-            let listed = uid != 0 && found == Some(uid) && member;
+            let listed = uid != 0 && found == Looked::Account { uid, member: true };
             let changed = match listed {
                 true => self.remote.listed.insert(uid),
                 false => self.remote.listed.remove(&uid),
@@ -335,8 +342,10 @@ impl Daemon {
             if changed || failed {
                 let why = match found {
                     _ if listed => format!("{user} is in {group}"),
-                    _ if failed => format!("{user}'s group look-up failed"),
-                    Some(f) if f == uid => format!("{user} is not in {group}"),
+                    Looked::Failed => format!("{user}'s group look-up failed"),
+                    Looked::Account { uid: f, .. } if f == uid => {
+                        format!("{user} is not in {group}")
+                    }
                     _ => format!("{user}'s account is gone or has another uid"),
                 };
                 let (level, what) = match listed {
@@ -351,12 +360,12 @@ impl Daemon {
             }
             let l = &mut self.remote.listing;
             match found {
-                _ if failed => {}
-                Some(f) if f == uid => {
+                Looked::Failed => {}
+                Looked::Account { uid: f, .. } if f == uid => {
                     l.missing.remove(&uid);
                 }
-                Some(_) => self.drop_passwords(|p| p.uid == uid, out),
-                None => {
+                Looked::Account { .. } => self.drop_passwords(|p| p.uid == uid, out),
+                Looked::Missing => {
                     l.missing.entry(uid).or_insert(now);
                     l.missed.insert(uid);
                 }
@@ -426,19 +435,12 @@ impl Daemon {
     }
 
     /// A failed look-up of `user` says nothing either way.
-    fn check_listed(
-        &mut self,
-        user: &str,
-        found: Option<u32>,
-        member: bool,
-        failed: bool,
-        out: &mut Vec<Effect>,
-    ) {
+    fn check_listed(&mut self, user: &str, found: Looked, out: &mut Vec<Effect>) {
         let Some(p) = self.remote.passwords.iter().find(|p| p.user == user) else {
             return;
         };
-        let member = p.uid != 0 && found == Some(p.uid) && member;
-        if !failed && member != self.remote.listed.contains(&p.uid) {
+        let member = p.uid != 0 && found == Looked::Account { uid: p.uid, member: true };
+        if found != Looked::Failed && member != self.remote.listed.contains(&p.uid) {
             self.look_up_listed(out);
         }
     }
@@ -479,11 +481,11 @@ impl Daemon {
                 out.push(Effect::Front(FrontUnit::Stop));
                 let pending: Vec<_> = (self.remote.logins.iter())
                     .filter(|(_, l)| !matches!(l.step, Step::Forwarding { .. }))
-                    .map(|(&conn, l)| (conn, l.backoff_s))
+                    .map(|(&conn, l)| (conn, l.denied(conn)))
                     .collect();
-                for (conn, backoff_s) in pending {
+                for (conn, denied) in pending {
                     self.forget(conn, out);
-                    out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
+                    out.push(denied);
                 }
                 let keep: BTreeSet<u32> = self.sessions.iter().map(|e| e.uid).collect();
                 self.remote.linked.retain(|uid| keep.contains(uid));
@@ -622,6 +624,7 @@ impl Daemon {
                 attempt: None,
                 nla,
                 backoff_s: 0,
+                verified: false,
                 step: Step::LookingUp,
                 looking_up: false,
             },
@@ -690,15 +693,7 @@ impl Daemon {
         (checks >= MAX_REMOTE_CHECKS).then_some("too many remote logins are being checked")
     }
 
-    pub(super) fn member(
-        &mut self,
-        now: Instant,
-        conn: u64,
-        uid: Option<u32>,
-        member: bool,
-        failed: bool,
-        out: &mut Vec<Effect>,
-    ) {
+    pub(super) fn member(&mut self, now: Instant, conn: u64, found: Looked, out: &mut Vec<Effect>) {
         let Some(l) = self.remote.logins.get_mut(&conn) else {
             return;
         };
@@ -706,16 +701,26 @@ impl Daemon {
         if l.step != Step::LookingUp {
             return;
         }
-        let user = l.user.clone();
-        self.check_listed(&user, uid, member, failed, out);
-        let uid = match uid {
-            None => return self.refuse(now, conn, "no such account", out),
-            Some(0) => return self.refuse(now, conn, "root never logs in remotely", out),
-            Some(_) if !member => {
+        let (user, nla) = (l.user.clone(), l.nla);
+        // With a directory service down, a local account is found and any other name fails, so the
+        // address backs off as after a wrong password: else its back-off tells which names exist.
+        if found == Looked::Failed
+            && let Some(attempt) = l.attempt.take()
+        {
+            self.remote.throttle_mut(nla).spare_others(attempt);
+        }
+        self.check_listed(&user, found, out);
+        let uid = match found {
+            Looked::Failed => return self.refuse(now, conn, LOOK_UP_FAILED, out),
+            Looked::Missing => return self.refuse(now, conn, "no such account", out),
+            Looked::Account { uid: 0, .. } => {
+                return self.refuse(now, conn, "root never logs in remotely", out);
+            }
+            Looked::Account { member: false, .. } => {
                 let why = "the account is not in the remote logins' group";
                 return self.refuse(now, conn, why, out);
             }
-            Some(uid) => uid,
+            Looked::Account { uid, .. } => uid,
         };
         let l = self.remote.logins.get_mut(&conn).expect("login");
         let mode = match l.nla.then(|| l.secret.take()).flatten() {
@@ -813,6 +818,7 @@ impl Daemon {
             return;
         };
         out.push(Effect::ToFront(FrontEvent::Verified { conn }));
+        l.verified = true;
         if let Some(attempt) = l.attempt.take() {
             let throttle = match l.nla {
                 true => &mut self.remote.nla_throttle,
@@ -1001,10 +1007,9 @@ impl Daemon {
     }
 
     fn deny(&mut self, conn: u64, out: &mut Vec<Effect>) {
-        if let Some(Login { step: Step::Refused, backoff_s, .. }) = self.remote.logins.get(&conn) {
-            let backoff_s = *backoff_s;
+        if let Some(l) = self.remote.logins.get(&conn).filter(|l| l.step == Step::Refused) {
+            out.push(l.denied(conn));
             self.remote.logins.remove(&conn);
-            out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
         }
     }
 
@@ -1041,10 +1046,10 @@ impl Daemon {
             "a remote login from {} did not reach its session within {HANDOVER_DEADLINE:?}",
             l.peer
         );
-        let backoff_s = l.backoff_s;
+        let denied = l.denied(conn);
         self.forget(conn, out);
         self.remote.logins.remove(&conn);
-        out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
+        out.push(denied);
         out.push(Effect::DropConn { conn });
     }
 
@@ -1091,7 +1096,7 @@ impl Daemon {
                     return out.push(Effect::DropConn { conn });
                 }
                 let Step::Accepted { uid } = l.step else { unreachable!() };
-                let (peer, backoff_s) = (l.peer, l.backoff_s);
+                let (peer, denied) = (l.peer, l.denied(conn));
                 let untaken = self.conns(Step::Forwarding { uid }).len();
                 if self.sessions.by_uid(uid).is_none() || untaken >= MAX_FORWARDS {
                     log::info!(
@@ -1099,7 +1104,7 @@ impl Daemon {
                          ended or left {untaken} others untaken"
                     );
                     self.remote.logins.remove(&conn);
-                    out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
+                    out.push(denied);
                     return out.push(Effect::DropConn { conn });
                 }
                 self.set_step(conn, Step::Forwarding { uid });

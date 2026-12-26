@@ -895,9 +895,9 @@ pub fn blank_password(pdu: &[u8]) -> io::Result<Vec<u8>> {
     ironrdp_core::encode_vec(&X224(blanked)).map_err(|e| invalid(&e))
 }
 
-pub async fn deny(mut pending: Pending) {
+pub async fn deny(mut pending: Pending, verified: bool) {
     let farewell = async {
-        match logon_failed(&mut pending.acceptor) {
+        match logon_failed(&mut pending.acceptor, verified) {
             Ok(told) => {
                 let _ = pending.tls.write_all(&told).await;
             }
@@ -909,19 +909,19 @@ pub async fn deny(mut pending: Pending) {
 }
 
 /// The access-denied error info for a client that announced Set Error Info; otherwise, at
-/// Licensing, the licence, a logon error (Save Session Info) and Set Error Info.
-fn logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
+/// Licensing, the licence, a bad password unless `verified`, and Set Error Info.
+fn logon_failed(acceptor: &mut Acceptor, verified: bool) -> io::Result<Vec<u8>> {
     let mut out = WriteBuf::new();
     acceptor.encode_access_denied(&mut out).map_err(|e| invalid(&e))?;
     if !out.filled().is_empty() || !acceptor.is_licensing() {
         return Ok(out.filled().to_vec());
     }
-    unannounced_logon_failed(acceptor)
+    unannounced_logon_failed(acceptor, verified)
 }
 
 /// FreeRDP never announces Set Error Info yet takes it, reads only a licence at Licensing, and
 /// retries a close with no error info, so the licence goes first.
-fn unannounced_logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
+fn unannounced_logon_failed(acceptor: &mut Acceptor, verified: bool) -> io::Result<Vec<u8>> {
     let mut out = WriteBuf::new();
     acceptor.step(&[], None, &mut out).map_err(|e| invalid(&e))?;
     let mut told = out.filled().to_vec();
@@ -944,10 +944,9 @@ fn unannounced_logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
     };
     let denied =
         ErrorInfo::ProtocolIndependentCode(ProtocolIndependentCode::ServerDeniedConnection);
-    for pdu in [
-        ShareDataPdu::SaveSessionInfo(session_info),
-        ShareDataPdu::ServerSetErrorInfo(ServerSetErrorInfoPdu(denied)),
-    ] {
+    let bad_password = (!verified).then_some(ShareDataPdu::SaveSessionInfo(session_info));
+    let denied = ShareDataPdu::ServerSetErrorInfo(ServerSetErrorInfoPdu(denied));
+    for pdu in bad_password.into_iter().chain([denied]) {
         let data = ShareControlHeader {
             share_id: 0,
             pdu_source: SERVER_CHANNEL_ID,

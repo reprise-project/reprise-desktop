@@ -1,4 +1,5 @@
 use super::*;
+use crate::limits::Limits;
 use crate::link;
 use ironrdp_connector::credssp::{CredsspAuth, CredsspSequence};
 use ironrdp_connector::sspi::credssp::write_ts_credentials;
@@ -357,14 +358,20 @@ fn indications(mut bytes: &[u8]) -> Vec<Vec<u8>> {
     pdus
 }
 
-async fn told_when_denied(announces_error_info: bool) -> Vec<Vec<u8>> {
+/// What the front sends a client whose logon reprise-login denies.
+async fn told_when_denied(announces_error_info: bool, verified: bool) -> Vec<Vec<u8>> {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let client = tokio::spawn(refused_client(addr, announces_error_info));
-    let (tcp, _) = listener.accept().await.unwrap();
-    let (_tell, mut heard) = mpsc::unbounded_channel();
-    let pending = to_client_info(tcp, 7, &ctx(), &mut heard).await.unwrap();
-    deny(pending).await;
+    let (tcp, peer) = listener.accept().await.unwrap();
+    let ctx = Rc::new(ctx());
+    let _daemon = Daemon::link(&ctx).await;
+    let limits = Rc::new(RefCell::new(Limits::new(1, 1)));
+    let _permit = limits.borrow_mut().admit(peer.ip(), Instant::now()).unwrap();
+    let (tell, heard) = mpsc::unbounded_channel();
+    tell.send(FrontEvent::Denied { conn: 7, backoff_s: 0, verified }).unwrap();
+    let arrival = crate::Arrival { tcp, peer, conn: 7, heard, _permit };
+    crate::connection(arrival, ctx, Rc::default(), limits).await;
     indications(&client.await.unwrap())
 }
 
@@ -379,7 +386,7 @@ fn share_data(pdu: &[u8]) -> ShareDataPdu {
 
 #[tokio::test]
 async fn a_refused_client_announcing_error_info_hears_access_denied_alone() {
-    let told = told_when_denied(true).await;
+    let told = told_when_denied(true, false).await;
     assert_eq!(told.len(), 1, "one PDU and no licence: {told:?}");
     let denied = ironrdp_core::decode::<ShareControlHeader>(&told[0]).unwrap();
     match denied.share_control_pdu {
@@ -396,9 +403,10 @@ async fn a_refused_client_announcing_error_info_hears_access_denied_alone() {
 }
 
 #[tokio::test]
-async fn a_refused_client_not_announcing_error_info_gets_its_licence_then_a_bad_password() {
+async fn a_refused_client_not_announcing_error_info_gets_its_licence_and_a_bad_password_only_if_wrong()
+ {
     use ironrdp_pdu::rdp::server_license::{LicenseErrorCode, LicensePdu};
-    let told = told_when_denied(false).await;
+    let told = told_when_denied(false, false).await;
     assert_eq!(told.len(), 3, "a licence and two share data PDUs");
     match ironrdp_core::decode::<LicensePdu>(&told[0]).unwrap() {
         LicensePdu::LicensingErrorMessage(m) => {
@@ -424,6 +432,8 @@ async fn a_refused_client_not_announcing_error_info_gets_its_licence_then_a_bad_
             ErrorInfo::ProtocolIndependentCode(ProtocolIndependentCode::ServerDeniedConnection)
         ))
     );
+    let right_password = told_when_denied(false, true).await;
+    assert_eq!(right_password, [told[0].clone(), told[2].clone()], "all but the bad password");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1302,7 +1312,7 @@ async fn a_hybrid_ex_client_hears_access_denied_when_the_daemon_denies() {
             matches!(authenticate, FrontRequest::Authenticate { conn: 7, .. }),
             "{authenticate:?}"
         );
-        tell.send(FrontEvent::Denied { conn: 7, backoff_s: 4 }).unwrap();
+        tell.send(FrontEvent::Denied { conn: 7, backoff_s: 4, verified: false }).unwrap();
     };
     let ((pending, client), ()) = tokio::join!(nla_log_on(&ctx, logon, &mut heard), answer);
     assert_eq!(pending.unwrap_err(), Refused::Denied { backoff_s: 4 });

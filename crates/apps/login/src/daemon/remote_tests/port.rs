@@ -48,8 +48,7 @@ fn turning_remote_off_stops_the_front_and_denies_pending_logins_but_keeps_connec
     run.on(tls_from(8, 3, "carl", "pw"));
     assert_eq!(run.on(member(8, CARL)), remote_spawn(3, Mode::Remote, "carl", 3));
     run.on(tls_from(9, 4, "dora", "pw"));
-    let unknown =
-        Input::Member { key: LookUpKey::Conn(9), uid: None, member: false, failed: false };
+    let unknown = Input::Member { key: LookUpKey::Conn(9), found: Looked::Missing };
     assert_eq!(run.on(unknown), []);
 
     let off = MachineRemote { enabled: false, ..remote };
@@ -58,10 +57,10 @@ fn turning_remote_off_stops_the_front_and_denies_pending_logins_but_keeps_connec
         effects,
         [
             Effect::Front(FrontUnit::Stop),
-            front(FrontEvent::Denied { conn: 7, backoff_s: 0 }),
+            front(FrontEvent::Denied { conn: 7, backoff_s: 0, verified: false }),
             Effect::Kill(WorkerId(3)),
-            front(FrontEvent::Denied { conn: 8, backoff_s: 0 }),
-            front(FrontEvent::Denied { conn: 9, backoff_s: 0 }),
+            front(FrontEvent::Denied { conn: 8, backoff_s: 0, verified: false }),
+            front(FrontEvent::Denied { conn: 9, backoff_s: 0, verified: false }),
             Effect::CloseIntakes { keep: BTreeSet::from([ANNA]) },
         ],
         "anna's client keeps the inhibitor and arms no Disconnected timer"

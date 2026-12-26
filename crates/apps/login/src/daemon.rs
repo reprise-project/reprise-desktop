@@ -113,6 +113,19 @@ pub enum Timer {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeatUnread;
 
+/// What a group look-up found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Looked {
+    /// It erred or ran past its wait, which does not say that the account is missing.
+    Failed,
+    Missing,
+    /// `member` of any of the groups asked for.
+    Account {
+        uid: u32,
+        member: bool,
+    },
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Input {
     /// A request from greeter worker `.0`'s connection; another greeter's is ignored.
@@ -180,14 +193,10 @@ pub enum Input {
         user: String,
         peer: Option<IpAddr>,
     },
-    /// The answer to `Effect::LookUp`: the account's uid, and whether it is in the group.
-    /// `failed` marks a look-up that erred or ran past its wait, whose `uid` is `None` without
-    /// saying the account is missing.
+    /// The answer to `Effect::LookUp`.
     Member {
         key: LookUpKey,
-        uid: Option<u32>,
-        member: bool,
-        failed: bool,
+        found: Looked,
     },
     /// `Effect::ResolveName` `id`'s uid; `None` for an unknown name, or, with `failed`, a look-up
     /// that failed or ran past its wait.
@@ -368,6 +377,7 @@ const UNCONFIRMED: &str = "logind does not list the session the login reported";
 const BACKING_OFF: &str = "the account backs off after failed passwords";
 const STILL_CHECKING: &str = "a cancelled password check still holds the next login";
 const NAME_TOO_LONG: &str = "the entered name is too long";
+const LOOK_UP_FAILED: &str = "the group look-up failed";
 /// The login screen's back-off starts with an account's third failed password.
 pub const CONSOLE_FREE_FAILURES: u32 = 2;
 /// The longest name the login screen may try, in bytes; a longer one fails before PAM.
@@ -839,21 +849,18 @@ impl Daemon {
             Input::Front(request) => self.front_request(now, request, &mut out),
             Input::FrontReady { conn, user, peer } => self.front_ready(conn, &user, peer, &mut out),
             Input::Resolved { id, uid, failed } => self.resolved(now, id, uid, failed, &mut out),
-            Input::Member { key: LookUpKey::Conn(conn), uid, member, failed } => {
-                self.member(now, conn, uid, member, failed, &mut out)
+            Input::Member { key: LookUpKey::Conn(conn), found } => {
+                self.member(now, conn, found, &mut out)
             }
-            Input::Member { key: LookUpKey::Account(link), uid, member, failed } => {
-                self.account_member(link, uid, member, failed, &mut out)
+            Input::Member { key: LookUpKey::Account(link), found } => {
+                self.account_member(link, found, &mut out)
             }
-            Input::Member { key: LookUpKey::Admin(worker), uid, member, .. } => {
-                self.admin_member(now, worker, uid, member, &mut out)
+            Input::Member { key: LookUpKey::Admin(worker), found } => {
+                self.admin_member(now, worker, found, &mut out)
             }
-            Input::Member {
-                key: LookUpKey::Listed { uid, generation },
-                uid: found,
-                member,
-                failed,
-            } => self.listed_member(now, uid, generation, found, member, failed, &mut out),
+            Input::Member { key: LookUpKey::Listed { uid, generation }, found } => {
+                self.listed_member(now, uid, generation, found, &mut out)
+            }
             Input::IntakeOpen { uid } => self.intake_open(uid, &mut out),
             Input::IntakeLost { uid } => self.intake_lost(now, uid, &mut out),
             Input::Viewers { uid, count } => self.viewers_reported(now, uid, count, &mut out),
