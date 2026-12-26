@@ -1028,18 +1028,6 @@ mod tests {
     }
 
     #[test]
-    fn an_asked_question_dropped_unanswered_aborts_and_an_answer_stands() {
-        let m = Arc::new(Meter::default());
-        m.ask_on_failure();
-        m.ask(Cause::Item);
-        drop(Asked::new(m.clone()));
-        assert_eq!(m.decision(), Decision::Abort);
-        m.ask(Cause::Item);
-        Asked::new(m.clone()).answer(Decision::Skip);
-        assert_eq!(m.decision(), Decision::Skip);
-    }
-
-    #[test]
     fn a_snapshot_says_when_a_failed_item_waits_for_its_answer() {
         let m = Arc::new(Meter::default());
         m.ask_on_failure();

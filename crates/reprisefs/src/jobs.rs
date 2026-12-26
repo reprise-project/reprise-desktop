@@ -1805,7 +1805,12 @@ mod tests {
 
     /// A replace merge of `files` cancelled in the box about `locked`: it lands naming `locked` with
     /// its error and `stopped` as not merged, and the folder merged into holds `merged_tree`.
-    fn cancel_a_merge_at(files: &[&str], locked: &str, stopped: &[&str], merged_tree: &[&str]) {
+    fn cancel_a_merge_at(
+        files: &[&str],
+        locked: &str,
+        named: &[(&str, ops::Why)],
+        merged_tree: &[&str],
+    ) {
         let t = tempfile::tempdir().unwrap();
         let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
         let (got, src, merged) = merge_with_a_locked_file(t.path(), files, locked, decide);
@@ -1817,59 +1822,40 @@ mod tests {
         else {
             panic!("{locked}: one question, then the merge lands: {got:?}");
         };
-        let named: Vec<_> = (left.named.iter())
-            .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
-            .collect();
-        let denied = ops::Why::Failed("Access is denied".into());
-        let want: Vec<_> = std::iter::once((locked.to_string(), denied))
-            .chain(stopped.iter().map(|p| (p.to_string(), ops::Why::Stopped)))
-            .collect();
-        assert_eq!(named, want, "{locked}");
+        let left: Vec<_> =
+            (left.named.iter()).map(|l| (l.path.to_str().unwrap(), l.why.clone())).collect();
+        assert_eq!(left, named, "{locked}");
         assert_eq!(tree(&merged), merged_tree, "{locked}: what merged stays");
-        let mut whole: Vec<String> = files.iter().map(|f| f.to_string()).collect();
-        whole.push("sub".into());
+        let folders = files.iter().filter_map(|f| Some(f.rsplit_once('/')?.0));
+        let mut whole: Vec<&str> = files.iter().copied().chain(folders).chain(["sub"]).collect();
         whole.sort();
+        whole.dedup();
         assert_eq!(tree(&src), whole, "{locked}: a copy keeps its source");
     }
 
     #[test]
     fn a_cancel_in_a_replace_merge_keeps_what_it_merged_and_names_the_rest() {
+        let denied = || ops::Why::Failed("Access is denied".into());
+        let stopped = || ops::Why::Stopped;
         cancel_a_merge_at(
             &["a.txt", "b.txt", "c.txt"],
             "b.txt",
-            &["c.txt", "sub"],
+            &[("b.txt", denied()), ("c.txt", stopped()), ("sub", stopped())],
             &["a.txt", "sub", "sub/old.txt"],
         );
         cancel_a_merge_at(
             &["sub/a.txt", "sub/b.txt", "z.txt"],
             "sub/b.txt",
-            &["z.txt"],
+            &[("sub/b.txt", denied()), ("z.txt", stopped())],
             &["sub", "sub/a.txt", "sub/old.txt"],
         );
-    }
-
-    #[test]
-    fn a_cancel_in_a_folder_a_merge_copies_keeps_what_it_merged() {
-        let t = tempfile::tempdir().unwrap();
-        let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
-        let files = ["a.txt", "new/b.txt"];
-        let (got, _, merged) = merge_with_a_locked_file(t.path(), &files, files[1], decide);
-        let [
-            PutEvent::Failed { index: 0, .. },
-            PutEvent::Landed { index: 0, left, .. },
-            PutEvent::Finished,
-        ] = got.as_slice()
-        else {
-            panic!("one question, then the merge lands: {got:?}");
-        };
-        let named: Vec<_> = (left.named.iter())
-            .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
-            .collect();
-        assert_eq!(
-            named,
-            [("new".to_string(), ops::Why::Stopped), ("sub".to_string(), ops::Why::Stopped)]
+        // In a folder that the merge copies whole.
+        cancel_a_merge_at(
+            &["a.txt", "new/b.txt"],
+            "new/b.txt",
+            &[("new", stopped()), ("sub", stopped())],
+            &["a.txt", "sub", "sub/old.txt"],
         );
-        assert_eq!(tree(&merged), ["a.txt", "sub", "sub/old.txt"]);
     }
 
     #[test]
@@ -2331,30 +2317,6 @@ mod tests {
     }
 
     #[test]
-    fn a_put_that_gave_up_settles_once_its_stuck_call_returns() {
-        let t = tempfile::tempdir().unwrap();
-        t.file("a.txt", "a");
-        let dest = t.folder("dest");
-        let (release, gate) = channel();
-        let (wake, woke) = waker();
-        let mut job = PutJob::start_until(
-            vec![stuck(t.path().join("a.txt"), gate)],
-            dest,
-            Arc::default(),
-            Duration::from_millis(300),
-            Clock::Real,
-            wake,
-        );
-        while !job.is_finished() {
-            woke.recv_timeout(CEILING).expect("a wake");
-            job.poll();
-        }
-        assert!(!job.settled(), "the stuck call is still out");
-        release.send(()).unwrap();
-        returned(&job, &woke);
-    }
-
-    #[test]
     fn a_put_that_gave_up_makes_nothing_once_its_stuck_call_returns() {
         let t = tempfile::tempdir().unwrap();
         t.file("a.txt", "a");
@@ -2373,6 +2335,7 @@ mod tests {
             woke.recv_timeout(CEILING).expect("a wake");
             job.poll();
         }
+        assert!(!job.settled());
         release.send(()).unwrap();
         returned(&job, &woke);
         let landed: Vec<_> = std::fs::read_dir(&dest).unwrap().flatten().collect();

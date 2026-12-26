@@ -1195,21 +1195,16 @@ mod tests {
     }
 
     #[test]
-    fn yes_and_no_answer_one_clash_each() {
-        let mut a = Asker::new(vec![None, c(Clash::File), None, c(Clash::Folder)]);
+    fn yes_no_and_keep_both_answer_one_clash_each() {
+        let file = || c(Clash::File);
+        let mut a = Asker::new(vec![None, file(), None, c(Clash::Folder), file()]);
         assert_eq!(a.step(), ask(1, Clash::File, None));
         assert_eq!(a.answer(Answer::No), ask(3, Clash::Folder, None));
-        assert_eq!(
-            a.answer(Answer::Yes),
-            Step::Done(vec![Verdict::Put, Verdict::Skip, Verdict::Put, R])
-        );
-    }
-
-    #[test]
-    fn keep_both_puts_the_item_beside_the_one_there() {
-        let mut a = Asker::new(vec![c(Clash::File), c(Clash::File)]);
-        assert_eq!(a.answer(Answer::KeepBoth), ask(1, Clash::File, None));
-        assert_eq!(a.answer(Answer::No), Step::Done(vec![Verdict::Beside, Verdict::Skip]));
+        assert_eq!(a.answer(Answer::Yes), ask(4, Clash::File, None));
+        let put = [Verdict::Put, Verdict::Skip, Verdict::Put, R, Verdict::Beside];
+        assert_eq!(a.answer(Answer::KeepBoth), Step::Done(put.to_vec()));
+        let none = Asker::new(vec![None, None]);
+        assert_eq!(none.step(), Step::Done(vec![Verdict::Put, Verdict::Put]), "no clash");
     }
 
     #[test]
@@ -1535,13 +1530,6 @@ mod tests {
     }
 
     #[test]
-    fn cancel_for_all_is_a_cancel() {
-        let mut a = Asker::new(vec![c(Clash::File), c(Clash::File)]);
-        assert_eq!(a.answer_all(Answer::Cancel), Step::Cancelled);
-        assert_eq!(a.answer_all(Answer::Yes), Step::Cancelled);
-    }
-
-    #[test]
     fn the_last_question_of_a_kind_repeats_nothing() {
         let (file, folder) = (|| c(Clash::File), || c(Clash::Folder));
         for (batch, repeats) in [
@@ -1562,13 +1550,6 @@ mod tests {
         assert!(a.repeats(), "b.txt follows");
         a.answer(Answer::Yes);
         assert!(!a.repeats(), "b.txt is the last");
-    }
-
-    #[test]
-    fn cancel_inside_a_merge_stops_the_batch() {
-        let mut a = Asker::new(vec![merging(&["a.txt", "b.txt"]), None]);
-        a.answer(Answer::Yes);
-        assert_eq!(a.answer(Answer::Cancel), Step::Cancelled);
     }
 
     #[test]
@@ -1600,10 +1581,21 @@ mod tests {
 
     #[test]
     fn cancel_stops_the_whole_batch() {
-        let mut a = Asker::new(vec![None, c(Clash::File), c(Clash::File)]);
-        assert_eq!(a.answer(Answer::Yes), a.step());
-        assert_eq!(a.answer(Answer::Cancel), Step::Cancelled);
-        assert_eq!(a.answer(Answer::Yes), Step::Cancelled);
+        let two = || vec![None, c(Clash::File), c(Clash::File)];
+        let merge = vec![merging(&["a.txt", "b.txt"]), None];
+        let one: fn(&mut Asker, Answer) -> Step = Asker::answer;
+        for (what, batch, before, cancel) in [
+            ("the second question", two(), Some(Answer::Yes), one),
+            ("for all", two(), None, Asker::answer_all),
+            ("inside a merge", merge, Some(Answer::Yes), one),
+        ] {
+            let mut a = Asker::new(batch);
+            if let Some(before) = before {
+                a.answer(before);
+            }
+            assert_eq!(cancel(&mut a, Answer::Cancel), Step::Cancelled, "{what}");
+            assert_eq!(cancel(&mut a, Answer::Yes), Step::Cancelled, "{what}: it stays cancelled");
+        }
     }
 
     #[test]
@@ -1727,12 +1719,6 @@ mod tests {
         let mut a = batch();
         a.folders = Some(Answer::No);
         assert_eq!(a.later_files(), [file(1), file(3)], "no merge asks nothing");
-    }
-
-    #[test]
-    fn a_batch_without_clashes_is_done_at_once() {
-        let a = Asker::new(vec![None, None]);
-        assert_eq!(a.step(), Step::Done(vec![Verdict::Put, Verdict::Put]));
     }
 
     #[test]

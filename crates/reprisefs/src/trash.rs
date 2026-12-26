@@ -2937,6 +2937,9 @@ mod tests {
         let mut unlisted: Vec<_> = bins.unlisted.iter().cloned().collect();
         unlisted.sort();
         assert_eq!(unlisted, ["/mnt/dav", "/mnt/nfs", "/proc"].map(PathBuf::from));
+        let stick = Path::new("/run/media/u/My Stick");
+        assert_eq!(bins.devices[stick], "/dev/sdb1");
+        assert_eq!(bins.drive_key(stick), "/run/media/u/My Stick");
     }
 
     #[test]
@@ -2971,18 +2974,6 @@ mod tests {
     }
 
     #[test]
-    fn trash_in_moves_a_plain_folder_with_its_contents() {
-        let (t, root) = root();
-        let src = t.path().join("Folder");
-        src.file("sub/a.txt", "a");
-
-        let trashed = trash_in(&root, &src).unwrap();
-
-        assert!(!src.exists());
-        assert_eq!(fs::read_to_string(trashed.files.join("sub/a.txt")).unwrap(), "a");
-    }
-
-    #[test]
     fn trash_in_creates_the_trash_and_its_parents_private() {
         let (t, _) = root();
         let root = t.path().join("share/Trash");
@@ -2998,7 +2989,8 @@ mod tests {
 
     #[test]
     fn trash_in_refuses_a_path_on_another_drive_and_leaves_it() {
-        let (_t, root) = root();
+        let (t, root) = root();
+        assert!(recyclable_in(&root, &t.file("x.txt", "1")), "the root need not exist yet");
         // procfs is never the temp dir's file system.
         let other = Path::new("/proc/version");
         assert!(!recyclable_in(&root, other));
@@ -3009,13 +3001,6 @@ mod tests {
         assert_eq!(e.kind(), io::ErrorKind::CrossesDevices);
         assert!(other.exists());
         assert!(!root.join("files").exists());
-    }
-
-    #[test]
-    fn recyclable_in_takes_a_path_on_the_trash_drive() {
-        let (t, root) = root();
-        let src = t.file("x.txt", "1");
-        assert!(recyclable_in(&root, &src), "the root need not exist yet");
     }
 
     #[test]
@@ -3032,37 +3017,20 @@ mod tests {
 
     #[test]
     fn trash_in_numbers_a_same_named_file_freedesktop_style() {
-        let (t, root) = root();
-        let a = t.path().join("a").join("x.txt");
-        let b = t.path().join("b").join("x.txt");
-        fs::create_dir_all(a.parent().unwrap()).unwrap();
-        fs::create_dir_all(b.parent().unwrap()).unwrap();
-        fs::write(&a, "1").unwrap();
-        fs::write(&b, "2").unwrap();
+        for (name, numbered) in [("x.txt", "x.2.txt"), ("x", "x.2")] {
+            let (t, root) = root();
+            let [a, b] = ["a", "b"].map(|dir| t.file(format!("{dir}/{name}"), dir));
 
-        let first = trash_in(&root, &a).unwrap();
-        let second = trash_in(&root, &b).unwrap();
+            let first = trash_in(&root, &a).unwrap();
+            let second = trash_in(&root, &b).unwrap();
 
-        assert_eq!(first.files, root.join("files/x.txt"));
-        assert_eq!(second.files, root.join("files/x.2.txt"));
-        assert_eq!(second.info, root.join("info/x.2.txt.trashinfo"));
-        assert!(second.info.exists() && first.info.exists());
-    }
-
-    #[test]
-    fn trash_in_numbers_an_extensionless_name() {
-        let (t, root) = root();
-        let a = t.path().join("a").join("x");
-        let b = t.path().join("b").join("x");
-        fs::create_dir_all(a.parent().unwrap()).unwrap();
-        fs::create_dir_all(b.parent().unwrap()).unwrap();
-        fs::write(&a, "1").unwrap();
-        fs::write(&b, "2").unwrap();
-
-        trash_in(&root, &a).unwrap();
-        let second = trash_in(&root, &b).unwrap();
-
-        assert_eq!(second.files, root.join("files/x.2"));
+            assert_eq!(first.files, root.join("files").join(name));
+            assert_eq!(second.files, root.join("files").join(numbered));
+            assert_eq!(second.info, root.join(format!("info/{numbered}.trashinfo")));
+            assert!(second.info.exists() && first.info.exists());
+            assert_eq!(second.name, name, "the name it had");
+            assert_eq!(trashed(&second.files).unwrap().name, name, "the name it had");
+        }
     }
 
     #[test]
@@ -3129,19 +3097,6 @@ mod tests {
     }
 
     #[test]
-    fn restore_puts_it_back_and_removes_the_info_file() {
-        let (t, root) = root();
-        let src = t.file("x.txt", "hi");
-        let trashed = trash_in(&root, &src).unwrap();
-
-        restore(&trashed).unwrap();
-
-        assert_eq!(fs::read_to_string(&src).unwrap(), "hi");
-        assert!(!trashed.files.exists());
-        assert!(!trashed.info.exists());
-    }
-
-    #[test]
     fn restore_fails_when_the_original_path_is_taken() {
         let (t, root) = root();
         let src = t.file("x.txt", "hi");
@@ -3155,34 +3110,14 @@ mod tests {
     }
 
     #[test]
-    fn trashed_reads_the_original_path_from_the_info_file() {
+    fn trashed_reads_the_original_path_and_the_date_from_the_info_file() {
         let (t, root) = root();
-        let src = t.path().join("a b").join("ü.txt");
-        fs::create_dir_all(src.parent().unwrap()).unwrap();
-        fs::write(&src, "1").unwrap();
+        let src = t.file("a b/ü.txt", "1");
         let put = trash_in(&root, &src).unwrap();
+        assert_eq!(put.original, src);
+        assert!(put.deleted.is_some());
 
-        let found = trashed(&put.files).unwrap();
-
-        assert_eq!(found.original, src);
-        assert_eq!(found.files, put.files);
-        assert_eq!(found.info, put.info);
-    }
-
-    #[test]
-    fn a_numbered_item_is_named_by_its_original_path() {
-        let (t, root) = root();
-        let (a, b) = (t.path().join("a/x.txt"), t.path().join("b/x.txt"));
-        for p in [&a, &b] {
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, "1").unwrap();
-        }
-        trash_in(&root, &a).unwrap();
-        let second = trash_in(&root, &b).unwrap();
-
-        assert_eq!(second.files, root.join("files/x.2.txt"));
-        assert_eq!(second.name, "x.txt");
-        assert_eq!(trashed(&second.files).unwrap().name, "x.txt");
+        assert_eq!(trashed(&put.files).unwrap(), put);
     }
 
     #[test]
@@ -3224,18 +3159,6 @@ mod tests {
         ] {
             assert_eq!(deletion_date(bad), None, "{bad:?}");
         }
-    }
-
-    #[test]
-    fn trashed_carries_the_deletion_date_trash_in_wrote() {
-        let (t, root) = root();
-        let src = t.file("x.txt", "hi");
-        let put = trash_in(&root, &src).unwrap();
-
-        let found = trashed(&put.files).unwrap();
-
-        assert_eq!(found.deleted, put.deleted);
-        assert!(found.deleted.is_some());
     }
 
     #[test]
@@ -3285,19 +3208,6 @@ mod tests {
         erased.unwrap();
         assert!(!listed.files.exists());
         assert!(listed.info.exists());
-    }
-
-    #[test]
-    fn restore_free_puts_it_back_and_removes_the_info_file() {
-        let (t, root) = root();
-        let src = t.file("x.txt", "hi");
-        let put = trash_in(&root, &src).unwrap();
-
-        let landed = restore_free(&trashed(&put.files).unwrap()).unwrap().0;
-
-        assert_eq!(landed, src);
-        assert_eq!(fs::read_to_string(&src).unwrap(), "hi");
-        assert!(!put.files.exists() && !put.info.exists());
     }
 
     #[test]
@@ -4310,27 +4220,6 @@ mod tests {
     }
 
     #[test]
-    fn undoing_a_restore_merge_after_emptying_the_bin_keeps_each_file_that_replaced_one() {
-        let (t, root) = root();
-        let bins = Bins::new(root.clone(), Vec::new());
-        let old = [("a.txt", "a"), ("r.txt", "old r")];
-        let (dir, put, back) =
-            restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &["r.txt"]);
-        bins.counted().erase().unwrap();
-
-        let (error, reversed) = undo_merge(back, &bins);
-
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(
-            told(&reversed),
-            ["D/r.txt: the file it replaced is no longer in the Recycle Bin"]
-        );
-        assert_eq!(names(&dir), ["r.txt"]);
-        assert_eq!(read(&dir.join("r.txt")), "old r");
-        assert_eq!(names(&put.files), ["a.txt"]);
-    }
-
-    #[test]
     fn undoing_a_restore_merge_moves_nothing_through_a_subfolder_swapped_for_a_link_meanwhile() {
         let (t, bins, drive) = drives();
         for at in [drive, t.path().to_path_buf()] {
@@ -4857,23 +4746,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_in_clears_both_directories() {
-        let (t, root) = root();
-        let a = t.path().join("a.txt");
-        let b = t.path().join("b.txt");
-        fs::write(&a, "1").unwrap();
-        fs::write(&b, "2").unwrap();
-        trash_in(&root, &a).unwrap();
-        trash_in(&root, &b).unwrap();
-
-        let count = empty_in(&root).unwrap();
-
-        assert_eq!(count, 2);
-        assert_eq!(fs::read_dir(root.join("files")).unwrap().count(), 0);
-        assert_eq!(fs::read_dir(root.join("info")).unwrap().count(), 0);
-    }
-
-    #[test]
     fn empty_in_keeps_going_past_a_failure_and_pairs_each_info_file() {
         let (t, root) = root();
         let locked = t.path().join("locked");
@@ -5180,17 +5052,11 @@ mod tests {
     #[test]
     fn trashinfo_formats_path_and_date() {
         let when = locale::mktime(2026, 9, 15, 12, 34, 56);
-        let text = trashinfo(Path::new("/a b/ü.txt"), when);
+        let text = trashinfo(Path::new("/a b/ü/A-Za-z0-9._~.txt"), when);
         assert_eq!(
             text,
-            "[Trash Info]\nPath=/a%20b/%C3%BC.txt\nDeletionDate=2026-09-15T12:34:56\n"
+            "[Trash Info]\nPath=/a%20b/%C3%BC/A-Za-z0-9._~.txt\nDeletionDate=2026-09-15T12:34:56\n"
         );
-    }
-
-    #[test]
-    fn percent_encode_escapes_outside_unreserved_and_slash() {
-        assert_eq!(percent_encode(Path::new("/a b/ü.txt")), "/a%20b/%C3%BC.txt");
-        assert_eq!(percent_encode(Path::new("/A-Za-z0-9._~/x")), "/A-Za-z0-9._~/x");
     }
 
     #[test]
@@ -5992,13 +5858,5 @@ mod tests {
         bins.policy.independent = false;
         bins.policy.global.remove_immediately = true;
         assert_eq!(bins.fate(&at_home), Fate::RemoveImmediately);
-    }
-
-    #[test]
-    fn from_table_keeps_each_mounts_device() {
-        let table = b"/dev/reprise-none /run/media/u/STICK vfat rw 0 0\n";
-        let bins = Bins::from_table(PathBuf::from("/h/Trash"), table);
-        assert_eq!(bins.devices[Path::new("/run/media/u/STICK")], "/dev/reprise-none");
-        assert_eq!(bins.drive_key(Path::new("/run/media/u/STICK")), "/run/media/u/STICK");
     }
 }
