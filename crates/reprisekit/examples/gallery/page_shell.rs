@@ -955,7 +955,7 @@ pub fn page_desk(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextR
             height: h as u32,
             pixels: under.pixels.clone(),
         };
-        let at = (22, 36);
+        let at = (22.0, 36.0);
         let mut loupe = Canvas::new(colorpick::W as u32, colorpick::H as u32);
         colorpick::draw(&mut loupe, text, px, &still, at);
         let r = colorpick::layout(at, (w, h)).loupe;

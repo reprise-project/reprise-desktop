@@ -67,7 +67,7 @@ impl ColorPickView {
 }
 
 struct Pick {
-    /// Relative to `area`'s origin.
+    /// Its points are places in the layout.
     model: ColorPick,
     /// The layout box of the desktop's screens.
     area: Rect,
@@ -75,13 +75,16 @@ struct Pick {
     stills: Vec<(Rect, Still)>,
 }
 
-fn still_at(stills: &[(Rect, Still)], p: (i32, i32)) -> Option<&(Rect, Still)> {
-    stills.iter().find(|(r, _)| r.contains(p.0, p.1))
+/// The screen `p` is on and `p`'s place on it.
+fn still_at(stills: &[(Rect, Still)], p: (f64, f64)) -> Option<(Rect, &Still, (f64, f64))> {
+    let (x, y) = (p.0.floor() as i32, p.1.floor() as i32);
+    let (r, s) = stills.iter().find(|(r, _)| r.contains(x, y))?;
+    Some((*r, s, (p.0 - f64::from(r.x), p.1 - f64::from(r.y))))
 }
 
 /// Opaque ARGB.
-fn sample(stills: &[(Rect, Still)], p: (i32, i32)) -> Option<u32> {
-    still_at(stills, p).map(|(r, s)| s.sample((p.0 - r.x, p.1 - r.y)))
+fn sample(stills: &[(Rect, Still)], p: (f64, f64)) -> Option<u32> {
+    still_at(stills, p).map(|(_, s, p)| s.sample(p))
 }
 
 fn copied(argb: u32) -> String {
@@ -99,27 +102,15 @@ fn swatch(argb: u32) -> Canvas {
 }
 
 impl Pick {
-    fn point(&self) -> Option<(i32, i32)> {
-        let (x, y) = self.model.point()?;
-        Some((x + self.area.x, y + self.area.y))
-    }
-
-    fn motion(&mut self, p: (i32, i32)) -> Event {
-        self.model.motion((p.0 - self.area.x, p.1 - self.area.y))
-    }
-
-    /// An arrow that would leave every output leaves the point where it is.
     fn key(&mut self, sym: u32) -> Event {
-        let before = self.model;
-        let e = self.model.key(sym, (self.area.width, self.area.height));
-        if e == Event::Redraw && self.point().is_none_or(|p| still_at(&self.stills, p).is_none()) {
-            self.model = before;
-            return Event::None;
-        }
-        match e {
-            Event::Pick((x, y)) => Event::Pick((x + self.area.x, y + self.area.y)),
-            e => e,
-        }
+        let a = self.area;
+        let middle = (f64::from(a.x + a.width / 2), f64::from(a.y + a.height / 2));
+        self.model.key(sym, middle, |p, by| {
+            let (r, still, p) = still_at(&self.stills, p)?;
+            let (x, y) = still.beside(p, by);
+            let next = (x + f64::from(r.x), y + f64::from(r.y));
+            still_at(&self.stills, next).map(|_| next)
+        })
     }
 }
 
@@ -130,11 +121,10 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
 
 fn pick_access(pick: &Pick) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
-    let p = pick.point()?;
-    let (r, still) = still_at(&pick.stills, p)?;
+    let (r, still, p) = still_at(&pick.stills, pick.model.point()?)?;
     let mut local = ColorPick::default();
-    local.motion((p.0 - r.x, p.1 - r.y));
-    let mut tree = crate::access::root(Role::Window, &tr!("dlg-colour-title"), *r);
+    local.motion(p);
+    let mut tree = crate::access::root(Role::Window, &tr!("dlg-colour-title"), r);
     colorpick::access(&local, still, (r.width, r.height), &mut tree, ROOT)?;
     Some(tree)
 }
@@ -183,7 +173,7 @@ impl State {
         let mut pick =
             Pick { model: ColorPick::default(), area: crate::console::desk_box(self), stills };
         let p = self.pointer_location();
-        pick.motion((p.x as i32, p.y as i32));
+        pick.model.motion((p.x, p.y));
         let v = ColorPickView {
             pick,
             tree,
@@ -222,7 +212,7 @@ impl State {
 
     pub fn color_pick_motion(&mut self, x: f64, y: f64) {
         if let Some(v) = self.panels.colorpick.as_mut() {
-            let e = v.pick.motion((x as i32, y as i32));
+            let e = v.pick.model.motion((x, y));
             self.apply_color_pick(e);
         }
     }
@@ -246,10 +236,8 @@ impl State {
         if !matches!(button, BTN_LEFT | BTN_RIGHT) {
             return;
         }
-        v.pick.motion((p.x as i32, p.y as i32));
-        let e = match (button, v.pick.point()) {
-            (BTN_LEFT, Some(p)) => Event::Pick(p),
-            (BTN_LEFT, None) => Event::None,
+        let e = match button {
+            BTN_LEFT => Event::Pick((p.x, p.y)),
             _ => Event::Cancel,
         };
         self.apply_color_pick(e);
@@ -305,16 +293,15 @@ impl State {
         let Some(v) = self.panels.colorpick.as_ref() else {
             return;
         };
-        let Some(p) = v.pick.point() else {
+        let Some(p) = v.pick.model.point() else {
             self.scene.buffer_clear(v.loupe);
             return self.redraw_all();
         };
-        let Some((r, still)) = still_at(&v.pick.stills, p) else {
+        let Some((r, still, local)) = still_at(&v.pick.stills, p) else {
             return;
         };
-        let local = (p.0 - r.x, p.1 - r.y);
         let place = colorpick::layout(local, (r.width, r.height)).loupe;
-        let out = self.output_at(f64::from(p.0), f64::from(p.1));
+        let out = self.output_at(p.0, p.1);
         let scale = self.draw_scale_at(out.as_ref());
         let mut c = Canvas::with_scale(colorpick::W as u32, colorpick::H as u32, scale);
         colorpick::draw(&mut c, &self.text, self.config.theme.fonts.size_px, still, local);
@@ -344,13 +331,13 @@ mod tests {
     }
 
     /// Two outputs side by side, the right one higher up.
-    fn view(p: (i32, i32)) -> Pick {
+    fn view(p: (f64, f64)) -> Pick {
         let stills = vec![
             (Rect::new(0, 100, 100, 50), flat((100, 50), 0xff11_2233)),
             (Rect::new(100, 80, 80, 60), flat((80, 60), 0xffaa_bbcc)),
         ];
         let mut v = Pick { model: ColorPick::default(), area: Rect::new(0, 0, 180, 150), stills };
-        v.motion(p);
+        v.model.motion(p);
         v
     }
 
@@ -435,16 +422,16 @@ mod tests {
         let still = flat((r.width, r.height), 0xff11_2233);
         (h.state).show_color_pick(vec![(r, still)], Asker::Portal(object));
         h.pointer_to(50.0, 50.0);
-        let at = |s: &State| s.panels.colorpick.as_ref().and_then(|v| v.pick.point());
+        let at = |s: &State| s.panels.colorpick.as_ref().and_then(|v| v.pick.model.point());
         let hold = |h: &mut crate::harness::Harness, source, down| {
             h.from(source, |s| s.handle_key((KEY_RIGHT + 8).into(), down, InputTime::now()));
         };
         hold(&mut h, InputSource::App, true);
         h.run_for(300);
-        assert_eq!(at(&h.state), Some((50, 50)), "an app's key moves nothing");
+        assert_eq!(at(&h.state), Some((50.0, 50.0)), "an app's key moves nothing");
         hold(&mut h, InputSource::App, false);
         hold(&mut h, InputSource::Physical, true);
-        h.until("the loupe walks", |s| at(s) == Some((54, 50)));
+        h.until("the loupe walks", |s| at(s) == Some((54.5, 50.5)));
         hold(&mut h, InputSource::Physical, false);
     }
 
@@ -520,30 +507,39 @@ mod tests {
     #[test]
     fn the_loupe_reads_as_a_colour_well_valued_by_the_pixel_on_the_output_under_the_point() {
         use reprisekit::access::accesskit::Role;
-        let t = pick_access(&view((120, 100))).expect("a tree");
+        let t = pick_access(&view((120.0, 100.0))).expect("a tree");
         let (_, well) = (t.nodes()).find(|(_, n)| n.role() == Role::ColorWell).expect("the loupe");
         assert_eq!(well.value(), Some("#aabbcc"));
-        assert!(pick_access(&view((5, 5))).is_none(), "no output under the point");
+        assert!(pick_access(&view((5.0, 5.0))).is_none(), "no output under the point");
     }
 
     #[test]
     fn a_point_samples_the_output_it_is_on() {
-        let v = view((0, 0));
-        assert_eq!(sample(&v.stills, (5, 120)), Some(0xff11_2233));
-        assert_eq!(sample(&v.stills, (100, 80)), Some(0xffaa_bbcc));
-        assert_eq!(sample(&v.stills, (5, 5)), None, "no output there");
+        let v = view((0.0, 0.0));
+        assert_eq!(sample(&v.stills, (5.0, 120.0)), Some(0xff11_2233));
+        assert_eq!(sample(&v.stills, (100.0, 80.0)), Some(0xffaa_bbcc));
+        assert_eq!(sample(&v.stills, (5.0, 5.0)), None, "no output there");
     }
 
     #[test]
-    fn arrows_nudge_a_pixel_across_outputs_but_not_off_them() {
-        let mut v = view((99, 100));
+    fn arrows_nudge_a_device_pixel_across_outputs_but_not_off_them() {
+        let mut v = view((99.0, 100.0));
         assert_eq!(v.key(keysym::RIGHT), Event::Redraw);
-        assert_eq!(v.point(), Some((100, 100)), "onto the right output");
-        let mut v = view((99, 100));
+        assert_eq!(v.model.point(), Some((100.5, 100.5)), "onto the right output");
+        let mut v = view((99.0, 100.0));
         assert_eq!(v.key(keysym::UP), Event::None, "no output above");
-        assert_eq!(v.point(), Some((99, 100)));
-        assert_eq!(v.key(keysym::RETURN), Event::Pick((99, 100)));
+        assert_eq!(v.key(keysym::RETURN), Event::Pick((99.0, 100.0)));
         assert_eq!(v.key(keysym::ESCAPE), Event::Cancel);
+
+        let mut v = view((109.5, 80.0));
+        let row: Vec<u32> = (0..160).collect();
+        v.stills[1].1 =
+            Still { width: 160, height: 120, pixels: row.repeat(120), ..flat((80, 60), 0) };
+        for column in [19, 20, 21] {
+            let p = v.model.point().expect("a point");
+            assert_eq!(sample(&v.stills, p), Some(column));
+            v.key(keysym::RIGHT);
+        }
     }
 
     #[test]
@@ -554,7 +550,7 @@ mod tests {
         let tree = s.scene.tree_create(s.layers.overlay);
         let loupe = s.scene.buffer_create(tree);
         s.panels.colorpick = Some(ColorPickView {
-            pick: view((0, 0)),
+            pick: view((0.0, 0.0)),
             tree,
             loupe,
             asker: Asker::Bind,
@@ -574,7 +570,7 @@ mod tests {
         let tree = s.scene.tree_create(s.layers.overlay);
         let loupe = s.scene.buffer_create(tree);
         s.panels.colorpick = Some(ColorPickView {
-            pick: view((0, 0)),
+            pick: view((0.0, 0.0)),
             tree,
             loupe,
             asker: Asker::Bind,
@@ -590,6 +586,15 @@ mod tests {
         }
         assert!(h.state.panels.colorpick.is_none(), "the picker is cancelled");
         assert_eq!(lock_input(&h), "secret", "the lock heard nothing");
+    }
+
+    #[test]
+    fn a_picker_of_ones_own_takes_a_click_at_once() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        open_over_flat(&mut h);
+        let v = h.state.panels.colorpick.as_ref().expect("open");
+        assert!(v.armed(Instant::now()) && !v.asked());
     }
 
     /// Over stills of one colour; the outputs they were taken of.
@@ -616,18 +621,18 @@ mod tests {
         assert_eq!(open_over_flat(&mut h), [remote]);
         let pick = |h: &crate::harness::Harness| {
             let v = h.state.panels.colorpick.as_ref().expect("open");
-            (v.pick.area, v.pick.point())
+            (v.pick.area, v.pick.model.point())
         };
         let screen = Rect::new(1920, 0, 1280, 720);
-        assert_eq!(pick(&h), (screen, Some((1920, 300))));
+        assert_eq!(pick(&h), (screen, Some((1920.0, 300.0))));
         h.state.color_pick_key(keysym::LEFT);
-        assert_eq!(pick(&h).1, Some((1920, 300)), "eDP-1 is left of it");
+        assert_eq!(pick(&h).1, Some((1920.0, 300.0)), "eDP-1 is left of it");
         h.state.color_pick_key(keysym::RIGHT);
-        assert_eq!(pick(&h).1, Some((1921, 300)));
+        assert_eq!(pick(&h).1, Some((1921.5, 300.5)));
         h.pointer_to(500.0, 500.0);
-        assert_eq!(pick(&h).1, Some((1921, 300)), "the computer's own pointer leaves it alone");
+        assert_eq!(pick(&h).1, Some((1921.5, 300.5)), "the computer's own pointer leaves it alone");
         let v = h.state.panels.colorpick.as_ref().expect("open");
-        assert_eq!(sample(&v.pick.stills, (500, 500)), None);
+        assert_eq!(sample(&v.pick.stills, (500.0, 500.0)), None);
     }
 
     #[test]
