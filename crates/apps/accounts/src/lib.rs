@@ -97,6 +97,8 @@ enum Ask {
         text: String,
         left: Box<acct::Gone>,
     },
+    /// Leave the changes in the open sheet for the Properties of this account?
+    Properties(u32),
 }
 
 struct AccountsApp {
@@ -612,7 +614,9 @@ impl AccountsApp {
                 self.users.refresh(rows, pictures);
                 let rows = &self.users.rows;
                 self.asking.withdraw(|a| match a {
-                    Ask::Remove(uid) | Ask::LogOff(uid) => !rows.iter().any(|u| u.uid == *uid),
+                    Ask::Remove(uid) | Ask::LogOff(uid) | Ask::Properties(uid) => {
+                        !rows.iter().any(|u| u.uid == *uid)
+                    }
                     Ask::ClearFingers | Ask::HandOver { .. } => false,
                 });
                 self.keep_files.take_if(|d| !d.lists(rows));
@@ -673,8 +677,9 @@ impl AccountsApp {
         if added && done.is_ok() {
             self.close_add();
         }
-        if let Some(d) = &mut self.add {
-            d.set_taken(self.users.rows.iter().map(|u| u.login.clone()).collect());
+        let taken = self.add.is_some().then(|| self.taken());
+        if let (Some(d), Some(taken)) = (&mut self.add, taken) {
+            d.set_taken(taken);
         }
         let failed = match done.err() {
             Some(acct::Failure::Open { text, left }) => {
@@ -733,6 +738,10 @@ impl AccountsApp {
     fn open_props(&mut self, uid: u32) {
         if self.props.as_ref().is_some_and(|p| p.user.uid == uid) {
             return;
+        }
+        if let Some(p) = self.props.as_ref().filter(|p| p.dirty()) {
+            let b = MsgBox::discard_changes(title(), &p.user.named());
+            return self.asking.ask(b, Ask::Properties(uid));
         }
         let Some(u) = self.user(uid).cloned() else {
             return;
@@ -826,14 +835,20 @@ impl AccountsApp {
         self.browse = None;
         self.rd_password = None;
         self.close_add_finger();
-        self.asking.withdraw(|a| *a == Ask::ClearFingers);
+        self.asking.withdraw(|a| matches!(a, Ask::ClearFingers | Ask::Properties(_)));
         self.error.withdraw(|w| w == PROPS);
+    }
+
+    /// passwd does not list an account that another service keeps.
+    fn taken(&self) -> Vec<String> {
+        let mut taken = (self.accounts.names)();
+        taken.extend(self.users.rows.iter().map(|u| u.login.clone()));
+        taken
     }
 
     fn open_add(&mut self) -> Reply {
         if self.add.is_none() {
-            let taken = self.users.rows.iter().map(|u| u.login.clone()).collect();
-            let mut d = adduser::AddUser::new(taken);
+            let mut d = adduser::AddUser::new(self.taken());
             d.set_busy(self.job.is_some());
             d.shield_create(self.admin);
             self.add = Some(d);
@@ -1093,6 +1108,10 @@ impl AccountsApp {
                 }
             }
             (Ask::ClearFingers, Some(0)) => self.delete_fingers(None),
+            (Ask::Properties(uid), Some(0)) => {
+                self.close_props();
+                self.open_props(uid);
+            }
             (Ask::HandOver { text, left }, Some(0)) => {
                 let again = Op::HandOver((*left).clone());
                 if !self.run(vec![again], After::Remove) {
@@ -1629,6 +1648,43 @@ mod tests {
         assert_eq!(app.users.nav.row.search.text(), "aljo");
     }
 
+    fn type_name(app: &mut AccountsApp) {
+        let p = app.props.as_mut().unwrap();
+        let page = &mut p.sheet.pages[props::TAB_GENERAL];
+        page.focus_id("name");
+        let ev = page.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert('x'.into())));
+        p.event(propsheet::Event::Page(props::TAB_GENERAL, ev), |_| Err(String::new()));
+    }
+
+    #[test]
+    fn a_sheet_with_changes_asks_before_another_account_s_takes_its_place() {
+        let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
+        let mut app = AccountsApp::new();
+        app.users.refresh(rows, faces(2));
+        let mut ctx = test_ctx();
+        app.open_props(1000);
+        app.open_props(1001);
+        let shown = |app: &AccountsApp| app.props.as_ref().map(|p| (p.user.uid, p.dirty()));
+        assert_eq!(shown(&app), Some((1001, false)), "nothing to lose, no question");
+        type_name(&mut app);
+        for (sym, alt, want) in
+            [(keysym::RETURN, false, (1001, true)), (u32::from(b'd'), true, (1000, false))]
+        {
+            app.open_props(1000);
+            assert_eq!(shown(&app), Some((1001, true)));
+            let win = app.asking.win().expect("a question is up");
+            let key = repriseapp::KeyInput {
+                sym,
+                utf8: None,
+                mods: repriseapp::Mods { alt, ..Default::default() },
+                edit: alt.then(|| reprisekit::textedit::EditKey::Insert("d".into())),
+            };
+            app.event(win, Event::Key(key), &mut ctx);
+            assert_eq!(shown(&app), Some(want));
+            assert!(app.asking.is_empty());
+        }
+    }
+
     #[test]
     fn an_apply_from_a_closed_sheet_lands_on_no_other_sheet() {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
@@ -1638,11 +1694,7 @@ mod tests {
         let after = After::Props { close: true, sheet: app.sheets, uid: 1000 };
         app.props = None;
         app.open_props(1001);
-        let p = app.props.as_mut().unwrap();
-        let page = &mut p.sheet.pages[props::TAB_GENERAL];
-        page.focus_id("name");
-        let ev = page.key(form::Key::Edit(reprisekit::textedit::EditKey::Insert('x'.into())));
-        p.event(propsheet::Event::Page(props::TAB_GENERAL, ev), |_| Err(String::new()));
+        type_name(&mut app);
         let (tx, rx) = channel();
         let failed = Err(acct::Failure::Text("Not authorized.".into()));
         tx.send((failed, Ok(rows))).unwrap();
@@ -2029,6 +2081,32 @@ mod tests {
         assert!(app.add.is_some(), "the new dialog stays");
         let listed: Vec<&str> = app.users.rows.iter().map(|u| u.login.as_str()).collect();
         assert_eq!(listed, ["jo", "al"]);
+    }
+
+    #[test]
+    fn a_new_account_cannot_take_the_name_of_a_system_account_or_a_group() {
+        let mut app =
+            stub_accounts(vec![user(1000, "jo", true, true)], acct::PasswordMode::Regular);
+        app.accounts.names = || {
+            acct::first_fields("mail:x:8:12::/var/spool/mail:/usr/bin/nologin\naudio:x:996:sam\n")
+        };
+        for (login, taken) in [("jo", true), ("mail", true), ("audio", true), ("sam", false)] {
+            app.open_add();
+            let said = |app: &mut AccountsApp| {
+                let d = app.add.as_mut().unwrap();
+                d.form.focus_id("login");
+                let insert = reprisekit::textedit::EditKey::Insert(login.into());
+                let ev = d.form.key(form::Key::Edit(insert));
+                d.event(ev);
+                d.problem() == Some(tr!("add-account-name-taken"))
+            };
+            assert_eq!(said(&mut app), taken, "{login}");
+            app.run(Vec::new(), After::Read);
+            assert!(app.accounts_done());
+            let still = app.add.as_ref().unwrap().problem() == Some(tr!("add-account-name-taken"));
+            assert_eq!(still, taken, "{login} after the accounts are read again");
+            app.close_add();
+        }
     }
 
     #[test]

@@ -270,6 +270,14 @@ impl MsgBox {
         self.buttons(vec![yes, no, reprisekit::kit_tr!("cancel")], 0)
     }
 
+    /// Before the Properties of another item take the sheet of the item `name`, which has changes:
+    /// Discard, and Cancel as the default.
+    pub fn discard_changes(title: impl Into<String>, name: &str) -> MsgBox {
+        let icon = crate::box_icon(crate::QUESTION_ICON);
+        MsgBox::ask(title, reprisekit::tr!("discard-changes", name = name), Some(icon))
+            .buttons(vec![reprisekit::tr!("discard"), reprisekit::kit_tr!("cancel")], 1)
+    }
+
     /// The first button wears the administrator shield.
     pub fn shielded(mut self, on: bool) -> MsgBox {
         self.fields.shield = [on, false, false];

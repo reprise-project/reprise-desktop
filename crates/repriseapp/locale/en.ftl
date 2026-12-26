@@ -242,3 +242,7 @@ resize-bad-size = Please enter a whole number from 1 to { $max }.
 ## The Font dialog: what OK refuses
 font-not-listed = There is no font named { $font }. Pick one from the list.
 font-size-range = Type a whole number of points from 1 to { NUMBER($max, useGrouping: "false") }.
+
+## The Properties of another item were asked for while an open sheet has changes. name is the open sheet's item.
+discard-changes = Discard the changes for { $name }?
+discard = &Discard
