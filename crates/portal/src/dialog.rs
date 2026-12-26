@@ -56,7 +56,15 @@ pub fn run_live<I: Serialize, O: DeserializeOwned>(
 fn own_exe() -> Command {
     let mut cmd = Command::new("/proc/self/exe");
     cmd.arg0("reprise-portal");
+    hand_look(&mut cmd);
     cmd
+}
+
+/// Our own environment holds the look of when the portal started.
+pub fn hand_look(cmd: &mut Command) {
+    if let Ok(look) = reprisebus::appearance::now() {
+        cmd.env(repriseconf::look::ENV, look);
+    }
 }
 
 /// [`run_toml`] and [`run_live`] for any command.

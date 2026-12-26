@@ -24,8 +24,17 @@ pub fn watch(mut changed: impl FnMut(String) + Send + 'static) {
     crate::thread::start("appearance", run);
 }
 
+/// The look in force; an error without a Reprise session on the bus.
+pub fn now() -> zbus::Result<String> {
+    read(&proxy(&crate::session()?)?)
+}
+
+fn proxy(conn: &Connection) -> zbus::Result<Proxy<'static>> {
+    crate::wait(Proxy::new(conn, SETTINGS_NAME, SETTINGS_PATH, IFACE))
+}
+
 fn follow(conn: &Connection, changed: &mut impl FnMut(String)) -> zbus::Result<()> {
-    let proxy: Proxy = crate::wait(Proxy::new(conn, SETTINGS_NAME, SETTINGS_PATH, IFACE))?;
+    let proxy = proxy(conn)?;
     // Subscribed before the read, so a change in between is not lost.
     let signals = crate::wait(proxy.receive_signal("SettingChanged"))?;
     match read(&proxy) {

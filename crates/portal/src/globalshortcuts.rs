@@ -477,11 +477,14 @@ impl GlobalShortcuts {
         #[zbus(header)] hdr: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<()> {
         self.frontend.check(&hdr).await?;
-        match shortcuts_page(&options).spawn() {
-            // Reap it when it exits; the portal outlives it.
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-            Err(e) => log::warn!("GlobalShortcuts: reprise-settings: {e}"),
-        }
+        let mut page = shortcuts_page(&options);
+        // Until it exits, which reaps it; the portal outlives it.
+        std::thread::spawn(move || {
+            crate::dialog::hand_look(&mut page);
+            if let Err(e) = page.status() {
+                log::warn!("reprise-settings: {e}");
+            }
+        });
         Ok(())
     }
 
