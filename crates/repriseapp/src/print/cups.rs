@@ -737,6 +737,7 @@ pub fn lpoptions_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testsession::TestDir as _;
 
     fn job_attrs(asks: Vec<(Kind, String)>) -> Vec<(String, Value)> {
         let pdf = tempfile::tempfile().expect("a temporary file");
@@ -836,9 +837,7 @@ mod tests {
     #[test]
     fn a_document_is_a_regular_files_bytes_and_anything_else_is_refused_by_kind() {
         let dir = std::env::temp_dir().join(format!("reprise-document-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("a.txt");
-        std::fs::write(&file, b"abc").unwrap();
+        let file = dir.file("a.txt", b"abc");
         let read = document(&file);
         let folder = document(&dir);
         let missing = document(&dir.join("gone.txt"));
@@ -857,11 +856,10 @@ mod tests {
     fn a_document_below_the_document_root_is_read_through_no_link() {
         use std::os::unix::fs::symlink;
         let t = tempfile::tempdir().unwrap();
-        std::fs::write(t.path().join("key"), b"secret").unwrap();
+        t.file("key", b"secret");
         let root = t.path().join("doc");
-        let dir = root.join("abc/dir");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.txt"), b"abc").unwrap();
+        let dir = root.folder("abc/dir");
+        dir.file("a.txt", b"abc");
         symlink(t.path(), dir.join("link")).unwrap();
         symlink(t.path().join("key"), dir.join("key")).unwrap();
         assert_eq!(text(document_below(&root, &dir.join("a.txt"))).as_deref(), Ok("abc"));
