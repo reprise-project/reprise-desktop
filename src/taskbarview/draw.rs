@@ -459,15 +459,12 @@ impl State {
             })
         };
         let whole = Rect::new(0, 0, layout.width.max(1), layout.height);
-        let redraw = |canvas: &mut Canvas, state: &TaskbarState, r: Rect| {
-            reprisekit::look::redraw_taskbar_within(
-                canvas, &theme, text, start_text, &layout, state, r,
-            );
-        };
         // `r` of the bar, on a canvas of its size.
         let paint = |state: &TaskbarState, r: Rect| {
             let mut canvas = Canvas::new(whole.width as u32, whole.height as u32);
-            redraw(&mut canvas, state, r);
+            canvas.with_clip(r, |c| {
+                reprisekit::look::draw_taskbar(c, &theme, text, start_text, &layout, state)
+            });
             if r == whole { canvas } else { canvas.copy_rect(r) }
         };
         let held = state.start_pressed;

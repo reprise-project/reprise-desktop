@@ -180,7 +180,7 @@ fn lay_glow(canvas: &mut Canvas, r: Rect, glow: crate::style::TitleGlow, active:
 }
 
 /// `start_text` draws the Start label, `text` the rest. `state.focus`, the keyboard's item, wears a
-/// dotted ring. A styled bar overwrites what the canvas holds inside its clip.
+/// dotted ring. The bar overwrites what the canvas holds inside its clip.
 pub fn draw_taskbar(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -208,25 +208,6 @@ pub fn draw_taskbar(
             }
         }
     }
-}
-
-/// `r` is the whole bar, or the [`taskbar_damage`] between the state drawn on `canvas` and `state`.
-pub fn redraw_taskbar_within(
-    canvas: &mut Canvas,
-    theme: &Theme,
-    text: &TextRenderer,
-    start_text: &TextRenderer,
-    layout: &TaskbarLayout,
-    state: &TaskbarState,
-    r: Rect,
-) {
-    canvas.with_clip(r, |c| {
-        // A styled bar's background is copied over the whole of `r`.
-        if theme.look.style().is_none() {
-            c.clear_rect(r);
-        }
-        draw_taskbar(c, theme, text, start_text, layout, state);
-    });
 }
 
 /// Logical px damage reaches past a changed cell along the bar, for a part whose outset draws past
@@ -1053,14 +1034,10 @@ mod tests {
                 for s in [1, 2] {
                     let theme = theme0.scaled(s);
                     let layout = l.scaled(s);
-                    let whole = Rect::new(0, 0, layout.width, layout.height);
                     let draw = |st: &TaskbarState, l: &TaskbarLayout| {
                         let mut c = Canvas::new(l.width as u32, l.height as u32);
                         draw_taskbar(&mut c, &theme, &text, &start_text, l, st);
                         c
-                    };
-                    let redraw = |c: &mut Canvas, st: &TaskbarState, l: &TaskbarLayout, r: Rect| {
-                        redraw_taskbar_within(c, &theme, &text, &start_text, l, st, r);
                     };
                     let damage =
                         |a: (&TaskbarState, &TaskbarLayout), b: (&TaskbarState, &TaskbarLayout)| {
@@ -1069,9 +1046,6 @@ mod tests {
                     let what = format!("{interface:?} {edge:?} scale {s}");
                     let from = base();
                     let at_base = draw(&from, &layout);
-                    let mut fresh = Canvas::new(layout.width as u32, layout.height as u32);
-                    redraw(&mut fresh, &from, &layout, whole);
-                    assert!(fresh.pixels == at_base.pixels, "{what}: a whole redraw");
                     assert_eq!(
                         damage((&from, &layout), (&base(), &layout)),
                         None,
@@ -1089,9 +1063,6 @@ mod tests {
                     });
                     for (name, to, to_layout) in changed.chain(relaid) {
                         let want = draw(&to, &to_layout);
-                        let mut over = at_base.clone();
-                        redraw(&mut over, &to, &to_layout, whole);
-                        assert!(over.pixels == want.pixels, "{what}: {name} over another bar");
                         for (a, b, pic, goal, way) in [
                             ((&from, &layout), (&to, &to_layout), &at_base, &want, "there"),
                             ((&to, &to_layout), (&from, &layout), &want, &at_base, "back"),
@@ -1099,7 +1070,9 @@ mod tests {
                             let r = damage(a, b)
                                 .unwrap_or_else(|| panic!("{what}: {name} {way}: no damage"));
                             let mut c = pic.clone();
-                            redraw(&mut c, b.0, b.1, r);
+                            c.with_clip(r, |c| {
+                                draw_taskbar(c, &theme, &text, &start_text, b.1, b.0)
+                            });
                             assert!(c.pixels == goal.pixels, "{what}: {name} {way} in {r:?}");
                         }
                     }
@@ -1252,25 +1225,6 @@ mod tests {
                 draw(&focused).pixels == want.pixels,
                 "{interface:?}: focus draws the arrow lit, ringed as a tray icon is"
             );
-        }
-    }
-
-    #[test]
-    fn draw_taskbar_dispatches_by_look() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let state = empty_taskbar_state();
-        for theme in [Theme::default(), theme_for(Interface::Blue)] {
-            let (shape, counts) = (theme.taskbar_shape(), Default::default());
-            let layout = TaskbarLayout::compute(&theme.metrics, &shape, 800, true, counts, 40);
-            let (mut got, mut want) = (Canvas::new(800, 30), Canvas::new(800, 30));
-            draw_taskbar(&mut got, &theme, &text, &text, &layout, &state);
-            match theme.look.style() {
-                None => classic::taskbar::draw_taskbar(&mut want, &theme, &text, &layout, &state),
-                Some(s) => {
-                    style_taskbar::draw_taskbar(&mut want, s, &theme, &text, &text, &layout, &state)
-                }
-            }
-            assert!(got == want, "{:?}", theme.look);
         }
     }
 
