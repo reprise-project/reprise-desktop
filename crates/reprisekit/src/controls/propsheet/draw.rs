@@ -86,6 +86,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, sheet: &PropSheet, p
         let line_h = r.height / lines.len().max(1) as i32;
         for (k, line) in lines.iter().enumerate() {
             let lr = Rect::new(r.x, r.y + k as i32 * line_h, r.width, line_h).scaled(s);
+            let lr = nav_text.ink_box(lr, line, false, px, c.scale());
             nav_text.draw(c, lr, line, false, on.cs.button_text, Align::Left, px);
         }
         form::draw_only(c, text, &on, sheet.open(), true, px, &super::kept_cleared);
