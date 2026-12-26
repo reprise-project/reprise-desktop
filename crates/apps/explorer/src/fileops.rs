@@ -943,10 +943,8 @@ impl Explorer {
         Reply { paste_files: !image, paste_image: image, ..Default::default() }
     }
 
-    /// The clipboard's picture for a Paste into the place on view or a folder's item, saved there
-    /// in `[screenshot] format` ([`stillfile::pasted_file`]), then selected and renamed as a new
-    /// file is. The
-    /// encode runs on a read job: a JPEG XL takes seconds, past the listing wait.
+    /// The clipboard's picture for a Paste, saved in `[screenshot] format`
+    /// ([`stillfile::pasted_file`]), then selected and renamed as a new file is.
     pub fn pasted_image(&mut self, bytes: Vec<u8>, ctx: &mut Ctx) -> Reply {
         let dir = match self.paste.take() {
             Some(PasteTo::Place { dir, .. }) if self.place.path() == Some(dir.clone()) => dir,
@@ -957,7 +955,7 @@ impl Explorer {
             return Reply::none();
         }
         let how = repriseconf::current().screenshot.still();
-        self.spawn_read_job(ctx, move || {
+        self.spawn_job(ctx, move || {
             let file = stillfile::pasted_file(&bytes, None, &how);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.write_pasted(dir, file, ctx))
         });
@@ -1904,7 +1902,10 @@ impl Explorer {
         self.jobs_pending += 1;
         let spawned =
             std::thread::Builder::new().name("reprise-explorer-job".into()).spawn(move || {
-                if tx.send(work()).is_ok() {
+                // A crash, which the panic hook logs, ends the wait for the job as an answer does.
+                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                    .unwrap_or_else(|_| Box::new(|_, _| Reply::none()));
+                if tx.send(done).is_ok() {
                     wake.wake();
                 }
             });
@@ -2008,18 +2009,19 @@ impl Explorer {
         // `ask_pastes` answer them in turn.
         let kept = self.kept_sheets();
         let dropped = |d: &Dialog| d.shows() && !d.sheet().is_some_and(|s| kept.contains(&s));
+        let mut reply = Reply::none();
         for d in self.dialogs.withdraw(dropped) {
-            self.dismiss(d, ctx);
+            reply = reply.and(self.dismiss(d, ctx));
         }
-        self.ask_pastes(ctx);
+        reply = reply.and(self.ask_pastes(ctx));
         self.answer_ends();
         (self.preview, self.folder_opts) = (None, None);
         if self.busy() || self.sheets_left() {
             self.closing = true;
             self.stop_view();
-            return Reply::none();
+            return reply;
         }
-        Reply::quit()
+        reply.and(Reply::quit())
     }
 
     /// The closed window's turn after an event ([`Explorer::owe_boxes`]), quitting its process
@@ -2046,12 +2048,13 @@ impl Explorer {
                 && !matches!(d, Dialog::Confirm(c) if c.no_undo.is_some())
                 && !d.sheet().is_some_and(|s| kept.contains(&s))
         };
+        let mut reply = Reply::none();
         for d in self.dialogs.withdraw(question) {
-            self.dismiss(d, ctx);
+            reply = reply.and(self.dismiss(d, ctx));
         }
-        let asked = self.ask_pastes(ctx);
+        reply = reply.and(self.ask_pastes(ctx));
         self.answer_ends();
-        asked
+        reply
     }
 
     /// The title and text of the box a failed item raised ([`Explorer::ask_failed`]), answered

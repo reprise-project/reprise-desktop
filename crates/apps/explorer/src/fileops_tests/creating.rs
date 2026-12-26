@@ -167,10 +167,7 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
         reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast))
             .expect("a PNG");
     ex.pasted_image(png, &mut ctx);
-    until("the picture is saved", || {
-        ex.take_reads(&mut ctx);
-        ex.reads.is_empty()
-    });
+    ex.finish_puts(&mut ctx);
 
     let names: Vec<String> = std::fs::read_dir(dir.path())
         .expect("list")
@@ -180,7 +177,6 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     assert!(name.starts_with("Pasted image ") && name.ends_with(".png"), "{name}");
     let i = ex.index_of(&dir.path().join(name)).expect("listed");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
-    ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
     repriseapp::fake_clipboard(|c| c.image = false);
 }
