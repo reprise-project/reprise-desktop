@@ -156,7 +156,7 @@ fn redrawing_the_taskbars_asks_only_the_outputs_whose_bar_changed() {
 }
 
 #[test]
-fn an_untitled_windows_button_reads_its_apps_name() {
+fn an_untitled_window_goes_by_its_apps_name() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![reprisefs::apps::AppEntry {
@@ -175,6 +175,9 @@ fn an_untitled_windows_button_reads_its_apps_name() {
     let named: Vec<String> =
         (0..3).filter_map(|i| h.state.task_button_name(bar, i).map(|(n, _)| n)).collect();
     assert_eq!(named, drawn, "the buttons' accessible names read the same");
+    let entry = crate::switcherview::Entry::Window(h.state.windows[0].id);
+    assert_eq!(h.state.entry_title(entry), "Access Prompt", "Alt+Tab names it too");
+    assert!(h.state.pager_tip(0).contains("Access Prompt\nTool\nnotes.txt"));
 }
 
 fn retitle(

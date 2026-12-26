@@ -329,7 +329,7 @@ pub(crate) fn surfaces(state: &State) -> Vec<Surface> {
 /// The title bar with the window menu, the caption buttons and the tab strip.
 fn frame_tree(state: &State, w: WindowId) -> Option<Tree> {
     let win = state.win(w)?;
-    let title = win.shown_title();
+    let title = state.window_name(w);
     let mut t = root(Role::Window, &title, win.frame_rect());
     if !win.geom.chrome.decorated {
         return Some(t);

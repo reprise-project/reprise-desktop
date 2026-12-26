@@ -1440,10 +1440,7 @@ impl State {
         let layout = logical.scaled(scale);
         let text = self.text.for_target(target);
         let mut titles: Vec<(String, bool)> = (windows.iter().zip(&icons))
-            .map(|(&w, [icon, _])| {
-                let title = self.win(w).map(|x| x.shown_title()).unwrap_or_default();
-                (title, icon.is_some())
-            })
+            .map(|(&w, [icon, _])| (self.window_name(w), icon.is_some()))
             .collect();
         if v.assist.is_none() {
             let shown = interfaces::overview_titles(&theme, text, &layout, &titles);
@@ -1580,11 +1577,7 @@ impl State {
     pub fn overview_access(&self) -> Option<reprisekit::access::Tree> {
         use reprisekit::access::{ROOT, accesskit::Role};
         let v = self.overview.view.as_ref()?;
-        let titles: Vec<String> = v
-            .windows
-            .iter()
-            .map(|&w| self.win(w).map(|x| x.shown_title()).unwrap_or_default())
-            .collect();
+        let titles: Vec<String> = v.windows.iter().map(|&w| self.window_name(w)).collect();
         let (name, bounds) = match &v.assist {
             Some(_) => (tr!("bar-overview-snap-assist"), v.layouts[0].area),
             None => (tr!("bar-overview-windows"), self.layout_box(None)),

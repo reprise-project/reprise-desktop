@@ -151,7 +151,7 @@ pub(crate) fn cells_for(
     let builtin = || {
         if bar { crate::snap::bar_layouts(work) } else { crate::snap::picker_layouts(work) }
     };
-    let title = |m: WindowId| state.win(m).map(|x| x.shown_title()).unwrap_or_default();
+    let title = |m: WindowId| state.window_name(m);
     cells(suggestions, &state.config.window_snapping.layouts, builtin, work, title)
 }
 

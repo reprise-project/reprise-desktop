@@ -1068,7 +1068,7 @@ impl State {
 
     pub(crate) fn entry_title(&self, e: Entry) -> String {
         match e {
-            Entry::Window(w) => self.win(w).map(|x| x.shown_title()).unwrap_or_default(),
+            Entry::Window(w) => self.window_name(w),
             Entry::Desktop => tr!("bar-switcher-desktop"),
             Entry::Dialog(id) => self
                 .dialogs

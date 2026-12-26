@@ -343,7 +343,7 @@ fn draw_title_tip(state: &mut State) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
     };
-    let Some(title) = p.windows.first().and_then(|&w| state.win(w)).map(|w| w.shown_title()) else {
+    let Some(title) = p.windows.first().map(|&w| state.window_name(w)) else {
         return;
     };
     let target = state.target_at(Some(&p.output));
@@ -1244,10 +1244,10 @@ fn redraw(state: &mut State) {
     let mut active = Vec::new();
     let live = state.active_task_window();
     for &w in &windows {
-        let Some(win) = state.win(w) else {
+        if state.win(w).is_none() {
             return;
-        };
-        titles.push(win.shown_title());
+        }
+        titles.push(state.window_name(w));
         active.push(live == Some(w));
     }
     let icons: Vec<Option<Canvas>> =
@@ -1307,9 +1307,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     let p = state.task_preview.shown.as_ref()?;
     let mut tree =
         crate::access::root(Role::Window, &reprisekit::tr!("bar-previews-name"), p.layout.rect);
-    let titles: Vec<String> = (p.windows.iter())
-        .map(|&w| state.win(w).map(|x| x.shown_title()).unwrap_or_default())
-        .collect();
+    let titles: Vec<String> = p.windows.iter().map(|&w| state.window_name(w)).collect();
     let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
     let now_playing = p.now_playing();
     let media = Media {
