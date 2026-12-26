@@ -12,12 +12,14 @@ pub const PROGRAM_FILTER: &str = "warn,reprise=info";
 /// `RUST_LOG` overrides `default_filter`.
 pub fn init_logger(default_filter: &str) {
     builder(default_filter, on_stream()).init();
+    log_panics();
 }
 
 /// [`init_logger`] writing to `out` instead of stderr.
 pub fn init_logger_to(default_filter: &str, out: std::fs::File) {
     let prefixed = names(std::env::var("JOURNAL_STREAM").ok().as_deref(), out.as_fd());
     builder(default_filter, prefixed).target(env_logger::Target::Pipe(Box::new(out))).init();
+    log_panics();
 }
 
 /// For [`init_logger`], with the prefixes chosen by the caller.
@@ -32,7 +34,8 @@ pub fn builder(default_filter: &str, prefixed: bool) -> Builder {
     b
 }
 
-/// Logs every panic with a backtrace, then runs the hook set before. Call once the logger is up.
+/// Logs every panic with a backtrace, then runs the hook set before. For a logger from [`builder`],
+/// once it is up.
 pub fn log_panics() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -190,6 +193,23 @@ mod tests {
         assert!(names(Some(&id), file.as_fd()));
         assert!(!names(Some("1:2"), file.as_fd()));
         assert!(!names(None, file.as_fd()));
+    }
+
+    #[test]
+    fn a_program_that_starts_the_logger_logs_its_panic() {
+        const CHILD: &str = "REPRISE_TEST_PANICS";
+        if std::env::var_os(CHILD).is_some() {
+            init_logger("info");
+            panic!("the program broke");
+        }
+        let test = "journal::tests::a_program_that_starts_the_logger_logs_its_panic";
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&child.stderr);
+        assert_eq!(err.matches("panic: ").count(), 1, "{err}");
     }
 
     #[test]

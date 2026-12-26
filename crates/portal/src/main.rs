@@ -2172,7 +2172,6 @@ fn main() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default_hook(info);
-        log::error!("{info}");
         std::process::exit(101);
     }));
     repriseapp::decode::draw_svg_icons_in_helper();
