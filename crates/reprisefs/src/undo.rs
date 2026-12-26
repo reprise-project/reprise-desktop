@@ -620,10 +620,11 @@ impl Undoable {
         }
     }
 
-    /// What the failure `e` of its reversal does as one of `several` steps: a failure that is its own
-    /// is noted in `out` ([`Reversed::passed`]) for the others to go on, any other is returned.
+    /// Notes its failure `e` in `out` ([`Reversed::passed`]) when the others of `several` steps can
+    /// go on, else returns it. `was` is [`Step::carried`].
     fn pass_over(
         &self,
+        was: Option<&Path>,
         e: io::Error,
         several: bool,
         since: Since,
@@ -635,16 +636,19 @@ impl Undoable {
         // The file waits in the bin, where Restore reaches it: no later Undo has to.
         let binned = matches!(self, Undoable::Trash(_) | Undoable::Binned { .. })
             && e.kind() == io::ErrorKind::AlreadyExists;
-        let path = self.path();
+        let path = was.unwrap_or(self.path());
         let folder = path.parent().and_then(Path::file_name).unwrap_or_default();
         let shown = Path::new(folder).join(path.file_name().unwrap_or_default());
         let shown = shown.to_string_lossy();
         let why = reprisekit::ioerr::why(&e);
+        let why = why.trim_end_matches('.');
         out.passed.push(Passed {
-            line: match binned {
-                true => tr!("undo-binned-stays", path = shown.as_ref()),
-                false => {
-                    tr!("left-out-failed", path = shown.as_ref(), why = why.trim_end_matches('.'))
+            line: match was {
+                _ if binned => tr!("undo-binned-stays", path = shown.as_ref()),
+                None => tr!("left-out-failed", path = shown.as_ref(), why = why),
+                Some(_) => {
+                    let name = self.path().file_name().unwrap_or_default().to_string_lossy();
+                    tr!("undo-in-between", path = shown.as_ref(), name = name.as_ref(), why = why)
                 }
             },
             again: (!binned && !settled(&e)).then(|| self.clone()).into_iter().collect(),
@@ -835,9 +839,9 @@ pub struct Step {
     before: Arc<Before>,
     /// Where the later step that goes on with its file ([`Step::carried`]) puts it.
     on: Option<PathBuf>,
-    /// It renames a file on from the name in between that an earlier step gives it, as names that
-    /// swap go through one ([`crate::batchrename::steps`]).
-    pub(crate) carried: bool,
+    /// Where its file was before an earlier step gave it the name in between that this one takes
+    /// away, as names that swap go through one ([`crate::batchrename::steps`]).
+    pub(crate) carried: Option<PathBuf>,
     /// Stopping before it would leave a name empty or a file under one in between ([`Undo::amid`]).
     pub(crate) amid: bool,
 }
@@ -854,7 +858,7 @@ impl Step {
             next: None,
             before: Arc::default(),
             on: None,
-            carried: false,
+            carried: None,
             amid: false,
         }
     }
@@ -869,7 +873,9 @@ impl Step {
         // An earlier step was passed over and said so: the file that took its name, as this one is
         // gone, or the one to rename on.
         let given_up = match &self.step {
-            Undoable::Rename { to, .. } if self.carried => gone(to),
+            Undoable::Rename { to, id, .. } if self.carried.is_some() => {
+                same_item(to, *id).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            }
             _ => matches!(self.before.get(), Some(None)),
         };
         let from = out.inverses.len();
@@ -899,7 +905,8 @@ impl Step {
                     Err(e) if settled(&e) && self.went_back(out) => Ok(()),
                     Err(e) => {
                         let taken = e.kind() == io::ErrorKind::AlreadyExists;
-                        self.step.pass_over(e, self.several, self.since, out)?;
+                        let was = self.carried.as_deref();
+                        self.step.pass_over(was, e, self.several, self.since, out)?;
                         // Killed between the two, an earlier undo has freed the name already.
                         if let Some((_, before)) = &self.next
                             && !gone(self.step.path())
@@ -1103,7 +1110,7 @@ impl Undo {
                 since: self.since(),
                 next: step.takes().and_then(|p| fills.get(p)).cloned(),
                 on: on.remove(&i),
-                carried: carried[i].is_some(),
+                carried: carried[i].map(|i| self.steps[i].path().to_path_buf()),
                 amid: amid[i],
                 before: Arc::clone(&before),
             });
@@ -2559,28 +2566,43 @@ mod tests {
     }
 
     #[test]
-    fn undo_of_swapped_names_says_which_file_is_gone() {
-        let t = tempfile::tempdir().unwrap();
-        let p = |n: &str| t.path().join(n);
-        let steps = [("a", "a (2)"), ("b", "b (2)"), ("a (2)", "b"), ("b (2)", "a")];
-        fs::write(p("a"), "A").unwrap();
-        fs::write(p("b"), "B").unwrap();
-        let renamed = steps.map(|(from, to)| {
-            fs::rename(p(from), p(to)).unwrap();
-            Undoable::Rename { from: p(from), to: p(to), id: item_id(&p(to)) }
-        });
-        let mut u = UndoStack::default();
-        u.push_all(renamed.into());
-        fs::remove_file(p("a")).unwrap();
-        let undo = u.take().unwrap();
-        assert_eq!(undo.amid(), [false, true, true, true]);
-        let (done, error, reversed) = undo.reverse(None, false);
-        assert!(done == 4 && error.is_none());
-        assert_eq!(fs::read_to_string(p("a")).unwrap(), "A");
-        let folder = t.path().file_name().unwrap().to_string_lossy();
-        let said: Vec<_> = reversed.passed.iter().map(|p| p.line.as_str()).collect();
-        assert_eq!(said.len(), 1, "{said:?}");
-        assert!(said[0].starts_with(&format!("{folder}/a: ")), "{said:?}");
+    fn undo_of_swapped_names_says_which_file_stays_by_the_name_it_had() {
+        // What another program did to `a`, then what stands there after the Undo.
+        let gone: fn(&Path) = |a| fs::remove_file(a).unwrap();
+        let another: fn(&Path) = |a| {
+            fs::write(a.with_file_name("c"), "C").unwrap();
+            fs::rename(a.with_file_name("c"), a).unwrap();
+        };
+        let between: fn(&Path) = |a| fs::write(a.with_file_name("a (2)"), "C").unwrap();
+        for (change, there, named) in [
+            (gone, Some("A"), &["a: "][..]),
+            (another, Some("C"), &["a: ", "b is now a (2): "]),
+            (between, None, &["b: ", "a is now b (2): "]),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            let steps = [("a", "a (2)"), ("b", "b (2)"), ("a (2)", "b"), ("b (2)", "a")];
+            fs::write(p("a"), "A").unwrap();
+            fs::write(p("b"), "B").unwrap();
+            let renamed = steps.map(|(from, to)| {
+                fs::rename(p(from), p(to)).unwrap();
+                Undoable::Rename { from: p(from), to: p(to), id: item_id(&p(to)) }
+            });
+            let mut u = UndoStack::default();
+            u.push_all(renamed.into());
+            change(&p("a"));
+            let undo = u.take().unwrap();
+            assert_eq!(undo.amid(), [false, true, true, true]);
+            let (done, error, reversed) = undo.reverse(None, false);
+            assert!(done == 4 && error.is_none());
+            assert_eq!(fs::read_to_string(p("a")).ok().as_deref(), there);
+            let folder = t.path().file_name().unwrap().to_string_lossy();
+            let said: Vec<_> = reversed.passed.iter().map(|p| p.line.as_str()).collect();
+            assert_eq!(said.len(), named.len(), "{said:?}");
+            for (line, name) in said.iter().zip(named) {
+                assert!(line.starts_with(&format!("{folder}/{name}")), "{said:?}");
+            }
+        }
     }
 
     /// The history with the replace of `a` and `b` as its entry, and what `fails` did to the
