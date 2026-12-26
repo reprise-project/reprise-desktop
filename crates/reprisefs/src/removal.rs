@@ -137,7 +137,8 @@ impl Removal {
             }
             Removal::Turn { .. } => return Some(Totals { bytes: 0, items: 1 }),
             Removal::Rename(steps) => {
-                return Some(Totals { bytes: 0, items: steps.len() as u64 });
+                let items = batchrename::renamed_after(steps).last().copied().unwrap_or(0);
+                return Some(Totals { bytes: 0, items });
             }
             Removal::Undo(undo) => {
                 let step = &undo.step;
@@ -162,7 +163,8 @@ impl Removal {
                     }
                 };
                 if back.is_some_and(|dir| crate::ops::same_device(path, dir)) {
-                    return Some(Totals { bytes: 0, items: 1 });
+                    // The step before counted its file.
+                    return Some(Totals { bytes: 0, items: (!undo.carried).into() });
                 }
                 path.clone()
             }
@@ -846,8 +848,12 @@ mod tests {
         let Ok(Removed::Renamed { stand, failed: None }) = done else {
             panic!("{done:?}");
         };
-        std::fs::write(at("a (2).jpg"), "theirs").unwrap();
+        let items = |r: &Removal| r.totals(&Meter::default()).unwrap().items;
         let mut undos = crate::undo::UndoStack::default();
+        undos.push_all(stand.clone());
+        let back = undos.take().unwrap().run(false).into_iter().map(Box::new);
+        assert_eq!((items(&rename), back.map(|s| items(&Removal::Undo(s))).sum()), (1, 1));
+        std::fs::write(at("a (2).jpg"), "theirs").unwrap();
         undos.push_all(stand);
         undos.undo_in(None, false).unwrap().unwrap();
         let read = |n: &str| std::fs::read_to_string(at(n)).ok();

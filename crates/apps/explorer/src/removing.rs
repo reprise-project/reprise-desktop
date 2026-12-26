@@ -183,7 +183,8 @@ impl Removing {
                 self.turned.left.push((path, why));
             }
             Removed::Renamed { stand, failed } => {
-                self.done = stand.len();
+                // A file in a ring has two steps in `stand`.
+                self.done = self.progress.meter.snapshot().items as usize;
                 self.batch.extend(stand);
                 // A Cancel that put every name back is no failure.
                 if let Some((from, e)) = failed

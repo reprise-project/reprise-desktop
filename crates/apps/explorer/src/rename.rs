@@ -1808,6 +1808,14 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, |ex| ex.redo.is_some() && !ex.busy());
         assert_eq!(names(dir.path()), ["a.txt", "b.txt", "c.txt"]);
         assert_eq!(ex.undo, Some(reprisefs::undo::Label::New), "the older entry stays");
+
+        let [b, c, via] = ["b.txt", "c.txt", "b (2).txt"].map(|n| dir.path().join(n));
+        let swap = vec![(b.clone(), via.clone()), (c.clone(), b.clone()), (via, c.clone())];
+        ex.remove(PendingRemoval::rename(swap, vec![c, b], String::new()), &ctx);
+        ex.removing.as_mut().expect("the rename").progress.show_unwatched();
+        ex.finish_puts(&mut ctx);
+        let told = crate::copydlg::TOLD.take().expect("a balloon");
+        assert_eq!(told.0, "Renamed 2 items");
     }
 
     #[test]

@@ -837,7 +837,7 @@ pub struct Step {
     on: Option<PathBuf>,
     /// It renames a file on from the name in between that an earlier step gives it, as names that
     /// swap go through one ([`crate::batchrename::steps`]).
-    carried: bool,
+    pub(crate) carried: bool,
     /// Stopping before it would leave a name empty or a file under one in between ([`Undo::amid`]).
     pub(crate) amid: bool,
 }

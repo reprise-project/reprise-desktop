@@ -528,19 +528,38 @@ pub struct Failed {
     pub left: Vec<(PathBuf, PathBuf)>,
 }
 
+/// How many items have their new names after each of `steps`: one in a ring takes two of them.
+pub fn renamed_after(steps: &[(PathBuf, PathBuf)]) -> Vec<u64> {
+    let mut later = HashSet::new();
+    let mut lasts: Vec<bool> = (steps.iter().rev())
+        .map(|(from, to)| {
+            later.insert(from);
+            !later.contains(to)
+        })
+        .collect();
+    lasts.reverse();
+    let mut items = 0;
+    let count = |last| {
+        items += u64::from(last);
+        items
+    };
+    lasts.into_iter().map(count).collect()
+}
+
 /// None of them replaces a file. On a failure or a cancel the renames already done are reversed;
 /// when only the drive's flush of one fails, they stay with it.
 pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
-    let put_back = |done: usize, from: &Path, error| match reversed(&steps[..done], m) {
+    let renamed = renamed_after(steps);
+    let put_back = |done: usize, from: &Path, error| match reversed(&steps[..done], &renamed, m) {
         Some(stuck) if m.cancelled() => stuck,
         stuck => Failed { from: from.into(), error, left: stuck.map_or(Vec::new(), |f| f.left) },
     };
     for (i, (from, to)) in steps.iter().enumerate() {
-        let renamed = m.hold().and_then(|()| {
+        let done = m.hold().and_then(|()| {
             m.set_current(from.file_name().unwrap_or_default());
             crate::hidden::rename(from, to)
         });
-        if let Err(error) = renamed {
+        if let Err(error) = done {
             let there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
             // By its old name, not by one in between.
             let named = steps[..i].iter().rev().fold(from, |at, (old, new)| match new == at {
@@ -552,15 +571,15 @@ pub fn apply(steps: &[(PathBuf, PathBuf)], m: &Meter) -> Result<(), Failed> {
             }
             return Err(put_back(i, named, error));
         }
-        m.settle(Totals { bytes: 0, items: i as u64 + 1 });
+        m.settle(Totals { bytes: 0, items: renamed[i] });
     }
     // A Cancel during the last one.
     m.hold().map_err(|error| put_back(steps.len(), Path::new(""), error))
 }
 
-/// Reverses the renames `done`, last first. The first that could not be, by its new name, with all
-/// of those in their order.
-fn reversed(done: &[(PathBuf, PathBuf)], m: &Meter) -> Option<Failed> {
+/// Reverses the renames `done`, last first, `renamed` as [`renamed_after`]. The first that could
+/// not be, by its new name, with all of those in their order.
+fn reversed(done: &[(PathBuf, PathBuf)], renamed: &[u64], m: &Meter) -> Option<Failed> {
     let mut stuck: Option<Failed> = None;
     for (i, (from, to)) in done.iter().enumerate().rev() {
         m.set_current(to.file_name().unwrap_or_default());
@@ -569,7 +588,7 @@ fn reversed(done: &[(PathBuf, PathBuf)], m: &Meter) -> Option<Failed> {
             let first = || Failed { from: to.clone(), error, left: Vec::new() };
             stuck.get_or_insert_with(first).left.push((from.clone(), to.clone()));
         }
-        m.settle(Totals { bytes: 0, items: i as u64 });
+        m.settle(Totals { bytes: 0, items: i.checked_sub(1).map_or(0, |i| renamed[i]) });
     }
     if let Some(f) = &mut stuck {
         f.left.reverse();
@@ -1275,6 +1294,7 @@ mod tests {
             let want: HashMap<String, &str> =
                 names.iter().map(|(old, new)| ((*new).into(), *old)).collect();
             assert_eq!(there, want);
+            assert_eq!(renamed_after(&steps).last(), Some(&(names.len() as u64)));
             steps.len() - names.len()
         };
         assert_eq!(run(&[("2", "1"), ("3", "2"), ("4", "3")]), 0, "down by one");
@@ -1316,7 +1336,7 @@ mod tests {
         ];
         let (meter, swap) = (Meter::default(), steps(&paths, &rows, &[]));
         apply(&swap, &meter).expect("the swap applies");
-        assert_eq!(meter.snapshot().items, 3);
+        assert_eq!(meter.snapshot().items, 2);
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "B");
         assert_eq!(std::fs::read_to_string(d.join("b")).unwrap(), "A");
 
@@ -1346,7 +1366,8 @@ mod tests {
             std::fs::write(at(n), n).unwrap();
         }
         let done = [("b", "x"), ("a", "y"), ("c", "z")].map(|(a, b)| (at(a), at(b)));
-        let stuck = reversed(&done, &Meter::default()).expect("another file took the name a");
+        let stuck =
+            reversed(&done, &[1, 2, 3], &Meter::default()).expect("another file took the name a");
         assert_eq!((stuck.from, &stuck.left[..]), (at("y"), &done[1..2]));
         for (n, was) in [("a", "a"), ("b", "x"), ("c", "z"), ("y", "y")] {
             assert_eq!(std::fs::read_to_string(at(n)).unwrap(), was);
