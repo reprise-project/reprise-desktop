@@ -55,6 +55,11 @@ impl Server {
         };
         Server { at, own, encrypted }
     }
+
+    /// This computer's cupsd is one server at its socket and, while that is away, at its port.
+    pub fn same(&self, other: &Server) -> bool {
+        self.own && other.own || self.at == other.at
+    }
 }
 
 /// Where cupsd's socket is or will be made; `None` when the server set up is a host.
@@ -152,6 +157,20 @@ mod tests {
             (Some("print.lan"), false),
         ] {
             assert_eq!(Server::of(named, None).own, own, "{named:?}");
+        }
+    }
+
+    #[test]
+    fn a_server_is_another_one_by_its_address_but_for_this_computers() {
+        for (was, now, same) in [
+            (SOCKET, "localhost", true),
+            (SOCKET, "print.lan", false),
+            ("localhost", "/run/user/1000/office.sock", false),
+            ("print.lan", "print.lan:631", true),
+            ("print.lan", "print.lan:8631", false),
+        ] {
+            let of = |named| Server::of(Some(named), None);
+            assert_eq!(of(was).same(&of(now)), same, "{was} then {now}");
         }
     }
 
