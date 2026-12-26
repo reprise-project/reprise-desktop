@@ -366,16 +366,16 @@ fn set_key(text: &str, key: &str, value: Option<&str>) -> String {
         .map(|i| header + 1 + i)
         .unwrap_or(lines.len());
 
-    let line = (header + 1..group_end)
-        .find(|&i| lines[i].split_once('=').map(|(k, _)| k.trim() == key).unwrap_or(false));
-
-    match (line, value) {
-        (Some(i), Some(v)) => lines[i] = format!("{key}={v}"),
-        (None, Some(v)) => lines.insert(header + 1, format!("{key}={v}")),
-        (Some(i), None) => {
-            lines.remove(i);
-        }
-        (None, None) => {}
+    // The reader takes the last of a repeated key.
+    let held: Vec<usize> = (header + 1..group_end)
+        .filter(|&i| lines[i].split_once('=').is_some_and(|(k, _)| k.trim() == key))
+        .collect();
+    let at = held.first().copied().unwrap_or(header + 1);
+    for i in held.into_iter().rev() {
+        lines.remove(i);
+    }
+    if let Some(v) = value {
+        lines.insert(at, format!("{key}={v}"));
     }
 
     let mut out = lines.join("\n");
@@ -878,7 +878,7 @@ mod tests {
 
     #[test]
     fn set_hidden_rewrites_when_present() {
-        let text = "[Desktop Entry]\nExec=a\nHidden=false\nName=A\n";
+        let text = "[Desktop Entry]\nExec=a\nHidden=false\nName=A\nHidden=false\n";
         let out = set_hidden(text, true);
         assert_eq!(out, "[Desktop Entry]\nExec=a\nHidden=true\nName=A\n");
     }
