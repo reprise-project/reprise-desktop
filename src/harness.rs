@@ -1714,6 +1714,12 @@ impl TestClient {
             .collect()
     }
 
+    /// The handle a manager of [`TestClient::watch_toplevels`] gave for the window `app_id`.
+    pub fn listed(&self, app_id: &str) -> &ZwlrForeignToplevelHandleV1 {
+        let listed = self.side.listed.iter().find(|l| l.app_id == app_id);
+        &listed.expect("a listed window").toplevel
+    }
+
     /// The `wl_output`s bound when the client connected, in the registry's order.
     pub fn outputs(&self) -> &[WlOutput] {
         &self.side.outputs
