@@ -14,8 +14,6 @@
 //! - No argument holds a control character or whitespace other than a space.
 //! - The first argument holds no field code but `%c`, which is the untranslated `Name=`.
 //! - `Terminal=true` needs a terminal whose command form Reprise knows ([`super::command_form`]).
-//!   A lone program for a terminal that reads a lone argument as shell text holds no `=`: it runs
-//!   after `env`, which would read it as a setting.
 //!
 //! The plan spawns its program by that absolute path, so nothing looks it up again. In a terminal
 //! `/bin/sh` runs it, given the path as an argument ([`held`]).
@@ -191,14 +189,6 @@ impl LaunchPlan {
                 })
             })
             .collect::<Result<_, Refusal>>()?;
-        let commands = std::iter::once(&plan.main).chain(plan.actions.iter().map(|a| &a.command));
-        if let Some(form) = plan.form
-            && commands
-                .map(|c| plan.fill(c, |_| None))
-                .any(|argv| super::terminal::reads_as_assignment(form, &argv))
-        {
-            return Err(Refusal::Equals);
-        }
         Ok(plan)
     }
 

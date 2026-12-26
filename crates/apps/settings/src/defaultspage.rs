@@ -7,7 +7,7 @@ use std::path::Path;
 use reprisefs::apps::{AppEntry, MimeDb, exec_program_and_rest, listed_as};
 use reprisefs::mimetree::MimeTree;
 use reprisefs::props;
-use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
+use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::listview::{self, Column, IconRows, ListView, Row};
 use reprisekit::raster::Rect;
@@ -121,6 +121,7 @@ pub const KINDS: [Kind; 8] = [
 
 pub const TERMINAL: &str = "dp_terminal";
 const TERMINAL_LABEL: &str = "dp_terminal_label";
+const TERMINAL_NOTE: &str = "dp_terminal_note";
 pub const TERMINAL_ARGS: &str = "dp_terminal_args";
 const TERMINAL_ARGS_LABEL: &str = "dp_terminal_args_label";
 pub const DRIVE_INSERT: &str = "dp_drive_insert";
@@ -185,6 +186,7 @@ pub fn page(a: Area) -> Form {
         ));
     }
     let mut y = ROW0 + (KINDS.len() as i32 + 1) * ROW_STEP;
+    items.push(Item::lines(TERMINAL_NOTE, Rect::new(X, y - 4, a.w, 0), &[]));
     items.push(Item::label_at(
         TERMINAL_ARGS_LABEL,
         X,
@@ -735,6 +737,23 @@ pub fn fill(form: &mut Form, d: &Defaults, terminal: &str, row: Option<usize>) {
     let args = exec_program_and_rest(terminal).1;
     let (rows, at) = d.terminal_rows(terminal);
     form.set_combo_rows(TERMINAL, &rows, at, DROP_ROWS);
+    let note = match reprisefs::apps::command_form(terminal) {
+        Some(_) => Vec::new(),
+        None => vec![tr!("defaultspage-terminal-unknown", name = rows[at].as_str())],
+    };
+    let noted = matches!(form.control(TERMINAL_NOTE), Some(Control::Lines(l)) if !l.is_empty());
+    if noted == note.is_empty() {
+        // The note grows by a line, which the list gives so that the page needs no scrollbar.
+        let line = if noted { -LINE_H } else { LINE_H };
+        for it in form.items.iter_mut() {
+            match it.id {
+                TYPES => it.rect.height -= line,
+                CHANGE | RESTORE => it.rect.y -= line,
+                _ => {}
+            }
+        }
+    }
+    form.set_lines(TERMINAL_NOTE, &note);
     if let Some(Control::Edit { edit, first, .. }) = form.control_mut(TERMINAL_ARGS)
         && edit.text().trim() != args
     {
@@ -1216,6 +1235,34 @@ pub(crate) mod tests {
         assert_eq!(form.edit_text(TERMINAL_ARGS), "start --cwd .");
         fill(&mut form, &d, "foot", None);
         assert_eq!(form.edit_text(TERMINAL_ARGS), "");
+    }
+
+    #[test]
+    fn a_terminal_that_desktop_icons_do_not_open_in_is_named_under_its_row() {
+        let d = defaults();
+        let mut form = page(Area::MIN);
+        let end = |form: &Form| {
+            let Some(Control::Lines(note)) = form.control(TERMINAL_NOTE) else { panic!("no note") };
+            let under = form.item(CHANGE).unwrap().rect.y + note.len() as i32 * LINE_H;
+            (note.concat(), under)
+        };
+        let (none, at) = end(&form);
+        assert_eq!(none, "");
+        for (terminal, note) in [
+            ("cool-retro-term", "cool-retro-term"),
+            ("flatpak run org.example.Term", "flatpak"),
+            ("xterm -hold", ""),
+            ("/usr/bin/foot", ""),
+        ] {
+            let note = match note {
+                "" => String::new(),
+                n => format!("Desktop icons that run in a terminal don't open in {n}."),
+            };
+            for _ in 0..2 {
+                fill(&mut form, &d, terminal, None);
+                assert_eq!(end(&form), (note.clone(), at), "{terminal}");
+            }
+        }
     }
 
     #[test]

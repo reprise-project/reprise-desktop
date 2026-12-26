@@ -1064,10 +1064,11 @@ mod tests {
             ("Name=G\nExec=sh\nX-Reprise-Action=turnoff", "it names a built-in Reprise action."),
             (
                 "Name=G\nTerminal=true\nExec=/bin/sh",
-                "it runs in a terminal, and Reprise doesn't know how to hand kitty a command line.",
+                "it runs in a terminal, and Reprise doesn't know how to hand cool-retro-term a \
+                 command line. Pick another terminal in Settings, Default Programs.",
             ),
         ] {
-            let ask = ask_in(keys, "kitty");
+            let ask = ask_in(keys, "cool-retro-term");
             assert_eq!(ask.plan, None, "{keys}");
             assert_eq!(ask.buttons(), [AsText, Cancel]);
             assert_eq!(

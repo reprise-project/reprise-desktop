@@ -182,7 +182,7 @@ fn an_action_is_planned_as_the_launcher_and_refuses_it_with_its_own_faults() {
 fn a_terminal_launcher_needs_a_terminal_reprise_knows_and_finds() {
     let t = tempfile::tempdir().unwrap();
     let xterm = program(&t.path().join("xterm"));
-    program(&t.path().join("kitty"));
+    program(&t.path().join("cool-retro-term"));
     let e = entry("Name=S\nTerminal=true\nExec=/bin/sh -c \"echo 'hi'\"");
     let p = LaunchPlan::with_path(&e, "xterm -hold", t.path().as_os_str()).unwrap();
     assert_eq!(
@@ -191,8 +191,8 @@ fn a_terminal_launcher_needs_a_terminal_reprise_knows_and_finds() {
     );
     assert_eq!(strings(&p.command_argv()), ["/bin/sh", "-c", "echo 'hi'"]);
     assert_eq!(
-        LaunchPlan::with_path(&e, "kitty", t.path().as_os_str()),
-        Err(Refusal::Terminal("kitty".into()))
+        LaunchPlan::with_path(&e, "cool-retro-term", t.path().as_os_str()),
+        Err(Refusal::Terminal("cool-retro-term".into()))
     );
     assert_eq!(
         LaunchPlan::with_path(&e, "foot", t.path().as_os_str()),
@@ -202,29 +202,19 @@ fn a_terminal_launcher_needs_a_terminal_reprise_knows_and_finds() {
 }
 
 #[test]
-fn a_lone_program_holding_an_equals_sign_is_refused_where_env_would_read_it_as_a_setting() {
+fn a_lone_program_holding_an_equals_sign_runs_from_sh_and_never_after_env() {
     let t = tempfile::tempdir().unwrap();
-    program(&t.path().join("xterm"));
-    program(&t.path().join("foot"));
+    let xterm = program(&t.path().join("xterm"));
     let odd = program(&t.path().join("a=b"));
-    let lone = entry(&format!("Name=S\nTerminal=true\nExec={}", odd.display()));
-    let path = t.path().as_os_str();
-    assert_eq!(LaunchPlan::with_path(&lone, "xterm", path), Err(Refusal::Equals));
-    assert!(
-        LaunchPlan::with_path(&lone, "foot", path).is_ok(),
-        "foot takes a lone argument as the program"
-    );
-    let with_arg = entry(&format!("Name=S\nTerminal=true\nExec={} -v", odd.display()));
-    assert!(LaunchPlan::with_path(&with_arg, "xterm", path).is_ok());
-    let action = entry(&format!(
-        "Name=S\nTerminal=true\nExec=/bin/sh -c x\nActions=a;\n\n[Desktop Action a]\nName=A\nExec={}",
+    let e = entry(&format!(
+        "Name=S\nTerminal=true\nExec={0}\nActions=a;\n\n[Desktop Action a]\nName=A\nExec={0}",
         odd.display()
     ));
-    assert_eq!(
-        LaunchPlan::with_path(&action, "xterm", path),
-        Err(Refusal::Equals),
-        "an action's lone program too"
-    );
+    let plan = LaunchPlan::with_path(&e, "xterm", t.path().as_os_str()).unwrap();
+    for argv in [plan.argv(), plan.action_argv("a").unwrap()] {
+        assert_eq!(argv[..3], [xterm.as_os_str(), "-e".as_ref(), "/bin/sh".as_ref()]);
+        assert_eq!(argv.last().unwrap(), odd.as_os_str());
+    }
 }
 
 #[test]

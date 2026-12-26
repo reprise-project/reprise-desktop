@@ -814,7 +814,7 @@ launch-refused-why =
         [folder] the folder it starts in, { $value }, isn't an absolute path to an existing folder.
         [link] its program is behind a link Reprise can't vouch for: { $value }
         [missing] its program { $value } isn't there or isn't a program.
-        [terminal] it runs in a terminal, and Reprise doesn't know how to hand { $value } a command line.
+        [terminal] it runs in a terminal, and Reprise doesn't know how to hand { $value } a command line. Pick another terminal in Settings, Default Programs.
         [other-computer] it opens a file on another computer, { $value }.
         [document] it opens a file and names no program of its own.
         [asks-first] it is an AppImage and asks before it runs, which it can't do here. Open the file from its folder instead.
