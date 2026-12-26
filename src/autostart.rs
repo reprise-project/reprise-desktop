@@ -13,9 +13,11 @@ pub(crate) mod needed;
 use crate::compositor::State;
 use crate::spawn::Ended;
 use reprisefs::autostart::{Entry, opens_at_login};
+use reprisefs::subprocess;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -302,9 +304,10 @@ fn running_scopes() -> Vec<String> {
         "--no-legend",
     ])
     .arg(reprisefs::scope::PATTERN);
-    match output_within(&mut cmd, LIST_LIMIT, u64::MAX) {
-        Ok(out) => String::from_utf8_lossy(&out)
-            .lines()
+    #[cfg(test)]
+    crate::spawn::refuse_user_manager(&cmd);
+    match subprocess::run(cmd.stdin(Stdio::null()).stdout(Stdio::piped()), LIST_LIMIT) {
+        Ok(ran) => (ran.stdout.lines())
             .filter_map(|l| l.split_whitespace().next())
             .map(String::from)
             .collect(),
@@ -316,38 +319,6 @@ fn running_scopes() -> Vec<String> {
 }
 
 const LIST_LIMIT: Duration = Duration::from_secs(5);
-
-/// The first `most` bytes of `cmd`'s stdout. `cmd` is killed after `limit` (an Err) or once it has
-/// written more.
-pub(crate) fn output_within(
-    cmd: &mut std::process::Command,
-    limit: Duration,
-    most: u64,
-) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    #[cfg(test)]
-    crate::spawn::refuse_user_manager(cmd);
-    let mut child = (cmd.stdin(std::process::Stdio::null()))
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let stdout = child.stdout.take().ok_or("no stdout")?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    reprisebus::thread::start("autostart-read", move || {
-        let mut out = Vec::new();
-        let _ = tx.send(stdout.take(most).read_to_end(&mut out).map(|_| out));
-    });
-    let got = rx.recv_timeout(limit);
-    let full = |out: &Vec<u8>| out.len() as u64 >= most;
-    if !matches!(&got, Ok(Ok(out)) if !full(out)) {
-        let _ = child.kill();
-    }
-    let _ = child.wait();
-    match got {
-        Ok(read) => read.map_err(|e| e.to_string()),
-        Err(_) => Err(format!("no answer in {limit:?}")),
-    }
-}
 
 /// None, logged, when `e` does not start. A document shortcut only opens as [`opens_at_login`]
 /// says.
@@ -427,24 +398,6 @@ mod tests {
         let root = Some(PathBuf::from("/"));
         let tool = [OsString::from("wine"), exe.clone().into()];
         assert_eq!(line(&format!("wine {}", exe.display())), Some((tool.to_vec(), root)));
-    }
-
-    #[test]
-    fn a_listing_that_never_ends_is_killed_at_its_limit() {
-        let mut echo = std::process::Command::new("sh");
-        echo.args(["-c", "echo app-reprise-a-1.scope running"]);
-        assert_eq!(
-            output_within(&mut echo, Duration::from_secs(5), 100).unwrap(),
-            b"app-reprise-a-1.scope running\n"
-        );
-        let mut endless = std::process::Command::new("yes");
-        let cut = output_within(&mut endless, Duration::from_secs(5), 4);
-        assert_eq!(cut.unwrap(), b"y\ny\n");
-        let started = std::time::Instant::now();
-        let mut hang = std::process::Command::new("sleep");
-        hang.arg("30");
-        assert!(output_within(&mut hang, Duration::from_millis(200), 100).is_err());
-        assert!(started.elapsed() < Duration::from_secs(5), "killed, not waited for");
     }
 
     #[test]

@@ -202,10 +202,10 @@ fn sh(script: &str) -> Command {
 #[test]
 fn a_command_s_output_is_capped_and_a_slow_one_killed() {
     let second = Duration::from_secs(10);
-    assert_eq!(capped(sh("printf one"), 1024, second), Ok(b"one".to_vec()));
+    assert_eq!(capped(sh("printf one"), 1024, second), Ok("one".into()));
     assert_eq!(
         capped(sh("seq 1 100000"), 20, second),
-        Ok(b"99998\n99999\n100000\n".to_vec()),
+        Ok("99998\n99999\n100000\n".into()),
         "past the cap the newest lines stay, from a line's start"
     );
     assert_eq!(capped(sh("echo bad >&2; exit 3"), 1024, second), Err("bad".into()));

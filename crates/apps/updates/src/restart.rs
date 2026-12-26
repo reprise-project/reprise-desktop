@@ -2,10 +2,10 @@
 //! modules are gone, a package left `/run/reboot-required`, or the installed Reprise is not the
 //! version this session runs, for which logging off is enough.
 
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use inotify::{EventMask, Inotify, WatchMask};
 
@@ -73,29 +73,11 @@ fn installed_version(bin: &Path) -> Option<String> {
         }
         false => Command::new(bin),
     };
-    let mut child = cmd
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + VERSION_WAIT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    };
-    let mut out = String::new();
-    child.stdout.take()?.take(256).read_to_string(&mut out).ok()?;
-    let version = out.trim().strip_prefix("reprise ")?;
-    status.success().then(|| version.to_string())
+    let cmd =
+        cmd.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let ran = reprisefs::subprocess::run_capped(cmd, VERSION_WAIT, 256).ok()?;
+    let version = ran.stdout.trim().strip_prefix("reprise ")?;
+    ran.status.success().then(|| version.to_string())
 }
 
 /// Only while another kernel's folder is there, else the system keeps no modules at all.

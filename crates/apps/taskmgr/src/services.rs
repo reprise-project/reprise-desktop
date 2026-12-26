@@ -6,14 +6,17 @@ use std::io::Read as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use repriseapp::Poster;
 use reprisebus::services::{Failed, Loaded, Manager, Reread, UnitFile, Verb, is_service_name};
+use reprisefs::subprocess;
 use reprisekit::tr;
 
 pub const LOG_LINES: u32 = 200;
-const LOG_BYTES: u64 = 1 << 20;
+const LOG_BYTES: usize = 1 << 20;
+/// More than [`LOG_LINES`] lines of 48 KiB, which journald cuts a line at, as JSON.
+const READ_MOST: u64 = 64 << 20;
 const LOG_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -404,83 +407,32 @@ fn journal(m: Manager, name: &str) -> Result<String, String> {
     }
     let mut cmd = Command::new("journalctl");
     cmd.args(journal_args(m, name));
-    let out = capped(cmd, LOG_BYTES, LOG_DEADLINE)?;
-    Ok(String::from_utf8_lossy(&out).into_owned())
+    capped(cmd, LOG_BYTES, LOG_DEADLINE)
 }
 
 /// The last `cap` bytes of `cmd`'s stdout, from the start of a line.
-fn capped(mut cmd: Command, cap: u64, deadline: Duration) -> Result<Vec<u8>, String> {
-    let failed = |e: std::io::Error| {
+fn capped(mut cmd: Command, cap: usize, deadline: Duration) -> Result<String, String> {
+    let cmd = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut ran = subprocess::run_capped(cmd, deadline, READ_MOST).map_err(|e| {
         log::warn!("journalctl: {e}");
-        reprisekit::ioerr::why(&e)
-    };
-    let mut child = (cmd.stdin(Stdio::null()))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(failed)?;
-    let out = child.stdout.take();
-    let out = std::thread::spawn(move || out.map_or_else(Vec::new, |p| tail(p, cap as usize)));
-    let err = child.stderr.take();
-    let err = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(p) = err {
-            let _ = p.take(16 * 1024).read_to_end(&mut buf);
-        }
-        buf
-    });
-    let end = Instant::now() + deadline;
-    let status = loop {
-        let late = match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) if Instant::now() < end => {
-                std::thread::sleep(Duration::from_millis(20));
-                continue;
-            }
-            Ok(None) => std::io::ErrorKind::TimedOut.into(),
-            Err(e) => e,
-        };
-        let _ = child.kill();
-        let _ = child.wait();
-        break Err(late);
-    };
-    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
-    let status = status.map_err(failed)?;
-    if status.success() {
-        return Ok(out);
+        reprisekit::ioerr::why(&match e {
+            subprocess::Error::Spawn(e) | subprocess::Error::Wait(e) => e,
+            subprocess::Error::Timeout => std::io::ErrorKind::TimedOut.into(),
+            subprocess::Error::TooMuch => std::io::ErrorKind::FileTooLarge.into(),
+        })
+    })?;
+    if !ran.status.success() {
+        let err = ran.stderr.trim();
+        log::warn!("journalctl: {}: {err}", ran.status);
+        return Err(err.to_string());
     }
-    let err = String::from_utf8_lossy(&err).trim().to_string();
-    log::warn!("journalctl: {status}: {err}");
-    Err(err)
-}
-
-/// Reads all of `pipe` and keeps its last `cap` bytes, from the first line that starts in them.
-fn tail(mut pipe: impl std::io::Read, cap: usize) -> Vec<u8> {
-    let mut buf = Vec::new();
-    let mut chunk = vec![0u8; 64 * 1024];
-    let mut cut = false;
-    loop {
-        match pipe.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
-        }
+    if let Some(past) = ran.stdout.len().checked_sub(cap + 1) {
         // One byte before the window stays, to tell whether a line starts right at it.
-        if buf.len() > 2 * cap + 1 {
-            buf.drain(..buf.len() - cap - 1);
-            cut = true;
-        }
+        let past = ran.stdout.floor_char_boundary(past);
+        let line = ran.stdout[past..].find('\n').map_or(ran.stdout.len(), |i| past + i + 1);
+        ran.stdout.drain(..line);
     }
-    if buf.len() > cap {
-        buf.drain(..buf.len() - cap - 1);
-        cut = true;
-    }
-    if cut {
-        let line = buf.iter().position(|&b| b == b'\n').map_or(buf.len(), |i| i + 1);
-        buf.drain(..line);
-    }
-    buf
+    Ok(ran.stdout)
 }
 
 #[cfg(test)]
