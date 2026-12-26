@@ -5,8 +5,10 @@ use crate::PROPERTIES;
 use crate::bounded::{self, Dict, Value};
 use crate::follow::{Feed, Run, follow};
 use crate::peer::AppIdentity;
-use futures_util::stream::{self, StreamExt};
+use futures_lite::FutureExt;
+use futures_util::stream::{self, FuturesUnordered, StreamExt};
 use std::collections::{BTreeMap, HashMap};
+use std::future::pending;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use zbus::{Connection, MatchRule, Message, MessageStream};
@@ -26,7 +28,7 @@ const WANTED: &[&str] = &[
     "CanPause",
 ];
 const ABOUT: &[&str] = &["Identity", "DesktopEntry"];
-/// How long a player gets to answer; one that doesn't holds up the others no longer.
+/// How long a player gets to answer. A later one is read again at its next signal.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -158,14 +160,17 @@ impl Players {
         self.players.insert(name.to_string(), p);
     }
 
-    pub fn changed(&mut self, name: &str, props: &Dict) {
+    /// False when `name` is not here.
+    pub fn changed(&mut self, name: &str, props: &Dict) -> bool {
         let now = self.clock + 1;
-        if let Some(p) = self.players.get_mut(name)
-            && p.apply(props)
-        {
+        let Some(p) = self.players.get_mut(name) else {
+            return false;
+        };
+        if p.apply(props) {
             p.active = now;
             self.clock = now;
         }
+        true
     }
 
     pub fn remove(&mut self, name: &str) {
@@ -229,19 +234,91 @@ fn plays_for(owner: AppIdentity, named: String) -> (Option<String>, String) {
     }
 }
 
-async fn read_about(conn: &Connection, name: &str, owner: &str) -> Option<(Dict, About)> {
-    let (props, identity, desktop_entry) = read(conn, name).await?;
-    let pid = crate::process_id(conn, owner).await.ok();
-    let from = crate::peer::app_identity(conn, owner).await;
+/// `owner` with what it says of its player; None when it gave no answer.
+async fn read_about(conn: &Connection, owner: String) -> Wake {
+    let Some((props, identity, desktop_entry)) = read(conn, &owner).await else {
+        return Wake::Read(owner, None);
+    };
+    let pid = crate::process_id(conn, &owner).await.ok();
+    let from = crate::peer::app_identity(conn, &owner).await;
     let (app, desktop_entry) = plays_for(from, desktop_entry);
-    let about = About { identity, desktop_entry, owner: owner.to_string(), pid, app };
-    Some((props, about))
+    let about = About { identity, desktop_entry, owner: owner.clone(), pid, app };
+    Wake::Read(owner, Some((props, about)))
+}
+
+fn names_of<'a>(
+    owners: &'a HashMap<String, String>,
+    owner: &'a str,
+) -> impl Iterator<Item = &'a str> {
+    owners.iter().filter(move |(_, o)| *o == owner).map(|(name, _)| name.as_str())
+}
+
+/// The players and who owns their names. All names of one owner show its one object at [`PATH`],
+/// so an owner is read once for all of them, and never twice at a time.
+#[derive(Default)]
+struct Followed {
+    /// The unique name that owns each player's name.
+    owners: HashMap<String, String>,
+    /// The owners being read; true when a signal came since, which the answer may be older than.
+    reading: HashMap<String, bool>,
+    players: Players,
+}
+
+impl Followed {
+    /// Whether to read `owner`; one being read is read again after it when `again`.
+    fn start(&mut self, owner: &str, again: bool) -> bool {
+        if let Some(a) = self.reading.get_mut(owner) {
+            *a |= again;
+            return false;
+        }
+        self.reading.insert(owner.to_string(), false);
+        true
+    }
+
+    /// Whether to read `owner`, which took `name`.
+    fn came(&mut self, name: String, owner: &str) -> bool {
+        self.owners.insert(name, owner.to_string());
+        self.start(owner, false)
+    }
+
+    fn left(&mut self, name: &str) {
+        self.owners.remove(name);
+        self.players.remove(name);
+    }
+
+    /// Whether to read `sender` after its `PropertiesChanged`.
+    fn signalled(&mut self, sender: &str, msg: &Message) -> bool {
+        let mut names = names_of(&self.owners, sender).peekable();
+        if names.peek().is_none() {
+            return false;
+        }
+        let changes = changes_of(msg);
+        let mut read = self.reading.contains_key(sender);
+        for name in names {
+            read |= !changes.as_ref().is_some_and(|c| self.players.changed(name, c));
+        }
+        read && self.start(sender, true)
+    }
+
+    /// Whether to read `owner` once more after this answer.
+    fn answered(&mut self, owner: &str, read: Option<(Dict, About)>) -> bool {
+        let again = self.reading.remove(owner).unwrap_or_default();
+        if let Some((props, about)) = read {
+            for name in names_of(&self.owners, owner) {
+                if !self.players.changed(name, &props) {
+                    self.players.add(name, &props, about.clone());
+                }
+            }
+        }
+        again && self.start(owner, false)
+    }
 }
 
 enum Wake {
     Owner(String, String, String),
     /// A `PropertiesChanged` and its sender, decoded only once the sender is known to own a player.
     Props(String, Message),
+    Read(String, Option<(Dict, About)>),
 }
 
 fn wake_of(m: &Message) -> Option<Wake> {
@@ -267,13 +344,13 @@ fn timed(b: zbus::connection::Builder<'_>) -> zbus::connection::Builder<'_> {
 }
 
 async fn run(feed: &mut Feed<Players>) -> Run {
-    let conn = timed(zbus::connection::Builder::session()).build();
-    let conn = match conn.await {
-        Ok(c) => c,
-        Err(e) => {
-            return feed.unavailable_because(format_args!("no session bus ({e}); no players"));
-        }
-    };
+    match timed(zbus::connection::Builder::session()).build().await {
+        Ok(conn) => follow_on(&conn, feed).await,
+        Err(e) => feed.unavailable_because(format_args!("no session bus ({e}); no players")),
+    }
+}
+
+async fn follow_on(conn: &Connection, feed: &mut Feed<Players>) -> Run {
     let rules = [
         MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
@@ -293,7 +370,7 @@ async fn run(feed: &mut Feed<Players>) -> Run {
     let mut streams = Vec::new();
     for rule in rules {
         let s = match rule {
-            Ok(r) => MessageStream::for_match_rule(r, &conn, None).await,
+            Ok(r) => MessageStream::for_match_rule(r, conn, None).await,
             Err(e) => Err(e),
         };
         match s {
@@ -306,56 +383,41 @@ async fn run(feed: &mut Feed<Players>) -> Run {
     }
     let mut wakes =
         stream::select_all(streams).filter_map(|m| async move { wake_of(&m.ok()?) }).boxed();
-    let dbus = zbus::fdo::DBusProxy::new(&conn).await.expect("constant names");
-    let mut owners: HashMap<String, Vec<String>> = HashMap::new();
-    let mut players = Players::default();
+    let dbus = zbus::fdo::DBusProxy::new(conn).await.expect("constant names");
+    let mut followed = Followed::default();
+    let mut reads = FuturesUnordered::new();
     let names = dbus.list_names().await.unwrap_or_default();
-    for name in names.iter().map(|n| n.to_string()) {
-        if !name.starts_with(PREFIX) {
-            continue;
-        }
-        let Some(o) = crate::name_owner(&conn, &name).await else {
-            continue;
-        };
-        if let Some((props, about)) = read_about(&conn, &name, &o).await {
-            owners.entry(o).or_default().push(name.clone());
-            players.add(&name, &props, about);
+    for name in names.iter().map(|n| n.to_string()).filter(|n| n.starts_with(PREFIX)) {
+        if let Some(owner) = crate::name_owner(conn, &name).await
+            && followed.came(name, &owner)
+        {
+            reads.push(read_about(conn, owner));
         }
     }
-    feed.send(players.clone());
-    while let Some(wake) = wakes.next().await {
-        match wake {
+    loop {
+        feed.send(followed.players.clone());
+        // Finished reads come first: a flood of signals cannot hold them back.
+        let answered = async {
+            match reads.next().await {
+                Some(read) => Some(read),
+                None => pending().await,
+            }
+        };
+        let Some(wake) = answered.or(wakes.next()).await else {
+            break;
+        };
+        let read = match wake {
             Wake::Owner(name, _, _) if !name.starts_with(PREFIX) => continue,
             Wake::Owner(name, old, new) => {
                 if !old.is_empty() {
-                    players.remove(&name);
-                    if let Some(v) = owners.get_mut(&old) {
-                        v.retain(|n| *n != name);
-                    }
+                    followed.left(&name);
                 }
-                if !new.is_empty()
-                    && let Some((props, about)) = read_about(&conn, &name, &new).await
-                {
-                    owners.entry(new).or_default().push(name.clone());
-                    players.add(&name, &props, about);
-                }
+                (!new.is_empty() && followed.came(name, &new)).then_some(new)
             }
-            Wake::Props(sender, msg) => {
-                let names = owners.get(&sender).cloned().unwrap_or_default();
-                let changes = if names.is_empty() { None } else { changes_of(&msg) };
-                for name in names {
-                    match &changes {
-                        Some(changed) => players.changed(&name, changed),
-                        None => {
-                            if let Some((props, _, _)) = read(&conn, &name).await {
-                                players.changed(&name, &props);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        feed.send(players.clone());
+            Wake::Props(sender, msg) => followed.signalled(&sender, &msg).then_some(sender),
+            Wake::Read(owner, read) => followed.answered(&owner, read).then_some(owner),
+        };
+        reads.extend(read.map(|owner| read_about(conn, owner)));
     }
     Run::Ended { delivered: true }
 }
@@ -371,6 +433,8 @@ pub fn watch(thread: &str, waker: impl Fn() + Send + 'static) -> Receiver<Player
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testbus;
+    use futures_util::FutureExt as _;
     use zbus::Variant;
 
     fn props(entries: Vec<(&str, Variant<'static>)>) -> Dict {
@@ -459,6 +523,80 @@ mod tests {
         assert!(!a.can_next() && !a.can_play() && !a.can_pause());
     }
 
+    fn is_get_all(m: &Message) -> bool {
+        m.message_type() == zbus::message::Type::MethodCall
+            && m.header().member().is_some_and(|n| n == "GetAll")
+    }
+
+    struct Good(&'static str);
+
+    #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+    impl Good {
+        #[zbus(property)]
+        fn playback_status(&self) -> &str {
+            self.0
+        }
+    }
+
+    #[test]
+    fn a_player_that_answers_late_holds_up_no_other_and_is_read_at_its_next_signal() {
+        let bus = testbus::bus_with_no_services();
+        let (tx, sets) = channel();
+        let until = async |what: &str, held: &dyn Fn(&Players) -> bool| {
+            testbus::until_async(what, || sets.try_iter().any(|set: Players| held(&set))).await;
+        };
+        let playing = |set: &Players, app: &str| {
+            let all = set.iter().filter(|(n, p)| n.contains(app) && p.status == Status::Playing);
+            all.count()
+        };
+        zbus::block_on(async {
+            let late = testbus::connect(&bus.1).await;
+            let mut reads =
+                MessageStream::from(&late).filter_map(async |m| m.ok().filter(is_get_all)).boxed();
+            let mut read =
+                async || crate::or_late(testbus::CEILING, reads.next()).await.flatten().unwrap();
+            for n in 0..10 {
+                late.request_name(format!("{PREFIX}late.n{n}")).await.unwrap();
+            }
+            let good = testbus::connect(&bus.1).await;
+            testbus::serve(&good, PATH, Good("Paused")).await;
+            good.request_name(format!("{PREFIX}good")).await.unwrap();
+            let conn = testbus::connect(&bus.1).await;
+            std::thread::spawn(move || {
+                zbus::block_on(follow_on(&conn, &mut Feed::new(tx, || ())));
+            });
+
+            let first = read().await;
+            until("the good player", &|set| set.iter().count() == 1).await;
+            let signal = async |from: &Connection| {
+                let changed = HashMap::from([("PlaybackStatus", Variant::from("Playing"))]);
+                let body = (PLAYER, changed, Vec::<&str>::new());
+                from.emit_signal(None::<&str>, PATH, PROPERTIES, "PropertiesChanged", &body)
+                    .await
+                    .unwrap();
+                // The bus has passed the signal on once it answers a later call.
+                crate::name_owner(from, "org.freedesktop.DBus").await;
+            };
+            for from in [&late, &late, &good] {
+                signal(from).await;
+            }
+            until("the good player's change", &|set| playing(set, "good") == 1).await;
+            assert!(read().now_or_never().is_none(), "one read at a time");
+
+            let unknown = "org.freedesktop.DBus.Error.UnknownObject";
+            late.reply_error(&first.header(), unknown, &"early").await.unwrap();
+            let again = read().await;
+            late.reply_error(&again.header(), unknown, &"early").await.unwrap();
+            signal(&late).await;
+            let last = read().await;
+            let props = HashMap::from([("PlaybackStatus", Variant::from("Playing"))]);
+            late.reply(&last.header(), &props).await.unwrap();
+            let about = read().await;
+            late.reply_error(&about.header(), unknown, &"no root").await.unwrap();
+            until("the late player", &|set| playing(set, "late") == 10).await;
+        });
+    }
+
     #[test]
     fn a_player_that_never_answers_is_passed_over() {
         let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -476,7 +614,7 @@ mod tests {
                 let _ = done.send(read(&client, "org.mpris.MediaPlayer2.hung").await);
             })
         });
-        let read = read_done.recv_timeout(Duration::from_secs(5));
+        let read = read_done.recv_timeout(testbus::CEILING);
         assert_eq!(read.expect("read gave up"), None);
     }
 }
