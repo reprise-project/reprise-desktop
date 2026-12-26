@@ -72,8 +72,15 @@ fn key(sym: u32, mods: Mods) -> Event {
     Event::Key(KeyInput { sym, utf8: None, mods, edit: None })
 }
 
+/// Presses `sym` and lets it go; the reply to the press.
+fn tap(v: &mut Viewer, sym: u32, mods: Mods, ctx: &mut Ctx) -> Reply {
+    let reply = v.event(MAIN, key(sym, mods), ctx);
+    v.event(MAIN, Event::KeyUp(KeyInput { sym, utf8: None, mods, edit: None }), ctx);
+    reply
+}
+
 fn press(v: &mut Viewer, sym: u32, ctx: &mut Ctx) -> Reply {
-    v.event(MAIN, key(sym, Mods::default()), ctx)
+    tap(v, sym, Mods::default(), ctx)
 }
 
 fn ctrl(v: &mut Viewer, sym: u32, ctx: &mut Ctx) -> Reply {
@@ -965,7 +972,7 @@ fn delete_that_asks_nothing_takes_the_picture_on_screen_and_no_other() {
     press(&mut v, keysym::DELETE, ctx);
     press(&mut v, keysym::RIGHT, ctx);
     for mods in [Mods::default(), held(false, true, false)] {
-        v.event(MAIN, key(keysym::DELETE, mods), ctx);
+        tap(&mut v, keysym::DELETE, mods, ctx);
     }
     land(&mut v);
     assert_eq!((left(), name(&v)), ("bcd".into(), "b.bmp".into()));
@@ -1155,6 +1162,22 @@ fn delete_compares_the_bytes_where_a_drive_tells_no_two_writes_apart_by_their_ti
         load::CTIME.set(None);
         let left = (path.exists(), v.error.is_shown());
         assert_eq!(left, (rewritten, rewritten), "{:?}", time());
+    }
+}
+
+#[test]
+fn a_held_delete_takes_one_picture() {
+    let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 4, 4), ("c.bmp", 4, 4)]);
+    dir.file("config.toml", "[recycle_bin]\nconfirm = false\n");
+    let _bin = reprisefs::trash::TempBin::at(dir.path());
+    let mut ctx = test_ctx();
+    let mut v = opened(dir.path().join("a.bmp"));
+    let down = || key(keysym::DELETE, Mods::default());
+    let up = Event::KeyUp(KeyInput::pressed(keysym::DELETE, None, Mods::default()));
+    for (ev, left) in [(down(), 2), (down(), 2), (up, 2), (down(), 1)] {
+        v.event(MAIN, ev, &mut ctx);
+        let there = ["a.bmp", "b.bmp", "c.bmp"].map(|n| dir.path().join(n).exists());
+        assert_eq!(there.iter().filter(|t| **t).count(), left);
     }
 }
 
@@ -3986,9 +4009,9 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
     let _bin = reprisefs::trash::TempBin::at(root.path());
     let mut v = opened(root.path().join("a.bmp"));
     let mut ctx = test_ctx();
-    v.event(MAIN, key(keysym::DELETE, held(true, false, true)), &mut ctx);
+    tap(&mut v, keysym::DELETE, held(true, false, true), &mut ctx);
     assert!(v.delete.is_empty());
-    v.event(MAIN, key(keysym::DELETE, held(false, true, false)), &mut ctx);
+    tap(&mut v, keysym::DELETE, held(false, true, false), &mut ctx);
     let erase = v.delete.up().map(|(_, (_, erase, _))| *erase);
     assert_eq!(erase, Some(true), "Shift+Delete asks to delete for good");
     assert!(root.path().join("a.bmp").exists());

@@ -34,7 +34,7 @@ use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::{
-    App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Poster, Reply, WinId,
+    App, Child, Ctx, DropForm, Event, Extended, FileDrop, HeldKey, MAIN, Poster, Reply, WinId,
 };
 use repriseconf::wallpaper::{Screens, Seen};
 use reprisekit::access::Tree;
@@ -168,6 +168,7 @@ struct Viewer {
     /// The delete prompt, with the file it asks about, whether Yes erases it and [`Msg::Fate`]'s
     /// `seen`.
     delete: Asks<(PathBuf, bool, load::Source)>,
+    held_key: HeldKey,
     /// The files of a Delete that waits for the worker.
     deleting: Vec<PathBuf>,
     error: NoticeBox,
@@ -266,6 +267,7 @@ impl Viewer {
             alt_arm: AltArm::default(),
             clicks: DoubleClick::default(),
             delete: Asks::new(DELETE),
+            held_key: HeldKey::default(),
             deleting: Vec::new(),
             error: NoticeBox::default(),
             open: None,

@@ -149,7 +149,7 @@ pub use ctx::{
 pub use deliver::{TICK_MS, fake_focus_cues, focus_cues, reaches};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
 pub use event::{
-    BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, DropId, EnterHeld, Event, FinePoint, KeyInput, Mods,
+    BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, DropId, Event, FinePoint, HeldKey, KeyInput, Mods,
     PointerInput,
 };
 pub use fielddrop::{DropForm, FileDrop};

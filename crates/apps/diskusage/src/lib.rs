@@ -19,8 +19,8 @@ use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Ctx, DropForm, EnterHeld, Event, KeyInput, MAIN, PointerInput,
-    Poster, Reader, ReaderForm, Reply, WinId,
+    App, BTN_LEFT, BTN_RIGHT, Ctx, DropForm, Event, HeldKey, KeyInput, MAIN, PointerInput, Poster,
+    Reader, ReaderForm, Reply, WinId,
 };
 use reprisefs::apps::MimeDb;
 use reprisefs::bincap::{self, BinLack, ConfirmKind, DeleteMode};
@@ -185,7 +185,7 @@ struct DiskUsage {
     form: Form,
     cmdbar: Bar,
     glass: bool,
-    enter: EnterHeld,
+    held_key: HeldKey,
     popup: Option<Popup<Act>>,
     confirm: Asks<PathBuf>,
     note: NoticeBox,
@@ -250,7 +250,7 @@ impl DiskUsage {
             form,
             cmdbar: Bar::default(),
             glass: false,
-            enter: EnterHeld::default(),
+            held_key: HeldKey::default(),
             popup: None,
             confirm: Asks::new(CONFIRM),
             note: NoticeBox::default(),
@@ -870,7 +870,7 @@ impl DiskUsage {
             }
         }
         // Each repeat would start one more program for the file.
-        if self.enter.repeats(&ev) {
+        if self.held_key.repeated(&ev).is_some_and(KeyInput::is_enter) {
             return Reply::none();
         }
         let mut bar_lit = false;

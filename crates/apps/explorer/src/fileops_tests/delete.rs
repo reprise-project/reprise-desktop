@@ -630,6 +630,32 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
 }
 
 #[test]
+fn a_held_delete_takes_the_selection_once_and_edits_a_name_on() {
+    use repriseapp::Event::{Key, KeyUp};
+    let home = OwnBin::new();
+    home.recycle_bin("confirm = false\n");
+    let dir = home.folder();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        dir.file(name, "1");
+    }
+    let (mut ctx, mut ex) = folder_window(&dir);
+    ex.sv.selection.set_only(Some(0));
+    let delete = || crate::tests::key_in(keysym::DELETE);
+    for (ev, left) in
+        [(Key(delete()), 2), (Key(delete()), 2), (KeyUp(delete()), 2), (Key(delete()), 1)]
+    {
+        ex.event(repriseapp::MAIN, ev, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(ex.items.len(), left);
+    }
+    ex.event(repriseapp::MAIN, KeyUp(delete()), &mut ctx);
+    ex.run(Command::Rename, &mut ctx);
+    ex.event(repriseapp::MAIN, Key(delete()), &mut ctx);
+    ex.event(repriseapp::MAIN, Key(delete()), &mut ctx);
+    assert_eq!(ex.text_field().map(|e| e.text()), Some("txt"));
+}
+
+#[test]
 fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
     const UNREAD: &str = "The Recycle Bin settings in config.toml cannot be read: line 3";
     type Ask = fn(&mut Explorer, PathBuf, &mut Ctx) -> Reply;
