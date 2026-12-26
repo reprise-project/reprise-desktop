@@ -4337,6 +4337,16 @@ fn a_rename_typed_across_an_extensions_flip_keeps_the_files_extension() {
     }
 }
 
+#[test]
+fn a_rename_box_left_as_it_opened_keeps_the_blank_in_the_files_name() {
+    let (mut h, desk) = desktop_in("desktop-rename-untouched", &["Report .pdf"]);
+    h.state.config.folders.hide_extensions = true;
+    h.state.rescan_desktop();
+    h.state.begin_rename(icon(&h, "Report .pdf"));
+    h.state.commit_rename();
+    assert!(desk.join("Report .pdf").exists());
+}
+
 /// The Quick Launch button of the trusted launcher `name.desktop` holding `exec` (and `more`
 /// keys), written into `quick` as a launcher copy is.
 fn quick_launcher(

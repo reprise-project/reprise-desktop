@@ -460,7 +460,7 @@ impl FileDlg {
         };
         let to = ed.text().trim();
         match self.shell.entries.get(i) {
-            Some(e) if !to.is_empty() && to != e.name => {
+            Some(e) if !to.is_empty() && to != e.name && ed.text() != e.name => {
                 Event::Rename { from: e.name.clone(), to: to.to_string() }
             }
             _ => Event::Redraw,

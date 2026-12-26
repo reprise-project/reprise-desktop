@@ -130,11 +130,12 @@ fn f2_renames_the_selected_entry_in_place() {
     typed(&mut d, form::Key::Edit(EditKey::Insert("z".into())));
     assert!(matches!(typed(&mut d, form::Key::Escape), Event::Redraw));
     assert!(d.shell.edit.is_none(), "Escape keeps the old name");
-    press(&mut d, keysym::F2, false, false, false);
-    assert!(
-        matches!(typed(&mut d, form::Key::Tab { back: false }), Event::Redraw),
-        "the same name is no rename"
-    );
+    for name in ["a.txt", " a.txt"] {
+        d.shell.entries[1].name = name.into();
+        press(&mut d, keysym::F2, false, false, false);
+        let out = typed(&mut d, form::Key::Tab { back: false });
+        assert!(matches!(out, Event::Redraw), "the same name is no rename: {name:?}");
+    }
 
     d.click(R, entry_hit(2), CTRL);
     d.shell.selection.set = [1, 2].into();

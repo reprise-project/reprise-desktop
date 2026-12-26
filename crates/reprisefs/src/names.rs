@@ -225,8 +225,9 @@ pub enum Verdict {
 
 /// A name already in the folder is refused rather than overwritten.
 pub fn verdict(old: &str, typed: &str, existing: &[String]) -> Verdict {
+    let whole = typed;
     let typed = typed.trim();
-    if typed.is_empty() || typed == old {
+    if typed.is_empty() || typed == old || whole == old {
         return Verdict::Cancel;
     }
     if typed.contains('/') {
@@ -536,6 +537,7 @@ mod tests {
         assert_eq!(verdict("a.txt", "a.txt", &none), Verdict::Cancel);
         // The trim runs before the comparison, so trailing space is not a change.
         assert_eq!(verdict("a.txt", "a.txt  ", &none), Verdict::Cancel);
+        assert_eq!(verdict(" a.txt", " a.txt", &none), Verdict::Cancel);
     }
 
     #[test]
