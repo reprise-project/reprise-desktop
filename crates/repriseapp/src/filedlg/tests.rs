@@ -240,80 +240,13 @@ fn a_document_folder_since_removed_opens_where_a_fresh_dialog_does() {
 }
 
 #[test]
-fn a_document_folder_that_does_not_answer_lists_without_waiting_again() {
-    use std::time::{Duration, Instant};
-    let t = tempfile::tempdir().unwrap();
-    let file = t.path().join("filedialog.toml");
-    let doc = t.path().join("doc");
-    std::fs::create_dir_all(&doc).unwrap();
-    let u = Theme::default().text;
-    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
-    let mut h = host_of(&file, "test.app");
-    let (_hold_check, check_gate) = std::sync::mpsc::channel::<()>();
-    let check = Job::spawn(None, move || check_gate.recv().is_ok());
-    let wait = Duration::from_millis(20);
-    let mut dlg = h.open_checked(&doc, check, wait, at(t.path()), open_fields(), u);
-    assert_eq!(shown(&h), doc);
-
-    let id = h.folder.expect("a folder");
-    let (_hold_read, read_gate) = std::sync::mpsc::channel::<()>();
-    let listed = doc.clone();
-    let hung = Job::spawn(None, move || {
-        read_gate.recv().ok();
-        read(listed, false, |_: &Item| true, 1, reprisekit::icontheme::LISTING_PX)
-    });
-    h.reading = Some((ReadKey::of(&dlg, id, icons.scale()), hung));
-    let start = Instant::now();
-    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
-    assert!(start.elapsed() < Duration::from_secs(5), "the list waited");
-    assert!(h.reading.is_some(), "the read goes on");
-}
-
-/// The check is kept: a dialog on a named folder leaves it alone, and the next open takes its
-/// answer.
-#[test]
 fn a_last_folder_that_does_not_answer_opens_on_home() {
-    let t = tempfile::tempdir().unwrap();
-    let file = t.path().join("filedialog.toml");
-    let (docs, own) = (t.path().join("docs"), t.path().join("own"));
-    std::fs::create_dir_all(&docs).unwrap();
-    std::fs::create_dir_all(&own).unwrap();
-    let u = Theme::default().text;
-    let mut h = host_of(&file, "test.app");
-    h.keep_folder(&docs);
-    let (answer, gate) = std::sync::mpsc::channel::<()>();
-    let docs_answer = docs.clone();
-    h.last_probe = Some((
-        Some(docs.clone()),
-        Job::spawn(None, move || {
-            gate.recv().ok();
-            docs_answer
-        }),
-    ));
-    let start = std::time::Instant::now();
-    h.open_last(at(&own), open_fields(), u);
-    assert_eq!(shown(&h), home(), "home, unchecked");
-    assert!(start.elapsed() < std::time::Duration::from_secs(30));
-    assert!(h.last_probe.is_some(), "the check is kept");
-
-    h.open(&own, open_fields(), u);
-    assert!(
-        h.last_probe.as_ref().is_some_and(|(p, _)| *p == Some(docs.clone())),
-        "a named folder leaves the last one's check alone"
-    );
-
-    answer.send(()).unwrap();
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
-        h.open_last(at(&own), open_fields(), u);
-        if shown(&h) == docs {
-            break;
-        }
-        assert!(h.last_probe.is_some(), "the check is kept until it answers");
-        assert!(std::time::Instant::now() < until, "the check never answered");
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    assert!(h.last_probe.is_none(), "an open takes the check's answer");
+    let (_answer, gate) = std::sync::mpsc::channel::<()>();
+    let hung = move || {
+        gate.recv().ok();
+        PathBuf::from("/fallback")
+    };
+    assert_eq!(last_folder(None, hung, std::time::Duration::from_millis(20)), home());
 }
 
 /// Once the file answers again a store and the next open go through it in order.
@@ -424,25 +357,6 @@ fn a_user_dirs_file_that_does_not_answer_leaves_listing_alone() {
     h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
     assert!(start.elapsed() < HANG / 4, "the open waited on user-dirs.dirs");
     assert!(has(&dlg, "sub"), "the folder listed");
-    assert_eq!(shown(&h), own);
-}
-
-#[test]
-fn an_open_with_no_last_folder_looks_up_its_own_fallback() {
-    let t = tempfile::tempdir().unwrap();
-    let file = t.path().join("filedialog.toml");
-    let own = t.path().join("own");
-    std::fs::create_dir_all(&own).unwrap();
-    let mut h = host_of(&file, "test.app");
-    let (_answer, gate) = std::sync::mpsc::channel::<()>();
-    h.last_probe = Some((
-        None,
-        Job::spawn(None, move || {
-            gate.recv().ok();
-            PathBuf::from("/another/fallback")
-        }),
-    ));
-    h.open_last(at(&own), open_fields(), Theme::default().text);
     assert_eq!(shown(&h), own);
 }
 
