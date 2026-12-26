@@ -57,8 +57,8 @@ pub struct Modes {
     pub saver_preview: bool,
     /// From the window menu's Move or Size.
     pub keyboard_interaction: bool,
-    /// An edge or width drag of the taskbar (`bardrag`), or a press or drag of a tray icon
-    /// (`tray::drag`).
+    /// An edge or width drag of the taskbar (`bardrag`), a drag of a Quick Launch button, or a
+    /// press or drag of a task button, a tray icon (`tray::drag`) or a desktop widget.
     pub bar_drag: bool,
     /// A selection box is drawn over the desktop's icons.
     pub marquee: bool,

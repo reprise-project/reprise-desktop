@@ -1148,6 +1148,48 @@ fn a_pinned_apps_button_dropped_on_a_pager_number_keeps_the_pins_order() {
 }
 
 #[test]
+fn escape_puts_a_dragged_button_back_and_reaches_no_program() {
+    for (pinned, escape) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut h = crate::harness::Harness::new();
+        h.state.config.taskbar.pinned = pinned;
+        h.output("TEST-1", 1024, 768);
+        let (mut c, _) = h.client("front", 300, 200);
+        h.state.quicklaunch = ["a", "b", "c"]
+            .map(|name| {
+                let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n");
+                crate::harness::pinned(&format!("{name}.desktop"), &text)
+            })
+            .into();
+        h.state.toggle_taskbar_lock();
+        h.state.redraw_taskbars();
+        h.dispatch();
+        let files = |h: &crate::harness::Harness| -> Vec<String> {
+            (h.state.quicklaunch.iter()).map(|q| q.file.clone()).collect()
+        };
+        let bar = &h.state.bars[0];
+        let shown = h.state.bar_drawn(&bar.output).shown;
+        let cells = if pinned { &bar.layout.tasks } else { &bar.layout.quick };
+        let at = |i: usize| {
+            let r = cells[i];
+            (f64::from(shown.x + r.x + r.width / 2), f64::from(shown.y + r.y + r.height / 2))
+        };
+        let (from, to) = (at(0), at(2));
+        h.pointer_to(from.0, from.1);
+        h.button(crate::harness::LEFT, true);
+        h.pointer_to(to.0, to.1);
+        h.pointer_to(to.0 + 2.0, to.1);
+        if escape {
+            h.tap_key(crate::harness::keys::KEY_ESC);
+        }
+        h.button(crate::harness::LEFT, false);
+        h.roundtrip(&mut c);
+        let stays = files(&h) == ["a.desktop", "b.desktop", "c.desktop"];
+        assert_eq!(stays, escape, "pins {pinned}");
+        assert_eq!(c.keys_heard(), [], "pins {pinned}, Escape {escape}");
+    }
+}
+
+#[test]
 fn a_terminal_started_from_its_pinned_action_takes_the_pins_button() {
     let (mut h, mut c, _one, _two) = pager_desk("glass", true);
     h.state.config.terminal = "foot".into();
@@ -1193,13 +1235,26 @@ fn a_program_started_from_its_pin_glows_though_the_pin_at_rest_has_no_glow() {
 #[test]
 fn a_cancelled_press_or_a_closed_window_unlights_the_pager_and_moves_nothing() {
     let (mut h, mut c, _one, two) = pager_desk("blue", false);
-    hold_over_pager(&mut h, two.id, 1);
-    assert_eq!(drawn_pager_drop(&h), Some(1));
+    let escape = |h: &mut crate::harness::Harness| h.tap_key(crate::harness::keys::KEY_ESC);
     // Without the repoint that lights the number again as a plain hover.
-    h.state.abort_interaction();
-    assert_eq!(drawn_pager_drop(&h), None, "cancelled");
-    h.button(crate::harness::LEFT, false);
-    assert_eq!(h.state.win(two.id).unwrap().desktop, 0, "cancelled");
+    let abort = |h: &mut crate::harness::Harness| {
+        h.state.abort_interaction();
+    };
+    for cancel in [escape, abort] {
+        hold_over_pager(&mut h, two.id, 1);
+        assert_eq!(drawn_pager_drop(&h), Some(1));
+        c.side.key_log.clear();
+        cancel(&mut h);
+        assert_eq!(drawn_pager_drop(&h), None, "cancelled");
+        h.button(crate::harness::LEFT, false);
+        assert_eq!(h.state.win(two.id).unwrap().desktop, 0, "cancelled");
+        h.roundtrip(&mut c);
+        assert_eq!(c.keys_heard(), [], "the program in front hears no Escape");
+    }
+    escape(&mut h);
+    h.roundtrip(&mut c);
+    let esc = crate::harness::keys::KEY_ESC;
+    assert_eq!(c.keys_heard(), [(esc, true), (esc, false)], "without a drag it does");
 
     hold_over_pager(&mut h, two.id, 1);
     assert_eq!(h.state.bars[0].pager_drop, Some(1));

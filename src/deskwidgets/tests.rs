@@ -152,6 +152,12 @@ fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
     let grab = (f64::from(clock.x + 20), f64::from(clock.y + 20));
     h.pointer_to(grab.0, grab.1);
     h.button(crate::harness::LEFT, true);
+    h.pointer_to(f64::from(area.x + 20), f64::from(area.y + 20));
+    h.tap_key(crate::harness::keys::KEY_ESC);
+    h.button(crate::harness::LEFT, false);
+    assert_eq!(h.state.widget_panel(Kind::Clock), Some(clock), "Escape puts it back");
+    h.pointer_to(grab.0, grab.1);
+    h.button(crate::harness::LEFT, true);
     h.pointer_to(grab.0 - 30.0, grab.1);
     h.pointer_to(f64::from(area.x + 20), f64::from(area.y + 20));
     h.button(crate::harness::LEFT, false);

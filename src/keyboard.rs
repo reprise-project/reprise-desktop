@@ -561,7 +561,7 @@ impl State {
             KeyRoute::CaptureEscape => self.release_capture(),
             KeyRoute::Captured => self.capture_key(keycode - 8, pressed),
             KeyRoute::InhibitEscape => self.suspend_inhibitors(),
-            KeyRoute::BarDragCancel => self.cancel_interaction(),
+            KeyRoute::BarDragCancel => self.cancel_row_drag(),
             KeyRoute::MarqueeCancel => self.cancel_marquee(),
             KeyRoute::MoveCancel => self.cancel_move(),
             KeyRoute::SwitcherCancel => {
@@ -831,6 +831,9 @@ impl State {
                 Interaction::BarMove { .. }
                     | Interaction::BarSize { .. }
                     | Interaction::TrayPress { .. }
+                    | Interaction::TaskPress { .. }
+                    | Interaction::QuickPress { dragging: true, .. }
+                    | Interaction::WidgetDrag(_)
             ),
             marquee: self.interaction == Interaction::Marquee,
             pointer_move: matches!(self.interaction, Interaction::Move { origin: None, .. })

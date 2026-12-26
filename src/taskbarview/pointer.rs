@@ -460,6 +460,17 @@ impl State {
         }
     }
 
+    /// Escape: a dragged task button goes back to its place from before the drag, which every other
+    /// end of the drag leaves where it is.
+    pub fn cancel_row_drag(&mut self) {
+        if let Interaction::TaskPress { bar, key, dragging: true, .. } = self.interaction {
+            let before = std::mem::take(&mut self.bar_shared.row_before);
+            // First, as a pin that moves gives the interaction's button another key.
+            self.put_row_places(bar, key, before);
+        }
+        self.cancel_interaction();
+    }
+
     pub fn cancel_taskbar_press(&mut self, was: Interaction) {
         match was {
             Interaction::TaskPress { bar: tree, dragging: true, .. } => {
