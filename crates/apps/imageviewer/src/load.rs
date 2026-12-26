@@ -213,7 +213,7 @@ fn read_error(path: &std::path::Path, e: std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::NotFound => not_found(),
         std::io::ErrorKind::FileTooLarge => too_large(),
-        _ => cannot_open(),
+        _ => tr!("unread", why = reprisekit::ioerr::why(&e).trim_end_matches('.')),
     }
 }
 
@@ -567,6 +567,9 @@ mod tests {
         std::fs::write(&p, b"not a picture").unwrap();
         assert_eq!(open(&p).err().map(|e| e.why), Some(cannot_open()));
         assert!(open(&dir.path().join("gone.png")).is_err());
+        let denied = std::io::ErrorKind::PermissionDenied.into();
+        let why = "Image Viewer can't read this picture: Access is denied.";
+        assert_eq!(read(&p, Err(denied), None).err().as_deref(), Some(why));
     }
 
     #[test]
@@ -580,7 +583,7 @@ mod tests {
         let opened = rx.recv_timeout(std::time::Duration::from_secs(60));
         assert_eq!(
             opened.expect("the open returns without a writer").as_deref(),
-            Some(cannot_open().as_str())
+            Some("Image Viewer can't read this picture: not a regular file.")
         );
     }
 
