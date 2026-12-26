@@ -214,6 +214,7 @@ struct Viewer {
     command_menu: Option<Popup<(usize, usize)>>,
     tools: toolbar::Tools,
     field: UpDown,
+    field_press: reprisekit::textedit::FieldPress,
     /// The last layout had room for the page field; a narrow command bar leaves it out.
     field_shown: bool,
     focus: Focus,
@@ -306,6 +307,7 @@ impl Viewer {
             command_menu: None,
             tools: toolbar::Tools::new(),
             field: UpDown::new(1, 1, 1),
+            field_press: Default::default(),
             field_shown: true,
             focus: Focus::Pages,
             side: None,

@@ -184,8 +184,11 @@ impl Viewer {
             Action::Ignored => {}
         }
         let was = self.focus;
-        let shift = matches!(p, PointerInput::Press { mods, .. } if mods.shift);
-        if let Some(r) = self.toolbar_press(x, y, shift, ctx) {
+        let (time, shift) = match p {
+            PointerInput::Press { time, mods, .. } => (time, mods.shift),
+            _ => (0, false),
+        };
+        if let Some(r) = self.toolbar_press(x, y, (time, shift), ctx) {
             self.commands.blur();
             if self.focus == Focus::Commands {
                 self.focus = Focus::Pages;
@@ -253,6 +256,9 @@ impl Viewer {
                 None => Reply::none(),
             },
             PointerInput::Release { x, y, button, .. } => {
+                if button == BTN_LEFT {
+                    self.field_press.release();
+                }
                 if let (Some(r), _) = self.command_pointer(&p, ctx) {
                     return r;
                 }
@@ -296,7 +302,7 @@ impl Viewer {
         if self.side_drag.is_some() {
             return Shape::ColResize;
         }
-        if self.selecting.is_some() {
+        if self.selecting.is_some() || self.field_press.holding() {
             return Shape::Text;
         }
         let held = self.pages.dragging() || self.thumbs.dragging() || self.outline_thumb.holding();
@@ -323,6 +329,9 @@ impl Viewer {
         if menus && self.bar.open.is_some() {
             let redraw = self.bar.motion(x, y, &blay, &ctx.text, &ctx.theme);
             return Reply { redraw, ..Reply::none() };
+        }
+        if self.field_press.holding() {
+            return self.field_sweep(x, ctx);
         }
         if self.selecting.is_some() {
             let tick = self.drag_text(x, y, ctx);

@@ -132,6 +132,7 @@ impl State {
             return;
         };
         self.cancel_start_rename();
+        self.start_rename_held = Default::default();
         self.close_menus_above(depth);
         self.menus[depth].rename = Some((row, TextEdit::new(label.1, true)));
         self.set_menu_hover(depth, Some(row));
@@ -178,24 +179,36 @@ impl State {
         m.layout.rename_index_at(*row, edit, &self.text, px, x)
     }
 
-    /// Puts the caret at `pos`, Shift extending the selection; the drag that follows
-    /// ([`State::start_rename_drag`]) selects.
-    pub(crate) fn start_rename_press(&mut self, pos: Point<f64, Logical>) {
-        let Some(i) = self.start_rename_index_at(pos) else {
-            return;
-        };
-        let shift = self.keyboard().modifier_state().shift;
-        self.start_rename_edit(|e| {
-            e.place(i, shift);
-        });
-        self.interaction = Interaction::FieldDrag { editor: crate::caret::Editor::StartRename };
+    /// Whether the press was on the row that holds the box, which takes a left one; the drag that
+    /// follows ([`State::start_rename_drag`]) selects.
+    pub(crate) fn start_rename_press(
+        &mut self,
+        (depth, row): (usize, Option<usize>),
+        button: u32,
+        time: u32,
+    ) -> bool {
+        let box_row = self.menus.get(depth).and_then(|m| Some(m.rename.as_ref()?.0));
+        if box_row.is_none() || box_row != row {
+            return false;
+        }
+        let pos = self.pointer_location();
+        if button == crate::input::BTN_LEFT
+            && let Some(i) = self.start_rename_index_at(pos)
+        {
+            let shift = self.keyboard().modifier_state().shift;
+            let click = self.config.theme.metrics.click(pos.x as i32, pos.y as i32, time);
+            let mut held = self.start_rename_held;
+            self.start_rename_edit(|e| held.press(e, i, click, shift));
+            self.start_rename_held = held;
+            self.interaction = Interaction::FieldDrag { editor: crate::caret::Editor::StartRename };
+        }
+        true
     }
 
     pub(crate) fn start_rename_drag(&mut self, pos: Point<f64, Logical>) {
         if let Some(i) = self.start_rename_index_at(pos) {
-            self.start_rename_edit(|e| {
-                e.place(i, true);
-            });
+            let held = self.start_rename_held;
+            self.start_rename_edit(|e| _ = held.motion(e, i));
         }
     }
 
@@ -722,6 +735,11 @@ mod tests {
         let len = edit(&h).text().len();
         assert_eq!(edit(&h).selection(), 0..len, "the drag selects to the end");
         h.button(LEFT, false);
+        h.pointer_to(f64::from(x + 24), f64::from(y));
+        for down in [true, false, true, false] {
+            h.button(LEFT, down);
+        }
+        assert_eq!(edit(&h).selected_text(), "Help ", "a double click takes the word");
         assert_eq!(h.state.start_renaming(), Some(0));
     }
 
