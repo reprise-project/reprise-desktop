@@ -215,7 +215,6 @@ Missing packages disable only their feature.
 - **avahi-daemon:** Passwordless printer discovery in Add Printer, driverless printers without a queue in the Print dialog, plus SMB and SFTP discovery in the Network place.
 - **PackageKit, Flatpak, snapd, and fwupd:** System, Flatpak, snap, and firmware updates in Software Updates. PackageKit handles the updates icon, downloaded packages, offline updates at Turn Off and Restart, and Start menu uninstalls (Arch uses `pkexec` and `pacman`). Flatpak installs `.flatpakref` and `.flatpak` files, and Disk Usage's Clean Up removes unused runtimes through it. snapd removes snaps.
 - **pacman-contrib** (Arch): old downloaded packages in Disk Usage's Clean Up, through `paccache`.
-- **systemd-coredump** (part of systemd on Arch, its own package on Ubuntu; systemd 251 or newer): the size of your crash dumps in Disk Usage's Clean Up.
 - **AccountsService:** User Accounts, login screen pictures, the user picture in Glass's Start menu, Account portal pictures, and language sharing with other login managers. GNOME brings it in; Ubuntu's `.deb` recommends it for installs without GNOME.
 
 **Security**

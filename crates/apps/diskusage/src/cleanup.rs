@@ -35,7 +35,6 @@ const ABOUT: &str = "about";
 pub struct Cleaned {
     pub part: Part,
     /// Bytes gone: the confirmed size, or for a part that failed what a count afterwards misses.
-    /// None of the crash dumps go.
     pub freed: u64,
     pub left: Option<Uncleaned>,
 }
@@ -57,7 +56,6 @@ fn icon_name(p: Part) -> &'static str {
         Part::RecycleBin => "user-trash-full",
         Part::Thumbnails => "image-x-generic",
         Part::Caches => "folder",
-        Part::Coredumps => "application-x-executable",
         Part::Flatpak | Part::Packages => "package-x-generic",
         Part::Journals => "text-x-generic",
     }
@@ -68,7 +66,6 @@ pub fn name(p: Part) -> String {
         Part::RecycleBin => tr!("cleanup-recycle-bin"),
         Part::Thumbnails => tr!("cleanup-thumbnails"),
         Part::Caches => tr!("cleanup-caches"),
-        Part::Coredumps => tr!("cleanup-coredumps"),
         Part::Flatpak => tr!("cleanup-flatpak"),
         Part::Packages => tr!("cleanup-packages"),
         Part::Journals => tr!("cleanup-journals"),
@@ -81,7 +78,6 @@ fn about(p: Part, places: &Places, held: bool) -> String {
         Part::RecycleBin => tr!("cleanup-about-recycle-bin"),
         Part::Thumbnails => tr!("cleanup-about-thumbnails"),
         Part::Caches => tr!("cleanup-about-caches"),
-        Part::Coredumps => tr!("cleanup-about-coredumps"),
         Part::Flatpak => tr!("cleanup-about-flatpak"),
         Part::Packages if held => tr!("cleanup-about-packages-held"),
         Part::Packages => match places.packages {
@@ -501,7 +497,6 @@ pub fn clean(places: Places, parts: Vec<(Part, Found)>, waker: Waker) -> Receive
                 let left = places.clean(part, &f).err();
                 let freed = match (&left, part) {
                     (None, _) => f.size,
-                    (Some(_), Part::Coredumps) => 0,
                     // pkexec asks before its tool starts, Flatpak between two installations.
                     (Some(Uncleaned::Dismissed | Uncleaned::NotAllowed), p) if p.as_root() => 0,
                     (Some(_), _) => f.size.saturating_sub(places.left(part, &f)),
