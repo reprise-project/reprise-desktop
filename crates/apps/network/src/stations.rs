@@ -3,15 +3,16 @@
 
 use std::ffi::CString;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, OwnedFd};
 
-const NLMSG_HDR: usize = 16;
+use crate::netlink::{
+    NLMSG_DONE, NLMSG_ERROR, NLMSG_HDR, align4, attrs, error_of, messages, recv, send, socket,
+    u16_of, u32_of,
+};
+
 const GENL_HDR: usize = 4;
-const NLMSG_ERROR: u16 = 2;
-const NLMSG_DONE: u16 = 3;
 const NLM_F_REQUEST: u16 = 0x1;
 const NLM_F_DUMP: u16 = 0x300;
-const NLA_TYPE_MASK: u16 = 0x3fff;
 
 const GENL_ID_CTRL: u16 = 0x10;
 const CTRL_CMD_GETFAMILY: u8 = 3;
@@ -28,10 +29,6 @@ const NL80211_ATTR_IFINDEX: u16 = 3;
 
 const SOL_NETLINK: libc::c_int = 270;
 const NETLINK_ADD_MEMBERSHIP: libc::c_int = 1;
-
-fn align4(n: usize) -> usize {
-    (n + 3) & !3
-}
 
 /// `attrs` are (type, payload).
 fn message(
@@ -57,45 +54,6 @@ fn message(
     m[6..8].copy_from_slice(&flags.to_ne_bytes());
     m[8..12].copy_from_slice(&seq.to_ne_bytes());
     m
-}
-
-/// (type, body after the netlink header).
-fn messages(buf: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
-    let mut at = 0;
-    std::iter::from_fn(move || {
-        let hdr = buf.get(at..at + NLMSG_HDR)?;
-        let len = u32::from_ne_bytes(hdr[0..4].try_into().ok()?) as usize;
-        let kind = u16::from_ne_bytes(hdr[4..6].try_into().ok()?);
-        let body = buf.get(at + NLMSG_HDR..at + len.max(NLMSG_HDR))?;
-        at += align4(len.max(NLMSG_HDR));
-        Some((kind, body))
-    })
-}
-
-/// (type without its flags, payload).
-fn attrs(buf: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
-    let mut at = 0;
-    std::iter::from_fn(move || {
-        let hdr = buf.get(at..at + 4)?;
-        let len = u16::from_ne_bytes([hdr[0], hdr[1]]) as usize;
-        let kind = u16::from_ne_bytes([hdr[2], hdr[3]]) & NLA_TYPE_MASK;
-        let payload = buf.get(at + 4..at + len.max(4))?;
-        at += align4(len.max(4));
-        Some((kind, payload))
-    })
-}
-
-fn u16_of(b: &[u8]) -> Option<u16> {
-    Some(u16::from_ne_bytes(b.get(..2)?.try_into().ok()?))
-}
-
-fn u32_of(b: &[u8]) -> Option<u32> {
-    Some(u32::from_ne_bytes(b.get(..4)?.try_into().ok()?))
-}
-
-/// The errno of an `NLMSG_ERROR` body; 0 is an acknowledgement.
-fn error_of(body: &[u8]) -> i32 {
-    body.get(..4).map_or(0, |b| i32::from_ne_bytes(b.try_into().unwrap_or_default()))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -148,41 +106,6 @@ fn tally(buf: &[u8], family: u16) -> io::Result<(usize, bool)> {
     Ok((n, false))
 }
 
-fn socket() -> io::Result<OwnedFd> {
-    // SAFETY: plain socket(2); the descriptor is owned from here.
-    let fd = unsafe {
-        libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_GENERIC)
-    };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: fd was just returned by socket(2) and nothing else owns it.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
-}
-
-fn send(fd: &OwnedFd, msg: &[u8]) -> io::Result<()> {
-    // SAFETY: msg is a live buffer of msg.len() bytes.
-    let n = unsafe { libc::send(fd.as_raw_fd(), msg.as_ptr().cast(), msg.len(), 0) };
-    if n < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-fn recv<'a>(fd: &OwnedFd, buf: &'a mut [u8]) -> io::Result<&'a [u8]> {
-    loop {
-        // SAFETY: buf is a live, writable buffer of buf.len() bytes.
-        let n = unsafe { libc::recv(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
-        if n >= 0 {
-            return Ok(&buf[..n as usize]);
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
-        }
-    }
-}
-
 fn family(fd: &OwnedFd) -> io::Result<Family> {
     let req = message(
         GENL_ID_CTRL,
@@ -218,7 +141,7 @@ fn dump(iface: &str) -> io::Result<usize> {
     if index == 0 {
         return Err(io::Error::last_os_error());
     }
-    let fd = socket()?;
+    let fd = socket(libc::NETLINK_GENERIC)?;
     let fam = family(&fd)?;
     let req = message(
         fam.id,
@@ -246,7 +169,7 @@ pub fn count(iface: &str) -> Option<usize> {
 }
 
 fn listen(wake: impl Fn() + Send + 'static) -> io::Result<()> {
-    let fd = socket()?;
+    let fd = socket(libc::NETLINK_GENERIC)?;
     let fam = family(&fd)?;
     let group = fam.mlme.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no mlme group"))?;
     // SAFETY: group is a live u32 and its size is passed with it.
