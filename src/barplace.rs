@@ -82,7 +82,7 @@ pub fn thickness(
 
 /// Whole rows in half the output's height, at least one.
 pub fn max_rows(m: &crate::theme::Metrics, output: Rect) -> i32 {
-    (output.height / 2 / m.taskbar_height.max(1)).max(1)
+    (output.height / 2 / m.taskbar_height).max(1)
 }
 
 /// The nearest whole row with the inner edge dragged to `at`, held `grab` px from the pointer.
@@ -93,7 +93,7 @@ pub fn dragged_rows(
     at: (i32, i32),
     grab: i32,
 ) -> i32 {
-    let h = m.taskbar_height.max(1);
+    let h = m.taskbar_height;
     let wanted = depth(edge, output, at.0, at.1) + grab;
     ((wanted + h / 2) / h).clamp(1, max_rows(m, output))
 }

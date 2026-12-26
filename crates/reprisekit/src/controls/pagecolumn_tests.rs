@@ -117,7 +117,7 @@ fn a_row_of_two_shows_whole_while_either_page_is_in_view_and_near_picks_by_side(
     assert_eq!(near(&col, 0, 150), Some(0));
     assert_eq!(near(&col, r[1].x, 207), Some(2), "a row with no right page");
     assert_eq!(near(&col, 0, 9999), Some(2), "past the end, the last row");
-    assert_eq!(near(&Column::default(), 0, 0), None);
+    assert_eq!(near(&Column { across: 1, ..Column::default() }, 0, 0), None);
 }
 
 fn looks() -> Vec<(&'static str, Theme)> {

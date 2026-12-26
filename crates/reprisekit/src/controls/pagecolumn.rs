@@ -45,7 +45,7 @@ const BLUE_EDGE: SoftEdge = SoftEdge { frame: 0x70, edge: 0.30, reach: 3, drop: 
 const GLASS_EDGE: SoftEdge = SoftEdge { frame: 0x48, edge: 0.24, reach: 6, drop: 2 };
 
 /// Each page's place in a column, device px, and the column's size. The rects run in rows of
-/// `across` pages (0 counts as 1), left to right and top to bottom.
+/// `across` pages, at least one, left to right and top to bottom.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Column {
     pub rects: Vec<Rect>,
@@ -55,7 +55,7 @@ pub struct Column {
 
 impl Column {
     fn row_count(&self) -> usize {
-        self.rects.len().div_ceil(self.across.max(1))
+        self.rects.len().div_ceil(self.across)
     }
 
     /// Row `r`'s top and bottom.
@@ -66,7 +66,7 @@ impl Column {
     }
 
     fn row(&self, r: usize) -> &[Rect] {
-        let a = self.across.max(1);
+        let a = self.across;
         &self.rects[(r * a).min(self.rects.len())..((r + 1) * a).min(self.rects.len())]
     }
 
@@ -170,7 +170,7 @@ pub fn thumbs(sizes: &[(f32, f32)], width: i32, side: i32, label_h: i32, gap: i3
 
 /// The pages of the rows that show in `top..top + height`.
 pub fn visible(col: &Column, top: i32, height: i32) -> Range<usize> {
-    let (a, n) = (col.across.max(1), col.rects.len());
+    let (a, n) = (col.across, col.rects.len());
     let from = (col.first_row(|(_, bottom)| bottom <= top) * a).min(n);
     if height <= 0 {
         return from..from;
@@ -192,7 +192,7 @@ pub fn near(col: &Column, x: i32, y: i32) -> Option<usize> {
     let last = col.row_count().checked_sub(1)?;
     let r = col.first_row(|(_, bottom)| bottom <= y).min(last);
     let k = col.row(r).iter().rposition(|p| p.x <= x).unwrap_or(0);
-    Some(r * col.across.max(1) + k)
+    Some(r * col.across + k)
 }
 
 /// Fits the widest row with its margins, and in [`Spread::Two`] the spine's `gap`; 1 for no room or

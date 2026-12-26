@@ -53,18 +53,18 @@ pub struct Layout {
 }
 
 pub fn height(unit: i32) -> i32 {
-    HEIGHT * unit.max(1)
+    HEIGHT * unit
 }
 
 /// The width from a strip's left edge to the right of its last swatch column, at `unit`.
 pub fn width(swatches: usize, rows: usize, unit: i32) -> i32 {
-    let cols = swatches.div_ceil(rows.max(1)) as i32;
-    (PAD + CURRENT.0 + GAP + cols * SWATCH) * unit.max(1)
+    let cols = swatches.div_ceil(rows) as i32;
+    (PAD + CURRENT.0 + GAP + cols * SWATCH) * unit
 }
 
 pub fn layout(pal: &Palette, r: Rect) -> Layout {
-    let u = pal.unit.max(1);
-    let rows = pal.rows.max(1) as i32;
+    let u = pal.unit;
+    let rows = pal.rows as i32;
     let cols = (pal.swatches.len() as i32 + rows - 1) / rows;
     let (cur_w, cur_h, swatch) = (CURRENT.0 * u, CURRENT.1 * u, SWATCH * u);
     let block = cur_h.max(rows * swatch);
@@ -75,7 +75,7 @@ pub fn layout(pal: &Palette, r: Rect) -> Layout {
     let (sx, sy) = (current.right() + GAP * u, y0 + (block - rows * swatch) / 2);
     let swatches = (0..pal.swatches.len() as i32)
         .map(|k| {
-            let (col, row) = (k % cols.max(1), k / cols.max(1));
+            let (col, row) = (k % cols, k / cols);
             Rect::new(sx + col * swatch, sy + row * swatch, swatch, swatch)
         })
         .collect();
@@ -89,7 +89,7 @@ pub fn layout(pal: &Palette, r: Rect) -> Layout {
 }
 
 pub fn step(swatches: usize, rows: usize, at: usize, step: Step) -> usize {
-    step.from(at, swatches, swatches.div_ceil(rows.max(1)))
+    step.from(at, swatches, swatches.div_ceil(rows))
 }
 
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<usize> {

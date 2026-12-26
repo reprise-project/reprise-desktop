@@ -70,7 +70,7 @@ impl Plain {
         let threads = threads(backend, setup.codec);
         let mut ctx = context(name, coded, pixel, frames, threads)?;
         ctx.set_time_base(setup.time_base);
-        ctx.set_frame_rate(Some((setup.frame_rate.max(1) as i32, 1)));
+        ctx.set_frame_rate(Some((setup.frame_rate as i32, 1)));
         ctx.set_gop(setup.gop);
         // SVT-AV1's open GOP codes forward keyframes, which the container cannot seek to.
         ctx.set_flags(::ffmpeg::codec::Flags::GLOBAL_HEADER | ::ffmpeg::codec::Flags::CLOSED_GOP);

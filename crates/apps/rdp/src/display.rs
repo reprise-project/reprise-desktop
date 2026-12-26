@@ -147,7 +147,7 @@ fn sharp_text(quality: Quality) -> bool {
 }
 
 pub fn frame_interval(frame_rate: u32) -> Duration {
-    let rate = u64::from(frame_rate.max(1));
+    let rate = u64::from(frame_rate);
     Duration::from_nanos((1_000_000_000 + rate / 2) / rate)
 }
 
