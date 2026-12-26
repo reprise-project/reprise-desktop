@@ -133,10 +133,14 @@ fn set_language(language: String) {
 }
 
 /// localed keeps a variable left out and drops one equal to `LANG`, so formats that follow the
-/// language go as the language's locale.
+/// language go as its locale, and so does an old `LANGUAGE`, whose colons localed refuses.
 pub(crate) fn localed_pairs(want: &Choice, locale: &[(String, String)]) -> Vec<(String, String)> {
     let every = Choice { formats: Some(want.formats_locale().to_string()), ..want.clone() };
-    every.merge(locale)
+    let mut pairs = every.merge(locale);
+    for (_, v) in pairs.iter_mut().filter(|(k, _)| k == "LANGUAGE") {
+        v.clone_from(&want.language);
+    }
+    pairs
 }
 
 fn now() -> i64 {
@@ -343,6 +347,7 @@ mod tests {
             ("LANG".to_string(), "en_US.UTF-8".to_string()),
             ("LC_TIME".into(), "hu_HU.UTF-8".into()),
             ("LC_NAME".into(), "hu_HU.UTF-8".into()),
+            ("LANGUAGE".into(), "en_AU:en_GB".into()),
         ];
         let de = Choice { language: "de_DE.UTF-8".into(), formats: None };
         let sent = localed_pairs(&de, &system);
@@ -351,6 +356,7 @@ mod tests {
         for f in region::FORMATS {
             assert_eq!(get(f), Some("de_DE.UTF-8"), "{f}");
         }
+        assert_eq!(get("LANGUAGE"), Some("de_DE.UTF-8"));
         assert_eq!(get("LC_NAME"), Some("hu_HU.UTF-8"), "the rest stays");
     }
 
