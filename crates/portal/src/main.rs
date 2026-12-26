@@ -2149,10 +2149,19 @@ async fn serve(
         .await
 }
 
+/// The boxes that run as our own child, by the word that starts each.
+const DIALOGS: [(&str, fn()); 5] = [
+    ("--pick", picker::run_dialog),
+    ("--permit", permit::run_dialog),
+    ("--access", access::run_dialog),
+    ("--file", filepick::run_dialog),
+    ("--appchoose", appchoose::run_dialog),
+];
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let version = env!("CARGO_PKG_VERSION");
-    let dialogs = ["--pick", "--permit", "--access", "--file", "--appchoose"];
+    let dialogs = DIALOGS.map(|(word, _)| word);
     if let Some(status) = reprisebus::cmdline::answered("reprise-portal", version, &dialogs, &args)
     {
         std::process::exit(status.into());
@@ -2167,25 +2176,9 @@ fn main() {
         std::process::exit(101);
     }));
     repriseapp::decode::draw_svg_icons_in_helper();
-    if std::env::args().any(|a| a == "--pick") {
-        picker::run_dialog();
-        return;
-    }
-    if std::env::args().any(|a| a == "--permit") {
-        permit::run_dialog();
-        return;
-    }
-    if std::env::args().any(|a| a == "--access") {
-        access::run_dialog();
-        return;
-    }
-    if std::env::args().any(|a| a == "--file") {
-        filepick::run_dialog();
-        return;
-    }
-    if std::env::args().any(|a| a == "--appchoose") {
-        appchoose::run_dialog();
-        return;
+    let first = args.first();
+    if let Some((_, run)) = DIALOGS.iter().find(|(word, _)| first.is_some_and(|a| a == word)) {
+        return run();
     }
     // Serve only a session whose compositor is Reprise, and only as long as it runs (see `owner`).
     // A clean exit without the name leaves dbus-broker waiting for it: every later call hangs.

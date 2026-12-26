@@ -271,41 +271,31 @@ pub fn run_dialog() {
     }
 }
 
-/// The tree's Screens branch label, which also tells the branches apart.
-fn screens_label() -> String {
-    tr!("picker-screens")
-}
-
+/// The tree, screens before windows, and the visible row of each of `rows` in it.
 fn build_tree(
     rows: &[Row],
     mut icon_for: impl FnMut(&str) -> Option<Canvas>,
 ) -> (TreeView, Vec<usize>) {
     let mut roots = Vec::new();
-    let mut at = vec![0usize; rows.len()];
+    let (mut index, mut visible) = (vec![0; rows.len()], 0);
     let folder = icon_for("folder");
-    for (screen, title) in [(true, screens_label()), (false, tr!("picker-windows"))] {
+    for (screen, title) in [(true, tr!("picker-screens")), (false, tr!("picker-windows"))] {
+        if !rows.iter().any(|r| r.screen == screen) {
+            continue;
+        }
         let mut branch = Node::new(&title, true);
         branch.icon = folder.clone();
         branch.expanded = true;
         for (i, r) in rows.iter().enumerate().filter(|(_, r)| r.screen == screen) {
             let mut n = Node::new(&r.label, false);
             n.icon = icon_for(&r.icon).or_else(|| icon_for(FALLBACK_ICON));
-            at[i] = branch.children.len();
             branch.children.push(n);
+            index[i] = visible + branch.children.len();
         }
-        if !branch.children.is_empty() {
-            roots.push(branch);
-        }
+        visible += 1 + branch.children.len();
+        roots.push(branch);
     }
-    let tv = TreeView::new(roots, reprisekit::controls::treeview::Style::Plain);
-    let mut index = Vec::with_capacity(rows.len());
-    for (i, r) in rows.iter().enumerate() {
-        let branch =
-            tv.roots.iter().position(|b| (b.label == screens_label()) == r.screen).expect("branch");
-        let before: usize = tv.roots[..branch].iter().map(|b| 1 + b.children.len()).sum();
-        index.push(before + 1 + at[i]);
-    }
-    (tv, index)
+    (TreeView::new(roots, reprisekit::controls::treeview::Style::Plain), index)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -511,7 +501,7 @@ fn picked_row(rows: &[Row], tree: &TreeView) -> Option<usize> {
     let [branch, child] = path[..] else {
         return None;
     };
-    let screen = tree.roots.get(branch)?.label == screens_label();
+    let screen = branch == 0 && rows.iter().any(|r| r.screen);
     rows.iter().enumerate().filter(|(_, r)| r.screen == screen).nth(child).map(|(i, _)| i)
 }
 
@@ -1093,20 +1083,22 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_row_is_no_selection() {
-        let (mut tree, index) = build_tree(&rows(), |_| None);
+    fn a_source_row_is_its_source_and_a_branch_row_no_selection() {
+        let (tree, index) = build_tree(&rows(), |_| None);
         let lay = reprisekit::controls::treeview::layout_without_text(
             &tree,
             TREE,
             &ControlMetrics::CLASSIC,
         );
-        tree.select(index[2], &lay);
         let mut form = Form::new(vec![Item::new("tree", TREE, Control::Tree(tree))]);
-        assert_eq!(selection(&rows(), &form), Some(2));
-        if let Some(Control::Tree(tv)) = form.item_mut("tree").map(|i| &mut i.control) {
-            tv.select(0, &lay);
+        for (row, picked) in
+            [(index[0], Some(0)), (index[1], Some(1)), (index[2], Some(2)), (0, None)]
+        {
+            if let Some(Control::Tree(tv)) = form.item_mut("tree").map(|i| &mut i.control) {
+                tv.select(row, &lay);
+            }
+            assert_eq!(selection(&rows(), &form), picked);
         }
-        assert_eq!(selection(&rows(), &form), None);
     }
 
     /// The clients a short work area leaves the dialog, from 560x240 to 760x420.
