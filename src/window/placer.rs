@@ -276,6 +276,7 @@ impl State {
         let mut asked = Vec::new();
         let mut displaced = Vec::new();
         for w in self.placeable() {
+            let resnapped = self.snap_again(w, &now);
             self.place_restores(w, (&before, text), &now, &pointer);
             let Some(win) = self.win(w) else {
                 continue;
@@ -299,7 +300,8 @@ impl State {
             let r = win.unshaded_frame();
             // A lone snapped window a carry or restore took off its zone goes as a free one.
             let zoned = win.zone.as_ref().is_some_and(|z| z.at == (r.x, r.y));
-            if (win.snapped.is_some() && zoned) || self.wm.snap.group_of(w).is_some() {
+            let snapped = (win.snapped.is_some() && zoned) || self.wm.snap.group_of(w).is_some();
+            if snapped && !resnapped {
                 // Lock mode's homes put zones without a way, their size maybe still on its way:
                 // then a group goes by its output, a snapped window by its frame's origin.
                 let home = way.home.as_ref().and_then(|s| way::find(&now, s));
@@ -319,9 +321,11 @@ impl State {
                     // `refit_snapped` refits the zone after the pass.
                     continue;
                 }
-                self.wm.snap.leave_group(w);
+                let groups = self.wm.snap.take_out(&[w]);
                 if let Some(win) = self.win_mut(w) {
-                    win.snapped = None;
+                    let (from, from_way) = (win.snapped.take(), win.restore_ways[2].take());
+                    way.snap = Some(Box::new(way::LeftSnap { groups, from, from_way }));
+                    win.way = Some(way.clone());
                 }
             }
             let Some(plan) = self.plan(w, &mut way, &now, &pointer, true) else {
@@ -356,6 +360,25 @@ impl State {
         self.laid = now;
         self.laid_text = self.config.accessibility.text_size;
         asked
+    }
+
+    /// Snaps `w` as it was when its home went, once that is back and `w` was not moved since.
+    /// Returns whether it did; the pass puts `w` in its place.
+    fn snap_again(&mut self, w: WindowId, now: &[Laid]) -> bool {
+        let Some(win) = self.win_mut(w) else {
+            return false;
+        };
+        let Some((on, left)) = win.way.as_mut().and_then(|k| {
+            let on = way::find(now, k.home.as_ref()?)?;
+            Some((on, k.snap.take()?))
+        }) else {
+            return false;
+        };
+        win.snapped = left.from;
+        win.restore_ways[2] = left.from_way;
+        self.wm.snap.put_back(left.groups, &[w]);
+        self.wm.snap.move_group(w, &on.screen.connector);
+        true
     }
 
     /// [`State::lodge_on`], except in lock mode, where homes moves windows between outputs.

@@ -46,8 +46,17 @@ pub struct Laid {
     pub area: Rect,
 }
 
+/// The snap a window left as its home went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LeftSnap {
+    pub groups: crate::snapview::LeftGroups,
+    /// The frame it unsnaps to, and that frame's way.
+    pub from: Option<Rect>,
+    pub from_way: Option<Way>,
+}
+
 /// The place the user gave a frame, kept while the layout keeps it from there.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Way {
     /// The output under the frame's centre at the user's place, or for a frame larger than a work
     /// area with its top-left corner on that area's left edge, that output; None when on none.
@@ -91,6 +100,8 @@ pub struct Way {
     /// The user's frame, its home's box and work area before lock mode first carried the way: each
     /// carry scales from there, and a pass keeps the way until the user moves the window.
     pub taken: Option<(Rect, Rect, Rect)>,
+    /// Given back as the home comes back.
+    pub snap: Option<Box<LeftSnap>>,
 }
 
 /// A frame origin a pass chose off the user's place, and what it chose it from.
@@ -138,6 +149,7 @@ impl Way {
             grown: outgrown && !reach,
             sized: false,
             taken: None,
+            snap: None,
         }
     }
 
