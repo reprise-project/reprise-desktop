@@ -537,7 +537,6 @@ struct Host {
     look: Look,
     /// [`reprisekit::text::fonts_landed`] when last taken; [`look::LANDED_AT_START`] until then.
     fonts_landed: u64,
-    unclaimed_fonts: reprisekit::text::UnclaimedFonts,
     /// Ends the thread watching the icon theme's directories when replaced.
     icon_watch: Option<reprisefs::dirchange::Stop>,
     /// A program that starts in the tray does [`Host::serve_windows`] once a window shows.

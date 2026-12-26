@@ -550,7 +550,6 @@ impl Host {
         if !take_landing(&mut self.fonts_landed, landed) {
             return;
         }
-        self.unclaimed_fonts.reloaded(landed);
         self.ctx.text = text_for(&self.look.theme().fonts);
         self.app.fonts_landed(&mut self.ctx);
         for s in self.slots.iter_mut() {

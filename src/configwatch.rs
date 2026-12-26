@@ -281,7 +281,6 @@ fn keyboard_changed(old: &Config, new: &Config) -> bool {
 
 fn load_fonts(state: &mut State) {
     state.fonts_landed = reprisekit::text::fonts_landed();
-    state.unclaimed_fonts.reloaded(state.fonts_landed);
     state.text = crate::text::TextRenderer::load(&state.config.theme.fonts);
     let style = state.config.theme.look.style();
     state.caption_text = style.map(reprisekit::look::caption_text);

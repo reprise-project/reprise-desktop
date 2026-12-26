@@ -275,7 +275,6 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         key_echo: None,
         look,
         fonts_landed,
-        unclaimed_fonts: Default::default(),
         icon_watch: None,
         icons_deferred: false,
         icon_jobs: Default::default(),
@@ -421,9 +420,6 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 // After the draws: a window's draw opens the menu a right press asked for.
                 host.settle_keyboard();
                 host.sync_menu();
-                // A window still owing a frame has not redrawn, so the late font bytes are kept.
-                let put_off = host.slots.iter().any(|s| s.owes_frame());
-                host.unclaimed_fonts.drawn(put_off);
                 host.settle_heap();
                 Ok::<bool, String>(host.exit)
             },

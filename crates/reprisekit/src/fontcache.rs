@@ -32,7 +32,7 @@ static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fonts"));
 /// As `Database::load_system_fonts` finds them, through the cache, with the stamp they were scanned
 /// at.
 pub(crate) fn system_database() -> (Database, Stamp) {
-    system_database_at(&Home::session(), true)
+    system_database_at(&Home::session())
 }
 
 /// Where a scan reads home.
@@ -40,27 +40,25 @@ struct Home<'a> {
     cache: Option<PathBuf>,
     reads: &'a Worker,
     wait: Duration,
-    read: fn(Option<&Path>, String) -> HomeRead,
 }
 
 impl Home<'static> {
     fn session() -> Home<'static> {
-        Home { cache: cache_path(), reads: &READS, wait: WAIT, read: read_home }
+        Home { cache: cache_path(), reads: &READS, wait: WAIT }
     }
 }
 
-/// Past the wait, a fallback that reads again once ([`Stamp::renewed`]) when `retry`.
-fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
+fn system_database_at(home: &Home) -> (Database, Stamp) {
     let late: Late = Arc::default();
     if home.reads.stuck() {
-        return without_home(late, retry);
+        return without_home(late);
     }
-    let (cache, env, read, landed) = (home.cache.clone(), env_key(), home.read, late.clone());
+    let (cache, env, landed) = (home.cache.clone(), env_key(), late.clone());
     let job_cache = cache.clone();
     let found = home.reads.ask_or_leave(
         "fonts",
         home.wait,
-        move || read(job_cache.as_deref(), env),
+        move || read_home(job_cache.as_deref(), env),
         move |found| {
             let fonts = match found {
                 HomeRead::Cached(db, stamp) => (db, stamp),
@@ -79,7 +77,7 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
         },
     );
     let scan = match found {
-        None => return without_home(late, retry),
+        None => return without_home(late),
         Some(HomeRead::Cached(db, stamp)) => return (db, stamp),
         Some(HomeRead::Scan(scan)) => scan,
     };
@@ -95,11 +93,10 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
     (db, scan.stamp)
 }
 
-/// Font files whose read ended past its wait, kept until an open takes them or [`UnclaimedFonts`]
-/// drops them, each with the [`landed`] count its landing made.
+/// Font files whose read ended past its wait, kept until an open takes them.
 #[derive(Default)]
 struct LateFonts {
-    read: HashMap<PathBuf, (u64, FontBytes)>,
+    read: HashMap<PathBuf, FontBytes>,
     /// Until when the thread that asked waits for the read.
     reading: HashMap<PathBuf, Instant>,
     /// Told when a read ends.
@@ -141,46 +138,6 @@ fn count_landing(wake: &WakeSlot) {
 #[cfg(test)]
 pub(crate) fn land() {
     count_landing(&WAKE);
-}
-
-/// When a host drops the bytes of late reads no open took: a reload's redraw opens what it needs
-/// of the bytes that landed by the reload, and the rest go once the next reload's redraw has run,
-/// so a worker that opens a face the redraw did not (a fallback, emoji) still finds them.
-#[derive(Debug, Default)]
-pub struct UnclaimedFonts {
-    reloaded: Option<u64>,
-    /// The count of the reload before the last, whose unclaimed bytes go next.
-    kept: Option<u64>,
-}
-
-impl UnclaimedFonts {
-    /// The host loaded its fonts again at [`landed`] count `at`.
-    pub fn reloaded(&mut self, at: u64) {
-        self.reloaded = Some(at);
-    }
-
-    /// The host drew. Once every redraw its last reload asked for has run (none `put_off`),
-    /// unclaimed bytes that landed by the reload before it are dropped, and bytes no face holds are
-    /// freed.
-    pub fn drawn(&mut self, put_off: bool) {
-        self.drawn_on(&LATE_FONTS, put_off);
-        lock(&HELD).retain(|_, bytes| bytes.strong_count() > 0);
-    }
-
-    fn drawn_on(&mut self, late: &Mutex<LateFonts>, put_off: bool) {
-        if put_off {
-            return;
-        }
-        if let Some(at) = self.reloaded.take()
-            && let Some(before) = self.kept.replace(at)
-        {
-            drop_unclaimed_on(late, before);
-        }
-    }
-}
-
-fn drop_unclaimed_on(late: &Mutex<LateFonts>, upto: u64) {
-    lock(late).read.retain(|_, (at, _)| *at > upto);
 }
 
 #[derive(Debug, PartialEq)]
@@ -361,7 +318,7 @@ fn read_unmapped_on(
         let mut fonts = lock(late);
         let over = Arc::clone(&fonts.over);
         loop {
-            if let Some((_, bytes)) = fonts.read.remove(path) {
+            if let Some(bytes) = fonts.read.remove(path) {
                 return Ok(bytes);
             }
             let Some(until) = fonts.reading.get(path).copied() else { break };
@@ -394,8 +351,7 @@ fn read_unmapped_on(
             let lands = match read {
                 Ok(bytes) => {
                     fonts.failed_late.remove(&landed_at);
-                    let at = landed().wrapping_add(1);
-                    fonts.read.insert(landed_at, (at, bytes));
+                    fonts.read.insert(landed_at, bytes);
                     true
                 }
                 Err(e) if !retry || took >= wait => {
@@ -529,16 +485,17 @@ fn build(generic: &[(String, String)], roots: &[Root]) -> Database {
     db
 }
 
-/// The fonts the fontconfig files outside home name; the fallback stamp's home read lands its fonts
+/// The fonts the fontconfig files outside home name; the read of home lands its fonts
 /// in `late`.
-fn without_home(late: Late, retry: bool) -> (Database, Stamp) {
+fn without_home(late: Late) -> (Database, Stamp) {
     log::warn!("font cache: home does not answer; its fonts are left out");
     let (generic, dirs) = system_fontconfig();
     let roots: Vec<Root> = match dirs.is_empty() {
         true => SYSTEM_DIRS.map(|d| Root::System(d.into())).into(),
         false => dirs.into_iter().map(Root::System).collect(),
     };
-    (build(&generic, &roots), Stamp::fallback(late, retry))
+    let stamp = Stamp { env: String::new(), paths: Vec::new(), late: Some(late) };
+    (build(&generic, &roots), stamp)
 }
 
 /// Of `$FONTCONFIG_FILE` or `/etc/fonts/fonts.conf`, passing over every file, include and folder
@@ -671,36 +628,16 @@ fn mtime(path: &Path) -> Mtime {
 }
 
 /// The modification times a scan was made at; a missing path is stamped as missing.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub(crate) struct Stamp {
     env: String,
     paths: Vec<(PathBuf, Mtime)>,
-    /// Made by [`without_home`].
-    fallback: Option<Fallback>,
+    /// Set by [`without_home`].
+    late: Option<Late>,
 }
 
 /// Where a home read that ran past its wait leaves the fonts it found.
 type Late = Arc<Mutex<Option<(Database, Stamp)>>>;
-
-/// The home read a fallback gave up on.
-#[derive(Clone)]
-struct Fallback {
-    late: Late,
-    /// Whether a read that ended without fonts is tried once more.
-    retry: bool,
-}
-
-impl PartialEq for Fallback {
-    fn eq(&self, other: &Fallback) -> bool {
-        Arc::ptr_eq(&self.late, &other.late) && self.retry == other.retry
-    }
-}
-
-impl std::fmt::Debug for Fallback {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (f.debug_struct("Fallback")).field("retry", &self.retry).finish_non_exhaustive()
-    }
-}
 
 impl Stamp {
     fn new(env: String, watched: &Watched) -> Stamp {
@@ -717,39 +654,26 @@ impl Stamp {
                 paths.push((p.clone(), mtime(p)));
             }
         }
-        Stamp { env, paths, fallback: None }
-    }
-
-    fn fallback(late: Late, retry: bool) -> Stamp {
-        Stamp { env: String::new(), paths: Vec::new(), fallback: Some(Fallback { late, retry }) }
+        Stamp { env, paths, late: None }
     }
 
     fn holds(&self, env: &str) -> bool {
         self.env == env && self.paths.iter().all(|(p, t)| mtime(p) == *t)
     }
 
-    /// The fonts to take in place of those read at this stamp, None to keep them. Fonts that
-    /// `missing` the family asked for are scanned again when a font folder, fontconfig file or the
-    /// environment naming them changed. Fonts read without home's take what their home read
-    /// found once it ends, or read again once when it found nothing.
+    /// None to keep the fonts read at this stamp. Those that `missing` a family are read again once
+    /// their folders or config changed, those read without home's once home's read ends.
     pub(crate) fn renewed(&self, missing: bool) -> Option<(Database, Stamp)> {
         self.renewed_at(missing, &Home::session())
     }
 
     fn renewed_at(&self, missing: bool, home: &Home) -> Option<(Database, Stamp)> {
-        let Some(fallback) = &self.fallback else {
-            let (stamp, env) = (self.clone(), env_key());
-            let current = || (home.reads.ask(home.wait, move || stamp.holds(&env))).unwrap_or(true);
-            return (missing && !current()).then(|| system_database_at(home, true));
-        };
-        // The read leaves its fonts in `late` before it ends.
-        if let Some(late) = lock(&fallback.late).take() {
-            return Some(late);
+        if let Some(late) = &self.late {
+            return lock(late).take();
         }
-        if home.reads.stuck() {
-            return None;
-        }
-        fallback.retry.then(|| system_database_at(home, false))
+        let (stamp, env) = (self.clone(), env_key());
+        let current = || (home.reads.ask(home.wait, move || stamp.holds(&env))).unwrap_or(true);
+        (missing && !current()).then(|| system_database_at(home))
     }
 }
 
@@ -796,7 +720,7 @@ fn load(path: &Path, env: &str) -> Option<(Database, Stamp)> {
         };
         paths.push((p, t));
     }
-    let stamp = Stamp { env: env_was, paths, fallback: None };
+    let stamp = Stamp { env: env_was, paths, late: None };
     if !stamp.holds(env) {
         return None;
     }
@@ -964,7 +888,6 @@ impl Reader<'_> {
 mod tests {
     use super::*;
     use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
-    use std::sync::atomic::Ordering;
 
     const LONG: Duration = Duration::from_secs(30);
 
@@ -1047,7 +970,7 @@ mod tests {
     }
 
     fn home(cache: Option<PathBuf>, reads: &Worker, wait: Duration) -> Home<'_> {
-        Home { cache, reads, wait, read: read_home }
+        Home { cache, reads, wait }
     }
 
     #[test]
@@ -1062,7 +985,7 @@ mod tests {
         let (path, r) = (fifo.clone(), reads.clone());
         std::thread::spawn(move || {
             let short = home(Some(path), &r, Duration::from_millis(50));
-            let (_, stamp) = system_database_at(&short, true);
+            let (_, stamp) = system_database_at(&short);
             tx.send(stamp).unwrap();
         });
         let stamp = rx.recv_timeout(Duration::from_secs(30));
@@ -1074,11 +997,11 @@ mod tests {
         let stamp = stamp.expect("the scan went on without the cache");
         assert!(still_fifo.unwrap(), "no cache is written back");
         assert_eq!(stuck_kept, Some(true), "a check while home is stuck keeps the fonts");
-        assert!(stamp.fallback.is_some());
+        assert!(stamp.late.is_some());
         until_answered(&reads);
         let landed = stamp.renewed_at(false, &long).map(|(_, s)| s);
         assert!(
-            landed.is_some_and(|s| s.fallback.is_none()),
+            landed.is_some_and(|s| s.late.is_none()),
             "once the read ends, the fonts it found are taken"
         );
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1124,46 +1047,6 @@ mod tests {
         assert!(woken.try_recv().is_err(), "nothing landed yet");
         std::fs::write(&font, b"bytes").unwrap();
         assert_eq!(woken.recv_timeout(LONG), Ok(()), "the landing woke the loop");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn bytes_a_reload_left_unclaimed_go_after_the_next_reload_s_redraw() {
-        static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
-        static WAKE: WakeSlot = Mutex::new(None);
-        let dir = scratch("drop-after");
-        let (kept, left) = (dir.join("fonts/kept.ttf"), dir.join("fonts/left.ttf"));
-        let reads = Worker::new("test");
-        let short = Duration::from_millis(50);
-        let late = |font: &Path| {
-            fifo(font);
-            assert_eq!(
-                read_unmapped_on(&reads, short, &LATE, &WAKE, font, fs_read),
-                Err(Unread::Waiting)
-            );
-            std::fs::write(font, b"bytes").unwrap();
-            until_answered(&reads);
-            std::fs::remove_file(font).unwrap();
-        };
-        let held = |font: &Path| lock(&LATE).read.contains_key(font);
-        let mut unclaimed = UnclaimedFonts::default();
-        late(&left);
-        unclaimed.reloaded(landed());
-        late(&kept);
-        unclaimed.drawn_on(&LATE, true);
-        assert!(held(&left), "a redraw the reload asked for is put off");
-        unclaimed.drawn_on(&LATE, false);
-        unclaimed.drawn_on(&LATE, false);
-        assert!(held(&left), "a worker's open after the redraw still finds them");
-        unclaimed.reloaded(landed());
-        unclaimed.drawn_on(&LATE, false);
-        assert!(!held(&left), "no open took them by the next reload's redraw");
-        let taken = read_unmapped_on(&reads, LONG, &LATE, &WAKE, &kept, fs_read);
-        assert_eq!(
-            taken.as_deref(),
-            Ok(&b"bytes"[..]),
-            "the bytes that landed since the first reload"
-        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1385,14 +1268,14 @@ mod tests {
         let reads = Worker::new("test");
         let go = hold(&reads);
         let short = home(Some(cache.clone()), &reads, Duration::from_millis(50));
-        let (_, stamp) = system_database_at(&short, true);
-        assert!(stamp.fallback.is_some(), "the wait ran out");
+        let (_, stamp) = system_database_at(&short);
+        assert!(stamp.late.is_some(), "the wait ran out");
         drop(go);
         until_answered(&reads);
         let stored = load(&cache, &env_key()).map(|(_, s)| s);
         assert!(stored.is_some(), "the worker wrote the scan");
-        let (_, again) = system_database_at(&home(Some(cache.clone()), &reads, LONG), true);
-        assert_eq!(Some(again), stored, "the next start reads the cache");
+        let (_, again) = system_database_at(&home(Some(cache.clone()), &reads, LONG));
+        assert_eq!(Some(again.paths), stored.map(|s| s.paths), "the next start reads the cache");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1402,47 +1285,16 @@ mod tests {
         let reads = Worker::new("test");
         let short = home(Some(dir.join("cache/fonts")), &reads, Duration::from_millis(50));
         let go = hold(&reads);
-        let (_, stamp) = system_database_at(&short, true);
-        assert!(stamp.fallback.is_some(), "the first read ran past the wait");
+        let (_, stamp) = system_database_at(&short);
+        assert!(stamp.late.is_some(), "the first read ran past the wait");
         drop(go);
         until_answered(&reads);
         let go = hold(&reads);
         let renewed = stamp.renewed_at(false, &short);
         drop(go);
         let (_, landed) = renewed.expect("the late read's fonts are taken");
-        assert!(landed.fallback.is_none(), "home's fonts, and no second read was waited on");
+        assert!(landed.late.is_none(), "home's fonts, and no second read was waited on");
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    static FAILED_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-    fn failing_read(_: Option<&Path>, _: String) -> HomeRead {
-        FAILED_READS.fetch_add(1, Ordering::AcqRel);
-        panic!("the home read fails");
-    }
-
-    /// A read ends with nothing when it panics or never starts.
-    #[test]
-    fn a_failing_home_read_is_tried_once_more_and_no_more() {
-        let reads = Worker::new("test");
-        let failing = Home { cache: None, reads: &reads, wait: LONG, read: failing_read };
-        let (_, first) = system_database_at(&failing, true);
-        assert!(first.fallback.is_some());
-        let (_, second) = (first.renewed_at(false, &failing)).expect("read once more");
-        assert!(second.fallback.is_some());
-        assert!(second.renewed_at(false, &failing).is_none());
-        assert!(second.renewed_at(false, &failing).is_none());
-        assert_eq!(FAILED_READS.load(Ordering::Acquire), 2, "two reads in all");
-    }
-
-    /// Even when every family a renderer asks for is there.
-    #[test]
-    fn fonts_read_without_home_are_read_again_once_home_answers() {
-        let reads = Worker::new("test");
-        let stamp = Stamp::fallback(Late::default(), true);
-        let renewed = stamp.renewed_at(false, &home(None, &reads, LONG));
-        let (_, read) = renewed.expect("read again with no family missing");
-        assert!(read.fallback.is_none());
     }
 
     #[test]
