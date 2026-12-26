@@ -429,7 +429,7 @@ pub(crate) mod tests {
                 apply(&req(&p, "[login]\nshow_users = false\n"), &p, &pic(&p), &decoded).is_ok(),
             );
         });
-        assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "the save waits");
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err());
         drop(held);
         assert_eq!(rx.recv_timeout(Duration::from_secs(60)), Ok(true));
     }
@@ -606,7 +606,7 @@ pub(crate) mod tests {
         let png = encoded(image::ImageFormat::Png);
         let err = f.save_with(&shows_picture(), &png).unwrap_err();
         assert!(matches!(err, Error::Io(_)), "{err:?}");
-        assert!(!f.pic().exists(), "no picture without its settings");
+        assert!(!f.pic().exists());
         assert!(!f.pic().with_file_name("background.tmp").exists());
     }
 

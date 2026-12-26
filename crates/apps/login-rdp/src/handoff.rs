@@ -265,6 +265,6 @@ mod tests {
         assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
         assert_eq!(request(&daemon, &mut reader).await, FrontRequest::Gone { conn: 4 });
         let mut byte = [0; 1];
-        assert_eq!(client.read(&mut byte).await.unwrap(), 0, "the client is closed");
+        assert_eq!(client.read(&mut byte).await.unwrap(), 0);
     }
 }

@@ -562,7 +562,7 @@ mod tests {
         let mut d = dialog(&["root"]);
         type_into(&mut d, "password", "wrong");
         d.set_busy(true);
-        assert!(!button_enabled(&d, "ok"), "busy greys OK");
+        assert!(!button_enabled(&d, "ok"));
         d.fail(None);
         assert_eq!(d.password(), "");
         assert!(!button_enabled(&d, "ok"));

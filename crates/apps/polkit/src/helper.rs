@@ -1415,7 +1415,7 @@ mod tests {
         helper.write_all(b"PAM_TEXT_INFO Place your finger on the reader\n").unwrap();
         assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Info(_))));
         drop(session);
-        assert!(helper.write_all(b"SUCCESS\n").is_err(), "hung up");
+        assert!(helper.write_all(b"SUCCESS\n").is_err());
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Err(RecvTimeoutError::Disconnected));
         let _ = std::fs::remove_dir_all(dir);

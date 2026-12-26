@@ -300,7 +300,7 @@ mod tests {
     fn the_policy_names_the_helper_and_both_actions() {
         let policy = include_str!("../../../../data/polkit-1/actions/org.reprise.taskmgr.policy");
         let exec_path = format!("\"org.freedesktop.policykit.exec.path\">{PATH}</annotate>");
-        assert_eq!(policy.matches(&exec_path).count(), 2, "both actions");
+        assert_eq!(policy.matches(&exec_path).count(), 2);
         assert!(policy.contains(&format!("<action id=\"{END_ACTION}\">")));
         assert!(policy.contains(&format!("<action id=\"{INSPECT_ACTION}\">")));
     }

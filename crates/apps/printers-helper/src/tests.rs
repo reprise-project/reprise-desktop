@@ -243,7 +243,7 @@ fn the_sealed_copy_reads_back_from_its_start_and_refuses_writes() {
     let mut back = String::new();
     f.read_to_string(&mut back).expect("read");
     assert_eq!(back, "*PPD-Adobe: \"4.3\"\n");
-    assert!(f.write_all(b"x").is_err(), "sealed against writes");
+    assert!(f.write_all(b"x").is_err());
 }
 
 #[test]

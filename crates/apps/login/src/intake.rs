@@ -543,7 +543,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn intake_refuses_a_socket_not_owned_by_the_user() {
         let (dir, _l) = runtime_dir();
-        assert!(open_at(dir.path(), own_uid()).await.is_ok(), "the owner's own socket opens");
+        assert!(open_at(dir.path(), own_uid()).await.is_ok());
         let e = open_at(dir.path(), own_uid() + 1).await.unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
 

@@ -1341,11 +1341,11 @@ mod tests {
             you: false,
         }];
         let done = removing_pictures(&ops, |_| {
-            assert!(file.exists(), "the file is there for the call");
+            assert!(file.exists());
             Err(Failure::Dismissed)
         });
         assert_eq!(done, Err(Failure::Dismissed));
-        assert!(!file.exists(), "the saved picture is gone after the call");
+        assert!(!file.exists());
     }
 
     #[test]
@@ -1982,7 +1982,7 @@ mod tests {
         let sleeping = Command::new("sleep").arg("300").spawn().unwrap();
         let start = Instant::now();
         assert!(finished(sleeping, Duration::from_millis(100)).unwrap().is_none());
-        assert!(start.elapsed() < Duration::from_secs(60), "killed, not waited for");
+        assert!(start.elapsed() < Duration::from_secs(60));
         let quick = Command::new("true").spawn().unwrap();
         let out = finished(quick, Duration::from_secs(60)).unwrap();
         assert!(out.is_some_and(|o| o.status.success()));
@@ -2065,12 +2065,12 @@ mod tests {
         std::fs::write(d.join(".face.icon"), b"old").unwrap();
         update_faces_in(&d, &pic);
         assert_eq!(std::fs::read(d.join(".face.icon")).unwrap(), b"new");
-        assert!(!d.join(".face").exists(), "a missing ~/.face stays missing");
+        assert!(!d.join(".face").exists());
         std::fs::write(d.join(".face"), b"old").unwrap();
         std::fs::remove_file(d.join(".face.icon")).unwrap();
         update_faces_in(&d, &pic);
         assert_eq!(std::fs::read(d.join(".face")).unwrap(), b"new");
-        assert!(!d.join(".face.icon").exists(), "a missing ~/.face.icon stays missing");
+        assert!(!d.join(".face.icon").exists());
         std::fs::remove_file(d.join(".face")).unwrap();
         std::fs::write(d.join("beach.jpg"), b"photo").unwrap();
         std::os::unix::fs::symlink("beach.jpg", d.join(".face")).unwrap();

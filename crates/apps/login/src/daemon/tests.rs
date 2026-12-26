@@ -655,8 +655,7 @@ fn a_login_whose_account_has_a_session_resumes_it_without_starting_one() {
     assert_eq!(run.greeter(create("Anna")), spawn(2, Mode::Login, "Anna"));
     assert_eq!(
         run.worker(2, authed("anna", 1000)),
-        vec![Effect::Kill(WorkerId(2)), Effect::Reply(GreeterReply::Success)],
-        "uid 1000 already has session c1"
+        vec![Effect::Kill(WorkerId(2)), Effect::Reply(GreeterReply::Success)]
     );
     assert_eq!(run.greeter(GreeterRequest::StartSession), unlock("c1", 1));
     assert_eq!(run.exited(2), vec![]);
@@ -1161,10 +1160,7 @@ fn every_prompt_gets_one_answer() {
             vec![Effect::ToWorker { worker: WorkerId(2), msg: ToWorker::Answer(None) }]
         );
     }
-    assert!(
-        is_refused(&run.greeter(GreeterRequest::PostAuthResponse { response: None })),
-        "no second answer to one prompt"
-    );
+    assert!(is_refused(&run.greeter(GreeterRequest::PostAuthResponse { response: None })));
     assert_eq!(
         run.worker(1, secret("Password:")),
         vec![Effect::ToWorker { worker: GREETER, msg: ToWorker::Answer(None) }],

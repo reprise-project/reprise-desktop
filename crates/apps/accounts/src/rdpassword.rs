@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(d.why(), "Use a password other than your login password.");
         assert_eq!(d.form.edit_text(NEW), "");
         assert_eq!(d.form.edit_text(CONFIRM), "");
-        assert_eq!(d.form.edit_text(LOGIN), "hunter2", "the login password stays");
+        assert_eq!(d.form.edit_text(LOGIN), "hunter2");
         assert!(!ok_lit(&d));
     }
 

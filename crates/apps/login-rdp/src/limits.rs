@@ -242,11 +242,7 @@ mod tests {
                     .expect("admitted below the cap")
             })
             .collect();
-        assert_eq!(
-            limits.admit(ip("10.0.1.0"), now).err(),
-            Some(Refusal::Full),
-            "the 33rd is refused"
-        );
+        assert_eq!(limits.admit(ip("10.0.1.0"), now).err(), Some(Refusal::Full));
         drop(permits);
         limits.admit(ip("10.0.1.0"), now).expect("admitted again");
     }
@@ -277,11 +273,7 @@ mod tests {
         let now = Instant::now();
         let _first = limits.admit(ip("2001:db8::1"), now).expect("admitted");
         let _second = limits.admit(ip("2001:db8::2"), now).expect("admitted");
-        assert_eq!(
-            limits.admit(ip("2001:db8::ffff:3"), now).err(),
-            Some(Refusal::LoggingIn),
-            "a third address in the /64 is the same place"
-        );
+        assert_eq!(limits.admit(ip("2001:db8::ffff:3"), now).err(), Some(Refusal::LoggingIn));
         limits.admit(ip("2001:db8:0:1::1"), now).expect("the next /64 is admitted");
         limits.back_off(ip("2001:db8:0:2::1"), Duration::from_secs(4), now);
         assert_eq!(

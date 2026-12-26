@@ -160,7 +160,7 @@ mod tests {
         let config = load(&dir.path().join("login.toml"));
         assert_eq!(config, MachineConfig::default());
         assert!(config.login.show_users);
-        assert!(!config.login.greeter_socket, "the login screen has no socket");
-        assert!(!config.remote.enabled, "remote logins ship off");
+        assert!(!config.login.greeter_socket);
+        assert!(!config.remote.enabled);
     }
 }

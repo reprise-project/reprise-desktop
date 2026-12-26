@@ -177,7 +177,7 @@ fn a_wrong_login_password_is_said_in_the_dialog() {
     let d = a.rd_password.as_ref().expect("the dialog stays open");
     assert_eq!(d.why(), "The password is incorrect.");
     assert_eq!(d.form.edit_text(LOGIN), "", "emptied to type again");
-    assert_eq!(status(&a), [remotepassword::has_one()], "still set");
+    assert_eq!(status(&a), [remotepassword::has_one()]);
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn without_the_login_manager_the_password_page_has_no_section() {
         Sources { manager: || login::Manager::Missing, ..running(dir.join("none.sock")) },
         true,
     );
-    assert!(a.remote.found.is_some(), "read");
+    assert!(a.remote.found.is_some());
     assert!(page(&a).item(remotepassword::CREATE).is_none());
     assert!(page(&a).item(remotepassword::NOTE).is_none());
 }
@@ -253,7 +253,7 @@ fn a_silent_login_manager_is_asked_again_while_the_sheet_is_open() {
     let dir = tmp("rd-silent");
     let mut a = app_with(running(dir.join("none.sock")), true);
     assert!(!lit(&a, remotepassword::CREATE));
-    assert!(a.remote.reading.is_some(), "asked again");
+    assert!(a.remote.reading.is_some());
     let (socket, seen) = account_daemon(&dir, vec![status_is(false)]);
     a.sources.socket = socket;
     a.remote.reading = None;
@@ -273,7 +273,7 @@ fn a_failed_status_says_the_login_manager_is_not_answering_and_asks_again() {
     assert!(!lit(&a, remotepassword::CREATE));
     let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
     assert_eq!(note, Some(Control::Lines(vec![remotepassword::silent()])));
-    assert!(a.remote.reading.is_some(), "asked again");
+    assert!(a.remote.reading.is_some());
     a.wake();
     assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
     assert!(lit(&a, remotepassword::CREATE));
@@ -283,7 +283,7 @@ fn a_failed_status_says_the_login_manager_is_not_answering_and_asks_again() {
 fn a_silent_login_manager_is_not_asked_again_for_another_accounts_page() {
     let dir = tmp("rd-silent-another");
     let a = app_with(running(dir.join("none.sock")), false);
-    assert!(a.remote.found.is_some(), "read");
+    assert!(a.remote.found.is_some());
     assert!(a.remote.reading.is_none());
 }
 
@@ -323,7 +323,7 @@ fn the_actions_grey_while_a_request_is_out_and_its_done_still_shows() {
     ok(&mut a, &SET_NEW);
     cancel(&mut a);
     assert!(a.rd_password.is_none());
-    assert!(!lit(&a, remotepassword::CREATE), "Create waits");
+    assert!(!lit(&a, remotepassword::CREATE));
     a.wake();
     assert_eq!(status(&a), [remotepassword::has_one()]);
     assert!(lit(&a, remotepassword::CHANGE));

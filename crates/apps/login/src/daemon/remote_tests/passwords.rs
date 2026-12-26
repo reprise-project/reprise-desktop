@@ -75,8 +75,7 @@ fn a_password_whose_name_has_another_uid_is_dropped_from_the_store_at_once() {
     run.on(listed(&anna, 1, Some(ANNA), true));
     assert_eq!(
         run.on(listed(&bert, 1, Some(CARL), true)),
-        [Effect::StorePasswords(vec![anna.clone()]), nla_users(&[&anna])],
-        "the name is another uid's now"
+        [Effect::StorePasswords(vec![anna.clone()]), nla_users(&[&anna])]
     );
     assert_eq!(run.on(Input::Stored { ok: true }), []);
     assert_eq!(run.d.remote.passwords, vec![anna.clone()]);
@@ -200,8 +199,7 @@ fn a_user_put_back_in_the_remote_group_gets_their_password_to_the_front_again() 
 
     assert_eq!(
         run.on(Input::ConfigReloaded(config(enabled()))),
-        [Effect::Front(FrontUnit::Start { port: 3389 }), listed_look_up(&anna, 2)],
-        "a reload reads the group again"
+        [Effect::Front(FrontUnit::Start { port: 3389 }), listed_look_up(&anna, 2)]
     );
     assert_eq!(
         run.on(listed(&anna, 2, Some(ANNA), false)),
@@ -240,11 +238,7 @@ fn a_user_put_back_in_the_remote_group_reaches_the_front_when_the_group_file_is_
     run.on(Input::FrontLinked);
     run.on(Input::Front(FrontRequest::Hello));
     assert_eq!(run.on(listed(&anna, 1, Some(ANNA), false)), [nla_users(&[])]);
-    assert_eq!(
-        run.on(Input::AccountsChanged),
-        [listed_look_up(&anna, 2)],
-        "a written group file reads the group again"
-    );
+    assert_eq!(run.on(Input::AccountsChanged), [listed_look_up(&anna, 2)]);
     assert_eq!(run.on(listed(&anna, 2, Some(ANNA), true)), [nla_users(&[&anna])]);
 }
 
@@ -356,7 +350,7 @@ fn a_reload_that_changes_the_group_drops_the_round_and_the_old_members_at_once()
             }
         ]
     );
-    assert_eq!(run.on(listed(&anna, 2, Some(ANNA), true)), [], "the old group's round is dropped");
+    assert_eq!(run.on(listed(&anna, 2, Some(ANNA), true)), []);
     assert_eq!(run.on(listed(&anna, 3, Some(ANNA), true)), [nla_users(&[&anna])]);
 }
 

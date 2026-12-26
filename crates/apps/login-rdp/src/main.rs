@@ -446,7 +446,7 @@ mod tests {
                 let (daemon, _) = retried.await.expect("the front connects again").unwrap();
                 let mut reader = FdFrameReader::new();
                 assert_eq!(request(&daemon, &mut reader).await, FrontRequest::Hello);
-                assert!(ctx.link.borrow().is_some(), "the front holds the new link");
+                assert!(ctx.link.borrow().is_some());
             })
             .await;
     }
@@ -546,7 +546,7 @@ mod tests {
                     .borrow_mut()
                     .admit(other, Instant::now())
                     .expect("the slot is free once the logon is given up");
-                assert!(conns.borrow().is_empty(), "the connection is forgotten");
+                assert!(conns.borrow().is_empty());
                 client.abort();
             })
             .await;

@@ -184,7 +184,7 @@ mod tests {
             ..Fingers::default()
         };
         assert!(f.facts(true).busy);
-        assert!(f.add_landed().is_none(), "nothing in yet");
+        assert!(f.add_landed().is_none());
         tx.send(Msg::Step(Adding::Started)).unwrap();
         let passed = Adding::Status { result: "enroll-stage-passed".into(), done: false };
         tx.send(Msg::Step(passed)).unwrap();

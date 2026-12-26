@@ -687,14 +687,14 @@ pub(crate) mod tests {
             assert!(it.rect.right() <= room, "{} {:?} inside the client", it.id, it.rect);
         }
         let close = u.form.item(CLOSE).unwrap().rect;
-        assert_eq!(close.right(), right, "Close stays under the list's right edge");
+        assert_eq!(close.right(), right);
         assert_eq!(u.form.item("intro").unwrap().rect.right(), right);
         u.fit((u150.len(300), full.1), u150);
-        assert_eq!(PANE_LIST.width - u.narrow, MIN_LIST_W, "never under its least width");
+        assert_eq!(PANE_LIST.width - u.narrow, MIN_LIST_W);
         u.fit(full, u150);
-        assert_eq!(u.narrow, 0, "the whole client gives it back");
+        assert_eq!(u.narrow, 0);
         let close = u.form.item(CLOSE).unwrap().rect;
-        assert_eq!(close.right(), PANE_LIST.right(), "Close back at its place");
+        assert_eq!(close.right(), PANE_LIST.right());
         assert_eq!(u.form.item("intro").unwrap().rect.width, LIST.width);
     }
 
@@ -754,9 +754,9 @@ pub(crate) mod tests {
         assert!(!shielded(&u, ADD) && !shielded(&u, REMOVE));
         u.shield_tasks(true);
         u.restyle(false);
-        assert!(shielded(&u, REMOVE), "kept through a restyle");
+        assert!(shielded(&u, REMOVE));
         u.restyle(true);
-        assert!(shielded(&u, ADD), "kept through a restyle");
+        assert!(shielded(&u, ADD));
     }
 
     #[test]
@@ -877,7 +877,7 @@ pub(crate) mod tests {
         u.set_row(0);
         assert_eq!(u.list.entries, entries(&u.rows, ""));
         u.refresh(three(), faces(3));
-        assert_eq!(u.list.entries, entries(&u.rows, ""), "a refresh keeps it off");
+        assert_eq!(u.list.entries, entries(&u.rows, ""));
         assert_eq!(u.nav.row.search.text(), "zzz");
         u.restyle(true);
         u.set_row(30);

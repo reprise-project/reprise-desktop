@@ -890,7 +890,7 @@ mod tests {
         let fake = units.0.borrow();
         assert!(fake.jobs.contains(&(UnitJob::Start, FRONT_UNIT)));
         assert_eq!(fake.jobs.last(), Some(&(UnitJob::Stop, FRONT_SOCKET)));
-        assert!(!fake.enabled, "the socket is disabled");
+        assert!(!fake.enabled);
         assert!(fake.active.is_empty(), "{:?} still run", fake.active);
     }
 
@@ -943,11 +943,11 @@ mod tests {
         let units = FakeUnits::default();
         let on = FrontUnit::Start { port: 3389 };
         apply(&units, &drop_in, on).await.unwrap();
-        assert!(!units.0.borrow().stale, "reloaded after enabling");
+        assert!(!units.0.borrow().stale);
         apply(&units, &drop_in, on).await.unwrap();
         assert_eq!(units.0.borrow().reloads, 1, "an enabled socket needs no reload");
         apply(&units, &drop_in, FrontUnit::Stop).await.unwrap();
-        assert!(!units.0.borrow().stale, "reloaded after disabling");
+        assert!(!units.0.borrow().stale);
         apply(&units, &drop_in, FrontUnit::Stop).await.unwrap();
         assert_eq!(units.0.borrow().reloads, 2, "a disabled socket needs no reload");
     }
@@ -1020,7 +1020,7 @@ mod tests {
         let e = (apply(&units, Path::new("/nonexistent"), FrontUnit::Stop).await).unwrap_err();
         assert!(e.contains(FRONT_UNIT), "{e}");
         let fake = units.0.borrow();
-        assert!(!fake.enabled, "the socket is disabled");
+        assert!(!fake.enabled);
         assert!(fake.active.is_empty(), "{:?} still run", fake.active);
     }
 

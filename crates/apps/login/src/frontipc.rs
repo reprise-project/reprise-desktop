@@ -320,7 +320,7 @@ mod tests {
                 let first = UnixStream::connect(&s.path).await.unwrap();
                 assert_eq!(next(&mut s.rx).await, Input::FrontLinked);
                 let mut second = UnixStream::connect(&s.path).await.unwrap();
-                assert!(closed(&mut second).await, "the second link is closed");
+                assert!(closed(&mut second).await);
                 send(&first, &FrontRequest::Hello, None).await;
                 assert_eq!(
                     next(&mut s.rx).await,

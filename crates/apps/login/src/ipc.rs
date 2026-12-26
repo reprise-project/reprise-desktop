@@ -1335,7 +1335,7 @@ mod tests {
                         seat_active: Some("3".into()),
                     }
                 );
-                assert!(rx.try_recv().is_err(), "neither layout was queued");
+                assert!(rx.try_recv().is_err());
             })
             .await;
     }
@@ -1443,7 +1443,7 @@ mod tests {
                         break;
                     }
                 }
-                assert_eq!(dropped, Some(GREETER), "the greeter is dropped");
+                assert_eq!(dropped, Some(GREETER));
                 assert!(gate.borrow().link.is_none());
                 tokio::time::timeout(WAIT, flood)
                     .await

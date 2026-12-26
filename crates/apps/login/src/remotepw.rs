@@ -131,8 +131,8 @@ mod tests {
         let all = vec![stored("anna", 1001, "anna-remote"), stored("bert", 1002, "b")];
         save(&path, &all).unwrap();
         assert_eq!(load(&path).unwrap(), all);
-        assert_eq!(mode(&dir), 0o700, "the directory");
-        assert_eq!(mode(&path), 0o600, "the file");
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&path), 0o600);
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             format!("anna 1001 {} 12\nbert 1002 {} 12\n", *nt_hash("anna-remote"), *nt_hash("b"))

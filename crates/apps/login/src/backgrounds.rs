@@ -90,7 +90,7 @@ mod tests {
         let mut saved = Saved::default();
         let ids = BTreeSet::from(["c7".to_string()]);
         saved.sync(&path, ids.clone());
-        assert_eq!(load(&path), None, "no stale ids are left for a restart");
+        assert_eq!(load(&path), None);
         std::fs::remove_dir_all(&blocker).unwrap();
         saved.sync(&path, ids.clone());
         assert_eq!(load(&path), Some(ids));

@@ -828,10 +828,10 @@ mod tests {
         let mut d = Dismissed::default();
         d.record(10, t0);
         d.record(20, t0);
-        assert!(!d.take(30, t0), "no prompt of pid 30 was dismissed");
+        assert!(!d.take(30, t0));
         assert!(d.take(10, t0));
-        assert!(!d.take(10, t0), "the answer is given once");
-        assert!(!d.take(20, t0 + DISMISSAL_TTL), "a dismissal nobody asked about lapses");
+        assert!(!d.take(10, t0));
+        assert!(!d.take(20, t0 + DISMISSAL_TTL));
     }
 
     #[test]
@@ -1043,10 +1043,7 @@ mod tests {
 
             zbus::block_on(first.close()).unwrap();
             let left = msgs.recv_timeout(reprisebus::testbus::CEILING);
-            assert!(
-                matches!(left, Ok(super::super::Msg::CancelAll)),
-                "the requests of the polkitd that left are cancelled"
-            );
+            assert!(matches!(left, Ok(super::super::Msg::CancelAll)));
             assert!(!open.post_unless_withdrawn("dying", || ()), "one on its way opens nothing");
             let _second = zbus::block_on(polkitd(&bus.1, seen_tx));
             assert_eq!(next(&seen, "registered with the new owner"), expected);

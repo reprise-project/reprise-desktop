@@ -296,8 +296,8 @@ async fn a_tls_client_is_read_to_client_info_and_its_password_blanked() {
             Step::Pdu { input: empty, output: confirm },
             Step::SecurityUpgradeDone,
         ] => {
-            assert!(!request.is_empty() && none.is_empty(), "the request in, nothing out");
-            assert!(empty.is_empty() && !confirm.is_empty(), "nothing in, the confirm out");
+            assert!(!request.is_empty() && none.is_empty());
+            assert!(empty.is_empty() && !confirm.is_empty());
         }
         steps => panic!("X.224 request, confirm, then the upgrade: {steps:?}"),
     }
@@ -703,7 +703,7 @@ fn blank_password_keeps_every_other_field() {
     assert_eq!(after.client_info.credentials.password, "");
     let mut expected = before.clone();
     expected.client_info.credentials.password.clear();
-    assert_eq!(after, expected, "the domain, flags and user survive");
+    assert_eq!(after, expected);
     let request = |pdu: &[u8]| {
         let r = ironrdp_core::decode::<X224<SendDataRequest<'_>>>(pdu).unwrap().0;
         (r.initiator_id, r.channel_id)
@@ -1284,7 +1284,7 @@ async fn nla_with_a_wrong_password_never_reaches_the_daemon() {
     let (pending, client) = nla_log_on(&ctx, hybrid("anna", "wrong"), &mut heard).await;
     assert!(matches!(pending, Err(Refused::FailedProof(_))), "CredSSP fails: {pending:?}");
     assert!(client.await.unwrap().is_err());
-    assert_eq!(daemon.rest(ctx).await, [], "no Authenticate");
+    assert_eq!(daemon.rest(ctx).await, []);
 }
 
 #[tokio::test]
@@ -1358,11 +1358,7 @@ async fn a_client_info_user_other_than_the_credssp_user_is_refused() {
     client.abort();
     assert_eq!(pending.unwrap_err(), Refused::UserChanged);
     assert!(matches!(daemon.request().await, FrontRequest::Authenticate { conn: 7, .. }));
-    assert_eq!(
-        daemon.rest(ctx).await,
-        [FrontRequest::Gone { conn: 7 }],
-        "reprise-login hears the logon is gone"
-    );
+    assert_eq!(daemon.rest(ctx).await, [FrontRequest::Gone { conn: 7 }]);
 }
 
 fn ctx_with_anna_and_bert() -> Ctx {
@@ -1944,11 +1940,7 @@ async fn a_connection_logs_failed_and_stalled_nla_proofs_in_full_and_counts_the_
         NlaLogon { from: from(3), credssp: Credssp::StallsInProof, ..hybrid("anna", "wrong") };
     through_connection(&ctx, &limits, &listener, stalls).await;
     tokio::time::resume();
-    assert_eq!(
-        ctx.refusals.borrow_mut().report(),
-        None,
-        "each failed proof is logged in full, none counted"
-    );
+    assert_eq!(ctx.refusals.borrow_mut().report(), None);
     let quits = NlaLogon {
         from: from(4),
         credssp: Credssp::Quits { after_negotiate: true },
