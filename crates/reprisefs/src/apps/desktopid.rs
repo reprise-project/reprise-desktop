@@ -3,8 +3,6 @@
 use super::AppId;
 
 const SUFFIX: &str = ".desktop";
-/// NAME_MAX: no file name, so no desktop id, is longer.
-const MAX_LEN: usize = 255;
 
 /// A file name ending in `.desktop`, as [`super::AppEntry::id`] holds it; its program states the
 /// [`stem`](Self::stem) as app id. Compared case-sensitively, like file names.
@@ -14,7 +12,7 @@ pub struct DesktopId(String);
 impl DesktopId {
     /// None unless `name` is an app id and `.desktop`, at most 255 bytes, no `/`, no leading `.`.
     pub fn from_file_name(name: &str) -> Option<DesktopId> {
-        let ok = name.len() <= MAX_LEN
+        let ok = name.len() <= crate::names::NAME_MAX
             && !name.contains('/')
             && !name.starts_with('.')
             && name.strip_suffix(SUFFIX).is_some_and(|s| super::appid::valid(s.as_bytes()));

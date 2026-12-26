@@ -4,7 +4,7 @@
 //! [`plan`] gives them its new name.
 
 use crate::bydate::{self, Beside, Date, Part};
-use crate::names::numbered_as;
+use crate::names::{NAME_MAX, numbered_as};
 use crate::ops::unfit::{Picky, Unfit, unfit};
 use crate::progress::{Meter, Totals};
 use std::borrow::Cow;
@@ -572,10 +572,8 @@ fn reversed(done: &[(PathBuf, PathBuf)], m: &Meter) -> Option<Failed> {
     stuck
 }
 
-const NAME_MOST: usize = 255;
-
 fn valid(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && name.len() <= NAME_MOST
+    !name.is_empty() && name != "." && name != ".." && name.len() <= NAME_MAX
 }
 
 /// The stem and extension as [`crate::names::numbered`] splits them.

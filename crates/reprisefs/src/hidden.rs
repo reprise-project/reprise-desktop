@@ -3,11 +3,13 @@
 //! Writes go through [`edit`]: atomic, with untouched lines left as they are, and a file Reprise
 //! created (xattr `user.reprise.created`) deleted once it lists nothing.
 
+use crate::ops::at::{create_at, keep_open, open_at, proc_path};
+use crate::ops::unlink_at;
 use reprisekit::tr;
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, OsStr};
 use std::io::Write;
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
@@ -136,7 +138,10 @@ pub(crate) fn edit_at(dir: &std::fs::File, add: &[&[u8]], remove: &[&[u8]]) -> s
     }
     let created = old.as_ref().is_none_or(|o| o.created);
     if kept.iter().all(|l| l.is_empty()) && created {
-        return remove_at(dir);
+        return match unlink_at(dir.as_fd(), FILE_C, 0) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
     }
     let mut new = Vec::with_capacity(text.len() + 64);
     for l in &kept {
@@ -167,63 +172,42 @@ struct Old {
 /// A link, a non-regular file or one over [`MAX`] bytes is an error, opened without blocking.
 fn read_at(dir: &std::fs::File) -> std::io::Result<Option<Old>> {
     use std::os::unix::fs::PermissionsExt;
-    let flags =
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC;
-    // SAFETY: `dir` is an open fd and the name is NUL-terminated.
-    let fd = unsafe { libc::openat(dir.as_raw_fd(), FILE_C.as_ptr(), flags) };
-    if fd < 0 {
-        let e = std::io::Error::last_os_error();
-        return match e.raw_os_error() {
-            Some(libc::ENOENT) => Ok(None),
-            Some(libc::ELOOP) => Err(std::io::Error::other("the folder's .hidden is a link")),
-            _ => Err(e),
-        };
-    }
-    // SAFETY: `openat` returned a fresh fd that nothing else owns.
-    let file = unsafe { std::fs::File::from_raw_fd(fd) };
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY;
+    let file = match open_at(dir.as_fd(), FILE_C, flags) {
+        Ok(file) => std::fs::File::from(file),
+        Err(e) => match e.raw_os_error() {
+            Some(libc::ENOENT) => return Ok(None),
+            Some(libc::ELOOP) => {
+                return Err(std::io::Error::other("the folder's .hidden is a link"));
+            }
+            _ => return Err(e),
+        },
+    };
     let text = crate::ops::read_opened(&file, MAX)?;
     // A `.hidden` is never a program: setuid, setgid, sticky and exec bits stay behind.
     let mode = file.metadata()?.permissions().mode() & 0o666;
     // SAFETY: the fd is open, the name NUL-terminated; a zero-length
     // query writes nothing.
-    let created =
-        unsafe { libc::fgetxattr(fd, CREATED_XATTR.as_ptr(), std::ptr::null_mut(), 0) } >= 0;
+    let created = unsafe {
+        libc::fgetxattr(file.as_raw_fd(), CREATED_XATTR.as_ptr(), std::ptr::null_mut(), 0)
+    } >= 0;
     Ok(Some(Old { text, mode, created }))
-}
-
-fn remove_at(dir: &std::fs::File) -> std::io::Result<()> {
-    // SAFETY: `dir` is an open fd and the name is NUL-terminated.
-    if unsafe { libc::unlinkat(dir.as_raw_fd(), FILE_C.as_ptr(), 0) } != 0 {
-        let e = std::io::Error::last_os_error();
-        if e.raw_os_error() != Some(libc::ENOENT) {
-            return Err(e);
-        }
-    }
-    Ok(())
 }
 
 fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std::io::Result<()> {
     let dfd = dir.as_raw_fd();
-    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     let mut n = 0u32;
-    let (tmp, fd) = loop {
+    let (tmp, mut file) = loop {
         let tmp = CString::new(format!(".hidden.reprise-{}-{n}", std::process::id()))
             .expect("no NUL in the name");
-        // SAFETY: `dfd` is an open fd and `tmp` NUL-terminated.
-        let fd = unsafe { libc::openat(dfd, tmp.as_ptr(), flags, 0o600) };
-        if fd >= 0 {
-            break (tmp, fd);
+        match create_at(dir.as_fd(), &tmp, 0o600) {
+            Ok(file) => break (tmp, std::fs::File::from(file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 100 => n += 1,
+            Err(e) => return Err(e),
         }
-        let e = std::io::Error::last_os_error();
-        if e.raw_os_error() != Some(libc::EEXIST) || n >= 100 {
-            return Err(e);
-        }
-        n += 1;
     };
-    // SAFETY: `openat` returned a fresh fd that nothing else owns.
-    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
-    let list = crate::ops::at::proc_path(std::os::fd::AsFd::as_fd(dir)).join(FILE);
-    let _old = crate::ops::at::keep_open(&list);
+    let list = proc_path(dir.as_fd()).join(FILE);
+    let _old = keep_open(&list);
     let written = (|| {
         file.write_all(text)?;
         crate::ops::take_mode(&file, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
@@ -232,7 +216,13 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
             // SAFETY: the fd is open, the name NUL-terminated and the
             // value readable for its length.
             unsafe {
-                libc::fsetxattr(fd, CREATED_XATTR.as_ptr(), b"1".as_ptr().cast(), 1, 0);
+                libc::fsetxattr(
+                    file.as_raw_fd(),
+                    CREATED_XATTR.as_ptr(),
+                    b"1".as_ptr().cast(),
+                    1,
+                    0,
+                );
             }
         }
         file.sync_all()?;
@@ -243,8 +233,7 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
         crate::ops::sync_renamed(&list, &list)
     })();
     if written.is_err() {
-        // SAFETY: as above.
-        unsafe { libc::unlinkat(dfd, tmp.as_ptr(), 0) };
+        let _ = unlink_at(dir.as_fd(), &tmp, 0);
     }
     written
 }
