@@ -154,7 +154,7 @@ pub fn heard(state: &mut State, heard: crate::spifocus::Heard) {
         return;
     };
     let pid = i32::try_from(heard.who.pid).ok();
-    if pid.is_none() || state.pid_of_client(&client.id()) != pid {
+    if !state.program_of(&client.id()).runs_as(pid, heard.who.app.as_deref()) {
         return;
     }
     let reports = |m: &RepriseFocusV1| m.client().is_some_and(|c| c.id() == client.id());
@@ -329,19 +329,25 @@ mod tests {
         if binds {
             let _: RepriseFocusV1 = c.bind("reprise_focus_v1", 1);
         }
-        let t = h.map_toplevel(&mut c, "test.app", 600, 500);
+        let (frame, pid) = zoom_over(&mut h, &mut c);
+        (h, c, frame, pid)
+    }
+
+    /// Maps `c`'s window and zooms in; its frame and `c`'s pid.
+    fn zoom_over(h: &mut Harness, c: &mut crate::harness::TestClient) -> (Rect, u32) {
+        let t = h.map_toplevel(c, "test.app", 600, 500);
         h.pointer_to(900.0, 700.0);
         h.state.zoom(ZoomStep::In);
-        h.roundtrip(&mut c);
+        h.roundtrip(c);
         let w = h.state.win(t.id).expect("the window");
         let frame = w.frame_rect();
         let pid = h.state.surface_pid(w.wl_surface()).expect("the client's pid");
-        (h, c, frame, u32::try_from(pid).expect("a pid"))
+        (frame, u32::try_from(pid).expect("a pid"))
     }
 
     fn heard_at(pid: u32, x: i32, y: i32, w: i32, hh: i32) -> Heard {
         Heard {
-            who: Who { pid, origin: Origin::Surface },
+            who: Who { pid, app: None, origin: Origin::Surface },
             rect: Rect::new(x, y, w, hh),
             at: std::time::Instant::now(),
         }
@@ -487,6 +493,23 @@ mod tests {
         crate::focusproto::heard(&mut h.state, heard_at(pid, 500, 400, 0, 24));
         crate::focusproto::heard(&mut h.state, heard_at(pid, -1, -1, -1, -1));
         assert_eq!(held(&h), Some(frame), "an object with no extents");
+    }
+
+    #[test]
+    fn a_focus_heard_from_the_bus_proxy_of_the_flatpak_app_with_the_keys_is_held() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect_in_flatpak_as("org.example.App", i32::MAX - 40);
+        let (frame, pid) = zoom_over(&mut h, &mut c);
+        for (app, kept) in
+            [(None, false), (Some("org.example.Other"), false), (Some("org.example.App"), true)]
+        {
+            let mut focus = heard_at(pid - 1, 500, 400, 80, 24);
+            focus.who.app = app.map(Into::into);
+            crate::focusproto::heard(&mut h.state, focus);
+            let want = if kept { on_screen(&h, 500, 400, 80, 24) } else { Some(frame) };
+            assert_eq!(held(&h), want, "{app:?}");
+        }
     }
 
     #[test]
