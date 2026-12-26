@@ -118,9 +118,9 @@ pub(super) fn flipped(state: &mut State, head: Head, (time, seq, kind): Flip) {
     }
     s.last_flip = Some(std::time::Instant::now());
     if counting {
-        s.stats.flipped(time, s.needs_redraw);
+        s.stats.flipped(time, s.pending.asked.redraw);
     }
-    let (output, redraw) = (s.output.clone(), s.needs_redraw);
+    let (output, redraw) = (s.output.clone(), s.pending.asked.redraw);
     retrain_link(state, head);
     flush_gamma(state, head);
     crate::power::presented(state, &output);
@@ -154,9 +154,9 @@ pub(super) fn render(state: &mut State, head: Head) {
     let mut asked_at = None;
     let mut pointer_only = false;
     if let Some(s) = surface_mut(state, head) {
-        s.needs_redraw = false;
+        s.pending.asked.redraw = false;
         asked_at = s.asked_at.take();
-        pointer_only = std::mem::take(&mut s.pointer_only);
+        pointer_only = std::mem::take(&mut s.pending.asked.pointer_only);
         if pointer_only && let Some(ended) = pointer_frame(state, head, &output, started) {
             // A queued cursor frame finishes on its `Done` (`committed`).
             if let Some(ended) = ended {
@@ -194,7 +194,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         return;
     };
     s.pointer_shown = reprisescene::output_rect(&output).to_f64().contains(pointer);
-    let scene_kept = s.scene_seen == scene.changes() && !s.captures_owed;
+    let scene_kept = s.scene_seen == scene.changes() && !s.pending.captures_owed;
     s.scene_seen = scene.changes();
     let now = std::time::Instant::now();
     let at = asked_at.unwrap_or(now);
@@ -202,9 +202,9 @@ pub(super) fn render(state: &mut State, head: Head) {
         config.glass.blur_rate,
         crate::framepace::interval(reprisescene::mode(&output).refresh),
     );
-    let catch_up = std::mem::take(&mut s.catch_up);
+    let catch_up = std::mem::take(&mut s.pending.asked.catch_up);
     let hold = crate::reblur::holds(
-        !std::mem::take(&mut s.scene_changed) && !catch_up,
+        !std::mem::take(&mut s.pending.asked.scene) && !catch_up,
         s.last_blur.map(|t| at.saturating_duration_since(t)),
         cap,
     );
@@ -214,7 +214,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     }
     let stepped = water.step(&mut b.renderer, &output);
     let drew = capture_drew(pointer_only, scene_kept, &stepped);
-    let under = glass_under(std::mem::take(&mut s.backdrop_changed), stepped.moved);
+    let under = glass_under(std::mem::take(&mut s.pending.asked.backdrop), stepped.moved);
     let glass_hold = glass_hold(hold, under);
     let quality = crate::glass::quality(interaction, &config.glass);
     glass.begin(&output, config.glass, quality, glass_hold);
@@ -366,8 +366,9 @@ pub(super) fn render(state: &mut State, head: Head) {
     if let Some(at) = state.water.next_step(&output) {
         schedule_step(state, &output, at);
     }
-    let asked =
-        (state.backend.as_ref()).and_then(|b| b.surfaces.get(&head)).is_none_or(|s| s.needs_redraw);
+    let asked = (state.backend.as_ref())
+        .and_then(|b| b.surfaces.get(&head))
+        .is_none_or(|s| s.pending.asked.redraw);
     if !flipping && !asked {
         state.glass.output_stopped(&output);
     }
@@ -388,8 +389,8 @@ fn render_copy(
     started: std::time::Instant,
 ) {
     if let Some(s) = surface_mut(state, head) {
-        s.needs_redraw = false;
-        s.pointer_only = false;
+        s.pending.asked.redraw = false;
+        s.pending.asked.pointer_only = false;
         s.asked_at = None;
     }
     let (pointer, own) = crate::console::pointer::drawn_on(state, source, state.pointer_location());
@@ -530,7 +531,7 @@ pub(super) fn pointer_frame(
     if magnifier.zooms(output) || s.callback_timer.is_some() || s.scene_seen != scene.changes() {
         return None;
     }
-    let drew = pointer_drew(s.captures_owed);
+    let drew = pointer_drew(s.pending.captures_owed);
     let geo = reprisescene::output_rect(output);
     if !geo.to_f64().contains(pointer) {
         return (!s.pointer_shown).then_some(Some(Ended::Empty(drew)));
@@ -740,7 +741,7 @@ pub(super) fn render_waiting(state: &mut State) {
         .backend
         .iter()
         .flat_map(|b| &b.surfaces)
-        .filter(|(_, s)| s.needs_redraw)
+        .filter(|(_, s)| s.pending.asked.redraw)
         .map(|(c, _)| *c)
         .collect();
     for c in waiting {
@@ -776,7 +777,8 @@ fn finish(
     let empty = matches!(ended, Ended::Empty(_));
     if let Some(s) = surface_mut(state, head) {
         let interval = crate::framepace::interval(reprisescene::mode(output).refresh);
-        s.pace.not_before = crate::framepace::next_render(drawn, s.needs_redraw, started, interval);
+        s.pace.not_before =
+            crate::framepace::next_render(drawn, s.pending.asked.redraw, started, interval);
     }
     crate::sessionlock::rendered(state, output, drawn, empty);
     crate::wake::rendered(state, output, drawn, empty);
@@ -786,10 +788,10 @@ fn finish(
         crate::shaders::rendered(state);
     }
     callbacks_after_a_frame(state, head, drawn);
-    let owed = surface_mut(state, head).is_some_and(|s| s.captures_owed);
+    let owed = surface_mut(state, head).is_some_and(|s| s.pending.captures_owed);
     let owed = crate::capture::frame_ended(state, output, owed, ended);
     if let Some(s) = surface_mut(state, head) {
-        s.captures_owed = owed;
+        s.pending.captures_owed = owed;
     }
 }
 
@@ -958,7 +960,7 @@ pub(super) fn callbacks_after_a_frame(state: &mut State, head: Head, shown: bool
             return;
         }
         s.callback_timer = None;
-        if !waits_for_frame(s.needs_redraw || s.idle_scheduled, s.hw.off, held, active) {
+        if !waits_for_frame(s.pending.asked.redraw || s.idle_scheduled, s.hw.off, held, active) {
             callbacks_done(state, head);
         }
     });
@@ -979,7 +981,7 @@ pub fn answer_frames(state: &mut State) {
     let idle: Vec<Head> = b
         .surfaces
         .iter()
-        .filter(|(_, s)| !s.needs_redraw && !s.idle_scheduled && !s.hw.off)
+        .filter(|(_, s)| !s.pending.asked.redraw && !s.idle_scheduled && !s.hw.off)
         .map(|(c, _)| *c)
         .collect();
     for head in idle {

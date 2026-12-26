@@ -187,16 +187,9 @@ struct Surface {
     /// The frame on the commit thread.
     flight: Option<InFlight>,
     presenting: Option<OutputPresentationFeedback>,
-    needs_redraw: bool,
-    pointer_only: bool,
-    catch_up: bool,
+    pending: schedule::Pending,
     pointer_shown: bool,
     scene_seen: u64,
-    /// The next frame shows captures the scene: a scene frame was lost on its way to the screen, or
-    /// a capture waits (`schedule_capture`).
-    captures_owed: bool,
-    scene_changed: bool,
-    backdrop_changed: crate::glass::Under,
     last_blur: Option<std::time::Instant>,
     /// When the next frame was first asked for: `[glass] blur_rate`'s cap counts from it, so a
     /// frame that waited for a flip does not hold the one after.
@@ -912,7 +905,7 @@ impl Backend {
     pub fn drawing(&self, now: std::time::Instant, quiet: std::time::Duration) -> bool {
         self.session.is_active()
             && self.surfaces.values().any(|s| {
-                let asked = s.needs_redraw || s.idle_scheduled || s.flight.is_some();
+                let asked = s.pending.asked.redraw || s.idle_scheduled || s.flight.is_some();
                 let next = s.frame_timer.as_ref().map(|(_, at, _)| *at);
                 !s.hw.off && crate::shaders::busy(asked, next, s.last_flip, now, quiet)
             })
