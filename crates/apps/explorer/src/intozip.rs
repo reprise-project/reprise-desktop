@@ -22,7 +22,7 @@ use std::sync::Arc;
 pub(crate) const ZIP: &str = "application/zip";
 
 pub(crate) struct ZipChecked {
-    entries: Arc<Vec<Entry>>,
+    into: IntoZip,
     clashes: Vec<Option<Found>>,
     folders: Vec<bool>,
     /// The first item whose name the zip holds as the other kind, a file for a folder or a
@@ -124,7 +124,7 @@ impl Explorer {
                 zip_clashes(&archives.entries(&at)?, &under, &paths)
             }
         };
-        let (zip, inner) = (zip.to_path_buf(), inner.to_path_buf());
+        let zip = zip.to_path_buf();
         let title = reprisefs::compress::failure_title();
         self.act(ctx, Action::reads(title.clone()), read, move |ex, read, ctx| {
             let checked = match read {
@@ -138,9 +138,8 @@ impl Explorer {
                 let (title, text) = DropOp::Copy.failure(&file_label(p), why);
                 return ex.message_box(&title, text, ctx);
             }
-            let into = IntoZip { entries: checked.entries, inner };
             let gone = reprisefs::replace::every_file(&checked.clashes);
-            let pending = PendingPut::into_zip(&paths, &zip, checked.folders, into, taken);
+            let pending = PendingPut::into_zip(&paths, &zip, checked.folders, checked.into, taken);
             ex.ask_replace(
                 crate::fileops::Pending::Put(pending),
                 // A put into a zip replaces whatever it lands on.
@@ -232,7 +231,8 @@ impl Explorer {
     }
 }
 
-/// A put's zip ([`PendingPut::zip`]): its listing and the folder of it the items go into.
+/// A put's zip ([`PendingPut::zip`]): its listing and the folder of it the items go into, as that
+/// spells it.
 #[derive(Clone)]
 pub(crate) struct IntoZip {
     pub entries: Arc<Vec<Entry>>,
@@ -248,15 +248,17 @@ pub(crate) fn zip_clashes(
     inner: &Path,
     paths: &[PathBuf],
 ) -> Result<ZipChecked, String> {
-    let top = archive::children(entries, inner);
+    let inner = archive::folder_in(entries, inner);
+    let top: HashMap<PathBuf, Kind> = (archive::children(entries, &inner).into_iter())
+        .map(|c| (archive::joined(Path::new(&c.name)), c.kind))
+        .collect();
     let folders: Vec<bool> =
         (paths.iter()).map(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())).collect();
     let mut refused = None;
     let clashes = (paths.iter().zip(&folders))
         .map(|(p, &folder)| {
-            let name = p.file_name()?;
-            let held = top.iter().find(|c| c.name == name)?;
-            let clash = match (folder, held.kind == Kind::Folder) {
+            let held = top.get(&archive::joined(Path::new(p.file_name()?)))?;
+            let clash = match (folder, *held == Kind::Folder) {
                 (true, true) => Clash::Folder,
                 (false, false) => Clash::File,
                 (_, folder) => {
@@ -273,7 +275,8 @@ pub(crate) fn zip_clashes(
             })
         })
         .collect();
-    Ok(ZipChecked { entries: entries.clone(), clashes, folders, refused })
+    let into = IntoZip { entries: entries.clone(), inner };
+    Ok(ZipChecked { into, clashes, folders, refused })
 }
 
 impl PendingPut {
@@ -304,8 +307,9 @@ impl PendingPut {
     }
 }
 
-/// The entry `name` of the folder of the zip `into` names.
+/// The entry that `name` replaces in the folder of the zip `into` names.
 pub(crate) fn held(into: &IntoZip, name: &OsStr) -> Option<archive::Child> {
     let top = archive::children(&into.entries, &into.inner);
-    top.into_iter().find(|c| c.name == name)
+    let named = |name: &OsStr| archive::joined(Path::new(name));
+    top.into_iter().find(|c| named(&c.name) == named(name))
 }

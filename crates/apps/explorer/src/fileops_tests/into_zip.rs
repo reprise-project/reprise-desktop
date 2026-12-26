@@ -36,6 +36,7 @@ fn unread_zip_beside(
         .arg("-C")
         .arg(&src)
         .args(in_zip.iter().map(|(n, _)| n))
+        .env("LC_ALL", "C.UTF-8")
         .status()
         .expect("bsdtar runs");
     assert!(made.success());
@@ -52,7 +53,10 @@ pub(super) fn zip_holds(zip: &Path) -> Vec<(String, String)> {
     let mut held: Vec<(String, String)> = (entries.iter())
         .map(|e| {
             let argv = reprisefs::archive::open_argv(zip, &e.path);
-            let out = std::process::Command::new(&argv[0]).args(&argv[1..]).output();
+            let out = std::process::Command::new(&argv[0])
+                .args(&argv[1..])
+                .env("LC_ALL", "C.UTF-8")
+                .output();
             let body = String::from_utf8_lossy(&out.expect("bsdtar runs").stdout).into_owned();
             (e.path.display().to_string(), body)
         })
@@ -134,35 +138,58 @@ fn a_file_dropped_on_a_zip_goes_into_it_as_a_copy() {
     assert_eq!(ex.selected_paths(), [zip], "the zip is selected");
 }
 
+/// Takes the flag that a name is UTF-8 off each name of `zip`, as a Mac leaves it out.
+fn unflag(zip: &Path) {
+    let mut bytes = std::fs::read(zip).expect("read");
+    for (mark, flags) in [(b"PK\x03\x04", 7), (b"PK\x01\x02", 9)] {
+        let at: Vec<usize> =
+            (0..bytes.len() - 4).filter(|&i| bytes[i..].starts_with(mark)).collect();
+        at.into_iter().for_each(|i| bytes[i + flags] &= !8);
+    }
+    std::fs::write(zip, bytes).expect("write");
+}
+
 #[test]
 fn a_name_the_zip_holds_asks_first_and_yes_replaces_its_entry() {
     let mut ctx = test_ctx();
-    let (_t, zip, mut ex) =
-        zip_beside(&[("a.txt", "old"), ("b.txt", "b")], &[("a.txt", "newer")], &mut ctx);
-    let a = zip.with_file_name("a.txt");
-    ex.run(Command::Copy, &mut ctx);
-    ex.paste = Some(PasteTo::Zip(zip.clone()));
-    ex.pasted(FileClip { cut: false, paths: vec![a.clone()] }, &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    match ex.dialog() {
-        Some(Dialog::Replace(r)) => match &r.fields.subject {
-            replacebox::Subject::File { existing, incoming } => {
-                assert_eq!(r.fields.name, "a.txt");
-                assert_eq!(
-                    (existing.size.as_str(), incoming.size.as_str()),
-                    ("3 bytes", "5 bytes"),
-                    "the zip's entry and the file pasted"
-                );
-                assert!(!r.fields.keep_both, "a put into a zip replaces: no Keep both");
-                assert!(r.fields.for_good, "a zip has no Recycle Bin");
-            }
-            replacebox::Subject::Folder(_) => panic!("a file clash shows both files"),
-        },
-        _ => panic!("the replace prompt is up"),
+    let apart = "u\u{308}.txt";
+    // The folder pasted into as the window has it and as the zip does, and the zip's file.
+    for (shown, held, file) in [
+        ("", "", "\u{fc}.txt"),
+        ("\u{fc}", "u\u{308}", "u\u{308}/u\u{308}.txt"),
+        ("u\u{308}", "\u{fc}", "\u{fc}/\u{fc}.txt"),
+    ] {
+        let in_zip = [(file, "old"), ("b.txt", "b")];
+        let (_t, zip, _) = zip_beside(&in_zip, &[(apart, "newer")], &mut ctx);
+        unflag(&zip);
+        let mut ex = zip_view(&zip, shown, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| !ex.items.is_empty());
+        assert_eq!(ex.place, Place::Archive(zip.clone(), held.into()));
+        ex.paste = Some(PasteTo::Zip(zip.join(shown)));
+        let new = zip.with_file_name(apart);
+        ex.pasted(FileClip { cut: false, paths: vec![new] }, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() || ex.extracting.is_some());
+        match ex.dialog() {
+            Some(Dialog::Replace(r)) => match &r.fields.subject {
+                replacebox::Subject::File { existing, incoming } => {
+                    assert_eq!(r.fields.name, apart);
+                    assert_eq!(
+                        (existing.size.as_str(), incoming.size.as_str()),
+                        ("3 bytes", "5 bytes"),
+                        "the zip's entry and the file pasted"
+                    );
+                    assert!(!r.fields.keep_both, "a put into a zip replaces: no Keep both");
+                    assert!(r.fields.for_good, "a zip has no Recycle Bin");
+                }
+                replacebox::Subject::Folder(_) => panic!("a file clash shows both files"),
+            },
+            _ => panic!("no replace prompt for {shown:?} in {file:?}"),
+        }
+        ex.event(crate::DIALOG, alt('y'), &mut ctx);
+        ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+        let joined = reprisefs::archive::joined(Path::new(file)).display().to_string();
+        assert_eq!(zip_holds(&zip), [("b.txt".into(), "b".into()), (joined, "newer".into())]);
     }
-    ex.event(crate::DIALOG, alt('y'), &mut ctx);
-    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
-    assert_eq!(zip_holds(&zip), [("a.txt".into(), "newer".into()), ("b.txt".into(), "b".into())]);
 }
 
 /// Another program's write of `dir/name` into the folder `under` of `zip`.
@@ -710,6 +737,21 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
     assert_eq!(zip_holds(&zip), before, "the entry is back");
 }
 
+#[test]
+fn a_folder_shown_whose_accent_a_delete_in_it_joined_stays_shown() {
+    let mut ctx = test_ctx();
+    let (t, zip, _) =
+        zip_beside(&[("u\u{308}/a.txt", "a"), ("u\u{308}/b.txt", "b")], &[], &mut ctx);
+    unflag(&zip);
+    let mut ex = zip_view(&zip, "u\u{308}", &mut ctx);
+    ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
+    select_in(&mut ex, &zip.join("u\u{308}/a.txt"), &mut ctx);
+    ex.run(Command::Delete { erase: false }, &mut ctx);
+    answer_yes(&mut ex, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Archive(zip.clone(), "\u{fc}".into()));
+    assert!(ex.index_of(&zip.join("\u{fc}/b.txt")).is_some());
+}
+
 /// The text of the box after `command`, whose job ends once `meanwhile` ran and `new`, the file the
 /// history is written to first, cannot be made.
 fn box_once_unsaved(
@@ -879,7 +921,7 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
     ex.dismiss_up(&mut ctx);
 
     ex.run(Command::Rename, &mut ctx);
-    ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("c.txt", false)));
+    ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("c\u{301}.txt", false)));
     ex.commit_rename(&mut ctx);
     let progress = &mut ex.extracting.as_mut().expect("the rename runs").progress;
     progress.show_unwatched();
@@ -887,11 +929,11 @@ fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_na
     assert_eq!(note, ("Renamed 1 item".into(), "In a.zip".into()));
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
-    assert_eq!(zip_holds(&zip), [("b.txt".into(), "b".into()), ("c.txt".into(), "a".into())]);
+    assert_eq!(zip_holds(&zip), [("b.txt".into(), "b".into()), ("\u{107}.txt".into(), "a".into())]);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
-    let renamed = zip.join("c.txt");
+    let renamed = zip.join("\u{107}.txt");
     wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&renamed).is_some());
-    assert_eq!(ex.sv.selection.single(), ex.index_of(&renamed), "c.txt alone is selected");
+    assert_eq!(ex.sv.selection.single(), ex.index_of(&renamed), "it alone is selected");
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);

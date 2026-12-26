@@ -1328,7 +1328,7 @@ impl Explorer {
                             let name = path.file_name().unwrap_or_default().to_owned();
                             let held = crate::intozip::held(into, &name);
                             let modified = held.as_ref().and_then(|c| c.modified);
-                            let size = held.map(|c| c.size);
+                            let size = held.as_ref().map(|c| c.size);
                             ReadSide {
                                 path,
                                 size: size.map(replace::size_text).unwrap_or_default(),
@@ -1336,7 +1336,7 @@ impl Explorer {
                                     .map(|t| reprisefs::props::format_time(t, is_12h))
                                     .unwrap_or_default(),
                                 is_dir: false,
-                                held: size.map(|size| (into.inner.join(&name), size)),
+                                held: held.map(|c| (into.inner.join(&c.name), c.size)),
                             }
                         }
                         None => ReadSide::of(path, is_12h),

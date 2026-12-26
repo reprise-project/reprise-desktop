@@ -7,7 +7,8 @@
 //! place only while the zip is still the file that was read. A rewrite holds the zip locked for
 //! its whole run, so rewrites of one zip take turns. A failure, Cancel or the deadline removes the
 //! temp file; a crash leaves it hidden beside the zip, for a later rewrite to clear.
-//! docs/security.md "Writing into zips" has the rules.
+//! Every path here is as the new zip lists it ([`archive::joined`]), but for what bsdtar is to find
+//! in the old one ([`spelled`]). docs/security.md "Writing into zips" has the rules.
 
 use crate::archive::{self, Entry, Key, Kind, Scratch, Store, io};
 use crate::compress::{Surveyed, tell_left};
@@ -24,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::Permissions;
 use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
@@ -89,6 +90,13 @@ pub struct Adding {
     pub names: Vec<PathBuf>,
     pub under: PathBuf,
     pub over: Over,
+}
+
+impl Adding {
+    /// The entry its item `name` becomes.
+    fn at(&self, name: &Path) -> PathBuf {
+        archive::joined(&self.under.join(name))
+    }
 }
 
 /// What an [`Adding`] does where the zip holds a file of the path of one of its own.
@@ -454,6 +462,7 @@ fn make(
     m: &Arc<Meter>,
 ) -> Result<(Wrote, Rewrote), Unwritten> {
     let stage = Scratch::new(&Store::of(zip)).map_err(|e| Unwritten::Failed(io(e)))?;
+    let under = &archive::joined(under);
     let pick = |old: &[Entry], left_out: &HashSet<PathBuf>| {
         let held = archive::children(old, under).into_iter().map(|c| c.name);
         let linked = (left_out.iter())
@@ -550,7 +559,8 @@ fn delete(
     keep: Option<&Path>,
     m: &Arc<Meter>,
 ) -> Result<(Wrote, Rewrote), Unwritten> {
-    let writes = Writes::Delete { roots, keep };
+    let roots: Vec<PathBuf> = roots.iter().map(|r| archive::joined(r)).collect();
+    let writes = Writes::Delete { roots: &roots, keep };
     match rewrite_keeping(zip, m, writes)? {
         (Wrote::Unkept(no), _) => Err(Unwritten::Unkept(no)),
         wrote => Ok(wrote),
@@ -571,7 +581,8 @@ fn rename(
     if bytes.contains(&b'\\') {
         return Err(Unwritten::Failed(tr!("archive-rename-backslash")));
     }
-    let to = from.with_file_name(name);
+    let from = &archive::joined(from);
+    let to = archive::joined(&from.with_file_name(name));
     let writes = Writes::Rename { from, to: &to, now: None };
     rewrite_keeping(zip, m, writes)
 }
@@ -959,6 +970,24 @@ fn held_kinds<'a>(old: &'a [Entry], left_out: &'a HashSet<PathBuf>) -> HashMap<&
     held
 }
 
+/// How the zip spells each of its paths, folders and `left_out` too, by how the new zip will.
+/// Refused when two would come out as one.
+fn spelled(
+    old: &[Entry],
+    left_out: &HashSet<PathBuf>,
+) -> Result<HashMap<PathBuf, PathBuf>, String> {
+    let held = held_kinds(old, left_out);
+    let mut spelled: HashMap<PathBuf, PathBuf> = HashMap::new();
+    for p in held.keys().copied().chain(left_out.iter().map(PathBuf::as_path)) {
+        let new = archive::joined(p);
+        if spelled.get(&new).is_some_and(|other| other != p) {
+            return Err(tr!("archive-names-join", name = new.display().to_string()));
+        }
+        spelled.insert(new, p.to_path_buf());
+    }
+    Ok(spelled)
+}
+
 fn rewrite_watched(
     (zip, held): (&Path, Held),
     (m, watch): (&Meter, &Watch),
@@ -1008,18 +1037,27 @@ fn rewrite_watched(
     // How many more entries of the zip have a path that `left_out` holds.
     let mut more: HashMap<PathBuf, u64> = HashMap::new();
     let mut outside = false;
-    let (old, count) = archive::list_counting(zip, old_key, m, &mut |p| match p {
+    let (mut old, count) = archive::list_counting(zip, old_key, m, &mut |p| match p {
         Some(p) if !left_out.insert(p.to_path_buf()) => {
             *more.entry(p.to_path_buf()).or_default() += 1;
         }
         Some(_) => {}
         None => outside = true,
     })?;
+    let spelled = spelled(&old, &left_out)?;
+    let in_zip = |p: &Path| spelled.get(p).map_or(p, PathBuf::as_path).to_path_buf();
+    for e in &mut old {
+        e.path = archive::joined(&e.path);
+    }
+    let left_out: HashSet<PathBuf> = left_out.iter().map(|p| archive::joined(p)).collect();
     let picked = match writes {
         Writes::Adds { pick, .. } => pick(&old, &left_out)?,
         _ => Vec::new(),
     };
     let (mut adds, portal) = beneath_portal(picked)?;
+    for a in &mut adds {
+        a.under = archive::joined(&a.under);
+    }
     let held = held_kinds(&old, &left_out);
     let edit = match writes {
         Writes::Out(added) => edits::Edit {
@@ -1058,7 +1096,7 @@ fn rewrite_watched(
         for a in &adds {
             let items: Vec<PathBuf> = a.names.iter().map(|n| a.dir.join(n)).collect();
             let entry = |p: &Path| {
-                let inner = a.under.join(p.strip_prefix(&a.dir).ok()?);
+                let inner = a.at(p.strip_prefix(&a.dir).ok()?);
                 let stays = a.over == Over::Keeps && held.get(inner.as_path()) == Some(&Kind::File);
                 (!stays).then_some(inner)
             };
@@ -1078,7 +1116,7 @@ fn rewrite_watched(
     }
     let adds = adds.as_slice();
     let staged: HashSet<PathBuf> = match keep_modes {
-        true => (adds.iter()).flat_map(|a| a.names.iter().map(|n| a.under.join(n))).collect(),
+        true => (adds.iter()).flat_map(|a| a.names.iter().map(|n| a.at(n))).collect(),
         false => HashSet::new(),
     };
     let unders: HashSet<&Path> = (adds.iter())
@@ -1099,7 +1137,7 @@ fn rewrite_watched(
     let through_file =
         (unders.iter()).any(|a| held.get(a) == Some(&Kind::File) || left_out.contains(*a));
     let taken = (adds.iter().filter(|a| a.over == Over::Fresh))
-        .flat_map(|a| a.names.iter().map(|n| a.under.join(n)))
+        .flat_map(|a| a.names.iter().map(|n| a.at(n)))
         .any(|p| held.contains_key(p.as_path()) || left_out.contains(&p));
     let twice = kinds.len() != walked.len()
         || linked_in.len() != links.len()
@@ -1114,8 +1152,10 @@ fn rewrite_watched(
     }
     let adds_at = |p: &Path| kinds.contains_key(p) || linked_in.contains(p);
     if let Writes::Adds { shown: Some(shown), .. } = writes {
-        let mut over: Vec<Entry> =
-            (old.iter()).filter(|e| e.kind == Kind::File && adds_at(&e.path)).cloned().collect();
+        let mut over: Vec<Entry> = (old.iter())
+            .filter(|e| e.kind == Kind::File && adds_at(&e.path))
+            .map(|e| Entry { path: in_zip(&e.path), ..e.clone() })
+            .collect();
         archive::sum_as_listed(zip, &mut over);
         let (over, shown) = (by_path(&over), by_path(shown));
         // A rewrite can give an entry it keeps another time or mode, never other bytes.
@@ -1128,7 +1168,7 @@ fn rewrite_watched(
     }
     for a in adds {
         for name in &a.names {
-            if let Some(&mode) = modes.get(a.under.join(name).as_path()) {
+            if let Some(&mode) = modes.get(a.at(name).as_path()) {
                 // bsdtar reads the staged file, so it keeps owner read and write.
                 let mode = std::fs::Permissions::from_mode(mode & 0o777 | 0o600);
                 std::fs::set_permissions(a.dir.join(name), mode).map_err(io)?;
@@ -1202,7 +1242,8 @@ fn rewrite_watched(
                 watch.reset(Duration::from_secs(2 * cpu));
             }
             let total = Totals { bytes: kept_bytes, items: kept_listed.len() as u64 };
-            match keep_copy(&file, into, (taken, &kept_listed), (cpu, total), m) {
+            let argv = edits::keep_argv(edit.out.iter().map(|p| in_zip(p)));
+            match keep_copy((&file, argv), into, (taken, &kept_listed), (cpu, total), m) {
                 Ok(kept) => Some(kept),
                 Err(why) if m.cancelled() || watch.passed() => return Err(why),
                 Err(why) => {
@@ -1213,7 +1254,7 @@ fn rewrite_watched(
         }
         None => None,
     };
-    let rules = edit.rules()?;
+    let rules = edit.rules(in_zip)?;
     let copy = edit.back.as_ref().map(|(copy, _, _)| copy.as_path());
     let work = Scratch::new(&Store::of(zip)).map_err(io)?;
     sweep_temps(dir, zip, stale);
@@ -1225,7 +1266,7 @@ fn rewrite_watched(
     let explicit: HashSet<&Path> = (old.iter().map(|e| e.path.as_path()))
         .chain(left_out.iter().map(PathBuf::as_path))
         .collect();
-    let bytes_of = |p: &'_ Path| p.as_os_str().as_bytes().to_vec();
+    let bytes_of = |p: &Path| in_zip(p).into_os_string().into_vec();
     let excluded: Vec<OsString> = (kinds.keys().chain(&linked_in))
         .filter(|p| explicit.contains(*p))
         .map(|p| archive::excluding(&bytes_of(p)))
@@ -1235,7 +1276,7 @@ fn rewrite_watched(
     // entries stay is not read at all, and one that also takes nothing in is written empty.
     let links_gone: u64 = (left_out.iter())
         .filter(|p| linked_in.contains(p.as_path()) || taking.contains(*p))
-        .map(|p| 1 + more.get(p).copied().unwrap_or(0))
+        .map(|p| 1 + more.get(&in_zip(p)).copied().unwrap_or(0))
         .sum();
     let keeps_old = match copy {
         Some(_) => count > 0,
@@ -1384,17 +1425,15 @@ fn out_most(bytes: u64, expected: &[Listed]) -> u64 {
         .saturating_add(1 << 20)
 }
 
-/// A Delete's copy for Undo, in a new file in `dir`, of the entries of the zip held open as
-/// `file` that `taken` fingerprints and `listing` names, written by one child under `cpu`
-/// seconds, counting against `total`; refused when it cannot be made or holds anything else.
+/// A Delete's copy for Undo, in a new file in `dir`: what `argv` picks of the zip open as `file`,
+/// under `cpu` seconds. Refused when it holds anything but what `taken` and `listing` say.
 fn keep_copy(
-    file: &std::fs::File,
+    (file, argv): (&std::fs::File, Vec<OsString>),
     dir: &Path,
     (taken, listing): (&Entries, &[Listed]),
     (cpu, total): (u64, Totals),
     m: &Meter,
 ) -> Result<edits::KeptFile, String> {
-    let argv = edits::keep_argv(&taken.roots);
     let (kept, out) = edits::KeptFile::new(dir).map_err(io)?;
     let most = out_most(total.bytes, listing);
     let others = edits::copies_size(dir);
@@ -1754,7 +1793,7 @@ fn walk(
             if m.cancelled() {
                 return Err(Failure::Cancelled.why());
             }
-            let (path, inner) = (a.dir.join(&name), a.under.join(&name));
+            let (path, inner) = (a.dir.join(&name), a.at(&name));
             if inner.as_os_str().as_bytes().contains(&b'\\') {
                 return Err(tr!("zip-backslash", entry = inner.display().to_string()));
             }
@@ -3322,53 +3361,111 @@ mod tests {
 
     #[test]
     fn a_zip_with_names_bsdtar_reads_otherwise_or_in_an_old_code_page_takes_every_change() {
-        // The second as a Mac writes it: a letter and its accent apart, flagged as UTF-8.
-        let rows: [(&[u8], u16, &[u8]); 2] =
-            [(b"caf\x82", 0, b"caf\x82"), (b"cafe\xcc\x81", 0x800, "caf\u{e9}".as_bytes())];
+        // A letter and its accent apart, as a Mac writes them: flagged as UTF-8, and not.
+        let rows: [(&[u8], u16, &[u8]); 3] = [
+            (b"caf\x82", 0, b"caf\x82"),
+            (b"cafe\xcc\x81", 0x800, "caf\u{e9}".as_bytes()),
+            (b"cafe\xcc\x81", 0, b"cafe\xcc\x81"),
+        ];
+        let path = |name: &[&[u8]]| PathBuf::from(OsStr::from_bytes(&name.concat()));
         for (held, flags, listed) in rows {
-            let (t, zip) = zip_of(&[("a.txt", "a")], &[("new.txt", "new")]);
-            let (b, c) = ([held, b".txt"].concat(), [b"d/", held, b".txt"].concat());
+            let (t, zip) = zip_of(&[("a.txt", "a")], &[("u\u{308}/o\u{308}.txt", "new")]);
+            let (b, c) = ([held, b".txt"].concat(), [held, b"/", held, b".txt"].concat());
             let files: [archive::tests::Raw; 3] = [
                 (b"a.txt", 0, b"", (b"a", b"a")),
                 (&b, flags, b"", (b"b", b"b")),
                 (&c, flags, b"", (b"c", b"c")),
             ];
-            archive::tests::raw_zip((zip.parent().expect("a folder"), "a.zip"), &files);
-            let path = |name: &[&[u8]]| PathBuf::from(OsStr::from_bytes(&name.concat()));
-            let odd = path(&[listed, b".txt"]);
-            let names = || -> Vec<PathBuf> { stored(&zip).into_iter().map(|e| e.0).collect() };
-            let whole = ["a.txt".into(), odd.clone(), path(&[b"d/", listed, b".txt"])];
-            assert_eq!(names(), whole);
+            // Each step starts from the zip as it came, as the first write joins the names.
+            let fresh = || archive::tests::raw_zip((t.path(), "a.zip"), &files);
+            let (odd, folder) = (path(&[listed, b".txt"]), path(&[listed]));
+            let list = || {
+                let entries = archive::list(&zip, &meter()).expect("it lists");
+                let mut paths: Vec<PathBuf> = entries.into_iter().map(|e| e.path).collect();
+                paths.sort();
+                paths
+            };
+            fresh();
+            assert_eq!(list(), ["a.txt".into(), folder.join(&odd), odd.clone()]);
+            let after = [odd.clone(), folder.join(&odd)].map(|p| archive::joined(&p));
+            let whole = ["a.txt".into(), after[1].clone(), after[0].clone()];
 
-            let added = pasted(&zip, &["new.txt"]);
+            let added = pasted(&zip, &["u\u{308}"]);
+            let new = ["\u{fc}", "\u{fc}/\u{f6}.txt"].map(PathBuf::from);
+            assert_eq!(list(), [&whole[..], &new].concat());
             undo(&zip, &added).expect("Undo takes it out");
-            assert_eq!(names(), whole);
+            assert_eq!(list(), whole);
 
-            let gone = {
+            fresh();
+            std::fs::write(t.path().join("src").join(path(&[&b])), "longer").expect("write");
+            let shown = Arc::new(archive::list(&zip, &meter()).expect("it lists"));
+            let adds = vec![Adding {
+                dir: t.path().join("src"),
+                names: vec![path(&[&b])],
+                under: folder.clone(),
+                over: Over::Replaces,
+            }];
+            let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, shown, || {}));
+            assert!(matches!(got[..], [ArchiveEvent::Landed { .. }, _]), "{got:?}");
+            assert_eq!(list(), whole);
+            let sizes: Vec<u64> = stored(&zip).iter().map(|e| e.3).collect();
+            assert_eq!(sizes, [1, 6, 1], "the entry in the folder was replaced");
+
+            fresh();
+            for name in ["New Folder", "New Folder (2)"] {
+                make(&zip, &folder, Made::Folder, &meter()).expect(name);
+                assert!(list().contains(&archive::joined(&folder.join(name))), "{name}");
+            }
+
+            for (root, left) in [(&odd, &whole[..2]), (&folder, &[0, 2].map(|i| whole[i].clone()))]
+            {
+                fresh();
                 let keep = t.path().join("keep");
-                let roots = [odd.clone()];
-                match delete(&zip, &roots, Some(&keep), &meter()).expect("deleted").0 {
-                    Wrote::Deleted(kept, file) => {
+                let gone = match delete(&zip, std::slice::from_ref(root), Some(&keep), &meter()) {
+                    Ok((Wrote::Deleted(kept, file), _)) => {
                         file.keep();
                         kept
                     }
                     other => panic!("an undo entry, not {other:?}"),
-                }
-            };
-            assert_eq!(names(), [&whole[0], &whole[2]].map(Clone::clone));
-            put_back(&zip, &gone, &meter()).expect("Undo puts it back");
-            assert_eq!(names(), whole);
+                };
+                assert_eq!(list(), left);
+                put_back(&zip, &gone, &meter()).expect("Undo puts it back");
+                assert_eq!(list(), whole);
 
-            rename(&zip, &odd, OsStr::new("b.txt"), &meter()).expect("renamed");
-            renamed(&zip, "d", "e").expect("renamed");
-            let moved = path(&[b"e/", listed, b".txt"]);
-            assert_eq!(names(), ["a.txt".into(), "b.txt".into(), moved.clone()]);
+                fresh();
+                let to = OsStr::new("e\u{301}");
+                let now = match rename(&zip, root, to, &meter()).expect("renamed").0 {
+                    Wrote::Renamed { from, now } => (from, now),
+                    other => panic!("an undo entry, not {other:?}"),
+                };
+                assert_eq!(now.1.roots, [PathBuf::from("\u{e9}")]);
+                assert!(left.iter().all(|p| list().contains(p)));
+                rename_back(&zip, &now.0, &now.1, &meter()).expect("Undo renames it back");
+                assert_eq!(list(), whole);
+            }
 
+            fresh();
             let key = Key::new(zeroize::Zeroizing::new("pw".into())).expect("a key");
             rekeyed(&zip, &Password::Add(key.clone()), &meter()).expect("a password");
             assert!(archive::zip_sealed(&zip));
             rekeyed(&zip, &Password::Remove(key), &meter()).expect("no password");
-            assert_eq!(names()[2], moved);
+            assert_eq!(list(), whole);
+        }
+    }
+
+    #[test]
+    fn a_zip_two_of_whose_names_a_write_would_make_one_is_left_alone() {
+        let (t, zip) = zip_of(&[("a.txt", "a")], &[("new.txt", "new")]);
+        for apart in ["u\u{308}.txt", "u\u{308}.txt/below"] {
+            let files: [archive::tests::Raw; 2] = [
+                (apart.as_bytes(), 0, b"", (b"a", b"a")),
+                ("\u{fc}.txt".as_bytes(), 0, b"", (b"b", b"b")),
+            ];
+            archive::tests::raw_zip((t.path(), "a.zip"), &files);
+            let before = std::fs::read(&zip).expect("read");
+            let why = paste(&zip, &["new.txt"]).expect_err(apart);
+            assert!(why.contains("both be named '\u{fc}.txt'"), "{why}");
+            assert_eq!(std::fs::read(&zip).expect("read"), before);
         }
     }
 

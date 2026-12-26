@@ -261,11 +261,11 @@ fn a_folder_that_keeps_the_zips_files_brings_in_only_what_the_zip_lacks() {
 
 #[test]
 fn files_added_below_a_file_of_the_zip_or_under_a_path_that_leaves_are_refused() {
-    let dir = fresh(&[("notes", b"n")]);
-    let zip = zip_of(&dir, &["notes"]);
+    let dir = fresh(&[("e\u{301}", b"n")]);
+    let zip = zip_of(&dir, &["e\u{301}"]);
     let before = std::fs::read(&zip).expect("read");
     let drop = fresh(&[("a.txt", b"a")]);
-    for under in ["notes", "notes/deeper", "../out", "/abs"] {
+    for under in ["e\u{301}", "e\u{301}/deeper", "../out", "/abs"] {
         let adds = [Adding {
             dir: drop.join("src"),
             names: vec!["a.txt".into()],
