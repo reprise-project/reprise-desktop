@@ -41,7 +41,7 @@ use repriseapp::filedlg::{Driven, Host, path_text};
 use repriseapp::formscroll;
 use repriseapp::keys::{dialog_input, has_password_field, sheet_dialog_input};
 use repriseapp::listjob::Job;
-use repriseapp::oneshot::{self, MsgBox};
+use repriseapp::oneshot::MsgBox;
 use repriseapp::{
     App, Child, Ctx, DropForm, EnterHeld, Event, FileDrop, PointerInput, ReaderForm, Reply, WinId,
 };
@@ -1229,19 +1229,6 @@ impl NetApp {
         }
     }
 
-    fn form_of(&mut self, win: WinId) -> Option<DropForm<'_>> {
-        let form = match win {
-            VPN => self.vpn.as_mut()?.sheet_mut().open_mut(),
-            HOTSPOT => &mut self.hotspot.as_mut()?.form,
-            KEY => &mut self.key.as_mut()?.form,
-            EAP => &mut self.eap.as_mut()?.form,
-            PROPS => &mut self.props.as_mut()?.form,
-            STATUS_BOX => self.status_box.as_mut()?.form_mut(),
-            _ => return None,
-        };
-        Some(DropForm { form, px: None })
-    }
-
     /// Refused (`why`), the sheet stays with what was typed; a dismissed password prompt shows no
     /// box. An answer for a sheet closed before it came leaves a reopened one alone.
     fn ip4_saved(&mut self, uuid: &str, why: Option<String>) {
@@ -1815,7 +1802,6 @@ impl App for NetApp {
                     ch.draw(c, ctx);
                 }
             }
-            KEY | PROPS | STATUS_BOX | HOTSPOT => repriseapp::draw_form_of(self, win, c, ctx),
             EAP => {
                 let forms = ctx.forms();
                 c.fill_rect(c.bounds(), forms.colors.button_face);
@@ -1826,25 +1812,10 @@ impl App for NetApp {
                     d.fit.draw(c, &paint, &d.form);
                 }
             }
-            STATUS => {
-                if let Some(s) = &self.status {
-                    oneshot::draw_sheet(c, &s.sheet, ctx);
-                }
-            }
-            VPN => {
-                if let Some(w) = &self.vpn {
-                    oneshot::draw_sheet(c, w.sheet(), ctx);
-                }
-            }
-            KEYS => {
-                if let Some(d) = &self.keys {
-                    oneshot::draw_form(c, &d.form, ctx);
-                }
-            }
             w if self.notices.owns(w) => self.notices.draw(c, &ctx.forms(), &ctx.text),
             // Only the folder's own draw has a `Ctx` that means its window, for its last column's
             // width.
-            _ => {
+            repriseapp::MAIN => {
                 if self.folder.follow_look(&self.snapshot, ctx) {
                     self.refit = true;
                 }
@@ -1853,6 +1824,7 @@ impl App for NetApp {
                 }
                 self.folder.draw(c, ctx);
             }
+            _ => repriseapp::draw_form_of(self, win, c, ctx),
         }
     }
 }
@@ -1906,40 +1878,24 @@ impl repriseapp::Extended for NetApp {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let form_px = ctx.form_units().px(ctx.base_px());
         match win {
             CHOOSER => {
                 if let Some(ch) = &self.chooser {
                     ch.access(tree, ctx);
                 }
             }
-            KEY | PROPS | STATUS_BOX | HOTSPOT => repriseapp::access_form_of(self, win, tree, ctx),
             EAP => {
                 if let Some(d) = &mut self.eap {
                     follow_eap(d, ctx);
-                    let root = reprisekit::access::ROOT;
-                    if let Some(f) = d.fit.access(&d.form, tree, root, &ctx.text, form_px) {
+                    let (root, px) = (reprisekit::access::ROOT, ctx.form_units().px(ctx.base_px()));
+                    if let Some(f) = d.fit.access(&d.form, tree, root, &ctx.text, px) {
                         tree.set_focus(f);
                     }
                 }
             }
-            STATUS => {
-                if let Some(s) = &self.status {
-                    oneshot::access_sheet(&s.sheet, tree, &ctx.text, form_px);
-                }
-            }
-            VPN => {
-                if let Some(w) = &self.vpn {
-                    oneshot::access_sheet(w.sheet(), tree, &ctx.text, form_px);
-                }
-            }
-            KEYS => {
-                if let Some(d) = &self.keys {
-                    oneshot::access_form(&d.form, tree, &ctx.text, form_px);
-                }
-            }
             w if self.notices.owns(w) => self.notices.access(tree, &ctx.text, &ctx.forms()),
-            _ => self.folder.access(tree, ctx),
+            repriseapp::MAIN => self.folder.access(tree, ctx),
+            _ => repriseapp::access_form_of(self, win, tree, ctx),
         }
     }
 
@@ -1968,11 +1924,25 @@ impl repriseapp::Extended for NetApp {
         if self.saving(win) {
             return None;
         }
-        self.form_of(win)
+        match self.reader_form(win)? {
+            ReaderForm::Form(d) => Some(d),
+            ReaderForm::Sheet(s) => Some(DropForm { form: s.open_mut(), px: None }),
+        }
     }
 
     fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
-        self.form_of(win).map(ReaderForm::Form)
+        let form = match win {
+            STATUS => return Some(ReaderForm::Sheet(&mut self.status.as_mut()?.sheet)),
+            VPN => return Some(ReaderForm::Sheet(self.vpn.as_mut()?.sheet_mut())),
+            KEY => &mut self.key.as_mut()?.form,
+            EAP => &mut self.eap.as_mut()?.form,
+            PROPS => &mut self.props.as_mut()?.form,
+            STATUS_BOX => self.status_box.as_mut()?.form_mut(),
+            HOTSPOT => &mut self.hotspot.as_mut()?.form,
+            KEYS => &mut self.keys.as_mut()?.form,
+            _ => return None,
+        };
+        Some(ReaderForm::Form(DropForm { form, px: None }))
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
@@ -2958,6 +2928,30 @@ mod tests {
         assert!(app.status_box.is_none());
     }
 
+    /// `theme` drawn in `family`, for a window of `size`.
+    pub(crate) fn themed(theme: Theme, size: (i32, i32), family: &str) -> Ctx {
+        let fonts =
+            reprisekit::theme::FontConfig { family: vec![family.into()], ..theme.fonts.clone() };
+        let mut ctx = test_ctx(size);
+        ctx.text = reprisekit::text::TextRenderer::load(&fonts).into();
+        ctx.theme = theme;
+        ctx
+    }
+
+    fn pin_window(
+        got: &mut Vec<(String, u64)>,
+        name: &str,
+        app: &mut NetApp,
+        win: WinId,
+        ctx: &mut Ctx,
+    ) {
+        for d in [1, 2] {
+            let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, d);
+            ctx.at_scale(d, |ctx| app.draw(win, &mut c, ctx));
+            got.push((format!("{name} @{d}"), reprisekit::pins::fnv(&c)));
+        }
+    }
+
     #[test]
     fn the_status_boxes_are_pinned_in_every_interface_at_1_and_2() {
         use reprisekit::interface::Interface;
@@ -2986,19 +2980,9 @@ mod tests {
             let size = b.client();
             let mut app = NetApp { status_box: Some(b), ..NetApp::default() };
             for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-                let theme = reprisekit::interfaces::theme_for(i);
-                let mut ctx = test_ctx(size);
-                ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-                    family: vec!["Tahoma".into()],
-                    ..theme.fonts.clone()
-                })
-                .into();
-                ctx.theme = theme;
-                for d in [1, 2] {
-                    let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
-                    ctx.at_scale(d, |ctx| app.draw(STATUS_BOX, &mut c, ctx));
-                    got.push((format!("{name} {} @{d}", i.name()), reprisekit::pins::fnv(&c)));
-                }
+                let mut ctx = themed(reprisekit::interfaces::theme_for(i), size, "Tahoma");
+                let key = format!("{name} {}", i.name());
+                pin_window(&mut got, &key, &mut app, STATUS_BOX, &mut ctx);
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/statusbox.txt");
@@ -3055,19 +3039,8 @@ mod tests {
         let size = app.props.as_ref().unwrap().client;
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let theme = reprisekit::interfaces::theme_for(i);
-            let mut ctx = test_ctx(size);
-            ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-                family: vec!["Tahoma".into()],
-                ..theme.fonts.clone()
-            })
-            .into();
-            ctx.theme = theme;
-            for d in [1, 2] {
-                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
-                ctx.at_scale(d, |ctx| app.draw(PROPS, &mut c, ctx));
-                got.push((format!("{} @{d}", i.name()), reprisekit::pins::fnv(&c)));
-            }
+            let mut ctx = themed(reprisekit::interfaces::theme_for(i), size, "Tahoma");
+            pin_window(&mut got, i.name(), &mut app, PROPS, &mut ctx);
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/wifiprops.txt");
         reprisekit::pins::check_file(&pins, &got);
@@ -3160,18 +3133,8 @@ mod tests {
                 list.selected = (!list.items.is_empty()).then_some(0);
             }
             d.event(form::Event::Changed("keys"));
-            let size = d.client;
-            let mut ctx = test_ctx(size);
-            ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-                family: vec!["Tahoma".into()],
-                ..ctx.theme.fonts.clone()
-            })
-            .into();
-            for s in [1, 2] {
-                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
-                ctx.at_scale(s, |ctx| app.draw(KEYS, &mut c, ctx));
-                got.push((format!("{state} @{s}"), reprisekit::pins::fnv(&c)));
-            }
+            let mut ctx = themed(Theme::default(), d.client, "Tahoma");
+            pin_window(&mut got, state, &mut app, KEYS, &mut ctx);
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/savedkeys.txt");
         reprisekit::pins::check_file(&pins, &got);
@@ -3374,13 +3337,7 @@ mod tests {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for retyped in [false, true] {
                 let theme = reprisekit::interfaces::theme_for(i);
-                let mut ctx = test_ctx(keydlg::eap::CLIENT);
-                ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-                    family: vec!["Tahoma".into()],
-                    ..theme.fonts.clone()
-                })
-                .into();
-                ctx.theme = theme;
+                let mut ctx = themed(theme, keydlg::eap::CLIENT, "Tahoma");
                 let (mut app, _sent) = with_radios(&["/dev/1"]);
                 login_prompt(&mut app);
                 if retyped {
@@ -3393,13 +3350,8 @@ mod tests {
                     to(&mut app, &mut ctx, EAP, enter());
                 }
                 let state = if retyped { "retyped" } else { "waiting" };
-                for d in [1, 2] {
-                    let size = keydlg::eap::CLIENT;
-                    let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
-                    ctx.at_scale(d, |ctx| app.draw(EAP, &mut c, ctx));
-                    let key = format!("{} {state} @{d}", i.name());
-                    got.push((key, reprisekit::pins::fnv(&c)));
-                }
+                let key = format!("{} {state}", i.name());
+                pin_window(&mut got, &key, &mut app, EAP, &mut ctx);
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/eapdlg.txt");
@@ -3442,13 +3394,7 @@ mod tests {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for state in ["waiting", "retyped", "short", "hidden"] {
                 let theme = reprisekit::interfaces::theme_for(i);
-                let mut ctx = test_ctx(keydlg::CLIENT);
-                ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-                    family: vec!["Tahoma".into()],
-                    ..theme.fonts.clone()
-                })
-                .into();
-                ctx.theme = theme;
+                let mut ctx = themed(theme, keydlg::CLIENT, "Tahoma");
                 let (mut app, _sent) = with_radios(&["/dev/1"]);
                 key_prompt(&mut app);
                 if state == "hidden" {
@@ -3468,13 +3414,9 @@ mod tests {
                     typed(&mut app, &mut ctx, "y");
                     to_key(&mut app, &mut ctx, enter());
                 }
-                for d in [1, 2] {
-                    let size = app.key.as_ref().unwrap().client();
-                    let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
-                    ctx.at_scale(d, |ctx| app.draw(KEY, &mut c, ctx));
-                    let key = format!("{} {state} @{d}", i.name());
-                    got.push((key, reprisekit::pins::fnv(&c)));
-                }
+                ctx.size = app.key.as_ref().unwrap().client();
+                let key = format!("{} {state}", i.name());
+                pin_window(&mut got, &key, &mut app, KEY, &mut ctx);
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/keydlg.txt");

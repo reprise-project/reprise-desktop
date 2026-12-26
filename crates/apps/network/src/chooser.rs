@@ -1481,14 +1481,9 @@ mod tests {
 
     fn themed(i: reprisekit::interface::Interface, pct: u32, family: &str) -> (Ctx, Chooser) {
         let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
-        let mut ctx = crate::tests::test_ctx(theme.text.size(CLIENT));
-        ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-            family: vec![family.into()],
-            ..theme.fonts.clone()
-        })
-        .into();
-        let c = Chooser::new(&device(), theme.text);
-        (ctx.text_size, ctx.theme) = (pct, theme);
+        let (size, c) = (theme.text.size(CLIENT), Chooser::new(&device(), theme.text));
+        let mut ctx = crate::tests::themed(theme, size, family);
+        ctx.text_size = pct;
         (ctx, c)
     }
 
@@ -1574,13 +1569,8 @@ mod tests {
         let looks = [Interface::Classic, Interface::Blue, Interface::Glass]
             .map(|i| (i, reprisekit::interfaces::theme_for(i)));
         let got = reprisekit::pins::keeps_tall_ink(&looks, |theme, s| {
-            let mut ctx = crate::tests::test_ctx(theme.text.size(CLIENT));
-            ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-                family: vec!["Tahoma".into()],
-                ..theme.fonts.clone()
-            })
-            .into();
-            ctx.theme = theme.clone();
+            let size = theme.text.size(CLIENT);
+            let mut ctx = crate::tests::themed(theme.clone(), size, "Tahoma");
             let mut c = Chooser::new(&d, theme.text);
             c.list.select_row(Some(1));
             let mut canvas = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, s);

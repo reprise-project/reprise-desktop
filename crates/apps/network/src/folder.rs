@@ -143,15 +143,11 @@ pub fn art_px(icon_px: i32) -> i32 {
 }
 
 /// Without icons, which [`Folder::refresh`] sets from the icon theme.
-pub fn rows_for(s: &nm::Snapshot) -> (Vec<Row>, Vec<listview::Row>, Vec<listview::Group>) {
+pub fn rows_for(s: &nm::Snapshot) -> (Vec<Row>, Vec<listview::Row>) {
     let mut rows = Vec::new();
     let mut cells = Vec::new();
-    let mut groups = Vec::new();
     if !s.nm_running {
-        return (rows, cells, groups);
-    }
-    if !s.devices.is_empty() {
-        groups.push(listview::Group { title: type_lan(), first: 0 });
+        return (rows, cells);
     }
     for d in &s.devices {
         rows.push(Row::Device(d.path.clone()));
@@ -160,9 +156,6 @@ pub fn rows_for(s: &nm::Snapshot) -> (Vec<Row>, Vec<listview::Row>, Vec<listview
             vec![d.name().to_string(), type_lan(), device_status(d), d.product.clone()],
         ));
     }
-    if !s.vpns.is_empty() {
-        groups.push(listview::Group { title: type_vpn(), first: s.devices.len() });
-    }
     for v in &s.vpns {
         rows.push(Row::Vpn(v.conn_path.clone()));
         cells.push(listview::Row::new(
@@ -170,7 +163,7 @@ pub fn rows_for(s: &nm::Snapshot) -> (Vec<Row>, Vec<listview::Row>, Vec<listview
             vec![v.name.clone(), type_vpn(), vpn_status(v), nm::vpn_kind_label(&v.kind)],
         ));
     }
-    (rows, cells, groups)
+    (rows, cells)
 }
 
 fn device_status(d: &nm::Device) -> String {
@@ -432,7 +425,7 @@ impl Folder {
     /// The selection follows its row's path. `vpn_icon` is the theme's "network-vpn" at [`art_px`];
     /// without it a VPN row gets the wired icon's VPN badge.
     pub fn refresh(&mut self, s: &nm::Snapshot, vpn_icon: Option<Canvas>) {
-        let (rows, mut cells, _) = rows_for(s);
+        let (rows, mut cells) = rows_for(s);
         let slot = art_px(self.icon_px);
         let px = slot * self.icon_scale;
         let art = |icon, vpn| {
@@ -1012,38 +1005,33 @@ mod tests {
     }
 
     #[test]
-    fn rows_for_groups_devices_then_vpns() {
-        let (rows, cells, groups) = rows_for(&snapshot());
-        assert_eq!(
-            rows,
-            vec![
-                Row::Device("/dev/1".into()),
-                Row::Device("/dev/2".into()),
-                Row::Vpn("/settings/7".into()),
-            ]
-        );
-        assert_eq!(cells.len(), 3);
-        assert_eq!(
-            groups,
-            vec![
-                listview::Group { title: type_lan(), first: 0 },
-                listview::Group { title: type_vpn(), first: 2 },
-            ]
-        );
-        let s = nm::Snapshot { vpns: vec![], ..snapshot() };
-        let (rows, _, groups) = rows_for(&s);
-        assert_eq!(rows.len(), 2);
-        assert_eq!(groups.len(), 1);
-        let (rows, cells, groups) = rows_for(&nm::Snapshot::default());
-        assert!(rows.is_empty() && cells.is_empty() && groups.is_empty());
-        let gone = nm::Snapshot { nm_running: false, ..snapshot() };
-        let (rows, cells, groups) = rows_for(&gone);
-        assert!(rows.is_empty() && cells.is_empty() && groups.is_empty());
+    fn devices_come_first_then_vpns_each_under_its_heading() {
+        let mut f = folder();
+        let rows = [
+            Row::Device("/dev/1".into()),
+            Row::Device("/dev/2".into()),
+            Row::Vpn("/settings/7".into()),
+        ];
+        assert_eq!(f.rows, rows);
+        assert_eq!(f.list.view.rows.len(), 3);
+        let [lan, vpn] = [type_lan(), type_vpn()]
+            .map(|t| move |first| listview::Group { title: t.clone(), first });
+        assert_eq!(f.list.view.groups, [lan(0), vpn(2)]);
+        for (s, groups) in [
+            (nm::Snapshot { vpns: vec![], ..snapshot() }, vec![lan(0)]),
+            (nm::Snapshot { devices: vec![], ..snapshot() }, vec![vpn(0)]),
+            (nm::Snapshot::default(), vec![]),
+            (nm::Snapshot { nm_running: false, ..snapshot() }, vec![]),
+        ] {
+            f.refresh(&s, None);
+            assert_eq!(f.list.view.groups, groups);
+            assert_eq!(f.rows.is_empty(), groups.is_empty());
+        }
     }
 
     #[test]
     fn rows_show_the_status_strings() {
-        let (_, cells, _) = rows_for(&snapshot());
+        let (_, cells) = rows_for(&snapshot());
         assert_eq!(
             cells[0].cells,
             vec![
@@ -1069,7 +1057,7 @@ mod tests {
         let mut s = snapshot();
         s.vpns[0].state = nm::VpnState::Up;
         s.devices[0].managed = false;
-        let (_, cells, _) = rows_for(&s);
+        let (_, cells) = rows_for(&s);
         assert_eq!(cells[0].cells[2], "Disabled");
         assert_eq!(cells[2].cells[2], "Connected");
     }
