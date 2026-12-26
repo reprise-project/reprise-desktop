@@ -202,9 +202,7 @@ fn chooser_ok_runs_the_program_on_release() {
 
 #[test]
 fn ok_on_a_browsed_program_runs_it_on_the_file() {
-    let _guard = lock(&TRASH_ENV);
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(dir.path());
+    let dir = OwnBin::new();
     std::fs::write(dir.path().join("b.txt"), "").unwrap();
     let (mut ctx, mut ex) = folder_window(dir.path());
     ex.choose_program_for(&dir.path().join("b.txt"), None, &mut ctx);
@@ -231,9 +229,7 @@ fn ok_on_a_browsed_program_runs_it_on_the_file() {
 
 #[test]
 fn a_program_that_cannot_be_kept_says_so_before_the_file_opens() {
-    let _guard = lock(&TRASH_ENV);
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(dir.path());
+    let dir = OwnBin::new();
     let file = dir.path().join("b.txt");
     std::fs::write(&file, "").unwrap();
     std::fs::create_dir_all(dir.path().join("config/mimeapps.list")).unwrap();
@@ -1607,9 +1603,7 @@ fn a_player_adds_files_by_its_enqueue_action_or_its_own_switch() {
 
 #[test]
 fn a_sheet_open_before_the_lists_names_the_program_kept_for_its_ending() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let list = home.path().join("config/mimeapps.list");
     let text = "[Default Applications]\napplication/x-extension-zzq=mail.desktop\n";
     std::fs::write(&list, text).expect("write the list");
@@ -1635,9 +1629,7 @@ fn a_sheet_open_before_the_lists_names_the_program_kept_for_its_ending() {
 
 #[test]
 fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_gone() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let list = home.path().join("config/mimeapps.list");
     let text = "[Default Applications]\ntext/plain=mail.desktop\n";
     std::fs::write(&list, text).expect("write the list");

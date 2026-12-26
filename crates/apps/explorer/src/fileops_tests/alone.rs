@@ -87,11 +87,8 @@ fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
 
 #[test]
 fn delete_asks_then_trashes_and_erase_asks_then_removes() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let dir = home.path().join("folder");
-    std::fs::create_dir(&dir).expect("mkdir");
+    let home = OwnBin::new();
+    let dir = home.folder();
     let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
     for f in [&a, &b] {
         std::fs::write(f, "x").expect("write");
@@ -123,9 +120,7 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
 
 #[test]
 fn a_cancelled_delete_question_ends_the_process_and_keeps_the_file() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let a = home.path().join("a.txt");
     std::fs::write(&a, "x").expect("write");
     let mut ctx = test_ctx();
@@ -138,9 +133,7 @@ fn a_cancelled_delete_question_ends_the_process_and_keeps_the_file() {
 
 #[test]
 fn empty_bin_counts_every_bin_asks_and_empties_them() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let mut ctx = test_ctx();
     let mut app = started(&["--empty-bin".as_ref()]);
     run_out(&mut app, &mut ctx);
@@ -366,9 +359,7 @@ fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
 #[test]
 fn undo_of_a_copy_asks_first_and_the_process_ends_when_the_box_closes() {
     use reprisefs::undo::{SharedUndo, Undoable, landed};
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let home = OwnBin::new();
     let copy = home.path().join("a.txt");
     std::fs::write(&copy, "1").expect("write");
     let undos = SharedUndo::at(home.path().join("reprise-undo"));

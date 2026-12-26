@@ -67,10 +67,10 @@ fn app(name: &str, id: &str, mimes: &[&str]) -> AppEntry {
 /// Points `$XDG_DATA_HOME` at `dir` and `$XDG_CONFIG_HOME` at `dir/config` (the test's Recycle Bin
 /// settings), with no drives (only the home trash is listed), and puts back the scratch home on drop
 /// so a test cannot leave the process pointing at a deleted tempdir. Held under [`TRASH_ENV`].
-pub(crate) struct DataHome(Vec<(&'static str, Option<std::ffi::OsString>)>);
+struct DataHome(Vec<(&'static str, Option<std::ffi::OsString>)>);
 
 impl DataHome {
-    pub(crate) fn set(dir: &Path) -> Self {
+    fn set(dir: &Path) -> Self {
         crate::tests::test_env();
         let vars = [("XDG_DATA_HOME", dir.to_path_buf()), ("XDG_CONFIG_HOME", dir.join("config"))];
         let was = vars.iter().map(|(name, _)| (*name, std::env::var_os(name))).collect();
@@ -82,11 +82,6 @@ impl DataHome {
         crate::tests::write_config(&config, "# None set.\n");
         reprisefs::configfile::set_path(Some(config));
         Self(was)
-    }
-
-    fn recycle_bin(&self, keys: &str) {
-        let path = reprisefs::configfile::path();
-        crate::tests::write_config(&path, &format!("[recycle_bin]\n{keys}"));
     }
 }
 
@@ -102,6 +97,50 @@ impl Drop for DataHome {
                 }
             }
         }
+    }
+}
+
+/// A temp dir with a Recycle Bin of its own, which one test has at a time.
+pub(crate) struct OwnBin {
+    _home: DataHome,
+    _turn: std::sync::MutexGuard<'static, ()>,
+    dir: tempfile::TempDir,
+}
+
+impl OwnBin {
+    pub(crate) fn new() -> OwnBin {
+        let turn = lock(&TRASH_ENV);
+        let dir = tempfile::tempdir().expect("a temp dir");
+        OwnBin { _home: DataHome::set(dir.path()), _turn: turn, dir }
+    }
+
+    /// Makes a folder beside the bin.
+    fn folder(&self) -> PathBuf {
+        let folder = self.path().join("folder");
+        std::fs::create_dir(&folder).expect("mkdir");
+        folder
+    }
+
+    fn recycle_bin(&self, keys: &str) {
+        let path = reprisefs::configfile::path();
+        crate::tests::write_config(&path, &format!("[recycle_bin]\n{keys}"));
+    }
+
+    fn names(&self) -> Vec<String> {
+        let files = self.path().join("Trash/files");
+        let mut names: Vec<_> = (std::fs::read_dir(files).into_iter().flatten())
+            .map(|e| e.expect("read").file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl std::ops::Deref for OwnBin {
+    type Target = tempfile::TempDir;
+
+    fn deref(&self) -> &tempfile::TempDir {
+        &self.dir
     }
 }
 

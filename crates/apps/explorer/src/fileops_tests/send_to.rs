@@ -35,9 +35,7 @@ fn send_to_zip_packs_the_set_into_one_zip_named_after_the_folder() {
 
 #[test]
 fn send_to_a_folder_copies_on_a_job() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let _home = OwnBin::new();
     let dir = tempfile::tempdir().expect("a temp dir");
     let dest = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
@@ -162,11 +160,8 @@ fn a_selected_folder_greys_mail_recipient_and_sends_no_mail() {
 
 #[test]
 fn mail_recipient_with_a_browser_for_mail_shows_a_box_and_runs_nothing() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
-    let d = home.path().join("folder");
-    std::fs::create_dir(&d).expect("mkdir");
+    let home = OwnBin::new();
+    let d = home.folder();
     std::fs::write(d.join("a.png"), "1").expect("write");
     let list = "[Default Applications]\nx-scheme-handler/mailto=firefox.desktop\n";
     std::fs::write(home.path().join("config/mimeapps.list"), list).expect("write");
@@ -215,9 +210,7 @@ fn mail_recipient_before_the_lists_are_read_leaves_the_program_to_xdg_email() {
 
 #[test]
 fn a_put_of_shortcuts_runs_as_making_shortcuts() {
-    let _guard = lock(&TRASH_ENV);
-    let home = tempfile::tempdir().expect("a temp dir");
-    let _data_home = DataHome::set(home.path());
+    let _home = OwnBin::new();
     let dir = tempfile::tempdir().expect("a temp dir");
     let dest = tempfile::tempdir().expect("a temp dir");
     let paths: Vec<PathBuf> = ["a.txt", "b.txt"].iter().map(|n| dir.path().join(n)).collect();

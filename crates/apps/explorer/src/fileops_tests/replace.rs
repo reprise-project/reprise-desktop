@@ -1,38 +1,5 @@
 use super::*;
 
-/// A temp dir that also holds the Recycle Bin, one test at a time.
-pub(super) struct OwnBin {
-    _home: DataHome,
-    _turn: std::sync::MutexGuard<'static, ()>,
-    dir: tempfile::TempDir,
-}
-
-impl OwnBin {
-    pub(super) fn new() -> OwnBin {
-        let turn = crate::tests::TRASH_ENV.lock();
-        let turn = turn.unwrap_or_else(std::sync::PoisonError::into_inner);
-        let dir = tempfile::tempdir().expect("a temp dir");
-        OwnBin { _home: DataHome::set(&dir.path().join("home")), _turn: turn, dir }
-    }
-
-    fn names(&self) -> Vec<String> {
-        let files = self.path().join("home/Trash/files");
-        let mut names: Vec<_> = (std::fs::read_dir(files).into_iter().flatten())
-            .map(|e| e.expect("read").file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        names
-    }
-}
-
-impl std::ops::Deref for OwnBin {
-    type Target = tempfile::TempDir;
-
-    fn deref(&self) -> &tempfile::TempDir {
-        &self.dir
-    }
-}
-
 pub(super) fn paste_onto_taken_names(
     ctx: &mut repriseapp::Ctx,
 ) -> (OwnBin, std::path::PathBuf, Explorer) {
@@ -355,7 +322,7 @@ fn a_paste_and_its_redo_each_make_room_in_the_bin() {
         ex.dialog_event(alt('s'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
-    t._home.recycle_bin("max_percent = 1\n");
+    t.recycle_bin("max_percent = 1\n");
     let fifth = reprisefs::bincap::drive_size(t.path()) / 500;
     let sized = |path: std::path::PathBuf, fifths: u64| {
         let file = std::fs::File::create(&path).expect("create");
@@ -391,7 +358,7 @@ fn a_paste_over_a_file_gone_for_good_says_so_and_leaves_nothing_earlier_to_undo(
         ex.dialog_event(alt('s'), &mut ctx);
     }
     ex.finish_puts(&mut ctx);
-    t._home.recycle_bin("remove_immediately = true\n");
+    t.recycle_bin("remove_immediately = true\n");
     let earlier = copied_earlier(&dest, &mut ex);
     let paths = vec![t.path().join("src/a.txt")];
     ex.run(Command::Paste, &mut ctx);
