@@ -622,28 +622,11 @@ fn interlaced_grey_png(side: u32, v: u8) -> Vec<u8> {
         b = (b + a) % 65521;
     }
     z.extend((b << 16 | a).to_be_bytes());
-    let crc = |bytes: &[u8]| {
-        let mut c = 0xffff_ffffu32;
-        for &b in bytes {
-            c ^= u32::from(b);
-            for _ in 0..8 {
-                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
-            }
-        }
-        !c
-    };
+    let ihdr = [&side.to_be_bytes()[..], &side.to_be_bytes(), &[8, 0, 0, 0, 1]].concat();
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    let mut chunk = |kind: &[u8; 4], data: &[u8]| {
-        let body: Vec<u8> = kind.iter().chain(data).copied().collect();
-        png.extend((data.len() as u32).to_be_bytes());
-        png.extend(&body);
-        png.extend(crc(&body).to_be_bytes());
-    };
-    let ihdr: Vec<u8> =
-        (side.to_be_bytes().into_iter()).chain(side.to_be_bytes()).chain([8, 0, 0, 0, 1]).collect();
-    chunk(b"IHDR", &ihdr);
-    chunk(b"IDAT", &z);
-    chunk(b"IEND", &[]);
+    for (kind, data) in [(b"IHDR", &ihdr[..]), (b"IDAT", &z), (b"IEND", &[])] {
+        png.extend(reprisefs::pngturn::chunk(*kind, data).unwrap());
+    }
     png
 }
 
