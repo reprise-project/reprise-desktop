@@ -886,6 +886,11 @@ fn copy_metered(
     if sparse {
         dst.set_len(len)?;
     }
-    meter.wrote_file(dst, len, back.used());
+    let windowed = back.used();
+    // A small file is left to the flush of the whole drive, which cannot name one it lost.
+    if windowed && crate::jobs::flushes_at_end(dst) {
+        back.finish(dst, len, meter)?;
+    }
+    meter.wrote_file(dst, len, windowed);
     Ok(len)
 }

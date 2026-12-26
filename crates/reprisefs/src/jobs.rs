@@ -2301,6 +2301,20 @@ mod tests {
                 "the item lands, then the flush's failure comes before Finished: {got:?}"
             );
         }
+
+        // Off another file system, as one that shares blocks copies none.
+        let (from, t) = (tempfile::tempdir_in("/dev/shm").unwrap(), tempfile::tempdir().unwrap());
+        let large = from.path().join("large");
+        std::fs::write(&large, vec![1; 2 * progress::WINDOW as usize + 1]).unwrap();
+        let (wtx, woke) = channel();
+        let dest = t.path().to_path_buf();
+        let job = PutJob::start(vec![item(large, DropOp::Copy)], dest, move || _ = wtx.send(()));
+        let got = run(job, woke);
+        assert!(
+            matches!(&got[0], PutEvent::Failed { index: 0, error, .. } if error.to_string() == eio),
+            "a large file whose end is not on the drive is told by its name: {got:?}"
+        );
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0, "and leaves no damaged copy");
     }
 
     #[test]
