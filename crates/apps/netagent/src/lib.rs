@@ -562,7 +562,7 @@ mod tests {
             (Secret::KeyPassword, None),
             pin(CardObject::ClientCert, "A"),
             pin(CardObject::CaCert, "A"),
-            pin(CardObject::Key, "B"),
+            pin(CardObject::Key, "R&D"),
         ]);
         get_asked(&mut app, 1, "u-1", Instant::now(), asked);
         app.sync_box(&mut ctx);
@@ -571,6 +571,8 @@ mod tests {
             .filter(|i| matches!(i.control, form::Control::Edit { .. }))
             .count();
         assert_eq!(edits, 3);
+        let label = b.form.label("key2_l").expect("the second card's label");
+        assert_eq!(reprisekit::text::split_mnemonic(label), ("PIN for R&D:".into(), None));
         for (id, text) in [("key", "pw"), ("key1", "1111"), ("key2", "2222")] {
             b.form.focus_id(id);
             for c in text.chars() {
