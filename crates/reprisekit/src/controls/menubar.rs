@@ -168,7 +168,7 @@ fn draw_framed(
     if !banded {
         st.draw(c, lay.bar.scaled(s), Part::MenuBar, State::Normal, s);
     }
-    let rest = if p.active { cs.menu_text } else { cs.gray_text };
+    let rest = if p.active || st.high_contrast { cs.menu_text } else { cs.gray_text };
     let lit = |state| st.text_color(Part::MenuBarItem, state).unwrap_or(rest);
     let hot = hot.filter(|_| open.is_none());
     for (i, (t, r)) in titles.iter().zip(&lay.frames).enumerate() {

@@ -34,6 +34,12 @@ pub fn note_ink(p: &Paint, ground: Color, main: Color) -> Color {
         .unwrap_or(main)
 }
 
+/// A list's word about itself, such as that it is empty, or a cue in italics: `main` on High
+/// Contrast's glass, else greyed.
+pub fn message_ink(p: &Paint, main: Color) -> Color {
+    if crate::look::panel::in_contrast(p) { main } else { p.cs.gray_text }
+}
+
 /// True when the look boxes its items, whether or not `m` draws anything. A selection greys with
 /// `m.dim` or in an inactive window; `r` is device px.
 pub fn draw_item(c: &mut Canvas, p: &Paint, r: Rect, m: Mark) -> bool {

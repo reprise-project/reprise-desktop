@@ -54,7 +54,7 @@ pub fn shadow_part(d: i32) -> PartImage {
     img
 }
 
-const TODAY: LightBox =
+pub(super) const TODAY: LightBox =
     LightBox { radius: 2.0, ..opaque(0x0066CC, (0xF2F8FF, 0xDFEEFF), (0xECF5FF, 0xD0E5FF)) };
 
 const TODAY_HOT: LightBox =

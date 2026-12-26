@@ -628,7 +628,7 @@ fn draw_gutter_menu(
             s,
         );
         if let Some(d) = detail.as_ref().filter(|_| !detail_unseen) {
-            let ink = if *enabled && !lit { m.greyed } else { fg };
+            let ink = if *enabled && !lit && !st.high_contrast { m.greyed } else { fg };
             let gap = DETAIL_GAP * s;
             draw_detail(canvas, text, text_rect, (&shown, *bold), d, ink, size, gap);
         }

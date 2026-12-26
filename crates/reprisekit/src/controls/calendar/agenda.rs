@@ -192,7 +192,8 @@ pub(super) fn draw(
                 text.draw(c, inner, &row_label(*row), false, ink, Align::Left, px);
             }
             Row::Empty => {
-                text.draw(c, inner, &row_label(*row), false, cs.gray_text, Align::Left, px);
+                let ink = item::message_ink(p, cs.button_text);
+                text.draw(c, inner, &row_label(*row), false, ink, Align::Left, px);
             }
         }
     }
