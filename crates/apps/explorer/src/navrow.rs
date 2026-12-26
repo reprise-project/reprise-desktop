@@ -86,9 +86,7 @@ impl Explorer {
             ChromeTip::Nav(h) => {
                 let to = match h {
                     navbuttons::Hit::Back => self.back_rows().into_iter().next().map(|(t, _)| t),
-                    navbuttons::Hit::Forward => {
-                        (self.history.forward_list().first()).map(|p| self.title_of(p))
-                    }
+                    navbuttons::Hit::Forward => self.history.peek(1).map(|p| self.title_of(p)),
                     navbuttons::Hit::Recent => None,
                 };
                 Some(navbuttons::tip(h, to.as_deref()))
@@ -268,9 +266,8 @@ impl Explorer {
     /// those behind, nearest first.
     fn open_recent(&mut self, under: reprisekit::raster::Rect, ctx: &Ctx) -> Reply {
         let mut m = Menu::default();
-        let ahead = self.history.forward_list();
-        for (n, p) in ahead.iter().enumerate().rev() {
-            m.row(MenuItem::entry(self.title_of(p)), Command::GoForward(n + 1));
+        for (title, cmd) in self.place_rows(1).into_iter().rev() {
+            m.row(MenuItem::entry(title), cmd);
         }
         let here = MenuItem::entry(self.title_of(&self.place)).checked(true).radio(true);
         m.row(here, Command::Nothing);

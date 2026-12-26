@@ -209,10 +209,10 @@ fn back_forward_and_the_recent_places_walk_the_history() {
     let ev = d.jump(-1);
     assert!(matches!(ev, Event::NeedListing(DOCS)));
     d.set_listing(docs(vec![]));
-    assert_eq!((d.history.clone(), d.forward.clone()), (vec![], vec![40, WORK]));
+    assert_eq!(walked(&d), [(2, 40), (1, WORK), (0, DOCS)]);
     assert!(matches!(d.jump(2), Event::NeedListing(40)));
     d.set_listing(folder(40, None, vec![]));
-    assert_eq!((d.history.clone(), d.forward.clone()), (vec![DOCS, WORK], vec![]));
+    assert_eq!(walked(&d), [(0, 40), (-1, WORK), (-2, DOCS)]);
 }
 
 #[test]
@@ -450,7 +450,7 @@ fn a_star_or_question_mark_narrows_the_view_to_the_names_it_matches_whole() {
     typed(&mut d, "*.txt");
     assert_eq!(names(&d), ["notes.txt", "Report.txt"]);
     assert_eq!(d.shell.note, None, "*.txt has hits");
-    let id = d.folder.expect("a folder shown");
+    let id = d.folder().expect("a folder shown");
     let relisted = ["Letters", "a.txt.bak", "notes.txt"].map(|n| match n {
         "Letters" => dir(n),
         n => file(n),

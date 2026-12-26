@@ -28,6 +28,7 @@ use crate::controls::placesbar::{self, Place, PlacesBar};
 use crate::controls::scrollbar::ThumbDrag;
 use crate::controls::shellview::{self, Mode, ShellView};
 use crate::controls::toolbar::{self, ToolBar};
+use crate::history::History;
 use crate::pointer::{Nav, PartCarry};
 use crate::raster::{Canvas, Rect};
 use crate::selection::Mods;
@@ -507,7 +508,7 @@ struct Layout {
     chrome: Option<chrome::Layout>,
 }
 
-/// The Open/Save As file dialog; owns its focus order and history stack.
+/// The Open/Save As file dialog; owns its focus order and history.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileDlg {
     fields: Fields,
@@ -527,18 +528,14 @@ pub struct FileDlg {
     /// File name's path completion, relative names from the open folder.
     complete: PathComplete,
     filetype: Combo,
-    folder: Option<FolderId>,
     parent: Option<FolderId>,
     crumbs: Vec<Crumb>,
     /// The folder icon Look in's rows wear ([`FileDlg::set_folder_icon`]).
     folder_icon: Option<Canvas>,
-    history: Vec<FolderId>,
-    /// The folders Back left, newest last; a folder entered any other
-    /// way clears them.
-    forward: Vec<FolderId>,
-    /// The folder Back, Forward or the recent places asked for, not listed yet, and how many steps
-    /// from the folder shown it lies ([`FileDlg::visited`]).
-    jumping: Option<(FolderId, i32)>,
+    /// None until the first folder lands.
+    history: Option<History<FolderId>>,
+    /// The steps to the folder Back, Forward or the recent places asked for, not listed yet.
+    jumping: isize,
     focus: Focus,
     /// Whether the host's window has the keyboard ([`FileDlg::set_keyboard`]).
     keyboard: bool,
@@ -765,13 +762,11 @@ impl FileDlg {
             wheel: PartCarry::default(),
             place_folders: Vec::new(),
             pinned_entries: Vec::new(),
-            folder: None,
             parent: None,
             crumbs: vec![],
             folder_icon: None,
-            history: vec![],
-            forward: vec![],
-            jumping: None,
+            history: None,
+            jumping: 0,
             focus: Focus::FileName,
             keyboard: true,
             toolbar_at: TOOLBAR_UP,
@@ -807,7 +802,7 @@ impl FileDlg {
         dlg
     }
 
-    /// The outgoing folder goes onto history (forward after Back). A relist of the folder shown
+    /// A relist of the folder shown
     /// keeps the view and a menu whose rows still do the same; it waits behind search results.
     pub fn set_listing(&mut self, folder: Folder) {
         self.land(folder, false);
@@ -821,7 +816,7 @@ impl FileDlg {
     }
 
     fn land(&mut self, folder: Folder, by_use: bool) {
-        let same = self.folder == Some(folder.id);
+        let same = self.folder() == Some(folder.id);
         if same && self.found_shown() {
             self.chrome.unsearched = Some(folder.entries);
             return;
@@ -834,18 +829,14 @@ impl FileDlg {
         if !same {
             self.expected = None;
             self.end_found();
-        }
-        let left = self.folder.filter(|_| !same);
-        if left.is_some() {
             self.complete.forget();
         }
-        match (self.jumping.take(), left) {
-            (Some((to, steps)), _) if to == folder.id => self.step_along(steps),
-            (_, Some(left)) => {
-                self.history.push(left);
-                self.forward.clear();
-            }
-            _ => {}
+        let steps = std::mem::take(&mut self.jumping);
+        match &mut self.history {
+            None => self.history = Some(History::new(folder.id)),
+            Some(h) if h.peek(steps) == Some(&folder.id) => _ = h.go(steps),
+            Some(_) if same => {}
+            Some(h) => h.visit(folder.id),
         }
         self.parent = folder.parent;
         // The deepest row naming the folder: `/` is Computer and, under it, its drive.
@@ -853,7 +844,6 @@ impl FileDlg {
             .unwrap_or(folder.crumbs.len().saturating_sub(1));
         self.crumbs = folder.crumbs;
         self.lookin = Combo::with_items(self.lookin_items(), selected, 8);
-        self.folder = Some(folder.id);
         self.light_place();
         self.shell.set_entries(folder.entries);
         match (by_use, self.used_aside) {
@@ -1387,7 +1377,7 @@ impl FileDlg {
         if self.place_folders.is_empty() {
             return;
         }
-        let shown = self.folder;
+        let shown = self.folder();
         self.places.selected =
             shown.and_then(|f| self.place_folders.iter().position(|p| *p == Some(f)));
     }
@@ -1439,7 +1429,7 @@ impl FileDlg {
     }
 
     fn sync_toolbar(&mut self) {
-        let at = self.jumping.map_or(0, |(_, steps)| steps);
+        let at = self.jumping;
         let (back, forward) = (self.visited(at - 1).is_some(), self.visited(at + 1).is_some());
         let buttons = &mut self.chrome.nav.buttons;
         (buttons.can_back, buttons.can_forward) = (back, forward);
@@ -1451,57 +1441,36 @@ impl FileDlg {
         }
     }
 
-    /// The folder `steps` ahead of the one shown, or behind it when negative.
-    fn visited(&self, steps: i32) -> Option<FolderId> {
-        let stack = match steps {
-            0 => return self.folder,
-            ..0 => &self.history,
-            1.. => &self.forward,
-        };
-        let at = stack.len().checked_sub(steps.unsigned_abs() as usize)?;
-        stack.get(at).copied()
-    }
-
-    /// The folder shown moves `steps` as in [`FileDlg::visited`]; those passed go to the other
-    /// stack.
-    fn step_along(&mut self, steps: i32) {
-        let (from, to) = match steps < 0 {
-            true => (&mut self.history, &mut self.forward),
-            false => (&mut self.forward, &mut self.history),
-        };
-        to.extend(self.folder);
-        for _ in 1..steps.unsigned_abs() {
-            to.extend(from.pop());
-        }
-        from.pop();
+    fn visited(&self, steps: isize) -> Option<FolderId> {
+        self.history.as_ref()?.peek(steps).copied()
     }
 
     /// One step from the folder shown, or from the one a jump under way goes to.
     pub fn nav(&mut self, nav: Nav) -> Event {
-        let at = self.jumping.map_or(0, |(_, steps)| steps);
         self.jump(match nav {
-            Nav::Back => at - 1,
-            Nav::Forward => at + 1,
+            Nav::Back => self.jumping - 1,
+            Nav::Forward => self.jumping + 1,
         })
     }
 
-    /// Asks for the folder `steps` from the one shown ([`FileDlg::visited`]). The stacks move once
-    /// it lands; 0 calls a jump under way off.
-    fn jump(&mut self, steps: i32) -> Event {
-        if steps == 0 && self.jumping.is_none() {
+    /// Asks for the folder `steps` from the one shown. The history moves once it lands; 0 calls a
+    /// jump under way off.
+    fn jump(&mut self, steps: isize) -> Event {
+        if steps == 0 && self.jumping == 0 {
             return Event::Redraw;
         }
         let Some(to) = self.visited(steps) else {
             return Event::None;
         };
-        self.jumping = (steps != 0).then_some((to, steps));
+        self.jumping = steps;
         self.sync_toolbar();
         Event::NeedListing(to)
     }
 
     /// The host could not list `id`: a jump to it is off, and the folder shown stays.
     pub fn listing_failed(&mut self, id: FolderId) {
-        if self.jumping.take_if(|(to, _)| *to == id).is_some() {
+        if self.visited(self.jumping) == Some(id) {
+            self.jumping = 0;
             self.sync_toolbar();
         }
     }
@@ -1522,7 +1491,7 @@ impl FileDlg {
     }
 
     pub fn folder(&self) -> Option<FolderId> {
-        self.folder
+        self.visited(0)
     }
 
     pub fn file_name(&self) -> &str {

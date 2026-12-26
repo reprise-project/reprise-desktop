@@ -99,8 +99,8 @@ pub enum Command {
     Back,
     Forward,
     Up,
-    Go(usize),
-    GoForward(usize),
+    /// Along the history, back while negative.
+    Go(isize),
     Mode(Mode),
     /// Flips the direction when it is already the sort column.
     Sort(usize),
@@ -450,19 +450,15 @@ impl Explorer {
             Command::Back if self.search.shown().is_some() => {
                 self.cancel_search(ctx).unwrap_or_default()
             }
-            Command::Back => match self.history.back().cloned() {
+            Command::Back => match self.history.go(-1).cloned() {
                 Some(p) => self.return_to(p, ctx, Self::show),
                 None => Reply::none(),
             },
-            Command::Forward => match self.history.forward().cloned() {
+            Command::Forward => match self.history.go(1).cloned() {
                 Some(p) => self.show(p, ctx),
                 None => Reply::none(),
             },
             Command::Go(n) => match self.history.go(n).cloned() {
-                Some(p) => self.show(p, ctx),
-                None => Reply::none(),
-            },
-            Command::GoForward(n) => match self.history.go_forward(n).cloned() {
                 Some(p) => self.show(p, ctx),
                 None => Reply::none(),
             },

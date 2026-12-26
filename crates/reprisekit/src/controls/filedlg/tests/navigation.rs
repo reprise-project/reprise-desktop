@@ -42,21 +42,21 @@ fn a_jump_to_a_folder_that_cannot_be_listed_keeps_both_stacks() {
     assert!(matches!(d.nav(Nav::Back), Event::NeedListing(2)));
 }
 
-/// The presses, the folder asked for, the one that landed, and what then lies behind and ahead.
-type Case<'a> = (&'a [Nav], FolderId, FolderId, &'a [FolderId], &'a [FolderId]);
+/// The presses, the folder asked for, the one that landed, and the history then.
+type Case<'a> = (&'a [Nav], FolderId, FolderId, &'a [(isize, FolderId)]);
 
 #[test]
 fn a_press_while_a_folder_loads_counts_from_the_folder_asked_for() {
     const BACK: Nav = Nav::Back;
     const FORWARD: Nav = Nav::Forward;
     let cases: [Case; 5] = [
-        (&[BACK], 2, 2, &[1], &[3]),
-        (&[BACK, BACK], 1, 1, &[], &[3, 2]),
-        (&[BACK], 2, 9, &[1, 2, 3], &[]),
-        (&[BACK, BACK, FORWARD], 2, 2, &[1], &[3]),
-        (&[BACK, FORWARD], 3, 3, &[1, 2], &[]),
+        (&[BACK], 2, 2, &[(1, 3), (0, 2), (-1, 1)]),
+        (&[BACK, BACK], 1, 1, &[(2, 3), (1, 2), (0, 1)]),
+        (&[BACK], 2, 9, &[(0, 9), (-1, 3), (-2, 2), (-3, 1)]),
+        (&[BACK, BACK, FORWARD], 2, 2, &[(1, 3), (0, 2), (-1, 1)]),
+        (&[BACK, FORWARD], 3, 3, &[(0, 3), (-1, 2), (-2, 1)]),
     ];
-    for (presses, asked, landed, history, forward) in cases {
+    for (presses, asked, landed, history) in cases {
         let mut d = sample();
         for id in 1..=3 {
             d.set_listing(folder(id, None, vec![]));
@@ -69,7 +69,7 @@ fn a_press_while_a_folder_loads_counts_from_the_folder_asked_for() {
         assert_eq!(d.chrome.nav.buttons.can_back, asked > 1, "{presses:?}: Back while it loads");
         assert_eq!(d.chrome.nav.buttons.can_forward, asked < 3, "{presses:?}: and Forward");
         d.set_listing(folder(landed, None, vec![]));
-        assert_eq!((&*d.history, &*d.forward), (history, forward), "{presses:?} to {landed}");
+        assert_eq!(walked(&d), history, "{presses:?} to {landed}");
     }
 }
 

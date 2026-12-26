@@ -85,7 +85,6 @@ use repriseapp::{
 };
 use reprisebus::instance::Handoff;
 use reprisefs::folderwatch::Watch;
-use reprisefs::history::History;
 use reprisefs::listing::Item;
 use reprisefs::netshare::Address;
 use reprisefs::ops::DropOp;
@@ -102,6 +101,7 @@ use reprisekit::controls::statusbar::{self, StatusBar};
 use reprisekit::controls::taskpane::TaskPane;
 use reprisekit::controls::toolbar::ToolBar;
 use reprisekit::controls::treeview::{Style, TreeView};
+use reprisekit::history::History;
 use reprisekit::icontheme::ListingIcons;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::{Canvas, Rect};

@@ -95,6 +95,11 @@ fn multi(mode: DlgMode, multiple: bool) -> FileDlg {
 const CTRL: Mods = Mods { ctrl: true, shift: false };
 const SHIFT: Mods = Mods { ctrl: false, shift: true };
 
+/// The history, the farthest folder ahead first, each with the steps to it.
+fn walked(d: &FileDlg) -> Vec<(isize, FolderId)> {
+    d.history.iter().flat_map(|h| h.around(9)).map(|(n, &id)| (n, id)).collect()
+}
+
 fn divider_at(d: &FileDlg, r: Rect) -> (i32, i32) {
     let lay = d.shell_layout(r, &d.drawn.controls.get());
     let f = lay.frame;

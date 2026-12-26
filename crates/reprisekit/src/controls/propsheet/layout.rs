@@ -59,7 +59,6 @@ impl PropSheet {
         }
         if h > 0 {
             // A page opened while the row was off joins the history as the row comes back.
-            self.history.visit(self.tabs.open);
             self.sync_history();
         }
         self.place(self.outer);
