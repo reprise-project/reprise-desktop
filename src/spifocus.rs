@@ -59,7 +59,7 @@ pub struct Who {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     Surface,
-    /// The xdg window geometry's corner.
+    /// The xdg window geometry's corner of the toplevel, for the items of its menus too.
     Geometry,
 }
 

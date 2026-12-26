@@ -50,8 +50,8 @@ pub struct Reports {
 /// By the program itself and over AT-SPI, each with its [`Reports::epoch`].
 #[derive(Default)]
 struct Reported {
-    own: Cell<Option<(u32, Rect)>>,
-    heard: Cell<Option<(u32, Rect)>>,
+    own: Cell<Option<(u32, Rect, Origin)>>,
+    heard: Cell<Option<(u32, Rect, Origin)>>,
 }
 
 #[derive(Clone, Copy)]
@@ -61,7 +61,7 @@ enum Source {
 }
 
 impl Reported {
-    fn cell(&self, source: Source) -> &Cell<Option<(u32, Rect)>> {
+    fn cell(&self, source: Source) -> &Cell<Option<(u32, Rect, Origin)>> {
         match source {
             Source::Own => &self.own,
             Source::Heard => &self.heard,
@@ -93,18 +93,28 @@ pub fn reported(state: &State) -> Option<Rect> {
     }
     let keys = state.client_hearing_keys()?;
     let current = |surface: &WlSurface| {
-        let fresh = |p: Option<(u32, Rect)>| p.filter(|&(epoch, _)| epoch == r.epoch);
+        let fresh = |p: Option<(u32, Rect, Origin)>| p.filter(|&(epoch, ..)| epoch == r.epoch);
         with_states(surface, |s| {
             let p = s.data_map.get::<Reported>()?;
             fresh(p.own.get()).or_else(|| fresh(p.heard.get()))
         })
-        .map(|(_, rect)| (surface.clone(), rect))
+        .map(|(_, rect, origin)| (surface.clone(), rect, origin))
     };
+    let root = || find_popup_root_surface(&state.popups.find_popup(&keys)?).ok();
     // A menu open in a popup takes the keys while its program reports on the toplevel.
-    let (surface, rect) = current(&keys).or_else(|| {
-        let root = find_popup_root_surface(&state.popups.find_popup(&keys)?).ok()?;
-        current(&root)
-    })?;
+    let (surface, rect, origin) = current(&keys).or_else(|| current(&root()?))?;
+    let (surface, rect) = match origin {
+        Origin::Surface => (surface, rect),
+        Origin::Geometry => {
+            let surface = root().unwrap_or(surface);
+            let at = with_states(&surface, |s| {
+                let g = s.cached_state.get::<SurfaceCachedState>().current().geometry;
+                g.map_or((0, 0), |g| (g.loc.x, g.loc.y))
+            });
+            let (x, y) = (rect.x.saturating_add(at.0), rect.y.saturating_add(at.1));
+            (surface, clamped(Rect::new(x, y, rect.width, rect.height)))
+        }
+    };
     let local = Rectangle::new((rect.x, rect.y).into(), (rect.width, rect.height).into());
     state.surface_rect(&surface, local)
 }
@@ -165,20 +175,7 @@ pub fn heard(state: &mut State, heard: crate::spifocus::Heard) {
     if rect.width <= 0 || rect.height <= 0 {
         return;
     }
-    let at = match heard.who.origin {
-        Origin::Surface => (0, 0),
-        Origin::Geometry => with_states(&keys, |s| {
-            let g = s.cached_state.get::<SurfaceCachedState>().current().geometry;
-            g.map_or((0, 0), |g| (g.loc.x, g.loc.y))
-        }),
-    };
-    let rect = Rect::new(
-        rect.x.saturating_add(at.0),
-        rect.y.saturating_add(at.1),
-        rect.width,
-        rect.height,
-    );
-    store(state, &keys, Some(clamped(rect)), Source::Heard);
+    store(state, &keys, Some((rect, heard.who.origin)), Source::Heard);
     state.magnifier.focus_reports.last_heard = Some((heard, keys));
 }
 
@@ -191,12 +188,12 @@ fn clamped(rect: Rect) -> Rect {
     )
 }
 
-fn store(state: &mut State, surface: &WlSurface, rect: Option<Rect>, source: Source) {
+fn store(state: &mut State, surface: &WlSurface, at: Option<(Rect, Origin)>, source: Source) {
     let r = &state.magnifier.focus_reports;
     if !r.following {
         return;
     }
-    let now = rect.map(|rect| (r.epoch, rect));
+    let now = at.map(|(rect, origin)| (r.epoch, rect, origin));
     let was = with_states(surface, |s| {
         s.data_map.get_or_insert(Reported::default).cell(source).replace(now)
     });
@@ -244,14 +241,15 @@ impl Dispatch2<RepriseFocusV1, State> for FocusData {
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        let (surface, rect) = match request {
+        let (surface, at) = match request {
             reprise_focus_v1::Request::Destroy => return,
             reprise_focus_v1::Request::Set { surface, x, y, width, height } => {
-                (surface, Some(clamped(Rect::new(x, y, width, height))))
+                let rect = clamped(Rect::new(x, y, width, height));
+                (surface, Some((rect, Origin::Surface)))
             }
             reprise_focus_v1::Request::Clear { surface } => (surface, None),
         };
-        store(state, &surface, rect, Source::Own);
+        store(state, &surface, at, Source::Own);
     }
 }
 
@@ -475,14 +473,24 @@ mod tests {
     #[test]
     fn a_focus_counted_from_the_window_geometry_is_moved_by_the_geometrys_corner() {
         let (mut h, mut c, _frame, pid) = zoomed_window(false);
+        let keys = h.state.client_hearing_keys().expect("the window hears the keys");
+        let id = h.state.window_for_surface(&keys).expect("its window");
         let shell = &c.side.shells[0];
         shell.xdg.set_window_geometry(10, 12, 580, 476);
         shell.surface.commit();
         h.roundtrip(&mut c);
         let mut heard = heard_at(pid, 500, 400, 80, 24);
         heard.who.origin = Origin::Geometry;
+        crate::focusproto::heard(&mut h.state, heard.clone());
+        let want = on_screen(&h, 510, 412, 80, 24);
+        assert_eq!(held(&h), want);
+
+        let t = crate::harness::Toplevel { id, shell: 0 };
+        h.map_popup_with(&mut c, t, 120, 90, |p| p.set_anchor_rect(300, 200, 1, 1));
+        assert_ne!(h.state.client_hearing_keys(), Some(keys), "the menu takes the keys");
+        heard.at = std::time::Instant::now();
         crate::focusproto::heard(&mut h.state, heard);
-        assert_eq!(held(&h), on_screen(&h, 510, 412, 80, 24));
+        assert_eq!(held(&h), want, "an item of the window's menu");
     }
 
     #[test]
