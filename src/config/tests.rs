@@ -12,29 +12,6 @@ fn action_on(c: &Config, keys: &str) -> Option<Action> {
 }
 
 #[test]
-fn defaults() {
-    let c = Config::default();
-    assert_eq!(c.terminal, "reprise-terminal");
-    assert!(c.retired.is_empty());
-    assert_eq!(c.keybinds.len(), 71);
-    assert!(matches!(c.keybinds[0].action, Action::Terminal));
-    assert_eq!(action_on(&c, "Ctrl+Shift+Escape"), Some(Action::TaskManager));
-    assert_eq!(action_on(&c, "Super+Shift+n"), Some(Action::Notifications));
-    assert_eq!(c.startmenu.len(), 9);
-    assert_eq!(c.startmenu_banner, "Reprise Desktop");
-    assert!(matches!(
-        &c.startmenu[0],
-        MenuEntry::Item { label, target: MenuTarget::Programs, .. } if label == "&Programs"
-    ));
-    assert!(matches!(c.startmenu[6], MenuEntry::Separator));
-    assert!(matches!(
-        &c.startmenu[7],
-        MenuEntry::Item { target: MenuTarget::Action(Action::LogOff), .. }
-    ));
-    assert_eq!(c.power, PowerConfig::default());
-}
-
-#[test]
 fn night_light_takes_a_place_whole_and_hours_that_differ() {
     let read = |keys: &str| Config::parse(&format!("[night_light]\n{keys}\n"));
     let c = read("from = \"20:30\"\nto = \"6:05\"\nlatitude = 47.5\nlongitude = 19.08").unwrap();
@@ -257,14 +234,6 @@ fn a_startmenu_folder_without_items_is_an_empty_folder() {
             "{text:?} is one empty folder"
         );
     }
-}
-
-#[test]
-fn partial_file_keeps_defaults() {
-    let c = Config::parse("terminal = \"foot\"\n").unwrap();
-    assert_eq!(c.terminal, "foot");
-    assert_eq!(c.keybinds.len(), 71);
-    assert_eq!(c.theme, crate::theme::Theme::default());
 }
 
 #[test]

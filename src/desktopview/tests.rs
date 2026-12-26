@@ -701,90 +701,91 @@ fn a_launchers_name_key_moves_to_its_file_name_once() {
     assert!(!migrate_launcher_keys(&entries, &mut positions));
 }
 
+/// A row is its label with `&` before the access key, ` >` behind a submenu's, `*` before a bold
+/// one and brackets around a greyed one; `-` is a separator.
+#[track_caller]
+fn assert_rows(
+    menu: (Vec<MenuItem>, Vec<Option<DesktopCommand>>),
+    want: &[(&str, Option<DesktopCommand>)],
+) {
+    let text = |item: &MenuItem| {
+        let MenuItem::Entry { label, mnemonic, enabled, submenu, bold, .. } = item else {
+            return "-".to_string();
+        };
+        let mut row = label.clone();
+        if let Some(at) = mnemonic {
+            row.insert(*at, '&');
+        }
+        let row = format!("{}{row}{}", ["", "*"][*bold as usize], ["", " >"][*submenu as usize]);
+        if *enabled { row } else { format!("({row})") }
+    };
+    let got: Vec<_> = menu.0.iter().map(text).zip(menu.1).collect();
+    let want: Vec<_> = want.iter().map(|(row, c)| (row.to_string(), c.clone())).collect();
+    assert_eq!(got, want);
+}
+
 #[test]
-fn recycle_bin_menu_greys_empty_and_entry_cannot_be_trashed() {
+fn the_recycle_bins_menu_greys_empty_when_the_bin_is_empty() {
     use DesktopCommand::*;
-    let (items, commands) = bin_menu(true);
-    assert_eq!(
-        commands,
-        vec![
-            Some(Open),
-            Some(Explore),
-            None,
-            None,
-            Some(CreateShortcut),
-            None,
-            Some(BinProperties)
-        ]
-    );
-    assert!(
-        matches!(&items[2], MenuItem::Entry { enabled: false, label, .. } if label == "Empty Recycle Bin")
-    );
-    assert!(matches!(items[0], MenuItem::Entry { bold: true, .. }));
-    let (_, commands) = bin_menu(false);
-    assert_eq!(commands[2], Some(EmptyBin));
-    let (items, commands) = place_menu(desktop::Place::Documents, true, None);
-    let folder_rows = vec![
-        Some(Open),
-        Some(Explore),
-        Some(OpenTerminal),
-        None,
-        Some(Copy),
-        None,
-        Some(CreateShortcut),
-        Some(Trash),
-        Some(Rename),
-        None,
-        Some(IconProperties),
-    ];
-    assert_eq!(commands, folder_rows);
-    assert_eq!(place_menu(desktop::Place::Home, true, None), (items, commands));
-    let (items, commands) = place_menu(desktop::Place::Computer, false, None);
-    assert_eq!(
-        commands,
-        vec![
-            Some(Open),
-            None,
-            Some(CreateShortcut),
-            Some(Trash),
-            Some(Rename),
-            None,
-            Some(RepriseSettings),
-            Some(AboutReprise),
-        ]
-    );
-    let rows: Vec<(String, Option<usize>, bool)> = items
-        .iter()
-        .filter_map(|i| match i {
-            MenuItem::Entry { label, mnemonic, bold, .. } => {
-                Some((label.clone(), *mnemonic, *bold))
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        rows,
+    let rows = |empty_bin| {
         [
-            ("Open".to_string(), Some(0), true),
-            ("Create Shortcut".to_string(), Some(7), false),
-            ("Delete".to_string(), Some(0), false),
-            ("Rename".to_string(), Some(4), false),
-            ("Reprise Settings".to_string(), Some(10), false),
-            ("About Reprise".to_string(), Some(0), false),
+            ("*&Open", Some(Open)),
+            ("E&xplore", Some(Explore)),
+            empty_bin,
+            ("-", None),
+            ("Create &Shortcut", Some(CreateShortcut)),
+            ("-", None),
+            ("P&roperties", Some(BinProperties)),
         ]
+    };
+    assert_rows(bin_menu(true), &rows(("(Empt&y Recycle Bin)", None)));
+    assert_rows(bin_menu(false), &rows(("Empt&y Recycle Bin", Some(EmptyBin))));
+}
+
+#[test]
+fn a_folder_place_has_its_items_rows_and_the_computer_has_the_settings() {
+    use DesktopCommand::*;
+    for place in [desktop::Place::Documents, desktop::Place::Home] {
+        assert_rows(
+            place_menu(place, true, None),
+            &[
+                ("*&Open", Some(Open)),
+                ("E&xplore", Some(Explore)),
+                ("Open in Termina&l", Some(OpenTerminal)),
+                ("-", None),
+                ("&Copy", Some(Copy)),
+                ("-", None),
+                ("Create &Shortcut", Some(CreateShortcut)),
+                ("&Delete", Some(Trash)),
+                ("Rena&me", Some(Rename)),
+                ("-", None),
+                ("P&roperties", Some(IconProperties)),
+            ],
+        );
+    }
+    assert_rows(
+        place_menu(desktop::Place::Computer, false, None),
+        &[
+            ("*&Open", Some(Open)),
+            ("-", None),
+            ("Create &Shortcut", Some(CreateShortcut)),
+            ("&Delete", Some(Trash)),
+            ("Rena&me", Some(Rename)),
+            ("-", None),
+            ("Reprise Se&ttings", Some(RepriseSettings)),
+            ("&About Reprise", Some(AboutReprise)),
+        ],
     );
-    let keys: std::collections::HashSet<char> = rows
-        .iter()
-        .map(|(l, m, _)| l.chars().nth(m.unwrap()).unwrap().to_ascii_lowercase())
-        .collect();
-    assert_eq!(keys.len(), rows.len(), "no two rows share an access key");
+}
+
+#[test]
+fn the_computer_and_the_bin_open_in_explorer() {
     let pc = desktop::place("computer").unwrap();
     assert_eq!((pc.name.as_str(), pc.icon.as_str()), ("Computer", "computer"));
     assert!(matches!(&pc.target, Target::Uri(u) if u == "computer:///"));
     assert_eq!(pc.kind, desktop::Kind::Place(desktop::Place::Computer));
     assert!(desktop::place("my-music").is_none());
-    let cmd = desktop::place_command(&pc);
-    assert_eq!(cmd.as_deref(), Some("reprise-explorer Computer"));
+    assert_eq!(desktop::place_command(&pc).as_deref(), Some("reprise-explorer Computer"));
     let bin = desktop::recycle_bin(PathBuf::from("/t/files"), false);
     assert_eq!(desktop::place_command(&bin).as_deref(), Some("reprise-explorer \"Recycle Bin\""));
     assert_eq!((bin.name.as_str(), bin.icon.as_str()), ("Recycle Bin", "user-trash-full"));
@@ -874,103 +875,71 @@ fn the_desktop_and_computer_menus_give_each_live_row_its_own_access_key() {
 
 #[test]
 fn desktop_menu_lists_its_commands_with_separators() {
+    use DesktopCommand::*;
     let (items, commands) = desktop_menu(Pastable::Nothing, true, None, false);
-    assert_eq!(items.len(), 15);
-    assert_eq!(commands[0], Some(DesktopCommand::ArrangeIcons));
-    assert!(matches!(items[0], MenuItem::Entry { submenu: true, .. }));
-    assert_eq!(commands[1], Some(DesktopCommand::Widgets));
-    assert!(matches!(
-        &items[1],
-        MenuItem::Entry { label, mnemonic: Some(2), submenu: true, .. } if label == "Widgets"
-    ));
-    assert_eq!(commands[2], Some(DesktopCommand::Refresh));
-    assert_eq!(commands[3], Some(DesktopCommand::OpenTerminal));
-    assert!(matches!(
-        &items[3],
-        MenuItem::Entry { label, mnemonic: Some(15), .. } if label == "Open in Terminal"
-    ));
-    assert!(matches!(items[4], MenuItem::Separator));
-    // Paste and Paste Shortcut are there, greyed out with nothing
-    // copied.
-    assert!(matches!(items[5], MenuItem::Entry { enabled: false, .. }));
-    assert!(matches!(items[6], MenuItem::Entry { enabled: false, .. }));
-    assert_eq!(commands[5], None);
-    assert!(matches!(items[8], MenuItem::Separator));
-    assert_eq!(commands[9], Some(DesktopCommand::New));
-    assert!(matches!(items[9], MenuItem::Entry { submenu: true, .. }));
-    assert!(matches!(items[10], MenuItem::Separator));
-    assert_eq!(commands[11], Some(DesktopCommand::RepriseSettings));
-    assert!(matches!(
-        &items[11],
-        MenuItem::Entry { label, mnemonic: Some(10), .. } if label == "Reprise Settings"
-    ));
-    assert_eq!(commands[12], Some(DesktopCommand::AboutReprise));
-    assert!(matches!(
-        &items[12],
-        MenuItem::Entry { label, mnemonic: Some(0), .. } if label == "About Reprise"
-    ));
-    assert!(matches!(items[13], MenuItem::Separator));
-    assert_eq!(commands[14], Some(DesktopCommand::DesktopProperties));
-    assert!(matches!(
-        &items[14],
-        MenuItem::Entry { label, mnemonic: Some(1), .. } if label == "Properties"
-    ));
-    let (items, commands) = new_menu(&[]);
-    assert_eq!(items.len(), 5);
-    assert_eq!(commands[0], Some(DesktopCommand::NewFolder));
-    assert_eq!(commands[1], Some(DesktopCommand::NewShortcut));
-    assert!(matches!(items[2], MenuItem::Separator));
-    assert_eq!(commands[3], Some(DesktopCommand::NewTextDocument));
-    assert_eq!(commands[4], Some(DesktopCommand::NewCompressedFolder));
-    assert!(matches!(
-        &items[4],
-        MenuItem::Entry { label, mnemonic: Some(12), .. } if label == "Compressed (zipped) Folder"
-    ));
-    let (items, commands) = arrange_menu(true, desktop::ArrangeBy::Type);
-    let by = |b| Some(DesktopCommand::ArrangeBy(b));
-    use desktop::ArrangeBy::{Modified, Name, Size, Type};
-    assert_eq!(
-        commands,
-        vec![
-            by(Name),
-            by(Size),
-            by(Type),
-            by(Modified),
-            None,
-            Some(DesktopCommand::AutoArrange),
-            None
-        ]
+    assert!(matches!(&items[7], MenuItem::Entry { shortcut: Some(k), .. } if k == "Ctrl+Z"));
+    assert_rows(
+        (items, commands),
+        &[
+            ("Arrange &Icons By >", Some(ArrangeIcons)),
+            ("Wi&dgets >", Some(Widgets)),
+            ("R&efresh", Some(Refresh)),
+            ("Open in Termina&l", Some(OpenTerminal)),
+            ("-", None),
+            ("(&Paste)", None),
+            ("(Paste &Shortcut)", None),
+            ("(&Undo)", None),
+            ("-", None),
+            ("Ne&w >", Some(New)),
+            ("-", None),
+            ("Reprise Se&ttings", Some(RepriseSettings)),
+            ("&About Reprise", Some(AboutReprise)),
+            ("-", None),
+            ("P&roperties", Some(DesktopProperties)),
+        ],
     );
-    let radios: Vec<bool> = (items[..4].iter())
-        .map(|i| matches!(i, MenuItem::Entry { radio: true, checked: true, .. }))
-        .collect();
-    assert_eq!(radios, [false, false, true, false], "the sort in force");
-    assert!(matches!(items[5], MenuItem::Entry { checked: true, .. }));
-    assert!(matches!(
-        &items[6],
-        MenuItem::Entry { label, checked: true, enabled: false, .. } if label == "Align to Grid"
-    ));
-    assert!(matches!(arrange_menu(false, Name).0[5], MenuItem::Entry { checked: false, .. }));
-    let mut keys: Vec<char> = (items.iter())
-        .filter_map(|i| match i {
-            MenuItem::Entry { label, mnemonic: Some(at), .. } => {
-                label.chars().nth(*at)?.to_lowercase().next()
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(keys.len(), 6);
-    keys.sort_unstable();
-    keys.dedup();
-    assert_eq!(keys.len(), 6, "each row its own access key");
-    let (items, commands) = desktop_menu(Pastable::Files, true, None, false);
-    assert!(matches!(items[5], MenuItem::Entry { enabled: true, .. }));
-    assert_eq!(commands[5], Some(DesktopCommand::Paste));
-    assert_eq!(commands[6], Some(DesktopCommand::PasteShortcut));
-    let (items, _) = desktop_menu(Pastable::Nothing, true, None, false);
-    for i in [0, 1, 2, 3, 5, 6, 7, 9, 11, 12, 14] {
-        assert!(matches!(items[i], MenuItem::Entry { mnemonic: Some(_), .. }));
-    }
+    let (_, commands) = desktop_menu(Pastable::Files, true, None, false);
+    assert_eq!(commands[5..7], [Some(Paste), Some(PasteShortcut)], "files to paste");
+}
+
+#[test]
+fn the_new_menu_makes_a_folder_a_shortcut_and_files() {
+    use DesktopCommand::*;
+    assert_rows(
+        new_menu(&[]),
+        &[
+            ("&Folder", Some(NewFolder)),
+            ("&Shortcut...", Some(NewShortcut)),
+            ("-", None),
+            ("&Text Document", Some(NewTextDocument)),
+            ("Compressed (&zipped) Folder", Some(NewCompressedFolder)),
+        ],
+    );
+}
+
+#[test]
+fn the_arrange_menu_marks_the_sort_in_force_and_what_is_on() {
+    use desktop::ArrangeBy::{Modified, Name, Size, Type};
+    let by = |b| Some(DesktopCommand::ArrangeBy(b));
+    let (items, commands) = arrange_menu(true, Type);
+    let marked = |i: &MenuItem| matches!(i, MenuItem::Entry { checked: true, .. });
+    let radio = |i: &MenuItem| matches!(i, MenuItem::Entry { radio: true, .. });
+    let marks: Vec<bool> = items.iter().map(marked).collect();
+    assert_eq!(marks, [false, false, true, false, false, true, true]);
+    assert!(items[..4].iter().all(radio) && !items[4..].iter().any(radio));
+    assert_rows(
+        (items, commands),
+        &[
+            ("&Name", by(Name)),
+            ("Si&ze", by(Size)),
+            ("T&ype", by(Type)),
+            ("&Modified", by(Modified)),
+            ("-", None),
+            ("&Auto Arrange", Some(DesktopCommand::AutoArrange)),
+            ("(Align to Gri&d)", None),
+        ],
+    );
+    assert!(!marked(&arrange_menu(false, Name).0[5]), "auto arrange is off");
 }
 
 #[test]
@@ -2080,6 +2049,9 @@ fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
     said(&mut h);
 
     h.state.run_action(&crate::config::Action::LaunchFile(entry), 0);
+    said(&mut h);
+    let quick = quick_launcher(&dir.join("quick"), "Tool", &link.to_string_lossy(), "");
+    h.state.run_action(&quick.action, 0);
     said(&mut h);
 }
 
@@ -3214,17 +3186,6 @@ fn ctrl_z_does_not_reach_past_a_launcher_rename() {
     crate::spawn::record();
     ctrl_z(&mut h);
     assert!(job_args(&h).is_empty(), "nor past a launcher's rename");
-}
-
-#[test]
-fn undo_is_greyed_with_nothing_to_undo() {
-    let (items, commands) = desktop_menu(Pastable::Nothing, true, None, false);
-    assert!(matches!(
-        &items[7],
-        MenuItem::Entry { label, enabled: false, shortcut: Some(keys), .. }
-            if label == "Undo" && keys == "Ctrl+Z"
-    ));
-    assert_eq!(commands[7], None);
 }
 
 #[test]
@@ -4546,21 +4507,6 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
             }
         }
     }
-}
-
-#[test]
-fn a_trusted_launcher_breaking_a_rule_says_why_in_the_error_box() {
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let quick = crate::harness::scratch().join("rule-quick");
-    let tool = quick_launcher(&quick, "Tool", "./tool --go", "");
-    h.state.run_action(&tool.action, 0);
-    let text = last_box(&h);
-    assert!(
-        text.contains("'Tool'")
-            && text.contains("its program is a relative path and it names no folder to start in."),
-        "{text}"
-    );
 }
 
 /// Changed in place, or restored without its xattr.

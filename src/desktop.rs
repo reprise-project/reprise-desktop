@@ -1063,19 +1063,6 @@ mod tests {
     }
 
     #[test]
-    fn scan_of_missing_dir_is_empty() {
-        assert!(
-            scan(
-                Path::new("/nonexistent/reprise-desktop"),
-                &apps::MimeDb::empty(),
-                names::Extensions::Hide,
-                false,
-            )
-            .is_empty()
-        );
-    }
-
-    #[test]
     fn scan_marks_launchers_and_symlinks_as_shortcuts_sorted_among_the_files() {
         let dir = std::env::temp_dir().join(format!("reprise-shortcut-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

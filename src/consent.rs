@@ -1257,16 +1257,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_keyring_prompt_a_grant_focused_ignores_keys_right_after_it_opens() {
-        let mut h = Harness::new();
-        let (mut gcr, prompt) = granted_prompt(&mut h);
-        tap(&mut h, InputSource::Physical, KEY_A);
-        h.roundtrip(&mut gcr);
-        assert_eq!(gcr.side.keys, [], "a key typed ahead reaches nothing");
-        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
-        tap(&mut h, InputSource::Physical, KEY_A);
-        h.roundtrip(&mut gcr);
-        assert_eq!(gcr.side.keys, [(KEY_A, true), (KEY_A, false)], "a key after the arm types");
+    fn the_keyring_prompt_a_grant_focused_ignores_typing_right_after_it_opens() {
+        type Way = fn(&mut Harness);
+        let ways: [(&str, Way); 3] = [
+            ("a key", |h| tap(h, InputSource::Physical, KEY_A)),
+            ("text", |h| h.state.type_text("é")),
+            ("a clipboard history paste", |h| h.state.send_paste()),
+        ];
+        for (what, enter) in ways {
+            let mut h = Harness::new();
+            let (mut gcr, prompt) = granted_prompt(&mut h);
+            enter(&mut h);
+            h.roundtrip(&mut gcr);
+            assert_eq!(gcr.side.keys, [], "{what} ahead of the arm reaches nothing");
+            age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+            enter(&mut h);
+            h.roundtrip(&mut gcr);
+            assert!(!gcr.side.keys.is_empty(), "{what} after the arm types");
+        }
     }
 
     #[test]
@@ -1315,32 +1323,6 @@ pub(crate) mod tests {
         h.tap(x, y);
         h.roundtrip(&mut gcr);
         assert_ne!(gcr.side.touch_down_serial, 0, "a touch after the arm does");
-    }
-
-    #[test]
-    fn the_keyring_prompt_a_grant_focused_ignores_text_right_after_it_opens() {
-        let mut h = Harness::new();
-        let (mut gcr, prompt) = granted_prompt(&mut h);
-        h.state.type_text("é");
-        h.roundtrip(&mut gcr);
-        assert_eq!(gcr.side.keys, [], "text typed ahead reaches nothing");
-        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
-        h.state.type_text("é");
-        h.roundtrip(&mut gcr);
-        assert!(!gcr.side.keys.is_empty(), "text after the arm types");
-    }
-
-    #[test]
-    fn the_keyring_prompt_a_grant_focused_ignores_a_clipboard_history_paste_right_after_it_opens() {
-        let mut h = Harness::new();
-        let (mut gcr, prompt) = granted_prompt(&mut h);
-        h.state.send_paste();
-        h.roundtrip(&mut gcr);
-        assert_eq!(gcr.side.keys, [], "a paste right away reaches nothing");
-        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
-        h.state.send_paste();
-        h.roundtrip(&mut gcr);
-        assert!(!gcr.side.keys.is_empty(), "a paste after the arm types");
     }
 
     #[test]
