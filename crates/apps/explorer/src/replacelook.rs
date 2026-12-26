@@ -6,19 +6,17 @@ use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::fileops::ReadSide;
 use repriseapp::listjob::Job;
-use repriseapp::thumbs::{self, HELD_MAX, Held, Thumbs};
+use repriseapp::thumbs::{self, HELD_MAX, Held, Thumbs, WITHIN, named_read_in_turn};
 use repriseapp::{Ctx, Reply};
-use reprisebus::mutex::lock;
 use reprisefs::replace::{FileAt, PartRead, same_bytes};
 use reprisekit::controls::form;
 use reprisekit::controls::{replacebox, shellview};
 use reprisexdg::worker::StopOnDrop;
 use std::cell::Cell;
 use std::collections::BTreeSet;
-use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type Dims = Option<(u32, u32)>;
@@ -88,8 +86,7 @@ impl Explorer {
                         let link = std::fs::symlink_metadata(&at)?.is_symlink();
                         Ok((!link).then(|| reprisefs::media::picture(&at)).flatten())
                     };
-                    let head = read_in_turn(&path, &stopped, TURN_WITHIN, head).ok()??;
-                    head.dimensions
+                    named_read_in_turn(&path, WITHIN, TURN_WITHIN, &stopped, head).ok()??.dimensions
                 })
             })
         });
@@ -164,35 +161,8 @@ impl Explorer {
     }
 }
 
+/// How long a read waits for a place among the window's other reads of its drive.
 const TURN_WITHIN: Duration = Duration::from_secs(2);
-
-/// [`thumbs::named_read`], tried again for `within` or until `stop` while its budget is full.
-fn read_in_turn<T: Send + 'static>(
-    path: &Path,
-    stop: &AtomicBool,
-    within: Duration,
-    call: impl FnOnce() -> io::Result<T> + Send + 'static,
-) -> io::Result<T> {
-    let end = Instant::now() + within;
-    let call = Arc::new(Mutex::new(Some(call)));
-    loop {
-        let call = call.clone();
-        let once = move || {
-            let call = lock(&call).take();
-            call.ok_or(io::ErrorKind::TimedOut)?()
-        };
-        match thumbs::named_read(path, once) {
-            Err(e)
-                if thumbs::budget_full(&e)
-                    && !stop.load(Ordering::Relaxed)
-                    && Instant::now() < end =>
-            {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            answer => return answer,
-        }
-    }
-}
 
 impl Explorer {
     /// Carries out the answer `c` once the later files are compared, without those with the same
@@ -214,7 +184,7 @@ impl Explorer {
             // On a drive that answers no more, one read waits for its turn, not every one.
             let within = Cell::new(TURN_WITHIN);
             let read = |path: &Path, read: PartRead| {
-                let answer = read_in_turn(path, &stopped, within.get(), read);
+                let answer = named_read_in_turn(path, WITHIN, within.get(), &stopped, read);
                 if matches!(&answer, Err(e) if thumbs::budget_full(e)) {
                     within.set(Duration::ZERO);
                 }
@@ -287,7 +257,9 @@ fn compare([a, b]: [PathBuf; 2], stop: Arc<AtomicBool>, ctx: &Ctx) -> Option<Job
     let (tx, job) = Job::pair();
     let wake = ctx.wake.clone();
     let read = move || {
-        let read = |path: &Path, read: PartRead| read_in_turn(path, &stop, TURN_WITHIN, read);
+        let read = |path: &Path, read: PartRead| {
+            named_read_in_turn(path, WITHIN, TURN_WITHIN, &stop, read)
+        };
         let same = same_bytes(&a, &b, &stop, read);
         if tx.send(same).is_ok() {
             wake.wake();

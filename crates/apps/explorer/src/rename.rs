@@ -956,12 +956,13 @@ impl Explorer {
         reply
     }
 
-    /// The Rename dialog `stop` belongs to, unless it closed.
-    fn rename_dialog(&mut self, stop: &Arc<AtomicBool>) -> Option<&mut BatchRename> {
-        match self.dialogs.up_mut() {
-            Some(Dialog::BatchRename(b)) if b.stop.is(stop) => Some(b),
-            _ => None,
-        }
+    /// The Rename or Sort dialog whose reads `stop` ends, up or waiting; None once it closed.
+    pub(crate) fn dialog_reading(&mut self, stop: &Arc<AtomicBool>) -> Option<&mut Dialog> {
+        self.dialogs.iter_mut().find(|d| match d {
+            Dialog::BatchRename(b) => b.stop.is(stop),
+            Dialog::SortPhotos(s) => s.stop.is(stop),
+            _ => false,
+        })
     }
 
     /// The `picky` folders of the dialog `stop` belongs to; one closed meanwhile takes none.
@@ -970,7 +971,8 @@ impl Explorer {
         stop: &Arc<AtomicBool>,
         picky: HashMap<PathBuf, Picky>,
     ) -> Reply {
-        let Some(b) = self.rename_dialog(stop).filter(|_| !picky.is_empty()) else {
+        let Some(Dialog::BatchRename(b)) = self.dialog_reading(stop).filter(|_| !picky.is_empty())
+        else {
             return Reply::none();
         };
         b.picky = picky;
@@ -985,7 +987,7 @@ impl Explorer {
         read: Result<Vec<batchrename::Folder>, (PathBuf, std::io::Error)>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let Some(b) = self.rename_dialog(stop) else {
+        let Some(Dialog::BatchRename(b)) = self.dialog_reading(stop) else {
             return Reply::none();
         };
         b.folders = match read {
@@ -1010,17 +1012,17 @@ impl Explorer {
             (b.pictures).extend(brought.filter(|path| there.contains(path)).cloned());
         }
         (b.form).set_enabled(renamebox::DATE, !b.pictures.is_empty());
-        self.read_rename_dates(ctx);
-        if let Some(Dialog::BatchRename(b)) = self.dialogs.up_mut() {
+        self.read_rename_dates(stop, ctx);
+        if let Some(Dialog::BatchRename(b)) = self.dialog_reading(stop) {
             b.replan();
         }
         Reply::redraw_all()
     }
 
-    /// Starts reading the dates the Rename dialog's scheme names by, if any, unless that is under way
-    /// or done; the preview follows once it is.
-    fn read_rename_dates(&mut self, ctx: &Ctx) {
-        let Some(Dialog::BatchRename(b)) = self.dialogs.up_mut() else {
+    /// Starts reading the dates that the scheme of the dialog `stop` belongs to names by, if any,
+    /// unless that is under way or done; the preview follows once it is.
+    fn read_rename_dates(&mut self, stop: &Arc<AtomicBool>, ctx: &Ctx) {
+        let Some(Dialog::BatchRename(b)) = self.dialog_reading(stop) else {
             return;
         };
         // The photo of a file picked alone is known once the folders are read.
@@ -1056,7 +1058,7 @@ impl Explorer {
         changed: bool,
         read: std::io::Result<Vec<Photo>>,
     ) -> Reply {
-        let Some(b) = self.rename_dialog(stop) else {
+        let Some(Dialog::BatchRename(b)) = self.dialog_reading(stop) else {
             return Reply::none();
         };
         b.dates[usize::from(changed)] = match read {
@@ -1079,7 +1081,8 @@ impl Explorer {
             form::Event::Changed(renamebox::PREVIEW) => Reply::redraw(),
             form::Event::Changed(id) => {
                 if matches!(id, renamebox::DATE | renamebox::CHANGED) {
-                    self.read_rename_dates(ctx);
+                    let stop = b.stop.flag();
+                    self.read_rename_dates(&stop, ctx);
                 }
                 if let Some(Dialog::BatchRename(b)) = self.dialogs.up_mut() {
                     b.replan();
@@ -1184,6 +1187,24 @@ pub(crate) mod tests {
             Some(Dialog::BatchRename(b)) => matches!(b.folders, Folders::Read(_)),
             _ => false,
         });
+    }
+
+    #[test]
+    fn a_rename_dialog_behind_another_box_gets_what_it_read() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(dir.path().join(name), "x").expect("write");
+        }
+        let (mut ctx, mut ex) = folder_window(dir.path());
+        picks(&mut ex, &["a.txt", "b.txt"]);
+        ex.message_box("Explorer", "Up first", &mut ctx);
+        ex.run(Command::Rename, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        ex.dismiss_up(&mut ctx);
+        let Some(Dialog::BatchRename(b)) = ex.dialog() else {
+            panic!("the Rename dialog comes up next");
+        };
+        assert_eq!(b.waits(), None);
     }
 
     fn form_of(ex: &mut Explorer) -> &mut Form {

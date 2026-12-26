@@ -466,13 +466,16 @@ pub fn named_read<T: Send + 'static>(
     NAMED_READS.run(path, call)
 }
 
-/// [`named_read`] with a deadline of its own.
-pub fn named_read_within<T: Send + 'static>(
+/// [`named_read`] with a deadline of its own, which while the window's other reads hold all of the
+/// mount's places tries for one until `wait` has passed or `stop` is set.
+pub fn named_read_in_turn<T: Send + 'static>(
     path: &std::path::Path,
     within: Duration,
+    wait: Duration,
+    stop: &AtomicBool,
     call: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> io::Result<T> {
-    Deadlines::new(within).run(path, call)
+    Deadlines::new(within).run_in_turn(path, wait, stop, call)
 }
 
 /// A call refused untried because earlier calls have not returned: a `TimedOut` that says nothing
@@ -815,9 +818,26 @@ impl Deadlines {
         path: &std::path::Path,
         call: impl FnOnce() -> io::Result<T> + Send + 'static,
     ) -> io::Result<T> {
+        self.run_in_turn(path, Duration::ZERO, &AtomicBool::new(false), call)
+    }
+
+    fn run_in_turn<T: Send + 'static>(
+        &self,
+        path: &std::path::Path,
+        wait: Duration,
+        stop: &AtomicBool,
+        call: impl FnOnce() -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
         let mount = (self.mount_of)(path);
-        let Some(slot) = Stuck::take(&self.stuck, &mount, self.again.as_ref()) else {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, BudgetFull(mount)));
+        let end = Instant::now() + wait;
+        let slot = loop {
+            if let Some(slot) = Stuck::take(&self.stuck, &mount, self.again.as_ref()) {
+                break slot;
+            }
+            if stop.load(Ordering::Relaxed) || Instant::now() >= end {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, BudgetFull(mount)));
+            }
+            std::thread::sleep(Duration::from_millis(10));
         };
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let (due, again) = (Instant::now() + self.within, self.again.clone());
@@ -944,6 +964,24 @@ mod tests {
 
     fn fs() -> Deadlines {
         fs_within(WITHIN)
+    }
+
+    #[test]
+    fn a_read_waits_for_a_place_while_others_hold_all_of_the_mounts_until_it_is_stopped() {
+        let (fs, mount) = (fs(), std::path::Path::new("/mnt"));
+        let take = |_| Stuck::take(&fs.stuck, mount, None).expect("a place");
+        let held: Vec<Slot> = (0..MAX_STUCK_PER_MOUNT).map(take).collect();
+        let read = |stop| {
+            let (long, stop) = (Duration::from_secs(600), AtomicBool::new(stop));
+            fs.run_in_turn(&mount.join("a"), long, &stop, || Ok(7))
+        };
+        assert!(budget_full(&read(true).unwrap_err()));
+        let later = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+        assert_eq!(read(false).unwrap(), 7);
+        later.join().unwrap();
     }
 
     fn done(path: &str, generation: u64) -> Done {
