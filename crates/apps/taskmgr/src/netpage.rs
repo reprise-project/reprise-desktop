@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::apptree::role_name;
 use crate::columns::Kind::{Figure, Id, Text};
-use crate::columns::{Cols, Shown, Spec, rate_text};
+use crate::columns::{self, Cols, Shown, Spec, rate_text};
 use crate::resolve::{self, Hosts};
 use crate::sample::Key;
 use crate::sample::ProcRow;
@@ -60,6 +60,26 @@ impl Cols for Col {
         Spec::new(Self::SendQueue, "send_queue", 92, Figure, || tr!("col-net-send-queue")),
         Spec::new(Self::RecvQueue, "receive_queue", 92, Figure, || tr!("col-net-receive-queue")),
     ];
+
+    /// An IPv6 address can be longer.
+    fn widest(self) -> Vec<String> {
+        match self {
+            Self::Pid => columns::widest_pid(),
+            Self::Local | Self::Remote => vec!["255.255.255.255:65535".into()],
+            Self::State => {
+                (1..=11).map(|s| state_text(Proto::Tcp, State::from_kernel(s))).collect()
+            }
+            Self::SentRate | Self::ReceivedRate => columns::widest_rate(),
+            Self::Sent | Self::Received => columns::widest_amount(),
+            Self::Process
+            | Self::Protocol
+            | Self::RemoteHost
+            | Self::Rtt
+            | Self::Retransmits
+            | Self::SendQueue
+            | Self::RecvQueue => Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

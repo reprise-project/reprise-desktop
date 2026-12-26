@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+use repriseapp::Ctx;
 use reprisekit::controls::listview::{self, ListView, Rows};
 use reprisekit::tr;
 
@@ -15,6 +16,24 @@ use crate::state::Sort;
 /// In the order they show by default. The first always shows, first.
 pub trait Cols: Copy + Eq + Hash + 'static {
     const SPECS: &'static [Spec<Self>];
+
+    /// What a column shows whole at its least width; empty where a cell can have any length.
+    fn widest(self) -> Vec<String>;
+}
+
+/// systemd sets the kernel's `pid_max` to 4194304.
+pub fn widest_pid() -> Vec<String> {
+    vec!["4194304".into()]
+}
+
+/// Under 10 GB/s.
+pub fn widest_rate() -> Vec<String> {
+    vec![rate_text(9_999_999 * 1024)]
+}
+
+/// Under 100 GB.
+pub fn widest_amount() -> Vec<String> {
+    vec![kb_text(99_999_999)]
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,6 +82,14 @@ pub fn at<C: Cols>(col: C) -> usize {
 
 pub fn spec<C: Cols>(col: C) -> &'static Spec<C> {
     &C::SPECS[at(col)]
+}
+
+/// `col`'s least width, in 100% px.
+pub fn least<C: Cols>(col: C, ctx: &Ctx) -> i32 {
+    let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+    let widest = col.widest();
+    let widths = widest.iter().map(|text| listview::cell_width(text, &ctx.text, px, u));
+    widths.fold(spec(col).width, i32::max)
 }
 
 pub fn by_key<C: Cols>(key: &str) -> Option<C> {
@@ -119,9 +146,10 @@ impl<C: Cols> Shown<C> {
         own.fold(false, |new, (c, w)| new | (self.widths.insert(c, w) != Some(w)))
     }
 
-    pub fn set_least<R: Rows>(&self, col: C, width: i32, v: &mut ListView<R>) {
-        if let Some(i) = self.order.iter().position(|&c| c == col) {
-            v.columns[i].least = width;
+    /// Never takes a width back: a title with a figure keeps its widest.
+    pub fn fit_least<R: Rows>(&self, v: &mut ListView<R>, ctx: &Ctx) {
+        for (&c, col) in self.order.iter().zip(&mut v.columns) {
+            col.least = col.least.max(least(c, ctx));
         }
     }
 
@@ -227,6 +255,25 @@ impl Cols for Column {
             .label(|| tr!("pick-tcp-out")),
         Spec::new(Self::CommandLine, "command_line", 200, Text, || tr!("col-cmdline")),
     ];
+
+    fn widest(self) -> Vec<String> {
+        match self {
+            Self::Pid => widest_pid(),
+            Self::Memory | Self::DiskReadTotal | Self::DiskWriteTotal | Self::GpuMemory => {
+                widest_amount()
+            }
+            Self::Disk | Self::DiskRead | Self::DiskWrite | Self::TcpIn | Self::TcpOut => {
+                widest_rate()
+            }
+            Self::Name
+            | Self::User
+            | Self::Cpu
+            | Self::Threads
+            | Self::Gpu
+            | Self::Connections
+            | Self::CommandLine => Vec::new(),
+        }
+    }
 }
 
 /// The name in brackets for a process with no arguments (a kernel thread, a zombie).

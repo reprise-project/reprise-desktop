@@ -39,7 +39,7 @@ pub enum State {
 }
 
 impl State {
-    fn from_kernel(s: u8) -> State {
+    pub fn from_kernel(s: u8) -> State {
         match s {
             1 => State::Established,
             2 => State::SynSent,
