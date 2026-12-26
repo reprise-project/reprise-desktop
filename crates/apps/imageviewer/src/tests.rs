@@ -222,21 +222,12 @@ fn ctrl_and_the_wheel_zoom_at_the_pointer() {
     let dir = folder(&[("big.bmp", 1200, 900), ("next.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("big.bmp"));
     let mut ctx = test_ctx();
-    v.event(MAIN, key(keysym::CONTROL_L, Mods::default()), &mut ctx);
+    ctx.ctrl_held = true;
     let wheel = |rows| Event::Pointer(PointerInput::Scroll { x: 50, y: 60, rows });
     v.event(MAIN, wheel(-3), &mut ctx);
     assert_eq!(v.view.zoom, Zoom::Scale(0.2));
     assert_eq!(name(&v), "big.bmp", "the wheel zooms instead of stepping");
-    v.event(
-        MAIN,
-        Event::KeyUp(KeyInput {
-            sym: keysym::CONTROL_L,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        }),
-        &mut ctx,
-    );
+    ctx.ctrl_held = false;
     v.event(MAIN, wheel(3), &mut ctx);
     assert_eq!(name(&v), "next.bmp");
 }

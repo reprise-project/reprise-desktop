@@ -559,6 +559,12 @@ impl Terminal {
         let Some(tab) = self.w.tabs.current() else {
             return Reply::none();
         };
+        if ctx.ctrl_held && !tab.mode().intersects(TermMode::MOUSE_MODE) {
+            return match self.zoom_rows.notches(rows) {
+                0 => Reply::none(),
+                n => self.zoom(self.px.saturating_add_signed(-n), ctx),
+            };
+        }
         match wheel(rows, (hit.col, hit.row), tab.mode()) {
             Wheel::Scroll(n) => {
                 tab.scroll(Scroll::Delta(n));

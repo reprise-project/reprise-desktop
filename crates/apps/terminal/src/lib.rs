@@ -49,7 +49,7 @@ use reprisekit::controls::termgrid::{
 use reprisekit::controls::{finddlg, fontdlg, form, propsheet, tabstrip, toolbar};
 use reprisekit::interfaces::interface_of;
 use reprisekit::look::Paint;
-use reprisekit::pointer::Lit;
+use reprisekit::pointer::{Lit, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::TextSpot;
@@ -172,6 +172,8 @@ struct Terminal {
     font: TextRenderer,
     /// The font size at 100% text, zoomed, px.
     px: u32,
+    /// Ctrl+wheel rows not yet a whole notch.
+    zoom_rows: RowCarry,
     /// `[accessibility] text_size` in percent as last fitted: the cells grow by it.
     text_size: u32,
     /// Cell metrics and the scale and size they were taken at.
@@ -360,6 +362,7 @@ impl Terminal {
             waker: None,
             font,
             px,
+            zoom_rows: RowCarry::default(),
             text_size,
             metrics: ((1, font_px), metrics),
             w: Pane::new(MAIN, false, None),

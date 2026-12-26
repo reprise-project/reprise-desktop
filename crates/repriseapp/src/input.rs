@@ -379,6 +379,8 @@ impl KeyboardHandler for Host {
         surface: &wl_surface::WlSurface,
         _: u32,
     ) {
+        // A new focus gets the keys held anew.
+        self.ctx.ctrl_held = false;
         let was_on = match self.kb_on.take() {
             Some((on, id)) if &on == surface => Some(id),
             other => {
@@ -448,6 +450,7 @@ impl KeyboardHandler for Host {
         }
         self.mods = modifiers;
         self.ctx.logo_held = modifiers.logo;
+        self.ctx.ctrl_held = modifiers.ctrl;
     }
 }
 

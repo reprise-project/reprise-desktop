@@ -53,10 +53,6 @@ pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
 
 impl Viewer {
     fn key(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
-        if matches!(k.sym, keysym::CONTROL_L | keysym::CONTROL_R) {
-            self.ctrl = true;
-            return Reply::none();
-        }
         let is_alt = k.sym == keysym::ALT_L || k.sym == keysym::ALT_R;
         if is_alt && !self.full {
             self.alt_arm.press_alt(k.mods);
@@ -138,10 +134,6 @@ impl Viewer {
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
-        if matches!(k.sym, keysym::CONTROL_L | keysym::CONTROL_R) {
-            self.ctrl = false;
-            return Reply::none();
-        }
         if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
             self.alt_arm.interrupt();
             return Reply::none();
@@ -281,7 +273,7 @@ impl Viewer {
             return Reply::none();
         }
         let back = notches < 0;
-        if self.ctrl {
+        if ctx.ctrl_held {
             if self.picture.is_none() {
                 return Reply::none();
             }
@@ -392,7 +384,6 @@ impl Viewer {
                 self.bar.close();
                 self.tools.leave();
                 self.command_leave();
-                self.ctrl = false;
                 Reply::redraw()
             }
             Event::Tick => {

@@ -48,7 +48,7 @@ use reprisekit::controls::menubar::Bar;
 use reprisekit::controls::scrollview::ScrollView;
 use reprisekit::controls::sizehandles;
 use reprisekit::look::Paint as Look;
-use reprisekit::pointer::{DoubleClick, Interaction};
+use reprisekit::pointer::{DoubleClick, Interaction, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::Theme;
 use reprisekit::tr;
@@ -147,6 +147,8 @@ struct Paint {
     /// JPEG quality, from Save As.
     quality: u8,
     zoom: mapping::Zoom,
+    /// Ctrl+wheel rows not yet a whole notch.
+    zoom_rows: RowCarry,
     /// Device px per logical px of the main window's canvas.
     scale: i32,
     /// The output's fractional scale the picture lays out at and shows in the window's layer.
@@ -274,6 +276,7 @@ impl Paint {
             stamp: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             zoom: view::ACTUAL,
+            zoom_rows: RowCarry::default(),
             scale: 1,
             fraction: None,
             layer_at: None,

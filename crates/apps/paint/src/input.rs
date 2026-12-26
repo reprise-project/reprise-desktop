@@ -717,6 +717,12 @@ impl Paint {
                 let styled = (lit || tool_lit || thumb_lit || title) && ctx.styled();
                 if drew || moved || styled { Reply::redraw() } else { Reply::none() }
             }
+            PointerInput::Scroll { x, y, rows }
+                if ctx.ctrl_held && self.held.is_none() && l.view.contains(x, y) =>
+            {
+                self.zoom_wheel((x, y), rows, ctx);
+                Reply::redraw()
+            }
             PointerInput::Scroll { rows, .. } => {
                 // The wheel's own turn sideways is not for a picture that fits downwards.
                 if l.frame.range().1 > 0 {

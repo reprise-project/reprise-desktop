@@ -250,6 +250,7 @@ impl Notepad {
                 let r = self.drag_motion(x, y, ctx);
                 Reply { redraw: r.redraw || lit, pointer, ..r }
             }
+            PointerInput::Scroll { rows, .. } if ctx.ctrl_held => self.zoom_wheel(rows, ctx),
             PointerInput::Scroll { rows, .. } => {
                 if self.scroll(rows as i64, ctx) {
                     Reply::redraw()

@@ -357,14 +357,35 @@ impl Paint {
     }
 
     pub(crate) fn zoom_in(&mut self, ctx: &Ctx) {
-        if let Some(z) = view::ZOOMS.into_iter().find(|z| *z > self.zoom) {
+        if let Some(z) = self.closer() {
             self.zoom_to(z, None, ctx);
         }
     }
 
     pub(crate) fn zoom_out(&mut self, ctx: &Ctx) {
-        if let Some(z) = view::ZOOMS.into_iter().rfind(|z| *z < self.zoom) {
+        if let Some(z) = self.further() {
             self.zoom_to(z, None, ctx);
+        }
+    }
+
+    fn closer(&self) -> Option<Zoom> {
+        view::ZOOMS.into_iter().find(|z| *z > self.zoom)
+    }
+
+    fn further(&self) -> Option<Zoom> {
+        view::ZOOMS.into_iter().rfind(|z| *z < self.zoom)
+    }
+
+    /// A step a notch, with the picture point under (`x`, `y`) held there.
+    pub(crate) fn zoom_wheel(&mut self, (x, y): (i32, i32), rows: i32, ctx: &Ctx) {
+        let notches = self.zoom_rows.notches(rows);
+        for _ in 0..notches.abs() {
+            let Some(z) = (if notches < 0 { self.closer() } else { self.further() }) else {
+                return;
+            };
+            let l = self.lay(ctx);
+            let at = self.to_picture(&l, x, y);
+            self.zoom_around(z, at, Some((x - l.view.x, y - l.view.y)), ctx);
         }
     }
 
@@ -380,17 +401,23 @@ impl Paint {
         self.hold_scroll(ctx);
     }
 
-    /// Keeps picture point `at` (else the view's middle) where it shows.
+    /// Shows picture point `at`, else the one there, in the view's middle.
     pub(crate) fn zoom_to(&mut self, z: Zoom, at: Option<(i32, i32)>, ctx: &Ctx) {
         let l = self.lay(ctx);
         let mid = (l.view.x + l.view.width / 2, l.view.y + l.view.height / 2);
         let at = at.unwrap_or_else(|| self.to_picture(&l, mid.0, mid.1));
+        self.zoom_around(z, at, None, ctx);
+    }
+
+    /// Shows picture point `at` `from` px from the view's corner, else in its middle.
+    fn zoom_around(&mut self, z: Zoom, at: (i32, i32), from: Option<(i32, i32)>, ctx: &Ctx) {
         self.zoom = z;
         let l = self.lay(ctx);
+        let from = from.unwrap_or((l.view.width / 2, l.view.height / 2));
         let unit = l.map.unit();
         let on = |v: i32| (f64::from(v) * unit).round() as i32;
-        self.scroll.across.top = view::MARGIN + on(at.0) - l.view.width / 2;
-        self.scroll.down.top = view::MARGIN + on(at.1) - l.view.height / 2;
+        self.scroll.across.top = view::MARGIN + on(at.0) - from.0;
+        self.scroll.down.top = view::MARGIN + on(at.1) - from.1;
         self.hold_scroll(ctx);
     }
 }

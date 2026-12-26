@@ -1253,6 +1253,23 @@ fn the_wheel_scrolls_down_and_leaves_a_picture_that_is_only_too_wide() {
 }
 
 #[test]
+fn ctrl_and_the_wheel_zoom_and_hold_the_point_under_the_pointer() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(2000, 1600, WHITE);
+    p.zoom_to(Zoom::times(2), Some((900, 700)), &ctx);
+    let l = p.lay(&ctx);
+    let (x, y) = (l.view.x + 30, l.view.y + 40);
+    let under = p.to_picture(&l, x, y);
+    ctx.ctrl_held = true;
+    for (rows, zoom) in [(-3, 3), (-1, 3), (3, 2)] {
+        p.event(MAIN, Event::Pointer(PointerInput::Scroll { x, y, rows }), &mut ctx);
+        let at = p.to_picture(&p.lay(&ctx), x, y);
+        assert_eq!((p.zoom, at), (Zoom::times(zoom), under), "{rows} rows");
+    }
+}
+
+#[test]
 fn resize_and_flip_change_the_whole_picture() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);

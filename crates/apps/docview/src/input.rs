@@ -41,10 +41,6 @@ pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
 
 impl Viewer {
     fn key(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
-        if matches!(k.sym, keysym::CONTROL_L | keysym::CONTROL_R) {
-            self.ctrl = true;
-            return Reply::none();
-        }
         if matches!(k.sym, keysym::ALT_L | keysym::ALT_R) {
             self.alt_arm.press_alt(k.mods);
             return Reply::none();
@@ -152,10 +148,6 @@ impl Viewer {
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
-        if matches!(k.sym, keysym::CONTROL_L | keysym::CONTROL_R) {
-            self.ctrl = false;
-            return Reply::none();
-        }
         if matches!(k.sym, keysym::SHIFT_L | keysym::SHIFT_R) {
             self.alt_arm.interrupt();
             return self.shift_up();
@@ -334,7 +326,7 @@ impl Viewer {
 
     /// Scrolls what is under the pointer; with Ctrl held, zooms at the pointer a notch at a time.
     fn wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
-        if self.ctrl {
+        if ctx.ctrl_held {
             let notches = self.wheel_rows.notches(rows);
             if notches == 0 || self.doc.is_none() {
                 return Reply::none();
@@ -413,7 +405,6 @@ impl Viewer {
                 self.bar.close();
                 self.tools.leave();
                 self.command_leave();
-                self.ctrl = false;
                 let picked = self.drag_ended().and(self.shift_up());
                 Reply::redraw().and(picked)
             }
