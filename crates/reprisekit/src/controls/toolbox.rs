@@ -43,12 +43,6 @@ pub struct ToolBox {
     pub unit: i32,
 }
 
-impl ToolBox {
-    fn unit(&self) -> i32 {
-        self.unit.max(1)
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub bounds: Rect,
@@ -68,15 +62,15 @@ fn rows_of(tools: usize) -> i32 {
 }
 
 pub fn width(unit: i32) -> i32 {
-    WIDTH * unit.max(1)
+    WIDTH * unit
 }
 
 pub fn height_of(tools: usize, unit: i32) -> i32 {
-    (PAD + rows_of(tools) * CELL + WELL_GAP + WELL_H + PAD) * unit.max(1)
+    (PAD + rows_of(tools) * CELL + WELL_GAP + WELL_H + PAD) * unit
 }
 
 pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
-    let k = tb.unit();
+    let k = tb.unit;
     let cell = CELL * k;
     let x0 = r.x + (r.width - COLS * cell) / 2;
     let y0 = r.y + PAD * k;
@@ -86,7 +80,7 @@ pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
     let well =
         Rect::new(x0, y0 + rows_of(tb.tools.len()) * cell + WELL_GAP * k, COLS * cell, WELL_H * k);
     let inner = well.inset(WELL_EDGE);
-    let cols = tb.option_cols.max(1) as i32;
+    let cols = tb.option_cols as i32;
     let rows = (tb.options.len() as i32 + cols - 1) / cols;
     let (cw, ch) = (inner.width / cols, inner.height / rows.max(1));
     let ox = inner.x + (inner.width - cw * cols) / 2;

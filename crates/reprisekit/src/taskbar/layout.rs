@@ -1279,7 +1279,7 @@ fn ceil_div(n: i32, d: i32) -> i32 {
 
 /// Whole rows of `taskbar_height`, at least one.
 pub fn bar_rows(m: &Metrics, thickness: i32) -> i32 {
-    (thickness / m.taskbar_height.max(1)).max(1)
+    (thickness / m.taskbar_height).max(1)
 }
 
 /// One row of cells per bar row, in as few columns as hold them, ending at `foot`.

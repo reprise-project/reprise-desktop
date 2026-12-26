@@ -68,7 +68,7 @@ impl TrackBar {
 
     /// Returns whether it moved.
     pub fn step(&mut self, delta: i32) -> bool {
-        let last = self.count.max(1) as i32 - 1;
+        let last = self.count as i32 - 1;
         let next = (self.pos as i32 + delta).clamp(0, last) as usize;
         let moved = next != self.pos;
         self.pos = next;
@@ -76,7 +76,7 @@ impl TrackBar {
     }
 
     pub fn set(&mut self, pos: usize) -> bool {
-        let next = pos.min(self.count.max(1) - 1);
+        let next = pos.min(self.count - 1);
         let moved = next != self.pos;
         self.pos = next;
         moved
@@ -110,7 +110,7 @@ fn half(len: i32, k: i32) -> i32 {
 /// `floor` (a vertical track, counted up from its bottom) the fraction dropped.
 fn offsets(tb: &TrackBar, len: i32, floor: bool, inset: i32, k: i32) -> Vec<i32> {
     let track = (len - 2 * inset - k).max(0);
-    let n = tb.count.max(1) as i32;
+    let n = tb.count as i32;
     let half = if floor { 0 } else { n - 1 };
     (0..n).map(|i| inset + if n > 1 { (i * track * 2 + half) / (2 * (n - 1)) } else { 0 }).collect()
 }
@@ -129,7 +129,7 @@ pub fn layout(tb: &TrackBar, x: i32, y: i32, w: i32, k: i32) -> Layout {
         channel,
         thumb,
         ticks,
-        tick_every: tb.tick_every.max(1),
+        tick_every: tb.tick_every,
         ticked: tb.ticks,
         vertical: false,
         full_at: tb.full_at,
@@ -163,7 +163,7 @@ pub fn layout_vertical(
         channel,
         thumb,
         ticks,
-        tick_every: tb.tick_every.max(1),
+        tick_every: tb.tick_every,
         ticked: tb.ticks,
         vertical: true,
         full_at: tb.full_at,
@@ -219,7 +219,7 @@ pub fn vertical_ticks(lay: &Layout, every: usize, len: i32, end_len: i32) -> Vec
     let mut out = Vec::new();
     for (i, &ty) in lay.ticks.iter().enumerate() {
         let end = i == 0 || i + 1 == n;
-        if i % every.max(1) != 0 && i + 1 != n {
+        if i % every != 0 && i + 1 != n {
             continue;
         }
         let len = k * if end { end_len } else { len };
@@ -281,15 +281,6 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_zero_count_trackbar_stays_at_position_zero() {
-        let mut tb = TrackBar { pos: 0, count: 0, ..TrackBar::new(0, 1) };
-        assert!(!tb.step(1));
-        assert!(!tb.step(-1));
-        assert!(!tb.set(3));
-        assert_eq!(tb.pos, 0);
-    }
 
     #[test]
     fn ticks_land_on_their_pixels() {

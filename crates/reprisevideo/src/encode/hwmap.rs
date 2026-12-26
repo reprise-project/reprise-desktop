@@ -846,7 +846,7 @@ fn graph(
         (*par).format = gpu.pixel().0;
         (*par).width = w as i32;
         (*par).height = h as i32;
-        (*par).time_base = ffi::AVRational { num: 1, den: frame_rate.max(1) as i32 };
+        (*par).time_base = ffi::AVRational { num: 1, den: frame_rate as i32 };
         (*par).sample_aspect_ratio = ffi::AVRational { num: 1, den: 1 };
         (*par).color_space = space;
         (*par).color_range = range;

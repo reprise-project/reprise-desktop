@@ -69,7 +69,7 @@ impl State {
         }
         let primary = self.first_output();
         let area = self.usable_area(primary.as_ref());
-        let now = (work_area(area, scale), self.desktops.count.max(1));
+        let now = (work_area(area, scale), self.desktops.count);
         let told = &mut self.xwayland.told_frames;
         if told.work_area != Some(now) {
             told.work_area = Some(now);

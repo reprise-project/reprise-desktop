@@ -1225,7 +1225,7 @@ impl State {
     }
 
     fn arm_slideshow(&mut self) {
-        let minutes = self.config.wallpaper.interval.max(1) as u64;
+        let minutes = self.config.wallpaper.interval as u64;
         let Some(show) = self.slideshow.as_mut() else {
             return;
         };

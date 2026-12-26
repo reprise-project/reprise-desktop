@@ -77,7 +77,7 @@ impl Movie {
             codec: coding.codec,
             rate: coding.rate,
             frame_rate: rate_hint,
-            gop: rate_hint * coding.keyframe_s.max(1),
+            gop: rate_hint * coding.keyframe_s,
             time_base: TIME_BASE,
         };
         let frames = converter.frames();
@@ -88,7 +88,7 @@ impl Movie {
             frame,
             converter,
             encoder,
-            keyframe_ms: i64::from(coding.keyframe_s.max(1)) * 1000,
+            keyframe_ms: i64::from(coding.keyframe_s) * 1000,
             last_key: None,
             last: None,
             changed: 0,
