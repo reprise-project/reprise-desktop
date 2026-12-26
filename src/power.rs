@@ -929,13 +929,17 @@ async fn run_greeter(reports: Sender<Report>, calls: async_channel::Receiver<Cal
     }
 }
 
-/// Run `a` for the press of the power or sleep key `code`.
+/// Run `a` for the press of the power or sleep key `code`. Nothing for one that just lit the
+/// screen: under the lock `wake` swallows no press.
 pub fn run_key_action(state: &mut State, a: PowerAction, origin: Origin, code: Keycode) {
+    if state.idle.lit_by == Some(code) {
+        return;
+    }
     match a {
         PowerAction::ScreenOff => crate::idle::key_screen_off(state, origin, code),
         // Not in `act`: a shut lid set to ask must open no menu under it.
         PowerAction::Ask if origin == Origin::Console && state.console_locked() => {
-            crate::lockpower::button(state, code);
+            crate::lockpower::button(state);
         }
         _ => run_action(state, a, origin),
     }

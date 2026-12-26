@@ -373,12 +373,7 @@ pub fn key_activity(state: &mut State, code: Keycode, pressed: bool) {
     notify_activity(state);
 }
 
-/// Nothing when the press of `code` just lifted the dark: under the lock, where `wake` swallows no
-/// press, the key would darken the screens it lit.
 pub fn key_screen_off(state: &mut State, origin: crate::lockview::Origin, code: Keycode) {
-    if state.idle.lit_by == Some(code) {
-        return;
-    }
     log::info!("power: screens off by key");
     state.idle.off_key = Some(code);
     screen_off_by(state, origin);

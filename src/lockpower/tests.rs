@@ -9,6 +9,7 @@ use reprisekit::interface::Interface;
 use reprisekit::logon::Part;
 
 const POWER: u32 = 116;
+const SLEEP: u32 = 142;
 
 /// Without a fingerprint conversation, `alone` answering. When `linked`, under reprise-login, with
 /// the daemon's end of the link returned.
@@ -124,15 +125,7 @@ fn the_computers_power_button_opens_the_menu_and_closes_it() {
     menu_rows(&mut h);
     h.tap_key(POWER);
     assert!(!menu_open(&h.state));
-    let tap = |h: &mut Harness| {
-        h.from(InputSource::Physical, |s| crate::idle::key_activity(s, (POWER + 8).into(), true));
-        h.tap_key(POWER);
-    };
-    crate::idle::screen_off(&mut h.state);
-    tap(&mut h);
-    h.run_for(20);
-    assert!(!menu_open(&h.state), "the press that lights the screen");
-    tap(&mut h);
+    h.tap_key(POWER);
     menu_rows(&mut h);
     for open in [true, false] {
         for source in [InputSource::Remote, InputSource::App, InputSource::Other] {
@@ -148,6 +141,34 @@ fn the_computers_power_button_opens_the_menu_and_closes_it() {
     h.tap_key(POWER);
     h.run_for(20);
     assert!(!menu_open(&h.state));
+}
+
+#[test]
+fn a_press_that_lights_the_locked_computers_screen_runs_no_power_action() {
+    use crate::config::PowerAction::*;
+    for (key, action) in
+        [(POWER, Ask), (POWER, Standby), (POWER, Hibernate), (POWER, TurnOff), (SLEEP, Standby)]
+    {
+        let (mut h, _daemon) = locked(|| true);
+        let p = &mut h.state.config.power;
+        (p.power_button, p.sleep_button) = (action, action);
+        for cmd in [&mut p.standby, &mut p.hibernate, &mut p.poweroff] {
+            *cmd = "false".into();
+        }
+        let tap = |h: &mut Harness| {
+            h.from(InputSource::Physical, |s| crate::idle::key_activity(s, (key + 8).into(), true));
+            h.tap_key(key);
+        };
+        // A refusal's box is what the commands of this test come to.
+        let acts = |s: &State| menu_open(s) || ending(s) || !s.dialogs.views.is_empty();
+        crate::idle::screen_off(&mut h.state);
+        tap(&mut h);
+        h.run_for(20);
+        assert!(!acts(&h.state), "{action:?}: the press that lights the screen");
+        tap(&mut h);
+        h.until("the second press acts", acts);
+        crate::crash::not_ending();
+    }
 }
 
 #[test]
