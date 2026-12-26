@@ -153,6 +153,8 @@ pub enum Asking {
     Eject(reprisefs::portable::Device),
     /// Whether the file typed over takes this name, which ends as another type.
     NewEnding(crate::rename::Typed, String),
+    /// Whether to drop the open sheet's changes and show this sheet.
+    Discard(Box<crate::props_host::SheetRead>),
     /// Whether to open these many items.
     OpenMany(Vec<Item>, crate::Follow),
 }
@@ -426,6 +428,7 @@ impl Explorer {
             let reply = match (choice, about) {
                 (Some(0), Asking::Disconnect(share)) => self.unmount_share(share, true, ctx),
                 (Some(0), Asking::Eject(d)) => self.eject_device(d, true, ctx),
+                (Some(0), Asking::Discard(read)) => self.due_sheet(*read, None, ctx),
                 (Some(0), Asking::OpenMany(items, to)) => self.open_items(items, to, ctx),
                 (choice, Asking::NewEnding(typed, name)) => {
                     self.new_ending_answered(choice == Some(0), typed, name, ctx)

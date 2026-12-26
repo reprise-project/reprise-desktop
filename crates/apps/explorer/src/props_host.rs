@@ -213,10 +213,29 @@ impl Explorer {
         })
     }
 
-    /// Puts up the sheet `read` builds once every theme icon it wears is ready: till then it
-    /// waits in `props_due` for them to land off the loop ([`repriseapp::iconjobs`]).
+    /// Puts up the sheet `read` builds once its theme icons have landed ([`Explorer::due_sheet`]).
+    /// Asks first when the sheet it replaces has changes that no Apply is writing.
     fn open_sheet(&mut self, read: SheetRead, ctx: &mut Ctx) -> Reply {
-        self.due_sheet(read, None, ctx)
+        let unsaved = (self.props.as_ref())
+            .filter(|p| p.dirty() && !p.labelling && !self.sheet_acts(p.id))
+            .map(|p| self.sheet_caption(p));
+        let Some(name) = unsaved else {
+            return self.due_sheet(read, None, ctx);
+        };
+        // An error of the sheet that has been read would hide the question.
+        self.dialogs.withdraw(
+            |d| matches!(d, Dialog::Message { sheet: Some(s), read: true, .. } if s.win == PROPS),
+        );
+        self.wear_warning_icon(ctx);
+        let b = repriseapp::oneshot::MsgBox::discard_changes(tr!("props-title"), &name);
+        let asked = self.raise(Dialog::Question {
+            title: b.title,
+            text: b.fields.text,
+            choices: b.fields.buttons,
+            about: crate::shares::Asking::Discard(Box::new(read)),
+            focus: None,
+        });
+        Reply::redraw_all().and(asked)
     }
 
     /// The sheet of the folder `dir` as though drive `d` were read mounted there.
@@ -286,7 +305,12 @@ impl Explorer {
         (self.sheet_up(id) || p.paths() == was).then_some(p.id)
     }
 
-    fn due_sheet(&mut self, read: SheetRead, refresh: Option<SheetId>, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn due_sheet(
+        &mut self,
+        read: SheetRead,
+        refresh: Option<SheetId>,
+        ctx: &mut Ctx,
+    ) -> Reply {
         if let SheetRead::One(g, _) | SheetRead::Bin(g, _) = &read {
             ctx.icons.put_files_at(g.files.clone(), g.scale);
         }

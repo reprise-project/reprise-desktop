@@ -128,6 +128,11 @@ impl Explorer {
         })
     }
 
+    /// Something the sheet `id` asked for is still out.
+    pub(crate) fn sheet_acts(&self, id: crate::dialogs::SheetId) -> bool {
+        self.acting.iter().any(|a| a.action.sheet == Some(id))
+    }
+
     /// Runs what follows each action that answered since the last wake, and gives up those past
     /// their deadline.
     pub(crate) fn take_acting(&mut self, ctx: &mut Ctx) -> Option<Reply> {
