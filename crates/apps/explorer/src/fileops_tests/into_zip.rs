@@ -745,11 +745,22 @@ fn a_folder_shown_whose_accent_a_delete_in_it_joined_stays_shown() {
     unflag(&zip);
     let mut ex = zip_view(&zip, "u\u{308}", &mut ctx);
     ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
+    // The temp folder's name starts with a dot.
+    ex.folders.show_hidden = true;
+    let _ = ex.defaults(&ctx);
+    ex.build_tree(&mut ctx);
+    ex.show(ex.place.clone(), &mut ctx);
+    let in_tree = |ex: &Explorer| {
+        ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
+    };
+    wake_until(&mut ex, &mut ctx, in_tree);
     select_in(&mut ex, &zip.join("u\u{308}/a.txt"), &mut ctx);
     ex.run(Command::Delete { erase: false }, &mut ctx);
     answer_yes(&mut ex, &mut ctx);
-    wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Archive(zip.clone(), "\u{fc}".into()));
+    let there = Place::Archive(zip.clone(), "\u{fc}".into());
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == there);
     assert!(ex.index_of(&zip.join("\u{fc}/b.txt")).is_some());
+    wake_until(&mut ex, &mut ctx, in_tree);
 }
 
 /// The text of the box after `command`, whose job ends once `meanwhile` ran and `new`, the file the
