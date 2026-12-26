@@ -67,17 +67,6 @@ fn shows_yuv(renderer: &mut GlesRenderer, elements: &[OutputElement]) -> bool {
     })
 }
 
-/// Not while a window is dragged or resized, which would move and retest the plane every frame.
-pub(super) fn offers_planes(overlay_planes: bool, dragging: bool) -> bool {
-    overlay_planes && !dragging
-}
-
-/// Not while a drag withholds the overlay planes, which would send every window the default
-/// feedback and the scanout one after it.
-pub(super) fn sends_feedback(overlay_planes: bool, dragging: bool) -> bool {
-    offers_planes(overlay_planes, dragging) == overlay_planes
-}
-
 fn flip_time(
     state: &State,
     meta: Option<&DrmEventMetadata>,
@@ -214,8 +203,10 @@ pub(super) fn render(state: &mut State, head: Head) {
     }
     let stepped = water.step(&mut b.renderer, &output);
     let drew = capture_drew(pointer_only, scene_kept, &stepped);
-    let under = glass_under(std::mem::take(&mut s.pending.asked.backdrop), stepped.moved);
-    let glass_hold = glass_hold(hold, under);
+    let asked = std::mem::take(&mut s.pending.asked.backdrop);
+    // Water that moved changes what lies under glass anywhere, whatever asked.
+    let under = if stepped.moved { Under::Anywhere } else { asked };
+    let glass_hold = if hold { Hold::Keep(under) } else { Hold::No };
     let quality = crate::glass::quality(interaction, &config.glass);
     glass.begin(&output, config.glass, quality, glass_hold);
     let clear = crate::render::clear_color(&config.theme.colors);
@@ -229,17 +220,13 @@ pub(super) fn render(state: &mut State, head: Head) {
     }
     magnifier.still = config.effects.reduce_motion;
     let was_zoomed = magnifier.zooms(&output);
+    // Not while a window is dragged or resized, which would move and retest the plane every frame.
+    let planes = config.overlay_planes && dragged.is_none();
     let mut build = |renderer: &mut GlesRenderer| {
         crate::magnifier::output_elements(
             magnifier,
             renderer,
-            Parts {
-                scene,
-                cursor,
-                cursors,
-                pointer,
-                scanout: offers_planes(config.overlay_planes, dragged.is_some()),
-            },
+            Parts { scene, cursor, cursors, pointer, scanout: planes },
             &output,
             clear,
             filter,
@@ -282,7 +269,9 @@ pub(super) fn render(state: &mut State, head: Head) {
             let pass = scene.surface_pass(&output);
             scene.update_surfaces(&pass, &r.states);
             let overlays = config.overlay_planes;
-            if sends_feedback(overlays, dragged.is_some()) {
+            // Without the planes a drag withholds, every window would hear the default feedback and
+            // the scanout one after it.
+            if planes == overlays {
                 let implicit = s.implicit_modifiers;
                 let scanout = feedback::current(&mut s.plane_feedback, overlays, || {
                     let surface = compositor.surface();
@@ -531,7 +520,7 @@ pub(super) fn pointer_frame(
     if magnifier.zooms(output) || s.callback_timer.is_some() || s.scene_seen != scene.changes() {
         return None;
     }
-    let drew = pointer_drew(s.pending.captures_owed);
+    let drew = if s.pending.captures_owed { Drew::Scene } else { Drew::Pointer };
     let geo = reprisescene::output_rect(output);
     if !geo.to_f64().contains(pointer) {
         return (!s.pointer_shown).then_some(Some(Ended::Empty(drew)));
@@ -589,13 +578,6 @@ pub(super) fn cursor_moved(
         CursorMove::Unavailable => None,
         CursorMove::Unchanged => Some(Some(Ended::Empty(drew))),
         CursorMove::Prepared => Some((!flip(drew)).then_some(Ended::Lost(drew))),
-    }
-}
-
-pub(super) fn pointer_drew(captures_owed: bool) -> Drew {
-    match captures_owed {
-        true => Drew::Scene,
-        false => Drew::Pointer,
     }
 }
 
@@ -749,22 +731,6 @@ pub(super) fn render_waiting(state: &mut State) {
     }
 }
 
-/// Water that `stepped` changed what lies under glass anywhere, whatever asked.
-pub(super) fn glass_under(asked: Under, stepped: bool) -> Under {
-    match stepped {
-        true => Under::Anywhere,
-        false => asked,
-    }
-}
-
-/// What a frame that holds its glass keeps of the last blur.
-pub(super) fn glass_hold(hold: bool, under: Under) -> Hold {
-    match hold {
-        false => Hold::No,
-        true => Hold::Keep(under),
-    }
-}
-
 /// Paces the next render, sends the frame callbacks and tells the captures.
 fn finish(
     state: &mut State,
@@ -851,11 +817,6 @@ pub(super) fn due_now(gone: bool, off: bool, active: bool, ready: bool) -> Due {
     }
 }
 
-/// `refresh` is in mHz.
-pub(super) fn callback_interval(refresh: i32, active: bool) -> Duration {
-    if active { crate::framepace::interval(refresh) } else { INACTIVE_CALLBACK }
-}
-
 fn due(state: &State, head: Head) -> Option<(Due, Output)> {
     let b = state.backend.as_ref()?;
     let s = b.surfaces.get(&head)?;
@@ -933,7 +894,7 @@ pub(super) fn callbacks_after_a_frame(state: &mut State, head: Head, shown: bool
         return;
     };
     let refresh = reprisescene::mode(&s.output).refresh;
-    let interval = callback_interval(refresh, active);
+    let interval = if active { crate::framepace::interval(refresh) } else { INACTIVE_CALLBACK };
     let wait = match s.pace.done(shown, std::time::Instant::now(), interval) {
         Done::Now if shown => {
             s.callback_timer = None;

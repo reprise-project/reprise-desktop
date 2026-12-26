@@ -10,7 +10,6 @@ use smithay::{
 };
 
 use super::commit::Phase;
-use super::outputs::Enable;
 use super::reset::{Props, props};
 
 /// The CRTCs another owner left lit that no output has taken yet. The next device reset ends it.
@@ -164,20 +163,6 @@ pub(super) fn after_first(unclaimed: Option<bool>, others: bool, first: First) -
     }
 }
 
-/// Whether a `lit` CRTC has no output `queued` to be enabled on it.
-pub(super) fn unclaimed<C>(lit: impl IntoIterator<Item = C>, queued: impl Fn(C) -> bool) -> bool {
-    !lit.into_iter().all(queued)
-}
-
-/// The other screens left lit on an `inherited` device may be what the output conflicts with: it is
-/// tried again after a reset.
-pub(super) fn failed_enable(inherited: bool) -> Enable {
-    match inherited {
-        true => Enable::Queued,
-        false => Enable::Refused,
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Timings {
     clock: u32,
@@ -273,19 +258,6 @@ mod tests {
         let kind = super::super::commit::Kind::Flip { modeset: true };
         let in_kernel = First::Stalled(Phase::Busy { kind, since });
         assert_eq!(after_first(Some(false), false, in_kernel), Then::Keep);
-    }
-
-    #[test]
-    fn a_lit_crtc_is_unclaimed_until_an_output_is_queued_for_it() {
-        assert!(!unclaimed([], |_: u32| false), "every one was taken");
-        assert!(!unclaimed([5, 6], |c| c == 5 || c == 6));
-        assert!(unclaimed([5, 6], |c| c == 5));
-    }
-
-    #[test]
-    fn an_output_that_cannot_be_made_waits_for_the_reset_only_on_lit_screens() {
-        assert_eq!(failed_enable(true), Enable::Queued);
-        assert_eq!(failed_enable(false), Enable::Refused);
     }
 
     fn timings(lines: u16) -> Timings {

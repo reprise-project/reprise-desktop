@@ -537,12 +537,13 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
                 if let Some(old) = old {
                     output.change_current_state(Some(old), None, None, None);
                 }
-                let failed = inherit::failed_enable(inherits);
-                if failed == Enable::Queued {
-                    b.reenable.insert(head);
-                    reset_outputs(state, head.node);
+                if !inherits {
+                    return Enable::Refused;
                 }
-                return failed;
+                // The screens left lit on the device may be what the output conflicts with.
+                b.reenable.insert(head);
+                reset_outputs(state, head.node);
+                return Enable::Queued;
             }
         };
     let vrr_capable =
@@ -638,7 +639,7 @@ pub(super) fn clear_unclaimed(state: &mut State, node: DrmNode) {
     };
     let lit = (b.devices.get(node)).and_then(|d| d.inherited.as_ref());
     let queued = |crtc| b.reenable.contains(&Head { node, crtc });
-    if lit.is_some_and(|lit| inherit::unclaimed(lit.keys().copied(), queued)) {
+    if lit.is_some_and(|lit| !lit.keys().copied().all(queued)) {
         log::info!("a screen left lit has no output here: resetting the device");
         reset_outputs(state, node);
     }

@@ -381,21 +381,6 @@ pub fn session_active(state: &State) -> bool {
     }
 }
 
-/// What `init` does at once and what waits for the session's first activation: an inactive
-/// session holds no DRM master and logind has revoked its input devices.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct StartPlan {
-    /// As the device opens, unless it can start on its state (`inherit`).
-    pub reset: bool,
-    /// Else at the first activation's rescan, which opens the other GPUs too.
-    pub scan_now: bool,
-    pub suspend_input: bool,
-}
-
-pub(crate) fn start_plan(active: bool) -> StartPlan {
-    StartPlan { reset: active, scan_now: active, suspend_input: !active }
-}
-
 /// Off closes the device and unpins the wrapped pages; each surface's copy stays drawn until its
 /// next commit uploads again.
 pub fn shm_gpu_copy_changed(state: &mut State) {
@@ -419,7 +404,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let (mut session, notifier) = LibSeatSession::new()?;
     let seat = session.seat();
     let active = session.is_active();
-    let plan = start_plan(active);
+    // An inactive session holds no DRM master and logind has revoked its input devices.
     if !active {
         log::info!("session inactive: monitors and input wait for its first activation");
     }
@@ -443,10 +428,10 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         session.open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (mut drm, drm_notifier) = DrmDevice::new(fd.clone(), false)?;
-    let inherited = plan.reset.then(|| inherit::read(&drm)).flatten();
+    let inherited = active.then(|| inherit::read(&drm)).flatten();
     match &inherited {
         Some(lit) => log::info!("{} screen(s) already lit: no reset", lit.len()),
-        None if plan.reset => drm.reset_state()?,
+        None if active => drm.reset_state()?,
         None => {}
     }
     if !active {
@@ -509,7 +494,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .udev_assign_seat(&seat)
         .map_err(|()| format!("libinput: cannot assign seat {seat}"))?;
     // logind revokes an inactive session's devices; a suspended libinput opens them again on resume.
-    if plan.suspend_input {
+    if !active {
         libinput.suspend();
     }
     // Read here rather than through Smithay's libinput source, which drops pad key and dial events (`inputqueue`).
@@ -617,7 +602,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
                 inherited,
                 reset,
                 seat_fd: None,
-                rescan: !plan.scan_now,
+                rescan: !active,
                 probe: None,
             },
         ),
@@ -642,7 +627,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         warmed: false,
     });
     let others = secondaries(state.config.all_gpus, &seat_gpus, node);
-    if !plan.scan_now {
+    if !active {
         if let Some(b) = state.backend.as_mut() {
             b.late_secondaries = others;
         }
