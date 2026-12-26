@@ -8,7 +8,8 @@ reprisekit::strings!("calc");
 use repriseapp::about::{AboutBox, HELP_ABOUT, help_menu};
 use repriseapp::keys::{AltArm, form_input};
 use repriseapp::{
-    App, BTN_MIDDLE, Child, Ctx, Event, Extended, KeyInput, MAIN, PointerInput, Reply, WinId,
+    App, BTN_LEFT, BTN_MIDDLE, Child, Ctx, Event, Extended, KeyInput, MAIN, PointerInput, Reply,
+    WinId,
 };
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::calculator::{self, Calc, Mode, Press};
@@ -275,7 +276,7 @@ impl Calculator {
         let lay = self.bar_layout(ctx);
         let mut title_lit = false;
         match *p {
-            PointerInput::Press { x, y, .. } => {
+            PointerInput::Press { x, y, button: BTN_LEFT, .. } => {
                 match self.bar.press(x, y, &lay, &ctx.text, &ctx.theme) {
                     Action::Chosen { title, path } => return self.command(title, path[0]),
                     Action::Redraw => return Reply::redraw(),
@@ -284,6 +285,10 @@ impl Calculator {
                     }
                     Action::Ignored => {}
                 }
+            }
+            PointerInput::Press { .. } if self.bar.open.is_some() => {
+                self.bar.close();
+                return Reply::redraw();
             }
             PointerInput::Motion { x, y } if self.bar.open.is_some() => {
                 let redraw = self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme);

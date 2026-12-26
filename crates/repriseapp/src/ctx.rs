@@ -225,6 +225,7 @@ impl Waker {
         self.0.ping();
     }
 
+    /// Once: a caller that compares a clock starts the clock first.
     pub fn wake_after(&self, after: std::time::Duration) {
         let waker = self.clone();
         reprisebus::thread::start("wake-after", move || {

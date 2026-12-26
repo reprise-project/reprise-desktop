@@ -45,25 +45,35 @@ fn typed_keys_work_the_sum_and_ctrl_c_copies_it() {
 }
 
 #[test]
-fn a_middle_click_on_the_display_pastes_the_primary_selection() {
+fn a_middle_click_on_the_display_pastes_the_primary_selection_and_opens_no_menu() {
     let (mut app, mut ctx) = (Calculator::new(), test_ctx());
     app.event(MAIN, Event::Resized, &mut ctx);
     app.form.origin = app.pad(&ctx).1;
-    let middle = |r: Rect| {
+    let press = |r: Rect, button| {
         Event::Pointer(PointerInput::Press {
             x: r.x + r.width / 2,
             y: r.y + r.height / 2,
-            button: BTN_MIDDLE,
+            button,
             time: 0,
             mods: Mods::default(),
         })
     };
+    let middle = |r| press(r, BTN_MIDDLE);
     let key = app.form.rect("7").expect("the 7 key");
     assert!(!app.event(MAIN, middle(key), &mut ctx).paste_primary, "a key takes no paste");
     let display = app.form.rect(calculator::DISPLAY).expect("the display");
     assert!(app.event(MAIN, middle(display), &mut ctx).paste_primary);
     app.event(MAIN, Event::PastedPrimary("42".into()), &mut ctx);
     assert_eq!(app.calc.display(), "42");
+
+    let bar = app.bar_layout(&ctx).bar;
+    let title = Rect::new(bar.x, bar.y, 20, bar.height);
+    app.event(MAIN, press(title, repriseapp::BTN_RIGHT), &mut ctx);
+    assert!(app.bar.open.is_none(), "only the left button opens a menu");
+    app.event(MAIN, press(title, BTN_LEFT), &mut ctx);
+    assert!(app.bar.open.is_some());
+    assert!(!app.event(MAIN, middle(display), &mut ctx).paste_primary);
+    assert!(app.bar.open.is_none());
 }
 
 #[test]
