@@ -1310,7 +1310,6 @@ impl App for Terminal {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        self.home.start(&waker);
         self.waker = Some(waker);
         self.tab_groups = repriseapp::tab_groups();
         self.w.caption = self.caption_mode();

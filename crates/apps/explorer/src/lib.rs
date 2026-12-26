@@ -1376,12 +1376,7 @@ impl Explorer {
             folder_opts: None,
             folder_saves: Default::default(),
             folders: settings::folders(&repriseconf::current()),
-            config_watch: (!cfg!(test))
-                .then(|| {
-                    let wake = ctx.wake.clone();
-                    repriseconf::watch(move || wake.wake())
-                })
-                .flatten(),
+            config_watch: (!cfg!(test)).then(|| repriseconf::watch(ctx.wake.waking())).flatten(),
             click_open: None,
             wheel_eats: (false, false),
             wheel_size: Default::default(),
@@ -1453,10 +1448,7 @@ impl Explorer {
             look_generation: 0,
             generation: 0,
             selected_thumb: None,
-            archives: {
-                let wake = ctx.wake.clone();
-                reprisefs::archive::Listings::waking(move || wake.wake())
-            },
+            archives: reprisefs::archive::Listings::waking(ctx.wake.waking()),
             zip_writes: false,
             extract_to: None,
             hidden_count: 0,
@@ -1499,14 +1491,8 @@ impl Explorer {
             picks: Vec::new(),
             launches: Default::default(),
             printing: Printing::new(&tr!("explorer")),
-            pins: (!cfg!(test)).then(|| {
-                let wake = ctx.wake.clone();
-                reprisefs::pins::Pins::start(move || wake.wake())
-            }),
-            watch: match Watch::new({
-                let wake = ctx.wake.clone();
-                move || wake.wake()
-            }) {
+            pins: (!cfg!(test)).then(|| reprisefs::pins::Pins::start(ctx.wake.waking())),
+            watch: match Watch::new(ctx.wake.waking()) {
                 Ok(w) => Some(w),
                 Err(e) => {
                     log::warn!("no folder watch: {e}");
@@ -1515,14 +1501,8 @@ impl Explorer {
             },
             tree_watch: None,
             tree_watched: Vec::new(),
-            relist: {
-                let wake = ctx.wake.clone();
-                reprisefs::listing::Relist::new(move || wake.wake())
-            },
-            late_homes: {
-                let wake = ctx.wake.clone();
-                reprisefs::opened::Late::new(move || wake.wake())
-            },
+            relist: reprisefs::listing::Relist::new(ctx.wake.waking()),
+            late_homes: reprisefs::opened::Late::new(ctx.wake.waking()),
             hover: None,
             tip: None,
             folder_tip: None,
@@ -1867,11 +1847,7 @@ impl Explorer {
             Some(_) => {}
             None => {
                 self.settings_due = Some(now + SETTINGS_SAVE_AFTER);
-                let wake = ctx.wake.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(SETTINGS_SAVE_AFTER);
-                    wake.wake();
-                });
+                ctx.wake.wake_after(SETTINGS_SAVE_AFTER);
             }
         }
     }

@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+use repriseapp::Poster;
 use reprisebus::services::{Failed, Loaded, Manager, Reread, UnitFile, Verb, is_service_name};
 use reprisekit::tr;
 
@@ -267,21 +268,6 @@ pub enum Msg {
     Reread(Reread),
 }
 
-/// The event loop's channel, which a send wakes.
-#[derive(Clone)]
-pub struct Post {
-    pub tx: Sender<Msg>,
-    pub wake: repriseapp::Waker,
-}
-
-impl Post {
-    pub fn send(&self, m: Msg) {
-        if self.tx.send(m).is_ok() {
-            self.wake.wake();
-        }
-    }
-}
-
 /// `files` reads the unit files again, else they are read once, as that walks the unit folders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Read {
@@ -290,13 +276,13 @@ pub struct Read {
 }
 
 /// Posts what each [`Read`] changes ([`news`]); reads asked while one runs are taken together.
-pub fn spawn(post: Post) -> Sender<Read> {
+pub fn spawn(post: Poster<Msg>) -> Sender<Read> {
     let (tx, rx) = channel::<Read>();
     std::thread::spawn(move || reader(&rx, &post));
     tx
 }
 
-fn reader(rx: &Receiver<Read>, post: &Post) {
+fn reader(rx: &Receiver<Read>, post: &Poster<Msg>) {
     let mut files: HashMap<Manager, Vec<UnitFile>> = HashMap::new();
     let mut described: HashMap<String, String> = HashMap::new();
     let mut instances: HashMap<(Manager, String), String> = HashMap::new();
@@ -321,7 +307,7 @@ fn reader(rx: &Receiver<Read>, post: &Post) {
             manage_system = reprisebus::sessions::may(reprisebus::services::MANAGE_UNITS);
         }
         if let Some(m) = news(&mut kept, got, ask, manage_system) {
-            post.send(m);
+            post.post(m);
         }
     }
 }
@@ -378,23 +364,23 @@ fn read(
 }
 
 /// Posts a [`Msg::Reread`] for each change to the user manager's services.
-pub fn follow(post: Post) {
+pub fn follow(post: Poster<Msg>) {
     std::thread::spawn(move || {
-        reprisebus::services::follow_rereads(|r| post.send(Msg::Reread(r)));
+        reprisebus::services::follow_rereads(|r| post.post(Msg::Reread(r)));
     });
 }
 
-pub fn run(job: Job, post: Post) {
+pub fn run(job: Job, post: Poster<Msg>) {
     std::thread::spawn(move || {
         let r = reprisebus::services::carry_out(job.manager, &job.name, job.verb);
-        post.send(Msg::Done(job, r));
+        post.post(Msg::Done(job, r));
     });
 }
 
-pub fn read_log(manager: Manager, name: String, post: Post) {
+pub fn read_log(manager: Manager, name: String, post: Poster<Msg>) {
     std::thread::spawn(move || {
         let read = journal(manager, &name);
-        post.send(Msg::Log { manager, name, read });
+        post.post(Msg::Log { manager, name, read });
     });
 }
 

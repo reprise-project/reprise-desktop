@@ -316,8 +316,8 @@ impl NetApp {
         let was_open = self.status.is_some();
         self.close_status();
         self.status = Some(next);
-        if let Some(w) = self.waker.clone() {
-            self.speed = Some(speed::start(iface, move || w.wake()));
+        if let Some(w) = &self.waker {
+            self.speed = Some(speed::start(iface, w.waking()));
         }
         was_open.then_some(STATUS)
     }

@@ -28,7 +28,7 @@ use reprisekit::tr;
 use reprisexdg::worker::Worker;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use store::{Autosave, Saved};
 
@@ -137,8 +137,6 @@ struct Notes {
     units: TextUnits,
     /// Reads and writes the notes folder, in order, off the loop.
     home: Worker,
-    /// The loop's waker for `home`'s jobs, once the loop runs.
-    home_wake: Arc<OnceLock<repriseapp::Waker>>,
     /// What `home` answered past its wait.
     late: Arc<Mutex<Late>>,
     /// The start's read has not landed.
@@ -171,13 +169,6 @@ impl Notes {
     }
 
     fn bare(dir: Option<PathBuf>, restoring: bool) -> Notes {
-        let home_wake: Arc<OnceLock<repriseapp::Waker>> = Arc::default();
-        let wake = home_wake.clone();
-        let home = Worker::waking("notes-home", move || {
-            if let Some(w) = wake.get() {
-                w.wake();
-            }
-        });
         Notes {
             notes: Vec::new(),
             next_win: 0,
@@ -190,8 +181,7 @@ impl Notes {
             restoring,
             units: TextUnits::ONE,
             dir,
-            home,
-            home_wake,
+            home: Worker::waking("notes-home", repriseapp::waker().waking()),
             late: Arc::default(),
             loading: false,
             kept_ids: Arc::default(),
@@ -689,14 +679,8 @@ impl App for Notes {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        let _ = self.home_wake.set(waker.clone());
-        let landed = lock(&self.late).loaded.is_some();
-        if landed {
-            waker.wake();
-        }
         if let Some(r) = &self.requests {
-            let w = waker.clone();
-            r.wake_with(move || w.wake());
+            r.wake_with(waker.waking());
             waker.wake();
         }
         if self.notes.is_empty() {

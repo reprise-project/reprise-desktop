@@ -3,12 +3,12 @@
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender};
 
 use repriseapp::detailslist::List;
 use repriseapp::keys::dialog_input;
 use repriseapp::oneshot::MsgBox;
-use repriseapp::{Ctx, Event, Reply};
+use repriseapp::{Ctx, Event, Poster, Reply};
 use reprisebus::services::{Failed, Manager, Reread, Verb};
 use reprisekit::controls::listview;
 use reprisekit::controls::menu::MenuItem;
@@ -19,7 +19,7 @@ use reprisekit::tr;
 use crate::columns::Kind::Text;
 use crate::columns::{Cols, Shown, Spec, spec};
 use crate::servicelog::{self, Log};
-use crate::services::{self, Job, Msg, Post, Read, Service};
+use crate::services::{self, Job, Msg, Read, Service};
 use crate::{Act, Ask, Page, Reach, TaskMgr};
 
 pub struct Svc {
@@ -35,21 +35,18 @@ pub struct Svc {
     pub manage_system: bool,
     pub busy: HashSet<(Manager, String)>,
     pub reader: Option<Sender<Read>>,
-    pub tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
-    pub run_job: fn(Job, Post),
-    pub read_log: fn(Manager, String, Post),
-    /// Runs from the page's first showing on.
-    pub follow: fn(Post),
-    /// Where the threads post, once the window started.
-    pub post: Option<Post>,
-    pub following: bool,
+    pub run_job: fn(Job, Poster<Msg>),
+    pub read_log: fn(Manager, String, Poster<Msg>),
+    /// Runs from the page's first showing on, once the window started.
+    pub follow: Option<fn(Poster<Msg>)>,
+    pub post: Poster<Msg>,
     pub log: Option<Log>,
 }
 
 impl Svc {
     pub fn new() -> Svc {
-        let (tx, rx) = channel();
+        let (post, rx) = Poster::channel(repriseapp::waker());
         let mut list = List::new(Vec::new());
         list.view.frame = true;
         list.view.sorts = true;
@@ -66,13 +63,11 @@ impl Svc {
             manage_system: true,
             busy: HashSet::new(),
             reader: None,
-            tx,
+            post,
             rx,
             run_job: services::run,
             read_log: services::read_log,
-            follow: services::follow,
-            post: None,
-            following: false,
+            follow: None,
             log: None,
         };
         svc.show_columns();
@@ -163,10 +158,6 @@ impl SvcCol {
 }
 
 impl TaskMgr {
-    fn post(&self, ctx: &Ctx) -> Post {
-        Post { tx: self.svc.tx.clone(), wake: ctx.wake.clone() }
-    }
-
     pub(crate) fn read_services(&self, files: bool) {
         if let Some(r) = &self.svc.reader {
             let _ = r.send(Read { system: self.svc.system, files });
@@ -282,13 +273,13 @@ impl TaskMgr {
         Some(rows)
     }
 
-    pub(crate) fn service_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn service_verb(&mut self, verb: Verb) -> Reply {
         let Some(s) = self.selected_service().filter(|s| self.service_may(s, verb)) else {
             return Reply::none();
         };
         let job = Job { manager: s.manager, name: s.name.clone(), verb };
         if verb != Verb::Stop {
-            self.run_service_job(job, ctx);
+            self.run_service_job(job);
             return Reply::redraw();
         }
         let asks_admin = self.asks_admin(Reach::Service(job.manager));
@@ -303,13 +294,13 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    pub(crate) fn run_service_job(&mut self, job: Job, ctx: &Ctx) {
+    pub(crate) fn run_service_job(&mut self, job: Job) {
         self.svc.busy.insert((job.manager, job.name.clone()));
-        (self.svc.run_job)(job, self.post(ctx));
+        (self.svc.run_job)(job, self.svc.post.clone());
     }
 
     /// One log window and one read of its log at a time.
-    pub(crate) fn open_log(&mut self, ctx: &Ctx) -> Reply {
+    pub(crate) fn open_log(&mut self) -> Reply {
         let Some(s) = self.selected_service() else {
             return Reply::none();
         };
@@ -320,7 +311,7 @@ impl TaskMgr {
         }
         let is_12h = reprisefs::locale::is_12h();
         self.svc.log = Some(Log::new(manager, &name, is_12h));
-        (self.svc.read_log)(manager, name, self.post(ctx));
+        (self.svc.read_log)(manager, name, self.svc.post.clone());
         Reply::redraw_all()
     }
 
@@ -370,7 +361,7 @@ impl TaskMgr {
             servicelog::Outcome::Redraw => Reply::redraw(),
             servicelog::Outcome::Refresh => {
                 let (manager, name) = (l.manager, l.name.clone());
-                (self.svc.read_log)(manager, name, self.post(ctx));
+                (self.svc.read_log)(manager, name, self.svc.post.clone());
                 Reply::redraw()
             }
             servicelog::Outcome::Close => {
@@ -384,11 +375,8 @@ impl TaskMgr {
         if self.page() != Page::Services {
             return;
         }
-        if !self.svc.following
-            && let Some(post) = self.svc.post.clone()
-        {
-            self.svc.following = true;
-            (self.svc.follow)(post);
+        if let Some(follow) = self.svc.follow.take() {
+            follow(self.svc.post.clone());
         }
         self.read_services(true);
     }

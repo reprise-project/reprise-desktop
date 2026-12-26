@@ -82,8 +82,7 @@ impl Notepad {
         wait: Duration,
     ) {
         let discarding = self.discarding.take();
-        let (tx, ended) = std::sync::mpsc::channel();
-        let (at, wake) = (path.clone(), self.home_wake.clone());
+        let at = path.clone();
         #[cfg(test)]
         let gate = self.open_gate.take();
         // A held open is past the wait at once; the job drops its gate only once it ended.
@@ -94,16 +93,9 @@ impl Notepad {
             if let Some(gate) = &gate {
                 let _ = gate.recv();
             }
-            let _ = tx.send(read(&at, read_as, missing));
-            if let Some(w) = wake.get() {
-                w.wake();
-            }
+            read(&at, read_as, missing)
         };
-        let spawned = std::thread::Builder::new().name("notepad-open".into()).spawn(job);
-        if let Err(e) = spawned {
-            self.land(path, (Err(e), None), discarding);
-            return;
-        }
+        let ended = repriseapp::listjob::thread("notepad-open", Some(&repriseapp::waker()), job);
         match ended.recv_timeout(wait) {
             Ok(landed) => self.land(path, landed, discarding),
             Err(RecvTimeoutError::Disconnected) => self.land(path, lost(), discarding),

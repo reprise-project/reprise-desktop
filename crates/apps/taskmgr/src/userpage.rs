@@ -2,17 +2,17 @@
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender};
 
 use repriseapp::detailslist::List;
 use repriseapp::oneshot::MsgBox;
-use repriseapp::{Ctx, Reply};
+use repriseapp::{Poster, Reply};
 use reprisekit::controls::listview::{self, Column};
 
 use reprisekit::tr;
 
 use crate::columns::turned;
-use crate::users::{self, Job, May, Msg, Post, Route, Row, Verb};
+use crate::users::{self, Job, May, Msg, Route, Row, Verb};
 use crate::{Ask, Page, Reach, TaskMgr};
 
 /// The Users columns by their names in the state file, in table order.
@@ -33,18 +33,16 @@ pub struct UsersPage {
     /// The column sorted by, and whether ascending.
     pub sort: (usize, bool),
     pub reader: Option<Sender<()>>,
-    pub tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
-    pub run_job: fn(Job, Post),
-    /// Runs from the page's first showing on.
-    pub follow: fn(Post),
-    pub post: Option<Post>,
-    pub following: bool,
+    pub run_job: fn(Job, Poster<Msg>),
+    /// Runs from the page's first showing on, once the window started.
+    pub follow: Option<fn(Poster<Msg>)>,
+    pub post: Poster<Msg>,
 }
 
 impl UsersPage {
     pub fn new(uid: u32) -> UsersPage {
-        let (tx, rx) = channel();
+        let (post, rx) = Poster::channel(repriseapp::waker());
         let mut list = List::new(vec![
             Column::new(&tr!("col-user-login"), 110),
             Column::new(&tr!("col-user-full-name"), FULL_NAME_W),
@@ -65,21 +63,15 @@ impl UsersPage {
             busy: HashSet::new(),
             reader: None,
             sort: (0, true),
-            tx,
+            post,
             rx,
             run_job: users::run,
-            follow: users::follow,
-            post: None,
-            following: false,
+            follow: None,
         }
     }
 }
 
 impl TaskMgr {
-    fn users_post(&self, ctx: &Ctx) -> Post {
-        Post { tx: self.users.tx.clone(), wake: ctx.wake.clone() }
-    }
-
     pub(crate) fn read_users(&self) {
         if let Some(r) = &self.users.reader {
             let _ = r.send(());
@@ -136,7 +128,7 @@ impl TaskMgr {
         self.persist();
     }
 
-    pub(crate) fn session_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn session_verb(&mut self, verb: Verb) -> Reply {
         let (Some(route), Some(r)) = (self.session_route(verb), self.selected_session()) else {
             return Reply::none();
         };
@@ -145,7 +137,7 @@ impl TaskMgr {
         let asks_admin = self.asks_admin(Reach::Session { uid: s.uid });
         let job = Job { verb, id: s.id.clone(), user: named(r), route };
         if verb == Verb::Disconnect {
-            self.run_user_job(job, ctx);
+            self.run_user_job(job);
             return Reply::redraw();
         }
         let whose = if theirs { "theirs" } else { "mine" };
@@ -169,9 +161,9 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    pub(crate) fn run_user_job(&mut self, job: Job, ctx: &Ctx) {
+    pub(crate) fn run_user_job(&mut self, job: Job) {
         self.users.busy.insert(job.id.clone());
-        (self.users.run_job)(job, self.users_post(ctx));
+        (self.users.run_job)(job, self.users.post.clone());
     }
 
     pub(crate) fn user_msgs(&mut self) {
@@ -207,11 +199,8 @@ impl TaskMgr {
         if self.page() != Page::Users {
             return;
         }
-        if !self.users.following
-            && let Some(post) = self.users.post.clone()
-        {
-            self.users.following = true;
-            (self.users.follow)(post);
+        if let Some(follow) = self.users.follow.take() {
+            follow(self.users.post.clone());
         }
         self.read_users();
     }

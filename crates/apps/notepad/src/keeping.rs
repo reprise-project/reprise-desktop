@@ -111,8 +111,8 @@ impl Notepad {
 
     fn wake_at(&mut self, due: Instant, now: Instant) {
         let set = self.keeping.timer.is_some_and(|t| now < t && t <= due);
-        if let Some(waker) = self.waker.as_ref().filter(|_| !set) {
-            waker.wake_after(due.saturating_duration_since(now));
+        if !set {
+            repriseapp::waker().wake_after(due.saturating_duration_since(now));
             self.keeping.timer = Some(due);
         }
     }

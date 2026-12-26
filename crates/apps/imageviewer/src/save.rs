@@ -6,7 +6,6 @@
 use super::*;
 use crate::resize::Resize;
 use image::RgbaImage;
-use repriseapp::Waker;
 use repriseapp::asks::Answer;
 use repriseapp::decode::{Budget, Decoders};
 use repriseapp::filedlg::{Driven, taken};
@@ -460,8 +459,7 @@ impl Viewer {
         path: PathBuf,
         work: impl FnOnce() -> Result<Saved, String> + Send + 'static,
     ) {
-        let waker = self.waker.clone().unwrap_or_else(Waker::noop);
-        match Worker::spawn("imageviewer-save", waker, work) {
+        match Worker::spawn("imageviewer-save", repriseapp::waker(), work) {
             Ok(job) => self.saving = Some(Saving { job, path }),
             Err(e) => self.save_failed(&path, e.to_string()),
         }

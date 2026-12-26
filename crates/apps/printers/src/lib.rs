@@ -286,15 +286,12 @@ impl PrintersApp {
         if self.scanners.is_some() {
             return;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let waker = self.waker.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(repriseapp::scan::list());
-            if let Some(w) = waker {
-                w.wake();
-            }
-        });
-        self.scanners = Some(rx);
+        let look = repriseapp::listjob::thread(
+            "printers-scanners",
+            self.waker.as_ref(),
+            repriseapp::scan::list,
+        );
+        self.scanners = Some(look);
     }
 
     /// True when the scanners landed; none without `scanimage` or when it fails.

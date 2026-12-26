@@ -125,8 +125,8 @@ impl Active {
         let Some(waker) = waker else {
             return;
         };
-        let (tx, rx) = std::sync::mpsc::channel();
-        match helper::authenticate(user.clone(), self.request.cookie.clone(), tx, waker.clone()) {
+        let (poster, rx) = repriseapp::Poster::channel(waker.clone());
+        match helper::authenticate(user.clone(), self.request.cookie.clone(), poster) {
             Some(session) => {
                 self.session = Some((session, user));
                 self.reports = Some(rx);

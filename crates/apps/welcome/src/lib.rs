@@ -21,7 +21,7 @@ use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::thumbs::Thumbs;
-use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, Start, Waker, WinId};
+use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, WinId};
 use reprisebus::mutex::lock;
 use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
@@ -40,7 +40,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How long the loop waits on a file under home before it goes on without it. Tests wait as long
@@ -155,8 +155,6 @@ struct WelcomeApp {
     home: Worker,
     /// Reads what Import would find; nothing waits for it at Close.
     finder: Worker,
-    /// The loop's waker for the workers' jobs, once the loop runs.
-    home_wake: Arc<OnceLock<Waker>>,
     late: Arc<Mutex<Landed>>,
     /// Close came while `home` was still out: the window is hidden and Welcome ends once it is
     /// done.
@@ -191,20 +189,9 @@ struct WelcomeApp {
     connected: Vec<String>,
 }
 
-/// A worker for the files under home, with the cell it takes the loop's waker from.
-fn home() -> (Worker, Arc<OnceLock<Waker>>) {
-    let wake: Arc<OnceLock<Waker>> = Arc::default();
-    (waking("welcome-home", &wake), wake)
-}
-
-/// A worker that wakes the loop through `wake` after each job.
-fn waking(name: &'static str, wake: &Arc<OnceLock<Waker>>) -> Worker {
-    let wake = wake.clone();
-    Worker::waking(name, move || {
-        if let Some(w) = wake.get() {
-            w.wake();
-        }
-    })
+/// A worker for the files under home.
+fn home() -> Worker {
+    Worker::waking("welcome-home", repriseapp::waker().waking())
 }
 
 /// `path`'s text, empty when it is missing; None when it cannot be read.
@@ -224,11 +211,7 @@ impl WelcomeApp {
     /// and take the file's picks on the wake its read lands on. A first login's `login_look`
     /// ([`settings::first_login_interface`]) is written first when the file names none
     /// ([`settings::adopt_interface`]).
-    fn new(
-        config: PathBuf,
-        (home, home_wake): (Worker, Arc<OnceLock<Waker>>),
-        login_look: Option<Interface>,
-    ) -> Self {
+    fn new(config: PathBuf, home: Worker, login_look: Option<Interface>) -> Self {
         let mut app = WelcomeApp {
             config,
             text: String::new(),
@@ -246,8 +229,7 @@ impl WelcomeApp {
             error: NoticeBox::default(),
             session_dark: repriseapp::session_dark(),
             home,
-            finder: waking("welcome-import", &home_wake),
-            home_wake,
+            finder: Worker::waking("welcome-import", repriseapp::waker().waking()),
             late: Arc::default(),
             closing: false,
             browse: None,
@@ -615,13 +597,11 @@ impl WelcomeApp {
         job: impl FnOnce() -> T + Send + 'static,
         land: impl FnOnce(&mut Landed, T) + Send + 'static,
     ) {
-        let (late, wake) = (self.late.clone(), self.home_wake.clone());
+        let (late, wake) = (self.late.clone(), repriseapp::waker());
         reprisebus::thread::start("welcome-draw", move || {
             let got = job();
             land(&mut lock(&late), got);
-            if let Some(w) = wake.get() {
-                w.wake();
-            }
+            wake.wake();
         });
     }
 
@@ -690,11 +670,8 @@ impl WelcomeApp {
             .filter(|p| !self.picture_icons.contains_key(p))
             .collect();
         if self.picture_thumbs.is_none() && !wanted.is_empty() {
-            let Some(wake) = self.home_wake.get().cloned() else {
-                return;
-            };
             let setting = settings::thumbnail_cache(&self.text);
-            self.picture_thumbs = Some(Thumbs::with_setting(setting, wake));
+            self.picture_thumbs = Some(Thumbs::with_setting(setting, ctx.wake.clone()));
         }
         if let Some(t) = self.picture_thumbs.as_mut() {
             t.ask_only(wanted, scale);
@@ -919,14 +896,6 @@ impl App for WelcomeApp {
         }
         out.extend(self.error.child(ctx).filter(|_| !self.closing));
         out
-    }
-
-    fn start(&mut self, waker: Waker) -> Start {
-        let _ = self.home_wake.set(waker.clone());
-        if lock(&self.late).any() {
-            waker.wake();
-        }
-        Start::Continue
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -1183,7 +1152,7 @@ mod tests {
             Arc::new(repriseapp::decode::Decoders::default_set()),
             None,
             false,
-            Waker::noop(),
+            repriseapp::Waker::noop(),
         );
         app.picture_thumbs = Some(worker);
         app.ask_picture_thumbs(&ctx);
@@ -1443,12 +1412,12 @@ mod tests {
     }
 
     /// [`home`] whose worker also signals the returned receiver after each job.
-    fn signalled() -> ((Worker, Arc<OnceLock<Waker>>), Receiver<()>) {
+    fn signalled() -> (Worker, Receiver<()>) {
         let (tx, woke) = std::sync::mpsc::channel();
         let worker = Worker::waking("welcome-home", move || {
             let _ = tx.send(());
         });
-        ((worker, Arc::default()), woke)
+        (worker, woke)
     }
 
     fn settings_entry(desktop: &str) -> Option<AppEntry> {
@@ -1480,7 +1449,7 @@ mod tests {
         let config = scratch("late-config").join("config.toml");
         std::fs::write(&config, "[appearance]\ninterface = \"glass\"\n").unwrap();
         let (home, woke) = signalled();
-        let go = stop(&home.0);
+        let go = stop(&home);
         let mut app = WelcomeApp::new(config, home, None);
         let ctx = test_ctx(100);
         assert_eq!(app.welcome(&ctx).picks.interface, Interface::Classic);
@@ -1497,7 +1466,7 @@ mod tests {
         let file = "[appearance]\ninterface = \"glass\"\n\n[accessibility]\ntext_size = 125\n";
         std::fs::write(&config, file).unwrap();
         let (home, woke) = signalled();
-        let go = stop(&home.0);
+        let go = stop(&home);
         let mut app = WelcomeApp::new(config.clone(), home, None);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.dark = true;

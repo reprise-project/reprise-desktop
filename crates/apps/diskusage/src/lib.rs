@@ -279,14 +279,10 @@ impl DiskUsage {
                 w.wake();
             }
         });
-        let w = waker.clone();
-        self.scan = Some(Scan::start(&root, SCAN_THREADS, move || w.wake()));
+        self.scan = Some(Scan::start(&root, SCAN_THREADS, waker.waking()));
         self.started = Instant::now();
         // A folder that does not answer says so once the deadline passes.
-        std::thread::spawn(move || {
-            std::thread::sleep(reprisefs::deadline::ACTION_DEADLINE);
-            waker.wake();
-        });
+        waker.wake_after(reprisefs::deadline::ACTION_DEADLINE);
         self.at = root.clone();
         self.root = root;
     }

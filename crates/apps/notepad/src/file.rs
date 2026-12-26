@@ -193,7 +193,6 @@ impl Notepad {
             return false;
         };
         let names = (names::of(&p), names::of(&zip));
-        let wake = self.waker.clone();
         let undo = match cfg!(test) {
             true => reprisefs::undo::SharedUndo::default(),
             false => reprisefs::undo::SharedUndo::session(),
@@ -204,14 +203,10 @@ impl Notepad {
             bytes,
             Some(p),
             undo,
-            move || {
-                if let Some(w) = &wake {
-                    w.wake();
-                }
-            },
+            repriseapp::waker().waking(),
         );
         let kind = reprisekit::controls::copyprogress::Kind::Compress;
-        self.zip_save.start(job, kind, names, self.waker.as_ref())
+        self.zip_save.start(job, kind, names)
     }
 
     /// A failure raises its box; it and a Cancel drop the action waiting on the save.
@@ -523,13 +518,8 @@ impl Notepad {
 
     /// Reads and writes Notepad's files under home, waking the loop after each job.
     pub(crate) fn home(&mut self) -> &reprisexdg::worker::Worker {
-        let wake = self.home_wake.clone();
         self.home.get_or_insert_with(|| {
-            reprisexdg::worker::Worker::waking("notepad-home", move || {
-                if let Some(w) = wake.get() {
-                    w.wake();
-                }
-            })
+            reprisexdg::worker::Worker::waking("notepad-home", repriseapp::waker().waking())
         })
     }
 
@@ -704,9 +694,7 @@ impl Notepad {
                 }
                 let wait = repriseapp::CLOSE_WAIT;
                 self.closing = Some(std::time::Instant::now() + wait);
-                if let Some(waker) = &self.waker {
-                    waker.wake_after(wait);
-                }
+                repriseapp::waker().wake_after(wait);
                 Reply::redraw_all()
             }
             PendingAction::Quit => Reply::quit(),

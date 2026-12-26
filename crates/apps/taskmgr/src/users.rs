@@ -3,6 +3,7 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use repriseapp::Poster;
 use reprisebus::polkit::Told;
 use reprisebus::remote::Status as RemoteStatus;
 use reprisebus::sessions::Session;
@@ -167,36 +168,21 @@ pub enum Msg {
     Done(Job, Result<(), Option<Told>>),
 }
 
-/// The event loop's channel, which a send wakes.
-#[derive(Clone)]
-pub struct Post {
-    pub tx: Sender<Msg>,
-    pub wake: repriseapp::Waker,
-}
-
-impl Post {
-    pub fn send(&self, m: Msg) {
-        if self.tx.send(m).is_ok() {
-            self.wake.wake();
-        }
-    }
-}
-
 /// Posts [`Msg::Listed`] or [`Msg::Unread`] each time it is asked; reads asked while one runs are taken together.
-pub fn spawn(post: Post, own: Option<String>) -> Sender<()> {
+pub fn spawn(post: Poster<Msg>, own: Option<String>) -> Sender<()> {
     let (tx, rx) = channel::<()>();
     std::thread::spawn(move || reader(&rx, &post, own.as_deref()));
     tx
 }
 
-fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
+fn reader(rx: &Receiver<()>, post: &Poster<Msg>, own: Option<&str>) {
     while rx.recv().is_ok() {
         rx.try_iter().for_each(drop);
         let sessions = match reprisebus::sessions::read() {
             Ok(sessions) => sessions,
             Err(e) => {
                 log::info!("logind sessions: {e}");
-                post.send(Msg::Unread);
+                post.post(Msg::Unread);
                 continue;
             }
         };
@@ -206,22 +192,22 @@ fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
             log_off: reprisebus::sessions::may(reprisebus::sessions::MANAGE),
             lock: reprisebus::sessions::may(reprisebus::sessions::LOCK),
         };
-        post.send(Msg::Listed { rows, may });
+        post.post(Msg::Listed { rows, may });
     }
 }
 
 /// Posts a [`Msg::Changed`] for each change logind or the Remote Desktop server signals.
-pub fn follow(post: Post) {
+pub fn follow(post: Poster<Msg>) {
     let remote = post.clone();
     std::thread::spawn(move || {
-        reprisebus::sessions::follow(|| post.send(Msg::Changed));
+        reprisebus::sessions::follow(|| post.post(Msg::Changed));
     });
     std::thread::spawn(move || {
-        reprisebus::remote::follow(|| remote.send(Msg::Changed));
+        reprisebus::remote::follow(|| remote.post(Msg::Changed));
     });
 }
 
-pub fn run(job: Job, post: Post) {
+pub fn run(job: Job, post: Poster<Msg>) {
     std::thread::spawn(move || {
         let r = match (job.route, job.verb) {
             (Route::Compositor, Verb::LogOff) => {
@@ -233,7 +219,7 @@ pub fn run(job: Job, post: Post) {
             (Route::Logind, Verb::LogOff) => reprisebus::sessions::terminate_session(&job.id),
             (Route::Logind, Verb::Disconnect) => reprisebus::sessions::lock_session(&job.id),
         };
-        post.send(Msg::Done(job, r));
+        post.post(Msg::Done(job, r));
     });
 }
 

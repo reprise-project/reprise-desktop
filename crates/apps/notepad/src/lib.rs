@@ -36,6 +36,7 @@ use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
 use repriseapp::keys::{dialog_input, fields_before, name_fields};
+use repriseapp::listjob::thread;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
@@ -110,7 +111,6 @@ struct Notepad {
     origin_read: Option<OriginRead>,
     /// The save into `zip_entry`'s zip while it runs, with its progress box.
     zip_save: JobBox,
-    waker: Option<Waker>,
     /// `path` as it was opened or last saved; a save asks first when the file no longer matches.
     stamp: Option<Stamp>,
     /// What the file was opened or last saved with; a save writes it.
@@ -154,8 +154,6 @@ struct Notepad {
     keeping: keeping::Keeping,
     /// Runs the jobs on the settings file and the recovery dir in order, off the loop.
     home: Option<reprisexdg::worker::Worker>,
-    /// The waker `home`, `saves` and an open's job wake the loop with once the loop starts.
-    home_wake: Arc<OnceLock<Waker>>,
     /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
     /// A recovery file answered Yes, opened on the wake its read lands on.
@@ -266,7 +264,6 @@ impl Notepad {
             locked_zip: None,
             origin_read: None,
             zip_save: JobBox::default(),
-            waker: None,
             path: None,
             dragging: None,
             thumb: ThumbDrag::default(),
@@ -290,7 +287,6 @@ impl Notepad {
             rescued: None,
             keeping: Default::default(),
             home: None,
-            home_wake: Default::default(),
             recycling: Vec::new(),
             recovering: None,
             accepted: Vec::new(),
@@ -392,14 +388,8 @@ impl App for Notepad {
         ctx.form_units().size((568, 328))
     }
 
-    fn start(&mut self, waker: Waker) -> Start {
-        let _ = self.home_wake.set(waker.clone());
-        // A read that landed before the loop ran had no waker to wake.
-        if self.recovering.is_some() || self.opening() || self.saving() {
-            waker.wake();
-        }
-        self.recent.start(waker.clone());
-        self.waker = Some(waker);
+    fn start(&mut self, _waker: Waker) -> Start {
+        self.recent.start();
         Start::Continue
     }
 
@@ -699,10 +689,9 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 fn read_origin(path: Option<&Path>) -> Option<OriginRead> {
     let path = path?;
     let zip = reprisefs::archivecopy::origin(path)?;
-    let (tx, rx) = std::sync::mpsc::channel();
     let path = path.to_path_buf();
-    std::thread::spawn(move || drop(tx.send(reprisefs::archivecopy::zip_origin(&path))));
-    Some((zip, rx))
+    let read = move || reprisefs::archivecopy::zip_origin(&path);
+    Some((zip, thread("notepad-origin", None, read)))
 }
 
 /// The zip, and what [`read_origin`]'s thread reads of it.

@@ -146,7 +146,7 @@ pub use clipboard::{
     clipboard_has_text, fake_clipboard_files, fake_clipboard_files_offered_here,
     fake_clipboard_image, fake_clipboard_text,
 };
-pub use ctx::{Ctx, ERROR_ICON, INFO_ICON, Poster, QUESTION_ICON, WARNING_ICON, Waker};
+pub use ctx::{Ctx, ERROR_ICON, INFO_ICON, Poster, QUESTION_ICON, WARNING_ICON, Waker, waker};
 pub use deliver::{TICK_MS, fake_focus_cues, focus_cues, reaches};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
 pub use event::{

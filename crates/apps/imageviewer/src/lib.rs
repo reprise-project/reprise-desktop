@@ -182,7 +182,6 @@ struct Viewer {
     /// What the status bar says in place of the picture's name until the next picture opens.
     note: Option<String>,
     /// None under test.
-    waker: Option<repriseapp::Waker>,
     host: Host,
     /// The config file Set as Desktop Background writes.
     config: PathBuf,
@@ -274,7 +273,6 @@ impl Viewer {
             then: None,
             encoder: save::encode,
             note: None,
-            waker: None,
             host: Host::default(),
             config: repriseconf::config_path(),
             about: AboutBox::default(),
@@ -780,9 +778,7 @@ impl App for Viewer {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        self.waker = Some(waker.clone());
-        let wake = waker.clone();
-        self.watch = reprisefs::folderwatch::Watch::new(move || wake.wake())
+        self.watch = reprisefs::folderwatch::Watch::new(waker.waking())
             .inspect_err(|e| log::warn!("imageviewer: no folder watch: {e}"))
             .ok();
         let (post, rx) = Poster::channel(waker);

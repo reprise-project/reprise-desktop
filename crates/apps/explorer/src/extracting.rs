@@ -398,8 +398,7 @@ impl Explorer {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         };
-        let wake = ctx.wake.clone();
-        let wake = move || wake.wake();
+        let wake = ctx.wake.waking();
         let show = matches!(&batch, Batch::Extract(b) if b.iter().any(|a| a.to.is_some()))
             .then(|| self.place.clone());
         let (then, scratch) = match &batch {

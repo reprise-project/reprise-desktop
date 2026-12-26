@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::escapes;
 use crate::newtab::Runs;
 use crate::tab::is_shell;
+use repriseapp::listjob::Job;
 use reprisefs::program::held_waits;
 
 pub fn cwd_of(pid: u32) -> Option<PathBuf> {
@@ -188,22 +189,14 @@ const CHECK_WAIT: Duration =
 
 /// The folder `pid` is in while it still exists; home when the stat takes past [`CHECK_WAIT`].
 pub fn start_dir(pid: u32) -> Option<PathBuf> {
-    within(CHECK_WAIT, move || cwd_of(pid).filter(|d| d.is_dir()))
+    Job::spawn(None, move || cwd_of(pid).filter(|d| d.is_dir()))
+        .wait(CHECK_WAIT)
         .unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from))
 }
 
 /// None past [`CHECK_WAIT`] too.
 pub fn folder(dir: PathBuf) -> Option<PathBuf> {
-    within(CHECK_WAIT, move || dir.is_dir().then_some(dir)).flatten()
-}
-
-/// None once `wait` passes; the thread is left behind.
-fn within<T: Send + 'static>(wait: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let spawned =
-        std::thread::Builder::new().name("reprise-terminal-cwd".into()).spawn(move || tx.send(f()));
-    spawned.ok()?;
-    rx.recv_timeout(wait).ok()
+    Job::spawn(None, move || dir.is_dir().then_some(dir)).wait(CHECK_WAIT).flatten()
 }
 
 /// The PTY's reader. Its thread also writes the keys, so it touches no file system.
@@ -370,13 +363,6 @@ mod tests {
             }
         }
         assert_eq!(got, sent, "a 4-byte buffer takes every waiting byte");
-    }
-
-    #[test]
-    fn a_check_past_its_wait_gives_up() {
-        let slow = || std::thread::sleep(Duration::from_secs(1));
-        assert_eq!(within(Duration::from_millis(20), slow), None);
-        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
     }
 
     #[test]

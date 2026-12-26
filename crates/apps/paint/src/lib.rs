@@ -144,7 +144,6 @@ struct Paint {
     /// Tests put their own in.
     effect_run: effects::Run,
     fx: effects::Effects,
-    waker: Option<Waker>,
     /// JPEG quality, from Save As.
     quality: u8,
     zoom: mapping::Zoom,
@@ -189,8 +188,6 @@ struct Paint {
     state_path: Option<PathBuf>,
     /// Reads and writes the files Paint keeps under home, in order, off the loop.
     home: Option<reprisexdg::worker::Worker>,
-    /// The loop's waker for `home`'s jobs, once the loop runs.
-    home_wake: Arc<std::sync::OnceLock<Waker>>,
     /// Quit waits, with the windows hidden, for `home`'s writes.
     closing: bool,
     /// Where `emergency` leaves an unsaved picture; None keeps none.
@@ -273,7 +270,6 @@ impl Paint {
             memory_cap: effects::memory_cap(),
             effect_run: effects::run,
             fx: effects::Effects::default(),
-            waker: None,
             path: None,
             stamp: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
@@ -308,7 +304,6 @@ impl Paint {
             main_size: view::INITIAL_SIZE,
             state_path: None,
             home: None,
-            home_wake: Arc::default(),
             closing: false,
             rescue_dir: None,
             recent: Recent::at(DESKTOP, None),
@@ -406,14 +401,8 @@ impl App for Paint {
         ctx.form_units().size(view::INITIAL_SIZE)
     }
 
-    fn start(&mut self, waker: Waker) -> Start {
-        let _ = self.home_wake.set(waker.clone());
-        if self.home.is_some() || self.loading.is_some() {
-            // For a read that landed before the loop ran.
-            waker.wake();
-        }
-        self.recent.start(waker.clone());
-        self.waker = Some(waker);
+    fn start(&mut self, _waker: Waker) -> Start {
+        self.recent.start();
         Start::Continue
     }
 

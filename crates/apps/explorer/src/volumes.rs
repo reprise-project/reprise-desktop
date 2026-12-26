@@ -28,12 +28,8 @@ impl Explorer {
             moved.store(true, Ordering::Release);
             woken.wake();
         });
-        let (tx, rx) = std::sync::mpsc::channel();
-        reprisefs::udisks::follow(move |snap| {
-            if tx.send(snap).is_ok() {
-                wake.wake();
-            }
-        });
+        let (poster, rx) = repriseapp::Poster::channel(wake);
+        reprisefs::udisks::follow(move |snap| poster.post(snap));
         self.volume_changes = Some(rx);
     }
 
@@ -94,12 +90,8 @@ impl Explorer {
 
     /// Take the volume monitors' phones and cameras as they come and go.
     pub(crate) fn follow_portable(&mut self, wake: repriseapp::Waker) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        reprisefs::portable::follow(move |devices| {
-            if tx.send(devices).is_ok() {
-                wake.wake();
-            }
-        });
+        let (poster, rx) = repriseapp::Poster::channel(wake);
+        reprisefs::portable::follow(move |devices| poster.post(devices));
         self.portable_changes = Some(rx);
     }
 

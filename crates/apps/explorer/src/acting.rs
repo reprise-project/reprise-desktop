@@ -184,8 +184,7 @@ impl Explorer {
             Ok(None) => return Reply::none(),
             Err(job) => job,
         };
-        let wake = ctx.wake.clone();
-        look.give_up_after(self.action_deadline, move || wake.wake());
+        look.give_up_after(self.action_deadline, ctx.wake.waking());
         self.acting.push(Acting { gate, action, look, take: taker(job, then) });
         Reply::none()
     }

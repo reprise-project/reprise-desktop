@@ -256,11 +256,8 @@ impl Sound {
         let level = match self.no_device.settle(level, now) {
             tray::Settled::Show(level) => level,
             tray::Settled::Keep { wake_in } => {
-                if let (Some(after), Some(w)) = (wake_in, self.waker.clone()) {
-                    std::thread::spawn(move || {
-                        std::thread::sleep(after);
-                        w.wake();
-                    });
+                if let (Some(after), Some(w)) = (wake_in, &self.waker) {
+                    w.wake_after(after);
                 }
                 return;
             }
@@ -751,11 +748,8 @@ impl Sound {
                         }
                         tray::Press::First => {
                             self.gate_by_key = handoff.is_some_and(|h| h.by_key);
-                            if let Some(w) = self.waker.clone() {
-                                std::thread::spawn(move || {
-                                    std::thread::sleep(interval + Duration::from_millis(10));
-                                    w.wake();
-                                });
+                            if let Some(w) = &self.waker {
+                                w.wake_after(interval + Duration::from_millis(10));
                             }
                             // Read during the hold, as the popup opens at its end.
                             ctx.text.read_fonts();
@@ -873,7 +867,6 @@ impl App for Sound {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.waker = Some(waker.clone());
-        self.app_icons.set_waker(waker.clone());
         // The tray goes first: it takes the `reprise.sound` bus name, and a second instance exits
         // here once it has raised the first. A `pw-dump` started before that would be left behind.
         match tray::start(waker.clone()).or_exit(self.hidden) {
@@ -888,8 +881,7 @@ impl App for Sound {
         self.players = Some(mpris::watch(waker.clone()));
         self.boost = repriseconf::current().sounds.allow_boost;
         self.on_connect = repriseconf::current().sounds.on_connect;
-        let w = waker.clone();
-        self.config = repriseconf::watch(move || w.wake());
+        self.config = repriseconf::watch(waker.waking());
         self.snapshots = Some(pipewire::watch(move || waker.wake()));
         repriseapp::Start::Continue
     }

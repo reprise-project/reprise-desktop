@@ -44,12 +44,11 @@ const GONE_WAIT: Duration = Duration::from_millis(300);
 /// How often the sheet looks whether the open program it names is still open.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
-/// Asked on a thread nothing joins: a folder on `PATH` may be on a dead mount.
+/// A folder on `PATH` may be on a dead mount.
 fn is_gone(app: &AppEntry) -> bool {
-    let (tx, rx) = channel();
     let app = app.clone();
-    std::thread::spawn(move || tx.send(reprisefs::apps::gone(&app).is_some()));
-    rx.recv_timeout(GONE_WAIT).unwrap_or(false)
+    let look = repriseapp::listjob::Job::spawn(None, move || reprisefs::apps::gone(&app).is_some());
+    look.wait(GONE_WAIT).unwrap_or(false)
 }
 
 fn no_packagekit(verb: Verb) -> String {

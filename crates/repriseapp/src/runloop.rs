@@ -10,7 +10,7 @@ use crate::tabgroup::reprise_tabs_v1;
 use crate::windowproto::reprise_window_v1::{self, RepriseWindowV1};
 use crate::windows::TAB_GROUPS;
 use crate::{
-    App, Ctx, Event, Host, MAIN, OnLoop, Waker, WinId, access, filedlg, hangup, outputmgmt, primary,
+    App, Ctx, Event, Host, MAIN, OnLoop, WinId, access, filedlg, hangup, outputmgmt, primary,
 };
 use smithay_client_toolkit::reexports::calloop::channel as reprise_channel;
 use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::client::{
@@ -38,7 +38,7 @@ use smithay_client_toolkit::{
     dispatch2::Dispatch2,
     output::OutputState,
     reexports::{
-        calloop::{EventLoop, channel::channel, ping::make_ping, timer::TimeoutAction},
+        calloop::{EventLoop, channel::channel, timer::TimeoutAction},
         calloop_wayland_source::WaylandSource,
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -179,7 +179,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let text = text_for(&theme.fonts);
     let theme = sized(theme, &*app, look.text_size);
     let icons = look.icons();
-    let (ping, ping_source) = make_ping().expect("ping");
+    let (waker, ping_source) = crate::ctx::loop_ping();
     let (a11y, a11y_source) = channel();
     // True once the accessibility bus answers; false when it came back after a restart.
     let (a11y_ready, a11y_ready_source) = channel::<bool>();
@@ -269,7 +269,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         loop_handle: loop_handle.clone(),
         qh: qh.clone(),
         app,
-        ctx: Ctx::new(theme, text, icons, Waker(Arc::new(ping))).with_text_size(look.text_size),
+        ctx: Ctx::new(theme, text, icons, waker).with_text_size(look.text_size),
         exit: false,
         last_serial: 0,
         a11y,

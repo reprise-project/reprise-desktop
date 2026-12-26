@@ -69,14 +69,7 @@ pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
 impl Paint {
     /// Reads and writes the files Paint keeps under home, waking the loop after each job.
     pub(crate) fn home(&mut self) -> &Worker {
-        let wake = self.home_wake.clone();
-        self.home.get_or_insert_with(|| {
-            Worker::waking("paint-home", move || {
-                if let Some(w) = wake.get() {
-                    w.wake();
-                }
-            })
-        })
+        self.home.get_or_insert_with(|| Worker::waking("paint-home", repriseapp::waker().waking()))
     }
 
     /// A file that does not answer keeps what it holds, and this run's choices last for the run.

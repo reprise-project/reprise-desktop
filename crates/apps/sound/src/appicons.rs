@@ -1,10 +1,11 @@
 use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use repriseapp::Poster;
 use reprisebus::tray::WindowIcon;
 use reprisefs::apps::{self, AppEntry};
 use reprisekit::controls::openwith::PROGRAM_ICON;
@@ -48,8 +49,7 @@ pub struct Resolver {
     names: HashMap<String, String>,
     windows: HashMap<String, Looked>,
     ask: Ask,
-    landed: (Sender<Landed>, Receiver<Landed>),
-    waker: Option<repriseapp::Waker>,
+    landed: (Poster<Landed>, Receiver<Landed>),
     scan: Option<Scan>,
     /// Scans the desktop entries, which may lie on a home that stopped answering.
     entries: Worker,
@@ -87,8 +87,7 @@ impl Resolver {
             names: HashMap::new(),
             windows: HashMap::new(),
             ask,
-            landed: mpsc::channel(),
-            waker: None,
+            landed: Poster::channel(repriseapp::waker()),
             scan: None,
             entries: Worker::new("sound-entries"),
             late_entries: Arc::default(),
@@ -96,11 +95,6 @@ impl Resolver {
             icon_roots,
             px: (reprisekit::icon::ICON_SIZE, 32),
         }
-    }
-
-    /// Woken when a window icon lands, for [`Resolver::take_landed`].
-    pub fn set_waker(&mut self, waker: repriseapp::Waker) {
-        self.waker = Some(waker);
     }
 
     /// True when what landed may change an icon.
@@ -121,12 +115,10 @@ impl Resolver {
     /// wake.
     fn scan_entries(&mut self, before: Vec<AppEntry>) -> Vec<AppEntry> {
         let dirs = self.apps_dirs.clone();
-        let (slot, waker) = (self.late_entries.clone(), self.waker.clone());
+        let (slot, waker) = (self.late_entries.clone(), repriseapp::waker());
         let late = move |entries| {
             *lock(&slot) = Some(entries);
-            if let Some(w) = waker {
-                w.wake();
-            }
+            waker.wake();
         };
         let scan = move || apps::scan(&dirs);
         match self.entries.ask_or_leave("scan", WAIT, scan, late) {
@@ -155,16 +147,9 @@ impl Resolver {
             return;
         }
         self.windows.insert(app.program.clone(), Looked::Asking);
-        let (ask, tx, waker) = (self.ask.clone(), self.landed.0.clone(), self.waker.clone());
+        let (ask, poster) = (self.ask.clone(), self.landed.0.clone());
         let (key, pids, title) = (app.program.clone(), app.pids.clone(), app.label.clone());
-        std::thread::spawn(move || {
-            let icon = ask(&pids, &title);
-            if tx.send((key, icon)).is_ok()
-                && let Some(w) = waker
-            {
-                w.wake();
-            }
-        });
+        std::thread::spawn(move || poster.post((key, ask(&pids, &title))));
     }
 
     /// Turns a landed answer into canvases once.
@@ -643,7 +628,7 @@ mod tests {
         .unwrap();
         let like = IconCache::new(IconTheme::load("hicolor", &[]));
         let mut r = resolver(&d, Arc::new(|_: &[u32], _: &str| None));
-        let (go, gate) = mpsc::channel::<()>();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
         let held = r.entries.send(move || {
             let _ = gate.recv();
         });

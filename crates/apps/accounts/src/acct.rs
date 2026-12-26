@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
@@ -13,6 +12,7 @@ use futures_util::StreamExt;
 use zbus::{OwnedObjectPath, OwnedVariant};
 use zeroize::Zeroizing;
 
+use repriseapp::Poster;
 use reprisebus::{On, logind, polkit};
 use reprisefs::owners::Others;
 use repriselogin::stock::Stock;
@@ -352,14 +352,12 @@ pub enum Told {
     Accounts,
 }
 
-/// Sends until `told` is dropped, waking the host after each.
-pub fn follow(told: Sender<Told>, waker: repriseapp::Waker) {
-    reprisebus::thread::start("reprise-accounts-follow", move || {
-        zbus::block_on(follow_bus(told, waker))
-    });
+/// Posts until the receiver is dropped.
+pub fn follow(told: Poster<Told>) {
+    reprisebus::thread::start("reprise-accounts-follow", move || zbus::block_on(follow_bus(told)));
 }
 
-async fn follow_bus(told: Sender<Told>, waker: repriseapp::Waker) {
+async fn follow_bus(told: Poster<Told>) {
     let conn = match connect(READ_TIMEOUT).await {
         Ok(c) => c,
         Err(e) => {
@@ -380,10 +378,9 @@ async fn follow_bus(told: Sender<Told>, waker: repriseapp::Waker) {
         let Some(t) = told_by(&m) else {
             continue;
         };
-        if told.send(t).is_err() {
+        if !told.send(t) {
             return;
         }
-        waker.wake();
     }
 }
 

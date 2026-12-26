@@ -546,11 +546,10 @@ fn themes_that_land_late_fill_the_lists_and_leave_the_focus_and_an_open_list() {
 fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_themes_land() {
     let path = tmp("dead-home-start").join("config.toml");
     std::fs::write(&path, "[taskbar]\nauto_hide = true\n").expect("write");
-    let wake = Arc::default();
-    let home = homeread::worker(&wake);
+    let home = homeread::worker();
     let go = hold(&home);
     let start = Instant::now();
-    let mut a = SettingsApp::open_on(home, wake, path, "us".into());
+    let mut a = SettingsApp::open_on(home, path, "us".into());
     assert!(start.elapsed() < HANG / 4, "the start waited on home");
     assert!(!a.loaded.taskbar_auto_hide, "the defaults until config.toml lands");
     assert_eq!(cursor_rows(&a), 1, "only the default row until the themes land");

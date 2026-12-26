@@ -52,22 +52,18 @@ fn carry_out(d: bolt::Device, change: Change) -> Reading {
 
 /// The first read starts boltd.
 #[cfg(not(test))]
-fn follow(tx: std::sync::mpsc::Sender<Option<Found>>, wake: impl Fn()) {
+fn follow(poster: &repriseapp::Poster<Option<Found>>) {
     let conn = match reprisebus::system() {
         Ok(conn) => conn,
         Err(e) => {
             log::info!("bolt: no system bus ({e})");
-            let _ = tx.send(None);
-            return wake();
+            return poster.post(None);
         }
     };
     if let Err(e) = reprisebus::wait(bolt::found(&conn)) {
         log::info!("bolt: {e}");
     }
-    reprisebus::wait(bolt::follow(&conn, |f| {
-        let _ = tx.send(f);
-        wake();
-    }));
+    reprisebus::wait(bolt::follow(&conn, |f| poster.post(f)));
 }
 
 impl SettingsApp {
@@ -139,16 +135,10 @@ impl SettingsApp {
 
     #[cfg(not(test))]
     fn start_follow(&mut self) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let waker = self.waker.clone();
-        let started =
-            std::thread::Builder::new().name("reprise-settings-bolt".into()).spawn(move || {
-                follow(tx, || {
-                    if let Some(w) = &waker {
-                        w.wake();
-                    }
-                })
-            });
+        let (poster, rx) = repriseapp::Poster::channel(repriseapp::waker());
+        let started = std::thread::Builder::new()
+            .name("reprise-settings-bolt".into())
+            .spawn(move || follow(&poster));
         match started {
             Ok(_) => self.thunderbolt.follow = Some(rx),
             Err(e) => log::warn!("could not follow Thunderbolt devices: {e}"),

@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use repriseapp::keys::sheet_input;
+use repriseapp::listjob::thread;
 use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::polkit::Told;
@@ -122,15 +123,10 @@ fn utc_offset(secs: i32) -> String {
 fn work_out_offsets(
     zones: &[String],
     at: jiff::Timestamp,
-    waker: repriseapp::Waker,
+    waker: &repriseapp::Waker,
 ) -> Receiver<HashMap<String, i32>> {
     let zones = zones.to_vec();
-    let (tx, rx) = channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(sheet::zone_offsets(&zones, at));
-        waker.wake();
-    });
-    rx
+    thread("datetime-zones", Some(waker), move || sheet::zone_offsets(&zones, at))
 }
 
 fn start_ticker(waker: repriseapp::Waker) {
@@ -161,7 +157,7 @@ impl DateTimeApp {
             s.shield_apply(reprisebus::polkit::is_admin());
             if let Some(waker) = &self.waker {
                 let (zones, at) = s.offsets_wanted();
-                self.offsets = Some(work_out_offsets(zones, at, waker.clone()));
+                self.offsets = Some(work_out_offsets(zones, at, waker));
             }
             self.sheet = Some(s);
         }
@@ -176,16 +172,11 @@ impl DateTimeApp {
             }
             return Reply::redraw();
         }
-        let (tx, rx) = channel();
-        let waker = self.waker.clone();
-        std::thread::spawn(move || {
+        let result = thread("datetime-apply", self.waker.as_ref(), move || {
             let left = || timedate::read().ok().map(|(system, _)| system);
-            let _ = tx.send(timedate::apply(&change).map_err(|e| (e, left())));
-            if let Some(w) = waker {
-                w.wake();
-            }
+            timedate::apply(&change).map_err(|e| (e, left()))
         });
-        self.applying = Some(Applying { result: rx, then });
+        self.applying = Some(Applying { result, then });
         Reply::redraw()
     }
 

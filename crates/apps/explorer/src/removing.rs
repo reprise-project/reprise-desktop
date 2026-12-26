@@ -355,8 +355,7 @@ impl Explorer {
             return;
         }
         let names = (p.items.iter()).map(|it| it.name().to_string_lossy().into_owned()).collect();
-        let wake = ctx.wake.clone();
-        let wake = move || wake.wake();
+        let wake = ctx.wake.waking();
         // Undo stops at its first failure, as the stack keeps what it did not reverse.
         let job = match p.purpose {
             Purpose::Undo => RemoveJob::start(p.items, p.bins, wake),

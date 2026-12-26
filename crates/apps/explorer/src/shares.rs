@@ -191,14 +191,8 @@ impl Explorer {
     /// Take gvfs's mounted shares as they change, so Computer gains and loses a share mounted
     /// or unmounted anywhere.
     pub(crate) fn follow_shares(&mut self, wake: repriseapp::Waker) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        netshare::follow(move |snap| {
-            let kept = tx.send(snap).is_ok();
-            if kept {
-                wake.wake();
-            }
-            kept
-        });
+        let (poster, rx) = repriseapp::Poster::channel(wake);
+        netshare::follow(move |snap| poster.send(snap));
         self.share_changes = Some(rx);
     }
 
@@ -325,15 +319,10 @@ impl Explorer {
 
     fn start_connection(&mut self, addr: Address, b: &mut ConnectBox, ctx: &Ctx) {
         b.tell(true, tr!("shares-connecting-to-host", host = addr.host.as_str()), ctx);
-        let (tx, rx) = std::sync::mpsc::channel();
-        let wake = ctx.wake.clone();
+        let (poster, rx) = repriseapp::Poster::channel(ctx.wake.clone());
         // A test presses Connect without running gio.
         let conn = (!cfg!(test)).then(|| {
-            mount::connect(addr.clone(), crate::gio_mount::start, move |step| {
-                if tx.send(step).is_ok() {
-                    wake.wake();
-                }
-            })
+            mount::connect(addr.clone(), crate::gio_mount::start, move |step| poster.post(step))
         });
         self.connection = Some(Connection { conn, steps: rx, addr, then: b.then, connect: None });
     }
